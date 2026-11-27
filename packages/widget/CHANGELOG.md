@@ -1,6 +1,6 @@
 # @quackback/widget
 
-## Unreleased
+## 0.1.7 - 2026-11-27
 
 - The `locale` option is documented as each user's own language: it wins over the person's language in Quackback and the visitor's browser, and an identified person's `locale` is recorded as their detected language, which emails use when the person has not chosen a language and none was set for them through the REST API or MCP. Leave it out when your app has one fixed language. The README's new Language section gives the order.
 - Screen readers hear the launcher as "Open help" (or your launcher label) with the unread count, for example "Open help, 2 unread", and "Close help" while the panel is open, in the visitor's language when `init` passes a `locale`. The panel is announced as a dialog named in the same language.
