@@ -5,7 +5,7 @@
  */
 import { afterEach, describe, expect, it } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
-import { IntlProvider } from 'react-intl'
+import { createIntl, IntlProvider } from 'react-intl'
 import de from '@/locales/de.json'
 import { ConfirmDialog } from '../confirm-dialog'
 import { CopyButton } from '../copy-button'
@@ -70,6 +70,16 @@ describe('shared default words', () => {
     cleanup()
     inGerman(<RichTextEditorEmptyState />)
     expect(screen.queryByText('Write something...')).toBeNull()
+  })
+
+  it("the rail's review badge counts in each language's plural forms", () => {
+    const words = (messages: Record<string, string>, locale: string, count: number) =>
+      createIntl({ locale, messages }).formatMessage(
+        { id: 'admin.shell.rail.waitingForReview' },
+        { count }
+      )
+    expect(words(de as Record<string, string>, 'de', 1)).toBe('1 Beitrag wartet auf Prüfung')
+    expect(words(de as Record<string, string>, 'de', 3)).toBe('3 Beiträge warten auf Prüfung')
   })
 
   it('without a provider the defaults stay English', () => {

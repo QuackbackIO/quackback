@@ -2983,7 +2983,7 @@
   "admin.shell.listHeader.search": "Buscar…",
   "admin.shell.sortMenu.label": "Ordenar: {label}",
   "ui.editor.youtubePrompt": "Pega la URL del video de YouTube:",
-  "admin.shell.rail.waitingForReview": "{count} pendientes de revisión",
+  "admin.shell.rail.waitingForReview": "{count, plural, one {# publicación pendiente de revisión} other {# publicaciones pendientes de revisión}}",
   "admin.shell.notificationsIntro.intro": "Estas son tus propias notificaciones.",
   "admin.shell.notificationsIntro.stopForEveryone": "Para dejar de enviar un correo a todos, ve a <link>Configuración › Correo electrónico</link>.",
   "admin.shell.settingsCard.allEmails": "Todos los correos ›",

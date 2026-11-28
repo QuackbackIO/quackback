@@ -2983,7 +2983,7 @@
   "admin.shell.listHeader.search": "بحث…",
   "admin.shell.sortMenu.label": "ترتيب: {label}",
   "ui.editor.youtubePrompt": "الصق رابط فيديو YouTube:",
-  "admin.shell.rail.waitingForReview": "{count} في انتظار المراجعة",
+  "admin.shell.rail.waitingForReview": "{count, plural, zero {لا منشورات في انتظار المراجعة} one {منشور واحد في انتظار المراجعة} two {منشوران في انتظار المراجعة} few {# منشورات في انتظار المراجعة} many {# منشورًا في انتظار المراجعة} other {# منشور في انتظار المراجعة}}",
   "admin.shell.notificationsIntro.intro": "هذه إشعاراتك الخاصة.",
   "admin.shell.notificationsIntro.stopForEveryone": "لإيقاف رسالة بريد للجميع، انتقل إلى <link>الإعدادات › البريد الإلكتروني</link>.",
   "admin.shell.settingsCard.allEmails": "كل رسائل البريد ›",

@@ -382,7 +382,8 @@ export function AdminSidebar({
       ? intl.formatMessage(
           {
             id: 'admin.shell.rail.waitingForReview',
-            defaultMessage: '{count} waiting for review',
+            defaultMessage:
+              '{count, plural, one {# waiting for review} other {# waiting for review}}',
           },
           { count: pendingModeration }
         )

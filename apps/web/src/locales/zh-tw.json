@@ -2983,7 +2983,7 @@
   "admin.shell.listHeader.search": "搜尋…",
   "admin.shell.sortMenu.label": "排序：{label}",
   "ui.editor.youtubePrompt": "貼上 YouTube 影片網址：",
-  "admin.shell.rail.waitingForReview": "{count} 則待審核",
+  "admin.shell.rail.waitingForReview": "{count, plural, other {# 則待審核}}",
   "admin.shell.notificationsIntro.intro": "這些是你自己的通知。",
   "admin.shell.notificationsIntro.stopForEveryone": "要為所有人停發某封郵件，請前往<link>設定 › 電子郵件</link>。",
   "admin.shell.settingsCard.allEmails": "全部郵件 ›",
