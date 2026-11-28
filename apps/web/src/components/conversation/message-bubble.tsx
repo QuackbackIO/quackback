@@ -100,6 +100,10 @@ function EditedAt({ iso }: { iso: string }) {
   const formatDate = useLocalDateFormatter()
   return (
     <EditedMark
+      label={intl.formatMessage({
+        id: 'admin.inbox.messageBubble.edited',
+        defaultMessage: '(edited)',
+      })}
       title={intl.formatMessage(
         { id: 'admin.inbox.messageBubble.editedAt', defaultMessage: 'Edited {time}' },
         { time: formatDate(iso, TIME_LABEL) }
@@ -109,7 +113,7 @@ function EditedAt({ iso }: { iso: string }) {
 }
 
 /** Small grey "(edited)" beside the timestamp, the same mark Slack uses. */
-function EditedMark({ label = '(edited)', title }: { label?: string; title?: string }) {
+function EditedMark({ label, title }: { label: string; title?: string }) {
   return (
     <span className="text-muted-foreground/50" title={title}>
       {label}

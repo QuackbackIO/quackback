@@ -185,7 +185,6 @@ import { EndConversationDialog } from '@/components/admin/conversation/end-conve
 import { AddParticipantDialog } from '@/components/conversation/add-participant-dialog'
 import { SharePostDialog } from '@/components/admin/conversation/share-post-dialog'
 import { usePersonBlockStatus } from '@/components/admin/users/block-person-control'
-import { BLOCK_PERSON_DESCRIPTION } from '@/components/admin/users/block-person-copy'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { RequiredAttributesDialog } from '@/components/admin/conversation/required-attributes-dialog'
 import { downloadTranscriptFile } from '@/components/admin/conversation/export-transcript-button'
@@ -2891,7 +2890,11 @@ export function AgentConversationThread({
                     defaultMessage: 'Block this person?',
                   })
             }
-            description={BLOCK_PERSON_DESCRIPTION}
+            description={intl.formatMessage({
+              id: 'admin.inbox.agentConversationThread.blockDescription',
+              defaultMessage:
+                'They will not be able to send new messages or sign in again, and automatic emails to them stop. Your replies still reach them. You can unblock them at any time.',
+            })}
             confirmLabel={intl.formatMessage({
               id: 'admin.inbox.agentConversationThread.block',
               defaultMessage: 'Block',

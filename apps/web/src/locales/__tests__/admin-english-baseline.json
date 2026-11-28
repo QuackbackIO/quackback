@@ -344,7 +344,7 @@
   "components/admin/users/users-container.tsx": 3,
   "components/admin/users/users-list.tsx": 26,
   "components/admin/users/users-segment-nav.tsx": 13,
-  "components/conversation/message-bubble.tsx": 2,
+  "components/conversation/message-bubble.tsx": 1,
   "components/integrations/zendesk/sidebar-app.tsx": 5,
   "components/integrations/zendesk/sidebar-create-form.tsx": 10,
   "components/integrations/zendesk/sidebar-linked-posts.tsx": 1,
