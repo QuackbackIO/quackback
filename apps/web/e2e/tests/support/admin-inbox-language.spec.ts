@@ -188,6 +188,49 @@ test.describe('the inbox reads in the teammate language', () => {
   }
 
   test(
+    "ADM-INBOX-3 a de teammate: an edited message's mark and the Block confirmation read in German",
+    { tag: '@core' },
+    async ({ browser, newTeammate }) => {
+      test.setTimeout(90_000)
+      const words = catalogue('de')
+      const { context, page } = await teammatePage(browser, newTeammate, 'de')
+      try {
+        const seeded = await openInbox(page, words)
+        await supportDb()`UPDATE conversation_messages SET edited_at = NOW()
+          WHERE conversation_id = ${seeded.uuid} AND sender_type <> 'system'`
+        await page.reload()
+        await expect(
+          page.getByText(words['admin.inbox.messageBubble.edited'], { exact: true }).first()
+        ).toBeVisible({ timeout: 20_000 })
+        await expect(page.getByText('(edited)', { exact: true })).toHaveCount(0)
+
+        await page
+          .getByRole('button', {
+            name: words['admin.inbox.agentConversationThread.moreConversationActions'],
+          })
+          .first()
+          .click()
+        await page
+          .getByRole('menuitem', { name: words['admin.inbox.agentConversationThread.blockPerson'] })
+          .click()
+        const dialog = page.getByRole('alertdialog')
+        await expect(
+          dialog.getByText(words['admin.inbox.agentConversationThread.blockDescription'])
+        ).toBeVisible()
+        await expect(dialog.getByRole('button', { name: words['common.cancel'] })).toBeVisible()
+        await expect(
+          dialog.getByRole('button', { name: words['admin.inbox.agentConversationThread.block'] })
+        ).toBeVisible()
+        await expect(dialog.getByText('Cancel', { exact: true })).toHaveCount(0)
+        await snap(page, 'inbox-de-block-dialog')
+        await dialog.getByRole('button', { name: words['common.cancel'] }).click()
+      } finally {
+        await context.close()
+      }
+    }
+  )
+
+  test(
     'ADM-INBOX-2 an English teammate with an English browser sees the inbox as before',
     { tag: '@core' },
     async ({ browser, newTeammate }) => {

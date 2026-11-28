@@ -13,6 +13,7 @@ import { toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
 import { clickUntil } from '../../support/inbox'
+import { waitForHydration } from '../../utils/helpers'
 
 function catalogue(locale: string): Record<string, string> {
   const here = dirname(fileURLToPath(import.meta.url))
@@ -72,14 +73,15 @@ test.describe('admin pages load their own strings', () => {
         const page = await context.newPage()
         await page.goto('/admin/roadmap')
         await expect(page.locator('html')).toHaveAttribute('lang', 'en', { timeout: 20_000 })
+        // The rail is server-rendered; a click before React attaches its
+        // handlers loads a new document, so wait for the link to hydrate.
+        const people = page.getByRole('link', { name: de['admin.nav.users'] }).first()
+        await waitForHydration(people)
         // A move inside the app, not a new document.
         await page.evaluate(() => {
           ;(window as { sameDocument?: boolean }).sameDocument = true
         })
-        // The rail is server-rendered: click until a click lands after hydration.
-        await clickUntil(page.getByRole('link', { name: de['admin.nav.users'] }).first(), () =>
-          expect(page).toHaveURL(/\/admin\/users/, { timeout: 3_000 })
-        )
+        await clickUntil(people, () => expect(page).toHaveURL(/\/admin\/users/, { timeout: 3_000 }))
         await expect(
           page.getByRole('button', { name: de['admin.people.new.trigger'], exact: true })
         ).toBeVisible({ timeout: 20_000 })
