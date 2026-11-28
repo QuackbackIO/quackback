@@ -6,6 +6,7 @@
 import { CSAT_FACES } from '@/lib/shared/db-types'
 import { CSAT_WORDS } from '@/lib/shared/csat-words'
 import { cn } from '@/lib/shared/utils'
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 
 /**
  * "🙂 Good" on one line, named "Good, 4 of 5" for screen readers and on hover.
@@ -23,9 +24,13 @@ export function CsatBadge({
   compact?: boolean
   wordClassName?: string
 }) {
+  const intl = useOptionalIntl()
   const word = CSAT_WORDS[rating - 1]
   if (!word) return null
-  const name = `${word}, ${rating} of 5`
+  const name = intl.formatMessage(
+    { id: 'admin.shell.csatBadge.name', defaultMessage: '{word}, {rating} of 5' },
+    { word, rating }
+  )
   return (
     <span
       role="img"

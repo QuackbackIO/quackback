@@ -294,7 +294,6 @@
   "components/admin/settings/security/sign-in-providers-tab.tsx": 10,
   "components/admin/settings/security/sso/recovery-codes-section.tsx": 15,
   "components/admin/settings/security/sso/use-sso-test-sign-in.tsx": 15,
-  "components/admin/settings/settings-card.tsx": 1,
   "components/admin/settings/sla-rules-popover.tsx": 7,
   "components/admin/settings/status/status-danger-card.tsx": 9,
   "components/admin/settings/status/status-general-card.tsx": 3,
