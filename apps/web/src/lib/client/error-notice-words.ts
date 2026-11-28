@@ -8,6 +8,11 @@ import {
   type ErrorNoticeWord,
   type ErrorNoticeWords,
 } from '@/lib/shared/describe-error'
+import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
+
+function isEnglish(locale: string): boolean {
+  return locale.split('-')[0]!.toLowerCase() === DEFAULT_LOCALE
+}
 
 /**
  * The error notices' words in the page's language. Notices are raised from
@@ -44,9 +49,14 @@ export function ErrorNoticeLanguage() {
       // The reference keeps its placeholder; `referenceLabel` fills it in.
       words[word as ErrorNoticeWord] = intl.formatMessage(message, { reference: '{reference}' })
     }
+    // In English the server's sentence shows as written: a code can carry
+    // more than one sentence ("Ticket 42 not found", "That email is taken"),
+    // and the catalogue holds only one of them.
     const codes: Partial<Record<ErrorCode, string>> = {}
-    for (const [code, message] of Object.entries(ERROR_CODE_MESSAGES)) {
-      codes[code as ErrorCode] = intl.formatMessage(message)
+    if (!isEnglish(intl.locale)) {
+      for (const [code, message] of Object.entries(ERROR_CODE_MESSAGES)) {
+        codes[code as ErrorCode] = intl.formatMessage(message)
+      }
     }
     return setErrorNoticeWords({ ...words, codes })
   }, [intl])

@@ -124,6 +124,22 @@ describe('in German', () => {
     ).toBe("You're offline")
   })
 
+  it("keeps the server's own sentence for a coded refusal on an English page", () => {
+    // EMAIL_TAKEN carries two server sentences; the catalogue holds one.
+    const taken = Object.assign(new Error('That email is taken'), {
+      code: 'EMAIL_TAKEN',
+      statusCode: 409,
+    })
+    const english = render(wrap(<ErrorNoticeLanguage />, 'en', {}))
+    expect(describeError(taken, 'x', team, errorNoticeWords()).title).toBe('That email is taken')
+    english.unmount()
+    const german = render(wrap(<ErrorNoticeLanguage />))
+    expect(describeError(taken, 'x', team, errorNoticeWords()).title).toBe(
+      de['admin.shell.errorNotice.code.emailTaken']
+    )
+    german.unmount()
+  })
+
   it('keeps every notice word in the catalogue', () => {
     for (const message of [
       ...Object.values(ERROR_NOTICE_MESSAGES),
