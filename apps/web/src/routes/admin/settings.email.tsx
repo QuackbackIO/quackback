@@ -73,7 +73,7 @@ export const Route = createFileRoute('/admin/settings/email')({
     return {
       tabs,
       tab,
-      seededAreas: await seedAdminAreas(context.personLocale, 'adminWorkspaceSettings'),
+      ...(await seedAdminAreas(context.personLocale, 'adminWorkspaceSettings')),
     }
   },
   component: EmailSettingsRoute,
