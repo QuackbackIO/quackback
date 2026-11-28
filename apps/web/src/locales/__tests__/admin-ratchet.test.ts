@@ -63,6 +63,31 @@ describe('the English scan', () => {
     ).toEqual([])
   })
 
+  it('finds the copy a parameter or prop shows by default, and leaves value defaults alone', () => {
+    expect(
+      texts(
+        `function Dialog({
+          confirmLabel = 'Confirm',
+          'aria-label': ariaLabel = 'Copy to clipboard',
+          loadingMessage = \`Loading…\`,
+          children = 'Test sign-in',
+          label = '(edited)',
+          variant = 'outline',
+          className = 'flex items-center gap-2',
+          prefix = 'uploads',
+        }) {}
+        function save(successMessage = 'Saved.') {}`
+      )
+    ).toEqual([
+      'confirmLabel = "Confirm"',
+      'aria-label = "Copy to clipboard"',
+      'loadingMessage = "Loading…"',
+      'children = "Test sign-in"',
+      'label = "(edited)"',
+      'successMessage = "Saved."',
+    ])
+  })
+
   it('gives the line of each finding', () => {
     expect(scanEnglish('const a = 1\nconst b = <p>Hello there</p>', 'x.tsx')).toEqual<Finding[]>([
       { line: 2, text: '"Hello there"' },
