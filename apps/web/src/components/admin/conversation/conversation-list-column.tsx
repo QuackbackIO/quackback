@@ -556,7 +556,9 @@ function assigneeColumn(c: ConversationDTO, intl: IntlShape) {
         name={fullName}
         className="size-5 shrink-0 text-[11px]"
       />
-      <span className="truncate">{firstName}</span>
+      <span dir="auto" className="truncate">
+        {firstName}
+      </span>
     </span>
   )
 }
@@ -629,7 +631,12 @@ export const ConversationRow = memo(function ConversationRow({
             <div className="mt-0.5 flex items-center gap-1 text-xs">
               <TicketIcon className="size-3.5 shrink-0 text-foreground/70" />
               <span className="shrink-0 text-foreground/80">#{item.linkedTicket.number}</span>
-              <span className="truncate text-muted-foreground">· {item.linkedTicket.title}</span>
+              <span aria-hidden className="shrink-0 text-muted-foreground">
+                ·
+              </span>
+              <span dir="auto" className="truncate text-muted-foreground">
+                {item.linkedTicket.title}
+              </span>
             </div>
           )}
           {item.searchSnippet ? (
