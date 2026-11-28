@@ -86,14 +86,17 @@ export function parseHcLocalePath(
  * point (domains/languages §2). A manual choice (the `hc_locale` cookie,
  * set by the switcher) always wins over Accept-Language, including an
  * explicit choice to stay on the default locale. First-time visitors with
- * no cookie fall back to Accept-Language detection. Returns null when the
- * visitor should stay on the default-locale homepage.
+ * no cookie fall back to Accept-Language detection, unless the workspace shows
+ * its main language to every visitor (`mainForEveryone`): that setting takes
+ * the browser's place, so the browser language sends nobody elsewhere. Returns
+ * null when the visitor should stay on the default-locale homepage.
  */
 export function resolveHcLandingLocale(params: {
   cookieLocale: string | null
   acceptLanguage: string | null
   enabledAdditionalLocales: string[]
   defaultLocale: string
+  mainForEveryone?: boolean
 }): string | null {
   const { cookieLocale, acceptLanguage, enabledAdditionalLocales, defaultLocale } = params
   if (enabledAdditionalLocales.length === 0) return null
@@ -102,6 +105,7 @@ export function resolveHcLandingLocale(params: {
     if (cookieLocale === defaultLocale) return null
     return enabledAdditionalLocales.includes(cookieLocale) ? cookieLocale : null
   }
+  if (params.mainForEveryone) return null
 
   const detected = matchAcceptLanguage(acceptLanguage)
   if (detected && detected !== defaultLocale && enabledAdditionalLocales.includes(detected)) {
