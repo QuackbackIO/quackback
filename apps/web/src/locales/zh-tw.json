@@ -3781,6 +3781,8 @@
   "admin.inbox.labels.ticketStage.inProgress": "進行中",
   "admin.inbox.labels.ticketStage.awaitingRequester": "等待你的回覆",
   "admin.inbox.labels.ticketStage.resolved": "已解決",
+  "admin.inbox.conversationAttributesEditor.setBy": "設定者：{src, select, teammate {團隊成員} workflow {工作流程} ai {AI} customer {客戶} other {{src}}}",
+  "admin.inbox.inbox.missingRequired": "{count} 個對話缺少必填屬性。",
   "admin.shell.notificationsIntro.intro": "這些是你自己的通知。",
   "admin.shell.notificationsIntro.stopForEveryone": "要為所有人停發某封郵件，請前往<link>設定 › 電子郵件</link>。",
   "admin.shell.settingsCard.allEmails": "全部郵件 ›",

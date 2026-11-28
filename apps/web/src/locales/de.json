@@ -3781,6 +3781,8 @@
   "admin.inbox.labels.ticketStage.inProgress": "In Bearbeitung",
   "admin.inbox.labels.ticketStage.awaitingRequester": "Wartet auf deine Antwort",
   "admin.inbox.labels.ticketStage.resolved": "Gelöst",
+  "admin.inbox.conversationAttributesEditor.setBy": "Festgelegt von {src, select, teammate {einem Teammitglied} workflow {einem Workflow} ai {der KI} customer {der Kundin oder dem Kunden} other {{src}}}",
+  "admin.inbox.inbox.missingRequired": "{count, plural, one {Bei # Unterhaltung fehlen} other {Bei # Unterhaltungen fehlen}} Pflichtattribute.",
   "admin.shell.notificationsIntro.intro": "Das sind deine eigenen Benachrichtigungen.",
   "admin.shell.notificationsIntro.stopForEveryone": "Um eine E-Mail für alle abzuschalten, geh zu <link>Einstellungen › E-Mail</link>.",
   "admin.shell.settingsCard.allEmails": "Alle E-Mails ›",

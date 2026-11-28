@@ -3781,6 +3781,8 @@
   "admin.inbox.labels.ticketStage.inProgress": "В процессе",
   "admin.inbox.labels.ticketStage.awaitingRequester": "Ожидает вашего ответа",
   "admin.inbox.labels.ticketStage.resolved": "Решено",
+  "admin.inbox.conversationAttributesEditor.setBy": "Задано: {src, select, teammate {коллега} workflow {сценарий} ai {ИИ} customer {клиент} other {{src}}}",
+  "admin.inbox.inbox.missingRequired": "{count, plural, one {В # разговоре} few {В # разговорах} many {В # разговорах} other {В # разговора}} не заполнены обязательные атрибуты.",
   "admin.shell.notificationsIntro.intro": "Это ваши личные уведомления.",
   "admin.shell.notificationsIntro.stopForEveryone": "Чтобы отключить письмо для всех, откройте <link>Настройки › Эл. почта</link>.",
   "admin.shell.settingsCard.allEmails": "Все письма ›",

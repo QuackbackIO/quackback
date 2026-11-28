@@ -3781,6 +3781,8 @@
   "admin.inbox.labels.ticketStage.inProgress": "กำลังดำเนินการ",
   "admin.inbox.labels.ticketStage.awaitingRequester": "รอการตอบกลับจากคุณ",
   "admin.inbox.labels.ticketStage.resolved": "แก้ไขแล้ว",
+  "admin.inbox.conversationAttributesEditor.setBy": "ตั้งค่าโดย {src, select, teammate {เพื่อนร่วมทีม} workflow {เวิร์กโฟลว์} ai {AI} customer {ลูกค้า} other {{src}}}",
+  "admin.inbox.inbox.missingRequired": "การสนทนา {count} รายการขาดแอตทริบิวต์ที่จำเป็น",
   "admin.shell.notificationsIntro.intro": "นี่คือการแจ้งเตือนของคุณเอง",
   "admin.shell.notificationsIntro.stopForEveryone": "หากต้องการหยุดอีเมลสำหรับทุกคน ไปที่ <link>การตั้งค่า › อีเมล</link>",
   "admin.shell.settingsCard.allEmails": "อีเมลทั้งหมด ›",

@@ -3781,6 +3781,8 @@
   "admin.inbox.labels.ticketStage.inProgress": "In progress",
   "admin.inbox.labels.ticketStage.awaitingRequester": "Awaiting your reply",
   "admin.inbox.labels.ticketStage.resolved": "Resolved",
+  "admin.inbox.conversationAttributesEditor.setBy": "Set by {src, select, teammate {teammate} workflow {workflow} ai {ai} customer {customer} other {{src}}}",
+  "admin.inbox.inbox.missingRequired": "{count, plural, one {# conversation is} other {# conversations are}} missing required attributes.",
   "admin.shell.notificationsIntro.intro": "These are your own notifications.",
   "admin.shell.notificationsIntro.stopForEveryone": "To stop an email for everyone, go to <link>Settings › Email</link>.",
   "admin.shell.settingsCard.allEmails": "All emails ›",
