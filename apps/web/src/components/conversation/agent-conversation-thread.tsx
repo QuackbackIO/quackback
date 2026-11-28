@@ -850,7 +850,7 @@ export function AgentConversationThread({
     } finally {
       setTicketLoadingOlder(false)
     }
-  }, [ticketId, ticketLoadingOlder, messages, queryClient, ticketThreadKey])
+  }, [ticketId, ticketLoadingOlder, messages, queryClient, ticketThreadKey, intl])
   const loadingOlder = isTicket ? ticketLoadingOlder : convLoadingOlder
   const loadOlder = isTicket ? loadOlderTicket : loadOlderConversation
 
@@ -1365,7 +1365,7 @@ export function AgentConversationThread({
         throw new Error('Failed to edit message')
       }
     },
-    [onChanged, patchActiveMessage]
+    [onChanged, patchActiveMessage, intl]
   )
 
   // Toggle the caller's emoji reaction on a message (optimistic; the SSE
@@ -1646,7 +1646,7 @@ export function AgentConversationThread({
     } finally {
       setExporting(false)
     }
-  }, [exporting, isTicket, ticketId, conversationId])
+  }, [exporting, isTicket, ticketId, conversationId, intl])
 
   // Copy link (overflow menu, both kinds): /admin/inbox?i=<id>.
   const copyLink = useCallback(() => {
@@ -1667,7 +1667,7 @@ export function AgentConversationThread({
           })
         )
     )
-  }, [item.id])
+  }, [item.id, intl])
 
   // Close (conversations) / Resolve (tickets) — the primary button. A
   // conversation close keeps the required-attributes guard (a local
@@ -1767,6 +1767,7 @@ export function AgentConversationThread({
     closeConversationMutation,
     queryClient,
     conversationId,
+    intl,
   ])
   // The close confirm's two non-cancel actions. "Resolve ticket and close"
   // stamps the workspace's resolved closed-category status on the linked
@@ -1806,7 +1807,13 @@ export function AgentConversationThread({
     }
     setCloseConfirmTicket(null)
     closeConversationMutation.mutate('closed')
-  }, [closeConfirmTicket, ticketStatusList, linkedTicketStatusMutation, closeConversationMutation])
+  }, [
+    closeConfirmTicket,
+    ticketStatusList,
+    linkedTicketStatusMutation,
+    closeConversationMutation,
+    intl,
+  ])
 
   // Seed an insert into a mode's draft, then remount that editor so the new
   // value is loaded and the cursor lands at its end. The unified RichTextEditor

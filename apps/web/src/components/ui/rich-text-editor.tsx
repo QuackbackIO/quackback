@@ -2808,7 +2808,7 @@ function MenuBar({
       }
     }
     input.click()
-  }, [editor, onImageUpload])
+  }, [editor, onImageUpload, intl])
 
   const insertVideo = useCallback(() => {
     if (!onVideoUpload) return
@@ -2840,7 +2840,7 @@ function MenuBar({
       }
     }
     input.click()
-  }, [editor, onVideoUpload])
+  }, [editor, onVideoUpload, intl])
 
   return (
     <div

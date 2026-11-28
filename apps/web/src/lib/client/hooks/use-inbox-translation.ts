@@ -221,6 +221,7 @@ export function useInboxTranslation({
       translationsQuery.data,
       detectedForDisplay,
       toggleOriginal,
+      intl,
     ]
   )
 
