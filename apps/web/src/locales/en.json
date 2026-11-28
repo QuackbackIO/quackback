@@ -2974,6 +2974,7 @@
   "admin.shell.listHeader.search": "Search…",
   "admin.shell.sortMenu.label": "Sort: {label}",
   "ui.editor.youtubePrompt": "Paste YouTube video URL:",
+  "admin.shell.rail.waitingForReview": "{count} waiting for review",
   "admin.shell.notificationsIntro.intro": "These are your own notifications.",
   "admin.shell.notificationsIntro.stopForEveryone": "To stop an email for everyone, go to <link>Settings › Email</link>.",
   "admin.shell.settingsCard.allEmails": "All emails ›",

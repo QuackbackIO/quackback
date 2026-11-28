@@ -2974,6 +2974,7 @@
   "admin.shell.listHeader.search": "搜索…",
   "admin.shell.sortMenu.label": "排序：{label}",
   "ui.editor.youtubePrompt": "粘贴 YouTube 视频网址：",
+  "admin.shell.rail.waitingForReview": "{count} 条待审核",
   "admin.shell.notificationsIntro.intro": "这些是你自己的通知。",
   "admin.shell.notificationsIntro.stopForEveryone": "要为所有人停发某封邮件，请前往<link>设置 › 邮箱</link>。",
   "admin.shell.settingsCard.allEmails": "全部邮件 ›",

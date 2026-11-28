@@ -2974,6 +2974,7 @@
   "admin.shell.listHeader.search": "بحث…",
   "admin.shell.sortMenu.label": "ترتيب: {label}",
   "ui.editor.youtubePrompt": "الصق رابط فيديو YouTube:",
+  "admin.shell.rail.waitingForReview": "{count} في انتظار المراجعة",
   "admin.shell.notificationsIntro.intro": "هذه إشعاراتك الخاصة.",
   "admin.shell.notificationsIntro.stopForEveryone": "لإيقاف رسالة بريد للجميع، انتقل إلى <link>الإعدادات › البريد الإلكتروني</link>.",
   "admin.shell.settingsCard.allEmails": "كل رسائل البريد ›",

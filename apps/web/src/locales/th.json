@@ -2974,6 +2974,7 @@
   "admin.shell.listHeader.search": "ค้นหา…",
   "admin.shell.sortMenu.label": "เรียง: {label}",
   "ui.editor.youtubePrompt": "วาง URL วิดีโอ YouTube:",
+  "admin.shell.rail.waitingForReview": "รอการตรวจสอบ {count} รายการ",
   "admin.shell.notificationsIntro.intro": "นี่คือการแจ้งเตือนของคุณเอง",
   "admin.shell.notificationsIntro.stopForEveryone": "หากต้องการหยุดอีเมลสำหรับทุกคน ไปที่ <link>การตั้งค่า › อีเมล</link>",
   "admin.shell.settingsCard.allEmails": "อีเมลทั้งหมด ›",

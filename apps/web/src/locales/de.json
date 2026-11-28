@@ -2974,6 +2974,7 @@
   "admin.shell.listHeader.search": "Suchen …",
   "admin.shell.sortMenu.label": "Sortieren: {label}",
   "ui.editor.youtubePrompt": "YouTube-Video-URL einfügen:",
+  "admin.shell.rail.waitingForReview": "{count} warten auf Prüfung",
   "admin.shell.notificationsIntro.intro": "Das sind deine eigenen Benachrichtigungen.",
   "admin.shell.notificationsIntro.stopForEveryone": "Um eine E-Mail für alle abzuschalten, geh zu <link>Einstellungen › E-Mail</link>.",
   "admin.shell.settingsCard.allEmails": "Alle E-Mails ›",

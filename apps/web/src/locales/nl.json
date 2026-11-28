@@ -2974,6 +2974,7 @@
   "admin.shell.listHeader.search": "Zoeken…",
   "admin.shell.sortMenu.label": "Sorteren: {label}",
   "ui.editor.youtubePrompt": "Plak de URL van de YouTube-video:",
+  "admin.shell.rail.waitingForReview": "{count} wachten op beoordeling",
   "admin.shell.notificationsIntro.intro": "Dit zijn je eigen meldingen.",
   "admin.shell.notificationsIntro.stopForEveryone": "Om een e-mail voor iedereen uit te zetten, ga je naar <link>Instellingen › E-mail</link>.",
   "admin.shell.settingsCard.allEmails": "Alle e-mails ›",

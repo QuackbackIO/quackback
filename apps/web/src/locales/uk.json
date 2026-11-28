@@ -2974,6 +2974,7 @@
   "admin.shell.listHeader.search": "Пошук…",
   "admin.shell.sortMenu.label": "Сортування: {label}",
   "ui.editor.youtubePrompt": "Вставте посилання на відео YouTube:",
+  "admin.shell.rail.waitingForReview": "На перевірці: {count}",
   "admin.shell.notificationsIntro.intro": "Це ваші власні сповіщення.",
   "admin.shell.notificationsIntro.stopForEveryone": "Щоб вимкнути лист для всіх, відкрийте <link>Налаштування › Електронна пошта</link>.",
   "admin.shell.settingsCard.allEmails": "Усі листи ›",
