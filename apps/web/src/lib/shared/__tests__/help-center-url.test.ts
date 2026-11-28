@@ -167,6 +167,28 @@ describe('resolveHcLandingLocale', () => {
       resolveHcLandingLocale({ ...base, cookieLocale: null, acceptLanguage: 'en-US' })
     ).toBeNull()
   })
+
+  it('with the main language for everyone, the browser language sends nobody elsewhere', () => {
+    expect(
+      resolveHcLandingLocale({
+        ...base,
+        cookieLocale: null,
+        acceptLanguage: 'de-DE,de;q=0.9',
+        mainForEveryone: true,
+      })
+    ).toBeNull()
+  })
+
+  it('with the main language for everyone, a language chosen in the switcher still opens', () => {
+    expect(
+      resolveHcLandingLocale({
+        ...base,
+        cookieLocale: 'fr',
+        acceptLanguage: 'de-DE',
+        mainForEveryone: true,
+      })
+    ).toBe('fr')
+  })
 })
 
 describe('hcPathLocale', () => {
