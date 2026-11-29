@@ -194,9 +194,14 @@ export interface CommentCreatedPayload {
   post: EventPostRef
   /**
    * False: no follower is told about this comment. A comment posted with a
-   * status change rides on the status email instead. Absent means true.
+   * status change with notify off is one. Absent means true.
    */
   notifySubscribers?: boolean
+  /**
+   * The comment was posted with a status change whose email and bell carry
+   * it: only followers that status event does not reach are told of it here.
+   */
+  postedWithStatusChange?: boolean
 }
 
 /**

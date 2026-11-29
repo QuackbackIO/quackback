@@ -20,6 +20,7 @@ import {
   and,
   inArray,
   isNull,
+  isNotNull,
   principal,
   user,
   posts,
@@ -294,19 +295,73 @@ export async function getSubscriberTargets(
   const audience = await subscribersToTell(event, postId, notifEventType)
   if (audience.length === 0) return []
 
+  // A comment posted with a status change: the status email and bell carry it,
+  // so it is told here only to the followers they do not reach (someone who
+  // turned status emails off but wants comments still hears it, once).
+  let emailAudience = audience
+  let bellAudience = audience
+  if (event.type === 'comment.created' && event.data.postedWithStatusChange) {
+    const reached = await statusChangeReach(event.actor, postId)
+    emailAudience = audience.filter((s) => !reached.email.has(s.principalId))
+    bellAudience = audience.filter((s) => !reached.inApp.has(s.principalId))
+  }
+
   const targets: HookTarget[] = []
 
   // Email targets: further filter by global email preferences
-  const emailTargets = await buildEmailTargets(event, audience, postId, context)
+  const emailTargets = await buildEmailTargets(event, emailAudience, postId, context)
   targets.push(...emailTargets)
 
   // Notification targets: all non-actor subscribers get in-app notifications
-  const notificationTarget = await buildNotificationTarget(event, audience, context)
+  const notificationTarget =
+    bellAudience.length > 0 ? await buildNotificationTarget(event, bellAudience, context) : null
   if (notificationTarget) {
     targets.push(notificationTarget)
   }
 
   return targets
+}
+
+/**
+ * A post.status_changed event by `actor` on the post, shaped as the relay
+ * rebuilds one (the actor known by principal only), for the questions below.
+ */
+function statusChangeEventFor(postId: PostId, actor: EventActor): EventData {
+  return {
+    id: 'status-change-reach',
+    type: 'post.status_changed',
+    timestamp: new Date().toISOString(),
+    actor,
+    data: { post: { id: postId }, previousStatus: '', newStatus: '' },
+  } as unknown as EventData
+}
+
+/**
+ * Who a status change by `actor` on the post reaches: by email (the status
+ * email's recipients) and in the app (its bell's audience, less anyone whose
+ * in-app preference turns status notices off, as the bell hook drops them).
+ */
+async function statusChangeReach(
+  actor: EventActor,
+  postId: PostId
+): Promise<{ email: Set<string>; inApp: Set<string> }> {
+  const event = statusChangeEventFor(postId, actor)
+  const audience = await subscribersToTell(event, postId, 'status_change')
+  const [recipients, prefsMap] = await Promise.all([
+    emailRecipientsOf(event.type, audience),
+    batchGetNotificationPreferences(audience.map((s) => s.principalId)),
+  ])
+  return {
+    email: new Set(recipients.map((r) => r.subscriber.principalId)),
+    inApp: new Set(
+      audience
+        .filter((s) => {
+          const prefs = prefsMap.get(s.principalId)
+          return !prefs || shouldNotify(prefs, 'post_status_changed', 'inApp')
+        })
+        .map((s) => s.principalId)
+    ),
+  }
 }
 
 /**
@@ -358,7 +413,11 @@ async function subscribersToTell(
 
 /**
  * The subscribers an email goes to, with the address it goes to: those whose
- * preferences allow this kind of email and who have an address to reach.
+ * preferences allow this kind of email, who have an address to reach, and who
+ * are not blocked (the email hook sends no automated email to a blocked
+ * person, so they are dropped here too and a count of these is the number of
+ * emails sent). The plan's email budget is not checked: it applies to
+ * broadcasts, not to feedback emails.
  */
 async function emailRecipientsOf(
   eventType: string,
@@ -366,8 +425,16 @@ async function emailRecipientsOf(
 ): Promise<Array<{ subscriber: Subscriber; to: ContactEmail }>> {
   const notificationType = EVENT_TO_NOTIFICATION_TYPE[eventType]
   if (!notificationType || subscribers.length === 0) return []
+  const ids = subscribers.map((s) => s.principalId as PrincipalId)
   // Batch get notification preferences (single query instead of N queries)
-  const prefsMap = await batchGetNotificationPreferences(subscribers.map((s) => s.principalId))
+  const [prefsMap, blockedRows] = await Promise.all([
+    batchGetNotificationPreferences(ids),
+    db
+      .select({ id: principal.id })
+      .from(principal)
+      .where(and(inArray(principal.id, ids), isNotNull(principal.blockedAt))),
+  ])
+  const blocked = new Set<string>(blockedRows.map((r) => r.id))
 
   // `Subscriber.email` is the IDENTITY field `isActorSubscriber` compares
   // against the actor, so it is read, never overwritten. The delivery address is
@@ -376,6 +443,7 @@ async function emailRecipientsOf(
   // from the subscriber query, so this costs no extra round trip.
   return subscribers.flatMap((subscriber) => {
     // Filter by per-type x per-channel notification preferences
+    if (blocked.has(subscriber.principalId)) return []
     const prefs = prefsMap.get(subscriber.principalId)
     if (!prefs || !shouldNotify(prefs, notificationType, 'email')) return []
     const to = contactRecipientFrom({
@@ -396,14 +464,7 @@ export async function followerCountForStatusEmail(
   postId: PostId,
   actorPrincipalId: PrincipalId
 ): Promise<number> {
-  // Shaped like the event the relay rebuilds: the actor is known by principal only.
-  const event = {
-    id: 'status-email-follower-count',
-    type: 'post.status_changed',
-    timestamp: new Date().toISOString(),
-    actor: { type: 'user', principalId: actorPrincipalId },
-    data: { post: { id: postId }, previousStatus: '', newStatus: '' },
-  } as unknown as EventData
+  const event = statusChangeEventFor(postId, { type: 'user', principalId: actorPrincipalId })
   const audience = await subscribersToTell(event, postId, 'status_change')
   return (await emailRecipientsOf(event.type, audience)).length
 }

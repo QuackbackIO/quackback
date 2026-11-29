@@ -27,6 +27,9 @@ import { commentPlainText } from '@/lib/server/markdown-tiptap'
 import { truncate } from '@/lib/shared/utils/string'
 import type { EventStatusChangeComment } from '@/lib/server/events/types'
 
+/** A status comment as its followers read it, before it has an id. */
+export type StatusChangeCommentText = Omit<EventStatusChangeComment, 'id'>
+
 const log = logger.child({ component: 'comment-announce' })
 
 /** Author of a published comment, as the `comment.created` event sees it. */
@@ -63,8 +66,12 @@ export async function dispatchCommentCreatedEvent(
    * an integration's text tells the people it mentions.
    */
   writerPrincipalId?: PrincipalId | null,
-  /** False: no follower is told of this comment (it rides on a status email). */
-  opts: { notifySubscribers?: boolean } = {}
+  /**
+   * notifySubscribers false: no follower is told of this comment.
+   * postedWithStatusChange: the status email and bell carry it, so only the
+   * followers they miss are told of it here.
+   */
+  opts: { notifySubscribers?: boolean; postedWithStatusChange?: boolean } = {}
 ): Promise<void> {
   const actor = buildEventActor(author)
   await dispatchCommentCreated(
@@ -148,18 +155,18 @@ const STATUS_COMMENT_EXCERPT_LENGTH = 1000
  * The comment posted with a status change, as its followers read it in the
  * status email and bell: the name the post page shows for its author (an API
  * key's comment shows the support team, never the key's name) and its text,
- * plain. Built here because the relay knows the actor by principal id only.
+ * plain. Built here because the relay knows the actor by principal id only,
+ * and built before the comment is written, so a failure here writes nothing.
  */
-export async function statusChangeComment(
+export async function statusChangeCommentText(
   author: PublishedCommentAuthor,
-  comment: { id: PostCommentId; content: string; contentJson?: unknown }
-): Promise<EventStatusChangeComment> {
+  comment: { content: string; contentJson?: unknown }
+): Promise<StatusChangeCommentText> {
   const keyAuthor = (await loadApiKeyFeedbackAuthors([author.principalId])).get(author.principalId)
   const authorName = keyAuthor
     ? keyAuthor.displayName || 'Someone'
     : author.displayName || author.name || author.email?.split('@')[0] || 'Someone'
   return {
-    id: comment.id,
     authorName,
     excerpt: truncate(
       commentPlainText({

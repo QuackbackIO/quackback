@@ -26,7 +26,7 @@ import {
   dispatchPostStatusChanged,
   buildEventActor,
 } from '@/lib/server/events/dispatch'
-import { dispatchCommentCreatedEvent, statusChangeComment } from './comment.announce'
+import { dispatchCommentCreatedEvent, statusChangeCommentText } from './comment.announce'
 import { prepareCommentContent } from './comment-content'
 import { contentHoldReason } from '@/lib/server/content/content-holds'
 import type { CreateCommentInput, CreateCommentResult, UpdateCommentInput } from './comment.types'
@@ -197,6 +197,7 @@ export async function createComment(
   let comment: PostComment
   let previousStatusName: string | null = null
   let newStatusName: string | null = null
+  let statusCommentText: Awaited<ReturnType<typeof statusChangeCommentText>> | null = null
 
   if (shouldChangeStatus) {
     // Fetch new status and current post status in parallel
@@ -215,6 +216,14 @@ export async function createComment(
 
     previousStatusName = prevStatus?.name ?? 'Open'
     newStatusName = newStatus.name
+    // What the status email and bell show of this comment, read before the
+    // comment is written: a failed read refuses the call and writes nothing.
+    if (options?.statusChange) {
+      statusCommentText = await statusChangeCommentText(author, {
+        content: storedContent,
+        contentJson,
+      })
+    }
 
     // Atomic transaction: insert comment + update post status + conditionally increment comment count
     const result = await db.transaction(async (tx) => {
@@ -366,10 +375,16 @@ export async function createComment(
       { id: comment.id, content: comment.content, isPrivate, contentJson },
       { id: post.id, title: post.title, boardId: board.id, boardSlug: board.slug },
       actor.principalId ?? author.principalId,
-      // With a status change, the status email carries this comment.
-      statusChange
-        ? { notifySubscribers: changedStatus ? false : statusChange.notifySubscribers }
-        : {}
+      // With a status change, the status email and bell carry this comment
+      // to everyone they reach; only the followers they miss hear of it here.
+      // With notify off, nobody does.
+      !statusChange
+        ? {}
+        : !statusChange.notifySubscribers
+          ? { notifySubscribers: false }
+          : changedStatus
+            ? { postedWithStatusChange: true }
+            : {}
     )
 
     // Dispatch status change event if status was changed
@@ -387,11 +402,7 @@ export async function createComment(
         statusChange
           ? {
               notifySubscribers: statusChange.notifySubscribers,
-              comment: await statusChangeComment(author, {
-                id: comment.id,
-                content: comment.content,
-                contentJson,
-              }),
+              ...(statusCommentText ? { comment: { id: comment.id, ...statusCommentText } } : {}),
             }
           : {}
       )

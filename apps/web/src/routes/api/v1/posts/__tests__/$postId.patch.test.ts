@@ -12,8 +12,10 @@ vi.mock('@/lib/server/domains/api/auth', async (original) => ({
   ...(await original<typeof import('@/lib/server/domains/api/auth')>()),
   withApiKeyAuth: (...args: unknown[]) => mockWithApiKeyAuth(...args),
 }))
+const mockAssertValid = vi.fn()
 vi.mock('@/lib/server/domains/posts/post.service', () => ({
   updatePost: (...args: unknown[]) => mockUpdatePost(...args),
+  assertPostUpdateValid: (...args: unknown[]) => mockAssertValid(...args),
 }))
 const mockChangeStatus = vi.fn()
 vi.mock('@/lib/server/domains/posts/post.status', () => ({
@@ -90,6 +92,8 @@ describe('PATCH /api/v1/posts/:postId', () => {
     mockUpdatePost.mockReset()
     mockUpdatePost.mockResolvedValue(post)
     mockChangeStatus.mockReset()
+    mockAssertValid.mockReset()
+    mockAssertValid.mockResolvedValue(undefined)
     mockChangeStatus.mockResolvedValue({ ...post, statusId: STATUS_ID })
   })
 
@@ -196,6 +200,34 @@ describe('PATCH /api/v1/posts/:postId', () => {
       expect.objectContaining({ title: 'Renamed', statusId: undefined }),
       expect.anything(),
       expect.anything()
+    )
+  })
+
+  it('refuses a status change with a comment when another field is invalid, before writing or sending anything', async () => {
+    const { ValidationError } = await import('@/lib/shared/errors')
+    mockAssertValid.mockRejectedValue(
+      new ValidationError('INVALID_OWNER', 'A post owner must be a teammate')
+    )
+    mockWithApiKeyAuth.mockResolvedValue(keyAuth(['write:feedback']))
+    const res = await patch({
+      statusId: STATUS_ID,
+      comment: 'Shipping soon',
+      ownerPrincipalId: 'principal_01kqhxq697fvgat0h1abc12345',
+    })
+    expect(res.status).toBe(400)
+    expect(mockChangeStatus).not.toHaveBeenCalled()
+    expect(mockUpdatePost).not.toHaveBeenCalled()
+  })
+
+  it('checks the other fields before the status change with a comment', async () => {
+    mockWithApiKeyAuth.mockResolvedValue(keyAuth(['write:feedback']))
+    await patch({ statusId: STATUS_ID, comment: 'Shipping soon', title: 'Renamed' })
+    expect(mockAssertValid).toHaveBeenCalledWith(
+      POST_ID,
+      expect.objectContaining({ title: 'Renamed', statusId: STATUS_ID })
+    )
+    expect(mockAssertValid.mock.invocationCallOrder[0]).toBeLessThan(
+      mockChangeStatus.mock.invocationCallOrder[0]!
     )
   })
 })

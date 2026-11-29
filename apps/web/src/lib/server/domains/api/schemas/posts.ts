@@ -170,7 +170,7 @@ const UpdatePostSchema = z
     notifySubscribers: z.boolean().optional().meta({
       default: true,
       description:
-        'With statusId: false changes the status (and posts the comment) without emailing or notifying any follower',
+        'With statusId: false changes the status (and posts the comment) without emailing or notifying any follower. People @-mentioned in the comment are still notified, and webhooks and integrations still receive the change',
     }),
   })
   .meta({ description: 'Update post request body' })

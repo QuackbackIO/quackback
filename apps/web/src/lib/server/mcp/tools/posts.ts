@@ -8,7 +8,11 @@ import { isTeamMember } from '@/lib/shared/roles'
 import { ValidationError } from '@/lib/shared/errors'
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/server'
-import { createPost, updatePost } from '@/lib/server/domains/posts/post.service'
+import {
+  assertPostUpdateValid,
+  createPost,
+  updatePost,
+} from '@/lib/server/domains/posts/post.service'
 import { changeStatus } from '@/lib/server/domains/posts/post.status'
 import { assertNotBlocked } from '@/lib/server/domains/principals/blocking'
 import { segmentIdsForPrincipal } from '@/lib/server/domains/segments/segment-membership.service'
@@ -63,7 +67,7 @@ const triagePostSchema = {
     .boolean()
     .optional()
     .describe(
-      'With statusId: false changes the status (and posts the comment) without emailing or notifying followers. Default true'
+      'With statusId: false changes the status (and posts the comment) without emailing or notifying followers. People @-mentioned in the comment are still notified, and webhooks and integrations still receive the change. Default true'
     ),
 }
 
@@ -214,8 +218,15 @@ Examples:
         email: auth.email,
         displayName: auth.name,
       }
+      const update = {
+        statusId: args.statusId as PostStatusId | undefined,
+        tagIds: args.tagIds as PostTagId[] | undefined,
+        ownerPrincipalId: resolveOwnerPrincipalId(args.ownerPrincipalId, auth.principalId),
+      }
       // A status change with a comment posts the comment as the caller and
       // moves the status with it (one email to followers, carrying both).
+      // Every field is checked first, so a refused call writes and sends nothing.
+      if (args.statusId && args.comment) await assertPostUpdateValid(args.postId as PostId, update)
       const statusChange =
         args.statusId && args.comment
           ? await changeStatus(args.postId as PostId, args.statusId as PostStatusId, actor, {
@@ -239,11 +250,7 @@ Examples:
           ? statusChange
           : await updatePost(
               args.postId as PostId,
-              {
-                statusId: statusChange ? undefined : (args.statusId as PostStatusId | undefined),
-                tagIds: args.tagIds as PostTagId[] | undefined,
-                ownerPrincipalId: resolveOwnerPrincipalId(args.ownerPrincipalId, auth.principalId),
-              },
+              { ...update, statusId: statusChange ? undefined : update.statusId },
               actor,
               { notifySubscribers: args.notifySubscribers }
             )

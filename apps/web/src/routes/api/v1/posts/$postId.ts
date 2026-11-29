@@ -195,13 +195,23 @@ export const Route = createFileRoute('/api/v1/posts/$postId')({
               ? parseTypeIdArray<PostTagId>(parsed.data.tagIds, 'post_tag', 'tag IDs')
               : undefined
 
-          const { updatePost } = await import('@/lib/server/domains/posts/post.service')
+          const { updatePost, assertPostUpdateValid } =
+            await import('@/lib/server/domains/posts/post.service')
           const actor = { principalId: auth.principalId, displayName: auth.apiKey.name }
+          const update = {
+            title: parsed.data.title,
+            content: parsed.data.content,
+            statusId,
+            tagIds,
+            ownerPrincipalId: parsed.data.ownerPrincipalId as PrincipalId | null | undefined,
+          }
 
           // A status change with a comment posts the comment as the caller and
           // moves the status with it (one email to followers, carrying both);
-          // the other fields then update as usual.
+          // the other fields then update as usual. Every field is checked
+          // first, so a refused request writes and sends nothing.
           const comment = parsed.data.comment
+          if (statusId && comment) await assertPostUpdateValid(postId, update)
           const statusChange =
             statusId && comment
               ? await (
@@ -221,14 +231,7 @@ export const Route = createFileRoute('/api/v1/posts/$postId')({
               ? statusChange
               : await updatePost(
                   postId,
-                  {
-                    title: parsed.data.title,
-                    content: parsed.data.content,
-                    statusId: statusChange ? undefined : statusId,
-                    tagIds,
-                    ownerPrincipalId: parsed.data.ownerPrincipalId as
-                      PrincipalId | null | undefined,
-                  },
+                  { ...update, statusId: statusChange ? undefined : statusId },
                   actor,
                   { notifySubscribers: parsed.data.notifySubscribers }
                 )

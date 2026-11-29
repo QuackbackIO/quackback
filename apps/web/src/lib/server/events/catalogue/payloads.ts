@@ -130,6 +130,7 @@ export const P = {
     comment: commentData,
     post: postRef,
     notifySubscribers: z.boolean().optional(),
+    postedWithStatusChange: z.boolean().optional(),
   }),
   'comment.updated': z.looseObject({ comment: commentData, post: postRef }),
   'comment.deleted': z.looseObject({

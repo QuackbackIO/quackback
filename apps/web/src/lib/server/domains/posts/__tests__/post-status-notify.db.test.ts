@@ -51,6 +51,22 @@ vi.mock('@/lib/server/events/hook-context', async (importOriginal) => ({
   buildHookContext: async () => CONTEXT,
 }))
 
+// The author-name lookup for a status comment, broken on demand.
+const authorLookup = vi.hoisted(() => ({ fail: false }))
+vi.mock('@/lib/server/domains/principals/principal-display', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/server/domains/principals/principal-display')>()
+  return {
+    ...actual,
+    loadApiKeyFeedbackAuthors: async (
+      ...args: Parameters<typeof actual.loadApiKeyFeedbackAuthors>
+    ) => {
+      if (authorLookup.fail) throw new Error('lookup failed')
+      return actual.loadApiKeyFeedbackAuthors(...args)
+    },
+  }
+})
+
 // Where a dispatched event would enter the outbox: kept here instead.
 const dispatched = vi.hoisted(() => [] as Array<Record<string, unknown>>)
 vi.mock('@/lib/server/events/process', () => ({
@@ -215,6 +231,7 @@ describe.skipIf(!fixture.available)('change status: comment and notify', () => {
   beforeEach(fixture.begin)
   beforeEach(() => {
     dispatched.length = 0
+    authorLookup.fail = false
     sent.status.length = 0
     sent.comment.length = 0
   })
@@ -337,13 +354,68 @@ describe.skipIf(!fixture.available)('change status: comment and notify', () => {
       { postId, principalId: muted.id, reason: 'vote' },
     ])
     await testDb.insert(notificationPreferences).values({ principalId: muted.id, emailMuted: true })
+    // A blocked customer follows too: automated email never reaches them.
+    const blocked = await seedPerson('user', 'Bo')
+    await testDb
+      .insert(postSubscriptions)
+      .values({ postId, principalId: blocked.id, reason: 'vote' })
+    await testDb
+      .update(principal)
+      .set({ blockedAt: new Date() })
+      .where(eq(principal.id, blocked.id))
 
     const count = await followerCountForStatusEmail(postId, tess.id)
 
     await changeStatus(postId, planned, { principalId: tess.id })
-    const { emailTargets } = await deliverAll()
-    expect(emailTargets).toBe(2)
-    expect(count).toBe(emailTargets)
+    await deliverAll()
     expect(sent.status).toHaveLength(2)
+    expect(count).toBe(sent.status.length)
+  })
+
+  it('a follower who wants comments but not status emails still hears the comment, once', async () => {
+    const { ann, vic, postId, planned, commentBy } = await seed()
+    // Cal turned status emails and notices off, but keeps comments on.
+    const cal = await seedPerson('user', 'Cal')
+    await testDb.insert(postSubscriptions).values({ postId, principalId: cal.id, reason: 'vote' })
+    await testDb.insert(notificationPreferences).values({
+      principalId: cal.id,
+      matrix: { post_status_changed: { email: false, inApp: false } },
+    })
+
+    await changeStatus(
+      postId,
+      planned,
+      { principalId: commentBy('').author.principalId },
+      { comment: commentBy('Planned for spring') }
+    )
+    const { notices } = await deliverAll()
+
+    // Ann and Vic hear it once, from the status email and bell.
+    expect(sent.status.map((s) => s.to).sort()).toEqual([ann.email, vic.email].sort())
+    // Cal hears it once, as the comment.
+    expect(sent.comment.map((s) => s.to)).toEqual([cal.email])
+    const commentNotice = notices.find((n) => n.type === 'comment.created')
+    expect(commentNotice?.principalIds).toEqual([cal.id])
+  })
+
+  it('a failing author lookup refuses the change before anything is written', async () => {
+    const { postId, open, planned, commentBy } = await seed()
+    authorLookup.fail = true
+
+    await expect(
+      changeStatus(
+        postId,
+        planned,
+        { principalId: commentBy('').author.principalId },
+        { comment: commentBy('Never posted') }
+      )
+    ).rejects.toThrow()
+
+    const [post] = await testDb.select().from(posts).where(eq(posts.id, postId))
+    expect(post!.statusId).toBe(open)
+    expect(await testDb.select().from(postComments).where(eq(postComments.postId, postId))).toEqual(
+      []
+    )
+    expect(dispatched).toEqual([])
   })
 })

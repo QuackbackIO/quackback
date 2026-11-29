@@ -398,35 +398,18 @@ export async function createPost(
 }
 
 /**
- * Update an existing post
- *
- * Validates that:
- * - Post exists and belongs to the organization
- * - Update data is valid
- *
- * Note: Authorization is handled at the action layer before calling this function.
- *
- * @param id - Post ID to update
- * @param input - Update data
- * @returns Result containing the updated post or an error
+ * Refuse a post update that would fail, without writing anything: a missing
+ * or deleted post, an unknown status, a bad title or content, an owner who is
+ * not a teammate, or tags that cannot be assigned. A caller that writes
+ * something else first (a status change with a comment, which emails
+ * followers) runs this before, so a refused request writes and sends nothing.
  */
-export async function updatePost(
-  id: PostId,
-  input: UpdatePostInput,
-  actor: {
-    principalId: PrincipalId
-    userId?: UserId
-    email?: string
-    displayName?: string
-  },
-  /** notifySubscribers false: a status change tells no follower. Default true. */
-  options: { notifySubscribers?: boolean } = {}
-): Promise<Post> {
-  log.info({ post_id: id }, 'update post')
-  if (!actor?.principalId) {
-    throw new ValidationError('VALIDATION_ERROR', 'Actor principal ID is required for post updates')
-  }
+export async function assertPostUpdateValid(id: PostId, input: UpdatePostInput): Promise<void> {
+  await checkPostUpdate(id, input)
+}
 
+/** {@link assertPostUpdateValid}, returning what it read for updatePost. */
+async function checkPostUpdate(id: PostId, input: UpdatePostInput) {
   // Get existing post; a deleted post is not found, so it cannot be edited
   const existingPost = await db.query.posts.findFirst({
     where: and(eq(posts.id, id), isNull(posts.deletedAt)),
@@ -494,6 +477,42 @@ export async function updatePost(
     currentTagIds = currentTags.map((t) => t.tagId)
     await assertAssignableTags(input.tagIds, currentTagIds)
   }
+
+  return { existingPost, board, previousStatus, newStatus, statusChanged, currentTagIds }
+}
+
+/**
+ * Update an existing post
+ *
+ * Validates that:
+ * - Post exists and belongs to the organization
+ * - Update data is valid
+ *
+ * Note: Authorization is handled at the action layer before calling this function.
+ *
+ * @param id - Post ID to update
+ * @param input - Update data
+ * @returns Result containing the updated post or an error
+ */
+export async function updatePost(
+  id: PostId,
+  input: UpdatePostInput,
+  actor: {
+    principalId: PrincipalId
+    userId?: UserId
+    email?: string
+    displayName?: string
+  },
+  /** notifySubscribers false: a status change tells no follower. Default true. */
+  options: { notifySubscribers?: boolean } = {}
+): Promise<Post> {
+  log.info({ post_id: id }, 'update post')
+  if (!actor?.principalId) {
+    throw new ValidationError('VALIDATION_ERROR', 'Actor principal ID is required for post updates')
+  }
+
+  const { existingPost, board, previousStatus, newStatus, statusChanged, currentTagIds } =
+    await checkPostUpdate(id, input)
 
   // Build update data
   const updateData: Partial<Post> = {}

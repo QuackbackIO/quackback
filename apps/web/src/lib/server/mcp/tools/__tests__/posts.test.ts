@@ -4,9 +4,11 @@ import type { CallToolResult } from '@modelcontextprotocol/server'
 
 const mockUpdatePost = vi.fn()
 const mockCreatePost = vi.fn()
+const mockAssertValid = vi.fn(async () => undefined)
 vi.mock('@/lib/server/domains/posts/post.service', () => ({
   createPost: (...args: unknown[]) => mockCreatePost(...args),
   updatePost: (...args: unknown[]) => mockUpdatePost(...args),
+  assertPostUpdateValid: (...args: unknown[]) => mockAssertValid(...(args as [])),
 }))
 const mockChangeStatus = vi.fn()
 vi.mock('@/lib/server/domains/posts/post.status', () => ({
@@ -145,6 +147,22 @@ describe('triage_post MCP tool', () => {
       { notifySubscribers: false }
     )
     expect(mockChangeStatus).not.toHaveBeenCalled()
+  })
+
+  it('refuses a status change with a comment when the owner is invalid, before writing anything', async () => {
+    const { ValidationError } = await import('@/lib/shared/errors')
+    mockAssertValid.mockRejectedValueOnce(
+      new ValidationError('INVALID_OWNER', 'A post owner must be a teammate')
+    )
+    const result = await collect(teamAuth).get('triage_post')!({
+      postId: 'post_1',
+      statusId: 'post_status_2',
+      comment: 'Shipping soon',
+      ownerPrincipalId: 'principal_customer',
+    })
+    expect(result.isError).toBe(true)
+    expect(mockChangeStatus).not.toHaveBeenCalled()
+    expect(mockUpdatePost).not.toHaveBeenCalled()
   })
 
   it('refuses a comment without a status change', async () => {

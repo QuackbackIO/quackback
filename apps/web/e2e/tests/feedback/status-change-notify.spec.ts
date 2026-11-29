@@ -7,7 +7,8 @@
  * Absences are asserted only after every event about the post was handled.
  *
  * Journeys: EML-STATUS-1 EML-STATUS-2 EML-STATUS-3 EML-STATUS-4 EML-STATUS-5
- * EML-STATUS-6 EML-STATUS-7
+ * EML-STATUS-6 EML-STATUS-7 EML-STATUS-9 EML-STATUS-10 (EML-STATUS-8, the
+ * tracker sync, is in platform/inbound-webhooks.spec.ts)
  */
 import type { APIRequestContext } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
@@ -335,6 +336,91 @@ test(
       await fp.close()
       await adminApi.dispose()
       await scopedApi.dispose()
+    }
+  }
+)
+
+test(
+  'EML-STATUS-9 a refused REST update with a comment writes nothing and emails nobody',
+  { tag: '@nightly' },
+  async ({ playwright, baseURL, browser, marker, newTeammate }) => {
+    test.setTimeout(90_000)
+    const actor = await newTeammate({ roleKey: 'admin', name: `Refused ${marker}` })
+    const session = await actor.api(playwright)
+    const fp = await followedPost(session, browser, marker)
+    const { key } = createKey({ creatorEmail: actor.email, kind: 'personal' })
+    const rest = await apiFor(playwright, baseURL, key)
+    try {
+      const comment = `Should never post ${marker}`
+      // The owner must be a teammate: a customer is refused.
+      await expectJson(
+        await rest.patch(`/api/v1/posts/${fp.postId}`, {
+          data: {
+            statusId: await statusIdBySlug('planned'),
+            comment,
+            ownerPrincipalId: fp.voter.principalId,
+          },
+        }),
+        400
+      )
+      await allEventsHandled(fp.postId)
+
+      const post = await postDetail(session, fp.postId)
+      expect(post.statusId).toBe(await statusIdBySlug('open'))
+      expect(post.comments.map((c) => c.content)).not.toContain(comment)
+      for (const { who } of followersOf(fp)) {
+        expect(await logged(who.email, 'StatusChangeEmail')).toEqual([])
+        expect(await logged(who.email, 'NewCommentEmail')).toEqual([])
+        expect(await bellsFor(who.principalId, fp.postId)).toEqual([])
+      }
+    } finally {
+      await fp.close()
+      await session.dispose()
+      await rest.dispose()
+    }
+  }
+)
+
+test(
+  'EML-STATUS-10 a follower with status emails off but comments on hears the comment once, as a comment',
+  { tag: '@nightly' },
+  async ({ playwright, browser, marker, newTeammate }) => {
+    test.setTimeout(90_000)
+    const actor = await newTeammate({ roleKey: 'admin', name: `Mixed ${marker}` })
+    const api = await actor.api(playwright)
+    const fp = await followedPost(api, browser, marker)
+    try {
+      // The voter turned status emails and notices off, and keeps comments.
+      await fn(fp.voter.api, 'updateNotificationPreferencesFn', {
+        matrix: { post_status_changed: { email: false, inApp: false } },
+      })
+      const comment = `Both kinds of follower ${marker}`
+      await fn(api, 'changePostStatusFn', {
+        id: fp.postId,
+        statusId: await statusIdBySlug('planned'),
+        comment,
+      })
+
+      // The author hears it once, from the status email and bell.
+      const [statusMail] = await waitForMails(fp.author.email, AUTHOR_SUBJECT)
+      expect(statusMail.Text).toContain(comment)
+      // The voter hears it once, as the new comment.
+      const commentMails = await waitForMails(fp.voter.email, 'New comment')
+      expect(commentMails).toHaveLength(1)
+      expect(commentMails[0].Text).toContain(comment)
+      await allEventsHandled(fp.postId)
+
+      expect(await logged(fp.author.email, 'NewCommentEmail')).toEqual([])
+      expect(await logged(fp.voter.email, 'StatusChangeEmail')).toEqual([])
+      expect((await bellsFor(fp.author.principalId, fp.postId)).map((b) => b.type)).toEqual([
+        'post_status_changed',
+      ])
+      expect((await bellsFor(fp.voter.principalId, fp.postId)).map((b) => b.type)).toEqual([
+        'comment_created',
+      ])
+    } finally {
+      await fp.close()
+      await api.dispose()
     }
   }
 )

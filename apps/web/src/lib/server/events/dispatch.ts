@@ -195,7 +195,7 @@ export async function dispatchCommentCreated(
   actor: EventActor,
   comment: CommentCreatedInput,
   post: CommentPostInput,
-  opts: { notifySubscribers?: boolean } = {}
+  opts: { notifySubscribers?: boolean; postedWithStatusChange?: boolean } = {}
 ): Promise<void> {
   await dispatchEvent({
     ...eventEnvelope(actor),
@@ -204,6 +204,7 @@ export async function dispatchCommentCreated(
       comment,
       post,
       ...(opts.notifySubscribers === false ? { notifySubscribers: false } : {}),
+      ...(opts.postedWithStatusChange ? { postedWithStatusChange: true } : {}),
     },
   })
 }
