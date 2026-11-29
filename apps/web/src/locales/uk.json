@@ -695,6 +695,7 @@
   "ui.combobox.placeholder": "Виберіть…",
   "ui.combobox.search": "Пошук…",
   "ui.combobox.empty": "Нічого не знайдено.",
+  "ui.command.suggestions": "Підказки",
   "portal.header.nav.support": "Підтримка",
   "portal.header.nav.status": "Статус",
   "portal.header.nav.help": "Центр довідки",

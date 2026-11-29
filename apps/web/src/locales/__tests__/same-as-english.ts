@@ -95,6 +95,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'in {place}',
   ],
   fr: [
+    'Suggestions',
     'Segments',
     'Accent',
     'Actions',

@@ -966,6 +966,7 @@
   "ui.combobox.placeholder": "เลือก…",
   "ui.combobox.search": "ค้นหา…",
   "ui.combobox.empty": "ไม่พบผลลัพธ์",
+  "ui.command.suggestions": "คำแนะนำ",
   "ui.imageCropper.title": "ครอบตัดรูปภาพ",
   "ui.imageCropper.processing": "กำลังประมวลผล...",
   "ui.imageCropper.apply": "ใช้",

@@ -127,6 +127,7 @@ export function AddConnectorDialog({
             </Label>
             <Input
               id="connector-url"
+              type="url"
               className="font-mono text-[13px]"
               value={url}
               onChange={(e) => setUrl(e.target.value)}

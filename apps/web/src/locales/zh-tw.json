@@ -695,6 +695,7 @@
   "ui.combobox.placeholder": "選擇…",
   "ui.combobox.search": "搜尋…",
   "ui.combobox.empty": "找不到結果。",
+  "ui.command.suggestions": "建議",
   "portal.header.nav.support": "支援",
   "portal.header.nav.status": "狀態",
   "portal.header.nav.help": "說明中心",

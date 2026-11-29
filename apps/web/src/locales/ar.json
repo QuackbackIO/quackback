@@ -695,6 +695,7 @@
   "ui.combobox.placeholder": "اختر…",
   "ui.combobox.search": "بحث…",
   "ui.combobox.empty": "لم يتم العثور على نتائج.",
+  "ui.command.suggestions": "اقتراحات",
   "portal.header.nav.support": "الدعم",
   "portal.header.nav.status": "الحالة",
   "portal.header.nav.help": "مركز المساعدة",

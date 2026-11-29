@@ -695,6 +695,7 @@
   "ui.combobox.placeholder": "Selecionar…",
   "ui.combobox.search": "Pesquisar…",
   "ui.combobox.empty": "Nenhum resultado encontrado.",
+  "ui.command.suggestions": "Sugestões",
   "portal.header.nav.support": "Suporte",
   "portal.header.nav.status": "Status",
   "portal.header.nav.help": "Central de Ajuda",

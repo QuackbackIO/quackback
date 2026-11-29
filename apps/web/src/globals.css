@@ -600,6 +600,19 @@
   [role="button"]:not(:disabled) {
     cursor: pointer;
   }
+  /* Code reads left to right in every language: in a right-to-left page a
+     block keeps its lines on the left and its punctuation at their ends, and
+     a span inside a sentence keeps its own order. */
+  pre,
+  code,
+  kbd,
+  samp {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+  pre {
+    text-align: left;
+  }
   /* Anchor jumps and scrollIntoView land below the portal's sticky header. */
   html {
     scroll-padding-top: calc(var(--portal-header-height, 0px) + 1rem);

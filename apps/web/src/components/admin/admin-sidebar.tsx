@@ -634,7 +634,7 @@ export function AdminSidebar({
                         />
                       )}
                     </span>
-                    <span className="min-w-0 flex-1 truncate text-start">
+                    <span dir="auto" className="min-w-0 flex-1 truncate text-start">
                       {name ||
                         intl.formatMessage({
                           id: 'admin.shell.accountMenu.account',
@@ -648,8 +648,12 @@ export function AdminSidebar({
                     <div className="flex items-center gap-2">
                       <Avatar className="h-8 w-8 shrink-0" src={avatarUrl} name={name} />
                       <div className="flex min-w-0 flex-col gap-0.5">
-                        <p className="text-sm font-medium truncate">{name}</p>
-                        <p className="text-xs text-muted-foreground truncate">{email}</p>
+                        <p dir="auto" className="text-sm font-medium truncate">
+                          {name}
+                        </p>
+                        <p dir="auto" className="text-xs text-muted-foreground truncate">
+                          {email}
+                        </p>
                       </div>
                     </div>
                   </DropdownMenuLabel>
@@ -892,8 +896,12 @@ export function AdminSidebar({
                 <div className="flex items-center gap-2">
                   <Avatar className="h-8 w-8 shrink-0" src={avatarUrl} name={name} />
                   <div className="flex min-w-0 flex-col gap-0.5">
-                    <p className="text-sm font-medium truncate">{name}</p>
-                    <p className="text-xs text-muted-foreground truncate">{email}</p>
+                    <p dir="auto" className="text-sm font-medium truncate">
+                      {name}
+                    </p>
+                    <p dir="auto" className="text-xs text-muted-foreground truncate">
+                      {email}
+                    </p>
                   </div>
                 </div>
               </DropdownMenuLabel>
