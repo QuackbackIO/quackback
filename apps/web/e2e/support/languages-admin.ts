@@ -210,7 +210,7 @@ function englishOnly(locale: string, keyPrefixes?: string[]) {
  * message ids, unfilled `{placeholders}` and, in a non-Latin script, words in
  * Latin letters (product and brand names, emails, addresses and `allow` aside).
  * Reads visible text and the aria-label, placeholder and title of visible
- * elements.
+ * elements; the Latin check reads the visible text only.
  */
 export async function adminLeftovers(
   page: Page,
@@ -269,7 +269,7 @@ export async function adminLeftovers(
         return parts.join(' < ')
       }
       const latinWord = /[A-Za-z]{3,}/
-      const check = (raw: string, el: Element) => {
+      const check = (raw: string, el: Element, attribute = false) => {
         const text = raw.replace(/\s+/g, ' ').trim()
         if (!text || isAllowed(text)) return
         if (english.has(text) || englishPatterns.some((re) => re.test(text))) {
@@ -282,7 +282,9 @@ export async function adminLeftovers(
         if (/\{\s*[A-Za-z_]\w*\s*(,|\})/.test(text)) {
           out.push({ kind: 'placeholder', text, where: where(el) })
         }
-        if (latin && latinWord.test(text)) {
+        // Labels and titles often name people ("Assigned to <name>"), so the
+        // Latin check reads visible text only; names there are marked.
+        if (latin && !attribute && latinWord.test(text)) {
           const rest = withoutData(text)
             .replace(/\S+@\S+/g, ' ')
             .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, ' ')
@@ -308,7 +310,7 @@ export async function adminLeftovers(
         if (!visible(el) || el.closest('[aria-hidden="true"]')) continue
         for (const name of ['aria-label', 'placeholder', 'title']) {
           const value = el.getAttribute(name)
-          if (value) check(value, el)
+          if (value) check(value, el, true)
         }
       }
       return out
