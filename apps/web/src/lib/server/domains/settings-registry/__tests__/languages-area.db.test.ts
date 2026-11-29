@@ -231,6 +231,33 @@ describe('the languages settings area', () => {
     })
   })
 
+  it('a dry run of a help center field asks for the help center permission, as applying does', async () => {
+    const settingsOnly: SettingsCaller = {
+      actor: {
+        ...actor,
+        permissions: new Set(ALL_PERMISSIONS.filter((p) => p !== PERMISSIONS.HELP_CENTER_MANAGE)),
+      },
+    }
+    for (const patch of [
+      { glossary: ['Acme'] },
+      { autoTranslate: true },
+      { extraLanguages: ['de'] },
+    ]) {
+      await expect(
+        changeSettingsArea(settingsOnly, 'languages', { patch, dryRun: true })
+      ).rejects.toMatchObject({ code: 'SETTINGS_PERMISSION_REQUIRED' })
+    }
+    await expect(
+      changeSettingsArea(settingsOnly, 'languages', {
+        patch: { visitorLanguage: 'main' },
+        dryRun: true,
+      })
+    ).resolves.toMatchObject({ status: 'dry_run' })
+    await expect(
+      changeSettingsArea(caller, 'languages', { patch: { glossary: ['Acme'] }, dryRun: true })
+    ).resolves.toMatchObject({ status: 'dry_run' })
+  })
+
   it('needs the help center permission to undo a help center field, as to change it', async () => {
     const settingsOnly: SettingsCaller = {
       actor: {

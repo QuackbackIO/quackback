@@ -95,6 +95,9 @@ export async function prepareSettingsChanges(
   }
   if (changes.size === 0)
     throw new ValidationError('SETTINGS_ALREADY_MATCH', 'These settings already match.')
+  // A preview asks for what applying asks for.
+  if ([...changes.values()].some((c) => isHelpCenterLanguagesChange(c)))
+    await requireAreaPermission(actor, 'languages', executor, PERMISSIONS.HELP_CENTER_MANAGE)
   return settingsProposalSchema.parse({
     kind: 'settings',
     version: 1,
@@ -210,6 +213,10 @@ async function writeArea(
       break
   }
 }
+/** A languages change to a field the help center page owns. */
+function isHelpCenterLanguagesChange(change: Pick<SettingsChange, 'area' | 'path'>): boolean {
+  return change.area === 'languages' && LANGUAGES_HELP_CENTER_FIELDS.has(change.path[0]!)
+}
 /** The permissions a caller needs to make, or undo, one change. */
 async function requireChangePermissions(
   tx: Transaction,
@@ -224,7 +231,7 @@ async function requireChangePermissions(
       ? PERMISSIONS.SETTINGS_MANAGE
       : AREAS[change.area].permission
   )
-  if (change.area === 'languages' && LANGUAGES_HELP_CENTER_FIELDS.has(change.path[0]!))
+  if (isHelpCenterLanguagesChange(change))
     await requireAreaPermission(actor, change.area, tx, PERMISSIONS.HELP_CENTER_MANAGE)
 }
 export async function applySettingsChangesInTransaction(
