@@ -64,6 +64,25 @@ describe('emailPaletteFromBranding', () => {
     expect(emailPaletteFromBranding({ light: { primary: 'oklch(1e999 0 0)' } })).toBeNull()
   })
 
+  it('draws a see-through colour as it shows over the white card, not at full strength', () => {
+    const palette = (primary: string) => emailPaletteFromBranding({ light: { primary } })
+    // #2563eb at half strength over white is #92b1f5.
+    const half = palette('#92b1f5')
+    expect(half).not.toEqual(palette('#2563eb'))
+    expect(palette('#2563eb80')).toEqual(half)
+    expect(palette('rgba(37, 99, 235, 0.5)')).toEqual(half)
+    expect(palette('rgb(37 99 235 / 50%)')).toEqual(half)
+    expect(palette('#00f8')).toEqual(palette('#7777ff'))
+    // Fully opaque alpha changes nothing.
+    expect(palette('#2563ebff')).toEqual(palette('#2563eb'))
+    expect(palette('rgba(37, 99, 235, 1)')).toEqual(palette('#2563eb'))
+  })
+
+  it('is null for a fully transparent colour', () => {
+    expect(emailPaletteFromBranding({ light: { primary: '#2563eb00' } })).toBeNull()
+    expect(emailPaletteFromBranding({ light: { primary: 'rgba(37, 99, 235, 0)' } })).toBeNull()
+  })
+
   it.each([
     ['yellow', '#ffd43b'],
     ['teal', '#14b8a6'],

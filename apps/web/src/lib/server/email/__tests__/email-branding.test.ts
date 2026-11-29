@@ -1,15 +1,24 @@
 /**
- * Each send reads the workspace brand: the main colour as an email palette,
- * the square logo, the portal wordmark and the workspace name. A failed read
- * never fails the send; the email goes out in the default look.
+ * Each send reads the workspace brand from one cached settings row: the main
+ * colour as an email palette, the square logo, the portal wordmark and the
+ * workspace name. No row in scope (a pooled send outside any workspace) is the
+ * default look, quietly; a failed read never fails the send either.
+ *
+ * Only the settings row source and the logger are stood in for: the real
+ * findSettingsCached and parseJsonOrNull run.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const getBrandingConfig = vi.fn()
-const findSettingsCached = vi.fn()
+const { getWorkspaceSettingsRow, warn, error } = vi.hoisted(() => ({
+  getWorkspaceSettingsRow: vi.fn(),
+  warn: vi.fn(),
+  error: vi.fn(),
+}))
 
-vi.mock('@/lib/server/domains/settings/settings.media', () => ({ getBrandingConfig }))
-vi.mock('@/lib/server/domains/settings/settings.helpers', () => ({ findSettingsCached }))
+vi.mock('@/lib/server/domains/settings/settings.service', () => ({ getWorkspaceSettingsRow }))
+vi.mock('@/lib/server/logger', () => ({
+  logger: { child: () => ({ warn, error, info: vi.fn(), debug: vi.fn() }) },
+}))
 vi.mock('@/lib/server/storage/s3', () => ({
   getEmailSafeUrl: (key: string | null | undefined) =>
     key ? `https://acme.example.com/api/storage/${key}?email=1` : null,
@@ -17,78 +26,83 @@ vi.mock('@/lib/server/storage/s3', () => ({
 
 import { resolveWorkspaceEmailBranding } from '../email-branding'
 
-const ROW = {
+const DEFAULT_LOOK = { wordmarkUrl: null, logoUrl: null, workspaceName: null, palette: null }
+
+const row = (overrides: Record<string, unknown> = {}) => ({
   name: 'Acme Inc',
   logoKey: 'logos/2026/11/a-logo.png',
   headerDisplayMode: 'logo_and_name',
   headerLogoKey: 'header-logos/2026/11/w.png',
-}
+  brandingConfig: null,
+  ...overrides,
+})
 
 beforeEach(() => {
-  getBrandingConfig.mockReset()
-  findSettingsCached.mockReset()
+  getWorkspaceSettingsRow.mockReset()
+  warn.mockReset()
+  error.mockReset()
 })
 
 describe('resolveWorkspaceEmailBranding', () => {
-  it('turns the brand into hex colours, the square logo and the name', async () => {
-    getBrandingConfig.mockResolvedValue({
-      themeMode: 'user',
-      buttonShape: 'corners',
-      light: { primary: 'oklch(0.55 0.2 260)', radius: '0.25rem' },
-    })
-    findSettingsCached.mockResolvedValue(ROW)
-    const branding = await resolveWorkspaceEmailBranding()
-    expect(branding.workspaceName).toBe('Acme Inc')
-    expect(branding.logoUrl).toBe(
-      'https://acme.example.com/api/storage/logos/2026/11/a-logo.png?email=1'
+  it('turns the stored theme into hex colours, with the square logo and the name', async () => {
+    getWorkspaceSettingsRow.mockResolvedValue(
+      row({
+        brandingConfig: JSON.stringify({
+          themeMode: 'user',
+          buttonShape: 'corners',
+          light: { primary: '#2563eb', radius: '0.25rem' },
+        }),
+      })
     )
-    // The wordmark shows only when the portal header shows the custom logo.
-    expect(branding.wordmarkUrl).toBeNull()
-    expect(branding.palette).toMatchObject({ radiusPx: 4, buttonShape: 'rounded' })
-    expect(branding.palette!.primary).toMatch(/^#[0-9a-f]{6}$/)
-    expect(branding.palette!.primaryInk).toMatch(/^#[0-9a-f]{6}$/)
-    expect(branding.palette!.link).toMatch(/^#[0-9a-f]{6}$/)
+    const branding = await resolveWorkspaceEmailBranding()
+    expect(branding).toEqual({
+      // The wordmark shows only when the portal header shows the custom logo.
+      wordmarkUrl: null,
+      logoUrl: 'https://acme.example.com/api/storage/logos/2026/11/a-logo.png?email=1',
+      workspaceName: 'Acme Inc',
+      palette: {
+        primary: '#2563eb',
+        primaryInk: '#fafafa',
+        link: '#2563eb',
+        radiusPx: 4,
+        buttonShape: 'rounded',
+      },
+    })
+    expect(getWorkspaceSettingsRow).toHaveBeenCalledTimes(1)
   })
 
   it('keeps the wordmark in custom-logo mode', async () => {
-    getBrandingConfig.mockResolvedValue({})
-    findSettingsCached.mockResolvedValue({ ...ROW, headerDisplayMode: 'custom_logo' })
+    getWorkspaceSettingsRow.mockResolvedValue(row({ headerDisplayMode: 'custom_logo' }))
     const branding = await resolveWorkspaceEmailBranding()
     expect(branding.wordmarkUrl).toBe(
       'https://acme.example.com/api/storage/header-logos/2026/11/w.png?email=1'
     )
   })
 
-  it('has no palette and no logo for a workspace with neither', async () => {
-    getBrandingConfig.mockResolvedValue({ themeMode: 'light' })
-    findSettingsCached.mockResolvedValue({ ...ROW, logoKey: null, headerLogoKey: null })
-    expect(await resolveWorkspaceEmailBranding()).toEqual({
-      wordmarkUrl: null,
-      logoUrl: null,
-      workspaceName: 'Acme Inc',
-      palette: null,
-    })
+  it('has no palette for a workspace with no theme, or a theme that is not JSON', async () => {
+    for (const brandingConfig of [null, '{"themeMode":"light"}', 'not json']) {
+      getWorkspaceSettingsRow.mockResolvedValue(
+        row({ brandingConfig, logoKey: null, headerLogoKey: null })
+      )
+      expect(await resolveWorkspaceEmailBranding()).toEqual({
+        wordmarkUrl: null,
+        logoUrl: null,
+        workspaceName: 'Acme Inc',
+        palette: null,
+      })
+    }
   })
 
-  it('falls back to the default look when the brand cannot be read', async () => {
-    getBrandingConfig.mockRejectedValue(new Error('settings unavailable'))
-    findSettingsCached.mockResolvedValue(ROW)
-    await expect(resolveWorkspaceEmailBranding()).resolves.toEqual({
-      wordmarkUrl: null,
-      logoUrl: null,
-      workspaceName: null,
-      palette: null,
-    })
+  it('is the default look, without logging, when no settings row is in scope', async () => {
+    getWorkspaceSettingsRow.mockResolvedValue(null)
+    expect(await resolveWorkspaceEmailBranding()).toEqual(DEFAULT_LOOK)
+    expect(error).not.toHaveBeenCalled()
+    expect(warn).not.toHaveBeenCalled()
   })
 
-  it('falls back to the default look when the workspace settings are missing', async () => {
-    getBrandingConfig.mockResolvedValue({ light: { primary: '#2563eb' } })
-    findSettingsCached.mockResolvedValue(null)
-    await expect(resolveWorkspaceEmailBranding()).resolves.toEqual({
-      wordmarkUrl: null,
-      logoUrl: null,
-      workspaceName: null,
-      palette: null,
-    })
+  it('falls back to the default look, with a warning, when the settings read fails', async () => {
+    getWorkspaceSettingsRow.mockRejectedValue(new Error('settings unavailable'))
+    await expect(resolveWorkspaceEmailBranding()).resolves.toEqual(DEFAULT_LOOK)
+    expect(warn).toHaveBeenCalledTimes(1)
   })
 })

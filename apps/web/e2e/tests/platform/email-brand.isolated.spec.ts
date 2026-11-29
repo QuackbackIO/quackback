@@ -22,7 +22,6 @@ import {
   fallbackLinkStyle,
   withBrand,
 } from '../../product/email-brand'
-import { emailPaletteFromBranding } from '../../../src/lib/shared/theme/email-palette'
 import type { ThemeConfig } from '../../../src/lib/shared/theme/types'
 
 test.describe.configure({ timeout: 60_000 })
@@ -39,21 +38,30 @@ test.afterEach(async () => {
 
 const BLUE: ThemeConfig = { themeMode: 'light', light: { primary: '#2563eb' } }
 
+/**
+ * What the email draws for each theme, as fixed values so a change to the
+ * colour rules shows up here: blue-600 already reads with near-white words and
+ * on white, so it is kept; pale yellow takes near-black words and a darkened
+ * link; the oklch green arrives as its hex.
+ */
+const BLUE_EMAIL = { fill: '#2563eb', ink: '#fafafa', link: '#2563eb' }
+const PALE_YELLOW_EMAIL = { fill: '#fde68a', ink: '#0a0a0a', link: '#8a7404' }
+const OKLCH_GREEN_EMAIL = { fill: '#008a0b', ink: '#ffffff' }
+
 test(
   'EML-BRAND-1 a branded workspace sends its button and links in the brand colours',
   { tag: ['@core', '@isolated'] },
   async ({ marker }) => {
-    const palette = emailPaletteFromBranding(BLUE)!
     const email = `${marker}@customers.example`
     const mail = await withBrand({ theme: BLUE }, () => inviteMail(admin, email))
 
     const button = buttonStyle(mail.HTML)
-    expect(cssValue(button, 'background-color')).toBe(palette.primary)
-    expect(cssValue(button, 'color')).toBe(palette.primaryInk)
+    expect(cssValue(button, 'background-color')).toBe(BLUE_EMAIL.fill)
+    expect(cssValue(button, 'color')).toBe(BLUE_EMAIL.ink)
     // The portal's buttons are pills unless the theme chooses corners.
     expect(cssValue(button, 'border-radius')).toBe('9999px')
     const invite = fallbackLinkStyle(mail.HTML)
-    expect(cssValue(invite, 'color')).toBe(palette.link)
+    expect(cssValue(invite, 'color')).toBe(BLUE_EMAIL.link)
     expect(mail.HTML.toLowerCase()).not.toContain(DEFAULT_LOOK.fill)
     expect(mail.HTML.toLowerCase()).not.toContain(DEFAULT_LOOK.link)
   }
@@ -106,19 +114,18 @@ test(
       light: { primary: '#2563eb' },
       dark: { primary: '#fde68a' },
     }
-    const palette = emailPaletteFromBranding(theme)!
     const email = `${marker}@customers.example`
     const mail = await withBrand({ theme }, () => inviteMail(admin, email))
 
     const button = buttonStyle(mail.HTML)
     const fill = cssValue(button, 'background-color')!
     const ink = cssValue(button, 'color')!
-    expect(fill).toBe(palette.primary)
-    expect(fill).not.toBe(emailPaletteFromBranding(BLUE)!.primary)
+    expect(fill).toBe(PALE_YELLOW_EMAIL.fill)
+    expect(ink).toBe(PALE_YELLOW_EMAIL.ink)
     expect(contrast(fill, ink)).toBeGreaterThanOrEqual(4.5)
     const invite = fallbackLinkStyle(mail.HTML)
     const link = cssValue(invite, 'color')!
-    expect(link).toBe(palette.link)
+    expect(link).toBe(PALE_YELLOW_EMAIL.link)
     expect(contrast(link, '#ffffff')).toBeGreaterThanOrEqual(4.5)
   }
 )
@@ -132,15 +139,14 @@ test(
       buttonShape: 'corners',
       light: { primary: 'oklch(0.55 0.2 145)', radius: '0.25rem' },
     }
-    const palette = emailPaletteFromBranding(theme)!
     const email = `${marker}@customers.example`
     const mail = await withBrand({ theme }, () => inviteMail(admin, email))
 
     expect(mail.HTML).not.toContain('oklch(')
     const button = buttonStyle(mail.HTML)
-    expect(cssValue(button, 'background-color')).toMatch(/^#[0-9a-f]{6}$/)
-    expect(cssValue(button, 'background-color')).toBe(palette.primary)
-    expect(cssValue(button, 'color')).toBe(palette.primaryInk)
+    expect(cssValue(button, 'background-color')).toBe(OKLCH_GREEN_EMAIL.fill)
+    expect(cssValue(button, 'color')).toBe(OKLCH_GREEN_EMAIL.ink)
+    expect(contrast(OKLCH_GREEN_EMAIL.fill, OKLCH_GREEN_EMAIL.ink)).toBeGreaterThanOrEqual(4.5)
     expect(cssValue(button, 'border-radius')).toBe('4px')
   }
 )
