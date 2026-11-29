@@ -602,15 +602,16 @@
   }
   /* Code reads left to right in every language: in a right-to-left page a
      block keeps its lines on the left and its punctuation at their ends, and
-     a span inside a sentence keeps its own order. */
-  pre,
-  code,
-  kbd,
-  samp {
+     a span inside a sentence keeps its own order. An element that names its
+     own direction (a pre holding translated prose) keeps it. */
+  pre:not([dir]),
+  code:not([dir]),
+  kbd:not([dir]),
+  samp:not([dir]) {
     direction: ltr;
     unicode-bidi: isolate;
   }
-  pre {
+  pre:not([dir]) {
     text-align: left;
   }
   /* Anchor jumps and scrollIntoView land below the portal's sticky header. */
