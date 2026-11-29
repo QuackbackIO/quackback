@@ -1,22 +1,15 @@
 /**
  * The last parts of emails in the workspace brand: mail apps in dark mode are
- * asked to keep the light brand colours, the closing message's rating links
- * carry words and not only faces, and every email takes its square logo from
- * the same place.
+ * asked to keep the light brand colours, and the closing message's rating
+ * links carry words and not only faces. (Every email taking the same square
+ * logo is guarded in the app: hooks-new-device-notification.test.ts and
+ * EML-BRAND-7.)
  */
 import { describe, expect, it } from 'vitest'
-import { createElement, type ReactElement } from 'react'
 import { render } from '@react-email/components'
-import { EmailBrandingProvider, type EmailBranding } from '../branding'
 import { TEMPLATE_SAMPLES } from './template-fixtures'
 import { ConversationClosedEmail } from '../templates/conversation-closed'
-import { NewSignInEmail } from '../templates/new-sign-in'
-import { MagicLinkEmail } from '../templates/magic-link'
-import { PasswordResetEmail } from '../templates/password-reset'
 import type { EmailLocale } from '../i18n'
-
-const withBranding = (branding: EmailBranding, element: ReactElement) =>
-  createElement(EmailBrandingProvider, { value: branding, children: element })
 
 /** A meta tag with this name and content, in either attribute order. */
 const metaTag = (name: string, content: string) =>
@@ -99,46 +92,6 @@ describe('the closing message rating links', () => {
 
   it('no rating links means no rating words', async () => {
     const html = await render(ConversationClosedEmail({ workspaceName: 'Acme', variant: 'closed' }))
-    for (const label of LABELS.filter((l) => l !== 'Okay')) expect(html).not.toContain(label)
-  })
-})
-
-describe('one square logo for every email', () => {
-  const LOGO = 'https://acme.example/api/storage/logos/acme.png?email=1'
-  const logoSrcs = (html: string) =>
-    [...html.matchAll(/<img\b[^>]*src="([^"]*)"/g)].map((m) => m[1]!.replaceAll('&amp;', '&'))
-
-  it('the new sign-in email shows the same logo as the other emails, from the branding', async () => {
-    const brand: EmailBranding = { wordmarkUrl: null, logoUrl: LOGO, workspaceName: 'Acme' }
-    const signIn = await render(
-      withBranding(
-        brand,
-        NewSignInEmail({
-          workspaceName: 'Acme',
-          occurredAt: '29 Nov 2026, 10:00 UTC',
-          ipAddress: '203.0.113.42',
-          userAgent: 'Chrome on Windows',
-        })
-      )
-    )
-    const magic = await render(
-      withBranding(
-        brand,
-        MagicLinkEmail({
-          signInUrl: 'https://acme.example/s',
-          code: '123456',
-          workspaceName: 'Acme',
-        })
-      )
-    )
-    const reset = await render(
-      withBranding(
-        brand,
-        PasswordResetEmail({ resetLink: 'https://acme.example/r', workspaceName: 'Acme' })
-      )
-    )
-    expect(logoSrcs(signIn)).toEqual([LOGO])
-    expect(logoSrcs(magic)).toEqual(logoSrcs(signIn))
-    expect(logoSrcs(reset)).toEqual(logoSrcs(signIn))
+    for (const label of LABELS) expect(html).not.toContain(`>${label}<`)
   })
 })
