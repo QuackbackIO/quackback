@@ -38,6 +38,7 @@ import {
   type SeededPerson,
 } from '../../support/sla-csat'
 import { hcLanguages } from '../../support/languages'
+import { enableMagicLinkMethod } from '../../utils/db-helpers'
 import {
   acceptLanguage,
   emailWords,
@@ -130,13 +131,20 @@ test.describe('the sign-in provider language', () => {
 })
 
 test.describe('the address check', () => {
+  test.beforeAll(() => {
+    // The signed-out request rides the emailed-code sign-in method.
+    enableMagicLinkMethod()
+  })
+
   test(
-    "LANG-EM-10 the address check reads the signed-in person's chosen Arabic over a French browser, a chosen Ukrainian at a new address nobody holds, else a Thai browser",
+    "LANG-EM-10 the address check reads the signed-in person's chosen Arabic over a French browser, a chosen Ukrainian at a new address nobody holds, else a Thai browser; signed out, the address's own chosen Polish",
     { tag: '@nightly' },
     async ({ playwright, marker }) => {
       const arabic = await seedPerson(marker, 'customer', { tag: 'ar' })
       const ukrainian = await seedPerson(marker, 'customer', { tag: 'uk' })
       const thai = await seedPerson(marker, 'customer', { tag: 'th' })
+      const polish = await seedPerson(marker, 'customer', { tag: 'pl' })
+      await setPersonLanguage(await userOfPrincipal(polish.principalUuid), { chosen: 'pl' })
       await setPersonLanguage(await userOfPrincipal(arabic.principalUuid), { chosen: 'ar' })
       // An account with no reachable address yet: the code goes straight to
       // the new address, which no account holds.
@@ -148,8 +156,16 @@ test.describe('the address check', () => {
         await contextAs(playwright, arabic, 'fr'),
         await contextAs(playwright, ukrainian, 'fr'),
         await contextAs(playwright, thai, 'th'),
+        await playwright.request.newContext({
+          baseURL: supportEnv().baseUrl,
+          extraHTTPHeaders: {
+            origin: supportEnv().baseUrl,
+            'Accept-Language': acceptLanguage('fr'),
+            'x-e2e-client-ip': clientIp(),
+          },
+        }),
       ]
-      const [asArabic, asUkrainian, asThai] = contexts
+      const [asArabic, asUkrainian, asThai, signedOut] = contexts
       try {
         await fnOk(asArabic!, 'sendCurrentAddressCodeFn')
         await expectAddressCheckIn(arabic.email, 'ar')
@@ -160,6 +176,13 @@ test.describe('the address check', () => {
 
         await fnOk(asThai!, 'sendCurrentAddressCodeFn')
         await expectAddressCheckIn(thai.email, 'th')
+
+        // Outside a session the reader is whoever holds the address.
+        const res = await signedOut!.post('/api/auth/email-otp/send-verification-otp', {
+          data: { email: polish.email, type: 'email-verification' },
+        })
+        expect(res.status(), await res.text()).toBe(200)
+        await expectAddressCheckIn(polish.email, 'pl')
       } finally {
         for (const context of contexts) await context.dispose()
       }
