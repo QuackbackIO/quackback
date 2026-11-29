@@ -149,6 +149,10 @@ through a small component that renders it with the mirror.
 A sideways move (`translate-x-4`, such as a switch's thumb) needs the opposite
 move beside it, `rtl:-translate-x-4`, in the same class string.
 
+An arrow typed as text (`&larr;`, `→`) cannot turn round. Use a direction icon
+with `rtl:-scale-x-100`. An arrow inside a catalogue message is part of the
+words, so each language writes it the way it reads (Arabic writes `←`).
+
 Arrow keys follow what the reader sees: in a row of choices, the Left key
 moves to the choice on the left, which is the next one in right to left. Use
 `arrowStep` from `lib/client/arrow-step.ts`. A colour area or other control
@@ -156,7 +160,11 @@ drawn left to right in both directions keeps the physical keys.
 
 Keep a physical side only where the side really is physical: a box centred
 with `left-1/2 -translate-x-1/2`, a sheet that slides in from the side its
-`side` prop names, a column of numbers aligned to the right.
+`side` prop names, a column of numbers aligned to the right, padding that
+keeps clear of a device's left or right safe area.
+
+These rules cover the portal, help center, widget and sign-in pages as well
+as admin: they show Arabic to visitors already.
 
 To see a page right to left before its area is translated, set `dir="rtl"`
 on the page's `<html>` element in the browser's developer tools.
@@ -174,9 +182,9 @@ TMPDIR=~/.cache/vt-tmp npx vitest run src/locales src/components/shared/__tests_
 - `default-messages.test.ts`: the English in code equals `en.json`.
 - `locale-vocabulary.test.ts`: no em dashes, one word per product.
 - `admin-english-ratchet.test.ts`: admin code does not gain English.
-- `admin-direction-ratchet.test.ts`: admin code does not gain left/right
-  classes, direction icons that do not turn round, or sideways moves that go
-  one way.
+- `admin-direction-ratchet.test.ts`: admin, portal and widget code does not
+  gain left/right classes, direction icons that do not turn round, sideways
+  moves that go one way, or arrows typed as text.
 
 ### The English ratchet
 

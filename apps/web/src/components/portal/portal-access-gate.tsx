@@ -516,7 +516,7 @@ function GateCard({
               <h1 className="text-xl font-semibold tracking-tight">{header.title}</h1>
               <p className="mt-2 text-sm text-muted-foreground">{header.description}</p>
             </div>
-            <div className="text-left">
+            <div className="text-start">
               <PortalAuthFormInline
                 mode={mode}
                 authConfig={authConfig}
@@ -565,7 +565,7 @@ function GateCard({
             onClick={() => void handleSignOut()}
             disabled={signingOut}
           >
-            {signingOut ? <ArrowPathIcon className="mr-2 h-3 w-3 animate-spin" /> : null}
+            {signingOut ? <ArrowPathIcon className="me-2 h-3 w-3 animate-spin" /> : null}
             <FormattedMessage id="portal.accessGate.signOut" defaultMessage="Sign out" />
           </Button>
         </>

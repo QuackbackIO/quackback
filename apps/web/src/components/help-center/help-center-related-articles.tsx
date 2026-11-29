@@ -67,7 +67,7 @@ export function HelpCenterRelatedArticles({ articles, locale }: HelpCenterRelate
                 </span>
               )}
             </span>
-            <ChevronRightIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-primary-ink" />
+            <ChevronRightIcon className="rtl:-scale-x-100 mt-0.5 size-4 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-primary-ink" />
           </Link>
         ))}
       </div>

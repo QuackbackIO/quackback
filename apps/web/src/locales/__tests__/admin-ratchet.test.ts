@@ -223,4 +223,21 @@ describe('the direction scan', () => {
       'left-1/2 use start-1/2',
     ])
   })
+
+  it('finds arrows typed as text, as characters or entities, not in strings or comments', () => {
+    expect(
+      found(
+        `// Stage 1 → Stage 2
+         const label = 'from → to'
+         const a = <>
+           <span>&larr; Previous</span>
+           <span>Next →</span>
+           <span>Next</span>
+         </>`
+      )
+    ).toEqual([
+      'arrow in text: use a direction icon with rtl:-scale-x-100',
+      'arrow in text: use a direction icon with rtl:-scale-x-100',
+    ])
+  })
 })

@@ -16,7 +16,7 @@ export function WidgetPortalTitle({ title, onClick }: WidgetPortalTitleProps) {
     <button
       type="button"
       onClick={onClick}
-      className="group text-left mt-0.5 block rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      className="group text-start mt-0.5 block rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
     >
       {/* Hover cue is an underline, not the main colour: a light brand colour on
           the panel background would push the heading below text contrast. */}
@@ -25,7 +25,7 @@ export function WidgetPortalTitle({ title, onClick }: WidgetPortalTitleProps) {
       </h2>
       <ArrowTopRightOnSquareIcon
         aria-hidden
-        className="h-4 w-4 text-muted-foreground/40 group-hover:text-muted-foreground/70 group-focus-visible:text-muted-foreground/70 inline ml-1.5 mb-0.5 transition-colors duration-200"
+        className="h-4 w-4 text-muted-foreground/40 group-hover:text-muted-foreground/70 group-focus-visible:text-muted-foreground/70 inline ms-1.5 mb-0.5 transition-colors duration-200"
       />
       <span className="sr-only">
         <FormattedMessage id="widget.portalTitle.openInPortal" defaultMessage="Open in portal" />

@@ -115,7 +115,7 @@ export function WidgetHelpCategory({
                       </p>
                     )}
                   </div>
-                  <ChevronRightIcon className="w-3.5 h-3.5 text-muted-foreground/40 group-hover:text-muted-foreground/70 shrink-0 transition-colors" />
+                  <ChevronRightIcon className="rtl:-scale-x-100 w-3.5 h-3.5 text-muted-foreground/40 group-hover:text-muted-foreground/70 shrink-0 transition-colors" />
                 </button>
               ))}
             </div>

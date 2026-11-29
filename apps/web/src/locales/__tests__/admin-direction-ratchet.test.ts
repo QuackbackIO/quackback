@@ -1,20 +1,21 @@
 /**
- * Guard: admin keeps mirroring in a right-to-left language. Each admin file
+ * Guard: admin, the portal and the widget keep mirroring in a right-to-left
+ * language. Each file
  * may hold no more left/right classes, unmirrored icons and one-way moves than its
  * baseline (admin-direction-baseline.json); a new file holds none. The
  * baseline keeps the sides that are physical on purpose. See
  * docs/translating.md.
  */
 import { describe, expect, it } from 'vitest'
-import { adminSourceFiles, scanFiles } from './admin-ratchet'
+import { scanFiles } from './admin-ratchet'
 import { RATCHETS } from './admin-ratchets'
 import { ratchetReport } from './ratchet-report'
 
 const ratchet = RATCHETS.find(({ name }) => name === 'direction')!
-const files = adminSourceFiles()
+const files = ratchet.files()
 
-describe('admin direction ratchet', () => {
-  it('no admin file gains a left/right class, an unmirrored icon or a one-way move', () => {
+describe('direction ratchet', () => {
+  it('no file gains a left/right class, an unmirrored icon or a one-way move', () => {
     const report = ratchetReport(ratchet, scanFiles(ratchet.scan, files))
     expect(report.regressions, report.regressions).toBe('')
   })

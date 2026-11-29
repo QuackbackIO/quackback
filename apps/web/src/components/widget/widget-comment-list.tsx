@@ -216,7 +216,7 @@ function WidgetCommentItem({
                 className="h-5 w-5 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
               >
                 {isCollapsed ? (
-                  <ChevronRightIcon className="h-3.5 w-3.5" />
+                  <ChevronRightIcon className="rtl:-scale-x-100 h-3.5 w-3.5" />
                 ) : (
                   <ChevronDownIcon className="h-3.5 w-3.5" />
                 )}
@@ -307,7 +307,7 @@ function WidgetCommentItem({
               className="h-5 w-5 flex items-center justify-center text-muted-foreground hover:text-foreground transition-colors"
             >
               {isCollapsed ? (
-                <ChevronRightIcon className="h-3.5 w-3.5" />
+                <ChevronRightIcon className="rtl:-scale-x-100 h-3.5 w-3.5" />
               ) : (
                 <ChevronDownIcon className="h-3.5 w-3.5" />
               )}

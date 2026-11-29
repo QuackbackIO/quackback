@@ -124,7 +124,7 @@ export function HelpCenterHeroSearch({ askAiEnabled = false, locale }: HelpCente
 
   return (
     <div ref={containerRef} role="search" className="relative w-full">
-      <div className="flex items-center gap-3 rounded-2xl border border-border bg-muted pl-5 pr-2 shadow-lg transition-[color,box-shadow] focus-within:border-ring focus-within:ring-4 focus-within:ring-ring/20">
+      <div className="flex items-center gap-3 rounded-2xl border border-border bg-muted ps-5 pe-2 shadow-lg transition-[color,box-shadow] focus-within:border-ring focus-within:ring-4 focus-within:ring-ring/20">
         <MagnifyingGlassIcon className="h-5 w-5 shrink-0 text-muted-foreground" />
         <input
           id="hc-search"
@@ -142,7 +142,7 @@ export function HelpCenterHeroSearch({ askAiEnabled = false, locale }: HelpCente
           className="min-w-0 flex-1 bg-transparent py-4 text-base text-foreground outline-none placeholder:text-muted-foreground"
         />
         {isSearching && (
-          <div className="shrink-0 pr-1">
+          <div className="shrink-0 pe-1">
             <div className="h-4 w-4 animate-spin rounded-full border-2 border-muted-foreground border-t-transparent" />
           </div>
         )}
@@ -162,7 +162,7 @@ export function HelpCenterHeroSearch({ askAiEnabled = false, locale }: HelpCente
       </div>
 
       {!answerOpen && showResults && (results.length > 0 || hasAskRow) && (
-        <div className="absolute top-full left-0 right-0 mt-2 rounded-xl border border-border bg-popover shadow-lg z-50 overflow-hidden">
+        <div className="absolute top-full start-0 end-0 mt-2 rounded-xl border border-border bg-popover shadow-lg z-50 overflow-hidden">
           {hasAskRow && (
             <div className={`p-1.5 ${results.length > 0 ? 'border-b border-border/60' : ''}`}>
               <AskAiRow query={query} onSelect={triggerAsk} highlighted={selectedIndex === 0} />
@@ -176,7 +176,7 @@ export function HelpCenterHeroSearch({ askAiEnabled = false, locale }: HelpCente
                     type="button"
                     onClick={() => handleResultClick(result)}
                     data-highlighted={selectedIndex === idx + askRowOffset || undefined}
-                    className={`w-full text-left px-4 py-3 transition-colors ${
+                    className={`w-full text-start px-4 py-3 transition-colors ${
                       selectedIndex === idx + askRowOffset ? 'bg-accent' : 'hover:bg-accent'
                     }`}
                   >

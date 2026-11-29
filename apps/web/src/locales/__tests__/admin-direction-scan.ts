@@ -12,7 +12,9 @@
  * - a chevron or arrow turned a quarter (`-rotate-90`) without an `rtl:`
  *   turn beside it, which points the same physical way in both directions;
  * - a sideways move (`translate-x-4`) without an `rtl:` move in the same
- *   class string, which goes the wrong way once the start is on the right.
+ *   class string, which goes the wrong way once the start is on the right;
+ * - an arrow typed as text in JSX (`&larr;`, `→`), which no class can turn
+ *   round: use a direction icon with the mirror instead.
  *
  * A side that is physical on purpose (a centred popover's `left-1/2`, a
  * sheet that slides in from the left) stays in the baseline.
@@ -120,6 +122,9 @@ const QUARTER_TURN = /^-?rotate-90$/
 /** A sideways move that is not none (`0`) or a centring half (`1/2`). */
 const SIDEWAYS = /^-?translate-x-(?!0$|1\/2$|\[-?50%\]$)/
 
+/** Arrows typed as text, as characters or entities. */
+const TEXT_ARROW = /[←→]|&(larr|rarr);/
+
 /** The classes of a string or template text, with the offset each starts at. */
 export function classTokens(text: string): { token: string; at: number }[] {
   return [...text.matchAll(/\S+/g)].map((match) => ({ token: match[0], at: match.index! }))
@@ -201,6 +206,13 @@ export function scanDirection(source: string, file: string): Finding[] {
       }
       for (const token of oneWayMoves(text)) {
         findings.push({ line, text: `${token} add an rtl: move the other way` })
+      }
+      return
+    }
+    if (node.type === 'JSXText') {
+      const raw = ((node.extra as { raw?: string } | undefined)?.raw ?? node.value) as string
+      if (TEXT_ARROW.test(raw)) {
+        findings.push({ line, text: `arrow in text: use a direction icon with ${MIRROR}` })
       }
       return
     }

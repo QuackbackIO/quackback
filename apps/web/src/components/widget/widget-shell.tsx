@@ -154,10 +154,8 @@ export function WidgetShell({
   // Total unread across all the visitor's conversations, for the Messages tab
   // badge (only fetched when that tab is actually shown).
   const messagesOn = enabledTabs.messages ?? false
-  const { total: messengerUnreadTotal, newestReplyId: newestUnreadReplyId } = useMessengerUnreadState(
-    messagesOn,
-    { background: messagesOn && titleAlerts }
-  )
+  const { total: messengerUnreadTotal, newestReplyId: newestUnreadReplyId } =
+    useMessengerUnreadState(messagesOn, { background: messagesOn && titleAlerts })
   useRefreshSummaryOnUnreadChange(messengerUnreadTotal, homeEnabled(enabledTabs))
   const messengerUnread = messengerUnreadTotal ?? 0
   // Newly published changelog entries badge the launcher until the visitor
@@ -329,7 +327,7 @@ export function WidgetShell({
                 defaultMessage: 'Go back',
               })}
             >
-              <ArrowLeftIcon className="w-5 h-5 text-muted-foreground" />
+              <ArrowLeftIcon className="rtl:-scale-x-100 w-5 h-5 text-muted-foreground" />
             </button>
           )}
           {headerContent}

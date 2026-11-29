@@ -52,7 +52,7 @@ function ComponentRow({
   const showBar = component.showUptime && uptimeDays && uptimeDays.length > 0
 
   return (
-    <div className={cn('flex flex-col gap-2.5 px-4 py-3.5 sm:px-5', indent && 'sm:pl-9')}>
+    <div className={cn('flex flex-col gap-2.5 px-4 py-3.5 sm:px-5', indent && 'sm:ps-9')}>
       <div className="flex items-center justify-between gap-3">
         <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
           <span className="truncate">{component.name}</span>
@@ -100,7 +100,7 @@ function ComponentGroupSection({
       <CollapsibleTrigger asChild>
         <button
           type="button"
-          className="flex w-full items-center gap-2 bg-muted/30 px-4 py-2.5 text-left text-[13px] font-semibold text-muted-foreground hover:bg-muted/50 sm:px-5"
+          className="flex w-full items-center gap-2 bg-muted/30 px-4 py-2.5 text-start text-[13px] font-semibold text-muted-foreground hover:bg-muted/50 sm:px-5"
         >
           <span aria-hidden className={cn('h-1.5 w-1.5 shrink-0 rounded-full', style.dot)} />
           {/* The dot shows the group's worst status by color only, so
@@ -111,7 +111,7 @@ function ComponentGroupSection({
           </span>
           <ChevronDownIcon
             className={cn(
-              'ml-auto h-3.5 w-3.5 shrink-0 transition-transform duration-200',
+              'ms-auto h-3.5 w-3.5 shrink-0 transition-transform duration-200',
               open && 'rotate-180'
             )}
           />
