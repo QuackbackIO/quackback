@@ -42,12 +42,18 @@ export async function storedLanguage(userUuid: string): Promise<StoredLanguage> 
   }
 }
 
-/** Store a person's chosen and/or detected language (undefined leaves it). */
+/**
+ * Store a person's chosen, detected and/or sign-in provider language
+ * (`account`, the provider's `locale` claim); undefined leaves it.
+ */
 export async function setPersonLanguage(
   userUuid: string,
-  opts: { chosen?: string | null; detected?: string | null }
+  opts: { chosen?: string | null; detected?: string | null; account?: string | null }
 ): Promise<void> {
   const sql = supportDb()
+  if (opts.account !== undefined) {
+    await sql`UPDATE "user" SET locale = ${opts.account} WHERE id = ${userUuid}`
+  }
   if (opts.chosen !== undefined) {
     await sql`UPDATE "user" SET preferred_language = ${opts.chosen} WHERE id = ${userUuid}`
   }

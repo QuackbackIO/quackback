@@ -249,6 +249,11 @@ test.describe('a person chooses their own language', () => {
         await expect(
           page.getByRole('heading', { name: catalogue('ar')['admin.shell.notifications.title'] })
         ).toBeVisible({ timeout: 20_000 })
+        // A new teammate has no notifications: the list has loaded once its
+        // empty state shows, in Arabic.
+        await expect(
+          page.getByText(catalogue('ar')['admin.shell.notifications.empty.title'])
+        ).toBeVisible({ timeout: 20_000 })
         await snap(page, 'per-teammate-arabic-admin-notifications')
 
         await openPreferences(page, 'ar')
