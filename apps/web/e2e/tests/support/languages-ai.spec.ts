@@ -6,7 +6,7 @@
  * cannot tell the language of the question, and that line follows the main
  * language when it changes.
  *
- * Languages plan, phase 2 (P2.5). The model's own choice of language is not
+ * Languages plan, phase 2 (P2.3). The model's own choice of language is not
  * testable without a live model; the prompt is what the app controls.
  */
 import { randomBytes } from 'node:crypto'

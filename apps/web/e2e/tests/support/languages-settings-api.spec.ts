@@ -7,7 +7,7 @@
  * main language that is an extra one swapping in, with no undo; and the
  * visitor's language on an MCP conversation read.
  *
- * Languages plan, phase 2 (P2.4, and the API rows of section 9). Existing
+ * Languages plan, phase 2 (P2.3, and the API rows of section 9). Existing
  * coverage beside it: tests/platform/rest-settings.spec.ts (API-R-173,
  * API-R-180) and languages-main-language.spec.ts (LANG-ML-4: REST refusals by
  * permission and scope).

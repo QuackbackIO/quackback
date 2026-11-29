@@ -3,8 +3,9 @@
  * under Theme in Preferences, in several languages, right to left and with
  * region tags; that the choice wins over the browser and over "<main> for
  * everyone"; what "Automatic" names; that a teammate's choice reaches the
- * translated admin pages while the others stay English; and that a stored tag
- * the product does not have reads as the language it maps to, or Automatic.
+ * translated admin pages (document-locale.test.ts pins which admin pages are
+ * translated); and that a stored tag the product does not have reads as the
+ * language it maps to, or Automatic.
  *
  * Languages plan, phase 2 (P2.1). Existing coverage beside it:
  * person-language.spec.ts (CUS-LANG-P1..P3).
@@ -17,6 +18,7 @@ import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
 import { withSettings } from '../../support/isolated-settings'
 import { callServerFn, mintCustomer } from '../../support/widget-portal'
 import { catalogue, expectDocIn, hcLanguages, snap, words } from '../../support/languages'
+import { waitForHydration } from '../../utils/helpers'
 import {
   literal,
   personContext,
@@ -59,15 +61,25 @@ async function openPreferences(page: Page, locale: string): Promise<void> {
 }
 
 /**
+ * Open the Language row's menu on a page in `locale` until `item` shows. The
+ * row is server rendered, so a click before hydration opens nothing; the
+ * click is retried until the menu answers.
+ */
+async function openLanguageMenu(page: Page, locale: string, item: RegExp): Promise<void> {
+  const button = languageButton(page, locale)
+  await waitForHydration(button)
+  await expect(async () => {
+    if (!(await page.getByRole('menu').isVisible())) await button.click()
+    await expect(page.getByRole('menuitemradio', { name: item })).toBeVisible({ timeout: 1_000 })
+  }).toPass({ timeout: 15_000 })
+}
+
+/**
  * Pick a language from the row (by its own name, or Automatic) on a page in
  * `from`, and wait until the page reads in `to` with the toast in `to`.
  */
 async function choose(page: Page, from: string, item: RegExp, to: string): Promise<void> {
-  const button = languageButton(page, from)
-  await expect(async () => {
-    await button.click()
-    await expect(page.getByRole('menuitemradio', { name: item })).toBeVisible({ timeout: 1_000 })
-  }).toPass({ timeout: 15_000 })
+  await openLanguageMenu(page, from, item)
   await page.getByRole('menuitemradio', { name: item }).click()
   await expect(page.getByText(words(to, key('appearance.languageSaved')))).toBeVisible({
     timeout: 15_000,
@@ -92,14 +104,11 @@ test.describe('a person chooses their own language', () => {
         await expect(button).toHaveText(
           words('fr', key('appearance.languageAutomaticNamed'), { language: 'Français' })
         )
-        await button.click()
-        await expect(
-          page.getByRole('menuitemradio', {
-            name: new RegExp(
-              words('fr', key('appearance.languageFromBrowser'), { language: 'Français' })
-            ),
-          })
-        ).toBeVisible()
+        await openLanguageMenu(
+          page,
+          'fr',
+          new RegExp(words('fr', key('appearance.languageFromBrowser'), { language: 'Français' }))
+        )
         // Every product language is offered in its own name.
         for (const own of Object.values(OWN)) {
           await expect(
@@ -217,7 +226,7 @@ test.describe('a person chooses their own language', () => {
   )
 
   test(
-    "LANG-PER-5 a teammate's choice reaches the translated admin pages, right to left; other admin pages stay English; Automatic follows the browser",
+    "LANG-PER-5 a teammate's choice reaches the translated admin pages, right to left; Automatic follows the browser",
     { tag: '@core' },
     async ({ browser, newTeammate }) => {
       const mate = await newTeammate({ roleKey: 'admin' })
@@ -238,9 +247,6 @@ test.describe('a person chooses their own language', () => {
           page.getByRole('heading', { name: catalogue('ar')['admin.shell.notifications.title'] })
         ).toBeVisible({ timeout: 20_000 })
         await snap(page, 'per-teammate-arabic-admin-notifications')
-        // A page not yet translated stays English, left to right.
-        await page.goto('/admin/settings/general')
-        await expectDocIn(page, 'en')
 
         await openPreferences(page, 'ar')
         await choose(page, 'ar', new RegExp(words('ar', key('appearance.languageAutomatic'))), 'en')
@@ -284,10 +290,9 @@ test.describe('a person under "<main> for everyone"', { tag: '@isolated' }, () =
           await expect(button).toHaveText(
             words('de', key('appearance.languageAutomaticNamed'), { language: 'Deutsch' })
           )
-          await button.click()
-          const automatic = page.getByRole('menuitemradio', {
-            name: new RegExp(words('de', key('appearance.languageAutomatic'))),
-          })
+          const automaticName = new RegExp(words('de', key('appearance.languageAutomatic')))
+          await openLanguageMenu(page, 'de', automaticName)
+          const automatic = page.getByRole('menuitemradio', { name: automaticName })
           await expect(automatic).toContainText('Deutsch')
           // Not from the browser: the browser asked for English.
           await expect(automatic).not.toContainText(

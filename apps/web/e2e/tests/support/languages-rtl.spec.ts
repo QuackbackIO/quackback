@@ -4,7 +4,7 @@
  * right, and Next at the end (the left) pointing left; in French, the other
  * way round.
  *
- * Languages plan, lead review: the portal and widget mirror like admin.
+ * Languages plan, P4.2 (right to left): the portal and widget mirror like admin.
  * Admin's own check is admin-right-to-left.spec.ts.
  */
 import type { Locator, Page } from '@playwright/test'
