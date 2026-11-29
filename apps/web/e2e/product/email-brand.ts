@@ -13,6 +13,7 @@ import { bustSettingsCache } from '../support/isolated-settings'
 import { supportDb } from '../support/db'
 import { callServerFn } from '../support/server-fns'
 import { waitForMail, type MailpitMessage } from '../support/mailpit'
+import type { ThemeConfig } from '../../src/lib/shared/theme/types'
 
 /** The settings columns the email brand reads. */
 const BRAND_COLUMNS = ['branding_config', 'logo_key', 'header_display_mode'] as const
@@ -32,7 +33,7 @@ export const DEFAULT_LOOK = {
  * run `body`, then write the columns back exactly as they were.
  */
 export async function withBrand<T>(
-  brand: { theme: Record<string, unknown>; logoKey?: string | null },
+  brand: { theme: ThemeConfig; logoKey?: string | null },
   body: () => Promise<T>
 ): Promise<T> {
   if (!ISOLATED) throw new Error('withBrand outside the isolated job')

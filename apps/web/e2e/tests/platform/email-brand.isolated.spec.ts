@@ -23,6 +23,7 @@ import {
   withBrand,
 } from '../../product/email-brand'
 import { emailPaletteFromBranding } from '../../../src/lib/shared/theme/email-palette'
+import type { ThemeConfig } from '../../../src/lib/shared/theme/types'
 
 test.describe.configure({ timeout: 60_000 })
 
@@ -36,13 +37,13 @@ test.afterEach(async () => {
   if (ISOLATED) await admin.dispose()
 })
 
-const BLUE = { themeMode: 'light', light: { primary: '#2563eb' } }
+const BLUE: ThemeConfig = { themeMode: 'light', light: { primary: '#2563eb' } }
 
 test(
   'EML-BRAND-1 a branded workspace sends its button and links in the brand colours',
   { tag: ['@core', '@isolated'] },
   async ({ marker }) => {
-    const palette = emailPaletteFromBranding(BLUE as never)!
+    const palette = emailPaletteFromBranding(BLUE)!
     const email = `${marker}@customers.example`
     const mail = await withBrand({ theme: BLUE }, () => inviteMail(admin, email))
 
@@ -100,12 +101,12 @@ test(
   { tag: ['@nightly', '@isolated'] },
   async ({ marker }) => {
     // A dark portal's main colour is often pale: the email still has to read.
-    const theme = {
+    const theme: ThemeConfig = {
       themeMode: 'dark',
       light: { primary: '#2563eb' },
       dark: { primary: '#fde68a' },
     }
-    const palette = emailPaletteFromBranding(theme as never)!
+    const palette = emailPaletteFromBranding(theme)!
     const email = `${marker}@customers.example`
     const mail = await withBrand({ theme }, () => inviteMail(admin, email))
 
@@ -113,7 +114,7 @@ test(
     const fill = cssValue(button, 'background-color')!
     const ink = cssValue(button, 'color')!
     expect(fill).toBe(palette.primary)
-    expect(fill).not.toBe(emailPaletteFromBranding(BLUE as never)!.primary)
+    expect(fill).not.toBe(emailPaletteFromBranding(BLUE)!.primary)
     expect(contrast(fill, ink)).toBeGreaterThanOrEqual(4.5)
     const invite = fallbackLinkStyle(mail.HTML)
     const link = cssValue(invite, 'color')!
@@ -126,12 +127,12 @@ test(
   'EML-BRAND-5 a theme stored in oklch with corners reaches the email as hex and corners',
   { tag: ['@nightly', '@isolated'] },
   async ({ marker }) => {
-    const theme = {
+    const theme: ThemeConfig = {
       themeMode: 'light',
       buttonShape: 'corners',
       light: { primary: 'oklch(0.55 0.2 145)', radius: '0.25rem' },
     }
-    const palette = emailPaletteFromBranding(theme as never)!
+    const palette = emailPaletteFromBranding(theme)!
     const email = `${marker}@customers.example`
     const mail = await withBrand({ theme }, () => inviteMail(admin, email))
 

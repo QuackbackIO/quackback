@@ -66,7 +66,7 @@ export function BrandLink({
   )
 }
 
-/** The thin bar beside a quoted message (a table column, which Outlook keeps). */
+/** The thin bar beside a quoted message (a table column, which mail clients keep where they drop borders). */
 export function AccentColumn() {
   const accent = usePalette()?.primary ?? colors.primary
   return <Column style={{ width: '3px', backgroundColor: accent, borderRadius: '2px' }} />

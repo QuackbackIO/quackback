@@ -5,7 +5,7 @@ import { useEmailBranding, type EmailBranding } from '../branding'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
 import { BrandLink } from './brand'
 
-/** Gmail and Outlook do not show SVG images, so an SVG logo is never sent. */
+/** Many mail clients do not show SVG images, so an SVG logo is never sent. */
 function isSvgUrl(url: string): boolean {
   return /\.svgz?$/i.test(url.split(/[?#]/)[0])
 }
