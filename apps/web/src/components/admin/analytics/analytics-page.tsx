@@ -1,4 +1,4 @@
-import { FormattedMessage, useIntl, type IntlShape, type MessageDescriptor } from 'react-intl'
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
 import { lazy, Suspense, useMemo, useState, type ReactNode } from 'react'
 import { keepPreviousData, useQuery } from '@tanstack/react-query'
 import { useNavigate, useSearch } from '@tanstack/react-router'
@@ -19,7 +19,12 @@ import { PageHeader } from '@/components/shared/page-header'
 import { MENU_ICON, MENU_ROW } from '@/components/ui/menu'
 import { cn } from '@/lib/shared/utils'
 import { FunnelIcon, CalendarDaysIcon } from '@heroicons/react/24/solid'
-import { CHART_HEIGHT_CLASS, channelLabel, formatResponseTime } from './analytics-constants'
+import {
+  CHART_HEIGHT_CLASS,
+  channelLabel,
+  formatResolveTime,
+  formatResponseTime,
+} from './analytics-constants'
 import { SECTION_NAV_ITEMS, parseSection, type Section } from './analytics-sections'
 import { AnalyticsSectionSelect } from './analytics-section-select'
 import { AnalyticsSummaryCards, type MetricKey } from './analytics-summary-cards'
@@ -96,33 +101,6 @@ function channelTotals(volume: {
     channel,
     total: volume.days.reduce((sum, d) => sum + (Number(d[channel]) || 0), 0),
   }))
-}
-
-/** Format a median resolution time (in days) as a stat value + unit suffix.
- *  null (nothing resolved in the period) renders as a hyphen. */
-function formatResolveTime(
-  days: number | null,
-  intl: IntlShape,
-  formatNumber: NumberFormatter
-): { value: string; suffix?: string } {
-  if (days == null) return { value: '-' }
-  const unit = (count: number) =>
-    intl.formatMessage(
-      {
-        id: 'admin.analytics.page.dayUnit',
-        defaultMessage: '{count, plural, one {day} other {days}}',
-      },
-      { count }
-    )
-  if (days < 1) return { value: '<1', suffix: unit(1) }
-  const shown = days < 10 ? Math.round(days * 10) / 10 : Math.round(days)
-  return {
-    value: formatNumber(shown, {
-      minimumFractionDigits: days < 10 ? 1 : 0,
-      maximumFractionDigits: days < 10 ? 1 : 0,
-    }),
-    suffix: unit(shown),
-  }
 }
 
 /** A whole percent ("67%") in the page language. */
@@ -432,7 +410,7 @@ export function AnalyticsPage() {
                             id: 'admin.analytics.page.stat.medianResolve',
                             defaultMessage: 'Median resolve',
                           }),
-                          ...formatResolveTime(data.medianResolutionDays, intl, formatNumber),
+                          ...formatResolveTime(data.medianResolutionDays, locale, formatNumber),
                         },
                         {
                           label: intl.formatMessage({

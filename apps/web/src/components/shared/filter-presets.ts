@@ -36,7 +36,7 @@ export const MIN_VOTES_LABEL: Descriptor = {
 /** A minimum-comments threshold ("5+ comments"), in the page language. */
 export const MIN_COMMENTS_LABEL: Descriptor = {
   id: 'admin.shell.filterPresets.minComments',
-  defaultMessage: '{count, plural, one {#+ comment} other {#+ comments}}',
+  defaultMessage: '{count, plural, one {#+ comments} other {#+ comments}}',
 }
 
 /**

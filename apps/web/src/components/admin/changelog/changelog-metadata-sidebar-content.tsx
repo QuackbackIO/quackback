@@ -228,7 +228,9 @@ export function ChangelogMetadataSidebarContent({
               <FormattedMessage id="admin.changelog.sidebar.author" defaultMessage="Author" />
             </span>
           </div>
-          <span className="text-sm font-medium text-foreground">{authorName}</span>
+          <span dir="auto" className="text-sm font-medium text-foreground">
+            {authorName}
+          </span>
         </div>
       )}
 
@@ -554,15 +556,20 @@ export function ChangelogMetadataSidebarContent({
               >
                 <VoteCount count={post.voteCount} />
                 <div className="min-w-0 flex-1 pe-5">
-                  <p className="truncate text-xs font-medium leading-snug">{post.title}</p>
+                  <p dir="auto" className="truncate text-xs font-medium leading-snug">
+                    {post.title}
+                  </p>
                   <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                    {post.authorName ||
+                    {post.authorName ? (
+                      <span dir="auto">{post.authorName}</span>
+                    ) : (
                       intl.formatMessage({
                         id: 'admin.changelog.sidebar.anonymous',
                         defaultMessage: 'Anonymous',
-                      })}
+                      })
+                    )}
                     <span className="px-1 text-muted-foreground/50">·</span>
-                    {post.boardSlug}
+                    <span dir="auto">{post.boardSlug}</span>
                     <span className="px-1 text-muted-foreground/50">·</span>
                     <TimeAgo date={post.createdAt} />
                   </p>

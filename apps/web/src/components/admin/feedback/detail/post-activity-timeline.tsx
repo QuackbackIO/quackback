@@ -285,6 +285,7 @@ const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
         <span className="text-xs text-muted-foreground">
           {from && (
             <span
+              dir="auto"
               className="inline-block rounded px-1.5 py-0.5 text-[11px] font-medium me-1"
               style={{
                 backgroundColor: `${(m.fromColor as string) ?? '#888'}20`,
@@ -297,6 +298,7 @@ const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
           <ArrowRightIcon className="mx-0.5 inline size-3 rtl:-scale-x-100" aria-hidden />
           {to && (
             <span
+              dir="auto"
               className="inline-block rounded px-1.5 py-0.5 text-[11px] font-medium ms-1"
               style={{
                 backgroundColor: `${(m.toColor as string) ?? '#888'}20`,
@@ -353,7 +355,7 @@ const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
         { actor }
       ),
     detail: (m) => (
-      <span className="text-xs text-muted-foreground truncate">
+      <span dir="auto" className="text-xs text-muted-foreground truncate">
         {m.canonicalPostTitle as string}
       </span>
     ),
@@ -366,7 +368,9 @@ const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
         { actor }
       ),
     detail: (m) => (
-      <span className="text-xs text-muted-foreground truncate">{m.otherPostTitle as string}</span>
+      <span dir="auto" className="text-xs text-muted-foreground truncate">
+        {m.otherPostTitle as string}
+      </span>
     ),
   },
   'owner.assigned': {
@@ -392,7 +396,7 @@ const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
           <FormattedMessage
             id="admin.feedback.activity.previously"
             defaultMessage="Previously: {name}"
-            values={{ name: m.previousOwnerName as string }}
+            values={{ name: written(m.previousOwnerName as string) }}
           />
         </span>
       ) : null,
@@ -410,7 +414,7 @@ const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
           <FormattedMessage
             id="admin.feedback.activity.previously"
             defaultMessage="Previously: {name}"
-            values={{ name: m.previousOwnerName as string }}
+            values={{ name: written(m.previousOwnerName as string) }}
           />
         </span>
       ) : null,
@@ -430,6 +434,7 @@ const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
           {names.map((name) => (
             <span
               key={name}
+              dir="auto"
               className="inline-block rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground"
             >
               {name}
@@ -454,6 +459,7 @@ const ACTIVITY_CONFIG: Partial<Record<ActivityType, ActivityDisplayConfig>> = {
           {names.map((name) => (
             <span
               key={name}
+              dir="auto"
               className="inline-block rounded bg-muted px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground line-through"
             >
               {name}

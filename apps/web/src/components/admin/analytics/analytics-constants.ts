@@ -10,6 +10,7 @@
  *  skeletons share this so the layout never jumps between states. */
 import type { IntlShape, MessageDescriptor } from 'react-intl'
 import { getChannelDescriptor } from '@/lib/shared/channels'
+import type { NumberFormatter } from '@/components/ui/format-number'
 
 export const CHART_HEIGHT_CLASS = 'h-[clamp(300px,46vh,520px)]'
 
@@ -82,6 +83,37 @@ export function formatResponseTime(minutes: number | null, locale: string): stri
   return unitFormat(locale, 'day', 1).format(minutes / 1440)
 }
 
+/** "day" or "days" for `amount` shown with `digits` decimals, in `locale`: the
+ *  word agrees with the number as written ("1.0 days" in English). */
+function dayWord(locale: string, amount: number, digits: number): string {
+  const parts = new Intl.NumberFormat(locale, {
+    style: 'unit',
+    unit: 'day',
+    unitDisplay: 'long',
+    minimumFractionDigits: digits,
+    maximumFractionDigits: digits,
+  }).formatToParts(amount)
+  return parts.find((part) => part.type === 'unit')?.value ?? ''
+}
+
+/** A median resolution time (in days) as a stat value and its unit word in
+ *  `locale`: one decimal under ten days ("2.5 days"), whole days above.
+ *  null (nothing resolved in the period) renders as a hyphen. */
+export function formatResolveTime(
+  days: number | null,
+  locale: string,
+  formatNumber: NumberFormatter
+): { value: string; suffix?: string } {
+  if (days == null) return { value: '-' }
+  if (days < 1) return { value: '<1', suffix: dayWord(locale, 1, 0) }
+  const digits = days < 10 ? 1 : 0
+  const shown = digits ? Math.round(days * 10) / 10 : Math.round(days)
+  return {
+    value: formatNumber(shown, { minimumFractionDigits: digits, maximumFractionDigits: digits }),
+    suffix: dayWord(locale, shown, digits),
+  }
+}
+
 /** The compact axis variant: whole minutes, hours or days, so ticks stay short. */
 export function formatAxisMinutes(minutes: number, locale: string): string {
   if (minutes < 60) return unitFormat(locale, 'minute').format(Math.round(minutes))
@@ -92,7 +124,7 @@ export function formatAxisMinutes(minutes: number, locale: string): string {
 type RangeFormat = Intl.NumberFormat & { formatRange?: (start: number, end: number) => string }
 
 /** The first-response buckets in the server's order (response-distribution.ts): under, from-to, or over. */
-const RESPONSE_BUCKET_SPANS: ReadonlyArray<
+export const RESPONSE_BUCKET_SPANS: ReadonlyArray<
   { under: number } | { from: number; to: number } | { over: number }
 > = [
   { under: 5 },

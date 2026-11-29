@@ -169,6 +169,9 @@ export function PostCard({
   // status editing to team members via canChangeStatus while keeping the title
   // link and the author quick-actions (edit/delete), so the two are split.
   const isAdminMode = !!onClick
+  // In the admin list, names and what people wrote keep their own direction,
+  // as workspace data does across the admin; the portal's cards follow the page.
+  const writtenDir = isAdminMode ? 'auto' : undefined
   const currentStatus = statuses.find((s) => s.id === statusId)
   const isDone = currentStatus?.category === 'complete' || currentStatus?.category === 'closed'
   const createdAtDate = typeof createdAt === 'string' ? new Date(createdAt) : createdAt
@@ -494,7 +497,7 @@ export function PostCard({
           fallbackClassName="bg-muted text-xs"
         />
       )}
-      <span dir="auto" className={showAvatar ? '' : 'text-muted-foreground'}>
+      <span dir={writtenDir} className={showAvatar ? '' : 'text-muted-foreground'}>
         {authorName || authorFallback}
       </span>
     </>
@@ -558,7 +561,7 @@ export function PostCard({
         )}
         {/* Title */}
         <h3
-          dir="auto"
+          dir={writtenDir}
           className={cn(
             'font-heading font-semibold text-base line-clamp-1',
             isDone ? 'text-muted-foreground' : 'text-foreground'
@@ -569,7 +572,7 @@ export function PostCard({
 
         {/* Description */}
         {content && (
-          <p dir="auto" className="text-sm text-muted-foreground line-clamp-1 mt-1">
+          <p dir={writtenDir} className="text-sm text-muted-foreground line-clamp-1 mt-1">
             {contentPreview(content)}
           </p>
         )}
@@ -594,10 +597,10 @@ export function PostCard({
                   )}
                   style={style}
                 >
-                  <span dir="auto">{tag.name}</span>
+                  <span dir={writtenDir}>{tag.name}</span>
                 </button>
               ) : (
-                <span key={tag.id} dir="auto" className={tagClassName} style={style}>
+                <span key={tag.id} dir={writtenDir} className={tagClassName} style={style}>
                   {tag.name}
                 </span>
               )

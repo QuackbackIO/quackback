@@ -294,18 +294,21 @@ export function CreatePostDialogContent({
                                   defaultMessage: 'Select board',
                                 })}
                               >
-                                {selectedBoard?.name ||
+                                {selectedBoard ? (
+                                  <span dir="auto">{selectedBoard.name}</span>
+                                ) : (
                                   intl.formatMessage({
                                     id: 'admin.feedback.createPost.selectBoard',
                                     defaultMessage: 'Select board',
-                                  })}
+                                  })
+                                )}
                               </SelectValue>
                             </SelectTrigger>
                           </FormControl>
                           <SelectContent>
                             {boards.map((board) => (
                               <SelectItem key={board.id} value={board.id}>
-                                {board.name}
+                                <span dir="auto">{board.name}</span>
                               </SelectItem>
                             ))}
                           </SelectContent>
@@ -342,7 +345,7 @@ export function CreatePostDialogContent({
                                       className="h-2 w-2 rounded-full shrink-0"
                                       style={{ backgroundColor: selectedStatus.color }}
                                     />
-                                    {selectedStatus.name}
+                                    <span dir="auto">{selectedStatus.name}</span>
                                   </div>
                                 )}
                               </SelectValue>
@@ -356,7 +359,7 @@ export function CreatePostDialogContent({
                                     className="h-2 w-2 rounded-full"
                                     style={{ backgroundColor: status.color }}
                                   />
-                                  {status.name}
+                                  <span dir="auto">{status.name}</span>
                                 </div>
                               </SelectItem>
                             ))}
@@ -407,7 +410,7 @@ export function CreatePostDialogContent({
                                     }
                                   }}
                                 >
-                                  {tag.name}
+                                  <span dir="auto">{tag.name}</span>
                                 </Badge>
                               )
                             })}
@@ -447,18 +450,21 @@ export function CreatePostDialogContent({
                               defaultMessage: 'Board',
                             })}
                           >
-                            {selectedBoard?.name ||
+                            {selectedBoard ? (
+                              <span dir="auto">{selectedBoard.name}</span>
+                            ) : (
                               intl.formatMessage({
                                 id: 'admin.feedback.createPost.board',
                                 defaultMessage: 'Board',
-                              })}
+                              })
+                            )}
                           </SelectValue>
                         </SelectTrigger>
                       </FormControl>
                       <SelectContent>
                         {boards.map((board) => (
                           <SelectItem key={board.id} value={board.id}>
-                            {board.name}
+                            <span dir="auto">{board.name}</span>
                           </SelectItem>
                         ))}
                       </SelectContent>
@@ -489,7 +495,7 @@ export function CreatePostDialogContent({
                                   className="h-2 w-2 rounded-full shrink-0"
                                   style={{ backgroundColor: selectedStatus.color }}
                                 />
-                                {selectedStatus.name}
+                                <span dir="auto">{selectedStatus.name}</span>
                               </div>
                             )}
                           </SelectValue>
@@ -503,7 +509,7 @@ export function CreatePostDialogContent({
                                 className="h-2 w-2 rounded-full"
                                 style={{ backgroundColor: status.color }}
                               />
-                              {status.name}
+                              <span dir="auto">{status.name}</span>
                             </div>
                           </SelectItem>
                         ))}
@@ -540,7 +546,7 @@ export function CreatePostDialogContent({
                                 }
                               }}
                             >
-                              {tag.name}
+                              <span dir="auto">{tag.name}</span>
                             </Badge>
                           )
                         })}
