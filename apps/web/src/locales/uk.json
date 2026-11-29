@@ -4536,6 +4536,7 @@
   "admin.automation.graph.trigger.slaBreached": "SLA порушено",
   "admin.automation.graph.trigger.ticketCreated": "Звернення створено",
   "admin.automation.graph.trigger.ticketStatusChanged": "Зміна статусу звернення",
+  "admin.automation.graph.trigger.pageVisited": "Відвідувач переглянув сторінку",
   "admin.automation.runs.state.running": "Виконується",
   "admin.automation.runs.state.waiting": "Очікування",
   "admin.automation.runs.state.done": "Готово",

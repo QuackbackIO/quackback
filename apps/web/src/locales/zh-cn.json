@@ -4536,6 +4536,7 @@
   "admin.automation.graph.trigger.slaBreached": "SLA 已违约",
   "admin.automation.graph.trigger.ticketCreated": "工单已创建",
   "admin.automation.graph.trigger.ticketStatusChanged": "工单状态变更",
+  "admin.automation.graph.trigger.pageVisited": "访客浏览了页面",
   "admin.automation.runs.state.running": "运行中",
   "admin.automation.runs.state.waiting": "等待",
   "admin.automation.runs.state.done": "完成",

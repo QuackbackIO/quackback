@@ -4536,6 +4536,7 @@
   "admin.automation.graph.trigger.slaBreached": "SLA violado",
   "admin.automation.graph.trigger.ticketCreated": "Ticket criado",
   "admin.automation.graph.trigger.ticketStatusChanged": "Status do ticket alterado",
+  "admin.automation.graph.trigger.pageVisited": "Visitante acessou uma página",
   "admin.automation.runs.state.running": "Em execução",
   "admin.automation.runs.state.waiting": "Aguardando",
   "admin.automation.runs.state.done": "Concluído",

@@ -4536,6 +4536,7 @@
   "admin.automation.graph.trigger.slaBreached": "ละเมิด SLA แล้ว",
   "admin.automation.graph.trigger.ticketCreated": "สร้างคำร้องแล้ว",
   "admin.automation.graph.trigger.ticketStatusChanged": "สถานะคำร้องเปลี่ยน",
+  "admin.automation.graph.trigger.pageVisited": "ผู้เยี่ยมชมเปิดดูหน้าเว็บ",
   "admin.automation.runs.state.running": "กำลังทำงาน",
   "admin.automation.runs.state.waiting": "รอ",
   "admin.automation.runs.state.done": "เสร็จแล้ว",

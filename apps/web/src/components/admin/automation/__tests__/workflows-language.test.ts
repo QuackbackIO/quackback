@@ -5,6 +5,8 @@ import ru from '@/locales/ru.json'
 import { needsSetupBadgeText, workflowStepSummary } from '../workflows-manager'
 import { humanizeRunEventKind } from '../workflow-runs-sheet'
 import { TEMPLATE_CHIP_MESSAGES } from '../workflow-templates'
+import { AUTHORABLE_TRIGGER_MESSAGES, triggerLabel } from '../workflow-graph'
+import { AUTHORABLE_TRIGGER_TYPES } from '@/lib/shared/workflow-trigger-types'
 
 const german = createIntl({ locale: 'de', messages: de })
 const russian = createIntl({ locale: 'ru', messages: ru })
@@ -52,5 +54,15 @@ describe('the workflows list in the page language', () => {
       '1 Team auszuwählen'
     )
     expect(russian.formatMessage(TEMPLATE_CHIP_MESSAGES.tags, { count: 5 })).toBe('Выбрать 5 тегов')
+  })
+
+  it('names every trigger a saved workflow may carry, page visits included', () => {
+    for (const type of AUTHORABLE_TRIGGER_TYPES) {
+      expect(triggerLabel(type), type).not.toBe(type)
+      expect(german.formatMessage(AUTHORABLE_TRIGGER_MESSAGES[type]), type).toBe(
+        de[AUTHORABLE_TRIGGER_MESSAGES[type].id as keyof typeof de]
+      )
+    }
+    expect(triggerLabel('page.visited')).toBe('Visitor viewed a page')
   })
 })

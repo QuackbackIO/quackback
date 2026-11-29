@@ -49,7 +49,7 @@ import {
   ACTION_MESSAGES,
   BLOCK_STEP_MESSAGES,
   CONDITION_FIELD_MESSAGES,
-  TRIGGER_MESSAGES,
+  AUTHORABLE_TRIGGER_MESSAGES,
   countSetupIssues,
   graphToTree,
   isAttributeField,
@@ -742,9 +742,9 @@ function WorkflowRow({
   const needsSetup = needsSetupBadgeText(intl, rowSetup(workflow))
   const started = metrics?.started ?? 0
   const completed = metrics?.completed ?? 0
-  const triggerMessage = (TRIGGER_MESSAGES as Record<string, MessageDescriptor | undefined>)[
-    workflow.triggerType
-  ]
+  const triggerMessage = (
+    AUTHORABLE_TRIGGER_MESSAGES as Record<string, MessageDescriptor | undefined>
+  )[workflow.triggerType]
   const trigger = triggerMessage
     ? intl.formatMessage(triggerMessage)
     : triggerLabel(workflow.triggerType)

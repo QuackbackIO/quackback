@@ -56,7 +56,10 @@ import type {
 export type { FrequencyCap } from '@/lib/server/domains/workflows/workflow.schemas'
 export type { SendWindow } from '@/lib/server/domains/workflows/workflow.schemas'
 import type { SendWindow } from '@/lib/server/domains/workflows/workflow.schemas'
-import { DISPATCHABLE_TRIGGER_TYPES } from '@/lib/shared/workflow-trigger-types'
+import {
+  DISPATCHABLE_TRIGGER_TYPES,
+  type AuthorableTriggerType,
+} from '@/lib/shared/workflow-trigger-types'
 
 export type { ConditionOperator } from '@/lib/server/domains/workflows/condition.evaluator'
 import type { ConditionOperator } from '@/lib/server/domains/workflows/condition.evaluator'
@@ -958,8 +961,25 @@ export const TRIGGER_MESSAGES: Record<TriggerType, MessageDescriptor> = {
   },
 }
 
+/**
+ * Every trigger a saved workflow may carry: the picker's triggers plus
+ * page.visited, which the picker does not list but a workflow can still be
+ * saved with.
+ */
+export const AUTHORABLE_TRIGGER_MESSAGES: Record<AuthorableTriggerType, MessageDescriptor> = {
+  ...TRIGGER_MESSAGES,
+  'page.visited': {
+    id: 'admin.automation.graph.trigger.pageVisited',
+    defaultMessage: 'Visitor viewed a page',
+  },
+}
+
 /** TRIGGER_MESSAGES in English, for callers with no page language. */
 export const TRIGGER_LABELS: Record<TriggerType, string> = englishLabels(TRIGGER_MESSAGES)
+
+const AUTHORABLE_TRIGGER_LABELS: Record<AuthorableTriggerType, string> = englishLabels(
+  AUTHORABLE_TRIGGER_MESSAGES
+)
 
 /** The two timer-driven unresponsive triggers (support platform §4.6) — the
  *  ONE trigger-editor addition this pair owns: an `inactivityMinutes` control
@@ -993,7 +1013,9 @@ export const TRIGGER_DESCRIPTIONS: Partial<Record<TriggerType, string>> = {
 
 /** Trigger label for a stored triggerType, tolerant of an unknown/legacy value. */
 export function triggerLabel(triggerType: string): string {
-  return (TRIGGER_LABELS as Record<string, string | undefined>)[triggerType] ?? triggerType
+  return (
+    (AUTHORABLE_TRIGGER_LABELS as Record<string, string | undefined>)[triggerType] ?? triggerType
+  )
 }
 
 /**

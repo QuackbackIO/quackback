@@ -299,7 +299,12 @@ export async function adminLeftovers(
           const rest = withoutData(text)
             .replace(/\S+@\S+/g, ' ')
             .replace(/\b[a-z][a-z0-9+.-]*:\/\/\S+/gi, ' ')
-            .replace(/\b[\w-]+(\.[\w-]+)+\b/g, ' ')
+            // Host names and file names only: a dotted id such as a raw
+            // trigger type ("page.visited") is a leftover, not data.
+            .replace(
+              /\b[\w-]+(?:\.[\w-]+)*\.(?:com|org|net|io|dev|app|co|ai|test|invalid|example|localhost|png|jpe?g|gif|svg|webp|pdf|csv|json|txt)\b/gi,
+              ' '
+            )
           let stripped = rest
           for (const word of latinAllowed) stripped = stripped.split(word).join(' ')
           if (latinWord.test(stripped)) out.push({ kind: 'latin', text, where: where(el) })

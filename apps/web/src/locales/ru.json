@@ -4536,6 +4536,7 @@
   "admin.automation.graph.trigger.slaBreached": "SLA нарушен",
   "admin.automation.graph.trigger.ticketCreated": "Тикет создан",
   "admin.automation.graph.trigger.ticketStatusChanged": "Изменение статуса тикета",
+  "admin.automation.graph.trigger.pageVisited": "Посетитель открыл страницу",
   "admin.automation.runs.state.running": "Выполняется",
   "admin.automation.runs.state.waiting": "Ожидание",
   "admin.automation.runs.state.done": "Готово",

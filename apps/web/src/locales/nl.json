@@ -4536,6 +4536,7 @@
   "admin.automation.graph.trigger.slaBreached": "SLA overschreden",
   "admin.automation.graph.trigger.ticketCreated": "Ticket aangemaakt",
   "admin.automation.graph.trigger.ticketStatusChanged": "Ticketstatus gewijzigd",
+  "admin.automation.graph.trigger.pageVisited": "Bezoeker heeft een pagina bekeken",
   "admin.automation.runs.state.running": "Bezig",
   "admin.automation.runs.state.waiting": "Wachtend",
   "admin.automation.runs.state.done": "Klaar",

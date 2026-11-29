@@ -4536,6 +4536,7 @@
   "admin.automation.graph.trigger.slaBreached": "تم خرق اتفاقية مستوى الخدمة",
   "admin.automation.graph.trigger.ticketCreated": "تم إنشاء التذكرة",
   "admin.automation.graph.trigger.ticketStatusChanged": "تغيّرت حالة التذكرة",
+  "admin.automation.graph.trigger.pageVisited": "زار الزائر صفحة",
   "admin.automation.runs.state.running": "قيد التشغيل",
   "admin.automation.runs.state.waiting": "بانتظار",
   "admin.automation.runs.state.done": "تم",
