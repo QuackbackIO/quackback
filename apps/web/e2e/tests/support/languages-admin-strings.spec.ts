@@ -27,7 +27,7 @@ import {
 /** Other teammates the suite makes, named in notices ("Assigned <name>"). */
 const TEAMMATE_NAMES = /Teammate [0-9a-f]{6}/
 
-/** The admin pages translated so far (shell and inbox), as each test opens them. */
+/** The admin pages translated so far (shell, inbox and the product areas), as each test opens them. */
 const TRANSLATED = [
   ['notifications', '/admin/notifications'],
   // A query nothing matches: the page's own words, no workspace data (the
@@ -35,6 +35,10 @@ const TRANSLATED = [
   ['search', '/admin/search?q=86753090'],
   ['notification-settings', '/admin/settings/notifications'],
   ['inbox', '/admin/inbox'],
+  ['feedback', '/admin/feedback'],
+  ['roadmap', '/admin/roadmap'],
+  ['changelog', '/admin/changelog'],
+  ['analytics', '/admin/analytics?section=support'],
 ] as const
 
 async function documentOf(context: BrowserContext, path: string): Promise<string> {
@@ -52,7 +56,7 @@ test.describe('the admin scan for leftovers', () => {
       for (const locale of ['de', 'ar'] as const) {
         const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
         try {
-          await openAdminIn(page, '/admin/feedback', locale)
+          await openAdminIn(page, '/admin/users', locale)
           const allow = [workspace, mate.name, mate.email]
           const body = await adminLeftovers(page, locale, { allow })
           expect(body.filter(({ kind }) => kind === 'english').length).toBeGreaterThan(0)
@@ -71,7 +75,7 @@ test.describe('the admin scan for leftovers', () => {
 test.describe('translated admin pages in every language', () => {
   for (const locale of OTHER_LOCALES) {
     test(
-      `LANG-ADA-2-${locale} notifications, search, notification settings and the inbox read wholly in ${locale}`,
+      `LANG-ADA-2-${locale} notifications, search, notification settings, the inbox and the product areas read wholly in ${locale}`,
       { tag: locale === 'ar' || locale === 'zh-tw' ? '@core' : '@nightly' },
       async ({ browser, newTeammate }) => {
         test.setTimeout(90_000)
