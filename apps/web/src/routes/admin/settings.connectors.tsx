@@ -120,16 +120,18 @@ function ConnectorsPage() {
                   <span dir="auto">{connector.name}</span>
                   <ConnectorStatusBadge status={connector.status} />
                 </div>
-                <p className="truncate font-mono text-xs text-muted-foreground" dir="auto">
-                  {connector.status === 'error' && connector.lastError
-                    ? connector.lastError
-                    : intl.formatMessage(
-                        {
-                          id: 'admin.automation.connectors.urlAndTools',
-                          defaultMessage: '{url} · {count, plural, one {# tool} other {# tools}}',
-                        },
-                        { url: connector.url, count: connector.toolCount }
-                      )}
+                <p className="truncate font-mono text-xs text-muted-foreground">
+                  {connector.status === 'error' && connector.lastError ? (
+                    <span dir="auto">{connector.lastError}</span>
+                  ) : (
+                    intl.formatMessage(
+                      {
+                        id: 'admin.automation.connectors.urlAndTools',
+                        defaultMessage: '{url} · {count, plural, one {# tool} other {# tools}}',
+                      },
+                      { url: <span dir="auto">{connector.url}</span>, count: connector.toolCount }
+                    )
+                  )}
                 </p>
               </div>
               {connector.status === 'error' && (
