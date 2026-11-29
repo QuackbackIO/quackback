@@ -8,7 +8,12 @@ import {
   type Theme,
 } from '@/lib/shared/theme'
 import { getUpdateBannerDismissedVersionCookie } from '@/lib/shared/update-banner-cookie'
-import { everyoneLocale, resolvePersonLocale, type SupportedLocale } from '@/lib/shared/i18n'
+import {
+  everyoneLocale,
+  normalizeLocale,
+  resolvePersonLocale,
+  type SupportedLocale,
+} from '@/lib/shared/i18n'
 import { DEFAULT_LANGUAGE_CONFIG } from '@/lib/server/domains/settings/settings.types'
 import { starPromptAllowedHere } from '@/lib/server/github-star-prompt'
 import { redactSettingsForClient } from '@/lib/shared/redact-portal-config'
@@ -92,6 +97,10 @@ export interface BootstrapData {
    *  as `personLocale`, except that a workspace showing its main language to
    *  every visitor gives that before the browser language. */
   visitorLocale: SupportedLocale
+  /** The language the signed-in person chose in Preferences, absent for
+   *  "Automatic" and for visitors. The help center landing reads it, since
+   *  `visitorLocale` cannot tell a chosen language from a browser one. */
+  chosenLocale?: SupportedLocale
   /** Version string the admin update banner was dismissed for, read from the
    *  `update_banner_dismissed_version` cookie, or null if never dismissed.
    *  Threaded into the admin route the same way `themeCookie` is, so the
@@ -398,6 +407,7 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
     acceptLanguage,
     mainLanguage: languageConfig.mainLanguage,
   })
+  const chosen = chosenLocale ? normalizeLocale(chosenLocale) : null
 
   // Ask for the prefers-color-scheme client hint, so Chromium sends the OS
   // preference with later requests and a `system` theme is rendered here. A
@@ -475,6 +485,7 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
     registeredAuthProviders,
     personLocale,
     visitorLocale,
+    ...(chosen ? { chosenLocale: chosen } : {}),
     updateBannerDismissedVersion,
     billingEnabled: cloud.enabled && (cloud.canUpgrade || cloud.canManageBilling),
     cloudEnabled: cloud.enabled,

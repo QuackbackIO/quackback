@@ -81,9 +81,11 @@ vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', () => ({
   isSeatPaused: async (id: string) => hoisted.paused.has(id),
 }))
 
-async function locales(): Promise<{ personLocale: string; visitorLocale: string }> {
+type PageLocales = { personLocale: string; visitorLocale: string; chosenLocale?: string }
+
+async function locales(): Promise<PageLocales> {
   if (hoisted.handlers.length === 0) await import('../bootstrap')
-  return (await hoisted.handlers[0]!()) as { personLocale: string; visitorLocale: string }
+  return (await hoisted.handlers[0]!()) as PageLocales
 }
 
 function workspace(language: { mainLanguage: string; visitorLanguage: 'own' | 'main' }) {
@@ -122,5 +124,14 @@ describe('getBootstrapData page languages', () => {
   it('skips a chosen language the product does not have', async () => {
     hoisted.chosen = 'ja'
     expect(await locales()).toMatchObject({ personLocale: 'fr', visitorLocale: 'fr' })
+  })
+
+  it('passes on the chosen language itself, and nothing for "Automatic"', async () => {
+    hoisted.chosen = 'pt-BR'
+    expect((await locales()).chosenLocale).toBe('pt-br')
+    hoisted.chosen = null
+    expect(await locales()).not.toHaveProperty('chosenLocale')
+    hoisted.chosen = 'ja'
+    expect(await locales()).not.toHaveProperty('chosenLocale')
   })
 })

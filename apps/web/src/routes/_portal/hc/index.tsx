@@ -45,7 +45,8 @@ const landingRequestContext = createIsomorphicFn()
 /** Only meaningful during SSR (browser-detect needs the real request headers/cookies). */
 function landingLocaleRedirectTarget(
   helpCenterConfig?: HelpCenterConfig,
-  languageConfig?: LanguageConfig
+  languageConfig?: LanguageConfig,
+  chosenLocale?: string
 ): string | null {
   const additional = helpCenterConfig?.locales?.additional ?? []
   if (additional.length === 0) return null
@@ -54,6 +55,7 @@ function landingLocaleRedirectTarget(
   const cookieMatch = new RegExp(`${HC_LOCALE_COOKIE}=([^;]+)`).exec(req.cookieHeader)
   return resolveHcLandingLocale({
     cookieLocale: cookieMatch?.[1] ?? null,
+    chosenLocale,
     acceptLanguage: req.acceptLanguage,
     enabledAdditionalLocales: additional,
     defaultLocale: helpCenterConfig?.locales?.default ?? 'en',
@@ -65,7 +67,11 @@ export const Route = createFileRoute('/_portal/hc/')({
   beforeLoad: async ({ context }) => {
     const { settings } = context
     const helpCenterConfig = settings?.helpCenterConfig as HelpCenterConfig | undefined
-    const target = landingLocaleRedirectTarget(helpCenterConfig, settings?.languageConfig)
+    const target = landingLocaleRedirectTarget(
+      helpCenterConfig,
+      settings?.languageConfig,
+      context.chosenLocale
+    )
     if (target) throw redirect({ to: `/hc/${target}` as '/', replace: true })
   },
   loader: async ({ context }) => {
