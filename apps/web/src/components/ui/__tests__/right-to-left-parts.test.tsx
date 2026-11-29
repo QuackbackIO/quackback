@@ -1,8 +1,8 @@
 // @vitest-environment happy-dom
 /**
- * Shared parts on a right-to-left page: an address field keeps its own
- * direction, the calendar steps and points the way the reader sees, and a
- * command list names itself in the page's language.
+ * Shared parts on a right-to-left page: an address field and written text
+ * keep their own direction, the calendar steps and points the way the reader
+ * sees, and a command list names itself in the page's language.
  */
 import { cleanup, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it } from 'vitest'
@@ -11,6 +11,7 @@ import { DirectionProvider } from '@base-ui/react/direction-provider'
 import { Input } from '../input'
 import { Calendar } from '../calendar'
 import { Command, CommandList } from '../command'
+import { OwnDirection } from '../own-direction'
 
 afterEach(cleanup)
 
@@ -89,5 +90,20 @@ describe('CommandList', () => {
       </Command>
     )
     expect(screen.getByRole('listbox').getAttribute('aria-label')).toBe('Suggestions')
+  })
+})
+
+describe('OwnDirection', () => {
+  it('gives the text its own direction in a box that fits its line and cuts at its end', () => {
+    render(
+      <p dir="rtl">
+        <OwnDirection>name@acme.example</OwnDirection>
+      </p>
+    )
+    const text = screen.getByText('name@acme.example')
+    expect(text.getAttribute('dir')).toBe('auto')
+    expect(text.className).toContain('inline-block')
+    expect(text.className).toContain('max-w-full')
+    expect(text.className).toContain('truncate')
   })
 })

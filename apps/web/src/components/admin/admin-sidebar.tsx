@@ -41,6 +41,7 @@ import {
 import { signOut } from '@/lib/client/auth-client'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { NotificationBell } from '@/components/notifications'
+import { OwnDirection } from '@/components/ui/own-direction'
 import { cn } from '@/lib/shared/utils'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import type { LatestVersionResult } from '@/lib/server/functions/version'
@@ -634,12 +635,14 @@ export function AdminSidebar({
                         />
                       )}
                     </span>
-                    <span dir="auto" className="min-w-0 flex-1 truncate text-start">
-                      {name ||
-                        intl.formatMessage({
-                          id: 'admin.shell.accountMenu.account',
-                          defaultMessage: 'Account',
-                        })}
+                    <span className="min-w-0 flex-1 truncate text-start">
+                      <OwnDirection>
+                        {name ||
+                          intl.formatMessage({
+                            id: 'admin.shell.accountMenu.account',
+                            defaultMessage: 'Account',
+                          })}
+                      </OwnDirection>
                     </span>
                   </button>
                 </DropdownMenuTrigger>
@@ -648,11 +651,11 @@ export function AdminSidebar({
                     <div className="flex items-center gap-2">
                       <Avatar className="h-8 w-8 shrink-0" src={avatarUrl} name={name} />
                       <div className="flex min-w-0 flex-col gap-0.5">
-                        <p dir="auto" className="text-sm font-medium truncate">
-                          {name}
+                        <p className="text-sm font-medium truncate">
+                          <OwnDirection>{name}</OwnDirection>
                         </p>
-                        <p dir="auto" className="text-xs text-muted-foreground truncate">
-                          {email}
+                        <p className="text-xs text-muted-foreground truncate">
+                          <OwnDirection>{email}</OwnDirection>
                         </p>
                       </div>
                     </div>
@@ -896,11 +899,11 @@ export function AdminSidebar({
                 <div className="flex items-center gap-2">
                   <Avatar className="h-8 w-8 shrink-0" src={avatarUrl} name={name} />
                   <div className="flex min-w-0 flex-col gap-0.5">
-                    <p dir="auto" className="text-sm font-medium truncate">
-                      {name}
+                    <p className="text-sm font-medium truncate">
+                      <OwnDirection>{name}</OwnDirection>
                     </p>
-                    <p dir="auto" className="text-xs text-muted-foreground truncate">
-                      {email}
+                    <p className="text-xs text-muted-foreground truncate">
+                      <OwnDirection>{email}</OwnDirection>
                     </p>
                   </div>
                 </div>
