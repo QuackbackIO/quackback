@@ -144,6 +144,30 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.supportInboxNotEnabled',
     defaultMessage: 'Support inbox is not enabled',
   },
+  POST_NOT_PENDING: {
+    id: 'admin.shell.errorNotice.code.postNotPending',
+    defaultMessage: 'Post is not awaiting review',
+  },
+  COMMENT_NOT_PENDING: {
+    id: 'admin.shell.errorNotice.code.commentNotPending',
+    defaultMessage: 'Comment is not awaiting review',
+  },
+  INVALID_MERGE: {
+    id: 'admin.shell.errorNotice.code.invalidMerge',
+    defaultMessage: 'A post cannot be merged into itself',
+  },
+  NOT_MERGED: {
+    id: 'admin.shell.errorNotice.code.notMerged',
+    defaultMessage: 'This post is not currently merged into another post',
+  },
+  INVALID_OWNER: {
+    id: 'admin.shell.errorNotice.code.invalidOwner',
+    defaultMessage: 'A post owner must be a teammate',
+  },
+  INVALID_ROADMAP_BUCKET: {
+    id: 'admin.shell.errorNotice.code.invalidRoadmapBucket',
+    defaultMessage: 'Invalid roadmap date bucket',
+  },
 } as const
 
 export type ErrorNoticeWord = keyof typeof ERROR_NOTICE_MESSAGES

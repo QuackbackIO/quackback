@@ -21,6 +21,7 @@ export const SAME_AS_ENGLISH_EVERYWHERE = [
   'SLA',
   'customer@example.com',
   'visitor@example.com',
+  'UTC',
 ]
 export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   de: [
@@ -93,6 +94,11 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Tracker',
     'Website',
     'in {place}',
+    'Browser',
+    'Labels',
+    'in {board}',
+    'Q{period} {year}',
+    'H{period} {year}',
   ],
   fr: [
     'Suggestions',
@@ -163,6 +169,13 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'bot',
     'conversation',
     'ticket',
+    'conversations',
+    'Surface',
+    'Action',
+    'Section',
+    'Page',
+    'via {source}',
+    '{count, plural, one {#+ vote} other {#+ votes}}',
   ],
   es: [
     'Chat',
@@ -238,6 +251,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'OK',
     'Spam',
     'ticket',
+    'via {source}',
+    'Layout',
   ],
   'zh-cn': [],
   'zh-tw': [],
@@ -326,6 +341,13 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'in {place}',
     'open',
     'ticket',
+    'Runs',
+    'Browsers',
+    'Browser',
+    'Labels',
+    'in {board}',
+    'via {source}',
+    'H{period} {year}',
   ],
   pl: [
     'Agent',

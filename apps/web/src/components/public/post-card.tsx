@@ -494,7 +494,7 @@ export function PostCard({
           fallbackClassName="bg-muted text-xs"
         />
       )}
-      <span className={showAvatar ? '' : 'text-muted-foreground'}>
+      <span dir="auto" className={showAvatar ? '' : 'text-muted-foreground'}>
         {authorName || authorFallback}
       </span>
     </>
@@ -558,6 +558,7 @@ export function PostCard({
         )}
         {/* Title */}
         <h3
+          dir="auto"
           className={cn(
             'font-heading font-semibold text-base line-clamp-1',
             isDone ? 'text-muted-foreground' : 'text-foreground'
@@ -568,7 +569,7 @@ export function PostCard({
 
         {/* Description */}
         {content && (
-          <p className="text-sm text-muted-foreground line-clamp-1 mt-1">
+          <p dir="auto" className="text-sm text-muted-foreground line-clamp-1 mt-1">
             {contentPreview(content)}
           </p>
         )}
@@ -593,10 +594,10 @@ export function PostCard({
                   )}
                   style={style}
                 >
-                  {tag.name}
+                  <span dir="auto">{tag.name}</span>
                 </button>
               ) : (
-                <span key={tag.id} className={tagClassName} style={style}>
+                <span key={tag.id} dir="auto" className={tagClassName} style={style}>
                   {tag.name}
                 </span>
               )

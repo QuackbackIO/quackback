@@ -26,6 +26,8 @@ interface PageHeaderProps {
   status?: React.ReactNode
   actions?: React.ReactNode
   className?: string
+  /** The title and description are a workspace's own words (a roadmap's name), so they keep their own direction. */
+  written?: boolean
 }
 
 export function PageHeader({
@@ -38,6 +40,7 @@ export function PageHeader({
   status,
   actions,
   className,
+  written,
 }: PageHeaderProps) {
   const intl = useOptionalIntl()
   return (
@@ -90,11 +93,18 @@ export function PageHeader({
               {badge}
             </div>
           ) : (
-            <Heading className="text-xl font-semibold tracking-tight text-foreground">
+            <Heading
+              dir={written ? 'auto' : undefined}
+              className="text-xl font-semibold tracking-tight text-foreground"
+            >
               {title}
             </Heading>
           )}
-          {description && <p className="text-[13px] text-muted-foreground">{description}</p>}
+          {description && (
+            <p dir={written ? 'auto' : undefined} className="text-[13px] text-muted-foreground">
+              {description}
+            </p>
+          )}
         </div>
         {(status || actions) && (
           <div className="flex max-w-full flex-wrap items-center gap-x-3 gap-y-2">

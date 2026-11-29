@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { usePageLocale } from '@/components/ui/local-date'
 import {
   ChartContainer,
@@ -29,11 +30,12 @@ interface AnalyticsConversationVolumeChartProps {
 export function AnalyticsConversationVolumeChart({
   volume,
 }: AnalyticsConversationVolumeChartProps) {
+  const intl = useIntl()
   const locale = usePageLocale()
   const chartConfig: ChartConfig = Object.fromEntries(
     volume.channels.map((channel, i) => [
       channel,
-      { label: channelLabel(channel), color: channelColor(channel, i) },
+      { label: channelLabel(channel, intl), color: channelColor(channel, i) },
     ])
   )
 
@@ -45,7 +47,10 @@ export function AnalyticsConversationVolumeChart({
           CHART_HEIGHT_CLASS
         )}
       >
-        No conversations for this period
+        <FormattedMessage
+          id="admin.analytics.charts.noConversationsForThis"
+          defaultMessage="No conversations for this period"
+        />
       </div>
     )
   }

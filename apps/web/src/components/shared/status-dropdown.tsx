@@ -86,7 +86,7 @@ export function StatusDropdown({
               className="h-2 w-2 rounded-full shrink-0"
               style={{ backgroundColor: currentStatus?.color || '#94a3b8' }}
             />
-            <span className="max-w-[80px] truncate">
+            <span dir="auto" className="max-w-[80px] truncate">
               {currentStatus?.name ||
                 intl.formatMessage({
                   id: 'ui.statusDropdown.noStatus',
@@ -112,7 +112,9 @@ export function StatusDropdown({
               className="h-2 w-2 rounded-full shrink-0"
               style={{ backgroundColor: status.color }}
             />
-            <span className="flex-1 text-start truncate">{status.name}</span>
+            <span dir="auto" className="flex-1 text-start truncate">
+              {status.name}
+            </span>
             {status.id === currentStatus?.id && (
               <CheckIcon className="h-3.5 w-3.5 text-primary shrink-0" />
             )}

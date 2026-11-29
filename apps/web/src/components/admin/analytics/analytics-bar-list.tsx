@@ -44,7 +44,10 @@ export function AnalyticsBarList({ header, rows }: AnalyticsBarListProps) {
                 aria-hidden
               />
               {row.leading}
-              <div className="relative min-w-0 flex-1 truncate px-1 text-sm">{row.label}</div>
+              {/* Labels are workspace data (boards, posts, people, sources). */}
+              <div dir="auto" className="relative min-w-0 flex-1 truncate px-1 text-sm">
+                {row.label}
+              </div>
               <span className="relative ms-4 shrink-0 tabular-nums text-sm text-muted-foreground">
                 {row.display ?? formatNumber(row.value)}
               </span>
