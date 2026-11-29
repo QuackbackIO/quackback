@@ -5,9 +5,11 @@
 
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { isTeamMember } from '@/lib/shared/roles'
+import { ValidationError } from '@/lib/shared/errors'
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/server'
 import { createPost, updatePost } from '@/lib/server/domains/posts/post.service'
+import { changeStatus } from '@/lib/server/domains/posts/post.status'
 import { assertNotBlocked } from '@/lib/server/domains/principals/blocking'
 import { segmentIdsForPrincipal } from '@/lib/server/domains/segments/segment-membership.service'
 import {
@@ -47,6 +49,21 @@ const triagePostSchema = {
     .optional()
     .describe(
       'Assign to member TypeID, the token "me" for the authenticated teammate, or null to unassign'
+    ),
+  comment: z
+    .string()
+    .trim()
+    .min(1)
+    .max(5000)
+    .optional()
+    .describe(
+      'With statusId: a comment (markdown) posted as you with the change. Followers get one email and notification with the new status and this comment'
+    ),
+  notifySubscribers: z
+    .boolean()
+    .optional()
+    .describe(
+      'With statusId: false changes the status (and posts the comment) without emailing or notifying followers. Default true'
     ),
 }
 
@@ -127,6 +144,8 @@ type TriagePostArgs = {
   statusId?: string
   tagIds?: string[]
   ownerPrincipalId?: string | null
+  comment?: string
+  notifySubscribers?: boolean
 }
 
 type CreatePostArgs = {
@@ -175,26 +194,59 @@ Examples:
 - Change status: triage_post({ postId: "post_01abc...", statusId: "post_status_01xyz..." })
 - Assign owner: triage_post({ postId: "post_01abc...", ownerPrincipalId: "principal_01xyz..." })
 - Assign to the authenticated teammate: triage_post({ postId: "post_01abc...", ownerPrincipalId: "me" })
-- Replace tags: triage_post({ postId: "post_01abc...", tagIds: ["tag_01a...", "tag_01b..."] })`,
+- Replace tags: triage_post({ postId: "post_01abc...", tagIds: ["tag_01a...", "tag_01b..."] })
+- Change status with a note to followers: triage_post({ postId: "post_01abc...", statusId: "post_status_01xyz...", comment: "Shipping next week." })
+- Change status quietly: triage_post({ postId: "post_01abc...", statusId: "post_status_01xyz...", notifySubscribers: false })`,
     schema: triagePostSchema,
     annotations: WRITE,
     scope: 'write:feedback',
     teamOnly: true,
     handler: async (args) => {
-      const result = await updatePost(
-        args.postId as PostId,
-        {
-          statusId: args.statusId as PostStatusId | undefined,
-          tagIds: args.tagIds as PostTagId[] | undefined,
-          ownerPrincipalId: resolveOwnerPrincipalId(args.ownerPrincipalId, auth.principalId),
-        },
-        {
-          principalId: auth.principalId,
-          userId: auth.userId,
-          email: auth.email,
-          displayName: auth.name,
-        }
-      )
+      if (args.comment !== undefined && args.statusId === undefined) {
+        throw new ValidationError(
+          'VALIDATION_ERROR',
+          'A comment is posted with a status change: send statusId'
+        )
+      }
+      const actor = {
+        principalId: auth.principalId,
+        userId: auth.userId,
+        email: auth.email,
+        displayName: auth.name,
+      }
+      // A status change with a comment posts the comment as the caller and
+      // moves the status with it (one email to followers, carrying both).
+      const statusChange =
+        args.statusId && args.comment
+          ? await changeStatus(args.postId as PostId, args.statusId as PostStatusId, actor, {
+              notifySubscribers: args.notifySubscribers,
+              comment: {
+                content: args.comment,
+                author: {
+                  principalId: auth.principalId,
+                  userId: auth.userId,
+                  name: auth.name,
+                  email: auth.email,
+                  displayName: auth.name,
+                  role: auth.role,
+                },
+                actor: await mcpMemberActor(auth),
+              },
+            })
+          : null
+      const result =
+        statusChange && args.tagIds === undefined && args.ownerPrincipalId === undefined
+          ? statusChange
+          : await updatePost(
+              args.postId as PostId,
+              {
+                statusId: statusChange ? undefined : (args.statusId as PostStatusId | undefined),
+                tagIds: args.tagIds as PostTagId[] | undefined,
+                ownerPrincipalId: resolveOwnerPrincipalId(args.ownerPrincipalId, auth.principalId),
+              },
+              actor,
+              { notifySubscribers: args.notifySubscribers }
+            )
 
       return jsonResult({
         id: result.id,

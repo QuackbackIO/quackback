@@ -22,6 +22,10 @@ import {
 import { dispatchCommentCreated, buildEventActor } from '@/lib/server/events/dispatch'
 import { dispatchCommentMentions } from './comment-mentions'
 import { logger } from '@/lib/server/logger'
+import { loadApiKeyFeedbackAuthors } from '@/lib/server/domains/principals/principal-display'
+import { commentPlainText } from '@/lib/server/markdown-tiptap'
+import { truncate } from '@/lib/shared/utils/string'
+import type { EventStatusChangeComment } from '@/lib/server/events/types'
 
 const log = logger.child({ component: 'comment-announce' })
 
@@ -58,7 +62,9 @@ export async function dispatchCommentCreatedEvent(
    * an API key filing it for a customer. Only a teammate's, an API key's or
    * an integration's text tells the people it mentions.
    */
-  writerPrincipalId?: PrincipalId | null
+  writerPrincipalId?: PrincipalId | null,
+  /** False: no follower is told of this comment (it rides on a status email). */
+  opts: { notifySubscribers?: boolean } = {}
 ): Promise<void> {
   const actor = buildEventActor(author)
   await dispatchCommentCreated(
@@ -75,7 +81,8 @@ export async function dispatchCommentCreatedEvent(
       title: post.title,
       boardId: post.boardId,
       boardSlug: post.boardSlug,
-    }
+    },
+    opts
   )
   // The comment is already saved: a failure telling the people it mentions
   // is logged, never turned into a failed request a retry would duplicate.
@@ -132,4 +139,34 @@ export async function announcePublishedComment(commentId: PostCommentId): Promis
       boardSlug: boardRow.slug,
     }
   )
+}
+
+/** How long the comment a status change carries may be in its email and bell. */
+const STATUS_COMMENT_EXCERPT_LENGTH = 1000
+
+/**
+ * The comment posted with a status change, as its followers read it in the
+ * status email and bell: the name the post page shows for its author (an API
+ * key's comment shows the support team, never the key's name) and its text,
+ * plain. Built here because the relay knows the actor by principal id only.
+ */
+export async function statusChangeComment(
+  author: PublishedCommentAuthor,
+  comment: { id: PostCommentId; content: string; contentJson?: unknown }
+): Promise<EventStatusChangeComment> {
+  const keyAuthor = (await loadApiKeyFeedbackAuthors([author.principalId])).get(author.principalId)
+  const authorName = keyAuthor
+    ? keyAuthor.displayName || 'Someone'
+    : author.displayName || author.name || author.email?.split('@')[0] || 'Someone'
+  return {
+    id: comment.id,
+    authorName,
+    excerpt: truncate(
+      commentPlainText({
+        content: comment.content,
+        contentJson: comment.contentJson as Parameters<typeof commentPlainText>[0]['contentJson'],
+      }),
+      STATUS_COMMENT_EXCERPT_LENGTH
+    ),
+  }
 }

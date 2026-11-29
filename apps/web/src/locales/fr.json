@@ -1942,6 +1942,7 @@
   "email.statusChange.bodyAuthor": "Bonne nouvelle ! Le statut de votre retour a été mis à jour sur {workspace}.",
   "email.statusChange.bodyFollower": "Le statut d'une publication que vous suivez a été mis à jour sur {workspace}.",
   "email.statusChange.cta": "Voir le retour",
+  "email.statusChange.commentBy": "{name} a écrit :",
   "email.newComment.subject": "Nouveau commentaire sur « {post} »",
   "email.newComment.headingAuthor": "Nouveau commentaire sur votre retour",
   "email.newComment.headingFollower": "Nouveau commentaire sur une publication que vous suivez",

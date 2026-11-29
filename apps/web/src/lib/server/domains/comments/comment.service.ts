@@ -26,7 +26,7 @@ import {
   dispatchPostStatusChanged,
   buildEventActor,
 } from '@/lib/server/events/dispatch'
-import { dispatchCommentCreatedEvent } from './comment.announce'
+import { dispatchCommentCreatedEvent, statusChangeComment } from './comment.announce'
 import { prepareCommentContent } from './comment-content'
 import { contentHoldReason } from '@/lib/server/content/content-holds'
 import type { CreateCommentInput, CreateCommentResult, UpdateCommentInput } from './comment.types'
@@ -55,7 +55,18 @@ export async function createComment(
     role: Role
   },
   actor: Actor,
-  options?: { skipDispatch?: boolean; headers?: Headers }
+  options?: {
+    skipDispatch?: boolean
+    headers?: Headers
+    /**
+     * The comment is the note on a status change (Change status). Its
+     * followers are told once, by the status email and bell, which carry the
+     * comment; its own comment.created tells no follower. notifySubscribers
+     * false tells nobody at all. Absent: the comment and its status change
+     * are announced separately, as the comment form does today.
+     */
+    statusChange?: { notifySubscribers: boolean }
+  }
 ): Promise<CreateCommentResult> {
   log.info({ post_id: input.postId, parent_id: input.parentId ?? null }, 'create comment')
   // Validate post exists (and is not deleted) and eagerly load board in single query.
@@ -348,15 +359,21 @@ export async function createComment(
     // mapping with approveCommentFn's release path via dispatchCommentCreatedEvent.
     // The caller wrote the text: the author, or a teammate or API key that
     // files the comment for them (REST authorPrincipalId).
+    const statusChange = options?.statusChange
+    const changedStatus = shouldChangeStatus && previousStatusName && newStatusName
     await dispatchCommentCreatedEvent(
       author,
       { id: comment.id, content: comment.content, isPrivate, contentJson },
       { id: post.id, title: post.title, boardId: board.id, boardSlug: board.slug },
-      actor.principalId ?? author.principalId
+      actor.principalId ?? author.principalId,
+      // With a status change, the status email carries this comment.
+      statusChange
+        ? { notifySubscribers: changedStatus ? false : statusChange.notifySubscribers }
+        : {}
     )
 
     // Dispatch status change event if status was changed
-    if (shouldChangeStatus && previousStatusName && newStatusName) {
+    if (changedStatus && previousStatusName && newStatusName) {
       await dispatchPostStatusChanged(
         buildEventActor(author),
         {
@@ -366,7 +383,17 @@ export async function createComment(
           boardSlug: board.slug,
         },
         previousStatusName,
-        newStatusName
+        newStatusName,
+        statusChange
+          ? {
+              notifySubscribers: statusChange.notifySubscribers,
+              comment: await statusChangeComment(author, {
+                id: comment.id,
+                content: comment.content,
+                contentJson,
+              }),
+            }
+          : {}
       )
     }
   }

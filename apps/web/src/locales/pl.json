@@ -1942,6 +1942,7 @@
   "email.statusChange.bodyAuthor": "Dobra wiadomość! Status Twojego zgłoszenia w {workspace} został zaktualizowany.",
   "email.statusChange.bodyFollower": "Status obserwowanego zgłoszenia w {workspace} został zaktualizowany.",
   "email.statusChange.cta": "Zobacz zgłoszenie",
+  "email.statusChange.commentBy": "{name} napisał(a):",
   "email.newComment.subject": "Nowy komentarz do „{post}”",
   "email.newComment.headingAuthor": "Nowy komentarz do Twojego zgłoszenia",
   "email.newComment.headingFollower": "Nowy komentarz do obserwowanego zgłoszenia",

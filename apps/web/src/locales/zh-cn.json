@@ -1942,6 +1942,7 @@
   "email.statusChange.bodyAuthor": "好消息！你在 {workspace} 的反馈状态已更新。",
   "email.statusChange.bodyFollower": "你在 {workspace} 关注的帖子状态已更新。",
   "email.statusChange.cta": "查看反馈",
+  "email.statusChange.commentBy": "{name} 写道：",
   "email.newComment.subject": "“{post}”有新评论",
   "email.newComment.headingAuthor": "你的反馈有新评论",
   "email.newComment.headingFollower": "你关注的帖子有新评论",

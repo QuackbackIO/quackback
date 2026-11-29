@@ -418,7 +418,9 @@ export async function updatePost(
     userId?: UserId
     email?: string
     displayName?: string
-  }
+  },
+  /** notifySubscribers false: a status change tells no follower. Default true. */
+  options: { notifySubscribers?: boolean } = {}
 ): Promise<Post> {
   log.info({ post_id: id }, 'update post')
   if (!actor?.principalId) {
@@ -565,7 +567,8 @@ export async function updatePost(
         boardSlug: board.slug,
       },
       previousStatusName,
-      newStatus.name
+      newStatus.name,
+      { notifySubscribers: options.notifySubscribers }
     )
 
     createActivity({

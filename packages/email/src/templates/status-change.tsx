@@ -1,8 +1,9 @@
-import { Heading, Section, Text } from '@react-email/components'
+import { Column, Heading, Row, Section, Text } from '@react-email/components'
 import { EmailLayout, NotificationFooter, feedbackFooterReason } from './email-layout'
 import { typography, colors } from './shared-styles'
+import { withLineBreaks } from './line-breaks'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
-import { BrandButton } from './brand'
+import { AccentColumn, BrandButton } from './brand'
 
 export const STATUS_CHANGE_MESSAGES = defineEmailMessages({
   headlineAuthor: {
@@ -22,6 +23,7 @@ export const STATUS_CHANGE_MESSAGES = defineEmailMessages({
     defaultMessage: 'The status of a post you follow has been updated on {workspace}.',
   },
   cta: { id: 'email.statusChange.cta', defaultMessage: 'View feedback' },
+  commentBy: { id: 'email.statusChange.commentBy', defaultMessage: '{name} wrote:' },
 })
 const M = STATUS_CHANGE_MESSAGES
 
@@ -45,7 +47,14 @@ interface StatusChangeEmailProps {
   logoUrl?: string
   /** The reader wrote the post. Everyone else follows it (voted, commented or subscribed). */
   isPostAuthor?: boolean
+  /** The comment the teammate posted with the change, as plain text. */
+  comment?: StatusChangeComment
   i18n?: EmailLocale
+}
+
+export interface StatusChangeComment {
+  authorName: string
+  text: string
 }
 
 function getStatusEmoji(status: string): string {
@@ -77,6 +86,7 @@ export function StatusChangeEmail({
   preferencesUrl,
   logoUrl,
   isPostAuthor = false,
+  comment,
   i18n = ENGLISH_EMAIL,
 }: StatusChangeEmailProps) {
   const { t } = i18n
@@ -118,6 +128,29 @@ export function StatusChangeEmail({
         {' \u2192 '}
         <strong>{formattedNewStatus}</strong>
       </Text>
+
+      {/* The team's comment on the change, when there is one. Row/Column, not
+          border-left, for Outlook. The text is plain, so it renders as text. */}
+      {comment?.text.trim() ? (
+        <Row style={{ marginBottom: '24px' }}>
+          <AccentColumn />
+          <Column style={{ paddingLeft: '16px' }}>
+            <Text
+              style={{
+                ...typography.textSmall,
+                marginTop: '0',
+                marginBottom: '4px',
+                color: colors.textMuted,
+              }}
+            >
+              {t(M.commentBy, { name: comment.authorName })}
+            </Text>
+            <Text style={{ ...typography.text, marginTop: '0', marginBottom: '0' }}>
+              {withLineBreaks(comment.text.trim())}
+            </Text>
+          </Column>
+        </Row>
+      ) : null}
 
       {/* CTA Button */}
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>

@@ -15,6 +15,24 @@ vi.mock('@/lib/server/domains/api/auth', async (original) => ({
 vi.mock('@/lib/server/domains/posts/post.service', () => ({
   updatePost: (...args: unknown[]) => mockUpdatePost(...args),
 }))
+const mockChangeStatus = vi.fn()
+vi.mock('@/lib/server/domains/posts/post.status', () => ({
+  changeStatus: (...args: unknown[]) => mockChangeStatus(...args),
+}))
+const keyPrincipalRow = vi.hoisted(() => ({
+  id: 'principal_01kqhxq697fvgat0fn8rr1r7ew',
+  displayName: 'Support',
+  role: 'admin',
+  type: 'service',
+  user: null,
+}))
+vi.mock('@/lib/server/db', async (original) => ({
+  ...(await original<typeof import('@/lib/server/db')>()),
+  db: { query: { principal: { findFirst: async () => keyPrincipalRow } } },
+}))
+vi.mock('@/lib/server/domains/segments/segment-membership.service', () => ({
+  segmentIdsForPrincipal: async () => new Set(),
+}))
 
 import { Route } from '../$postId'
 
@@ -22,6 +40,7 @@ type RouteOpts = { server: { handlers: { PATCH: (...args: unknown[]) => Promise<
 const PATCH = (Route as unknown as { options: RouteOpts }).options.server.handlers.PATCH
 
 const POST_ID = 'post_01kqhxq697fvgat0h1abc12345' as unknown as PostId
+const STATUS_ID = 'post_status_01kqhxq697fvgat0h1abc12345'
 const KEY_PRINCIPAL = 'principal_01kqhxq697fvgat0fn8rr1r7ew' as unknown as PrincipalId
 const ALL_POST_PERMISSIONS: PermissionKey[] = [
   PERMISSIONS.POST_VIEW_PRIVATE,
@@ -70,6 +89,8 @@ describe('PATCH /api/v1/posts/:postId', () => {
     mockWithApiKeyAuth.mockReset()
     mockUpdatePost.mockReset()
     mockUpdatePost.mockResolvedValue(post)
+    mockChangeStatus.mockReset()
+    mockChangeStatus.mockResolvedValue({ ...post, statusId: STATUS_ID })
   })
 
   it.each([[{}], [{ boardId: 'board_01kqhxq697fvgat0h1abc12345' }]])(
@@ -122,5 +143,59 @@ describe('PATCH /api/v1/posts/:postId', () => {
     expect(res.status).toBe(200)
     expect((await res.json()).data.id).toBe(POST_ID)
     expect(mockUpdatePost).toHaveBeenCalledOnce()
+  })
+
+  it('refuses a comment without a status change, and writes nothing', async () => {
+    mockWithApiKeyAuth.mockResolvedValue(keyAuth(['write:feedback']))
+    const res = await patch({ title: 'Renamed', comment: 'Hello' })
+    expect(res.status).toBe(400)
+    expect(mockUpdatePost).not.toHaveBeenCalled()
+    expect(mockChangeStatus).not.toHaveBeenCalled()
+  })
+
+  it('passes notifySubscribers false with a status change', async () => {
+    mockWithApiKeyAuth.mockResolvedValue(keyAuth(['write:feedback']))
+    const res = await patch({ statusId: STATUS_ID, notifySubscribers: false })
+    expect(res.status).toBe(200)
+    expect(mockUpdatePost).toHaveBeenCalledWith(
+      POST_ID,
+      expect.objectContaining({ statusId: STATUS_ID }),
+      expect.objectContaining({ principalId: KEY_PRINCIPAL }),
+      { notifySubscribers: false }
+    )
+  })
+
+  it('changes the status with the comment, posted as the key, and nothing else', async () => {
+    mockWithApiKeyAuth.mockResolvedValue(keyAuth(['write:feedback']))
+    const res = await patch({ statusId: STATUS_ID, comment: 'Shipping soon' })
+    expect(res.status).toBe(200)
+    expect((await res.json()).data.statusId).toBe(STATUS_ID)
+    expect(mockChangeStatus).toHaveBeenCalledWith(
+      POST_ID,
+      STATUS_ID,
+      expect.objectContaining({ principalId: KEY_PRINCIPAL }),
+      expect.objectContaining({
+        notifySubscribers: undefined,
+        comment: expect.objectContaining({
+          content: 'Shipping soon',
+          author: expect.objectContaining({ principalId: KEY_PRINCIPAL, role: 'admin' }),
+          actor: expect.objectContaining({ principalId: KEY_PRINCIPAL, principalType: 'service' }),
+        }),
+      })
+    )
+    expect(mockUpdatePost).not.toHaveBeenCalled()
+  })
+
+  it('updates the other fields after a status change with a comment, without moving the status twice', async () => {
+    mockWithApiKeyAuth.mockResolvedValue(keyAuth(['write:feedback']))
+    const res = await patch({ statusId: STATUS_ID, comment: 'Shipping soon', title: 'Renamed' })
+    expect(res.status).toBe(200)
+    expect(mockChangeStatus).toHaveBeenCalledOnce()
+    expect(mockUpdatePost).toHaveBeenCalledWith(
+      POST_ID,
+      expect.objectContaining({ title: 'Renamed', statusId: undefined }),
+      expect.anything(),
+      expect.anything()
+    )
   })
 })

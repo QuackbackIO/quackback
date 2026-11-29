@@ -1942,6 +1942,7 @@
   "email.statusChange.bodyAuthor": "Goed nieuws! De status van je feedback is bijgewerkt bij {workspace}.",
   "email.statusChange.bodyFollower": "De status van een bericht dat je volgt is bijgewerkt bij {workspace}.",
   "email.statusChange.cta": "Feedback bekijken",
+  "email.statusChange.commentBy": "{name} schreef:",
   "email.newComment.subject": "Nieuwe reactie op ‘{post}’",
   "email.newComment.headingAuthor": "Nieuwe reactie op je feedback",
   "email.newComment.headingFollower": "Nieuwe reactie op een bericht dat je volgt",
