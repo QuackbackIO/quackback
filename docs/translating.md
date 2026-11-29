@@ -149,8 +149,8 @@ through a small component that renders it with the mirror.
 A sideways move (`translate-x-4`, such as a switch's thumb) needs the opposite
 move beside it, `rtl:-translate-x-4`, in the same class string.
 
-An arrow typed as text (`&larr;`, `→`) cannot turn round. Use a direction icon
-with `rtl:-scale-x-100`. An arrow inside a catalogue message is part of the
+An arrow typed as text (`&larr;`, `→`, `{'→'}`) cannot turn round. Use a
+direction icon with `rtl:-scale-x-100`. An arrow inside a catalogue message is part of the
 words, so each language writes it the way it reads (Arabic writes `←`).
 
 Arrow keys follow what the reader sees: in a row of choices, the Left key

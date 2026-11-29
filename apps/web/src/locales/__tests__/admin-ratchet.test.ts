@@ -240,4 +240,19 @@ describe('the direction scan', () => {
       'arrow in text: use a direction icon with rtl:-scale-x-100',
     ])
   })
+
+  it('finds arrows a JSX expression renders as a string, a template or either side of a condition', () => {
+    const arrow = 'arrow in text: use a direction icon with rtl:-scale-x-100'
+    expect(
+      found(
+        `const a = <>
+           <span>{'→'}</span>
+           <span>{\`Next →\`}</span>
+           <span>{open ? '←' : 'Close'}</span>
+           <span>{done && '&rarr;'}</span>
+           <span title={label('from → to')}>{'Next'}</span>
+         </>`
+      )
+    ).toEqual([arrow, arrow, arrow, arrow])
+  })
 })

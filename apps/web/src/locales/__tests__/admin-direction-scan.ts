@@ -125,6 +125,23 @@ const SIDEWAYS = /^-?translate-x-(?!0$|1\/2$|\[-?50%\]$)/
 /** Arrows typed as text, as characters or entities. */
 const TEXT_ARROW = /[←→]|&(larr|rarr);/
 
+/**
+ * The texts a JSX expression renders as they are: a string or template, or
+ * either side of a condition (`{open ? '←' : '→'}`, `{done && '→'}`).
+ */
+function renderedTexts(node: Node | null | undefined): string[] {
+  if (!node) return []
+  if (node.type === 'StringLiteral') return [node.value as string]
+  if (node.type === 'TemplateLiteral') {
+    return (node.quasis as Node[]).map((quasi) => (quasi.value as { raw: string }).raw)
+  }
+  if (node.type === 'ConditionalExpression') {
+    return [...renderedTexts(node.consequent as Node), ...renderedTexts(node.alternate as Node)]
+  }
+  if (node.type === 'LogicalExpression') return renderedTexts(node.right as Node)
+  return []
+}
+
 /** The classes of a string or template text, with the offset each starts at. */
 export function classTokens(text: string): { token: string; at: number }[] {
   return [...text.matchAll(/\S+/g)].map((match) => ({ token: match[0], at: match.index! }))
@@ -208,6 +225,11 @@ export function scanDirection(source: string, file: string): Finding[] {
         findings.push({ line, text: `${token} add an rtl: move the other way` })
       }
       return
+    }
+    if (node.type === 'JSXExpressionContainer') {
+      if (renderedTexts(node.expression as Node).some((text) => TEXT_ARROW.test(text))) {
+        findings.push({ line, text: `arrow in text: use a direction icon with ${MIRROR}` })
+      }
     }
     if (node.type === 'JSXText') {
       const raw = ((node.extra as { raw?: string } | undefined)?.raw ?? node.value) as string
