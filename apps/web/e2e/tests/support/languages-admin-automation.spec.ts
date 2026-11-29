@@ -179,6 +179,28 @@ test.describe('the AI pages in the teammate language', () => {
           await expect(page.getByText(skillName, { exact: true })).toBeVisible()
           await expectReads(page, locale, allow, 'skills with a skill')
 
+          // A second skill with the same name: the server refuses it by code,
+          // and the editor words the refusal in the page language.
+          await create.click()
+          const again = page.getByRole('dialog').first()
+          await again
+            .getByLabel(words['admin.automation.skills.name'], { exact: true })
+            .fill(skillName)
+          await again
+            .getByLabel(words['admin.automation.skills.whenToUse'], { exact: true })
+            .fill('Duplicate')
+          await again
+            .getByLabel(words['admin.automation.skills.instructions'], { exact: true })
+            .fill('Duplicate.')
+          await again
+            .getByRole('button', { name: words['admin.automation.skills.createSkill'] })
+            .click()
+          await expect(
+            again.getByText(words['admin.shell.errorNotice.code.skillDuplicateName'])
+          ).toBeVisible({ timeout: 15_000 })
+          await page.keyboard.press('Escape')
+          await expect(again).toBeHidden()
+
           // Delete it again, through the editor and the confirmation.
           await page.getByRole('button', { name: words['automation.skills.edit'] }).first().click()
           await page
