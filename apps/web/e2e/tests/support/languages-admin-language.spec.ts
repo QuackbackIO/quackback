@@ -194,8 +194,10 @@ test.describe('the main language and admin', { tag: '@isolated' }, () => {
           ['ja-JP', 'es'],
           ['fr-FR', 'fr'],
         ] as const) {
+          // The browser's locale too: without it the page asks in en-US.
           const ctx = await browser.newContext({
             storageState: mate.storageState,
+            locale: tag,
             extraHTTPHeaders: { 'Accept-Language': `${tag},${tag.split('-')[0]};q=0.9` },
           })
           try {
