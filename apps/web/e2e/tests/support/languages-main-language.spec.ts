@@ -43,7 +43,9 @@ interface Preview {
   keptCollections: number
 }
 
-const plural = (n: number, one: string, other: string) => `${n} ${n === 1 ? one : other}`
+// The dialog's ICU plural `#` groups digits ("1,036"), as Intl does.
+const plural = (n: number, one: string, other: string) =>
+  `${new Intl.NumberFormat('en').format(n)} ${n === 1 ? one : other}`
 
 /** Pick a main language on the card and wait for the confirmation's counts. */
 async function chooseMainLanguage(admin: Page, option: RegExp) {

@@ -252,7 +252,7 @@ test.describe('a main language that is an extra language swaps in', () => {
         const res = await callServerFn(api, 'updateLanguageSettingsFn', { mainLanguage })
         expect(res.ok, res.error.slice(0, 400)).toBe(true)
       }
-      await withSettings(hcLanguages({ main: 'en', extra: ['fr', 'de'] }), () =>
+      await withSettings(hcLanguages({ main: 'en', extra: ['de', 'fr'] }), () =>
         withTierLimits({ maxHelpCenterLocales: 3 }, async () => {
           const admin = await asPerson('admin')
           await admin.goto('/admin/settings/help-center?tab=domains-languages')
@@ -272,12 +272,13 @@ test.describe('a main language that is an extra language swaps in', () => {
             admin.getByText(/reached your plan's help center languages limit \(3\)/)
           ).toBeVisible({ timeout: 15_000 })
           await snap(admin, 'sw-plan-cap-refused')
-          expect((await storedHelpCenterLanguages()).extra).toEqual(['fr', 'de'])
+          expect((await storedHelpCenterLanguages()).extra).toEqual(['de', 'fr'])
 
-          // A swap at the cap: still three languages, in the same slots.
+          // A swap at the cap: still three languages, English in German's slot
+          // (first), not appended after French.
           try {
             await setMain('de')
-            expect((await storedHelpCenterLanguages()).extra).toEqual(['fr', 'en'])
+            expect((await storedHelpCenterLanguages()).extra).toEqual(['en', 'fr'])
             await admin.reload()
             await expect(admin.getByTestId('hc-main-language')).toContainText('German', {
               timeout: 20_000,
@@ -286,7 +287,7 @@ test.describe('a main language that is an extra language swaps in', () => {
           } finally {
             await setMain('en')
           }
-          expect((await storedHelpCenterLanguages()).extra).toEqual(['fr', 'de'])
+          expect((await storedHelpCenterLanguages()).extra).toEqual(['de', 'fr'])
         })
       )
       expect(await contentLanguageCounts()).toEqual(before)

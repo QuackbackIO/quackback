@@ -237,6 +237,44 @@ test.describe('the language a visitor reads in', () => {
   )
 
   test(
+    "LANG-VIS-8 the bare /hc opens a signed-in person's own language before the browser's",
+    { tag: ['@core', '@isolated'] },
+    async ({ browser, customerEmail }) => {
+      const customer = await mintCustomer({ email: customerEmail, name: 'Demo User' })
+      // The session cookie, locale and Accept-Language are all set before the first request.
+      const signed = await portalContext(browser, customer)
+      const session = await signed.cookies()
+      await signed.close()
+      const landing = async (chosen: string | null) => {
+        await supportDb()`UPDATE "user" SET preferred_language = ${chosen} WHERE id = ${customer.userUuid}`
+        const context = await browser.newContext({
+          baseURL: supportEnv().baseUrl,
+          locale: 'fr-FR',
+          extraHTTPHeaders: { 'Accept-Language': 'fr-FR' },
+        })
+        await context.addCookies(session)
+        try {
+          const page = await context.newPage()
+          await page.goto('/hc')
+          await expect(page.locator('main').first()).toBeVisible({ timeout: 20_000 })
+          return { path: new URL(page.url()).pathname, ...(await docLang(page)) }
+        } finally {
+          await context.close()
+        }
+      }
+      await withSettings(hcLanguages({ main: 'en', extra: ['fr', 'uk'] }), async () => {
+        // "Automatic": the browser decides.
+        expect(await landing(null)).toEqual({ path: '/hc/fr', lang: 'fr', dir: 'ltr' })
+        expect(await landing('uk')).toEqual({ path: '/hc/uk', lang: 'uk', dir: 'ltr' })
+        // The main language, or one the help center does not offer: the main home,
+        // in the person's language, never the browser's.
+        expect(await landing('en')).toEqual({ path: '/hc', lang: 'en', dir: 'ltr' })
+        expect(await landing('th')).toEqual({ path: '/hc', lang: 'th', dir: 'ltr' })
+      })
+    }
+  )
+
+  test(
     'LANG-VIS-7 the sitemap lists each page where it is canonical, with hreflang links between the language versions',
     { tag: ['@core', '@isolated'] },
     async ({ request, marker }) => {
