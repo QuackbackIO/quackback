@@ -1,7 +1,8 @@
 import { useState } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { useIntl } from 'react-intl'
+import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
+import { SKILLS_MESSAGES } from '../../components/admin/automation/skills-messages'
 import { toast } from 'sonner'
 import { BookOpenIcon } from '@heroicons/react/24/outline'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
@@ -30,11 +31,35 @@ import {
   useDeleteSkill,
   useUpdateSkill,
 } from '@/lib/client/mutations/assistant-skills'
-import { skillInputSchema, type SkillDTO } from '@/lib/shared/assistant/skills'
+import {
+  SKILL_INSTRUCTIONS_MAX_LENGTH,
+  SKILL_NAME_MAX_LENGTH,
+  SKILL_WHEN_TO_USE_MAX_LENGTH,
+  skillInputSchema,
+  type SkillDTO,
+} from '@/lib/shared/assistant/skills'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { adminPageHead } from '@/lib/client/admin-head'
 import { errorText } from '@/lib/client/error-text'
 import { seedAdminAreas } from '@/lib/shared/i18n'
+
+/** What to fix in the skill form, by the first field the check refused. */
+function skillIssueText(intl: IntlShape, field: PropertyKey | undefined): string {
+  if (field === 'name') {
+    return intl.formatMessage(SKILLS_MESSAGES.nameInvalid, { max: SKILL_NAME_MAX_LENGTH })
+  }
+  if (field === 'whenToUse') {
+    return intl.formatMessage(SKILLS_MESSAGES.whenToUseInvalid, {
+      max: SKILL_WHEN_TO_USE_MAX_LENGTH,
+    })
+  }
+  if (field === 'instructions') {
+    return intl.formatMessage(SKILLS_MESSAGES.instructionsInvalid, {
+      max: SKILL_INSTRUCTIONS_MAX_LENGTH,
+    })
+  }
+  return intl.formatMessage(SKILLS_MESSAGES.invalid)
+}
 
 export const Route = createFileRoute('/admin/settings/skills')({
   head: adminPageHead('Skills settings'),
@@ -99,16 +124,17 @@ function SkillsPage() {
       enabled,
     })
     if (!parsed.success) {
-      setError(parsed.error.issues[0]?.message ?? 'Invalid skill')
+      setError(skillIssueText(intl, parsed.error.issues[0]?.path[0]))
       return
     }
     if (editor === 'new') {
       create.mutate(parsed.data, {
         onSuccess: () => {
           setEditor(null)
-          toast.success('Skill added')
+          toast.success(intl.formatMessage(SKILLS_MESSAGES.skillAdded))
         },
-        onError: (err) => setError(errorText(err, 'Could not save')),
+        onError: (err) =>
+          setError(errorText(err, intl.formatMessage(SKILLS_MESSAGES.couldNotSave))),
       })
       return
     }
@@ -118,9 +144,10 @@ function SkillsPage() {
         {
           onSuccess: () => {
             setEditor(null)
-            toast.success('Skill saved')
+            toast.success(intl.formatMessage(SKILLS_MESSAGES.skillSaved))
           },
-          onError: (err) => setError(errorText(err, 'Could not save')),
+          onError: (err) =>
+            setError(errorText(err, intl.formatMessage(SKILLS_MESSAGES.couldNotSave))),
         }
       )
     }
@@ -130,70 +157,58 @@ function SkillsPage() {
 
   const newButton = (
     <NewButton noun="skill" onClick={openNew}>
-      {intl.formatMessage({ id: 'automation.skills.add', defaultMessage: 'New skill' })}
+      {intl.formatMessage(SKILLS_MESSAGES.add)}
     </NewButton>
   )
 
   return (
     <SettingsPage
       page="/admin/settings/skills"
-      description={intl.formatMessage({
-        id: 'automation.skills.description',
-        defaultMessage: 'Procedures Quackback AI follows for specific situations.',
-      })}
+      description={intl.formatMessage(SKILLS_MESSAGES.description)}
       actions={newButton}
     >
       {list.isPending ? (
         <p className="text-sm text-muted-foreground">
-          {intl.formatMessage({
-            id: 'automation.skills.loading',
-            defaultMessage: 'Loading skills…',
-          })}
+          {intl.formatMessage(SKILLS_MESSAGES.loading)}
         </p>
       ) : list.isError ? (
-        <p className="text-sm text-destructive">
-          {intl.formatMessage({
-            id: 'automation.skills.loadError',
-            defaultMessage: 'Could not load skills.',
-          })}
-        </p>
+        <p className="text-sm text-destructive">{intl.formatMessage(SKILLS_MESSAGES.loadError)}</p>
       ) : (
         <SettingsCard flush={skills.length === 0}>
           {skills.length === 0 ? (
             <EmptyState
               size="compact"
               icon={BookOpenIcon}
-              title={intl.formatMessage({
-                id: 'automation.skills.empty.title',
-                defaultMessage: 'No skills yet',
-              })}
-              description={intl.formatMessage({
-                id: 'automation.skills.empty',
-                defaultMessage: 'Add a procedure the agents can follow.',
-              })}
+              title={intl.formatMessage(SKILLS_MESSAGES.title)}
+              description={intl.formatMessage(SKILLS_MESSAGES.empty)}
             />
           ) : (
             <SettingRows>
               {skills.map((skill) => (
                 <SettingRow
                   key={skill.id}
-                  label={skill.name}
-                  description={skill.whenToUse}
+                  label={<span dir="auto">{skill.name}</span>}
+                  description={<span dir="auto">{skill.whenToUse}</span>}
                   htmlFor={`skill-enabled-${skill.id}`}
                   control={
                     <>
-                      {skill.assignments.agent && <Badge size="sm">Agent</Badge>}
-                      {skill.assignments.copilot && <Badge size="sm">Copilot</Badge>}
+                      {skill.assignments.agent && (
+                        <Badge size="sm">
+                          <FormattedMessage {...SKILLS_MESSAGES.agent} />
+                        </Badge>
+                      )}
+                      {skill.assignments.copilot && (
+                        <Badge size="sm">
+                          <FormattedMessage {...SKILLS_MESSAGES.copilot} />
+                        </Badge>
+                      )}
                       <Button
                         type="button"
                         size="sm"
                         variant="ghost"
                         onClick={() => openEdit(skill)}
                       >
-                        {intl.formatMessage({
-                          id: 'automation.skills.edit',
-                          defaultMessage: 'Edit',
-                        })}
+                        {intl.formatMessage(SKILLS_MESSAGES.edit)}
                       </Button>
                       <Switch
                         id={`skill-enabled-${skill.id}`}
@@ -223,38 +238,34 @@ function SkillsPage() {
           <DialogHeader>
             <DialogTitle>
               {editor === 'new'
-                ? intl.formatMessage({
-                    id: 'automation.skills.editor.new',
-                    defaultMessage: 'New skill',
-                  })
-                : intl.formatMessage({
-                    id: 'automation.skills.editor.edit',
-                    defaultMessage: 'Edit skill',
-                  })}
+                ? intl.formatMessage(SKILLS_MESSAGES.new)
+                : intl.formatMessage(SKILLS_MESSAGES.editorEdit)}
             </DialogTitle>
           </DialogHeader>
           <div className="space-y-3">
             <div className="space-y-1.5">
-              <Label htmlFor="skill-name">Name</Label>
+              <Label htmlFor="skill-name">
+                <FormattedMessage {...SKILLS_MESSAGES.name} />
+              </Label>
               <Input id="skill-name" value={name} onChange={(e) => setName(e.target.value)} />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="skill-when">When to use</Label>
+              <Label htmlFor="skill-when">
+                <FormattedMessage {...SKILLS_MESSAGES.whenToUse} />
+              </Label>
               <Input
                 id="skill-when"
                 value={whenToUse}
                 onChange={(e) => setWhenToUse(e.target.value)}
               />
               <p className="text-[11.5px] text-muted-foreground">
-                {intl.formatMessage({
-                  id: 'automation.skills.whenHint',
-                  defaultMessage:
-                    'Always visible to Quackback AI. Keep it to one line; it decides when the skill loads.',
-                })}
+                {intl.formatMessage(SKILLS_MESSAGES.whenHint)}
               </p>
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="skill-body">Instructions</Label>
+              <Label htmlFor="skill-body">
+                <FormattedMessage {...SKILLS_MESSAGES.instructions} />
+              </Label>
               <Textarea
                 id="skill-body"
                 className="font-mono text-xs leading-relaxed"
@@ -263,16 +274,13 @@ function SkillsPage() {
                 onChange={(e) => setInstructions(e.target.value)}
               />
               <p className="text-[11.5px] text-muted-foreground">
-                {intl.formatMessage({
-                  id: 'automation.skills.instructionsHint',
-                  defaultMessage: 'Markdown. You can mention connector or built-in tools by name.',
-                })}
+                {intl.formatMessage(SKILLS_MESSAGES.instructionsHint)}
               </p>
             </div>
             <div className="flex gap-2.5">
               <div className="flex flex-1 items-center justify-between rounded-lg border border-border px-3 py-2">
                 <span id="skill-assign-agent" className="text-[13px] font-semibold">
-                  Agent
+                  <FormattedMessage {...SKILLS_MESSAGES.agent} />
                 </span>
                 <Switch
                   aria-labelledby="skill-assign-agent"
@@ -282,7 +290,7 @@ function SkillsPage() {
               </div>
               <div className="flex flex-1 items-center justify-between rounded-lg border border-border px-3 py-2">
                 <span id="skill-assign-copilot" className="text-[13px] font-semibold">
-                  Copilot
+                  <FormattedMessage {...SKILLS_MESSAGES.copilot} />
                 </span>
                 <Switch
                   aria-labelledby="skill-assign-copilot"
@@ -301,14 +309,18 @@ function SkillsPage() {
                 className="me-auto"
                 onClick={() => setDeleting(editor as SkillDTO)}
               >
-                Delete skill
+                <FormattedMessage {...SKILLS_MESSAGES.deleteSkill} />
               </Button>
             )}
             <Button type="button" variant="outline" onClick={() => setEditor(null)}>
-              {intl.formatMessage({ id: 'common.cancel', defaultMessage: 'Cancel' })}
+              {intl.formatMessage(SKILLS_MESSAGES.cancel)}
             </Button>
             <Button type="button" onClick={save}>
-              {editor === 'new' ? 'Create skill' : 'Save changes'}
+              {editor === 'new' ? (
+                <FormattedMessage {...SKILLS_MESSAGES.createSkill} />
+              ) : (
+                <FormattedMessage {...SKILLS_MESSAGES.saveChanges} />
+              )}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -317,9 +329,9 @@ function SkillsPage() {
       <ConfirmDialog
         open={Boolean(deleting)}
         onOpenChange={(open) => !open && setDeleting(null)}
-        title="Delete skill?"
-        description="The agents will stop seeing it in the catalogue."
-        confirmLabel="Delete skill"
+        title={intl.formatMessage(SKILLS_MESSAGES.deleteSkillTitle)}
+        description={intl.formatMessage(SKILLS_MESSAGES.deleteDescription)}
+        confirmLabel={intl.formatMessage(SKILLS_MESSAGES.deleteSkill)}
         variant="destructive"
         onConfirm={() => {
           if (!deleting) return
@@ -328,7 +340,7 @@ function SkillsPage() {
               setDeleting(null)
               setEditor(null)
             },
-            onError: () => toast.error('Could not delete'),
+            onError: () => toast.error(intl.formatMessage(SKILLS_MESSAGES.couldNotDelete)),
           })
         }}
       />

@@ -208,6 +208,30 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.duplicateSlug',
     defaultMessage: 'That name or URL is already in use',
   },
+  CONNECTOR_URL_INVALID: {
+    id: 'admin.shell.errorNotice.code.connectorUrlInvalid',
+    defaultMessage: 'Enter an HTTPS MCP server URL',
+  },
+  CONNECTOR_BEARER_REQUIRED: {
+    id: 'admin.shell.errorNotice.code.connectorBearerRequired',
+    defaultMessage: 'Enter a bearer token for this server.',
+  },
+  CONNECTOR_DUPLICATE_SLUG: {
+    id: 'admin.shell.errorNotice.code.connectorDuplicateSlug',
+    defaultMessage: 'Another connector already uses a similar name. Choose a distinct name.',
+  },
+  CONNECTOR_OAUTH_READY: {
+    id: 'admin.shell.errorNotice.code.connectorOauthReady',
+    defaultMessage: 'This connector is already authorized.',
+  },
+  SKILL_DUPLICATE_NAME: {
+    id: 'admin.shell.errorNotice.code.skillDuplicateName',
+    defaultMessage: 'Another skill already uses this name. Choose a distinct name.',
+  },
+  MANAGED_SETTING: {
+    id: 'admin.shell.errorNotice.code.managedSetting',
+    defaultMessage: 'This AI agent setting is managed by your deployment configuration.',
+  },
 } as const
 
 export type ErrorNoticeWord = keyof typeof ERROR_NOTICE_MESSAGES

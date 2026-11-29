@@ -1,11 +1,4 @@
 {
-  "components/admin/automation/abandoned-journey-auto-close-card.tsx": 9,
-  "components/admin/automation/assistant-basics-card.tsx": 12,
-  "components/admin/automation/assistant-identity-card.tsx": 2,
-  "components/admin/automation/assistant-knowledge-card.tsx": 16,
-  "components/admin/automation/builtin-tools-card.tsx": 2,
-  "components/admin/automation/connectors/policy-dial.tsx": 4,
-  "components/admin/automation/connectors/update-bearer-dialog.tsx": 2,
   "components/admin/automation/workflow-builder/canvas.tsx": 11,
   "components/admin/automation/workflow-builder/flow-layout.ts": 12,
   "components/admin/automation/workflow-builder/inspector/action-editor.tsx": 44,
@@ -390,8 +383,6 @@
   "routes/admin/settings.billing_.limits.tsx": 3,
   "routes/admin/settings.boards.$slug.tsx": 8,
   "routes/admin/settings.boards.index.tsx": 8,
-  "routes/admin/settings.connectors.tsx": 5,
-  "routes/admin/settings.connectors_.$connectorId.tsx": 20,
   "routes/admin/settings.conversation-data.tsx": 2,
   "routes/admin/settings.developers.tsx": 3,
   "routes/admin/settings.domains_.$domain.tsx": 1,
@@ -403,7 +394,6 @@
   "routes/admin/settings.people.tsx": 1,
   "routes/admin/settings.portal.tsx": 4,
   "routes/admin/settings.security.sso_.new.tsx": 2,
-  "routes/admin/settings.skills.tsx": 16,
   "routes/admin/settings.sla.tsx": 45,
   "routes/admin/settings.ticket-types.tsx": 1,
   "routes/admin/users.tsx": 2

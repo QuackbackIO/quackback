@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useIntl } from 'react-intl'
+import { useIntl, type MessageDescriptor } from 'react-intl'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { Badge } from '@/components/ui/badge'
@@ -31,68 +31,80 @@ import { useAssistantSave } from './assistant-save-queue'
  */
 const SOURCE_META = {
   helpCenter: {
-    labelId: 'automation.knowledge.source.helpCenter.label',
-    label: 'Help center',
-    descriptionId: 'automation.knowledge.source.helpCenter.description',
-    description: 'Published help center articles.',
+    label: { id: 'automation.knowledge.source.helpCenter.label', defaultMessage: 'Help center' },
+    description: {
+      id: 'automation.knowledge.source.helpCenter.description',
+      defaultMessage: 'Published help center articles.',
+    },
     readiness: 'ready',
   },
   posts: {
-    labelId: 'automation.knowledge.source.posts.label',
-    label: 'Feedback posts',
-    descriptionId: 'automation.knowledge.source.posts.description',
-    description: 'Feedback posts and their discussion.',
+    label: { id: 'automation.knowledge.source.posts.label', defaultMessage: 'Feedback posts' },
+    description: {
+      id: 'automation.knowledge.source.posts.description',
+      defaultMessage: 'Feedback posts and their discussion.',
+    },
     readiness: 'ready',
   },
   pastConversations: {
-    labelId: 'automation.knowledge.source.pastConversations.label',
-    label: 'Past conversations',
-    descriptionId: 'automation.knowledge.source.pastConversations.description',
-    description: 'Earlier conversations with the same customer.',
+    label: {
+      id: 'automation.knowledge.source.pastConversations.label',
+      defaultMessage: 'Past conversations',
+    },
+    description: {
+      id: 'automation.knowledge.source.pastConversations.description',
+      defaultMessage: 'Earlier conversations with the same customer.',
+    },
     readiness: 'ready',
   },
   internalNotes: {
-    labelId: 'automation.knowledge.source.internalNotes.label',
-    label: 'Internal notes',
-    descriptionId: 'automation.knowledge.source.internalNotes.description',
-    description: 'Private teammate notes on the conversation. Never used in drafts.',
+    label: {
+      id: 'automation.knowledge.source.internalNotes.label',
+      defaultMessage: 'Internal notes',
+    },
+    description: {
+      id: 'automation.knowledge.source.internalNotes.description',
+      defaultMessage: 'Private teammate notes on the conversation. Never used in drafts.',
+    },
     readiness: 'ready',
   },
   tickets: {
-    labelId: 'automation.knowledge.source.tickets.label',
-    label: 'Tickets',
-    descriptionId: 'automation.knowledge.source.tickets.description',
-    description: 'Resolution summaries from closed tickets.',
+    label: { id: 'automation.knowledge.source.tickets.label', defaultMessage: 'Tickets' },
+    description: {
+      id: 'automation.knowledge.source.tickets.description',
+      defaultMessage: 'Resolution summaries from closed tickets.',
+    },
     readiness: 'ready',
   },
   changelog: {
-    labelId: 'automation.knowledge.source.changelog.label',
-    label: 'Changelog',
-    descriptionId: 'automation.knowledge.source.changelog.description',
-    description: 'Published changelog entries.',
+    label: { id: 'automation.knowledge.source.changelog.label', defaultMessage: 'Changelog' },
+    description: {
+      id: 'automation.knowledge.source.changelog.description',
+      defaultMessage: 'Published changelog entries.',
+    },
     readiness: 'ready',
   },
   documents: {
-    labelId: 'automation.knowledge.source.documents.label',
-    label: 'Documents',
-    descriptionId: 'automation.knowledge.source.documents.description',
-    description: 'Uploaded knowledge documents (PDFs).',
+    label: { id: 'automation.knowledge.source.documents.label', defaultMessage: 'Documents' },
+    description: {
+      id: 'automation.knowledge.source.documents.description',
+      defaultMessage: 'Uploaded knowledge documents (PDFs).',
+    },
     readiness: 'ready',
   },
   status: {
-    labelId: 'automation.knowledge.source.status.label',
-    label: 'System status',
-    descriptionId: 'automation.knowledge.source.status.description',
-    description: 'Live status components, incidents, and maintenance windows.',
+    label: { id: 'automation.knowledge.source.status.label', defaultMessage: 'System status' },
+    description: {
+      id: 'automation.knowledge.source.status.description',
+      defaultMessage: 'Live status components, incidents, and maintenance windows.',
+    },
     readiness: 'live',
   },
 } as const satisfies Record<
   string,
   {
-    labelId: string
-    label: string
-    descriptionId: string
-    description: string
+    label: MessageDescriptor
+    description: MessageDescriptor
     readiness: 'ready' | 'live'
   }
 >
@@ -140,7 +152,7 @@ function KnowledgeCard({
         {rows.map((row) => {
           const meta = SOURCE_META[row.source as keyof typeof SOURCE_META]
           const switchId = `knowledge-${row.source}`
-          const label = intl.formatMessage({ id: meta.labelId, defaultMessage: meta.label })
+          const label = intl.formatMessage(meta.label)
           return (
             <SettingRow
               key={row.source}
@@ -149,12 +161,7 @@ function KnowledgeCard({
               badge={meta.readiness === 'live' ? <LiveLookupBadge /> : undefined}
               description={
                 <>
-                  {intl.formatMessage(
-                    row.descriptionOverride ?? {
-                      id: meta.descriptionId,
-                      defaultMessage: meta.description,
-                    }
-                  )}
+                  {intl.formatMessage(row.descriptionOverride ?? meta.description)}
                   {row.managed && (
                     <span className="block">
                       {intl.formatMessage({

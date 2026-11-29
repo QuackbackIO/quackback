@@ -101,6 +101,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'H{period} {year}',
   ],
   fr: [
+    'Instructions',
+    'minutes',
     'Suggestions',
     'Segments',
     'Accent',
@@ -257,6 +259,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   'zh-cn': [],
   'zh-tw': [],
   nl: [
+    '{url} · {count, plural, one {# tool} other {# tools}}',
     'Single sign-on',
     'Webhooks',
     'Chat',

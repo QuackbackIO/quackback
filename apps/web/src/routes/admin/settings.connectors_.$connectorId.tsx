@@ -1,6 +1,6 @@
 import { createFileRoute, Navigate, useNavigate } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { useIntl } from 'react-intl'
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
 import { toast } from 'sonner'
 import { ArrowPathIcon } from '@heroicons/react/24/outline'
 import { ConnectorMark } from '@/components/admin/automation/connectors/connector-mark'
@@ -78,16 +78,25 @@ function ToolGroup({
         >
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-1.5 text-[13px] font-medium">
-              {tool.name}
+              <span dir="auto">{tool.name}</span>
               {tool.destructive && (
                 <Badge size="sm" variant="destructive">
-                  Destructive
+                  <FormattedMessage
+                    id="admin.automation.connector.destructive"
+                    defaultMessage="Destructive"
+                  />
                 </Badge>
               )}
-              {tool.isNew && <Badge size="sm">New</Badge>}
+              {tool.isNew && (
+                <Badge size="sm">
+                  <FormattedMessage id="admin.automation.connector.new" defaultMessage="New" />
+                </Badge>
+              )}
             </div>
             {tool.description && (
-              <p className="truncate text-[11.5px] text-muted-foreground">{tool.description}</p>
+              <p className="truncate text-[11.5px] text-muted-foreground" dir="auto">
+                {tool.description}
+              </p>
             )}
           </div>
           {onTool && (
@@ -102,6 +111,27 @@ function ToolGroup({
     </div>
   )
 }
+
+/** Who a connector's tools reach, and how each asks for approval. */
+const AVAILABLE_TO = {
+  agent: {
+    label: { id: 'admin.automation.connector.agent', defaultMessage: 'Agent' },
+    description: {
+      id: 'admin.automation.connector.agentDescription',
+      defaultMessage: 'Customer-facing. Approvals land as inbox cards for your team.',
+    },
+  },
+  copilot: {
+    label: { id: 'admin.automation.connector.copilot', defaultMessage: 'Copilot' },
+    description: {
+      id: 'admin.automation.connector.copilotDescription',
+      defaultMessage: 'Teammate-facing. Approvals appear inline in the Copilot panel.',
+    },
+  },
+} satisfies Record<
+  'agent' | 'copilot',
+  { label: MessageDescriptor; description: MessageDescriptor }
+>
 
 function ConnectorDetailPage() {
   const intl = useIntl()
@@ -126,16 +156,29 @@ function ConnectorDetailPage() {
   const connector = detail.data?.connector
 
   if (detail.isPending) {
-    return <p className="text-sm text-muted-foreground">Loading…</p>
+    return (
+      <p className="text-sm text-muted-foreground">
+        <FormattedMessage id="admin.automation.connector.loading" defaultMessage="Loading…" />
+      </p>
+    )
   }
   if (builtin || connectorId === 'quackback') {
     return <Navigate to="/admin/settings/connectors" />
   }
   if (!connector) {
     return (
-      <SettingsPage title="Connector not found" crumbs={connectorCrumbs}>
+      <SettingsPage
+        title={intl.formatMessage({
+          id: 'admin.automation.connector.notFound',
+          defaultMessage: 'Connector not found',
+        })}
+        crumbs={connectorCrumbs}
+      >
         <p className="text-sm text-muted-foreground">
-          This connector does not exist or was disconnected.
+          <FormattedMessage
+            id="admin.automation.connector.notFoundDescription"
+            defaultMessage="This connector does not exist or was disconnected."
+          />
         </p>
       </SettingsPage>
     )
@@ -178,31 +221,44 @@ function ConnectorDetailPage() {
             variant="outline"
             onClick={() =>
               refresh.mutate(connector.id, {
-                onError: () => toast.error('Refresh failed'),
+                onError: () =>
+                  toast.error(
+                    intl.formatMessage({
+                      id: 'admin.automation.connector.refreshFailed',
+                      defaultMessage: 'Refresh failed',
+                    })
+                  ),
               })
             }
           >
             <ArrowPathIcon className="size-4" />
-            Refresh tools
+            <FormattedMessage
+              id="admin.automation.connector.refreshTools"
+              defaultMessage="Refresh tools"
+            />
           </Button>
           <Button type="button" size="sm" variant="outline" onClick={() => setConfirmDelete(true)}>
-            Disconnect
+            <FormattedMessage
+              id="admin.automation.connector.disconnect"
+              defaultMessage="Disconnect"
+            />
           </Button>
         </>
       }
     >
-      <SettingsCard title="Available to">
+      <SettingsCard
+        title={intl.formatMessage({
+          id: 'admin.automation.connector.availableTo',
+          defaultMessage: 'Available to',
+        })}
+      >
         <SettingRows>
           {(['agent', 'copilot'] as const).map((agent) => (
             <SettingRow
               key={agent}
-              label={agent === 'agent' ? 'Agent' : 'Copilot'}
+              label={intl.formatMessage(AVAILABLE_TO[agent].label)}
               htmlFor={`connector-available-${agent}`}
-              description={
-                agent === 'agent'
-                  ? 'Customer-facing. Approvals land as inbox cards for your team.'
-                  : 'Teammate-facing. Approvals appear inline in the Copilot panel.'
-              }
+              description={intl.formatMessage(AVAILABLE_TO[agent].description)}
               control={
                 <Switch
                   id={`connector-available-${agent}`}
@@ -220,16 +276,28 @@ function ConnectorDetailPage() {
         </SettingRows>
       </SettingsCard>
 
-      <SettingsCard title="Tool permissions" flush>
+      <SettingsCard
+        title={intl.formatMessage({
+          id: 'admin.automation.connector.toolPermissions',
+          defaultMessage: 'Tool permissions',
+        })}
+        flush
+      >
         <ToolGroup
-          title="Read-only tools"
+          title={intl.formatMessage({
+            id: 'admin.automation.connector.readOnlyTools',
+            defaultMessage: 'Read-only tools',
+          })}
           tools={reads}
           defaultPolicy={connector.toolPolicies.groupDefaults.read}
           onDefault={(next) => savePolicies(connector.toolPolicies.tools, { read: next })}
           onTool={(name, next) => savePolicies({ ...connector.toolPolicies.tools, [name]: next })}
         />
         <ToolGroup
-          title="Write tools"
+          title={intl.formatMessage({
+            id: 'admin.automation.connector.writeTools',
+            defaultMessage: 'Write tools',
+          })}
           tools={writes}
           defaultPolicy={connector.toolPolicies.groupDefaults.write}
           onDefault={(next) => savePolicies(connector.toolPolicies.tools, { write: next })}
@@ -240,15 +308,31 @@ function ConnectorDetailPage() {
       <ConfirmDialog
         open={confirmDelete}
         onOpenChange={setConfirmDelete}
-        title="Disconnect this connector?"
-        description="Quackback AI will stop calling its tools. Existing approval cards fail closed."
-        confirmLabel="Disconnect"
+        title={intl.formatMessage({
+          id: 'admin.automation.connector.disconnectTitle',
+          defaultMessage: 'Disconnect this connector?',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.automation.connector.disconnectDescription',
+          defaultMessage:
+            'Quackback AI will stop calling its tools. Existing approval cards fail closed.',
+        })}
+        confirmLabel={intl.formatMessage({
+          id: 'admin.automation.connector.disconnect',
+          defaultMessage: 'Disconnect',
+        })}
         onConfirm={() => {
           remove.mutate(connector.id, {
             onSuccess: () => {
               void navigate({ to: '/admin/settings/connectors' })
             },
-            onError: () => toast.error('Could not disconnect'),
+            onError: () =>
+              toast.error(
+                intl.formatMessage({
+                  id: 'admin.automation.connector.couldNotDisconnect',
+                  defaultMessage: 'Could not disconnect',
+                })
+              ),
           })
         }}
       />
