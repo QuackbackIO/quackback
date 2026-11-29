@@ -230,6 +230,8 @@ test.describe('the language a visitor reads in', () => {
       await withSettings(hcLanguages({ main: 'de', visitors: 'main', extra: ['fr'] }), async () => {
         // German for everyone: the browser step is replaced, so no redirect.
         expect(await landing('fr-FR')).toEqual({ path: '/hc', lang: 'de', dir: 'ltr' })
+        // A language the visitor chose in the switcher still opens.
+        expect(await landing('en-US', 'fr')).toEqual({ path: '/hc/fr', lang: 'fr', dir: 'ltr' })
       })
     }
   )

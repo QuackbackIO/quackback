@@ -11,6 +11,7 @@
  *
  * Set E2E_GALLERY_DIR to also save a screenshot of each result there.
  */
+import { randomBytes } from 'node:crypto'
 import { test, expect } from '../../support/fixtures'
 import { ISOLATED } from '../../support/automation'
 import { withSettings } from '../../support/isolated-settings'
@@ -83,6 +84,23 @@ const LANGUAGES: {
 ]
 
 const EXTRA = LANGUAGES.map((l) => l.locale)
+
+/** Letters of each language's own script, for a search word no other row holds. */
+const ALPHABETS: Record<string, string> = {
+  fr: 'àâçéèêëîïôûùüœ',
+  es: 'áéíñóúü',
+  ar: 'ابتثجحخدذرزسشصضطظعغفقكلمنهوي',
+  'pt-br': 'ãõáâêéíóôúç',
+  'zh-cn':
+    '的是不了人我在有他这中大来上国个到说们为子和地出道也时年得就那要下以生会自着去之过家学对可里后小么心多天而能好都然没日于起还发成事只作当想看文无开手十用主行方又如前所本见经头面公同三已老从动两长知民样现分将外但身些与高意进把法此实回二理美点月明社',
+  th: 'กขคงจฉชซญดตถทนบปผพฟภมยรลวศสหอฮ',
+  uk: 'абвгґдеєжзиіїйклмнопрстуфхцчшщьюя',
+}
+
+function nativeWord(locale: string): string {
+  const letters = [...ALPHABETS[locale]]
+  return [...randomBytes(8)].map((b) => letters[b % letters.length]).join('')
+}
 
 /**
  * A collection translated into `locale` with three articles: one translated,
@@ -234,7 +252,7 @@ test.describe('the help center in each language it offers', () => {
   }
 
   test(
-    'LANG-HC-2 search reads each language: a translated title is found in its language, and a language the help center does not offer reads the main language',
+    "LANG-HC-2 search reads each language: a word in the language's own script finds its title, and a language the help center does not offer reads the main language",
     { tag: ['@nightly', '@isolated'] },
     async ({ request, marker }) => {
       const collection = await seedCollection({ name: `Search ${marker}` })
@@ -242,9 +260,11 @@ test.describe('the help center in each language it offers', () => {
         title: `Reset your password ${marker}`,
         body: 'Open Security, then Password.',
       })
+      // A word made of each language's own letters, found in no other row.
+      const word = new Map(LANGUAGES.map((l) => [l.locale, nativeWord(l.locale)]))
       for (const lang of LANGUAGES) {
         await translateArticle(article, lang.locale, {
-          title: `${lang.title} ${marker}`,
+          title: `${lang.title} ${word.get(lang.locale)} ${marker}`,
           body: lang.body,
         })
       }
@@ -257,14 +277,14 @@ test.describe('the help center in each language it offers', () => {
       }
       await withSettings(hcLanguages({ extra: EXTRA.filter((l) => l !== 'uk') }), async () => {
         for (const lang of LANGUAGES.filter((l) => l.locale !== 'uk')) {
-          expect(await search(marker, lang.locale), lang.locale).toContain(
-            `${lang.title} ${marker}`
-          )
+          const title = `${lang.title} ${word.get(lang.locale)} ${marker}`
+          expect(await search(word.get(lang.locale)!, lang.locale), lang.locale).toContain(title)
+          expect(await search(marker, lang.locale), lang.locale).toContain(title)
         }
         // Ukrainian is not offered here: its search reads the main language.
         const uk = await search(marker, 'uk')
         expect(uk).toContain(article.title)
-        expect(uk).not.toContain(`Налаштуйте свій обліковий запис ${marker}`)
+        expect(uk.some((t) => t.startsWith(LANGUAGES.at(-1)!.title))).toBe(false)
         // No locale: the main language.
         expect(await search(marker)).toContain(article.title)
       })
