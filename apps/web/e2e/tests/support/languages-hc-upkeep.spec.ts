@@ -331,10 +331,8 @@ test.describe('automatic translation upkeep', { tag: '@isolated' }, () => {
           const page = await asPerson('admin')
           const { tab } = await openLanguage(page, article.id, /Français/)
           await page.getByRole('button', { name: 'Update with AI' }).click()
-          await expect(strip(page)).toHaveText(
-            new RegExp(
-              `The AI update needs a person: a link is missing: ${href.replace(/[./]/g, '\\$&')}`
-            ),
+          await expect(strip(page)).toContainText(
+            `The AI update needs a person: a link is missing: ${href}.`,
             { timeout: 30_000 }
           )
           // Nothing to publish; the person can still mark the text current or discard.
