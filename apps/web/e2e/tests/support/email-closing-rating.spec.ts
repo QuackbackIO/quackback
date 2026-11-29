@@ -61,7 +61,9 @@ test(
     const lines = mail.Text.split('\n').filter((line) => line.includes('/csat?token='))
     expect(lines).toHaveLength(5)
     lines.forEach((line, i) => {
-      expect(line).toMatch(new RegExp(`^${FACES[i]} ${WORDS[i]} https?://\\S+rating=${i + 1}$`))
+      expect(line.trim()).toMatch(
+        new RegExp(`^${FACES[i]} ${WORDS[i]} https?://\\S+rating=${i + 1}$`)
+      )
     })
 
     expect(colourSchemeMetas(mail.HTML)).toEqual({
