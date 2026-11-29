@@ -67,10 +67,13 @@ async function openPreferences(page: Page, locale: string): Promise<void> {
  */
 async function openLanguageMenu(page: Page, locale: string, item: RegExp): Promise<void> {
   const button = languageButton(page, locale)
+  const option = page.getByRole('menuitemradio', { name: item })
   await waitForHydration(button)
+  // A menu still closing (after Escape) is not open: its items are leaving.
+  await expect(page.getByRole('menu')).toBeHidden()
   await expect(async () => {
-    if (!(await page.getByRole('menu').isVisible())) await button.click()
-    await expect(page.getByRole('menuitemradio', { name: item })).toBeVisible({ timeout: 1_000 })
+    if (!(await option.isVisible())) await button.click()
+    await expect(option).toBeVisible({ timeout: 1_000 })
   }).toPass({ timeout: 15_000 })
 }
 
