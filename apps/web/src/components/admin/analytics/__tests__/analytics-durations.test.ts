@@ -1,6 +1,17 @@
 import { describe, expect, it } from 'vitest'
 import { formatAxisMinutes, formatResponseTime, responseBucketLabel } from '../analytics-constants'
 
+/** The runtime's own narrow unit in German, so the test holds for any ICU data. */
+function german(amount: number, unit: 'minute' | 'hour' | 'day', fraction = 0): string {
+  return new Intl.NumberFormat('de', {
+    style: 'unit',
+    unit,
+    unitDisplay: 'narrow',
+    minimumFractionDigits: fraction,
+    maximumFractionDigits: fraction,
+  }).format(amount)
+}
+
 describe('formatResponseTime', () => {
   it('reads as before in English', () => {
     expect(formatResponseTime(null, 'en')).toBe('-')
@@ -12,9 +23,10 @@ describe('formatResponseTime', () => {
   })
 
   it("uses the page language's units and decimal mark", () => {
-    expect(formatResponseTime(45, 'de')).toBe('45 Min.')
-    expect(formatResponseTime(2160, 'de')).toBe('1,5 T')
-    expect(formatAxisMinutes(120, 'de')).toBe('2 Std.')
+    expect(formatResponseTime(45, 'de')).toBe(german(45, 'minute'))
+    expect(formatResponseTime(2160, 'de')).toBe(german(1.5, 'day', 1))
+    expect(formatResponseTime(2160, 'de')).toContain('1,5')
+    expect(formatAxisMinutes(120, 'de')).toBe(german(2, 'hour'))
   })
 })
 
@@ -24,9 +36,12 @@ describe('responseBucketLabel', () => {
   })
 
   it('words each bucket in the page language', () => {
-    expect(responseBucketLabel('<5m', 0, 'de')).toBe('<5 Min.')
-    expect(responseBucketLabel('1–4h', 3, 'de')).toBe('1–4 Std.')
-    expect(responseBucketLabel('>3d', 6, 'de')).toBe('>3 T')
+    expect(responseBucketLabel('<5m', 0, 'de')).toBe(`<${german(5, 'minute')}`)
+    expect(responseBucketLabel('>3d', 6, 'de')).toBe(`>${german(3, 'day')}`)
+    // A range carries both ends in German units (the runtime's own range form).
+    const range = responseBucketLabel('1–4h', 3, 'de')
+    expect(range).toMatch(/^1\D+4/)
+    expect(range).toContain(german(4, 'hour').replace('4', '').trim())
   })
 
   it('keeps the label of a bucket it does not know', () => {
