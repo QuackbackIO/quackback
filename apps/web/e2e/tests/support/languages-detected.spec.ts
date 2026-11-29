@@ -19,6 +19,7 @@ import { mailText } from '../../support/email-journeys'
 import { apiFor, clientIp, createKey, expectJson } from '../../support/api-client'
 import { mintCustomer, openWidget, signSsoToken, widgetSecret } from '../../support/widget-portal'
 import { snap } from '../../support/languages'
+import { enableMagicLinkMethod } from '../../utils/db-helpers'
 import {
   acceptLanguage,
   emailWords,
@@ -60,10 +61,19 @@ async function openSignInLink(browser: Browser, link: string, tag: string, count
   await page.waitForURL((url) => !url.pathname.startsWith('/verify-magic-link'), {
     timeout: 20_000,
   })
+  // Leaving the link page is not enough: a refused link leaves it too.
+  const session = await page.request.get('/api/auth/get-session')
+  const body = (await session.json()) as { user?: { email?: string } } | null
+  expect(body?.user?.email, `a session from ${link}`).toBeTruthy()
   return { context, page }
 }
 
 test.describe('the language a sign-in records', () => {
+  test.beforeAll(() => {
+    // Sign-in by emailed link and code; it stays on (a fresh seed has it off).
+    enableMagicLinkMethod()
+  })
+
   test(
     'LANG-DET-1 a Spanish request gets a Spanish sign-in link; a Ukrainian browser signing in from a German address is recorded as Ukrainian',
     { tag: '@core' },
@@ -220,7 +230,7 @@ test.describe('the language an identify records', () => {
         const widget = await openWidget(page, { ssoToken, locale: 'ar' })
         await expect(widget.locator('html')).toHaveAttribute('lang', 'ar', { timeout: 20_000 })
         await expect(widget.locator('html')).toHaveAttribute('dir', 'rtl')
-        expect((await identified).status()).toBeLessThan(500)
+        expect((await identified).status()).toBe(200)
         expect((await storedLanguage(mateUser)).detected).toBeNull()
       } finally {
         await hosted.close()
