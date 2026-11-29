@@ -113,10 +113,10 @@ afterEach(() => {
   dnd.onDragEnd = null
 })
 
-function renderCard(agent: 'agent' | 'copilot' = 'agent') {
+function renderCard(agent: 'agent' | 'copilot' = 'agent', locale = 'en') {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
-    <IntlProvider locale="en" messages={{}} onError={() => {}}>
+    <IntlProvider locale={locale} messages={{}} onError={() => {}}>
       <QueryClientProvider client={queryClient}>
         <GuidanceRulesCard agent={agent} />
       </QueryClientProvider>
@@ -227,6 +227,15 @@ describe('GuidanceRulesCard', () => {
     expect(screen.getByText('Applied 12 times')).toBeInTheDocument()
     expect(screen.getByText('Applied 1 time')).toBeInTheDocument()
     expect(screen.getByText(/of 4,000 characters/)).toBeInTheDocument()
+  })
+
+  it('writes the dialog counters and budget in the page language', async () => {
+    renderCard('agent', 'de')
+    fireEvent.click(await screen.findByRole('button', { name: 'New guidance' }))
+    expect(document.getElementById('guidance-instruction-count')).toHaveTextContent('0 / 1.000')
+    // The card footer and the dialog both show the budget line.
+    expect(screen.getAllByText(/of 4\.000 characters/)).toHaveLength(2)
+    expect(screen.queryByText(/4000/)).not.toBeInTheDocument()
   })
 
   it('defaults new guidance to the Agent and lets "Applies to" target the Copilot', async () => {

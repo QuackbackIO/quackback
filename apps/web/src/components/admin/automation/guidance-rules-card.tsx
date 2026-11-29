@@ -852,7 +852,8 @@ function GuidanceRuleDialog({
                     id="guidance-condition-count"
                     className="shrink-0 text-xs tabular-nums text-muted-foreground"
                   >
-                    {appliesWhen.length} / {ASSISTANT_GUIDANCE_APPLIES_WHEN_MAX_LENGTH}
+                    {intl.formatNumber(appliesWhen.length)} /{' '}
+                    {intl.formatNumber(ASSISTANT_GUIDANCE_APPLIES_WHEN_MAX_LENGTH)}
                   </span>
                 </div>
                 {errors.appliesWhen && (
@@ -886,7 +887,8 @@ function GuidanceRuleDialog({
               id="guidance-instruction-count"
               className="text-end text-xs tabular-nums text-muted-foreground"
             >
-              {instruction.length} / {ASSISTANT_GUIDANCE_INSTRUCTION_MAX_LENGTH}
+              {intl.formatNumber(instruction.length)} /{' '}
+              {intl.formatNumber(ASSISTANT_GUIDANCE_INSTRUCTION_MAX_LENGTH)}
             </p>
             {errors.instruction && <p className="text-xs text-destructive">{errors.instruction}</p>}
             <p
@@ -901,7 +903,7 @@ function GuidanceRuleDialog({
                   id: 'automation.agent.guidance.budget',
                   defaultMessage: '{used} of {total} characters across enabled guidance',
                 },
-                { used: liveTotal, total: charBudget }
+                { used: intl.formatNumber(liveTotal), total: intl.formatNumber(charBudget) }
               )}
             </p>
             {errors.budget && (

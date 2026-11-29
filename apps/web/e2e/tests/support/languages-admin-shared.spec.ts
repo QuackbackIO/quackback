@@ -226,7 +226,7 @@ const UNREAD = 1262
 test.describe('numbers in the page language', () => {
   for (const locale of ['de', 'fr', 'ar'] as const) {
     test(
-      `LANG-ADS-6-${locale} the notification and inbox counts are grouped as ${locale} groups them`,
+      `LANG-ADS-6-${locale} the notification, inbox and guidance counts are grouped as ${locale} groups them`,
       { tag: locale === 'de' ? '@core' : '@nightly' },
       async ({ browser, newTeammate }) => {
         const words = catalogue(locale)
@@ -262,6 +262,19 @@ test.describe('numbers in the page language', () => {
             const value = Number(text.replace(/\D/g, ''))
             expect(text, `a count of ${value}`).toBe(await inLocale(value))
           }
+
+          // The guidance dialog's limits are 1,000 and more, so they always group.
+          await openAdminIn(page, '/admin/settings/agent', locale)
+          await page.getByRole('tab', { name: words['automation.agent.tabs.guidance'] }).click()
+          await page
+            .getByRole('button', { name: words['automation.agent.guidance.add'] })
+            .first()
+            .click()
+          const dialog = page.getByRole('dialog')
+          await expect(dialog.locator('#guidance-instruction-count')).toHaveText(
+            `${await inLocale(0)} / ${await inLocale(1000)}`
+          )
+          await expect(dialog).toContainText(` ${await inLocale(4000)} `)
         } finally {
           await context.close()
         }
