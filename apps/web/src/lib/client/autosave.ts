@@ -1,7 +1,8 @@
 import { MutationCache } from '@tanstack/react-query'
 import { toastError, toastErrorLine } from '@/lib/client/error-notice'
 import { errorAudience } from '@/lib/client/error-text'
-import { describeError } from '@/lib/shared/describe-error'
+import { errorNoticeWords } from '@/lib/client/error-notice-words'
+import { describeError, hasWordedCode } from '@/lib/shared/describe-error'
 
 /**
  * `meta` for a mutation that saves on change, with no Save button. The save
@@ -28,21 +29,25 @@ declare module '@tanstack/react-query' {
   }
 }
 
-const TRY_AGAIN = "Couldn't save. Try again."
-
 /**
- * One toast for a failed autosave. A failure with wording of its own (the
- * server hid it, the connection dropped, the session ended) gets that wording;
- * a server message written for the person saving is shown when the mutation
- * asks for it; anything else asks them to try again.
+ * One toast for a failed autosave, in the page's words. A failure with wording
+ * of its own (the server hid it, the connection dropped, the session ended)
+ * gets that wording; a server message written for the person saving (the
+ * mutation asks for it, or the refusal carries a worded code) is shown;
+ * anything else asks them to try again.
  */
 function toastFailedSave(error: unknown, showServerMessage: boolean | undefined): void {
-  const notice = describeError(error, '', errorAudience())
+  const words = errorNoticeWords()
+  const notice = describeError(error, '', errorAudience(), words)
   if (notice.description || notice.action) {
-    toastError(error, "Couldn't save")
+    toastError(error, words.saveFailed)
     return
   }
-  toastErrorLine(showServerMessage && notice.title ? `Couldn't save. ${notice.title}` : TRY_AGAIN)
+  toastErrorLine(
+    (showServerMessage || hasWordedCode(error)) && notice.title
+      ? words.saveFailedReason.replace('{reason}', notice.title)
+      : words.saveTryAgain
+  )
 }
 
 /**

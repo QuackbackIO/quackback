@@ -80,6 +80,15 @@ export const ERROR_NOTICE_MESSAGES = {
   reload: { id: 'admin.shell.errorNotice.reload', defaultMessage: 'Reload' },
   signIn: { id: 'admin.shell.errorNotice.signIn', defaultMessage: 'Sign in' },
   copy: { id: 'admin.shell.errorNotice.copy', defaultMessage: 'Copy' },
+  saveFailed: { id: 'admin.shell.errorNotice.saveFailed', defaultMessage: "Couldn't save" },
+  saveTryAgain: {
+    id: 'admin.shell.errorNotice.saveTryAgain',
+    defaultMessage: "Couldn't save. Try again.",
+  },
+  saveFailedReason: {
+    id: 'admin.shell.errorNotice.saveFailedReason',
+    defaultMessage: "Couldn't save. {reason}",
+  },
 } as const
 
 /**
@@ -224,6 +233,18 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.connectorOauthReady',
     defaultMessage: 'This connector is already authorized.',
   },
+  CONNECTOR_URL_REJECTED: {
+    id: 'admin.shell.errorNotice.code.connectorUrlRejected',
+    defaultMessage: 'That address cannot be reached from this workspace.',
+  },
+  CONNECTOR_URL_UNRESOLVED: {
+    id: 'admin.shell.errorNotice.code.connectorUrlUnresolved',
+    defaultMessage: 'The MCP server URL could not be resolved.',
+  },
+  CONNECTOR_DISCOVER_FAILED: {
+    id: 'admin.shell.errorNotice.code.connectorDiscoverFailed',
+    defaultMessage: 'Could not connect to that MCP server.',
+  },
   SKILL_DUPLICATE_NAME: {
     id: 'admin.shell.errorNotice.code.skillDuplicateName',
     defaultMessage: 'Another skill already uses this name. Choose a distinct name.',
@@ -275,6 +296,14 @@ function codeOf(error: unknown): string {
     return typeof error.code === 'string' ? error.code : ''
   }
   return ''
+}
+
+/**
+ * True for a refusal the server explains by a code listed in
+ * ERROR_CODE_MESSAGES: its sentence is written for the person who acted.
+ */
+export function hasWordedCode(error: unknown): boolean {
+  return Object.hasOwn(ERROR_CODE_MESSAGES, codeOf(error))
 }
 
 function nameOf(error: unknown): string {

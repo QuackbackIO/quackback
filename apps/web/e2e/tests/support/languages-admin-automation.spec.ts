@@ -7,7 +7,8 @@
  * words; the page carries the teammate's lang and dir, never scrolls
  * sideways, and its tabs and menu labels stay within two lines. The key
  * actions still work in another language: switching the agent's tabs,
- * adding and deleting a skill, and setting a connector tool's permission.
+ * adding and deleting a skill, the Add connector dialog's checks and the
+ * server's refusal of an address, and setting a connector tool's permission.
  *
  * A connector's name, address and tools come from an outside server, and a
  * skill's name and when-to-use line are written by the workspace: the admin
@@ -33,6 +34,9 @@ const LOCALES = ['de', 'ar', 'zh-tw'] as const
 
 /** Product names the catalogue keeps in Latin letters in every language. */
 const PRODUCT_NAMES = ['Messenger', 'Markdown', 'MCP']
+
+/** Web terms the catalogue keeps in Latin letters in the Add connector dialog. */
+const WEB_TERMS = ['HTTPS', 'URL']
 
 /** Labels that must not wrap past two lines (tabs, menu items, headers). */
 const LABELS = '[role="menuitem"], [role="tab"], [role="radio"], th, [role="columnheader"]'
@@ -246,6 +250,49 @@ test.describe('the AI pages in the teammate language', () => {
           ).toBeVisible()
           await expectReads(page, locale, allow, 'connectors')
           await snap(page, `automation-${locale}-connectors`)
+
+          // The Add connector dialog words its own checks, and the server's
+          // refusal of an address it cannot resolve, in the page language.
+          await page
+            .getByRole('button', { name: words['automation.connectors.add'] })
+            .first()
+            .click()
+          const add = page.getByRole('dialog').first()
+          const connect = add.getByRole('button', {
+            name: words['automation.connectors.add.submit'],
+          })
+          await connect.click()
+          await expect(
+            add.getByText(
+              words['admin.automation.addConnector.nameInvalid'].replace('{max, number}', '80')
+            )
+          ).toBeVisible({ timeout: 15_000 })
+          const urlField = add.getByLabel(words['automation.connectors.fields.url'], {
+            exact: true,
+          })
+          await add
+            .getByLabel(words['automation.connectors.fields.name'], { exact: true })
+            .fill(`Docs ${marker}`)
+          await urlField.fill(`http://${marker}.invalid/mcp`)
+          await connect.click()
+          await expect(
+            add.getByText(words['admin.automation.addConnector.urlInvalid'], { exact: true })
+          ).toBeVisible()
+          await urlField.fill(`https://${marker}.invalid/mcp`)
+          await connect.click()
+          await expect(
+            add.getByText(words['admin.shell.errorNotice.code.connectorUrlUnresolved'])
+          ).toBeVisible({ timeout: 20_000 })
+          await expectReads(
+            page,
+            locale,
+            [...allow, ...WEB_TERMS],
+            'add connector',
+            '[role="dialog"]'
+          )
+          await snap(page, `automation-${locale}-add-connector-refusal`)
+          await page.keyboard.press('Escape')
+          await expect(add).toBeHidden()
 
           await page.getByText(connector.name).click()
           await expect(

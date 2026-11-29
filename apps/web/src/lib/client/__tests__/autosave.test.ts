@@ -205,3 +205,79 @@ describe('autosave error ownership', () => {
     await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
   })
 })
+
+const { setErrorNoticeWords } = await import('../error-notice-words')
+const { ENGLISH_NOTICE_WORDS } = await import('@/lib/shared/describe-error')
+
+describe('autosave toasts in the page language', () => {
+  const german = {
+    ...ENGLISH_NOTICE_WORDS,
+    saveFailed: 'Speichern fehlgeschlagen',
+    saveTryAgain: 'Speichern fehlgeschlagen. Versuch es noch einmal.',
+    saveFailedReason: 'Speichern fehlgeschlagen. {reason}',
+    codes: { MANAGED_SETTING: 'Diese Einstellung wird von der Bereitstellung verwaltet.' },
+  }
+
+  it('asks to try again in the page language', async () => {
+    const restore = setErrorNoticeWords(german)
+    try {
+      const client = clientWithHandler()
+      const mutation = client.getMutationCache().build(client, {
+        meta: AUTOSAVE,
+        mutationFn: async () => Promise.reject(new Error('internal detail')),
+      })
+      await expect(mutation.execute(undefined)).rejects.toThrow()
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+      expect(toastError).toHaveBeenCalledWith(german.saveTryAgain)
+    } finally {
+      restore()
+    }
+  })
+
+  it('names a refusal worded by code, even when the mutation does not ask for server reasons', async () => {
+    const restore = setErrorNoticeWords(german)
+    try {
+      const client = clientWithHandler()
+      const mutation = client.getMutationCache().build(client, {
+        meta: AUTOSAVE,
+        mutationFn: async () =>
+          Promise.reject(
+            Object.assign(
+              new Error('This AI agent setting is managed by your deployment configuration.'),
+              {
+                code: 'MANAGED_SETTING',
+              }
+            )
+          ),
+      })
+      await expect(mutation.execute(undefined)).rejects.toThrow()
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+      expect(toastError).toHaveBeenCalledWith(
+        'Speichern fehlgeschlagen. Diese Einstellung wird von der Bereitstellung verwaltet.'
+      )
+    } finally {
+      restore()
+    }
+  })
+
+  it('names a refusal worded by code in English with the server sentence', async () => {
+    const client = clientWithHandler()
+    const mutation = client.getMutationCache().build(client, {
+      meta: AUTOSAVE,
+      mutationFn: async () =>
+        Promise.reject(
+          Object.assign(
+            new Error('This AI agent setting is managed by your deployment configuration.'),
+            {
+              code: 'MANAGED_SETTING',
+            }
+          )
+        ),
+    })
+    await expect(mutation.execute(undefined)).rejects.toThrow()
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    expect(toastError).toHaveBeenCalledWith(
+      "Couldn't save. This AI agent setting is managed by your deployment configuration."
+    )
+  })
+})

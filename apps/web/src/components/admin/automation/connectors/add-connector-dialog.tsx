@@ -23,7 +23,7 @@ import {
 import { errorText } from '@/lib/client/error-text'
 
 /** What to fix in the connector form, by the first field the check refused. */
-function connectorIssueText(intl: IntlShape, field: PropertyKey | undefined): string {
+export function connectorIssueText(intl: IntlShape, field: PropertyKey | undefined): string {
   if (field === 'name') {
     return intl.formatMessage(
       {
