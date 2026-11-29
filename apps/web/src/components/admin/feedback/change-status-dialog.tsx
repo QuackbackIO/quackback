@@ -117,7 +117,8 @@ function reasonOf(err: unknown): string {
 
 export function ChangeStatusDialog(props: ChangeStatusDialogProps) {
   // A fresh form on every open: the comment empty and "Notify" ticked again.
-  const [session, setSession] = useState(0)
+  // Starts at 1 when mounted open, so the form stays rendered while it closes.
+  const [session, setSession] = useState(props.open ? 1 : 0)
   const wasOpen = useRef(props.open)
   useEffect(() => {
     if (props.open && !wasOpen.current) setSession((s) => s + 1)
@@ -136,11 +137,14 @@ export function ChangeStatusDialog(props: ChangeStatusDialogProps) {
 function ChangeStatusForm({
   open,
   onOpenChange,
-  posts,
+  posts: postsAtOpen,
   statusId,
   statuses,
   onDone,
 }: ChangeStatusDialogProps) {
+  // The posts as they were when the dialog opened: the change itself moves
+  // their status (optimistically), which must not redraw the dialog as it closes.
+  const [posts] = useState(postsAtOpen)
   const ids = useId()
   const [comment, setComment] = useState('')
   const [notify, setNotify] = useState(true)

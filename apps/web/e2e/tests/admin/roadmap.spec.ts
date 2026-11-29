@@ -637,7 +637,11 @@ test.describe('Admin Roadmap - Cross-View Verification', () => {
     await plannedOption.first().click()
     // The pick opens the Change status dialog unless the post was already Planned.
     const confirm = page.getByRole('dialog', { name: 'Change status' })
-    if (await confirm.isVisible().catch(() => false)) {
+    const opened = await confirm
+      .waitFor({ state: 'visible', timeout: 3000 })
+      .then(() => true)
+      .catch(() => false)
+    if (opened) {
       await confirm.getByRole('button', { name: 'Change status' }).click()
       await expect(confirm).toBeHidden()
     }

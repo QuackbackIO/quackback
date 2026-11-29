@@ -9,6 +9,7 @@
  * Absences are asserted only after every event about the post was handled.
  *
  * Journeys: EML-STATUS-UI-1 EML-STATUS-UI-2 EML-STATUS-UI-3 EML-STATUS-UI-4
+ * EML-STATUS-UI-5
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
@@ -302,6 +303,49 @@ test(
       ).toBeVisible()
     } finally {
       await page.context().close()
+      await api.dispose()
+    }
+  }
+)
+
+test(
+  'EML-STATUS-UI-5 the roadmap post modal opens the same dialog; Escape leaves the post open',
+  { tag: '@nightly' },
+  async ({ playwright, browser, marker, newTeammate }) => {
+    test.setTimeout(120_000)
+    const actor = await newTeammate({ roleKey: 'admin', name: `Road ${marker}` })
+    const api = await actor.api(playwright)
+    const fp = await followedPost(api, browser, marker)
+    const page = await actor.newPage(browser)
+    try {
+      await page.goto(`/admin/roadmap?post=${encodeURIComponent(fp.postId)}`)
+      await expect(page.getByRole('dialog').getByText(fp.title).first()).toBeVisible({
+        timeout: 15_000,
+      })
+
+      let dialog = await pickInSidebar(page, 'Open', 'Planned')
+      await expect(dialog.getByRole('checkbox', { name: 'Notify 2 followers' })).toBeChecked()
+      await page.keyboard.press('Escape')
+      await expect(dialog).toBeHidden()
+      await expect(page.getByRole('dialog').getByText(fp.title).first()).toBeVisible()
+
+      dialog = await pickInSidebar(page, 'Open', 'Planned')
+      const comment = `On the roadmap now ${marker}`
+      await dialog.getByLabel('Comment (optional)').fill(comment)
+      await dialog.getByRole('button', { name: 'Change status' }).click()
+      await expect(dialog).toBeHidden()
+
+      for (const { who, subject } of [
+        { who: fp.author, subject: AUTHOR_SUBJECT },
+        { who: fp.voter, subject: FOLLOWER_SUBJECT },
+      ]) {
+        const mails = await waitForMails(who.email, subject)
+        expect(mails).toHaveLength(1)
+        expect(mails[0].Text).toContain(comment)
+      }
+    } finally {
+      await page.context().close()
+      await fp.close()
       await api.dispose()
     }
   }

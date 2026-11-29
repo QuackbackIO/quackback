@@ -194,6 +194,18 @@ describe('ChangeStatusDialog, one post', () => {
     expect(changePostStatusFn).not.toHaveBeenCalled()
   })
 
+  it('keeps showing the move it opened with while the change lands', async () => {
+    followers[P1.id] = 1
+    const client = newClient()
+    const { rerender } = render(ui({ open: true, posts: [P1], statusId: PROGRESS, client }))
+    await screen.findByRole('checkbox', { name: 'Notify 1 follower' })
+
+    // The change moves the post's status in the cache before the dialog has gone.
+    rerender(ui({ open: true, posts: [{ ...P1, statusId: PROGRESS }], statusId: PROGRESS, client }))
+    expect(within(theDialog()).getByText('Planned')).toBeInTheDocument()
+    expect(within(theDialog()).getByRole('button', { name: 'Change status' })).toBeEnabled()
+  })
+
   it('Cancel closes without changing anything', async () => {
     followers[P1.id] = 1
     const onOpenChange = vi.fn()
