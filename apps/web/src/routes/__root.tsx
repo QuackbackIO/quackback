@@ -55,6 +55,7 @@ export interface RouterContext {
   registeredAuthProviders?: string[]
   personLocale?: SupportedLocale
   visitorLocale?: SupportedLocale
+  chosenLocale?: SupportedLocale
   updateBannerDismissedVersion?: BootstrapData['updateBannerDismissedVersion']
   billingEnabled?: boolean
   cloudEnabled?: boolean
