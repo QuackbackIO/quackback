@@ -331,6 +331,7 @@ describe('notifyVisitorMessage', () => {
     expect(firstEmail).toMatchObject({
       to: 'a@x.com',
       direction: 'visitor_message',
+      purpose: 'support.new_message',
       senderName: 'Jane',
       isFirstMessage: false,
       ctaUrl: `https://acme.example.com/admin/inbox?i=${conversationId}`,
@@ -415,6 +416,7 @@ describe('notifyAgentReply', () => {
     expect(sendConversationMessageEmail.mock.calls[0][0]).toMatchObject({
       to: 'v@x.com',
       direction: 'agent_reply',
+      purpose: 'support.team_reply',
     })
     // Presence is not even consulted on an email conversation.
     expect(isPrincipalOnline).not.toHaveBeenCalled()

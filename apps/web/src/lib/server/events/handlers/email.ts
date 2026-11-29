@@ -16,6 +16,7 @@ import {
   slaClockLabel,
 } from '@quackback/email'
 import type { EmailResult, IncidentImpact, SendingIdentity } from '@quackback/email'
+import { ticketEmailPurpose, type TicketEmailPurpose } from '@quackback/email/purposes'
 import type { TicketId } from '@quackback/ids'
 import type {
   HookHandler,
@@ -97,6 +98,18 @@ function ticketThreading(cfg: TicketEmailConfig): {
     inReplyTo: root ?? undefined,
     references: root ? [root] : undefined,
   }
+}
+
+/**
+ * Why a ticket email is sent. The target builder names it, since only it knows
+ * whether the recipient is the customer or a teammate. A job queued before it
+ * did carries none; only a reply goes to both audiences, and of the two configs
+ * only the customer's names its sender (`fromDisplayName`), so that tells them
+ * apart.
+ */
+function ticketPurpose(cfg: TicketEmailConfig): TicketEmailPurpose {
+  if (cfg.purpose) return cfg.purpose
+  return ticketEmailPurpose(cfg.kind, cfg.fromDisplayName ? 'customers' : 'team')
 }
 
 /**
@@ -387,6 +400,7 @@ async function deliverEmail(
         ...t,
         ...(t.clock ? { clockLabel: slaClockLabel(t.clock, i18n) } : {}),
         ...(t.dueAt ? { dueLabel: formatSlaDueFor(t.dueAt, i18n.lang) } : {}),
+        purpose: ticketPurpose(t),
         i18n,
         // Agent-facing ticket mail carries no From, so no name either: it goes
         // from the platform address, which the email package names for

@@ -14,6 +14,7 @@
     "./named-address": "./src/named-address.ts",
     "./idempotency": "./src/idempotency.ts",
     "./provider": "./src/provider.ts",
+    "./purposes": "./src/purposes.ts",
     "./recipient": "./src/recipient.ts",
     "./sender": "./src/sender.ts",
     "./ses": "./src/ses.ts",
