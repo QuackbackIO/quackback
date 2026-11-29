@@ -138,35 +138,38 @@ test.describe('each admin page carries its own area', () => {
     }
   )
 
-  test('LANG-ADA-4 a Ukrainian teammate moving from Notifications to the inbox in the app gets the inbox in Ukrainian, with nothing left over', async ({
-    browser,
-    newTeammate,
-  }) => {
-    const uk = catalogue('uk')
-    const workspace = await workspaceName()
-    const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: 'uk' })
-    try {
-      await openAdminIn(page, '/admin/notifications', 'uk')
-      await page.evaluate(() => {
-        ;(window as { sameDocument?: boolean }).sameDocument = true
-      })
-      const support = page
-        .locator('[data-admin-rail]')
-        .getByRole('link', { name: uk['admin.nav.support'] })
-      await clickUntil(support, () => expect(page).toHaveURL(/\/admin\/inbox/, { timeout: 3_000 }))
-      await expectAdminIn(page, 'uk', true)
-      await page.waitForLoadState('networkidle')
-      expect(
-        await adminLeftovers(page, 'uk', {
-          allow: [workspace, mate.name, mate.email, TEAMMATE_NAMES],
+  test(
+    'LANG-ADA-4 a Ukrainian teammate moving from Notifications to the inbox in the app gets the inbox in Ukrainian, with nothing left over',
+    { tag: '@nightly' },
+    async ({ browser, newTeammate }) => {
+      const uk = catalogue('uk')
+      const workspace = await workspaceName()
+      const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: 'uk' })
+      try {
+        await openAdminIn(page, '/admin/notifications', 'uk')
+        await page.evaluate(() => {
+          ;(window as { sameDocument?: boolean }).sameDocument = true
         })
-      ).toEqual([])
-      expect(await page.evaluate(() => (window as { sameDocument?: boolean }).sameDocument)).toBe(
-        true
-      )
-      await snap(page, 'ada-uk-inbox-after-move')
-    } finally {
-      await context.close()
+        const support = page
+          .locator('[data-admin-rail]')
+          .getByRole('link', { name: uk['admin.nav.support'] })
+        await clickUntil(support, () =>
+          expect(page).toHaveURL(/\/admin\/inbox/, { timeout: 3_000 })
+        )
+        await expectAdminIn(page, 'uk', true)
+        await page.waitForLoadState('networkidle')
+        expect(
+          await adminLeftovers(page, 'uk', {
+            allow: [workspace, mate.name, mate.email, TEAMMATE_NAMES],
+          })
+        ).toEqual([])
+        expect(await page.evaluate(() => (window as { sameDocument?: boolean }).sameDocument)).toBe(
+          true
+        )
+        await snap(page, 'ada-uk-inbox-after-move')
+      } finally {
+        await context.close()
+      }
     }
-  })
+  )
 })

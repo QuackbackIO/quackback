@@ -66,67 +66,69 @@ test.describe('the teammate language in admin', () => {
     }
   )
 
-  test('LANG-ADM-2 Automatic follows the browser, region tags included; a language the product lacks reads English', async ({
-    browser,
-    newTeammate,
-  }) => {
-    const cases: [string, string][] = [
-      ['es-ES', 'es'],
-      ['th-TH', 'th'],
-      ['uk-UA', 'uk'],
-      ['pt-BR', 'pt-br'],
-      // One Portuguese catalogue: a European tag reads Brazilian Portuguese.
-      ['pt-PT', 'pt-br'],
-      ['zh-TW', 'zh-tw'],
-      // Hong Kong writes Traditional characters; Singapore Simplified.
-      ['zh-HK', 'zh-tw'],
-      ['zh-SG', 'zh-cn'],
-      ['ja-JP', 'en'],
-    ]
-    const { mate, context } = await adminPage(browser, newTeammate, { chosen: null })
-    await context.close()
-    for (const [tag, locale] of cases) {
-      const ctx = await browser.newContext({
-        storageState: mate.storageState,
-        locale: tag,
-        extraHTTPHeaders: { 'Accept-Language': `${tag},${tag.split('-')[0]};q=0.9` },
-      })
-      try {
-        const page = await ctx.newPage()
-        await openAdminIn(page, '/admin/notifications', locale)
-        await expect(page.locator('html'), tag).toHaveAttribute('lang', htmlLang(locale))
-        await expect(
-          page.getByRole('heading', {
-            name: catalogue(locale)['admin.shell.notifications.title'],
-            exact: true,
-          })
-        ).toBeVisible()
-      } finally {
-        await ctx.close()
+  test(
+    'LANG-ADM-2 Automatic follows the browser, region tags included; a language the product lacks reads English',
+    { tag: '@nightly' },
+    async ({ browser, newTeammate }) => {
+      const cases: [string, string][] = [
+        ['es-ES', 'es'],
+        ['th-TH', 'th'],
+        ['uk-UA', 'uk'],
+        ['pt-BR', 'pt-br'],
+        // One Portuguese catalogue: a European tag reads Brazilian Portuguese.
+        ['pt-PT', 'pt-br'],
+        ['zh-TW', 'zh-tw'],
+        // Hong Kong writes Traditional characters; Singapore Simplified.
+        ['zh-HK', 'zh-tw'],
+        ['zh-SG', 'zh-cn'],
+        ['ja-JP', 'en'],
+      ]
+      const { mate, context } = await adminPage(browser, newTeammate, { chosen: null })
+      await context.close()
+      for (const [tag, locale] of cases) {
+        const ctx = await browser.newContext({
+          storageState: mate.storageState,
+          locale: tag,
+          extraHTTPHeaders: { 'Accept-Language': `${tag},${tag.split('-')[0]};q=0.9` },
+        })
+        try {
+          const page = await ctx.newPage()
+          await openAdminIn(page, '/admin/notifications', locale)
+          await expect(page.locator('html'), tag).toHaveAttribute('lang', htmlLang(locale))
+          await expect(
+            page.getByRole('heading', {
+              name: catalogue(locale)['admin.shell.notifications.title'],
+              exact: true,
+            })
+          ).toBeVisible()
+        } finally {
+          await ctx.close()
+        }
       }
     }
-  })
+  )
 
-  test('LANG-ADM-3 a stored choice the product does not have falls through to the browser; a bare "pt" reads Brazilian Portuguese', async ({
-    browser,
-    newTeammate,
-  }) => {
-    for (const [stored, tag, locale] of [
-      ['ja', 'uk-UA', 'uk'],
-      ['xx-YY', 'fr-FR', 'fr'],
-      ['pt', 'en-US', 'pt-br'],
-    ] as const) {
-      const { context, page } = await adminPage(browser, newTeammate, {
-        chosen: stored,
-        browserTag: tag,
-      })
-      try {
-        await openAdminIn(page, '/admin/notifications', locale)
-      } finally {
-        await context.close()
+  test(
+    'LANG-ADM-3 a stored choice the product does not have falls through to the browser; a bare "pt" reads Brazilian Portuguese',
+    { tag: '@nightly' },
+    async ({ browser, newTeammate }) => {
+      for (const [stored, tag, locale] of [
+        ['ja', 'uk-UA', 'uk'],
+        ['xx-YY', 'fr-FR', 'fr'],
+        ['pt', 'en-US', 'pt-br'],
+      ] as const) {
+        const { context, page } = await adminPage(browser, newTeammate, {
+          chosen: stored,
+          browserTag: tag,
+        })
+        try {
+          await openAdminIn(page, '/admin/notifications', locale)
+        } finally {
+          await context.close()
+        }
       }
     }
-  })
+  )
 
   test(
     'LANG-ADM-4 an Arabic teammate moving in the app: an English page stays left to right, the inbox turns right to left, and back',
@@ -181,42 +183,43 @@ test.describe('the main language and admin', { tag: '@isolated' }, () => {
     test.skip(!ISOLATED, ISOLATED_SKIP)
   })
 
-  test('LANG-ADM-5 Automatic with a browser language the product lacks reads the main language; any other browser language and a choice still win', async ({
-    browser,
-    newTeammate,
-  }) => {
-    const { mate, context } = await adminPage(browser, newTeammate, { chosen: null })
-    await context.close()
-    await withSettings(
-      { language_config: { mainLanguage: 'es', visitorLanguage: 'main' } },
-      async () => {
-        for (const [tag, locale] of [
-          ['ja-JP', 'es'],
-          ['fr-FR', 'fr'],
-        ] as const) {
-          // The browser's locale too: without it the page asks in en-US.
-          const ctx = await browser.newContext({
-            storageState: mate.storageState,
-            locale: tag,
-            extraHTTPHeaders: { 'Accept-Language': `${tag},${tag.split('-')[0]};q=0.9` },
+  test(
+    'LANG-ADM-5 Automatic with a browser language the product lacks reads the main language; any other browser language and a choice still win',
+    { tag: '@nightly' },
+    async ({ browser, newTeammate }) => {
+      const { mate, context } = await adminPage(browser, newTeammate, { chosen: null })
+      await context.close()
+      await withSettings(
+        { language_config: { mainLanguage: 'es', visitorLanguage: 'main' } },
+        async () => {
+          for (const [tag, locale] of [
+            ['ja-JP', 'es'],
+            ['fr-FR', 'fr'],
+          ] as const) {
+            // The browser's locale too: without it the page asks in en-US.
+            const ctx = await browser.newContext({
+              storageState: mate.storageState,
+              locale: tag,
+              extraHTTPHeaders: { 'Accept-Language': `${tag},${tag.split('-')[0]};q=0.9` },
+            })
+            try {
+              const page = await ctx.newPage()
+              await openAdminIn(page, '/admin/notifications', locale)
+            } finally {
+              await ctx.close()
+            }
+          }
+          const chosen = await adminPage(browser, newTeammate, {
+            chosen: 'zh-cn',
+            browserTag: 'ja-JP',
           })
           try {
-            const page = await ctx.newPage()
-            await openAdminIn(page, '/admin/notifications', locale)
+            await openAdminIn(chosen.page, '/admin/notifications', 'zh-cn')
           } finally {
-            await ctx.close()
+            await chosen.context.close()
           }
         }
-        const chosen = await adminPage(browser, newTeammate, {
-          chosen: 'zh-cn',
-          browserTag: 'ja-JP',
-        })
-        try {
-          await openAdminIn(chosen.page, '/admin/notifications', 'zh-cn')
-        } finally {
-          await chosen.context.close()
-        }
-      }
-    )
-  })
+      )
+    }
+  )
 })
