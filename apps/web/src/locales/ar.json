@@ -4571,7 +4571,7 @@
   "admin.automation.graph.operator.isSet": "محدَّد",
   "admin.automation.graph.operator.isEmpty": "فارغ",
   "admin.automation.graph.unknownAttribute": "سمة غير معروفة {key}",
-  "admin.automation.graph.triggerHint.attributeChanged": "يعمل عندما يحدّد الذكاء الاصطناعي أو أحد الزملاء سمة أو يغيّرها. اجمعه مع شرط أو تفرّع conversation.attr.<key> للتصرف وفق القيمة.",
+  "admin.automation.graph.triggerHint.attributeChanged": "يعمل عندما يحدّد الذكاء الاصطناعي أو أحد الزملاء سمة أو يغيّرها. اجمعه مع شرط أو تفرّع {field} للتصرف وفق القيمة.",
   "admin.automation.graph.triggerHint.customerUnresponsive": "يعمل مرة واحدة عندما يبقى العميل صامتًا للمدة المحدّدة بعد آخر رد من زميل أو من الذكاء الاصطناعي. لا يعمل أبدًا على محادثة مغلقة أو مؤجّلة.",
   "admin.automation.graph.triggerHint.teammateUnresponsive": "يعمل مرة واحدة عندما لا يرد أي زميل للمدة المحدّدة بعد آخر رسالة من العميل. لا يعمل أبدًا على محادثة مغلقة أو مؤجّلة.",
   "admin.automation.graph.triggerHint.slaApproaching": "يعمل مرة واحدة عندما يدخل مؤقّت اتفاقية مستوى خدمة مطبّقة (الرد الأول، أو الرد التالي، أو وقت الإغلاق، أو وقت حل التذكرة المرتبطة) نافذة التنبيه. حدّد مهلة التنبيه أدناه.",

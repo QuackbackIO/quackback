@@ -4571,7 +4571,7 @@
   "admin.automation.graph.operator.isSet": "已設定",
   "admin.automation.graph.operator.isEmpty": "為空",
   "admin.automation.graph.unknownAttribute": "未知屬性 {key}",
-  "admin.automation.graph.triggerHint.attributeChanged": "當 AI 或團隊成員設定或變更某個屬性時執行。可搭配 conversation.attr.<key> 條件或分支，依值作出回應。",
+  "admin.automation.graph.triggerHint.attributeChanged": "當 AI 或團隊成員設定或變更某個屬性時執行。可搭配 {field} 條件或分支，依值作出回應。",
   "admin.automation.graph.triggerHint.customerUnresponsive": "當客戶在團隊成員或 AI 最後一次回覆後沉默達設定時間時執行一次。已關閉或已延後的對話不會觸發。",
   "admin.automation.graph.triggerHint.teammateUnresponsive": "當客戶最後一則訊息後達設定時間仍沒有團隊成員回覆時執行一次。已關閉或已延後的對話不會觸發。",
   "admin.automation.graph.triggerHint.slaApproaching": "當已套用 SLA 的計時（首次回覆、下次回覆、關閉時間或關聯工單的解決時間）進入提醒區間時執行一次。請在下方設定提前時間。",

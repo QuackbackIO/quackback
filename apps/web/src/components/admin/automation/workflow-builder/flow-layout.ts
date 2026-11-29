@@ -26,8 +26,6 @@ import {
   PATH_LETTERS,
   PRIORITY_MESSAGES,
   RATING_EMOJI,
-  RATING_MESSAGES,
-  type RatingKey,
   RATING_KEYS,
   TRIGGER_CHANNELS,
   CONDITION_OPTION_MESSAGES,
@@ -539,15 +537,6 @@ function triggerSections(
  *  let_assistant_answer paths have no condition to evaluate — their pill just
  *  names the button/rating/outcome, matching the design brief's "button
  *  paths labeled by button text; escalation edge labeled". */
-/** A fan-out path's name: a rating path by its rating, a fixed path by its key. */
-function fanPathName(intl: IntlShape, step: TreeStep, path: KeyedPath): string {
-  if (step.kind === 'request_csat' && path.key in RATING_MESSAGES) {
-    const key = path.key as RatingKey
-    return `${RATING_EMOJI[key]} ${intl.formatMessage(RATING_MESSAGES[key])}`
-  }
-  return pathLabel(intl, path)
-}
-
 function fanPathParts(
   intl: IntlShape,
   step: TreeStep,
@@ -573,7 +562,7 @@ function fanPathParts(
       : []
   }
   if (step.kind === 'reply_buttons') return [{ text: `“${path.label}”`, bold: true }]
-  return [{ text: fanPathName(intl, step, path), bold: true }]
+  return [{ text: pathLabel(intl, step, path), bold: true }]
 }
 
 // ---------------------------------------------------------------------------
@@ -647,7 +636,7 @@ function emitLane(
           draggable: true,
           data: {
             badge: PATH_LETTERS[pi] ?? String(pi + 1),
-            name: fanPathName(input.intl, step, path),
+            name: pathLabel(input.intl, step, path),
             parts: fanPathParts(
               input.intl,
               step,

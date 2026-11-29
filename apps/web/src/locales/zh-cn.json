@@ -4571,7 +4571,7 @@
   "admin.automation.graph.operator.isSet": "已设置",
   "admin.automation.graph.operator.isEmpty": "为空",
   "admin.automation.graph.unknownAttribute": "未知属性 {key}",
-  "admin.automation.graph.triggerHint.attributeChanged": "当 AI 或团队成员设置或更改某个属性时运行。可搭配 conversation.attr.<key> 条件或分支，根据值作出响应。",
+  "admin.automation.graph.triggerHint.attributeChanged": "当 AI 或团队成员设置或更改某个属性时运行。可搭配 {field} 条件或分支，根据值作出响应。",
   "admin.automation.graph.triggerHint.customerUnresponsive": "当客户在团队成员或 AI 最后一次回复后沉默达到设定时长时运行一次。已关闭或已延后的会话不会触发。",
   "admin.automation.graph.triggerHint.teammateUnresponsive": "当客户最后一条消息后达到设定时长仍无团队成员回复时运行一次。已关闭或已延后的会话不会触发。",
   "admin.automation.graph.triggerHint.slaApproaching": "当已应用 SLA 的计时（首次回复、下次回复、关闭时长或关联工单的解决时长）进入提醒窗口时运行一次。请在下方设置提前量。",

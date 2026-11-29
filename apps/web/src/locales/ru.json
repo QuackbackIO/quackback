@@ -4571,7 +4571,7 @@
   "admin.automation.graph.operator.isSet": "задано",
   "admin.automation.graph.operator.isEmpty": "пусто",
   "admin.automation.graph.unknownAttribute": "Неизвестный атрибут {key}",
-  "admin.automation.graph.triggerHint.attributeChanged": "Запускается, когда ИИ или коллега задаёт или меняет атрибут. Используйте вместе с условием или ветвлением conversation.attr.<key>, чтобы реагировать на значение.",
+  "admin.automation.graph.triggerHint.attributeChanged": "Запускается, когда ИИ или коллега задаёт или меняет атрибут. Используйте вместе с условием или ветвлением {field}, чтобы реагировать на значение.",
   "admin.automation.graph.triggerHint.customerUnresponsive": "Запускается один раз, когда клиент молчит заданное время после последнего ответа коллеги или ИИ. Никогда не срабатывает для закрытого или отложенного разговора.",
   "admin.automation.graph.triggerHint.teammateUnresponsive": "Запускается один раз, когда ни один коллега не ответил за заданное время после последнего сообщения клиента. Никогда не срабатывает для закрытого или отложенного разговора.",
   "admin.automation.graph.triggerHint.slaApproaching": "Запускается один раз, когда таймер применённого SLA (первый ответ, следующий ответ, время до закрытия или время решения связанного тикета) входит в окно предупреждения. Задайте время упреждения ниже.",

@@ -4571,7 +4571,7 @@
   "admin.automation.graph.operator.isSet": "jest ustawione",
   "admin.automation.graph.operator.isEmpty": "jest puste",
   "admin.automation.graph.unknownAttribute": "Nieznany atrybut {key}",
-  "admin.automation.graph.triggerHint.attributeChanged": "Uruchamia się, gdy AI lub członek zespołu ustawi lub zmieni atrybut. Połącz go z warunkiem lub rozgałęzieniem conversation.attr.<key>, aby zareagować na wartość.",
+  "admin.automation.graph.triggerHint.attributeChanged": "Uruchamia się, gdy AI lub członek zespołu ustawi lub zmieni atrybut. Połącz go z warunkiem lub rozgałęzieniem {field}, aby zareagować na wartość.",
   "admin.automation.graph.triggerHint.customerUnresponsive": "Uruchamia się raz, gdy klient milczy przez ustawiony czas po ostatniej odpowiedzi członka zespołu lub AI. Nigdy nie działa dla zamkniętej ani odłożonej rozmowy.",
   "admin.automation.graph.triggerHint.teammateUnresponsive": "Uruchamia się raz, gdy żaden członek zespołu nie odpowiedział przez ustawiony czas po ostatniej wiadomości klienta. Nigdy nie działa dla zamkniętej ani odłożonej rozmowy.",
   "admin.automation.graph.triggerHint.slaApproaching": "Uruchamia się raz, gdy zegar zastosowanego SLA (pierwsza odpowiedź, kolejna odpowiedź, czas do zamknięcia lub czas rozwiązania powiązanej sprawy) wchodzi w okno ostrzeżenia. Ustaw wyprzedzenie poniżej.",

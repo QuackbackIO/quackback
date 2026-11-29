@@ -4571,7 +4571,7 @@
   "admin.automation.graph.operator.isSet": "задано",
   "admin.automation.graph.operator.isEmpty": "порожнє",
   "admin.automation.graph.unknownAttribute": "Невідомий атрибут {key}",
-  "admin.automation.graph.triggerHint.attributeChanged": "Запускається, коли ШІ або колега задає чи змінює атрибут. Поєднайте з умовою або розгалуженням conversation.attr.<key>, щоб реагувати на значення.",
+  "admin.automation.graph.triggerHint.attributeChanged": "Запускається, коли ШІ або колега задає чи змінює атрибут. Поєднайте з умовою або розгалуженням {field}, щоб реагувати на значення.",
   "admin.automation.graph.triggerHint.customerUnresponsive": "Запускається один раз, коли клієнт мовчить заданий час після останньої відповіді колеги або ШІ. Ніколи не спрацьовує для закритої чи відкладеної розмови.",
   "admin.automation.graph.triggerHint.teammateUnresponsive": "Запускається один раз, коли жоден колега не відповів за заданий час після останнього повідомлення клієнта. Ніколи не спрацьовує для закритої чи відкладеної розмови.",
   "admin.automation.graph.triggerHint.slaApproaching": "Запускається один раз, коли таймер застосованого SLA (перша відповідь, наступна відповідь, час до закриття або час розв'язання пов'язаного звернення) входить у вікно попередження. Задайте час попередження нижче.",

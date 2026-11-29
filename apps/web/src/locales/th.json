@@ -4571,7 +4571,7 @@
   "admin.automation.graph.operator.isSet": "ตั้งค่าแล้ว",
   "admin.automation.graph.operator.isEmpty": "ว่างเปล่า",
   "admin.automation.graph.unknownAttribute": "แอตทริบิวต์ที่ไม่รู้จัก {key}",
-  "admin.automation.graph.triggerHint.attributeChanged": "ทำงานเมื่อ AI หรือเพื่อนร่วมทีมตั้งค่าหรือเปลี่ยนแอตทริบิวต์ ใช้ร่วมกับเงื่อนไขหรือการแยกเส้นทาง conversation.attr.<key> เพื่อตอบสนองต่อค่านั้น",
+  "admin.automation.graph.triggerHint.attributeChanged": "ทำงานเมื่อ AI หรือเพื่อนร่วมทีมตั้งค่าหรือเปลี่ยนแอตทริบิวต์ ใช้ร่วมกับเงื่อนไขหรือการแยกเส้นทาง {field} เพื่อตอบสนองต่อค่านั้น",
   "admin.automation.graph.triggerHint.customerUnresponsive": "ทำงานหนึ่งครั้งเมื่อลูกค้าเงียบไปตามเวลาที่ตั้งไว้หลังการตอบกลับล่าสุดจากเพื่อนร่วมทีมหรือ AI จะไม่ทำงานกับการสนทนาที่ปิดหรือเลื่อนไว้",
   "admin.automation.graph.triggerHint.teammateUnresponsive": "ทำงานหนึ่งครั้งเมื่อไม่มีเพื่อนร่วมทีมตอบกลับภายในเวลาที่ตั้งไว้หลังข้อความล่าสุดของลูกค้า จะไม่ทำงานกับการสนทนาที่ปิดหรือเลื่อนไว้",
   "admin.automation.graph.triggerHint.slaApproaching": "ทำงานหนึ่งครั้งเมื่อนาฬิกาของ SLA ที่ใช้อยู่ (การตอบกลับครั้งแรก การตอบกลับครั้งถัดไป เวลาจนปิด หรือเวลาแก้ไขของคำร้องที่เชื่อมโยง) เข้าสู่ช่วงเตือน ตั้งเวลาเตือนล่วงหน้าด้านล่าง",

@@ -4571,7 +4571,7 @@
   "admin.automation.graph.operator.isSet": "ist gesetzt",
   "admin.automation.graph.operator.isEmpty": "ist leer",
   "admin.automation.graph.unknownAttribute": "Unbekanntes Attribut {key}",
-  "admin.automation.graph.triggerHint.attributeChanged": "Läuft, wenn ein Attribut von der KI oder einem Teammitglied gesetzt oder geändert wird. Kombiniere es mit einer conversation.attr.<key>-Bedingung oder Verzweigung, um auf den Wert zu reagieren.",
+  "admin.automation.graph.triggerHint.attributeChanged": "Läuft, wenn ein Attribut von der KI oder einem Teammitglied gesetzt oder geändert wird. Kombiniere es mit einer {field}-Bedingung oder Verzweigung, um auf den Wert zu reagieren.",
   "admin.automation.graph.triggerHint.customerUnresponsive": "Läuft einmal, wenn der Kunde nach der letzten Antwort eines Teammitglieds oder der KI für die eingestellte Zeit still war. Läuft nie bei einer geschlossenen oder zurückgestellten Unterhaltung.",
   "admin.automation.graph.triggerHint.teammateUnresponsive": "Läuft einmal, wenn nach der letzten Nachricht des Kunden für die eingestellte Zeit kein Teammitglied geantwortet hat. Läuft nie bei einer geschlossenen oder zurückgestellten Unterhaltung.",
   "admin.automation.graph.triggerHint.slaApproaching": "Läuft einmal, wenn die Uhr eines angewendeten SLA (erste Antwort, nächste Antwort, Zeit bis zum Schließen oder Lösungszeit des verknüpften Tickets) ihr Vorwarnfenster erreicht. Lege die Vorlaufzeit unten fest.",

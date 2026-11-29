@@ -4579,7 +4579,7 @@
   "admin.automation.graph.ticketCategory.open": "Open",
   "admin.automation.graph.ticketCategory.pending": "Pending",
   "admin.automation.graph.ticketCategory.closed": "Closed",
-  "admin.automation.graph.triggerHint.attributeChanged": "Runs when an attribute is set or changed by AI or a teammate. Pair it with a conversation.attr.<key> condition or branch to react to the value.",
+  "admin.automation.graph.triggerHint.attributeChanged": "Runs when an attribute is set or changed by AI or a teammate. Pair it with a {field} condition or branch to react to the value.",
   "admin.automation.graph.triggerHint.customerUnresponsive": "Runs once when the customer has been silent for the configured time after the last teammate or AI reply. Never fires on a closed or snoozed conversation.",
   "admin.automation.graph.triggerHint.teammateUnresponsive": "Runs once when no teammate has replied for the configured time after the customer’s last message. Never fires on a closed or snoozed conversation.",
   "admin.automation.graph.triggerHint.slaApproaching": "Runs once when an applied SLA’s first response, next response, time to close, or linked ticket’s time to resolve clock enters its lead window. Set the lead time below.",

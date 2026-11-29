@@ -4571,7 +4571,7 @@
   "admin.automation.graph.operator.isSet": "is ingesteld",
   "admin.automation.graph.operator.isEmpty": "is leeg",
   "admin.automation.graph.unknownAttribute": "Onbekend kenmerk {key}",
-  "admin.automation.graph.triggerHint.attributeChanged": "Start wanneer AI of een teamlid een kenmerk instelt of wijzigt. Combineer het met een conversation.attr.<key>-voorwaarde of vertakking om op de waarde te reageren.",
+  "admin.automation.graph.triggerHint.attributeChanged": "Start wanneer AI of een teamlid een kenmerk instelt of wijzigt. Combineer het met een {field}-voorwaarde of vertakking om op de waarde te reageren.",
   "admin.automation.graph.triggerHint.customerUnresponsive": "Start één keer wanneer de klant de ingestelde tijd stil is geweest na het laatste antwoord van een teamlid of AI. Start nooit bij een gesloten of uitgesteld gesprek.",
   "admin.automation.graph.triggerHint.teammateUnresponsive": "Start één keer wanneer geen teamlid binnen de ingestelde tijd heeft geantwoord na het laatste bericht van de klant. Start nooit bij een gesloten of uitgesteld gesprek.",
   "admin.automation.graph.triggerHint.slaApproaching": "Start één keer wanneer de klok van een toegepaste SLA (eerste antwoord, volgend antwoord, tijd tot sluiten of oplostijd van het gekoppelde ticket) het waarschuwingsvenster ingaat. Stel hieronder de voorlooptijd in.",

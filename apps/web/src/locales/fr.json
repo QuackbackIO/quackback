@@ -4571,7 +4571,7 @@
   "admin.automation.graph.operator.isSet": "est renseigné",
   "admin.automation.graph.operator.isEmpty": "est vide",
   "admin.automation.graph.unknownAttribute": "Attribut inconnu {key}",
-  "admin.automation.graph.triggerHint.attributeChanged": "S'exécute quand un attribut est défini ou modifié par l'IA ou un membre de l'équipe. Associez-le à une condition ou une branche conversation.attr.<key> pour réagir à la valeur.",
+  "admin.automation.graph.triggerHint.attributeChanged": "S'exécute quand un attribut est défini ou modifié par l'IA ou un membre de l'équipe. Associez-le à une condition ou une branche {field} pour réagir à la valeur.",
   "admin.automation.graph.triggerHint.customerUnresponsive": "S'exécute une fois quand le client est resté silencieux pendant la durée configurée après la dernière réponse d'un membre de l'équipe ou de l'IA. Ne se déclenche jamais sur une conversation fermée ou en attente.",
   "admin.automation.graph.triggerHint.teammateUnresponsive": "S'exécute une fois quand aucun membre de l'équipe n'a répondu pendant la durée configurée après le dernier message du client. Ne se déclenche jamais sur une conversation fermée ou en attente.",
   "admin.automation.graph.triggerHint.slaApproaching": "S'exécute une fois quand l'horloge d'un SLA appliqué (première réponse, réponse suivante, délai de fermeture ou délai de résolution du ticket lié) entre dans sa fenêtre d'alerte. Définissez le délai d'alerte ci-dessous.",

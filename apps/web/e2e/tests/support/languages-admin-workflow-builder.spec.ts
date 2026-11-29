@@ -41,7 +41,10 @@ async function expectReads(
   await expectNoSidewaysScroll(page)
 }
 
-/** Text in a canvas card that runs past the card's own edges. */
+/**
+ * Text in a canvas card that runs past the card's own edges, or that the card
+ * cuts short (a truncated title or eyebrow hides the end of the words).
+ */
 async function overflowingCardText(page: Page): Promise<string[]> {
   return page.locator('.react-flow__node').evaluateAll((nodes) =>
     nodes.flatMap((node) => {
@@ -50,7 +53,8 @@ async function overflowingCardText(page: Page): Promise<string[]> {
         .filter((el) => el.children.length === 0 && (el.textContent ?? '').trim())
         .filter((el) => {
           const own = el.getBoundingClientRect()
-          return own.right > box.right + 1 || own.left < box.left - 1
+          const outside = own.right > box.right + 1 || own.left < box.left - 1
+          return outside || el.scrollWidth > el.clientWidth + 1
         })
         .map((el) => el.textContent ?? '')
     })

@@ -180,7 +180,11 @@ export function TriggerEditor({
             ))}
           </SelectContent>
         </Select>
-        {triggerHint && <p className="mt-1 text-[11px] text-muted-foreground">{t(triggerHint)}</p>}
+        {triggerHint && (
+          <p className="mt-1 text-[11px] text-muted-foreground">
+            {intl.formatMessage(triggerHint, { field: 'conversation.attr.<key>' })}
+          </p>
+        )}
       </Field>
 
       {isUnresponsiveTrigger && (

@@ -4571,7 +4571,7 @@
   "admin.automation.graph.operator.isSet": "está definido",
   "admin.automation.graph.operator.isEmpty": "está vazio",
   "admin.automation.graph.unknownAttribute": "Atributo desconhecido {key}",
-  "admin.automation.graph.triggerHint.attributeChanged": "Executa quando a IA ou um colega define ou altera um atributo. Combine com uma condição ou ramificação conversation.attr.<key> para reagir ao valor.",
+  "admin.automation.graph.triggerHint.attributeChanged": "Executa quando a IA ou um colega define ou altera um atributo. Combine com uma condição ou ramificação {field} para reagir ao valor.",
   "admin.automation.graph.triggerHint.customerUnresponsive": "Executa uma vez quando o cliente fica em silêncio pelo tempo configurado após a última resposta de um colega ou da IA. Nunca dispara em uma conversa encerrada ou adiada.",
   "admin.automation.graph.triggerHint.teammateUnresponsive": "Executa uma vez quando nenhum colega respondeu no tempo configurado após a última mensagem do cliente. Nunca dispara em uma conversa encerrada ou adiada.",
   "admin.automation.graph.triggerHint.slaApproaching": "Executa uma vez quando o relógio de um SLA aplicado (primeira resposta, próxima resposta, tempo para encerrar ou tempo de resolução do ticket vinculado) entra na janela de aviso. Defina a antecedência abaixo.",

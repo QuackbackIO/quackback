@@ -1098,7 +1098,7 @@ export const TRIGGER_DESCRIPTION_MESSAGES: Partial<Record<TriggerType, MessageDe
   'conversation.attribute_changed': {
     id: 'admin.automation.graph.triggerHint.attributeChanged',
     defaultMessage:
-      'Runs when an attribute is set or changed by AI or a teammate. Pair it with a conversation.attr.<key> condition or branch to react to the value.',
+      'Runs when an attribute is set or changed by AI or a teammate. Pair it with a {field} condition or branch to react to the value.',
   },
   'conversation.customer_unresponsive': {
     id: 'admin.automation.graph.triggerHint.customerUnresponsive',
@@ -3788,8 +3788,20 @@ function stepLabel(intl: IntlShape, step: TreeStep, labels: EntityLabels): strin
   }
 }
 
-/** A path's name: a fixed path (the AI agent's two) is worded by its key. */
-export function pathLabel(intl: IntlShape, path: { key: string; label: string }): string {
+/**
+ * A path's name in the page language: the AI agent's two fixed paths and a
+ * rating path are worded by key; any other path keeps the name it was given.
+ */
+export function pathLabel(
+  intl: IntlShape,
+  step: Pick<TreeStep, 'kind'>,
+  path: { key: string; label: string }
+): string {
+  if (step.kind === 'request_csat' && path.key in RATING_MESSAGES) {
+    const key = path.key as RatingKey
+    return `${RATING_EMOJI[key]} ${intl.formatMessage(RATING_MESSAGES[key])}`
+  }
+  if (step.kind !== 'let_assistant_answer') return path.label
   if (path.key === LET_ASSISTANT_DEFAULT_KEY) {
     return intl.formatMessage({
       id: 'admin.automation.graph.path.continues',
@@ -3835,7 +3847,7 @@ export function deriveOutline(
                 id: 'admin.automation.graph.path.header',
                 defaultMessage: 'Path {letter} · {name}',
               },
-              { letter, name: pathLabel(intl, p) }
+              { letter, name: pathLabel(intl, step, p) }
             ),
             depth: depth + 1,
           })
@@ -3885,7 +3897,7 @@ export function describeInsertionContext(
   const pathIndex = paths.findIndex((p) => p.key === lastHop.pathKey)
   const letter = PATH_LETTERS[pathIndex] ?? String(pathIndex + 1)
   const path = paths[pathIndex]
-  const name = path ? pathLabel(intl, path) : lastHop.pathKey
+  const name = path && branch ? pathLabel(intl, branch, path) : lastHop.pathKey
   return intl.formatMessage(
     appending
       ? {
