@@ -497,6 +497,27 @@ describe('getTicketResolvedEmailTargets', () => {
     expect(targets[0].config.closedGeneric).not.toBe(true)
   })
 
+  it('sends a watching teammate the resolution as a watched-ticket email, the requester as their own', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_requester', 'principal_agent_1'])
+    queueSelect([
+      { id: 'principal_requester', email: 'req@example.com', contactEmail: null },
+      { id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null },
+    ])
+    queueSelect([{ conversationId: 'conversation_1' }]) // the pair (requester CTA target)
+    const targets = await getTicketResolvedEmailTargets(statusEvent(), context)
+    const byEmail = Object.fromEntries(
+      targets.map((t) => [(t.target as { email: string }).email, t.config])
+    )
+    expect(byEmail['req@example.com']).toMatchObject({
+      kind: 'status_resolved',
+      purpose: 'tickets.resolved',
+    })
+    expect(byEmail['agent1@example.com']).toMatchObject({
+      kind: 'status_resolved',
+      purpose: 'tickets.resolved_watching',
+    })
+  })
+
   it('B18: an unwatched requester (row deleted via "Stop watching") is NOT emailed', async () => {
     // Watcher set stays empty (the default) even though the payload names a requester.
     expect(await getTicketResolvedEmailTargets(statusEvent(), context)).toEqual([])

@@ -534,8 +534,9 @@ export async function sendVisitorConversationEmail(opts: {
         to: opts.recipient,
         i18n,
         direction: opts.direction,
-        // A teammate's reply, or a thread a teammate started, sent to the customer.
-        purpose: 'support.team_reply',
+        // On a channel the customer writes from (email) this is the reply itself;
+        // on a chat it covers for a customer who is not on the page.
+        purpose: correspondence ? 'support.team_reply' : 'support.offline_reply',
         senderName: opts.senderName,
         senderIsTeam: opts.senderIsTeam,
         // The truncated preview backs the subject/preheader; the full body is

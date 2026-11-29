@@ -149,16 +149,25 @@ export const EMAIL_PURPOSES = [
     templates: [{ emailType: 'TicketEventEmail', kind: 'sla_breach' }],
   },
   {
-    // What a teammate wrote to a customer, on a conversation or a ticket.
+    // What a teammate wrote to a customer who writes by email, on a
+    // conversation or a ticket: the reply itself, so always sent.
     id: 'support.team_reply',
     module: 'support',
     audience: 'customers',
     mode: 'always',
     templates: [
       { emailType: 'ConversationReplyEmail' },
-      { emailType: 'ConversationMessageEmail', audience: 'customers' },
       { emailType: 'TicketEventEmail', kind: 'reply', audience: 'customers' },
     ],
+  },
+  {
+    // A teammate's reply on a chat (the Messenger, the portal) mailed to a
+    // customer who is not on the page to see it. The reply stays in the chat.
+    id: 'support.offline_reply',
+    module: 'support',
+    audience: 'customers',
+    mode: 'switch',
+    templates: [{ emailType: 'ConversationMessageEmail', audience: 'customers' }],
   },
   {
     id: 'support.rating_request',
@@ -179,9 +188,17 @@ export const EMAIL_PURPOSES = [
   {
     id: 'tickets.resolved',
     module: 'tickets',
-    audience: 'both',
+    audience: 'customers',
     mode: 'switch',
-    templates: [{ emailType: 'TicketEventEmail', kind: 'status_resolved' }],
+    templates: [{ emailType: 'TicketEventEmail', kind: 'status_resolved', audience: 'customers' }],
+  },
+  {
+    // The same news, sent to the teammates who watch the ticket.
+    id: 'tickets.resolved_watching',
+    module: 'tickets',
+    audience: 'team',
+    mode: 'switch',
+    templates: [{ emailType: 'TicketEventEmail', kind: 'status_resolved', audience: 'team' }],
   },
   {
     // A teammate's reply, sent to the teammates who watch the ticket.
@@ -335,8 +352,9 @@ export type TicketEmailPurpose = Extract<
   `tickets.${string}` | 'support.team_reply' | 'support.sla_warning' | 'support.sla_breach'
 >
 
-/** The purposes the conversation message email serves. */
-export type ConversationMessagePurpose = 'support.new_message' | 'support.team_reply'
+/** The purposes the conversation message email serves (with its human reply template). */
+export type ConversationMessagePurpose =
+  'support.new_message' | 'support.team_reply' | 'support.offline_reply'
 
 export function isEmailPurposeId(id: string): id is EmailPurposeId {
   return EMAIL_PURPOSES.some((p) => p.id === id)

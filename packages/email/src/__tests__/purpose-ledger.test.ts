@@ -306,6 +306,7 @@ describe('every send records its purpose', () => {
     it(`${name} records ${purpose}`, async () => {
       await send()
       expect(entries).toHaveLength(1)
+      expect(entries[0].purpose).not.toBeNull()
       expect(entries[0].purpose).toBe(purpose)
     })
   }
@@ -323,10 +324,12 @@ describe('every send records its purpose', () => {
       direction: 'visitor_message',
       purpose: 'support.new_message',
     })
+    // A messenger reply mailed to a visitor who is not on the page.
     await email.sendConversationMessageEmail({
       ...base,
       direction: 'agent_reply',
-      purpose: 'support.team_reply',
+      channel: 'messenger',
+      purpose: 'support.offline_reply',
     })
     // The human reply template, on a channel the customer writes from.
     await email.sendConversationMessageEmail({
@@ -338,7 +341,7 @@ describe('every send records its purpose', () => {
     })
     expect(entries.map((e) => [e.emailType, e.purpose])).toEqual([
       ['ConversationMessageEmail', 'support.new_message'],
-      ['ConversationMessageEmail', 'support.team_reply'],
+      ['ConversationMessageEmail', 'support.offline_reply'],
       ['ConversationReplyEmail', 'support.team_reply'],
     ])
   })

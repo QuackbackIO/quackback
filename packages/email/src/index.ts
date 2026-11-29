@@ -748,10 +748,12 @@ async function sendEmail(
  * from shipping, and a ledger column is never a reason to drop a send.
  */
 function purposeOfTemplate(emailType: string | undefined): EmailPurposeId | null {
-  if (!emailType) return null
   try {
-    return emailPurposeFor({ emailType })
+    return emailPurposeFor({ emailType: emailType ?? 'RawEmail' })
   } catch (err) {
+    // Loud under test, so a template nobody placed fails its suite; quiet in
+    // production, where the email still goes out.
+    if (process.env.NODE_ENV === 'test') throw err
     log.error({ err, email_type: emailType }, 'email sent without a purpose')
     return null
   }
@@ -1475,8 +1477,9 @@ interface SendConversationMessageEmailParams {
   attachments?: EmailAttachment[]
   /** The reader's language; English without one. */
   i18n?: EmailLocale
-  /** Why it is sent: a teammate told of a customer's message, or a teammate's
-   *  reply sent to the customer. */
+  /** Why it is sent: a teammate told of a customer's message, a teammate's
+   *  reply to a customer who writes by email, or a chat reply mailed to a
+   *  customer who is not on the page. */
   purpose: ConversationMessagePurpose
 }
 

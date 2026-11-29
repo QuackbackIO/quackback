@@ -30,8 +30,8 @@ export const emailLog = pgTable(
     index('email_log_month_billable_idx')
       .on(t.createdAt)
       .where(sql`"direction" = 'outbound' AND "status" = 'sent' AND "billable" = true`),
-    index('email_log_purpose_created_idx')
+    index('email_log_purpose_sent_idx')
       .on(t.purpose, t.createdAt)
-      .where(sql`"purpose" IS NOT NULL`),
+      .where(sql`"purpose" IS NOT NULL AND "status" = 'sent'`),
   ]
 )

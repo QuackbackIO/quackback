@@ -439,6 +439,8 @@ describe('notifyAgentReply', () => {
     expect(sendConversationMessageEmail.mock.calls[0][0]).toMatchObject({
       to: 'account@x.com',
       direction: 'agent_reply',
+      // A messenger reply mailed to a visitor who is away: an offline cover.
+      purpose: 'support.offline_reply',
       senderName: 'Agent',
       // Token-free deep link straight to the widget's messenger view.
       ctaUrl: expect.stringContaining('https://acme.example.com/widget/?c='),

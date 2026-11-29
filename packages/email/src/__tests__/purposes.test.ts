@@ -69,9 +69,12 @@ describe('email purposes registry', () => {
     expect(emailPurposeFor({ emailType: 'ConversationMessageEmail', audience: 'team' })).toBe(
       'support.new_message'
     )
+    // The card sent to a visitor who is not on the page is an offline cover,
+    // not the reply itself (that is the human reply template).
     expect(emailPurposeFor({ emailType: 'ConversationMessageEmail', audience: 'customers' })).toBe(
-      'support.team_reply'
+      'support.offline_reply'
     )
+    expect(emailPurposeFor({ emailType: 'ConversationReplyEmail' })).toBe('support.team_reply')
   })
 
   it('names only templates the package sends', () => {
@@ -92,10 +95,25 @@ describe('email purposes registry', () => {
     expect(ticketEmailPurpose('reply', 'customers')).toBe('support.team_reply')
     expect(ticketEmailPurpose('reply', 'team')).toBe('tickets.reply')
     expect(ticketEmailPurpose('created', 'customers')).toBe('tickets.received')
-    expect(ticketEmailPurpose('status_resolved', 'team')).toBe('tickets.resolved')
+    expect(ticketEmailPurpose('status_resolved', 'customers')).toBe('tickets.resolved')
+    expect(ticketEmailPurpose('status_resolved', 'team')).toBe('tickets.resolved_watching')
     expect(ticketEmailPurpose('assigned_team', 'team')).toBe('tickets.assigned')
     expect(ticketEmailPurpose('sla_warning', 'team')).toBe('support.sla_warning')
     expect(ticketEmailPurpose('sla_breach', 'team')).toBe('support.sla_breach')
+  })
+
+  it('gives every purpose one audience', () => {
+    expect(EMAIL_PURPOSES.filter((p) => p.audience === 'both').map((p) => p.id)).toEqual([
+      'feedback.status_update',
+      'feedback.new_comment',
+      'feedback.mention',
+    ])
+    expect(getEmailPurpose('tickets.resolved').audience).toBe('customers')
+    expect(getEmailPurpose('tickets.resolved_watching').audience).toBe('team')
+    expect(getEmailPurpose('support.offline_reply')).toMatchObject({
+      audience: 'customers',
+      mode: 'switch',
+    })
   })
 
   it('looks a purpose up by id', () => {

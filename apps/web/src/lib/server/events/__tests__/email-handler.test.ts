@@ -719,6 +719,11 @@ describe('emailHook — ticket + SLA lifecycle', () => {
     await emailHook.run(evt('ticket.replied'), baseTarget, ticketConfig({ kind: 'reply' }))
     await emailHook.run(evt('ticket.created'), baseTarget, ticketConfig({ kind: 'created' }))
     await emailHook.run(
+      evt('ticket.status_changed'),
+      baseTarget,
+      ticketConfig({ kind: 'status_resolved' })
+    )
+    await emailHook.run(
       evt('sla.breached'),
       baseTarget,
       ticketConfig({ kind: 'sla_breach', ticketId: undefined })
@@ -727,6 +732,7 @@ describe('emailHook — ticket + SLA lifecycle', () => {
       'support.team_reply',
       'tickets.reply',
       'tickets.received',
+      'tickets.resolved_watching',
       'support.sla_breach',
     ])
   })

@@ -5,7 +5,8 @@
 -- row written before this column existed.
 ALTER TABLE "email_log" ADD COLUMN IF NOT EXISTS "purpose" text;
 --> statement-breakpoint
--- Counts per purpose over a recent window. Partial, so the rows with no
--- purpose (every row written before this column) add nothing to it, and the
--- build reads the table once with no index entries to write for them.
-CREATE INDEX IF NOT EXISTS "email_log_purpose_created_idx" ON "email_log" ("purpose", "created_at") WHERE "purpose" IS NOT NULL;
+-- Counts of sent mail per purpose over a recent window. Partial, so rows with
+-- no purpose (every row written before this column) and sends that were
+-- skipped or failed add nothing to it, and the build reads the table once
+-- with no index entries to write for the old rows.
+CREATE INDEX IF NOT EXISTS "email_log_purpose_sent_idx" ON "email_log" ("purpose", "created_at") WHERE "purpose" IS NOT NULL AND "status" = 'sent';
