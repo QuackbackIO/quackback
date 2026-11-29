@@ -161,12 +161,36 @@ test.describe('text that stays left to right', () => {
     async ({ browser, newTeammate, marker }) => {
       const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: 'ar' })
       try {
-        // The account menu: a long address is cut at its end, not its start.
+        // The rail's account button: the English name sits beside the avatar
+        // on the right, like every other rail label.
         await openAdminIn(page, '/admin/notifications', 'ar')
-        await page.locator('[data-admin-rail]').getByRole('button', { name: mate.name }).click()
+        const account = page.locator('[data-admin-rail]').getByRole('button', { name: mate.name })
+        const name = account.getByText(mate.name)
+        const nameEnds = await drawnEnds(name)
+        expect(nameEnds.last).toBeGreaterThan(await centre(account))
+
+        // The account menu: a long address is cut at its end, not its start,
+        // and lines up with the menu's other text on the right.
+        await account.click()
         const email = page.getByRole('menu').last().getByText(mate.email)
         await expect(email).toBeVisible()
         expect(await email.evaluate((node) => getComputedStyle(node).direction)).toBe('ltr')
+        const start = await email.evaluate((node) => {
+          const range = document.createRange()
+          range.setStart(node.firstChild!, 0)
+          range.setEnd(node.firstChild!, 1)
+          return range.getBoundingClientRect().left - node.getBoundingClientRect().left
+        })
+        expect(start, 'the address starts inside its box').toBeGreaterThanOrEqual(-1)
+        // Both line up on the right, with the menu's other text.
+        for (const text of [mate.name, mate.email]) {
+          const line = page.getByRole('menu').last().getByText(text, { exact: true })
+          const gap = await line.evaluate(
+            (node) =>
+              node.parentElement!.getBoundingClientRect().right - node.getBoundingClientRect().right
+          )
+          expect(gap, text).toBeLessThanOrEqual(1)
+        }
         await snap(page, 'adr-ar-account-menu-email')
         await page.keyboard.press('Escape')
 
