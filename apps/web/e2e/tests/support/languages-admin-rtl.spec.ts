@@ -13,6 +13,8 @@ import type { Locator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { catalogue, snap } from '../../support/languages'
 import { composer, seedConversation } from '../../support/inbox'
+import { mintCustomer } from '../../support/widget-portal'
+import { personContext, setPersonLanguage } from '../../support/languages-people'
 import {
   LOCALIZED_ADMIN_PATHS,
   adminPage,
@@ -302,6 +304,44 @@ test.describe('every Arabic page lays out right to left', () => {
         expect(box.x).toBeGreaterThanOrEqual(0)
         expect(box.x + box.width).toBeLessThanOrEqual(rail.x + 1)
         await snap(page, 'adr-ar-notifications-popover')
+      } finally {
+        await context.close()
+      }
+    }
+  )
+})
+
+test.describe('an email field with a written placeholder', () => {
+  test(
+    'LANG-ADR-5 an Arabic placeholder sits on the page side of an empty email field; the address reads left to right',
+    { tag: '@nightly' },
+    async ({ browser, marker }) => {
+      const customer = await mintCustomer({ email: `${marker}@customers.example` })
+      await setPersonLanguage(customer.userUuid, { chosen: 'ar' })
+      const context = await personContext(browser, customer, 'ar')
+      try {
+        const page = await context.newPage()
+        await page.goto('/settings/profile')
+        await expect(page.locator('html')).toHaveAttribute('dir', 'rtl')
+        const direction = (field: Locator) =>
+          field.evaluate((node) => getComputedStyle(node).direction)
+
+        // The current address (a value over an Arabic placeholder) reads left to right.
+        const current = page.locator('input#email')
+        await expect(current).toHaveValue(customer.email)
+        expect(await direction(current)).toBe('ltr')
+
+        await page
+          .getByRole('button', { name: ar['portal.settings.email.change'], exact: true })
+          .click()
+        const next = page.getByRole('textbox', { name: ar['portal.settings.email.newAddress'] })
+        await expect(next).toBeVisible()
+        // Empty, its Arabic placeholder takes the page's direction...
+        expect(await direction(next)).toBe('rtl')
+        await snap(page, 'adr-ar-portal-email-placeholder')
+        // ...and the address typed into it reads left to right.
+        await next.fill('new.address@customers.example')
+        expect(await direction(next)).toBe('ltr')
       } finally {
         await context.close()
       }

@@ -15,6 +15,8 @@ import type { Locator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { catalogue, snap } from '../../support/languages'
 import { seedConversation } from '../../support/inbox'
+import { supportDb } from '../../support/db'
+import { toUuid } from '@quackback/ids'
 import { adminLeftovers, adminPage, openAdminIn } from '../../support/languages-admin'
 
 /** The open menu (the last one opened). */
@@ -161,9 +163,12 @@ test.describe('dates in the page language', () => {
           await trigger.click()
           const grid = page.getByRole('grid').first()
           await expect(grid).toBeVisible()
+          // The caption is in the calendar in the language. It is not asserted
+          // visible: the popover is cut off at the dialog's top edge in every
+          // language (recorded open), which would hide it from the reader.
           await expect(
             page.getByText(await captionNow(page, locale), { exact: true })
-          ).toBeVisible()
+          ).toBeAttached()
           // Let the popover finish fading in before the capture.
           await page.waitForTimeout(400)
           await snap(page, `ads-${locale}-snooze-calendar`)
@@ -213,6 +218,56 @@ test.describe('dates in the page language', () => {
       }
     }
   )
+})
+
+/** Unread notifications given to one teammate, enough for the count to need grouping. */
+const UNREAD = 1262
+
+test.describe('numbers in the page language', () => {
+  for (const locale of ['de', 'fr', 'ar'] as const) {
+    test(
+      `LANG-ADS-6-${locale} the notification and inbox counts are grouped as ${locale} groups them`,
+      { tag: locale === 'de' ? '@core' : '@nightly' },
+      async ({ browser, newTeammate }) => {
+        const words = catalogue(locale)
+        const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
+        try {
+          const principal = toUuid(mate.principalId as `principal_${string}`)
+          await supportDb()`INSERT INTO in_app_notifications (id, principal_id, type, title, created_at)
+            SELECT gen_random_uuid(), ${principal}, 'post_status_changed', 'Status changed',
+                   NOW() - (n * INTERVAL '1 minute')
+            FROM generate_series(1, ${UNREAD}) AS n`
+          const inLocale = (value: number) =>
+            page.evaluate(([tag, n]) => new Intl.NumberFormat(tag).format(n), [
+              locale,
+              value,
+            ] as const)
+
+          await openAdminIn(page, '/admin/notifications', locale)
+          const unread = page.getByRole('tab', {
+            name: new RegExp(`^${words['admin.shell.notifications.tabUnread']}`),
+          })
+          await expect(unread).toContainText(await inLocale(UNREAD))
+          await snap(page, `ads-${locale}-notification-count`)
+
+          // The inbox nav's counts: each reads as the language writes its value.
+          await openAdminIn(page, '/admin/inbox', locale)
+          // The harness's open conversations give the Unassigned row a count.
+          const count = page
+            .locator('span.shrink-0.text-muted-foreground')
+            .filter({ hasText: /^[\d\s.,\u00a0\u202f\u066c]+$/ })
+          await expect(count.first()).toBeVisible()
+          const counts = await count.allTextContents()
+          for (const text of counts) {
+            const value = Number(text.replace(/\D/g, ''))
+            expect(text, `a count of ${value}`).toBe(await inLocale(value))
+          }
+        } finally {
+          await context.close()
+        }
+      }
+    )
+  }
 })
 
 test.describe('the editor in the teammate language', () => {

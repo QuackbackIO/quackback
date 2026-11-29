@@ -46,6 +46,7 @@ import { FilterSection } from '@/components/shared/filter-section'
 import { PaneAddButton } from '@/components/shared/pane-add-button'
 import { MENU_ROW } from '@/components/ui/menu'
 import { ScrollArea } from '@/components/ui/scroll-area'
+import { useFormatNumber } from '@/components/ui/format-number'
 import { cn } from '@/lib/shared/utils'
 
 // The active left-nav selection (one view / label / segment / team / custom
@@ -313,6 +314,7 @@ function ScopeFilterSection({
   makeItem: (id: string) => InboxNavItem
   showCounts?: boolean
 }) {
+  const formatNumber = useFormatNumber()
   if (rows.length === 0) return null
   return (
     <FilterSection title={title}>
@@ -336,7 +338,9 @@ function ScopeFilterSection({
                 {r.name}
               </span>
               {showCounts && (
-                <span className="shrink-0 text-[11px] text-muted-foreground">{r.count}</span>
+                <span className="shrink-0 text-[11px] text-muted-foreground">
+                  {formatNumber(r.count)}
+                </span>
               )}
             </button>
           )
@@ -362,6 +366,7 @@ function ScopeMenuSection({
   makeItem: (id: string) => InboxNavItem
   showCounts?: boolean
 }) {
+  const formatNumber = useFormatNumber()
   if (rows.length === 0) return null
   return (
     <>
@@ -383,7 +388,9 @@ function ScopeMenuSection({
               {r.name}
             </span>
             {showCounts && (
-              <span className="shrink-0 text-xs text-muted-foreground">{r.count}</span>
+              <span className="shrink-0 text-xs text-muted-foreground">
+                {formatNumber(r.count)}
+              </span>
             )}
           </DropdownMenuItem>
         )
@@ -570,8 +577,13 @@ function ViewsFilterSection({
 /** Count badge for a nav row (mine/unassigned/ticket-type badges); renders
  *  nothing for a zero/undefined count so an empty scope shows no stray "0". */
 function NavRowCount({ count }: { count?: number }) {
+  const formatNumber = useFormatNumber()
   if (!count) return null
-  return <span className="ms-auto shrink-0 text-[11px] text-muted-foreground">{count}</span>
+  return (
+    <span className="ms-auto shrink-0 text-[11px] text-muted-foreground">
+      {formatNumber(count)}
+    </span>
+  )
 }
 
 /** Nav-badge count for one conversation scope view, from `useInboxCounts`. */

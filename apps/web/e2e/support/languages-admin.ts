@@ -211,6 +211,13 @@ function englishOnly(locale: string, keyPrefixes?: string[]) {
  * Latin letters (product and brand names, emails, addresses and `allow` aside).
  * Reads visible text and the aria-label, placeholder and title of visible
  * elements; the Latin check reads the visible text only.
+ *
+ * In a Latin-script language (German, French, Spanish, Brazilian Portuguese,
+ * Dutch, Polish) English is found only where a text node is a catalogue
+ * entry: English written into the code and not in the catalogue, or a
+ * sentence split across elements, gets through. There the English ratchet
+ * (admin-english-ratchet.test.ts) is the proof: a file a translated area
+ * holds is absent from its baseline, so it holds no English in code.
  */
 export async function adminLeftovers(
   page: Page,
@@ -338,12 +345,17 @@ export async function lineCounts(
     nodes
       .filter((node) => (node as HTMLElement).offsetParent !== null)
       .map((node) => {
-        const range = document.createRange()
-        range.selectNodeContents(node)
         // One rect per line box the text sits on, merged by their top edge.
+        // Text nodes only: an icon centred beside two lines would count as a
+        // third.
         const tops = new Set<number>()
-        for (const rect of range.getClientRects()) {
-          if (rect.width > 0) tops.add(Math.round(rect.top))
+        const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+        for (let text = walker.nextNode(); text; text = walker.nextNode()) {
+          const range = document.createRange()
+          range.selectNodeContents(text)
+          for (const rect of range.getClientRects()) {
+            if (rect.width > 0) tops.add(Math.round(rect.top))
+          }
         }
         const merged = [...tops].sort((a, b) => a - b)
         let lines = 0

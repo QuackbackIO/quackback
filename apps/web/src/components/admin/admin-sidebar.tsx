@@ -377,7 +377,9 @@ export function AdminSidebar({
   })
   const pendingModeration = reviewEnabled ? (moderation?.pendingCount ?? 0) : 0
   const itemBadge = (item: RailItem) =>
-    item.href === '/admin/feedback' && pendingModeration > 0 ? pendingModeration : null
+    item.href === '/admin/feedback' && pendingModeration > 0
+      ? intl.formatNumber(pendingModeration)
+      : null
   const itemBadgeLabel = (item: RailItem) =>
     itemBadge(item)
       ? intl.formatMessage(

@@ -34,6 +34,24 @@ describe('Input', () => {
   })
 })
 
+describe('Input with a placeholder', () => {
+  it('keeps the page direction for a right-to-left prose placeholder and an address one left to right', () => {
+    render(
+      <>
+        <Input type="email" placeholder="عنوان البريد الإلكتروني الجديد" aria-label="prose" />
+        <Input type="url" placeholder="https://" aria-label="address" />
+        <Input type="email" placeholder="New email address" aria-label="english" />
+      </>
+    )
+    const prose = screen.getByLabelText('prose')
+    expect(prose.hasAttribute('dir')).toBe(false)
+    // What is typed still reads left to right once the placeholder is gone.
+    expect(prose.className).toContain('[&:not(:placeholder-shown)]:[direction:ltr]')
+    expect(screen.getByLabelText('address').getAttribute('dir')).toBe('ltr')
+    expect(screen.getByLabelText('english').getAttribute('dir')).toBe('ltr')
+  })
+})
+
 describe('Calendar', () => {
   const month = new Date(2026, 10, 1)
 

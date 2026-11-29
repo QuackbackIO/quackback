@@ -1,8 +1,9 @@
 /**
  * The nightly admin layout check (area LANG-ADL), Languages plan phase 4:
  * open every admin page in German (long words) and in Arabic, and fail on a
- * page that scrolls sideways or a rail item, settings link, tab, menu item or
- * table header that runs past two lines. In Arabic a page not translated yet
+ * page that scrolls sideways or a rail item, settings link, tab or table
+ * header that runs past two lines, and on an item of the rail's menus (the
+ * same on every page, so opened once) past two lines. In Arabic a page not translated yet
  * is English left to right, so it is also checked mirrored by hand, the way
  * it will read once its area is translated.
  *
@@ -10,7 +11,7 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
-import { snap } from '../../support/languages'
+import { catalogue, snap } from '../../support/languages'
 import {
   adminPage,
   expectAdminIn,
@@ -81,10 +82,27 @@ const LABELS = [
   '[data-admin-rail] nav a',
   'nav a',
   '[role="tab"]',
-  '[role="menuitem"]',
   'th',
   '[role="columnheader"]',
 ].join(', ')
+
+/** Items of the rail's Help and account menus that run past two lines. */
+async function menuFaults(page: Page, menus: string[]): Promise<string[]> {
+  const faults: string[] = []
+  for (const name of menus) {
+    await page.locator('[data-admin-rail]').getByRole('button', { name }).click()
+    const menu = page.getByRole('menu').last()
+    await expect(menu.getByRole('menuitem').first()).toBeVisible()
+    const items = await lineCounts(page, '[role="menu"] [role="menuitem"]')
+    expect(items.length, `items in the ${name} menu`).toBeGreaterThan(0)
+    for (const { text, lines } of items) {
+      if (lines > 2) faults.push(`menu item "${text}" runs to ${lines} lines`)
+    }
+    await page.keyboard.press('Escape')
+    await expect(menu).toBeHidden()
+  }
+  return faults
+}
 
 async function layoutFaults(page: Page): Promise<string[]> {
   const faults: string[] = []
@@ -104,9 +122,13 @@ for (const locale of ['de', 'ar'] as const) {
     { tag: '@nightly' },
     async ({ browser, newTeammate }) => {
       test.setTimeout(600_000)
-      const { context, page } = await adminPage(browser, newTeammate, { chosen: locale })
+      const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
       const faults: Record<string, string[]> = {}
       try {
+        await page.goto('/admin/notifications', { timeout: 60_000 })
+        await expectAdminIn(page, locale, true)
+        const menus = await menuFaults(page, [catalogue(locale)['admin.help.label'], mate.name])
+        if (menus.length) faults['rail menus'] = menus
         for (const path of PAGES) {
           await page.goto(path, { timeout: 60_000 })
           const final = new URL(page.url()).pathname
