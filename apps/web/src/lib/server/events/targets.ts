@@ -348,11 +348,17 @@ async function surfaceSender(
 
 /**
  * Whether a product module is on. Email builders check this so a module that
- * is switched off sends nothing; in-app targets are not gated here.
+ * is switched off sends nothing; in-app targets are not gated here. Fails open:
+ * an unreadable setting must not drop the bell built next to the email.
  */
 async function isProductOn(productId: ProductId): Promise<boolean> {
-  const { getFeatureFlags } = await import('@/lib/server/domains/settings/settings.service')
-  return isProductEnabled(await getFeatureFlags(), productId)
+  try {
+    const { getFeatureFlags } = await import('@/lib/server/domains/settings/settings.service')
+    return isProductEnabled(await getFeatureFlags(), productId)
+  } catch (err) {
+    log.warn({ err, product_id: productId }, 'product flag read failed; treating module as on')
+    return true
+  }
 }
 
 /**

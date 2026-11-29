@@ -36,6 +36,7 @@ import {
   type SeededPerson,
 } from '../../support/sla-csat'
 import { fn, followedPost, waitForMails } from '../../product/feedback-admin-notify'
+import { resolveFeatureFlags } from '../../../src/lib/server/domains/settings/settings.types'
 import { statusIdBySlug } from '../../product/feedback-admin'
 
 const baseline = isolatedSettingsBaseline()
@@ -155,11 +156,12 @@ test.describe('emails follow their product', { tag: '@isolated' }, () => {
           })
           const [mail] = await waitForMails(fp.author.email, 'Your feedback is now')
           expect(mail.Text).toContain(fp.title)
+          // The stored value really says off, and the app still resolves it as on.
+          const [row] = await supportDb()<{ feature_flags: string }[]>`
+            SELECT feature_flags FROM settings LIMIT 1`
+          expect(JSON.parse(row.feature_flags).feedback).toBe(false)
+          expect(resolveFeatureFlags(row.feature_flags).feedback).toBe(true)
         })
-        // The settings row still reads Feedback as on.
-        const [row] = await supportDb()<{ feature_flags: string }[]>`
-          SELECT feature_flags FROM settings LIMIT 1`
-        expect(row.feature_flags).toBeTruthy()
       } finally {
         await fp.close()
         await actorApi.dispose()
