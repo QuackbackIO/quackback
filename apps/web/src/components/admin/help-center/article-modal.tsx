@@ -285,6 +285,7 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
                   contentJson={contentJson}
                   onContentChange={handleContentChange}
                   showDescription
+                  locale={ownLocale}
                   error={
                     updateArticleMutation.isError ? updateArticleMutation.error.message : undefined
                   }
