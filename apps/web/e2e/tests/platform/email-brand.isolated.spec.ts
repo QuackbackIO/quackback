@@ -6,15 +6,22 @@
  * (E2E_SUPPORT_ISOLATED=1, one worker, own database) and put it back.
  * A failed brand read is covered by unit tests (email-branding.test.ts).
  *
- * Journeys: EML-BRAND-1, EML-BRAND-2, EML-BRAND-3, EML-BRAND-4, EML-BRAND-5.
+ * Every email takes its square logo from the same place: the new sign-in alert
+ * shows the very image (same URL) the other emails do.
+ *
+ * Journeys: EML-BRAND-1, EML-BRAND-2, EML-BRAND-3, EML-BRAND-4, EML-BRAND-5,
+ * EML-BRAND-7.
  */
 import type { APIRequestContext } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { personApi } from '../../support/server-fns'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
-import { WORKSPACE } from '../../product/auth'
+import { WORKSPACE, anonApi, resetLink, signIn, signUp } from '../../product/auth'
+import { pollFor } from '../../support/db'
+import { getMail, mailTo } from '../../support/mailpit'
 import {
   DEFAULT_LOOK,
+  imageSources,
   buttonStyle,
   contrast,
   cssValue,
@@ -148,5 +155,44 @@ test(
     expect(cssValue(button, 'color')).toBe(OKLCH_GREEN_EMAIL.ink)
     expect(contrast(OKLCH_GREEN_EMAIL.fill, OKLCH_GREEN_EMAIL.ink)).toBeGreaterThanOrEqual(4.5)
     expect(cssValue(button, 'border-radius')).toBe('4px')
+  }
+)
+
+test(
+  'EML-BRAND-7 the new sign-in alert shows the same logo as the other emails',
+  { tag: ['@nightly', '@isolated'] },
+  async ({ playwright, marker }) => {
+    const email = `${marker}@customers.example`
+    const logoKey = `logos/${marker}.png`
+    const firstBrowser = await anonApi(playwright)
+    const secondBrowser = await anonApi(playwright)
+    try {
+      const [signInAlert, reset, invite] = await withBrand({ theme: BLUE, logoKey }, async () => {
+        // The first browser makes the account (its device is recorded silently);
+        // the second one signing in is the new sign-in.
+        expect((await signUp(firstBrowser, email)).status()).toBe(200)
+        expect((await signIn(secondBrowser, email)).status()).toBe(200)
+        const alert = await pollFor(
+          'the new sign-in alert',
+          async () =>
+            (await mailTo(email)).find((m) => m.Subject === 'New sign-in to your account') ?? null
+        )
+        await resetLink(firstBrowser, email)
+        const resetMail = (await mailTo(email)).find((m) => m.Subject.startsWith('Reset your'))!
+        const invited = await inviteMail(admin, `invite-${email}`)
+        return [await getMail(alert.ID), await getMail(resetMail.ID), invited]
+      })
+
+      const logo = imageSources(invite.HTML)
+      expect(logo).toHaveLength(1)
+      // The uploaded logo, by the email address rule (not the portal page's URL).
+      expect(logo[0]).toContain(`/${logoKey}`)
+      expect(new URL(logo[0]).searchParams.get('email')).toBe('1')
+      expect(imageSources(signInAlert.HTML)).toEqual(logo)
+      expect(imageSources(reset.HTML)).toEqual(logo)
+      expect(signInAlert.HTML).toContain(`alt="${WORKSPACE}"`)
+    } finally {
+      await Promise.all([firstBrowser.dispose(), secondBrowser.dispose()])
+    }
   }
 )

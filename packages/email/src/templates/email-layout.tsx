@@ -1,4 +1,5 @@
-import { Body, Container, Head, Html, Img, Preview, Section, Text } from '@react-email/components'
+import { Body, Container, Html, Img, Preview, Section, Text } from '@react-email/components'
+import { EmailHead } from './email-head'
 import { layout, branding, typography, utils, colors, DEFAULT_LOGO_URL } from './shared-styles'
 import { useEmailShowPoweredBy } from '../powered-by'
 import { useEmailBranding, type EmailBranding } from '../branding'
@@ -100,7 +101,7 @@ export function EmailLayout({
   const mark = headerMarkOf(logoUrl, brand)
   return (
     <Html lang={lang ?? 'en'} dir={dir ?? 'ltr'}>
-      <Head />
+      <EmailHead />
       <Preview>{preview}</Preview>
       <Body style={layout.main}>
         {/* Wrapper Section provides background color for clients that strip <body> styles */}

@@ -100,3 +100,39 @@ export function contrast(a: string, b: string): number {
   const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x)
   return (hi + 0.05) / (lo + 0.05)
 }
+
+/** The colour-scheme metas in a message's head (what dark-mode mail apps read), name to content. */
+export function colourSchemeMetas(html: string): Record<string, string> {
+  const head = html.slice(0, Math.max(0, html.indexOf('</head>')))
+  const out: Record<string, string> = {}
+  for (const tag of head.match(/<meta\b[^>]*>/g) ?? []) {
+    const name = tag.match(/\bname="([^"]*)"/)?.[1]
+    const content = tag.match(/\bcontent="([^"]*)"/)?.[1]
+    if (name && content !== undefined && /color-schemes?$/.test(name)) out[name] = content
+  }
+  return out
+}
+
+/**
+ * The rating links in a message, each with the words a reader and a screen
+ * reader get: the link text without the face, which is hidden from screen
+ * readers.
+ */
+export function ratingLinks(html: string): Array<{ rating: string | null; words: string }> {
+  return [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)]
+    .map((m) => ({ href: m[1].replace(/&amp;/g, '&'), inner: m[2] }))
+    .filter((a) => a.href.includes('/csat?token='))
+    .map((a) => ({
+      rating: new URL(a.href).searchParams.get('rating'),
+      words: a.inner
+        .replace(/<span[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/span>/g, '')
+        .replace(/<[^>]*>/g, '')
+        .replace(/\s+/g, ' ')
+        .trim(),
+    }))
+}
+
+/** The `src` of each image in a message, in order. */
+export function imageSources(html: string): string[] {
+  return [...html.matchAll(/<img\b[^>]*\bsrc="([^"]*)"/g)].map((m) => m[1].replace(/&amp;/g, '&'))
+}
