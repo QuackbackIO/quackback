@@ -132,6 +132,30 @@ function updatePostInLists(
 // ============================================================================
 
 /**
+ * What a status change can carry besides the new status (the Change status
+ * dialog): a comment posted as the caller, and whether followers are told.
+ * Left out, the server's defaults apply (no comment, followers told).
+ */
+export interface StatusChangeOptions {
+  comment?: string
+  notifySubscribers?: boolean
+}
+
+interface ChangePostStatusInput extends StatusChangeOptions {
+  postId: PostId
+  statusId: PostStatusId
+}
+
+/** Only the options that were given, so a plain change sends just id and status. */
+function statusChangeOptions({ comment, notifySubscribers }: StatusChangeOptions) {
+  const trimmed = comment?.trim()
+  return {
+    ...(trimmed ? { comment: trimmed } : {}),
+    ...(notifySubscribers !== undefined ? { notifySubscribers } : {}),
+  }
+}
+
+/**
  * Hook to change a post's status using TypeID-based statusId.
  *
  * Optimistic like its owner/tags/vote siblings (QC-4): patches the list + detail
@@ -148,8 +172,8 @@ export function useChangePostStatusId() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ postId, statusId }: { postId: PostId; statusId: PostStatusId }) =>
-      changePostStatusFn({ data: { id: postId, statusId } }),
+    mutationFn: ({ postId, statusId, ...options }: ChangePostStatusInput) =>
+      changePostStatusFn({ data: { id: postId, statusId, ...statusChangeOptions(options) } }),
     onMutate: async ({ postId, statusId }) => {
       await queryClient.cancelQueries({ queryKey: inboxKeys.detail(postId) })
       await queryClient.cancelQueries({ queryKey: inboxKeys.lists() })
@@ -212,13 +236,15 @@ export interface BulkPostStatusSummary {
  */
 export async function bulkChangePostStatuses(
   postIds: PostId[],
-  statusId: PostStatusId
+  statusId: PostStatusId,
+  options: StatusChangeOptions = {}
 ): Promise<BulkPostStatusSummary> {
   const succeeded: PostId[] = []
   const failed: { id: PostId; reason: string }[] = []
+  const extra = statusChangeOptions(options)
   for (const postId of postIds) {
     try {
-      await changePostStatusFn({ data: { id: postId, statusId } })
+      await changePostStatusFn({ data: { id: postId, statusId, ...extra } })
       succeeded.push(postId)
     } catch (err) {
       failed.push({ id: postId, reason: err instanceof Error ? err.message : 'Unknown error' })
@@ -235,8 +261,12 @@ export async function bulkChangePostStatuses(
 export function useBulkChangePostStatus() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: ({ postIds, statusId }: { postIds: PostId[]; statusId: PostStatusId }) =>
-      bulkChangePostStatuses(postIds, statusId),
+    mutationFn: ({
+      postIds,
+      statusId,
+      ...options
+    }: { postIds: PostId[]; statusId: PostStatusId } & StatusChangeOptions) =>
+      bulkChangePostStatuses(postIds, statusId, options),
     onSuccess: (summary, { statusId }) => {
       queryClient.invalidateQueries({ queryKey: inboxKeys.lists() })
       for (const postId of summary.succeeded) {

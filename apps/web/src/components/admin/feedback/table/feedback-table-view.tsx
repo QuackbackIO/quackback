@@ -1,4 +1,4 @@
-import { useCallback, useEffect, type ReactNode } from 'react'
+import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useInfiniteScroll } from '@/lib/client/hooks/use-infinite-scroll'
 import { useDebouncedSearch } from '@/lib/client/hooks/use-debounced-search'
 import { Spinner } from '@/components/shared/spinner'
@@ -8,12 +8,18 @@ import { AdminListHeader } from '@/components/admin/admin-list-header'
 import { InboxEmptyState } from '@/components/admin/feedback/inbox-empty-state'
 import { ActiveFiltersBar, AddFilterButton } from '@/components/admin/feedback/active-filters-bar'
 import { FeedbackRow } from './feedback-row'
+import { FeedbackBulkActionBar } from './feedback-bulk-action-bar'
+import {
+  ChangeStatusDialog,
+  type ChangeStatusDialogPost,
+} from '@/components/admin/feedback/change-status-dialog'
+import type { BulkPostStatusSummary } from '@/lib/client/mutations/posts'
 import type { PostListItem, PostStatusEntity, Board, PostTag } from '@/lib/shared/db-types'
 import type { TeamMember } from '@/lib/shared/types'
 import type { SegmentListItem } from '@/lib/client/hooks/use-segments-queries'
 import type { InboxFilters } from '@/components/admin/feedback/use-inbox-filters'
 import type { WidenedSearch } from '@/lib/shared/types/filters'
-import type { PostId } from '@quackback/ids'
+import type { PostId, PostStatusId } from '@quackback/ids'
 
 interface FeedbackTableViewProps {
   posts: PostListItem[]
@@ -174,6 +180,41 @@ export function FeedbackTableView({
     threshold: 0.1,
   })
 
+  // Multi-selection behind the bulk bar, by post id so it survives loading
+  // more rows and filter changes; each entry keeps the row's title and status
+  // as last seen, for the Change status dialog.
+  const [selected, setSelected] = useState<ReadonlyMap<PostId, ChangeStatusDialogPost>>(
+    () => new Map()
+  )
+  const [bulkStatus, setBulkStatus] = useState<{ open: boolean; statusId: PostStatusId | null }>({
+    open: false,
+    statusId: null,
+  })
+  const handleSelectChange = useCallback((post: PostListItem, isSelected: boolean) => {
+    setSelected((prev) => {
+      const next = new Map(prev)
+      if (isSelected) {
+        next.set(post.id, { id: post.id, title: post.title, statusId: post.statusId })
+      } else {
+        next.delete(post.id)
+      }
+      return next
+    })
+  }, [])
+  // A selected post still on screen shows its current status, not the one it had when picked.
+  const selectedPosts = [...selected.values()].map((entry) => {
+    const row = posts.find((p) => p.id === entry.id)
+    return row ? { id: row.id, title: row.title, statusId: row.statusId } : entry
+  })
+  // Posts that changed leave the selection; any that failed stay selected.
+  const handleBulkDone = useCallback((summary: BulkPostStatusSummary) => {
+    setSelected((prev) => {
+      const next = new Map(prev)
+      for (const id of summary.succeeded) next.delete(id)
+      return next
+    })
+  }, [])
+
   // Keyboard navigation
   useEffect(() => {
     function handleKeyDown(e: KeyboardEvent) {
@@ -313,6 +354,9 @@ export function FeedbackTableView({
                 statuses={statuses}
                 duplicateCount={duplicateCountByPostId?.get(post.id)}
                 onOpen={onNavigateToPost}
+                selected={selected.has(post.id)}
+                selectionActive={selected.size > 0}
+                onSelectChange={handleSelectChange}
               />
             </div>
           ))}
@@ -335,6 +379,28 @@ export function FeedbackTableView({
             </Button>
           )}
         </div>
+      )}
+
+      {selected.size > 0 && (
+        <FeedbackBulkActionBar
+          count={selected.size}
+          statuses={statuses}
+          pending={bulkStatus.open}
+          onClear={() => setSelected(new Map())}
+          onChangeStatus={(statusId) =>
+            setBulkStatus({ open: true, statusId: statusId as PostStatusId })
+          }
+        />
+      )}
+      {bulkStatus.statusId && (
+        <ChangeStatusDialog
+          open={bulkStatus.open}
+          onOpenChange={(open) => setBulkStatus((s) => ({ ...s, open }))}
+          posts={selectedPosts}
+          statusId={bulkStatus.statusId}
+          statuses={statuses}
+          onDone={handleBulkDone}
+        />
       )}
     </div>
   )

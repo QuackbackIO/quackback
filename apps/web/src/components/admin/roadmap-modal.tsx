@@ -18,7 +18,6 @@ import {
 } from '@/components/public/post-detail/comments-section'
 import { PinnedCommentSection } from '@/components/public/post-detail/official-response-section'
 import {
-  useChangePostStatusId,
   useUpdatePostTags,
   usePinComment,
   useUnpinComment,
@@ -28,6 +27,7 @@ import { type PostId, type PostStatusId, type PostTagId } from '@quackback/ids'
 import type { PostDetails, CurrentUser } from '@/lib/shared/types'
 import type { PublicPostDetailView } from '@/lib/client/queries/portal-detail'
 import { toPortalComments } from '@/components/admin/feedback/detail/post-utils'
+import { ChangeStatusDialog } from '@/components/admin/feedback/change-status-dialog'
 
 interface RoadmapModalProps {
   postId: string | undefined
@@ -74,22 +74,23 @@ function RoadmapModalContent({ postId, currentUser, onClose }: RoadmapModalConte
 
   // UI state
   const [isUpdating, setIsUpdating] = useState(false)
+  const [statusChange, setStatusChange] = useState<{
+    open: boolean
+    statusId: PostStatusId | null
+  }>({ open: false, statusId: null })
 
   // Mutations
-  const updateStatus = useChangePostStatusId()
   const updateTags = useUpdatePostTags()
   const updateEta = useSetPostEta()
   const pinComment = usePinComment({ postId: post.id as PostId })
   const unpinComment = useUnpinComment({ postId: post.id as PostId })
 
   // Handlers
+  // A status pick opens the Change status dialog; the dialog makes the change.
+  // Picking the status the post already has changes nothing.
   const handleStatusChange = async (statusId: PostStatusId) => {
-    setIsUpdating(true)
-    try {
-      await updateStatus.mutateAsync({ postId: post.id as PostId, statusId })
-    } finally {
-      setIsUpdating(false)
-    }
+    if (statusId === post.statusId) return
+    setStatusChange({ open: true, statusId })
   }
 
   const handleTagsChange = async (tagIds: PostTagId[]) => {
@@ -183,6 +184,16 @@ function RoadmapModalContent({ postId, currentUser, onClose }: RoadmapModalConte
           </Suspense>
         </div>
       </div>
+
+      {statusChange.statusId && (
+        <ChangeStatusDialog
+          open={statusChange.open}
+          onOpenChange={(open) => setStatusChange((s) => ({ ...s, open }))}
+          posts={[{ id: post.id as PostId, title: post.title, statusId: post.statusId }]}
+          statusId={statusChange.statusId}
+          statuses={statuses}
+        />
+      )}
     </div>
   )
 }
