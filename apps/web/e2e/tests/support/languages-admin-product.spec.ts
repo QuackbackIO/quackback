@@ -21,6 +21,7 @@ import { test, expect } from '../../support/fixtures'
 import { catalogue, snap } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { ticketApi } from '../../support/tickets'
+import { waitForHydration } from '../../utils/helpers'
 import {
   adminLeftovers,
   adminPage,
@@ -66,20 +67,52 @@ function sentenceAround(sentence: string): RegExp {
   )
 }
 
-/** A post of this run's own, so the list and the modal have something to open. */
+/**
+ * A post of this run's own, so the list and the modal have something to open,
+ * moved to a second status so its activity has more than its creation.
+ */
 async function seedPost(
+  playwright: Parameters<typeof ticketApi>[0],
+  baseURL: string | undefined,
+  marker: string
+): Promise<{ id: string; title: string; boardSlug: string }> {
+  const api = await ticketApi(playwright, baseURL)
+  try {
+    const boards = (await (await api.get('/api/v1/boards')).json()) as {
+      data: Array<{ id: string; slug: string }>
+    }
+    const title = `Product language ${marker}`
+    const created = await api.post('/api/v1/posts', {
+      data: { boardId: boards.data[0].id, title, content: `Details for ${marker}` },
+    })
+    expect(created.status(), await created.text()).toBe(201)
+    const body = (await created.json()) as { data: { id: string; statusId: string | null } }
+    const statuses = (await (await api.get('/api/v1/statuses')).json()) as {
+      data: Array<{ id: string }>
+    }
+    const next = statuses.data.find((status) => status.id !== body.data.statusId)
+    expect(next, 'a second status to move the post to').toBeTruthy()
+    const moved = await api.patch(`/api/v1/posts/${body.data.id}`, {
+      data: { statusId: next!.id },
+    })
+    expect(moved.status(), await moved.text()).toBe(200)
+    return { id: body.data.id, title, boardSlug: boards.data[0].slug }
+  } finally {
+    await api.dispose()
+  }
+}
+
+/** A draft changelog entry of this run's own, to open by its URL. */
+async function seedEntry(
   playwright: Parameters<typeof ticketApi>[0],
   baseURL: string | undefined,
   marker: string
 ): Promise<{ id: string; title: string }> {
   const api = await ticketApi(playwright, baseURL)
   try {
-    const boards = (await (await api.get('/api/v1/boards')).json()) as {
-      data: Array<{ id: string }>
-    }
-    const title = `Product language ${marker}`
-    const created = await api.post('/api/v1/posts', {
-      data: { boardId: boards.data[0].id, title, content: `Details for ${marker}` },
+    const title = `Product language entry ${marker}`
+    const created = await api.post('/api/v1/changelog', {
+      data: { title, content: `Details for ${marker}` },
     })
     expect(created.status(), await created.text()).toBe(201)
     const body = (await created.json()) as { data: { id: string } }
@@ -111,17 +144,14 @@ test.describe('the product areas in the teammate language', () => {
 
           // The Filter control's categories.
           await page
-            .getByRole('button', { name: words['admin.shell.filterAdd.filter'] })
+            .getByRole('button', { name: words['admin.shell.filterAdd.filter'], exact: true })
             .first()
             .click()
-            .catch(() => undefined)
-          const owner = page.getByText(words['admin.feedback.activeFilters.category.owner'], {
-            exact: true,
-          })
-          if (await owner.isVisible().catch(() => false)) {
-            await expectReads(page, locale, allow, 'filter menu')
-            await snap(page, `product-${locale}-feedback-filter-menu`)
-          }
+          await expect(
+            page.getByText(words['admin.feedback.activeFilters.category.owner'], { exact: true })
+          ).toBeVisible({ timeout: 10_000 })
+          await expectReads(page, locale, allow, 'filter menu')
+          await snap(page, `product-${locale}-feedback-filter-menu`)
           await page.keyboard.press('Escape')
 
           // A post opens in the modal; its Activity tab words what happened.
@@ -133,9 +163,14 @@ test.describe('the product areas in the teammate language', () => {
           await dialog
             .getByRole('button', { name: words['admin.feedback.postModal.tabActivity'] })
             .click()
-          await expect(
-            dialog.getByText(sentenceAround(words['admin.feedback.activity.created'])).first()
-          ).toBeVisible({ timeout: 15_000 })
+          for (const sentence of ['created', 'statusChanged']) {
+            await expect(
+              dialog
+                .getByText(sentenceAround(words[`admin.feedback.activity.${sentence}`]))
+                .first(),
+              sentence
+            ).toBeVisible({ timeout: 15_000 })
+          }
           await expectReads(page, locale, allow, 'post activity', '[role="dialog"]')
           await snap(page, `product-${locale}-post-activity`)
           await page.keyboard.press('Escape')
@@ -262,6 +297,103 @@ test.describe('the product areas in the teammate language', () => {
           await expect(
             page.getByRole('button', { name: words['admin.analytics.page.period.7d'] })
           ).toBeVisible()
+        } finally {
+          await context.close()
+        }
+      }
+    )
+  }
+})
+
+test.describe('product parts that open outside the product pages', () => {
+  for (const locale of ['de', 'ar'] as const) {
+    test(
+      `LANG-ADMIN-PRODUCT-6-${locale} the post and changelog editors on People, Home's New post dialog and the portal's voters and merge dialog read in ${locale}`,
+      { tag: '@core' },
+      async ({ browser, newTeammate, playwright, baseURL, marker }) => {
+        test.setTimeout(150_000)
+        const words = catalogue(locale)
+        const post = await seedPost(playwright, baseURL, marker)
+        const entry = await seedEntry(playwright, baseURL, marker)
+        const workspace = await workspaceName()
+        const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
+        const allow = [workspace, mate.name, mate.email, TEAMMATE_NAMES, post.title, entry.title]
+        try {
+          // People seeds no product strings: the post modal loads them as it
+          // opens. An open dialog hides the rail from the accessibility tree,
+          // so the page is checked first and the modals open by URL after.
+          await openAdminIn(page, '/admin/users', locale)
+          await page.goto(`/admin/users?post=${post.id}`)
+          let dialog = page.getByRole('dialog').first()
+          await expect(
+            dialog.getByRole('button', { name: words['admin.feedback.postModal.tabActivity'] })
+          ).toBeVisible({ timeout: 20_000 })
+          await expectReads(page, locale, allow, 'post modal on People', '[role="dialog"]')
+          await snap(page, `product-${locale}-users-post-modal`)
+          await page.keyboard.press('Escape')
+          await expect(dialog).toBeHidden()
+
+          await page.goto(`/admin/users?entry=${entry.id}`)
+          dialog = page.getByRole('dialog').first()
+          await expect(
+            dialog.getByText(words['admin.changelog.sidebar.author'], { exact: true }).first()
+          ).toBeVisible({ timeout: 20_000 })
+          await expectReads(page, locale, allow, 'changelog entry on People', '[role="dialog"]')
+          await snap(page, `product-${locale}-users-changelog-entry`)
+          await page.keyboard.press('Escape')
+          await expect(dialog).toBeHidden()
+
+          // Home's Actions menu: its first action is New post.
+          await openAdminIn(page, '/admin', locale)
+          const actions = page.getByRole('button', {
+            name: words['admin.shell.homeActions.actions'],
+            exact: true,
+          })
+          await waitForHydration(actions)
+          await actions.click()
+          await page.getByRole('menuitem').first().click()
+          dialog = page.getByRole('dialog').first()
+          await expect(
+            dialog.getByText(words['admin.feedback.createPost.createNewPost']).first()
+          ).toBeVisible({ timeout: 20_000 })
+          await expectReads(page, locale, allow, 'New post on Home', '[role="dialog"]')
+          await snap(page, `product-${locale}-home-new-post`)
+          await page.keyboard.press('Escape')
+          await expect(dialog).toBeHidden()
+
+          // The portal post page: a teammate's voters and merge tools.
+          await page.goto(`/b/${post.boardSlug}/posts/${post.id}`)
+          const addVoter = page.getByRole('button', {
+            name: words['admin.feedback.voters.addVoter'],
+          })
+          await waitForHydration(addVoter)
+          await addVoter.click()
+          await expect(
+            page.getByPlaceholder(words['admin.feedback.voters.searchMembers'])
+          ).toBeVisible()
+          await expectReads(
+            page,
+            locale,
+            allow,
+            'portal add voter',
+            '[data-radix-popper-content-wrapper]'
+          )
+          await page.keyboard.press('Escape')
+
+          const merge = page.getByRole('button', {
+            name: words['portal.postDetail.metadata.merge'],
+          })
+          await waitForHydration(merge)
+          await merge.click()
+          await page
+            .getByRole('menuitem', { name: words['portal.postDetail.metadata.mergeIntoAnother'] })
+            .click()
+          dialog = page.getByRole('dialog').first()
+          await expect(
+            dialog.getByPlaceholder(words['admin.feedback.merge.searchForSimilarFeedback'])
+          ).toBeVisible({ timeout: 20_000 })
+          await expectReads(page, locale, allow, 'portal merge dialog', '[role="dialog"]')
+          await snap(page, `product-${locale}-portal-merge`)
         } finally {
           await context.close()
         }
