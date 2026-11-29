@@ -11,7 +11,7 @@
  *
  * Set E2E_GALLERY_DIR to also save a screenshot of each result there.
  */
-import { randomBytes } from 'node:crypto'
+import { randomInt } from 'node:crypto'
 import { test, expect } from '../../support/fixtures'
 import { ISOLATED } from '../../support/automation'
 import { withSettings } from '../../support/isolated-settings'
@@ -99,7 +99,7 @@ const ALPHABETS: Record<string, string> = {
 
 function nativeWord(locale: string): string {
   const letters = [...ALPHABETS[locale]]
-  return [...randomBytes(8)].map((b) => letters[b % letters.length]).join('')
+  return Array.from({ length: 8 }, () => letters[randomInt(letters.length)]).join('')
 }
 
 /**
