@@ -174,6 +174,10 @@ test.describe('a main language that is an extra language swaps in', () => {
               await expect(billing.getByTestId('hc-language-label')).toHaveText(
                 catalogue('de')['portal.hc.language.en']
               )
+              // Every label on the page settles in German, other runs' cards too.
+              await expect(
+                page.getByTestId('hc-language-label').filter({ hasText: /^English$/ })
+              ).toHaveCount(0, { timeout: 15_000 })
               await snap(page, 'sw-german-main-home')
 
               await page.goto('/hc/en')
