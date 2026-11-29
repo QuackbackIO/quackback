@@ -134,7 +134,7 @@
       "serverRequests": 1,
       "requests": 132,
       "jsRequests": 125,
-      "jsKB": 444.9,
+      "jsKB": 445.5,
       "htmlTransferKB": 38.1,
       "componentRenders": 487
     },
@@ -314,7 +314,7 @@
     },
     "sweep:doc:admin:/admin/settings/copilot": {
       "dbQueries": 6,
-      "htmlKB": 68.6
+      "htmlKB": 68.7
     },
     "sweep:ui:admin:/admin/settings/copilot": {
       "dbQueries": 16,
@@ -360,7 +360,7 @@
       "serverRequests": 3,
       "requests": 107,
       "jsRequests": 100,
-      "jsKB": 412.4,
+      "jsKB": 412.7,
       "htmlTransferKB": 28.8,
       "componentRenders": 464
     },
@@ -373,7 +373,7 @@
       "serverRequests": 1,
       "requests": 132,
       "jsRequests": 125,
-      "jsKB": 444.9,
+      "jsKB": 445.5,
       "htmlTransferKB": 38.1,
       "componentRenders": 516
     },
@@ -386,7 +386,7 @@
       "serverRequests": 1,
       "requests": 132,
       "jsRequests": 127,
-      "jsKB": 454.1,
+      "jsKB": 454.4,
       "htmlTransferKB": 30.6,
       "componentRenders": 340
     },
@@ -451,7 +451,7 @@
       "serverRequests": 1,
       "requests": 106,
       "jsRequests": 102,
-      "jsKB": 421.9,
+      "jsKB": 422.3,
       "htmlTransferKB": 29.9,
       "componentRenders": 348
     },
@@ -535,7 +535,7 @@
     },
     "sweep:doc:admin:/admin/settings/companies": {
       "dbQueries": 7,
-      "htmlKB": 78.5
+      "htmlKB": 78.6
     },
     "sweep:ui:admin:/admin/settings/companies": {
       "dbQueries": 7,
@@ -601,7 +601,7 @@
       "serverRequests": 1,
       "requests": 128,
       "jsRequests": 124,
-      "jsKB": 432.3,
+      "jsKB": 432.8,
       "htmlTransferKB": 32.5,
       "componentRenders": 464
     },
@@ -653,7 +653,7 @@
       "serverRequests": 1,
       "requests": 102,
       "jsRequests": 97,
-      "jsKB": 412.7,
+      "jsKB": 413.1,
       "htmlTransferKB": 39.7,
       "componentRenders": 430
     },
@@ -672,7 +672,7 @@
     },
     "sweep:doc:admin:/admin/settings/macros": {
       "dbQueries": 7,
-      "htmlKB": 69.3
+      "htmlKB": 69.4
     },
     "sweep:ui:admin:/admin/settings/macros": {
       "dbQueries": 7,
@@ -822,7 +822,7 @@
       "serverRequests": 1,
       "requests": 120,
       "jsRequests": 115,
-      "jsKB": 423.7,
+      "jsKB": 423.8,
       "htmlTransferKB": 31.4,
       "componentRenders": 430
     },
@@ -840,7 +840,7 @@
       "componentRenders": 569
     },
     "sweep:doc:admin:/admin/settings/tags": {
-      "htmlKB": 82.6,
+      "htmlKB": 82.7,
       "dbQueries": 8
     },
     "sweep:ui:admin:/admin/settings/tags": {
@@ -848,7 +848,7 @@
       "serverRequests": 1,
       "requests": 119,
       "jsRequests": 114,
-      "jsKB": 421.2,
+      "jsKB": 421.7,
       "htmlTransferKB": 31.3,
       "componentRenders": 505
     },
@@ -1071,7 +1071,7 @@
       "serverRequests": 1,
       "requests": 104,
       "jsRequests": 99,
-      "jsKB": 420.1,
+      "jsKB": 420.8,
       "htmlTransferKB": 30.5,
       "componentRenders": 321
     }
