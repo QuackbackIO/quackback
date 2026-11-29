@@ -9,8 +9,8 @@
  * switching tabs and saving another language; an article left in a former
  * main language says "Original"; one language only shows no bar.
  *
- * The editor's own words are English (area A5 moves them to the catalogue
- * later); the other languages show through the content and the reader pages.
+ * The editor's own words are English; the other languages show through the
+ * content and the reader pages.
  *
  * Set E2E_GALLERY_DIR to also save a screenshot of each screen there.
  */

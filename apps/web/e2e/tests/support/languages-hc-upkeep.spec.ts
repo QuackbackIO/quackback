@@ -173,6 +173,9 @@ test.describe('automatic translation upkeep', { tag: '@isolated' }, () => {
           await expect(changes.getByText(`- Invita a tu equipo ${marker}`)).toBeVisible()
           await expect(changes.getByText(`+ Invita a todo tu equipo ${marker}`)).toBeVisible()
           await expect(changes.getByText(`+ Invite your whole team ${marker}`)).toBeVisible()
+          // Each diff is marked with the language its text is in.
+          await expect(changes.locator('pre[lang="es"][dir="ltr"]')).toHaveCount(1)
+          await expect(changes.locator('pre[lang="en"][dir="ltr"]')).toHaveCount(1)
           await snap(page, 'hcu-show-changes-spanish')
           await page.keyboard.press('Escape')
           await page.getByRole('button', { name: 'Publish update' }).click()
@@ -196,6 +199,10 @@ test.describe('automatic translation upkeep', { tag: '@isolated' }, () => {
             'rtl'
           )
           await expect(page.locator('[lang="ar"]').locator('visible=true').first()).toBeVisible()
+          // The toolbar is the admin's own: it keeps the page's direction.
+          await expect(
+            page.getByRole('button', { name: 'Undo' }).locator('visible=true')
+          ).toHaveCSS('direction', 'ltr')
           await snap(page, 'hcu-arabic-ai-draft')
         })
       } finally {

@@ -131,6 +131,8 @@ test.describe('the article list and collections in each language', { tag: '@isol
         await expect(bar.getByRole('tab')).toHaveText(['العربية', 'Português (Brasil)', '繁體中文'])
         await expect(bar.locator('[data-state="missing"]')).toHaveCount(3)
 
+        await expect(dialog.getByLabel('Name in العربية')).toHaveCSS('direction', 'rtl')
+        await expect(dialog.getByLabel('Description in العربية')).toHaveAttribute('lang', 'ar')
         await dialog.getByLabel('Name in العربية').fill(arabic)
         await dialog.getByRole('button', { name: 'Save العربية name' }).click()
         await expect(
@@ -138,6 +140,7 @@ test.describe('the article list and collections in each language', { tag: '@isol
         ).toHaveCount(1)
         await bar.getByRole('tab', { name: '繁體中文' }).click()
         await expect(dialog.getByLabel('Name in 繁體中文')).toHaveValue('')
+        await expect(dialog.getByLabel('Name in 繁體中文')).toHaveCSS('direction', 'ltr')
         await dialog.getByLabel('Name in 繁體中文').fill(chinese)
         await dialog.getByRole('button', { name: 'Save 繁體中文 name' }).click()
         await expect(bar.locator('[data-state="published"]')).toHaveCount(2)

@@ -598,6 +598,7 @@ test.describe('help center translations through the API and MCP', { tag: '@isola
           locale: 'ar',
         })
         expect(denied.isError).toBe(true)
+        expect(denied.text).toContain('help_center.manage')
       })
     }
   )
