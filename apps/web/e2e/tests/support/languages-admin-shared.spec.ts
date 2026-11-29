@@ -1,0 +1,238 @@
+/**
+ * The admin's shared parts in the teammate's language (area LANG-ADS),
+ * Languages plan phase 4, area A1: the rail's menus, the search palette, a
+ * dialog with the date picker and its calendar, and the editor's slash menu,
+ * in French, Spanish, Brazilian Portuguese, Polish, Thai, Ukrainian, Simplified
+ * Chinese and Arabic. Dates read in the page's language: the expected text is
+ * worked out by the browser's own Intl, in a fixed time zone, so the test and
+ * the page use the same calendar data (Thai counts years in the Buddhist era).
+ *
+ * Shell pages already covered elsewhere: notifications, notification settings
+ * and search (ADM-SHELL-1..3, LANG-ADA-2), the German and Arabic gallery
+ * (ADM-SHELL-4).
+ */
+import type { Locator, Page } from '@playwright/test'
+import { test, expect } from '../../support/fixtures'
+import { catalogue, snap } from '../../support/languages'
+import { seedConversation } from '../../support/inbox'
+import { adminLeftovers, adminPage, openAdminIn } from '../../support/languages-admin'
+
+/** The open menu (the last one opened). */
+const openMenu = (page: Page) => page.getByRole('menu').last()
+
+/** A menu sits fully inside the window and does not cover the rail, once it has opened. */
+async function expectBesideRail(page: Page, menu: Locator) {
+  const width = page.viewportSize()!.width
+  const place = async () => {
+    const box = (await menu.boundingBox())!
+    const rail = (await page.locator('[data-admin-rail]').first().boundingBox())!
+    const overlap = Math.min(box.x + box.width, rail.x + rail.width) - Math.max(box.x, rail.x)
+    return { inside: box.x >= 0 && box.x + box.width <= width, coversRail: overlap > 1 }
+  }
+  // Its zoom-in animation starts over the rail's edge.
+  await expect.poll(place).toEqual({ inside: true, coversRail: false })
+}
+
+test.describe('the rail and its menus', () => {
+  for (const locale of ['fr', 'th', 'uk'] as const) {
+    test(
+      `LANG-ADS-1-${locale} the Help and account menus read in ${locale} and open beside the rail`,
+      { tag: locale === 'th' ? '@core' : '@nightly' },
+      async ({ browser, newTeammate }) => {
+        const words = catalogue(locale)
+        const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
+        try {
+          await openAdminIn(page, '/admin/notifications', locale)
+          const rail = page.locator('[data-admin-rail]')
+
+          await rail.getByRole('button', { name: words['admin.help.label'] }).click()
+          const help = openMenu(page)
+          // "Contact us" shows on hosted workspaces only.
+          for (const key of ['admin.help.docs', 'admin.help.whatsNew']) {
+            await expect(help.getByRole('menuitem', { name: words[key] })).toBeVisible()
+          }
+          await expectBesideRail(page, help)
+          expect(await adminLeftovers(page, locale, { scope: '[role="menu"]' })).toEqual([])
+          await snap(page, `ads-${locale}-help-menu`)
+          await page.keyboard.press('Escape')
+          await expect(help).toBeHidden()
+
+          await rail.getByRole('button', { name: mate.name }).click()
+          const account = openMenu(page)
+          for (const key of ['portal.header.auth.settings', 'portal.header.auth.signOut']) {
+            await expect(account.getByRole('menuitem', { name: words[key] })).toBeVisible()
+          }
+          await expectBesideRail(page, account)
+          expect(
+            await adminLeftovers(page, locale, {
+              scope: '[role="menu"]',
+              allow: [mate.name, mate.email],
+            })
+          ).toEqual([])
+          await snap(page, `ads-${locale}-account-menu`)
+        } finally {
+          await context.close()
+        }
+      }
+    )
+  }
+
+  test('LANG-ADS-2 the search palette reads in Spanish and Simplified Chinese, its empty result included', async ({
+    browser,
+    newTeammate,
+  }) => {
+    for (const locale of ['es', 'zh-cn'] as const) {
+      const words = catalogue(locale)
+      const { context, page } = await adminPage(browser, newTeammate, { chosen: locale })
+      try {
+        await openAdminIn(page, '/admin/notifications', locale)
+        await page.keyboard.press('Control+k')
+        const dialog = page.getByRole('dialog', { name: words['ask.composer.search'] })
+        await expect(dialog).toBeVisible()
+        await page.keyboard.type('86753090')
+        await page.waitForLoadState('networkidle')
+        expect(await adminLeftovers(page, locale, { scope: '[role="dialog"]' })).toEqual([])
+        await snap(page, `ads-${locale}-search-palette`)
+      } finally {
+        await context.close()
+      }
+    }
+  })
+})
+
+/** Tomorrow at 9:00, as the snooze dialog starts it, in the page's words. */
+async function pickedDay(page: Page, locale: string): Promise<string> {
+  return page.evaluate((tag) => {
+    const date = new Date()
+    date.setDate(date.getDate() + 1)
+    date.setHours(9, 0, 0, 0)
+    return new Intl.DateTimeFormat(tag, { month: 'short', day: 'numeric', year: 'numeric' }).format(
+      date
+    )
+  }, locale)
+}
+
+async function captionNow(page: Page, locale: string): Promise<string> {
+  return page.evaluate((tag) => {
+    const date = new Date()
+    date.setDate(date.getDate() + 1)
+    return new Intl.DateTimeFormat(tag, { month: 'long', year: 'numeric' }).format(date)
+  }, locale)
+}
+
+test.describe('dates in the page language', () => {
+  for (const locale of ['fr', 'th', 'ar'] as const) {
+    test(
+      `LANG-ADS-3-${locale} the inbox's snooze dialog: the picked date and the calendar in ${locale}`,
+      { tag: locale === 'ar' ? '@core' : '@nightly' },
+      async ({ browser, newTeammate, marker }) => {
+        const words = catalogue(locale)
+        const conversation = await seedConversation(marker)
+        const { context, page } = await adminPage(browser, newTeammate, {
+          chosen: locale,
+          timezoneId: 'Europe/Paris',
+        })
+        try {
+          await openAdminIn(page, `/admin/inbox?i=${conversation.id}`, locale)
+          await page
+            .getByRole('button', { name: words['admin.inbox.agentConversationThread.snooze'] })
+            .first()
+            .click()
+          await openMenu(page)
+            .getByRole('menuitem', {
+              name: words['admin.inbox.agentConversationThread.pickDateTime'],
+            })
+            .click()
+          const dialog = page.getByRole('dialog', {
+            name: words['admin.inbox.agentConversationThread.snoozeUntil'],
+          })
+          await expect(dialog).toBeVisible()
+          const day = await pickedDay(page, locale)
+          const trigger = dialog.getByRole('button').filter({ hasText: day })
+          await expect(trigger).toBeVisible()
+          await trigger.click()
+          const grid = page.getByRole('grid').first()
+          await expect(grid).toBeVisible()
+          await expect(
+            page.getByText(await captionNow(page, locale), { exact: true })
+          ).toBeVisible()
+          // Let the popover finish fading in before the capture.
+          await page.waitForTimeout(400)
+          await snap(page, `ads-${locale}-snooze-calendar`)
+        } finally {
+          await context.close()
+        }
+      }
+    )
+  }
+
+  test('LANG-ADS-4 on a page not translated yet the date picker still reads German: the changelog schedule', async ({
+    browser,
+    newTeammate,
+  }) => {
+    const de = catalogue('de')
+    const { context, page } = await adminPage(browser, newTeammate, {
+      chosen: 'de',
+      timezoneId: 'Europe/Berlin',
+    })
+    try {
+      await openAdminIn(page, '/admin/changelog', 'de')
+      await page.getByRole('button', { name: de['admin.changelog.list.newEntry'] }).click()
+      const dialog = page.getByRole('dialog')
+      await expect(dialog.locator('.ProseMirror[contenteditable="true"]')).toBeVisible()
+      const either = (key: string, english: string) => new RegExp(`^(${english}|${de[key]})$`)
+      await dialog.getByText(either('admin.changelog.status.draft', 'Draft')).click()
+      await page.getByText(either('admin.changelog.status.scheduled', 'Scheduled')).last().click()
+      // The picker's trigger reads the scheduled date in German.
+      const months = await page.evaluate(() =>
+        Array.from({ length: 12 }, (_, month) =>
+          new Intl.DateTimeFormat('de', { month: 'short' }).format(new Date(2026, month, 15))
+        )
+      )
+      const trigger = dialog.getByRole('button', { name: /20\d\d/ }).first()
+      const text = (await trigger.textContent()) ?? ''
+      expect(
+        months.some((month) => text.includes(month)),
+        text
+      ).toBe(true)
+      await trigger.click()
+      const weekday = await page.evaluate(() =>
+        new Intl.DateTimeFormat('de', { weekday: 'short' }).format(new Date(2026, 10, 30))
+      )
+      await expect(page.getByRole('grid').first()).toContainText(weekday)
+    } finally {
+      await context.close()
+    }
+  })
+})
+
+test.describe('the editor in the teammate language', () => {
+  test('LANG-ADS-5 the slash menu reads Brazilian Portuguese and Polish and finds a block by its translated or English name', async ({
+    browser,
+    newTeammate,
+  }) => {
+    for (const locale of ['pt-br', 'pl'] as const) {
+      const words = catalogue(locale)
+      const { context, page } = await adminPage(browser, newTeammate, { chosen: locale })
+      try {
+        await openAdminIn(page, '/admin/changelog', locale)
+        await page.getByRole('button', { name: words['admin.changelog.list.newEntry'] }).click()
+        const editor = page.getByRole('dialog').locator('.ProseMirror[contenteditable="true"]')
+        await expect(editor).toBeVisible()
+        await editor.click()
+        await page.keyboard.type('/')
+        await expect(page.getByText(words['ui.editor.heading1']).first()).toBeVisible()
+        await snap(page, `ads-${locale}-slash-menu`)
+        // Narrowed by the translated name, then by the English one.
+        await page.keyboard.type(words['ui.editor.heading1'].slice(0, 6))
+        await expect(page.getByText(words['ui.editor.heading1']).first()).toBeVisible()
+        for (let i = 0; i < 6; i++) await page.keyboard.press('Backspace')
+        // A space ends the slash query, so the English name without its number.
+        await page.keyboard.type('Heading')
+        await expect(page.getByText(words['ui.editor.heading1']).first()).toBeVisible()
+      } finally {
+        await context.close()
+      }
+    }
+  })
+})
