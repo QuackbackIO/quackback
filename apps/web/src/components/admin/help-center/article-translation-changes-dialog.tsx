@@ -4,7 +4,7 @@ import { InlineSpinner } from '@/components/admin/settings/inline-spinner'
 import { getArticleTranslationChangesFn } from '@/lib/server/functions/help-center-article-languages'
 import { lineDiff, type DiffLine } from '@/lib/shared/utils/line-diff'
 import { cn } from '@/lib/shared/utils'
-import type { SupportedLocale } from '@/lib/shared/i18n'
+import { isRtlLocale, type SupportedLocale } from '@/lib/shared/i18n'
 import { languageName } from './article-language-bar'
 
 interface Text {
@@ -15,9 +15,14 @@ interface Text {
 
 const asLines = (t: Text) => [t.title, t.description ?? '', '', t.content].join('\n')
 
-function Diff({ lines }: { lines: DiffLine[] }) {
+/** A diff of text written in `locale`, read in that language's direction. */
+function Diff({ lines, locale }: { lines: DiffLine[]; locale: string }) {
   return (
-    <pre className="max-h-[50vh] overflow-auto whitespace-pre-wrap rounded-md border border-border/50 bg-muted/20 p-3 text-xs leading-relaxed">
+    <pre
+      lang={locale}
+      dir={isRtlLocale(locale) ? 'rtl' : 'ltr'}
+      className="max-h-[50vh] overflow-auto whitespace-pre-wrap rounded-md border border-border/50 bg-muted/20 p-3 text-xs leading-relaxed"
+    >
       {lines.map((line, i) => (
         <div
           key={i}
@@ -77,7 +82,10 @@ export function ArticleTranslationChangesDialog({
             {data.update ? (
               <section className="space-y-2">
                 <h3 className="text-sm font-medium">The AI update, compared with the live text</h3>
-                <Diff lines={lineDiff(asLines(data.update.live), asLines(data.update.pending))} />
+                <Diff
+                  lines={lineDiff(asLines(data.update.live), asLines(data.update.pending))}
+                  locale={locale}
+                />
               </section>
             ) : null}
             <section className="space-y-2">
@@ -85,7 +93,10 @@ export function ArticleTranslationChangesDialog({
                 The {languageName(ownLocale)} article since this translation was made
               </h3>
               {data.source.before ? (
-                <Diff lines={lineDiff(asLines(data.source.before), asLines(data.source.after))} />
+                <Diff
+                  lines={lineDiff(asLines(data.source.before), asLines(data.source.after))}
+                  locale={ownLocale}
+                />
               ) : (
                 <p className="text-sm text-muted-foreground">
                   The earlier text is not on record for this translation.

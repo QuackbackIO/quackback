@@ -27,16 +27,20 @@ export function HelpCenterFormFields({
   locale,
 }: HelpCenterFormFieldsProps) {
   const { upload: uploadImage } = useImageUpload({ prefix: 'help-center' })
+  // On the text fields only: the error and the toolbar are the admin's own words.
+  const dir = locale ? (isRtlLocale(locale) ? 'rtl' : 'ltr') : undefined
 
   return (
-    <div
-      className="flex h-full min-h-0 flex-col gap-4 px-4 py-4 sm:px-6"
-      lang={locale}
-      dir={locale ? (isRtlLocale(locale) ? 'rtl' : 'ltr') : undefined}
-    >
+    <div className="flex h-full min-h-0 flex-col gap-4 px-4 py-4 sm:px-6">
       {error && <FormError message={error} className="px-3 py-2" />}
 
-      <TitleInput control={form.control} placeholder="Article title" autoFocus />
+      <TitleInput
+        control={form.control}
+        placeholder="Article title"
+        autoFocus
+        lang={locale}
+        dir={dir}
+      />
 
       {showDescription ? (
         <FormField
@@ -49,6 +53,8 @@ export function HelpCenterFormFields({
                   type="text"
                   aria-label="Page description"
                   placeholder="Page description (optional)"
+                  lang={locale}
+                  dir={dir}
                   className="w-full bg-transparent border-0 outline-none text-sm text-muted-foreground placeholder:text-muted-foreground/50"
                   {...field}
                   value={field.value ?? ''}
@@ -89,6 +95,8 @@ export function HelpCenterFormFields({
                   quackbackEmbeds: true,
                 }}
                 onImageUpload={uploadImage}
+                lang={locale}
+                dir={dir}
               />
             </FormControl>
             <FormMessage />

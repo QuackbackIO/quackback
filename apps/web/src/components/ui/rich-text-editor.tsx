@@ -1474,6 +1474,10 @@ interface RichTextEditorProps {
    * only, and a teammate who cannot see the item shows muted with "No access"
    * and cannot be picked. Changing it rebuilds the editor. */
   mentionItem?: MentionItemRef
+  /** The language the text is written in, and its direction: set on the
+   * writing surface only, so the toolbar keeps the page's own direction. */
+  lang?: string
+  dir?: 'ltr' | 'rtl'
 }
 
 // ============================================================================
@@ -1497,6 +1501,8 @@ function RichTextEditorBase({
   onSubmit,
   editorRef,
   mentionItem,
+  lang,
+  dir,
 }: RichTextEditorProps) {
   const intl = useOptionalIntl()
   const placeholder = placeholderProp ?? intl.formatMessage(M.placeholder)
@@ -1563,6 +1569,8 @@ function RichTextEditorBase({
           borderless ? 'py-0' : 'px-3 py-2'
         ),
         style: `--editor-min-height: ${minHeight}`,
+        ...(lang ? { lang } : {}),
+        ...(dir ? { dir } : {}),
       },
       handleDrop:
         (features.images && onImageUpload) || (features.videos && onVideoUpload)
@@ -1586,7 +1594,17 @@ function RichTextEditorBase({
       },
     }),
 
-    [features.images, features.videos, onImageUpload, onVideoUpload, borderless, minHeight, intl]
+    [
+      features.images,
+      features.videos,
+      onImageUpload,
+      onVideoUpload,
+      borderless,
+      minHeight,
+      intl,
+      lang,
+      dir,
+    ]
   )
 
   // Stores the last JSON emitted by onUpdate so the value-sync useEffect can
@@ -2022,7 +2040,9 @@ const MemoRichTextEditor = memo(RichTextEditorBase, (prev, next) => {
     prev.borderless !== next.borderless ||
     prev.toolbarPosition !== next.toolbarPosition ||
     prev.className !== next.className ||
-    prev.editorRef !== next.editorRef
+    prev.editorRef !== next.editorRef ||
+    prev.lang !== next.lang ||
+    prev.dir !== next.dir
   )
     return false
   return sameFeatures(prev.features, next.features)
