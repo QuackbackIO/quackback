@@ -11,6 +11,7 @@ import type { ConversationId, PostId, TicketId } from '@quackback/ids'
 import { db, emailLog } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
 import { bareMessageId } from './email-log.query'
+import { resolveWorkspaceEmailBranding } from './email-branding'
 import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import { isPooledTenancy } from '@/lib/server/workspaces/mode'
 
@@ -84,16 +85,7 @@ export function ensureEmailLogSink(): void {
     const { shouldShowPoweredBy } = await import('@/lib/server/domains/settings/cloud/powered-by')
     return shouldShowPoweredBy(await getCloudConfig())
   })
-  setEmailBrandingResolver(async () => {
-    const { getEmailSafeUrl } = await import('@/lib/server/storage/s3')
-    const settings = await db.query.settings.findFirst({
-      columns: { headerDisplayMode: true, headerLogoKey: true },
-    })
-    // Same rule as the portal header: the wordmark shows only in custom-logo mode.
-    const wordmarkUrl =
-      settings?.headerDisplayMode === 'custom_logo' ? getEmailSafeUrl(settings.headerLogoKey) : null
-    return { wordmarkUrl }
-  })
+  setEmailBrandingResolver(resolveWorkspaceEmailBranding)
   setDefaultFromResolver(() => getCurrentWorkspace()?.email.from ?? null)
   // A server shared by many workspaces never lends its own From name to one of
   // them, including on a send made outside any workspace's scope.

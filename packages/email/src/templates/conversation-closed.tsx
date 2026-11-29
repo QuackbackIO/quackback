@@ -1,4 +1,5 @@
 import { Body, Head, Html, Preview, Text } from '@react-email/components'
+import { BrandLink } from './brand'
 import { ENGLISH_EMAIL, type EmailLocale } from '../i18n'
 import { CSAT_MESSAGES as M } from './csat-request'
 
@@ -70,9 +71,9 @@ export function ConversationClosedEmail({
         <Text style={muted}>{followUp}</Text>
         {viewUrl ? (
           <Text style={muted}>
-            <a href={viewUrl} style={{ color: '#667085' }}>
+            <BrandLink as="a" href={viewUrl} style={{ color: '#667085' }}>
               {t(M.viewOnline)}
-            </a>
+            </BrandLink>
           </Text>
         ) : null}
       </Body>

@@ -1,7 +1,8 @@
-import { Button, Heading, Link, Section, Text } from '@react-email/components'
+import { Heading, Section, Text } from '@react-email/components'
 import { EmailLayout, TransactionalFooter } from './email-layout'
-import { button, typography, utils } from './shared-styles'
+import { typography } from './shared-styles'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
+import { BrandButton, BrandLink } from './brand'
 
 export const PLAN_LIMITS_MESSAGES = defineEmailMessages({
   yourWorkspace: { id: 'email.planLimits.yourWorkspace', defaultMessage: 'Your workspace' },
@@ -318,16 +319,14 @@ export function PlanLimitsEmail(props: PlanLimitsEmailProps) {
       </Text>
       {limitsUrl ? (
         <Section style={{ margin: '24px 0' }}>
-          <Button style={button.primary} href={limitsUrl}>
-            {t(M.reviewIssues)}
-          </Button>
+          <BrandButton href={limitsUrl}>{t(M.reviewIssues)}</BrandButton>
         </Section>
       ) : null}
       {planUrl ? (
         <Text style={typography.text}>
-          <Link href={planUrl} style={utils.link}>
+          <BrandLink href={planUrl}>
             {props.fromPlanName ? t(M.upgradeTo, { plan: props.fromPlanName }) : t(M.comparePlans)}
-          </Link>
+          </BrandLink>
         </Text>
       ) : null}
       <TransactionalFooter>

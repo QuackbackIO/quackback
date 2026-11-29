@@ -1,0 +1,145 @@
+/**
+ * Emails use the workspace brand: the button, links and header follow the
+ * portal theme's main colour, worked out as hex that reads on the white email
+ * card. A workspace with no brand keeps the default gold and amber look. The
+ * theme is workspace-wide, so these run only in the isolated job
+ * (E2E_SUPPORT_ISOLATED=1, one worker, own database) and put it back.
+ * A failed brand read is covered by unit tests (email-branding.test.ts).
+ *
+ * Journeys: EML-BRAND-1, EML-BRAND-2, EML-BRAND-3, EML-BRAND-4, EML-BRAND-5.
+ */
+import type { APIRequestContext } from '@playwright/test'
+import { test, expect } from '../../support/fixtures'
+import { personApi } from '../../support/server-fns'
+import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
+import { WORKSPACE } from '../../product/auth'
+import {
+  DEFAULT_LOOK,
+  buttonStyle,
+  contrast,
+  cssValue,
+  inviteMail,
+  fallbackLinkStyle,
+  withBrand,
+} from '../../product/email-brand'
+import { emailPaletteFromBranding } from '../../../src/lib/shared/theme/email-palette'
+
+test.describe.configure({ timeout: 60_000 })
+
+let admin: APIRequestContext
+
+test.beforeEach(async ({ playwright }) => {
+  test.skip(!ISOLATED, ISOLATED_SKIP)
+  admin = await personApi(playwright, 'admin')
+})
+test.afterEach(async () => {
+  if (ISOLATED) await admin.dispose()
+})
+
+const BLUE = { themeMode: 'light', light: { primary: '#2563eb' } }
+
+test(
+  'EML-BRAND-1 a branded workspace sends its button and links in the brand colours',
+  { tag: ['@core', '@isolated'] },
+  async ({ marker }) => {
+    const palette = emailPaletteFromBranding(BLUE as never)!
+    const email = `${marker}@customers.example`
+    const mail = await withBrand({ theme: BLUE }, () => inviteMail(admin, email))
+
+    const button = buttonStyle(mail.HTML)
+    expect(cssValue(button, 'background-color')).toBe(palette.primary)
+    expect(cssValue(button, 'color')).toBe(palette.primaryInk)
+    // The portal's buttons are pills unless the theme chooses corners.
+    expect(cssValue(button, 'border-radius')).toBe('9999px')
+    const invite = fallbackLinkStyle(mail.HTML)
+    expect(cssValue(invite, 'color')).toBe(palette.link)
+    expect(mail.HTML.toLowerCase()).not.toContain(DEFAULT_LOOK.fill)
+    expect(mail.HTML.toLowerCase()).not.toContain(DEFAULT_LOOK.link)
+  }
+)
+
+test(
+  'EML-BRAND-2 a workspace with no brand keeps the default gold and amber look',
+  { tag: ['@core', '@isolated'] },
+  async ({ marker }) => {
+    const email = `${marker}@customers.example`
+    const mail = await withBrand({ theme: { themeMode: 'user' } }, () => inviteMail(admin, email))
+
+    const button = buttonStyle(mail.HTML)
+    expect(cssValue(button, 'background-color')).toBe(DEFAULT_LOOK.fill)
+    expect(cssValue(button, 'color')).toBe(DEFAULT_LOOK.ink)
+    expect(cssValue(button, 'border-radius')).toBe('8px')
+    const invite = fallbackLinkStyle(mail.HTML)
+    expect(cssValue(invite, 'color')).toBe(DEFAULT_LOOK.link)
+    // No logo and no brand: the default logo, not the workspace name.
+    expect(mail.HTML).toContain(`src="${DEFAULT_LOOK.logo}"`)
+  }
+)
+
+test(
+  'EML-BRAND-3 a branded workspace with no logo shows its name instead of the default logo',
+  { tag: ['@nightly', '@isolated'] },
+  async ({ marker }) => {
+    const email = `${marker}@customers.example`
+    const mail = await withBrand({ theme: BLUE, logoKey: null }, () => inviteMail(admin, email))
+
+    expect(mail.HTML).not.toContain(DEFAULT_LOOK.logo)
+    const name = mail.HTML.match(/<p[^>]*style="([^"]*)"[^>]*>([^<]*)<\/p>/g)?.find((p) =>
+      p.includes(`>${WORKSPACE}</p>`)
+    )
+    expect(name, 'the workspace name in the header').toBeDefined()
+    expect(name).toContain('font-weight:700')
+    expect(name).toContain('text-align:center')
+    // It labels nothing: the header is text, not an image.
+    expect(mail.HTML).not.toMatch(/<img[^>]*alt="Quackback"/)
+  }
+)
+
+test(
+  'EML-BRAND-4 a dark-only portal sends the colour its visitors see, readable on white',
+  { tag: ['@nightly', '@isolated'] },
+  async ({ marker }) => {
+    // A dark portal's main colour is often pale: the email still has to read.
+    const theme = {
+      themeMode: 'dark',
+      light: { primary: '#2563eb' },
+      dark: { primary: '#fde68a' },
+    }
+    const palette = emailPaletteFromBranding(theme as never)!
+    const email = `${marker}@customers.example`
+    const mail = await withBrand({ theme }, () => inviteMail(admin, email))
+
+    const button = buttonStyle(mail.HTML)
+    const fill = cssValue(button, 'background-color')!
+    const ink = cssValue(button, 'color')!
+    expect(fill).toBe(palette.primary)
+    expect(fill).not.toBe(emailPaletteFromBranding(BLUE as never)!.primary)
+    expect(contrast(fill, ink)).toBeGreaterThanOrEqual(4.5)
+    const invite = fallbackLinkStyle(mail.HTML)
+    const link = cssValue(invite, 'color')!
+    expect(link).toBe(palette.link)
+    expect(contrast(link, '#ffffff')).toBeGreaterThanOrEqual(4.5)
+  }
+)
+
+test(
+  'EML-BRAND-5 a theme stored in oklch with corners reaches the email as hex and corners',
+  { tag: ['@nightly', '@isolated'] },
+  async ({ marker }) => {
+    const theme = {
+      themeMode: 'light',
+      buttonShape: 'corners',
+      light: { primary: 'oklch(0.55 0.2 145)', radius: '0.25rem' },
+    }
+    const palette = emailPaletteFromBranding(theme as never)!
+    const email = `${marker}@customers.example`
+    const mail = await withBrand({ theme }, () => inviteMail(admin, email))
+
+    expect(mail.HTML).not.toContain('oklch(')
+    const button = buttonStyle(mail.HTML)
+    expect(cssValue(button, 'background-color')).toMatch(/^#[0-9a-f]{6}$/)
+    expect(cssValue(button, 'background-color')).toBe(palette.primary)
+    expect(cssValue(button, 'color')).toBe(palette.primaryInk)
+    expect(cssValue(button, 'border-radius')).toBe('4px')
+  }
+)

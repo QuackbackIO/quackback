@@ -150,6 +150,16 @@ export const branding = {
       maxWidth: '100%',
     },
   },
+  /** The workspace name, standing in for a logo. */
+  workspaceName: {
+    color: colors.heading,
+    fontSize: '20px',
+    fontWeight: '700',
+    lineHeight: '28px',
+    marginTop: '0',
+    marginBottom: '0',
+    textAlign: 'center' as const,
+  },
   appName: {
     color: colors.heading,
     fontSize: '18px',

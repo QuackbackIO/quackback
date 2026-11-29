@@ -108,7 +108,7 @@ import { StatusMaintenanceScheduledEmail } from './templates/status-maintenance-
 import { CsatRequestEmail } from './templates/csat-request'
 import { VerifyAddressEmail, VERIFY_ADDRESS_MESSAGES } from './templates/verify-address'
 export { setEmailPoweredByResolver } from './powered-by'
-export { setEmailBrandingResolver, type EmailBranding } from './branding'
+export { setEmailBrandingResolver, type EmailBranding, type EmailPalette } from './branding'
 export { setSesTenantHooks } from './tenant-hooks'
 export type { SesTenantHooks, SesTenantSendContext } from './tenant-hooks'
 export { SesTenantPausedError } from './ses'
