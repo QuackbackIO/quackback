@@ -27,6 +27,7 @@ import {
   parseInactivityMinutes,
   parseBreachLeadMinutes,
 } from '@/lib/server/domains/workflows/workflow.schemas'
+import type { MessageDescriptor } from 'react-intl'
 import { listChannelDescriptors } from '@/lib/shared/channels'
 import type {
   FrequencyCap,
@@ -102,17 +103,53 @@ export type BlockStepKind =
   | 'collect_reply'
   | 'request_csat'
 
-export const BLOCK_STEP_LABELS: Record<BlockStepKind, string> = {
-  message: 'Message',
-  send_ticket_form: 'Send ticket form',
-  show_reply_time: 'Show expected reply time',
-  let_assistant_answer: 'Let the AI agent answer',
-  disable_composer: 'Disable replies',
-  reply_buttons: 'Reply buttons',
-  collect_data: 'Collect data',
-  collect_reply: 'Collect customer reply',
-  request_csat: 'Ask for a rating',
+/** A message map's English, for code that shows no page language (tests, ids). */
+function englishLabels<K extends string>(
+  messages: Record<K, MessageDescriptor>
+): Record<K, string> {
+  return Object.fromEntries(
+    Object.entries(messages).map(([key, message]) => [
+      key,
+      (message as MessageDescriptor).defaultMessage as string,
+    ])
+  ) as Record<K, string>
 }
+
+export const BLOCK_STEP_MESSAGES: Record<BlockStepKind, MessageDescriptor> = {
+  message: { id: 'admin.automation.graph.block.message', defaultMessage: 'Message' },
+  send_ticket_form: {
+    id: 'admin.automation.graph.block.sendTicketForm',
+    defaultMessage: 'Send ticket form',
+  },
+  show_reply_time: {
+    id: 'admin.automation.graph.block.showReplyTime',
+    defaultMessage: 'Show expected reply time',
+  },
+  let_assistant_answer: {
+    id: 'admin.automation.graph.block.letAssistantAnswer',
+    defaultMessage: 'Let the AI agent answer',
+  },
+  disable_composer: {
+    id: 'admin.automation.graph.block.disableComposer',
+    defaultMessage: 'Disable replies',
+  },
+  reply_buttons: {
+    id: 'admin.automation.graph.block.replyButtons',
+    defaultMessage: 'Reply buttons',
+  },
+  collect_data: { id: 'admin.automation.graph.block.collectData', defaultMessage: 'Collect data' },
+  collect_reply: {
+    id: 'admin.automation.graph.block.collectReply',
+    defaultMessage: 'Collect customer reply',
+  },
+  request_csat: {
+    id: 'admin.automation.graph.block.requestCsat',
+    defaultMessage: 'Ask for a rating',
+  },
+}
+
+/** BLOCK_STEP_MESSAGES in English, for callers with no page language. */
+export const BLOCK_STEP_LABELS: Record<BlockStepKind, string> = englishLabels(BLOCK_STEP_MESSAGES)
 
 /** The palette's SEND group: posts a message (or nothing, for the pure
  *  control-flow kinds) and continues immediately. */
@@ -297,9 +334,67 @@ export const PRIORITIES = Object.keys(PRIORITY_LABELS) as Priority[]
 
 const PRIORITY_OPTIONS = PRIORITIES.map((p) => ({ value: p, label: PRIORITY_LABELS[p] }))
 
+export const CONDITION_FIELD_MESSAGES: Record<StaticConditionField, MessageDescriptor> = {
+  'conversation.status': {
+    id: 'admin.automation.graph.field.conversationStatus',
+    defaultMessage: 'Conversation status',
+  },
+  'conversation.channel': {
+    id: 'admin.automation.graph.field.conversationChannel',
+    defaultMessage: 'Channel',
+  },
+  'conversation.priority': {
+    id: 'admin.automation.graph.field.conversationPriority',
+    defaultMessage: 'Priority',
+  },
+  'conversation.waiting_minutes': {
+    id: 'admin.automation.graph.field.conversationWaitingMinutes',
+    defaultMessage: 'Customer waiting (minutes)',
+  },
+  'conversation.tags': {
+    id: 'admin.automation.graph.field.conversationTags',
+    defaultMessage: 'Conversation tags',
+  },
+  'conversation.team': {
+    id: 'admin.automation.graph.field.conversationTeam',
+    defaultMessage: 'Team',
+  },
+  'message.body': {
+    id: 'admin.automation.graph.field.messageBody',
+    defaultMessage: 'Message body',
+  },
+  'message.sender': {
+    id: 'admin.automation.graph.field.messageSender',
+    defaultMessage: 'Message sender',
+  },
+  'person.segments': {
+    id: 'admin.automation.graph.field.personSegments',
+    defaultMessage: 'User segments',
+  },
+  'person.email': { id: 'admin.automation.graph.field.personEmail', defaultMessage: 'User email' },
+  'person.country': {
+    id: 'admin.automation.graph.field.personCountry',
+    defaultMessage: 'User country',
+  },
+  'person.locale': {
+    id: 'admin.automation.graph.field.personLocale',
+    defaultMessage: 'User locale',
+  },
+  'person.plan': { id: 'admin.automation.graph.field.personPlan', defaultMessage: 'User plan' },
+  'ticket.type': { id: 'admin.automation.graph.field.ticketType', defaultMessage: 'Ticket type' },
+  office_hours: {
+    id: 'admin.automation.graph.field.officeHours',
+    defaultMessage: 'Within office hours',
+  },
+  'csat.rating': { id: 'admin.automation.graph.field.csatRating', defaultMessage: 'CSAT rating' },
+}
+
+const CONDITION_FIELD_LABELS: Record<StaticConditionField, string> =
+  englishLabels(CONDITION_FIELD_MESSAGES)
+
 export const CONDITION_FIELD_META: Record<ConditionField, ConditionFieldMeta> = {
   'conversation.status': {
-    label: 'Conversation status',
+    label: CONDITION_FIELD_LABELS['conversation.status'],
     kind: 'choice',
     // Mirrors CONVERSATION_STATUSES in @quackback/db/types.
     options: [
@@ -309,25 +404,36 @@ export const CONDITION_FIELD_META: Record<ConditionField, ConditionFieldMeta> = 
     ],
   },
   'conversation.channel': {
-    label: 'Channel',
+    label: CONDITION_FIELD_LABELS['conversation.channel'],
     kind: 'choice',
     options: listChannelDescriptors().map((d) => ({ value: d.id, label: d.label })),
   },
-  'conversation.priority': { label: 'Priority', kind: 'choice', options: PRIORITY_OPTIONS },
-  'conversation.waiting_minutes': { label: 'Customer waiting (minutes)', kind: 'number' },
+  'conversation.priority': {
+    label: CONDITION_FIELD_LABELS['conversation.priority'],
+    kind: 'choice',
+    options: PRIORITY_OPTIONS,
+  },
+  'conversation.waiting_minutes': {
+    label: CONDITION_FIELD_LABELS['conversation.waiting_minutes'],
+    kind: 'number',
+  },
   // TODO: swap the raw-id inputs for tag / segment pickers.
   'conversation.tags': {
-    label: 'Conversation tags',
+    label: CONDITION_FIELD_LABELS['conversation.tags'],
     kind: 'list',
     placeholder: 'Tag IDs, comma-separated',
   },
   // No static options: the team list is live (WorkflowEntitiesProvider), so
   // resolveConditionField fills `options` in from the `teams` map it's
   // passed — the same lookup EntityLabels.teams already backs for actions.
-  'conversation.team': { label: 'Team', kind: 'choice' },
-  'message.body': { label: 'Message body', kind: 'text', placeholder: 'Text to match' },
+  'conversation.team': { label: CONDITION_FIELD_LABELS['conversation.team'], kind: 'choice' },
+  'message.body': {
+    label: CONDITION_FIELD_LABELS['message.body'],
+    kind: 'text',
+    placeholder: 'Text to match',
+  },
   'message.sender': {
-    label: 'Message sender',
+    label: CONDITION_FIELD_LABELS['message.sender'],
     kind: 'choice',
     options: [
       { value: 'visitor', label: 'Customer' },
@@ -335,29 +441,41 @@ export const CONDITION_FIELD_META: Record<ConditionField, ConditionFieldMeta> = 
     ],
   },
   'person.segments': {
-    label: 'User segments',
+    label: CONDITION_FIELD_LABELS['person.segments'],
     kind: 'list',
     placeholder: 'Segment IDs, comma-separated',
   },
   'person.email': {
-    label: 'User email',
+    label: CONDITION_FIELD_LABELS['person.email'],
     kind: 'text',
     placeholder: 'name@example.com',
   },
   // The visitor's first-class user columns (country captured from geo-aware
   // proxy headers; locale) — free text, not a fixed choice set: the workspace
   // sees whichever ISO country / BCP-47 values its traffic carries.
-  'person.country': { label: 'User country', kind: 'text', placeholder: 'DE' },
-  'person.locale': { label: 'User locale', kind: 'text', placeholder: 'de-DE' },
+  'person.country': {
+    label: CONDITION_FIELD_LABELS['person.country'],
+    kind: 'text',
+    placeholder: 'DE',
+  },
+  'person.locale': {
+    label: CONDITION_FIELD_LABELS['person.locale'],
+    kind: 'text',
+    placeholder: 'de-DE',
+  },
   // The plan label stored under user.metadata's `plan` key — the same source
   // segments' plan attribute reads, so both target the same vocabulary.
-  'person.plan': { label: 'User plan', kind: 'text', placeholder: 'enterprise' },
+  'person.plan': {
+    label: CONDITION_FIELD_LABELS['person.plan'],
+    kind: 'text',
+    placeholder: 'enterprise',
+  },
   // The workspace's ticket-type registry is live, so — like conversation.team
   // above — resolveConditionField fills `options` in from the `ticketTypes`
   // map it's passed rather than any fixed set here.
-  'ticket.type': { label: 'Ticket type', kind: 'choice' },
-  office_hours: { label: 'Within office hours', kind: 'boolean' },
-  'csat.rating': { label: 'CSAT rating', kind: 'number' },
+  'ticket.type': { label: CONDITION_FIELD_LABELS['ticket.type'], kind: 'choice' },
+  office_hours: { label: CONDITION_FIELD_LABELS['office_hours'], kind: 'boolean' },
+  'csat.rating': { label: CONDITION_FIELD_LABELS['csat.rating'], kind: 'number' },
 }
 
 export const CONDITION_FIELD_LIST = Object.keys(CONDITION_FIELD_META) as StaticConditionField[]
@@ -707,31 +825,46 @@ export function resolveConditionField(
   }
 }
 
-export const ACTION_LABELS: Record<ActionType, string> = {
-  assign_agent: 'Assign to teammate',
-  assign_team: 'Assign to team',
-  add_tag: 'Add tag',
-  remove_tag: 'Remove tag',
-  set_priority: 'Set priority',
-  snooze: 'Snooze',
-  close: 'Close conversation',
+export const ACTION_MESSAGES: Record<ActionType, MessageDescriptor> = {
+  assign_agent: {
+    id: 'admin.automation.graph.action.assignAgent',
+    defaultMessage: 'Assign to teammate',
+  },
+  assign_team: { id: 'admin.automation.graph.action.assignTeam', defaultMessage: 'Assign to team' },
+  add_tag: { id: 'admin.automation.graph.action.addTag', defaultMessage: 'Add tag' },
+  remove_tag: { id: 'admin.automation.graph.action.removeTag', defaultMessage: 'Remove tag' },
+  set_priority: { id: 'admin.automation.graph.action.setPriority', defaultMessage: 'Set priority' },
+  snooze: { id: 'admin.automation.graph.action.snooze', defaultMessage: 'Snooze' },
+  close: { id: 'admin.automation.graph.action.close', defaultMessage: 'Close conversation' },
   // Mirrors `close` (no config — just the action kind) so a low-rating/
   // follow-up path can hand a closed conversation back to an active queue
   // (support platform's reopen action — see workflow.schemas.ts's action
   // union and this file's other `close` cases for the pattern this follows).
-  reopen: 'Reopen conversation',
-  apply_sla: 'Apply SLA policy',
-  set_attribute: 'Set attribute',
+  reopen: { id: 'admin.automation.graph.action.reopen', defaultMessage: 'Reopen conversation' },
+  apply_sla: { id: 'admin.automation.graph.action.applySla', defaultMessage: 'Apply SLA policy' },
+  set_attribute: {
+    id: 'admin.automation.graph.action.setAttribute',
+    defaultMessage: 'Set attribute',
+  },
   // Plain-text v1 internal note — see action.executor.ts's `add_note` doc.
-  add_note: 'Add internal note',
+  add_note: { id: 'admin.automation.graph.action.addNote', defaultMessage: 'Add internal note' },
   // Ticket actions (ticket-actions extension) — see action.executor.ts's
   // module doc for the resolve-the-linked-ticket policy both share.
-  set_ticket_status: 'Set ticket status',
-  convert_to_ticket: 'Convert to ticket',
+  set_ticket_status: {
+    id: 'admin.automation.graph.action.setTicketStatus',
+    defaultMessage: 'Set ticket status',
+  },
+  convert_to_ticket: {
+    id: 'admin.automation.graph.action.convertToTicket',
+    defaultMessage: 'Convert to ticket',
+  },
   // Outbound POST of the event payload to a URL — see action.executor.ts's
   // `send_webhook` doc for the delivery + SSRF-guard policy.
-  send_webhook: 'Send webhook',
+  send_webhook: { id: 'admin.automation.graph.action.sendWebhook', defaultMessage: 'Send webhook' },
 }
+
+/** ACTION_MESSAGES in English, for callers with no page language. */
+export const ACTION_LABELS: Record<ActionType, string> = englishLabels(ACTION_MESSAGES)
 export const ACTION_TYPES = Object.keys(ACTION_LABELS) as ActionType[]
 
 /** Labels for the ticket status CATEGORY axis — shared by
@@ -758,24 +891,75 @@ export const TICKET_STATUS_CATEGORY_TYPES = TICKET_STATUS_CATEGORIES
 export const TRIGGER_TYPES = DISPATCHABLE_TRIGGER_TYPES
 export type TriggerType = (typeof TRIGGER_TYPES)[number]
 
-export const TRIGGER_LABELS: Record<TriggerType, string> = {
-  'conversation.created': 'New conversation',
-  'message.created': 'Message received',
-  'conversation.status_changed': 'Status changed',
-  'conversation.assigned': 'Assigned to team or agent',
-  'assistant.handed_off': 'AI agent handed off to a human',
-  'assistant.resolved': 'AI agent resolved the conversation',
-  'conversation.priority_changed': 'Priority changed',
-  'conversation.attribute_changed': 'Attribute changed',
-  'conversation.csat_submitted': 'CSAT rating submitted',
-  'message.note_created': 'Internal note added',
-  'conversation.customer_unresponsive': 'Customer stopped responding',
-  'conversation.teammate_unresponsive': 'Teammate hasn’t responded',
-  'sla.approaching_breach': 'SLA approaching breach',
-  'sla.breached': 'SLA breached',
-  'ticket.created': 'Ticket created',
-  'ticket.status_changed': 'Ticket status changed',
+export const TRIGGER_MESSAGES: Record<TriggerType, MessageDescriptor> = {
+  'conversation.created': {
+    id: 'admin.automation.graph.trigger.conversationCreated',
+    defaultMessage: 'New conversation',
+  },
+  'message.created': {
+    id: 'admin.automation.graph.trigger.messageCreated',
+    defaultMessage: 'Message received',
+  },
+  'conversation.status_changed': {
+    id: 'admin.automation.graph.trigger.conversationStatusChanged',
+    defaultMessage: 'Status changed',
+  },
+  'conversation.assigned': {
+    id: 'admin.automation.graph.trigger.conversationAssigned',
+    defaultMessage: 'Assigned to team or agent',
+  },
+  'assistant.handed_off': {
+    id: 'admin.automation.graph.trigger.assistantHandedOff',
+    defaultMessage: 'AI agent handed off to a human',
+  },
+  'assistant.resolved': {
+    id: 'admin.automation.graph.trigger.assistantResolved',
+    defaultMessage: 'AI agent resolved the conversation',
+  },
+  'conversation.priority_changed': {
+    id: 'admin.automation.graph.trigger.conversationPriorityChanged',
+    defaultMessage: 'Priority changed',
+  },
+  'conversation.attribute_changed': {
+    id: 'admin.automation.graph.trigger.conversationAttributeChanged',
+    defaultMessage: 'Attribute changed',
+  },
+  'conversation.csat_submitted': {
+    id: 'admin.automation.graph.trigger.conversationCsatSubmitted',
+    defaultMessage: 'CSAT rating submitted',
+  },
+  'message.note_created': {
+    id: 'admin.automation.graph.trigger.messageNoteCreated',
+    defaultMessage: 'Internal note added',
+  },
+  'conversation.customer_unresponsive': {
+    id: 'admin.automation.graph.trigger.conversationCustomerUnresponsive',
+    defaultMessage: 'Customer stopped responding',
+  },
+  'conversation.teammate_unresponsive': {
+    id: 'admin.automation.graph.trigger.conversationTeammateUnresponsive',
+    defaultMessage: 'Teammate hasn’t responded',
+  },
+  'sla.approaching_breach': {
+    id: 'admin.automation.graph.trigger.slaApproachingBreach',
+    defaultMessage: 'SLA approaching breach',
+  },
+  'sla.breached': {
+    id: 'admin.automation.graph.trigger.slaBreached',
+    defaultMessage: 'SLA breached',
+  },
+  'ticket.created': {
+    id: 'admin.automation.graph.trigger.ticketCreated',
+    defaultMessage: 'Ticket created',
+  },
+  'ticket.status_changed': {
+    id: 'admin.automation.graph.trigger.ticketStatusChanged',
+    defaultMessage: 'Ticket status changed',
+  },
 }
+
+/** TRIGGER_MESSAGES in English, for callers with no page language. */
+export const TRIGGER_LABELS: Record<TriggerType, string> = englishLabels(TRIGGER_MESSAGES)
 
 /** The two timer-driven unresponsive triggers (support platform §4.6) — the
  *  ONE trigger-editor addition this pair owns: an `inactivityMinutes` control

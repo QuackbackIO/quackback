@@ -4,6 +4,7 @@
  * Customer-facing workflows share one first-match list in stored order
  * (including draft/paused); background workflows are unranked.
  */
+import { createIntl } from 'react-intl'
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import type { ReactElement } from 'react'
 import { render, renderHook, screen, cleanup, waitFor } from '@testing-library/react'
@@ -54,6 +55,8 @@ import {
 import { useReorderWorkflows } from '@/lib/client/mutations/workflows'
 import type { WorkflowDTO } from '@/lib/server/functions/workflows'
 import { treeToGraph, createStep, newTree, insertStepAt, ROOT_LOCATION } from '../workflow-graph'
+
+const ENGLISH = createIntl({ locale: 'en', messages: {} })
 
 afterEach(cleanup)
 
@@ -126,17 +129,17 @@ describe('firstMatchRanks', () => {
 
 describe('needsSetupBadgeText', () => {
   it('uses branch-option phrasing only when every issue is an unset path', () => {
-    expect(needsSetupBadgeText({ branchOptions: 2, other: 0 })).toBe(
+    expect(needsSetupBadgeText(ENGLISH, { branchOptions: 2, other: 0 })).toBe(
       'Needs setup · 2 branch options'
     )
-    expect(needsSetupBadgeText({ branchOptions: 1, other: 0 })).toBe(
+    expect(needsSetupBadgeText(ENGLISH, { branchOptions: 1, other: 0 })).toBe(
       'Needs setup · 1 branch option'
     )
   })
 
   it('falls back to a count when issues are mixed or generic', () => {
-    expect(needsSetupBadgeText({ branchOptions: 0, other: 2 })).toBe('Needs setup · 2')
-    expect(needsSetupBadgeText({ branchOptions: 2, other: 1 })).toBe('Needs setup · 3')
+    expect(needsSetupBadgeText(ENGLISH, { branchOptions: 0, other: 2 })).toBe('Needs setup · 2')
+    expect(needsSetupBadgeText(ENGLISH, { branchOptions: 2, other: 1 })).toBe('Needs setup · 3')
   })
 })
 
