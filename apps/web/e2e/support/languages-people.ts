@@ -11,11 +11,12 @@
  *   expect(mailText(mail)).toContain(emailWords('ar', 'email.conversation.view'))
  */
 import { createHmac, randomInt } from 'node:crypto'
-import type {
-  APIRequestContext,
-  Browser,
-  BrowserContext,
-  PlaywrightWorkerArgs,
+import {
+  expect,
+  type APIRequestContext,
+  type Browser,
+  type BrowserContext,
+  type PlaywrightWorkerArgs,
 } from '@playwright/test'
 import { pollFor, supportDb } from './db'
 import { supportEnv } from './env'
@@ -111,6 +112,25 @@ export function emailWords(
       values[name] === undefined ? all : String(values[name])
     )
     .replace(/''/g, "'")
+}
+
+/** The workspace's name, as emails word it. */
+export async function workspaceName(): Promise<string> {
+  const [row] = await supportDb()<{ name: string }[]>`SELECT name FROM settings LIMIT 1`
+  if (!row) throw new Error('no settings row')
+  return row.name
+}
+
+/**
+ * An email is written in `locale`: its `<html lang>` carries the product
+ * tag (region upper-cased), and an Arabic email reads right to left.
+ */
+export function expectMailIn(mail: MailpitMessage, locale: string): void {
+  const [language, region] = locale.split('-')
+  const lang = region ? `${language}-${region.toUpperCase()}` : language!
+  expect(mail.HTML, locale).toMatch(new RegExp(`<html[^>]*lang="${lang}"`))
+  if (locale === 'ar') expect(mail.HTML, locale).toMatch(/<html[^>]*dir="rtl"/)
+  else expect(mail.HTML, locale).not.toMatch(/<html[^>]*dir="rtl"/)
 }
 
 function clientIp(): string {

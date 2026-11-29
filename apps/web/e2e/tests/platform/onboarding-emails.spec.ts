@@ -3,7 +3,8 @@
  * the day-two nudge, the welcome's content and its "Stop setup tips" link,
  * and the nudge going out only while the first result has not happened.
  *
- * Journeys: INT-ON-08, INT-ON-09, INT-ON-11, INT-ON-12.
+ * Journeys: INT-ON-08, INT-ON-09, INT-ON-11, INT-ON-12; the language each
+ * email is written in, LANG-EMO-1 and LANG-EMO-2 (Languages plan, P2.2).
  *
  * `@isolated`: the first landing, the owner and the first win live in the
  * workspace setup state, and any portal post elsewhere is a first win that
@@ -23,6 +24,14 @@ import { linksIn, mailTo, waitForMail } from '../../support/mailpit'
 import { callServerFn } from '../../support/server-fns'
 import type { TestTeammate } from '../../support/teammates'
 import { createBoard, runPlatformSweep, withSetupState } from '../../product/platform'
+import { mailText } from '../../support/email-journeys'
+import { supportEnv } from '../../support/env'
+import {
+  acceptLanguage,
+  emailWords,
+  expectMailIn,
+  setPersonLanguage,
+} from '../../support/languages-people'
 
 const HOURS = 3_600_000
 
@@ -251,3 +260,74 @@ test(
     )
   }
 )
+
+/** The first landing, from a browser that asks for `tag`. */
+async function landFrom(
+  playwright: Parameters<TestTeammate['api']>[0],
+  owner: TestTeammate,
+  tag: string
+): Promise<void> {
+  const api = await playwright.request.newContext({
+    baseURL: supportEnv().baseUrl,
+    storageState: owner.storageState,
+    extraHTTPHeaders: { 'Accept-Language': acceptLanguage(tag) },
+  })
+  try {
+    await land(api)
+  } finally {
+    await api.dispose()
+  }
+}
+
+test(
+  'LANG-EMO-1 an owner with no language of their own gets the welcome and the nudge in the language their browser asked for when they landed',
+  { tag: ['@nightly', '@isolated'] },
+  async ({ marker, newTeammate, playwright, request }) => {
+    await asFirstLanding({ marker, newTeammate, playwright }, async ({ owner, workspace }) => {
+      await setPersonLanguage(userUuid(owner), {
+        chosen: null,
+        detected: null,
+      })
+      await landFrom(playwright, owner, 'fr-FR')
+      await runPlatformSweep(request, 'onboarding-email', { asOf: new Date() })
+      const name = owner.name.split(' ')[0]
+      const subject = emailWords('fr', 'email.onboarding.ready.subject', { workspace, name })
+      const welcome = await waitForMail({ to: owner.email, subject, timeoutMs: 20_000 })
+      expect(welcome.Subject).toBe(subject)
+      expect(mailText(welcome)).toContain(emailWords('fr', 'email.onboarding.unsubscribe'))
+      expect(mailText(welcome)).not.toContain(emailWords('en', 'email.onboarding.unsubscribe'))
+      expectMailIn(welcome, 'fr')
+
+      // The nudge, sent by a job two days later with no request of its own,
+      // keeps the language the landing asked for.
+      await runNudge(request, owner.principalId)
+      const nudgeSubject = emailWords('fr', 'email.onboarding.nudge.subject', { workspace })
+      const nudge = await waitForMail({ to: owner.email, subject: nudgeSubject })
+      expect(nudge.Subject).toBe(nudgeSubject)
+      expect(mailText(nudge)).toContain(emailWords('fr', 'email.onboarding.nudge.heading'))
+      expectMailIn(nudge, 'fr')
+    })
+  }
+)
+
+test(
+  "LANG-EMO-2 an owner's own Arabic wins over the browser they landed from: the welcome reads right to left",
+  { tag: ['@nightly', '@isolated'] },
+  async ({ marker, newTeammate, playwright, request }) => {
+    await asFirstLanding({ marker, newTeammate, playwright }, async ({ owner, workspace }) => {
+      await setPersonLanguage(userUuid(owner), { chosen: 'ar' })
+      await landFrom(playwright, owner, 'fr-FR')
+      await runPlatformSweep(request, 'onboarding-email', { asOf: new Date() })
+      const name = owner.name.split(' ')[0]
+      const subject = emailWords('ar', 'email.onboarding.ready.subject', { workspace, name })
+      const welcome = await waitForMail({ to: owner.email, subject, timeoutMs: 20_000 })
+      expect(welcome.Subject).toBe(subject)
+      expect(mailText(welcome)).toContain(emailWords('ar', 'email.onboarding.unsubscribe'))
+      expectMailIn(welcome, 'ar')
+    })
+  }
+)
+
+function userUuid(person: TestTeammate): string {
+  return toUuid(person.userId as `user_${string}`)
+}
