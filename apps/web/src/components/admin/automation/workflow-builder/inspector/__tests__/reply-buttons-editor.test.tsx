@@ -9,7 +9,8 @@
  */
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { ReplyButtonsEditor } from '../reply-buttons-editor'
 import { createStep, newTree, type TreeStep } from '../../../workflow-graph'
 
@@ -32,7 +33,7 @@ function StatefulEditor({ initial }: { initial: ReplyButtonsStep }) {
 function renderEditor() {
   const tree = newTree()
   const step = createStep(tree, 'reply_buttons') as ReplyButtonsStep
-  render(<StatefulEditor initial={step} />)
+  renderInEnglish(<StatefulEditor initial={step} />)
   return step
 }
 
@@ -80,7 +81,7 @@ describe('ReplyButtonsEditor', () => {
       label: `Option ${i + 1}`,
       steps: [],
     }))
-    render(<StatefulEditor initial={{ ...step, paths: manyPaths }} />)
+    renderInEnglish(<StatefulEditor initial={{ ...step, paths: manyPaths }} />)
     expect(screen.getByText(/is a lot to scan at once/)).toBeInTheDocument()
   })
 })

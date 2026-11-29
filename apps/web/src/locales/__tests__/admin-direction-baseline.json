@@ -1,7 +1,5 @@
 {
   "components/admin/admin-sidebar.tsx": 1,
-  "components/admin/automation/workflow-builder/inspector/collect-data-editor.tsx": 1,
-  "components/admin/automation/workflow-builder/inspector/collect-reply-editor.tsx": 1,
   "components/admin/feedback/change-status-dialog-content.tsx": 2,
   "components/admin/feedback/table/feedback-row.tsx": 1,
   "components/admin/inbox/csat-summary.tsx": 3,

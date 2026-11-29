@@ -5,6 +5,7 @@
  * the dirty-state text, and the explicit Save / Set live / Pause actions.
  */
 import { useState } from 'react'
+import { useIntl } from 'react-intl'
 import { Link } from '@tanstack/react-router'
 import {
   ArrowLeftIcon,
@@ -17,7 +18,7 @@ import {
 import { cn } from '@/lib/shared/utils'
 import { Button } from '@/components/ui/button'
 import type { WorkflowClassValue, WorkflowStatusValue } from '../workflow-graph'
-import { WORKFLOW_CLASSES } from '../workflow-graph'
+import { WORKFLOW_CLASS_MESSAGES } from '../workflow-graph'
 
 const STATUS_STYLE: Record<WorkflowStatusValue, string> = {
   draft: 'bg-muted text-muted-foreground',
@@ -31,6 +32,7 @@ const STATUS_DOT: Record<WorkflowStatusValue, string> = {
 }
 
 function NameField({ value, onChange }: { value: string; onChange: (v: string) => void }) {
+  const intl = useIntl()
   const [text, setText] = useState(value)
 
   const commit = () => {
@@ -52,7 +54,11 @@ function NameField({ value, onChange }: { value: string; onChange: (v: string) =
           e.currentTarget.blur()
         }
       }}
-      aria-label="Workflow name"
+      aria-label={intl.formatMessage({
+        id: 'admin.automation.builder.topBar.workflowName',
+        defaultMessage: 'Workflow name',
+      })}
+      dir="auto"
       className="max-w-64 truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-semibold hover:border-border focus:border-border focus:bg-muted/40 focus-visible:outline-none"
     />
   )
@@ -98,12 +104,19 @@ export function WorkflowBuilderTopBar({
   /** Opens the version history + rollback sheet (support platform §4.6). */
   onOpenHistory: () => void
 }) {
-  const classMeta = WORKFLOW_CLASSES.find((c) => c.value === workflowClass)
+  const intl = useIntl()
+  const classMessages = WORKFLOW_CLASS_MESSAGES[workflowClass]
 
   return (
     <header className="flex h-13 shrink-0 items-center gap-2 border-b border-border/50 px-3">
       <Button variant="ghost" size="icon" className="size-8" asChild>
-        <Link to="/admin/settings/workflows" aria-label="Back to workflows">
+        <Link
+          to="/admin/settings/workflows"
+          aria-label={intl.formatMessage({
+            id: 'admin.automation.builder.topBar.backToWorkflows',
+            defaultMessage: 'Back to workflows',
+          })}
+        >
           <ArrowLeftIcon className="rtl:-scale-x-100 size-4" />
         </Link>
       </Button>
@@ -112,14 +125,26 @@ export function WorkflowBuilderTopBar({
         size="icon"
         className="size-8"
         onClick={onToggleOutline}
-        aria-label={outlineCollapsed ? 'Show outline' : 'Hide outline'}
+        aria-label={
+          outlineCollapsed
+            ? intl.formatMessage({
+                id: 'admin.automation.builder.topBar.showOutline',
+                defaultMessage: 'Show outline',
+              })
+            : intl.formatMessage({
+                id: 'admin.automation.builder.topBar.hideOutline',
+                defaultMessage: 'Hide outline',
+              })
+        }
         aria-pressed={!outlineCollapsed}
       >
         <ViewColumnsIcon className="size-4" />
       </Button>
       <div className="h-5 w-px bg-border" />
 
-      <span className="text-xs text-muted-foreground">Workflows /</span>
+      <span className="text-xs text-muted-foreground">
+        {intl.formatMessage({ id: 'automation.workflows.title', defaultMessage: 'Workflows' })} /
+      </span>
       <NameField value={name} onChange={onChangeName} />
 
       <span
@@ -129,11 +154,21 @@ export function WorkflowBuilderTopBar({
         )}
       >
         <span className={cn('size-1.5 rounded-full', STATUS_DOT[status])} />
-        {status === 'live' ? 'Live' : status === 'paused' ? 'Paused' : 'Draft'}
+        {status === 'live'
+          ? intl.formatMessage({ id: 'admin.automation.workflows.live', defaultMessage: 'Live' })
+          : status === 'paused'
+            ? intl.formatMessage({
+                id: 'admin.automation.workflows.paused',
+                defaultMessage: 'Paused',
+              })
+            : intl.formatMessage({
+                id: 'admin.automation.workflows.draft',
+                defaultMessage: 'Draft',
+              })}
       </span>
-      {classMeta && (
+      {classMessages && (
         <span className="hidden h-5.5 items-center rounded-full bg-primary/10 px-2.5 text-[11px] font-medium text-primary sm:inline-flex">
-          {classMeta.label} · {classMeta.value === 'customer_facing' ? 'exclusive' : 'parallel'}
+          {intl.formatMessage(classMessages.label)} · {intl.formatMessage(classMessages.mode)}
         </span>
       )}
 
@@ -146,7 +181,13 @@ export function WorkflowBuilderTopBar({
           className="inline-flex h-5.5 items-center gap-1 rounded-full bg-warning/10 px-2.5 text-[11px] font-semibold text-warning hover:brightness-95"
         >
           <ExclamationTriangleIcon className="size-3" />
-          {issuesCount} issue{issuesCount === 1 ? '' : 's'}
+          {intl.formatMessage(
+            {
+              id: 'admin.automation.builder.topBar.issues',
+              defaultMessage: '{count, plural, one {# issue} other {# issues}}',
+            },
+            { count: issuesCount }
+          )}
         </button>
       )}
 
@@ -161,7 +202,11 @@ export function WorkflowBuilderTopBar({
               : 'text-muted-foreground hover:text-foreground'
           )}
         >
-          <RectangleGroupIcon className="size-3.5" /> Visual
+          <RectangleGroupIcon className="size-3.5" />{' '}
+          {intl.formatMessage({
+            id: 'admin.automation.builder.topBar.visual',
+            defaultMessage: 'Visual',
+          })}
         </button>
         <button
           type="button"
@@ -179,26 +224,45 @@ export function WorkflowBuilderTopBar({
 
       <Button size="sm" variant="outline" onClick={onOpenHistory}>
         <ClockIcon className="size-3.5" />
-        History
+        {intl.formatMessage({ id: 'automation.agent.tabs.history', defaultMessage: 'History' })}
       </Button>
 
       <span className="hidden text-xs text-muted-foreground sm:inline">
-        {dirty ? 'Unsaved changes' : 'Saved'}
+        {dirty
+          ? intl.formatMessage({
+              id: 'automation.agent.tabs.unsaved',
+              defaultMessage: 'Unsaved changes',
+            })
+          : intl.formatMessage({
+              id: 'admin.automation.builder.topBar.saved',
+              defaultMessage: 'Saved',
+            })}
       </span>
 
       <div className="h-5 w-px bg-border" />
 
       <Button size="sm" variant="outline" onClick={onSave} disabled={!dirty || saving}>
-        {saving ? 'Saving…' : 'Save'}
+        {saving
+          ? intl.formatMessage({
+              id: 'automation.agent.save.savingButton',
+              defaultMessage: 'Saving…',
+            })
+          : intl.formatMessage({
+              id: 'admin.automation.builder.topBar.save',
+              defaultMessage: 'Save',
+            })}
       </Button>
 
       {status === 'live' ? (
         <Button size="sm" variant="outline" onClick={onPause} disabled={statusPending}>
-          Pause
+          {intl.formatMessage({ id: 'admin.automation.workflows.pause', defaultMessage: 'Pause' })}
         </Button>
       ) : (
         <Button size="sm" onClick={onSetLive} disabled={statusPending || !canGoLive}>
-          Set live
+          {intl.formatMessage({
+            id: 'admin.automation.workflows.setLive',
+            defaultMessage: 'Set live',
+          })}
         </Button>
       )}
     </header>

@@ -7,7 +7,8 @@
  * exhaustively (and independent of React/RF) by flow-layout.test.ts.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   ROOT_LOCATION,
@@ -47,7 +48,7 @@ function renderCanvas(props: Partial<Parameters<typeof WorkflowBuilderCanvas>[0]
   const onSelectNode = vi.fn()
   const onSelectInsertion = vi.fn()
   const onRemoveStep = vi.fn()
-  const utils = render(
+  const utils = renderInEnglish(
     <QueryClientProvider client={queryClient}>
       <WorkflowEntitiesProvider>
         <WorkflowBuilderCanvas

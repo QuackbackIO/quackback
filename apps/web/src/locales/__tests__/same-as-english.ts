@@ -25,6 +25,8 @@ export const SAME_AS_ENGLISH_EVERYWHERE = [
 ]
 export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   de: [
+    'Neutral',
+    'parallel',
     'Live',
     'Webhooks',
     'Chat',
@@ -102,6 +104,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'H{period} {year}',
   ],
   fr: [
+    '{count, plural, one {# minute} other {# minutes}}',
     'Condition',
     'Message',
     'Instructions',
@@ -183,6 +186,9 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{count, plural, one {#+ vote} other {#+ votes}}',
   ],
   es: [
+    'Neutral',
+    'no',
+    'Visual',
     'Chat',
     'Audio',
     'Color {color}',
@@ -219,6 +225,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   ar: [],
   ru: [],
   'pt-br': [
+    'Visual',
     'Chat',
     'Admin',
     'Avatar',
@@ -262,6 +269,9 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   'zh-cn': [],
   'zh-tw': [],
   nl: [
+    'is',
+    'parallel',
+    'Trigger',
     'Live',
     '{url} · {count, plural, one {# tool} other {# tools}}',
     'Single sign-on',

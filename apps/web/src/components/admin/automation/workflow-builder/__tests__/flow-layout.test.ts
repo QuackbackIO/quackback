@@ -24,9 +24,13 @@ import {
   ruleNodeId,
   type FlowLayoutInput,
 } from '../flow-layout'
+import { createIntl } from 'react-intl'
+
+const intl = createIntl({ locale: 'en', defaultLocale: 'en' })
 
 function baseInput(tree: WorkflowTree, overrides: Partial<FlowLayoutInput> = {}): FlowLayoutInput {
   return {
+    intl,
     tree,
     triggerLabel: 'New conversation',
     triggerChannels: [],
@@ -356,11 +360,11 @@ describe('buildFlowNodes / buildFlowEdges — branch', () => {
 
 describe('describeBranchPath', () => {
   it('describes an empty condition as matching everything', () => {
-    expect(describeBranchPath({})).toEqual([{ text: 'No conditions · matches everything' }])
+    expect(describeBranchPath(intl, {})).toEqual([{ text: 'No conditions · matches everything' }])
   })
 
   it('bolds the field and value for a single simple rule', () => {
-    const parts = describeBranchPath({ field: 'office_hours', op: 'eq', value: true })
+    const parts = describeBranchPath(intl, { field: 'office_hours', op: 'eq', value: true })
     expect(parts).toEqual([
       { text: 'If ' },
       { text: 'Within office hours', bold: true },
@@ -370,7 +374,7 @@ describe('describeBranchPath', () => {
   })
 
   it('falls back to the plain summary for a multi-rule condition', () => {
-    const parts = describeBranchPath({
+    const parts = describeBranchPath(intl, {
       all: [
         { field: 'message.body', op: 'contains', value: 'billing' },
         { field: 'conversation.priority', op: 'eq', value: 'high' },
@@ -380,7 +384,7 @@ describe('describeBranchPath', () => {
   })
 
   it('describes an OR-of-groups condition via conditionSummary, not "Custom condition"', () => {
-    const parts = describeBranchPath({
+    const parts = describeBranchPath(intl, {
       any: [
         { all: [{ field: 'conversation.priority', op: 'eq', value: 'high' }] },
         { all: [{ field: 'conversation.status', op: 'eq', value: 'open' }] },
@@ -390,7 +394,7 @@ describe('describeBranchPath', () => {
   })
 
   it('still falls back to "Custom condition" for a shape RuleGroupBuilder cannot represent either', () => {
-    const parts = describeBranchPath({
+    const parts = describeBranchPath(intl, {
       all: [{ any: [{ field: 'conversation.status', op: 'eq', value: 'open' }] }],
     })
     expect(parts).toEqual([{ text: 'Custom condition' }])

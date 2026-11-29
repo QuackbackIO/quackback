@@ -8,7 +8,8 @@
  */
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { WorkflowEntitiesProvider } from '../../entities'
 import { BranchEditor } from '../branch-editor'
@@ -54,7 +55,7 @@ function freshStep(): BranchStep {
 
 function renderEditor(initial: BranchStep) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={queryClient}>
       <WorkflowEntitiesProvider>
         <StatefulEditor initial={initial} />
@@ -123,8 +124,8 @@ describe('BranchEditor', () => {
     fireEvent.click(screen.getByText(/B · Path 2/))
     fireEvent.click(screen.getByText('Remove path'))
     // Removing has NOT happened yet — the confirm dialog is up first.
-    expect(screen.getByText('Remove "Path 2"?')).toBeInTheDocument()
-    expect(screen.getByText(/Its 1 step\(s\) will be removed with it\./)).toBeInTheDocument()
+    expect(screen.getByText('Remove “Path 2”?')).toBeInTheDocument()
+    expect(screen.getByText(/Its 1 step will be removed with it\./)).toBeInTheDocument()
     fireEvent.click(within(screen.getByRole('alertdialog')).getByText('Delete'))
     expect(screen.queryByText(/Path 2/)).not.toBeInTheDocument()
     expect(screen.getByText(/A · Path 1/)).toBeInTheDocument()
