@@ -605,6 +605,10 @@ test(
     await expect(modal.getByRole('button', { name: 'Set ETA' })).toBeVisible()
     await modal.getByRole('button', { name: planned.name }).click()
     await admin.getByRole('button', { name: building.name, exact: true }).click()
+    // The pick opens the Change status dialog; confirming it makes the change.
+    const confirm = admin.getByRole('dialog', { name: /^Change status/ })
+    await confirm.getByRole('button', { name: 'Change status', exact: true }).click()
+    await expect(confirm).toBeHidden({ timeout: 15_000 })
     await expect.poll(() => statusOf(post.id)).toBe(toUuid(building.id as `post_status_${string}`))
 
     await admin.keyboard.press('Escape')
