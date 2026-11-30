@@ -189,6 +189,62 @@ describe('resolveHcLandingLocale', () => {
       })
     ).toBe('fr')
   })
+
+  it("a signed-in person's own language opens its home before the browser language", () => {
+    expect(
+      resolveHcLandingLocale({
+        ...base,
+        cookieLocale: null,
+        chosenLocale: 'de',
+        acceptLanguage: 'fr-FR,fr;q=0.9',
+      })
+    ).toBe('de')
+  })
+
+  it("a person's own language opens under the main language for everyone", () => {
+    expect(
+      resolveHcLandingLocale({
+        ...base,
+        cookieLocale: null,
+        chosenLocale: 'fr',
+        acceptLanguage: null,
+        mainForEveryone: true,
+      })
+    ).toBe('fr')
+  })
+
+  it('a person who chose the main language stays on its home whatever the browser says', () => {
+    expect(
+      resolveHcLandingLocale({
+        ...base,
+        cookieLocale: null,
+        chosenLocale: 'en',
+        acceptLanguage: 'fr',
+      })
+    ).toBeNull()
+  })
+
+  it('a person whose language the help center does not offer is not sent on by the browser', () => {
+    expect(
+      resolveHcLandingLocale({
+        ...base,
+        cookieLocale: null,
+        chosenLocale: 'uk',
+        acceptLanguage: 'fr',
+      })
+    ).toBeNull()
+  })
+
+  it("a switcher choice still wins over the person's own language", () => {
+    expect(
+      resolveHcLandingLocale({
+        ...base,
+        cookieLocale: 'fr',
+        chosenLocale: 'de',
+        acceptLanguage: null,
+      })
+    ).toBe('fr')
+  })
 })
 
 describe('hcPathLocale', () => {
