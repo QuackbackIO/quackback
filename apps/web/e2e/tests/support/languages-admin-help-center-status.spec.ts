@@ -8,8 +8,9 @@
  * and, in Arabic and Chinese, no stray Latin words; the page carries the
  * teammate's lang and dir, never scrolls sideways, and its labels stay within
  * two lines. The key actions still work in another language: opening an
- * article, the New category and Report incident dialogs, and creating a
- * service. An English teammate sees the pages as before.
+ * article, the New category and Report incident dialogs, an incident link
+ * that leads nowhere, and creating a service. An English teammate sees the
+ * pages as before.
  *
  * Article, collection, service and incident names, and language names (each
  * named in itself), are workspace data or names: the admin marks the data
@@ -17,6 +18,7 @@
  *
  * Set E2E_GALLERY_DIR to save a screenshot of each page and dialog.
  */
+import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { fromUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
@@ -121,19 +123,16 @@ test.describe('the help center admin in the teammate language', { tag: '@isolate
           await expectReads(page, locale, allow, 'article list', undefined, HC_LABELS)
           await snap(page, `hc-${locale}-articles`)
 
-          // The article in the editor: title field, sidebar and language bar.
-          // The first open on a fresh server can take a while (the editor's chunk
-          // and the area's strings load as it opens); reload once if it is slow.
-          const editorUrl = `/admin/help-center?article=${fromUuid('article', article.uuid)}`
-          const titleField = page
-            .getByRole('dialog')
-            .getByLabel(words['admin.helpCenter.formFields.articleTitle'])
-            .first()
-          await page.goto(editorUrl)
-          await expect(async () => {
-            if (!(await titleField.isVisible())) await page.goto(editorUrl)
-            await expect(titleField).toHaveValue(article.title, { timeout: 20_000 })
-          }).toPass({ timeout: 150_000 })
+          // The article in the editor: title field, sidebar and language bar. A
+          // workspace with thousands of collections (a long-lived e2e database)
+          // renders the list for many seconds before the editor's chunk loads.
+          await page.goto(`/admin/help-center?article=${fromUuid('article', article.uuid)}`)
+          await expect(
+            page
+              .getByRole('dialog')
+              .getByLabel(words['admin.helpCenter.formFields.articleTitle'])
+              .first()
+          ).toHaveValue(article.title, { timeout: 90_000 })
           await expectReads(page, locale, allow, 'article editor', '[role=\"dialog\"]', HC_LABELS)
           await snap(page, `hc-${locale}-article-editor`)
           await page.keyboard.press('Escape')
@@ -241,6 +240,23 @@ test.describe('the status page admin in the teammate language', { tag: '@isolate
             .getByRole('button', { name: words['admin.status.reportIncidentDialog.cancel'] })
             .click()
           await expect(report).toBeHidden()
+
+          // An incident link that leads nowhere: the editor's not-found shell.
+          // The open dialog hides the rail from the accessibility tree, so the
+          // page is not waited on through the rail.
+          await page.goto(
+            `/admin/status?view=overview&incident=${fromUuid('status_incident', randomUUID())}`
+          )
+          const missing = page.getByRole('dialog').first()
+          await expect(
+            missing.getByText(words['admin.status.incidentEditor.incidentNotFound']).first()
+          ).toBeVisible({ timeout: 15_000 })
+          await expect(
+            missing.getByText(words['admin.status.incidentEditor.sectionIncidents']).first()
+          ).toBeVisible()
+          await expect(missing).toHaveAccessibleName(words['admin.status.incidentEditor.srTitle'])
+          await expectReads(page, locale, allow, 'incident not found', '[role="dialog"]')
+          await snap(page, `status-${locale}-incident-not-found`)
         } finally {
           await context.close()
         }

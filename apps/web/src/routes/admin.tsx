@@ -225,8 +225,8 @@ function useEntityIdFromUrl(key: 'post' | 'entry' | 'article'): string | undefin
 /**
  * The post, changelog entry and article modals any admin page opens from the
  * URL. They read the location and permissions themselves, so opening one (a
- * search-only navigation) renders them and not the layout around them. Each
- * opens its dialog at once and loads its content inside it (entity-modals.tsx).
+ * search-only navigation) renders them and not the layout around them. Each opens
+ * at once, its content loading inside it (entity-modals.tsx) with the page's area strings.
  */
 function EntityModals({
   currentUser,
@@ -247,7 +247,7 @@ function EntityModals({
   const helpCenterEnabled = useProductEnabled('helpCenter')
 
   return (
-    <>
+    <AdminAreaMessages>
       {currentUser && feedbackEnabled && postId && !onRoadmap && (
         <PostModal postId={postId} currentUser={currentUser} />
       )}
@@ -257,7 +257,7 @@ function EntityModals({
       {helpCenterEnabled && canManageHelpCenter && articleId && (
         <ArticleModal articleId={articleId} />
       )}
-    </>
+    </AdminAreaMessages>
   )
 }
 
