@@ -139,6 +139,7 @@ import type { AuthContext } from '@/lib/server/functions/auth-helpers'
 import { STATUS_NOTICE_HOLD_MS } from '@/lib/shared/status-change-limit'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { changeStatus } from '../post.status'
+import { changeStatuses } from '../post.status-bulk'
 import { updatePost } from '../post.service'
 import { applySyncedPostStatus } from '../post-status-sync'
 import { createComment } from '@/lib/server/domains/comments/comment.service'
@@ -603,6 +604,41 @@ describe.skipIf(!fixture.available)('a held status notice', () => {
     for (const s of sent.status) {
       expect(s).toMatchObject({ previousStatus: 'Open', newStatus: 'In Progress' })
     }
+  })
+
+  it('a bulk change inside the window takes the hold over: followers are told once, from where they last heard', async () => {
+    const { ann, vic, by, postId, planned, building, commentBy } = await seed()
+    await changeStatus(postId, planned, by, { holdNotice: true })
+
+    const result = await changeStatuses([postId], building, by, {
+      policyActor: commentBy('').actor,
+    })
+    expect(result).toEqual({ succeeded: [postId], failed: [] })
+
+    expect(await pendingHolds(postId)).toHaveLength(1)
+    await deliverDispatched()
+    await runOutHold(postId)
+    expect(sent.status.map((s) => s.to).sort()).toEqual([ann.email, vic.email].sort())
+    for (const s of sent.status) {
+      expect(s).toMatchObject({ previousStatus: 'Open', newStatus: 'In Progress' })
+    }
+  })
+
+  it('a bulk change with a comment inside the window sends one email carrying the comment', async () => {
+    const { ann, vic, by, postId, planned, building, commentBy } = await seed()
+    await changeStatus(postId, planned, by, { holdNotice: true })
+
+    await changeStatuses([postId], building, by, {
+      policyActor: commentBy('').actor,
+      comment: commentBy('Building it now'),
+    })
+
+    await deliverDispatched()
+    await runOutHold(postId)
+    expect(sent.status.map((s) => s.to).sort()).toEqual([ann.email, vic.email].sort())
+    expect(sent.status.every((s) => s.newStatus === 'In Progress')).toBe(true)
+    expect(sent.status.every((s) => s.comment?.text === 'Building it now')).toBe(true)
+    expect(sent.comment).toEqual([])
   })
 
   it('a hold that runs out after the post moved on sends nothing for the stale move', async () => {

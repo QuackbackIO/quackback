@@ -450,13 +450,16 @@ describe('ChangeStatusDialog, many posts', () => {
     await userEvent.click(screen.getByRole('button', { name: 'Change 2 posts' }))
 
     expect(await screen.findByText('Changed 0 of 2 posts. Not changed:')).toBeInTheDocument()
-    expect(onDone).toHaveBeenCalledWith({
-      succeeded: [],
-      failed: [
-        { id: P1.id, reason: 'Status with ID x not found' },
-        { id: P2.id, reason: 'Status with ID x not found' },
-      ],
-    })
+    expect(onDone).toHaveBeenCalledWith(
+      {
+        succeeded: [],
+        failed: [
+          { id: P1.id, reason: 'Status with ID x not found' },
+          { id: P2.id, reason: 'Status with ID x not found' },
+        ],
+      },
+      { comment: false, notifySubscribers: true }
+    )
   })
   it('a lost answer says the change may have gone through, refreshes the list, and offers no retry', async () => {
     for (const p of [P1, P2]) followers[p.id] = people(p.id, 1)
