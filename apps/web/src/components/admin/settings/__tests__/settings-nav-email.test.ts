@@ -31,8 +31,14 @@ describe('settings nav Email row', () => {
     expect(workspaceLabels([PERMISSIONS.SETTINGS_MANAGE])).toContain('Email')
   })
 
-  it('is not offered on the support permission alone', () => {
-    expect(workspaceLabels([PERMISSIONS.CHANNEL_ACCOUNT_MANAGE])).not.toContain('Email')
+  it('is offered to whoever may turn one of its emails on or off', () => {
+    expect(workspaceLabels([PERMISSIONS.CHANNEL_ACCOUNT_MANAGE])).toContain('Email')
+    expect(workspaceLabels([PERMISSIONS.CHANGELOG_MANAGE])).toContain('Email')
+    expect(workspaceLabels([PERMISSIONS.SETTINGS_MODERATION])).toContain('Email')
+  })
+
+  it('is not offered on a permission that changes no email', () => {
+    expect(workspaceLabels([PERMISSIONS.POST_CREATE])).not.toContain('Email')
   })
 
   it('is a destination in the palette with words people search for', () => {
