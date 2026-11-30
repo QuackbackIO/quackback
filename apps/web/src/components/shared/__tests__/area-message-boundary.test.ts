@@ -56,6 +56,10 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
     users: /^(components\/device\/device-approval\.tsx|routes\/device\.tsx)$/,
     importers: /^routes\/device\.tsx$/,
   },
+  ratingPage: {
+    users: /^components\/csat\/csat-rating-page\.tsx$/,
+    importers: /^routes\/csat\.tsx$/,
+  },
   languageSettings: {
     users: /^components\/admin\/settings\/(language\/|help-center\/domains-languages-tab\.tsx$)/,
     importers: null,
