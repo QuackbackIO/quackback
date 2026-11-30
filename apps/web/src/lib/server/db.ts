@@ -477,6 +477,7 @@ export {
   helpCenterSearchQueries,
   LOCALE_TO_REGCONFIG,
   regconfigForLocale,
+  localeRegconfigCaseSql,
   // Schema tables - status page
   statusComponentGroups,
   statusComponentGroupsRelations,
@@ -601,6 +602,11 @@ export type {
   MacroAction,
 } from '@quackback/db'
 export type { ServiceMetadata } from '@quackback/db'
+export type {
+  TranslationCheckProblem,
+  TranslationCheckResult,
+  TranslationSourceText,
+} from '@quackback/db'
 export type { IntegrationDestinationConfig } from '@quackback/db'
 export type { Domain, DomainStatus } from '@quackback/db'
 export type { FileRecord, NewFileRecord } from '@quackback/db'

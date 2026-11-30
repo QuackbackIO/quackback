@@ -17,6 +17,7 @@ import {
 } from '@/lib/server/local-cache'
 import { memoizePerRequest } from '@/lib/server/request-memo'
 import { ValidationError, NotFoundError } from '@/lib/shared/errors'
+import { normalizeLocale } from '@/lib/shared/i18n'
 import { httpsUrl } from '@/lib/shared/schemas/auth'
 import {
   assistantConfigSchema,
@@ -44,6 +45,7 @@ import type {
   WorkspaceSettings,
   SettingsBrandingData,
   HelpCenterConfig,
+  LanguageConfig,
   HelpCenterLocalesConfig,
   HelpCenterLocaleChromeStrings,
   VerifiedDomain,
@@ -54,6 +56,8 @@ import {
   DEFAULT_DEVELOPER_CONFIG,
   DEFAULT_FEATURE_FLAGS,
   DEFAULT_HELP_CENTER_CONFIG,
+  DEFAULT_HELP_CENTER_LOCALES_CONFIG,
+  DEFAULT_LANGUAGE_CONFIG,
   resolveFeatureFlags,
 } from './settings.types'
 import { signupOpenFor } from '@/lib/shared/signup-open'
@@ -806,6 +810,111 @@ export async function getHelpCenterConfig(
 }
 
 /**
+ * The workspace's languages from the stored value. Without one, the main
+ * language is the help center's default language, so a workspace that never
+ * set it keeps what it has.
+ */
+export function parseLanguageConfig(
+  raw: string | null,
+  helpCenterDefault?: string | null
+): LanguageConfig {
+  const stored = parseJsonOrNull<Partial<LanguageConfig>>(raw) ?? {}
+  return {
+    mainLanguage:
+      normalizeLocale(stored.mainLanguage ?? '') ??
+      normalizeLocale(helpCenterDefault ?? '') ??
+      DEFAULT_LANGUAGE_CONFIG.mainLanguage,
+    visitorLanguage: stored.visitorLanguage === 'main' ? 'main' : 'own',
+  }
+}
+
+export async function getLanguageConfig(
+  freshness: SettingsFreshness = 'cached'
+): Promise<LanguageConfig> {
+  try {
+    const org = await readSettingsRow(freshness)
+    const helpCenter = parseJsonConfig(org.helpCenterConfig, DEFAULT_HELP_CENTER_CONFIG)
+    return parseLanguageConfig(org.languageConfig, helpCenter.locales?.default)
+  } catch (error) {
+    log.error({ err: error }, 'get language config failed')
+    wrapDbError('fetch language config', error)
+  }
+}
+
+/**
+ * The main language, for labelling new content. Settings that cannot be read
+ * give English, which only affects how search stems the content until the
+ * main language next changes.
+ */
+export async function getMainLanguage(): Promise<string> {
+  try {
+    return (await getLanguageConfig()).mainLanguage
+  } catch (err) {
+    log.warn({ err }, 'main language unreadable; using English')
+    return DEFAULT_LANGUAGE_CONFIG.mainLanguage
+  }
+}
+
+/**
+ * Change the main language or what visitors see. The help center's content
+ * and settings move to the new main language in the same locked write (see
+ * help-center-main-language.service): each item with a version in the new
+ * language swaps to it, and the rest is relabelled, or kept in its own
+ * language when the new main language is one of the help center's extra
+ * languages.
+ */
+export async function updateLanguageConfig(
+  input: Partial<LanguageConfig>,
+  options: SettingsWriteOptions = {}
+): Promise<LanguageConfig> {
+  const mainLanguage =
+    input.mainLanguage === undefined ? undefined : normalizeLocale(input.mainLanguage)
+  if (input.mainLanguage !== undefined && !mainLanguage) {
+    throw new ValidationError('UNSUPPORTED_LANGUAGE', `"${input.mainLanguage}" is not supported`)
+  }
+  const { helpCenterConfigForMainLanguage, moveHelpCenterMainLanguage, refreshArticleEmbeddings } =
+    await import('@/lib/server/domains/help-center/help-center-main-language.service')
+  log.info({ main_language: mainLanguage }, 'update language config')
+  try {
+    const { next, swappedArticleIds } = await writeLockedSettings(options, async (tx, org) => {
+      const helpCenter = parseJsonConfig(org.helpCenterConfig, DEFAULT_HELP_CENTER_CONFIG)
+      const existing = parseLanguageConfig(org.languageConfig, helpCenter.locales?.default)
+      const next: LanguageConfig = {
+        mainLanguage: mainLanguage ?? existing.mainLanguage,
+        visitorLanguage: input.visitorLanguage ?? existing.visitorLanguage,
+      }
+      const locales = { ...DEFAULT_HELP_CENTER_LOCALES_CONFIG, ...helpCenter.locales }
+      const current = { ...helpCenter, locales: { ...locales, default: existing.mainLanguage } }
+      const moved = await moveHelpCenterMainLanguage(tx, {
+        from: existing.mainLanguage,
+        to: next.mainLanguage,
+        toIsExtraLanguage: locales.additional.includes(next.mainLanguage),
+      })
+      await tx
+        .update(settings)
+        .set({
+          languageConfig: JSON.stringify(next),
+          helpCenterConfig: JSON.stringify(
+            helpCenterConfigForMainLanguage(current, next.mainLanguage)
+          ),
+        })
+        .where(eq(settings.id, org.id))
+      return { next, swappedArticleIds: moved.swappedArticleIds }
+    })
+    // After the commit: the global pool cannot be used inside the locked
+    // write, and must read the swapped articles. Inside a caller's
+    // transaction that is the caller's commit.
+    const { afterSettingsCommit } = await import('./settings.after-commit')
+    afterSettingsCommit(options.executor, () => refreshArticleEmbeddings(swappedArticleIds))
+    return next
+  } catch (error) {
+    if (error instanceof ValidationError) throw error
+    log.error({ err: error }, 'update language config failed')
+    wrapDbError('update language config', error)
+  }
+}
+
+/**
  * A help-center update. `seo` and `autoTranslate` may be partial: they are
  * merged over the stored section, so a caller never sends back a copy it read.
  */
@@ -1176,6 +1285,10 @@ async function readWorkspaceSettings(): Promise<WorkspaceSettings | null> {
       ? assistantConfig.data.identity
       : DEFAULT_ASSISTANT_CONFIG.identity
     const helpCenterConfig = parseJsonConfig(org.helpCenterConfig, DEFAULT_HELP_CENTER_CONFIG)
+    const languageConfig = parseLanguageConfig(
+      org.languageConfig,
+      helpCenterConfig.locales?.default
+    )
     const statusConfig = resolveStatusSettings(org.metadata)
 
     const featureFlags = resolveFeatureFlags(org.featureFlags)
@@ -1222,6 +1335,7 @@ async function readWorkspaceSettings(): Promise<WorkspaceSettings | null> {
       brandingConfig,
       developerConfig,
       helpCenterConfig,
+      languageConfig,
       statusConfig,
       customCss: org.customCss ?? '',
       publicAuthConfig: {
