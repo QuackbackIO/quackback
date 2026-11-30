@@ -26,6 +26,12 @@ describe('measureEmailLogoTone', () => {
     ['mid-grey-on-transparent.png', 'shows'],
     ['dark-half-alpha.png', 'shows'],
     ['dark-on-white.jpg', 'shows'],
+    // The encodings image tools save logos in: a palette with a transparent
+    // entry, and grey with alpha.
+    ['white-palette.png', 'pale'],
+    ['dark-palette.png', 'shows'],
+    ['white-grey-alpha.png', 'pale'],
+    ['dark-grey-alpha.png', 'shows'],
   ] as const)('%s is %s', async (name, tone) => {
     expect(await measureEmailLogoTone(fixture(name))).toBe(tone)
   })

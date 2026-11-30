@@ -192,12 +192,30 @@ describe('resolveWorkspaceEmailBranding', () => {
       expect(getS3Object.mock.calls.map((c) => c[0])).toEqual([SQUARE])
     })
 
-    it('shows the logo and stores nothing when the image cannot be fetched', async () => {
+    it('shows the logo when the image cannot be fetched, and notes when it tried', async () => {
       getS3Object.mockRejectedValue(new Error('storage down'))
       getWorkspaceSettingsRow.mockResolvedValue(custom())
+      const before = Date.now()
       expect((await resolveWorkspaceEmailBranding()).paleLogoUrls).toEqual([])
-      expect(writeMetadataKey).not.toHaveBeenCalled()
       expect(warn).toHaveBeenCalled()
+      const saved = (await savedFrom(null)) as Record<string, { failedAt: string }>
+      expect(Object.keys(saved).sort()).toEqual([WORDMARK, SQUARE].sort())
+      for (const entry of Object.values(saved))
+        expect(Date.parse(entry.failedAt)).toBeGreaterThanOrEqual(before - 1000)
+    })
+
+    it('does not read an image again soon after a failed read, but does hours later', async () => {
+      const failedAt = (msAgo: number) => ({ failedAt: new Date(Date.now() - msAgo).toISOString() })
+      const HOUR = 60 * 60 * 1000
+      getWorkspaceSettingsRow.mockResolvedValue(
+        custom({
+          metadata: JSON.stringify({
+            emailLogoTones: { [WORDMARK]: failedAt(HOUR), [SQUARE]: failedAt(7 * HOUR) },
+          }),
+        })
+      )
+      expect((await resolveWorkspaceEmailBranding()).paleLogoUrls).toEqual([])
+      expect(getS3Object.mock.calls.map((c) => c[0])).toEqual([SQUARE])
     })
 
     it('stores an image it cannot judge as unknown, so it is not read on every send', async () => {

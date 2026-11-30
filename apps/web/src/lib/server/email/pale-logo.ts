@@ -25,8 +25,16 @@ const log = logger.child({ component: 'email-pale-logo' })
 
 export type EmailLogoTone = 'pale' | 'shows' | 'unknown'
 
-/** Key inside the `settings.metadata` bag: storage key to verdict. */
+/**
+ * Key inside the `settings.metadata` bag: storage key to verdict, or to the
+ * time a read of the image last failed.
+ */
 export const EMAIL_LOGO_TONES_KEY = 'emailLogoTones'
+
+type StoredTone = EmailLogoTone | { failedAt: string }
+
+/** After a failed read, sends wait this long before reading the image again. */
+const RETRY_AFTER_MS = 6 * 60 * 60 * 1000
 
 /** The email card's colour. */
 const EMAIL_CARD = '#ffffff'
@@ -35,8 +43,11 @@ const COUNT_SIDE = 160
 const MAX_INKS = 8
 /** Uploads are capped at 5 MB; anything larger is not read. */
 const MAX_BYTES = 6 * 1024 * 1024
-/** Images claiming more pixels than this are not decoded. */
-const MAX_PIXELS = 25_000_000
+/**
+ * Images claiming more pixels than this are not decoded: decoding runs in the
+ * sending process, and a logo is rarely past 3000 by 2000.
+ */
+const MAX_PIXELS = 6_000_000
 /** How long the first send waits for the image before sending without a verdict. */
 const READ_TIMEOUT_MS = 3000
 
@@ -166,7 +177,7 @@ export async function measureEmailLogoTone(bytes: Uint8Array): Promise<EmailLogo
 const isSvgKey = (key: string) => /\.svgz?$/i.test(key)
 
 /** The verdicts stored in the metadata bag, read leniently: a bad bag holds none. */
-function storedTones(metadata: string | null): Record<string, EmailLogoTone> {
+function storedTones(metadata: string | null): Record<string, StoredTone> {
   if (!metadata) return {}
   try {
     const bag = JSON.parse(metadata) as Record<string, unknown> | null
@@ -174,13 +185,26 @@ function storedTones(metadata: string | null): Record<string, EmailLogoTone> {
     if (!tones || typeof tones !== 'object' || Array.isArray(tones)) return {}
     return Object.fromEntries(
       Object.entries(tones).filter(
-        (e): e is [string, EmailLogoTone] =>
-          e[1] === 'pale' || e[1] === 'shows' || e[1] === 'unknown'
+        (e): e is [string, StoredTone] =>
+          e[1] === 'pale' ||
+          e[1] === 'shows' ||
+          e[1] === 'unknown' ||
+          (typeof e[1] === 'object' &&
+            e[1] !== null &&
+            typeof (e[1] as { failedAt?: unknown }).failedAt === 'string')
       )
     )
   } catch {
     return {}
   }
+}
+
+/** Whether a key needs reading now: no verdict, or a failed read long enough ago. */
+function due(stored: StoredTone | undefined, now: number): boolean {
+  if (stored === undefined) return true
+  if (typeof stored === 'string') return false
+  const failedAt = Date.parse(stored.failedAt)
+  return !(now - failedAt < RETRY_AFTER_MS)
 }
 
 async function readLogo(key: string): Promise<Uint8Array | null> {
@@ -223,32 +247,43 @@ async function readLogo(key: string): Promise<Uint8Array | null> {
  * card. A key with no verdict yet is judged now, once: the verdict is written
  * to the metadata bag in the background (the send never waits on a settings
  * write, so a send inside an open transaction cannot block on it), keeping
- * only the verdicts of the logos in use. A logo that cannot be fetched this
- * time gets no verdict and shows; the next send tries again.
+ * only the verdicts of the logos in use. A logo that cannot be fetched gets
+ * no verdict and shows; the failed read is noted, and sends try again only
+ * once RETRY_AFTER_MS has passed, so a missing image is not read on every send.
  */
 export async function paleEmailLogoKeys(
   row: Pick<SettingsRecord, 'metadata'>,
-  keys: ReadonlyArray<string | null | undefined>
+  keys: ReadonlyArray<string | null | undefined>,
+  now = Date.now()
 ): Promise<string[]> {
   const inUse = [...new Set(keys.filter((k): k is string => !!k && !isSvgKey(k)))]
   if (inUse.length === 0) return []
   const tones = storedTones(row.metadata)
-  const judged: Record<string, EmailLogoTone> = {}
-  for (const key of inUse.filter((k) => !(k in tones))) {
-    try {
-      const bytes = await readLogo(key)
-      if (bytes) judged[key] = await measureEmailLogoTone(bytes)
-      else log.warn({ logo_key: key }, 'logo image read timed out; judged on a later send')
-    } catch (err) {
-      log.warn({ err, logo_key: key }, 'logo image read failed; judged on a later send')
-    }
-  }
+  const judged: Record<string, StoredTone> = {}
+  const failed = { failedAt: new Date(now).toISOString() }
+  await Promise.all(
+    inUse
+      .filter((key) => due(tones[key], now))
+      .map(async (key) => {
+        try {
+          const bytes = await readLogo(key)
+          if (bytes) judged[key] = await measureEmailLogoTone(bytes)
+          else {
+            judged[key] = failed
+            log.warn({ logo_key: key }, 'logo image read timed out; judged on a later send')
+          }
+        } catch (err) {
+          judged[key] = failed
+          log.warn({ err, logo_key: key }, 'logo image read failed; judged on a later send')
+        }
+      })
+  )
   if (Object.keys(judged).length > 0) void saveTones(judged, inUse)
   const all = { ...tones, ...judged }
   return inUse.filter((key) => all[key] === 'pale')
 }
 
-async function saveTones(judged: Record<string, EmailLogoTone>, inUse: string[]): Promise<void> {
+async function saveTones(judged: Record<string, StoredTone>, inUse: string[]): Promise<void> {
   try {
     const { writeMetadataKey } = await import('@/lib/server/domains/settings/settings.helpers')
     await writeMetadataKey(EMAIL_LOGO_TONES_KEY, (stored: string | null) => {
