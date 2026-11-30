@@ -1,6 +1,10 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
 const mockGenerateKbQueryEmbedding = vi.fn()
+vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
+  getHelpCenterConfig: async () => ({ locales: { default: 'en', additional: [], chrome: {} } }),
+}))
 vi.mock('../help-center-embedding.service', () => ({
   generateKbQueryEmbedding: (...args: unknown[]) => mockGenerateKbQueryEmbedding(...args),
 }))
@@ -18,8 +22,15 @@ function makeChain() {
 }
 
 vi.mock('@/lib/server/db', () => ({
+  localeRegconfigCaseSql: () => "'english'::regconfig",
   db: { select: vi.fn(() => makeChain()) },
-  helpCenterCategories: { id: 'id', slug: 'slug', name: 'name', isPublic: 'is_public', deletedAt: 'cat_deleted' },
+  helpCenterCategories: {
+    id: 'id',
+    slug: 'slug',
+    name: 'name',
+    isPublic: 'is_public',
+    deletedAt: 'cat_deleted',
+  },
   helpCenterArticles: {
     id: 'id',
     slug: 'slug',
@@ -29,6 +40,8 @@ vi.mock('@/lib/server/db', () => ({
     categoryId: 'category_id',
     deletedAt: 'deleted_at',
     publishedAt: 'published_at',
+    locale: 'article_locale',
+    searchVector: 'article_search_vector',
   },
   helpCenterArticleTranslations: {
     articleId: 'article_id',
@@ -45,6 +58,7 @@ vi.mock('@/lib/server/db', () => ({
   isNull: vi.fn((...args: unknown[]) => ({ op: 'isNull', args })),
   isNotNull: vi.fn((...args: unknown[]) => ({ op: 'isNotNull', args })),
   lte: vi.fn((...args: unknown[]) => ({ op: 'lte', args })),
+  ne: vi.fn((...args: unknown[]) => ({ op: 'ne', args })),
   regconfigForLocale: (locale: string) =>
     ({ de: 'german', fr: 'french', 'zh-cn': 'simple' })[locale] ?? 'english',
   sql: Object.assign(
@@ -56,9 +70,8 @@ vi.mock('@/lib/server/db', () => ({
   ),
 }))
 
-const { orTermsTsQueryForLocale, hybridSearchForLocale } = await import(
-  '../help-center-search.service'
-)
+const { orTermsTsQueryForLocale, hybridSearchForLocale } =
+  await import('../help-center-search.service')
 
 beforeEach(() => {
   mockGenerateKbQueryEmbedding.mockReset()

@@ -8,7 +8,13 @@ import {
   type Theme,
 } from '@/lib/shared/theme'
 import { getUpdateBannerDismissedVersionCookie } from '@/lib/shared/update-banner-cookie'
-import { resolveLocale, type SupportedLocale } from '@/lib/shared/i18n'
+import {
+  everyoneLocale,
+  normalizeLocale,
+  resolvePersonLocale,
+  type SupportedLocale,
+} from '@/lib/shared/i18n'
+import { DEFAULT_LANGUAGE_CONFIG } from '@/lib/server/domains/settings/settings.types'
 import { starPromptAllowedHere } from '@/lib/server/github-star-prompt'
 import { redactSettingsForClient } from '@/lib/shared/redact-portal-config'
 import {
@@ -82,10 +88,19 @@ export interface BootstrapData {
    *  `auth_sso` row in `platform_credentials` will NOT include 'sso'
    *  here, so the UI never renders an SSO button that would 404. */
   registeredAuthProviders: string[]
-  /** Locale resolved from the request's Accept-Language header, used by the
-   *  root document to set `<html lang>`/`dir` during SSR. Resolved here so it
-   *  rides the bootstrap request without a separate round-trip. */
-  acceptLanguageLocale: SupportedLocale
+  /** The language for a teammate's page (admin, onboarding): the language
+   *  the signed-in person chose, then the browser language, then the main
+   *  language. Resolved here so it rides the bootstrap request without a
+   *  separate round-trip, and used by the root document for `<html lang>`. */
+  personLocale: SupportedLocale
+  /** The language for a visitor's page (portal, help center, status page):
+   *  as `personLocale`, except that a workspace showing its main language to
+   *  every visitor gives that before the browser language. */
+  visitorLocale: SupportedLocale
+  /** The language the signed-in person chose in Preferences, absent for
+   *  "Automatic" and for visitors. The help center landing reads it, since
+   *  `visitorLocale` cannot tell a chosen language from a browser one. */
+  chosenLocale?: SupportedLocale
   /** Version string the admin update banner was dismissed for, read from the
    *  `update_banner_dismissed_version` cookie, or null if never dismissed.
    *  Threaded into the admin route the same way `themeCookie` is, so the
@@ -173,6 +188,8 @@ async function getSessionAndRole(): Promise<{
   session: Session | null
   role: Role | null
   teammate?: boolean
+  /** The language the person chose in Preferences, read with the session. */
+  chosenLocale?: string | null
 }> {
   // Fast-path for unauthenticated requests: if there's no Cookie header at
   // all the request can't possibly carry a session token, so we can skip
@@ -230,6 +247,7 @@ async function getSessionAndRole(): Promise<{
         isTeamMember(principalRecord.role) &&
         principalRecord.blockedAt == null &&
         !(await isPausedSeat(principalRecord)),
+      chosenLocale: (session.user as { preferredLanguage?: string | null }).preferredLanguage,
     }
   } catch (error) {
     // During SSR, auth might fail due to env var issues
@@ -316,8 +334,11 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
 
   // Single principal read returns both session.principalType + userRole;
   // run in parallel with the settings fetch.
-  const [{ session, role: userRole, teammate }, storedSettings, registeredAuthProviders] =
-    await Promise.all([getSessionAndRole(), getWorkspaceSettings(), getRegisteredAuthProviders()])
+  const [
+    { session, role: userRole, teammate, chosenLocale },
+    storedSettings,
+    registeredAuthProviders,
+  ] = await Promise.all([getSessionAndRole(), getWorkspaceSettings(), getRegisteredAuthProviders()])
   const settings = storedSettings ? await withPausedPresentationHidden(storedSettings) : null
 
   // One-time initialization on first request.
@@ -371,7 +392,22 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
   const updateBannerDismissedVersion = getUpdateBannerDismissedVersionCookie(
     headers.get('cookie') ?? null
   )
-  const acceptLanguageLocale = resolveLocale(headers.get('accept-language'))
+  // The person's chosen language, then (visitors only) the main language for
+  // everyone, then the browser language, then the main language.
+  const languageConfig = settings?.languageConfig ?? DEFAULT_LANGUAGE_CONFIG
+  const acceptLanguage = headers.get('accept-language')
+  const personLocale = resolvePersonLocale({
+    chosen: chosenLocale,
+    acceptLanguage,
+    mainLanguage: languageConfig.mainLanguage,
+  })
+  const visitorLocale = resolvePersonLocale({
+    chosen: chosenLocale,
+    everyone: everyoneLocale(languageConfig),
+    acceptLanguage,
+    mainLanguage: languageConfig.mainLanguage,
+  })
+  const chosen = chosenLocale ? normalizeLocale(chosenLocale) : null
 
   // Ask for the prefers-color-scheme client hint, so Chromium sends the OS
   // preference with later requests and a `system` theme is rendered here. A
@@ -447,7 +483,9 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
     prefersColorScheme,
     managedFieldPaths: settings?.managedFieldPaths ?? [],
     registeredAuthProviders,
-    acceptLanguageLocale,
+    personLocale,
+    visitorLocale,
+    ...(chosen ? { chosenLocale: chosen } : {}),
     updateBannerDismissedVersion,
     billingEnabled: cloud.enabled && (cloud.canUpgrade || cloud.canManageBilling),
     cloudEnabled: cloud.enabled,
