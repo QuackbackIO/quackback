@@ -18,10 +18,16 @@ const messages = {
 export function EmailRowControl({
   row,
   onToggle,
+  pending = false,
+  describedBy,
   canOpenWorkflows,
 }: {
   row: EmailRowView
   onToggle: (on: boolean) => void
+  /** The row is saving: the switch is locked until it lands. */
+  pending?: boolean
+  /** The element saying who a half-off row still reaches. */
+  describedBy?: string
   canOpenWorkflows: boolean
 }) {
   const reasonId = useId()
@@ -49,10 +55,12 @@ export function EmailRowControl({
       )}
       <Switch
         checked={row.on}
-        disabled={!row.canChange}
+        disabled={!row.canChange || pending}
         onCheckedChange={(checked) => onToggle(checked)}
         aria-label={row.name}
-        aria-describedby={row.lockedReason ? reasonId : undefined}
+        aria-describedby={
+          [row.lockedReason ? reasonId : null, describedBy].filter(Boolean).join(' ') || undefined
+        }
       />
     </span>
   )

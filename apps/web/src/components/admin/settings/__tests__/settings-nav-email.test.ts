@@ -45,8 +45,21 @@ describe('settings nav Email row', () => {
     const email = buildAskDestinations({
       permissions: new Set([PERMISSIONS.SETTINGS_MANAGE]),
       featureFlags: FEEDBACK_ONLY,
-    }).find((d) => d.href === '/admin/settings/email')
-    expect(email?.keywords).toEqual(expect.arrayContaining(['sender', 'from address']))
+    })
+    const emails = email.find((d) => d.href === '/admin/settings/email')
+    expect(emails?.keywords).toEqual(expect.arrayContaining(['turn off email']))
+    const sender = email.find((d) => d.href === '/admin/settings/email?tab=sender')
+    expect(sender).toMatchObject({ id: 'settings_email_sender', defaultMessage: 'Email sender' })
+    expect(sender?.keywords).toEqual(expect.arrayContaining(['sender', 'from address', 'dkim']))
+  })
+
+  it('offers the Sender tab only to whoever may change how the workspace sends', () => {
+    const hrefs = buildAskDestinations({
+      permissions: new Set([PERMISSIONS.CHANGELOG_MANAGE]),
+      featureFlags: FEEDBACK_ONLY,
+    }).map((d) => d.href)
+    expect(hrefs).toContain('/admin/settings/email')
+    expect(hrefs).not.toContain('/admin/settings/email?tab=sender')
   })
 
   it('never offers two palette destinations under the same name', () => {

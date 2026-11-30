@@ -62,6 +62,7 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 const { EmailsTab } = await import('../emails-tab')
+const switchFns = await import('@/lib/server/functions/email-switches')
 const { emailSwitchQueries } = await import('@/lib/client/queries/email-switches')
 
 const ALL_ON = {
@@ -74,8 +75,8 @@ const ALL_ON = {
 
 let client: QueryClient
 
-function renderTab() {
-  client.setQueryData(emailSwitchQueries.list().queryKey, server.map((s) => ({ ...s })) as never)
+async function renderTab() {
+  await client.fetchQuery(emailSwitchQueries.list())
   return render(
     <IntlProvider locale="en" defaultLocale="en">
       <QueryClientProvider client={client}>
@@ -95,6 +96,9 @@ beforeEach(() => {
     on: true,
     canChange: p.mode === 'switch',
   }))
+  vi.mocked(switchFns.getEmailSwitchesFn).mockImplementation(
+    async () => server.map((s) => ({ ...s })) as never
+  )
   setCalls.length = 0
   failOn = null
   toastError.mockReset()
@@ -115,8 +119,8 @@ beforeEach(() => {
 afterEach(cleanup)
 
 describe('Emails tab', () => {
-  it('groups emails in settings-menu order with a Tickets sub-group and the security row', () => {
-    renderTab()
+  it('groups emails in settings-menu order with a Tickets sub-group and the security row', async () => {
+    await renderTab()
     expect(listed()).toEqual(['Feedback & Roadmaps', 'Support', 'Changelog', 'Status'])
     const support = screen.getByRole('region', { name: 'Support' })
     expect(within(support).getByRole('heading', { level: 3, name: 'Tickets' })).toBeTruthy()
@@ -131,15 +135,15 @@ describe('Emails tab', () => {
     expect(screen.getByText('Password reset')).toBeTruthy()
   })
 
-  it('names Workflows without a link for a viewer who cannot open it', () => {
+  it('names Workflows without a link for a viewer who cannot open it', async () => {
     permissions = new Set(['settings.manage'])
-    renderTab()
+    await renderTab()
     expect(screen.queryByRole('link', { name: /Set in Workflows/ })).toBeNull()
     expect(screen.getByText('Set in Workflows')).toBeTruthy()
     expect(screen.queryByRole('link', { name: /Edit in Portal/ })).toBeNull()
   })
 
-  it('hides the groups of modules that are off', () => {
+  it('hides the groups of modules that are off', async () => {
     flags = {
       feedback: true,
       supportInbox: false,
@@ -147,13 +151,19 @@ describe('Emails tab', () => {
       changelog: false,
       statusPage: false,
     }
-    renderTab()
+    await renderTab()
     expect(listed()).toEqual(['Feedback & Roadmaps'])
     expect(screen.queryByRole('switch', { name: 'Closing message' })).toBeNull()
   })
 
-  it('filters rows by name as the viewer types', () => {
-    renderTab()
+  it('hides Feedback & Roadmaps when feedback is off, as the Sender tab does', async () => {
+    flags = { ...ALL_ON, feedback: false }
+    await renderTab()
+    expect(listed()).toEqual(['Support', 'Changelog', 'Status'])
+  })
+
+  it('filters rows by name as the viewer types', async () => {
+    await renderTab()
     fireEvent.change(screen.getByRole('searchbox', { name: 'Search emails' }), {
       target: { value: 'ticket re' },
     })
@@ -164,13 +174,29 @@ describe('Emails tab', () => {
       target: { value: 'zzz' },
     })
     expect(screen.getByText('No emails match "zzz"')).toBeTruthy()
+    expect(screen.getByRole('status').textContent).toBe('No emails match')
   })
 
-  it('disables a switch the viewer cannot change, and says why', () => {
+  it('announces how many emails a search finds', async () => {
+    await renderTab()
+    const status = screen.getByRole('status')
+    expect(status.getAttribute('aria-live')).toBe('polite')
+    expect(status.textContent).toBe('')
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search emails' }), {
+      target: { value: 'ticket re' },
+    })
+    expect(status.textContent).toBe('3 emails')
+    fireEvent.change(screen.getByRole('searchbox', { name: 'Search emails' }), {
+      target: { value: 'password' },
+    })
+    expect(status.textContent).toBe('1 email')
+  })
+
+  it('disables a switch the viewer cannot change, and says why', async () => {
     server = server.map((s) =>
       s.id === 'feedback.moderation_decision' ? { ...s, canChange: false } : s
     )
-    renderTab()
+    await renderTab()
     const moderation = switchOf('Moderation decision')
     expect(moderation.hasAttribute('disabled')).toBe(true)
     const reason = document.getElementById(moderation.getAttribute('aria-describedby')!)
@@ -179,7 +205,7 @@ describe('Emails tab', () => {
   })
 
   it('turns a team-only email off at once, with no dialog', async () => {
-    renderTab()
+    await renderTab()
     fireEvent.click(switchOf('New message'))
     await waitFor(() => expect(setCalls).toEqual([{ purposeId: 'support.new_message', on: false }]))
     expect(screen.queryByRole('alertdialog')).toBeNull()
@@ -187,7 +213,7 @@ describe('Emails tab', () => {
   })
 
   it('asks before turning off a customer email, and changes nothing on Cancel', async () => {
-    renderTab()
+    await renderTab()
     fireEvent.click(switchOf('Closing message'))
     const dialog = await screen.findByRole('alertdialog')
     expect(within(dialog).getByText('Turn off Closing message?')).toBeTruthy()
@@ -200,7 +226,7 @@ describe('Emails tab', () => {
   })
 
   it('turns a customer email off once confirmed, and back on with no dialog', async () => {
-    renderTab()
+    await renderTab()
     fireEvent.click(switchOf('New comment'))
     fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
     await waitFor(() =>
@@ -214,7 +240,7 @@ describe('Emails tab', () => {
   })
 
   it('switches both Ticket resolved copies together', async () => {
-    renderTab()
+    await renderTab()
     fireEvent.click(switchOf('Ticket resolved'))
     const dialog = await screen.findByRole('alertdialog')
     expect(dialog.textContent).toContain('Customers and your team both stop getting this email')
@@ -233,16 +259,74 @@ describe('Emails tab', () => {
     ])
   })
 
-  it('turns on only the copy that is off when Ticket resolved is half off', async () => {
+  it('shows a half-off Ticket resolved as off, saying who still gets it', async () => {
     server = server.map((s) => (s.id === 'tickets.resolved' ? { ...s, on: false } : s))
-    renderTab()
-    expect(screen.getByText('Now only to your team')).toBeTruthy()
-    // Half off reads as on: turning it off asks, then stops the copy still going.
+    await renderTab()
+    const resolved = switchOf('Ticket resolved')
+    expect(resolved.getAttribute('aria-checked')).toBe('false')
+    const described = (resolved.getAttribute('aria-describedby') ?? '')
+      .split(' ')
+      .map((id) => document.getElementById(id)?.textContent)
+    expect(described).toContain('Now only to your team')
+  })
+
+  it('turns the missing copy of a half-off Ticket resolved back on in one click, with no confirm', async () => {
+    server = server.map((s) => (s.id === 'tickets.resolved' ? { ...s, on: false } : s))
+    await renderTab()
     fireEvent.click(switchOf('Ticket resolved'))
-    fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
+    await waitFor(() => expect(setCalls).toEqual([{ purposeId: 'tickets.resolved', on: true }]))
+    expect(screen.queryByRole('alertdialog')).toBeNull()
     await waitFor(() =>
-      expect(setCalls).toEqual([{ purposeId: 'tickets.resolved_watching', on: false }])
+      expect(switchOf('Ticket resolved').getAttribute('aria-checked')).toBe('true')
     )
+    expect(screen.queryByText('Now only to your team')).toBeNull()
+  })
+
+  it('ignores a second click while the first change is on its way', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const { setEmailPurposeOnFn } = await import('@/lib/server/functions/email-switches')
+    const real = vi.mocked(setEmailPurposeOnFn).getMockImplementation()!
+    vi.mocked(setEmailPurposeOnFn).mockImplementationOnce(async (arg) => {
+      await gate
+      return real(arg as never)
+    })
+    await renderTab()
+    fireEvent.click(switchOf('New message'))
+    await waitFor(() => expect(switchOf('New message').hasAttribute('disabled')).toBe(true))
+    fireEvent.click(switchOf('New message'))
+    release()
+    await waitFor(() => expect(switchOf('New message').hasAttribute('disabled')).toBe(false))
+    expect(setCalls).toEqual([{ purposeId: 'support.new_message', on: false }])
+    expect(switchOf('New message').getAttribute('aria-checked')).toBe('false')
+  })
+
+  it('keeps a row that is still saving when another row finishes first', async () => {
+    let release!: () => void
+    const gate = new Promise<void>((r) => (release = r))
+    const { getEmailSwitchesFn, setEmailPurposeOnFn } =
+      await import('@/lib/server/functions/email-switches')
+    const real = vi.mocked(setEmailPurposeOnFn).getMockImplementation()!
+    vi.mocked(setEmailPurposeOnFn).mockImplementationOnce(async (arg) => {
+      await gate
+      return real(arg as never)
+    })
+    await renderTab()
+    const reads = vi.mocked(getEmailSwitchesFn).mock.calls.length
+    fireEvent.click(switchOf('New message'))
+    fireEvent.click(switchOf('Note mention'))
+    await waitFor(() =>
+      expect(setCalls).toEqual([{ purposeId: 'support.note_mention', on: false }])
+    )
+    // No read while New message is still saving: it would put the old state back.
+    expect(vi.mocked(getEmailSwitchesFn).mock.calls.length).toBe(reads)
+    expect(switchOf('New message').getAttribute('aria-checked')).toBe('false')
+    expect(switchOf('Note mention').getAttribute('aria-checked')).toBe('false')
+    release()
+    await waitFor(() => expect(setCalls).toHaveLength(2))
+    await waitFor(() => expect(switchOf('New message').hasAttribute('disabled')).toBe(false))
+    expect(switchOf('New message').getAttribute('aria-checked')).toBe('false')
+    expect(switchOf('Note mention').getAttribute('aria-checked')).toBe('false')
   })
 
   it('moves the switch at once, and puts it back with a toast when the change fails', async () => {
@@ -256,9 +340,9 @@ describe('Emails tab', () => {
       await gate
       return real(arg as never)
     })
+    await renderTab()
     // The read after the failure never answers: the switch goes back on its own.
     vi.mocked(getEmailSwitchesFn).mockImplementationOnce(() => new Promise(() => {}))
-    renderTab()
     fireEvent.click(switchOf('Note mention'))
     await waitFor(() => expect(switchOf('Note mention').getAttribute('aria-checked')).toBe('false'))
     release()
@@ -267,19 +351,22 @@ describe('Emails tab', () => {
     await waitFor(() => expect(switchOf('Note mention').getAttribute('aria-checked')).toBe('true'))
   })
 
-  it('puts a combined row back when its second change fails after the first landed', async () => {
+  it('puts back only the copy that failed when a combined row half lands', async () => {
     failOn = 'tickets.resolved_watching'
-    renderTab()
+    const { getEmailSwitchesFn } = await import('@/lib/server/functions/email-switches')
+    await renderTab()
+    // Reads after the change never answer: what shows is the change's own result.
+    vi.mocked(getEmailSwitchesFn).mockImplementation(() => new Promise(() => {}))
     fireEvent.click(switchOf('Ticket resolved'))
     fireEvent.click(await screen.findByRole('button', { name: 'Turn off' }))
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
-    // The list is read again, so it shows what the server now holds: half off.
+    // The customer copy is off, the watching team's copy is back on: half off.
     await waitFor(() => expect(screen.getByText('Now only to your team')).toBeTruthy())
-    expect(switchOf('Ticket resolved').getAttribute('aria-checked')).toBe('true')
+    expect(switchOf('Ticket resolved').getAttribute('aria-checked')).toBe('false')
   })
 
   it('opens a row in a sheet whose switch stays in step with the row', async () => {
-    renderTab()
+    await renderTab()
     fireEvent.click(screen.getByRole('button', { name: 'Note mention' }))
     const sheet = await screen.findByRole('dialog')
     expect(within(sheet).getByText('Only this email')).toBeTruthy()
@@ -300,7 +387,7 @@ describe('Emails tab', () => {
   })
 
   it('shows the sender in the sheet with a way to the Sender tab', async () => {
-    renderTab()
+    await renderTab()
     fireEvent.click(screen.getByRole('button', { name: 'New changelog entry' }))
     const sheet = await screen.findByRole('dialog')
     await waitFor(() => expect(sheet.textContent).toContain('Acme <hello@acme.io>'))
@@ -309,8 +396,8 @@ describe('Emails tab', () => {
     )
   })
 
-  it('shows the brand, or asks for one when none is set', () => {
-    const { unmount } = renderTab()
+  it('shows the brand, or asks for one when none is set', async () => {
+    const { unmount } = await renderTab()
     expect(screen.getByText('Every email uses your workspace brand')).toBeTruthy()
     expect(screen.getByRole('img', { name: 'Main colour #4f46e5' })).toBeTruthy()
     expect(screen.getByRole('link', { name: /Edit in Portal/ }).getAttribute('href')).toBe(
@@ -318,7 +405,7 @@ describe('Emails tab', () => {
     )
     unmount()
     branding = { name: 'Acme', brandingConfig: {}, brandingData: { name: 'Acme', logoUrl: null } }
-    renderTab()
+    await renderTab()
     expect(screen.getByText('Emails use the standard look until you set your brand.')).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Set your brand' })).toBeTruthy()
   })

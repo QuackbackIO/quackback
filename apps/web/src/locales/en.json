@@ -1456,6 +1456,7 @@
   "ask.destination.settings_domains": "Domains",
   "ask.destination.settings_portal_custom-domains": "Custom domains",
   "ask.destination.settings_email": "Email",
+  "ask.destination.settings_email_sender": "Email sender",
   "ask.destination.settings_notifications": "Notifications",
   "ask.destination.settings_portal": "Portal",
   "ask.destination.settings_widget": "Widget",

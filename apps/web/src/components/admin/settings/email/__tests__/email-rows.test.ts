@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { EMAIL_PURPOSES, type EmailPurposeId } from '@quackback/email/purposes'
+import { DEFAULT_FEATURE_FLAGS } from '@/lib/shared/types/settings'
+import { senderSurfacesFor } from '../sender-tab'
 import {
   EMAIL_ROWS,
   SECURITY_EMAILS,
@@ -91,11 +93,11 @@ describe('Emails tab rows', () => {
     expect(support.rows.map((r) => r.name)).toContain('Reply while offline')
   })
 
-  it('hides the groups of modules that are off; Feedback always shows', () => {
+  it('hides the groups of modules that are off, Feedback included', () => {
     const groups = buildEmailGroups({
       switches: switches(),
       flags: {
-        feedback: false,
+        feedback: true,
         supportInbox: false,
         supportTickets: false,
         changelog: false,
@@ -103,6 +105,18 @@ describe('Emails tab rows', () => {
       },
     })
     expect(groups.map((g) => g.key)).toEqual(['feedback'])
+    const none = buildEmailGroups({
+      switches: switches(),
+      flags: {
+        ...ALL_ON,
+        feedback: false,
+        supportInbox: false,
+        supportTickets: false,
+        changelog: false,
+        statusPage: false,
+      },
+    })
+    expect(none).toEqual([])
   })
 
   it('shows the Tickets sub-group only with tickets on, and Support with tickets alone', () => {
@@ -145,14 +159,15 @@ describe('Emails tab rows', () => {
     })
   })
 
-  it('shows a combined row as on while either copy goes, saying who still gets it', () => {
+  it('shows a half-off combined row as off, saying who still gets it', () => {
     const support = buildEmailGroups({
       switches: switches({ 'tickets.resolved': { on: false } }),
       flags: ALL_ON,
     }).find((g) => g.key === 'support')!
     expect(support.ticketRows.find((r) => r.key === 'ticket-resolved')).toMatchObject({
-      on: true,
+      on: false,
       onlyTo: 'Your team',
+      onPurposes: ['tickets.resolved_watching'],
     })
     const bothOff = buildEmailGroups({
       switches: switches({
@@ -174,6 +189,32 @@ describe('Emails tab rows', () => {
     expect(rowNeedsConfirm(row('new-comment'))).toBe(true)
     expect(rowNeedsConfirm(row('ticket-resolved'))).toBe(true)
     expect(rowNeedsConfirm(row('changelog-entry'))).toBe(true)
+  })
+
+  it('asks and words the confirm from only the copies still going', () => {
+    const resolved = row('ticket-resolved')
+    expect(rowNeedsConfirm(resolved, ['tickets.resolved_watching'])).toBe(false)
+    expect(rowNeedsConfirm(resolved, ['tickets.resolved'])).toBe(true)
+    expect(turnOffCopy(resolved, ['tickets.resolved']).body).toMatch(
+      /^Customers stop getting this email\./
+    )
+  })
+
+  it('shows a module group exactly when the Sender tab gives it a row', () => {
+    const cases = [
+      ALL_ON,
+      { ...ALL_ON, feedback: false },
+      { ...ALL_ON, supportInbox: false },
+      { ...ALL_ON, supportTickets: false, supportInbox: false },
+      null,
+    ]
+    for (const flags of cases) {
+      const groups = buildEmailGroups({ switches: switches(), flags }).map((g) => g.key)
+      expect(groups.sort(), JSON.stringify(flags)).toEqual([...senderSurfacesFor(flags)].sort())
+    }
+    // With no stored flags, tickets follow the defaults like every other module.
+    const noFlags = buildEmailGroups({ switches: switches(), flags: null })
+    expect(noFlags.some((g) => g.ticketRows.length > 0)).toBe(DEFAULT_FEATURE_FLAGS.supportTickets)
   })
 
   it('words the confirm for who stops getting it', () => {

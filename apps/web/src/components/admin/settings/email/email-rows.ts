@@ -17,7 +17,8 @@ import {
 } from '@quackback/email/purposes'
 import { emailSwitchWritePermissions } from '@/lib/shared/email-switch-permissions'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
-import { isProductEnabled, type FeatureFlags } from '@/lib/shared/types/settings'
+import { emailModuleOn } from '@/lib/shared/email-settings-tabs'
+import type { FeatureFlags } from '@/lib/shared/types/settings'
 
 export type EmailGroupKey = 'feedback' | 'support' | 'changelog' | 'status'
 
@@ -206,9 +207,15 @@ export function rowSentTo(row: EmailRowDef): SentTo {
   return audiences.has('team') ? 'Your team' : 'Customers'
 }
 
-/** Whether turning a row off asks first: anything that reaches people outside the team. */
-export function rowNeedsConfirm(row: EmailRowDef): boolean {
-  return row.purposes.some((id) => getEmailPurpose(id).audience !== 'team')
+/**
+ * Whether turning a row off asks first: anything that reaches people outside
+ * the team. Judged on the purposes still on, the ones the change stops.
+ */
+export function rowNeedsConfirm(
+  row: EmailRowDef,
+  stopping: readonly EmailPurposeId[] = row.purposes
+): boolean {
+  return stopping.some((id) => getEmailPurpose(id).audience !== 'team')
 }
 
 /** One switch as the server lists it (getEmailSwitchesFn). */
@@ -221,10 +228,13 @@ export interface SwitchState {
 export interface EmailRowView extends EmailRowDef {
   mode: EmailPurposeMode
   sentTo: SentTo
-  /** Some purpose of the row is on (a combined row with one copy off is still on). */
+  /** Every purpose of the row is on. A combined row with one copy off reads
+   *  as off, so one click turns the missing copy back on. */
   on: boolean
   /** A combined row whose copies disagree: who still gets it. */
   onlyTo: SentTo | null
+  /** The purposes on now, the ones turning the row off would stop. */
+  onPurposes: EmailPurposeId[]
   canChange: boolean
   /** Why the viewer cannot change it, for a switch row they cannot change. */
   lockedReason: string | null
@@ -249,16 +259,16 @@ function rowView(row: EmailRowDef, switches: ReadonlyMap<string, SwitchState>): 
   const mode = rowMode(row)
   const states = row.purposes.map((id) => switches.get(id))
   const onStates = states.map((s) => s?.on ?? true)
-  const on = onStates.some(Boolean)
-  const mixed = mode === 'switch' && on && onStates.some((v) => !v)
-  const canChange = mode === 'switch' && states.every((s) => s?.canChange === true)
   const stillOn = row.purposes.filter((_, i) => onStates[i])
+  const mixed = mode === 'switch' && stillOn.length > 0 && stillOn.length < row.purposes.length
+  const canChange = mode === 'switch' && states.every((s) => s?.canChange === true)
   return {
     ...row,
     mode,
     sentTo: rowSentTo(row),
-    on: mode === 'switch' ? on : true,
+    on: mode === 'switch' ? stillOn.length === row.purposes.length : true,
     onlyTo: mixed ? rowSentTo({ ...row, purposes: stillOn }) : null,
+    onPurposes: stillOn,
     canChange,
     lockedReason:
       mode === 'switch' && !canChange
@@ -281,12 +291,9 @@ export interface EmailGroupView {
   ticketRows: EmailRowView[]
 }
 
-/** Whether a group's module is on. Feedback is always listed. */
+/** Whether a group's module is on, as the Sender tab reads it. */
 function groupShown(group: EmailGroupKey, flags: Partial<FeatureFlags> | null | undefined) {
-  if (group === 'feedback') return true
-  if (group === 'support') return isProductEnabled(flags, 'support')
-  if (group === 'changelog') return isProductEnabled(flags, 'changelog')
-  return isProductEnabled(flags, 'status')
+  return emailModuleOn(flags, group)
 }
 
 const matches = (name: string, query: string) =>
@@ -304,7 +311,7 @@ export function buildEmailGroups(input: {
 }): EmailGroupView[] {
   const switches = new Map(input.switches.map((s) => [s.id, s]))
   const query = input.query?.trim() ?? ''
-  const ticketsOn = input.flags?.supportTickets === true
+  const ticketsOn = emailModuleOn(input.flags, 'tickets')
   return GROUP_ORDER.filter((group) => groupShown(group, input.flags))
     .map((group) => {
       const rows = EMAIL_ROWS.filter(
@@ -339,14 +346,20 @@ export function rowSenderSurface(
   return row.group
 }
 
-/** The words of the dialog that asks before a row reaching customers is turned off. */
-export function turnOffCopy(row: EmailRowDef): { title: string; body: string; note: string } {
-  const sentTo = rowSentTo(row)
+/**
+ * The words of the dialog that asks before a row reaching customers is turned
+ * off, for the purposes the change stops (those still on).
+ */
+export function turnOffCopy(
+  row: EmailRowDef,
+  stopping: readonly EmailPurposeId[] = row.purposes
+): { title: string; body: string; note: string } {
+  const sentTo = rowSentTo({ ...row, purposes: stopping })
   const who =
     sentTo === 'Customers and team'
       ? 'Customers and your team both stop getting this email'
       : `${sentTo} stop getting this email`
-  const carries = row.purposes.includes('support.closing_message')
+  const carries = stopping.includes('support.closing_message')
     ? ', and the rating links it carries stop too'
     : ''
   return {

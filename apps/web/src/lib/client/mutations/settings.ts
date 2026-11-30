@@ -7,6 +7,7 @@
 
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { AUTOSAVE } from '@/lib/client/autosave'
+import { invalidateEmailSwitches } from '@/lib/shared/email-settings-tabs'
 import { isPlanRefusal } from '@/lib/shared/describe-upgrade'
 import {
   deleteLogoFn,
@@ -204,7 +205,10 @@ export function useUpdateModerationDefault() {
     mutationFn: (data: NonNullable<Parameters<typeof updateModerationDefaultFn>[0]>['data']) =>
       updateModerationDefaultFn({ data }),
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: settingsQueries.portalConfig().queryKey }),
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: settingsQueries.portalConfig().queryKey }),
+        invalidateEmailSwitches(queryClient),
+      ]),
   })
 }
 

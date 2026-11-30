@@ -1,11 +1,13 @@
 /**
- * Turning a row of the Emails tab on or off: the switch moves at once, each
- * of the row's purposes is changed in turn (Ticket resolved has two), and a
- * failure puts the list back and says so. After either, the list and the
- * module pages whose own switch the change wrote are read again, since one
- * call of a combined row may have landed before the other failed.
+ * Turning a row of the Emails tab on or off. The switch moves at once and
+ * stays locked while its row saves, so a second click cannot race the first.
+ * Each of the row's purposes is changed in turn (Ticket resolved has two):
+ * one that lands takes the server's answer, one that fails goes back alone,
+ * and a failure says so. The list is read again only once no row is saving,
+ * so a read cannot put an in-flight row back; the module pages that keep
+ * their own copy of a switch are read again after every change.
  */
-import { useCallback } from 'react'
+import { useCallback, useRef, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { emailSwitchQueries, setEmailPurposeOn } from '@/lib/client/queries/email-switches'
 import { toastError } from '@/lib/client/error-notice'
@@ -19,32 +21,57 @@ const MODULE_KEYS: readonly (readonly unknown[])[] = [
   ['email-auto-ack'],
 ]
 
-export function useEmailSwitch() {
+export interface EmailSwitchControl {
+  toggle: (row: EmailRowDef, on: boolean) => Promise<boolean>
+  /** The keys of the rows saving now; their switches are locked. */
+  pending: ReadonlySet<string>
+}
+
+export function useEmailSwitch(): EmailSwitchControl {
   const queryClient = useQueryClient()
-  return useCallback(
+  const [pending, setPending] = useState<ReadonlySet<string>>(new Set())
+  const saving = useRef(new Set<string>())
+
+  const toggle = useCallback(
     async (row: EmailRowDef, on: boolean): Promise<boolean> => {
+      if (saving.current.has(row.key)) return false
       const { queryKey } = emailSwitchQueries.list()
+      const setOne = (id: string, state: { on: boolean; canChange?: boolean }) =>
+        queryClient.setQueryData(queryKey, (list) =>
+          list?.map((s) => (s.id === id ? { ...s, ...state } : s))
+        )
       const before = queryClient.getQueryData(queryKey)
       const changing = row.purposes.filter(
         (id) => (before?.find((s) => s.id === id)?.on ?? true) !== on
       )
       if (changing.length === 0) return true
+
+      saving.current.add(row.key)
+      setPending(new Set(saving.current))
+      // A read already on its way would answer with the state before this change.
       await queryClient.cancelQueries({ queryKey })
-      queryClient.setQueryData(queryKey, (list) =>
-        list?.map((s) => (changing.includes(s.id) ? { ...s, on } : s))
-      )
-      let ok = true
-      try {
-        for (const id of changing) await setEmailPurposeOn(id, on)
-      } catch (error) {
-        ok = false
-        queryClient.setQueryData(queryKey, before)
-        toastError(error, `Could not turn ${on ? 'on' : 'off'} ${row.name}`)
+      for (const id of changing) setOne(id, { on })
+
+      let error: unknown = null
+      for (const id of changing) {
+        try {
+          const saved = await setEmailPurposeOn(id, on)
+          setOne(id, { on: saved.on, canChange: saved.canChange })
+        } catch (err) {
+          error ??= err
+          setOne(id, { on: !on })
+        }
       }
-      void queryClient.invalidateQueries({ queryKey })
+      if (error) toastError(error, `Could not turn ${on ? 'on' : 'off'} ${row.name}`)
+
+      saving.current.delete(row.key)
+      setPending(new Set(saving.current))
+      if (saving.current.size === 0) void queryClient.invalidateQueries({ queryKey })
       for (const key of MODULE_KEYS) void queryClient.invalidateQueries({ queryKey: key })
-      return ok
+      return error === null
     },
     [queryClient]
   )
+
+  return { toggle, pending }
 }

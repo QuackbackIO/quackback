@@ -12,6 +12,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import type { EmailPurposeId } from '@quackback/email/purposes'
 import { turnOffCopy, type EmailRowDef } from './email-rows'
 
 const messages = {
@@ -20,16 +21,17 @@ const messages = {
 }
 
 export function TurnOffDialog({
-  row,
+  confirming,
   onConfirm,
   onClose,
 }: {
-  /** The row being turned off; null when closed. */
-  row: EmailRowDef | null
+  /** The row being turned off and the copies that stops; null when closed. */
+  confirming: { row: EmailRowDef; stopping: readonly EmailPurposeId[] } | null
   onConfirm: (row: EmailRowDef) => void
   onClose: () => void
 }) {
-  const copy = row ? turnOffCopy(row) : null
+  const row = confirming?.row ?? null
+  const copy = confirming ? turnOffCopy(confirming.row, confirming.stopping) : null
   return (
     <AlertDialog open={row !== null} onOpenChange={(open) => !open && onClose()}>
       <AlertDialogContent>

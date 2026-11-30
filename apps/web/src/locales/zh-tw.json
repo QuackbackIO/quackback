@@ -1456,6 +1456,7 @@
   "ask.destination.settings_domains": "網域",
   "ask.destination.settings_portal_custom-domains": "自訂網域",
   "ask.destination.settings_email": "電子郵件",
+  "ask.destination.settings_email_sender": "郵件寄件者",
   "ask.destination.settings_notifications": "通知",
   "ask.destination.settings_portal": "入口網站",
   "ask.destination.settings_widget": "小工具",

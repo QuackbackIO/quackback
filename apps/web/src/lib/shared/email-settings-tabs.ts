@@ -4,8 +4,10 @@
  * addresses email comes from) keeps the workspace sending permission, so it
  * shows only to a viewer who holds that too.
  */
+import type { QueryClient } from '@tanstack/react-query'
 import { PERMISSIONS, type PermissionKey } from './permissions'
 import { EMAIL_PAGE_PERMISSIONS } from './email-sending-permissions'
+import { DEFAULT_FEATURE_FLAGS, isProductEnabled, type FeatureFlags } from './types/settings'
 
 export const EMAIL_SETTINGS_TABS = ['emails', 'sender'] as const
 export type EmailSettingsTab = (typeof EMAIL_SETTINGS_TABS)[number]
@@ -53,4 +55,45 @@ export function isOldSenderLink(tab: string | undefined, hash: string | undefine
   if (tab) return false
   const anchor = (hash ?? '').replace(/^#/, '')
   return anchor === SEND_FROM_HASH || anchor.startsWith(`${SEND_FROM_HASH}-`)
+}
+
+/**
+ * Where an old link to the Send from card lands: the anchor to open on the
+ * Sender tab, or null when the link names a tab (the viewer's own choice) or
+ * the viewer has no Sender tab.
+ */
+export function oldSenderLinkTarget(
+  requestedTab: string | undefined,
+  hash: string,
+  tabs: readonly EmailSettingsTab[]
+): string | null {
+  if (!tabs.includes('sender') || !isOldSenderLink(requestedTab, hash)) return null
+  return hash.replace(/^#/, '')
+}
+
+/** The Emails tab's list of switches, as the query cache keys it. */
+export const EMAIL_SWITCHES_QUERY_KEY = ['settings', 'email-switches'] as const
+
+/**
+ * Read the Emails tab's switches again. For a module page's own email switch
+ * (moderation decisions, changelog, status, automatic reply), which writes
+ * the same setting. Kept here, in a module every admin page already loads.
+ */
+export function invalidateEmailSwitches(queryClient: Pick<QueryClient, 'invalidateQueries'>) {
+  return queryClient.invalidateQueries({ queryKey: EMAIL_SWITCHES_QUERY_KEY })
+}
+
+/** A part of the product whose emails have a group (or a sub-group) of their own. */
+export type EmailModule = 'feedback' | 'support' | 'tickets' | 'changelog' | 'status'
+
+/**
+ * Whether a module's emails are listed: the same resolved flags on the Emails
+ * tab (its groups) and the Sender tab (its rows). Tickets follow their own flag.
+ */
+export function emailModuleOn(
+  flags: Partial<FeatureFlags> | null | undefined,
+  module: EmailModule
+): boolean {
+  if (module === 'tickets') return (flags ?? DEFAULT_FEATURE_FLAGS).supportTickets === true
+  return isProductEnabled(flags, module)
 }

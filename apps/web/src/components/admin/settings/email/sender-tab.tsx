@@ -9,13 +9,14 @@ import { WorkspaceEmailSettings } from '@/components/admin/channels/email-channe
 import { SENDER_SURFACES, type SenderSurfaceKey } from '@/components/admin/channels/send-from-card'
 import { EmailTransportCard } from '@/components/admin/channels/email-transport-card'
 import { useFeatureFlags } from '@/lib/client/hooks/use-root-context'
-import { isProductEnabled, type FeatureFlags } from '@/lib/shared/types/settings'
+import { emailModuleOn } from '@/lib/shared/email-settings-tabs'
+import type { FeatureFlags } from '@/lib/shared/types/settings'
 
 /** The kinds of email with a row of their own: one per product that is on. */
 export function senderSurfacesFor(
   flags: Partial<FeatureFlags> | null | undefined
 ): SenderSurfaceKey[] {
-  return SENDER_SURFACES.filter((surface) => isProductEnabled(flags, surface))
+  return SENDER_SURFACES.filter((surface) => emailModuleOn(flags, surface))
 }
 
 /** Scroll to the element the hash names once it is drawn (it may wait on a read). */

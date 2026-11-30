@@ -3,6 +3,7 @@
  * when, its switch, and the address it is sent from with a way to the Sender
  * tab. Loaded only when a row is first opened; the sender is read on open.
  */
+import { useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { namedAddress } from '@quackback/email/named-address'
@@ -30,6 +31,7 @@ import {
   findRow,
   rowSenderSurface,
   type EmailRowDef,
+  type EmailRowView,
 } from './email-rows'
 
 const messages = {
@@ -71,12 +73,15 @@ function useSentFrom(row: EmailRowDef): string | null {
 function SheetBody({
   row,
   onToggle,
+  pending,
   canOpenWorkflows,
 }: {
   row: EmailRowDef
-  onToggle: (row: EmailRowDef, on: boolean) => void
+  onToggle: (row: EmailRowView, on: boolean) => void
+  pending: ReadonlySet<string>
   canOpenWorkflows: boolean
 }) {
+  const sublineId = useId()
   const { data: switches = [] } = useQuery(emailSwitchQueries.list())
   const view = emailRowView(row, switches)
   const from = useSentFrom(row)
@@ -93,13 +98,18 @@ function SheetBody({
           <Badge variant="outline">{view.sentTo}</Badge>
           <Badge variant="secondary">{messages.onlyThis}</Badge>
         </div>
-        <SheetDescription>{subline ? `${subline}. ${where}` : where}</SheetDescription>
+        <SheetDescription>
+          {subline ? <span id={sublineId}>{subline}. </span> : null}
+          {where}
+        </SheetDescription>
       </SheetHeader>
       <div className="flex items-center justify-between gap-4 px-4">
         <span className="text-sm font-medium">{row.name}</span>
         <EmailRowControl
           row={view}
-          onToggle={(on) => onToggle(row, on)}
+          onToggle={(on) => onToggle(view, on)}
+          pending={pending.has(row.key)}
+          describedBy={view.onlyTo ? sublineId : undefined}
           canOpenWorkflows={canOpenWorkflows}
         />
       </div>
@@ -129,19 +139,28 @@ export function EmailSheet({
   rowKey,
   onClose,
   onToggle,
+  pending,
   canOpenWorkflows,
 }: {
   /** The open row's key; null when closed. */
   rowKey: string | null
   onClose: () => void
-  onToggle: (row: EmailRowDef, on: boolean) => void
+  onToggle: (row: EmailRowView, on: boolean) => void
+  pending: ReadonlySet<string>
   canOpenWorkflows: boolean
 }) {
   const row = rowKey ? findRow(rowKey) : undefined
   return (
     <Sheet open={!!row} onOpenChange={(open) => !open && onClose()}>
       <SheetContent side="right" className="w-full sm:max-w-md">
-        {row && <SheetBody row={row} onToggle={onToggle} canOpenWorkflows={canOpenWorkflows} />}
+        {row && (
+          <SheetBody
+            row={row}
+            onToggle={onToggle}
+            pending={pending}
+            canOpenWorkflows={canOpenWorkflows}
+          />
+        )}
       </SheetContent>
     </Sheet>
   )

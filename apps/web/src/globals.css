@@ -651,7 +651,25 @@ a svg,
 
 /* A row of the Emails tab (Settings > Email): its columns come from the list. */
 @utility email-row {
-  @apply relative grid grid-cols-(--email-cols) items-center gap-3 px-4 py-2.5 text-[13px];
+  @apply relative grid scroll-mt-12 grid-cols-(--email-cols) items-center gap-3 px-4 py-2.5 text-[13px];
+
+  &:not(:first-child) {
+    @apply border-t border-border/50;
+  }
+}
+
+/* A row that opens or expands on click. */
+@utility email-item {
+  @apply hover:bg-muted/40;
+}
+
+/* A row's grey line under its name, and its chevron. */
+@utility email-sub {
+  @apply text-muted-foreground;
+}
+
+@utility email-chevron {
+  @apply text-muted-foreground/60;
 }
 
 /* Its name, a button that covers the row and opens the email. */

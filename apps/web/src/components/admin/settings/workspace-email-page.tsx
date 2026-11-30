@@ -3,7 +3,7 @@ import { useNavigate } from '@tanstack/react-router'
 import { SettingsPage, FORM_WIDTH_CLASS } from '@/components/admin/settings/settings-page'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
 import { EmailsTab } from '@/components/admin/settings/email/emails-tab'
-import { isOldSenderLink, type EmailSettingsTab } from '@/lib/shared/email-settings-tabs'
+import { oldSenderLinkTarget, type EmailSettingsTab } from '@/lib/shared/email-settings-tabs'
 
 /** The Sender tab's cards load only when it is open. */
 const SenderTab = lazy(() =>
@@ -25,9 +25,12 @@ const messages = {
  */
 export function WorkspaceEmailPage({
   tab,
+  requestedTab,
   tabs,
 }: {
   tab: EmailSettingsTab
+  /** The tab the link named, if any (`?tab=`), before falling back to the first. */
+  requestedTab: string | undefined
   tabs: readonly EmailSettingsTab[]
 }) {
   const navigate = useNavigate()
@@ -35,12 +38,12 @@ export function WorkspaceEmailPage({
   // An old link to the Send from card (`#send-from`, no tab) opens the Sender
   // tab. The hash never reaches the server, so this waits for the browser.
   useEffect(() => {
-    const hash = window.location.hash
-    if (tabs.includes('sender') && isOldSenderLink(undefined, hash) && tab !== 'sender') {
+    const anchor = oldSenderLinkTarget(requestedTab, window.location.hash, tabs)
+    if (anchor) {
       void navigate({
         to: '/admin/settings/email',
         search: { tab: 'sender' },
-        hash: hash.replace(/^#/, ''),
+        hash: anchor,
         replace: true,
       })
     }

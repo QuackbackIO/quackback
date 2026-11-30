@@ -73,5 +73,11 @@ export const Route = createFileRoute('/admin/settings/email')({
 function EmailSettingsRoute() {
   const { tabs } = Route.useLoaderData()
   const search = Route.useSearch()
-  return <WorkspaceEmailPage tab={resolveEmailTab(search.tab, tabs)} tabs={tabs} />
+  return (
+    <WorkspaceEmailPage
+      tab={resolveEmailTab(search.tab, tabs)}
+      requestedTab={search.tab}
+      tabs={tabs}
+    />
+  )
 }

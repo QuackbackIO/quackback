@@ -6,7 +6,8 @@
  * Admin settings copy is English only: the words live in `messages` here and
  * in email-rows.ts, not in the locale catalogues.
  */
-import { Suspense, lazy, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useId, useState, type ReactNode } from 'react'
+import type { EmailPurposeId } from '@quackback/email/purposes'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { ChevronDownIcon, MagnifyingGlassIcon, SparklesIcon } from '@heroicons/react/24/solid'
@@ -56,6 +57,13 @@ const messages = {
   accountHolders: 'Account holders',
   always: 'Always sent',
   noMatch: (q: string) => `No emails match "${q}"`,
+  found: (n: number) => (n === 0 ? 'No emails match' : n === 1 ? '1 email' : `${n} emails`),
+}
+
+/** A row waiting on the confirm, with the copies turning it off would stop. */
+interface Confirming {
+  row: EmailRowDef
+  stopping: readonly EmailPurposeId[]
 }
 
 /**
@@ -138,23 +146,25 @@ function BrandStrip({ canEditBrand }: { canEditBrand: boolean }) {
   )
 }
 
-function EmailRow({
-  row,
-  first,
-  onOpen,
-  onToggle,
-  canOpenWorkflows,
-}: {
-  row: EmailRowView
-  first: boolean
+interface RowProps {
   onOpen: () => void
   onToggle: (on: boolean) => void
+  pending: boolean
   canOpenWorkflows: boolean
-}) {
+}
+
+function EmailRow({
+  row,
+  onOpen,
+  onToggle,
+  pending,
+  canOpenWorkflows,
+}: RowProps & { row: EmailRowView }) {
   const subline = rowSubline(row)
+  const sublineId = useId()
   const off = row.mode === 'switch' && !row.on
   return (
-    <div className={cn('email-row hover:bg-muted/40', !first && 'border-t border-border/50')}>
+    <div className="email-row email-item">
       <span className="flex min-w-0 flex-col">
         {/* The name opens the email's sheet; the button covers the row. */}
         <button
@@ -164,11 +174,21 @@ function EmailRow({
         >
           {row.name}
         </button>
-        {subline && <span className="text-muted-foreground">{subline}</span>}
+        {subline && (
+          <span id={sublineId} className="email-sub">
+            {subline}
+          </span>
+        )}
       </span>
       <span className="hidden sm:block">{row.sentTo}</span>
-      <EmailRowControl row={row} onToggle={onToggle} canOpenWorkflows={canOpenWorkflows} />
-      <span aria-hidden className="text-muted-foreground/60">
+      <EmailRowControl
+        row={row}
+        onToggle={onToggle}
+        pending={pending}
+        describedBy={row.onlyTo ? sublineId : undefined}
+        canOpenWorkflows={canOpenWorkflows}
+      />
+      <span aria-hidden className="email-chevron">
         ›
       </span>
     </div>
@@ -180,11 +200,7 @@ function GroupSection({
   rowProps,
 }: {
   group: EmailGroupView
-  rowProps: (row: EmailRowView) => {
-    onOpen: () => void
-    onToggle: (on: boolean) => void
-    canOpenWorkflows: boolean
-  }
+  rowProps: (row: EmailRowView) => RowProps
 }) {
   const headingId = `email-group-${group.key}`
   return (
@@ -196,8 +212,8 @@ function GroupSection({
         <span className="hidden text-xs text-muted-foreground sm:block">{messages.sentTo}</span>
       </div>
       <div className="overflow-hidden rounded-xl border border-border">
-        {group.rows.map((row, i) => (
-          <EmailRow key={row.key} row={row} first={i === 0} {...rowProps(row)} />
+        {group.rows.map((row) => (
+          <EmailRow key={row.key} row={row} {...rowProps(row)} />
         ))}
         {group.ticketRows.length > 0 && (
           <>
@@ -210,7 +226,7 @@ function GroupSection({
               {messages.tickets}
             </h3>
             {group.ticketRows.map((row) => (
-              <EmailRow key={row.key} row={row} first={false} {...rowProps(row)} />
+              <EmailRow key={row.key} row={row} {...rowProps(row)} />
             ))}
           </>
         )}
@@ -233,7 +249,7 @@ function SecuritySection({ query }: { query: string }) {
           aria-expanded={expanded}
           aria-controls="email-security-list"
           onClick={() => setOpen((v) => !v)}
-          className="email-row w-full py-3.5 text-left hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          className="email-row email-item w-full py-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
           <span className="flex min-w-0 flex-col gap-0.5">
             <span className="text-sm font-semibold">{SECURITY_TITLE}</span>
@@ -244,17 +260,14 @@ function SecuritySection({ query }: { query: string }) {
           <span className="hidden sm:block">{messages.accountHolders}</span>
           <span className="text-right text-muted-foreground">{messages.always}</span>
           <ChevronDownIcon
-            className={cn(
-              'size-4 text-muted-foreground transition-transform',
-              expanded && 'rotate-180'
-            )}
+            className={cn('size-4 text-muted-foreground', expanded && 'rotate-180')}
             aria-hidden
           />
         </button>
         {expanded && (
           <ul id="email-security-list" className="border-t border-border/50">
-            {shown.map((email, i) => (
-              <li key={email.id} className={cn('email-row', i > 0 && 'border-t border-border/50')}>
+            {shown.map((email) => (
+              <li key={email.id} className="email-row">
                 <span className="text-sm">{email.name}</span>
                 <span className="hidden sm:block">{messages.accountHolders}</span>
                 <span className="text-right text-muted-foreground">{messages.always}</span>
@@ -272,9 +285,9 @@ export function EmailsTab() {
   const { data: switches } = useSuspenseQuery(emailSwitchQueries.list())
   const flags = useFeatureFlags()
   const permissions = usePermissions()
-  const toggle = useEmailSwitch()
+  const { toggle, pending } = useEmailSwitch()
   const [query, setQuery] = useState('')
-  const [confirming, setConfirming] = useState<EmailRowDef | null>(null)
+  const [confirming, setConfirming] = useState<Confirming | null>(null)
   const [openKey, setOpenKey] = useState<string | null>(null)
   // Each overlay's code loads the first time it is needed, then stays.
   const [dialogLoaded, setDialogLoaded] = useState(false)
@@ -284,23 +297,30 @@ export function EmailsTab() {
   const canOpenWorkflows = canOpenSettingsPage(permissions, '/admin/settings/workflows')
   const canEditBrand = canOpenSettingsPage(permissions, '/admin/settings/portal/customise')
 
-  const requestToggle = (row: EmailRowDef, on: boolean) => {
-    if (!on && rowNeedsConfirm(row)) {
+  // Turning on never asks. Turning off asks when the copies it stops (those
+  // still on) reach anyone outside the team.
+  const requestToggle = (row: EmailRowView, on: boolean) => {
+    if (!on && rowNeedsConfirm(row, row.onPurposes)) {
       setDialogLoaded(true)
-      setConfirming(row)
+      setConfirming({ row, stopping: row.onPurposes })
       return
     }
     void toggle(row, on)
   }
-  const rowProps = (row: EmailRowView) => ({
+  const rowProps = (row: EmailRowView): RowProps => ({
     onOpen: () => {
       setSheetLoaded(true)
       setOpenKey(row.key)
     },
     onToggle: (on: boolean) => requestToggle(row, on),
+    pending: pending.has(row.key),
     canOpenWorkflows,
   })
-  const securityShown = securityMatches(query).length > 0
+  const securityFound = securityMatches(query)
+  const securityShown = securityFound.length > 0
+  const searching = query.trim() !== ''
+  const found =
+    groups.reduce((n, g) => n + g.rows.length + g.ticketRows.length, 0) + securityFound.length
 
   return (
     <div className={cn('flex flex-col gap-4', LIST_COLUMNS)}>
@@ -332,11 +352,14 @@ export function EmailsTab() {
           {messages.noMatch(query.trim())}
         </p>
       )}
+      <p role="status" aria-live="polite" className="sr-only">
+        {searching ? messages.found(found) : ''}
+      </p>
 
       {dialogLoaded && (
         <Suspense fallback={null}>
           <TurnOffDialog
-            row={confirming}
+            confirming={confirming}
             onClose={() => setConfirming(null)}
             onConfirm={(row) => {
               setConfirming(null)
@@ -351,6 +374,7 @@ export function EmailsTab() {
             rowKey={openKey}
             onClose={() => setOpenKey(null)}
             onToggle={requestToggle}
+            pending={pending}
             canOpenWorkflows={canOpenWorkflows}
           />
         </Suspense>
