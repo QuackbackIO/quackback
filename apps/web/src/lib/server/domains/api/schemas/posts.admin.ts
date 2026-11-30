@@ -170,12 +170,12 @@ const BulkStatusChangeSchema = z
     statusId: TypeIdSchema.meta({ description: 'The new status ID' }),
     comment: z.string().min(1).max(5000).optional().meta({
       description:
-        'A comment (markdown) posted as the caller on each post with the change. Each follower gets one email and one notification per post they follow, carrying the new status and this comment',
+        'A comment (markdown) posted as the caller on each post with the change. Each follower gets one email and one notification per post they follow, carrying the new status and this comment. An @name in it is text, not a mention, so it notifies nobody',
     }),
     notifySubscribers: z.boolean().optional().meta({
       default: true,
       description:
-        'False changes the statuses (and posts the comments) without emailing or notifying any follower. People @-mentioned in the comment are still notified, and webhooks and integrations still receive each change',
+        'False changes the statuses (and posts the comments) without emailing or notifying any follower. Webhooks and integrations still receive each change',
     }),
   })
   .meta({ description: 'Bulk status change request body' })

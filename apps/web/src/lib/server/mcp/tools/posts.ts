@@ -81,10 +81,10 @@ const setPostsStatusSchema = {
     .describe(`Post TypeIDs to change (1 to ${STATUS_CHANGE_MAX_POSTS})`),
   statusId: z.string().describe('New status TypeID'),
   comment: triagePostSchema.comment.describe(
-    'A comment (markdown) posted as you on each post with the change. Each follower gets one email and notification per post they follow, with the new status and this comment'
+    'A comment (markdown) posted as you on each post with the change. Each follower gets one email and notification per post they follow, with the new status and this comment. An @name in it is text, not a mention, so it notifies nobody'
   ),
   notifySubscribers: triagePostSchema.notifySubscribers.describe(
-    'False changes the statuses (and posts the comments) without emailing or notifying followers. People @-mentioned in the comment are still notified, and webhooks and integrations still receive each change. Default true'
+    'False changes the statuses (and posts the comments) without emailing or notifying followers. Webhooks and integrations still receive each change. Default true'
   ),
 }
 
