@@ -29,6 +29,7 @@ import {
   useChangePostStatusId,
   type BulkPostStatusSummary,
 } from '@/lib/client/mutations/posts'
+import { STATUS_CHANGE_MAX_POSTS, STATUS_CHANGE_TOO_MANY } from '@/lib/shared/status-change-limit'
 import type { ChangeStatusDialogProps } from './change-status-dialog'
 
 /**
@@ -116,16 +117,25 @@ function ChangeStatusForm({
   const unchanged = posts.length - targets.length
   const targetIds = targets.map((p) => p.id)
 
+  // One change covers at most STATUS_CHANGE_MAX_POSTS posts; above it nothing is asked or sent.
+  const tooMany = targetIds.length > STATUS_CHANGE_MAX_POSTS
   const followers = useQuery({
     queryKey: ['admin', 'status-email-followers', ...targetIds],
     queryFn: () => statusEmailFollowerSummaryFn({ data: { postIds: targetIds } }),
-    enabled: open && targetIds.length > 0,
+    enabled: open && targetIds.length > 0 && !tooMany,
     staleTime: 0,
     gcTime: 0,
     retry: false,
   })
   // People, not emails: each person counts once however many posts they follow.
   const followerCount = followers.data?.people ?? null
+  // A refused count (the server's typed error) stops the change: what it
+  // would send is unknown.
+  const refused = tooMany
+    ? STATUS_CHANGE_TOO_MANY
+    : followers.error
+      ? reasonOf(followers.error)
+      : null
 
   const statusById = new Map(statuses.map((s) => [s.id as string, s]))
   const to = statusById.get(statusId)
@@ -260,9 +270,9 @@ function ChangeStatusForm({
           </div>
         )}
 
-        {error ? (
+        {error || refused ? (
           <p role="alert" className="text-destructive text-sm">
-            {error}
+            {error ?? refused}
           </p>
         ) : null}
       </div>
@@ -271,7 +281,7 @@ function ChangeStatusForm({
         <Button variant="outline" onClick={close} disabled={pending}>
           {messages.cancel}
         </Button>
-        <Button onClick={confirm} disabled={pending || targets.length === 0}>
+        <Button onClick={confirm} disabled={pending || targets.length === 0 || refused !== null}>
           {isBulk ? messages.bulkConfirm(targets.length) : messages.confirm}
         </Button>
       </DialogFooter>

@@ -29,6 +29,8 @@ import { roadmapPostsKeys } from '@/lib/client/hooks/use-roadmap-posts-query'
 import { votedPostsKeys } from '@/lib/client/hooks/use-portal-posts-query'
 import { adminQueries } from '@/lib/client/queries/admin'
 import type { PostDetails } from '@/lib/shared/types'
+import { ValidationError } from '@/lib/shared/errors'
+import { STATUS_CHANGE_MAX_POSTS, STATUS_CHANGE_TOO_MANY } from '@/lib/shared/status-change-limit'
 import type { PostListItem, InboxPostListResult, PostTag } from '@/lib/shared/db-types'
 import type { PrincipalId, PostId, PostStatusId, PostTagId, BoardId } from '@quackback/ids'
 import type { CreatePostInput } from '@/lib/shared/types'
@@ -239,6 +241,9 @@ export async function bulkChangePostStatuses(
   statusId: PostStatusId,
   options: StatusChangeOptions = {}
 ): Promise<BulkPostStatusSummary> {
+  if (postIds.length > STATUS_CHANGE_MAX_POSTS) {
+    throw new ValidationError('TOO_MANY_POSTS', STATUS_CHANGE_TOO_MANY)
+  }
   const succeeded: PostId[] = []
   const failed: { id: PostId; reason: string }[] = []
   const extra = statusChangeOptions(options)

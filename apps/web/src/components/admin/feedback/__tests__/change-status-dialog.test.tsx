@@ -8,7 +8,7 @@
  * the module boundary, so these tests see exactly what the dialog would send.
  * The dialog's content loads lazily, so each test waits for it.
  */
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -27,6 +27,12 @@ vi.mock('@/lib/server/functions/posts', async (importOriginal) => ({
 }))
 
 const { ChangeStatusDialog } = await import('../change-status-dialog')
+
+// The content's chunk, transformed once up front so the first test's lazy
+// load does not race its own timeout on a busy machine.
+beforeAll(async () => {
+  await import('../change-status-dialog-content')
+}, 60_000)
 
 const OPEN = 'post_status_open' as PostStatusId
 const PLANNED = 'post_status_planned' as PostStatusId
@@ -354,5 +360,31 @@ describe('ChangeStatusDialog, many posts', () => {
 
     await userEvent.click(within(theDialog()).getByRole('button', { name: 'Close' }))
     expect(onOpenChange).toHaveBeenCalledWith(false)
+  })
+
+  it('refuses more posts than one change covers, without asking for a count', async () => {
+    const many = Array.from({ length: 201 }, (_, i) => ({
+      id: `post_m${i}` as PostId,
+      title: `Post ${i}`,
+      statusId: OPEN,
+    }))
+    await show(ui({ open: true, posts: many, statusId: COMPLETE, client: newClient() }))
+
+    expect(within(theDialog()).getByText('Select up to 200 posts')).toBeInTheDocument()
+    expect(within(theDialog()).getByRole('button', { name: 'Change 201 posts' })).toBeDisabled()
+    expect(statusEmailFollowerSummaryFn).not.toHaveBeenCalled()
+  })
+
+  it('shows a refused count and does not change anything', async () => {
+    statusEmailFollowerSummaryFn.mockRejectedValue(new Error('Select up to 200 posts'))
+    await show(ui({ open: true, posts: [P1, P2], statusId: COMPLETE, client: newClient() }))
+
+    expect(await within(theDialog()).findByRole('alert')).toHaveTextContent(
+      'Select up to 200 posts'
+    )
+    const confirm = within(theDialog()).getByRole('button', { name: 'Change 2 posts' })
+    expect(confirm).toBeDisabled()
+    await userEvent.click(confirm)
+    expect(changePostStatusFn).not.toHaveBeenCalled()
   })
 })

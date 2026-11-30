@@ -1,4 +1,4 @@
-import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useInfiniteScroll } from '@/lib/client/hooks/use-infinite-scroll'
 import { useDebouncedSearch } from '@/lib/client/hooks/use-debounced-search'
 import { Spinner } from '@/components/shared/spinner'
@@ -14,16 +14,19 @@ import { toastError } from '@/lib/client/error-notice'
 import type { BulkPostStatusSummary } from '@/lib/client/mutations/posts'
 
 // The bulk bar loads once a row's checkbox is reached (hover or focus) or a
-// post is selected, not with the list.
-const bulkBar = lazyWithPreload(() => import('./feedback-bulk-action-bar'), 'FeedbackBulkActionBar')
-const FeedbackBulkActionBar = bulkBar.Component
+// post is selected, not with the list. React keeps a failed lazy component
+// failed, so a failure swaps in a fresh one and the next try imports again.
+const loadBulkBar = () =>
+  lazyWithPreload(() => import('./feedback-bulk-action-bar'), 'FeedbackBulkActionBar')
+let bulkBar = loadBulkBar()
+const preloadBulkBar = () => bulkBar.preload()
 // The Change status dialog loads once the bar's status control is reached, or
-// a status is picked; the list itself carries none of it.
-const loadStatusDialog = () => import('@/components/admin/feedback/change-status-dialog')
-const statusDialog = lazyWithPreload(loadStatusDialog, 'ChangeStatusDialog')
-const ChangeStatusDialog = statusDialog.Component
+// a status is picked; the list itself carries none of it. Same swap on failure.
+const importStatusDialog = () => import('@/components/admin/feedback/change-status-dialog')
+const loadStatusDialog = () => lazyWithPreload(importStatusDialog, 'ChangeStatusDialog')
+let statusDialog = loadStatusDialog()
 function preloadStatusDialog() {
-  void loadStatusDialog()
+  void importStatusDialog()
     .then((m) => m.preloadChangeStatusDialog())
     .catch(() => {})
 }
@@ -205,7 +208,14 @@ export function FeedbackTableView({
     open: false,
     statusId: null,
   })
+  // A bulk bar that failed to load is tried again on the next selection change.
+  const [barAttempt, setBarAttempt] = useState(0)
+  const barFailed = useRef(false)
   const handleSelectChange = useCallback((post: PostListItem, isSelected: boolean) => {
+    if (barFailed.current) {
+      barFailed.current = false
+      setBarAttempt((n) => n + 1)
+    }
     setSelected((prev) => {
       const next = new Map(prev)
       if (isSelected) {
@@ -238,6 +248,9 @@ export function FeedbackTableView({
       return next
     })
   }, [])
+
+  const FeedbackBulkActionBar = bulkBar.Component
+  const ChangeStatusDialog = statusDialog.Component
 
   // Keyboard navigation
   useEffect(() => {
@@ -366,7 +379,10 @@ export function FeedbackTableView({
 
       {/* Post List */}
       <div className="p-3">
-        <div className="overflow-hidden divide-y divide-border/50 border-y border-t-transparent border-border/50">
+        <div
+          className="overflow-hidden divide-y divide-border/50 border-y border-t-transparent border-border/50"
+          data-selecting={selected.size > 0 ? '' : undefined}
+        >
           {filteredPosts.map((post, index) => (
             <div
               key={post.id}
@@ -379,9 +395,8 @@ export function FeedbackTableView({
                 duplicateCount={duplicateCountByPostId?.get(post.id)}
                 onOpen={onNavigateToPost}
                 selected={selected.has(post.id)}
-                selectionActive={selected.size > 0}
                 onSelectChange={handleSelectChange}
-                onSelectIntent={bulkBar.preload}
+                onSelectIntent={preloadBulkBar}
               />
             </div>
           ))}
@@ -407,7 +422,14 @@ export function FeedbackTableView({
       )}
 
       {selected.size > 0 && (
-        <LoadBoundary onError={(error) => toastError(error, BULK_BAR_LOAD_ERROR)}>
+        <LoadBoundary
+          key={barAttempt}
+          onError={(error) => {
+            bulkBar = loadBulkBar()
+            barFailed.current = true
+            toastError(error, BULK_BAR_LOAD_ERROR)
+          }}
+        >
           <Suspense fallback={null}>
             <FeedbackBulkActionBar
               count={selected.size}
@@ -424,6 +446,8 @@ export function FeedbackTableView({
       {bulkStatus.statusId && (
         <LoadBoundary
           onError={(error) => {
+            // Closed, with a fresh loader: the next status pick tries again.
+            statusDialog = loadStatusDialog()
             setBulkStatus({ open: false, statusId: null })
             toastError(error, STATUS_DIALOG_LOAD_ERROR)
           }}

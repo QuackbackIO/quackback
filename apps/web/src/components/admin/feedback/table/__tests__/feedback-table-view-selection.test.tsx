@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 /**
- * Multi-select in the feedback inbox: a row draws its checkbox only once the
- * pointer or focus reaches it (a loaded list carries no checkboxes), selecting
- * brings up the bulk bar, and a new filter, search or board clears the
- * selection rather than acting on posts the list no longer shows.
+ * Multi-select in the feedback inbox: every row has a named select box, first
+ * in the row so Tab reaches it before the post, selecting brings up the bulk
+ * bar, and a new filter, search or board clears the selection rather than
+ * acting on posts the list no longer shows.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { PostId } from '@quackback/ids'
 import type { PostListItem, PostStatusEntity } from '@/lib/shared/db-types'
@@ -72,18 +73,27 @@ function table(filters: InboxFilters) {
   )
 }
 
-/** Reach a row the way the pointer does, then return its checkbox. */
+/** A row's select box. */
 function reach(title: string) {
-  fireEvent.pointerEnter(screen.getByRole('button', { name: title }).closest('div')!.parentElement!)
   return screen.getByRole('checkbox', { name: `Select ${title}` })
 }
 
 describe('FeedbackTableView selection', () => {
-  it('draws no checkbox until a row is reached', () => {
+  it('gives every row a named select box that Tab reaches before the post', async () => {
     render(table({ sort: 'newest' }))
-    expect(screen.queryAllByRole('checkbox')).toEqual([])
-    reach('Alpha')
-    expect(screen.getAllByRole('checkbox')).toHaveLength(1)
+    expect(screen.getAllByRole('checkbox').map((b) => b.getAttribute('aria-label'))).toEqual([
+      'Select Alpha',
+      'Select Beta',
+    ])
+
+    const user = userEvent.setup()
+    screen.getByRole('checkbox', { name: 'Select Alpha' }).focus()
+    await user.tab()
+    expect(screen.getByRole('button', { name: 'Alpha' })).toHaveFocus()
+    await user.tab()
+    expect(screen.getByRole('checkbox', { name: 'Select Beta' })).toHaveFocus()
+    await user.keyboard(' ')
+    expect(screen.getByRole('checkbox', { name: 'Select Beta' })).toBeChecked()
   })
 
   it('shows every checkbox and the bulk bar once a post is selected', async () => {

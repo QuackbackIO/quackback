@@ -81,4 +81,13 @@ describe('bulkChangePostStatuses', () => {
       failed: [{ id: 'post_p1', reason: 'Unknown error' }],
     })
   })
+
+  it('refuses more posts than one change covers, changing none of them', async () => {
+    const { STATUS_CHANGE_MAX_POSTS } = await import('@/lib/shared/status-change-limit')
+    const ids = Array.from({ length: STATUS_CHANGE_MAX_POSTS + 1 }, (_, i) => `post_${i}` as PostId)
+    await expect(bulkChangePostStatuses(ids, STATUS)).rejects.toMatchObject({
+      code: 'TOO_MANY_POSTS',
+    })
+    expect(hoisted.changePostStatusFn).not.toHaveBeenCalled()
+  })
 })

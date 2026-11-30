@@ -9,6 +9,7 @@
 import { XMarkIcon, ChevronUpIcon } from '@heroicons/react/24/solid'
 import { useIsMutating } from '@tanstack/react-query'
 import { BULK_POST_STATUS_MUTATION_KEY } from '@/lib/client/mutations/posts'
+import { STATUS_CHANGE_MAX_POSTS, STATUS_CHANGE_TOO_MANY } from '@/lib/shared/status-change-limit'
 import type { PostStatusEntity } from '@/lib/shared/db-types'
 import {
   DropdownMenu,
@@ -55,7 +56,9 @@ export function FeedbackBulkActionBar({
 }: FeedbackBulkActionBarProps) {
   // A batch in flight keeps the status control off, so a second cannot start.
   const running = useIsMutating({ mutationKey: BULK_POST_STATUS_MUTATION_KEY }) > 0
-  const busy = pending || running
+  // One change covers at most STATUS_CHANGE_MAX_POSTS posts.
+  const tooMany = count > STATUS_CHANGE_MAX_POSTS
+  const busy = pending || running || tooMany
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-4">
       <div
@@ -74,6 +77,11 @@ export function FeedbackBulkActionBar({
         <span className="px-1.5 text-xs font-semibold whitespace-nowrap">
           {messages.selected(count)}
         </span>
+        {tooMany && (
+          <span className="px-1.5 text-xs whitespace-nowrap text-muted-foreground">
+            {STATUS_CHANGE_TOO_MANY}
+          </span>
+        )}
         <span className="mx-1 h-5 w-px bg-border" />
 
         {/* Set status on every selected post */}

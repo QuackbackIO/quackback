@@ -80,4 +80,16 @@ describe('FeedbackBulkActionBar', () => {
     renderBar({}, client)
     expect(await screen.findByRole('button', { name: /status/i })).toBeDisabled()
   })
+
+  it('refuses a selection over the cap: the status control is off and says why', () => {
+    renderBar({ count: 201 })
+    expect(screen.getByRole('button', { name: /status/i })).toBeDisabled()
+    expect(screen.getByText('Select up to 200 posts')).toBeInTheDocument()
+  })
+
+  it('allows a selection at the cap', () => {
+    renderBar({ count: 200 })
+    expect(screen.getByRole('button', { name: /status/i })).toBeEnabled()
+    expect(screen.queryByText('Select up to 200 posts')).toBeNull()
+  })
 })

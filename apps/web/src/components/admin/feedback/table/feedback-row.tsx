@@ -1,4 +1,4 @@
-import { memo, useState } from 'react'
+import { memo } from 'react'
 import { PostCard } from '@/components/public/post-card'
 import { Square2StackIcon } from '@heroicons/react/24/outline'
 import type { PostListItem, PostStatusEntity } from '@/lib/shared/db-types'
@@ -16,8 +16,6 @@ interface FeedbackRowProps {
   onOpen: (postId: string) => void
   /** Multi-select for the bulk bar; without it the row has no checkbox. */
   selected?: boolean
-  /** True once any row is selected: keeps every row's checkbox visible. */
-  selectionActive?: boolean
   /** Stable across renders, like onOpen. */
   onSelectChange?: (post: PostListItem, selected: boolean) => void
   /** The pointer or focus reached a row's checkbox (start loading the bulk bar). */
@@ -34,31 +32,25 @@ export const FeedbackRow = memo(function FeedbackRow({
   duplicateCount,
   onOpen,
   selected = false,
-  selectionActive = false,
   onSelectChange,
   onSelectIntent,
 }: FeedbackRowProps) {
-  // The checkbox is drawn only once the pointer or focus reaches the row (or
-  // a selection is active), so a list of rows ships no checkbox markup and
-  // renders nothing extra on load. Its space is reserved by the row's padding.
-  const [armed, setArmed] = useState(false)
-  const showBox = !!onSelectChange && (armed || selected || selectionActive)
-  const arm = onSelectChange && !armed ? () => setArmed(true) : undefined
+  // The select box is always there, first in the row, and hidden by opacity
+  // only (globals.css .qb-row-select): keyboard and screen reader users reach
+  // it in order. Its space is the row's left padding.
   return (
     <div
       className={onSelectChange ? 'relative flex items-center pl-9' : 'relative flex items-center'}
-      onPointerEnter={arm}
-      onFocus={arm}
     >
-      {showBox && (
+      {onSelectChange && (
         <input
           type="checkbox"
+          className="qb-row-select"
           checked={selected}
           onChange={(e) => onSelectChange(post, e.target.checked)}
           onPointerEnter={onSelectIntent}
           onFocus={onSelectIntent}
           aria-label={messages.select(post.title)}
-          className="absolute left-3 top-1/2 size-4 -translate-y-1/2 cursor-pointer rounded-[4px] accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-muted-foreground/50"
         />
       )}
       <div className="relative flex-1 min-w-0">

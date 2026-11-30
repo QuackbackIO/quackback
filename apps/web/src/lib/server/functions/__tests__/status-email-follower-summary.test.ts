@@ -4,8 +4,10 @@
  * the actor, and refuses more posts than a selection can sensibly hold.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { z } from 'zod'
+import { createId } from '@quackback/ids'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import { ValidationError } from '@/lib/shared/errors'
+import { STATUS_CHANGE_MAX_POSTS } from '@/lib/shared/status-change-limit'
 
 vi.mock('@tanstack/react-start', () => ({
   createServerOnlyFn: <T>(fn: T) => fn,
@@ -40,7 +42,10 @@ vi.mock('@/lib/server/events/targets', async (importOriginal) => ({
   statusEmailFollowerSummary: (...args: unknown[]) => summary(...args),
 }))
 
-const { statusEmailFollowerSummaryFn, STATUS_SUMMARY_MAX_POSTS } = await import('../posts')
+const { statusEmailFollowerSummaryFn } = await import('../posts')
+
+const A = createId('post')
+const B = createId('post')
 
 beforeEach(() => {
   vi.clearAllMocks()
@@ -50,31 +55,41 @@ beforeEach(() => {
 
 describe('statusEmailFollowerSummaryFn', () => {
   it('needs post.set_status and counts for the caller', async () => {
-    const result = await statusEmailFollowerSummaryFn({ data: { postIds: ['post_a', 'post_b'] } })
+    const result = await statusEmailFollowerSummaryFn({ data: { postIds: [A, B] } })
 
     expect(result).toEqual({ people: 3, emails: 4 })
     expect(requireAuth).toHaveBeenCalledWith({ permission: PERMISSIONS.POST_SET_STATUS })
-    expect(summary).toHaveBeenCalledWith(['post_a', 'post_b'], 'principal_tess')
+    expect(summary).toHaveBeenCalledWith([A, B], 'principal_tess')
   })
 
   it('asks nothing when the caller may not set a status', async () => {
     requireAuth.mockRejectedValue(new Error('Forbidden'))
-    await expect(statusEmailFollowerSummaryFn({ data: { postIds: ['post_a'] } })).rejects.toThrow(
+    await expect(statusEmailFollowerSummaryFn({ data: { postIds: [A] } })).rejects.toThrow(
       'Forbidden'
     )
     expect(summary).not.toHaveBeenCalled()
   })
 
-  it('refuses more posts than the cap with a typed error', async () => {
-    const postIds = Array.from({ length: STATUS_SUMMARY_MAX_POSTS + 1 }, (_, i) => `post_${i}`)
+  it('refuses more posts than the cap as invalid input, asking nothing', async () => {
+    const postIds = Array.from({ length: STATUS_CHANGE_MAX_POSTS + 1 }, () => A)
     const err = await statusEmailFollowerSummaryFn({ data: { postIds } }).catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(ValidationError)
-    expect((err as ValidationError).code).toBe('TOO_MANY_POSTS')
+    expect(err).toBeInstanceOf(z.ZodError)
+    expect(requireAuth).not.toHaveBeenCalled()
+    expect(summary).not.toHaveBeenCalled()
+  })
+
+  it('refuses an id that is not a post TypeID as invalid input', async () => {
+    for (const bad of ['post_a', createId('board'), "'; drop table"]) {
+      const err = await statusEmailFollowerSummaryFn({ data: { postIds: [bad] } }).catch(
+        (e: unknown) => e
+      )
+      expect(err, bad).toBeInstanceOf(z.ZodError)
+    }
     expect(summary).not.toHaveBeenCalled()
   })
 
   it('counts a repeated post once', async () => {
-    await statusEmailFollowerSummaryFn({ data: { postIds: ['post_a', 'post_a'] } })
-    expect(summary).toHaveBeenCalledWith(['post_a'], 'principal_tess')
+    await statusEmailFollowerSummaryFn({ data: { postIds: [A, A] } })
+    expect(summary).toHaveBeenCalledWith([A], 'principal_tess')
   })
 })
