@@ -30,6 +30,11 @@ vi.mock('@/lib/server/domains/api/auth', async (importOriginal) => ({
 vi.mock('@/lib/server/domains/settings/settings.helpers', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.helpers')>()),
   readSettingsRow: async () => ({ metadata: null, portalConfig: null }),
+  // The row lock: the change runs against the stubbed row, as the only writer.
+  writeLockedSettings: async (
+    _options: unknown,
+    write: (tx: unknown, row: { metadata: null; portalConfig: null }) => Promise<unknown>
+  ) => write({}, { metadata: null, portalConfig: null }),
   writeMetadataKey: async (key: string, value: (stored: string | null) => unknown) => {
     state.writes.push({ key, value: value(null) })
   },

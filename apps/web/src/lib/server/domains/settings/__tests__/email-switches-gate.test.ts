@@ -50,6 +50,30 @@ describe('isEmailPurposeOn', () => {
     expect(h.warn.mock.calls[0][0]).toMatchObject({ purpose: 'tickets.reply' })
   })
 
+  it('keeps an email that is off by default off when the read fails (the automatic reply)', async () => {
+    h.fail = true
+    expect(await isEmailPurposeOn('support.automatic_reply')).toBe(false)
+  })
+
+  it('throws a retryable error for a subscriber broadcast when the read fails', async () => {
+    h.fail = true
+    await expect(isEmailPurposeOn('changelog.new_entry')).rejects.toMatchObject({
+      code: 'EMAIL_SWITCH_UNREADABLE',
+      status: 503,
+    })
+    await expect(isEmailPurposeOn('status.incident_or_maintenance')).rejects.toMatchObject({
+      code: 'EMAIL_SWITCH_UNREADABLE',
+    })
+  })
+
+  it('starts every switch where the registry says it starts', async () => {
+    const { resolveEmailSwitches } = await import('../settings.email-switches')
+    const { EMAIL_PURPOSES, emailPurposeDefaultOn } = await import('@quackback/email/purposes')
+    const defaults = resolveEmailSwitches({ metadata: null, portalConfig: null })
+    for (const p of EMAIL_PURPOSES.filter((p) => p.mode === 'switch'))
+      expect([p.id, defaults[p.id]]).toEqual([p.id, emailPurposeDefaultOn(p.id)])
+  })
+
   it('never reads settings for a locked purpose or none', async () => {
     h.fail = true
     expect(await isEmailPurposeOn('security.password_reset')).toBe(true)

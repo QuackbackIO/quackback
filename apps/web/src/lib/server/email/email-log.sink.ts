@@ -6,7 +6,9 @@ import {
   setEmailPoweredByResolver,
   setEmailPurposeGate,
   setSesTenantHooks,
+  getEmailProvider,
   type EmailLogSinkEntry,
+  type EmailPurposeId,
 } from '@quackback/email'
 import type { ConversationId, PostId, TicketId } from '@quackback/ids'
 import { db, emailLog } from '@/lib/server/db'
@@ -44,6 +46,29 @@ async function writeOutbound(entry: EmailLogSinkEntry): Promise<void> {
 }
 
 let registered = false
+
+/**
+ * Log a send the workspace turned off before it was rendered (a broadcast is
+ * checked before its budget): skipped, with why, like the email package logs
+ * one it stops at the send.
+ */
+export async function recordSwitchedOffEmail(entry: {
+  emailType: string
+  to: string
+  purpose: EmailPurposeId
+}): Promise<void> {
+  await writeOutbound({
+    direction: 'outbound',
+    emailType: entry.emailType,
+    provider: getEmailProvider(),
+    to: entry.to,
+    subject: '',
+    status: 'skipped',
+    error: 'workspace_off',
+    billable: false,
+    purpose: entry.purpose,
+  })
+}
 
 export async function recordInboundEmailLog(entry: {
   emailType: string

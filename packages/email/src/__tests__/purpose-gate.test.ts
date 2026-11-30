@@ -131,14 +131,41 @@ describe('the workspace email switch at delivery', () => {
     expect(asked).toEqual([])
   })
 
-  it('sends when the gate fails', async () => {
-    email.setEmailPurposeGate(async () => {
-      throw new Error('settings unavailable')
+  describe('when the gate fails', () => {
+    beforeEach(() => {
+      email.setEmailPurposeGate(async () => {
+        throw new Error('settings unavailable')
+      })
     })
-    const result = await sendChangelog()
-    expect(result.reason).toBe('no_provider')
-    expect(entries[0].status).toBe('skipped')
-    expect(entries[0].error).toBeUndefined()
+
+    it('sends an email that is on by default', async () => {
+      const result = await email.sendTicketEventEmail({
+        ...ticketBase,
+        kind: 'reply',
+        purpose: 'tickets.reply',
+      })
+      expect(result.reason).toBe('no_provider')
+      expect(entries[0].status).toBe('skipped')
+      expect(entries[0].error).toBeUndefined()
+    })
+
+    it('does not send an email that is off by default (the automatic reply)', async () => {
+      const result = await email.sendConversationAutoAckEmail({
+        to,
+        workspaceName: 'Acme',
+        conversationSubject: 'Help',
+      })
+      expect(result).toEqual({ sent: false, reason: 'workspace_off' })
+      expect(entries[0]).toMatchObject({ status: 'skipped', error: 'workspace_off' })
+    })
+
+    it('throws a retryable error for a subscriber broadcast, so the job tries again', async () => {
+      await expect(sendChangelog()).rejects.toMatchObject({
+        code: 'EMAIL_SWITCH_UNREADABLE',
+        status: 503,
+      })
+      expect(entries).toEqual([])
+    })
   })
 
   it('sends a ticket email whose purpose this version does not know', async () => {

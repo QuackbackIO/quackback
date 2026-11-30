@@ -79,6 +79,7 @@ import {
   emailPurposeFor,
   getEmailPurpose,
   isEmailPurposeId,
+  onUnreadableEmailSwitch,
   type ConversationMessagePurpose,
   type EmailPurposeId,
   type TicketEmailKind,
@@ -86,9 +87,12 @@ import {
 } from './purposes'
 export {
   EMAIL_PURPOSES,
+  EmailSwitchUnreadableError,
   TICKET_EMAIL_KINDS,
+  emailPurposeDefaultOn,
   emailPurposeFor,
   getEmailPurpose,
+  onUnreadableEmailSwitch,
   isEmailPurposeId,
   ticketEmailPurpose,
 } from './purposes'
@@ -374,18 +378,19 @@ export function setEmailPurposeGate(gate: EmailPurposeGate | null): void {
 
 /**
  * Whether a send for this purpose is off. Only a switchable purpose asks the
- * gate: a locked one (sign-in, a reply a person wrote) and a raw email never
- * do. A gate that fails sends anyway; a switch is never a reason to lose mail.
+ * gate: a locked one (sign-in, a reply a person wrote), a raw email and an id
+ * this version does not know (a job queued by another) never do. When the gate
+ * fails, the purpose's default decides, and a subscriber broadcast throws a
+ * retryable error so its job waits for the switch instead of guessing.
  */
 async function purposeSwitchedOff(purpose: EmailPurposeId | null | undefined): Promise<boolean> {
   if (!purpose || !emailPurposeGate) return false
+  if (!isEmailPurposeId(purpose) || getEmailPurpose(purpose).mode !== 'switch') return false
   try {
-    // An id this version does not know (a job queued by another) is sent.
-    if (!isEmailPurposeId(purpose) || getEmailPurpose(purpose).mode !== 'switch') return false
     return !(await emailPurposeGate(purpose))
   } catch (err) {
-    log.warn({ err, purpose }, 'email switch check failed; sending')
-    return false
+    log.warn({ err, purpose }, 'email switch check failed; using its default')
+    return !onUnreadableEmailSwitch(purpose, err)
   }
 }
 
@@ -492,6 +497,22 @@ async function dispatch(
   // Defense in depth: the synthetic anonymous placeholder domain
   // (temp-<id>@anon.quackback.io) is never deliverable. Callers sanitize via
   // realEmail(), but if one slips through, drop it here rather than bounce.
+  if (isSyntheticAnonEmail(options.to)) {
+    log.warn('refusing to send to synthetic anonymous address')
+    recordOutboundLog({
+      direction: 'outbound',
+      emailType: options.emailType ?? 'RawEmail',
+      provider: getProvider(),
+      to: options.to,
+      subject: options.subject,
+      status: 'skipped',
+      billable: false,
+      ...ledgerFields(options),
+    })
+    return { sent: false, reason: 'anon_recipient' }
+  }
+
+  // The workspace's switch for this email, read again at delivery.
   if (await purposeSwitchedOff(options.purpose)) {
     log.info({ purpose: options.purpose }, 'email off for this workspace; not sent')
     recordOutboundLog({
@@ -506,21 +527,6 @@ async function dispatch(
       ...ledgerFields(options),
     })
     return { sent: false, reason: 'workspace_off' }
-  }
-
-  if (isSyntheticAnonEmail(options.to)) {
-    log.warn('refusing to send to synthetic anonymous address')
-    recordOutboundLog({
-      direction: 'outbound',
-      emailType: options.emailType ?? 'RawEmail',
-      provider: getProvider(),
-      to: options.to,
-      subject: options.subject,
-      status: 'skipped',
-      billable: false,
-      ...ledgerFields(options),
-    })
-    return { sent: false, reason: 'anon_recipient' }
   }
 
   const provider = getProvider()
