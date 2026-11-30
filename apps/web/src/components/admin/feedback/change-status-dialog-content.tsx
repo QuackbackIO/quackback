@@ -64,6 +64,8 @@ const messages = {
   failed: (changed: number, total: number) => `Changed ${changed} of ${total} posts. Not changed:`,
   bulkDone: (count: number) => `Changed ${count} ${count === 1 ? 'post' : 'posts'}`,
   close: 'Close',
+  outcomeUnknown:
+    "Couldn't confirm the change. It may have gone through: check the list before trying again.",
   singleError: 'Could not change the status. Try again.',
   unknownError: 'Unknown error',
 } as const
@@ -74,6 +76,16 @@ const messages = {
  */
 export function commentMentionsSomeone(comment: string): boolean {
   return /(^|[^\p{L}\p{N}_.@+-])@[\p{L}\p{N}_]/u.test(comment)
+}
+
+/**
+ * A typed refusal from the server (below 500): nothing was changed. Anything
+ * else (a dropped connection, a server error) leaves the outcome unknown, as
+ * the server may have finished the change.
+ */
+function isRefusal(err: unknown): boolean {
+  const status = (err as { statusCode?: unknown } | null)?.statusCode
+  return typeof status === 'number' && status < 500
 }
 
 function reasonOf(err: unknown): string {
@@ -109,6 +121,7 @@ function ChangeStatusForm({
   const [error, setError] = useState<string | null>(null)
   // A partial failure, kept as it was when the batch finished (the caller may
   // drop the changed posts from `posts` once told).
+  const [outcomeUnknown, setOutcomeUnknown] = useState(false)
   const [failures, setFailures] = useState<{
     total: number
     changed: number
@@ -172,12 +185,16 @@ function ChangeStatusForm({
       }
       return
     }
-    const summary = await bulk
-      .mutateAsync({ postIds: targetIds, statusId, ...options })
-      .catch((err: unknown): BulkPostStatusSummary => ({
-        succeeded: [],
-        failed: targetIds.map((id) => ({ id, reason: reasonOf(err) })),
-      }))
+    let summary: BulkPostStatusSummary
+    try {
+      summary = await bulk.mutateAsync({ postIds: targetIds, statusId, ...options })
+    } catch (err) {
+      if (!isRefusal(err)) {
+        setOutcomeUnknown(true)
+        return
+      }
+      summary = { succeeded: [], failed: targetIds.map((id) => ({ id, reason: reasonOf(err) })) }
+    }
     onDone?.(summary)
     if (summary.failed.length === 0) {
       toast.success(messages.bulkDone(summary.succeeded.length))
@@ -190,6 +207,20 @@ function ChangeStatusForm({
       changed: summary.succeeded.length,
       items: summary.failed.map((f) => ({ title: titles.get(f.id) ?? f.id, reason: f.reason })),
     })
+  }
+
+  if (outcomeUnknown) {
+    return (
+      <>
+        <DialogHeader>
+          <DialogTitle>{messages.bulkTitle(targets.length)}</DialogTitle>
+          <DialogDescription>{messages.outcomeUnknown}</DialogDescription>
+        </DialogHeader>
+        <DialogFooter>
+          <Button onClick={close}>{messages.close}</Button>
+        </DialogFooter>
+      </>
+    )
   }
 
   if (failures) {

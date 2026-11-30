@@ -256,7 +256,7 @@ export async function bulkChangePostStatuses(
 
 /**
  * Bulk inbox status change behind the multi-select toolbar. No optimistic
- * writes (the selection can span pages and filters), so on success every inbox
+ * writes (the selection can span pages and filters), so once it settles every inbox
  * list is invalidated along with the roadmap column the batch moved into.
  */
 /** Key of the bulk change, so the bulk bar can tell a batch is running. */
@@ -272,11 +272,15 @@ export function useBulkChangePostStatus() {
       ...options
     }: { postIds: PostId[]; statusId: PostStatusId } & StatusChangeOptions) =>
       bulkChangePostStatuses(postIds, statusId, options),
-    onSuccess: (summary, { statusId }) => {
-      queryClient.invalidateQueries({ queryKey: inboxKeys.lists() })
+    onSuccess: (summary) => {
       for (const postId of summary.succeeded) {
         queryClient.invalidateQueries({ queryKey: inboxKeys.detail(postId) })
       }
+    },
+    // Also on an error: the server may have finished the change even when the
+    // answer never arrived, so the lists are read again either way.
+    onSettled: (_summary, _error, { statusId }) => {
+      queryClient.invalidateQueries({ queryKey: inboxKeys.lists() })
       invalidateRoadmapForStatus(queryClient, statusId)
     },
   })

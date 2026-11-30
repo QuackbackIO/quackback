@@ -428,7 +428,12 @@ describe('ChangeStatusDialog, many posts', () => {
 
   it('a refused request reports every post as not changed', async () => {
     for (const p of [P1, P2]) followers[p.id] = people(p.id, 1)
-    bulkChangePostStatusFn.mockRejectedValue(new Error('Status with ID x not found'))
+    bulkChangePostStatusFn.mockRejectedValue(
+      Object.assign(new Error('Status with ID x not found'), {
+        code: 'STATUS_NOT_FOUND',
+        statusCode: 404,
+      })
+    )
     const onDone = vi.fn()
     await show(ui({ open: true, posts: [P1, P2], statusId: COMPLETE, onDone, client: newClient() }))
 
@@ -443,6 +448,24 @@ describe('ChangeStatusDialog, many posts', () => {
         { id: P2.id, reason: 'Status with ID x not found' },
       ],
     })
+  })
+  it('a lost answer says the change may have gone through, refreshes the list, and offers no retry', async () => {
+    for (const p of [P1, P2]) followers[p.id] = people(p.id, 1)
+    bulkChangePostStatusFn.mockRejectedValue(new TypeError('Failed to fetch'))
+    const onDone = vi.fn()
+    const client = newClient()
+    const invalidate = vi.spyOn(client, 'invalidateQueries')
+    await show(ui({ open: true, posts: [P1, P2], statusId: COMPLETE, onDone, client }))
+
+    await screen.findByRole('checkbox', { name: 'Notify 2 followers' })
+    await userEvent.click(screen.getByRole('button', { name: 'Change 2 posts' }))
+
+    expect(await screen.findByText(/Couldn't confirm the change/)).toBeInTheDocument()
+    expect(screen.queryByText(/Not changed/)).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Change 2 posts' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Close' })).toBeInTheDocument()
+    expect(onDone).not.toHaveBeenCalled()
+    await waitFor(() => expect(invalidate).toHaveBeenCalledWith({ queryKey: ['inbox', 'list'] }))
   })
 })
 
