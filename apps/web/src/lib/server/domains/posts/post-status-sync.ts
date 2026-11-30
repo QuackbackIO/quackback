@@ -12,7 +12,7 @@ export async function applySyncedPostStatus(
   principalId: PrincipalId,
   external: Record<string, unknown>
 ) {
-  const [post] = await tx.select().from(posts).where(eq(posts.id, postId)).for('update')
+  const [post] = await tx.select().from(posts).where(eq(posts.id, postId)).for('no key update')
   if (!post || post.deletedAt) throw new Error('Post unavailable')
   await tx
     .insert(postActivity)

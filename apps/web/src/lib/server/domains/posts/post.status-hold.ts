@@ -65,12 +65,15 @@ export interface HeldStatusNoticeInfo {
 }
 
 /**
- * Lock the post row for the rest of `tx`: every change to a post's held
+ * Lock the post row for the rest of `tx` (take it first): every change to a post's held
  * notice (open, take over, pause) runs under it, so racing changes on one
  * post see each other's hold and leave exactly one.
  */
 export async function lockPostForHold(tx: Transaction, postId: PostId): Promise<void> {
-  await tx.select({ id: posts.id }).from(posts).where(eq(posts.id, postId)).for('update')
+  // FOR NO KEY UPDATE: conflicts with itself and with UPDATEs of the row, so
+  // hold changes serialise per post, but not with the key-share locks a vote
+  // or comment insert takes on the post (FOR UPDATE would deadlock with them).
+  await tx.select({ id: posts.id }).from(posts).where(eq(posts.id, postId)).for('no key update')
 }
 
 /**

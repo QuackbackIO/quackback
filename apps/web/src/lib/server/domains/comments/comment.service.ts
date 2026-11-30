@@ -245,6 +245,9 @@ export async function createComment(
 
     // Atomic transaction: insert comment + update post status + conditionally increment comment count
     const result = await db.transaction(async (tx) => {
+      // The post lock comes first, before the insert and counter update, so
+      // it never waits behind a vote while holding them.
+      if (takesHold) await lockPostForHold(tx, post.id)
       const [insertedComment] = await tx
         .insert(postComments)
         .values({
@@ -285,10 +288,7 @@ export async function createComment(
         await adjustCanonicalCommentCount(input.postId, 1, tx)
       }
 
-      if (takesHold) {
-        await lockPostForHold(tx, post.id)
-        taken.held = await takeHeldStatusNotice(post.id, tx)
-      }
+      if (takesHold) taken.held = await takeHeldStatusNotice(post.id, tx)
       return insertedComment
     })
 
@@ -316,6 +316,9 @@ export async function createComment(
   } else {
     // Atomic transaction: insert comment + conditionally increment comment count
     const result = await db.transaction(async (tx) => {
+      // The post lock comes first, before the insert and counter update, so
+      // it never waits behind a vote while holding them.
+      if (takesHold) await lockPostForHold(tx, post.id)
       const [insertedComment] = await tx
         .insert(postComments)
         .values({
@@ -344,10 +347,7 @@ export async function createComment(
         if (counted.length > 0) await adjustCanonicalCommentCount(input.postId, 1, tx)
       }
 
-      if (takesHold) {
-        await lockPostForHold(tx, post.id)
-        taken.held = await takeHeldStatusNotice(post.id, tx)
-      }
+      if (takesHold) taken.held = await takeHeldStatusNotice(post.id, tx)
       return insertedComment
     })
 

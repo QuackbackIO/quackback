@@ -43,10 +43,28 @@ vi.mock('@/lib/server/events/process', async (importOriginal) => ({
   processEvent: async () => undefined,
 }))
 
-// Same sanctioned direct client import as the db test fixture.
-// oxlint-disable-next-line no-restricted-imports
-import { createDbFromSql } from '@quackback/db/client'
+// The comment path reads the portal config (the default here) and the hook
+// context for the followers' notice.
+vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()
+  const { DEFAULT_PORTAL_CONFIG } = await import('@/lib/server/domains/settings/settings.types')
+  return { ...actual, getPortalConfig: async () => DEFAULT_PORTAL_CONFIG }
+})
+vi.mock('@/lib/server/events/hook-context', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/events/hook-context')>()),
+  buildHookContext: async () => ({
+    workspaceName: 'Acme',
+    portalBaseUrl: 'http://localhost:3100',
+    logoUrl: null,
+  }),
+}))
+
+import { createDbFromSql } from '@/lib/server/__tests__/db-test-fixture'
 import { boards, postStatuses, posts, principal, user, eq } from '@/lib/server/db'
+import { createComment } from '@/lib/server/domains/comments/comment.service'
+import { voteOnPost } from '../post.voting'
+import type { Actor } from '@/lib/server/policy/types'
 import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
 import { changeStatus } from '../post.status'
 
@@ -69,6 +87,15 @@ const people = { principals: [] as string[], users: [] as string[] }
 afterAll(async () => {
   if (!pool) return
   const sqlc = pool
+  const { toUuid } = await import('@quackback/ids')
+  for (const id of made.posts) {
+    const uuid = toUuid(id as PostId)
+    await sqlc`DELETE FROM job_queue WHERE payload::text LIKE ${`%${id}%`}`
+    await sqlc`DELETE FROM post_votes WHERE post_id = ${uuid}`
+    await sqlc`DELETE FROM post_subscriptions WHERE post_id = ${uuid}`
+    await sqlc`DELETE FROM post_activity WHERE post_id = ${uuid}`
+    await sqlc`DELETE FROM post_comments WHERE post_id = ${uuid}`
+  }
   for (const id of made.posts) {
     await sqlc`DELETE FROM job_queue WHERE starts_with(dedupe_key, ${`post-status-notice--${id}--`})`
   }
@@ -81,6 +108,33 @@ afterAll(async () => {
     await db.delete(principal).where(eq(principal.id, id as PrincipalId))
   for (const id of people.users) await db.delete(user).where(eq(user.id, id as UserId))
   await pool.end()
+})
+
+async function seedPerson(role: 'admin' | 'user', tag: string) {
+  const db = race.db as typeof import('@/lib/server/db').db
+  const userId = createId('user') as UserId
+  const principalId = createId('principal') as PrincipalId
+  await db.insert(user).values({ id: userId, name: tag, email: `${tag}-${userId}@example.com` })
+  await db
+    .insert(principal)
+    .values({
+      id: principalId,
+      userId,
+      role,
+      type: 'user',
+      displayName: tag,
+      createdAt: new Date(),
+    })
+  people.users.push(userId)
+  people.principals.push(principalId)
+  return { principalId, userId, name: tag, email: `${tag}-${userId}@example.com` }
+}
+
+const actorOf = (principalId: PrincipalId, role: 'admin' | 'user'): Actor => ({
+  principalId,
+  role,
+  principalType: 'user',
+  segmentIds: new Set(),
 })
 
 async function seed() {
@@ -140,6 +194,48 @@ describe.skipIf(!available)('held notices under racing status changes', () => {
         expect(holds).toHaveLength(1)
         expect(holds[0]!.payload.config).toMatchObject({ fromStatusId: ids[0], toStatusId: final })
       }
+    }
+  })
+
+  it('a teammate status comment racing votes and customer comments: no deadlock, one notice', async () => {
+    for (let round = 0; round < 4; round++) {
+      const { postId, ids, by } = await seed()
+      const tess = { principalId: by.principalId, userId: by.userId }
+      const customers = await Promise.all([0, 1, 2, 3].map((i) => seedPerson('user', `c${i}`)))
+      // A drag moments ago: its notice is held, and the comment takes it over.
+      await changeStatus(postId, ids[1]!, tess, { holdNotice: true })
+      const results = await Promise.allSettled([
+        createComment(
+          { postId, content: `Moving on ${round}`, statusId: ids[2]! },
+          { principalId: tess.principalId, userId: tess.userId, name: 'Tess', role: 'admin' },
+          actorOf(tess.principalId, 'admin')
+        ),
+        ...customers.map((c) => voteOnPost(postId, c.principalId)),
+        ...customers.map((c) =>
+          createComment(
+            { postId, content: `Me too ${c.name}` },
+            { principalId: c.principalId, userId: c.userId, name: c.name, role: 'user' },
+            actorOf(c.principalId, 'user')
+          )
+        ),
+      ])
+      const failed = results.filter((r) => r.status === 'rejected')
+      // A deadlock (40P01) would fail one of them; the cause names it.
+      const reasons = failed.map((r) => {
+        const reason = (r as PromiseRejectedResult).reason as { cause?: { code?: string } }
+        return reason.cause?.code ?? String(reason)
+      })
+      expect(reasons).toEqual([])
+      // The held notice was taken over by the comment, once.
+      const waiting = await pool!`
+        SELECT 1 FROM job_queue WHERE queue = 'events' AND status = 'pending'
+          AND starts_with(dedupe_key, ${`post-status-notice--${postId}--`})`
+      expect(waiting).toHaveLength(0)
+      const teamComment = results[0] as PromiseFulfilledResult<{ comment: { id: string } }>
+      const bells = await pool!`
+        SELECT 1 FROM job_queue
+        WHERE starts_with(dedupe_key, ${`${teamComment.value.comment.id}:notification:`})`
+      expect(bells).toHaveLength(1)
     }
   })
 })

@@ -46,21 +46,26 @@ export function useHeldNoticeAddComment() {
     )
   }
 
-  async function open(post: ChangeStatusDialogPost, statusId: PostStatusId, token: string | null) {
+  async function open(
+    post: ChangeStatusDialogPost,
+    statusId: PostStatusId,
+    token: string | null
+  ): Promise<boolean> {
     if (token) {
       try {
         const { waiting } = await pause({ id: post.id, token, paused: true })
         if (!waiting) {
           toast(messages.alreadySent)
-          return
+          return false
         }
       } catch (err) {
         toastError(err, messages.pauseFailed)
-        return
+        return false
       }
     }
     confirmed.current = false
     setState({ open: true, post, statusId, token })
+    return true
   }
 
   function onOpenChange(next: boolean) {

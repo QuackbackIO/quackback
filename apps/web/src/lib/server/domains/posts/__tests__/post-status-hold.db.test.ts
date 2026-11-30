@@ -298,6 +298,7 @@ async function runOutHold(postId: PostId) {
       SELECT id, job_id, dedupe_key, payload, run_at FROM job_queue
       WHERE queue = 'events' AND status = 'pending'
         AND payload ->> 'hookType' IN ('email', 'notification')
+        AND payload::text LIKE ${`%${postId}%`}
     `)
   )
   const bells: Array<{ principalIds: string[]; config: Record<string, unknown> }> = []

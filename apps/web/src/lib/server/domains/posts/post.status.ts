@@ -144,7 +144,8 @@ export async function changeStatus(
   // changes and its held notice is taken over or opened, in one transaction,
   // so racing changes leave one notice from the status followers last heard.
   const outcome = await db.transaction(async (tx) => {
-    const [locked] = await tx.select().from(posts).where(eq(posts.id, postId)).for('update')
+    // No key update: see lockPostForHold (votes and comment inserts may run).
+    const [locked] = await tx.select().from(posts).where(eq(posts.id, postId)).for('no key update')
     if (!locked) throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
     if (options.undo) {
       const tokens = await waitingHoldTokens(postId, tx)

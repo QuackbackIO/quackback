@@ -26,7 +26,12 @@ export interface HeldStatusToastOptions {
   postId: string
   statusName: string
   followers: number
-  onAddComment: () => void
+  /**
+   * Resolves true once the Change status dialog opened. False (the notice
+   * already went out, or the hold could not be paused): the toast stays, so
+   * Don't notify and Undo are still there for this move.
+   */
+  onAddComment: () => Promise<boolean>
   /** Resolves true when the held notice was cancelled. */
   onDontNotify: () => Promise<boolean>
   /** Absent when there is nothing to go back to. `quiet`: Don't notify was chosen. */
@@ -49,7 +54,7 @@ export function showHeldStatusToast(options: HeldStatusToastOptions): void {
   })
 }
 
-function HeldStatusToast({
+export function HeldStatusToast({
   toastId,
   statusName,
   followers,
@@ -99,8 +104,9 @@ function HeldStatusToast({
             type="button"
             className={button}
             onClick={() => {
-              toast.dismiss(toastId)
-              onAddComment()
+              void onAddComment().then((opened) => {
+                if (opened) toast.dismiss(toastId)
+              })
             }}
           >
             {messages.addComment}
