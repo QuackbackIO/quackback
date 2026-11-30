@@ -1,4 +1,5 @@
 import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
+import { M } from './article-modal-messages'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
@@ -182,13 +183,9 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
           form.reset(form.getValues())
           selectLanguage(unsaved)
           toast.info(
-            intl.formatMessage(
-              {
-                id: 'admin.helpCenter.articleModal.savedOtherUnsaved',
-                defaultMessage: 'Saved. {language} still has changes that are not saved.',
-              },
-              { language: languageName(unsaved) }
-            )
+            intl.formatMessage(M.savedOtherUnsaved, {
+              language: languageName(unsaved),
+            })
           )
         },
       }
@@ -207,17 +204,11 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
       <div className="flex h-[400px] flex-col items-center justify-center gap-3 text-center">
         <p className="text-sm text-muted-foreground">
           {isNotFoundError(error)
-            ? intl.formatMessage({
-                id: 'admin.helpCenter.articleModal.thisArticleNoLonger',
-                defaultMessage: 'This article no longer exists.',
-              })
-            : intl.formatMessage({
-                id: 'admin.helpCenter.articleModal.thisArticleCouldNot',
-                defaultMessage: 'This article could not be loaded.',
-              })}
+            ? intl.formatMessage(M.thisArticleNoLonger)
+            : intl.formatMessage(M.thisArticleCouldNot)}
         </p>
         <Button type="button" variant="outline" size="sm" onClick={onClose}>
-          <FormattedMessage id="admin.helpCenter.articleModal.close" defaultMessage="Close" />
+          <FormattedMessage {...M.close} />
         </Button>
       </div>
     )
@@ -256,10 +247,7 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
   const header = (
     <>
       <ModalHeader
-        section={intl.formatMessage({
-          id: 'admin.helpCenter.articleModal.section',
-          defaultMessage: 'Help center',
-        })}
+        section={intl.formatMessage(M.section)}
         title={article.title}
         onClose={onClose}
         viewUrl={publicArticleUrl}
@@ -280,18 +268,11 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
   )
   const audience =
     segmentIds.length === 0
-      ? intl.formatMessage({
-          id: 'admin.helpCenter.articleModal.everyone',
-          defaultMessage: 'Everyone',
-        })
+      ? intl.formatMessage(M.everyone)
       : segments
           .filter((s) => segmentIds.includes(s.id))
           .map((s) => s.name)
-          .join(', ') ||
-        intl.formatMessage({
-          id: 'admin.helpCenter.articleModal.somePeople',
-          defaultMessage: 'Some people',
-        })
+          .join(', ') || intl.formatMessage(M.somePeople)
 
   return (
     <div className="flex h-full flex-col">
@@ -324,14 +305,8 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
               onCancel={onClose}
               submitLabel={
                 updateArticleMutation.isPending
-                  ? intl.formatMessage({
-                      id: 'admin.helpCenter.articleModal.saving',
-                      defaultMessage: 'Saving…',
-                    })
-                  : intl.formatMessage({
-                      id: 'admin.helpCenter.articleModal.saveChanges',
-                      defaultMessage: 'Save changes',
-                    })
+                  ? intl.formatMessage(M.saving)
+                  : intl.formatMessage(M.saveChanges)
               }
               isPending={updateArticleMutation.isPending}
               submitDisabled={!isDirty}
@@ -340,19 +315,13 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
                 <SheetTrigger asChild>
                   <Button type="button" variant="outline" size="sm" className="lg:hidden">
                     <Cog6ToothIcon className="me-1.5 h-4 w-4" />
-                    <FormattedMessage
-                      id="admin.helpCenter.articleModal.settings"
-                      defaultMessage="Settings"
-                    />
+                    <FormattedMessage {...M.settings} />
                   </Button>
                 </SheetTrigger>
                 <SheetContent side="bottom" className="h-[70vh]">
                   <SheetHeader>
                     <SheetTitle>
-                      <FormattedMessage
-                        id="admin.helpCenter.articleModal.articleSettings"
-                        defaultMessage="Article settings"
-                      />
+                      <FormattedMessage {...M.articleSettings} />
                     </SheetTitle>
                   </SheetHeader>
                   <div className="overflow-y-auto py-4">
@@ -417,39 +386,14 @@ function summarizeLanguages(
   const counts = { published: 0, needs_update: 0, draft: 0, missing: 0 }
   for (const e of entries) counts[languageDotState(e)]++
   const parts = [
-    counts.published
-      ? intl.formatMessage(
-          {
-            id: 'admin.helpCenter.articleModal.summaryPublished',
-            defaultMessage: '{count} published',
-          },
-          { count: counts.published }
-        )
-      : null,
+    counts.published ? intl.formatMessage(M.summaryPublished, { count: counts.published }) : null,
     counts.needs_update
-      ? intl.formatMessage(
-          {
-            id: 'admin.helpCenter.articleModal.summaryNeedsUpdate',
-            defaultMessage: '{count} needs update',
-          },
-          { count: counts.needs_update }
-        )
+      ? intl.formatMessage(M.summaryNeedsUpdate, {
+          count: counts.needs_update,
+        })
       : null,
-    counts.draft
-      ? intl.formatMessage(
-          { id: 'admin.helpCenter.articleModal.summaryDraft', defaultMessage: '{count} draft' },
-          { count: counts.draft }
-        )
-      : null,
-    counts.missing
-      ? intl.formatMessage(
-          {
-            id: 'admin.helpCenter.articleModal.summaryMissing',
-            defaultMessage: '{count} not translated',
-          },
-          { count: counts.missing }
-        )
-      : null,
+    counts.draft ? intl.formatMessage(M.summaryDraft, { count: counts.draft }) : null,
+    counts.missing ? intl.formatMessage(M.summaryMissing, { count: counts.missing }) : null,
   ].filter(Boolean)
   return parts.join(' · ')
 }
