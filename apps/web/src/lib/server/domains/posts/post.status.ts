@@ -14,9 +14,9 @@ import type { Actor } from '@/lib/server/policy/types'
 import type { TiptapContent } from '@/lib/shared/db-types'
 import type { ChangeStatusResult } from './post.types'
 import {
-  announceStatusChangeToFollowers,
   holdStatusNotice,
   takeHeldStatusNotice,
+  takeOverHeldStatusNotice,
   type HeldStatusNoticeInfo,
 } from './post.status-hold'
 
@@ -151,52 +151,44 @@ export async function changeStatus(
     throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
   }
 
-  // A move inside an earlier move's hold takes that hold over: followers have
-  // not heard of the earlier move, so they are told once, from where they
-  // last heard. Quiet means the held notice is dropped too.
-  const held = await takeHeldStatusNotice(postId)
-  const toldSeparately = notifySubscribers && (options.holdNotice === true || held !== null)
   const eventActor = buildEventActor(actor)
-
-  // Dispatch post.status_changed event for webhooks, Slack, etc. (always now).
-  await dispatchPostStatusChanged(
-    eventActor,
-    {
-      id: updatedPost.id,
-      title: updatedPost.title,
-      boardId: board.id,
-      boardSlug: board.slug,
-    },
-    previousStatusName,
-    newStatus.name,
-    toldSeparately ? { followersToldSeparately: true } : { notifySubscribers }
-  )
-
+  const postRef = {
+    id: updatedPost.id,
+    title: updatedPost.title,
+    boardId: board.id,
+    boardSlug: board.slug,
+  }
   let heldNotice: HeldStatusNoticeInfo | null = null
-  if (toldSeparately) {
+  if (options.holdNotice && notifySubscribers) {
+    // A move inside an earlier move's hold keeps what followers last heard.
+    const held = await takeHeldStatusNotice(postId)
+    await dispatchPostStatusChanged(eventActor, postRef, previousStatusName, newStatus.name, {
+      followersToldSeparately: true,
+    })
     const from = held
       ? { id: held.fromStatusId, name: held.fromStatusName }
       : { id: existingPost.statusId, name: previousStatusName }
     // Back where followers last heard: nothing to tell.
     if (from.id !== statusId) {
-      if (options.holdNotice) {
-        heldNotice = await holdStatusNotice({
-          postId,
-          fromStatusId: from.id,
-          fromStatusName: from.name,
-          toStatusId: statusId,
-          actor: eventActor,
-        })
-      } else {
-        await announceStatusChangeToFollowers({
-          eventId: globalThis.crypto.randomUUID(),
-          postId,
-          previousStatus: from.name,
-          newStatus: newStatus.name,
-          actor: eventActor,
-        })
-      }
+      heldNotice = await holdStatusNotice({
+        postId,
+        fromStatusId: from.id,
+        fromStatusName: from.name,
+        toStatusId: statusId,
+        actor: eventActor,
+      })
     }
+  } else {
+    // An immediate change inside a hold takes it over: followers are told
+    // once, from where they last heard (or not at all when quiet).
+    const tookOver = await takeOverHeldStatusNotice(postId, statusId, notifySubscribers)
+    await dispatchPostStatusChanged(
+      eventActor,
+      postRef,
+      previousStatusName,
+      newStatus.name,
+      tookOver && notifySubscribers ? { followersToldSeparately: true } : { notifySubscribers }
+    )
   }
 
   createActivity({

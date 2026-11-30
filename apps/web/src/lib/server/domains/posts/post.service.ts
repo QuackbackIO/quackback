@@ -67,6 +67,7 @@ import { isTestCustomer, notTestPrincipal } from '@/lib/server/test-data'
 import { resolveTestFeedbackActor } from '@/lib/server/test-customer-feedback'
 import { getSectionOrigins } from '@/lib/server/domains/settings/section-links'
 import { assertBoardOpen } from '@/lib/server/domains/plan-limits/plan-limits.board-guard'
+import { takeOverHeldStatusNotice } from './post.status-hold'
 
 const log = logger.child({ component: 'posts' })
 
@@ -577,6 +578,10 @@ export async function updatePost(
 
   if (statusChanged && newStatus) {
     const previousStatusName = previousStatus?.name ?? 'Open'
+    const notify = options.notifySubscribers !== false
+    // A change inside a held notice's window (a roadmap drag moments ago)
+    // takes it over, so followers are told once (post.status-hold.ts).
+    const tookOver = await takeOverHeldStatusNotice(id, newStatus.id, notify)
     await dispatchPostStatusChanged(
       buildEventActor(actor),
       {
@@ -587,7 +592,9 @@ export async function updatePost(
       },
       previousStatusName,
       newStatus.name,
-      { notifySubscribers: options.notifySubscribers }
+      tookOver && notify
+        ? { followersToldSeparately: true }
+        : { notifySubscribers: options.notifySubscribers }
     )
 
     createActivity({

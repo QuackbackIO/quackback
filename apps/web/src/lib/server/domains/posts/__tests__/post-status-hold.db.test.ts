@@ -123,6 +123,10 @@ import type { AuthContext } from '@/lib/server/functions/auth-helpers'
 import { STATUS_NOTICE_HOLD_MS } from '@/lib/shared/status-change-limit'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { changeStatus } from '../post.status'
+import { updatePost } from '../post.service'
+import { applySyncedPostStatus } from '../post-status-sync'
+import { createComment } from '@/lib/server/domains/comments/comment.service'
+import { events } from '@/lib/server/db'
 import { cancelHeldStatusNotice, pauseHeldStatusNotice } from '../post.status-hold'
 
 const fixture = await createDbTestFixture()
@@ -510,7 +514,10 @@ describe.skipIf(!fixture.available)('a held status notice', () => {
 
     await changeStatus(postId, building, by)
 
-    expect(await pendingHolds(postId)).toEqual([])
+    // The hold is re-aimed at the final status and due now.
+    const holds = await pendingHolds(postId)
+    expect(holds).toHaveLength(1)
+    expect(new Date(holds[0]!.run_at).getTime()).toBeLessThanOrEqual(Date.now() + 1000)
     await deliverDispatched()
     await runOutHold(postId)
     expect(sent.status.map((s) => s.to).sort()).toEqual([ann.email, vic.email].sort())
@@ -527,6 +534,58 @@ describe.skipIf(!fixture.available)('a held status notice', () => {
     await testDb.update(posts).set({ statusId: building }).where(eq(posts.id, postId))
     await testDb.execute(sql`DELETE FROM job_queue WHERE id = ${stale!.id}`)
     await runHookJob(claimed(stale!))
+    await runOutHold(postId)
+    expect(sent.status).toEqual([])
+  })
+
+  it('a tracker sync inside the window takes the hold over: one email, from where followers last heard', async () => {
+    const { ann, vic, by, postId, planned, building } = await seed()
+    await changeStatus(postId, planned, by, { holdNotice: true })
+    await deliverDispatched()
+
+    await applySyncedPostStatus(testDb as never, postId, building, by.principalId, {
+      provider: 'linear',
+    })
+
+    // The tracker's own event reaches webhooks; it tells no follower.
+    const [synced] = await testDb
+      .select({ payload: events.payload })
+      .from(events)
+      .where(eq(events.entityId, postId))
+    expect(synced?.payload).toMatchObject({
+      newStatus: 'In Progress',
+      followersToldSeparately: true,
+    })
+
+    await runOutHold(postId)
+    expect(sent.status.map((s) => s.to).sort()).toEqual([ann.email, vic.email].sort())
+    for (const s of sent.status) {
+      expect(s).toMatchObject({ previousStatus: 'Open', newStatus: 'In Progress' })
+    }
+  })
+
+  it('a REST change inside the window takes the hold over: one email for the final move', async () => {
+    const { ann, vic, by, postId, planned, building } = await seed()
+    await changeStatus(postId, planned, by, { holdNotice: true })
+
+    await updatePost(postId, { statusId: building }, by)
+
+    expect(await deliverDispatched()).toEqual([])
+    await runOutHold(postId)
+    expect(sent.status.map((s) => s.to).sort()).toEqual([ann.email, vic.email].sort())
+    for (const s of sent.status) {
+      expect(s).toMatchObject({ previousStatus: 'Open', newStatus: 'In Progress' })
+    }
+  })
+
+  it('a REST change back to where followers last heard inside the window sends nothing', async () => {
+    const { by, postId, open, planned } = await seed()
+    await changeStatus(postId, planned, by, { holdNotice: true })
+
+    await updatePost(postId, { statusId: open }, by)
+
+    expect(await pendingHolds(postId)).toEqual([])
+    expect(await deliverDispatched()).toEqual([])
     await runOutHold(postId)
     expect(sent.status).toEqual([])
   })
@@ -615,6 +674,36 @@ describe.skipIf(!fixture.available)('the comment form status selector', () => {
     for (const s of sent.status) expect(s.comment).toBeUndefined()
     // Customers are not told of a private comment at all.
     expect(sent.comment).toEqual([])
+  })
+
+  it('any caller of createComment with a teammate status change sends one email, carrying the comment', async () => {
+    const { ann, vic, postId, planned, commentBy } = await seed()
+    const c = commentBy('Planned via the API.')
+
+    await createComment({ postId, content: c.content, statusId: planned }, c.author, c.actor)
+
+    await deliverDispatched()
+    expect(sent.comment).toEqual([])
+    expect(sent.status.map((s) => s.to).sort()).toEqual([ann.email, vic.email].sort())
+    for (const s of sent.status) {
+      expect(s.comment).toEqual({ authorName: 'Tess', text: 'Planned via the API.' })
+    }
+  })
+
+  it('a private comment with a status change from any caller keeps its words out of follower emails', async () => {
+    const { ann, vic, postId, planned, commentBy } = await seed()
+    const c = commentBy('Internal only')
+
+    await createComment(
+      { postId, content: c.content, statusId: planned, isPrivate: true },
+      c.author,
+      c.actor
+    )
+
+    await deliverDispatched()
+    expect(sent.comment).toEqual([])
+    expect(sent.status.map((s) => s.to).sort()).toEqual([ann.email, vic.email].sort())
+    for (const s of sent.status) expect(s.comment).toBeUndefined()
   })
 
   it("a customer's notify flag is ignored: their comment still notifies followers", async () => {

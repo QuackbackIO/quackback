@@ -23,6 +23,8 @@ import { db, boards, postStatuses, posts, eq } from '@/lib/server/db'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { scheduleDispatch } from '@/lib/server/events/scheduler'
 import { addDelayedJob, enqueueHookJobsWithIds } from '@/lib/server/events/process'
+import { enqueueJob, type JobSqlExecutor } from '@/lib/server/jobs/job-queue'
+import { HOOK_RETRY_ATTEMPTS } from '@/lib/server/events/retry-schedule'
 import type { HookJobData } from '@/lib/server/events/hook-job'
 import { getSubscriberTargets, statusEmailRecipientIds } from '@/lib/server/events/targets'
 import { buildHookContext } from '@/lib/server/events/hook-context'
@@ -105,8 +107,11 @@ function heldNoticeOf(config: Record<string, unknown>): HeldStatusNotice | null 
  * never fires) and returned, so the caller can carry its "from" forward or
  * send it now with a comment. Null when nothing is held.
  */
-export async function takeHeldStatusNotice(postId: PostId): Promise<HeldStatusNotice | null> {
-  const result = await db.execute(sql`
+export async function takeHeldStatusNotice(
+  postId: PostId,
+  executor: JobSqlExecutor = db
+): Promise<HeldStatusNotice | null> {
+  const result = await executor.execute(sql`
     DELETE FROM job_queue
     WHERE queue = ${EVENTS_QUEUE} AND status = 'pending'
       AND starts_with(coalesce(dedupe_key, ''), ${keyPrefixFor(postId)})
@@ -119,6 +124,44 @@ export async function takeHeldStatusNotice(postId: PostId): Promise<HeldStatusNo
   // There is at most one; the oldest holds what followers last heard of.
   const oldest = rows.sort((a, b) => +new Date(a.created_at) - +new Date(b.created_at))[0]
   return oldest?.payload?.config ? heldNoticeOf(oldest.payload.config) : null
+}
+
+/**
+ * A status change by any other path (the dialog, REST, MCP, a linked tracker)
+ * on a post whose notice is held: take the hold over, so followers are told
+ * once. With `notify`, the notice is re-aimed at the new status and due now
+ * (sent when the caller's transaction commits); a move back to where
+ * followers last heard sends nothing. Without, it is dropped. Returns whether
+ * a hold was waiting: the caller's own status event then tells no follower.
+ */
+export async function takeOverHeldStatusNotice(
+  postId: PostId,
+  toStatusId: PostStatusId,
+  notify: boolean,
+  executor: JobSqlExecutor = db
+): Promise<boolean> {
+  const held = await takeHeldStatusNotice(postId, executor)
+  if (!held) return false
+  if (notify && held.fromStatusId !== toStatusId) {
+    const token = randomUUID()
+    const { actor, ...rest } = held
+    // The scheduler's sentinel job shape (scheduleDispatch / addDelayedJob).
+    await enqueueJob({
+      queue: EVENTS_QUEUE,
+      payload: {
+        hookType: HELD_STATUS_NOTICE_HANDLER,
+        event: null,
+        target: null,
+        config: { ...rest, token, toStatusId, actor },
+        jobName: HELD_STATUS_NOTICE_HANDLER,
+      },
+      dedupeKey: keyFor(postId, token),
+      runAt: new Date(),
+      maxAttempts: HOOK_RETRY_ATTEMPTS,
+      executor,
+    })
+  }
+  return true
 }
 
 /** "Don't notify": cancel the held notice with this token. False when it is no longer waiting. */

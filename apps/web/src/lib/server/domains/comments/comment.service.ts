@@ -66,8 +66,8 @@ export async function createComment(
      * The comment is the note on a status change (Change status). Its
      * followers are told once, by the status email and bell, which carry the
      * comment; its own comment.created tells no follower. notifySubscribers
-     * false tells nobody at all. Absent: the comment and its status change
-     * are announced separately, as the comment form does today.
+     * false tells nobody at all. Absent: the same, with followers told,
+     * whenever a teammate's comment moves the status.
      */
     statusChange?: { notifySubscribers: boolean }
   }
@@ -203,7 +203,11 @@ export async function createComment(
   let newStatusName: string | null = null
   // A teammate's top-level comment with a status change (Change status, the
   // comment form's status picker): its status email and bell carry it.
-  const asStatusComment = !!options?.statusChange && authorIsTeamMember && !input.parentId
+  // Every caller gets this when the comment also moves the status, so its
+  // followers get one email (not a comment email and a status email).
+  const statusChangeOption =
+    options?.statusChange ?? (shouldChangeStatus ? { notifySubscribers: true } : undefined)
+  const asStatusComment = !!statusChangeOption && authorIsTeamMember && !input.parentId
   // What the status email and bell show of this comment, read before the
   // comment is written: a failed read refuses the call and writes nothing. A
   // private comment's words never ride the status email (customers get it).
@@ -373,7 +377,7 @@ export async function createComment(
     // mapping with approveCommentFn's release path via dispatchCommentCreatedEvent.
     // The caller wrote the text: the author, or a teammate or API key that
     // files the comment for them (REST authorPrincipalId).
-    const statusChange = asStatusComment ? options?.statusChange : undefined
+    const statusChange = asStatusComment ? statusChangeOption : undefined
     const changedStatus = shouldChangeStatus && previousStatusName && newStatusName
     // A status move still held from moments ago (a roadmap drag) has told no
     // follower yet: this comment takes it over, so they hear of it once, with
