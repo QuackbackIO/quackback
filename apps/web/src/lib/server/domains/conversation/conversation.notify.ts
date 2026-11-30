@@ -560,6 +560,15 @@ export async function sendVisitorConversationEmail(opts: {
       })
     )
   )
+  if (result?.reason === 'workspace_off') {
+    // The workspace turned this email off: nothing went out, so there is no
+    // id to record. The reply stays in the conversation.
+    log.info(
+      { conversation_id: opts.conversationId, direction: opts.direction },
+      'conversation email off for this workspace'
+    )
+    return
+  }
   if (result && result.sent === false) {
     log.warn(
       { conversation_id: opts.conversationId, direction: opts.direction, reason: result.reason },

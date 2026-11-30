@@ -77,6 +77,7 @@ import { ConversationClosedEmail } from './templates/conversation-closed'
 import { isEmailBillable } from './mail-class'
 import {
   emailPurposeFor,
+  getEmailPurpose,
   type ConversationMessagePurpose,
   type EmailPurposeId,
   type TicketEmailKind,
@@ -225,6 +226,8 @@ export type EmailNotSentReason =
   /** The recipient was the synthetic anonymous placeholder address, which is
    *  never deliverable. Refusing it is the guard doing its job. */
   | 'anon_recipient'
+  /** The workspace turned this email off (its purpose's switch). */
+  | 'workspace_off'
 
 export type EmailResult = {
   sent: boolean
@@ -354,6 +357,35 @@ export function setEmailLogSink(sink: EmailLogSink | null): void {
   emailLogSink = sink
 }
 
+/**
+ * Whether the workspace sends email for a purpose: its switch, read again at
+ * delivery so a send queued before the workspace turned it off does not go
+ * out. Registered by apps/web; with none installed everything is on.
+ */
+export type EmailPurposeGate = (purpose: EmailPurposeId) => Promise<boolean>
+
+let emailPurposeGate: EmailPurposeGate | null = null
+
+/** Registered by apps/web. */
+export function setEmailPurposeGate(gate: EmailPurposeGate | null): void {
+  emailPurposeGate = gate
+}
+
+/**
+ * Whether a send for this purpose is off. Only a switchable purpose asks the
+ * gate: a locked one (sign-in, a reply a person wrote) and a raw email never
+ * do. A gate that fails sends anyway; a switch is never a reason to lose mail.
+ */
+async function purposeSwitchedOff(purpose: EmailPurposeId | null | undefined): Promise<boolean> {
+  if (!purpose || !emailPurposeGate || getEmailPurpose(purpose).mode !== 'switch') return false
+  try {
+    return !(await emailPurposeGate(purpose))
+  } catch (err) {
+    log.warn({ err, purpose }, 'email switch check failed; sending')
+    return false
+  }
+}
+
 /** What every ledger row of one send carries, whatever became of it. */
 function ledgerFields(options: {
   conversationId?: string | null
@@ -457,6 +489,22 @@ async function dispatch(
   // Defense in depth: the synthetic anonymous placeholder domain
   // (temp-<id>@anon.quackback.io) is never deliverable. Callers sanitize via
   // realEmail(), but if one slips through, drop it here rather than bounce.
+  if (await purposeSwitchedOff(options.purpose)) {
+    log.info({ purpose: options.purpose }, 'email off for this workspace; not sent')
+    recordOutboundLog({
+      direction: 'outbound',
+      emailType: options.emailType ?? 'RawEmail',
+      provider: getProvider(),
+      to: options.to,
+      subject: options.subject,
+      status: 'skipped',
+      error: 'workspace_off',
+      billable: false,
+      ...ledgerFields(options),
+    })
+    return { sent: false, reason: 'workspace_off' }
+  }
+
   if (isSyntheticAnonEmail(options.to)) {
     log.warn('refusing to send to synthetic anonymous address')
     recordOutboundLog({

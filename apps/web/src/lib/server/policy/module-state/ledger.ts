@@ -1514,6 +1514,15 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
   },
   {
     file: 'packages/email/src/index.ts',
+    name: 'emailPurposeGate',
+    category: 'process-lifetime',
+    reason:
+      'Holds a function pointer installed at boot. Each switchable send awaits it, and the ' +
+      'function reads the email switches from the active workspace settings, so sharing the ' +
+      'pointer is not a cross-workspace cache.',
+  },
+  {
+    file: 'packages/email/src/index.ts',
     name: 'emailLogSink',
     category: 'process-lifetime',
     reason:

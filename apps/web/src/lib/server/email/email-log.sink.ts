@@ -4,6 +4,7 @@ import {
   setEmailBrandingResolver,
   setEmailLogSink,
   setEmailPoweredByResolver,
+  setEmailPurposeGate,
   setSesTenantHooks,
   type EmailLogSinkEntry,
 } from '@quackback/email'
@@ -87,6 +88,13 @@ export function ensureEmailLogSink(): void {
     return shouldShowPoweredBy(await getCloudConfig())
   })
   setEmailBrandingResolver(resolveWorkspaceEmailBranding)
+  // The workspace's email switches, read again at delivery so a queued send
+  // for an email the workspace turned off does not go out.
+  setEmailPurposeGate(async (purpose) => {
+    const { isEmailPurposeOn } =
+      await import('@/lib/server/domains/settings/settings.email-switches')
+    return isEmailPurposeOn(purpose)
+  })
   setDefaultFromResolver(() => getCurrentWorkspace()?.email.from ?? null)
   // A server shared by many workspaces never lends its own From name to one of
   // them, including on a send made outside any workspace's scope.

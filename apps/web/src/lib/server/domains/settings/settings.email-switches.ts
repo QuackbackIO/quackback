@@ -1,0 +1,244 @@
+/**
+ * Workspace email switches: a workspace can turn off any email whose purpose
+ * is switchable (packages/email/src/purposes.ts, mode `switch`). Off means no
+ * email for that purpose to anyone in the workspace; in-app notices carry on.
+ * A locked purpose (always, workflow, personal, on request) never reads this.
+ *
+ * Storage: a sparse `emailSettings.off` map in the `settings.metadata` bag, a
+ * key per purpose turned off (missing = on), so no migration. Four purposes
+ * had a switch before this one and keep their own storage, read and written
+ * through the adapters below:
+ *
+ * - changelog.new_entry: changelog settings `emailsDisabled` (inverted)
+ * - status.incident_or_maintenance: status settings `emailsDisabled` (inverted)
+ * - feedback.moderation_decision: portal config `moderationDefault.emailDecisions`
+ * - support.automatic_reply: the email auto-ack setting, off by default
+ */
+import {
+  EMAIL_PURPOSES,
+  getEmailPurpose,
+  isEmailPurposeId,
+  type EmailPurposeAudience,
+  type EmailPurposeId,
+  type EmailPurposeMode,
+  type EmailPurposeModule,
+} from '@quackback/email/purposes'
+import { logger } from '@/lib/server/logger'
+import { recordAuditEvent, type AuditActor } from '@/lib/server/audit/log'
+import { ForbiddenError, LockedError, NotFoundError } from '@/lib/shared/errors'
+import type { PermissionKey } from '@/lib/shared/permissions'
+import {
+  EMAIL_SWITCH_READ_PERMISSIONS,
+  emailSwitchWritePermissions,
+} from '@/lib/shared/email-switch-permissions'
+import {
+  deriveFromSettingsCached,
+  parsePortalConfig,
+  readSettingsRow,
+  writeMetadataKey,
+  type SettingsRecord,
+} from './settings.helpers'
+import { resolveChangelogSettings, updateChangelogSettings } from './settings.changelog'
+import { resolveStatusSettings, updateStatusSettings } from './settings.status'
+import { resolveEmailAutoAck, updateEmailAutoAck } from './settings.email-auto-ack'
+import type { ModerationDefault } from './settings.types'
+
+const log = logger.child({ component: 'settings-email-switches' })
+
+/** Key inside the `settings.metadata` JSON bag. */
+const METADATA_KEY = 'emailSettings'
+
+/** The parts of the settings row a switch is stored in. */
+type SwitchSource = Pick<SettingsRecord, 'metadata' | 'portalConfig'>
+
+interface SwitchAdapter {
+  read: (row: SwitchSource) => boolean
+  write: (on: boolean) => Promise<unknown>
+}
+
+/** The four switches that keep the storage they had before this one. */
+const ADAPTERS: Partial<Record<EmailPurposeId, SwitchAdapter>> = {
+  'changelog.new_entry': {
+    read: (row) => !resolveChangelogSettings(row.metadata).emailsDisabled,
+    write: (on) => updateChangelogSettings({ emailsDisabled: !on }),
+  },
+  'status.incident_or_maintenance': {
+    read: (row) => !resolveStatusSettings(row.metadata).emailsDisabled,
+    write: (on) => updateStatusSettings({ emailsDisabled: !on }),
+  },
+  'feedback.moderation_decision': {
+    // On unless explicitly off, as the moderation target builder reads it.
+    read: (row) => parsePortalConfig(row.portalConfig).moderationDefault?.emailDecisions !== false,
+    // A partial moderation default: the portal config write merges it over the
+    // stored one, so the approval rule and content holds stay as they are.
+    write: (on) =>
+      import('./settings.service').then(({ updatePortalConfig }) =>
+        updatePortalConfig({
+          moderationDefault: { emailDecisions: on } as ModerationDefault,
+        })
+      ),
+  },
+  'support.automatic_reply': {
+    // Off until a workspace turns it on.
+    read: (row) => resolveEmailAutoAck(row.metadata).enabled,
+    write: (on) => updateEmailAutoAck({ enabled: on }),
+  },
+}
+
+/** Whether a purpose keeps its switch somewhere other than `emailSettings.off`. */
+export function hasEmailSwitchAdapter(id: EmailPurposeId): boolean {
+  return id in ADAPTERS
+}
+
+/** The stored `emailSettings` object, every key kept, or an empty one. */
+function storedEmailSettings(metadataJson: string | null): Record<string, unknown> {
+  if (!metadataJson) return {}
+  try {
+    const meta = JSON.parse(metadataJson) as Record<string, unknown> | null
+    const value = meta?.[METADATA_KEY]
+    return value && typeof value === 'object' && !Array.isArray(value)
+      ? (value as Record<string, unknown>)
+      : {}
+  } catch {
+    return {}
+  }
+}
+
+/** The ids stored as off, as stored (an id this version does not know is kept). */
+function storedOff(metadataJson: string | null): Record<string, true> {
+  const off = storedEmailSettings(metadataJson).off
+  if (!off || typeof off !== 'object' || Array.isArray(off)) return {}
+  return Object.fromEntries(
+    Object.entries(off as Record<string, unknown>).filter(([, value]) => value === true)
+  ) as Record<string, true>
+}
+
+/**
+ * Whether each purpose is on, from the settings row. A locked purpose is
+ * always on; an adapted one reads its own storage and never `off`.
+ */
+export function resolveEmailSwitches(row: SwitchSource): Record<EmailPurposeId, boolean> {
+  const off = storedOff(row.metadata)
+  return Object.fromEntries(
+    EMAIL_PURPOSES.map((purpose) => {
+      if (purpose.mode !== 'switch') return [purpose.id, true]
+      const adapter = ADAPTERS[purpose.id]
+      return [purpose.id, adapter ? adapter.read(row) : off[purpose.id] !== true]
+    })
+  ) as Record<EmailPurposeId, boolean>
+}
+
+/** A workspace that has no settings row yet: every default. */
+const DEFAULT_SWITCHES = resolveEmailSwitches({ metadata: null, portalConfig: null })
+
+/**
+ * Whether a workspace sends email for a purpose. A purpose that is not
+ * switchable (or a send with none, a raw email) is always on and reads
+ * nothing. Reads the cached settings row; a read that fails sends anyway
+ * (logged), since a switch is never a reason to lose a send to an outage.
+ */
+export async function isEmailPurposeOn(id: EmailPurposeId | null | undefined): Promise<boolean> {
+  if (!id || !isEmailPurposeId(id) || getEmailPurpose(id).mode !== 'switch') return true
+  try {
+    const switches = await deriveFromSettingsCached('emailSwitches', resolveEmailSwitches)
+    return (switches ?? DEFAULT_SWITCHES)[id]
+  } catch (err) {
+    log.warn({ err, purpose: id }, 'email switch read failed; sending')
+    return true
+  }
+}
+
+// ============================================================================
+// Reading and changing the switches
+// ============================================================================
+
+/** Who is asking, and how they are named on the audit row. */
+export interface EmailSwitchCaller {
+  /** Whether the caller holds a permission (a key: the permission and its scope). */
+  holds: (permission: PermissionKey) => boolean
+  auditActor: AuditActor
+  headers?: Headers
+}
+
+export interface EmailSwitch {
+  id: EmailPurposeId
+  module: EmailPurposeModule
+  audience: EmailPurposeAudience
+  mode: EmailPurposeMode
+  on: boolean
+  /** Whether this caller may turn it on or off. Never for a locked purpose. */
+  canChange: boolean
+}
+
+function toSwitch(id: EmailPurposeId, on: boolean, holds: EmailSwitchCaller['holds']): EmailSwitch {
+  const purpose = getEmailPurpose(id)
+  return {
+    id,
+    module: purpose.module,
+    audience: purpose.audience,
+    mode: purpose.mode,
+    on,
+    canChange: emailSwitchWritePermissions(id).some(holds),
+  }
+}
+
+/** Every email purpose with whether it is on and whether the caller may change it. */
+export async function listEmailSwitches(caller: EmailSwitchCaller): Promise<EmailSwitch[]> {
+  if (!EMAIL_SWITCH_READ_PERMISSIONS.some(caller.holds))
+    throw new ForbiddenError(
+      'FORBIDDEN',
+      `Requires one of the '${EMAIL_SWITCH_READ_PERMISSIONS.join("', '")}' permissions`
+    )
+  const switches = resolveEmailSwitches(await readSettingsRow('cached'))
+  return EMAIL_PURPOSES.map((p) => toSwitch(p.id, switches[p.id], caller.holds))
+}
+
+/**
+ * Turn one purpose on or off for the whole workspace. Refuses an unknown or
+ * locked purpose and a caller without the purpose's permission. A change is
+ * audited; asking for the state it already has changes and records nothing.
+ */
+export async function setEmailPurposeOn(
+  caller: EmailSwitchCaller,
+  input: { purposeId: string; on: boolean }
+): Promise<EmailSwitch> {
+  const { purposeId, on } = input
+  if (!isEmailPurposeId(purposeId))
+    throw new NotFoundError('EMAIL_PURPOSE_NOT_FOUND', `There is no email '${purposeId}'`)
+  const purpose = getEmailPurpose(purposeId)
+  if (purpose.mode !== 'switch')
+    throw new LockedError(
+      'EMAIL_PURPOSE_LOCKED',
+      `The '${purposeId}' email cannot be turned off (${purpose.mode.replace('_', ' ')})`
+    )
+  const allowed = emailSwitchWritePermissions(purposeId)
+  if (!allowed.some(caller.holds))
+    throw new ForbiddenError('FORBIDDEN', `Requires the '${allowed.join("' or '")}' permission`)
+
+  const before = resolveEmailSwitches(await readSettingsRow('fresh'))[purposeId]
+  if (before === on) return toSwitch(purposeId, on, caller.holds)
+
+  log.info({ purpose: purposeId, on }, 'set email switch')
+  const adapter = ADAPTERS[purposeId]
+  if (adapter) {
+    await adapter.write(on)
+  } else {
+    await writeMetadataKey(METADATA_KEY, (stored) => {
+      const off = storedOff(stored)
+      if (on) delete off[purposeId]
+      else off[purposeId] = true
+      return { ...storedEmailSettings(stored), off }
+    })
+  }
+
+  await recordAuditEvent({
+    event: 'email.switch.changed',
+    actor: caller.auditActor,
+    headers: caller.headers,
+    target: { type: 'email_purpose', id: purposeId },
+    before: { on: before },
+    after: { on },
+    metadata: { module: purpose.module },
+  })
+  return toSwitch(purposeId, on, caller.holds)
+}
