@@ -89,10 +89,8 @@ export function parseHcLocalePath(
  * Preferences (`chosenLocale`): it opens its own home when the help center
  * offers it, and otherwise keeps the person on the default-locale homepage,
  * never sending them on by the browser. Visitors with neither fall back to
- * Accept-Language detection, unless the workspace shows its main language to
- * every visitor (`mainForEveryone`): that setting takes the browser's place,
- * so the browser language sends nobody elsewhere. Returns null when the
- * visitor should stay on the default-locale homepage.
+ * Accept-Language detection. Returns null when the visitor should stay on the
+ * default-locale homepage.
  */
 export function resolveHcLandingLocale(params: {
   cookieLocale: string | null
@@ -100,7 +98,6 @@ export function resolveHcLandingLocale(params: {
   acceptLanguage: string | null
   enabledAdditionalLocales: string[]
   defaultLocale: string
-  mainForEveryone?: boolean
 }): string | null {
   const { cookieLocale, chosenLocale, acceptLanguage, enabledAdditionalLocales, defaultLocale } =
     params
@@ -111,7 +108,6 @@ export function resolveHcLandingLocale(params: {
     if (choice === defaultLocale) return null
     return enabledAdditionalLocales.includes(choice) ? choice : null
   }
-  if (params.mainForEveryone) return null
 
   const detected = matchAcceptLanguage(acceptLanguage)
   if (detected && detected !== defaultLocale && enabledAdditionalLocales.includes(detected)) {
