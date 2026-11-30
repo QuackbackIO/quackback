@@ -10,9 +10,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
 import { PortalIntlProvider } from '@/components/portal-intl-provider'
-import { CsatRatingPage, type CsatPageView } from '@/components/csat/csat-rating-page'
-import { getCsatEmailStateFn } from '@/lib/server/functions/csat-email'
-import { getPortalLocaleFn } from '@/lib/server/functions/locale'
+import { CsatRatingPage } from '@/components/csat/csat-rating-page'
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-root-context'
 import { escapeInlineStyle } from '@/lib/shared/safe-inline-content'
 
@@ -47,31 +45,15 @@ const searchSchema = z.object({
 export const Route = createFileRoute('/csat')({
   validateSearch: searchSchema,
   loaderDeps: ({ search }) => ({ token: search.token }),
+  // The loader's work lives in a lazy module: this route's options ride in the
+  // entry bundle every page loads, and only this page needs the rest.
   loader: async ({ deps, context }) => {
-    const [{ seedAreaMessages }, { generateWorkspaceThemeCSS }] = await Promise.all([
-      import('@/lib/shared/i18n'),
-      import('@/lib/shared/theme/generator'),
-    ])
-    const locale = await getPortalLocaleFn()
-    const [messages, view] = await Promise.all([
-      seedAreaMessages(locale, 'ratingPage'),
-      readView(deps.token),
-    ])
-    const themeStyles = generateWorkspaceThemeCSS(context.settings?.brandingConfig ?? {})
-    return { locale, messages, view, themeStyles }
+    const { loadCsatPage } = await import('@/components/csat/csat-page-data')
+    return loadCsatPage(deps.token, context.settings?.brandingConfig ?? {})
   },
   head: () => ({ meta: [{ name: 'robots', content: 'noindex' }] }),
   component: CsatRoute,
 })
-
-async function readView(token: string | undefined): Promise<CsatPageView> {
-  if (!token) return { kind: 'missing' }
-  const found = await getCsatEmailStateFn({ data: { token } })
-  if (found.state === 'ready') {
-    return { kind: 'ready', rating: found.rating, comment: found.comment }
-  }
-  return { kind: found.state }
-}
 
 function CsatRoute() {
   const { locale, messages, view, themeStyles } = Route.useLoaderData()

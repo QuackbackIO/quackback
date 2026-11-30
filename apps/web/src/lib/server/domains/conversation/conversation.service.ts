@@ -140,7 +140,7 @@ import { extractMentions } from '@/lib/server/domains/posts/extract-mentions'
 import { syncConversationMessageMentions } from './sync-conversation-mentions'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
 import type { TiptapContent } from '@/lib/shared/db-types'
-import { CSAT_WORDS } from '@/lib/shared/db-types'
+import { CSAT_WORDS } from '@/lib/shared/csat-words'
 import type {
   ConversationAuthorInput,
   SendVisitorMessageInput,

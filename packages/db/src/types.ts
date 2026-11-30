@@ -1020,11 +1020,6 @@ export const INTERACTIVE_BLOCK_KINDS: ReadonlySet<WorkflowBlockKind> = new Set([
  *  fallback, and the workflow builder's rating-path labels. */
 export const CSAT_FACES = ['😞', '🙁', '😐', '🙂', '😄'] as const
 
-/** The word for each face, in the same order: what a rating means in the
- *  team's own (English) surfaces. The customer reads these words, translated,
- *  in the rating emails and on the rating page. */
-export const CSAT_WORDS = ['Very bad', 'Bad', 'Okay', 'Good', 'Great'] as const
-
 /**
  * Approval vocabulary. A pending action is an approval: the server sets its
  * risk for the operation, records how it arrived and how it was decided, and
