@@ -7,6 +7,12 @@ import type { KbArticleFeedbackId, KbArticleId, KbCategoryId, PrincipalId } from
 
 // --- Mocks ---
 
+vi.mock('@/lib/server/domains/help-center/help-center-translation-api', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@/lib/server/domains/help-center/help-center-translation-api')
+  >()),
+  listArticleTranslationSummaries: async () => [],
+}))
 vi.mock('@/lib/server/domains/api/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/domains/api/auth')>()),
   withApiKeyAuth: vi.fn(),
@@ -107,6 +113,8 @@ const mockArticle: HelpCenterArticleWithCategory = {
   id: 'article_1' as KbArticleId,
   categoryId: 'kb_category_1' as KbCategoryId,
   slug: 'how-to-start',
+  locale: 'en',
+  textRevision: 1,
   title: 'How to Get Started',
   description: null,
   position: null,
