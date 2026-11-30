@@ -76,7 +76,7 @@ const TILE_HEIGHT = 64
 
 const table: CSSProperties = {
   borderCollapse: 'separate',
-  borderSpacing: '4px 0',
+  borderSpacing: '3px 0',
   maxWidth: '444px',
   width: '100%',
 }
@@ -93,18 +93,27 @@ const cell: CSSProperties = {
 const link: CSSProperties = {
   color: '#344054',
   display: 'block',
-  fontSize: '12px',
+  fontSize: '11px',
   fontWeight: 500,
-  lineHeight: '18px',
-  padding: '8px 2px',
+  lineHeight: '16px',
+  padding: '8px 1px',
   textDecoration: 'none',
 }
 
+/** A fixed-height line, so every label starts at the same height below it. */
 const faceStyle: CSSProperties = {
   display: 'block',
   fontSize: '26px',
+  height: '30px',
   lineHeight: '30px',
 }
+
+/**
+ * A label this short fits any tile on one line ("Very bad"), so it never
+ * breaks; a longer one may wrap on a narrow phone rather than overflow.
+ */
+const SHORT_LABEL = 9
+const noWrap: CSSProperties = { whiteSpace: 'nowrap' }
 
 export function RatingLinks({
   ratingUrls,
@@ -127,14 +136,23 @@ export function RatingLinks({
       <tbody>
         <tr>
           {CSAT_FACES.map((face, i) => (
-            <td key={face} width="20%" height={TILE_HEIGHT} align="center" style={cell}>
+            // Top-aligned (valign for Outlook, vertical-align for the rest),
+            // so the faces share one line whatever the labels below them do.
+            <td
+              key={face}
+              width="20%"
+              height={TILE_HEIGHT}
+              align="center"
+              valign="top"
+              style={cell}
+            >
               {/* The div puts each link on its own line in the plain-text version. */}
               <div>
                 <a href={ratingUrls[i]} style={linkStyle}>
                   <span aria-hidden="true" style={faceStyle}>
                     {face}
                   </span>{' '}
-                  {i18n.t(CSAT_RATING_LABELS[i]!)}
+                  <Label text={i18n.t(CSAT_RATING_LABELS[i]!)} />
                 </a>
               </div>
             </td>
@@ -143,4 +161,8 @@ export function RatingLinks({
       </tbody>
     </table>
   )
+}
+
+function Label({ text }: { text: string }) {
+  return text.length <= SHORT_LABEL ? <span style={noWrap}>{text}</span> : <>{text}</>
 }

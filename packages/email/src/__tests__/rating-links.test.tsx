@@ -25,7 +25,9 @@ const request = () =>
 /** Each rating anchor's words (face removed) and the cell it sits in. */
 function ratingCells(html: string) {
   return [
-    ...html.matchAll(/<td\b([^>]*)>\s*(?:<div>)?\s*<a\b[^>]*href="([^"]*rating=\d)"([^>]*)>([\s\S]*?)<\/a>/g),
+    ...html.matchAll(
+      /<td\b([^>]*)>\s*(?:<div>)?\s*<a\b[^>]*href="([^"]*rating=\d)"([^>]*)>([\s\S]*?)<\/a>/g
+    ),
   ].map((m) => ({
     td: m[1]!,
     href: m[2]!.replaceAll('&amp;', '&'),
@@ -71,6 +73,21 @@ describe.each([
       // The whole tile is the link where the client honours block links.
       expect(cell.a).toMatch(/display:block/)
     }
+  })
+
+  it('every cell is top-aligned, for Outlook too, so the faces share one line', async () => {
+    const cells = ratingCells(await render(email()))
+    expect(cells).toHaveLength(5)
+    for (const cell of cells) {
+      expect(cell.td).toMatch(/\bvalign="top"/)
+      expect(cell.td).toMatch(/vertical-align:top/)
+    }
+  })
+
+  it('a short label stays on one line, and a long one may wrap', async () => {
+    const html = await render(email())
+    // "Very bad" fits a tile, so it never breaks into two lines.
+    expect(html).toMatch(/<span[^>]*white-space:nowrap[^>]*>Very bad<\/span>/)
   })
 
   it('the row is a layout table that does not float', async () => {
