@@ -43,8 +43,9 @@ function landingCopy(
 
 /**
  * Locale-prefixed help-center homepage (domains/languages §2). Mirrors
- * `/hc/index.tsx` for an additional locale: translated chrome strings,
- * translated+gated category grid. "Popular articles" is intentionally
+ * `/hc/index.tsx` for an additional locale: translated chrome strings, and
+ * every collection, each in its version in the language or named in its own.
+ * "Popular articles" is intentionally
  * omitted here -- view-count ranking has no per-locale notion yet, and
  * showing default-locale titles on a translated homepage would be
  * confusing. Ask AI is also off here (retrieval isn't locale-aware).
@@ -58,6 +59,7 @@ export const Route = createFileRoute('/_portal/hc/$locale/')({
 
     return {
       categories,
+      mainLanguage: helpCenterConfig?.locales?.default ?? 'en',
       // Unset chrome falls back to the default copy in the app's language,
       // on the page and in its metadata.
       title: chrome?.homepageTitle || null,
@@ -74,7 +76,7 @@ export const Route = createFileRoute('/_portal/hc/$locale/')({
     if (!loaderData) return {}
     const { workspaceName, logoUrl } = loaderData
     const { helpUrl } = helpCenterHeadPortal(matches)
-    const canonicalUrl = helpUrl(localizedHcPath(params.locale, '/hc'))
+    const canonicalUrl = helpUrl(localizedHcPath(params.locale, '/hc', loaderData.mainLanguage))
     const messages = helpCenterHeadMessages(matches)
     const { title, description } = landingCopy(
       loaderData.title,
