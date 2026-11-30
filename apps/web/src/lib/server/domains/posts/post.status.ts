@@ -13,6 +13,12 @@ import { isTeamMember, type Role } from '@/lib/shared/roles'
 import type { Actor } from '@/lib/server/policy/types'
 import type { TiptapContent } from '@/lib/shared/db-types'
 import type { ChangeStatusResult } from './post.types'
+import {
+  announceStatusChangeToFollowers,
+  holdStatusNotice,
+  takeHeldStatusNotice,
+  type HeldStatusNoticeInfo,
+} from './post.status-hold'
 
 /**
  * The comment a teammate posts with a status change. It is posted as their
@@ -39,6 +45,13 @@ export interface ChangeStatusOptions {
   /** False: the status changes (and the comment posts) but no follower is told. Default true. */
   notifySubscribers?: boolean
   comment?: StatusChangeCommentInput
+  /**
+   * Hold the followers' notice for STATUS_NOTICE_HOLD_MS (a roadmap drag, a
+   * portal team action): the change is saved and reaches webhooks now, and
+   * followers are told when the hold runs out unless it is cancelled, taken
+   * over by a comment, or undone. Never with a comment.
+   */
+  holdNotice?: boolean
 }
 
 /**
@@ -114,14 +127,17 @@ export async function changeStatus(
   }
 
   // Re-picking the current status is not a change: no activity, no event,
-  // so no subscriber is told the post moved from Open to Open.
+  // so no subscriber is told the post moved from Open to Open. Confirming it
+  // quietly still cancels a notice held for the post's last move.
   if (existingPost.statusId === statusId) {
+    if (!notifySubscribers) await takeHeldStatusNotice(postId)
     return {
       ...existingPost,
       boardSlug: board.slug,
       previousStatus: previousStatusName,
       newStatus: newStatus.name,
       enteredComplete: false,
+      heldNotice: null,
     }
   }
 
@@ -135,9 +151,16 @@ export async function changeStatus(
     throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
   }
 
-  // Dispatch post.status_changed event for webhooks, Slack, etc.
+  // A move inside an earlier move's hold takes that hold over: followers have
+  // not heard of the earlier move, so they are told once, from where they
+  // last heard. Quiet means the held notice is dropped too.
+  const held = await takeHeldStatusNotice(postId)
+  const toldSeparately = notifySubscribers && (options.holdNotice === true || held !== null)
+  const eventActor = buildEventActor(actor)
+
+  // Dispatch post.status_changed event for webhooks, Slack, etc. (always now).
   await dispatchPostStatusChanged(
-    buildEventActor(actor),
+    eventActor,
     {
       id: updatedPost.id,
       title: updatedPost.title,
@@ -146,8 +169,35 @@ export async function changeStatus(
     },
     previousStatusName,
     newStatus.name,
-    { notifySubscribers }
+    toldSeparately ? { followersToldSeparately: true } : { notifySubscribers }
   )
+
+  let heldNotice: HeldStatusNoticeInfo | null = null
+  if (toldSeparately) {
+    const from = held
+      ? { id: held.fromStatusId, name: held.fromStatusName }
+      : { id: existingPost.statusId, name: previousStatusName }
+    // Back where followers last heard: nothing to tell.
+    if (from.id !== statusId) {
+      if (options.holdNotice) {
+        heldNotice = await holdStatusNotice({
+          postId,
+          fromStatusId: from.id,
+          fromStatusName: from.name,
+          toStatusId: statusId,
+          actor: eventActor,
+        })
+      } else {
+        await announceStatusChangeToFollowers({
+          eventId: globalThis.crypto.randomUUID(),
+          postId,
+          previousStatus: from.name,
+          newStatus: newStatus.name,
+          actor: eventActor,
+        })
+      }
+    }
+  }
 
   createActivity({
     postId,
@@ -170,6 +220,7 @@ export async function changeStatus(
     previousStatus: previousStatusName,
     newStatus: newStatus.name,
     enteredComplete: entersComplete(prevStatus?.category ?? null, newStatus.category),
+    heldNotice,
   }
 }
 
@@ -218,5 +269,6 @@ async function changeStatusWithComment(
     newStatus: known.newStatus.name,
     enteredComplete:
       known.changed && entersComplete(known.previousCategory, known.newStatus.category),
+    heldNotice: null,
   }
 }

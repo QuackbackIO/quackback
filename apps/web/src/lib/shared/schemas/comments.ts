@@ -19,6 +19,11 @@ export const createCommentSchema = z.object({
   parentId: z.string().optional(),
   statusId: z.string().optional(),
   isPrivate: z.boolean().optional(),
+  /**
+   * With a teammate's status change: false changes the status and posts the
+   * comment but tells no follower. Default true. Ignored without a status.
+   */
+  notifySubscribers: z.boolean().optional(),
 })
 export type CreateCommentInput = z.infer<typeof createCommentSchema>
 

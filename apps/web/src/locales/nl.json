@@ -2685,5 +2685,10 @@
   "ratingPage.expiredTitle": "Deze link is verlopen",
   "ratingPage.expiredBody": "Is er nog iets? Antwoord dan op de e-mail en we pakken het op.",
   "ratingPage.missingTitle": "Deze link is onvolledig",
-  "ratingPage.missingBody": "Open de beoordelingslink uit je e-mail opnieuw."
+  "ratingPage.missingBody": "Open de beoordelingslink uit je e-mail opnieuw.",
+  "portal.statusNotice.willNotify": "{count, plural, one {# volger krijgt} other {# volgers krijgen}} over {seconds} seconden een melding.",
+  "portal.statusNotice.dontNotify": "Geen melding sturen",
+  "portal.statusNotice.quiet": "Volgers krijgen geen melding.",
+  "portal.commentForm.notifyFollowers": "{count, plural, one {# volger} other {# volgers}} een melding sturen",
+  "portal.commentForm.notifyFollowersUnknown": "Volgers een melding sturen"
 }

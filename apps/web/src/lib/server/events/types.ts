@@ -187,6 +187,13 @@ export interface PostStatusChangedPayload {
   notifySubscribers?: boolean
   /** The comment posted with the change; its email and bell carry it. */
   comment?: EventStatusChangeComment
+  /**
+   * True: followers are told by their own notice, not by this event (the
+   * notice is held for a short window so the teammate can undo, add a comment
+   * or choose quiet, or it takes over an earlier held move). This event still
+   * reaches webhooks and integrations at once.
+   */
+  followersToldSeparately?: boolean
 }
 
 export interface CommentCreatedPayload {

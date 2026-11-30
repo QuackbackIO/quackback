@@ -250,4 +250,35 @@ describe('runE2eSweep', () => {
     expect(query).toContain('"changelog-publish--"')
     expect(query).toContain('2030-05-01T10:00:00.000Z')
   })
+
+  it("promotes only the named post's held status notices, due by asOf", async () => {
+    const execute = vi.mocked(db.execute)
+    execute.mockResolvedValueOnce({ rows: [] } as never)
+    const outcome = await runE2eSweep({
+      job: 'post-status-notice',
+      asOf: '2030-05-01T10:00:00.000Z',
+      scope: 'post_01kabc',
+    })
+    expect(outcome).toMatchObject({ ok: true, result: { promoted: 0 } })
+    const query = JSON.stringify(execute.mock.calls.at(-1)?.[0])
+    expect(query).toContain('"events"')
+    expect(query).toContain('"post-status-notice--post_01kabc--"')
+  })
+
+  it('refuses a held status notice sweep without a post, and a scope on any other sweep', async () => {
+    const execute = vi.mocked(db.execute)
+    execute.mockClear()
+    expect(await runE2eSweep({ job: 'post-status-notice' })).toMatchObject({
+      ok: false,
+      status: 400,
+    })
+    expect(await runE2eSweep({ job: 'post-status-notice', scope: "post_1' OR 1=1" })).toMatchObject(
+      { ok: false, status: 400 }
+    )
+    expect(await runE2eSweep({ job: 'changelog-publish', scope: 'post_01kabc' })).toMatchObject({
+      ok: false,
+      status: 400,
+    })
+    expect(execute).not.toHaveBeenCalled()
+  })
 })

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useIntl, type MessageDescriptor } from 'react-intl'
 import { toast } from 'sonner'
+import { useHeldStatusNoticeToast } from '@/lib/client/held-status-notice-toast'
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { useInfiniteScroll } from '@/lib/client/hooks/use-infinite-scroll'
 import { Spinner } from '@/components/shared/spinner'
@@ -175,6 +176,7 @@ export function FeedbackContainer({
   const queryClient = useQueryClient()
   const { can } = usePortalPermissions()
   const changeStatus = useChangePostStatusId()
+  const showHeldStatusNoticeToast = useHeldStatusNoticeToast()
   // Team members with post.set_status get an inline status dropdown on the
   // portal feed; end users and visitors keep the static badge.
   const canSetStatus = can(PERMISSIONS.POST_SET_STATUS)
@@ -425,11 +427,12 @@ export function FeedbackContainer({
   async function applyStatusChange(
     postId: PostId,
     statusId: PostStatusId,
-    previousStatusId: PostStatusId | null
-  ): Promise<void> {
+    previousStatusId: PostStatusId | null,
+    options: { holdNotice?: boolean; notifySubscribers?: boolean } = {}
+  ): Promise<Awaited<ReturnType<typeof changeStatus.mutateAsync>> | null> {
     patchFeedStatus(postId, statusId)
     try {
-      await changeStatus.mutateAsync({ postId, statusId })
+      return await changeStatus.mutateAsync({ postId, statusId, ...options })
     } catch {
       patchFeedStatus(postId, previousStatusId)
       toast.error(
@@ -438,7 +441,7 @@ export function FeedbackContainer({
           defaultMessage: 'Failed to update status',
         })
       )
-      return
+      return null
     } finally {
       queryClient.invalidateQueries({ queryKey: publicPostsKeys.lists() })
     }
@@ -447,27 +450,35 @@ export function FeedbackContainer({
   function handleStatusChange(post: PublicPostListItem, statusId: PostStatusId): void {
     const previousStatusId = post.statusId
     if (previousStatusId === statusId) return
-    void applyStatusChange(post.id, statusId, previousStatusId)
     const newStatus = statuses.find((s) => s.id === statusId)
-    toast(
-      intl.formatMessage(
-        {
-          id: 'portal.postCard.statusChange.toast',
-          defaultMessage: 'Status updated to {status}',
-        },
-        { status: newStatus?.name ?? statusId }
-      ),
-      {
-        duration: 5000,
-        action: {
-          label: intl.formatMessage({
+    // Saved now; followers are told when the hold runs out. The toast waits
+    // for the change, whose result carries the held notice's token and count.
+    void applyStatusChange(post.id, statusId, previousStatusId, { holdNotice: true }).then(
+      (result) => {
+        if (!result) return
+        showHeldStatusNoticeToast({
+          postId: post.id,
+          message: intl.formatMessage(
+            {
+              id: 'portal.postCard.statusChange.toast',
+              defaultMessage: 'Status updated to {status}',
+            },
+            { status: newStatus?.name ?? statusId }
+          ),
+          heldNotice: result.heldNotice,
+          undoLabel: intl.formatMessage({
             id: 'portal.postCard.statusChange.undo',
             defaultMessage: 'Undo',
           }),
-          onClick: () => {
-            if (previousStatusId) void applyStatusChange(post.id, previousStatusId, statusId)
-          },
-        },
+          // Undo is a quiet change back: the held notice is dropped and
+          // nobody is told anything.
+          onUndo: previousStatusId
+            ? () =>
+                void applyStatusChange(post.id, previousStatusId, statusId, {
+                  notifySubscribers: false,
+                })
+            : undefined,
+        })
       }
     )
   }

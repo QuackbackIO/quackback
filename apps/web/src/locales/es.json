@@ -2685,5 +2685,10 @@
   "ratingPage.expiredTitle": "Este enlace ha caducado",
   "ratingPage.expiredBody": "Si necesitas algo más, responde al correo y nos encargamos.",
   "ratingPage.missingTitle": "Este enlace está incompleto",
-  "ratingPage.missingBody": "Vuelve a abrir el enlace de valoración desde tu correo."
+  "ratingPage.missingBody": "Vuelve a abrir el enlace de valoración desde tu correo.",
+  "portal.statusNotice.willNotify": "{count, plural, one {# seguidor recibirá} other {# seguidores recibirán}} un aviso en {seconds} segundos.",
+  "portal.statusNotice.dontNotify": "No avisar",
+  "portal.statusNotice.quiet": "Los seguidores no recibirán aviso.",
+  "portal.commentForm.notifyFollowers": "Avisar a {count, plural, one {# seguidor} other {# seguidores}}",
+  "portal.commentForm.notifyFollowersUnknown": "Avisar a los seguidores"
 }

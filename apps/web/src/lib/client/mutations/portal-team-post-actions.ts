@@ -37,6 +37,7 @@ import { setPostEtaFn, setPostOwnerFn } from '@/lib/server/functions/posts'
 import type { OwnerRef } from '@/lib/server/functions/post-owner-context'
 import type { PostTag } from '@/lib/shared/db-types'
 import { toastError } from '@/lib/client/error-notice'
+import { useHeldStatusNoticeToast } from '@/lib/client/held-status-notice-toast'
 
 /** How long the Undo action stays available on reversible-change toasts. */
 const UNDO_TOAST_DURATION_MS = 5000
@@ -97,6 +98,7 @@ export function usePortalTeamPostActions({
   })
 
   const changeStatus = useChangePostStatusId()
+  const showHeldStatusNoticeToast = useHeldStatusNoticeToast()
   const changeBoard = useChangePostBoard()
   const updateTags = useUpdatePostTags()
   const toggleCommentsLock = useToggleCommentsLock()
@@ -125,6 +127,9 @@ export function usePortalTeamPostActions({
     invalidatePortal()
   }
 
+  const undoLabel = () =>
+    intl.formatMessage({ id: 'portal.postDetail.team.undo', defaultMessage: 'Undo' })
+
   const genericErrorMessage = () =>
     intl.formatMessage({
       id: 'portal.postDetail.team.actionFailed',
@@ -136,11 +141,13 @@ export function usePortalTeamPostActions({
    * the mutation, then offer Undo on the success toast. On failure the
    * previous cache value is restored.
    */
-  const runReversible = async (opts: {
+  const runReversible = async <T>(opts: {
     optimistic: (current: PublicPostDetailView) => PublicPostDetailView
     message: string
-    perform: () => Promise<unknown>
+    perform: () => Promise<T>
     undo?: () => Promise<unknown>
+    /** Show this toast instead of the plain one (a held status notice). */
+    notify?: (result: T, undo: (() => void) | undefined) => void
   }) => {
     await queryClient.cancelQueries({ queryKey: detailKey })
     const previous = queryClient.getQueryData<PublicPostDetailView>(detailKey)
@@ -149,32 +156,31 @@ export function usePortalTeamPostActions({
     }
     setIsMetaUpdating(true)
     try {
-      await opts.perform()
+      const result = await opts.perform()
       invalidatePortal()
       const undo = opts.undo
+      const runUndo = undo
+        ? () => {
+            void undo()
+              .then(() => invalidatePortal())
+              .catch((err: unknown) => {
+                toastError(
+                  err,
+                  intl.formatMessage({
+                    id: 'portal.postDetail.team.undoFailed',
+                    defaultMessage: "Couldn't undo the change",
+                  })
+                )
+              })
+          }
+        : undefined
+      if (opts.notify) {
+        opts.notify(result, runUndo)
+        return
+      }
       toast(opts.message, {
         duration: UNDO_TOAST_DURATION_MS,
-        action: undo
-          ? {
-              label: intl.formatMessage({
-                id: 'portal.postDetail.team.undo',
-                defaultMessage: 'Undo',
-              }),
-              onClick: () => {
-                void undo()
-                  .then(() => invalidatePortal())
-                  .catch((err: unknown) => {
-                    toastError(
-                      err,
-                      intl.formatMessage({
-                        id: 'portal.postDetail.team.undoFailed',
-                        defaultMessage: "Couldn't undo the change",
-                      })
-                    )
-                  })
-              },
-            }
-          : undefined,
+        action: runUndo ? { label: undoLabel(), onClick: runUndo } : undefined,
       })
     } catch (err) {
       if (previous) {
@@ -191,17 +197,33 @@ export function usePortalTeamPostActions({
   const onStatusChange = canSetStatus
     ? async (statusId: PostStatusId) => {
         const previousStatusId = post?.statusId ?? null
+        const message = intl.formatMessage({
+          id: 'portal.postDetail.team.statusUpdated',
+          defaultMessage: 'Status updated',
+        })
         await runReversible({
           optimistic: (p) => ({ ...p, statusId }),
-          message: intl.formatMessage({
-            id: 'portal.postDetail.team.statusUpdated',
-            defaultMessage: 'Status updated',
-          }),
-          perform: () => changeStatus.mutateAsync({ postId, statusId }),
+          message,
+          // Followers are told when the hold runs out, so Undo (a quiet change
+          // back) and Don't notify can still keep them from being told at all.
+          perform: () => changeStatus.mutateAsync({ postId, statusId, holdNotice: true }),
           // A post with no prior status has nothing to revert to.
           undo: previousStatusId
-            ? () => changeStatus.mutateAsync({ postId, statusId: previousStatusId })
+            ? () =>
+                changeStatus.mutateAsync({
+                  postId,
+                  statusId: previousStatusId,
+                  notifySubscribers: false,
+                })
             : undefined,
+          notify: (result, undo) =>
+            showHeldStatusNoticeToast({
+              postId,
+              message,
+              heldNotice: result.heldNotice,
+              undoLabel: undoLabel(),
+              onUndo: undo,
+            }),
         })
       }
     : undefined
