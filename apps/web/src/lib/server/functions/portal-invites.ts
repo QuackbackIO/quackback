@@ -209,7 +209,8 @@ async function sendOnePortalInvite({
 
 type SendPortalInviteResult = {
   results: Array<
-    { email: string; ok: true; inviteId: string } | { email: string; ok: false; error: string }
+    | { email: string; ok: true; inviteId: string }
+    | { email: string; ok: false; error: string; code?: string }
   >
 }
 
@@ -253,8 +254,13 @@ export const sendPortalInviteFn = createServerFn({ method: 'POST' })
         results.push({ email, ok: true, inviteId })
       } catch (err) {
         const errorMsg = err instanceof Error ? err.message : 'Unknown error'
+        // The refusal's code lets the admin word it in the teammate's language.
+        const code =
+          err instanceof Error && 'code' in err && typeof err.code === 'string'
+            ? err.code
+            : undefined
         log.warn({ email_masked: safeEmail(email), error: errorMsg }, 'bulk send failed')
-        results.push({ email, ok: false, error: errorMsg })
+        results.push({ email, ok: false, error: errorMsg, ...(code ? { code } : {}) })
       }
     }
     return { results }

@@ -37,7 +37,7 @@ describe('documentLocale', () => {
       )
     ).toBe('de')
   })
-  it('localizes the inbox and the product areas, and no other admin area yet', () => {
+  it('localizes the inbox, the product areas and people, and no other admin area yet', () => {
     expect(documentLocale(['__root__', '/admin', '/admin/inbox'], 'ar')).toBe('ar')
     for (const id of [
       '/admin/feedback',
@@ -50,7 +50,7 @@ describe('documentLocale', () => {
     expect(
       documentLocale(['__root__', '/admin', '/admin/feedback', '/admin/feedback/moderation'], 'de')
     ).toBe('de')
-    expect(documentLocale(['__root__', '/admin', '/admin/users'], 'ar')).toBe('en')
+    expect(documentLocale(['__root__', '/admin', '/admin/users'], 'ar')).toBe('ar')
     expect(documentLocale(['__root__', '/admin', '/admin/help-center'], 'ar')).toBe('en')
   })
   it('keeps the other settings pages on the default', () => {

@@ -32,6 +32,9 @@ const LOCALIZED_ROUTE_IDS = new Set([
   '/admin/roadmap',
   '/admin/changelog',
   '/admin/analytics',
+  // People: users, leads, companies, segments and invitations. People's and
+  // companies' names, segment and tag names and attribute keys stay as written.
+  '/admin/users',
   // The AI & Automation pages under settings. The settings layout and the other
   // settings pages stay English.
   '/admin/settings/agent',

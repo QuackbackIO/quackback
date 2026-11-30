@@ -48,7 +48,7 @@ import { TONE_CLASSES } from '@/components/admin/conversation/sla-chip'
 import { CompanyCard } from '@/components/admin/conversation/company-card'
 import { CopilotPanel } from '@/components/admin/conversation/copilot-panel'
 import { supportContactName } from '@/lib/shared/support-contact-name'
-import { usePersonBlockStatus } from '@/components/admin/users/block-person-control'
+import { usePersonBlockStatus } from '@/components/admin/users/block-person-status'
 import { TicketStageChip, TicketTypeBadge } from '@/components/admin/inbox/ticket-chips'
 import {
   TicketStatusControl,

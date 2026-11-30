@@ -249,6 +249,34 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.skillDuplicateName',
     defaultMessage: 'Another skill already uses this name. Choose a distinct name.',
   },
+  INVITE_NOT_PENDING: {
+    id: 'admin.shell.errorNotice.code.inviteNotPending',
+    defaultMessage: 'This invitation is no longer pending. Refresh and try again.',
+  },
+  INVITE_EXPIRED: {
+    id: 'admin.shell.errorNotice.code.inviteExpired',
+    defaultMessage: 'This invitation has expired.',
+  },
+  COMPANY_DOMAIN_EXISTS: {
+    id: 'admin.shell.errorNotice.code.companyDomainExists',
+    defaultMessage: 'A company with that domain already exists',
+  },
+  COMPANY_EXTERNAL_ID_EXISTS: {
+    id: 'admin.shell.errorNotice.code.companyExternalIdExists',
+    defaultMessage: 'That external ID is already in use',
+  },
+  CANNOT_BLOCK_TEAM: {
+    id: 'admin.shell.errorNotice.code.cannotBlockTeam',
+    defaultMessage: 'Team members cannot be blocked.',
+  },
+  CANNOT_BLOCK_SERVICE: {
+    id: 'admin.shell.errorNotice.code.cannotBlockService',
+    defaultMessage: 'Service principals cannot be blocked.',
+  },
+  EMAIL_IN_USE: {
+    id: 'admin.shell.errorNotice.code.emailInUse',
+    defaultMessage: 'Email already in use',
+  },
   MANAGED_SETTING: {
     id: 'admin.shell.errorNotice.code.managedSetting',
     defaultMessage: 'This AI agent setting is managed by your deployment configuration.',

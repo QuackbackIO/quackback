@@ -184,7 +184,7 @@ import { ConvertToPostDialog } from '@/components/admin/conversation/convert-to-
 import { EndConversationDialog } from '@/components/admin/conversation/end-conversation-dialog'
 import { AddParticipantDialog } from '@/components/conversation/add-participant-dialog'
 import { SharePostDialog } from '@/components/admin/conversation/share-post-dialog'
-import { usePersonBlockStatus } from '@/components/admin/users/block-person-control'
+import { usePersonBlockStatus } from '@/components/admin/users/block-person-status'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { RequiredAttributesDialog } from '@/components/admin/conversation/required-attributes-dialog'
 import { downloadTranscriptFile } from '@/components/admin/conversation/export-transcript-button'

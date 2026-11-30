@@ -1,3 +1,4 @@
+import { FormattedMessage } from 'react-intl'
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
 import { UsersContainer } from '@/components/admin/users/users-container'
@@ -96,11 +97,16 @@ function UsersErrorComponent({ error, reset }: { error: unknown; reset: () => vo
     <div className="flex items-center justify-center min-h-[400px] p-4">
       <Alert variant="destructive" className="max-w-2xl">
         <ExclamationCircleIcon className="h-4 w-4" />
-        <AlertTitle>Failed to load users</AlertTitle>
+        <AlertTitle>
+          <FormattedMessage
+            id="admin.shell.usersLoadError.title"
+            defaultMessage="Failed to load users"
+          />
+        </AlertTitle>
         <AlertDescription className="mt-2">
           <p className="mb-4">{message}</p>
           <Button onClick={reset} variant="outline" size="sm">
-            Try again
+            <FormattedMessage id="admin.shell.usersLoadError.retry" defaultMessage="Try again" />
           </Button>
         </AlertDescription>
       </Alert>
