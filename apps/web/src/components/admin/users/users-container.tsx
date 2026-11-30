@@ -422,7 +422,7 @@ export function UsersContainer({ currentMemberRole }: UsersContainerProps) {
         open={!!deleteTarget}
         onOpenChange={(open) => !open && setDeleteTarget(null)}
         title={intl.formatMessage(
-          { id: 'admin.people.container.deleteTitle', defaultMessage: 'Delete “{name}”?' },
+          { id: 'admin.people.container.deleteTitle', defaultMessage: 'Delete "{name}"?' },
           { name: deleteTarget?.name ?? '' }
         )}
         description={intl.formatMessage({

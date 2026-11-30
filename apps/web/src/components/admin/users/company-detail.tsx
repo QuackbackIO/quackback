@@ -1130,7 +1130,7 @@ export function CompanyDetail({ companyId, onClose, canManage }: CompanyDetailPr
         open={deleteOpen}
         onOpenChange={setDeleteOpen}
         title={intl.formatMessage(
-          { id: 'admin.people.companyDetail.deleteTitle', defaultMessage: 'Delete “{name}”?' },
+          { id: 'admin.people.companyDetail.deleteTitle', defaultMessage: 'Delete "{name}"?' },
           { name: company.name }
         )}
         description={intl.formatMessage({
