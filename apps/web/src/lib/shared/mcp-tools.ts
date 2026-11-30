@@ -51,6 +51,8 @@ export const MCP_TOOL_NAMES = [
   'update_settings',
   'get_email_switches',
   'set_email_switch',
+  'get_email_footer',
+  'set_email_footer',
   'navigate_workspace',
 ] as const
 

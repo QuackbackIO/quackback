@@ -97,6 +97,8 @@ export type AuditEventType =
   | 'moderation.default.changed'
   // A workspace turned one kind of email on or off (Settings > Email).
   | 'email.switch.changed'
+  // The workspace footer shown at the bottom of every email was changed.
+  | 'email.footer.changed'
   | 'portal.visibility.changed'
   // Customise: one atomic publish of the portal's look (metadata.parts names what changed;
   // metadata.brandAssets the imported logo, icon or font the publisher confirmed as the brand's)

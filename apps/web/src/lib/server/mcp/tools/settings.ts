@@ -19,7 +19,9 @@ import {
   listEmailSwitches,
   setEmailPurposeOn,
 } from '@/lib/server/domains/settings/settings.email-switches'
-import type { PermissionKey } from '@/lib/shared/permissions'
+import { getEmailFooter, setEmailFooter } from '@/lib/server/domains/settings/settings.email-footer'
+import { EMAIL_FOOTER_MAX_LENGTH } from '@/lib/shared/email-footer'
+import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import {
   EMAIL_SWITCH_READ_PERMISSIONS,
   emailSwitchWritePermissions,
@@ -181,5 +183,31 @@ Examples: {"purpose_id":"feedback.new_comment","on":false}; {"purpose_id":"chang
       })
       return jsonResult(result)
     },
+  })
+
+  registerTool(server, auth, {
+    name: 'get_email_footer',
+    title: 'Read the workspace email footer',
+    permissions: () => [PERMISSIONS.SETTINGS_MANAGE],
+    description: `Read the text shown at the bottom of every email the workspace sends ("" when there is none). Needs settings.manage. Takes no arguments.`,
+    schema: {},
+    annotations: READ_ONLY,
+    scope: 'read:settings',
+    teamOnly: true,
+    handler: async () => jsonResult(await getEmailFooter(await emailSwitchCaller('read:settings'))),
+  })
+
+  registerTool<{ footer: string }>(server, auth, {
+    name: 'set_email_footer',
+    title: 'Set the workspace email footer',
+    permissions: () => [PERMISSIONS.SETTINGS_MANAGE],
+    description: `Set the text shown at the bottom of every email, above the unsubscribe and preference lines, which always stay. Plain text only, up to ${EMAIL_FOOTER_MAX_LENGTH} characters, line breaks allowed; markup and links are shown as typed, never as markup or links. An empty string removes the footer. Needs settings.manage. The change is recorded in the audit log.
+Examples: {"footer":"Acme Ltd, 20 Station Road, Leeds"}; {"footer":""}`,
+    schema: { footer: z.string().max(5000) },
+    annotations: WRITE,
+    scope: 'write:settings',
+    teamOnly: true,
+    handler: async ({ footer }) =>
+      jsonResult(await setEmailFooter(await emailSwitchCaller('write:settings'), { footer })),
   })
 }
