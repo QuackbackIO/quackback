@@ -3,10 +3,12 @@ import { z } from 'zod'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { isProductEnabled } from '@/lib/shared/types/settings'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
-// Type only: the tabs module comes with the loader (./-settings.email.loader),
-// so the route's own code, which every page's entry bundle carries, stays small.
+// Type only: the tabs module is imported by the loader, so the route's own
+// code (which every page's entry bundle carries) stays small.
 import type { EMAIL_SETTINGS_TABS } from '@/lib/shared/email-settings-tabs'
 import { WorkspaceEmailPage } from '@/components/admin/settings/workspace-email-page'
+import { readBatch } from '@/lib/client/queries/read-batch'
+import { warmQuery } from '@/lib/client/queries/warm-query'
 import { adminPageHead } from '@/lib/client/admin-head'
 
 const searchSchema = z.object({
@@ -44,8 +46,30 @@ export const Route = createFileRoute('/admin/settings/email')({
   loader: async ({ context, deps }) => {
     const { permissions, queryClient } = context
     assertSettingsPageAccess(permissions, '/admin/settings/email')
-    const { loadEmailSettings } = await import('./-settings.email.loader')
-    return loadEmailSettings(permissions, queryClient, deps.tab)
+    // The tabs and the switches (which every way into the page can read),
+    // imported here so they stay out of the entry bundle every page loads.
+    const [{ emailTabsFor, resolveEmailTab }, { emailSwitchQueries }] = await Promise.all([
+      import('@/lib/shared/email-settings-tabs'),
+      import('@/lib/client/queries/email-switches'),
+    ])
+    const tabs = emailTabsFor(permissions)
+    const tab = resolveEmailTab(deps.tab, tabs)
+    const ensure = readBatch(queryClient)
+    await ensure(emailSwitchQueries.list())
+    if (tab === 'sender' && tabs.includes('sender')) {
+      // The Sender tab's reads, made only when it is open.
+      const [{ channelSettingsQueries: channels }, { emailChannelConfigQuery }] = await Promise.all(
+        [
+          import('@/lib/client/queries/channel-settings'),
+          import('@/lib/client/queries/channel-accounts'),
+        ]
+      )
+      await Promise.all([
+        warmQuery(ensure, emailChannelConfigQuery()),
+        warmQuery(ensure, channels.emailStatus()),
+      ])
+    }
+    return { tabs, tab }
   },
   component: EmailSettingsRoute,
 })
