@@ -1,7 +1,9 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest'
-import { cleanup, screen, waitFor } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
+import { IntlProvider } from 'react-intl'
 import { renderInEnglish } from '@/test/english-intl'
+import de from '@/locales/de.json'
 import userEvent from '@testing-library/user-event'
 import { useEffect } from 'react'
 import { createPortal } from 'react-dom'
@@ -131,6 +133,17 @@ it('saves a draft without publishing it', async () => {
   await userEvent.setup().click(await screen.findByRole('button', { name: 'Save draft' }))
   await waitFor(() => expect(calls.created).toHaveLength(1))
   expect(calls.published).toEqual([])
+})
+
+it("labels both footer buttons in the teammate's language", async () => {
+  render(
+    <IntlProvider locale="de" messages={de}>
+      <CreateArticleDialog open onOpenChange={() => {}} />
+    </IntlProvider>
+  )
+  expect(await screen.findByRole('button', { name: 'Veröffentlichen' })).toBeInTheDocument()
+  expect(screen.getByRole('button', { name: 'Entwurf speichern' })).toBeInTheDocument()
+  expect(screen.queryByRole('button', { name: 'Publish' })).toBeNull()
 })
 
 it('offers Publish only to someone who may publish', async () => {

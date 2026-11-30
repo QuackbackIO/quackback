@@ -311,7 +311,13 @@ export function StatusSubscribersView() {
                 </div>
                 {sub.scope === 'components' && (
                   <Badge variant="outline" size="sm">
-                    {`${sub.componentIds.length} service${sub.componentIds.length === 1 ? '' : 's'}`}
+                    {intl.formatMessage(
+                      {
+                        id: 'admin.status.subscribersView.servicesCount',
+                        defaultMessage: '{count, plural, one {# service} other {# services}}',
+                      },
+                      { count: sub.componentIds.length }
+                    )}
                   </Badge>
                 )}
                 {SOURCE_LABELS[sub.source] && (

@@ -51,6 +51,29 @@ describe('the English scan', () => {
     ])
   })
 
+  it('finds any prop, field or variable named like a read prop, a count in a template and an error fallback', () => {
+    expect(
+      texts(
+        `const description = ok ? 'Needs the publish permission.' : \`Needs \${p}.\`
+         const a = <ModalFooter submitLabel={busy ? 'Saving…' : 'Publish'} emptyTitle="Nothing here" />
+         const b = <Badge>{\`\${n} service\${n === 1 ? '' : 's'}\`}</Badge>
+         const c = { submitLabel: 'Save', variant: 'outline' }
+         setError(errorText(error, "Couldn't save article")); toastError(error, 'Failed to save')
+         const ariaLabelledBy = 'heading-id'; const d = <p>{\`\${a} · \${b}\`}</p>`
+      )
+    ).toEqual([
+      'description = "Needs the publish permission."',
+      'description = "Needs {…}."',
+      'submitLabel="Saving…"',
+      'submitLabel="Publish"',
+      'emptyTitle="Nothing here"',
+      '"{…} service{…}"',
+      'submitLabel: "Save"',
+      'errorText(…, "Couldn\'t save article")',
+      'toastError(…, "Failed to save")',
+    ])
+  })
+
   it('finds toast messages and the same fields on objects', () => {
     expect(
       texts(`toast.error('Could not save the view'); const tabs = [{ label: 'General' }]`, 'x.ts')

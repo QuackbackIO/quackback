@@ -112,7 +112,15 @@ export function CreateArticleDialog({
           articleId = (await createArticleMutation.mutateAsync(content)).id
         }
       } catch (error) {
-        setSaveError(errorText(error, "Couldn't save article"))
+        setSaveError(
+          errorText(
+            error,
+            intl.formatMessage({
+              id: 'admin.helpCenter.createArticleDialog.couldntSaveArticle',
+              defaultMessage: "Couldn't save article",
+            })
+          )
+        )
         return
       }
       try {
@@ -213,7 +221,22 @@ export function CreateArticleDialog({
 
             <ModalFooter
               onCancel={() => handleOpenChange(false)}
-              submitLabel={isPending ? 'Saving…' : canPublish ? 'Publish' : 'Save draft'}
+              submitLabel={
+                isPending
+                  ? intl.formatMessage({
+                      id: 'admin.helpCenter.createArticleDialog.saving',
+                      defaultMessage: 'Saving…',
+                    })
+                  : canPublish
+                    ? intl.formatMessage({
+                        id: 'admin.helpCenter.createArticleDialog.publish',
+                        defaultMessage: 'Publish',
+                      })
+                    : intl.formatMessage({
+                        id: 'admin.helpCenter.createArticleDialog.saveDraft',
+                        defaultMessage: 'Save draft',
+                      })
+              }
               isPending={isPending}
               {...(canPublish ? { submitType: 'button' as const, onSubmit: handlePublish } : {})}
             >

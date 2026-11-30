@@ -59,10 +59,31 @@ export function StatusNoAccess({ view }: { view?: StatusAdminView }) {
   const needs = view ? VIEW_PERMISSION[view] : null
   const description =
     needs === 'canPublish'
-      ? 'Viewing and running incidents and maintenance needs the status_page.publish permission. Ask a workspace admin to add it to your role.'
+      ? intl.formatMessage(
+          {
+            id: 'admin.status.access.needsPublish',
+            defaultMessage:
+              'Viewing and running incidents and maintenance needs the {permission} permission. Ask a workspace admin to add it to your role.',
+          },
+          { permission: PERMISSIONS.STATUS_PAGE_PUBLISH }
+        )
       : needs === 'canManage'
-        ? 'Managing services and subscribers needs the status_page.manage permission. Ask a workspace admin to add it to your role.'
-        : 'The status page needs the status_page.publish permission to run incidents, or status_page.manage to manage the page. Ask a workspace admin to add one to your role.'
+        ? intl.formatMessage(
+            {
+              id: 'admin.status.access.needsManage',
+              defaultMessage:
+                'Managing services and subscribers needs the {permission} permission. Ask a workspace admin to add it to your role.',
+            },
+            { permission: PERMISSIONS.STATUS_PAGE_MANAGE }
+          )
+        : intl.formatMessage(
+            {
+              id: 'admin.status.access.needsEither',
+              defaultMessage:
+                'The status page needs the {publish} permission to run incidents, or {manage} to manage the page. Ask a workspace admin to add one to your role.',
+            },
+            { publish: PERMISSIONS.STATUS_PAGE_PUBLISH, manage: PERMISSIONS.STATUS_PAGE_MANAGE }
+          )
   return (
     <EmptyState
       icon={LockClosedIcon}

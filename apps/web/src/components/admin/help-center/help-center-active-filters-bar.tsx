@@ -67,7 +67,12 @@ export function HelpCenterActiveFiltersBar({
     label: intl.formatMessage(option.label),
   }))
   const categoryName = category
-    ? (categoryLabel ?? categories.find((c) => c.id === category)?.name ?? 'Category')
+    ? (categoryLabel ??
+      categories.find((c) => c.id === category)?.name ??
+      intl.formatMessage({
+        id: 'admin.helpCenter.activeFiltersBar.category',
+        defaultMessage: 'Category',
+      }))
     : null
 
   const hasStatusFilter = status !== 'all'

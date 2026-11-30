@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { IntlProvider } from 'react-intl'
 import { renderInEnglish } from '@/test/english-intl'
+import ar from '@/locales/ar.json'
+import de from '@/locales/de.json'
 
 const removeMutateAsync = vi.hoisted(() => vi.fn())
 let items: unknown[] = []
@@ -70,6 +73,24 @@ describe('StatusSubscribersView', () => {
     expect(screen.getByText('2 services')).toBeInTheDocument()
     expect(screen.getByText('CSV import')).toBeInTheDocument()
     expect(screen.queryByText('Whole page')).toBeNull()
+  })
+
+  it("counts a subscriber's services in the teammate's language", () => {
+    items = [sub({ scope: 'components', componentIds: ['a'] })]
+    render(
+      <IntlProvider locale="de" messages={de}>
+        <StatusSubscribersView />
+      </IntlProvider>
+    )
+    expect(screen.getByText('1 Dienst')).toBeInTheDocument()
+    cleanup()
+    items = [sub({ scope: 'components', componentIds: ['a', 'b'] })]
+    render(
+      <IntlProvider locale="ar" messages={ar}>
+        <StatusSubscribersView />
+      </IntlProvider>
+    )
+    expect(screen.getByText('خدمتان')).toBeInTheDocument()
   })
 
   it('offers Remove only on active subscribers', () => {
