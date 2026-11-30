@@ -21,7 +21,7 @@ import {
 import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import {
   helpCenterVisibilityConditions,
-  orTermsTsQuery,
+  orTermsTsQueryForArticles,
   KEYWORD_RANK_FLOOR,
 } from './help-center-search.service'
 
@@ -56,6 +56,8 @@ export interface RelatedArticle {
   title: string
   description: string | null
   categorySlug: string
+  /** The language the title and description are in. */
+  locale: string
 }
 
 const relatedArticleColumns = {
@@ -64,6 +66,7 @@ const relatedArticleColumns = {
   slug: helpCenterArticles.slug,
   title: helpCenterArticles.title,
   description: helpCenterArticles.description,
+  locale: helpCenterArticles.locale,
   categorySlug: helpCenterCategories.slug,
 }
 
@@ -116,7 +119,7 @@ export async function getRelatedArticles(
       AND 1 - (${helpCenterArticles.embedding} <=> ${vectorStr}::vector) > ${RELATED_ARTICLE_SIMILARITY_FLOOR}
     )`
   } else {
-    const tsQuery = orTermsTsQuery(source.title)
+    const tsQuery = orTermsTsQueryForArticles(source.title)
     scoreExpr = sql<number>`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`.as(
       'related_score'
     )
@@ -143,6 +146,7 @@ export async function getRelatedArticles(
     slug: r.slug,
     title: r.title,
     description: r.description,
+    locale: r.locale,
     categorySlug: r.categorySlug,
   }))
 
@@ -175,6 +179,7 @@ export async function getRelatedArticles(
         slug: row.slug,
         title: row.title,
         description: row.description,
+        locale: row.locale,
         categorySlug: row.categorySlug,
       })
     }

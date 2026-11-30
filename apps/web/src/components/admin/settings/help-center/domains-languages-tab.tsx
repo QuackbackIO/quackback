@@ -1,4 +1,6 @@
 import { useState } from 'react'
+import { FormattedMessage } from 'react-intl'
+import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { TrashIcon, XCircleIcon } from '@heroicons/react/24/solid'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
@@ -7,7 +9,6 @@ import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { InlineSpinner } from '@/components/admin/settings/inline-spinner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import {
   Select,
@@ -25,48 +26,17 @@ import {
   useEnableHelpCenterLocale,
   useDisableHelpCenterLocale,
   useUpdateHelpCenterLocaleChrome,
-  useUpdateHelpCenterAutoTranslate,
 } from '@/lib/client/mutations/settings'
-import { Textarea } from '@/components/ui/textarea'
 import { listArticlesFn } from '@/lib/server/functions/help-center'
 import { SUPPORTED_LOCALES, type SupportedLocale } from '@/lib/shared/i18n'
 import type { HelpCenterConfig } from '@/lib/shared/types/settings'
 import { SectionDomainSettingsCard } from '@/components/admin/settings/section-domain-card'
+import { LOCALE_NATIVE_NAMES } from '@/lib/shared/locale-names'
+import { useLanguageNames } from '@/components/admin/settings/language/use-language-name'
+import { AreaMessages } from '@/components/shared/area-messages'
+import { AutoTranslateCard } from './auto-translate-card'
 
-const LOCALE_LABELS: Record<string, string> = {
-  en: 'English',
-  de: 'Deutsch',
-  fr: 'Français',
-  es: 'Español',
-  ar: 'العربية',
-  ru: 'Русский',
-  'pt-br': 'Português (Brasil)',
-  'zh-cn': '简体中文',
-  'zh-tw': '繁體中文',
-  nl: 'Nederlands',
-  pl: 'Polski',
-  th: 'ภาษาไทย',
-  uk: 'Українська',
-}
-
-const MAX_PROTECTED_TERMS = 100
-const MAX_TERM_LENGTH = 100
-
-export function parseProtectedTerms(text: string): string[] {
-  return text
-    .split('\n')
-    .map((t) => t.trim())
-    .filter(Boolean)
-}
-
-/** The reason the terms cannot be saved, or null when they can. */
-export function protectedTermsError(terms: string[]): string | null {
-  if (terms.length > MAX_PROTECTED_TERMS) return `Use at most ${MAX_PROTECTED_TERMS} terms.`
-  if (terms.some((t) => t.length > MAX_TERM_LENGTH)) {
-    return `Each term can be up to ${MAX_TERM_LENGTH} characters.`
-  }
-  return null
-}
+const LOCALE_LABELS: Record<string, string> = LOCALE_NATIVE_NAMES
 
 interface LocaleChromeValues {
   homepageTitle: string
@@ -98,7 +68,7 @@ export function DomainsLanguagesTab({ config }: DomainsLanguagesTabProps) {
       <RedirectRulesCard />
       <IndexingCard indexable={config.seo.indexable} />
       <LocalesCard locales={config.locales} />
-      <AutoTranslateCard autoTranslate={config.autoTranslate} />
+      <AutoTranslateCard autoTranslate={config.autoTranslate} locales={config.locales} />
     </div>
   )
 }
@@ -302,16 +272,13 @@ function LocalesCard({ locales }: { locales: HelpCenterConfig['locales'] }) {
   return (
     <SettingsCard
       title="Languages"
-      description="Add a locale to translate articles and categories into it."
+      description="Add a language to translate your articles and collections into it."
     >
       <div className="space-y-4">
         <ul className="divide-y divide-border/50">
-          <li className="flex items-center justify-between py-3">
-            <span className="text-sm font-medium">
-              {LOCALE_LABELS[locales.default] ?? locales.default}
-            </span>
-            <span className="text-[13px] text-muted-foreground">Default</span>
-          </li>
+          <AreaMessages area="languageSettings">
+            <MainLanguageRow locale={locales.default} />
+          </AreaMessages>
           {locales.additional.map((locale) => (
             <LocaleRow
               key={locale}
@@ -373,6 +340,32 @@ function LocalesCard({ locales }: { locales: HelpCenterConfig['locales'] }) {
         )}
       </div>
     </SettingsCard>
+  )
+}
+
+/** The main language, which is set on Settings > General, not here. */
+function MainLanguageRow({ locale }: { locale: string }) {
+  const { name } = useLanguageNames()
+  return (
+    <li className="flex items-center justify-between gap-4 py-3" data-testid="hc-main-language">
+      <span className="text-sm font-medium">{name(locale)}</span>
+      <span className="text-[13px] text-muted-foreground">
+        <FormattedMessage
+          id="admin.settings.language.helpCenter.main"
+          defaultMessage="Main language"
+        />
+        {' · '}
+        <Link
+          to="/admin/settings/general"
+          className="text-foreground underline-offset-4 hover:underline"
+        >
+          <FormattedMessage
+            id="admin.settings.language.helpCenter.change"
+            defaultMessage="Change in General"
+          />
+        </Link>
+      </span>
+    </li>
   )
 }
 
@@ -465,83 +458,5 @@ function LocaleRow({
         </div>
       )}
     </li>
-  )
-}
-
-// ============================================================================
-// Auto-translate (domains/languages §H3)
-// ============================================================================
-
-function AutoTranslateCard({
-  autoTranslate,
-}: {
-  autoTranslate: HelpCenterConfig['autoTranslate']
-}) {
-  const updateAutoTranslate = useUpdateHelpCenterAutoTranslate()
-  const [enabled, setEnabled] = useState(autoTranslate.enabled)
-  const [protectedTermsText, setProtectedTermsText] = useState(
-    autoTranslate.protectedTerms.join('\n')
-  )
-  const [termsError, setTermsError] = useState<string | null>(null)
-
-  function handleToggle(next: boolean) {
-    setEnabled(next)
-    updateAutoTranslate.mutate({ enabled: next }, { onError: () => setEnabled(!next) })
-  }
-
-  function handleSaveTerms() {
-    const terms = parseProtectedTerms(protectedTermsText)
-    if (terms.join('\n') === autoTranslate.protectedTerms.join('\n')) {
-      setTermsError(null)
-      return
-    }
-    const error = protectedTermsError(terms)
-    setTermsError(error)
-    if (error) return
-    updateAutoTranslate.mutate({ protectedTerms: terms })
-  }
-
-  return (
-    <SettingsCard
-      title="Auto-translate"
-      description="Queue an AI translation draft for each enabled language when you publish an article."
-    >
-      <div className="space-y-4">
-        <SettingRows>
-          <SettingRow
-            label="Auto-translate on publish"
-            htmlFor="hc-auto-translate"
-            description="Writes a draft translation per enabled language, never auto-published"
-            control={
-              <Switch id="hc-auto-translate" checked={enabled} onCheckedChange={handleToggle} />
-            }
-          />
-        </SettingRows>
-
-        <div className="space-y-1.5">
-          <Label htmlFor="hc-protected-terms">Protected terms</Label>
-          <p className="text-xs text-muted-foreground">
-            One per line. Never translated (product name, technical terms).
-          </p>
-          <Textarea
-            id="hc-protected-terms"
-            value={protectedTermsText}
-            onChange={(e) => {
-              setProtectedTermsText(e.target.value)
-              setTermsError(null)
-            }}
-            onBlur={handleSaveTerms}
-            rows={4}
-            placeholder="Quackback&#10;API&#10;webhook"
-            aria-invalid={termsError ? true : undefined}
-          />
-          {termsError && (
-            <p role="alert" className="text-xs text-destructive">
-              {termsError}
-            </p>
-          )}
-        </div>
-      </div>
-    </SettingsCard>
   )
 }
