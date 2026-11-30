@@ -49,7 +49,8 @@ import {
 } from '@/lib/server/domains/posts/post.admin-panels'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
 import { logger } from '@/lib/server/logger'
-import { NotFoundError } from '@/lib/shared/errors'
+import { NotFoundError, ValidationError } from '@/lib/shared/errors'
+import { statusEmailFollowerSummary } from '@/lib/server/events/targets'
 
 const log = logger.child({ component: 'posts' })
 
@@ -602,6 +603,28 @@ export const retryPostIntegrationSyncFn = createServerFn({ method: 'POST' })
     if (!(await syncSourceForActor({ sourceType: 'post', sourceId: data.id }, actor)))
       throw new NotFoundError('POST_NOT_FOUND', 'Post not found')
     return syncPostIntegrations(data.id as PostId, actor.principalId ?? undefined)
+  })
+
+/** Most posts one "Notify N followers" count covers (a bulk selection). */
+export const STATUS_SUMMARY_MAX_POSTS = 200
+
+/**
+ * What a status change by the caller on these posts would send, for the
+ * Change status dialog: `people` (each follower once) and `emails` (one per
+ * follower per post). Same checks as the status email itself.
+ */
+export const statusEmailFollowerSummaryFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ postIds: z.array(z.string()).min(1) }))
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.POST_SET_STATUS })
+    const postIds = [...new Set(data.postIds)] as PostId[]
+    if (postIds.length > STATUS_SUMMARY_MAX_POSTS) {
+      throw new ValidationError(
+        'TOO_MANY_POSTS',
+        `Select at most ${STATUS_SUMMARY_MAX_POSTS} posts to change at once`
+      )
+    }
+    return statusEmailFollowerSummary(postIds, auth.principal.id)
   })
 
 /**

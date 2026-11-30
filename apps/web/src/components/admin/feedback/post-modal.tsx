@@ -37,7 +37,10 @@ import { AiSummaryCard } from '@/components/admin/feedback/ai-summary-card'
 import { SimilarPostsCard } from '@/components/admin/feedback/similar-posts-card'
 import { PostActivityTimeline } from '@/components/admin/feedback/detail/post-activity-timeline'
 import { useNavigationContext } from '@/components/admin/feedback/detail/use-navigation-context'
-import { ChangeStatusDialog } from '@/components/admin/feedback/change-status-dialog'
+import {
+  ChangeStatusDialog,
+  preloadChangeStatusDialog,
+} from '@/components/admin/feedback/change-status-dialog'
 import {
   useUpdatePost,
   useUpdatePostTags,
@@ -582,6 +585,7 @@ export const PostModalContent = memo(function PostModalContent({
               allTags={tags}
               allBoards={boards}
               onStatusChange={handleStatusChange}
+              onStatusPickerOpen={preloadChangeStatusDialog}
               onEtaChange={handleEtaChange}
               onTagsChange={handleTagsChange}
               onBoardChange={handleBoardChange}

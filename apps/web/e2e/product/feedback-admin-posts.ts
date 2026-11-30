@@ -147,6 +147,15 @@ export async function pickStatus(page: Page, current: string, next: string): Pro
   await expect(dialog).toBeHidden()
 }
 
+/**
+ * Select an inbox row for the bulk bar. A row draws its checkbox only once the
+ * pointer reaches it, so hover the row's title first.
+ */
+export async function selectRow(page: Page, title: string): Promise<void> {
+  await page.locator('h3', { hasText: title }).hover()
+  await page.getByRole('checkbox', { name: `Select ${title}` }).check()
+}
+
 /** The Change status dialog a status pick in the post modal opens. */
 export function changeStatusDialog(page: Page) {
   return page.getByRole('dialog', { name: /^Change status/ })

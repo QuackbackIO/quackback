@@ -25,7 +25,12 @@ import {
   statusIdBySlug,
   type PortalCustomer,
 } from '../../product/feedback-admin'
-import { changeStatusDialog, sidebarRow, popover } from '../../product/feedback-admin-posts'
+import {
+  changeStatusDialog,
+  popover,
+  selectRow,
+  sidebarRow,
+} from '../../product/feedback-admin-posts'
 import {
   allEventsHandled,
   fn,
@@ -188,7 +193,7 @@ test(
     const api = await actor.api(playwright)
     const board = await makeBoard(api, marker)
     // Ann submits two posts, Ben one; Cat votes on Ann's first and on Ben's.
-    // Followers: post 1 Ann + Cat, post 2 Ann, post 3 Ben + Cat (5 emails).
+    // Followers: post 1 Ann + Cat, post 2 Ann, post 3 Ben + Cat: 3 people, 5 emails.
     const ann = await portalCustomer(browser, `${marker}-ann`, { name: `Ann ${marker}` })
     const ben = await portalCustomer(browser, `${marker}-ben`, { name: `Ben ${marker}` })
     const cat = await portalCustomer(browser, `${marker}-cat`, { name: `Cat ${marker}` })
@@ -210,9 +215,7 @@ test(
       for (const p of [p1, p2, p3]) await allEventsHandled(p.id)
 
       await openInbox(page, { board: [board.id] })
-      for (const title of titles) {
-        await page.getByRole('checkbox', { name: `Select ${title}` }).click()
-      }
+      for (const title of titles) await selectRow(page, title)
       const bar = page.getByRole('toolbar', { name: 'Bulk actions' })
       await expect(bar.getByText('3 selected')).toBeVisible()
       await bar.getByRole('button', { name: 'Status' }).click()
@@ -223,7 +226,8 @@ test(
       await expect(dialog.getByText('Mixed statuses')).toBeVisible()
       await expect(dialog.getByText('Complete', { exact: true })).toBeVisible()
       await expect(dialog.getByText(/per post they follow/)).toBeVisible()
-      const box = dialog.getByRole('checkbox', { name: 'Notify 5 followers' })
+      // Each person counts once; they get one email per post they follow.
+      const box = dialog.getByRole('checkbox', { name: 'Notify 3 followers' })
       await expect(box).toBeChecked()
       const shown = await shownFollowerCount(page)
 
@@ -249,13 +253,17 @@ test(
       for (const p of [p1, p2, p3]) await allEventsHandled(p.id)
 
       let delivered = 0
+      let reached = 0
       for (const { who, count } of expected) {
         const logged = await statusEmailsTo(who.email)
         expect(logged).toHaveLength(count)
         delivered += logged.length
+        if (logged.length > 0) reached++
       }
       expect(await statusEmailsTo(actor.email)).toEqual([])
-      expect(delivered).toBe(shown)
+      // The number shown is the people emailed; the emails are one per followed post.
+      expect(reached).toBe(shown)
+      expect(delivered).toBe(5)
 
       // One bell per followed post.
       expect(await bellsFor(ann.principalId, p1.id)).toHaveLength(1)

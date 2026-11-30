@@ -465,9 +465,48 @@ export async function followerCountForStatusEmail(
   postId: PostId,
   actorPrincipalId: PrincipalId
 ): Promise<number> {
+  return (await statusEmailRecipientIds(postId, actorPrincipalId)).length
+}
+
+/**
+ * What a status change on these posts, made by `actorPrincipalId`, would
+ * send: `emails` (one per follower per post) and `people` (each follower once,
+ * however many of the posts they follow). The Change status dialog shows
+ * people; each of them gets one email per post they follow. Writes nothing.
+ */
+export async function statusEmailFollowerSummary(
+  postIds: readonly PostId[],
+  actorPrincipalId: PrincipalId
+): Promise<{ people: number; emails: number }> {
+  const people = new Set<string>()
+  let emails = 0
+  // A few posts at a time: each reads subscribers, audience and preferences.
+  for (let i = 0; i < postIds.length; i += 8) {
+    const batch = await Promise.all(
+      postIds.slice(i, i + 8).map((id) => statusEmailRecipientIds(id, actorPrincipalId))
+    )
+    for (const ids of batch) {
+      emails += ids.length
+      for (const id of ids) people.add(id)
+    }
+  }
+  return { people: people.size, emails }
+}
+
+/**
+ * Who a status change on this post, made by `actorPrincipalId`, would email:
+ * one principal per email, through the same checks as the status email's
+ * targets. Writes nothing.
+ */
+export async function statusEmailRecipientIds(
+  postId: PostId,
+  actorPrincipalId: PrincipalId
+): Promise<PrincipalId[]> {
   const event = statusChangeEventFor(postId, { type: 'user', principalId: actorPrincipalId })
   const audience = await subscribersToTell(event, postId, 'status_change')
-  return (await emailRecipientsOf(event.type, audience)).length
+  return (await emailRecipientsOf(event.type, audience)).map(
+    (r) => r.subscriber.principalId as PrincipalId
+  )
 }
 
 /**

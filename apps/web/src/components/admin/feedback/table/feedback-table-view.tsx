@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState, type ReactNode } from 'react'
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useInfiniteScroll } from '@/lib/client/hooks/use-infinite-scroll'
 import { useDebouncedSearch } from '@/lib/client/hooks/use-debounced-search'
 import { Spinner } from '@/components/shared/spinner'
@@ -8,12 +8,27 @@ import { AdminListHeader } from '@/components/admin/admin-list-header'
 import { InboxEmptyState } from '@/components/admin/feedback/inbox-empty-state'
 import { ActiveFiltersBar, AddFilterButton } from '@/components/admin/feedback/active-filters-bar'
 import { FeedbackRow } from './feedback-row'
-import { FeedbackBulkActionBar } from './feedback-bulk-action-bar'
-import {
-  ChangeStatusDialog,
-  type ChangeStatusDialogPost,
-} from '@/components/admin/feedback/change-status-dialog'
+import type { ChangeStatusDialogPost } from '@/components/admin/feedback/change-status-dialog'
+import { LoadBoundary, lazyWithPreload } from '@/lib/client/lazy-with-preload'
+import { toastError } from '@/lib/client/error-notice'
 import type { BulkPostStatusSummary } from '@/lib/client/mutations/posts'
+
+// The bulk bar loads once a row's checkbox is reached (hover or focus) or a
+// post is selected, not with the list.
+const bulkBar = lazyWithPreload(() => import('./feedback-bulk-action-bar'), 'FeedbackBulkActionBar')
+const FeedbackBulkActionBar = bulkBar.Component
+// The Change status dialog loads once the bar's status control is reached, or
+// a status is picked; the list itself carries none of it.
+const loadStatusDialog = () => import('@/components/admin/feedback/change-status-dialog')
+const statusDialog = lazyWithPreload(loadStatusDialog, 'ChangeStatusDialog')
+const ChangeStatusDialog = statusDialog.Component
+function preloadStatusDialog() {
+  void loadStatusDialog()
+    .then((m) => m.preloadChangeStatusDialog())
+    .catch(() => {})
+}
+const BULK_BAR_LOAD_ERROR = "Couldn't load bulk actions"
+const STATUS_DIALOG_LOAD_ERROR = "Couldn't open Change status"
 import type { PostListItem, PostStatusEntity, Board, PostTag } from '@/lib/shared/db-types'
 import type { TeamMember } from '@/lib/shared/types'
 import type { SegmentListItem } from '@/lib/client/hooks/use-segments-queries'
@@ -201,6 +216,15 @@ export function FeedbackTableView({
       return next
     })
   }, [])
+  // The selection is of the list on screen: a new filter, search or board
+  // starts it again rather than acting on posts the list no longer shows.
+  const filtersKey = JSON.stringify(filters)
+  const [selectionFilters, setSelectionFilters] = useState(filtersKey)
+  if (selectionFilters !== filtersKey) {
+    setSelectionFilters(filtersKey)
+    if (selected.size > 0) setSelected(new Map())
+  }
+
   // A selected post still on screen shows its current status, not the one it had when picked.
   const selectedPosts = [...selected.values()].map((entry) => {
     const row = posts.find((p) => p.id === entry.id)
@@ -357,6 +381,7 @@ export function FeedbackTableView({
                 selected={selected.has(post.id)}
                 selectionActive={selected.size > 0}
                 onSelectChange={handleSelectChange}
+                onSelectIntent={bulkBar.preload}
               />
             </div>
           ))}
@@ -382,25 +407,38 @@ export function FeedbackTableView({
       )}
 
       {selected.size > 0 && (
-        <FeedbackBulkActionBar
-          count={selected.size}
-          statuses={statuses}
-          pending={bulkStatus.open}
-          onClear={() => setSelected(new Map())}
-          onChangeStatus={(statusId) =>
-            setBulkStatus({ open: true, statusId: statusId as PostStatusId })
-          }
-        />
+        <LoadBoundary onError={(error) => toastError(error, BULK_BAR_LOAD_ERROR)}>
+          <Suspense fallback={null}>
+            <FeedbackBulkActionBar
+              count={selected.size}
+              statuses={statuses}
+              onStatusIntent={preloadStatusDialog}
+              onClear={() => setSelected(new Map())}
+              onChangeStatus={(statusId) =>
+                setBulkStatus({ open: true, statusId: statusId as PostStatusId })
+              }
+            />
+          </Suspense>
+        </LoadBoundary>
       )}
       {bulkStatus.statusId && (
-        <ChangeStatusDialog
-          open={bulkStatus.open}
-          onOpenChange={(open) => setBulkStatus((s) => ({ ...s, open }))}
-          posts={selectedPosts}
-          statusId={bulkStatus.statusId}
-          statuses={statuses}
-          onDone={handleBulkDone}
-        />
+        <LoadBoundary
+          onError={(error) => {
+            setBulkStatus({ open: false, statusId: null })
+            toastError(error, STATUS_DIALOG_LOAD_ERROR)
+          }}
+        >
+          <Suspense fallback={null}>
+            <ChangeStatusDialog
+              open={bulkStatus.open}
+              onOpenChange={(open) => setBulkStatus((s) => ({ ...s, open }))}
+              posts={selectedPosts}
+              statusId={bulkStatus.statusId}
+              statuses={statuses}
+              onDone={handleBulkDone}
+            />
+          </Suspense>
+        </LoadBoundary>
       )}
     </div>
   )

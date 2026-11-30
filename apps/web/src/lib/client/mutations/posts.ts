@@ -258,9 +258,13 @@ export async function bulkChangePostStatuses(
  * writes (the selection can span pages and filters), so on success every inbox
  * list is invalidated along with the roadmap column the batch moved into.
  */
+/** Key of the bulk change, so the bulk bar can tell a batch is running. */
+export const BULK_POST_STATUS_MUTATION_KEY = ['posts', 'bulk-status'] as const
+
 export function useBulkChangePostStatus() {
   const queryClient = useQueryClient()
   return useMutation({
+    mutationKey: BULK_POST_STATUS_MUTATION_KEY,
     mutationFn: ({
       postIds,
       statusId,

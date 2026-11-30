@@ -2,10 +2,11 @@
 /**
  * The Change status dialog every admin status change goes through (the post
  * modal's status picker, the roadmap modal's, and the inbox bulk bar). It reads
- * how many followers a change would email when it opens, ticks "Notify N
- * followers" on every open, and sends the comment and the notify choice with
- * each post's change. The server functions are faked at the module boundary,
- * so these tests see exactly what the dialog would send.
+ * how many people a change would email when it opens (one batched request),
+ * ticks "Notify N followers" on every open, and sends the comment and the
+ * notify choice with each post's change. The server functions are faked at
+ * the module boundary, so these tests see exactly what the dialog would send.
+ * The dialog's content loads lazily, so each test waits for it.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen, waitFor, within } from '@testing-library/react'
@@ -18,11 +19,11 @@ import type { PostStatusEntity } from '@/lib/shared/db-types'
 afterEach(cleanup)
 
 const changePostStatusFn = vi.fn()
-const fetchPostWithDetails = vi.fn()
+const statusEmailFollowerSummaryFn = vi.fn()
 vi.mock('@/lib/server/functions/posts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/functions/posts')>()),
   changePostStatusFn: (...args: unknown[]) => changePostStatusFn(...args),
-  fetchPostWithDetails: (...args: unknown[]) => fetchPostWithDetails(...args),
+  statusEmailFollowerSummaryFn: (...args: unknown[]) => statusEmailFollowerSummaryFn(...args),
 }))
 
 const { ChangeStatusDialog } = await import('../change-status-dialog')
@@ -45,22 +46,19 @@ const P1: DialogPost = { id: 'post_p1' as PostId, title: 'Dark mode', statusId: 
 const P2: DialogPost = { id: 'post_p2' as PostId, title: 'Export to CSV', statusId: OPEN }
 const P3: DialogPost = { id: 'post_p3' as PostId, title: 'SSO login', statusId: PLANNED }
 
-/** Followers each post's status email would reach, as the server panel answers. */
-let followers: Record<string, number | undefined>
+/** The people each post's status email would reach, as the server answers. */
+let followers: Record<string, string[]>
+/** n distinct people following one post. */
+const people = (postId: string, n: number) => Array.from({ length: n }, (_, i) => `${postId}-${i}`)
 
 beforeEach(() => {
   vi.clearAllMocks()
   followers = {}
-  fetchPostWithDetails.mockImplementation(
-    async ({ data }: { data: { id: string; panels?: string[] } }) => ({
-      id: data.id,
-      statusId: null,
-      comments: [],
-      panels:
-        data.panels?.includes('statusEmailFollowers') && followers[data.id] !== undefined
-          ? { statusEmailFollowers: followers[data.id] }
-          : {},
-    })
+  statusEmailFollowerSummaryFn.mockImplementation(
+    async ({ data }: { data: { postIds: string[] } }) => {
+      const all = data.postIds.flatMap((id) => followers[id] ?? [])
+      return { people: new Set(all).size, emails: all.length }
+    }
   )
   changePostStatusFn.mockResolvedValue({ enteredComplete: false })
 })
@@ -91,14 +89,21 @@ function newClient() {
   return new QueryClient({ defaultOptions: { queries: { retry: false } } })
 }
 
+/** Render, then wait for the lazily loaded content. */
+async function show(element: React.ReactElement) {
+  const result = render(element)
+  await screen.findByLabelText('Comment (optional)', undefined, { timeout: 15_000 })
+  return result
+}
+
 function theDialog() {
   return screen.getByRole('dialog', { name: /change/i })
 }
 
 describe('ChangeStatusDialog, one post', () => {
   it('shows the move between the two statuses and asks the server for the follower count', async () => {
-    followers[P1.id] = 3
-    render(ui({ open: true, posts: [P1], statusId: PROGRESS, client: newClient() }))
+    followers[P1.id] = people(P1.id, 3)
+    await show(ui({ open: true, posts: [P1], statusId: PROGRESS, client: newClient() }))
 
     const dialog = theDialog()
     expect(within(dialog).getByRole('heading', { name: 'Change status' })).toBeInTheDocument()
@@ -107,17 +112,14 @@ describe('ChangeStatusDialog, one post', () => {
 
     const box = await within(dialog).findByRole('checkbox', { name: 'Notify 3 followers' })
     expect(box).toBeChecked()
-    expect(fetchPostWithDetails).toHaveBeenCalledWith({
-      data: { id: P1.id, panels: ['statusEmailFollowers'] },
-    })
-    expect(within(dialog).getByLabelText('Comment (optional)')).toBeInTheDocument()
+    expect(statusEmailFollowerSummaryFn).toHaveBeenCalledWith({ data: { postIds: [P1.id] } })
     expect(within(dialog).getByText('Posted on the post as your comment.')).toBeInTheDocument()
   })
 
   it('ticks "Notify" again every time it opens, even after it was unticked', async () => {
-    followers[P1.id] = 2
+    followers[P1.id] = people(P1.id, 2)
     const client = newClient()
-    const { rerender } = render(ui({ open: true, posts: [P1], statusId: PROGRESS, client }))
+    const { rerender } = await show(ui({ open: true, posts: [P1], statusId: PROGRESS, client }))
 
     const box = await screen.findByRole('checkbox', { name: 'Notify 2 followers' })
     await userEvent.click(box)
@@ -128,21 +130,22 @@ describe('ChangeStatusDialog, one post', () => {
 
     expect(await screen.findByRole('checkbox', { name: 'Notify 2 followers' })).toBeChecked()
     // The count is read again on each open, never from an earlier answer.
-    expect(fetchPostWithDetails).toHaveBeenCalledTimes(2)
+    expect(statusEmailFollowerSummaryFn).toHaveBeenCalledTimes(2)
   })
 
   it('with no followers hides the checkbox and says so quietly', async () => {
-    followers[P1.id] = 0
-    render(ui({ open: true, posts: [P1], statusId: PROGRESS, client: newClient() }))
+    await show(ui({ open: true, posts: [P1], statusId: PROGRESS, client: newClient() }))
 
     expect(await screen.findByText('No followers to notify')).toBeInTheDocument()
     expect(screen.queryByRole('checkbox')).toBeNull()
   })
 
   it('unticked with a comment still posts the comment, and tells nobody', async () => {
-    followers[P1.id] = 4
+    followers[P1.id] = people(P1.id, 4)
     const onOpenChange = vi.fn()
-    render(ui({ open: true, posts: [P1], statusId: PROGRESS, onOpenChange, client: newClient() }))
+    await show(
+      ui({ open: true, posts: [P1], statusId: PROGRESS, onOpenChange, client: newClient() })
+    )
 
     await userEvent.type(screen.getByLabelText('Comment (optional)'), 'Starting next sprint')
     await userEvent.click(await screen.findByRole('checkbox', { name: 'Notify 4 followers' }))
@@ -161,8 +164,8 @@ describe('ChangeStatusDialog, one post', () => {
   })
 
   it('ticked without a comment sends notify on and no comment', async () => {
-    followers[P1.id] = 1
-    render(ui({ open: true, posts: [P1], statusId: PROGRESS, client: newClient() }))
+    followers[P1.id] = people(P1.id, 1)
+    await show(ui({ open: true, posts: [P1], statusId: PROGRESS, client: newClient() }))
 
     expect(await screen.findByRole('checkbox', { name: 'Notify 1 follower' })).toBeChecked()
     await userEvent.click(screen.getByRole('button', { name: 'Change status' }))
@@ -174,8 +177,8 @@ describe('ChangeStatusDialog, one post', () => {
   })
 
   it('Enter in the comment adds a line and does not change the status', async () => {
-    followers[P1.id] = 1
-    render(ui({ open: true, posts: [P1], statusId: PROGRESS, client: newClient() }))
+    followers[P1.id] = people(P1.id, 1)
+    await show(ui({ open: true, posts: [P1], statusId: PROGRESS, client: newClient() }))
 
     const comment = screen.getByLabelText('Comment (optional)')
     await userEvent.type(comment, 'First line{Enter}Second line')
@@ -184,9 +187,11 @@ describe('ChangeStatusDialog, one post', () => {
   })
 
   it('Escape from the comment cancels without changing anything', async () => {
-    followers[P1.id] = 1
+    followers[P1.id] = people(P1.id, 1)
     const onOpenChange = vi.fn()
-    render(ui({ open: true, posts: [P1], statusId: PROGRESS, onOpenChange, client: newClient() }))
+    await show(
+      ui({ open: true, posts: [P1], statusId: PROGRESS, onOpenChange, client: newClient() })
+    )
 
     await userEvent.type(screen.getByLabelText('Comment (optional)'), 'Half a thought')
     await userEvent.keyboard('{Escape}')
@@ -194,10 +199,31 @@ describe('ChangeStatusDialog, one post', () => {
     expect(changePostStatusFn).not.toHaveBeenCalled()
   })
 
+  it('cannot be dismissed while the change is in flight', async () => {
+    followers[P1.id] = people(P1.id, 1)
+    let finish: () => void = () => {}
+    changePostStatusFn.mockImplementation(
+      () => new Promise((resolve) => (finish = () => resolve({ enteredComplete: false })))
+    )
+    const onOpenChange = vi.fn()
+    await show(
+      ui({ open: true, posts: [P1], statusId: PROGRESS, onOpenChange, client: newClient() })
+    )
+
+    await userEvent.click(screen.getByRole('button', { name: 'Change status' }))
+    await waitFor(() => expect(changePostStatusFn).toHaveBeenCalledTimes(1))
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Cancel' })).toBeDisabled())
+    await userEvent.keyboard('{Escape}')
+    expect(onOpenChange).not.toHaveBeenCalled()
+
+    finish()
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  })
+
   it('keeps showing the move it opened with while the change lands', async () => {
-    followers[P1.id] = 1
+    followers[P1.id] = people(P1.id, 1)
     const client = newClient()
-    const { rerender } = render(ui({ open: true, posts: [P1], statusId: PROGRESS, client }))
+    const { rerender } = await show(ui({ open: true, posts: [P1], statusId: PROGRESS, client }))
     await screen.findByRole('checkbox', { name: 'Notify 1 follower' })
 
     // The change moves the post's status in the cache before the dialog has gone.
@@ -207,9 +233,11 @@ describe('ChangeStatusDialog, one post', () => {
   })
 
   it('Cancel closes without changing anything', async () => {
-    followers[P1.id] = 1
+    followers[P1.id] = people(P1.id, 1)
     const onOpenChange = vi.fn()
-    render(ui({ open: true, posts: [P1], statusId: PROGRESS, onOpenChange, client: newClient() }))
+    await show(
+      ui({ open: true, posts: [P1], statusId: PROGRESS, onOpenChange, client: newClient() })
+    )
 
     await userEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(onOpenChange).toHaveBeenCalledWith(false)
@@ -218,11 +246,11 @@ describe('ChangeStatusDialog, one post', () => {
 })
 
 describe('ChangeStatusDialog, many posts', () => {
-  it('names the count, says the statuses are mixed, and sums each post’s followers', async () => {
-    followers[P1.id] = 2
-    followers[P2.id] = 0
-    followers[P3.id] = 5
-    render(ui({ open: true, posts: [P1, P2, P3], statusId: COMPLETE, client: newClient() }))
+  it('names the count, says the statuses are mixed, and counts each person once', async () => {
+    // Ann follows posts 1 and 3: five emails, four people.
+    followers[P1.id] = ['ann', 'bo']
+    followers[P3.id] = ['ann', 'cy', 'di']
+    await show(ui({ open: true, posts: [P1, P2, P3], statusId: COMPLETE, client: newClient() }))
 
     const dialog = theDialog()
     expect(
@@ -231,17 +259,21 @@ describe('ChangeStatusDialog, many posts', () => {
     expect(within(dialog).getByText('Mixed statuses')).toBeInTheDocument()
     expect(within(dialog).getByText('Complete')).toBeInTheDocument()
     expect(
-      await within(dialog).findByRole('checkbox', { name: 'Notify 7 followers' })
+      await within(dialog).findByRole('checkbox', { name: 'Notify 4 followers' })
     ).toBeChecked()
     expect(within(dialog).getByText(/one email .* per post they follow/i)).toBeInTheDocument()
     expect(within(dialog).getByRole('button', { name: 'Change 3 posts' })).toBeInTheDocument()
-    expect(fetchPostWithDetails).toHaveBeenCalledTimes(3)
+    // One request for the whole selection.
+    expect(statusEmailFollowerSummaryFn).toHaveBeenCalledTimes(1)
+    expect(statusEmailFollowerSummaryFn).toHaveBeenCalledWith({
+      data: { postIds: [P1.id, P2.id, P3.id] },
+    })
   })
 
   it('shows the one shared status when every post has it', async () => {
-    followers[P1.id] = 1
-    followers[P3.id] = 1
-    render(ui({ open: true, posts: [P1, P3], statusId: COMPLETE, client: newClient() }))
+    followers[P1.id] = people(P1.id, 1)
+    followers[P3.id] = people(P3.id, 1)
+    await show(ui({ open: true, posts: [P1, P3], statusId: COMPLETE, client: newClient() }))
 
     expect(await screen.findByRole('checkbox', { name: 'Notify 2 followers' })).toBeChecked()
     expect(screen.queryByText('Mixed statuses')).toBeNull()
@@ -249,11 +281,11 @@ describe('ChangeStatusDialog, many posts', () => {
   })
 
   it('adds the one comment to each post, with the notify choice', async () => {
-    followers[P1.id] = 1
-    followers[P2.id] = 1
-    followers[P3.id] = 1
+    for (const p of [P1, P2, P3]) followers[p.id] = people(p.id, 1)
     const onDone = vi.fn()
-    render(ui({ open: true, posts: [P1, P2, P3], statusId: COMPLETE, onDone, client: newClient() }))
+    await show(
+      ui({ open: true, posts: [P1, P2, P3], statusId: COMPLETE, onDone, client: newClient() })
+    )
 
     await userEvent.type(screen.getByLabelText('Comment (optional)'), 'Shipped in 2.4')
     await screen.findByRole('checkbox', { name: 'Notify 3 followers' })
@@ -271,9 +303,9 @@ describe('ChangeStatusDialog, many posts', () => {
   })
 
   it('leaves out posts that already have the new status, from the change and the count', async () => {
-    followers[P1.id] = 2
-    followers[P2.id] = 3
-    render(ui({ open: true, posts: [P1, P2], statusId: PLANNED, client: newClient() }))
+    followers[P1.id] = people(P1.id, 2)
+    followers[P2.id] = people(P2.id, 3)
+    await show(ui({ open: true, posts: [P1, P2], statusId: PLANNED, client: newClient() }))
 
     // P1 is already Planned: one post changes and only its followers count.
     expect(await screen.findByRole('checkbox', { name: 'Notify 3 followers' })).toBeChecked()
@@ -284,13 +316,11 @@ describe('ChangeStatusDialog, many posts', () => {
     expect(changePostStatusFn).toHaveBeenCalledWith({
       data: { id: P2.id, statusId: PLANNED, notifySubscribers: true },
     })
-    expect(fetchPostWithDetails).toHaveBeenCalledTimes(1)
+    expect(statusEmailFollowerSummaryFn).toHaveBeenCalledWith({ data: { postIds: [P2.id] } })
   })
 
   it('reports which posts failed and keeps the rest changed', async () => {
-    followers[P1.id] = 1
-    followers[P2.id] = 1
-    followers[P3.id] = 1
+    for (const p of [P1, P2, P3]) followers[p.id] = people(p.id, 1)
     changePostStatusFn.mockImplementation(async ({ data }: { data: { id: string } }) => {
       if (data.id === P2.id) throw new Error('This post was deleted')
       return { enteredComplete: false }
@@ -298,7 +328,7 @@ describe('ChangeStatusDialog, many posts', () => {
     const onOpenChange = vi.fn()
     const onDone = vi.fn()
     const client = newClient()
-    const { rerender } = render(
+    const { rerender } = await show(
       ui({ open: true, posts: [P1, P2, P3], statusId: COMPLETE, onOpenChange, onDone, client })
     )
 

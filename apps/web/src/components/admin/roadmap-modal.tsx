@@ -27,7 +27,10 @@ import { type PostId, type PostStatusId, type PostTagId } from '@quackback/ids'
 import type { PostDetails, CurrentUser } from '@/lib/shared/types'
 import type { PublicPostDetailView } from '@/lib/client/queries/portal-detail'
 import { toPortalComments } from '@/components/admin/feedback/detail/post-utils'
-import { ChangeStatusDialog } from '@/components/admin/feedback/change-status-dialog'
+import {
+  ChangeStatusDialog,
+  preloadChangeStatusDialog,
+} from '@/components/admin/feedback/change-status-dialog'
 
 interface RoadmapModalProps {
   postId: string | undefined
@@ -149,6 +152,7 @@ function RoadmapModalContent({ postId, currentUser, onClose }: RoadmapModalConte
               allStatuses={statuses}
               allTags={tags}
               onStatusChange={handleStatusChange}
+              onStatusPickerOpen={preloadChangeStatusDialog}
               onEtaChange={(eta) => updateEta.mutateAsync({ postId, eta }).then(() => undefined)}
               onTagsChange={handleTagsChange}
               isUpdating={isUpdating || updateEta.isPending}

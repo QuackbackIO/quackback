@@ -597,7 +597,7 @@ test.describe('Admin Post Management - Status Transitions', () => {
     await page.keyboard.press('Escape')
   })
 
-  test('status change shows a success toast', async ({ page }) => {
+  test('a status change confirmed in the dialog updates the badge', async ({ page }) => {
     const modal = await openFirstPostModal(page)
     if (!modal) {
       test.skip()
@@ -637,15 +637,9 @@ test.describe('Admin Post Management - Status Transitions', () => {
       return
     }
 
-    // Sonner toast should appear (success or any notification) — non-fatal check
-    const toast = page.locator('[data-sonner-toast]')
-    if ((await toast.count()) > 0) {
-      await expect(toast.first()).toBeVisible({ timeout: 5000 })
-    } else {
-      // Toast may have already dismissed; verify the status badge changed instead
-      const updatedStatusText = (await statusBadgeButton.textContent()) ?? ''
-      expect(updatedStatusText.trim()).not.toBe(initialStatusText.trim())
-    }
+    // The pick opens the Change status dialog; confirm it, then the badge moves.
+    await confirmStatusChange(page)
+    await expect(statusBadgeButton).not.toHaveText(initialStatusText.trim(), { timeout: 5000 })
 
     await page.keyboard.press('Escape')
   })

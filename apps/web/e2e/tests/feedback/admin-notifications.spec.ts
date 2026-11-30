@@ -37,6 +37,7 @@ import {
   unsubscribeLink,
   waitForMails,
 } from '../../product/feedback-admin-notify'
+import { pickStatus } from '../../product/feedback-admin-posts'
 
 /** The status email's subject to the post's author, and to everyone else who follows it. */
 const STATUS_SUBJECT = 'Your feedback is now'
@@ -80,8 +81,8 @@ test(
       const dialog = page.getByRole('dialog')
       // The sidebar's Status row (the comment box has its own status picker).
       const statusRow = dialog.getByText('Status', { exact: true }).locator('..')
-      await statusRow.getByRole('button', { name: 'Open', exact: true }).click()
-      await page.getByRole('button', { name: 'In Progress', exact: true }).click()
+      // The pick opens the Change status dialog, confirmed as it opens (notify on).
+      await pickStatus(page, 'Open', 'In Progress')
       await expect(
         statusRow.getByRole('button', { name: 'In Progress', exact: true })
       ).toBeVisible()

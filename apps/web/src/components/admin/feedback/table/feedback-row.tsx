@@ -1,9 +1,12 @@
-import { memo } from 'react'
+import { memo, useState } from 'react'
 import { PostCard } from '@/components/public/post-card'
 import { Square2StackIcon } from '@heroicons/react/24/outline'
-import { Checkbox } from '@/components/ui/checkbox'
-import { cn } from '@/lib/shared/utils'
 import type { PostListItem, PostStatusEntity } from '@/lib/shared/db-types'
+
+/** The words a row adds to its card. */
+const messages = {
+  select: (title: string) => `Select ${title}`,
+} as const
 
 interface FeedbackRowProps {
   post: PostListItem
@@ -17,6 +20,8 @@ interface FeedbackRowProps {
   selectionActive?: boolean
   /** Stable across renders, like onOpen. */
   onSelectChange?: (post: PostListItem, selected: boolean) => void
+  /** The pointer or focus reached a row's checkbox (start loading the bulk bar). */
+  onSelectIntent?: () => void
 }
 
 /**
@@ -31,26 +36,30 @@ export const FeedbackRow = memo(function FeedbackRow({
   selected = false,
   selectionActive = false,
   onSelectChange,
+  onSelectIntent,
 }: FeedbackRowProps) {
+  // The checkbox is drawn only once the pointer or focus reaches the row (or
+  // a selection is active), so a list of rows ships no checkbox markup and
+  // renders nothing extra on load. Its space is reserved by the row's padding.
+  const [armed, setArmed] = useState(false)
+  const showBox = !!onSelectChange && (armed || selected || selectionActive)
+  const arm = onSelectChange && !armed ? () => setArmed(true) : undefined
   return (
-    <div className="group relative flex items-center">
-      {onSelectChange && (
-        // Reserves its width on every row so the cards stay aligned; the box
-        // shows on hover or focus, and stays while a selection is active.
-        <div
-          className={cn(
-            'flex items-center self-stretch pl-3 pr-1 transition-opacity',
-            selectionActive || selected
-              ? 'opacity-100'
-              : 'opacity-0 group-hover:opacity-100 focus-within:opacity-100'
-          )}
-        >
-          <Checkbox
-            checked={selected}
-            onCheckedChange={(checked) => onSelectChange(post, checked === true)}
-            aria-label={`Select ${post.title}`}
-          />
-        </div>
+    <div
+      className={onSelectChange ? 'relative flex items-center pl-9' : 'relative flex items-center'}
+      onPointerEnter={arm}
+      onFocus={arm}
+    >
+      {showBox && (
+        <input
+          type="checkbox"
+          checked={selected}
+          onChange={(e) => onSelectChange(post, e.target.checked)}
+          onPointerEnter={onSelectIntent}
+          onFocus={onSelectIntent}
+          aria-label={messages.select(post.title)}
+          className="absolute left-3 top-1/2 size-4 -translate-y-1/2 cursor-pointer rounded-[4px] accent-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-muted-foreground/50"
+        />
       )}
       <div className="relative flex-1 min-w-0">
         <PostCard
