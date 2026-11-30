@@ -1036,6 +1036,15 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
   },
   {
     file: 'apps/web/src/lib/server/startup.ts',
+    name: 'emailSettingsInstalled',
+    category: 'process-lifetime',
+    reason:
+      'Once-per-process memo of installing the email resolvers (log sink, default From, SES ' +
+      'tenant hooks). It is about this replica, not a workspace: the resolvers it installs read ' +
+      'the workspace scope on every send, so it is safe under pooled tenancy.',
+  },
+  {
+    file: 'apps/web/src/lib/server/startup.ts',
     name: '_shutdownWired',
     category: 'process-lifetime',
     reason:
