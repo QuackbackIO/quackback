@@ -8,6 +8,11 @@
  * send. A preview stops before anything is sent or logged; a test send goes
  * only to the signed-in person's own address, a few times an hour, logged as a
  * test so it never counts as the email it tests.
+ *
+ * Anyone who can open the Emails tab may preview any email, but the From is
+ * shown only to whoever may read that email's sender (as the sheet's "Sent
+ * from" line), and a test may be sent only of an email the viewer can switch
+ * (an always-sent one only by settings.manage).
  */
 import type { UserId } from '@quackback/ids'
 import { getEmailPurpose, isEmailPurposeId, type EmailPurposeId } from '@quackback/email/purposes'
@@ -16,6 +21,13 @@ import { db } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
 import { incrementBucket } from '@/lib/server/utils/rate-bucket'
 import { ValidationError } from '@/lib/shared/errors'
+import {
+  EMAIL_SENDING_PERMISSION,
+  SUPPORT_SENDER_PERMISSIONS,
+  SURFACE_SENDER_READ_PERMISSIONS,
+} from '@/lib/shared/email-sending-permissions'
+import { emailSwitchWritePermissions } from '@/lib/shared/email-switch-permissions'
+import { PERMISSIONS } from '@/lib/shared/permissions'
 import { normalizeLocale, type SupportedLocale } from '@/lib/shared/i18n'
 
 const log = logger.child({ component: 'email-preview' })
@@ -37,17 +49,21 @@ export interface EmailPreviewViewer {
   principalId: string
   name?: string | null
   email?: string | null
+  /** The viewer's permissions: who may see the From, and test which emails. */
+  permissions: readonly string[]
 }
 
 export interface EmailPreview {
   subject: string
   html: string
   text: string
-  /** The From a real send uses; null when no sending address is configured. */
+  /** The From a real send uses; null when no sending address is configured,
+   *  or when the viewer may not read this email's sender. */
   from: string | null
 }
 
-export type EmailTestRefusal = 'EMAIL_NOT_CONFIGURED' | 'RATE_LIMITED' | 'NO_ADDRESS' | 'NOT_SENT'
+export type EmailTestRefusal =
+  'FORBIDDEN' | 'EMAIL_NOT_CONFIGURED' | 'RATE_LIMITED' | 'NO_ADDRESS' | 'NOT_SENT'
 
 export type EmailTestResult =
   { ok: true; to: string; subject: string } | { ok: false; code: EmailTestRefusal }
@@ -85,6 +101,28 @@ function senderSurfaceFor(
     default:
       return null
   }
+}
+
+const holdsAny = (viewer: EmailPreviewViewer, permissions: readonly string[]) =>
+  permissions.some((p) => viewer.permissions.includes(p))
+
+/**
+ * Whether the viewer may read the From of this email: its product's sender
+ * readers (as the sheet's "Sent from" line), and for mail from the platform
+ * address, whoever manages sending.
+ */
+function mayReadSender(id: EmailPurposeId, viewer: EmailPreviewViewer): boolean {
+  const surface = senderSurfaceFor(id)
+  if (surface === 'support') return holdsAny(viewer, SUPPORT_SENDER_PERMISSIONS)
+  if (surface) return holdsAny(viewer, SURFACE_SENDER_READ_PERMISSIONS[surface])
+  return holdsAny(viewer, [EMAIL_SENDING_PERMISSION])
+}
+
+/** Whether the viewer may send a test of this email: they can switch it, or,
+ *  for one that is always sent, they manage settings. */
+function mayTest(id: EmailPurposeId, viewer: EmailPreviewViewer): boolean {
+  const writers = emailSwitchWritePermissions(id)
+  return holdsAny(viewer, writers.length > 0 ? writers : [PERMISSIONS.SETTINGS_MANAGE])
 }
 
 async function readerLocale(
@@ -158,7 +196,7 @@ export async function renderEmailPreview(
     subject: rendered.subject,
     html: rendered.html,
     text: rendered.text,
-    from: rendered.from,
+    from: mayReadSender(id, viewer) ? rendered.from : null,
   }
 }
 
@@ -171,6 +209,7 @@ export async function sendEmailTestToSelf(
   input: EmailPreviewInput
 ): Promise<EmailTestResult> {
   const { id, index } = pickTemplate(input)
+  if (!mayTest(id, viewer)) return { ok: false, code: 'FORBIDDEN' }
   const email = await import('@quackback/email')
   if (!email.isEmailConfigured()) return { ok: false, code: 'EMAIL_NOT_CONFIGURED' }
 
@@ -182,7 +221,11 @@ export async function sendEmailTestToSelf(
     key: `email-template-test:${viewer.principalId}`,
     windowSeconds: 3600,
   })
-  if (count !== null && count > TEST_EMAILS_PER_HOUR) {
+  if (count === null) {
+    // The store could not be read: let the test through rather than lock
+    // everyone out, and say so.
+    log.warn({ purpose: id }, 'email test rate limit unreadable; letting the test through')
+  } else if (count > TEST_EMAILS_PER_HOUR) {
     log.warn({ purpose: id }, 'email test send rate limited')
     return { ok: false, code: 'RATE_LIMITED' }
   }

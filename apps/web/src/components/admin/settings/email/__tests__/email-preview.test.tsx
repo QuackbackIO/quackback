@@ -31,6 +31,10 @@ vi.mock('@/lib/server/functions/email-preview', () => ({
     return sendResult
   }),
 }))
+let permissions = new Set<string>(['settings.manage'])
+vi.mock('@/lib/client/hooks/use-root-context', () => ({
+  usePermissions: () => permissions,
+}))
 vi.mock('sonner', () => ({
   toast: {
     success: (...a: unknown[]) => toastSuccess(...a),
@@ -56,6 +60,7 @@ beforeEach(() => {
   sendResult = { ok: true, to: 'avery@acme.test', subject: 'S' }
   toastSuccess.mockReset()
   toastErr.mockReset()
+  permissions = new Set(['settings.manage'])
 })
 afterEach(cleanup)
 
@@ -131,6 +136,38 @@ describe('EmailPreview', () => {
       expect(toastErr).toHaveBeenCalledWith('No sending address is set up, so nothing was sent.')
     )
     expect(toastSuccess).not.toHaveBeenCalled()
+  })
+})
+
+describe('EmailPreview for a teammate who runs one product', () => {
+  it('offers a test only of an email they can switch', async () => {
+    permissions = new Set(['changelog.manage'])
+    const { unmount } = renderPreview(['changelog.new_entry'], 'New changelog entry')
+    await screen.findByTestId('email-preview-subject')
+    expect(screen.getByRole('button', { name: 'Send test to me' })).toBeTruthy()
+    unmount()
+    renderPreview(['support.closing_message'], 'Closing message')
+    await screen.findByTestId('email-preview-subject')
+    expect(screen.queryByRole('button', { name: 'Send test to me' })).toBeNull()
+  })
+
+  it('offers no test of an always-sent email unless they manage settings', async () => {
+    permissions = new Set(['channel_account.manage'])
+    renderPreview(['support.team_reply'], 'Reply from your team')
+    await screen.findByTestId('email-preview-subject')
+    expect(screen.queryByRole('button', { name: 'Send test to me' })).toBeNull()
+  })
+
+  it('words a refusal the server gives anyway', async () => {
+    sendResult = { ok: false, code: 'FORBIDDEN' }
+    renderPreview(['feedback.new_comment'])
+    await screen.findByTestId('email-preview-subject')
+    fireEvent.click(screen.getByRole('button', { name: 'Send test to me' }))
+    await waitFor(() =>
+      expect(toastErr).toHaveBeenCalledWith(
+        'You can send a test only of an email you can turn on or off.'
+      )
+    )
   })
 })
 

@@ -330,11 +330,11 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
   // goes only to the caller's own address (email-preview.ts).
   'lib/server/functions/email-preview.ts::renderEmailPreviewFn': DYNAMIC_PERMISSION(
     EMAIL_SWITCH_READ_PERMISSIONS,
-    'any one of the switch permissions previews any email on sample content'
+    'any one of the switch permissions previews any email on sample content; the From only to whoever may read that sender'
   ),
   'lib/server/functions/email-preview.ts::sendEmailTestFn': DYNAMIC_PERMISSION(
     EMAIL_SWITCH_READ_PERMISSIONS,
-    "any one of the switch permissions; sent only to the caller's own address, 10 an hour"
+    "only an email the caller can switch (an always-sent one: settings.manage); sent only to the caller's own address, 10 an hour"
   ),
   'routes/api/v1/settings/email/switches.ts::GET': DYNAMIC_PERMISSION(
     EMAIL_SWITCH_READ_PERMISSIONS,

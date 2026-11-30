@@ -21,6 +21,7 @@ function viewerOf(auth: Awaited<ReturnType<typeof requireAuth>>) {
     principalId: auth.principal.id,
     name: auth.user.name,
     email: auth.user.email,
+    permissions: auth.permissions,
   }
 }
 

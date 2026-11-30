@@ -2,10 +2,13 @@
 /**
  * Email previews and test sends from an email's sheet (Settings > Email).
  * Real server-function handlers, the real email package and sink, and the real
- * settings, user, rate-bucket and email log rows (rolled back); test sends go
- * over real SMTP to the local mail catcher (skipped where none runs); only the
- * session is stubbed. Each test's
- * person has an address of their own, so every message found is the test's.
+ * settings, user, rate-bucket and email log rows (rolled back); only the
+ * session is stubbed. Test sends are rendered through the real sender and stop
+ * at the package's send scope, which records where each would go, so every
+ * refusal and the recipient rule run without a mail server; one block
+ * delivers over real SMTP to the local mail catcher, where one runs. Each
+ * test's person has an address of their own, so every message found is the
+ * test's.
  *
  * A preview renders the real sender on sample content in the workspace's name
  * and sends and logs nothing. A test goes to the signed-in person's own
@@ -23,7 +26,54 @@ const h = vi.hoisted(() => ({
   principalId: '',
   email: '',
   permissions: [] as string[],
+  /** Deliver test sends for real (to the mail catcher) instead of stopping at the scope. */
+  deliver: false,
+  /** Where each test send was addressed, as the send scope was given it. */
+  testSentTo: [] as string[],
+  /** The rate bucket's store fails (count null). */
+  bucketFails: false,
+  warns: [] as unknown[][],
 }))
+
+// The send scope: record the address a test goes to; without `deliver`, render
+// it through the real sender (as a preview) instead of handing it to SMTP.
+vi.mock('@quackback/email/preview', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@quackback/email/preview')>()
+  return {
+    ...real,
+    sendTestEmail: async <T>(to: string, send: () => Promise<T>) => {
+      h.testSentTo.push(to)
+      if (h.deliver) return real.sendTestEmail(to as never, send)
+      const rendered = await real.previewEmail(send)
+      return { result: { sent: true } as T, subject: rendered.subject }
+    },
+  }
+})
+vi.mock('@/lib/server/utils/rate-bucket', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/server/utils/rate-bucket')>()
+  return {
+    ...real,
+    incrementBucket: async (spec: Parameters<typeof real.incrementBucket>[0]) =>
+      h.bucketFails ? { count: null } : real.incrementBucket(spec),
+  }
+})
+// The preview module's log: its warnings are recorded as well as written.
+vi.mock('@/lib/server/logger', async (importOriginal) => {
+  const real = await importOriginal<typeof import('@/lib/server/logger')>()
+  const child = real.logger.child.bind(real.logger)
+  real.logger.child = ((bindings: Record<string, unknown>) => {
+    const c = child(bindings)
+    if (bindings.component === 'email-preview') {
+      const warn = c.warn.bind(c)
+      c.warn = ((...args: unknown[]) => {
+        h.warns.push(args)
+        return (warn as (...a: unknown[]) => void)(...args)
+      }) as typeof c.warn
+    }
+    return c
+  }) as unknown as typeof real.logger.child
+  return real
+})
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
@@ -92,7 +142,7 @@ type TestResult = { ok: true; to: string; subject: string } | { ok: false; code:
 const preview = (data: unknown) => fns.renderEmailPreviewFn({ data }) as Promise<Preview>
 const sendTest = (data: unknown) => fns.sendEmailTestFn({ data }) as Promise<TestResult>
 
-/** The sink writes after the send returns; wait for the rows to land. */
+/** The sink writes after the send returns; wait for at least `expected` rows. */
 async function logRows(expected: number) {
   for (let i = 0; i < 50; i++) {
     const rows = await testDb.select().from(emailLog)
@@ -100,6 +150,13 @@ async function logRows(expected: number) {
     await new Promise((r) => setTimeout(r, 20))
   }
   return testDb.select().from(emailLog)
+}
+
+/** Nothing was sent or logged: give a stray sink write time to land, then look. */
+async function expectNothingSent() {
+  await new Promise((r) => setTimeout(r, 250))
+  expect(await testDb.select().from(emailLog)).toEqual([])
+  if (mailpitUp) expect(await mailTo(h.email)).toEqual([])
 }
 
 const ENV = [
@@ -126,6 +183,10 @@ describe.skipIf(!fixture.available)('email preview and test send', () => {
     process.env.EMAIL_SMTP_PORT = process.env.MAILPIT_SMTP_PORT ?? '1025'
     process.env.EMAIL_FROM = 'noreply@example.test'
     h.permissions = ['settings.manage']
+    h.deliver = false
+    h.testSentTo = []
+    h.bucketFails = false
+    h.warns = []
     const [row] = await testDb.select({ id: settings.id }).from(settings).limit(1)
     if (row) await testDb.update(settings).set({ name: 'Acme Preview' })
     else
@@ -165,7 +226,7 @@ describe.skipIf(!fixture.available)('email preview and test send', () => {
       expect(out.text.trim()).not.toBe('')
       expect(out.from).toContain('noreply@example.test')
       // A send would have left a log row, sent or failed.
-      expect(await logRows(0)).toEqual([])
+      await expectNothingSent()
     })
 
     it('renders the second template of a two-template email', async () => {
@@ -192,7 +253,7 @@ describe.skipIf(!fixture.available)('email preview and test send', () => {
           expect(out.subject.trim(), `${purpose.id} #${i}`).not.toBe('')
         }
       }
-      expect(await logRows(0)).toEqual([])
+      await expectNothingSent()
     })
 
     it('refuses a teammate who cannot open the Emails tab', async () => {
@@ -200,10 +261,26 @@ describe.skipIf(!fixture.available)('email preview and test send', () => {
       await expect(preview({ purposeId: 'feedback.new_comment' })).rejects.toThrow(/Access denied/)
     })
 
-    it('lets a changelog manager preview the changelog email', async () => {
+    it('lets a changelog manager preview the changelog email, with its From', async () => {
       h.permissions = ['changelog.manage']
       const out = await preview({ purposeId: 'changelog.new_entry' })
       expect(out.subject).toContain('CSV export and faster search')
+      expect(out.from).toContain('noreply@example.test')
+    })
+
+    it('shows a changelog manager a support email without its From, which they cannot read', async () => {
+      h.permissions = ['changelog.manage']
+      for (const purposeId of ['support.closing_message', 'tickets.assigned']) {
+        const out = await preview({ purposeId })
+        expect(out.subject.trim(), purposeId).not.toBe('')
+        expect(out.from, purposeId).toBeNull()
+      }
+    })
+
+    it('shows the From of a support email to whoever runs the support inbox', async () => {
+      h.permissions = ['channel_account.manage']
+      const out = await preview({ purposeId: 'support.closing_message' })
+      expect(out.from).toContain('noreply@example.test')
     })
 
     it('refuses an email or template the registry does not have', async () => {
@@ -214,20 +291,86 @@ describe.skipIf(!fixture.available)('email preview and test send', () => {
     })
   })
 
-  // Sends over real SMTP to the local mail catcher, so only where one runs.
-  describe.skipIf(!mailpitUp)('sendEmailTestFn', () => {
-    it('sends to the signed-in person only, logged as a test, not billable, not metered', async () => {
-      const before = await emailsSentThisMonth()
+  describe('sendEmailTestFn', () => {
+    it("sends to the signed-in person's own address only, whatever the call carries", async () => {
       const out = await sendTest({
         purposeId: 'changelog.new_entry',
         // Not in the schema: a typed address is never where a test goes.
         to: `someone-else-${h.userId}@evil.test`,
       })
       expect(out).toMatchObject({ ok: true, to: h.email })
+      expect((out as { subject: string }).subject).toContain('CSV export')
+      expect(h.testSentTo).toEqual([h.email])
+    })
+
+    it('refuses the eleventh test in an hour', async () => {
+      for (let i = 0; i < 10; i++) {
+        expect((await sendTest({ purposeId: 'feedback.mention' })).ok, `send ${i + 1}`).toBe(true)
+      }
+      expect(await sendTest({ purposeId: 'feedback.mention' })).toEqual({
+        ok: false,
+        code: 'RATE_LIMITED',
+      })
+      expect(h.testSentTo).toHaveLength(10)
+    })
+
+    it('lets the test through, and says so, when the rate store cannot be read', async () => {
+      h.bucketFails = true
+      expect((await sendTest({ purposeId: 'feedback.mention' })).ok).toBe(true)
+      expect(h.warns.map((args) => args[args.length - 1])).toContain(
+        'email test rate limit unreadable; letting the test through'
+      )
+    })
+
+    it('refuses when no sending address is configured', async () => {
+      delete process.env.EMAIL_SMTP_HOST
+      expect(await sendTest({ purposeId: 'feedback.new_comment' })).toEqual({
+        ok: false,
+        code: 'EMAIL_NOT_CONFIGURED',
+      })
+      expect(h.testSentTo).toEqual([])
+      await expectNothingSent()
+    })
+
+    it('refuses a teammate who cannot open the Emails tab', async () => {
+      h.permissions = []
+      await expect(sendTest({ purposeId: 'feedback.new_comment' })).rejects.toThrow(/Access denied/)
+      expect(h.testSentTo).toEqual([])
+    })
+
+    it('refuses a test of an email the teammate cannot switch', async () => {
+      h.permissions = ['changelog.manage']
+      for (const purposeId of ['support.closing_message', 'feedback.new_comment']) {
+        expect(await sendTest({ purposeId }), purposeId).toEqual({ ok: false, code: 'FORBIDDEN' })
+      }
+      expect(h.testSentTo).toEqual([])
+      expect((await sendTest({ purposeId: 'changelog.new_entry' })).ok).toBe(true)
+      expect(h.testSentTo).toEqual([h.email])
+    })
+
+    it('keeps tests of always-sent emails to settings managers', async () => {
+      h.permissions = ['channel_account.manage', 'changelog.manage', 'board.manage']
+      for (const purposeId of ['security.magic_link', 'support.team_reply']) {
+        expect(await sendTest({ purposeId }), purposeId).toEqual({ ok: false, code: 'FORBIDDEN' })
+      }
+      h.permissions = ['settings.manage']
+      expect((await sendTest({ purposeId: 'security.magic_link' })).ok).toBe(true)
+    })
+  })
+
+  // Real delivery over SMTP to the local mail catcher, so only where one runs.
+  describe.skipIf(!mailpitUp)('sendEmailTestFn delivering', () => {
+    beforeEach(() => {
+      h.deliver = true
+    })
+
+    it('arrives at the signed-in person only, logged as a test, not billable, not metered', async () => {
+      const before = await emailsSentThisMonth()
+      const out = await sendTest({ purposeId: 'changelog.new_entry' })
+      expect(out).toMatchObject({ ok: true, to: h.email })
       expect(await mailTo(h.email)).toEqual([
         { to: h.email, subject: expect.stringContaining('CSV export') },
       ])
-      expect(await mailTo(`someone-else-${h.userId}@evil.test`)).toEqual([])
       const rows = await logRows(1)
       expect(rows).toHaveLength(1)
       expect(rows[0]).toMatchObject({
@@ -250,32 +393,6 @@ describe.skipIf(!fixture.available)('email preview and test send', () => {
       const out = await sendTest({ purposeId: 'feedback.new_comment' })
       expect(out.ok).toBe(true)
       expect(await mailTo(h.email)).toHaveLength(1)
-    })
-
-    it('refuses the eleventh test in an hour', async () => {
-      for (let i = 0; i < 10; i++) {
-        expect((await sendTest({ purposeId: 'feedback.mention' })).ok).toBe(true)
-      }
-      expect(await sendTest({ purposeId: 'feedback.mention' })).toEqual({
-        ok: false,
-        code: 'RATE_LIMITED',
-      })
-      expect(await mailTo(h.email)).toHaveLength(10)
-    })
-
-    it('refuses when no sending address is configured', async () => {
-      delete process.env.EMAIL_SMTP_HOST
-      expect(await sendTest({ purposeId: 'feedback.new_comment' })).toEqual({
-        ok: false,
-        code: 'EMAIL_NOT_CONFIGURED',
-      })
-      expect(await mailTo(h.email)).toEqual([])
-    })
-
-    it('refuses a teammate who cannot open the Emails tab', async () => {
-      h.permissions = []
-      await expect(sendTest({ purposeId: 'feedback.new_comment' })).rejects.toThrow(/Access denied/)
-      expect(await mailTo(h.email)).toEqual([])
     })
   })
 })

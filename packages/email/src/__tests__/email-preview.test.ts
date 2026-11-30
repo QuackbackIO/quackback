@@ -110,13 +110,44 @@ describe('previewEmail', () => {
     await expect(previewEmail(async () => undefined)).rejects.toThrow()
   })
 
-  it('leaves sends outside the preview untouched', async () => {
+  it('leaves a real send running at the same time untouched', async () => {
     email.setEmailPurposeGate(null)
-    await previewEmail(sendComment)
-    await sendComment()
+    // The preview's sender waits mid-flight while a real send runs beside it.
+    let release!: () => void
+    const held = new Promise<void>((resolve) => (release = resolve))
+    const slowSender = async () => {
+      await held
+      return sendComment()
+    }
+    const previewing = previewEmail(slowSender)
+    const real = email.sendNewCommentEmail({
+      to: 'reader@example.test',
+      postTitle: 'Real post',
+      postUrl: 'https://acme.test/p/2',
+      commenterName: 'Kim',
+      commentPreview: 'A real comment.',
+      isTeamMember: false,
+      workspaceName: 'Acme',
+      unsubscribeUrl: 'https://acme.test/u',
+    })
+    const [preview, result] = await Promise.all([
+      previewing,
+      real.then((r) => {
+        release()
+        return r
+      }),
+    ])
+    expect(result.sent).toBe(true)
     expect(sendMailMock).toHaveBeenCalledTimes(1)
+    expect(sendMailMock.mock.calls[0]![0].to).toBe('reader@example.test')
     expect(entries).toHaveLength(1)
-    expect(entries[0]!.emailType).toBe('NewCommentEmail')
+    expect(entries[0]).toMatchObject({
+      emailType: 'NewCommentEmail',
+      to: 'reader@example.test',
+      purpose: 'feedback.new_comment',
+      status: 'sent',
+    })
+    expect(preview.subject).toContain('Dark mode')
   })
 })
 

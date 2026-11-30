@@ -8,10 +8,11 @@
  * - EML-PREVIEW-2 (@core) "Send test to me" arrives in the mailbox of the
  *   signed-in teammate only, with the subject the preview showed, and is
  *   logged as a test, not as the email it tests.
- * - EML-PREVIEW-3 (@nightly) the eleventh test in an hour is refused, and
+ * - EML-PREVIEW-3 (@core) the eleventh test in an hour is refused, and
  *   no eleventh message arrives.
  * - EML-PREVIEW-4 (@nightly) a changelog manager can preview the changelog
- *   email and send themselves a test of it.
+ *   email and send themselves a test of it; a support email previews with no
+ *   From and offers no test.
  * - EML-PREVIEW-5 (@nightly) "Preview an email" on the brand strip opens New
  *   comment, and a row with two emails picks between them.
  *
@@ -106,7 +107,7 @@ test(
 
 test(
   'EML-PREVIEW-3 the eleventh test in an hour is refused',
-  { tag: '@nightly' },
+  { tag: '@core' },
   async ({ browser, playwright, baseURL, marker }) => {
     const mate = newTeammate(`Preview limit ${marker}`, ['settings.manage'])
     const api = await playwright.request.newContext({
@@ -152,6 +153,13 @@ test(
       await sheet.getByRole('button', { name: 'Send test to me' }).click()
       await expect(page.getByText(`Sent to ${writer.email}`)).toBeVisible()
       await waitForMail({ to: writer.email, subject: 'CSV export and faster search' })
+
+      // A support email: previewed, but its sender is not theirs to read or test.
+      await page.keyboard.press('Escape')
+      await expect(sheet).toBeHidden()
+      const support = await openRow(page, 'Closing message')
+      await expect(support.getByText('From', { exact: true })).toHaveCount(0)
+      await expect(support.getByRole('button', { name: 'Send test to me' })).toHaveCount(0)
     } finally {
       await context.close()
     }

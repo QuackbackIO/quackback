@@ -16,8 +16,9 @@ import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { renderEmailPreviewFn, sendEmailTestFn } from '@/lib/server/functions/email-preview'
 import { toastError } from '@/lib/client/error-notice'
+import { usePermissions } from '@/lib/client/hooks/use-root-context'
 import { cn } from '@/lib/shared/utils'
-import { previewChoices } from './email-rows'
+import { canTestEmail, previewChoices } from './email-rows'
 
 const messages = {
   preview: 'Preview',
@@ -38,6 +39,7 @@ const messages = {
   failed: "Couldn't load the preview",
   sendFailed: "Couldn't send the test",
   refusals: {
+    FORBIDDEN: 'You can send a test only of an email you can turn on or off.',
     EMAIL_NOT_CONFIGURED: 'No sending address is set up, so nothing was sent.',
     RATE_LIMITED: 'You can send 10 tests an hour. Try again later.',
     NO_ADDRESS: 'Your account has no email address to send to.',
@@ -105,6 +107,8 @@ export function EmailPreview({
   const [width, setWidth] = useState<'desktop' | 'phone'>('desktop')
   const [format, setFormat] = useState<'email' | 'text'>('email')
   const choice = choices[picked] ?? choices[0]!
+  const permissions = usePermissions()
+  const canTest = canTestEmail(choice.purposeId, (p) => permissions.has(p))
   const data = { purposeId: choice.purposeId, templateIndex: choice.templateIndex }
 
   const preview = useQuery({
@@ -129,14 +133,16 @@ export function EmailPreview({
           <h3 className="text-sm font-medium">{messages.preview}</h3>
           <span className="text-xs text-muted-foreground">{messages.sampleNote}</span>
         </div>
-        <Button
-          size="sm"
-          variant="outline"
-          onClick={() => sendTest.mutate()}
-          disabled={sendTest.isPending}
-        >
-          {sendTest.isPending ? messages.sending : messages.sendTest}
-        </Button>
+        {canTest && (
+          <Button
+            size="sm"
+            variant="outline"
+            onClick={() => sendTest.mutate()}
+            disabled={sendTest.isPending}
+          >
+            {sendTest.isPending ? messages.sending : messages.sendTest}
+          </Button>
+        )}
       </div>
 
       {choices.length > 1 && (

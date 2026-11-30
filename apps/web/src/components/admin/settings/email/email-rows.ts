@@ -385,6 +385,16 @@ const CHOICE_LABELS: Partial<Record<EmailPurposeId, readonly string[]>> = {
   'tickets.assigned': ['To a teammate', 'To a team'],
 }
 
+/**
+ * Whether a viewer may send themselves a test of an email: one they can switch,
+ * or, for one that is always sent, only with settings.manage. The server holds
+ * the same rule.
+ */
+export function canTestEmail(purposeId: EmailPurposeId, holds: (p: PermissionKey) => boolean) {
+  const writers = emailSwitchWritePermissions(purposeId)
+  return (writers.length > 0 ? writers : [PERMISSIONS.SETTINGS_MANAGE]).some(holds)
+}
+
 /** Every email a row sends, one per purpose and template, in registry order. */
 export function previewChoices(purposes: readonly EmailPurposeId[]): PreviewChoice[] {
   return purposes.flatMap((purposeId) =>
