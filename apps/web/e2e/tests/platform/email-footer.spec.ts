@@ -199,7 +199,7 @@ test(
         await expectError(
           await owner.api.patch('/api/v1/settings/email/footer', { data: { footer: 7 } }),
           400,
-          'VALIDATION_ERROR'
+          'BAD_REQUEST'
         )
         expect(
           (await expectJson(await owner.api.get('/api/v1/settings/email/footer'), 200)).data
