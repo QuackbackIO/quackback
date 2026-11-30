@@ -5319,6 +5319,7 @@
   "admin.people.detail.block": "Block",
   "admin.people.detail.merge": "Merge",
   "admin.people.detail.removeFromPortal": "Remove from portal",
+  "admin.people.detail.removeFromPortalFailed": "Failed to remove portal user",
   "admin.people.detail.removeTitleNamed": "Remove {name}?",
   "admin.people.detail.removeTitle": "Remove this user?",
   "admin.people.detail.removeDescription": "This will remove the user from your portal. They lose access to vote and comment, and their votes are withdrawn. Their posts, comments and conversations stay, reattributed to “Deleted user”. Their global account is preserved and they can sign up again.",

@@ -5319,6 +5319,7 @@
   "admin.people.detail.block": "บล็อก",
   "admin.people.detail.merge": "รวม",
   "admin.people.detail.removeFromPortal": "นำออกจากพอร์ทัล",
+  "admin.people.detail.removeFromPortalFailed": "นำผู้ใช้ออกจากพอร์ทัลไม่สำเร็จ",
   "admin.people.detail.removeTitleNamed": "นำ {name} ออกไหม",
   "admin.people.detail.removeTitle": "นำผู้ใช้นี้ออกไหม",
   "admin.people.detail.removeDescription": "ผู้ใช้จะถูกนำออกจากพอร์ทัลของคุณ จะโหวตและแสดงความคิดเห็นไม่ได้อีก และโหวตของเขาจะถูกถอน โพสต์ ความคิดเห็น และการสนทนาของเขายังคงอยู่ โดยระบุเป็น “ผู้ใช้ที่ถูกลบ” บัญชีส่วนกลางของเขายังคงอยู่และสมัครใหม่ได้",

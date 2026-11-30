@@ -5319,6 +5319,7 @@
   "admin.people.detail.block": "Sperren",
   "admin.people.detail.merge": "Zusammenführen",
   "admin.people.detail.removeFromPortal": "Aus dem Portal entfernen",
+  "admin.people.detail.removeFromPortalFailed": "Der Benutzer konnte nicht aus dem Portal entfernt werden",
   "admin.people.detail.removeTitleNamed": "{name} entfernen?",
   "admin.people.detail.removeTitle": "Diesen Benutzer entfernen?",
   "admin.people.detail.removeDescription": "Der Benutzer wird aus deinem Portal entfernt. Er kann nicht mehr abstimmen oder kommentieren, und seine Stimmen werden zurückgezogen. Seine Beiträge, Kommentare und Unterhaltungen bleiben und werden „Gelöschter Benutzer“ zugeordnet. Sein globales Konto bleibt erhalten, und er kann sich erneut registrieren.",

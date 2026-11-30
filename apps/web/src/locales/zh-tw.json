@@ -5319,6 +5319,7 @@
   "admin.people.detail.block": "封鎖",
   "admin.people.detail.merge": "合併",
   "admin.people.detail.removeFromPortal": "從入口網站移除",
+  "admin.people.detail.removeFromPortalFailed": "從入口網站移除使用者失敗",
   "admin.people.detail.removeTitleNamed": "移除 {name}？",
   "admin.people.detail.removeTitle": "移除此使用者？",
   "admin.people.detail.removeDescription": "此使用者將從你的入口網站移除。他將無法投票和留言，其投票也會撤回。他的貼文、留言和對話會保留，並歸於「已刪除的使用者」。他的全域帳號會保留，之後仍可重新註冊。",

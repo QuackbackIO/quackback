@@ -5319,6 +5319,7 @@
   "admin.people.detail.block": "Bloquer",
   "admin.people.detail.merge": "Fusionner",
   "admin.people.detail.removeFromPortal": "Retirer du portail",
+  "admin.people.detail.removeFromPortalFailed": "Impossible de retirer l’utilisateur du portail",
   "admin.people.detail.removeTitleNamed": "Retirer {name} ?",
   "admin.people.detail.removeTitle": "Retirer cet utilisateur ?",
   "admin.people.detail.removeDescription": "L’utilisateur sera retiré de votre portail. Il ne pourra plus voter ni commenter, et ses votes seront retirés. Ses publications, commentaires et conversations restent, attribués à « Utilisateur supprimé ». Son compte global est conservé et il peut se réinscrire.",

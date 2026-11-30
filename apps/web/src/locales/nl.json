@@ -5319,6 +5319,7 @@
   "admin.people.detail.block": "Blokkeren",
   "admin.people.detail.merge": "Samenvoegen",
   "admin.people.detail.removeFromPortal": "Uit portaal verwijderen",
+  "admin.people.detail.removeFromPortalFailed": "Gebruiker uit portaal verwijderen mislukt",
   "admin.people.detail.removeTitleNamed": "{name} verwijderen?",
   "admin.people.detail.removeTitle": "Deze gebruiker verwijderen?",
   "admin.people.detail.removeDescription": "De gebruiker wordt uit je portaal verwijderd. Hij kan niet meer stemmen of reageren, en zijn stemmen worden ingetrokken. Zijn posts, reacties en gesprekken blijven, toegeschreven aan 'Verwijderde gebruiker'. Zijn algemene account blijft bestaan en hij kan zich opnieuw aanmelden.",

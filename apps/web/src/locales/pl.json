@@ -5319,6 +5319,7 @@
   "admin.people.detail.block": "Zablokuj",
   "admin.people.detail.merge": "Scal",
   "admin.people.detail.removeFromPortal": "Usuń z portalu",
+  "admin.people.detail.removeFromPortalFailed": "Nie udało się usunąć użytkownika z portalu",
   "admin.people.detail.removeTitleNamed": "Usunąć {name}?",
   "admin.people.detail.removeTitle": "Usunąć tego użytkownika?",
   "admin.people.detail.removeDescription": "Użytkownik zostanie usunięty z Twojego portalu. Nie będzie mógł głosować ani komentować, a jego głosy zostaną wycofane. Jego wpisy, komentarze i rozmowy zostaną, przypisane do „Usunięty użytkownik”. Jego globalne konto zostaje zachowane i może zarejestrować się ponownie.",

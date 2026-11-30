@@ -5319,6 +5319,7 @@
   "admin.people.detail.block": "حظر",
   "admin.people.detail.merge": "دمج",
   "admin.people.detail.removeFromPortal": "إزالة من البوابة",
+  "admin.people.detail.removeFromPortalFailed": "تعذّرت إزالة المستخدم من البوابة",
   "admin.people.detail.removeTitleNamed": "إزالة {name}؟",
   "admin.people.detail.removeTitle": "إزالة هذا المستخدم؟",
   "admin.people.detail.removeDescription": "ستتم إزالة المستخدم من بوابتك. سيفقد إمكانية التصويت والتعليق، وستُسحب أصواته. تبقى منشوراته وتعليقاته ومحادثاته منسوبة إلى «مستخدم محذوف». يُحتفظ بحسابه العام ويمكنه التسجيل من جديد.",

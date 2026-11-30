@@ -5319,6 +5319,7 @@
   "admin.people.detail.block": "Bloquear",
   "admin.people.detail.merge": "Mesclar",
   "admin.people.detail.removeFromPortal": "Remover do portal",
+  "admin.people.detail.removeFromPortalFailed": "Falha ao remover o usuário do portal",
   "admin.people.detail.removeTitleNamed": "Remover {name}?",
   "admin.people.detail.removeTitle": "Remover este usuário?",
   "admin.people.detail.removeDescription": "O usuário será removido do seu portal. Ele perde o acesso para votar e comentar, e os votos dele são retirados. Os posts, comentários e conversas dele continuam, atribuídos a “Usuário excluído”. A conta global dele é mantida e ele pode se cadastrar de novo.",

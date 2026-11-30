@@ -5319,6 +5319,7 @@
   "admin.people.detail.block": "Заблокировать",
   "admin.people.detail.merge": "Объединить",
   "admin.people.detail.removeFromPortal": "Удалить с портала",
+  "admin.people.detail.removeFromPortalFailed": "Не удалось удалить пользователя с портала",
   "admin.people.detail.removeTitleNamed": "Удалить {name}?",
   "admin.people.detail.removeTitle": "Удалить этого пользователя?",
   "admin.people.detail.removeDescription": "Пользователь будет удалён с вашего портала. Он больше не сможет голосовать и комментировать, а его голоса будут отозваны. Его предложения, комментарии и переписки останутся и будут закреплены за «Удалённым пользователем». Его общий аккаунт сохранится, и он сможет зарегистрироваться снова.",

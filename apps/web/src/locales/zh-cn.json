@@ -5319,6 +5319,7 @@
   "admin.people.detail.block": "屏蔽",
   "admin.people.detail.merge": "合并",
   "admin.people.detail.removeFromPortal": "从门户移除",
+  "admin.people.detail.removeFromPortalFailed": "从门户移除用户失败",
   "admin.people.detail.removeTitleNamed": "移除 {name}？",
   "admin.people.detail.removeTitle": "移除此用户？",
   "admin.people.detail.removeDescription": "此用户将从你的门户中移除。他将无法投票和评论，其投票也会被撤回。他的帖子、评论和对话会保留，并归于“已删除用户”。他的全局账号会保留，之后仍可重新注册。",

@@ -5319,6 +5319,7 @@
   "admin.people.detail.block": "Bloquear",
   "admin.people.detail.merge": "Fusionar",
   "admin.people.detail.removeFromPortal": "Quitar del portal",
+  "admin.people.detail.removeFromPortalFailed": "No se pudo quitar al usuario del portal",
   "admin.people.detail.removeTitleNamed": "¿Quitar a {name}?",
   "admin.people.detail.removeTitle": "¿Quitar a este usuario?",
   "admin.people.detail.removeDescription": "El usuario se quitará de tu portal. Ya no podrá votar ni comentar, y sus votos se retirarán. Sus publicaciones, comentarios y conversaciones se conservan, atribuidos a «Usuario eliminado». Su cuenta global se conserva y puede volver a registrarse.",
