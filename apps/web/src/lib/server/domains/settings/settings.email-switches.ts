@@ -131,7 +131,7 @@ export function resolveEmailSwitches(row: SwitchSource): Record<EmailPurposeId, 
 }
 
 /** A workspace that has no settings row yet: every default. */
-const DEFAULT_SWITCHES = resolveEmailSwitches({ metadata: null, portalConfig: null })
+const defaultSwitches = () => resolveEmailSwitches({ metadata: null, portalConfig: null })
 
 /**
  * Whether a workspace sends email for a purpose. A purpose that is not
@@ -143,7 +143,7 @@ export async function isEmailPurposeOn(id: EmailPurposeId | null | undefined): P
   if (!id || !isEmailPurposeId(id) || getEmailPurpose(id).mode !== 'switch') return true
   try {
     const switches = await deriveFromSettingsCached('emailSwitches', resolveEmailSwitches)
-    return (switches ?? DEFAULT_SWITCHES)[id]
+    return (switches ?? defaultSwitches())[id]
   } catch (err) {
     log.warn({ err, purpose: id }, 'email switch read failed; sending')
     return true

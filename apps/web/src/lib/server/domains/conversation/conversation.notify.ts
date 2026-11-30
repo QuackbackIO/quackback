@@ -263,6 +263,12 @@ export async function notifyVisitorMessage(opts: {
   attachments?: ConversationAttachment[]
 }): Promise<void> {
   try {
+    // The workspace turned the team's new message email off: nothing to work
+    // out. The send checks the switch again, for a change made meanwhile.
+    const { isEmailPurposeOn } =
+      await import('@/lib/server/domains/settings/settings.email-switches')
+    if (!(await isEmailPurposeOn('support.new_message'))) return
+
     // A test thread alerts only the teammate who owns its test customer.
     const testOwner = await testOwnerOf(opts.conversation.visitorPrincipalId)
 

@@ -4,8 +4,12 @@
  * Ticket resolved (customers) stops the customer's email while the teammate
  * who watches the ticket still gets theirs (Ticket resolved, team).
  *
- * Journeys: EML-SWITCH-3 (@isolated). EML-SWITCH-1, 2, 4 and 5 are in
- * tests/platform/email-switches.spec.ts.
+ * Closing message is sent straight from the close, not queued per target, so
+ * EML-SWITCH-6 shows the check the send itself makes: the email is logged as
+ * skipped because the workspace turned it off.
+ *
+ * Journeys: EML-SWITCH-3 (@isolated), EML-SWITCH-6 (@isolated). EML-SWITCH-1,
+ * 2, 4 and 5 are in tests/platform/email-switches.spec.ts.
  *
  * A switch is workspace-wide: the test runs in the support-isolated job and
  * puts every switch back in `finally`. The customer and the watcher are fresh,
@@ -28,6 +32,13 @@ import {
   ticketStatusId,
   waitForMailMatching,
 } from '../../support/email-journeys'
+import {
+  apiAs as apiAsPerson,
+  fnOk,
+  fullMailTo,
+  seedPerson,
+  startEmailConversation,
+} from '../../support/sla-csat'
 import { setSwitch, withEmailSwitchesRestored } from '../../product/email-switches'
 
 test(
@@ -72,6 +83,45 @@ test(
       })
     } finally {
       await api.dispose()
+    }
+  }
+)
+
+test(
+  'EML-SWITCH-6 turning off Closing message stops the close email at the send, logged as skipped because the workspace turned it off',
+  { tag: ['@nightly', '@isolated'] },
+  async ({ playwright, baseURL, people, request, marker }) => {
+    test.skip(!ISOLATED, ISOLATED_SKIP)
+    test.setTimeout(90_000)
+    const key = await apiAs(playwright, baseURL!, personalKeyFor(people.people.admin.email))
+    const admin = await apiAsPerson(playwright, 'admin')
+    try {
+      await withEmailSwitchesRestored(async () => {
+        const customer = await seedPerson(marker, 'customer')
+        const thread = await startEmailConversation(request, marker, { customer })
+        await setSwitch(key, 'support.closing_message', false)
+
+        await fnOk(admin, 'setConversationStatusFn', {
+          conversationId: thread.id,
+          status: 'closed',
+        })
+
+        const row = await waitForEmailLog(
+          customer.email,
+          { email_type: 'ConversationClosedEmail', status: 'skipped' },
+          30_000
+        )
+        expect(row.error).toBe('workspace_off')
+        expect(row.purpose).toBe('support.closing_message')
+        expect(
+          (await fullMailTo(customer.email)).filter((m) =>
+            m.HTML.includes('marked this conversation as resolved')
+          )
+        ).toEqual([])
+      })
+    } finally {
+      await key.dispose()
+      await admin.dispose()
     }
   }
 )

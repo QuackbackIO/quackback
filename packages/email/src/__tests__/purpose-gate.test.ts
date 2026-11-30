@@ -141,6 +141,17 @@ describe('the workspace email switch at delivery', () => {
     expect(entries[0].error).toBeUndefined()
   })
 
+  it('sends a ticket email whose purpose this version does not know', async () => {
+    gateOff('tickets.resolved')
+    const result = await email.sendTicketEventEmail({
+      ...ticketBase,
+      kind: 'status_resolved',
+      purpose: 'tickets.renamed' as never,
+    })
+    expect(result.reason).toBe('no_provider')
+    expect(asked).toEqual([])
+  })
+
   it('sends everything when no gate is installed', async () => {
     const result = await sendChangelog()
     expect(result.reason).toBe('no_provider')

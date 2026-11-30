@@ -78,6 +78,7 @@ import { isEmailBillable } from './mail-class'
 import {
   emailPurposeFor,
   getEmailPurpose,
+  isEmailPurposeId,
   type ConversationMessagePurpose,
   type EmailPurposeId,
   type TicketEmailKind,
@@ -377,8 +378,10 @@ export function setEmailPurposeGate(gate: EmailPurposeGate | null): void {
  * do. A gate that fails sends anyway; a switch is never a reason to lose mail.
  */
 async function purposeSwitchedOff(purpose: EmailPurposeId | null | undefined): Promise<boolean> {
-  if (!purpose || !emailPurposeGate || getEmailPurpose(purpose).mode !== 'switch') return false
+  if (!purpose || !emailPurposeGate) return false
   try {
+    // An id this version does not know (a job queued by another) is sent.
+    if (!isEmailPurposeId(purpose) || getEmailPurpose(purpose).mode !== 'switch') return false
     return !(await emailPurposeGate(purpose))
   } catch (err) {
     log.warn({ err, purpose }, 'email switch check failed; sending')

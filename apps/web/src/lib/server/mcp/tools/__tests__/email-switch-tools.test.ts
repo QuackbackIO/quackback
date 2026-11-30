@@ -9,18 +9,22 @@ import type { CallToolResult } from '@modelcontextprotocol/server'
 
 const state = vi.hoisted(() => ({
   actorPermissions: [] as string[],
+  resolvedWith: [] as string[],
   writes: [] as unknown[],
   audits: [] as Array<Record<string, unknown>>,
 }))
 
 vi.mock('../../resolve-actor', () => ({
-  resolveMcpActor: async () => ({
-    principalId: 'principal_lead',
-    role: 'member',
-    principalType: 'user',
-    segmentIds: new Set(),
-    permissions: new Set(state.actorPermissions),
-  }),
+  resolveMcpActor: async (_auth: unknown, scope: string) => {
+    state.resolvedWith.push(scope)
+    return {
+      principalId: 'principal_lead',
+      role: 'member',
+      principalType: 'user',
+      segmentIds: new Set(),
+      permissions: new Set(state.actorPermissions),
+    }
+  },
 }))
 vi.mock('@/lib/server/domains/settings/settings.helpers', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.helpers')>()),
@@ -80,6 +84,7 @@ const ALL = ['read:settings', 'write:settings', 'write:changelog', 'write:chat',
 
 beforeEach(() => {
   state.actorPermissions = []
+  state.resolvedWith = []
   state.writes = []
   state.audits = []
 })
@@ -95,6 +100,20 @@ describe('email switch MCP tools', () => {
     expect(switches).toHaveLength(34)
     expect(switches.find((s) => s.id === 'changelog.new_entry')?.canChange).toBe(true)
     expect(switches.find((s) => s.id === 'tickets.reply')?.canChange).toBe(false)
+    expect(state.resolvedWith).toEqual(['read:settings'])
+  })
+
+  it('get_email_switches filters by module, and names settings.manage when refused', async () => {
+    state.actorPermissions = ['channel_account.manage']
+    const result = await collect(ALL).get('get_email_switches')!({ module: 'tickets' })
+    const { switches } = JSON.parse(text(result)) as { switches: Array<{ module: string }> }
+    expect(switches.length).toBeGreaterThan(0)
+    expect(switches.every((s) => s.module === 'tickets')).toBe(true)
+
+    state.actorPermissions = ['post.edit']
+    const refused = await collect(ALL).get('get_email_switches')!({})
+    expect(refused.isError).toBe(true)
+    expect(text(refused)).toContain("'settings.manage'")
   })
 
   it('set_email_switch turns off an email the caller may change, and audits it', async () => {
@@ -107,6 +126,7 @@ describe('email switch MCP tools', () => {
     expect(JSON.parse(text(result))).toMatchObject({ id: 'changelog.new_entry', on: false })
     expect(state.writes).toEqual([{ changelog: { emailsDisabled: true } }])
     expect(state.audits[0]).toMatchObject({ event: 'email.switch.changed' })
+    expect(state.resolvedWith).toEqual(['write:settings'])
   })
 
   it("refuses another module's email, and a credential without the module's scope", async () => {

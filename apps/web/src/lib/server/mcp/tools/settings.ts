@@ -114,14 +114,15 @@ Examples:
    * when the actor has it and the credential holds the scope it maps to, the
    * rule the REST routes apply; the domain module refuses the rest.
    */
-  /** One of `permissions` the caller holds, else the most specific (the last): any one passes. */
+  /** One of `permissions` the caller holds, else `fallback` to name in the refusal: any one passes. */
   const anyHeld = (
     caller: McpAuthContext,
-    permissions: readonly PermissionKey[]
+    permissions: readonly PermissionKey[],
+    fallback: PermissionKey | undefined = permissions[permissions.length - 1]
   ): readonly PermissionKey[] => {
-    if (permissions.length === 0) return []
+    if (permissions.length === 0 || !fallback) return []
     const held = permissions.find((p) => heldPermissions(caller).has(p))
-    return [held ?? permissions[permissions.length - 1]]
+    return [held ?? fallback]
   }
 
   const emailSwitchCaller = async (scope: 'read:settings' | 'write:settings') => {
@@ -139,7 +140,8 @@ Examples:
     name: 'get_email_switches',
     title: 'List workspace email switches',
     // Any one of the switch permissions reads.
-    permissions: (_args, caller) => anyHeld(caller, EMAIL_SWITCH_READ_PERMISSIONS),
+    permissions: (_args, caller) =>
+      anyHeld(caller, EMAIL_SWITCH_READ_PERMISSIONS, 'settings.manage'),
     description: `List the emails the workspace sends, with each one's module, who receives it, its mode, whether it is on, and whether you may change it. Only mode "switch" emails can be turned off; the others (always, workflow, personal, on_request) are always sent. Each switch is changed by its module's permission or settings.manage. Pass module to list one module's emails.
 Examples: {}; {"module":"tickets"}`,
     schema: {
