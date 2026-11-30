@@ -289,12 +289,12 @@ export function ArticlePerformanceTable() {
                                 defaultMessage: 'Draft',
                               })}
                         </Badge>
-                        <span className="truncate font-medium text-foreground">
+                        <span className="truncate font-medium text-foreground" dir="auto">
                           {article.title}
                         </span>
                       </div>
                     </TableCell>
-                    <TableCell className="text-muted-foreground truncate max-w-[10rem]">
+                    <TableCell className="text-muted-foreground truncate max-w-[10rem]" dir="auto">
                       {article.categoryName}
                     </TableCell>
                     <TableCell className="text-end tabular-nums">

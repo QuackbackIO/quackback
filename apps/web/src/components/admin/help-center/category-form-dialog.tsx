@@ -352,7 +352,7 @@ export function CategoryFormDialog({
                   <SelectItem key={cat.id} value={cat.id}>
                     <span className="flex items-center gap-1.5">
                       <CategoryIcon icon={cat.icon} className="w-4 h-4 shrink-0" />
-                      {cat.name}
+                      <span dir="auto">{cat.name}</span>
                     </span>
                   </SelectItem>
                 ))}

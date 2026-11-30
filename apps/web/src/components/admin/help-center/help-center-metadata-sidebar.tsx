@@ -121,7 +121,9 @@ function SidebarContent({
                 <SelectItem key={cat.id} value={cat.id}>
                   <span className="flex items-center gap-1.5">
                     {cat.icon && <CategoryIcon icon={cat.icon} className="w-4 h-4 shrink-0" />}
-                    <span className="truncate">{cat.name}</span>
+                    <span className="truncate" dir="auto">
+                      {cat.name}
+                    </span>
                   </span>
                 </SelectItem>
               ))}

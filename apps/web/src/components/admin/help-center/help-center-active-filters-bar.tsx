@@ -235,7 +235,7 @@ export function HelpCenterFilterButton({
                     setOpen(false)
                   }}
                 >
-                  {cat.name}
+                  <span dir="auto">{cat.name}</span>
                 </button>
               ))}
             </div>
