@@ -24,8 +24,11 @@ const statusEmailFollowerSummaryFn = vi.fn()
 vi.mock('@/lib/server/functions/posts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/functions/posts')>()),
   changePostStatusFn: (...args: unknown[]) => changePostStatusFn(...args),
-  bulkChangePostStatusFn: (...args: unknown[]) => bulkChangePostStatusFn(...args),
   statusEmailFollowerSummaryFn: (...args: unknown[]) => statusEmailFollowerSummaryFn(...args),
+}))
+
+vi.mock('@/lib/server/functions/post-status-bulk', () => ({
+  bulkChangePostStatusFn: (...args: unknown[]) => bulkChangePostStatusFn(...args),
 }))
 
 const { ChangeStatusDialog } = await import('../change-status-dialog')

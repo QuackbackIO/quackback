@@ -11,7 +11,7 @@ import { FeedbackRow } from './feedback-row'
 import type { ChangeStatusDialogPost } from '@/components/admin/feedback/change-status-dialog'
 import { LoadBoundary, lazyWithPreload } from '@/lib/client/lazy-with-preload'
 import { toastError } from '@/lib/client/error-notice'
-import type { BulkPostStatusSummary } from '@/lib/client/mutations/posts'
+import type { BulkPostStatusSummary } from '@/lib/client/mutations/post-bulk-status'
 
 // The bulk bar loads once a row's checkbox is reached (hover or focus) or a
 // post is selected, not with the list. React keeps a failed lazy component

@@ -11,7 +11,7 @@ import { Suspense, useCallback, useState } from 'react'
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog'
 import { LoadBoundary, lazyWithPreload } from '@/lib/client/lazy-with-preload'
 import { toastError } from '@/lib/client/error-notice'
-import type { BulkPostStatusSummary } from '@/lib/client/mutations/posts'
+import type { BulkPostStatusSummary } from '@/lib/client/mutations/post-bulk-status'
 import type { PostStatusEntity } from '@/lib/shared/db-types'
 import type { PostId, PostStatusId } from '@quackback/ids'
 

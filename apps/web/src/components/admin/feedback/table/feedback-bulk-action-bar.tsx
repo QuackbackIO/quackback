@@ -8,7 +8,7 @@
  */
 import { XMarkIcon, ChevronUpIcon } from '@heroicons/react/24/solid'
 import { useIsMutating } from '@tanstack/react-query'
-import { BULK_POST_STATUS_MUTATION_KEY } from '@/lib/client/mutations/posts'
+import { BULK_POST_STATUS_MUTATION_KEY } from '@/lib/client/mutations/post-bulk-status'
 import { STATUS_CHANGE_MAX_POSTS, STATUS_CHANGE_TOO_MANY } from '@/lib/shared/status-change-limit'
 import type { PostStatusEntity } from '@/lib/shared/db-types'
 import {

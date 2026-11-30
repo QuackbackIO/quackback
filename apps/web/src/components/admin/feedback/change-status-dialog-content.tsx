@@ -24,11 +24,11 @@ import { Label } from '@/components/ui/label'
 import { Textarea } from '@/components/ui/textarea'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { statusEmailFollowerSummaryFn } from '@/lib/server/functions/posts'
+import { useChangePostStatusId } from '@/lib/client/mutations/posts'
 import {
   useBulkChangePostStatus,
-  useChangePostStatusId,
   type BulkPostStatusSummary,
-} from '@/lib/client/mutations/posts'
+} from '@/lib/client/mutations/post-bulk-status'
 import { STATUS_CHANGE_MAX_POSTS, STATUS_CHANGE_TOO_MANY } from '@/lib/shared/status-change-limit'
 import type { ChangeStatusDialogProps } from './change-status-dialog'
 

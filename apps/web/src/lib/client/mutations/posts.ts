@@ -18,7 +18,6 @@ import {
   restorePostFn,
   proxyVoteFn,
   removeVoteFn,
-  bulkChangePostStatusFn,
 } from '@/lib/server/functions/posts'
 import { toggleVoteFn } from '@/lib/server/functions/public-posts'
 import { inboxKeys } from '@/lib/client/hooks/use-inbox-query'
@@ -30,8 +29,6 @@ import { roadmapPostsKeys } from '@/lib/client/hooks/use-roadmap-posts-query'
 import { votedPostsKeys } from '@/lib/client/hooks/use-portal-posts-query'
 import { adminQueries } from '@/lib/client/queries/admin'
 import type { PostDetails } from '@/lib/shared/types'
-import { ValidationError } from '@/lib/shared/errors'
-import { STATUS_CHANGE_MAX_POSTS, STATUS_CHANGE_TOO_MANY } from '@/lib/shared/status-change-limit'
 import type { PostListItem, InboxPostListResult, PostTag } from '@/lib/shared/db-types'
 import type { PrincipalId, PostId, PostStatusId, PostTagId, BoardId } from '@quackback/ids'
 import type { CreatePostInput } from '@/lib/shared/types'
@@ -106,7 +103,7 @@ function rollbackDetailAndLists<T>(
  * so a predicate can match the status wherever it appears rather than blowing
  * away `roadmapPostsKeys.all`.
  */
-function invalidateRoadmapForStatus(
+export function invalidateRoadmapForStatus(
   queryClient: ReturnType<typeof useQueryClient>,
   statusId: PostStatusId
 ): void {
@@ -150,7 +147,7 @@ interface ChangePostStatusInput extends StatusChangeOptions {
 }
 
 /** Only the options that were given, so a plain change sends just id and status. */
-function statusChangeOptions({ comment, notifySubscribers }: StatusChangeOptions) {
+export function statusChangeOptions({ comment, notifySubscribers }: StatusChangeOptions) {
   const trimmed = comment?.trim()
   return {
     ...(trimmed ? { comment: trimmed } : {}),
@@ -216,71 +213,6 @@ export function useChangePostStatusId() {
       if (previousStatusId && previousStatusId !== statusId) {
         invalidateRoadmapForStatus(queryClient, previousStatusId)
       }
-      invalidateRoadmapForStatus(queryClient, statusId)
-    },
-  })
-}
-
-/**
- * Per-item outcome of a bulk status change so the toolbar can toast partial
- * failures: a post that refuses the change (e.g. its status was archived
- * mid-batch) fails alone without aborting the rest of the selection.
- */
-export interface BulkPostStatusSummary {
-  succeeded: PostId[]
-  failed: { id: PostId; reason: string }[]
-}
-
-/**
- * Apply one status to many posts in ONE request (bulkChangePostStatusFn). The
- * server takes each post down the exact path a single status change takes
- * (checks, comment, activity, follower notices), isolates a refused post
- * from the rest, and finishes the batch even if this tab closes meanwhile.
- */
-export async function bulkChangePostStatuses(
-  postIds: PostId[],
-  statusId: PostStatusId,
-  options: StatusChangeOptions = {}
-): Promise<BulkPostStatusSummary> {
-  if (postIds.length > STATUS_CHANGE_MAX_POSTS) {
-    throw new ValidationError('TOO_MANY_POSTS', STATUS_CHANGE_TOO_MANY)
-  }
-  const result = await bulkChangePostStatusFn({
-    data: { postIds, statusId, ...statusChangeOptions(options) },
-  })
-  return {
-    succeeded: result.succeeded as PostId[],
-    failed: result.failed.map((f) => ({ id: f.id as PostId, reason: f.reason })),
-  }
-}
-
-/**
- * Bulk inbox status change behind the multi-select toolbar. No optimistic
- * writes (the selection can span pages and filters), so once it settles every inbox
- * list is invalidated along with the roadmap column the batch moved into.
- */
-/** Key of the bulk change, so the bulk bar can tell a batch is running. */
-export const BULK_POST_STATUS_MUTATION_KEY = ['posts', 'bulk-status'] as const
-
-export function useBulkChangePostStatus() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationKey: BULK_POST_STATUS_MUTATION_KEY,
-    mutationFn: ({
-      postIds,
-      statusId,
-      ...options
-    }: { postIds: PostId[]; statusId: PostStatusId } & StatusChangeOptions) =>
-      bulkChangePostStatuses(postIds, statusId, options),
-    onSuccess: (summary) => {
-      for (const postId of summary.succeeded) {
-        queryClient.invalidateQueries({ queryKey: inboxKeys.detail(postId) })
-      }
-    },
-    // Also on an error: the server may have finished the change even when the
-    // answer never arrived, so the lists are read again either way.
-    onSettled: (_summary, _error, { statusId }) => {
-      queryClient.invalidateQueries({ queryKey: inboxKeys.lists() })
       invalidateRoadmapForStatus(queryClient, statusId)
     },
   })

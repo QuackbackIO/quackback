@@ -15,7 +15,6 @@ const hoisted = vi.hoisted(() => ({
 
 vi.mock('@/lib/server/functions/posts', () => ({
   changePostStatusFn: hoisted.changePostStatusFn,
-  bulkChangePostStatusFn: hoisted.bulkChangePostStatusFn,
   changePostBoardFn: vi.fn(),
   updatePostFn: vi.fn(),
   setPostOwnerFn: vi.fn(),
@@ -29,11 +28,15 @@ vi.mock('@/lib/server/functions/posts', () => ({
   removeVoteFn: vi.fn(),
 }))
 
+vi.mock('@/lib/server/functions/post-status-bulk', () => ({
+  bulkChangePostStatusFn: hoisted.bulkChangePostStatusFn,
+}))
+
 vi.mock('@/lib/server/functions/public-posts', () => ({
   toggleVoteFn: vi.fn(),
 }))
 
-import { bulkChangePostStatuses } from '../posts'
+import { bulkChangePostStatuses } from '../post-bulk-status'
 
 const STATUS = 'post_status_planned' as PostStatusId
 const IDS = ['post_p1', 'post_p2', 'post_p3'] as PostId[]
