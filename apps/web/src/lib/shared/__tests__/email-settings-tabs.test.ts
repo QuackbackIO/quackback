@@ -1,9 +1,8 @@
-import { describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { settingsQueries } from '@/lib/client/queries/settings'
 import {
-  EMAIL_SWITCHES_QUERY_KEY,
   emailTabsFor,
-  invalidateEmailSwitches,
   isOldSenderLink,
   oldSenderLinkTarget,
   resolveEmailTab,
@@ -51,11 +50,8 @@ describe('Settings > Email tabs', () => {
     expect(oldSenderLinkTarget(undefined, '', both)).toBeNull()
   })
 
-  it('invalidates the switch list under the key its query uses', async () => {
+  it('keys the switch list under the key module pages invalidate', async () => {
     const { emailSwitchQueries } = await import('@/lib/client/queries/email-switches')
-    expect(emailSwitchQueries.list().queryKey).toEqual(EMAIL_SWITCHES_QUERY_KEY)
-    const invalidateQueries = vi.fn()
-    invalidateEmailSwitches({ invalidateQueries } as never)
-    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: EMAIL_SWITCHES_QUERY_KEY })
+    expect(emailSwitchQueries.list().queryKey).toEqual(settingsQueries.emailSwitchesKey)
   })
 })

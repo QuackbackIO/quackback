@@ -32,7 +32,7 @@ import {
 } from '@/lib/server/functions/status'
 import { statusKeys } from '@/lib/client/queries/status'
 import type { UpdateStatusSettingsInput } from '@/lib/shared/status-settings'
-import { invalidateEmailSwitches } from '@/lib/shared/email-settings-tabs'
+import { settingsQueries } from '@/lib/client/queries/settings'
 
 /** Merge a mutation response into the incident-detail cache. Merge, don't
  *  replace: the detail read carries fields (e.g. notifiedSubscriberCount)
@@ -274,7 +274,7 @@ export function useUpdateStatusSettings() {
     mutationFn: (input: UpdateStatusSettingsInput) => updateStatusSettingsFn({ data: input }),
     onSuccess: (saved) => {
       queryClient.setQueryData(statusKeys.settings(), saved)
-      return invalidateEmailSwitches(queryClient)
+      return queryClient.invalidateQueries({ queryKey: settingsQueries.emailSwitchesKey })
     },
   })
 }

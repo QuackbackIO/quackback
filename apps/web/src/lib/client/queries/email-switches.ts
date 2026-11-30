@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query'
 import { getEmailSwitchesFn, setEmailPurposeOnFn } from '@/lib/server/functions/email-switches'
-import { EMAIL_SWITCHES_QUERY_KEY } from '@/lib/shared/email-settings-tabs'
+import { settingsQueries } from '@/lib/client/queries/settings'
 
 /**
  * The workspace email switches (Settings > Email): each email a workspace can
@@ -11,7 +11,7 @@ import { EMAIL_SWITCHES_QUERY_KEY } from '@/lib/shared/email-settings-tabs'
 export const emailSwitchQueries = {
   list: () =>
     queryOptions({
-      queryKey: EMAIL_SWITCHES_QUERY_KEY,
+      queryKey: settingsQueries.emailSwitchesKey,
       queryFn: async () =>
         (await getEmailSwitchesFn())
           .filter((s) => s.mode === 'switch')

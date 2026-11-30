@@ -3,7 +3,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { AUTOSAVE } from '@/lib/client/autosave'
 import { changelogSettingsQueries } from '@/lib/client/queries/changelog'
 import { updateChangelogSettingsFn } from '@/lib/server/functions/settings'
-import { invalidateEmailSwitches } from '@/lib/shared/email-settings-tabs'
+import { settingsQueries } from '@/lib/client/queries/settings'
 import type { ChangelogSettings } from '@/lib/shared/changelog-settings'
 
 export function useUpdateChangelogSettings(onSaved?: (saved: ChangelogSettings) => void) {
@@ -17,7 +17,7 @@ export function useUpdateChangelogSettings(onSaved?: (saved: ChangelogSettings) 
         queryClient.setQueryData(changelogSettingsQueries.get().queryKey, saved)
       }
       // "Send changelog emails" is the Emails tab's New changelog entry switch.
-      return invalidateEmailSwitches(queryClient)
+      return queryClient.invalidateQueries({ queryKey: settingsQueries.emailSwitchesKey })
     },
   })
 }

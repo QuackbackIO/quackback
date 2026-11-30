@@ -4,7 +4,6 @@
  * addresses email comes from) keeps the workspace sending permission, so it
  * shows only to a viewer who holds that too.
  */
-import type { QueryClient } from '@tanstack/react-query'
 import { PERMISSIONS, type PermissionKey } from './permissions'
 import { EMAIL_PAGE_PERMISSIONS } from './email-sending-permissions'
 import { DEFAULT_FEATURE_FLAGS, isProductEnabled, type FeatureFlags } from './types/settings'
@@ -69,18 +68,6 @@ export function oldSenderLinkTarget(
 ): string | null {
   if (!tabs.includes('sender') || !isOldSenderLink(requestedTab, hash)) return null
   return hash.replace(/^#/, '')
-}
-
-/** The Emails tab's list of switches, as the query cache keys it. */
-export const EMAIL_SWITCHES_QUERY_KEY = ['settings', 'email-switches'] as const
-
-/**
- * Read the Emails tab's switches again. For a module page's own email switch
- * (moderation decisions, changelog, status, automatic reply), which writes
- * the same setting. Kept here, in a module every admin page already loads.
- */
-export function invalidateEmailSwitches(queryClient: Pick<QueryClient, 'invalidateQueries'>) {
-  return queryClient.invalidateQueries({ queryKey: EMAIL_SWITCHES_QUERY_KEY })
 }
 
 /** A part of the product whose emails have a group (or a sub-group) of their own. */
