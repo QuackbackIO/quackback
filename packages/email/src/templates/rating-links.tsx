@@ -76,7 +76,7 @@ const TILE_HEIGHT = 64
 
 const table: CSSProperties = {
   borderCollapse: 'separate',
-  borderSpacing: '6px 0',
+  borderSpacing: '4px 0',
   maxWidth: '444px',
   width: '100%',
 }
@@ -87,13 +87,13 @@ const cell: CSSProperties = {
   borderRadius: '10px',
   padding: 0,
   textAlign: 'center',
-  verticalAlign: 'middle',
+  verticalAlign: 'top',
 }
 
 const link: CSSProperties = {
   color: '#344054',
   display: 'block',
-  fontSize: '13px',
+  fontSize: '12px',
   fontWeight: 500,
   lineHeight: '18px',
   padding: '8px 2px',

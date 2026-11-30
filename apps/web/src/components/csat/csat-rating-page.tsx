@@ -290,7 +290,8 @@ function Pick({
         <legend className="sr-only">
           <FormattedMessage id="ratingPage.legend" defaultMessage="Your rating" />
         </legend>
-        <div className="grid grid-cols-5 gap-2">
+        {/* A list on a phone, so a long word in any language never breaks; a row of five from sm up. */}
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-5">
           {CSAT_FACES.map((face, i) => {
             const value = i + 1
             const checked = selected === value
@@ -298,11 +299,11 @@ function Pick({
               <label
                 key={face}
                 className={cn(
-                  'flex min-h-[76px] cursor-pointer flex-col items-center justify-start gap-1 rounded-xl border px-1 py-2.5 text-center transition-colors',
+                  'flex min-h-12 cursor-pointer items-center gap-3 rounded-xl border px-4 py-2 transition-colors sm:min-h-[76px] sm:flex-col sm:justify-start sm:gap-1 sm:px-1 sm:py-2.5 sm:text-center',
                   'has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring/50',
                   checked
-                    ? 'border-primary bg-primary/10 text-foreground'
-                    : 'border-border bg-background text-muted-foreground hover:border-foreground/30 hover:text-foreground'
+                    ? 'border-primary bg-primary/10 font-semibold text-foreground ring-1 ring-primary'
+                    : 'border-border bg-background font-medium text-muted-foreground hover:border-foreground/30 hover:text-foreground'
                 )}
               >
                 <input
@@ -313,10 +314,10 @@ function Pick({
                   onChange={() => onSelect(value)}
                   className="sr-only"
                 />
-                <span aria-hidden="true" className="text-[28px] leading-none">
+                <span aria-hidden="true" className="text-2xl leading-none sm:text-[28px]">
                   {face}
                 </span>
-                <span className="text-xs font-medium leading-tight">
+                <span className="text-sm leading-tight sm:text-xs">
                   {intl.formatMessage(RATING_WORDS[i]!)}
                 </span>
               </label>
