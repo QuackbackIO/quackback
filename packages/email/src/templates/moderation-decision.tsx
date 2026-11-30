@@ -1,5 +1,5 @@
 import { Heading, Section, Text } from '@react-email/components'
-import { EmailLayout, NotificationFooter } from './email-layout'
+import { EmailLayout, NotificationFooter, TransactionalFooter } from './email-layout'
 import { typography, colors } from './shared-styles'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
 import { BrandButton } from './brand'
@@ -144,7 +144,7 @@ export function ModerationDecisionEmail({
           i18n={i18n}
         />
       ) : (
-        <Text style={typography.footer}>{reason}</Text>
+        <TransactionalFooter>{reason}</TransactionalFooter>
       )}
     </EmailLayout>
   )

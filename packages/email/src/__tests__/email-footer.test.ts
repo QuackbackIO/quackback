@@ -1,4 +1,8 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createHash } from 'node:crypto'
+import { createElement } from 'react'
+import { render as renderHtml } from '@react-email/components'
+import baseHashes from './email-footer-base-hashes.json'
 
 const sendMailMock = vi.fn().mockResolvedValue({ messageId: 'test-msg-id' })
 vi.mock('nodemailer', () => ({
@@ -10,6 +14,10 @@ import { ENGLISH_EMAIL } from '../i18n'
 import { EMAIL_PURPOSES, type EmailPurposeTemplate } from '../purposes'
 import { previewEmail } from '../preview'
 import { emailSample, type EmailSampleContext } from '../samples'
+import { EmailBrandingProvider } from '../branding'
+import { NoteMentionEmail } from '../templates/note-mention'
+import { PostMentionEmail } from '../templates/post-mention'
+import { ModerationDecisionEmail } from '../templates/moderation-decision'
 
 /**
  * The workspace footer text reaches every email through the branding the send
@@ -73,6 +81,52 @@ describe('workspace footer text in emails', () => {
       expect(preview.text).toBe(baseline.text)
     }
     expect(baseline.html).not.toContain('pre-line')
+  })
+
+  // The fixture holds a hash of each sample as it rendered before the footer
+  // existed. A template change that is meant to alter an email regenerates it
+  // (hash `html` and `text` of each sample, first 16 hex of sha256).
+  it.each(cases)('$name still renders as it did before footers existed', async ({ id, index }) => {
+    setFooter('')
+    const preview = await render(id, index)
+    const hash = (value: string) => createHash('sha256').update(value).digest('hex').slice(0, 16)
+    const expected = (baseHashes as Record<string, string[]>)[`${id}#${index}`]
+    expect(expected, 'a base hash for this sample').toBeDefined()
+    expect([hash(preview.html), hash(preview.text)]).toEqual(expected)
+  })
+
+  it('shows it in the emails that have no unsubscribe or preferences link', async () => {
+    const bare = [
+      createElement(PostMentionEmail, {
+        mentionerName: 'Riley',
+        postTitle: 'Dark mode',
+        excerpt: '',
+        postUrl: 'https://acme.test/p/1',
+        workspaceName: 'Acme',
+      }),
+      createElement(ModerationDecisionEmail, {
+        item: 'post',
+        decision: 'rejected',
+        postTitle: 'Dark mode',
+        workspaceName: 'Acme',
+      }),
+      createElement(NoteMentionEmail, {
+        authorName: 'Riley',
+        preview: '',
+        conversationUrl: 'https://acme.test/admin/inbox/1',
+        workspaceName: 'Acme',
+      }),
+    ]
+    for (const element of bare) {
+      const html = await renderHtml(
+        createElement(EmailBrandingProvider, {
+          value: { wordmarkUrl: null, footerText: FOOTER },
+          children: element,
+        })
+      )
+      expect(html.split(FOOTER)).toHaveLength(2)
+      expect(html).not.toContain('unsubscribe')
+    }
   })
 
   it('draws it above the unsubscribe and preference lines and Powered by', async () => {

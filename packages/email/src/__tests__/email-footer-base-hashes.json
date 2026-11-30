@@ -1,0 +1,150 @@
+{
+ "changelog.new_entry#0": [
+  "5e1909bd3f41dffb",
+  "bd3456e530676fd8"
+ ],
+ "feedback.mention#0": [
+  "990f45e800ffda6d",
+  "323c0e2c0e7ce5f6"
+ ],
+ "feedback.moderation_decision#0": [
+  "9f1abf66812dd3a9",
+  "6ca71866bc7613b9"
+ ],
+ "feedback.new_comment#0": [
+  "9e3b80ff7213d436",
+  "3c61ec8757417578"
+ ],
+ "feedback.status_update#0": [
+  "e4bd078ccf254683",
+  "80537c0f875a57fc"
+ ],
+ "notices.domain_attention#0": [
+  "074dd74445837e1a",
+  "9b4c05114f13f1f1"
+ ],
+ "notices.messenger_install#0": [
+  "abb1b4c463913cd5",
+  "2b2d58e0e46c6ec1"
+ ],
+ "notices.onboarding_nudge#0": [
+  "e460257765a6b7f5",
+  "9f11931300d38ef6"
+ ],
+ "notices.onboarding_welcome#0": [
+  "2131d1376c2489a2",
+  "f84eb84ed4aa47aa"
+ ],
+ "notices.plan_limits#0": [
+  "9c3d69d89427fff6",
+  "c88d3c59f9a12cc5"
+ ],
+ "notices.sending_domain_attention#0": [
+  "331ab7de147f5a3b",
+  "f571cff69d83328f"
+ ],
+ "security.invitation#0": [
+  "3bbb191c54fa8a83",
+  "bf197838e0fe9d65"
+ ],
+ "security.magic_link#0": [
+  "7f71ece914f0a7b7",
+  "b9bf74b150efee2c"
+ ],
+ "security.new_sign_in#0": [
+  "ef3c3d9a9f7723a4",
+  "2bc49e05aa362cb6"
+ ],
+ "security.password_reset#0": [
+  "241e15d63c202f81",
+  "f57d34ce42608fd3"
+ ],
+ "security.portal_invite#0": [
+  "2c5052c57fd379fc",
+  "6ae6231d594be651"
+ ],
+ "security.recovery_code_used#0": [
+  "84a6daad28fdbd02",
+  "6eb1202f1ed42bc1"
+ ],
+ "security.signup_not_allowed#0": [
+  "625d88a8c6600af2",
+  "b4362c6e10ca12d0"
+ ],
+ "security.verify_address#0": [
+  "43db278628bc9803",
+  "cd0fb174e9b099f7"
+ ],
+ "status.incident_or_maintenance#0": [
+  "af8b036237e69520",
+  "74d25b940c7fa1f1"
+ ],
+ "status.incident_or_maintenance#1": [
+  "f8246d43cf1a26b7",
+  "d483a1e46ae32df3"
+ ],
+ "support.automatic_reply#0": [
+  "85b1e79f11737e8c",
+  "4575651366fba2a4"
+ ],
+ "support.closing_message#0": [
+  "1832558eb465bc1a",
+  "d4255c274f54f693"
+ ],
+ "support.new_message#0": [
+  "6777f60c921f60dd",
+  "57bcecc91295b791"
+ ],
+ "support.note_mention#0": [
+  "848d3729fef35cd7",
+  "abdad76f72913f26"
+ ],
+ "support.offline_reply#0": [
+  "dc6a64214a0ac1c6",
+  "ec2081372c7a527c"
+ ],
+ "support.rating_request#0": [
+  "f97510dcec7ea950",
+  "6755fc473c5c5810"
+ ],
+ "support.sla_breach#0": [
+  "7bd0fba21bc136a1",
+  "8f395f86ea39070c"
+ ],
+ "support.sla_warning#0": [
+  "3d4d7e0b390b6087",
+  "bd49722838ac9c2b"
+ ],
+ "support.team_reply#0": [
+  "20e3849a8da8a572",
+  "a5a28f4ca0ee8588"
+ ],
+ "support.team_reply#1": [
+  "621598a0e604fc25",
+  "c68b05c04b20d464"
+ ],
+ "tickets.assigned#0": [
+  "2dba47d3548d904a",
+  "ce6fbfb1be58022b"
+ ],
+ "tickets.assigned#1": [
+  "1f764c15017cf758",
+  "f573eda265063ade"
+ ],
+ "tickets.received#0": [
+  "5daa48378f176e5a",
+  "fe45185f81d10d10"
+ ],
+ "tickets.reply#0": [
+  "621598a0e604fc25",
+  "c68b05c04b20d464"
+ ],
+ "tickets.resolved#0": [
+  "3dbf43d9b4818526",
+  "394ea8763295e8e5"
+ ],
+ "tickets.resolved_watching#0": [
+  "3dbf43d9b4818526",
+  "394ea8763295e8e5"
+ ]
+}
