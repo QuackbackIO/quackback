@@ -157,7 +157,12 @@ export function UsersContainer({ currentMemberRole }: UsersContainerProps) {
   const evaluateSegment = useEvaluateSegment()
 
   // User mutations
-  const removePortalUser = useRemovePortalUser()
+  const removePortalUser = useRemovePortalUser(
+    intl.formatMessage({
+      id: 'admin.people.detail.removeFromPortalFailed',
+      defaultMessage: 'Failed to remove portal user',
+    })
+  )
 
   // Segment dialog state
   const [createOpen, setCreateOpen] = useState(false)

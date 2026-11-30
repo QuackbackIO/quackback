@@ -5,7 +5,6 @@
  * Query hooks are in @/lib/client/hooks/use-users-queries.
  */
 
-import { useIntl } from 'react-intl'
 import { useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import type { PrincipalId } from '@quackback/ids'
 import type { PortalUserListResultView, PortalUserListItemView } from '@/lib/shared/types'
@@ -59,9 +58,10 @@ export function useUpdatePortalUser() {
 /**
  * Hook to remove a portal user from an organization.
  * This deletes their member record and org-scoped user account.
+ * `failedText` is the toast for a failure with no wording of its own, in the
+ * caller's language (the people area's strings stay with the people area).
  */
-export function useRemovePortalUser() {
-  const intl = useIntl()
+export function useRemovePortalUser(failedText: string) {
   const queryClient = useQueryClient()
 
   return useMutation({
@@ -101,13 +101,7 @@ export function useRemovePortalUser() {
           }
         }
       }
-      toastError(
-        err,
-        intl.formatMessage({
-          id: 'admin.people.detail.removeFromPortalFailed',
-          defaultMessage: 'Failed to remove portal user',
-        })
-      )
+      toastError(err, failedText)
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: usersKeys.lists() })

@@ -1,13 +1,12 @@
 // @vitest-environment happy-dom
 /**
- * Removing a portal user that fails with no wording of its own tells the
- * teammate so in their language, not in English.
+ * Removing a portal user that fails with no wording of its own shows the
+ * caller's words, which the people admin gives in the teammate's language.
  */
 import type { ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'
 import { renderHook, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { IntlProvider } from 'react-intl'
 import type { PrincipalId } from '@quackback/ids'
 import de from '@/locales/de.json'
 
@@ -23,16 +22,15 @@ vi.mock('@/lib/server/functions/admin', () => ({
 const { useRemovePortalUser } = await import('../users')
 
 describe('removing a portal user', () => {
-  it('words a failure in the teammate language', async () => {
+  it("shows the caller's words for a failure", async () => {
     const client = new QueryClient({ defaultOptions: { mutations: { retry: false } } })
     const wrapper = ({ children }: { children: ReactNode }) => (
-      <QueryClientProvider client={client}>
-        <IntlProvider locale="de" messages={de}>
-          {children}
-        </IntlProvider>
-      </QueryClientProvider>
+      <QueryClientProvider client={client}>{children}</QueryClientProvider>
     )
-    const { result } = renderHook(() => useRemovePortalUser(), { wrapper })
+    const { result } = renderHook(
+      () => useRemovePortalUser(de['admin.people.detail.removeFromPortalFailed']),
+      { wrapper }
+    )
     result.current.mutate('principal_1' as PrincipalId)
     await waitFor(() => expect(toastError).toHaveBeenCalled())
     expect(toastError.mock.calls[0]![1]).toBe(
