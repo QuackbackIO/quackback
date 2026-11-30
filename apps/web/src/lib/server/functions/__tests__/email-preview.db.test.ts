@@ -234,7 +234,7 @@ describe.skipIf(!fixture.available)('email preview and test send', () => {
         emailType: 'TemplateTest',
         status: 'sent',
         billable: false,
-        purpose: 'changelog.new_entry',
+        purpose: null,
         address: h.email,
       })
       expect(await emailsSentThisMonth()).toBe(before)

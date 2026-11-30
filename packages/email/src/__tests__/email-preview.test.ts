@@ -131,7 +131,7 @@ describe('sendTestEmail', () => {
     expect(JSON.stringify(sendMailMock.mock.calls[0]![0].from)).toContain('noreply@example.com')
   })
 
-  it('logs it as a test, not billable, with its purpose, and is not stopped by the switch', async () => {
+  it('logs it as a test, not billable, with no purpose, and is not stopped by the switch', async () => {
     await sendTestEmail(sealedTo('admin@acme.test'), () =>
       email.sendChangelogPublishedEmail({
         to: 'subscriber@example.test',
@@ -148,7 +148,7 @@ describe('sendTestEmail', () => {
       emailType: TEMPLATE_TEST_EMAIL_TYPE,
       status: 'sent',
       billable: false,
-      purpose: 'changelog.new_entry',
+      purpose: null,
       to: 'admin@acme.test',
     })
     expect(TEMPLATE_TEST_EMAIL_TYPE).not.toBe('ChangelogPublishedEmail')

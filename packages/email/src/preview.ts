@@ -11,8 +11,8 @@
  * A test send runs the same sender with the recipient replaced by the address
  * the scope names, whatever the sender was told. It goes out like a real send
  * (same From, same provider), is not stopped by the email's switch, and is
- * logged under {@link TEMPLATE_TEST_EMAIL_TYPE}, never billable, so it never
- * counts as the email it tests.
+ * logged under {@link TEMPLATE_TEST_EMAIL_TYPE}, never billable and with no
+ * purpose, so it never counts as the email it tests or in any per-purpose count.
  *
  * Scoped by async context rather than threaded through each sender, for the
  * same reason as ./idempotency: the scope is a property of the call around

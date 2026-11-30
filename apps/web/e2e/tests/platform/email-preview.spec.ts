@@ -97,7 +97,7 @@ test(
         .poll(async () =>
           (await emailLogFor(mate.email)).map((r) => [r.email_type, r.status, r.purpose])
         )
-        .toEqual([['TemplateTest', 'sent', 'feedback.new_comment']])
+        .toEqual([['TemplateTest', 'sent', null]])
     } finally {
       await context.close()
     }

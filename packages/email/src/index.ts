@@ -414,10 +414,10 @@ function ledgerFields(options: {
 
 function recordOutboundLog(entry: EmailLogSinkEntry): void {
   if (!emailLogSink) return
-  // A test send is logged as a test, never billable, so it never counts as the
-  // email it tests. A preview never reaches here.
+  // A test send is logged as a test, never billable and with no purpose, so it
+  // never counts as the email it tests. A preview never reaches here.
   if (currentEmailScope()?.mode === 'test') {
-    entry = { ...entry, emailType: TEMPLATE_TEST_EMAIL_TYPE, billable: false }
+    entry = { ...entry, emailType: TEMPLATE_TEST_EMAIL_TYPE, billable: false, purpose: null }
   }
   try {
     void Promise.resolve(emailLogSink(entry)).catch(() => undefined)
