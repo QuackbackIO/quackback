@@ -14,6 +14,8 @@ import {
   updatePost,
 } from '@/lib/server/domains/posts/post.service'
 import { changeStatus } from '@/lib/server/domains/posts/post.status'
+import { changeStatuses } from '@/lib/server/domains/posts/post.status-bulk'
+import { STATUS_CHANGE_MAX_POSTS } from '@/lib/shared/status-change-limit'
 import { assertNotBlocked } from '@/lib/server/domains/principals/blocking'
 import { segmentIdsForPrincipal } from '@/lib/server/domains/segments/segment-membership.service'
 import {
@@ -69,6 +71,21 @@ const triagePostSchema = {
     .describe(
       'With statusId: false changes the status (and posts the comment) without emailing or notifying followers. Webhooks and integrations still receive the change. Default true'
     ),
+}
+
+const setPostsStatusSchema = {
+  postIds: z
+    .array(z.string())
+    .min(1)
+    .max(STATUS_CHANGE_MAX_POSTS)
+    .describe(`Post TypeIDs to change (1 to ${STATUS_CHANGE_MAX_POSTS})`),
+  statusId: z.string().describe('New status TypeID'),
+  comment: triagePostSchema.comment.describe(
+    'A comment (markdown) posted as you on each post with the change. Each follower gets one email and notification per post they follow, with the new status and this comment'
+  ),
+  notifySubscribers: triagePostSchema.notifySubscribers.describe(
+    'False changes the statuses (and posts the comments) without emailing or notifying followers. People @-mentioned in the comment are still notified, and webhooks and integrations still receive each change. Default true'
+  ),
 }
 
 /** Map the "me" token to the authenticated teammate; leave TypeIDs and null unchanged. */
@@ -148,6 +165,13 @@ type TriagePostArgs = {
   statusId?: string
   tagIds?: string[]
   ownerPrincipalId?: string | null
+  comment?: string
+  notifySubscribers?: boolean
+}
+
+type SetPostsStatusArgs = {
+  postIds: string[]
+  statusId: string
   comment?: string
   notifySubscribers?: boolean
 }
@@ -261,6 +285,57 @@ Examples:
         statusId: result.statusId,
         ownerPrincipalId: result.ownerPrincipalId,
         updatedAt: result.updatedAt,
+      })
+    },
+  })
+
+  registerTool<SetPostsStatusArgs>(server, auth, {
+    name: 'set_posts_status',
+    title: 'Set status of many posts',
+    permissions: [PERMISSIONS.POST_SET_STATUS],
+    description: `Change the status of up to ${STATUS_CHANGE_MAX_POSTS} posts at once. Each post changes as triage_post would change it; a post that cannot be changed is listed in "failed" with a reason and the others still change.
+
+Examples:
+- Close three posts: set_posts_status({ postIds: ["post_01a...", "post_01b...", "post_01c..."], statusId: "post_status_01xyz..." })
+- With a note to followers: set_posts_status({ postIds: [...], statusId: "post_status_01xyz...", comment: "Shipped in 2.4." })
+- Quietly: set_posts_status({ postIds: [...], statusId: "post_status_01xyz...", notifySubscribers: false })`,
+    schema: setPostsStatusSchema,
+    annotations: WRITE,
+    scope: 'write:feedback',
+    teamOnly: true,
+    handler: async (args) => {
+      const policyActor = await mcpMemberActor(auth)
+      const result = await changeStatuses(
+        args.postIds as PostId[],
+        args.statusId as PostStatusId,
+        {
+          principalId: auth.principalId,
+          userId: auth.userId,
+          email: auth.email,
+          displayName: auth.name,
+        },
+        {
+          policyActor,
+          notifySubscribers: args.notifySubscribers,
+          comment: args.comment
+            ? {
+                content: args.comment,
+                author: {
+                  principalId: auth.principalId,
+                  userId: auth.userId,
+                  name: auth.name,
+                  email: auth.email,
+                  displayName: auth.name,
+                  role: auth.role,
+                },
+                actor: policyActor,
+              }
+            : undefined,
+        }
+      )
+      return jsonResult({
+        succeeded: result.succeeded,
+        failed: result.failed.map((f) => ({ postId: f.id, code: f.code, reason: f.reason })),
       })
     },
   })

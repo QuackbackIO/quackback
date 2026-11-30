@@ -18,6 +18,7 @@ import {
   restorePostFn,
   proxyVoteFn,
   removeVoteFn,
+  bulkChangePostStatusFn,
 } from '@/lib/server/functions/posts'
 import { toggleVoteFn } from '@/lib/server/functions/public-posts'
 import { inboxKeys } from '@/lib/client/hooks/use-inbox-query'
@@ -231,10 +232,10 @@ export interface BulkPostStatusSummary {
 }
 
 /**
- * Apply one status to many posts by REUSING the single-post changePostStatusFn:
- * the fan-out keeps each post on the exact path an individual status change
- * takes (validation, activity events, subscriber notifications), and a per-item
- * failure is isolated to that post rather than aborting the batch.
+ * Apply one status to many posts in ONE request (bulkChangePostStatusFn). The
+ * server takes each post down the exact path a single status change takes
+ * (checks, comment, activity, follower notices), isolates a refused post
+ * from the rest, and finishes the batch even if this tab closes meanwhile.
  */
 export async function bulkChangePostStatuses(
   postIds: PostId[],
@@ -244,18 +245,13 @@ export async function bulkChangePostStatuses(
   if (postIds.length > STATUS_CHANGE_MAX_POSTS) {
     throw new ValidationError('TOO_MANY_POSTS', STATUS_CHANGE_TOO_MANY)
   }
-  const succeeded: PostId[] = []
-  const failed: { id: PostId; reason: string }[] = []
-  const extra = statusChangeOptions(options)
-  for (const postId of postIds) {
-    try {
-      await changePostStatusFn({ data: { id: postId, statusId, ...extra } })
-      succeeded.push(postId)
-    } catch (err) {
-      failed.push({ id: postId, reason: err instanceof Error ? err.message : 'Unknown error' })
-    }
+  const result = await bulkChangePostStatusFn({
+    data: { postIds, statusId, ...statusChangeOptions(options) },
+  })
+  return {
+    succeeded: result.succeeded as PostId[],
+    failed: result.failed.map((f) => ({ id: f.id as PostId, reason: f.reason })),
   }
-  return { succeeded, failed }
 }
 
 /**

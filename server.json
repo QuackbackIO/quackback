@@ -98,6 +98,10 @@
       "description": "Update a post: set status, tags, and/or owner"
     },
     {
+      "name": "set_posts_status",
+      "description": "Change the status of many posts at once"
+    },
+    {
       "name": "vote_post",
       "description": "Toggle vote on a feedback post"
     },

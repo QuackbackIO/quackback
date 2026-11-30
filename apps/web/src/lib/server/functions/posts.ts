@@ -33,6 +33,7 @@ import {
   getPaginatedCommentsWithReplies,
 } from '@/lib/server/domains/posts/post.query'
 import { changeStatus } from '@/lib/server/domains/posts/post.status'
+import { changeStatuses } from '@/lib/server/domains/posts/post.status-bulk'
 import { changeBoard } from '@/lib/server/domains/posts/post.board'
 import { softDeletePost, restorePost } from '@/lib/server/domains/posts/post.user-actions'
 import {
@@ -51,7 +52,7 @@ import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
 import { logger } from '@/lib/server/logger'
 import { NotFoundError } from '@/lib/shared/errors'
 import { postIdSchema } from '@quackback/ids/zod'
-import { STATUS_CHANGE_MAX_POSTS } from '@/lib/shared/status-change-limit'
+import { STATUS_CHANGE_MAX_POSTS, STATUS_CHANGE_TOO_MANY } from '@/lib/shared/status-change-limit'
 import { statusEmailFollowerSummary } from '@/lib/server/events/targets'
 
 const log = logger.child({ component: 'posts' })
@@ -662,6 +663,51 @@ export const changePostStatusFn = createServerFn({ method: 'POST' })
 
     log.info({ post_id: data.id, new_status: result.newStatus }, 'post status changed')
     return serializePostDates(result)
+  })
+
+const bulkChangeStatusSchema = changeStatusSchema.omit({ id: true }).extend({
+  postIds: z.array(postIdSchema).min(1).max(STATUS_CHANGE_MAX_POSTS, STATUS_CHANGE_TOO_MANY),
+})
+
+/**
+ * Change the status of many posts in one request (the inbox bulk bar). Each
+ * post is checked and changed on its own; the answer lists the posts that
+ * changed and, with a reason, those that did not.
+ */
+export const bulkChangePostStatusFn = createServerFn({ method: 'POST' })
+  .validator(bulkChangeStatusSchema)
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.POST_SET_STATUS })
+    const policyActor = await policyActorFromAuth(auth)
+    const result = await changeStatuses(
+      data.postIds as PostId[],
+      data.statusId as PostStatusId,
+      { principalId: auth.principal.id, userId: auth.user.id as UserId, email: auth.user.email },
+      {
+        policyActor,
+        notifySubscribers: data.notifySubscribers,
+        comment: data.comment
+          ? {
+              content: data.comment,
+              contentJson: data.commentJson
+                ? sanitizeTiptapContent(data.commentJson as TiptapContent)
+                : undefined,
+              author: {
+                principalId: auth.principal.id,
+                userId: auth.user.id as UserId,
+                name: auth.user.name,
+                email: auth.user.email,
+                role: auth.principal.role,
+              },
+              actor: policyActor,
+            }
+          : undefined,
+      }
+    )
+    return {
+      succeeded: result.succeeded,
+      failed: result.failed.map((f) => ({ id: f.id, reason: f.reason })),
+    }
   })
 
 /**

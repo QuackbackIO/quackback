@@ -59,6 +59,7 @@ const messages = {
   cancel: 'Cancel',
   confirm: 'Change status',
   bulkConfirm: (count: number) => `Change ${count} ${count === 1 ? 'post' : 'posts'}`,
+  bulkPending: (count: number) => `Changing ${count} ${count === 1 ? 'post' : 'posts'}…`,
   failed: (changed: number, total: number) => `Changed ${changed} of ${total} posts. Not changed:`,
   bulkDone: (count: number) => `Changed ${count} ${count === 1 ? 'post' : 'posts'}`,
   close: 'Close',
@@ -239,6 +240,7 @@ function ChangeStatusForm({
             aria-describedby={`${commentId}-help`}
             rows={3}
             maxLength={5000}
+            disabled={pending}
             className="min-h-20"
           />
           <p id={`${commentId}-help`} className="text-muted-foreground text-xs">
@@ -255,6 +257,7 @@ function ChangeStatusForm({
                 id={notifyId}
                 checked={notify}
                 onCheckedChange={(checked) => setNotify(checked === true)}
+                disabled={pending}
                 aria-describedby={notifyHelpId}
                 className="focus-visible:border-muted-foreground focus-visible:ring-muted-foreground/30"
               />
@@ -281,8 +284,16 @@ function ChangeStatusForm({
         <Button variant="outline" onClick={close} disabled={pending}>
           {messages.cancel}
         </Button>
-        <Button onClick={confirm} disabled={pending || targets.length === 0 || refused !== null}>
-          {isBulk ? messages.bulkConfirm(targets.length) : messages.confirm}
+        <Button
+          onClick={confirm}
+          disabled={pending || targets.length === 0 || refused !== null}
+          aria-busy={pending || undefined}
+        >
+          {isBulk
+            ? bulk.isPending
+              ? messages.bulkPending(targets.length)
+              : messages.bulkConfirm(targets.length)
+            : messages.confirm}
         </Button>
       </DialogFooter>
     </>

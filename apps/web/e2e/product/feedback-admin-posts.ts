@@ -152,6 +152,33 @@ export async function selectRow(page: Page, title: string): Promise<void> {
   await page.getByRole('checkbox', { name: `Select ${title}` }).check()
 }
 
+/**
+ * Select many inbox rows, newest first as the inbox lists them. The inbox
+ * loads 20 rows at a time as it scrolls, so a row not on screen yet is
+ * reached by scrolling the last loaded row into view.
+ */
+export async function selectRows(page: Page, titles: string[]): Promise<void> {
+  const rows = page.getByRole('checkbox', { name: /^Select / })
+  for (const title of titles) {
+    const box = page.getByRole('checkbox', { name: `Select ${title}` })
+    await expect(async () => {
+      if ((await box.count()) === 0) {
+        await rows.last().scrollIntoViewIfNeeded()
+        throw new Error(`"${title}" is not loaded yet`)
+      }
+    }).toPass({ timeout: 30_000 })
+    await box.check()
+  }
+}
+
+/** The posts (of these) whose status is `statusId` now. */
+export async function postsWithStatus(postIds: string[], statusId: string): Promise<string[]> {
+  const rows = await supportDb()<{ id: string }[]>`
+    SELECT id FROM posts WHERE id IN ${supportDb()(postIds.map((id) => uuid(id)))}
+      AND status_id = ${uuid(statusId)}`
+  return rows.map((r) => fromUuid('post', String(r.id)))
+}
+
 /** The Change status dialog a status pick in the post modal opens. */
 export function changeStatusDialog(page: Page) {
   return page.getByRole('dialog', { name: /^Change status/ })

@@ -19,10 +19,12 @@ import type { PostStatusEntity } from '@/lib/shared/db-types'
 afterEach(cleanup)
 
 const changePostStatusFn = vi.fn()
+const bulkChangePostStatusFn = vi.fn()
 const statusEmailFollowerSummaryFn = vi.fn()
 vi.mock('@/lib/server/functions/posts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/functions/posts')>()),
   changePostStatusFn: (...args: unknown[]) => changePostStatusFn(...args),
+  bulkChangePostStatusFn: (...args: unknown[]) => bulkChangePostStatusFn(...args),
   statusEmailFollowerSummaryFn: (...args: unknown[]) => statusEmailFollowerSummaryFn(...args),
 }))
 
@@ -67,6 +69,10 @@ beforeEach(() => {
     }
   )
   changePostStatusFn.mockResolvedValue({ enteredComplete: false })
+  bulkChangePostStatusFn.mockImplementation(async ({ data }: { data: { postIds: string[] } }) => ({
+    succeeded: data.postIds,
+    failed: [],
+  }))
 })
 
 function ui(props: {
@@ -297,12 +303,17 @@ describe('ChangeStatusDialog, many posts', () => {
     await screen.findByRole('checkbox', { name: 'Notify 3 followers' })
     await userEvent.click(screen.getByRole('button', { name: 'Change 3 posts' }))
 
-    await waitFor(() => expect(changePostStatusFn).toHaveBeenCalledTimes(3))
-    for (const p of [P1, P2, P3]) {
-      expect(changePostStatusFn).toHaveBeenCalledWith({
-        data: { id: p.id, statusId: COMPLETE, comment: 'Shipped in 2.4', notifySubscribers: true },
-      })
-    }
+    // One request for the whole selection, never one per post.
+    await waitFor(() => expect(bulkChangePostStatusFn).toHaveBeenCalledTimes(1))
+    expect(bulkChangePostStatusFn).toHaveBeenCalledWith({
+      data: {
+        postIds: [P1.id, P2.id, P3.id],
+        statusId: COMPLETE,
+        comment: 'Shipped in 2.4',
+        notifySubscribers: true,
+      },
+    })
+    expect(changePostStatusFn).not.toHaveBeenCalled()
     await waitFor(() =>
       expect(onDone).toHaveBeenCalledWith({ succeeded: [P1.id, P2.id, P3.id], failed: [] })
     )
@@ -318,18 +329,18 @@ describe('ChangeStatusDialog, many posts', () => {
     expect(screen.getByText('1 post is already Planned and stays as it is.')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Change 1 post' }))
 
-    await waitFor(() => expect(changePostStatusFn).toHaveBeenCalledTimes(1))
-    expect(changePostStatusFn).toHaveBeenCalledWith({
-      data: { id: P2.id, statusId: PLANNED, notifySubscribers: true },
+    await waitFor(() => expect(bulkChangePostStatusFn).toHaveBeenCalledTimes(1))
+    expect(bulkChangePostStatusFn).toHaveBeenCalledWith({
+      data: { postIds: [P2.id], statusId: PLANNED, notifySubscribers: true },
     })
     expect(statusEmailFollowerSummaryFn).toHaveBeenCalledWith({ data: { postIds: [P2.id] } })
   })
 
   it('reports which posts failed and keeps the rest changed', async () => {
     for (const p of [P1, P2, P3]) followers[p.id] = people(p.id, 1)
-    changePostStatusFn.mockImplementation(async ({ data }: { data: { id: string } }) => {
-      if (data.id === P2.id) throw new Error('This post was deleted')
-      return { enteredComplete: false }
+    bulkChangePostStatusFn.mockResolvedValue({
+      succeeded: [P1.id, P3.id],
+      failed: [{ id: P2.id, reason: 'This post was deleted' }],
     })
     const onOpenChange = vi.fn()
     const onDone = vi.fn()
@@ -386,5 +397,51 @@ describe('ChangeStatusDialog, many posts', () => {
     expect(confirm).toBeDisabled()
     await userEvent.click(confirm)
     expect(changePostStatusFn).not.toHaveBeenCalled()
+    expect(bulkChangePostStatusFn).not.toHaveBeenCalled()
+  })
+
+  it('shows the change is running and cannot be dismissed until it ends', async () => {
+    for (const p of [P1, P2, P3]) followers[p.id] = people(p.id, 1)
+    let finish: () => void = () => {}
+    bulkChangePostStatusFn.mockImplementation(
+      ({ data }: { data: { postIds: string[] } }) =>
+        new Promise((resolve) => (finish = () => resolve({ succeeded: data.postIds, failed: [] })))
+    )
+    const onOpenChange = vi.fn()
+    await show(
+      ui({ open: true, posts: [P1, P2, P3], statusId: COMPLETE, onOpenChange, client: newClient() })
+    )
+
+    await screen.findByRole('checkbox', { name: 'Notify 3 followers' })
+    await userEvent.click(screen.getByRole('button', { name: 'Change 3 posts' }))
+
+    const running = await screen.findByRole('button', { name: 'Changing 3 posts…' })
+    expect(running).toBeDisabled()
+    expect(running).toHaveAttribute('aria-busy', 'true')
+    expect(screen.getByLabelText('Comment (optional)')).toBeDisabled()
+    await userEvent.keyboard('{Escape}')
+    expect(onOpenChange).not.toHaveBeenCalled()
+
+    finish()
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
+  })
+
+  it('a refused request reports every post as not changed', async () => {
+    for (const p of [P1, P2]) followers[p.id] = people(p.id, 1)
+    bulkChangePostStatusFn.mockRejectedValue(new Error('Status with ID x not found'))
+    const onDone = vi.fn()
+    await show(ui({ open: true, posts: [P1, P2], statusId: COMPLETE, onDone, client: newClient() }))
+
+    await screen.findByRole('checkbox', { name: 'Notify 2 followers' })
+    await userEvent.click(screen.getByRole('button', { name: 'Change 2 posts' }))
+
+    expect(await screen.findByText('Changed 0 of 2 posts. Not changed:')).toBeInTheDocument()
+    expect(onDone).toHaveBeenCalledWith({
+      succeeded: [],
+      failed: [
+        { id: P1.id, reason: 'Status with ID x not found' },
+        { id: P2.id, reason: 'Status with ID x not found' },
+      ],
+    })
   })
 })
