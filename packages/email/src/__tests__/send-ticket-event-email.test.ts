@@ -96,7 +96,7 @@ describe('sendTicketEventEmail', () => {
     expect(result.sent).toBe(true)
     const call = sendMailMock.mock.calls[0][0]
     expect(call.subject).toBe(subject)
-    for (const text of [heading, factLine, 'Open in inbox', 'responsible for this ticket']) {
+    for (const text of [heading, factLine, 'Open inbox', 'responsible for this ticket']) {
       expect(call.html).toContain(text)
     }
     expect(`${call.subject} ${call.text ?? ''}`).not.toMatch(/[!—]/)
