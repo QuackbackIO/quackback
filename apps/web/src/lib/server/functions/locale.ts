@@ -1,13 +1,28 @@
 import { createServerFn } from '@tanstack/react-start'
 import {
-  resolveLocale,
+  everyoneLocale,
+  resolvePersonLocale,
   loadPortalMessages,
   loadUnsubscribeMessages,
   type SupportedLocale,
 } from '@/lib/shared/i18n'
 
 /**
- * Resolve the portal locale from the request's Accept-Language header.
+ * The language a signed-in person chose in Preferences, read with the
+ * request's session (memoized per request, so no read of its own), or null.
+ */
+async function chosenLocaleOfRequest(headers: Headers): Promise<string | null> {
+  if (!headers.get('cookie')) return null
+  const { getRequestSession } = await import('@/lib/server/auth/request-session')
+  const session = await getRequestSession().catch(() => null)
+  return (
+    (session?.user as { preferredLanguage?: string | null } | undefined)?.preferredLanguage ?? null
+  )
+}
+
+/**
+ * The portal locale: the signed-in person's chosen language, then the
+ * workspace's visitor rule, then the browser language, then the main language.
  *
  * Shared by the standalone `/auth/*` routes so they render under the same
  * `PortalIntlProvider` the in-portal pages get from `_portal.tsx` — without
@@ -15,9 +30,48 @@ import {
  */
 export const getPortalLocaleFn = createServerFn({ method: 'GET' }).handler(async () => {
   const { getRequestHeaders } = await import('@tanstack/react-start/server')
-  const acceptLanguage = getRequestHeaders().get('accept-language')
-  return resolveLocale(acceptLanguage)
+  const { getLanguageConfig } = await import('@/lib/server/domains/settings/settings.service')
+  const headers = getRequestHeaders()
+  const [language, chosen] = await Promise.all([
+    getLanguageConfig(),
+    chosenLocaleOfRequest(headers),
+  ])
+  return resolvePersonLocale({
+    chosen,
+    everyone: everyoneLocale(language),
+    acceptLanguage: headers.get('accept-language'),
+    mainLanguage: language.mainLanguage,
+  })
 })
+
+/**
+ * The widget's language, resolved on the server so SSR and hydration agree:
+ * the host page's `?locale=` when the product has it, then the language a
+ * person signed in on this document chose, then the workspace's visitor rule. Both are read server-side because navigator/URL access during
+ * render would diverge from SSR and trigger React hydration error #418.
+ */
+export const getWidgetLocaleFn = createServerFn({ method: 'GET' })
+  // A plain validator: this file rides with the portal layout's loader in the
+  // route tree chunk every page loads, so it keeps zod out of it.
+  .validator((data: { explicitLocale?: unknown }) => ({
+    explicitLocale: typeof data?.explicitLocale === 'string' ? data.explicitLocale : undefined,
+  }))
+  .handler(async ({ data }) => {
+    const { getRequestHeaders } = await import('@tanstack/react-start/server')
+    const { getLanguageConfig } = await import('@/lib/server/domains/settings/settings.service')
+    const headers = getRequestHeaders()
+    const [language, chosen] = await Promise.all([
+      getLanguageConfig(),
+      chosenLocaleOfRequest(headers),
+    ])
+    return resolvePersonLocale({
+      hostLocale: data.explicitLocale,
+      chosen,
+      everyone: everyoneLocale(language),
+      acceptLanguage: headers.get('accept-language'),
+      mainLanguage: language.mainLanguage,
+    })
+  })
 
 /**
  * Resolve the locale AND load its catalog for a route loader, so the page
@@ -30,11 +84,12 @@ export const getPortalLocaleFn = createServerFn({ method: 'GET' }).handler(async
  * catalog (see PORTAL_MESSAGE_PREFIXES), so the SSR HTML doesn't carry the
  * admin/inbox strings the portal never renders.
  */
-export async function loadPortalIntl(): Promise<{
+export async function loadPortalIntl(pageLocale?: SupportedLocale | null): Promise<{
   locale: SupportedLocale
   messages: Record<string, string>
 }> {
-  const locale = await getPortalLocaleFn()
+  // A page whose address names its language (a help center page) reads in it.
+  const locale = pageLocale ?? (await getPortalLocaleFn())
   const messages = await loadPortalMessages(locale)
   return { locale, messages }
 }

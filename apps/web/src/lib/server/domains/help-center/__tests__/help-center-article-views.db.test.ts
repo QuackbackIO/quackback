@@ -23,6 +23,10 @@ import {
   eq,
 } from '@/lib/server/db'
 
+vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
+  getHelpCenterConfig: async () => ({ locales: { default: 'en', additional: [], chrome: {} } }),
+}))
 vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
@@ -173,6 +177,7 @@ describe('related articles in another language', () => {
       slug: a.slug,
       title: a.title,
       description: null,
+      locale: 'en',
       categorySlug: categoryId,
     }))
 
@@ -194,9 +199,10 @@ describe('related articles in another language', () => {
         slug: article.slug,
         title: article.title,
         description: null,
+        locale: 'en',
         categorySlug: 'c',
       },
     ]
-    expect(await localizeRelatedArticles(related, 'en')).toEqual([{ ...related[0], locale: 'en' }])
+    expect(await localizeRelatedArticles(related, 'en')).toEqual(related)
   })
 })
