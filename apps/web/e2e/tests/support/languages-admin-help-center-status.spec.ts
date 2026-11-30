@@ -92,9 +92,10 @@ async function expectReads(
   const found = await adminLeftovers(page, locale, { allow, scope })
   expect(found, `${locale} ${where}`).toEqual([])
   await expectNoSidewaysScroll(page)
-  for (const { text, lines } of await lineCounts(page, labels)) {
-    expect(lines, `${locale} ${where}: "${text}" wraps`).toBeLessThanOrEqual(2)
-  }
+  // One check over every label: the help center can hold thousands of rows,
+  // and an expect per row costs more than the page itself.
+  const wrapped = (await lineCounts(page, labels)).filter(({ lines }) => lines > 2)
+  expect(wrapped, `${locale} ${where}: labels past two lines`).toEqual([])
 }
 
 test.describe('the help center admin in the teammate language', { tag: '@isolated' }, () => {
