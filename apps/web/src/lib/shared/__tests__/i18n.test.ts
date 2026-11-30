@@ -4,6 +4,9 @@ import { join, relative } from 'node:path'
 import {
   normalizeLocale,
   resolveLocale,
+  matchAcceptLanguage,
+  resolvePersonLocale,
+  everyoneLocale,
   isRtlLocale,
   SUPPORTED_LOCALES,
   DEFAULT_LOCALE,
@@ -498,5 +501,71 @@ describe('area strings', () => {
     expect(messageArea('common.errorPage.notFound.title')).toBe('errorPage')
     expect(messageArea('portal.auth.continue')).toBeNull()
     expect(messageArea('portal.header.nav.feedback')).toBeNull()
+  })
+})
+
+describe('matchAcceptLanguage', () => {
+  it('returns the first language the product has, or null', () => {
+    expect(matchAcceptLanguage('ja-JP,ja;q=0.9,de;q=0.5')).toBe('de')
+    expect(matchAcceptLanguage('en-GB,en;q=0.9')).toBe('en')
+    expect(matchAcceptLanguage('ja-JP,ko;q=0.8')).toBeNull()
+    expect(matchAcceptLanguage('de;q=0,ja')).toBeNull()
+    expect(matchAcceptLanguage('')).toBeNull()
+    expect(matchAcceptLanguage(null)).toBeNull()
+  })
+})
+
+describe('resolvePersonLocale', () => {
+  const german = { mainLanguage: 'de' }
+
+  it('takes the host page locale first, before a chosen language', () => {
+    expect(resolvePersonLocale({ hostLocale: 'es', chosen: 'fr', ...german })).toBe('es')
+  })
+
+  it("takes the person's chosen language before the visitor rule and the browser", () => {
+    expect(
+      resolvePersonLocale({ chosen: 'fr', everyone: 'de', acceptLanguage: 'nl', ...german })
+    ).toBe('fr')
+  })
+
+  it('takes the main language for everyone before the browser', () => {
+    expect(resolvePersonLocale({ everyone: 'de', acceptLanguage: 'fr-FR' })).toBe('de')
+  })
+
+  it('takes the browser language before the detected and sign-in provider languages', () => {
+    expect(
+      resolvePersonLocale({ acceptLanguage: 'fr-FR,fr;q=0.9', detected: 'nl', accountLocale: 'pl' })
+    ).toBe('fr')
+  })
+
+  it('takes the detected language before the sign-in provider language', () => {
+    expect(resolvePersonLocale({ detected: 'nl', accountLocale: 'pl', ...german })).toBe('nl')
+  })
+
+  it('takes the sign-in provider language before the main language', () => {
+    expect(resolvePersonLocale({ accountLocale: 'pl-PL', ...german })).toBe('pl')
+  })
+
+  it('takes the main language, not English, when no step has a language', () => {
+    expect(resolvePersonLocale({ acceptLanguage: 'ja-JP', ...german })).toBe('de')
+    expect(resolvePersonLocale({ ...german })).toBe('de')
+  })
+
+  it('ends at English', () => {
+    expect(resolvePersonLocale({})).toBe('en')
+    expect(resolvePersonLocale({ mainLanguage: 'xx' })).toBe('en')
+  })
+
+  it('skips a step whose language the product does not have', () => {
+    expect(resolvePersonLocale({ hostLocale: 'xx', chosen: 'ja', acceptLanguage: 'fr' })).toBe('fr')
+    expect(resolvePersonLocale({ chosen: 'en-GB', ...german })).toBe('en')
+    expect(resolvePersonLocale({ detected: 'ja', accountLocale: 'uk-UA', ...german })).toBe('uk')
+  })
+})
+
+describe('everyoneLocale', () => {
+  it('names the main language only when the workspace shows it to every visitor', () => {
+    expect(everyoneLocale({ mainLanguage: 'de', visitorLanguage: 'main' })).toBe('de')
+    expect(everyoneLocale({ mainLanguage: 'de', visitorLanguage: 'own' })).toBeNull()
   })
 })
