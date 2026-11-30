@@ -5764,6 +5764,7 @@
   "admin.status.incidentEditor.tryAgain": "حاول مرة أخرى",
   "admin.status.incidentEditor.posting": "جارٍ النشر…",
   "admin.status.incidentEditor.postUpdate": "نشر التحديث",
+  "admin.status.incidentEditor.hintToPost": "للنشر",
   "admin.status.incidentEditor.postResolve": "نشر التحديث وحلّ الحادثة",
   "admin.status.incidentEditor.postComplete": "نشر التحديث وإكمال الصيانة",
   "admin.status.incidentEditor.postReopen": "نشر التحديث وإعادة الفتح كـ {stage}",

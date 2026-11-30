@@ -31,6 +31,7 @@ export const READ_PROPS = new Set([
   'actionLabel',
   'searchPlaceholder',
   'srTitle',
+  'hintAction',
 ])
 
 /**

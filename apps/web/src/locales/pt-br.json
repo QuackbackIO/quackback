@@ -5764,6 +5764,7 @@
   "admin.status.incidentEditor.tryAgain": "Tente novamente",
   "admin.status.incidentEditor.posting": "Publicando…",
   "admin.status.incidentEditor.postUpdate": "Publicar atualização",
+  "admin.status.incidentEditor.hintToPost": "para publicar",
   "admin.status.incidentEditor.postResolve": "Publicar atualização e resolver",
   "admin.status.incidentEditor.postComplete": "Publicar atualização e concluir",
   "admin.status.incidentEditor.postReopen": "Publicar atualização e reabrir como {stage}",

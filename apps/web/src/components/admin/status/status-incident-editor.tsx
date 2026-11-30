@@ -664,7 +664,10 @@ function StatusIncidentEditorContent({
         submitType="button"
         onSubmit={handlePost}
         submitDisabled={!body.trim()}
-        hintAction="to post"
+        hintAction={intl.formatMessage({
+          id: 'admin.status.incidentEditor.hintToPost',
+          defaultMessage: 'to post',
+        })}
       >
         <Sheet open={mobileSettingsOpen} onOpenChange={setMobileSettingsOpen}>
           <SheetTrigger asChild>

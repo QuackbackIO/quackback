@@ -5764,6 +5764,7 @@
   "admin.status.incidentEditor.tryAgain": "Réessayer",
   "admin.status.incidentEditor.posting": "Publication…",
   "admin.status.incidentEditor.postUpdate": "Publier la mise à jour",
+  "admin.status.incidentEditor.hintToPost": "pour publier",
   "admin.status.incidentEditor.postResolve": "Publier la mise à jour et résoudre",
   "admin.status.incidentEditor.postComplete": "Publier la mise à jour et terminer",
   "admin.status.incidentEditor.postReopen": "Publier la mise à jour et rouvrir en {stage}",

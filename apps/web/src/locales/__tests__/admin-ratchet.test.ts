@@ -28,6 +28,12 @@ describe('the English scan', () => {
     ])
   })
 
+  it("finds a footer's keyboard hint", () => {
+    expect(texts('const a = <ModalFooter hintAction="to post" />')).toEqual([
+      'hintAction="to post"',
+    ])
+  })
+
   it("finds a list's search placeholder, a dialog's screen-reader title and a section named in capitals", () => {
     expect(
       texts(

@@ -424,7 +424,9 @@ function LiveRow({ item, meta }: { item: OverviewIncident; meta?: React.ReactNod
             <LifecycleBadge status={lifecycle} />
             {meta}
             {item.affectedComponents.slice(0, 3).map((c) => (
-              <span key={c.componentId}>{c.name}</span>
+              <span key={c.componentId} dir="auto">
+                {c.name}
+              </span>
             ))}
             <span className="text-muted-foreground/50">·</span>
             <span>
@@ -453,7 +455,7 @@ function LiveRow({ item, meta }: { item: OverviewIncident; meta?: React.ReactNod
             />
             :
           </span>{' '}
-          {latest.body}
+          <span dir="auto">{latest.body}</span>
         </p>
       )}
     </div>

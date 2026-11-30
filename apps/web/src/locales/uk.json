@@ -5764,6 +5764,7 @@
   "admin.status.incidentEditor.tryAgain": "Спробувати ще раз",
   "admin.status.incidentEditor.posting": "Публікація…",
   "admin.status.incidentEditor.postUpdate": "Опублікувати оновлення",
+  "admin.status.incidentEditor.hintToPost": "щоб опублікувати",
   "admin.status.incidentEditor.postResolve": "Опублікувати оновлення й вирішити",
   "admin.status.incidentEditor.postComplete": "Опублікувати оновлення й завершити",
   "admin.status.incidentEditor.postReopen": "Опублікувати оновлення й повторно відкрити як «{stage}»",

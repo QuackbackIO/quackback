@@ -876,7 +876,9 @@ function SortableComponentRow({
           )}
         </div>
         {component.description && (
-          <p className="text-xs text-muted-foreground truncate">{component.description}</p>
+          <p className="text-xs text-muted-foreground truncate" dir="auto">
+            {component.description}
+          </p>
         )}
       </div>
 

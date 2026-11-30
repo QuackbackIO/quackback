@@ -238,7 +238,11 @@ function StatusIncidentRow({
         <h3 className="font-semibold text-base text-foreground line-clamp-1">
           <span dir="auto">{incident.title}</span>
         </h3>
-        {preview && <p className="text-sm text-muted-foreground/60 line-clamp-1 mt-1">{preview}</p>}
+        {preview && (
+          <p className="text-sm text-muted-foreground/60 line-clamp-1 mt-1">
+            <span dir="auto">{preview}</span>
+          </p>
+        )}
 
         <div className="flex items-center flex-wrap gap-2 text-xs text-muted-foreground mt-2.5">
           <LifecycleBadge status={lifecycle} />

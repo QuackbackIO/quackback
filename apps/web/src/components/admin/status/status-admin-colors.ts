@@ -78,14 +78,6 @@ export const IMPACT_COLORS: Record<StatusIncidentImpact, string> = {
   maintenance: IMPACT_STYLE.maintenance.hex,
 }
 
-export const IMPACT_LABELS: Record<StatusIncidentImpact, string> = {
-  none: IMPACT_LABEL.none.defaultMessage,
-  minor: IMPACT_LABEL.minor.defaultMessage,
-  major: IMPACT_LABEL.major.defaultMessage,
-  critical: IMPACT_LABEL.critical.defaultMessage,
-  maintenance: IMPACT_LABEL.maintenance.defaultMessage,
-}
-
 /** Lifecycle labels shared across incident + maintenance statuses. */
 export const LIFECYCLE_LABELS: Record<StatusIncidentLifecycle, string> = {
   investigating: LIFECYCLE_LABEL.investigating.defaultMessage,

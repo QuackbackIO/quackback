@@ -39,7 +39,7 @@ import {
   useDeleteStatusIncidentTemplate,
   useUpdateStatusIncidentTemplate,
 } from '@/lib/client/mutations/status'
-import { IMPACT_LABELS, impactLabel, type StatusIncidentImpact } from './status-admin-colors'
+import { impactLabel, type StatusIncidentImpact } from './status-admin-colors'
 import { useStatusAccess } from './status-access'
 import {
   EMPTY_TEMPLATE,
@@ -337,9 +337,9 @@ function TemplateFormDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="minor">{IMPACT_LABELS.minor}</SelectItem>
-                <SelectItem value="major">{IMPACT_LABELS.major}</SelectItem>
-                <SelectItem value="critical">{IMPACT_LABELS.critical}</SelectItem>
+                <SelectItem value="minor">{impactLabel(intl, 'minor')}</SelectItem>
+                <SelectItem value="major">{impactLabel(intl, 'major')}</SelectItem>
+                <SelectItem value="critical">{impactLabel(intl, 'critical')}</SelectItem>
               </SelectContent>
             </Select>
           </div>

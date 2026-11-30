@@ -5764,6 +5764,7 @@
   "admin.status.incidentEditor.tryAgain": "重试",
   "admin.status.incidentEditor.posting": "正在发布…",
   "admin.status.incidentEditor.postUpdate": "发布更新",
+  "admin.status.incidentEditor.hintToPost": "发布",
   "admin.status.incidentEditor.postResolve": "发布更新并解决",
   "admin.status.incidentEditor.postComplete": "发布更新并完成",
   "admin.status.incidentEditor.postReopen": "发布更新并重新打开为“{stage}”",

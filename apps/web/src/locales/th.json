@@ -5764,6 +5764,7 @@
   "admin.status.incidentEditor.tryAgain": "ลองอีกครั้ง",
   "admin.status.incidentEditor.posting": "กำลังเผยแพร่…",
   "admin.status.incidentEditor.postUpdate": "เผยแพร่อัปเดต",
+  "admin.status.incidentEditor.hintToPost": "เพื่อเผยแพร่",
   "admin.status.incidentEditor.postResolve": "เผยแพร่อัปเดตและแก้ไขแล้ว",
   "admin.status.incidentEditor.postComplete": "เผยแพร่อัปเดตและเสร็จสิ้น",
   "admin.status.incidentEditor.postReopen": "เผยแพร่อัปเดตและเปิดใหม่เป็น {stage}",

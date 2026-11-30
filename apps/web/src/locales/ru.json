@@ -5764,6 +5764,7 @@
   "admin.status.incidentEditor.tryAgain": "Повторить",
   "admin.status.incidentEditor.posting": "Публикация…",
   "admin.status.incidentEditor.postUpdate": "Опубликовать обновление",
+  "admin.status.incidentEditor.hintToPost": "чтобы опубликовать",
   "admin.status.incidentEditor.postResolve": "Опубликовать обновление и решить",
   "admin.status.incidentEditor.postComplete": "Опубликовать обновление и завершить",
   "admin.status.incidentEditor.postReopen": "Опубликовать обновление и переоткрыть как «{stage}»",
