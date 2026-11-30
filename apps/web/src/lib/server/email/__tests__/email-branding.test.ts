@@ -9,10 +9,12 @@
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { getWorkspaceSettingsRow, warn, error } = vi.hoisted(() => ({
+const { getWorkspaceSettingsRow, warn, error, getS3Object, writeMetadataKey } = vi.hoisted(() => ({
   getWorkspaceSettingsRow: vi.fn(),
   warn: vi.fn(),
   error: vi.fn(),
+  getS3Object: vi.fn(),
+  writeMetadataKey: vi.fn(),
 }))
 
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({ getWorkspaceSettingsRow }))
@@ -22,11 +24,37 @@ vi.mock('@/lib/server/logger', () => ({
 vi.mock('@/lib/server/storage/s3', () => ({
   getEmailSafeUrl: (key: string | null | undefined) =>
     key ? `https://acme.example.com/api/storage/${key}?email=1` : null,
+  getS3Object,
+}))
+vi.mock('@/lib/server/domains/settings/settings.helpers', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  writeMetadataKey,
 }))
 
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { resolveWorkspaceEmailBranding } from '../email-branding'
 
-const DEFAULT_LOOK = { wordmarkUrl: null, logoUrl: null, workspaceName: null, palette: null }
+const DEFAULT_LOOK = {
+  wordmarkUrl: null,
+  logoUrl: null,
+  workspaceName: null,
+  palette: null,
+  paleLogoUrls: [],
+}
+
+const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', 'logos', name))
+/** A stored object as the storage layer hands it over: a byte stream. */
+const object = (name: string) => ({
+  contentType: 'image/png',
+  body: new ReadableStream<Uint8Array>({
+    start(controller) {
+      controller.enqueue(new Uint8Array(fixture(name)))
+      controller.close()
+    },
+  }),
+})
+const url = (key: string) => `https://acme.example.com/api/storage/${key}?email=1`
 
 const row = (overrides: Record<string, unknown> = {}) => ({
   name: 'Acme Inc',
@@ -34,6 +62,7 @@ const row = (overrides: Record<string, unknown> = {}) => ({
   headerDisplayMode: 'logo_and_name',
   headerLogoKey: 'header-logos/2026/11/w.png',
   brandingConfig: null,
+  metadata: null,
   ...overrides,
 })
 
@@ -41,6 +70,11 @@ beforeEach(() => {
   getWorkspaceSettingsRow.mockReset()
   warn.mockReset()
   error.mockReset()
+  getS3Object.mockReset()
+  writeMetadataKey.mockReset()
+  // Every logo reads as a dark one unless a case says otherwise.
+  getS3Object.mockImplementation(async () => object('dark-on-transparent.png'))
+  writeMetadataKey.mockResolvedValue(undefined)
 })
 
 describe('resolveWorkspaceEmailBranding', () => {
@@ -67,6 +101,7 @@ describe('resolveWorkspaceEmailBranding', () => {
         radiusPx: 4,
         buttonShape: 'rounded',
       },
+      paleLogoUrls: [],
     })
     expect(getWorkspaceSettingsRow).toHaveBeenCalledTimes(1)
   })
@@ -89,6 +124,7 @@ describe('resolveWorkspaceEmailBranding', () => {
         logoUrl: null,
         workspaceName: 'Acme Inc',
         palette: null,
+        paleLogoUrls: [],
       })
     }
   })
@@ -98,6 +134,86 @@ describe('resolveWorkspaceEmailBranding', () => {
     expect(await resolveWorkspaceEmailBranding()).toEqual(DEFAULT_LOOK)
     expect(error).not.toHaveBeenCalled()
     expect(warn).not.toHaveBeenCalled()
+  })
+
+  describe('logos too pale for the white email card', () => {
+    const WORDMARK = 'header-logos/2026/11/w.png'
+    const SQUARE = 'logos/2026/11/a-logo.png'
+    const custom = (overrides: Record<string, unknown> = {}) =>
+      row({ headerDisplayMode: 'custom_logo', ...overrides })
+    /** What the background write would store, given what is stored now. */
+    const savedFrom = async (stored: string | null) => {
+      await vi.waitFor(() => expect(writeMetadataKey).toHaveBeenCalledTimes(1))
+      const [key, value] = writeMetadataKey.mock.calls[0]!
+      expect(key).toBe('emailLogoTones')
+      return (value as (s: string | null) => unknown)(stored)
+    }
+
+    it('judges each logo once from its pixels and lists the pale one', async () => {
+      getS3Object.mockImplementation(async (key: string) =>
+        object(key === WORDMARK ? 'white-on-transparent.png' : 'dark-on-transparent.png')
+      )
+      getWorkspaceSettingsRow.mockResolvedValue(custom())
+      const branding = await resolveWorkspaceEmailBranding()
+      expect(branding.paleLogoUrls).toEqual([url(WORDMARK)])
+      expect(getS3Object.mock.calls.map((c) => c[0]).sort()).toEqual([WORDMARK, SQUARE].sort())
+      // The verdicts are kept for the logos in use; a verdict for an old logo goes.
+      expect(
+        await savedFrom(JSON.stringify({ emailLogoTones: { 'logos/old.png': 'pale' } }))
+      ).toEqual({ [WORDMARK]: 'pale', [SQUARE]: 'shows' })
+    })
+
+    it('uses a stored verdict without reading the image again', async () => {
+      getWorkspaceSettingsRow.mockResolvedValue(
+        custom({
+          metadata: JSON.stringify({ emailLogoTones: { [WORDMARK]: 'shows', [SQUARE]: 'pale' } }),
+        })
+      )
+      const branding = await resolveWorkspaceEmailBranding()
+      expect(branding.paleLogoUrls).toEqual([url(SQUARE)])
+      expect(getS3Object).not.toHaveBeenCalled()
+      expect(writeMetadataKey).not.toHaveBeenCalled()
+    })
+
+    it('never reads an SVG logo, which emails do not show anyway', async () => {
+      getWorkspaceSettingsRow.mockResolvedValue(
+        custom({
+          headerLogoKey: 'header-logos/2026/11/w.svg',
+          metadata: JSON.stringify({ emailLogoTones: { [SQUARE]: 'shows' } }),
+        })
+      )
+      expect((await resolveWorkspaceEmailBranding()).paleLogoUrls).toEqual([])
+      expect(getS3Object).not.toHaveBeenCalled()
+    })
+
+    it('does not judge the wordmark when the portal header does not show it', async () => {
+      getWorkspaceSettingsRow.mockResolvedValue(row())
+      await resolveWorkspaceEmailBranding()
+      expect(getS3Object.mock.calls.map((c) => c[0])).toEqual([SQUARE])
+    })
+
+    it('shows the logo and stores nothing when the image cannot be fetched', async () => {
+      getS3Object.mockRejectedValue(new Error('storage down'))
+      getWorkspaceSettingsRow.mockResolvedValue(custom())
+      expect((await resolveWorkspaceEmailBranding()).paleLogoUrls).toEqual([])
+      expect(writeMetadataKey).not.toHaveBeenCalled()
+      expect(warn).toHaveBeenCalled()
+    })
+
+    it('stores an image it cannot judge as unknown, so it is not read on every send', async () => {
+      getS3Object.mockImplementation(async () => object('white-on-transparent.webp'))
+      getWorkspaceSettingsRow.mockResolvedValue(custom())
+      expect((await resolveWorkspaceEmailBranding()).paleLogoUrls).toEqual([])
+      expect(await savedFrom(null)).toEqual({ [WORDMARK]: 'unknown', [SQUARE]: 'unknown' })
+    })
+
+    it('still sends when the verdicts cannot be saved', async () => {
+      getS3Object.mockImplementation(async () => object('white-on-transparent.png'))
+      writeMetadataKey.mockRejectedValue(new Error('row locked'))
+      getWorkspaceSettingsRow.mockResolvedValue(row())
+      expect((await resolveWorkspaceEmailBranding()).paleLogoUrls).toEqual([url(SQUARE)])
+      await vi.waitFor(() => expect(warn).toHaveBeenCalled())
+    })
   })
 
   it('falls back to the default look, with a warning, when the settings read fails', async () => {

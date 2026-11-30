@@ -16,14 +16,17 @@ type HeaderMark =
 
 /**
  * What the email header shows: the portal wordmark, else the square logo,
- * else (when a brand is set, or the logo uploaded is one no client shows) the
- * workspace name as text, else the default logo.
+ * else (when a brand is set, or the logo uploaded is one no client shows or
+ * too pale to read on the white card) the workspace name as text, else the
+ * default logo.
  */
 function headerMarkOf(logoUrl: string | undefined, brand: EmailBranding): HeaderMark {
   const { wordmarkUrl, palette, workspaceName } = brand
-  if (wordmarkUrl && !isSvgUrl(wordmarkUrl)) return { kind: 'wordmark', src: wordmarkUrl }
+  const pale = brand.paleLogoUrls ?? []
+  const shows = (url: string) => !isSvgUrl(url) && !pale.includes(url)
+  if (wordmarkUrl && shows(wordmarkUrl)) return { kind: 'wordmark', src: wordmarkUrl }
   const square = logoUrl ?? brand.logoUrl ?? null
-  if (square && !isSvgUrl(square)) return { kind: 'logo', src: square }
+  if (square && shows(square)) return { kind: 'logo', src: square }
   const uploadedButHidden = !!square || !!wordmarkUrl
   if (workspaceName && (palette || uploadedButHidden)) return { kind: 'name', name: workspaceName }
   return { kind: 'logo', src: DEFAULT_LOGO_URL }

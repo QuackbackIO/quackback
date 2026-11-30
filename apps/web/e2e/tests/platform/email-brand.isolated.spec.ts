@@ -9,9 +9,14 @@
  * Every email takes its square logo from the same place: the new sign-in alert
  * shows the very image (same URL) the other emails do.
  *
+ * A logo too pale to read on the white card (a white wordmark made for a
+ * coloured portal header) is passed over: the header shows the workspace name.
+ *
  * Journeys: EML-BRAND-1, EML-BRAND-2, EML-BRAND-3, EML-BRAND-4, EML-BRAND-5,
- * EML-BRAND-7.
+ * EML-BRAND-7, EML-BRAND-10, EML-BRAND-11.
  */
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import type { APIRequestContext } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { personApi } from '../../support/server-fns'
@@ -27,6 +32,8 @@ import {
   cssValue,
   inviteMail,
   fallbackLinkStyle,
+  storedLogoTone,
+  uploadWordmark,
   withBrand,
 } from '../../product/email-brand'
 import type { ThemeConfig } from '../../../src/lib/shared/theme/types'
@@ -194,5 +201,67 @@ test(
     } finally {
       await Promise.all([firstBrowser.dispose(), secondBrowser.dispose()])
     }
+  }
+)
+
+/** The logo images the unit tests judge, as real files. */
+const logoFixture = (name: string) =>
+  readFileSync(
+    join(import.meta.dirname, '../../../src/lib/server/email/__tests__/fixtures/logos', name)
+  )
+
+/** The workspace name as the header's text, in place of the logo. */
+const nameHeader = (html: string) =>
+  html
+    .match(/<p[^>]*style="([^"]*)"[^>]*>([^<]*)<\/p>/g)
+    ?.find((p) => p.includes(`>${WORKSPACE}</p>`) && p.includes('font-weight:700'))
+
+test(
+  'EML-BRAND-10 a white logo on a transparent ground is left out and the name shows instead',
+  { tag: ['@core', '@isolated'] },
+  async ({ marker }) => {
+    const wordmarkKey = await uploadWordmark(
+      admin,
+      `${marker}-white.png`,
+      logoFixture('white-on-transparent.png')
+    )
+    const email = `${marker}@customers.example`
+    const mail = await withBrand({ theme: BLUE, wordmarkKey }, async () => {
+      const sent = await inviteMail(admin, email)
+      // The verdict is kept, so later emails do not read the image again.
+      await pollFor('the stored verdict', async () =>
+        (await storedLogoTone(wordmarkKey)) === 'pale' ? true : null
+      )
+      return sent
+    })
+
+    expect(mail.HTML).not.toContain(wordmarkKey)
+    expect(imageSources(mail.HTML)).not.toContain(DEFAULT_LOOK.logo)
+    expect(nameHeader(mail.HTML), 'the workspace name in the header').toBeDefined()
+  }
+)
+
+test(
+  'EML-BRAND-11 a dark logo on a transparent ground still shows in the header',
+  { tag: ['@nightly', '@isolated'] },
+  async ({ marker }) => {
+    const wordmarkKey = await uploadWordmark(
+      admin,
+      `${marker}-dark.png`,
+      logoFixture('dark-on-transparent.png')
+    )
+    const email = `${marker}@customers.example`
+    const mail = await withBrand({ theme: BLUE, wordmarkKey }, async () => {
+      const sent = await inviteMail(admin, email)
+      await pollFor('the stored verdict', async () =>
+        (await storedLogoTone(wordmarkKey)) === 'shows' ? true : null
+      )
+      return sent
+    })
+
+    const logo = imageSources(mail.HTML)
+    expect(logo).toHaveLength(1)
+    expect(logo[0]).toContain(`/${wordmarkKey}`)
+    expect(nameHeader(mail.HTML)).toBeUndefined()
   }
 )

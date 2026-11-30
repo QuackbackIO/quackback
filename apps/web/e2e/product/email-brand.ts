@@ -15,8 +15,17 @@ import { callServerFn } from '../support/server-fns'
 import { waitForMail, type MailpitMessage } from '../support/mailpit'
 import type { ThemeConfig } from '../../src/lib/shared/theme/types'
 
-/** The settings columns the email brand reads. */
-const BRAND_COLUMNS = ['branding_config', 'logo_key', 'header_display_mode'] as const
+/**
+ * The settings columns the email brand reads. The metadata bag holds the
+ * verdicts on which logos are too pale for the white card, so it goes back too.
+ */
+const BRAND_COLUMNS = [
+  'branding_config',
+  'logo_key',
+  'header_display_mode',
+  'header_logo_key',
+  'metadata',
+] as const
 type BrandColumn = (typeof BRAND_COLUMNS)[number]
 type BrandSnapshot = Record<BrandColumn, string | null>
 
@@ -29,11 +38,12 @@ export const DEFAULT_LOOK = {
 }
 
 /**
- * Set the portal theme (stored as `branding_config`) and the square logo,
- * run `body`, then write the columns back exactly as they were.
+ * Set the portal theme (stored as `branding_config`), the square logo and,
+ * when given, the portal wordmark shown in the header, run `body`, then write
+ * the columns back exactly as they were.
  */
 export async function withBrand<T>(
-  brand: { theme: ThemeConfig; logoKey?: string | null },
+  brand: { theme: ThemeConfig; logoKey?: string | null; wordmarkKey?: string },
   body: () => Promise<T>
 ): Promise<T> {
   if (!ISOLATED) throw new Error('withBrand outside the isolated job')
@@ -44,8 +54,9 @@ export async function withBrand<T>(
     await supportDb()`UPDATE settings SET ${supportDb()({
       branding_config: JSON.stringify(brand.theme),
       logo_key: brand.logoKey ?? null,
-      // The wordmark is a separate PR's concern; keep the square-logo header.
-      header_display_mode: 'logo_and_name',
+      // Emails show the wordmark only when the portal header shows it.
+      header_display_mode: brand.wordmarkKey ? 'custom_logo' : 'logo_and_name',
+      header_logo_key: brand.wordmarkKey ?? null,
     })}`
     await bustSettingsCache()
     return await body()
@@ -130,6 +141,36 @@ export function ratingLinks(html: string): Array<{ rating: string | null; words:
         .replace(/\s+/g, ' ')
         .trim(),
     }))
+}
+
+/**
+ * Upload `png` as the portal's wide header logo the way the logo editor does
+ * (a presigned upload), and return its storage key.
+ */
+export async function uploadWordmark(
+  admin: APIRequestContext,
+  filename: string,
+  png: Buffer
+): Promise<string> {
+  const res = await callServerFn<{ uploadUrl: string; key: string }>(
+    admin,
+    'getHeaderLogoUploadUrlFn',
+    { filename, contentType: 'image/png', fileSize: png.length }
+  )
+  if (!res.ok) throw new Error(`getHeaderLogoUploadUrlFn failed: ${res.raw.slice(0, 400)}`)
+  const put = await admin.put(res.data.uploadUrl, {
+    headers: { 'content-type': 'image/png' },
+    data: png,
+  })
+  if (put.status() >= 300) throw new Error(`upload failed: ${put.status()} ${await put.text()}`)
+  return res.data.key
+}
+
+/** The verdict stored for one logo image: whether it reads on the white email card. */
+export async function storedLogoTone(key: string): Promise<string | null> {
+  const [row] = await supportDb()<{ tone: string | null }[]>`
+    SELECT metadata::jsonb -> 'emailLogoTones' ->> ${key} AS tone FROM settings LIMIT 1`
+  return row?.tone ?? null
 }
 
 /** The `src` of each image in a message, in order. */
