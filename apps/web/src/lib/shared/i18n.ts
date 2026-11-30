@@ -84,9 +84,17 @@ export function resolveLocale(
     if (normalized !== null) return normalized
   }
 
-  // Parse Accept-Language header
-  if (!acceptLanguage) return DEFAULT_LOCALE
+  return matchAcceptLanguage(acceptLanguage) ?? DEFAULT_LOCALE
+}
 
+/**
+ * The first language in an Accept-Language header that the product has, or
+ * null when it has none of them.
+ */
+export function matchAcceptLanguage(
+  acceptLanguage: string | null | undefined
+): SupportedLocale | null {
+  if (!acceptLanguage) return null
   const entries = acceptLanguage
     .split(',')
     .map((entry) => {
@@ -97,13 +105,59 @@ export function resolveLocale(
     // q=0 means "not acceptable" (RFC 7231), so drop those entries entirely.
     .filter((entry) => entry.q > 0)
     .sort((a, b) => b.q - a.q)
-
   for (const { tag } of entries) {
     const normalized = normalizeLocale(tag)
     if (normalized !== null) return normalized
   }
+  return null
+}
 
+/**
+ * The language for one person, page or email: the first step that names one
+ * of the product's languages wins, and a step with no value or with a
+ * language the product does not have falls through to the next.
+ *
+ * 1. `hostLocale`: the host page's widget `locale` (widget only)
+ * 2. `chosen`: the language the person chose in Preferences
+ * 3. `everyone`: the main language, when the workspace shows it to every
+ *    visitor (pass it only for a visitor or customer, never for admin)
+ * 4. `acceptLanguage`: the browser language of the request (pages, and
+ *    emails that answer a request)
+ * 5. `detected`, then `accountLocale`: the language recorded at the latest
+ *    sign-in, then the sign-in provider's (emails only)
+ * 6. `mainLanguage`, then English
+ */
+export function resolvePersonLocale(input: {
+  hostLocale?: string | null
+  chosen?: string | null
+  everyone?: string | null
+  acceptLanguage?: string | null
+  detected?: string | null
+  accountLocale?: string | null
+  mainLanguage?: string | null
+}): SupportedLocale {
+  for (const candidate of [input.hostLocale, input.chosen, input.everyone]) {
+    const locale = candidate ? normalizeLocale(candidate) : null
+    if (locale) return locale
+  }
+  const fromBrowser = matchAcceptLanguage(input.acceptLanguage)
+  if (fromBrowser) return fromBrowser
+  for (const candidate of [input.detected, input.accountLocale, input.mainLanguage]) {
+    const locale = candidate ? normalizeLocale(candidate) : null
+    if (locale) return locale
+  }
   return DEFAULT_LOCALE
+}
+
+/**
+ * The main language as the `everyone` step of {@link resolvePersonLocale}:
+ * set only when the workspace shows its main language to every visitor.
+ */
+export function everyoneLocale(language: {
+  mainLanguage: string
+  visitorLanguage: 'own' | 'main'
+}): string | null {
+  return language.visitorLanguage === 'main' ? language.mainLanguage : null
 }
 
 /**
@@ -232,6 +286,9 @@ export const AREA_MESSAGE_PREFIXES = {
   personalApiKeys: ['portal.settings.apiKeys.'],
   settings: ['portal.settings.'],
   helpCenter: ['portal.hc.'],
+  // The workspace's language settings: the Language card on Settings >
+  // General and the main-language row on the help center's languages.
+  languageSettings: ['admin.settings.language.'],
   twoFactor: ['portal.auth.twoFactor.'],
   notificationText: ['portal.notifications.text.'],
   accessGate: ['portal.accessGate.'],

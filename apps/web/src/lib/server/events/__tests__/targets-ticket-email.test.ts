@@ -725,6 +725,8 @@ describe('getTicketDueEmailTargets', () => {
       title: 'Cannot log in',
       ctaUrl: 'https://p/admin/inbox?i=ticket_1',
       dueLabel: 'Jul 17, 02:00 AM UTC',
+      // The raw due time too, so the email words it in the reader's language.
+      dueAt: '2026-07-17T02:00:00.000Z',
     })
     // The assignee wins: the team is never consulted.
     expect(listTeamMemberPrincipalIds).not.toHaveBeenCalled()
