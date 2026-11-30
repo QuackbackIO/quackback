@@ -8,19 +8,83 @@ import {
   eq,
   and,
   sql,
+  helpCenterArticles,
   helpCenterArticleTranslations,
+  helpCenterCategories,
   helpCenterCategoryTranslations,
   type TiptapContent,
+  type TranslationCheckResult,
 } from '@/lib/server/db'
 import type { KbArticleId, KbCategoryId } from '@quackback/ids'
-import { NotFoundError } from '@/lib/shared/errors'
+import { NotFoundError, ValidationError } from '@/lib/shared/errors'
+import { markdownToTiptapJson } from '@/lib/server/markdown-tiptap'
 import { cancelPendingAutoTranslations } from './help-center-translate-jobs'
+import {
+  announceTranslationPublished,
+  announceTranslationUpdated,
+} from './help-center-translation-events'
+import {
+  getArticleSource,
+  type TranslationSourceText,
+} from './help-center-translation-versions.service'
 import type {
   HelpCenterArticleTranslation,
   HelpCenterCategoryTranslation,
   ArticleTranslationStatusEntry,
   CategoryTranslationStatusEntry,
 } from './help-center.types'
+
+// ============================================================================
+// Which languages an item can be translated into
+// ============================================================================
+
+/**
+ * The language an article's own text is in, or null when there is no such
+ * article. It is not always the main language: a change of main language
+ * leaves an article with no version in the new one in its own.
+ */
+export async function getArticleLocale(articleId: KbArticleId): Promise<string | null> {
+  const row = await db.query.helpCenterArticles.findFirst({
+    where: eq(helpCenterArticles.id, articleId),
+    columns: { locale: true },
+  })
+  return row?.locale ?? null
+}
+
+/** The language a collection's own name is in, or null when there is no such collection. */
+export async function getCategoryLocale(categoryId: KbCategoryId): Promise<string | null> {
+  const row = await db.query.helpCenterCategories.findFirst({
+    where: eq(helpCenterCategories.id, categoryId),
+    columns: { locale: true },
+  })
+  return row?.locale ?? null
+}
+
+/**
+ * The help center's languages an item whose own text is in `own` can be
+ * translated into: the main language and the extra ones, less its own. For an
+ * item in the main language that is the extra languages.
+ */
+export function translatableLocales(
+  languages: { default: string; additional: readonly string[] },
+  own: string | null
+): string[] {
+  return [languages.default, ...languages.additional].filter((l) => l !== own)
+}
+
+/**
+ * Refuses a translation in the item's own language. Its own text is what
+ * readers of that language get, so such a translation would never show, and
+ * a later change of main language could not swap the item.
+ */
+export function assertNotOwnLanguage(own: string | null, locale: string): void {
+  if (own === locale) {
+    throw new ValidationError(
+      'TRANSLATION_IN_OWN_LANGUAGE',
+      'This is already written in this language. Edit it directly instead of adding a translation.'
+    )
+  }
+}
 
 // ============================================================================
 // Article translations
@@ -33,6 +97,23 @@ export interface UpsertArticleTranslationInput {
   description?: string | null
   content: string
   contentJson?: TiptapContent | null
+  /**
+   * The article revision and text a new translation is made from. Read from
+   * the article when not given. An existing translation keeps its own.
+   */
+  source?: { revision: number; text: TranslationSourceText }
+  /** The publish state to set; left as it is (draft for a new one) when not given. */
+  status?: 'draft' | 'published'
+  /** The checks on an AI draft (auto-translate's write only). */
+  checkResult?: TranslationCheckResult | null
+}
+
+/** The source a new translation records: the given one, or the article as it is now. */
+async function sourceFor(input: UpsertArticleTranslationInput) {
+  if (input.source) return input.source
+  const article = await getArticleSource(input.articleId)
+  if (!article) throw new NotFoundError('ARTICLE_NOT_FOUND', `Article ${input.articleId} not found`)
+  return { revision: article.revision, text: article.text }
 }
 
 export async function listArticleTranslations(
@@ -66,12 +147,11 @@ export async function getPublishedArticleTranslation(
 }
 
 /**
- * Create-or-update a translation; a fresh one always starts as a draft. A
- * manual write (the default) is a saved draft: it also takes a published
- * translation back to draft, so the edit is not live until it is published
- * again. It also drops pending auto-translate jobs for that locale, so a job
- * parked at the AI allowance can never later replace it. Auto-translate
- * passes `source: 'auto'` and leaves the status as it is.
+ * Create-or-update a translation. A fresh one starts as a draft unless a
+ * status is given; saving an existing one keeps its publish state, as saving
+ * the main article does, unless a status is given. A manual write (the
+ * default) also drops pending auto-translate jobs for that locale, so a job
+ * parked at the AI allowance can never later act on it.
  */
 export async function upsertArticleTranslation(
   input: UpsertArticleTranslationInput,
@@ -79,6 +159,9 @@ export async function upsertArticleTranslation(
 ): Promise<HelpCenterArticleTranslation> {
   const manual = opts.source !== 'auto'
   if (manual) await cancelPendingAutoTranslations(input.articleId, input.locale)
+  // The public pages render the rich body, so a Markdown-only write stores one too.
+  const contentJson = input.contentJson ?? markdownToTiptapJson(input.content)
+  const source = await sourceFor(input)
   const [row] = await db
     .insert(helpCenterArticleTranslations)
     .values({
@@ -87,7 +170,10 @@ export async function upsertArticleTranslation(
       title: input.title,
       description: input.description ?? null,
       content: input.content,
-      contentJson: input.contentJson ?? null,
+      contentJson,
+      sourceRevision: source.revision,
+      sourceText: source.text,
+      ...(input.status ? { status: input.status } : {}),
     })
     .onConflictDoUpdate({
       target: [helpCenterArticleTranslations.articleId, helpCenterArticleTranslations.locale],
@@ -95,12 +181,25 @@ export async function upsertArticleTranslation(
         title: input.title,
         description: input.description ?? null,
         content: input.content,
-        contentJson: input.contentJson ?? null,
-        ...(manual ? { status: 'draft' as const } : {}),
+        contentJson,
+        ...(input.status ? { status: input.status } : {}),
+        // A person's edit is no longer the AI draft the checks were about. A
+        // waiting update keeps its own result.
+        ...(manual
+          ? {
+              checkResult: sql`CASE WHEN ${helpCenterArticleTranslations.pendingTitle} IS NULL THEN NULL ELSE ${helpCenterArticleTranslations.checkResult} END`,
+            }
+          : {}),
         updatedAt: new Date(),
       },
     })
     .returning()
+  if (manual) {
+    void announceTranslationUpdated(row.articleId, row.locale, row.title, row.status)
+    if (input.status === 'published') {
+      void announceTranslationPublished(row.articleId, row.locale, row.title)
+    }
+  }
   return row
 }
 
@@ -119,6 +218,7 @@ export async function writeGuardedArticleTranslation(
   input: UpsertArticleTranslationInput,
   baselineUpdatedAt: string | null
 ): Promise<boolean> {
+  const source = await sourceFor(input)
   const values = {
     articleId: input.articleId,
     locale: input.locale,
@@ -126,6 +226,9 @@ export async function writeGuardedArticleTranslation(
     description: input.description ?? null,
     content: input.content,
     contentJson: input.contentJson ?? null,
+    sourceRevision: source.revision,
+    sourceText: source.text,
+    checkResult: input.checkResult ?? null,
   }
   const insert = db.insert(helpCenterArticleTranslations).values(values)
   const rows =
@@ -169,6 +272,7 @@ export async function setArticleTranslationStatus(
       'Save the translation before publishing it'
     )
   }
+  if (status === 'published') void announceTranslationPublished(articleId, locale, row.title)
   return row
 }
 
@@ -187,7 +291,7 @@ export async function deleteArticleTranslation(
     )
 }
 
-/** One entry per enabled additional locale, for the admin editor's status pills. */
+/** One entry per language in `enabledLocales`, for the admin editor's status pills. */
 export async function getArticleTranslationStatuses(
   articleId: KbArticleId,
   enabledLocales: string[],

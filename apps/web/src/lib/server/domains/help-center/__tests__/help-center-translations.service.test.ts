@@ -61,9 +61,19 @@ function createUpdateChain() {
 }
 
 const mockCancelPendingAutoTranslations = vi.fn(async (..._args: unknown[]) => {})
+const mockQueueUpkeep = vi.fn()
 vi.mock('../help-center-translate-jobs', () => ({
   HELP_CENTER_TRANSLATE_QUEUE: 'help-center-translate',
   cancelPendingAutoTranslations: (...args: unknown[]) => mockCancelPendingAutoTranslations(...args),
+  queueUpkeep: (...args: unknown[]) => mockQueueUpkeep(...args),
+}))
+
+vi.mock('../help-center-translation-versions.service', () => ({
+  getArticleSource: async () => ({
+    revision: 3,
+    locale: 'en',
+    text: { title: 'Title', description: null, content: 'Body' },
+  }),
 }))
 
 vi.mock('@/lib/server/db', () => ({
@@ -84,6 +94,7 @@ vi.mock('@/lib/server/db', () => ({
   },
   eq: (...args: unknown[]) => ({ op: 'eq', args }),
   and: (...args: unknown[]) => ({ op: 'and', args }),
+  sql: (strings: TemplateStringsArray, ...values: unknown[]) => ({ op: 'sql', strings, values }),
   helpCenterArticleTranslations: { articleId: 'article_id', locale: 'locale' },
   helpCenterCategoryTranslations: { categoryId: 'category_id', locale: 'locale' },
 }))
@@ -148,7 +159,21 @@ describe('article translations', () => {
     expect(result.title).toBe('Titel')
   })
 
-  it('a person saving a draft takes a published translation back to draft', async () => {
+  it('stores a rich body built from Markdown when none is given', async () => {
+    await upsertArticleTranslation({
+      articleId: 'article_1' as KbArticleId,
+      locale: 'de',
+      title: 'Titel',
+      content: 'Öffne **Einstellungen**.',
+    })
+    const inserted = insertValuesCalls[0][0] as { contentJson: unknown }
+    expect(JSON.stringify(inserted.contentJson)).toContain('Einstellungen')
+    expect(JSON.stringify(inserted.contentJson)).toContain('"bold"')
+    const [{ set }] = onConflictCalls[0] as [{ set: { contentJson: unknown } }]
+    expect(set.contentJson).toEqual(inserted.contentJson)
+  })
+
+  it('saving keeps the publish state unless one is given', async () => {
     await upsertArticleTranslation({
       articleId: 'article_1' as KbArticleId,
       locale: 'de',
@@ -156,7 +181,18 @@ describe('article translations', () => {
       content: 'Inhalt',
     })
     const [{ set }] = onConflictCalls[0] as [{ set: Record<string, unknown> }]
-    expect(set.status).toBe('draft')
+    expect(set).not.toHaveProperty('status')
+
+    await upsertArticleTranslation({
+      articleId: 'article_1' as KbArticleId,
+      locale: 'de',
+      title: 'Entwurf',
+      content: 'Inhalt',
+      status: 'published',
+    })
+    const [{ set: withStatus }] = onConflictCalls[1] as [{ set: Record<string, unknown> }]
+    expect(withStatus.status).toBe('published')
+    expect((insertValuesCalls[1] as [Record<string, unknown>])[0].status).toBe('published')
   })
 
   it('an auto-translate write leaves the status as it is', async () => {
