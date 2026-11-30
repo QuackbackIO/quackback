@@ -104,7 +104,9 @@ export function SearchTermsTable() {
                 <TableRow key={row.normalizedQuery} className="text-[13px]">
                   <TableCell className="max-w-xs">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="truncate font-medium text-foreground">{row.term}</span>
+                      <span className="truncate font-medium text-foreground" dir="auto">
+                        {row.term}
+                      </span>
                       {alwaysMisses && (
                         <Badge
                           size="sm"
