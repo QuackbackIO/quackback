@@ -445,3 +445,34 @@ describe('ChangeStatusDialog, many posts', () => {
     })
   })
 })
+
+describe('ChangeStatusDialog, "Notify" unticked with a mention', () => {
+  const HINT = 'People you mention still get an email.'
+
+  it('says mentioned people still get an email, only while "Notify" is unticked', async () => {
+    followers[P1.id] = people(P1.id, 2)
+    await show(ui({ open: true, posts: [P1], statusId: PROGRESS, client: newClient() }))
+
+    await userEvent.type(screen.getByLabelText('Comment (optional)'), 'Thanks @Dana for the spec')
+    const box = await screen.findByRole('checkbox', { name: 'Notify 2 followers' })
+    expect(screen.queryByText(HINT)).toBeNull()
+
+    await userEvent.click(box)
+    expect(screen.getByText(HINT)).toBeInTheDocument()
+
+    await userEvent.click(box)
+    expect(screen.queryByText(HINT)).toBeNull()
+  })
+
+  it('stays quiet for a comment without a mention, or with only an email address', async () => {
+    followers[P1.id] = people(P1.id, 2)
+    await show(ui({ open: true, posts: [P1], statusId: PROGRESS, client: newClient() }))
+
+    await userEvent.click(await screen.findByRole('checkbox', { name: 'Notify 2 followers' }))
+    await userEvent.type(
+      screen.getByLabelText('Comment (optional)'),
+      'Write to help@acme.test for access'
+    )
+    expect(screen.queryByText(HINT)).toBeNull()
+  })
+})
