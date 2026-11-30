@@ -13,7 +13,8 @@
  *   `#send-from` link opens it.
  * - EML-TAB-4 (@nightly) the search box filters the rows by name.
  * - EML-TAB-5 (@nightly, @isolated) a row opens in a sheet whose switch moves
- *   with the row's.
+ *   with the row's, a customer email asks first from the sheet too, and the
+ *   group heading stays pinned while its rows scroll.
  *
  * A switch is workspace-wide, so the journeys that change one run in the
  * isolated job and put every switch back afterwards.
@@ -231,6 +232,37 @@ test(
         await admin.keyboard.press('Escape')
         await expect(sheet).toBeHidden()
         await expect(row(admin, 'Note mention')).not.toBeChecked()
+
+        // A customer email asks first, from inside the sheet too; the sheet stays.
+        await admin.getByRole('button', { name: 'Closing message', exact: true }).click()
+        const closing = admin.getByRole('dialog').getByRole('switch', { name: 'Closing message' })
+        await expect(closing).toBeChecked()
+        await closing.click()
+        const confirm = admin.getByRole('alertdialog')
+        await expect(
+          confirm.getByRole('heading', { name: 'Turn off Closing message?' })
+        ).toBeVisible()
+        await expect(confirm).toContainText('the rating links it carries stop too')
+        await confirm.getByRole('button', { name: 'Turn off' }).click()
+        await expect(confirm).toBeHidden()
+        await expect(admin.getByRole('dialog')).toBeVisible()
+        await expect(closing).not.toBeChecked()
+        await expect
+          .poll(
+            async () =>
+              (await listSwitches(owner.api)).find((s) => s.id === 'support.closing_message')?.on
+          )
+          .toBe(false)
+        await admin.keyboard.press('Escape')
+        await expect(admin.getByRole('dialog')).toBeHidden()
+        await expect(row(admin, 'Closing message')).not.toBeChecked()
+
+        // The group heading stays pinned while its rows scroll past.
+        await admin.setViewportSize({ width: 1600, height: 500 })
+        await row(admin, 'Assigned ticket').scrollIntoViewIfNeeded()
+        await admin.mouse.wheel(0, 200)
+        await expect(admin.getByRole('heading', { level: 2, name: 'Support' })).toBeInViewport()
+        await expect(row(admin, 'New message')).not.toBeInViewport()
 
         // Sent from, with the way to the Sender tab.
         await admin.getByRole('button', { name: 'New changelog entry', exact: true }).click()
