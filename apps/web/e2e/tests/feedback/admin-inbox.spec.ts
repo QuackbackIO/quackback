@@ -38,11 +38,12 @@ import {
   wordWithPrefix,
 } from '../../product/feedback-admin-inbox'
 
-/** A row of the inbox list (the badge sits beside the card). */
+/**
+ * A row of the inbox list (the badge sits beside the card): the element that
+ * holds the row's own select box, found by its label rather than a styling class.
+ */
 function rowOf(page: Page, title: string) {
-  return page
-    .locator('div.group.relative.flex', { has: page.locator('h3', { hasText: title }) })
-    .first()
+  return page.getByRole('checkbox', { name: `Select ${title}`, exact: true }).locator('..')
 }
 
 test(
@@ -325,6 +326,8 @@ test(
     await expect(rowOf(admin, hub.title).getByText('2 duplicates')).toBeVisible({ timeout: 15_000 })
     await expect(rowOf(admin, x.title).getByText('1 duplicate', { exact: true })).toBeVisible()
     await expect(rowOf(admin, y.title).getByText('1 duplicate', { exact: true })).toBeVisible()
+    // The row is there, so its missing badge is a real absence.
+    await expect(rowOf(admin, z.title)).toBeVisible()
     await expect(rowOf(admin, z.title).getByText(/duplicate/)).toHaveCount(0)
   }
 )
