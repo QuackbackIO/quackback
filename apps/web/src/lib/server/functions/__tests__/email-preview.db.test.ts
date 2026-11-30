@@ -2,8 +2,9 @@
 /**
  * Email previews and test sends from an email's sheet (Settings > Email).
  * Real server-function handlers, the real email package and sink, and the real
- * settings, user, rate-bucket and email log rows (rolled back), sending over
- * real SMTP to the local mail catcher; only the session is stubbed. Each test's
+ * settings, user, rate-bucket and email log rows (rolled back); test sends go
+ * over real SMTP to the local mail catcher (skipped where none runs); only the
+ * session is stubbed. Each test's
  * person has an address of their own, so every message found is the test's.
  *
  * A preview renders the real sender on sample content in the workspace's name
@@ -114,7 +115,7 @@ const ENV = [
 ]
 const savedEnv: Record<string, string | undefined> = {}
 
-describe.skipIf(!fixture.available || !mailpitUp)('email preview and test send', () => {
+describe.skipIf(!fixture.available)('email preview and test send', () => {
   beforeEach(async () => {
     await fixture.begin()
     for (const k of ENV) {
@@ -163,7 +164,7 @@ describe.skipIf(!fixture.available || !mailpitUp)('email preview and test send',
       expect(out.html).toContain('Acme Preview')
       expect(out.text.trim()).not.toBe('')
       expect(out.from).toContain('noreply@example.test')
-      expect(await mailTo(h.email)).toEqual([])
+      // A send would have left a log row, sent or failed.
       expect(await logRows(0)).toEqual([])
     })
 
@@ -191,7 +192,7 @@ describe.skipIf(!fixture.available || !mailpitUp)('email preview and test send',
           expect(out.subject.trim(), `${purpose.id} #${i}`).not.toBe('')
         }
       }
-      expect(await mailTo(h.email)).toEqual([])
+      expect(await logRows(0)).toEqual([])
     })
 
     it('refuses a teammate who cannot open the Emails tab', async () => {
@@ -213,7 +214,8 @@ describe.skipIf(!fixture.available || !mailpitUp)('email preview and test send',
     })
   })
 
-  describe('sendEmailTestFn', () => {
+  // Sends over real SMTP to the local mail catcher, so only where one runs.
+  describe.skipIf(!mailpitUp)('sendEmailTestFn', () => {
     it('sends to the signed-in person only, logged as a test, not billable, not metered', async () => {
       const before = await emailsSentThisMonth()
       const out = await sendTest({

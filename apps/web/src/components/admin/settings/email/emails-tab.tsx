@@ -6,7 +6,7 @@
  * Admin settings copy is English only: the words live in `messages` here and
  * in email-rows.ts, not in the locale catalogues.
  */
-import { Suspense, lazy, useId, useState, type ReactNode } from 'react'
+import { Suspense, lazy, useId, useState, useSyncExternalStore, type ReactNode } from 'react'
 import type { EmailPurposeId } from '@quackback/email/purposes'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -92,6 +92,8 @@ export function brandMainColour(config: BrandingConfig | null | undefined): stri
   return null
 }
 
+const noSubscribe = () => () => {}
+
 /** The email "Preview an email" opens: one customers get, New comment when shown. */
 export const PREVIEW_ROW_KEY = 'new-comment'
 
@@ -100,11 +102,18 @@ function BrandStrip({ canEditBrand, onPreview }: { canEditBrand: boolean; onPrev
   const colour = brandMainColour(settings?.brandingConfig)
   const logoUrl = settings?.brandingData?.logoUrl ?? null
   const name = settings?.brandingData?.name || settings?.name || ''
-  const previewButton = (
+  // Drawn once the page is live, not in the server's HTML: the preview needs
+  // the page's code anyway, and this page's HTML is kept lean.
+  const live = useSyncExternalStore(
+    noSubscribe,
+    () => true,
+    () => false
+  )
+  const previewButton = live ? (
     <Button variant="outline" size="sm" onClick={onPreview}>
       {messages.previewEmail}
     </Button>
-  )
+  ) : null
   const portalLink = (children: ReactNode, variant: 'outline' | 'default') =>
     canEditBrand ? (
       <Button variant={variant} size="sm" asChild>

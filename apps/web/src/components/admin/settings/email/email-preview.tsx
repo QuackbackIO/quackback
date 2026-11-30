@@ -11,12 +11,13 @@
 import { useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
-import { getEmailPurpose, type EmailPurposeId } from '@quackback/email/purposes'
+import type { EmailPurposeId } from '@quackback/email/purposes'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { renderEmailPreviewFn, sendEmailTestFn } from '@/lib/server/functions/email-preview'
 import { toastError } from '@/lib/client/error-notice'
 import { cn } from '@/lib/shared/utils'
+import { previewChoices } from './email-rows'
 
 const messages = {
   preview: 'Preview',
@@ -44,33 +45,6 @@ const messages = {
   },
 }
 
-/** One email a sheet can preview: a purpose and one of its templates. */
-export interface PreviewChoice {
-  purposeId: EmailPurposeId
-  templateIndex: number
-  label: string
-}
-
-/** What tells the templates of one row apart, where a row has several. */
-const CHOICE_LABELS: Partial<Record<EmailPurposeId, readonly string[]>> = {
-  'status.incident_or_maintenance': ['Incident', 'Maintenance'],
-  'tickets.resolved': ['Customer'],
-  'tickets.resolved_watching': ['Team'],
-  'support.team_reply': ['Conversation', 'Ticket'],
-  'tickets.assigned': ['To a teammate', 'To a team'],
-}
-
-/** Every email a row sends, one per purpose and template, in registry order. */
-export function previewChoices(purposes: readonly EmailPurposeId[]): PreviewChoice[] {
-  return purposes.flatMap((purposeId) =>
-    getEmailPurpose(purposeId).templates.map((template, templateIndex) => ({
-      purposeId,
-      templateIndex,
-      label: CHOICE_LABELS[purposeId]?.[templateIndex] ?? template.emailType,
-    }))
-  )
-}
-
 /**
  * The email's HTML as the frame's document: links open nothing (a new tab the
  * sandbox refuses), and nothing but images and inline styles may load.
@@ -80,7 +54,7 @@ export function previewDocument(html: string): string {
     '<base target="_blank">' +
     '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; ' +
     "img-src https: http: data:; style-src 'unsafe-inline'; font-src https: data:\">"
-  const at = html.search(/<head[^>]*>/i)
+  const at = html.search(/<head(\s[^>]*)?>/i)
   if (at === -1) return `<!doctype html><html><head>${head}</head><body>${html}</body></html>`
   const end = html.indexOf('>', at) + 1
   return html.slice(0, end) + head + html.slice(end)

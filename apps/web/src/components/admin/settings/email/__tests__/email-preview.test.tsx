@@ -38,7 +38,8 @@ vi.mock('sonner', () => ({
   },
 }))
 
-const { EmailPreview, previewDocument, previewChoices } = await import('../email-preview')
+const { EmailPreview, previewDocument } = await import('../email-preview')
+const { previewChoices } = await import('../email-rows')
 
 function renderPreview(purposes: string[], name = 'New comment') {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
