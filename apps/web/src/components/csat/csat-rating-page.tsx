@@ -421,6 +421,8 @@ function Thanks({
           }}
         >
           <input type="hidden" name="token" value={token} />
+          {/* A native submit reloads this link. The comment box has no name, so
+              its text never goes into the URL (history, logs, Referer). */}
           <input type="hidden" name="rating" value={rating} />
           <label htmlFor="csat-comment" className="block text-sm font-medium text-foreground">
             <FormattedMessage
@@ -430,7 +432,6 @@ function Thanks({
           </label>
           <Textarea
             id="csat-comment"
-            name="comment"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             maxLength={2000}
