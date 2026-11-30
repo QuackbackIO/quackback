@@ -1,9 +1,10 @@
 /**
  * One email of the Emails tab on its own ("Only this email"): who gets it,
- * when, its switch, and the address it is sent from with a way to the Sender
- * tab. Loaded only when a row is first opened; the sender is read on open.
+ * when, its switch, the address it is sent from with a way to the Sender
+ * tab, and a preview of it with "Send test to me". Loaded only when a row is
+ * first opened; the sender is read and the preview rendered on open.
  */
-import { useId } from 'react'
+import { Suspense, lazy, useId } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { namedAddress } from '@quackback/email/named-address'
@@ -33,6 +34,10 @@ import {
   type EmailRowDef,
   type EmailRowView,
 } from './email-rows'
+
+const EmailPreview = lazy(() =>
+  import('./email-preview').then((module) => ({ default: module.EmailPreview }))
+)
 
 const messages = {
   onlyThis: 'Only this email',
@@ -131,6 +136,11 @@ function SheetBody({
           )}
         </p>
       )}
+      <div className="border-t border-border/60 px-4 pt-4 pb-6">
+        <Suspense fallback={null}>
+          <EmailPreview key={row.key} name={row.name} purposes={row.purposes} />
+        </Suspense>
+      </div>
     </>
   )
 }
@@ -152,7 +162,7 @@ export function EmailSheet({
   const row = rowKey ? findRow(rowKey) : undefined
   return (
     <Sheet open={!!row} onOpenChange={(open) => !open && onClose()}>
-      <SheetContent side="right" className="w-full sm:max-w-md">
+      <SheetContent side="right" className="w-full overflow-y-auto sm:max-w-2xl">
         {row && (
           <SheetBody
             row={row}

@@ -30,6 +30,7 @@ import { reportSesTenantPaused, resolveSesTenant } from './tenant-hooks'
 import { sendViaResend } from './resend'
 import { listUnsubscribeHeaders } from './list-unsubscribe'
 import { currentEmailIdempotencyKey } from './idempotency'
+import { TEMPLATE_TEST_EMAIL_TYPE, currentEmailScope, type RenderedEmail } from './preview'
 import { EmailConfigError, resendApiKey, resolveEmailProvider } from './provider'
 import type { EmailProvider } from './provider'
 export {
@@ -233,6 +234,8 @@ export type EmailNotSentReason =
   | 'anon_recipient'
   /** The workspace turned this email off (its purpose's switch). */
   | 'workspace_off'
+  /** Rendered for a preview (./preview), which never sends. */
+  | 'preview'
 
 export type EmailResult = {
   sent: boolean
@@ -411,6 +414,11 @@ function ledgerFields(options: {
 
 function recordOutboundLog(entry: EmailLogSinkEntry): void {
   if (!emailLogSink) return
+  // A test send is logged as a test, never billable, so it never counts as the
+  // email it tests. A preview never reaches here.
+  if (currentEmailScope()?.mode === 'test') {
+    entry = { ...entry, emailType: TEMPLATE_TEST_EMAIL_TYPE, billable: false }
+  }
   try {
     void Promise.resolve(emailLogSink(entry)).catch(() => undefined)
   } catch {
@@ -492,6 +500,17 @@ async function dispatch(
   // One line, whatever the template built: a provider may reject a subject with
   // a line break outright. Rebound so every rung and ledger row sees the same.
   options = { ...options, subject: singleLineSubject(options.subject) }
+
+  // A preview stops here, rendered, before the guards, the switch and any
+  // provider: nothing is sent and nothing is logged. A test send goes to the
+  // scope's address instead of the one the sender was given.
+  const emailScope = currentEmailScope()
+  if (emailScope?.mode === 'preview') {
+    emailScope.rendered = await renderForScope(options)
+    return { sent: false, reason: 'preview' }
+  }
+  if (emailScope?.mode === 'test') options = { ...options, to: emailScope.to }
+
   const threadingHeaders = buildThreadingHeaders(options)
 
   // Defense in depth: the synthetic anonymous placeholder domain
@@ -512,8 +531,9 @@ async function dispatch(
     return { sent: false, reason: 'anon_recipient' }
   }
 
-  // The workspace's switch for this email, read again at delivery.
-  if (await purposeSwitchedOff(options.purpose)) {
+  // The workspace's switch for this email, read again at delivery. A test of
+  // an email that is off still goes: the person asked to see it.
+  if (!emailScope && (await purposeSwitchedOff(options.purpose))) {
     log.info({ purpose: options.purpose }, 'email off for this workspace; not sent')
     recordOutboundLog({
       direction: 'outbound',
@@ -574,21 +594,20 @@ async function dispatch(
     return { sent: false, reason: 'no_provider' }
   }
 
-  const resolvedFrom = options.from ?? getEmailFrom()
-  // On the platform address the registry's display name names the platform, so
-  // the name is decided here for every sender rather than trusted to each one.
-  // An install's own EMAIL_FROM (no registry From) keeps a name it already has.
-  const operatorNamed = !options.from && isOperatorNamed(resolvedFrom)
-  const displayName = options.from
-    ? options.fromDisplayName
-    : platformDisplayName(emailType, options.workspaceName, {
-        operatorNamed,
-        callerName: options.fromDisplayName,
-      })
-  const from = displayName ? applyDisplayName(resolvedFrom, displayName) : resolvedFrom
+  const from = fromHeader(options, emailType)
   const html = options.html ?? (options.react ? await render(options.react) : undefined)
   const text =
     options.text ?? (options.react ? await render(options.react, { plainText: true }) : undefined)
+  if (emailScope?.mode === 'test') {
+    emailScope.rendered = {
+      subject: options.subject,
+      html: html ?? '',
+      text: text ?? '',
+      from,
+      emailType,
+      purpose: options.purpose ?? null,
+    }
+  }
 
   if (provider === 'ses') {
     // Message-ID is platform-controlled: the transport drops ours on the way
@@ -751,6 +770,51 @@ async function dispatch(
     throw error
   }
   return { sent: true }
+}
+
+/** The From header a send goes out with: its address under the right name. */
+function fromHeader(
+  options: { from?: SendingIdentity; fromDisplayName?: string; workspaceName?: string },
+  emailType: string
+): string {
+  const resolvedFrom = options.from ?? getEmailFrom()
+  // On the platform address the registry's display name names the platform, so
+  // the name is decided here for every sender rather than trusted to each one.
+  // An install's own EMAIL_FROM (no registry From) keeps a name it already has.
+  const operatorNamed = !options.from && isOperatorNamed(resolvedFrom)
+  const displayName = options.from
+    ? options.fromDisplayName
+    : platformDisplayName(emailType, options.workspaceName, {
+        operatorNamed,
+        callerName: options.fromDisplayName,
+      })
+  return displayName ? applyDisplayName(resolvedFrom, displayName) : resolvedFrom
+}
+
+/** A send as a preview shows it: rendered, with the From a real send would use. */
+async function renderForScope(options: {
+  subject: string
+  html?: string
+  react?: React.ReactElement
+  text?: string
+  emailType?: string
+  purpose?: EmailPurposeId | null
+  from?: SendingIdentity
+  fromDisplayName?: string
+  workspaceName?: string
+}): Promise<RenderedEmail> {
+  const emailType = options.emailType ?? 'RawEmail'
+  let from: string | null
+  try {
+    from = fromHeader(options, emailType)
+  } catch {
+    // No From configured (the normal development case): the preview still shows.
+    from = null
+  }
+  const html = options.html ?? (options.react ? await render(options.react) : '')
+  const text =
+    options.text ?? (options.react ? await render(options.react, { plainText: true }) : '')
+  return { subject: options.subject, html, text, from, emailType, purpose: options.purpose ?? null }
 }
 
 /**

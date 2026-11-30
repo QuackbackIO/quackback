@@ -50,6 +50,7 @@ const messages = {
   branded: 'Every email uses your workspace brand',
   unbranded: 'Emails use the standard look until you set your brand.',
   editInPortal: 'Edit in Portal',
+  previewEmail: 'Preview an email',
   setBrand: 'Set your brand',
   mainColour: 'Main colour',
   search: 'Search emails',
@@ -91,11 +92,19 @@ export function brandMainColour(config: BrandingConfig | null | undefined): stri
   return null
 }
 
-function BrandStrip({ canEditBrand }: { canEditBrand: boolean }) {
+/** The email "Preview an email" opens: one customers get, New comment when shown. */
+export const PREVIEW_ROW_KEY = 'new-comment'
+
+function BrandStrip({ canEditBrand, onPreview }: { canEditBrand: boolean; onPreview: () => void }) {
   const settings = useWorkspaceSettings()
   const colour = brandMainColour(settings?.brandingConfig)
   const logoUrl = settings?.brandingData?.logoUrl ?? null
   const name = settings?.brandingData?.name || settings?.name || ''
+  const previewButton = (
+    <Button variant="outline" size="sm" onClick={onPreview}>
+      {messages.previewEmail}
+    </Button>
+  )
   const portalLink = (children: ReactNode, variant: 'outline' | 'default') =>
     canEditBrand ? (
       <Button variant={variant} size="sm" asChild>
@@ -116,6 +125,7 @@ function BrandStrip({ canEditBrand }: { canEditBrand: boolean }) {
           <span className="text-sm font-semibold">{messages.brand}</span>
           <span className="text-[13px] text-muted-foreground">{messages.unbranded}</span>
         </div>
+        {previewButton}
         {portalLink(messages.setBrand, 'default')}
       </div>
     )
@@ -141,7 +151,7 @@ function BrandStrip({ canEditBrand }: { canEditBrand: boolean }) {
         <span className="text-sm font-semibold">{messages.brand}</span>
         <span className="text-[13px] text-muted-foreground">{messages.branded}</span>
       </div>
-      {/* A "Preview an email" button joins here with email previews. */}
+      {previewButton}
       {portalLink(`${messages.editInPortal} ›`, 'outline')}
     </div>
   )
@@ -312,11 +322,12 @@ export function EmailsTab() {
     }
     void toggle(row, on)
   }
+  const openSheet = (key: string) => {
+    setSheetLoaded(true)
+    setOpenKey(key)
+  }
   const rowProps = (row: EmailRowView): RowProps => ({
-    onOpen: () => {
-      setSheetLoaded(true)
-      setOpenKey(row.key)
-    },
+    onOpen: () => openSheet(row.key),
     onToggle: (on: boolean) => requestToggle(row, on),
     pending: pending.has(row.key),
     canOpenWorkflows,
@@ -329,7 +340,7 @@ export function EmailsTab() {
 
   return (
     <div className={cn('flex flex-col gap-4', LIST_COLUMNS)}>
-      <BrandStrip canEditBrand={canEditBrand} />
+      <BrandStrip canEditBrand={canEditBrand} onPreview={() => openSheet(PREVIEW_ROW_KEY)} />
 
       <div className="relative w-full sm:w-72">
         <MagnifyingGlassIcon

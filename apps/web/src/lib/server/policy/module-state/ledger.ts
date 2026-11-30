@@ -715,6 +715,16 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'key, and nothing inside either scope does.',
   },
   {
+    file: 'packages/email/src/preview.ts',
+    name: 'scope',
+    category: 'process-lifetime',
+    reason:
+      'The AsyncLocalStorage instance marking a send as an email preview or a test send. ' +
+      "previewEmail and sendTestEmail open a new store per call, holding only that call's " +
+      "rendered email and test address, so concurrent workspaces never read each other's " +
+      'store, and the instance holds no value outside those calls. Only the send point reads it.',
+  },
+  {
     file: 'packages/email/src/ses.ts',
     name: 'cachedClient',
     category: 'fleet-wide',
