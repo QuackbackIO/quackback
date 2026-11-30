@@ -1,4 +1,4 @@
-import { FormattedMessage, useIntl } from 'react-intl'
+import { useIntl } from 'react-intl'
 import { createFileRoute } from '@tanstack/react-router'
 import { z } from 'zod'
 import type { UserId, PrincipalId } from '@quackback/ids'
@@ -78,21 +78,24 @@ function MembersPage() {
       <Tabs value={tab} onValueChange={setTab} variant="line" className="space-y-6">
         <TabsList>
           <TabsTrigger value="members">
-            <FormattedMessage
-              id="admin.settings.workspace.members.members"
-              defaultMessage="Members"
-            />
+            {intl.formatMessage({
+              id: 'admin.settings.workspace.members.members',
+              defaultMessage: 'Members',
+            })}
           </TabsTrigger>
           {canManageTeams && (
             <TabsTrigger value="teams">
-              <FormattedMessage
-                id="admin.settings.workspace.members.teams"
-                defaultMessage="Teams"
-              />
+              {intl.formatMessage({
+                id: 'admin.settings.workspace.members.teams',
+                defaultMessage: 'Teams',
+              })}
             </TabsTrigger>
           )}
           <TabsTrigger value="roles">
-            <FormattedMessage id="admin.settings.workspace.members.roles" defaultMessage="Roles" />
+            {intl.formatMessage({
+              id: 'admin.settings.workspace.members.roles',
+              defaultMessage: 'Roles',
+            })}
           </TabsTrigger>
         </TabsList>
         <TabsContent value="members">

@@ -131,7 +131,7 @@ test.describe('the teammate language in admin', () => {
   )
 
   test(
-    'LANG-ADM-4 an Arabic teammate moving in the app: an English page stays left to right, the inbox turns right to left, and back',
+    'LANG-ADM-4 an Arabic teammate moving in the app: an English page stays left to right, the inbox and General turn right to left, and back',
     { tag: '@core' },
     async ({ browser, newTeammate }) => {
       const ar = catalogue('ar')
@@ -164,6 +164,15 @@ test.describe('the teammate language in admin', () => {
           .getByRole('link', { name: ar['admin.nav.settings'] })
         await clickUntil(settings, () =>
           expect(page).toHaveURL(/\/admin\/settings/, { timeout: 3_000 })
+        )
+        // Settings opens on General, which reads in Arabic too.
+        await expectAdminIn(page, 'ar', true)
+        await expect.poll(railRight).toBe(true)
+
+        // Tags is not translated yet: back to left to right.
+        const tags = page.getByRole('link', { name: ar['admin.shell.settingsNav.tags'] }).first()
+        await clickUntil(tags, () =>
+          expect(page).toHaveURL(/\/admin\/settings\/tags/, { timeout: 3_000 })
         )
         await expectAdminIn(page, 'ar', false)
         await expect.poll(railRight).toBe(false)
