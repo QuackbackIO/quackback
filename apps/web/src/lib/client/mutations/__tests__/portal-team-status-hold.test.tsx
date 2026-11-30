@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 /**
  * A teammate's status change from the portal post page holds its followers'
- * notice: the toast offers Undo (a quiet change back, so nobody is told
- * anything) and Don't notify (cancels the held notice by its token).
+ * notice: the toast offers Undo (a held move back, which takes the hold over
+ * so followers hear nothing) and Don't notify (cancels the held notice by its
+ * token).
  */
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { act, renderHook } from '@testing-library/react'
@@ -105,7 +106,7 @@ describe('portal team status change', () => {
     expect(shown.opts?.cancel?.label).toBe("Don't notify")
   })
 
-  it('Undo changes back quietly, so nobody is told anything', async () => {
+  it('Undo is a held move back, which takes the hold over', async () => {
     const { result } = render()
     await act(() => result.current.onStatusChange!(PLANNED))
     await act(async () => {
@@ -113,7 +114,7 @@ describe('portal team status change', () => {
       await vi.waitFor(() => expect(calls.change).toHaveLength(2))
     })
 
-    expect(calls.change[1]).toEqual({ id: POST, statusId: OPEN, notifySubscribers: false })
+    expect(calls.change[1]).toEqual({ id: POST, statusId: OPEN, holdNotice: true })
   })
 
   it("Don't notify cancels the held notice by its token", async () => {

@@ -123,7 +123,7 @@ import type { AuthContext } from '@/lib/server/functions/auth-helpers'
 import { STATUS_NOTICE_HOLD_MS } from '@/lib/shared/status-change-limit'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { changeStatus } from '../post.status'
-import { cancelHeldStatusNotice } from '../post.status-hold'
+import { cancelHeldStatusNotice, pauseHeldStatusNotice } from '../post.status-hold'
 
 const fixture = await createDbTestFixture()
 
@@ -433,6 +433,61 @@ describe.skipIf(!fixture.available)('a held status notice', () => {
     await deliverDispatched()
     await runOutHold(postId)
     expect(sent.status).toEqual([])
+  })
+
+  it('Add comment stops the clock: a slow comment still goes out as one combined email', async () => {
+    const { ann, vic, by, postId, planned, commentBy } = await seed()
+    const { heldNotice } = await changeStatus(postId, planned, by, { holdNotice: true })
+    await deliverDispatched()
+
+    // The dialog opens: the hold no longer runs out at 30 seconds.
+    expect(await pauseHeldStatusNotice(postId, heldNotice!.token, true)).toBe(true)
+    const [paused] = await pendingHolds(postId)
+    expect(new Date(paused!.run_at).getTime()).toBeGreaterThan(Date.now() + 5 * 60_000)
+    // A paused hold is still taken over by the comment.
+    await changeStatus(postId, planned, by, {
+      notifySubscribers: true,
+      comment: commentBy('Took a while to write.'),
+    })
+    await deliverDispatched()
+    await runOutHold(postId)
+
+    expect(sent.comment).toEqual([])
+    expect(sent.status.map((s) => s.to).sort()).toEqual([ann.email, vic.email].sort())
+    for (const s of sent.status) {
+      expect(s.comment).toEqual({ authorName: 'Tess', text: 'Took a while to write.' })
+    }
+  })
+
+  it('closing Add comment without confirming tells followers once, now', async () => {
+    const { ann, vic, by, postId, planned } = await seed()
+    const { heldNotice } = await changeStatus(postId, planned, by, { holdNotice: true })
+    await pauseHeldStatusNotice(postId, heldNotice!.token, true)
+
+    expect(await pauseHeldStatusNotice(postId, heldNotice!.token, false)).toBe(true)
+    const [resumed] = await pendingHolds(postId)
+    expect(new Date(resumed!.run_at).getTime()).toBeLessThanOrEqual(Date.now() + 1000)
+    expect(resumed!.dedupe_key).toContain(heldNotice!.token)
+
+    await runOutHold(postId)
+    expect(sent.status.map((s) => s.to).sort()).toEqual([ann.email, vic.email].sort())
+    // A notice that has gone out cannot be paused.
+    expect(await pauseHeldStatusNotice(postId, heldNotice!.token, true)).toBe(false)
+  })
+
+  it('undo of the second of two moves tells followers of the first, once', async () => {
+    const { ann, vic, by, postId, planned, building } = await seed()
+    await changeStatus(postId, planned, by, { holdNotice: true })
+    await changeStatus(postId, building, by, { holdNotice: true })
+    // Undo is a held move back to where the second move started.
+    await changeStatus(postId, planned, by, { holdNotice: true })
+    await deliverDispatched()
+
+    await runOutHold(postId)
+    expect(sent.status.map((s) => s.to).sort()).toEqual([ann.email, vic.email].sort())
+    for (const s of sent.status) {
+      expect(s).toMatchObject({ previousStatus: 'Open', newStatus: 'Planned' })
+    }
   })
 
   it('undo inside the window restores the status quietly and sends nothing', async () => {

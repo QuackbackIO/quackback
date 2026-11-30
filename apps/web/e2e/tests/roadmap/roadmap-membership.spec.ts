@@ -19,6 +19,7 @@ import { waitForHydration } from '../../utils/helpers'
 import { mintCustomer, portalContext } from '../../support/widget-portal'
 import { deliveriesOf, bodyOf, hooksApi, subscribe, unsubscribe } from '../../support/webhooks'
 import { runOutHold } from '../../product/status-hold'
+import { clickUntil } from '../../product/feedback-portal'
 import {
   adminCard,
   adminColumn,
@@ -116,8 +117,12 @@ test(
 
     const admin = await asPerson('admin')
     await admin.goto(`/b/${board.slug}/posts/${post.id}`)
-    await admin.getByRole('button', { name: monYear(eta) }).click()
-    await admin.getByRole('button', { name: 'Clear ETA' }).click()
+    // A click before hydration lands on inert HTML: click until the picker opens.
+    const clear = admin.getByRole('button', { name: 'Clear ETA' })
+    await clickUntil(admin.getByRole('button', { name: monYear(eta) }), async () => {
+      await expect(clear).toBeVisible({ timeout: 1_500 })
+    })
+    await clear.click()
     const toast = admin.locator('[data-sonner-toast]').filter({ hasText: 'ETA cleared' })
     await expect(toast).toBeVisible()
     await expect.poll(() => etaOf(post.id)).toBeNull()

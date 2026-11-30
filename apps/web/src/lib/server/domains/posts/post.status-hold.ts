@@ -22,7 +22,8 @@ import type { PostId, PostStatusId, PrincipalId } from '@quackback/ids'
 import { db, boards, postStatuses, posts, eq } from '@/lib/server/db'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { scheduleDispatch } from '@/lib/server/events/scheduler'
-import { enqueueHookJobsWithIds } from '@/lib/server/events/process'
+import { addDelayedJob, enqueueHookJobsWithIds } from '@/lib/server/events/process'
+import type { HookJobData } from '@/lib/server/events/hook-job'
 import { getSubscriberTargets, statusEmailRecipientIds } from '@/lib/server/events/targets'
 import { buildHookContext } from '@/lib/server/events/hook-context'
 import type { EventActor, EventData, EventStatusChangeComment } from '@/lib/server/events/types'
@@ -128,6 +129,40 @@ export async function cancelHeldStatusNotice(postId: PostId, token: string): Pro
     RETURNING id
   `)
   return getExecuteRows(result).length > 0
+}
+
+/**
+ * The longest a paused hold waits (the Add comment dialog left open, or its
+ * tab closed): after this its followers are told without the comment.
+ */
+const PAUSE_LIMIT_MS = 10 * 60_000
+
+/**
+ * Add comment: stop the hold's clock while the teammate writes (`paused`
+ * true), so a slow comment still replaces the plain notice. `paused` false
+ * (the dialog closed unconfirmed) lets it go out now. Either way the notice
+ * keeps its token. False when it is no longer waiting.
+ */
+export async function pauseHeldStatusNotice(
+  postId: PostId,
+  token: string,
+  paused: boolean
+): Promise<boolean> {
+  const key = keyFor(postId, token)
+  const result = await db.execute(sql`
+    DELETE FROM job_queue
+    WHERE queue = ${EVENTS_QUEUE} AND status = 'pending' AND dedupe_key = ${key}
+    RETURNING payload
+  `)
+  const [row] = getExecuteRows<{ payload: HookJobData & { jobName?: string } }>(result)
+  if (!row) return false
+  // Queued again under the same key, so the scheduler wakes for its new time.
+  const { jobName: _jobName, ...data } = row.payload
+  await addDelayedJob(HELD_STATUS_NOTICE_HANDLER, data, {
+    delay: paused ? PAUSE_LIMIT_MS : 0,
+    jobId: key,
+  })
+  return true
 }
 
 /** The job: the hold ran out. Tell followers, unless the post has moved on since. */

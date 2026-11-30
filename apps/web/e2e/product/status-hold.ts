@@ -48,6 +48,23 @@ export async function runOutHold(request: APIRequestContext, postId: string): Pr
   return promoted
 }
 
+/** When the post's waiting held notice is due (null when none waits). */
+export async function heldNoticeDueAt(postId: string): Promise<number | null> {
+  const [row] = await supportDb()<{ run_at: Date }[]>`
+    SELECT run_at FROM job_queue
+    WHERE queue = 'events' AND status = 'pending' AND starts_with(dedupe_key, ${prefix(postId)})`
+  return row ? new Date(row.run_at).getTime() : null
+}
+
+/** Run the post's held notice sweep as if 30 seconds passed; how many it fired, no waiting. */
+export async function sweepHold(request: APIRequestContext, postId: string): Promise<number> {
+  const run = await runSweep(request, 'post-status-notice', {
+    asOf: new Date(Date.now() + 31_000),
+    scope: postId,
+  })
+  return Number(run.result.promoted ?? 0)
+}
+
 /** The roadmap drag's toast. */
 export function heldStatusToast(page: Page) {
   return page.getByTestId('held-status-toast')

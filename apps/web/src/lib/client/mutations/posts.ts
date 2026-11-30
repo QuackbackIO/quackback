@@ -701,7 +701,8 @@ function announceShipMoment(): void {
  * The toast a teammate's quick status change in the portal shows (the feed's
  * status dropdown, the post page's team actions). The change is saved and its
  * followers are told when the hold runs out; until then the toast offers Undo
- * (a quiet change back: nobody is told anything) and Don't notify. Kept here,
+ * (a held move back: followers hear nothing of a move they were never told
+ * of) and Don't notify. Kept here,
  * beside the mutation both callers already load, so it costs no extra chunk.
  */
 export interface HeldNotice {

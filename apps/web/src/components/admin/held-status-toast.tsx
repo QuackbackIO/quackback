@@ -29,8 +29,8 @@ export interface HeldStatusToastOptions {
   onAddComment: () => void
   /** Resolves true when the held notice was cancelled. */
   onDontNotify: () => Promise<boolean>
-  /** Absent when there is nothing to go back to. */
-  onUndo?: () => void
+  /** Absent when there is nothing to go back to. `quiet`: Don't notify was chosen. */
+  onUndo?: (quiet: boolean) => void
 }
 
 function toastIdFor(postId: string): string {
@@ -117,7 +117,7 @@ function HeldStatusToast({
             className={button}
             onClick={() => {
               toast.dismiss(toastId)
-              onUndo()
+              onUndo(quiet)
             }}
           >
             {messages.undo}

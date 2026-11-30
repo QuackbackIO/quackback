@@ -469,12 +469,12 @@ export function FeedbackContainer({
             id: 'portal.postCard.statusChange.undo',
             defaultMessage: 'Undo',
           }),
-          // Undo is a quiet change back: the held notice is dropped and
-          // nobody is told anything.
+          // Undo is a held move back: it takes the hold over, so followers
+          // hear nothing of a move they were never told of.
           onUndo: previousStatusId
             ? () =>
                 void applyStatusChange(post.id, previousStatusId, statusId, {
-                  notifySubscribers: false,
+                  holdNotice: true,
                 })
             : undefined,
         })

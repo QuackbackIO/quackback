@@ -16,7 +16,7 @@
  * are asserted only after the hold was run out and every event was handled.
  *
  * Journeys: EML-STATUS-DRAG-1 EML-STATUS-DRAG-2 EML-STATUS-DRAG-3
- * EML-STATUS-DRAG-4 EML-STATUS-FORM-1 EML-STATUS-FORM-2 EML-STATUS-PORTAL-1
+ * EML-STATUS-DRAG-4 EML-STATUS-DRAG-5 EML-STATUS-FORM-1 EML-STATUS-FORM-2 EML-STATUS-PORTAL-1
  * EML-STATUS-PORTAL-2 EML-STATUS-PORTAL-3
  */
 import type { APIRequestContext, Browser, Locator, Page } from '@playwright/test'
@@ -45,7 +45,14 @@ import {
   roadmapApi,
   type Status,
 } from '../../product/roadmap'
-import { expectHeld, heldNotices, heldStatusToast, runOutHold } from '../../product/status-hold'
+import {
+  expectHeld,
+  heldNoticeDueAt,
+  heldNotices,
+  heldStatusToast,
+  runOutHold,
+  sweepHold,
+} from '../../product/status-hold'
 
 test.afterEach(async () => {
   await retireRoadmaps()
@@ -223,6 +230,12 @@ test(
       await expect(dialog).toBeVisible()
       await expect(dialog.getByText(b.building.name, { exact: true })).toBeVisible()
       await expect(dialog.getByRole('checkbox')).toBeChecked()
+      // The hold's clock stops while the comment is written: 30 seconds pass
+      // and nothing goes out.
+      await expect
+        .poll(async () => (await heldNoticeDueAt(b.fp.postId)) ?? 0)
+        .toBeGreaterThan(Date.now() + 5 * 60_000)
+      expect(await sweepHold(b.api, b.fp.postId)).toBe(0)
       const comment = `Building this now ${marker}.`
       await dialog.getByLabel('Comment (optional)').fill(comment)
       await dialog.getByRole('button', { name: 'Change status', exact: true }).click()
@@ -261,6 +274,38 @@ test(
 
       expect(await runOutHold(b.api, b.fp.postId)).toBe(0)
       await expectNobodyTold(b.fp)
+    } finally {
+      await b.close()
+    }
+  }
+)
+
+test(
+  'EML-STATUS-DRAG-5 Add comment closed without a comment tells each follower once, without one',
+  { tag: '@nightly' },
+  async ({ playwright, browser, people, marker, newTeammate }) => {
+    test.setTimeout(120_000)
+    const actor = await newTeammate({ roleKey: 'admin', name: `Bea ${marker}` })
+    const b = await roadmapWithFollowedPost({ playwright, browser, people, marker, actor })
+    try {
+      await dragToBuilding(b)
+      await expectHeld(b.page, b.fp.postId, b.building.name, 2)
+
+      await heldStatusToast(b.page).getByRole('button', { name: 'Add comment' }).click()
+      const dialog = changeStatusDialog(b.page)
+      await expect(dialog).toBeVisible()
+      await expect
+        .poll(async () => (await heldNoticeDueAt(b.fp.postId)) ?? 0)
+        .toBeGreaterThan(Date.now() + 5 * 60_000)
+      await dialog.getByRole('button', { name: 'Cancel' }).click()
+      await expect(dialog).toBeHidden()
+
+      // The notice goes out now, plain.
+      await expectOneStatusEmail(b.fp, b.building.name)
+      for (const { who } of followersOf(b.fp)) {
+        const [bell] = await bellsFor(who.principalId, b.fp.postId)
+        expect(bell.body).toBe(`"${b.fp.title}" moved from ${b.planned.name} to ${b.building.name}`)
+      }
     } finally {
       await b.close()
     }

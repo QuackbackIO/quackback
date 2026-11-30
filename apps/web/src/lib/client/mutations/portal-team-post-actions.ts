@@ -213,7 +213,7 @@ export function usePortalTeamPostActions({
                 changeStatus.mutateAsync({
                   postId,
                   statusId: previousStatusId,
-                  notifySubscribers: false,
+                  holdNotice: true,
                 })
             : undefined,
           notify: (result, undo) =>
