@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 802 surfaces
+### Server functions (`requireAuth`) — 814 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -445,6 +445,13 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/going-live.ts`::getMessengerInstallStatusFn | settings.manage |
 | `lib/server/functions/going-live.ts`::readyMessengerInstallFn | settings.manage |
 | `lib/server/functions/going-live.ts`::sendMessengerInstallInstructionsFn | settings.manage |
+| `lib/server/functions/help-center-article-languages.ts`::getArticleLanguagesFn | help_center.manage |
+| `lib/server/functions/help-center-article-languages.ts`::getArticleTranslationFn | help_center.manage |
+| `lib/server/functions/help-center-article-languages.ts`::markArticleTranslationCurrentFn | help_center.manage |
+| `lib/server/functions/help-center-article-languages.ts`::publishArticleTranslationUpdateFn | help_center.manage |
+| `lib/server/functions/help-center-article-languages.ts`::discardArticleTranslationUpdateFn | help_center.manage |
+| `lib/server/functions/help-center-article-languages.ts`::getArticleTranslationChangesFn | help_center.manage |
+| `lib/server/functions/help-center-article-languages.ts`::requestArticleAiTranslationFn | help_center.manage |
 | `lib/server/functions/help-center-redirect-rules.ts`::listRedirectRulesFn | help_center.manage |
 | `lib/server/functions/help-center-redirect-rules.ts`::createRedirectRuleFn | help_center.manage |
 | `lib/server/functions/help-center-redirect-rules.ts`::deleteRedirectRuleFn | help_center.manage |
@@ -503,6 +510,9 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/integrations.ts`::addNotificationChannelFn | integration.manage |
 | `lib/server/functions/integrations.ts`::updateNotificationChannelFn | integration.manage |
 | `lib/server/functions/integrations.ts`::removeNotificationChannelFn | integration.manage |
+| `lib/server/functions/language-settings.ts`::getLanguageSettingsFn | settings.manage |
+| `lib/server/functions/language-settings.ts`::updateLanguageSettingsFn | settings.manage |
+| `lib/server/functions/language-settings.ts`::previewMainLanguageChangeFn | settings.manage |
 | `lib/server/functions/link-preview.ts`::unfurlLinkFn | END_USER (any authenticated) |
 | `lib/server/functions/macros.ts`::listMacrosFn | conversation.reply |
 | `lib/server/functions/macros.ts`::createMacroFn | conversation.manage |
@@ -542,6 +552,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/ownership.ts`::getCloudOwnerEmailFn | END_USER (any authenticated) |
 | `lib/server/functions/ownership.ts`::transferWorkspaceOwnershipFn | END_USER (any authenticated) |
 | `lib/server/functions/ownership.ts`::leaveCloudWorkspaceFn | END_USER (any authenticated) |
+| `lib/server/functions/person-language.ts`::getMyLanguageFn | END_USER (any authenticated) |
+| `lib/server/functions/person-language.ts`::setMyLanguageFn | END_USER (any authenticated) |
 | `lib/server/functions/personal-api-keys.ts`::fetchMyApiKeysFn | END_USER (any authenticated) |
 | `lib/server/functions/personal-api-keys.ts`::fetchMyApiKeysFn | TEAM-ONLY |
 | `lib/server/functions/personal-api-keys.ts`::createMyApiKeyFn | END_USER (any authenticated) |
@@ -912,7 +924,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 142 surfaces
+### Public REST API (`withApiKeyAuth`) — 150 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -956,11 +968,19 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/conversations/index.ts`::GET | conversation.view |
 | `routes/api/v1/files/index.ts`::POST | conversation.reply |
 | `routes/api/v1/help-center/articles/$articleId.feedback.ts`::POST | DYNAMIC (help_center.manage) |
+| `routes/api/v1/help-center/articles/$articleId.translations.$locale.ai-draft.ts`::POST | help_center.manage |
+| `routes/api/v1/help-center/articles/$articleId.translations.$locale.discard-update.ts`::POST | help_center.manage |
+| `routes/api/v1/help-center/articles/$articleId.translations.$locale.mark-current.ts`::POST | help_center.manage |
+| `routes/api/v1/help-center/articles/$articleId.translations.$locale.publish-update.ts`::POST | help_center.manage |
+| `routes/api/v1/help-center/articles/$articleId.translations.$locale.ts`::PUT | help_center.manage |
+| `routes/api/v1/help-center/articles/$articleId.translations.$locale.ts`::DELETE | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.ts`::GET | DYNAMIC (help_center.manage) |
 | `routes/api/v1/help-center/articles/$articleId.ts`::PATCH | help_center.manage |
 | `routes/api/v1/help-center/articles/$articleId.ts`::DELETE | help_center.manage |
 | `routes/api/v1/help-center/articles/index.ts`::GET | DYNAMIC (help_center.manage) |
 | `routes/api/v1/help-center/articles/index.ts`::POST | help_center.manage |
+| `routes/api/v1/help-center/categories/$categoryId.translations.$locale.ts`::PUT | help_center.manage |
+| `routes/api/v1/help-center/categories/$categoryId.translations.$locale.ts`::DELETE | help_center.manage |
 | `routes/api/v1/help-center/categories/$categoryId.ts`::GET | DYNAMIC (help_center.manage) |
 | `routes/api/v1/help-center/categories/$categoryId.ts`::PATCH | help_center.manage |
 | `routes/api/v1/help-center/categories/$categoryId.ts`::DELETE | help_center.manage |
@@ -1080,7 +1100,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 3. MCP tools
 
-55 tools. "Team" = requires an admin/member role in addition to the scope.
+56 tools. "Team" = requires an admin/member role in addition to the scope.
 
 | Tool | Scope(s) | Team |
 | --- | --- | :---: |
@@ -1126,6 +1146,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | share_post | write:chat | ✓ |
 | subscribe_post | write:feedback | ✓ |
 | suggest_post | write:chat | ✓ |
+| translate_article | write:article | ✓ |
 | triage_post | write:feedback | ✓ |
 | unlink_ticket | write:chat | ✓ |
 | unmerge_post | write:feedback | ✓ |
@@ -1152,7 +1173,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-241 of 1161 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+241 of 1181 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
@@ -1203,6 +1224,7 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `lib/server/functions/invitations.ts`::getInviteBrandingFn | server-fn |
 | `lib/server/functions/invitations.ts`::setPasswordFn | server-fn |
 | `lib/server/functions/locale.ts`::getPortalLocaleFn | server-fn |
+| `lib/server/functions/locale.ts`::getWidgetLocaleFn | server-fn |
 | `lib/server/functions/onboarding.ts`::ensureOnboardingHomeReadyFn | server-fn |
 | `lib/server/functions/onboarding.ts`::getWorkspaceClaimFn | server-fn |
 | `lib/server/functions/onboarding.ts`::saveUserNameFn | server-fn |
@@ -1397,5 +1419,4 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `routes/status/feed.ts`::GET | route |
 | `routes/unsubscribe.tsx`::POST | route |
 | `routes/widget.tsx`::getPortalSessionToken | server-fn |
-| `routes/widget.tsx`::getWidgetLocale | server-fn |
 | `routes/widget.tsx`::setIframeHeaders | server-fn |

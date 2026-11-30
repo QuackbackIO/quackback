@@ -31,6 +31,7 @@ import { ProductAnalytics } from '@/components/shared/product-analytics'
 import { documentLocale, htmlLangDir } from '@/lib/shared/document-locale'
 import { DocumentLocaleContext } from '@/components/shared/document-locale-context'
 import { normalizeLocale, DEFAULT_LOCALE, type SupportedLocale } from '@/lib/shared/i18n'
+import { hcPathLocale } from '@/lib/shared/help-center-url'
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-root-context'
 import { rssAlternateLink } from '@/lib/shared/rss-alternate'
 import { isStatusFeedReadable } from '@/lib/shared/status-settings'
@@ -52,7 +53,9 @@ export interface RouterContext {
   prefersColorScheme?: BootstrapData['prefersColorScheme']
   managedFieldPaths?: string[]
   registeredAuthProviders?: string[]
-  acceptLanguageLocale?: SupportedLocale
+  personLocale?: SupportedLocale
+  visitorLocale?: SupportedLocale
+  chosenLocale?: SupportedLocale
   updateBannerDismissedVersion?: BootstrapData['updateBannerDismissedVersion']
   billingEnabled?: boolean
   cloudEnabled?: boolean
@@ -230,9 +233,10 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   const prefersColorScheme = Route.useRouteContext({
     select: (context) => context.prefersColorScheme,
   })
-  const acceptLanguageLocale = Route.useRouteContext({
-    select: (context) => context.acceptLanguageLocale,
+  const personLocale = Route.useRouteContext({
+    select: (context) => context.personLocale,
   })
+  const visitorLocale = Route.useRouteContext({ select: (context) => context.visitorLocale })
   // On a portal section's own hostname, the page `/` shows there; the
   // browser router reads it off the document (section-home-rewrite.ts).
   const sectionHome = Route.useRouteContext({
@@ -290,7 +294,10 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
   // valid `?locale=` override wins, matching what the widget itself renders.
   const widgetOverride =
     isWidgetRoute && widgetLocaleParam ? normalizeLocale(widgetLocaleParam) : null
-  const resolvedLocale = widgetOverride ?? acceptLanguageLocale ?? DEFAULT_LOCALE
+  // A help center page in a language advertises that language.
+  const hcLocale = useRouterState({ select: (s) => hcPathLocale(s.location.pathname) })
+  const requestLocale = isPortalRoute ? (visitorLocale ?? personLocale) : personLocale
+  const resolvedLocale = widgetOverride ?? hcLocale ?? requestLocale ?? DEFAULT_LOCALE
   const locale = useRouterState({
     select: (s) =>
       documentLocale(
