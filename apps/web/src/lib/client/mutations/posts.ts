@@ -29,6 +29,8 @@ import { roadmapPostsKeys } from '@/lib/client/hooks/use-roadmap-posts-query'
 import { votedPostsKeys } from '@/lib/client/hooks/use-portal-posts-query'
 import { adminQueries } from '@/lib/client/queries/admin'
 import type { PostDetails } from '@/lib/shared/types'
+import { ValidationError } from '@/lib/shared/errors'
+import { STATUS_CHANGE_MAX_POSTS, STATUS_CHANGE_TOO_MANY } from '@/lib/shared/status-change-limit'
 import type { PostListItem, InboxPostListResult, PostTag } from '@/lib/shared/db-types'
 import type { PrincipalId, PostId, PostStatusId, PostTagId, BoardId } from '@quackback/ids'
 import type { CreatePostInput } from '@/lib/shared/types'
@@ -216,6 +218,13 @@ export function useChangePostStatusId() {
       invalidateRoadmapForStatus(queryClient, statusId)
     },
   })
+}
+
+/** One status change covers at most STATUS_CHANGE_MAX_POSTS posts; above it nothing is sent. */
+export function assertWithinStatusChangeLimit(count: number): void {
+  if (count > STATUS_CHANGE_MAX_POSTS) {
+    throw new ValidationError('TOO_MANY_POSTS', STATUS_CHANGE_TOO_MANY)
+  }
 }
 
 /**
