@@ -1016,8 +1016,8 @@ export interface HelpCenterLocalesConfig {
 /**
  * What language visitors see. `own`: each visitor's own language (the browser
  * language, when the product has it). `main`: the main language for every
- * visitor. A language a person sets for themselves, or a host page sets for
- * the widget, wins over both.
+ * visitor. A language a person sets for themselves comes first, then the
+ * language a host page sets for the widget, and both win over these.
  */
 export type VisitorLanguage = 'own' | 'main'
 

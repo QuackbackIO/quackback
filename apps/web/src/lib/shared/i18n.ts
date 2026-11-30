@@ -117,8 +117,8 @@ export function matchAcceptLanguage(
  * of the product's languages wins, and a step with no value or with a
  * language the product does not have falls through to the next.
  *
- * 1. `hostLocale`: the host page's widget `locale` (widget only)
- * 2. `chosen`: the language the person chose in Preferences
+ * 1. `chosen`: the language the person chose in Preferences
+ * 2. `hostLocale`: the host page's widget `locale` (widget only)
  * 3. `everyone`: the main language, when the workspace shows it to every
  *    visitor (pass it only for a visitor or customer, never for admin)
  * 4. `acceptLanguage`: the browser language of the request (pages, and
@@ -136,7 +136,7 @@ export function resolvePersonLocale(input: {
   accountLocale?: string | null
   mainLanguage?: string | null
 }): SupportedLocale {
-  for (const candidate of [input.hostLocale, input.chosen, input.everyone]) {
+  for (const candidate of [input.chosen, input.hostLocale, input.everyone]) {
     const locale = candidate ? normalizeLocale(candidate) : null
     if (locale) return locale
   }

@@ -533,7 +533,7 @@ export const Route = createFileRoute('/api/widget/identify')({
             avatarUrl,
           },
           // The language the person chose in Preferences, which the widget
-          // shows unless the host page set a locale; null for "Automatic".
+          // shows before the host page's locale; null for "Automatic".
           language: userRecord.preferredLanguage
             ? normalizeLocale(userRecord.preferredLanguage)
             : null,

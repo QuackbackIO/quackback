@@ -104,16 +104,20 @@ interface WidgetAuthProviderProps {
   /** Locale resolved on the server (Accept-Language header + ?locale=
    *  override). Deriving it from navigator at render time diverges from
    *  SSR and triggers React hydration error #418 — see issue #133. An SDK
-   *  postMessage (quackback:locale) still overrides it after mount. */
+   *  postMessage (quackback:locale) still changes it after mount, unless
+   *  the person chose a language. */
   initialLocale?: SupportedLocale
   /** Catalog slice for `initialLocale`, loaded server-side in the widget
    *  layout loader so the first render is translated without a client
    *  catalog fetch. A runtime locale change still fetches the new catalog. */
   initialMessages?: Record<string, string>
-  /** The host page's `locale` from the frame address, when it set one. It
-   *  wins over the language an identified person chose, and is sent with an
-   *  identify as the person's detected language. */
+  /** The host page's `locale` from the frame address, when it set one. The
+   *  language a person chose comes first; this one beats the browser's, and
+   *  is sent with an identify as the person's detected language. */
   hostLocale?: string
+  /** The language the person signed in on this document chose, when the
+   *  server found one, so a later host `locale` does not replace it. */
+  chosenLocale?: string | null
   children: ReactNode
 }
 
@@ -132,6 +136,7 @@ export function WidgetAuthProvider({
   initialLocale,
   initialMessages,
   hostLocale,
+  chosenLocale,
   children,
 }: WidgetAuthProviderProps) {
   const queryClient = useQueryClient()
@@ -199,6 +204,10 @@ export function WidgetAuthProvider({
   // The host page's locale, from the frame address or a later SDK message.
   const hostLocaleRef = useRef<SupportedLocale | null>(
     hostLocale ? normalizeLocale(hostLocale) : null
+  )
+  // The language the signed-in person chose, which comes before the host's.
+  const chosenLocaleRef = useRef<SupportedLocale | null>(
+    chosenLocale ? normalizeLocale(chosenLocale) : null
   )
   const messages = useIntlSetup(locale, initialMessages)
 
@@ -324,9 +333,13 @@ export function WidgetAuthProvider({
       language?: string | null
     }) => {
       storeToken(result.sessionToken)
-      // The person's own language, unless the host page set one.
+      // The person's own language comes before the host page's. A person
+      // with none gets the host's back, not whoever was signed in before.
       const chosen = result.language ? normalizeLocale(result.language) : null
-      if (chosen && !hostLocaleRef.current) setLocale(chosen)
+      const previous = chosenLocaleRef.current
+      chosenLocaleRef.current = chosen
+      if (chosen) setLocale(chosen)
+      else if (previous && hostLocaleRef.current) setLocale(hostLocaleRef.current)
       // Any anonymous session was merged into this identified user server-side,
       // so drop its persisted token. Identified tokens are never persisted —
       // they're re-established via SDK identify / portal passthrough on load.
@@ -499,6 +512,11 @@ export function WidgetAuthProvider({
       sessionPromiseRef.current = null
       sessionVersionRef.current += 1
       setSessionVersion(sessionVersionRef.current)
+      // The signed-out person's language goes with them; the host's returns.
+      if (chosenLocaleRef.current) {
+        chosenLocaleRef.current = null
+        if (hostLocaleRef.current) setLocale(hostLocaleRef.current)
+      }
     }
 
     async function handleAnonymousIdentify() {
@@ -529,7 +547,8 @@ export function WidgetAuthProvider({
         const normalized = normalizeLocale(msg.data)
         if (normalized) {
           hostLocaleRef.current = normalized
-          setLocale(normalized)
+          // A language the person chose stays; the host's applies otherwise.
+          if (!chosenLocaleRef.current) setLocale(normalized)
         }
         return
       }
