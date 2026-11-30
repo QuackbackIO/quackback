@@ -1,6 +1,5 @@
 import { createServerFn } from '@tanstack/react-start'
 import {
-  everyoneLocale,
   normalizeLocale,
   resolvePersonLocale,
   loadPortalMessages,
@@ -23,7 +22,7 @@ async function chosenLocaleOfRequest(headers: Headers): Promise<string | null> {
 
 /**
  * The portal locale: the signed-in person's chosen language, then the
- * workspace's visitor rule, then the browser language, then the main language.
+ * browser language, then the main language.
  *
  * Shared by the standalone `/auth/*` routes so they render under the same
  * `PortalIntlProvider` the in-portal pages get from `_portal.tsx` — without
@@ -39,7 +38,6 @@ export const getPortalLocaleFn = createServerFn({ method: 'GET' }).handler(async
   ])
   return resolvePersonLocale({
     chosen,
-    everyone: everyoneLocale(language),
     acceptLanguage: headers.get('accept-language'),
     mainLanguage: language.mainLanguage,
   })
@@ -48,8 +46,8 @@ export const getPortalLocaleFn = createServerFn({ method: 'GET' }).handler(async
 /**
  * The widget's language, resolved on the server so SSR and hydration agree:
  * the language a person signed in on this document chose, then the host
- * page's `?locale=` when the product has it, then the workspace's visitor
- * rule, the browser language and the main language. Both are read
+ * page's `?locale=` when the product has it, then the browser language, then
+ * the main language. Both are read
  * server-side because navigator/URL access during render would diverge from
  * SSR and trigger React hydration error #418. The chosen language comes back
  * too, so a later host `locale` message does not replace it.
@@ -71,7 +69,6 @@ export const getWidgetLocaleFn = createServerFn({ method: 'GET' })
     const locale = resolvePersonLocale({
       chosen,
       hostLocale: data.explicitLocale,
-      everyone: everyoneLocale(language),
       acceptLanguage: headers.get('accept-language'),
       mainLanguage: language.mainLanguage,
     })

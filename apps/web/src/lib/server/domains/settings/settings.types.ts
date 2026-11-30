@@ -1014,27 +1014,18 @@ export interface HelpCenterLocalesConfig {
 }
 
 /**
- * What language visitors see. `own`: each visitor's own language (the browser
- * language, when the product has it). `main`: the main language for every
- * visitor. A language a person sets for themselves comes first, then the
- * language a host page sets for the widget, and both win over these.
- */
-export type VisitorLanguage = 'own' | 'main'
-
-/**
  * The workspace's languages. `mainLanguage` is the language the team writes
- * in: help center articles and collections are in it, and a visitor whose
- * language the product does not have gets it. The help center's
+ * in: help center articles and collections are in it. It is only a default
+ * for pages and emails: a person who has not chosen a language and whose
+ * browser's language the product does not have gets it. The help center's
  * `locales.default` is kept equal to it.
  */
 export interface LanguageConfig {
   mainLanguage: string
-  visitorLanguage: VisitorLanguage
 }
 
 export const DEFAULT_LANGUAGE_CONFIG: LanguageConfig = {
   mainLanguage: 'en',
-  visitorLanguage: 'own',
 }
 
 export const DEFAULT_HELP_CENTER_LOCALES_CONFIG: HelpCenterLocalesConfig = {
