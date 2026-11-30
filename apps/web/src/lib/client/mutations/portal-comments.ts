@@ -122,9 +122,8 @@ export function useCreateComment({ postId, author, onSuccess, onError }: UseCrea
           parentId: (input.parentId || undefined) as PostCommentId | undefined,
           statusId: input.statusId || undefined,
           isPrivate: input.isPrivate,
-          ...(input.statusId && input.notifySubscribers !== undefined
-            ? { notifySubscribers: input.notifySubscribers }
-            : {}),
+          // Read only with a status change (runCreateComment).
+          notifySubscribers: input.notifySubscribers,
         },
       }),
     onMutate: async (input) => {

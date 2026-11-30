@@ -35,6 +35,8 @@ vi.mock('@/lib/server/functions/posts', async (importOriginal) => ({
         : null,
     }
   }),
+}))
+vi.mock('@/lib/server/functions/post-status-hold', () => ({
   cancelHeldStatusNoticeFn: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
     calls.cancel.push(data)
     return { cancelled: true }

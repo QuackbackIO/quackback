@@ -13,7 +13,7 @@ const pauses = vi.hoisted(() => ({
   waiting: true,
   fail: false,
 }))
-vi.mock('@/lib/server/functions/posts', () => ({
+vi.mock('@/lib/server/functions/post-status-hold', () => ({
   pauseHeldStatusNoticeFn: vi.fn(
     async ({ data }: { data: { id: string; token: string; paused: boolean } }) => {
       pauses.calls.push(data)
@@ -75,7 +75,9 @@ describe('Add comment on a held status change', () => {
       result.current.onDone({ comment: false, notifySubscribers: true })
       result.current.onOpenChange(false)
     })
-    expect(pauses.calls.slice(1)).toEqual([{ id: POST.id, token: 'tok', paused: false }])
+    await vi.waitFor(() =>
+      expect(pauses.calls.slice(1)).toEqual([{ id: POST.id, token: 'tok', paused: false }])
+    )
   })
 
   it('confirmed with a comment: nothing is released (the comment replaced the notice)', async () => {
@@ -84,12 +86,16 @@ describe('Add comment on a held status change', () => {
       result.current.onDone({ comment: true, notifySubscribers: true })
       result.current.onOpenChange(false)
     })
+    // Give a stray release time to land before saying there was none.
+    await new Promise((resolve) => setTimeout(resolve, 50))
     expect(pauses.calls.slice(1)).toEqual([])
   })
 
   it('closed without confirming: the paused notice goes out now', async () => {
     const { result } = await opened()
     act(() => result.current.onOpenChange(false))
-    expect(pauses.calls.slice(1)).toEqual([{ id: POST.id, token: 'tok', paused: false }])
+    await vi.waitFor(() =>
+      expect(pauses.calls.slice(1)).toEqual([{ id: POST.id, token: 'tok', paused: false }])
+    )
   })
 })

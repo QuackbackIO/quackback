@@ -12,7 +12,6 @@
 import { useRef, useState } from 'react'
 import { toast } from 'sonner'
 import type { PostId, PostStatusId } from '@quackback/ids'
-import { pauseHeldStatusNoticeFn } from '@/lib/server/functions/posts'
 import { toastError } from '@/lib/client/error-notice'
 import type { ChangeStatusDialogPost } from '@/components/admin/feedback/change-status-dialog'
 
@@ -30,23 +29,27 @@ interface AddCommentState {
   token: string | null
 }
 
+// Loaded when used, so the roadmap page carries none of it.
+async function pause(data: { id: PostId; token: string; paused: boolean }) {
+  const { pauseHeldStatusNoticeFn } = await import('@/lib/server/functions/post-status-hold')
+  return pauseHeldStatusNoticeFn({ data })
+}
+
 export function useHeldNoticeAddComment() {
   const [state, setState] = useState<AddCommentState | null>(null)
   // Read synchronously by the close that follows a confirm in the same tick.
   const confirmed = useRef(false)
 
   function release(postId: PostId, token: string) {
-    void pauseHeldStatusNoticeFn({ data: { id: postId, token, paused: false } }).catch(
-      (err: unknown) => toastError(err, messages.pauseFailed)
+    void pause({ id: postId, token, paused: false }).catch((err: unknown) =>
+      toastError(err, messages.pauseFailed)
     )
   }
 
   async function open(post: ChangeStatusDialogPost, statusId: PostStatusId, token: string | null) {
     if (token) {
       try {
-        const { waiting } = await pauseHeldStatusNoticeFn({
-          data: { id: post.id, token, paused: true },
-        })
+        const { waiting } = await pause({ id: post.id, token, paused: true })
         if (!waiting) {
           toast(messages.alreadySent)
           return

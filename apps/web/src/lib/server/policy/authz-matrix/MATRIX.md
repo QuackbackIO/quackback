@@ -582,6 +582,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/post-owner-context.ts`::listOwnerCandidatesFn | post.set_owner |
 | `lib/server/functions/post-owner-context.ts`::getPostOwnerFn | post.set_owner |
 | `lib/server/functions/post-status-bulk.ts`::bulkChangePostStatusFn | post.set_status |
+| `lib/server/functions/post-status-hold.ts`::cancelHeldStatusNoticeFn | post.set_status |
+| `lib/server/functions/post-status-hold.ts`::pauseHeldStatusNoticeFn | post.set_status |
 | `lib/server/functions/post-tags.ts`::fetchTags | tag.view |
 | `lib/server/functions/post-tags.ts`::fetchTag | tag.view |
 | `lib/server/functions/post-tags.ts`::createPostTagFn | tag.manage |
@@ -605,8 +607,6 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/posts.ts`::retryPostIntegrationSyncFn | integration.manage |
 | `lib/server/functions/posts.ts`::statusEmailFollowerSummaryFn | post.set_status |
 | `lib/server/functions/posts.ts`::changePostStatusFn | post.set_status |
-| `lib/server/functions/posts.ts`::cancelHeldStatusNoticeFn | post.set_status |
-| `lib/server/functions/posts.ts`::pauseHeldStatusNoticeFn | post.set_status |
 | `lib/server/functions/posts.ts`::changePostBoardFn | post.set_board |
 | `lib/server/functions/posts.ts`::restorePostFn | post.delete |
 | `lib/server/functions/posts.ts`::updatePostTagsFn | post.set_tags |

@@ -53,10 +53,6 @@ import { NotFoundError } from '@/lib/shared/errors'
 import { postIdSchema } from '@quackback/ids/zod'
 import { STATUS_CHANGE_MAX_POSTS } from '@/lib/shared/status-change-limit'
 import { statusEmailFollowerSummary } from '@/lib/server/events/targets'
-import {
-  cancelHeldStatusNotice,
-  pauseHeldStatusNotice,
-} from '@/lib/server/domains/posts/post.status-hold'
 
 const log = logger.child({ component: 'posts' })
 
@@ -188,15 +184,6 @@ const changeStatusSchema = z.object({
   undo: z
     .object({ expectedStatusId: z.string(), token: z.string().max(100).nullable().optional() })
     .optional(),
-})
-
-const cancelHeldStatusNoticeSchema = z.object({
-  id: postIdSchema,
-  token: z.string().min(1).max(100),
-})
-
-const pauseHeldStatusNoticeSchema = cancelHeldStatusNoticeSchema.extend({
-  paused: z.boolean(),
 })
 
 const changePostBoardSchema = z.object({
@@ -696,32 +683,6 @@ export const changePostStatusFn = createServerFn({ method: 'POST' })
 
     log.info({ post_id: data.id, new_status: result.newStatus }, 'post status changed')
     return serializePostDates(result)
-  })
-
-/**
- * "Don't notify": cancel the followers' notice a status change is holding.
- * Returns whether it was still waiting (false once it has gone out).
- */
-export const cancelHeldStatusNoticeFn = createServerFn({ method: 'POST' })
-  .validator(cancelHeldStatusNoticeSchema)
-  .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.POST_SET_STATUS })
-    const cancelled = await cancelHeldStatusNotice(data.id as PostId, data.token)
-    log.info({ post_id: data.id, cancelled }, 'held status notice cancelled')
-    return { cancelled }
-  })
-
-/**
- * Add comment on a held status change: stop the hold's clock while the
- * teammate writes (`paused`), or let it go out now (the dialog closed without
- * a comment). Returns whether the notice was still waiting.
- */
-export const pauseHeldStatusNoticeFn = createServerFn({ method: 'POST' })
-  .validator(pauseHeldStatusNoticeSchema)
-  .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.POST_SET_STATUS })
-    const waiting = await pauseHeldStatusNotice(data.id as PostId, data.token, data.paused)
-    return { waiting }
   })
 
 /**

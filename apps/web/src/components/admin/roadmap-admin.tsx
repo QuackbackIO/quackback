@@ -28,7 +28,6 @@ import {
   useChangePostStatusId,
   useSetPostEta,
 } from '@/lib/client/mutations/posts'
-import { cancelHeldStatusNoticeFn } from '@/lib/server/functions/posts'
 import { useAdminStatuses } from '@/lib/client/hooks/use-admin-catalogues'
 import { ChangeStatusDialog } from '@/components/admin/feedback/change-status-dialog'
 import { useHeldNoticeAddComment } from './use-held-notice-add-comment'
@@ -200,11 +199,13 @@ export function RoadmapAdmin() {
                   targetStatusId,
                   held?.token ?? null
                 ),
-              onDontNotify: async () =>
-                held
-                  ? (await cancelHeldStatusNoticeFn({ data: { id: postId, token: held.token } }))
-                      .cancelled
-                  : true,
+              onDontNotify: async () => {
+                if (!held) return true
+                const { cancelHeldStatusNoticeFn } =
+                  await import('@/lib/server/functions/post-status-hold')
+                return (await cancelHeldStatusNoticeFn({ data: { id: postId, token: held.token } }))
+                  .cancelled
+              },
               onUndo: fromStatusId
                 ? (quiet) => {
                     restoreColumns()

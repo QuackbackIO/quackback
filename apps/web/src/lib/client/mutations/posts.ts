@@ -187,8 +187,8 @@ export function useChangePostStatusId() {
           id: postId,
           statusId,
           ...statusChangeOptions(options),
-          ...(holdNotice ? { holdNotice: true } : {}),
-          ...(undo ? { undo } : {}),
+          holdNotice,
+          undo,
         },
       }),
     onMutate: async ({ postId, statusId }) => {

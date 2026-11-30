@@ -11,7 +11,7 @@
 import type { IntlShape } from 'react-intl'
 import { toast } from 'sonner'
 import type { PostId } from '@quackback/ids'
-import { cancelHeldStatusNoticeFn } from '@/lib/server/functions/posts'
+import { cancelHeldStatusNoticeFn } from '@/lib/server/functions/post-status-hold'
 import { toastError } from '@/lib/client/error-notice'
 import { STATUS_NOTICE_HOLD_MS, STATUS_NOTICE_HOLD_SECONDS } from '@/lib/shared/status-change-limit'
 
