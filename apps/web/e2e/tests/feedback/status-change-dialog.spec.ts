@@ -155,17 +155,13 @@ test(
       const box = dialog.getByRole('checkbox', { name: 'Notify 2 followers' })
       await expect(box).toBeChecked()
 
-      const comment = `Moving this quietly, thanks @Sam ${marker}`
+      const comment = `Moving this quietly ${marker}`
       const field = dialog.getByLabel('Comment (optional)')
       await field.fill(comment)
       // Enter in the comment adds a line; it does not change the status.
       await field.press('Enter')
       await expect(dialog).toBeVisible()
-      const mentionHint = dialog.getByText('People you mention still get an email.')
-      await expect(mentionHint).toBeHidden()
       await box.click()
-      // Unticked with a mention in the comment: one quiet line says so.
-      await expect(mentionHint).toBeVisible()
       await dialog.getByRole('button', { name: 'Change status' }).click()
       await expect(dialog).toBeHidden()
       await expect(

@@ -60,7 +60,6 @@ const messages = {
   confirm: 'Change status',
   bulkConfirm: (count: number) => `Change ${count} ${count === 1 ? 'post' : 'posts'}`,
   bulkPending: (count: number) => `Changing ${count} ${count === 1 ? 'post' : 'posts'}…`,
-  mentionsStillEmailed: 'People you mention still get an email.',
   failed: (changed: number, total: number) => `Changed ${changed} of ${total} posts. Not changed:`,
   bulkDone: (count: number) => `Changed ${count} ${count === 1 ? 'post' : 'posts'}`,
   close: 'Close',
@@ -69,14 +68,6 @@ const messages = {
   singleError: 'Could not change the status. Try again.',
   unknownError: 'Unknown error',
 } as const
-
-/**
- * Whether a comment @-mentions someone: an @ that starts a word, not the @ of
- * an email address.
- */
-export function commentMentionsSomeone(comment: string): boolean {
-  return /(^|[^\p{L}\p{N}_.@+-])@[\p{L}\p{N}_]/u.test(comment)
-}
 
 /**
  * A typed refusal from the server (below 500): nothing was changed. Anything
@@ -310,9 +301,6 @@ function ChangeStatusForm({
             <p id={notifyHelpId} className="text-muted-foreground pl-6 text-xs">
               {isBulk ? messages.bulkNotifyHelper : messages.notifyHelper}
             </p>
-            {!notify && commentMentionsSomeone(comment) ? (
-              <p className="text-muted-foreground pl-6 text-xs">{messages.mentionsStillEmailed}</p>
-            ) : null}
           </div>
         )}
 
