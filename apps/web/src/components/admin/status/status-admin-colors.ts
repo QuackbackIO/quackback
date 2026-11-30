@@ -9,6 +9,7 @@
  * since the rest of /admin is not localized — so labels are derived from
  * the portal's `defaultMessage` strings (kept in sync, not hand-copied).
  */
+import type { IntlShape } from 'react-intl'
 import type {
   StatusComponentStatus,
   StatusIncidentImpact,
@@ -132,10 +133,10 @@ export function isTerminalLifecycle(status: StatusIncidentLifecycle): boolean {
   return status === 'resolved' || status === 'completed'
 }
 
-export function lifecycleOptionsForKind(kind: StatusIncidentKind) {
+export function lifecycleOptionsForKind(kind: StatusIncidentKind, intl?: IntlShape) {
   return lifecycleValuesForKind(kind).map((value) => ({
     value,
-    label: LIFECYCLE_LABELS[value],
+    label: intl ? lifecycleLabel(intl, value) : LIFECYCLE_LABELS[value],
     color: LIFECYCLE_COLORS[value],
   }))
 }
@@ -144,4 +145,29 @@ export function lifecycleOptionsForKind(kind: StatusIncidentKind) {
  *  marked "affected" by an incident/maintenance composer. */
 export function defaultAffectedStatus(kind: StatusIncidentKind): StatusComponentStatus {
   return kind === 'maintenance' ? 'under_maintenance' : 'degraded_performance'
+}
+
+/** A service status in the page language (the public page's own words). */
+export function componentStatusLabel(intl: IntlShape, status: StatusComponentStatus): string {
+  return intl.formatMessage(COMPONENT_STATUS_LABEL[status])
+}
+
+export function impactLabel(intl: IntlShape, impact: StatusIncidentImpact): string {
+  return intl.formatMessage(IMPACT_LABEL[impact])
+}
+
+export function lifecycleLabel(intl: IntlShape, lifecycle: StatusIncidentLifecycle): string {
+  return intl.formatMessage(LIFECYCLE_LABEL[lifecycle])
+}
+
+export function topLevelHeadline(intl: IntlShape, status: StatusComponentStatus): string {
+  return intl.formatMessage(HERO_HEADLINE[status])
+}
+
+/** The service status choices, worded in the page language. */
+export function componentStatusOptions(intl: IntlShape) {
+  return COMPONENT_STATUS_OPTIONS.map((option) => ({
+    ...option,
+    label: componentStatusLabel(intl, option.value),
+  }))
 }

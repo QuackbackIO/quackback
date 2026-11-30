@@ -112,7 +112,11 @@ export function ArticleModal({ articleId: urlArticleId }: { articleId: string | 
       })}
       hasValidId={!!validatedId}
     >
-      {validatedId && <ArticleModalContent articleId={validatedId} onClose={close} />}
+      {validatedId && (
+        <AreaMessages area="adminHelpCenter">
+          <ArticleModalContent articleId={validatedId} onClose={close} />
+        </AreaMessages>
+      )}
     </UrlModalShell>
   )
 }

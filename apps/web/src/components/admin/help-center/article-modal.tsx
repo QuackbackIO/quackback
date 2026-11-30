@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
 import { useState, useCallback, useEffect, useRef } from 'react'
 import { useForm } from 'react-hook-form'
 import { toast } from 'sonner'
@@ -57,6 +58,7 @@ export function ArticleModalContent(props: ArticleModalContentProps) {
 }
 
 function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
+  const intl = useIntl()
   const [contentJson, setContentJson] = useState<JSONContent | null>(null)
   const [activeLocale, setActiveLocale] = useState<string | null>(null)
   const [visited, setVisited] = useState<string[]>([])
@@ -179,7 +181,15 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
           // Closing would drop another language's edits: stay open on it.
           form.reset(form.getValues())
           selectLanguage(unsaved)
-          toast.info(`Saved. ${languageName(unsaved)} still has changes that are not saved.`)
+          toast.info(
+            intl.formatMessage(
+              {
+                id: 'admin.helpCenter.articleModal.savedOtherUnsaved',
+                defaultMessage: 'Saved. {language} still has changes that are not saved.',
+              },
+              { language: languageName(unsaved) }
+            )
+          )
         },
       }
     )
@@ -197,11 +207,17 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
       <div className="flex h-[400px] flex-col items-center justify-center gap-3 text-center">
         <p className="text-sm text-muted-foreground">
           {isNotFoundError(error)
-            ? 'This article no longer exists.'
-            : 'This article could not be loaded.'}
+            ? intl.formatMessage({
+                id: 'admin.helpCenter.articleModal.thisArticleNoLonger',
+                defaultMessage: 'This article no longer exists.',
+              })
+            : intl.formatMessage({
+                id: 'admin.helpCenter.articleModal.thisArticleCouldNot',
+                defaultMessage: 'This article could not be loaded.',
+              })}
         </p>
         <Button type="button" variant="outline" size="sm" onClick={onClose}>
-          Close
+          <FormattedMessage id="admin.helpCenter.articleModal.close" defaultMessage="Close" />
         </Button>
       </div>
     )
@@ -231,7 +247,7 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
     onSegmentIdsChange: handleSegmentsChange,
     notHelpfulCount: article.notHelpfulCount,
     onOpenFeedback: () => setFeedbackOpen(true),
-    languagesSummary: languages ? summarizeLanguages(languages.languages) : undefined,
+    languagesSummary: languages ? summarizeLanguages(intl, languages.languages) : undefined,
     publishPending,
   }
 
@@ -240,7 +256,10 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
   const header = (
     <>
       <ModalHeader
-        section="Help center"
+        section={intl.formatMessage({
+          id: 'admin.helpCenter.articleModal.section',
+          defaultMessage: 'Help center',
+        })}
         title={article.title}
         onClose={onClose}
         viewUrl={publicArticleUrl}
@@ -261,11 +280,18 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
   )
   const audience =
     segmentIds.length === 0
-      ? 'Everyone'
+      ? intl.formatMessage({
+          id: 'admin.helpCenter.articleModal.everyone',
+          defaultMessage: 'Everyone',
+        })
       : segments
           .filter((s) => segmentIds.includes(s.id))
           .map((s) => s.name)
-          .join(', ') || 'Some people'
+          .join(', ') ||
+        intl.formatMessage({
+          id: 'admin.helpCenter.articleModal.somePeople',
+          defaultMessage: 'Some people',
+        })
 
   return (
     <div className="flex h-full flex-col">
@@ -296,7 +322,17 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
 
             <ModalFooter
               onCancel={onClose}
-              submitLabel={updateArticleMutation.isPending ? 'Saving…' : 'Save changes'}
+              submitLabel={
+                updateArticleMutation.isPending
+                  ? intl.formatMessage({
+                      id: 'admin.helpCenter.articleModal.saving',
+                      defaultMessage: 'Saving…',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.helpCenter.articleModal.saveChanges',
+                      defaultMessage: 'Save changes',
+                    })
+              }
               isPending={updateArticleMutation.isPending}
               submitDisabled={!isDirty}
             >
@@ -304,12 +340,20 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
                 <SheetTrigger asChild>
                   <Button type="button" variant="outline" size="sm" className="lg:hidden">
                     <Cog6ToothIcon className="me-1.5 h-4 w-4" />
-                    Settings
+                    <FormattedMessage
+                      id="admin.helpCenter.articleModal.settings"
+                      defaultMessage="Settings"
+                    />
                   </Button>
                 </SheetTrigger>
                 <SheetContent side="bottom" className="h-[70vh]">
                   <SheetHeader>
-                    <SheetTitle>Article settings</SheetTitle>
+                    <SheetTitle>
+                      <FormattedMessage
+                        id="admin.helpCenter.articleModal.articleSettings"
+                        defaultMessage="Article settings"
+                      />
+                    </SheetTitle>
                   </SheetHeader>
                   <div className="overflow-y-auto py-4">
                     <HelpCenterMetadataSidebarContent {...sidebar} />
@@ -366,16 +410,46 @@ function ArticleEditor({ articleId, onClose }: ArticleModalContentProps) {
 
 /** "1 published · 1 needs update" for the sidebar's Languages row. */
 function summarizeLanguages(
+  intl: IntlShape,
   entries: Array<Parameters<typeof languageDotState>[0]>
 ): string | undefined {
   if (entries.length === 0) return undefined
   const counts = { published: 0, needs_update: 0, draft: 0, missing: 0 }
   for (const e of entries) counts[languageDotState(e)]++
   const parts = [
-    counts.published ? `${counts.published} published` : null,
-    counts.needs_update ? `${counts.needs_update} needs update` : null,
-    counts.draft ? `${counts.draft} draft` : null,
-    counts.missing ? `${counts.missing} not translated` : null,
+    counts.published
+      ? intl.formatMessage(
+          {
+            id: 'admin.helpCenter.articleModal.summaryPublished',
+            defaultMessage: '{count} published',
+          },
+          { count: counts.published }
+        )
+      : null,
+    counts.needs_update
+      ? intl.formatMessage(
+          {
+            id: 'admin.helpCenter.articleModal.summaryNeedsUpdate',
+            defaultMessage: '{count} needs update',
+          },
+          { count: counts.needs_update }
+        )
+      : null,
+    counts.draft
+      ? intl.formatMessage(
+          { id: 'admin.helpCenter.articleModal.summaryDraft', defaultMessage: '{count} draft' },
+          { count: counts.draft }
+        )
+      : null,
+    counts.missing
+      ? intl.formatMessage(
+          {
+            id: 'admin.helpCenter.articleModal.summaryMissing',
+            defaultMessage: '{count} not translated',
+          },
+          { count: counts.missing }
+        )
+      : null,
   ].filter(Boolean)
   return parts.join(' · ')
 }

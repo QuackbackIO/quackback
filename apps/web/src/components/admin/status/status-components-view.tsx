@@ -84,10 +84,10 @@ import {
 } from '@/lib/client/mutations/status'
 import {
   COMPONENT_STATUS_COLORS,
-  COMPONENT_STATUS_OPTIONS,
+  componentStatusOptions,
   type StatusComponentStatus,
 } from './status-admin-colors'
-import { FormattedMessage, useIntl } from 'react-intl'
+import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
 import type { StatusUptimeDay } from '@/lib/client/queries/status'
 import { toastError } from '@/lib/client/error-notice'
 
@@ -108,11 +108,24 @@ const EMPTY_FORM: ComponentFormValues = {
 }
 
 /** The one quiet line over the list when the plan hides some services. */
-export function hiddenLine(count: number, planName: string | null): string {
-  const onPlan = planName ? ` on the ${planName} plan` : ''
-  return count === 1
-    ? `1 service is hidden from your status page${onPlan}. It comes back when you upgrade.`
-    : `${count} services are hidden from your status page${onPlan}. They come back when you upgrade.`
+export function hiddenLine(intl: IntlShape, count: number, planName: string | null): string {
+  return planName
+    ? intl.formatMessage(
+        {
+          id: 'admin.status.componentsView.hiddenOnPlan',
+          defaultMessage:
+            '{count, plural, one {# service is hidden from your status page on the {plan} plan. It comes back when you upgrade.} other {# services are hidden from your status page on the {plan} plan. They come back when you upgrade.}}',
+        },
+        { count, plan: planName }
+      )
+    : intl.formatMessage(
+        {
+          id: 'admin.status.componentsView.hidden',
+          defaultMessage:
+            '{count, plural, one {# service is hidden from your status page. It comes back when you upgrade.} other {# services are hidden from your status page. They come back when you upgrade.}}',
+        },
+        { count }
+      )
 }
 
 export function StatusComponentsView() {
@@ -133,8 +146,14 @@ export function StatusComponentsView() {
   // hidden from the public page.
   const planHidden = data?.planHidden ?? null
   const hiddenLabel = planHidden?.planName
-    ? `Hidden on ${planHidden.planName}`
-    : 'Hidden from your status page'
+    ? intl.formatMessage(
+        { id: 'admin.status.componentsView.hiddenOn', defaultMessage: 'Hidden on {plan}' },
+        { plan: planHidden.planName }
+      )
+    : intl.formatMessage({
+        id: 'admin.status.componentsView.hiddenFromPage',
+        defaultMessage: 'Hidden from your status page',
+      })
   const hiddenOf = (c: StatusComponentAdmin) =>
     planHidden?.ids.includes(c.id) ? hiddenLabel : undefined
 
@@ -270,7 +289,12 @@ export function StatusComponentsView() {
       try {
         await reorderGroups.mutateAsync(reordered.map((g) => g.id))
       } catch {
-        toast.error('Failed to reorder groups')
+        toast.error(
+          intl.formatMessage({
+            id: 'admin.status.componentsView.failedToReorderGroups',
+            defaultMessage: 'Failed to reorder groups',
+          })
+        )
         if (data) setGroups(data.groups)
       }
       return
@@ -366,7 +390,12 @@ export function StatusComponentsView() {
       }
       await reorderComponents.mutateAsync(ordered.map((c) => c.id))
     } catch {
-      toast.error('Failed to move service')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.status.componentsView.failedToMoveService',
+          defaultMessage: 'Failed to move service',
+        })
+      )
       resetFromServer()
     } finally {
       commitInFlight.current = false
@@ -377,7 +406,12 @@ export function StatusComponentsView() {
     try {
       await setStatusMutation.mutateAsync({ id: componentId, status })
     } catch {
-      toast.error('Failed to update status')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.status.componentsView.failedToUpdateStatus',
+          defaultMessage: 'Failed to update status',
+        })
+      )
     }
   }
 
@@ -385,7 +419,12 @@ export function StatusComponentsView() {
     try {
       await updateComponentMutation.mutateAsync({ id: component.id, showUptime: checked })
     } catch {
-      toast.error('Failed to update service')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.status.componentsView.failedToUpdateService',
+          defaultMessage: 'Failed to update service',
+        })
+      )
     }
   }
 
@@ -394,7 +433,13 @@ export function StatusComponentsView() {
     try {
       await deleteComponentMutation.mutateAsync(deleteComponent.id)
     } catch (error) {
-      toastError(error, 'Failed to delete service')
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.status.componentsView.failedToDeleteService',
+          defaultMessage: 'Failed to delete service',
+        })
+      )
     } finally {
       setDeleteComponent(null)
     }
@@ -405,7 +450,13 @@ export function StatusComponentsView() {
     try {
       await deleteGroupMutation.mutateAsync(deleteGroup.id)
     } catch (error) {
-      toastError(error, 'Failed to delete group')
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.status.componentsView.failedToDeleteGroup',
+          defaultMessage: 'Failed to delete group',
+        })
+      )
     } finally {
       setDeleteGroup(null)
     }
@@ -421,9 +472,17 @@ export function StatusComponentsView() {
           <>
             <Button variant="outline" size="sm" onClick={() => setCreateGroupDialogOpen(true)}>
               <PlusIcon className="h-4 w-4" />
-              New group
+              <FormattedMessage
+                id="admin.status.componentsView.newGroup"
+                defaultMessage="New group"
+              />
             </Button>
-            <NewButton noun="service" onClick={() => setCreateGroupId(null)} />
+            <NewButton noun="service" onClick={() => setCreateGroupId(null)}>
+              <FormattedMessage
+                id="admin.status.componentsView.newServiceButton"
+                defaultMessage="New service"
+              />
+            </NewButton>
           </>
         }
       />
@@ -445,7 +504,7 @@ export function StatusComponentsView() {
         <div className="p-3 space-y-4">
           {planHidden && (
             <p className="px-3 text-xs text-muted-foreground">
-              {hiddenLine(planHidden.ids.length, planHidden.planName)}
+              {hiddenLine(intl, planHidden.ids.length, planHidden.planName)}
             </p>
           )}
           <DndContext
@@ -522,7 +581,7 @@ export function StatusComponentsView() {
               {activeDrag ? (
                 <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium shadow-lg">
                   <Bars3Icon className="h-3.5 w-3.5 text-muted-foreground" />
-                  {activeDrag.name}
+                  <span dir="auto">{activeDrag.name}</span>
                 </div>
               ) : null}
             </DragOverlay>
@@ -570,9 +629,21 @@ export function StatusComponentsView() {
           <ConfirmDialog
             open={!!deleteComponent}
             onOpenChange={(o) => !o && setDeleteComponent(null)}
-            title="Delete service?"
-            description={`Are you sure you want to delete "${deleteComponent?.name}"? This cannot be undone.`}
-            confirmLabel="Delete"
+            title={intl.formatMessage({
+              id: 'admin.status.componentsView.deleteService',
+              defaultMessage: 'Delete service?',
+            })}
+            description={intl.formatMessage(
+              {
+                id: 'admin.status.componentsView.deleteServiceConfirm',
+                defaultMessage: 'Are you sure you want to delete "{name}"? This cannot be undone.',
+              },
+              { name: deleteComponent?.name ?? '' }
+            )}
+            confirmLabel={intl.formatMessage({
+              id: 'admin.status.componentsView.delete',
+              defaultMessage: 'Delete',
+            })}
             variant="destructive"
             isPending={deleteComponentMutation.isPending}
             onConfirm={confirmDeleteComponent}
@@ -581,9 +652,22 @@ export function StatusComponentsView() {
           <ConfirmDialog
             open={!!deleteGroup}
             onOpenChange={(o) => !o && setDeleteGroup(null)}
-            title="Delete group?"
-            description={`Are you sure you want to delete "${deleteGroup?.name}"? Components in this group will become ungrouped.`}
-            confirmLabel="Delete"
+            title={intl.formatMessage({
+              id: 'admin.status.componentsView.deleteGroup',
+              defaultMessage: 'Delete group?',
+            })}
+            description={intl.formatMessage(
+              {
+                id: 'admin.status.componentsView.deleteGroupConfirm',
+                defaultMessage:
+                  'Are you sure you want to delete "{name}"? Components in this group will become ungrouped.',
+              },
+              { name: deleteGroup?.name ?? '' }
+            )}
+            confirmLabel={intl.formatMessage({
+              id: 'admin.status.componentsView.delete2',
+              defaultMessage: 'Delete',
+            })}
             variant="destructive"
             isPending={deleteGroupMutation.isPending}
             onConfirm={confirmDeleteGroup}
@@ -607,7 +691,10 @@ function UngroupedDropZone() {
           : 'border-border/60 text-muted-foreground'
       }`}
     >
-      Drop here to remove from its group
+      <FormattedMessage
+        id="admin.status.componentsView.dropHereToRemove"
+        defaultMessage="Drop here to remove from its group"
+      />
     </div>
   )
 }
@@ -621,6 +708,7 @@ function SortableGroupHeader({
   onDelete: () => void
   onAddComponent: () => void
 }) {
+  const intl = useIntl()
   const { attributes, listeners, setNodeRef, transform, transition, isDragging, isOver } =
     useSortable({ id: group.id })
   const style = {
@@ -644,14 +732,19 @@ function SortableGroupHeader({
       >
         <Bars3Icon className="h-3.5 w-3.5 text-muted-foreground opacity-0 group-hover:opacity-100" />
       </button>
-      <span className="text-sm font-semibold">{group.name}</span>
+      <span className="text-sm font-semibold">
+        <span dir="auto">{group.name}</span>
+      </span>
       <div className="ms-auto flex items-center gap-1 opacity-0 group-hover:opacity-100">
         <Button
           variant="ghost"
           size="icon"
           className="h-7 w-7"
           onClick={onAddComponent}
-          title="Add service"
+          title={intl.formatMessage({
+            id: 'admin.status.componentsView.addService',
+            defaultMessage: 'Add service',
+          })}
         >
           <PlusIcon className="h-3.5 w-3.5" />
         </Button>
@@ -660,7 +753,10 @@ function SortableGroupHeader({
           size="icon"
           className="h-7 w-7 text-muted-foreground hover:text-destructive"
           onClick={onDelete}
-          title="Delete group"
+          title={intl.formatMessage({
+            id: 'admin.status.componentsView.deleteGroup2',
+            defaultMessage: 'Delete group',
+          })}
         >
           <TrashIcon className="h-3.5 w-3.5" />
         </Button>
@@ -669,15 +765,28 @@ function SortableGroupHeader({
   )
 }
 
+const UPTIME_PERCENT: Intl.NumberFormatOptions = {
+  style: 'percent',
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+}
+
 /** Compact 90-day uptime readout: the same data the public page renders,
  *  trimmed to the last 45 day-bars plus the window average. */
 function UptimeStrip({ days }: { days: StatusUptimeDay[] }) {
+  const intl = useIntl()
   const shown = days.slice(-45)
   const avg = days.length > 0 ? days.reduce((sum, d) => sum + d.uptimePct, 0) / days.length : 100
   return (
     <div
       className="hidden md:flex items-center gap-1.5 shrink-0"
-      title={`${avg.toFixed(2)}% uptime over ${days.length} days`}
+      title={intl.formatMessage(
+        {
+          id: 'admin.status.componentsView.uptimeOver',
+          defaultMessage: '{pct} uptime over {days, plural, one {# day} other {# days}}',
+        },
+        { pct: intl.formatNumber(avg / 100, UPTIME_PERCENT), days: days.length }
+      )}
     >
       <div className="flex items-end gap-px h-3.5">
         {shown.map((d) => (
@@ -688,7 +797,9 @@ function UptimeStrip({ days }: { days: StatusUptimeDay[] }) {
           />
         ))}
       </div>
-      <span className="text-[11px] text-muted-foreground tabular-nums">{avg.toFixed(2)}%</span>
+      <span className="text-[11px] text-muted-foreground tabular-nums">
+        {intl.formatNumber(avg / 100, UPTIME_PERCENT)}
+      </span>
     </div>
   )
 }
@@ -715,6 +826,7 @@ function SortableComponentRow({
   onEdit: () => void
   onDelete: () => void
 }) {
+  const intl = useIntl()
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: component.id,
   })
@@ -741,11 +853,17 @@ function SortableComponentRow({
 
       <div className="min-w-0 flex-1">
         <div className="flex items-center gap-1.5">
-          <span className="text-sm font-medium truncate">{component.name}</span>
+          <span className="text-sm font-medium truncate" dir="auto">
+            <span dir="auto">{component.name}</span>
+          </span>
           {component.segmentIds.length > 0 && (
             <span className="inline-flex items-center gap-1 rounded-full bg-muted text-foreground px-2 py-0.5 text-[11px] font-medium">
               <UsersIcon className="h-2.5 w-2.5" />
-              {component.segmentIds.length} segment{component.segmentIds.length === 1 ? '' : 's'}
+              <FormattedMessage
+                id="admin.status.componentsView.segmentCount"
+                defaultMessage={'{count, plural, one {# segment} other {# segments}}'}
+                values={{ count: component.segmentIds.length }}
+              />
             </span>
           )}
           {hiddenLabel && (
@@ -765,27 +883,41 @@ function SortableComponentRow({
 
       <StatusSelect
         value={component.status}
-        options={COMPONENT_STATUS_OPTIONS}
+        options={componentStatusOptions(intl)}
         onChange={(v) => onStatusChange(component.id, v as StatusComponentStatus)}
       />
 
       <div className="opacity-0 group-hover:opacity-100 transition-opacity">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-7 w-7" title="Service actions">
+            <Button
+              variant="ghost"
+              size="icon"
+              className="h-7 w-7"
+              title={intl.formatMessage({
+                id: 'admin.status.componentsView.serviceActions',
+                defaultMessage: 'Service actions',
+              })}
+            >
               <EllipsisHorizontalIcon className="h-4 w-4" />
             </Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end">
             <DropdownMenuItem onClick={onEdit}>
               <PencilSquareIcon className="me-2 h-4 w-4" />
-              Edit service
+              <FormattedMessage
+                id="admin.status.componentsView.editService"
+                defaultMessage="Edit service"
+              />
             </DropdownMenuItem>
             <DropdownMenuCheckboxItem
               checked={component.showUptime}
               onCheckedChange={(c) => onUptimeToggle(component, c === true)}
             >
-              Show uptime bar
+              <FormattedMessage
+                id="admin.status.componentsView.showUptimeBar"
+                defaultMessage="Show uptime bar"
+              />
             </DropdownMenuCheckboxItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
@@ -793,7 +925,10 @@ function SortableComponentRow({
               className="text-destructive focus:text-destructive"
             >
               <TrashIcon className="me-2 h-4 w-4" />
-              Delete service
+              <FormattedMessage
+                id="admin.status.componentsView.deleteService2"
+                defaultMessage="Delete service"
+              />
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
@@ -809,6 +944,7 @@ function CreateGroupDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const intl = useIntl()
   const [name, setName] = useState('')
   const createGroup = useCreateStatusGroup()
 
@@ -823,7 +959,13 @@ function CreateGroupDialog({
       await createGroup.mutateAsync({ name: name.trim() })
       onOpenChange(false)
     } catch (error) {
-      toastError(error, 'Failed to create group')
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.status.componentsView.failedToCreateGroup',
+          defaultMessage: 'Failed to create group',
+        })
+      )
     }
   }
 
@@ -831,29 +973,50 @@ function CreateGroupDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>New group</DialogTitle>
+          <DialogTitle>
+            <FormattedMessage
+              id="admin.status.componentsView.newGroup2"
+              defaultMessage="New group"
+            />
+          </DialogTitle>
           <DialogDescription>
-            Groups organize related services on the status page.
+            <FormattedMessage
+              id="admin.status.componentsView.groupsOrganizeRelatedServices"
+              defaultMessage="Groups organize related services on the status page."
+            />
           </DialogDescription>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="group-name">Name</Label>
+            <Label htmlFor="group-name">
+              <FormattedMessage id="admin.status.componentsView.name" defaultMessage="Name" />
+            </Label>
             <Input
               id="group-name"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder="e.g., Infrastructure"
+              placeholder={intl.formatMessage({
+                id: 'admin.status.componentsView.eGInfrastructure',
+                defaultMessage: 'e.g., Infrastructure',
+              })}
               required
               autoFocus
             />
           </div>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
+              <FormattedMessage id="admin.status.componentsView.cancel" defaultMessage="Cancel" />
             </Button>
             <Button type="submit" disabled={!name.trim() || createGroup.isPending}>
-              {createGroup.isPending ? 'Creating…' : 'Create group'}
+              {createGroup.isPending
+                ? intl.formatMessage({
+                    id: 'admin.status.componentsView.creating',
+                    defaultMessage: 'Creating…',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.status.componentsView.createGroup',
+                    defaultMessage: 'Create group',
+                  })}
             </Button>
           </DialogFooter>
         </form>
@@ -877,6 +1040,7 @@ function ComponentFormDialog({
   component?: StatusComponentAdmin | null
   defaultGroupId?: string | null
 }) {
+  const intl = useIntl()
   const [values, setValues] = useState<ComponentFormValues>(EMPTY_FORM)
   const segmentsQuery = useSegments()
   const createComponent = useCreateStatusComponent()
@@ -922,7 +1086,13 @@ function ComponentFormDialog({
       }
       onOpenChange(false)
     } catch (error) {
-      toastError(error, 'Failed to save service')
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.status.componentsView.failedToSaveService',
+          defaultMessage: 'Failed to save service',
+        })
+      )
     }
   }
 
@@ -930,33 +1100,58 @@ function ComponentFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{mode === 'edit' ? 'Edit service' : 'New service'}</DialogTitle>
+          <DialogTitle>
+            {mode === 'edit'
+              ? intl.formatMessage({
+                  id: 'admin.status.componentsView.editService2',
+                  defaultMessage: 'Edit service',
+                })
+              : intl.formatMessage({
+                  id: 'admin.status.componentsView.newService',
+                  defaultMessage: 'New service',
+                })}
+          </DialogTitle>
         </DialogHeader>
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="component-name">Name</Label>
+            <Label htmlFor="component-name">
+              <FormattedMessage id="admin.status.componentsView.name2" defaultMessage="Name" />
+            </Label>
             <Input
               id="component-name"
               value={values.name}
               onChange={(e) => setValues((v) => ({ ...v, name: e.target.value }))}
-              placeholder="e.g., API"
+              placeholder={intl.formatMessage({
+                id: 'admin.status.componentsView.eGApi',
+                defaultMessage: 'e.g., API',
+              })}
               required
               autoFocus
             />
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="component-description">Description</Label>
+            <Label htmlFor="component-description">
+              <FormattedMessage
+                id="admin.status.componentsView.description"
+                defaultMessage="Description"
+              />
+            </Label>
             <Textarea
               id="component-description"
               value={values.description}
               onChange={(e) => setValues((v) => ({ ...v, description: e.target.value }))}
-              placeholder="Optional, shown as a tooltip on the public page"
+              placeholder={intl.formatMessage({
+                id: 'admin.status.componentsView.optionalShownAsA',
+                defaultMessage: 'Optional, shown as a tooltip on the public page',
+              })}
             />
           </div>
 
           <div className="space-y-2">
-            <Label>Group</Label>
+            <Label>
+              <FormattedMessage id="admin.status.componentsView.group" defaultMessage="Group" />
+            </Label>
             <Select
               value={values.groupId ?? '__none__'}
               onValueChange={(v) =>
@@ -967,10 +1162,15 @@ function ComponentFormDialog({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="__none__">No group</SelectItem>
+                <SelectItem value="__none__">
+                  <FormattedMessage
+                    id="admin.status.componentsView.noGroup"
+                    defaultMessage="No group"
+                  />
+                </SelectItem>
                 {groups.map((g) => (
                   <SelectItem key={g.id} value={g.id}>
-                    {g.name}
+                    <span dir="auto">{g.name}</span>
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -978,7 +1178,12 @@ function ComponentFormDialog({
           </div>
 
           <div className="flex items-center justify-between">
-            <Label>Show uptime bar</Label>
+            <Label>
+              <FormattedMessage
+                id="admin.status.componentsView.showUptimeBar2"
+                defaultMessage="Show uptime bar"
+              />
+            </Label>
             <Switch
               checked={values.showUptime}
               onCheckedChange={(c) => setValues((v) => ({ ...v, showUptime: c }))}
@@ -986,12 +1191,25 @@ function ComponentFormDialog({
           </div>
 
           <div className="space-y-2">
-            <Label>Restrict to segments</Label>
+            <Label>
+              <FormattedMessage
+                id="admin.status.componentsView.restrictToSegments"
+                defaultMessage="Restrict to segments"
+              />
+            </Label>
             <p className="text-xs text-muted-foreground">
-              Leave empty to show this service to everyone who can view the status page.
+              <FormattedMessage
+                id="admin.status.componentsView.leaveEmptyToShow"
+                defaultMessage="Leave empty to show this service to everyone who can view the status page."
+              />
             </p>
             {segmentsQuery.isLoading ? (
-              <p className="text-xs text-muted-foreground">Loading segments…</p>
+              <p className="text-xs text-muted-foreground">
+                <FormattedMessage
+                  id="admin.status.componentsView.loadingSegments"
+                  defaultMessage="Loading segments…"
+                />
+              </p>
             ) : (
               <SegmentMultiSelect
                 segments={segmentsQuery.data ?? []}
@@ -1003,10 +1221,23 @@ function ComponentFormDialog({
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
+              <FormattedMessage id="admin.status.componentsView.cancel2" defaultMessage="Cancel" />
             </Button>
             <Button type="submit" disabled={!values.name.trim() || isPending}>
-              {isPending ? 'Saving…' : mode === 'edit' ? 'Save changes' : 'Create service'}
+              {isPending
+                ? intl.formatMessage({
+                    id: 'admin.status.componentsView.saving',
+                    defaultMessage: 'Saving…',
+                  })
+                : mode === 'edit'
+                  ? intl.formatMessage({
+                      id: 'admin.status.componentsView.saveChanges',
+                      defaultMessage: 'Save changes',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.status.componentsView.createService',
+                      defaultMessage: 'Create service',
+                    })}
             </Button>
           </DialogFooter>
         </form>

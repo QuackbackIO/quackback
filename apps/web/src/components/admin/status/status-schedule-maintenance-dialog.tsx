@@ -3,6 +3,7 @@
  * form, so maintenance-only fields (window, automation) never crowd the
  * incident fast path and vice versa.
  */
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
@@ -36,6 +37,7 @@ export function ScheduleMaintenanceDialog({
 }: {
   variant?: 'default' | 'outline'
 }) {
+  const intl = useIntl()
   const [open, setOpen] = useState(false)
   const navigate = useNavigate({ from: Route.fullPath })
   const search = Route.useSearch()
@@ -102,7 +104,13 @@ export function ScheduleMaintenanceDialog({
         search: { ...search, view: 'maintenance', incident: created.id },
       })
     } catch (error) {
-      toastError(error, 'Failed to schedule maintenance')
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.status.scheduleMaintenanceDialog.failedToScheduleMaintenance',
+          defaultMessage: 'Failed to schedule maintenance',
+        })
+      )
     }
   }
 
@@ -116,23 +124,42 @@ export function ScheduleMaintenanceDialog({
     >
       <DialogTrigger asChild>
         <Button size="sm" variant={variant}>
-          Schedule maintenance
+          <FormattedMessage
+            id="admin.status.scheduleMaintenanceDialog.scheduleMaintenance"
+            defaultMessage="Schedule maintenance"
+          />
         </Button>
       </DialogTrigger>
       <DialogContent className="sm:max-w-xl">
         <DialogHeader>
-          <DialogTitle>Schedule maintenance</DialogTitle>
+          <DialogTitle>
+            <FormattedMessage
+              id="admin.status.scheduleMaintenanceDialog.scheduleMaintenance2"
+              defaultMessage="Schedule maintenance"
+            />
+          </DialogTitle>
           <DialogDescription>
-            Appears on your status page and emails subscribers once, when scheduled.
+            <FormattedMessage
+              id="admin.status.scheduleMaintenanceDialog.appearsOnYourStatus"
+              defaultMessage="Appears on your status page and emails subscribers once, when scheduled."
+            />
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <Label htmlFor="maint-title">Title</Label>
+              <Label htmlFor="maint-title">
+                <FormattedMessage
+                  id="admin.status.scheduleMaintenanceDialog.title"
+                  defaultMessage="Title"
+                />
+              </Label>
               <TemplatePickerButton
-                label="Start from template"
+                label={intl.formatMessage({
+                  id: 'admin.status.scheduleMaintenanceDialog.startFromTemplate',
+                  defaultMessage: 'Start from template',
+                })}
                 onApply={(t) => {
                   setTitle(t.title)
                   setBody(t.body)
@@ -145,19 +172,31 @@ export function ScheduleMaintenanceDialog({
               id="maint-title"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
-              placeholder="Database maintenance window"
+              placeholder={intl.formatMessage({
+                id: 'admin.status.scheduleMaintenanceDialog.databaseMaintenanceWindow',
+                defaultMessage: 'Database maintenance window',
+              })}
               required
               autoFocus
             />
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="maint-body">What's planned?</Label>
+            <Label htmlFor="maint-body">
+              <FormattedMessage
+                id="admin.status.scheduleMaintenanceDialog.whatsPlanned"
+                defaultMessage="What's planned?"
+              />
+            </Label>
             <Textarea
               id="maint-body"
               value={body}
               onChange={(e) => setBody(e.target.value)}
-              placeholder="What's happening during this window, and what should users expect?"
+              placeholder={intl.formatMessage({
+                id: 'admin.status.scheduleMaintenanceDialog.whatsHappeningDuringThis',
+                defaultMessage:
+                  "What's happening during this window, and what should users expect?",
+              })}
               className="min-h-20"
               required
             />
@@ -165,7 +204,12 @@ export function ScheduleMaintenanceDialog({
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-2">
-              <Label>Scheduled start</Label>
+              <Label>
+                <FormattedMessage
+                  id="admin.status.scheduleMaintenanceDialog.scheduledStart"
+                  defaultMessage="Scheduled start"
+                />
+              </Label>
               <DateTimePicker
                 value={scheduledStart}
                 onChange={setScheduledStart}
@@ -173,31 +217,53 @@ export function ScheduleMaintenanceDialog({
               />
             </div>
             <div className="space-y-2">
-              <Label>Scheduled end</Label>
+              <Label>
+                <FormattedMessage
+                  id="admin.status.scheduleMaintenanceDialog.scheduledEnd"
+                  defaultMessage="Scheduled end"
+                />
+              </Label>
               {/* No minDate: the picker would move an end before the start up
                   to the start. The admin's value stays, with the error below. */}
               <DateTimePicker value={scheduledEnd} onChange={setScheduledEnd} />
             </div>
             {windowOutOfOrder && (
               <p className="col-span-2 text-xs text-destructive">
-                The end must be after the start.
+                <FormattedMessage
+                  id="admin.status.scheduleMaintenanceDialog.theEndMustBe"
+                  defaultMessage="The end must be after the start."
+                />
               </p>
             )}
             <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
               <Switch checked={autoStart} onCheckedChange={setAutoStart} />
-              Auto-start at scheduled time
+              <FormattedMessage
+                id="admin.status.scheduleMaintenanceDialog.autoStartAtScheduled"
+                defaultMessage="Auto-start at scheduled time"
+              />
             </label>
             <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
               <Switch checked={autoComplete} onCheckedChange={setAutoComplete} />
-              Auto-complete at end time
+              <FormattedMessage
+                id="admin.status.scheduleMaintenanceDialog.autoCompleteAtEnd"
+                defaultMessage="Auto-complete at end time"
+              />
             </label>
           </div>
 
           <div className="space-y-2">
-            <Label>Affected services</Label>
+            <Label>
+              <FormattedMessage
+                id="admin.status.scheduleMaintenanceDialog.affectedServices"
+                defaultMessage="Affected services"
+              />
+            </Label>
             <AffectedComponentsField kind="maintenance" value={affected} onChange={setAffected} />
             <p className="text-xs text-muted-foreground">
-              Services switch to Under maintenance while the window runs, then restore.
+              <FormattedMessage
+                id="admin.status.scheduleMaintenanceDialog.servicesSwitchToUnder"
+                defaultMessage="Services switch to Under maintenance while the window runs, then restore."
+              />
             </p>
           </div>
 
@@ -209,19 +275,36 @@ export function ScheduleMaintenanceDialog({
               data-in-label
             />
             <span className="text-sm">
-              Email subscribers
+              <FormattedMessage
+                id="admin.status.scheduleMaintenanceDialog.emailSubscribers"
+                defaultMessage="Email subscribers"
+              />
               <span className="block text-xs text-muted-foreground">
-                One email when this is scheduled. Start, progress, and completion never email.
+                <FormattedMessage
+                  id="admin.status.scheduleMaintenanceDialog.oneEmailWhenThis"
+                  defaultMessage="One email when this is scheduled. Start, progress, and completion never email."
+                />
               </span>
             </span>
           </label>
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => setOpen(false)}>
-              Cancel
+              <FormattedMessage
+                id="admin.status.scheduleMaintenanceDialog.cancel"
+                defaultMessage="Cancel"
+              />
             </Button>
             <Button type="submit" disabled={!canSubmit || createMutation.isPending}>
-              {createMutation.isPending ? 'Scheduling…' : 'Schedule maintenance'}
+              {createMutation.isPending
+                ? intl.formatMessage({
+                    id: 'admin.status.scheduleMaintenanceDialog.scheduling',
+                    defaultMessage: 'Scheduling…',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.status.scheduleMaintenanceDialog.scheduleMaintenance3',
+                    defaultMessage: 'Schedule maintenance',
+                  })}
             </Button>
           </DialogFooter>
         </form>

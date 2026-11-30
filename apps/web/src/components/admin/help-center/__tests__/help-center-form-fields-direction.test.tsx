@@ -6,7 +6,8 @@
  * toolbar) keep the page's direction.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { useForm } from 'react-hook-form'
 
 vi.mock('@/components/ui/rich-text-editor', () => ({
@@ -50,7 +51,7 @@ afterEach(cleanup)
 
 describe('the article fields', () => {
   it('read right to left in Arabic', () => {
-    render(<Fields locale="ar" />)
+    renderInEnglish(<Fields locale="ar" />)
     for (const field of textFields()) {
       expect(field.getAttribute('dir')).toBe('rtl')
       expect(field.getAttribute('lang')).toBe('ar')
@@ -58,7 +59,7 @@ describe('the article fields', () => {
   })
 
   it('read left to right in Brazilian Portuguese, with its region', () => {
-    render(<Fields locale="pt-br" />)
+    renderInEnglish(<Fields locale="pt-br" />)
     for (const field of textFields()) {
       expect(field.getAttribute('dir')).toBe('ltr')
       expect(field.getAttribute('lang')).toBe('pt-br')
@@ -66,13 +67,13 @@ describe('the article fields', () => {
   })
 
   it('leave the form error and the toolbar in the page direction', () => {
-    render(<Fields locale="ar" error="Could not save the article" />)
+    renderInEnglish(<Fields locale="ar" error="Could not save the article" />)
     expect(screen.getByText('Could not save the article').closest('[dir]')).toBeNull()
     expect(screen.getByRole('toolbar').closest('[dir]')).toBeNull()
   })
 
   it('follow the page when no language is given', () => {
-    render(<Fields />)
+    renderInEnglish(<Fields />)
     for (const field of textFields()) expect(field.closest('[dir]')).toBeNull()
   })
 })

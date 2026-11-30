@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useCallback, useMemo, useState, startTransition } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -25,7 +26,7 @@ import { useDeleteStatusIncident } from '@/lib/client/mutations/status'
 import { LifecycleBadge } from './status-incident-fields'
 import { ReportIncidentDialog } from './status-report-incident-dialog'
 import { ScheduleMaintenanceDialog } from './status-schedule-maintenance-dialog'
-import { IMPACT_COLORS, IMPACT_LABELS, LIFECYCLE_LABELS } from './status-admin-colors'
+import { IMPACT_COLORS, impactLabel, LIFECYCLE_LABELS } from './status-admin-colors'
 
 type SortMode = 'newest' | 'impact'
 
@@ -44,6 +45,7 @@ interface StatusIncidentListProps {
 }
 
 export function StatusIncidentList({ kind, state, emptyMessage }: StatusIncidentListProps) {
+  const intl = useIntl()
   const navigate = useNavigate({ from: Route.fullPath })
   const search = Route.useSearch()
   const [sort, setSort] = useState<SortMode>('newest')
@@ -100,8 +102,20 @@ export function StatusIncidentList({ kind, state, emptyMessage }: StatusIncident
           onSearchChange={setSearchValue}
           searchPlaceholder="Search incidents…"
           sortOptions={[
-            { value: 'newest', label: 'Newest' },
-            { value: 'impact', label: 'Impact' },
+            {
+              value: 'newest',
+              label: intl.formatMessage({
+                id: 'admin.status.incidentList.newest',
+                defaultMessage: 'Newest',
+              }),
+            },
+            {
+              value: 'impact',
+              label: intl.formatMessage({
+                id: 'admin.status.incidentList.impact',
+                defaultMessage: 'Impact',
+              }),
+            },
           ]}
           activeSort={sort}
           onSortChange={(v) => setSort(v as SortMode)}
@@ -134,7 +148,14 @@ export function StatusIncidentList({ kind, state, emptyMessage }: StatusIncident
         ) : items.length === 0 ? (
           <EmptyState
             icon={ExclamationTriangleIcon}
-            title={searchValue ? 'No incidents match your search' : emptyMessage}
+            title={
+              searchValue
+                ? intl.formatMessage({
+                    id: 'admin.status.incidentList.noIncidentsMatchYour',
+                    defaultMessage: 'No incidents match your search',
+                  })
+                : emptyMessage
+            }
             className="h-48"
           />
         ) : (
@@ -162,9 +183,19 @@ export function StatusIncidentList({ kind, state, emptyMessage }: StatusIncident
       <ConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(o) => !o && setDeleteTarget(null)}
-        title="Delete incident?"
-        description="It will be removed from your status page and incident history. Any services it affects go back to the status set by your other open incidents."
-        confirmLabel="Delete"
+        title={intl.formatMessage({
+          id: 'admin.status.incidentList.deleteIncident',
+          defaultMessage: 'Delete incident?',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.status.incidentList.itWillBeRemoved',
+          defaultMessage:
+            'It will be removed from your status page and incident history. Any services it affects go back to the status set by your other open incidents.',
+        })}
+        confirmLabel={intl.formatMessage({
+          id: 'admin.status.incidentList.delete',
+          defaultMessage: 'Delete',
+        })}
         variant="destructive"
         isPending={deleteMutation.isPending}
         onConfirm={confirmDelete}
@@ -182,6 +213,7 @@ function StatusIncidentRow({
   onOpen: (id: string) => void
   onDelete: (incident: StatusIncidentAdmin) => void
 }) {
+  const intl = useIntl()
   const lastUpdate = incident.updates[incident.updates.length - 1]
   const preview = lastUpdate?.body ?? ''
   const lifecycle = incident.status as keyof typeof LIFECYCLE_LABELS
@@ -200,14 +232,16 @@ function StatusIncidentRow({
       />
 
       <div className="flex-1 min-w-0">
-        <h3 className="font-semibold text-base text-foreground line-clamp-1">{incident.title}</h3>
+        <h3 className="font-semibold text-base text-foreground line-clamp-1">
+          <span dir="auto">{incident.title}</span>
+        </h3>
         {preview && <p className="text-sm text-muted-foreground/60 line-clamp-1 mt-1">{preview}</p>}
 
         <div className="flex items-center flex-wrap gap-2 text-xs text-muted-foreground mt-2.5">
           <LifecycleBadge status={lifecycle} />
           <span>·</span>
           <Badge variant="outline" size="sm">
-            {IMPACT_LABELS[incident.impact]}
+            {impactLabel(intl, incident.impact)}
           </Badge>
           {visibleComponents.map((c) => (
             <span
@@ -218,13 +252,17 @@ function StatusIncidentRow({
                 className="h-1.5 w-1.5 rounded-full"
                 style={{ backgroundColor: IMPACT_COLORS[incident.impact] }}
               />
-              {c.name}
+              <span dir="auto">{c.name}</span>
             </span>
           ))}
           {overflow > 0 && <span>+{overflow}</span>}
           <span>·</span>
           <span>
-            {incident.updates.length} update{incident.updates.length === 1 ? '' : 's'}
+            <FormattedMessage
+              id="admin.status.incidentList.updateCount"
+              defaultMessage={'{count, plural, one {# update} other {# updates}}'}
+              values={{ count: incident.updates.length }}
+            />
           </span>
           <span>·</span>
           <TimeAgo date={lastUpdate?.createdAt ?? incident.startedAt} />
@@ -247,7 +285,7 @@ function StatusIncidentRow({
               className="text-destructive focus:text-destructive"
             >
               <TrashIcon className="me-2 h-4 w-4" />
-              Delete
+              <FormattedMessage id="admin.status.incidentList.delete2" defaultMessage="Delete" />
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

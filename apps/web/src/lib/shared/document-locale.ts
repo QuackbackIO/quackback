@@ -35,6 +35,13 @@ const LOCALIZED_ROUTE_IDS = new Set([
   // People: users, leads, companies, segments and invitations. People's and
   // companies' names, segment and tag names and attribute keys stay as written.
   '/admin/users',
+  // The help center (articles, collections, the article editor) and the
+  // status page admin. Article, collection, service and incident names, and
+  // what people wrote, stay as written.
+  '/admin/help-center',
+  '/admin/help-center/',
+  '/admin/help-center/articles/$articleId',
+  '/admin/status',
   // The AI & Automation pages under settings. The settings layout and the other
   // settings pages stay English.
   '/admin/settings/agent',

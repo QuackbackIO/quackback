@@ -8,6 +8,7 @@
  * a no-access state rather than a skeleton waiting on reads that 403, and
  * an action it can't use isn't offered.
  */
+import { useIntl } from 'react-intl'
 import { LockClosedIcon } from '@heroicons/react/24/outline'
 import { EmptyState } from '@/components/shared/empty-state'
 import { useHasPermission } from '@/lib/client/hooks/use-root-context'
@@ -54,6 +55,7 @@ export function defaultStatusView(access: StatusAccess): StatusAdminView | null 
 
 /** The no-access state for a view, or for the whole Status admin. */
 export function StatusNoAccess({ view }: { view?: StatusAdminView }) {
+  const intl = useIntl()
   const needs = view ? VIEW_PERMISSION[view] : null
   const description =
     needs === 'canPublish'
@@ -64,7 +66,17 @@ export function StatusNoAccess({ view }: { view?: StatusAdminView }) {
   return (
     <EmptyState
       icon={LockClosedIcon}
-      title={view ? "You don't have access to this" : "You don't have access to the status page"}
+      title={
+        view
+          ? intl.formatMessage({
+              id: 'admin.status.access.youDontHaveAccess',
+              defaultMessage: "You don't have access to this",
+            })
+          : intl.formatMessage({
+              id: 'admin.status.access.youDontHaveAccess2',
+              defaultMessage: "You don't have access to the status page",
+            })
+      }
       description={description}
       className="flex-1"
     />

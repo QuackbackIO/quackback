@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import type { SupportedLocale } from '@/lib/shared/i18n'
 import {
   discardArticleTranslationUpdateFn,
@@ -35,15 +36,26 @@ export function TranslationStrip({
   saveEdits: () => Promise<boolean>
   onShowChanges: () => void
 }) {
+  const intl = useIntl()
   const pending = entry.pendingUpdate
   const failedUpdate = pending?.check && !pending.check.ok ? pending.check : null
   const failedDraft = !pending && entry.draftCheck && !entry.draftCheck.ok ? entry.draftCheck : null
   const busy = !!actions.busy
 
-  const showChanges = <StripButton onClick={() => onShowChanges()}>Show changes</StripButton>
+  const showChanges = (
+    <StripButton onClick={() => onShowChanges()}>
+      <FormattedMessage
+        id="admin.helpCenter.articleTranslationStrip.showChanges"
+        defaultMessage="Show changes"
+      />
+    </StripButton>
+  )
   const updateWithAi = aiAvailable ? (
     <StripButton disabled={busy} onClick={actions.askAi}>
-      Update with AI
+      <FormattedMessage
+        id="admin.helpCenter.articleTranslationStrip.updateWithAi"
+        defaultMessage="Update with AI"
+      />
     </StripButton>
   ) : null
   const discard = (
@@ -53,11 +65,17 @@ export function TranslationStrip({
         actions.run(
           'discard',
           () => discardArticleTranslationUpdateFn({ data: { articleId, locale } }),
-          'Could not discard the update'
+          intl.formatMessage({
+            id: 'admin.helpCenter.translationStrip.discardFailed',
+            defaultMessage: 'Could not discard the update',
+          })
         )
       }
     >
-      Discard
+      <FormattedMessage
+        id="admin.helpCenter.articleTranslationStrip.discard"
+        defaultMessage="Discard"
+      />
     </StripButton>
   )
   // Saves the edits on screen first; the server also drops a waiting update.
@@ -71,11 +89,17 @@ export function TranslationStrip({
             if (!(await saveEdits())) return
             await markArticleTranslationCurrentFn({ data: { articleId, locale } })
           },
-          'Could not mark the translation as up to date'
+          intl.formatMessage({
+            id: 'admin.helpCenter.translationStrip.markFailed',
+            defaultMessage: 'Could not mark the translation as up to date',
+          })
         )
       }
     >
-      Mark as up to date
+      <FormattedMessage
+        id="admin.helpCenter.articleTranslationStrip.markAsUpTo"
+        defaultMessage="Mark as up to date"
+      />
     </StripButton>
   )
 
@@ -83,7 +107,15 @@ export function TranslationStrip({
     return (
       <Strip
         tone="warning"
-        text={`The AI update needs a person: ${failedUpdate.problems.map(checkProblemText).join('; ')}.`}
+        text={intl.formatMessage(
+          {
+            id: 'admin.helpCenter.translationStrip.updateNeedsPerson',
+            defaultMessage: 'The AI update needs a person: {problems}.',
+          },
+          {
+            problems: failedUpdate.problems.map((p) => checkProblemText(intl, p)).join('; '),
+          }
+        )}
       >
         {showChanges}
         {updateWithAi}
@@ -98,8 +130,19 @@ export function TranslationStrip({
         tone={pending.current ? 'info' : 'warning'}
         text={
           pending.current
-            ? 'An AI update is ready. Readers see the current text until you publish it.'
-            : `An AI update is ready, but the ${own} article changed again after it was made.`
+            ? intl.formatMessage({
+                id: 'admin.helpCenter.translationStrip.updateReady',
+                defaultMessage:
+                  'An AI update is ready. Readers see the current text until you publish it.',
+              })
+            : intl.formatMessage(
+                {
+                  id: 'admin.helpCenter.translationStrip.updateStale',
+                  defaultMessage:
+                    'An AI update is ready, but the {own} article changed again after it was made.',
+                },
+                { own }
+              )
         }
       >
         {showChanges}
@@ -107,16 +150,29 @@ export function TranslationStrip({
         {/* Publishing the update replaces the text, edits on screen included. */}
         <StripButton
           disabled={busy || dirty}
-          title={dirty ? 'Save your changes first' : undefined}
+          title={
+            dirty
+              ? intl.formatMessage({
+                  id: 'admin.helpCenter.articleTranslationStrip.saveYourChangesFirst',
+                  defaultMessage: 'Save your changes first',
+                })
+              : undefined
+          }
           onClick={() =>
             actions.run(
               'publish-update',
               () => publishArticleTranslationUpdateFn({ data: { articleId, locale } }),
-              'Could not publish the update'
+              intl.formatMessage({
+                id: 'admin.helpCenter.translationStrip.publishFailed',
+                defaultMessage: 'Could not publish the update',
+              })
             )
           }
         >
-          Publish update
+          <FormattedMessage
+            id="admin.helpCenter.articleTranslationStrip.publishUpdate"
+            defaultMessage="Publish update"
+          />
         </StripButton>
         {discard}
       </Strip>
@@ -124,7 +180,16 @@ export function TranslationStrip({
   }
   if (entry.needsUpdate) {
     return (
-      <Strip tone="warning" text={`The ${own} article changed after this translation was made.`}>
+      <Strip
+        tone="warning"
+        text={intl.formatMessage(
+          {
+            id: 'admin.helpCenter.translationStrip.sourceChanged',
+            defaultMessage: 'The {own} article changed after this translation was made.',
+          },
+          { own }
+        )}
+      >
         {showChanges}
         {updateWithAi}
         {markCurrent}
@@ -135,7 +200,15 @@ export function TranslationStrip({
     return (
       <Strip
         tone="warning"
-        text={`Check this AI draft: ${failedDraft.problems.map(checkProblemText).join('; ')}.`}
+        text={intl.formatMessage(
+          {
+            id: 'admin.helpCenter.translationStrip.checkDraft',
+            defaultMessage: 'Check this AI draft: {problems}.',
+          },
+          {
+            problems: failedDraft.problems.map((p) => checkProblemText(intl, p)).join('; '),
+          }
+        )}
       />
     )
   }

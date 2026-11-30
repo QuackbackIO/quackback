@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState, useCallback } from 'react'
 import { useNavigate } from '@tanstack/react-router'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
@@ -45,6 +46,7 @@ export function CreateArticleDialog({
   onOpenChange,
   onPublished,
 }: CreateArticleDialogProps = {}) {
+  const intl = useIntl()
   const [internalOpen, setInternalOpen] = useState(false)
   const isControlled = openProp !== undefined
   const open = isControlled ? openProp : internalOpen
@@ -119,7 +121,15 @@ export function CreateArticleDialog({
         const message = error instanceof Error ? error.message : String(error)
         setSavedDraftId(articleId)
         // Stay open, so whoever clicked Publish sees it is not live yet.
-        setSaveError(`Saved as a draft, but not published: ${message}`)
+        setSaveError(
+          intl.formatMessage(
+            {
+              id: 'admin.helpCenter.createArticleDialog.draftNotPublished',
+              defaultMessage: 'Saved as a draft, but not published: {reason}',
+            },
+            { reason: message }
+          )
+        )
         return
       }
       handleOpenChange(false)
@@ -161,7 +171,12 @@ export function CreateArticleDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       {!isControlled && (
         <DialogTrigger asChild>
-          <NewButton noun="article" />
+          <NewButton noun="article">
+            <FormattedMessage
+              id="admin.helpCenter.createArticleDialog.newArticle"
+              defaultMessage="New article"
+            />
+          </NewButton>
         </DialogTrigger>
       )}
       <DialogContent
@@ -169,7 +184,12 @@ export function CreateArticleDialog({
         onKeyDown={handleOwnKeyDown}
         showCloseButton={false}
       >
-        <DialogTitle className="sr-only">Create help article</DialogTitle>
+        <DialogTitle className="sr-only">
+          <FormattedMessage
+            id="admin.helpCenter.createArticleDialog.createHelpArticle"
+            defaultMessage="Create help article"
+          />
+        </DialogTitle>
 
         <Form {...form}>
           <form onSubmit={handleSubmit} className="flex flex-col h-full">
@@ -199,19 +219,30 @@ export function CreateArticleDialog({
             >
               {canPublish && (
                 <Button type="submit" variant="outline" size="sm" disabled={isPending}>
-                  Save draft
+                  <FormattedMessage
+                    id="admin.helpCenter.createArticleDialog.saveDraft"
+                    defaultMessage="Save draft"
+                  />
                 </Button>
               )}
               <Sheet open={mobileSettingsOpen} onOpenChange={setMobileSettingsOpen}>
                 <SheetTrigger asChild>
                   <Button type="button" variant="outline" size="sm" className="lg:hidden">
                     <Cog6ToothIcon className="h-4 w-4 me-1.5" />
-                    Settings
+                    <FormattedMessage
+                      id="admin.helpCenter.createArticleDialog.settings"
+                      defaultMessage="Settings"
+                    />
                   </Button>
                 </SheetTrigger>
                 <SheetContent side="bottom" className="h-[70vh]">
                   <SheetHeader>
-                    <SheetTitle>Article settings</SheetTitle>
+                    <SheetTitle>
+                      <FormattedMessage
+                        id="admin.helpCenter.createArticleDialog.articleSettings"
+                        defaultMessage="Article settings"
+                      />
+                    </SheetTitle>
                   </SheetHeader>
                   <div className="py-4 overflow-y-auto">
                     <HelpCenterMetadataSidebarContent

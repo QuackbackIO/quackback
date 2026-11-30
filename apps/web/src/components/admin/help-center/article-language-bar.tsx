@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl, type MessageDescriptor, type IntlShape } from 'react-intl'
 import { Link } from '@tanstack/react-router'
 import type { TranslationCheckProblem } from '@/lib/server/db'
 import { cn } from '@/lib/shared/utils'
@@ -36,11 +37,11 @@ export interface LanguageBarEntry {
   state: LanguageDotState
 }
 
-const DOT_LABEL: Record<LanguageDotState, string> = {
-  published: 'Published',
-  needs_update: 'Needs update',
-  draft: 'Draft',
-  missing: 'Not translated',
+const DOT_LABEL: Record<LanguageDotState, MessageDescriptor> = {
+  published: { id: 'admin.helpCenter.languageBar.published', defaultMessage: 'Published' },
+  needs_update: { id: 'admin.helpCenter.languageBar.needsUpdate', defaultMessage: 'Needs update' },
+  draft: { id: 'admin.helpCenter.languageBar.draft', defaultMessage: 'Draft' },
+  missing: { id: 'admin.helpCenter.languageBar.missing', defaultMessage: 'Not translated' },
 }
 
 /** The status dot: green published, amber needs update, grey draft, hollow missing. */
@@ -62,22 +63,56 @@ export function LanguageDot({ state, className }: { state: LanguageDotState; cla
 }
 
 /** The plain-language reason a check failed. */
-export function checkProblemText(problem: TranslationCheckProblem): string {
+export function checkProblemText(intl: IntlShape, problem: TranslationCheckProblem): string {
+  const detail = problem.detail ?? ''
   switch (problem.code) {
     case 'empty':
-      return 'the translation is empty'
+      return intl.formatMessage({
+        id: 'admin.helpCenter.checkProblem.empty',
+        defaultMessage: 'the translation is empty',
+      })
     case 'code_block_changed':
-      return `code changed: ${problem.detail ?? ''}`
+      return intl.formatMessage(
+        {
+          id: 'admin.helpCenter.checkProblem.codeChanged',
+          defaultMessage: 'code changed: {detail}',
+        },
+        { detail }
+      )
     case 'link_missing':
-      return `a link is missing: ${problem.detail ?? ''}`
+      return intl.formatMessage(
+        {
+          id: 'admin.helpCenter.checkProblem.linkMissing',
+          defaultMessage: 'a link is missing: {detail}',
+        },
+        { detail }
+      )
     case 'image_missing':
-      return 'an image is missing'
+      return intl.formatMessage({
+        id: 'admin.helpCenter.checkProblem.imageMissing',
+        defaultMessage: 'an image is missing',
+      })
     case 'embed_missing':
-      return 'an embed is missing'
+      return intl.formatMessage({
+        id: 'admin.helpCenter.checkProblem.embedMissing',
+        defaultMessage: 'an embed is missing',
+      })
     case 'headings_changed':
-      return `the headings changed (${problem.detail ?? ''})`
+      return intl.formatMessage(
+        {
+          id: 'admin.helpCenter.checkProblem.headingsChanged',
+          defaultMessage: 'the headings changed ({detail})',
+        },
+        { detail }
+      )
     case 'term_changed':
-      return `"${problem.detail ?? ''}" was translated`
+      return intl.formatMessage(
+        {
+          id: 'admin.helpCenter.checkProblem.termChanged',
+          defaultMessage: '"{detail}" was translated',
+        },
+        { detail }
+      )
   }
 }
 
@@ -98,6 +133,7 @@ export function ArticleLanguageBar({
   active: string
   onSelect: (locale: string) => void
 }) {
+  const intl = useIntl()
   const tab = (locale: string, selected: boolean) =>
     cn(
       'flex shrink-0 items-center gap-1.5 rounded-md px-2.5 py-1 text-sm transition-colors',
@@ -108,7 +144,10 @@ export function ArticleLanguageBar({
   return (
     <div
       role="tablist"
-      aria-label="Article languages"
+      aria-label={intl.formatMessage({
+        id: 'admin.helpCenter.articleLanguageBar.articleLanguages',
+        defaultMessage: 'Article languages',
+      })}
       className="flex items-center gap-1 overflow-x-auto border-b border-border/50 px-4 py-2 sm:px-6"
     >
       <button
@@ -119,7 +158,17 @@ export function ArticleLanguageBar({
         className={tab(ownLocale, active === ownLocale)}
       >
         {languageName(ownLocale)}
-        <span className="text-xs text-muted-foreground">{isMain ? 'Main' : 'Original'}</span>
+        <span className="text-xs text-muted-foreground">
+          {isMain
+            ? intl.formatMessage({
+                id: 'admin.helpCenter.articleLanguageBar.main',
+                defaultMessage: 'Main',
+              })
+            : intl.formatMessage({
+                id: 'admin.helpCenter.articleLanguageBar.original',
+                defaultMessage: 'Original',
+              })}
+        </span>
       </button>
       {entries.map((entry) => (
         <button
@@ -129,11 +178,11 @@ export function ArticleLanguageBar({
           aria-selected={active === entry.locale}
           onClick={() => onSelect(entry.locale)}
           className={tab(entry.locale, active === entry.locale)}
-          title={DOT_LABEL[entry.state]}
+          title={intl.formatMessage(DOT_LABEL[entry.state])}
         >
           {languageName(entry.locale)}
           <LanguageDot state={entry.state} />
-          <span className="sr-only">{DOT_LABEL[entry.state]}</span>
+          <span className="sr-only">{intl.formatMessage(DOT_LABEL[entry.state])}</span>
         </button>
       ))}
       <Link
@@ -141,7 +190,10 @@ export function ArticleLanguageBar({
         search={{ tab: 'domains-languages' }}
         className="ms-1 shrink-0 text-xs text-muted-foreground hover:text-foreground"
       >
-        + Add language in Settings
+        <FormattedMessage
+          id="admin.helpCenter.articleLanguageBar.addLanguageInSettings"
+          defaultMessage="+ Add language in Settings"
+        />
       </Link>
     </div>
   )

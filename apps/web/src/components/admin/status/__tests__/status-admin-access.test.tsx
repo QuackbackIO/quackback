@@ -7,7 +7,8 @@
  * offers only views the role can open, without fetching counts it can't read.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 
 let permissions: string[] = []
 let search: { view?: string; incident?: string } = {}
@@ -67,7 +68,7 @@ describe('Status admin access', () => {
     // e.g. a role holding only status.view, the post-status taxonomy permission.
     permissions = ['status.view']
     search = { incident: 'status_incident_01h455vb4pex5vsknk084sn02q' }
-    render(<StatusAdmin />)
+    renderInEnglish(<StatusAdmin />)
 
     expect(screen.getByText("You don't have access to the status page")).toBeTruthy()
     expect(screen.queryByText('overview view')).toBeNull()
@@ -77,7 +78,7 @@ describe('Status admin access', () => {
 
   it('offers a publisher the incident views and templates, but not services or subscribers', () => {
     permissions = [PUBLISH]
-    render(<StatusAdmin />)
+    renderInEnglish(<StatusAdmin />)
 
     expect(screen.getByText('overview view')).toBeTruthy()
     const items = nav()
@@ -98,7 +99,7 @@ describe('Status admin access', () => {
   it('shows a publisher a no-access state for a manage-only view, not the view', () => {
     permissions = [PUBLISH]
     search = { view: 'subscribers' }
-    render(<StatusAdmin />)
+    renderInEnglish(<StatusAdmin />)
 
     expect(screen.getByText("You don't have access to this")).toBeTruthy()
     expect(screen.getByText(/status_page\.manage/)).toBeTruthy()
@@ -107,7 +108,7 @@ describe('Status admin access', () => {
 
   it('opens a role that can only manage the page on its services, without incident reads', () => {
     permissions = [MANAGE]
-    render(<StatusAdmin />)
+    renderInEnglish(<StatusAdmin />)
 
     expect(screen.getByText('services view')).toBeTruthy()
     const items = nav()
@@ -122,7 +123,7 @@ describe('Status admin access', () => {
   it('shows everything to a role with both', () => {
     permissions = [PUBLISH, MANAGE]
     search = { view: 'subscribers' }
-    render(<StatusAdmin />)
+    renderInEnglish(<StatusAdmin />)
 
     expect(screen.getByText('subscribers view')).toBeTruthy()
     expect(queries.every((q) => q.enabled !== false)).toBe(true)

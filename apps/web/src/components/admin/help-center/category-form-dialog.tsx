@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { Suspense, useState, useEffect, useMemo } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import {
@@ -110,6 +111,7 @@ export function CategoryFormDialog({
   defaultParentId,
   onCreated,
 }: CategoryFormDialogProps) {
+  const intl = useIntl()
   const isEdit = !!initialValues
   const createCategory = useCreateCategory()
   const updateCategory = useUpdateCategory()
@@ -213,15 +215,38 @@ export function CategoryFormDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>{isEdit ? 'Edit category' : 'New category'}</DialogTitle>
+          <DialogTitle>
+            {isEdit
+              ? intl.formatMessage({
+                  id: 'admin.helpCenter.categoryFormDialog.editCategory',
+                  defaultMessage: 'Edit category',
+                })
+              : intl.formatMessage({
+                  id: 'admin.helpCenter.categoryFormDialog.newCategory',
+                  defaultMessage: 'New category',
+                })}
+          </DialogTitle>
           <DialogDescription>
-            {isEdit ? 'Update category details.' : 'Create a new help center category.'}
+            {isEdit
+              ? intl.formatMessage({
+                  id: 'admin.helpCenter.categoryFormDialog.updateCategoryDetails',
+                  defaultMessage: 'Update category details.',
+                })
+              : intl.formatMessage({
+                  id: 'admin.helpCenter.categoryFormDialog.createANewHelp',
+                  defaultMessage: 'Create a new help center category.',
+                })}
           </DialogDescription>
         </DialogHeader>
 
         <form onSubmit={handleSubmit} className="space-y-4">
           <div className="space-y-2">
-            <Label htmlFor="category-name">Name</Label>
+            <Label htmlFor="category-name">
+              <FormattedMessage
+                id="admin.helpCenter.categoryFormDialog.name"
+                defaultMessage="Name"
+              />
+            </Label>
             <div className="flex items-center gap-2">
               <Popover
                 open={iconPickerOpen}
@@ -240,7 +265,10 @@ export function CategoryFormDialog({
                 </PopoverTrigger>
                 <PopoverContent className="w-72 p-2" align="start">
                   <Input
-                    placeholder="Search icons…"
+                    placeholder={intl.formatMessage({
+                      id: 'admin.helpCenter.categoryFormDialog.searchIcons',
+                      defaultMessage: 'Search icons…',
+                    })}
                     value={iconSearch}
                     onChange={(e) => setIconSearch(e.target.value)}
                     className="mb-2 h-8 text-sm"
@@ -264,7 +292,10 @@ export function CategoryFormDialog({
                 id="category-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="e.g., Getting Started"
+                placeholder={intl.formatMessage({
+                  id: 'admin.helpCenter.categoryFormDialog.eGGettingStarted',
+                  defaultMessage: 'e.g., Getting Started',
+                })}
                 required
                 className="flex-1"
               />
@@ -272,17 +303,30 @@ export function CategoryFormDialog({
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="category-description">Description</Label>
+            <Label htmlFor="category-description">
+              <FormattedMessage
+                id="admin.helpCenter.categoryFormDialog.description"
+                defaultMessage="Description"
+              />
+            </Label>
             <Input
               id="category-description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="Optional short description"
+              placeholder={intl.formatMessage({
+                id: 'admin.helpCenter.categoryFormDialog.optionalShortDescription',
+                defaultMessage: 'Optional short description',
+              })}
             />
           </div>
 
           <div className="space-y-2">
-            <Label htmlFor="category-parent">Parent category</Label>
+            <Label htmlFor="category-parent">
+              <FormattedMessage
+                id="admin.helpCenter.categoryFormDialog.parentCategory"
+                defaultMessage="Parent category"
+              />
+            </Label>
             <Select
               value={parentId ?? '__none__'}
               onValueChange={(value) =>
@@ -290,10 +334,20 @@ export function CategoryFormDialog({
               }
             >
               <SelectTrigger id="category-parent">
-                <SelectValue placeholder="No parent (top-level)" />
+                <SelectValue
+                  placeholder={intl.formatMessage({
+                    id: 'admin.helpCenter.categoryFormDialog.noParentTopLevel',
+                    defaultMessage: 'No parent (top-level)',
+                  })}
+                />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="__none__">No parent (top-level)</SelectItem>
+                <SelectItem value="__none__">
+                  <FormattedMessage
+                    id="admin.helpCenter.categoryFormDialog.noParentTopLevel2"
+                    defaultMessage="No parent (top-level)"
+                  />
+                </SelectItem>
                 {eligibleParents.map((cat) => (
                   <SelectItem key={cat.id} value={cat.id}>
                     <span className="flex items-center gap-1.5">
@@ -305,14 +359,30 @@ export function CategoryFormDialog({
               </SelectContent>
             </Select>
             <p className="text-xs text-muted-foreground">
-              Maximum depth is {MAX_CATEGORY_DEPTH} levels. Parents that would exceed it are hidden.
+              <FormattedMessage
+                id="admin.helpCenter.categoryFormDialog.maxDepth"
+                defaultMessage={
+                  'Maximum depth is {levels} levels. Parents that would exceed it are hidden.'
+                }
+                values={{ levels: MAX_CATEGORY_DEPTH }}
+              />
             </p>
           </div>
 
           <div className="flex items-center justify-between">
             <div>
-              <Label>Public</Label>
-              <p className="text-xs text-muted-foreground">Visible on your public help center</p>
+              <Label>
+                <FormattedMessage
+                  id="admin.helpCenter.categoryFormDialog.public"
+                  defaultMessage="Public"
+                />
+              </Label>
+              <p className="text-xs text-muted-foreground">
+                <FormattedMessage
+                  id="admin.helpCenter.categoryFormDialog.visibleOnYourPublic"
+                  defaultMessage="Visible on your public help center"
+                />
+              </p>
             </div>
             <Switch checked={isPublic} onCheckedChange={setIsPublic} />
           </div>
@@ -320,18 +390,31 @@ export function CategoryFormDialog({
           {isPublic && segments.length > 0 && (
             <div className="space-y-2">
               <Label>
-                Restrict to segments{' '}
-                <span className="text-muted-foreground font-normal">(optional)</span>
+                <FormattedMessage
+                  id="admin.helpCenter.categoryFormDialog.restrictToSegments"
+                  defaultMessage="Restrict to segments"
+                />{' '}
+                <span className="text-muted-foreground font-normal">
+                  <FormattedMessage
+                    id="admin.helpCenter.categoryFormDialog.optional"
+                    defaultMessage="(optional)"
+                  />
+                </span>
               </Label>
               <p className="text-xs text-muted-foreground">
-                Leave empty to show this category and its articles to everyone. Selecting segments
-                limits them to signed-in members of those segments.
+                <FormattedMessage
+                  id="admin.helpCenter.categoryFormDialog.leaveEmptyToShow"
+                  defaultMessage="Leave empty to show this category and its articles to everyone. Selecting segments limits them to signed-in members of those segments."
+                />
               </p>
               <SegmentMultiSelect
                 segments={segments}
                 value={segmentIds}
                 onChange={setSegmentIds}
-                ariaLabel="Category segment gate"
+                ariaLabel={intl.formatMessage({
+                  id: 'admin.helpCenter.categoryFormDialog.segmentGate',
+                  defaultMessage: 'Category segment gate',
+                })}
               />
             </div>
           )}
@@ -340,10 +423,31 @@ export function CategoryFormDialog({
 
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
+              <FormattedMessage
+                id="admin.helpCenter.categoryFormDialog.cancel"
+                defaultMessage="Cancel"
+              />
             </Button>
             <Button type="submit" disabled={isPending || !name.trim()}>
-              {isPending ? (isEdit ? 'Saving…' : 'Creating…') : isEdit ? 'Save' : 'Create'}
+              {isPending
+                ? isEdit
+                  ? intl.formatMessage({
+                      id: 'admin.helpCenter.categoryFormDialog.saving',
+                      defaultMessage: 'Saving…',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.helpCenter.categoryFormDialog.creating',
+                      defaultMessage: 'Creating…',
+                    })
+                : isEdit
+                  ? intl.formatMessage({
+                      id: 'admin.helpCenter.categoryFormDialog.save',
+                      defaultMessage: 'Save',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.helpCenter.categoryFormDialog.create',
+                      defaultMessage: 'Create',
+                    })}
             </Button>
           </DialogFooter>
         </form>

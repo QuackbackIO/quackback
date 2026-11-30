@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import {
   CalendarIcon,
@@ -95,6 +96,7 @@ function SideItem({
 /** The views this role can open, and only those; counts are read only
  *  where the role can read what they count. */
 function StatusFilterNav({ view, access }: { view: StatusAdminView; access: StatusAccess }) {
+  const intl = useIntl()
   const navigate = useNavigate({ from: Route.fullPath })
   const openCount = useIncidentCount('incident', 'active', access.canPublish)
   const maintenanceCount = useIncidentCount('maintenance', 'active', access.canPublish)
@@ -117,18 +119,28 @@ function StatusFilterNav({ view, access }: { view: StatusAdminView; access: Stat
     <div className="space-y-0 flex flex-col h-full">
       {access.canPublish && (
         <>
-          <FilterSection title="Status page">
+          <FilterSection
+            title={intl.formatMessage({
+              id: 'admin.status.admin.statusPage',
+              defaultMessage: 'Status page',
+            })}
+          >
             <div className="space-y-1">
               <SideItem
                 active={view === 'overview'}
                 onClick={() => go('overview')}
                 icon={SignalIcon}
               >
-                Overview
+                <FormattedMessage id="admin.status.admin.overview" defaultMessage="Overview" />
               </SideItem>
             </div>
           </FilterSection>
-          <FilterSection title="Incidents">
+          <FilterSection
+            title={intl.formatMessage({
+              id: 'admin.status.admin.incidents',
+              defaultMessage: 'Incidents',
+            })}
+          >
             <div className="space-y-1">
               <SideItem
                 active={view === 'open'}
@@ -136,7 +148,10 @@ function StatusFilterNav({ view, access }: { view: StatusAdminView; access: Stat
                 icon={ExclamationTriangleIcon}
                 count={openCount}
               >
-                Open incidents
+                <FormattedMessage
+                  id="admin.status.admin.openIncidents"
+                  defaultMessage="Open incidents"
+                />
               </SideItem>
               <SideItem
                 active={view === 'maintenance'}
@@ -144,17 +159,25 @@ function StatusFilterNav({ view, access }: { view: StatusAdminView; access: Stat
                 onClick={() => go('maintenance')}
                 count={maintenanceCount}
               >
-                Scheduled maintenance
+                <FormattedMessage
+                  id="admin.status.admin.scheduledMaintenance"
+                  defaultMessage="Scheduled maintenance"
+                />
               </SideItem>
               <SideItem active={view === 'all'} onClick={() => go('all')} icon={ClockIcon}>
-                All incidents
+                <FormattedMessage
+                  id="admin.status.admin.allIncidents"
+                  defaultMessage="All incidents"
+                />
               </SideItem>
             </div>
           </FilterSection>
         </>
       )}
 
-      <FilterSection title="Manage">
+      <FilterSection
+        title={intl.formatMessage({ id: 'admin.status.admin.manage', defaultMessage: 'Manage' })}
+      >
         <div className="space-y-1">
           {access.canManage && (
             <SideItem
@@ -163,7 +186,7 @@ function StatusFilterNav({ view, access }: { view: StatusAdminView; access: Stat
               onClick={() => go('components')}
               count={componentCount}
             >
-              Services
+              <FormattedMessage id="admin.status.admin.services" defaultMessage="Services" />
             </SideItem>
           )}
           {access.canPublish && (
@@ -172,7 +195,7 @@ function StatusFilterNav({ view, access }: { view: StatusAdminView; access: Stat
               onClick={() => go('templates')}
               icon={DocumentTextIcon}
             >
-              Templates
+              <FormattedMessage id="admin.status.admin.templates" defaultMessage="Templates" />
             </SideItem>
           )}
           {access.canManage && (
@@ -182,7 +205,7 @@ function StatusFilterNav({ view, access }: { view: StatusAdminView; access: Stat
               onClick={() => go('subscribers')}
               count={subscriberCounts.data?.total}
             >
-              Subscribers
+              <FormattedMessage id="admin.status.admin.subscribers" defaultMessage="Subscribers" />
             </SideItem>
           )}
         </div>
@@ -192,6 +215,7 @@ function StatusFilterNav({ view, access }: { view: StatusAdminView; access: Stat
 }
 
 export function StatusAdmin() {
+  const intl = useIntl()
   const search = Route.useSearch()
   const access = useStatusAccess()
   const fallback = defaultStatusView(access)
@@ -210,7 +234,10 @@ export function StatusAdmin() {
   return (
     <>
       <AdminFilterLayout
-        headerTitle="Status"
+        headerTitle={intl.formatMessage({
+          id: 'admin.status.admin.headerTitle',
+          defaultMessage: 'Status',
+        })}
         filters={<StatusFilterNav view={view} access={access} />}
       >
         {!canOpenStatusView(view, access) ? (
@@ -219,16 +246,34 @@ export function StatusAdmin() {
           <>
             {view === 'overview' && <StatusOverviewView />}
             {view === 'open' && (
-              <StatusIncidentList kind="incident" state="active" emptyMessage="No open incidents" />
+              <StatusIncidentList
+                kind="incident"
+                state="active"
+                emptyMessage={intl.formatMessage({
+                  id: 'admin.status.admin.noOpenIncidents',
+                  defaultMessage: 'No open incidents',
+                })}
+              />
             )}
             {view === 'maintenance' && (
               <StatusIncidentList
                 kind="maintenance"
                 state="active"
-                emptyMessage="No maintenance scheduled."
+                emptyMessage={intl.formatMessage({
+                  id: 'admin.status.admin.noMaintenanceScheduled',
+                  defaultMessage: 'No maintenance scheduled.',
+                })}
               />
             )}
-            {view === 'all' && <StatusIncidentList state="all" emptyMessage="No incidents yet." />}
+            {view === 'all' && (
+              <StatusIncidentList
+                state="all"
+                emptyMessage={intl.formatMessage({
+                  id: 'admin.status.admin.noIncidentsYet',
+                  defaultMessage: 'No incidents yet.',
+                })}
+              />
+            )}
             {view === 'components' && <StatusComponentsView />}
             {view === 'templates' && <StatusTemplatesView />}
             {view === 'subscribers' && <StatusSubscribersView />}

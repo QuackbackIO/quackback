@@ -101,10 +101,14 @@ export function HomeActions({ flags }: { flags: Partial<FeatureFlags> | undefine
           ) : null}
           {action === 'new-ticket' ? <HomeCreateTicket onClose={close} /> : null}
           {action === 'new-article' ? (
-            <CreateArticleDialog open onOpenChange={(open) => !open && close()} />
+            <AreaMessages area="adminHelpCenter">
+              <CreateArticleDialog open onOpenChange={(open) => !open && close()} />
+            </AreaMessages>
           ) : null}
           {action === 'report-incident' ? (
-            <ReportIncidentDialog open onOpenChange={(open) => !open && close()} />
+            <AreaMessages area="adminHelpCenter">
+              <ReportIncidentDialog open onOpenChange={(open) => !open && close()} />
+            </AreaMessages>
           ) : null}
         </Suspense>
       ) : null}

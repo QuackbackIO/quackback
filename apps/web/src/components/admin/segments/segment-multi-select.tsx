@@ -73,7 +73,9 @@ export function SegmentMultiSelect({
                 disabled={disabled}
                 className="h-3.5 w-3.5 rounded border-border accent-primary"
               />
-              <span className="flex-1 text-sm">{seg.name}</span>
+              <span className="flex-1 text-sm" dir="auto">
+                {seg.name}
+              </span>
               {seg.memberCount !== undefined && (
                 <span className="text-xs text-muted-foreground">
                   <FormattedMessage
