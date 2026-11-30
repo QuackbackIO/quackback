@@ -107,6 +107,8 @@ const mockArticle: HelpCenterArticleWithCategory = {
   id: 'article_1' as KbArticleId,
   categoryId: 'kb_category_1' as KbCategoryId,
   slug: 'how-to-start',
+  locale: 'en',
+  textRevision: 1,
   title: 'How to Get Started',
   description: null,
   position: null,
