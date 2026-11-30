@@ -291,7 +291,20 @@ export const AREA_MESSAGE_PREFIXES = {
   // AI and workflows list pages leave them out.
   adminWorkflowBuilder: ['admin.automation.builder.'],
   adminAutomation: ['admin.automation.'],
+  // The team dialogs (Add people, Change role) and the preset role names. The
+  // People page opens the dialogs too, so they are an area of their own, ahead
+  // of the workspace settings that hold the rest of their prefix.
+  adminTeamDialogs: [
+    'admin.settings.workspace.addPeople.',
+    'admin.settings.workspace.addPeopleDialog.',
+    'admin.settings.workspace.changeRoleDialog.',
+    'admin.settings.workspace.roleSelect.',
+    'admin.settings.workspace.roleOutcome.',
+  ],
   adminWorkspaceSettings: ['admin.settings.workspace.'],
+  // Domains, custom domains and the DNS record table: the Domains pages and
+  // every settings page that shows a custom domain or a record to publish.
+  adminDomainSettings: ['admin.settings.domains.'],
   adminChannelSettings: ['admin.settings.channels.'],
   adminIntegrationSettings: ['admin.settings.integrations.'],
   adminIntegrationCatalog: ['admin.integrationCatalog.'],

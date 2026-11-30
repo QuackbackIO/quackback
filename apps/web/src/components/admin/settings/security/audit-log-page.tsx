@@ -5,7 +5,9 @@
  */
 import { useMemo, useState } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
+import { ASSISTANT_CONFIG_EVENT_LABELS } from '@/lib/shared/assistant/config-audit-events'
 import {
+  FormattedMessage,
   defineMessage,
   defineMessages,
   useIntl,
@@ -36,7 +38,6 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { adminQueries } from '@/lib/client/queries/admin'
-import { ASSISTANT_CONFIG_EVENT_LABELS } from '@/lib/shared/assistant/config-audit-events'
 import type { AuditEventRow } from '@/lib/server/functions/audit-log'
 import type { AuditChannel } from '@/lib/shared/audit-attribution'
 import { displayAssistantName } from '@/lib/shared/assistant/config'
@@ -53,83 +54,423 @@ import { displayAssistantName } from '@/lib/shared/assistant/config'
  * future multi-select variant of this filter.
  */
 interface FilterEventOption {
-  label: string
+  label: MessageDescriptor
   value: string
-  group?: string
+  group?: EventGroup
   excludeByDefault?: boolean
 }
 
-const WIDGET_ACTIVITY_GROUP = 'Widget activity'
+type EventGroup = keyof typeof EVENT_GROUPS
+
+const EVENT_GROUPS = defineMessages({
+  portal: { id: 'admin.settings.workspace.auditLogPage.group.portal', defaultMessage: 'Portal' },
+  labs: { id: 'admin.settings.workspace.auditLogPage.group.labs', defaultMessage: 'Labs' },
+  apiAndMcp: {
+    id: 'admin.settings.workspace.auditLogPage.group.apiAndMcp',
+    defaultMessage: 'API and MCP',
+  },
+  settings: {
+    id: 'admin.settings.workspace.auditLogPage.group.settings',
+    defaultMessage: 'Settings',
+  },
+  widgetActivity: {
+    id: 'admin.settings.workspace.auditLogPage.group.widgetActivity',
+    defaultMessage: 'Widget activity',
+  },
+  aiConfig: {
+    id: 'admin.settings.workspace.auditLogPage.group.aiConfig',
+    defaultMessage: 'AI config',
+  },
+})
+
+const WIDGET_ACTIVITY_GROUP: EventGroup = 'widgetActivity'
+
+/** The AI config events in the teammate's language; a new event without words fails to compile. */
+const ASSISTANT_EVENT_WORDS: Record<keyof typeof ASSISTANT_CONFIG_EVENT_LABELS, MessageDescriptor> =
+  {
+    'assistant.guidance.created': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantGuidanceCreated',
+      defaultMessage: 'Guidance added',
+    },
+    'assistant.guidance.updated': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantGuidanceUpdated',
+      defaultMessage: 'Guidance updated',
+    },
+    'assistant.guidance.reordered': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantGuidanceReordered',
+      defaultMessage: 'Guidance reordered',
+    },
+    'assistant.guidance.deleted': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantGuidanceDeleted',
+      defaultMessage: 'Guidance deleted',
+    },
+    'assistant.custom_action.created': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantCustomActionCreated',
+      defaultMessage: 'Custom action added (legacy)',
+    },
+    'assistant.custom_action.updated': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantCustomActionUpdated',
+      defaultMessage: 'Custom action updated (legacy)',
+    },
+    'assistant.custom_action.deleted': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantCustomActionDeleted',
+      defaultMessage: 'Custom action deleted (legacy)',
+    },
+    'assistant.connector.created': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantConnectorCreated',
+      defaultMessage: 'Connector added',
+    },
+    'assistant.connector.updated': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantConnectorUpdated',
+      defaultMessage: 'Connector updated',
+    },
+    'assistant.connector.deleted': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantConnectorDeleted',
+      defaultMessage: 'Connector removed',
+    },
+    'assistant.connector.refreshed': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantConnectorRefreshed',
+      defaultMessage: 'Connector tools refreshed',
+    },
+    'assistant.skill.created': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantSkillCreated',
+      defaultMessage: 'Skill added',
+    },
+    'assistant.skill.updated': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantSkillUpdated',
+      defaultMessage: 'Skill updated',
+    },
+    'assistant.skill.deleted': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantSkillDeleted',
+      defaultMessage: 'Skill deleted',
+    },
+    'assistant.tool_controls.changed': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantToolControlsChanged',
+      defaultMessage: 'Action settings changed',
+    },
+    'assistant.surfaces.changed': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantSurfacesChanged',
+      defaultMessage: 'Channel guidance changed',
+    },
+    'assistant.basics.changed': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantBasicsChanged',
+      defaultMessage: 'Response style changed',
+    },
+    'assistant.identity.changed': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantIdentityChanged',
+      defaultMessage: 'Identity changed',
+    },
+    'assistant.voice.changed': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantVoiceChanged',
+      defaultMessage: 'Response style changed',
+    },
+    'assistant.instructions.changed': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantInstructionsChanged',
+      defaultMessage: 'Writing guidelines changed',
+    },
+    'assistant.knowledge.changed': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantKnowledgeChanged',
+      defaultMessage: 'Knowledge sources changed',
+    },
+    'assistant.capabilities.changed': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantCapabilitiesChanged',
+      defaultMessage: 'Copilot capabilities changed',
+    },
+    'assistant.tools.changed': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantToolsChanged',
+      defaultMessage: 'Tool permissions changed',
+    },
+    'assistant.channels.changed': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantChannelsChanged',
+      defaultMessage: 'Channel guidance changed',
+    },
+    'assistant.deployment.changed': {
+      id: 'admin.settings.workspace.auditLogPage.event.assistantDeploymentChanged',
+      defaultMessage: 'Automatic replies changed',
+    },
+  }
 
 const FILTER_EVENT_TYPES: FilterEventOption[] = [
-  { label: 'All events', value: 'all' },
-  { label: 'SSO enforcement enabled (domain)', value: 'sso.enforcement.domain.enabled' },
-  { label: 'SSO enforcement disabled (domain)', value: 'sso.enforcement.domain.disabled' },
-  { label: 'SSO config changed', value: 'sso.config.changed' },
-  { label: 'Password sign-in enabled', value: 'auth.password.enabled' },
-  { label: 'Password sign-in disabled', value: 'auth.password.disabled' },
-  { label: 'Email sign-in enabled', value: 'auth.magic_link.enabled' },
-  { label: 'Email sign-in disabled', value: 'auth.magic_link.disabled' },
-  { label: 'Two-factor reset by admin', value: 'two_factor.reset_by_admin' },
-  { label: 'Restore: external side effects settled', value: 'restore.side_effects_settled' },
-  { label: 'Email turned on or off', value: 'email.switch.changed' },
-  { label: 'Email footer changed', value: 'email.footer.changed' },
-  // Portal events
   {
-    group: 'Portal',
-    label: 'Allowed domains changed',
+    label: { id: 'admin.settings.workspace.auditLogPage.event.all', defaultMessage: 'All events' },
+    value: 'all',
+  },
+  {
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.ssoEnforcementDomainEnabled',
+      defaultMessage: 'SSO enforcement enabled (domain)',
+    },
+    value: 'sso.enforcement.domain.enabled',
+  },
+  {
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.ssoEnforcementDomainDisabled',
+      defaultMessage: 'SSO enforcement disabled (domain)',
+    },
+    value: 'sso.enforcement.domain.disabled',
+  },
+  {
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.ssoConfigChanged',
+      defaultMessage: 'SSO config changed',
+    },
+    value: 'sso.config.changed',
+  },
+  {
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.authPasswordEnabled',
+      defaultMessage: 'Password sign-in enabled',
+    },
+    value: 'auth.password.enabled',
+  },
+  {
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.authPasswordDisabled',
+      defaultMessage: 'Password sign-in disabled',
+    },
+    value: 'auth.password.disabled',
+  },
+  {
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.authMagicLinkEnabled',
+      defaultMessage: 'Email sign-in enabled',
+    },
+    value: 'auth.magic_link.enabled',
+  },
+  {
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.authMagicLinkDisabled',
+      defaultMessage: 'Email sign-in disabled',
+    },
+    value: 'auth.magic_link.disabled',
+  },
+  {
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.twoFactorResetByAdmin',
+      defaultMessage: 'Two-factor reset by admin',
+    },
+    value: 'two_factor.reset_by_admin',
+  },
+  {
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.restoreSideEffectsSettled',
+      defaultMessage: 'Restore: external side effects settled',
+    },
+    value: 'restore.side_effects_settled',
+  },
+  {
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.emailSwitchChanged',
+      defaultMessage: 'Email turned on or off',
+    },
+    value: 'email.switch.changed',
+  },
+  {
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.emailFooterChanged',
+      defaultMessage: 'Email footer changed',
+    },
+    value: 'email.footer.changed',
+  },
+  {
+    group: 'portal',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.portalAllowedDomainsChanged',
+      defaultMessage: 'Allowed domains changed',
+    },
     value: 'portal.allowed_domains.changed',
   },
   {
-    group: 'Portal',
-    label: 'Allowed segments changed',
+    group: 'portal',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.portalAllowedSegmentsChanged',
+      defaultMessage: 'Allowed segments changed',
+    },
     value: 'portal.allowed_segments.changed',
   },
-  { group: 'Portal', label: 'Access denied', value: 'portal.access.denied' },
-  { group: 'Portal', label: 'Invite accepted', value: 'portal.invite.accepted' },
-  { group: 'Portal', label: 'Invite expired', value: 'portal.invite.expired' },
-  { group: 'Portal', label: 'Invite link minted', value: 'portal.invite.link_minted' },
-  { group: 'Portal', label: 'Invite resent', value: 'portal.invite.resent' },
-  { group: 'Portal', label: 'Invite revoked', value: 'portal.invite.revoked' },
-  { group: 'Portal', label: 'Invite sent', value: 'portal.invite.sent' },
-  { group: 'Portal', label: 'Sign-in failed', value: 'auth.signin.failed' },
-  { group: 'Portal', label: 'Customisation published', value: 'portal.customise.published' },
-  { group: 'Portal', label: 'Visibility changed', value: 'portal.visibility.changed' },
-  { group: 'Labs', label: 'Experiment changed', value: 'labs.experiment.changed' },
-  // Changes made with an API key or an MCP client, recorded at the boundary.
-  { group: 'API and MCP', label: 'API write', value: 'api.write' },
-  { group: 'API and MCP', label: 'API import', value: 'api.import' },
-  { group: 'API and MCP', label: 'MCP tool call', value: 'mcp.tool_call' },
-  { group: 'Settings', label: 'Settings applied', value: 'settings.applied' },
-  { group: 'Settings', label: 'Settings undone', value: 'settings.undone' },
-  { group: 'Portal', label: 'Widget sign-in changed', value: 'portal.widget_signin.changed' },
-  // Widget activity, separated because handshake events are high-volume on active workspaces.
-  // portal.widget_handshake.consumed is flagged excludeByDefault for future multi-select support.
   {
-    group: WIDGET_ACTIVITY_GROUP,
-    label: 'Handshake consumed',
+    group: 'portal',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.portalAccessDenied',
+      defaultMessage: 'Access denied',
+    },
+    value: 'portal.access.denied',
+  },
+  {
+    group: 'portal',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.portalInviteAccepted',
+      defaultMessage: 'Invite accepted',
+    },
+    value: 'portal.invite.accepted',
+  },
+  {
+    group: 'portal',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.portalInviteExpired',
+      defaultMessage: 'Invite expired',
+    },
+    value: 'portal.invite.expired',
+  },
+  {
+    group: 'portal',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.portalInviteLinkMinted',
+      defaultMessage: 'Invite link minted',
+    },
+    value: 'portal.invite.link_minted',
+  },
+  {
+    group: 'portal',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.portalInviteResent',
+      defaultMessage: 'Invite resent',
+    },
+    value: 'portal.invite.resent',
+  },
+  {
+    group: 'portal',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.portalInviteRevoked',
+      defaultMessage: 'Invite revoked',
+    },
+    value: 'portal.invite.revoked',
+  },
+  {
+    group: 'portal',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.portalInviteSent',
+      defaultMessage: 'Invite sent',
+    },
+    value: 'portal.invite.sent',
+  },
+  {
+    group: 'portal',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.authSigninFailed',
+      defaultMessage: 'Sign-in failed',
+    },
+    value: 'auth.signin.failed',
+  },
+  {
+    group: 'portal',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.portalCustomisePublished',
+      defaultMessage: 'Customisation published',
+    },
+    value: 'portal.customise.published',
+  },
+  {
+    group: 'portal',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.portalVisibilityChanged',
+      defaultMessage: 'Visibility changed',
+    },
+    value: 'portal.visibility.changed',
+  },
+  {
+    group: 'labs',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.labsExperimentChanged',
+      defaultMessage: 'Experiment changed',
+    },
+    value: 'labs.experiment.changed',
+  },
+  {
+    group: 'apiAndMcp',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.apiWrite',
+      defaultMessage: 'API write',
+    },
+    value: 'api.write',
+  },
+  {
+    group: 'apiAndMcp',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.apiImport',
+      defaultMessage: 'API import',
+    },
+    value: 'api.import',
+  },
+  {
+    group: 'apiAndMcp',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.mcpToolCall',
+      defaultMessage: 'MCP tool call',
+    },
+    value: 'mcp.tool_call',
+  },
+  {
+    group: 'settings',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.settingsApplied',
+      defaultMessage: 'Settings applied',
+    },
+    value: 'settings.applied',
+  },
+  {
+    group: 'settings',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.settingsUndone',
+      defaultMessage: 'Settings undone',
+    },
+    value: 'settings.undone',
+  },
+  {
+    group: 'portal',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.portalWidgetSigninChanged',
+      defaultMessage: 'Widget sign-in changed',
+    },
+    value: 'portal.widget_signin.changed',
+  },
+  {
+    group: 'widgetActivity',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.portalWidgetHandshakeConsumed',
+      defaultMessage: 'Handshake consumed',
+    },
     value: 'portal.widget_handshake.consumed',
     excludeByDefault: true,
   },
   {
-    group: WIDGET_ACTIVITY_GROUP,
-    label: 'Handshake invalid',
+    group: 'widgetActivity',
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.portalWidgetHandshakeInvalid',
+      defaultMessage: 'Handshake invalid',
+    },
     value: 'portal.widget_handshake.invalid',
   },
   // AI config changelog events. The assistant admin page reads the same set
   // from the shared label map so the two can never list a different set.
-  ...Object.entries(ASSISTANT_CONFIG_EVENT_LABELS).map(([value, label]) => ({
-    group: 'AI config',
-    label,
-    value,
-  })),
+  ...(
+    Object.keys(ASSISTANT_CONFIG_EVENT_LABELS) as (keyof typeof ASSISTANT_CONFIG_EVENT_LABELS)[]
+  ).map((value) => ({ group: 'aiConfig' as const, label: ASSISTANT_EVENT_WORDS[value], value })),
 ]
 
 const TIME_RANGES = [
-  { label: 'Last 7 days', value: '7d' },
-  { label: 'Last 30 days', value: '30d' },
-  { label: 'Last 90 days', value: '90d' },
-  { label: 'All time', value: 'all' },
+  {
+    label: { id: 'admin.settings.workspace.auditLogPage.last7Days', defaultMessage: 'Last 7 days' },
+    value: '7d',
+  },
+  {
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.last30Days',
+      defaultMessage: 'Last 30 days',
+    },
+    value: '30d',
+  },
+  {
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.last90Days',
+      defaultMessage: 'Last 90 days',
+    },
+    value: '90d',
+  },
+  {
+    label: { id: 'admin.settings.workspace.auditLogPage.allTime', defaultMessage: 'All time' },
+    value: 'all',
+  },
 ] as const
 
 type TimeRange = (typeof TIME_RANGES)[number]['value']
@@ -327,13 +668,138 @@ function ViaLine({ row }: { row: AuditEventRow }) {
   )
 }
 
+/** What an event acted on, worded; a type not listed here shows as its code. */
+const TARGET_TYPE_WORDS: Partial<Record<string, MessageDescriptor>> = defineMessages({
+  user: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.user',
+    defaultMessage: 'User',
+  },
+  company: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.company',
+    defaultMessage: 'Company',
+  },
+  team: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.team',
+    defaultMessage: 'Team',
+  },
+  ticket: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.ticket',
+    defaultMessage: 'Ticket',
+  },
+  conversation: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.conversation',
+    defaultMessage: 'Conversation',
+  },
+  webhook: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.webhook',
+    defaultMessage: 'Webhook',
+  },
+  tag: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.tag',
+    defaultMessage: 'Tag',
+  },
+  changelog: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.changelog',
+    defaultMessage: 'Changelog',
+  },
+  principal: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.principal',
+    defaultMessage: 'Person',
+  },
+  post: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.post',
+    defaultMessage: 'Post',
+  },
+  comment: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.comment',
+    defaultMessage: 'Comment',
+  },
+  article: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.article',
+    defaultMessage: 'Article',
+  },
+  category: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.category',
+    defaultMessage: 'Category',
+  },
+  board: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.board',
+    defaultMessage: 'Board',
+  },
+  settings: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.settings',
+    defaultMessage: 'Settings',
+  },
+  invitation: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.invitation',
+    defaultMessage: 'Invitation',
+  },
+  role: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.role',
+    defaultMessage: 'Role',
+  },
+  segment: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.segment',
+    defaultMessage: 'Segment',
+  },
+  skill: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.skill',
+    defaultMessage: 'Skill',
+  },
+  connector: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.connector',
+    defaultMessage: 'Connector',
+  },
+  workspace: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.workspace',
+    defaultMessage: 'Workspace',
+  },
+  identity_provider: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.identityProvider',
+    defaultMessage: 'Identity provider',
+  },
+  sso_verified_domain: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.ssoVerifiedDomain',
+    defaultMessage: 'Verified domain',
+  },
+  oauth_client: {
+    id: 'admin.settings.workspace.auditLogPage.targetType.oauthClient',
+    defaultMessage: 'OAuth app',
+  },
+})
+
+/** Who acted when no email names them. */
+const ACTOR_TYPE_WORDS: Partial<Record<string, MessageDescriptor>> = defineMessages({
+  user: {
+    id: 'admin.settings.workspace.auditLogPage.actorType.user',
+    defaultMessage: '(user)',
+  },
+  service: {
+    id: 'admin.settings.workspace.auditLogPage.actorType.service',
+    defaultMessage: '(service)',
+  },
+  system: {
+    id: 'admin.settings.workspace.auditLogPage.actorType.system',
+    defaultMessage: '(system)',
+  },
+})
+
 function ActorCell({ row }: { row: AuditEventRow }) {
+  const intl = useIntl()
   // Anonymous + service principals don't have an email, fall back to
   // actorType so the row is never blank. This is the in-table
   // surface for the 0070_audit_log_observability migration's
   // actorType + authMethod columns; request_id stays in the CSV.
-  const primary = row.actorEmail ?? (row.actorType ? `(${row.actorType})` : null)
-  if (!primary) return <span className="text-muted-foreground">None</span>
+  const actorWords = row.actorType ? ACTOR_TYPE_WORDS[row.actorType] : undefined
+  const primary =
+    row.actorEmail ??
+    (actorWords ? intl.formatMessage(actorWords) : row.actorType ? `(${row.actorType})` : null)
+  if (!primary)
+    return (
+      <span className="text-muted-foreground">
+        <FormattedMessage id="admin.settings.workspace.auditLogPage.none" defaultMessage="None" />
+      </span>
+    )
   const role = row.actorRole ? row.actorRole.charAt(0).toUpperCase() + row.actorRole.slice(1) : null
   const subtitle = [role, row.authMethod].filter(Boolean).join(' · ')
   return (
@@ -353,11 +819,19 @@ function ActorCell({ row }: { row: AuditEventRow }) {
  * row width.
  */
 function TargetCell({ row }: { row: AuditEventRow }) {
-  if (!row.targetType) return <span className="text-muted-foreground">None</span>
+  const intl = useIntl()
+  if (!row.targetType)
+    return (
+      <span className="text-muted-foreground">
+        <FormattedMessage id="admin.settings.workspace.auditLogPage.none2" defaultMessage="None" />
+      </span>
+    )
   return (
     <div className="flex flex-col">
       <span className="text-xs uppercase tracking-wide text-muted-foreground">
-        {row.targetType}
+        {TARGET_TYPE_WORDS[row.targetType]
+          ? intl.formatMessage(TARGET_TYPE_WORDS[row.targetType]!)
+          : row.targetType}
       </span>
       {row.targetId ? (
         <span className="truncate font-mono text-[11px]" title={row.targetId}>
@@ -368,10 +842,24 @@ function TargetCell({ row }: { row: AuditEventRow }) {
   )
 }
 
+/** How an event ended, worded; an outcome not listed here shows as its code. */
+const OUTCOME_WORDS: Partial<Record<string, MessageDescriptor>> = defineMessages({
+  success: {
+    id: 'admin.settings.workspace.auditLogPage.outcome.success',
+    defaultMessage: 'success',
+  },
+  failure: {
+    id: 'admin.settings.workspace.auditLogPage.outcome.failure',
+    defaultMessage: 'failure',
+  },
+})
+
 function OutcomeBadge({ outcome }: { outcome: AuditEventRow['eventOutcome'] }) {
+  const intl = useIntl()
+  const words = outcome ? OUTCOME_WORDS[outcome] : undefined
   return (
     <Badge variant={outcome === 'success' ? 'secondary' : 'destructive'} className="text-xs">
-      {outcome}
+      {words ? intl.formatMessage(words) : outcome}
     </Badge>
   )
 }
@@ -433,13 +921,18 @@ export function AuditLogPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Select value={eventType} onValueChange={setEventType}>
             <SelectTrigger size="sm" className="w-full sm:w-64">
-              <SelectValue placeholder="Event type" />
+              <SelectValue
+                placeholder={intl.formatMessage({
+                  id: 'admin.settings.workspace.auditLogPage.eventType',
+                  defaultMessage: 'Event type',
+                })}
+              />
             </SelectTrigger>
             <SelectContent>
               {/* Ungrouped items first */}
               {FILTER_EVENT_TYPES.filter((o) => !o.group).map((opt) => (
                 <SelectItem key={opt.value} value={opt.value}>
-                  {opt.label}
+                  {intl.formatMessage(opt.label)}
                 </SelectItem>
               ))}
               {/* Grouped items */}
@@ -447,15 +940,20 @@ export function AuditLogPage() {
                 new Set(FILTER_EVENT_TYPES.filter((o) => !!o.group).map((o) => o.group!))
               ).map((group) => (
                 <SelectGroup key={group}>
-                  <SelectLabel className="text-muted-foreground px-2 py-1">{group}</SelectLabel>
+                  <SelectLabel className="text-muted-foreground px-2 py-1">
+                    {intl.formatMessage(EVENT_GROUPS[group])}
+                  </SelectLabel>
                   {group === WIDGET_ACTIVITY_GROUP && (
                     <p className="px-2 pb-1 text-xs text-muted-foreground leading-snug">
-                      High-volume on active workspaces. Pick a specific event to view it.
+                      <FormattedMessage
+                        id="admin.settings.workspace.auditLogPage.highVolumeOnActive"
+                        defaultMessage="High-volume on active workspaces. Pick a specific event to view it."
+                      />
                     </p>
                   )}
                   {FILTER_EVENT_TYPES.filter((o) => o.group === group).map((opt) => (
                     <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
+                      {intl.formatMessage(opt.label)}
                     </SelectItem>
                   ))}
                 </SelectGroup>
@@ -469,18 +967,24 @@ export function AuditLogPage() {
             <SelectContent>
               {TIME_RANGES.map((opt) => (
                 <SelectItem key={opt.value} value={opt.value}>
-                  {opt.label}
+                  {intl.formatMessage(opt.label)}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
           <Input
             type="search"
-            placeholder="Filter by actor email"
+            placeholder={intl.formatMessage({
+              id: 'admin.settings.workspace.auditLogPage.filterByActorEmail',
+              defaultMessage: 'Filter by actor email',
+            })}
             value={actorEmailInput}
             onChange={(e) => setActorEmailInput(e.target.value)}
             className="h-9 w-full sm:w-56 text-xs"
-            aria-label="Filter audit events by actor email"
+            aria-label={intl.formatMessage({
+              id: 'admin.settings.workspace.auditLogPage.filterAuditEventsBy',
+              defaultMessage: 'Filter audit events by actor email',
+            })}
           />
         </div>
         <Button
@@ -491,7 +995,10 @@ export function AuditLogPage() {
           className="h-9"
         >
           <ArrowDownTrayIcon className="size-3.5" />
-          Export CSV
+          <FormattedMessage
+            id="admin.settings.workspace.auditLogPage.exportCsv"
+            defaultMessage="Export CSV"
+          />
         </Button>
       </div>
 
@@ -503,18 +1010,46 @@ export function AuditLogPage() {
         <Table className="table-fixed text-xs">
           <TableHeader>
             <TableRow>
-              <TableHead className="w-[7rem]">When</TableHead>
-              <TableHead className="w-[18rem]">Event</TableHead>
-              <TableHead className="w-[16rem]">Actor</TableHead>
-              <TableHead className="w-[18rem]">Target</TableHead>
-              <TableHead className="w-[5rem]">Outcome</TableHead>
+              <TableHead className="w-[7rem]">
+                <FormattedMessage
+                  id="admin.settings.workspace.auditLogPage.when"
+                  defaultMessage="When"
+                />
+              </TableHead>
+              <TableHead className="w-[18rem]">
+                <FormattedMessage
+                  id="admin.settings.workspace.auditLogPage.event"
+                  defaultMessage="Event"
+                />
+              </TableHead>
+              <TableHead className="w-[16rem]">
+                <FormattedMessage
+                  id="admin.settings.workspace.auditLogPage.actor"
+                  defaultMessage="Actor"
+                />
+              </TableHead>
+              <TableHead className="w-[18rem]">
+                <FormattedMessage
+                  id="admin.settings.workspace.auditLogPage.target"
+                  defaultMessage="Target"
+                />
+              </TableHead>
+              <TableHead className="w-[5rem]">
+                <FormattedMessage
+                  id="admin.settings.workspace.auditLogPage.outcome"
+                  defaultMessage="Outcome"
+                />
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
             {rows.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
-                  No audit events match these filters yet.
+                  <FormattedMessage
+                    id="admin.settings.workspace.auditLogPage.noAuditEventsMatch"
+                    defaultMessage="No audit events match these filters yet."
+                  />
                 </TableCell>
               </TableRow>
             ) : (
@@ -548,7 +1083,10 @@ export function AuditLogPage() {
       <div className="md:hidden rounded-md border divide-y divide-border">
         {rows.length === 0 ? (
           <p className="py-8 text-center text-sm text-muted-foreground">
-            No audit events match these filters yet.
+            <FormattedMessage
+              id="admin.settings.workspace.auditLogPage.noAuditEventsMatch2"
+              defaultMessage="No audit events match these filters yet."
+            />
           </p>
         ) : (
           rows.map((row) => {
@@ -567,12 +1105,22 @@ export function AuditLogPage() {
                 {/* Secondary fields */}
                 <div className="space-y-1 text-xs text-muted-foreground">
                   <div className="flex gap-2">
-                    <span className="w-12 shrink-0 font-medium text-foreground/60">When</span>
+                    <span className="w-12 shrink-0 font-medium text-foreground/60">
+                      <FormattedMessage
+                        id="admin.settings.workspace.auditLogPage.when2"
+                        defaultMessage="When"
+                      />
+                    </span>
                     <InlineTimestamp iso={row.occurredAt} />
                   </div>
                   {row.actorEmail || attributionLine(row, intl) ? (
                     <div className="flex gap-2">
-                      <span className="w-12 shrink-0 font-medium text-foreground/60">Actor</span>
+                      <span className="w-12 shrink-0 font-medium text-foreground/60">
+                        <FormattedMessage
+                          id="admin.settings.workspace.auditLogPage.actor2"
+                          defaultMessage="Actor"
+                        />
+                      </span>
                       <div className="flex min-w-0 flex-col">
                         <span className="truncate">
                           {row.actorEmail ?? (row.actorType ? `(${row.actorType})` : null)}
@@ -583,7 +1131,12 @@ export function AuditLogPage() {
                   ) : null}
                   {row.targetType && (
                     <div className="flex gap-2">
-                      <span className="w-12 shrink-0 font-medium text-foreground/60">Target</span>
+                      <span className="w-12 shrink-0 font-medium text-foreground/60">
+                        <FormattedMessage
+                          id="admin.settings.workspace.auditLogPage.target2"
+                          defaultMessage="Target"
+                        />
+                      </span>
                       <div className="min-w-0">
                         <span className="uppercase tracking-wide text-xs">{row.targetType}</span>
                         {row.targetId && (
@@ -603,7 +1156,13 @@ export function AuditLogPage() {
 
       {data.hasMore ? (
         <p className="text-xs text-muted-foreground">
-          Showing the most recent {rows.length} events. Narrow the filters to see older entries.
+          <FormattedMessage
+            id="admin.settings.workspace.auditLogPage.showingRecent"
+            defaultMessage={
+              'Showing the most recent {count} events. Narrow the filters to see older entries.'
+            }
+            values={{ count: rows.length }}
+          />
         </p>
       ) : null}
     </div>

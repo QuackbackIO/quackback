@@ -1,3 +1,4 @@
+import { FormattedMessage, defineMessages, useIntl, type MessageDescriptor } from 'react-intl'
 import { useState } from 'react'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -38,6 +39,61 @@ const searchSchema = z.object({
   focus: z.enum(['logo']).optional().catch(undefined),
 })
 
+/** Each module's name and summary, worded in the teammate's language. */
+const PRODUCT_WORDS = {
+  feedback: defineMessages({
+    label: {
+      id: 'admin.settings.workspace.general.product.feedback.label',
+      defaultMessage: 'Feedback & Roadmaps',
+    },
+    description: {
+      id: 'admin.settings.workspace.general.product.feedback.description',
+      defaultMessage: 'Collect ideas, votes, and comments from customers and share your roadmap.',
+    },
+  }),
+  support: defineMessages({
+    label: {
+      id: 'admin.settings.workspace.general.product.support.label',
+      defaultMessage: 'Support',
+    },
+    description: {
+      id: 'admin.settings.workspace.general.product.support.description',
+      defaultMessage: 'Manage customer conversations and tickets together in a shared inbox.',
+    },
+  }),
+  helpCenter: defineMessages({
+    label: {
+      id: 'admin.settings.workspace.general.product.helpCenter.label',
+      defaultMessage: 'Help Center',
+    },
+    description: {
+      id: 'admin.settings.workspace.general.product.helpCenter.description',
+      defaultMessage: 'Publish searchable help articles so customers can find answers themselves.',
+    },
+  }),
+  changelog: defineMessages({
+    label: {
+      id: 'admin.settings.workspace.general.product.changelog.label',
+      defaultMessage: 'Changelog',
+    },
+    description: {
+      id: 'admin.settings.workspace.general.product.changelog.description',
+      defaultMessage: 'Publish product updates and keep customers informed about what you ship.',
+    },
+  }),
+  status: defineMessages({
+    label: {
+      id: 'admin.settings.workspace.general.product.status.label',
+      defaultMessage: 'Status',
+    },
+    description: {
+      id: 'admin.settings.workspace.general.product.status.description',
+      defaultMessage:
+        'Publish a status page with live service status, incidents, maintenance, and uptime history.',
+    },
+  }),
+} satisfies Record<ProductId, Record<'label' | 'description', MessageDescriptor>>
+
 export const Route = createFileRoute('/admin/settings/general')({
   head: adminPageHead('General settings'),
   validateSearch: searchSchema,
@@ -57,6 +113,7 @@ export const Route = createFileRoute('/admin/settings/general')({
 })
 
 function GeneralSettingsPage() {
+  const intl = useIntl()
   const settings = useWorkspaceSettings()
   const managedFieldPaths = useManagedFieldPaths()
   const { cloudIdentity } = Route.useLoaderData()
@@ -148,8 +205,14 @@ function GeneralSettingsPage() {
       </AreaMessages>
 
       <SettingsCard
-        title="Modules"
-        description="Choose the Quackback modules available to your team and customers."
+        title={intl.formatMessage({
+          id: 'admin.settings.workspace.general.modules',
+          defaultMessage: 'Modules',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.workspace.general.chooseTheQuackbackModules',
+          defaultMessage: 'Choose the Quackback modules available to your team and customers.',
+        })}
       >
         <SettingRows>
           {PRODUCT_DEFINITIONS.map((product) => {
@@ -159,13 +222,16 @@ function GeneralSettingsPage() {
             return (
               <SettingRow
                 key={product.id}
-                label={product.label}
-                description={product.description}
+                label={intl.formatMessage(PRODUCT_WORDS[product.id].label)}
+                description={intl.formatMessage(PRODUCT_WORDS[product.id].description)}
                 htmlFor={alwaysOn ? undefined : `product-${product.id}`}
                 control={
                   alwaysOn ? (
                     <Badge id={`product-${product.id}`} variant="secondary">
-                      Always on
+                      <FormattedMessage
+                        id="admin.settings.workspace.general.alwaysOn"
+                        defaultMessage="Always on"
+                      />
                     </Badge>
                   ) : (
                     <Switch

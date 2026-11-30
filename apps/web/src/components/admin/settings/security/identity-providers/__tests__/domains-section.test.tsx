@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import '@testing-library/jest-dom/vitest'
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi } from 'vitest'
 import type { IdentityProvider } from '@/lib/server/domains/settings/identity-providers.service'
@@ -35,7 +36,7 @@ function renderSection(domains: VerifiedDomain[], covered: Record<string, string
   proofs.value = covered
   const provider = { id: 'idp_x', domains } as unknown as IdentityProvider
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  render(
+  renderInEnglish(
     <QueryClientProvider client={qc}>
       <DomainsSection provider={provider} disabled={false} />
     </QueryClientProvider>

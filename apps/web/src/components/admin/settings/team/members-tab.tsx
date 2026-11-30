@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { Fragment, lazy, Suspense, useState, useEffect, useMemo } from 'react'
 import {
   type ColumnDef,
@@ -97,7 +98,8 @@ function roleBadge(r: TeamRow, role: string, extra = '') {
   // The legacy role key (admin, member) reads as a name: sentence case.
   const label = assigned?.name ?? inviteRoleName ?? role.charAt(0).toUpperCase() + role.slice(1)
   return (
-    <Badge variant="secondary" className={extra}>
+    // Role names are written by the workspace, so they read in their own direction.
+    <Badge variant="secondary" className={extra} dir="auto">
       {label}
     </Badge>
   )
@@ -133,13 +135,23 @@ function SignInLabel({
   // Days-ago is enough granularity for a team list; the audit
   // log has the timestamp if anyone needs the exact moment.
   const daysAgo = Math.floor((Date.now() - date.getTime()) / (24 * 60 * 60 * 1000))
+  const intl = useIntl()
   const label =
     daysAgo === 0
-      ? 'Today'
+      ? intl.formatMessage({
+          id: 'admin.settings.workspace.membersTab.today',
+          defaultMessage: 'Today',
+        })
       : daysAgo === 1
-        ? 'Yesterday'
+        ? intl.formatMessage({
+            id: 'admin.settings.workspace.membersTab.yesterday',
+            defaultMessage: 'Yesterday',
+          })
         : daysAgo < 30
-          ? `${daysAgo}d ago`
+          ? intl.formatMessage(
+              { id: 'admin.settings.workspace.membersTab.daysAgo', defaultMessage: '{days}d ago' },
+              { days: daysAgo }
+            )
           : formatDate(date)
   return (
     <span title={withTitle ? formatDate(date, NUMERIC_DATE_TIME) : undefined}>
@@ -176,6 +188,7 @@ function canActOnMember(
 
 /** The teammate roster + pending invitations (the Members tab of Members & Teams). */
 export function MembersTab({ currentMember, canManageMembers, initialSearch }: MembersTabProps) {
+  const intl = useIntl()
   const session = useSessionContext()
   const workspaceName = useWorkspaceSettings()?.name
   const teamDataQuery = useSuspenseQuery(settingsQueries.teamMembersAndInvitations())
@@ -256,7 +269,10 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
         id: 'name',
         accessorFn: (row) =>
           `${row.type === 'member' ? row.name : row.name || ''} ${row.email || ''} ${row.role || ''}`,
-        header: 'Name',
+        header: intl.formatMessage({
+          id: 'admin.settings.workspace.membersTab.columnName',
+          defaultMessage: 'Name',
+        }),
         cell: ({ row }) => {
           const r = row.original
           if (r.type === 'member') {
@@ -267,19 +283,28 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
                 <Avatar src={avatarUrl} name={r.name} />
                 <div className="min-w-0">
                   <p className="font-medium text-foreground truncate">
-                    {r.name}
+                    <span dir="auto">{r.name}</span>
                     {isCurrentUser && (
-                      <span className="ms-2 text-xs text-muted-foreground">(you)</span>
+                      <span className="ms-2 text-xs text-muted-foreground">
+                        <FormattedMessage
+                          id="admin.settings.workspace.membersTab.you"
+                          defaultMessage="(you)"
+                        />
+                      </span>
                     )}
                   </p>
-                  {r.email && <p className="text-sm text-muted-foreground truncate">{r.email}</p>}
+                  {r.email && (
+                    <p dir="auto" className="text-sm text-muted-foreground truncate">
+                      {r.email}
+                    </p>
+                  )}
                 </div>
               </div>
             )
           }
 
           // Invitation row
-          const expiry = getExpiryText(r.expiresAt)
+          const expiry = getExpiryText(r.expiresAt, intl)
           return (
             <div className="flex items-center gap-3">
               <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-muted">
@@ -287,14 +312,25 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
               </div>
               <div className="min-w-0">
                 <p className="font-medium text-foreground truncate">
-                  {r.name || r.email}
+                  <span dir="auto">{r.name || r.email}</span>
                   <Badge variant="warning" className="ms-2">
-                    Invited
+                    <FormattedMessage
+                      id="admin.settings.workspace.membersTab.invited"
+                      defaultMessage="Invited"
+                    />
                   </Badge>
                 </p>
-                {r.name && <p className="text-sm text-muted-foreground truncate">{r.email}</p>}
+                {r.name && (
+                  <p dir="auto" className="text-sm text-muted-foreground truncate">
+                    {r.email}
+                  </p>
+                )}
                 <p className="text-xs text-muted-foreground">
-                  Sent <InviteDate date={r.lastSentAt || r.createdAt} />
+                  <FormattedMessage
+                    id="admin.settings.workspace.membersTab.sentOn"
+                    defaultMessage="Sent {date}"
+                    values={{ date: <InviteDate date={r.lastSentAt || r.createdAt} /> }}
+                  />
                   <span className="mx-1">&middot;</span>
                   <span className={expiry.className}>{expiry.text}</span>
                 </p>
@@ -305,7 +341,10 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
       },
       {
         id: 'role',
-        header: 'Role',
+        header: intl.formatMessage({
+          id: 'admin.settings.workspace.membersTab.columnRole',
+          defaultMessage: 'Role',
+        }),
         meta: { className: 'w-0 whitespace-nowrap' },
         cell: ({ row }) => {
           const r = row.original
@@ -315,20 +354,38 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
       },
       {
         id: 'lastSignIn',
-        header: 'Last sign-in',
+        header: intl.formatMessage({
+          id: 'admin.settings.workspace.membersTab.columnLastSignIn',
+          defaultMessage: 'Last sign-in',
+        }),
         meta: { className: 'w-0 whitespace-nowrap text-xs text-muted-foreground' },
         cell: ({ row }) => {
           const r = row.original
           // Invitation rows have their own time info inline with the
           // name; skip the column.
           if (r.type !== 'member') return null
-          if (!r.lastSignInAt) return <span className="text-muted-foreground">Never</span>
+          if (!r.lastSignInAt)
+            return (
+              <span className="text-muted-foreground">
+                <FormattedMessage
+                  id="admin.settings.workspace.membersTab.never"
+                  defaultMessage="Never"
+                />
+              </span>
+            )
           return <SignInLabel at={r.lastSignInAt} withTitle />
         },
       },
       {
         id: 'actions',
-        header: () => <span className="sr-only">Actions</span>,
+        header: () => (
+          <span className="sr-only">
+            <FormattedMessage
+              id="admin.settings.workspace.membersTab.actions"
+              defaultMessage="Actions"
+            />
+          </span>
+        ),
         meta: { className: 'w-0 whitespace-nowrap' },
         cell: ({ row }) => {
           const r = row.original
@@ -367,7 +424,7 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
         },
       },
     ],
-    [avatarMap, currentMember.id, isCurrentUserAdmin, isLastAdmin, canManageMembers]
+    [avatarMap, currentMember.id, isCurrentUserAdmin, isLastAdmin, canManageMembers, intl]
   )
 
   const table = useTable({
@@ -396,7 +453,10 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
           <SearchInput
             value={search}
             onChange={setSearch}
-            placeholder="Search by name, email or role…"
+            placeholder={intl.formatMessage({
+              id: 'admin.settings.workspace.membersTab.searchByNameEmail',
+              defaultMessage: 'Search by name, email or role…',
+            })}
           />
         </div>
         {seatDescription && (
@@ -405,7 +465,10 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
         {canManageMembers && (
           <Button size="sm" className="ms-auto" onClick={() => setShowAddPeople(true)}>
             <PlusIcon className="h-4 w-4" />
-            Add people
+            <FormattedMessage
+              id="admin.settings.workspace.membersTab.addPeople"
+              defaultMessage="Add people"
+            />
           </Button>
         )}
       </div>
@@ -432,7 +495,15 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
                     colSpan={columns.length}
                     className="h-24 text-center text-muted-foreground"
                   >
-                    {data.length === 0 ? 'No team members yet' : 'No results found'}
+                    {data.length === 0
+                      ? intl.formatMessage({
+                          id: 'admin.settings.workspace.membersTab.noMembers',
+                          defaultMessage: 'No team members yet',
+                        })
+                      : intl.formatMessage({
+                          id: 'admin.settings.workspace.membersTab.noResults',
+                          defaultMessage: 'No results found',
+                        })}
                   </TableCell>
                 </TableRow>
               ) : (
@@ -465,7 +536,15 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
         <div className="md:hidden divide-y divide-border/50">
           {table.getRowModel().rows.length === 0 ? (
             <p className="h-24 flex items-center justify-center text-muted-foreground text-sm">
-              {data.length === 0 ? 'No team members yet' : 'No results found'}
+              {data.length === 0
+                ? intl.formatMessage({
+                    id: 'admin.settings.workspace.membersTab.noMembers',
+                    defaultMessage: 'No team members yet',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.settings.workspace.membersTab.noResults',
+                    defaultMessage: 'No results found',
+                  })}
             </p>
           ) : (
             table.getRowModel().rows.map((row) => {
@@ -495,11 +574,19 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
                           <p className="font-medium text-sm truncate">
                             {r.type === 'member' ? r.name : r.name || r.email}
                             {isCurrentUser && (
-                              <span className="ms-2 text-xs text-muted-foreground">(you)</span>
+                              <span className="ms-2 text-xs text-muted-foreground">
+                                <FormattedMessage
+                                  id="admin.settings.workspace.membersTab.you2"
+                                  defaultMessage="(you)"
+                                />
+                              </span>
                             )}
                             {r.type === 'invitation' && (
                               <Badge variant="warning" className="ms-2">
-                                Invited
+                                <FormattedMessage
+                                  id="admin.settings.workspace.membersTab.invited2"
+                                  defaultMessage="Invited"
+                                />
                               </Badge>
                             )}
                           </p>
@@ -515,18 +602,31 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
                     {r.type === 'member' && (
                       <p className="text-xs text-muted-foreground">
                         {r.lastSignInAt ? (
-                          <SignInLabel at={r.lastSignInAt} prefix="Last sign-in: " />
+                          <SignInLabel
+                            at={r.lastSignInAt}
+                            prefix={intl.formatMessage({
+                              id: 'admin.settings.workspace.membersTab.lastSignInPrefix',
+                              defaultMessage: 'Last sign-in: ',
+                            })}
+                          />
                         ) : (
-                          'Never signed in'
+                          intl.formatMessage({
+                            id: 'admin.settings.workspace.membersTab.neverSignedIn',
+                            defaultMessage: 'Never signed in',
+                          })
                         )}
                       </p>
                     )}
                     {r.type === 'invitation' && (
                       <p className="text-xs text-muted-foreground">
-                        Sent <InviteDate date={r.lastSentAt || r.createdAt} />
+                        <FormattedMessage
+                          id="admin.settings.workspace.membersTab.sentOn"
+                          defaultMessage="Sent {date}"
+                          values={{ date: <InviteDate date={r.lastSentAt || r.createdAt} /> }}
+                        />
                         <span className="mx-1">&middot;</span>
-                        <span className={getExpiryText(r.expiresAt).className}>
-                          {getExpiryText(r.expiresAt).text}
+                        <span className={getExpiryText(r.expiresAt, intl).className}>
+                          {getExpiryText(r.expiresAt, intl).text}
                         </span>
                       </p>
                     )}

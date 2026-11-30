@@ -2,8 +2,10 @@
  * Add a domain by its name, then open its page. What the domain is for is set
  * up there, one use at a time, so nothing here asks.
  */
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
+import { domainRefusalText } from './domain-words'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -24,6 +26,7 @@ export function AddDomainButton({
   /** Open on arrival, when a link asked for Add domain. */
   defaultOpen?: boolean
 } = {}) {
+  const intl = useIntl()
   const navigate = useNavigate()
   const [open, setOpen] = useState(defaultOpen)
   const [name, setName] = useState('')
@@ -47,7 +50,18 @@ export function AddDomainButton({
       const added = await addDomainFn({ data: { name: name.trim() } })
       await navigate({ to: DOMAIN_VIEW_ROUTE, params: { domain: added.name } })
     } catch (err) {
-      setError(errorText(err, "Couldn't add the domain."))
+      setError(
+        domainRefusalText(
+          intl,
+          errorText(
+            err,
+            intl.formatMessage({
+              id: 'admin.settings.domains.addDomainDialog.addFailed',
+              defaultMessage: "Couldn't add the domain.",
+            })
+          )
+        )
+      )
     } finally {
       setSaving(false)
     }
@@ -56,16 +70,29 @@ export function AddDomainButton({
   return (
     <>
       <Button size="sm" variant="outline" onClick={() => setOpen(true)}>
-        Add domain
+        <FormattedMessage
+          id="admin.settings.domains.addDomainDialog.addDomain"
+          defaultMessage="Add domain"
+        />
       </Button>
       <Dialog open={open} onOpenChange={onOpenChange}>
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Add domain</DialogTitle>
+            <DialogTitle>
+              <FormattedMessage
+                id="admin.settings.domains.addDomainDialog.addDomain2"
+                defaultMessage="Add domain"
+              />
+            </DialogTitle>
           </DialogHeader>
           <form onSubmit={submit}>
             <div className="space-y-2 py-4">
-              <Label htmlFor="add-domain-name">Domain</Label>
+              <Label htmlFor="add-domain-name">
+                <FormattedMessage
+                  id="admin.settings.domains.addDomainDialog.domain"
+                  defaultMessage="Domain"
+                />
+              </Label>
               <Input
                 id="add-domain-name"
                 value={name}
@@ -89,10 +116,16 @@ export function AddDomainButton({
                 onClick={() => onOpenChange(false)}
                 disabled={saving}
               >
-                Cancel
+                <FormattedMessage
+                  id="admin.settings.domains.addDomainDialog.cancel"
+                  defaultMessage="Cancel"
+                />
               </Button>
               <Button type="submit" disabled={saving || !name.trim()}>
-                Add
+                <FormattedMessage
+                  id="admin.settings.domains.addDomainDialog.add"
+                  defaultMessage="Add"
+                />
               </Button>
             </DialogFooter>
           </form>

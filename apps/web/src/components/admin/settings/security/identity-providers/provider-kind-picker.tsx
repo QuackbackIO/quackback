@@ -3,11 +3,12 @@
  * dropdown — and picking a fixed-discovery kind (Google) seeds the canonical
  * discovery URL immediately, since it has no shortcut input of its own.
  */
+import { useIntl } from 'react-intl'
 import { Radio } from '@base-ui/react/radio'
 import { RadioGroup } from '@/components/ui/radio-group'
 import { IdpLogo } from '@/components/icons/idp-provider-icons'
 import { cn } from '@/lib/shared/utils'
-import { getIdpShortcut, IDP_KIND_NAMES, type IdpKind } from '../idp-shortcuts'
+import { getIdpShortcut, idpKindName, type IdpKind } from '../idp-shortcuts'
 import { IDP_KIND_OPTIONS } from './provider-shared'
 
 export function ProviderKindPicker({
@@ -22,6 +23,7 @@ export function ProviderKindPicker({
    *  so the caller applies both in a single state update. */
   onKindChange: (next: IdpKind, discoveryUrl?: string) => void
 }) {
+  const intl = useIntl()
   return (
     <RadioGroup
       value={kind}
@@ -48,7 +50,7 @@ export function ProviderKindPicker({
           )}
         >
           <IdpLogo kind={k} className="h-8 w-8 shrink-0" iconClassName="h-[18px] w-[18px]" />
-          <span className="truncate text-sm font-medium">{IDP_KIND_NAMES[k]}</span>
+          <span className="truncate text-sm font-medium">{idpKindName(k, intl)}</span>
         </Radio.Root>
       ))}
     </RadioGroup>

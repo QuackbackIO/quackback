@@ -96,7 +96,14 @@ export const Route = createFileRoute('/admin/settings/portal')({
         : null,
       ensureBillingCatalogue(context.queryClient, context.billingEnabled),
     ])
-    return { tabs, ...(await seedAdminAreas(context.personLocale, 'adminChannelSettings')) }
+    return {
+      tabs,
+      ...(await seedAdminAreas(
+        context.personLocale,
+        'adminChannelSettings',
+        'adminDomainSettings'
+      )),
+    }
   },
   component: PortalSettingsRoute,
 })

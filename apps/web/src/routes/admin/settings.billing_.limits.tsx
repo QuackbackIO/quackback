@@ -1,3 +1,4 @@
+import { useIntl, FormattedMessage } from 'react-intl'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
@@ -29,17 +30,25 @@ export const Route = createFileRoute('/admin/settings/billing_/limits')({
 })
 
 function PlanLimitsPage() {
+  const intl = useIntl()
   const { data: limits } = useSuspenseQuery(planLimitsQueries.page())
   const catalogue = useQuery({ ...billingQueries.catalogue(), retry: false })
   const permissions = usePermissions()
   return (
     <SettingsPage
-      title="Plan limits"
+      title={intl.formatMessage({
+        id: 'admin.settings.workspace.limits.planLimits',
+        defaultMessage: 'Plan limits',
+      })}
       width="wide"
       badge={
         limits.planName ? (
           <Badge size="sm" variant="secondary">
-            {limits.planName} plan
+            <FormattedMessage
+              id="admin.settings.workspace.billingLimits.planName"
+              defaultMessage={'{plan} plan'}
+              values={{ plan: limits.planName }}
+            />
           </Badge>
         ) : null
       }
@@ -47,7 +56,10 @@ function PlanLimitsPage() {
         limits.canManageBilling
           ? [
               {
-                label: 'Plan & billing',
+                label: intl.formatMessage({
+                  id: 'admin.shell.settingsNav.billing',
+                  defaultMessage: 'Plan & billing',
+                }),
                 to: '/admin/settings/billing',
                 search: { checkout: undefined, billing_error: undefined },
               },

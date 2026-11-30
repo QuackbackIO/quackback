@@ -42,8 +42,24 @@ const LOCALIZED_ROUTE_IDS = new Set([
   '/admin/help-center/',
   '/admin/help-center/articles/$articleId',
   '/admin/status',
-  // The AI & Automation pages under settings. The settings layout and the other
-  // settings pages stay English.
+  // The workspace settings: General, Domains, Members & Teams with roles,
+  // Plan & billing, and Access & Security with single sign-on. Role, team and
+  // workspace names, domains and what people wrote stay as written.
+  '/admin/settings/general',
+  '/admin/settings/domains',
+  '/admin/settings/domains_/$domain',
+  '/admin/settings/members',
+  '/admin/settings/members_/roles/$roleId',
+  '/admin/settings/members_/roles/new',
+  '/admin/settings/billing',
+  '/admin/settings/billing_/checkout',
+  '/admin/settings/billing_/limits',
+  '/admin/settings/security/authentication',
+  '/admin/settings/security/sso_/$providerId',
+  '/admin/settings/security/sso_/new',
+  '/admin/settings/labs',
+  // The AI & Automation pages under settings. The other settings pages stay
+  // English.
   '/admin/settings/agent',
   '/admin/settings/copilot',
   '/admin/settings/skills',

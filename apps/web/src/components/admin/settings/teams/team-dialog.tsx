@@ -1,5 +1,6 @@
 'use client'
 
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -55,6 +56,7 @@ export function TeamDialog({
   team,
   showAssignmentMethod = true,
 }: TeamDialogProps) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   const isEdit = !!team
 
@@ -102,7 +104,12 @@ export function TeamDialog({
   const handleSave = async () => {
     const trimmed = name.trim()
     if (!trimmed) {
-      toast.error('Team name is required')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.settings.workspace.teamDialog.teamNameIsRequired',
+          defaultMessage: 'Team name is required',
+        })
+      )
       return
     }
     setSaving(true)
@@ -127,10 +134,26 @@ export function TeamDialog({
         await setTeamMembersFn({ data: { teamId: saved.id, principalIds: [...memberIds] } })
       }
       await queryClient.invalidateQueries({ queryKey: ['settings', 'teams'] })
-      toast.success(isEdit ? 'Team updated' : 'Team created')
+      toast.success(
+        isEdit
+          ? intl.formatMessage({
+              id: 'admin.settings.workspace.teamDialog.teamUpdated',
+              defaultMessage: 'Team updated',
+            })
+          : intl.formatMessage({
+              id: 'admin.settings.workspace.teamDialog.teamCreated',
+              defaultMessage: 'Team created',
+            })
+      )
       onOpenChange(false)
     } catch (err) {
-      toastError(err, 'Failed to save team')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.settings.workspace.teamDialog.saveFailed',
+          defaultMessage: 'Failed to save team',
+        })
+      )
     } finally {
       setSaving(false)
     }
@@ -142,25 +165,51 @@ export function TeamDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>{isEdit ? 'Edit team' : 'New team'}</DialogTitle>
+          <DialogTitle>
+            {isEdit
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.teamDialog.editTeam',
+                  defaultMessage: 'Edit team',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.workspace.teamDialog.newTeam',
+                  defaultMessage: 'New team',
+                })}
+          </DialogTitle>
           <DialogDescription>
-            Teams group teammates so conversations can be assigned to a whole team.
+            <FormattedMessage
+              id="admin.settings.workspace.teamDialog.teamsGroupTeammatesSo"
+              defaultMessage="Teams group teammates so conversations can be assigned to a whole team."
+            />
           </DialogDescription>
         </DialogHeader>
 
         <div className="space-y-4">
           <div className="grid grid-cols-[1fr_auto] gap-3">
             <div className="space-y-1.5">
-              <Label htmlFor="team-name">Name</Label>
+              <Label htmlFor="team-name">
+                <FormattedMessage
+                  id="admin.settings.workspace.teamDialog.name"
+                  defaultMessage="Name"
+                />
+              </Label>
               <Input
                 id="team-name"
                 value={name}
                 onChange={(e) => setName(e.target.value)}
-                placeholder="Support"
+                placeholder={intl.formatMessage({
+                  id: 'admin.settings.workspace.teamDialog.support',
+                  defaultMessage: 'Support',
+                })}
               />
             </div>
             <div className="space-y-1.5">
-              <Label htmlFor="team-icon">Icon</Label>
+              <Label htmlFor="team-icon">
+                <FormattedMessage
+                  id="admin.settings.workspace.teamDialog.icon"
+                  defaultMessage="Icon"
+                />
+              </Label>
               <Input
                 id="team-icon"
                 value={icon}
@@ -173,24 +222,42 @@ export function TeamDialog({
           </div>
 
           <div className="space-y-1.5">
-            <Label>Color</Label>
+            <Label>
+              <FormattedMessage
+                id="admin.settings.workspace.teamDialog.color"
+                defaultMessage="Color"
+              />
+            </Label>
             <ColorSwatches value={color || DEFAULT_TAG_COLOR} onChange={setColor} />
           </div>
 
           <div className="space-y-1.5">
-            <Label htmlFor="team-description">Description</Label>
+            <Label htmlFor="team-description">
+              <FormattedMessage
+                id="admin.settings.workspace.teamDialog.description"
+                defaultMessage="Description"
+              />
+            </Label>
             <Textarea
               id="team-description"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="What this team handles"
+              placeholder={intl.formatMessage({
+                id: 'admin.settings.workspace.teamDialog.whatThisTeamHandles',
+                defaultMessage: 'What this team handles',
+              })}
               rows={2}
             />
           </div>
 
           {showAssignmentMethod && (
             <div className="space-y-1.5">
-              <Label htmlFor="team-method">Assignment method</Label>
+              <Label htmlFor="team-method">
+                <FormattedMessage
+                  id="admin.settings.workspace.teamDialog.assignmentMethod"
+                  defaultMessage="Assignment method"
+                />
+              </Label>
               <Select
                 value={assignmentMethod}
                 onValueChange={(v) => setAssignmentMethod(v as TeamAssignmentMethod)}
@@ -210,10 +277,20 @@ export function TeamDialog({
           )}
 
           <div className="space-y-1.5">
-            <Label>Members</Label>
+            <Label>
+              <FormattedMessage
+                id="admin.settings.workspace.teamDialog.members"
+                defaultMessage="Members"
+              />
+            </Label>
             <div className="max-h-52 overflow-y-auto rounded-md border border-border/50 divide-y divide-border/50">
               {teammates.length === 0 ? (
-                <p className="p-3 text-sm text-muted-foreground">No teammates to add.</p>
+                <p className="p-3 text-sm text-muted-foreground">
+                  <FormattedMessage
+                    id="admin.settings.workspace.teamDialog.noTeammatesToAdd"
+                    defaultMessage="No teammates to add."
+                  />
+                </p>
               ) : (
                 teammates.map((t) => (
                   <label
@@ -227,7 +304,12 @@ export function TeamDialog({
                     />
                     <span className="min-w-0">
                       <span className="block text-sm font-medium truncate">
-                        {t.name ?? t.email ?? 'Unnamed'}
+                        {t.name ??
+                          t.email ??
+                          intl.formatMessage({
+                            id: 'admin.settings.workspace.teamDialog.unnamed',
+                            defaultMessage: 'Unnamed',
+                          })}
                       </span>
                       {t.email && (
                         <span className="block text-xs text-muted-foreground truncate">
@@ -244,10 +326,26 @@ export function TeamDialog({
 
         <DialogFooter>
           <Button variant="outline" onClick={() => onOpenChange(false)} disabled={saving}>
-            Cancel
+            <FormattedMessage
+              id="admin.settings.workspace.teamDialog.cancel"
+              defaultMessage="Cancel"
+            />
           </Button>
           <Button onClick={handleSave} disabled={saving}>
-            {saving ? 'Saving…' : isEdit ? 'Save changes' : 'Create team'}
+            {saving
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.teamDialog.saving',
+                  defaultMessage: 'Saving…',
+                })
+              : isEdit
+                ? intl.formatMessage({
+                    id: 'admin.settings.workspace.teamDialog.saveChanges',
+                    defaultMessage: 'Save changes',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.settings.workspace.teamDialog.createTeam',
+                    defaultMessage: 'Create team',
+                  })}
           </Button>
         </DialogFooter>
       </DialogContent>

@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
@@ -28,6 +29,7 @@ export const Route = createFileRoute('/admin/settings/billing_/checkout')({
 })
 
 function CheckoutPage() {
+  const intl = useIntl()
   const billingEnabled = useBillingEnabled()
   const search = Route.useSearch()
   const navigate = Route.useNavigate()
@@ -43,12 +45,21 @@ function CheckoutPage() {
 
   return (
     <SettingsPage
-      title="Configure your plan"
-      description="Choose a plan and billing cycle. Payment happens on the next step."
+      title={intl.formatMessage({
+        id: 'admin.settings.workspace.checkout.configureYourPlan',
+        defaultMessage: 'Configure your plan',
+      })}
+      description={intl.formatMessage({
+        id: 'admin.settings.workspace.checkout.chooseAPlanAnd',
+        defaultMessage: 'Choose a plan and billing cycle. Payment happens on the next step.',
+      })}
       width="wide"
       crumbs={[
         {
-          label: 'Plan & billing',
+          label: intl.formatMessage({
+            id: 'admin.shell.settingsNav.billing',
+            defaultMessage: 'Plan & billing',
+          }),
           to: '/admin/settings/billing',
           search: { checkout: undefined, billing_error: undefined },
         },
@@ -56,13 +67,24 @@ function CheckoutPage() {
     >
       {!billingEnabled || !overview ? (
         <p className="text-sm text-muted-foreground">
-          Plan and billing are not enabled for this workspace.
+          <FormattedMessage
+            id="admin.settings.workspace.checkout.planAndBillingAre"
+            defaultMessage="Plan and billing are not enabled for this workspace."
+          />
         </p>
       ) : catalogue.isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading plans…</p>
+        <p className="text-sm text-muted-foreground">
+          <FormattedMessage
+            id="admin.settings.workspace.checkout.loadingPlans"
+            defaultMessage="Loading plans…"
+          />
+        </p>
       ) : !catalogueData ? (
         <p role="alert" className="text-[13px] text-destructive">
-          Couldn’t load plans. Try again in a moment.
+          <FormattedMessage
+            id="admin.settings.workspace.checkout.couldnTLoadPlans"
+            defaultMessage="Couldn’t load plans. Try again in a moment."
+          />
         </p>
       ) : (
         <CheckoutBuilder

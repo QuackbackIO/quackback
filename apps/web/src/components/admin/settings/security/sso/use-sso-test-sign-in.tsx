@@ -17,6 +17,7 @@
  * the old self-contained `<TestSignInButton>` — only the owner moved.
  */
 
+import { FormattedMessage, useIntl, type IntlShape, type MessageDescriptor } from 'react-intl'
 import {
   createContext,
   useCallback,
@@ -110,6 +111,7 @@ export function useSsoTestSignIn(): SsoTestSignInContextValue {
 }
 
 export function SsoTestSignInProvider({ children }: { children: ReactNode }) {
+  const intl = useIntl()
   const startTest = useServerFn(startSsoTestFn)
   const pollResult = useServerFn(getSsoTestResultFn)
   const queryClient = useQueryClient()
@@ -169,13 +171,19 @@ export function SsoTestSignInProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       dispatch({
         type: 'failed',
-        error: err instanceof Error ? err.message : 'Could not apply the change.',
+        error:
+          err instanceof Error
+            ? err.message
+            : intl.formatMessage({
+                id: 'admin.settings.workspace.useSsoTestSignIn.applyFailed',
+                defaultMessage: 'Could not apply the change.',
+              }),
       })
     } finally {
       setApplying(false)
       onSuccessRef.current = null
     }
-  }, [])
+  }, [intl])
 
   // Shared resolution path for the postMessage and poll routes: stop the
   // trackers, record the result, and kick off the gate's auto-apply.
@@ -262,12 +270,18 @@ export function SsoTestSignInProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       dispatch({
         type: 'failed',
-        error: err instanceof Error ? err.message : 'Could not apply the change.',
+        error:
+          err instanceof Error
+            ? err.message
+            : intl.formatMessage({
+                id: 'admin.settings.workspace.useSsoTestSignIn.applyFailed',
+                defaultMessage: 'Could not apply the change.',
+              }),
       })
     } finally {
       setApplying(false)
     }
-  }, [successAction])
+  }, [successAction, intl])
 
   const handleStart = useCallback(async () => {
     dispatch({ type: 'start' })
@@ -282,14 +296,17 @@ export function SsoTestSignInProvider({ children }: { children: ReactNode }) {
       return
     }
     if ('error' in r) {
-      dispatch({ type: 'failed', error: friendlyStartError(r.error) })
+      dispatch({ type: 'failed', error: friendlyStartError(intl, r.error) })
       return
     }
     const popup = openAuthPopup(r.authorizeUrl)
     if (!popup) {
       dispatch({
         type: 'failed',
-        error: 'Your browser blocked the popup. Allow popups and try again.',
+        error: intl.formatMessage({
+          id: 'admin.settings.workspace.useSsoTestSignIn.popupBlocked',
+          defaultMessage: 'Your browser blocked the popup. Allow popups and try again.',
+        }),
       })
       return
     }
@@ -322,7 +339,7 @@ export function SsoTestSignInProvider({ children }: { children: ReactNode }) {
         // Transient poll error — the popup may still postMessage.
       }
     }, POLL_INTERVAL_MS)
-  }, [startTest, pollResult, trackPopup, clearPoll, clearPopup, resolveTest])
+  }, [startTest, pollResult, trackPopup, clearPoll, clearPopup, resolveTest, intl])
 
   return (
     <SsoTestSignInContext.Provider value={{ open, lastSuccess, lastCapture }}>
@@ -354,6 +371,7 @@ function SsoTestSignInModal({
   onStart: () => void
   onClose: () => void
 }) {
+  const intl = useIntl()
   const { phase, reason, result, error, identityMatched, appliedMessage } = state
   return (
     <Dialog
@@ -367,8 +385,13 @@ function SsoTestSignInModal({
     >
       <DialogContent className="flex max-h-[calc(100dvh-2rem)] flex-col gap-0 p-0 sm:max-w-lg">
         <DialogHeader className="shrink-0 px-6 pt-6 pb-2">
-          <DialogTitle>Test sign-in</DialogTitle>
-          <DialogDescription>{describeModalState(state, applying)}</DialogDescription>
+          <DialogTitle>
+            <FormattedMessage
+              id="admin.settings.workspace.useSsoTestSignIn.testSignIn"
+              defaultMessage="Test sign-in"
+            />
+          </DialogTitle>
+          <DialogDescription>{describeModalState(intl, state, applying)}</DialogDescription>
         </DialogHeader>
         <div className="flex-1 overflow-y-auto px-6 pb-2">
           <ModalBody
@@ -460,14 +483,21 @@ function ModalFooter({
   onStart: () => void
   onClose: () => void
 }) {
+  const intl = useIntl()
   if (phase === 'prompt') {
     return (
       <>
         <Button variant="outline" size="sm" onClick={onClose}>
-          Cancel
+          <FormattedMessage
+            id="admin.settings.workspace.useSsoTestSignIn.cancel"
+            defaultMessage="Cancel"
+          />
         </Button>
         <Button size="sm" onClick={onStart}>
-          Start test sign-in
+          <FormattedMessage
+            id="admin.settings.workspace.useSsoTestSignIn.startTestSignIn"
+            defaultMessage="Start test sign-in"
+          />
         </Button>
       </>
     )
@@ -475,23 +505,37 @@ function ModalFooter({
   if (phase === 'testing') {
     return (
       <Button variant="outline" size="sm" onClick={onClose}>
-        Cancel
+        <FormattedMessage
+          id="admin.settings.workspace.useSsoTestSignIn.cancel2"
+          defaultMessage="Cancel"
+        />
       </Button>
     )
   }
   return (
     <>
       <Button variant="outline" size="sm" onClick={onClose} disabled={applying}>
-        Close
+        <FormattedMessage
+          id="admin.settings.workspace.useSsoTestSignIn.close"
+          defaultMessage="Close"
+        />
       </Button>
       {hasResultOrError && !applying && !applied && (
         <Button size="sm" variant={successAction ? 'outline' : 'default'} onClick={onStart}>
-          Try again
+          <FormattedMessage
+            id="admin.settings.workspace.useSsoTestSignIn.tryAgain"
+            defaultMessage="Try again"
+          />
         </Button>
       )}
       {successAction && !applied && (
         <Button size="sm" onClick={onSuccessAction} disabled={applying}>
-          {applying ? 'Applying…' : successAction.label}
+          {applying
+            ? intl.formatMessage({
+                id: 'admin.settings.workspace.useSsoTestSignIn.applying',
+                defaultMessage: 'Applying…',
+              })
+            : successAction.label}
         </Button>
       )}
     </>
@@ -508,7 +552,10 @@ function PromptState({ reason }: { reason: string | null }) {
         </Alert>
       ) : null}
       <p className="text-sm text-muted-foreground">
-        We&apos;ll open your IdP in a popup. Nothing changes until the test passes.
+        <FormattedMessage
+          id="admin.settings.workspace.useSsoTestSignIn.popup"
+          defaultMessage="We'll open your IdP in a popup. Nothing changes until the test passes."
+        />
       </p>
     </div>
   )
@@ -519,51 +566,127 @@ function WaitingState() {
     <div className="flex flex-col items-center gap-3 py-10 text-center">
       <ArrowPathIcon className="h-6 w-6 animate-spin text-muted-foreground" />
       <div className="space-y-1">
-        <p className="text-sm font-medium">Waiting for sign-in</p>
-        <p className="text-xs text-muted-foreground">Finish signing in in the popup.</p>
+        <p className="text-sm font-medium">
+          <FormattedMessage
+            id="admin.settings.workspace.useSsoTestSignIn.waitingForSignIn"
+            defaultMessage="Waiting for sign-in"
+          />
+        </p>
+        <p className="text-xs text-muted-foreground">
+          <FormattedMessage
+            id="admin.settings.workspace.useSsoTestSignIn.finishSigningInIn"
+            defaultMessage="Finish signing in in the popup."
+          />
+        </p>
       </div>
     </div>
   )
 }
 
 /** Modal description copy for the current phase. */
-function describeModalState(state: ReturnType<typeof ssoTestReducer>, applying: boolean): string {
-  if (applying) return 'Sign-in works. Applying…'
+function describeModalState(
+  intl: IntlShape,
+  state: ReturnType<typeof ssoTestReducer>,
+  applying: boolean
+): string {
+  if (applying)
+    return intl.formatMessage({
+      id: 'admin.settings.workspace.useSsoTestSignIn.applyingWorks',
+      defaultMessage: 'Sign-in works. Applying…',
+    })
   if (state.phase === 'prompt') {
     return state.reason
-      ? 'Verify your SSO connection first.'
-      : 'Check that your SSO connection works.'
+      ? intl.formatMessage({
+          id: 'admin.settings.workspace.useSsoTestSignIn.verifyFirst',
+          defaultMessage: 'Verify your SSO connection first.',
+        })
+      : intl.formatMessage({
+          id: 'admin.settings.workspace.useSsoTestSignIn.checkWorks',
+          defaultMessage: 'Check that your SSO connection works.',
+        })
   }
-  if (state.phase === 'testing') return 'Finish signing in in the popup.'
+  if (state.phase === 'testing')
+    return intl.formatMessage({
+      id: 'admin.settings.workspace.useSsoTestSignIn.finishInPopup',
+      defaultMessage: 'Finish signing in in the popup.',
+    })
   if (state.result) {
-    return state.result.ok ? 'Your SSO connection works.' : "Sign-in didn't complete."
+    return state.result.ok
+      ? intl.formatMessage({
+          id: 'admin.settings.workspace.useSsoTestSignIn.works',
+          defaultMessage: 'Your SSO connection works.',
+        })
+      : intl.formatMessage({
+          id: 'admin.settings.workspace.useSsoTestSignIn.didNotComplete',
+          defaultMessage: "Sign-in didn't complete.",
+        })
   }
-  if (state.error) return 'Sign-in failed.'
-  return 'Check that your SSO connection works.'
+  if (state.error)
+    return intl.formatMessage({
+      id: 'admin.settings.workspace.useSsoTestSignIn.failed',
+      defaultMessage: 'Sign-in failed.',
+    })
+  return intl.formatMessage({
+    id: 'admin.settings.workspace.useSsoTestSignIn.checkWorks',
+    defaultMessage: 'Check that your SSO connection works.',
+  })
 }
 
-function friendlyStartError(error: string): string {
+function friendlyStartError(intl: IntlShape, error: string): string {
   switch (error) {
     case 'sso-not-configured':
-      return 'Add your discovery URL and client ID first.'
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.useSsoTestSignIn.notConfigured',
+        defaultMessage: 'Add your discovery URL and client ID first.',
+      })
     case 'no-secret':
-      return 'Add your client secret first.'
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.useSsoTestSignIn.noSecret',
+        defaultMessage: 'Add your client secret first.',
+      })
     case 'discovery-unreachable':
-      return "We couldn't reach your IdP. Check that your discovery URL is correct."
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.useSsoTestSignIn.unreachable',
+        defaultMessage: "We couldn't reach your IdP. Check that your discovery URL is correct.",
+      })
     default:
       return error
   }
 }
 
-const STAGE_LABELS: Record<string, string> = {
-  'state-validation': 'State validation',
-  'idp-authorize': 'IdP authorize',
-  'discovery-fetch': 'Discovery fetch',
-  'token-exchange': 'Token exchange',
-  'id-token-decode': 'ID token decode',
-  'signature-verify': 'Signature verify',
-  'claim-check': 'Claim check',
-  userinfo: 'Userinfo',
+const STAGE_LABELS: Record<string, MessageDescriptor> = {
+  'state-validation': {
+    id: 'admin.settings.workspace.useSsoTestSignIn.stageState',
+    defaultMessage: 'State validation',
+  },
+  'idp-authorize': {
+    id: 'admin.settings.workspace.useSsoTestSignIn.stageAuthorize',
+    defaultMessage: 'IdP authorize',
+  },
+  'discovery-fetch': {
+    id: 'admin.settings.workspace.useSsoTestSignIn.stageDiscovery',
+    defaultMessage: 'Discovery fetch',
+  },
+  'token-exchange': {
+    id: 'admin.settings.workspace.useSsoTestSignIn.stageToken',
+    defaultMessage: 'Token exchange',
+  },
+  'id-token-decode': {
+    id: 'admin.settings.workspace.useSsoTestSignIn.stageDecode',
+    defaultMessage: 'ID token decode',
+  },
+  'signature-verify': {
+    id: 'admin.settings.workspace.useSsoTestSignIn.stageSignature',
+    defaultMessage: 'Signature verify',
+  },
+  'claim-check': {
+    id: 'admin.settings.workspace.useSsoTestSignIn.stageClaims',
+    defaultMessage: 'Claim check',
+  },
+  userinfo: {
+    id: 'admin.settings.workspace.useSsoTestSignIn.stageUserinfo',
+    defaultMessage: 'Userinfo',
+  },
 }
 
 function StepList({ steps }: { steps: WireResult['steps'] }) {
@@ -596,12 +719,16 @@ function TestResultPanel({
   result: WireResult
   identityMatched: boolean | undefined
 }) {
+  const intl = useIntl()
   if (result.ok) {
     return (
       <div className="rounded-md border border-success/30 bg-success/5 p-3 space-y-2">
         <div className="flex items-center gap-2 text-sm font-medium text-success">
           <CheckCircleIcon className="h-4 w-4" />
-          Sign-in works
+          <FormattedMessage
+            id="admin.settings.workspace.useSsoTestSignIn.signInWorks"
+            defaultMessage="Sign-in works"
+          />
         </div>
         <StepList steps={result.steps} />
         {/* Identity is informational only — it doesn't gate anything.
@@ -609,8 +736,13 @@ function TestResultPanel({
          *  wrong account, but the SSO connection itself is verified. */}
         {identityMatched === false && result.claims.email ? (
           <div className="rounded border border-muted bg-muted/30 p-2 text-xs text-muted-foreground">
-            Tested as {result.claims.email}, a different account than yours. The connection still
-            works.
+            <FormattedMessage
+              id="admin.settings.workspace.useSsoTestSignIn.testedAs"
+              defaultMessage={
+                'Tested as {email}, a different account than yours. The connection still works.'
+              }
+              values={{ email: result.claims.email }}
+            />
           </div>
         ) : null}
         <ClaimList
@@ -629,7 +761,15 @@ function TestResultPanel({
     <div className="rounded-md border border-destructive/30 bg-destructive/5 p-3 space-y-2">
       <div className="flex items-center gap-2 text-sm font-medium text-destructive">
         <ExclamationTriangleIcon className="h-4 w-4" />
-        Stopped at: {STAGE_LABELS[result.stage] ?? result.stage}
+        <FormattedMessage
+          id="admin.settings.workspace.useSsoTestSignIn.stoppedAt"
+          defaultMessage={'Stopped at: {stage}'}
+          values={{
+            stage: STAGE_LABELS[result.stage]
+              ? intl.formatMessage(STAGE_LABELS[result.stage]!)
+              : result.stage,
+          }}
+        />
         {result.errorCode && (
           <code className="ms-1 text-[11px] text-muted-foreground">({result.errorCode})</code>
         )}
@@ -661,10 +801,23 @@ function ClaimList({
   tokenInfo: Record<string, unknown>
   bound: { sub?: string; email?: string; name?: string }
 }) {
+  const intl = useIntl()
   const boundFor = (key: string, value: unknown): string | null => {
-    if (key === 'sub' || value === bound.sub) return 'Account ID'
-    if (bound.email !== undefined && value === bound.email) return 'Email'
-    if (bound.name !== undefined && value === bound.name) return 'Name'
+    if (key === 'sub' || value === bound.sub)
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.useSsoTestSignIn.accountId',
+        defaultMessage: 'Account ID',
+      })
+    if (bound.email !== undefined && value === bound.email)
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.useSsoTestSignIn.email',
+        defaultMessage: 'Email',
+      })
+    if (bound.name !== undefined && value === bound.name)
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.useSsoTestSignIn.name',
+        defaultMessage: 'Name',
+      })
     return null
   }
 
@@ -673,7 +826,13 @@ function ClaimList({
   return (
     <details className="text-xs">
       <summary className="cursor-pointer text-muted-foreground hover:text-foreground">
-        Show the {entries.length} claims your IdP returned
+        <FormattedMessage
+          id="admin.settings.workspace.useSsoTestSignIn.showClaims"
+          defaultMessage={
+            'Show the {count, plural, one {# claim} other {# claims}} your IdP returned'
+          }
+          values={{ count: entries.length }}
+        />
       </summary>
       <div className="mt-2 space-y-1">
         {entries.map(([key, value]) => {
