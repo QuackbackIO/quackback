@@ -167,7 +167,7 @@ function RatingFlow({
   const [busy, setBusy] = useState(false)
   const [failed, setFailed] = useState(false)
 
-  const send = async (next: number, comment?: string): Promise<boolean> => {
+  const send = async (next: number | undefined, comment?: string): Promise<boolean> => {
     setBusy(true)
     setFailed(false)
     try {
@@ -204,12 +204,13 @@ function RatingFlow({
   if (phase === 'thanks' && rating !== null) {
     return (
       <Thanks
+        token={token}
         rating={rating}
         savedComment={savedComment}
         busy={busy}
         failed={failed}
         onComment={async (text) => {
-          if (await send(rating, text)) setSavedComment(text)
+          if (await send(undefined, text)) setSavedComment(text)
         }}
         onChange={() => {
           setSelected(rating)
@@ -221,6 +222,7 @@ function RatingFlow({
   }
   return (
     <Pick
+      token={token}
       selected={selected}
       previous={rating}
       busy={busy}
@@ -239,6 +241,7 @@ function RatingFlow({
 }
 
 function Pick({
+  token,
   selected,
   previous,
   busy,
@@ -247,6 +250,7 @@ function Pick({
   onSelect,
   onSend,
 }: {
+  token: string
   selected: number | null
   previous: number | null
   busy: boolean
@@ -258,13 +262,19 @@ function Pick({
   const intl = useIntl()
   const ratingName = useRatingName()
   return (
+    // A press before the page has loaded its script (or with scripts off)
+    // submits natively: a GET back to this same link with the chosen rating,
+    // which shows the page again and records nothing.
     <form
+      method="get"
+      action="/csat"
       className="space-y-6"
       onSubmit={(e) => {
         e.preventDefault()
         onSend()
       }}
     >
+      <input type="hidden" name="token" value={token} />
       <div className="space-y-1.5 text-center">
         <h1 className="text-xl font-semibold text-foreground">
           <FormattedMessage id="ratingPage.heading" defaultMessage="How did we do?" />
@@ -342,6 +352,7 @@ function Pick({
 }
 
 function Thanks({
+  token,
   rating,
   savedComment,
   busy,
@@ -349,6 +360,7 @@ function Thanks({
   onComment,
   onChange,
 }: {
+  token: string
   rating: number
   savedComment: string | null
   busy: boolean
@@ -397,6 +409,8 @@ function Thanks({
         </div>
       ) : (
         <form
+          method="get"
+          action="/csat"
           className="space-y-3"
           onSubmit={async (e) => {
             e.preventDefault()
@@ -406,6 +420,8 @@ function Thanks({
             setJustSaved(true)
           }}
         >
+          <input type="hidden" name="token" value={token} />
+          <input type="hidden" name="rating" value={rating} />
           <label htmlFor="csat-comment" className="block text-sm font-medium text-foreground">
             <FormattedMessage
               id="ratingPage.commentLabel"
@@ -414,6 +430,7 @@ function Thanks({
           </label>
           <Textarea
             id="csat-comment"
+            name="comment"
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             maxLength={2000}

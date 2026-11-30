@@ -2209,6 +2209,20 @@ export async function deleteConversationMessage(
   }
 }
 
+/**
+ * The rating a call leaves on file: the first stands unless `replace`, and a
+ * call without a rating keeps what is there (null when nothing is).
+ */
+function nextCsatRating(
+  previous: number | null,
+  given: number | undefined,
+  { replace }: { replace: boolean }
+): number | null {
+  if (given === undefined) return previous
+  if (previous === null || replace) return given
+  return previous
+}
+
 /** The word for a 1 to 5 rating, as the team reads it. */
 function csatWord(rating: number): string {
   return CSAT_WORDS[rating - 1] ?? `${rating}`
@@ -2229,16 +2243,24 @@ export const CSAT_CONVERSATION_OPEN = 'CSAT_CONVERSATION_OPEN'
  * emailed rating link passes `allowChange`, so a customer who tapped the wrong
  * face can correct it. A change keeps the first submission time and the
  * once-per-survey public event, and leaves an internal note for the team.
+ *
+ * A call that carries a comment never changes the rating, even with
+ * `allowChange`: a comment is sent from a page that may hold a rating changed
+ * since in another tab. `rating` may be left out of a comment, which needs a
+ * rating already on file.
  */
 export async function recordCsat(
   conversationId: ConversationId,
-  rating: number,
+  rating: number | undefined,
   comment: string | undefined,
   actor: Actor,
   opts: { allowChange?: boolean } = {}
 ): Promise<void> {
-  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+  if (rating !== undefined && (!Number.isInteger(rating) || rating < 1 || rating > 5)) {
     throw new ValidationError('VALIDATION_ERROR', 'Rating must be between 1 and 5')
+  }
+  if (rating === undefined && !comment?.trim()) {
+    throw new ValidationError('VALIDATION_ERROR', 'A rating or a comment is required')
   }
   const conversation = await assertConversationVisible(conversationId, actor)
   // Only the visitor who owns the conversation can rate it.
@@ -2274,13 +2296,19 @@ export async function recordCsat(
           'This conversation is still open. It can be rated once it is resolved.'
         )
       }
+      const next = nextCsatRating(prev?.csatRating ?? null, rating, {
+        replace: !!opts.allowChange && trimmedComment === undefined,
+      })
+      if (next === null) {
+        throw new ValidationError('VALIDATION_ERROR', 'Rate the conversation before commenting')
+      }
       const [row] = await tx
         .update(conversations)
         .set({
           // A survey's score and submission time are established by the first
           // successful call. Follow-up/retried calls may add the optional comment
           // but cannot make reporting diverge from the once-only submitted event.
-          csatRating: opts.allowChange ? rating : (prev?.csatRating ?? rating),
+          csatRating: next,
           ...(trimmedComment !== undefined ? { csatComment: trimmedComment } : {}),
           csatSubmittedAt: prev?.csatSubmittedAt ?? new Date(),
           updatedAt: new Date(),
@@ -2310,7 +2338,7 @@ export async function recordCsat(
 
   // The rating is team-visible signal the visitor already knows they gave, so
   // the thread marker is internal-only and only posts once per survey.
-  const stored = updated.csatRating ?? rating
+  const stored = updated.csatRating ?? 0
   if (isFirstSubmission) {
     await emitSystemMessage(
       conversationId,
@@ -2325,6 +2353,19 @@ export async function recordCsat(
       { kind: 'csat_submitted', rating: stored },
       { internal: true }
     )
+    // A changed score follows the same outcome rule as a first one, so the AI
+    // agent's resolution never stays confirmed by a rating since taken back.
+    try {
+      const { reconcileResolutionAfterCsatChange } =
+        await import('@/lib/server/domains/assistant/assistant.involvement')
+      await reconcileResolutionAfterCsatChange(
+        conversationId,
+        stored,
+        updated.csatSubmittedAt ?? new Date()
+      )
+    } catch (err) {
+      log.warn({ err }, 'reconcile assistant resolution after csat change failed')
+    }
   }
   // The comment is the useful part of a low score, so the team reads it in
   // the thread rather than only in a webhook.
@@ -2343,7 +2384,7 @@ export async function recordCsat(
   // assistant reaction in events/event-reactions.ts confirms the involvement off the
   // first submission, keeping cross-domain outcome logic on the bus.
   void import('@/lib/server/domains/assistant/assistant.orchestrator')
-    .then((m) => m.attributeCsatIfLastHandler(conversationId, updated.csatRating ?? rating))
+    .then((m) => m.attributeCsatIfLastHandler(conversationId, stored))
     .catch((err) => log.warn({ err }, 'attribute csat to assistant involvement failed'))
 }
 

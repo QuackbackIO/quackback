@@ -121,6 +121,40 @@ describe('changing a rating from the emailed link', () => {
     expect(await notes(conversationId)).toHaveLength(1)
   })
 
+  it('a comment never changes the rating, even one carrying a stale rating', async () => {
+    const { conversationId, actor } = await closedConversation()
+    await recordCsat(conversationId, 5, undefined, actor, { allowChange: true })
+    // Changed elsewhere (another tab, or a second link from the email).
+    await recordCsat(conversationId, 1, undefined, actor, { allowChange: true })
+    // The first tab still thinks the rating is 5 and sends its comment.
+    await recordCsat(conversationId, 5, 'Sorted in the end', actor, { allowChange: true })
+
+    const row = await stored(conversationId)
+    expect(row?.csatRating).toBe(1)
+    expect(row?.csatComment).toBe('Sorted in the end')
+    const changes = (await notes(conversationId)).filter((n) => n.content.includes('changed'))
+    expect(changes.map((n) => n.content)).toEqual([
+      'The customer changed their rating from Great to Very bad (1 out of 5)',
+    ])
+  })
+
+  it('a comment-only call leaves the rating alone', async () => {
+    const { conversationId, actor } = await closedConversation()
+    await recordCsat(conversationId, 2, undefined, actor, { allowChange: true })
+    await recordCsat(conversationId, undefined, 'Slow but fine', actor, { allowChange: true })
+    const row = await stored(conversationId)
+    expect(row?.csatRating).toBe(2)
+    expect(row?.csatComment).toBe('Slow but fine')
+  })
+
+  it('a comment-only call needs a rating on file', async () => {
+    const { conversationId, actor } = await closedConversation()
+    await expect(
+      recordCsat(conversationId, undefined, 'No rating yet', actor, { allowChange: true })
+    ).rejects.toThrow()
+    expect((await stored(conversationId))?.csatComment).toBeNull()
+  })
+
   it('a comment lands in the thread for the team, once per new text', async () => {
     const { conversationId, actor } = await closedConversation()
     await recordCsat(conversationId, 2, undefined, actor, { allowChange: true })

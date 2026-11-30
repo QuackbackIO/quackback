@@ -2188,7 +2188,11 @@ export function AgentConversationThread({
               {conversation && <ChannelBadge channel={conversation.channel} />}
               {conversation && <SlaChip sla={conversation.sla} status={conversation.status} />}
               {conversation?.csatRating != null && (
-                <CsatBadge rating={conversation.csatRating} className="ml-1.5" />
+                <CsatBadge
+                  rating={conversation.csatRating}
+                  className="ml-1.5"
+                  wordClassName="hidden xl:inline"
+                />
               )}
             </p>
           </div>

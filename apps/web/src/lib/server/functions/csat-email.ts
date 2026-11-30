@@ -75,12 +75,17 @@ export const getCsatEmailStateFn = createServerFn({ method: 'GET' })
     return { state: 'ready', rating: found.rating, comment: found.comment }
   })
 
-const recordCsatViaTokenSchema = z.object({
-  token: z.string().min(1),
-  rating: z.number().int().min(1).max(5),
-  /** Present only on the thank-you view's optional comment submit. */
-  comment: z.string().max(2000).optional(),
-})
+const recordCsatViaTokenSchema = z
+  .object({
+    token: z.string().min(1),
+    /** Sent with "Send rating"; a comment leaves it out. */
+    rating: z.number().int().min(1).max(5).optional(),
+    /** Present only on the thank-you view's optional comment submit. */
+    comment: z.string().max(2000).optional(),
+  })
+  .refine((d) => d.rating !== undefined || !!d.comment?.trim(), {
+    message: 'A rating or a comment is required',
+  })
 
 /**
  * Record a rating (and optionally a comment) via a CSAT-over-email token:
@@ -104,7 +109,9 @@ export const recordCsatViaTokenFn = createServerFn({ method: 'POST' })
       const { recordCsat } = await import('@/lib/server/domains/conversation/conversation.service')
       await recordCsat(
         claims.conversationId,
-        data.rating,
+        // A comment never carries a rating: the page sending it may hold one
+        // changed since in another tab, and recordCsat keeps what is on file.
+        data.comment?.trim() ? undefined : data.rating,
         data.comment,
         visitorActorFromClaims(claims),
         // The link may correct a mis-tap; the widget and workflows keep first-wins.

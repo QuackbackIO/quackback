@@ -1,5 +1,5 @@
 /**
- * Rating by email, end to end (journeys EML-CSAT-1..8): the five worded
+ * Rating by email, end to end (journeys EML-CSAT-1..9): the five worded
  * rating links in the closing message and the rating request, the /csat page
  * they open, its thank-you and comment, changing a rating, the expired, used
  * and reopened states, link scanners, and what the team sees afterwards.
@@ -132,7 +132,9 @@ test.describe('the rating page', () => {
       await page.goto(links[3])
       await expect(page.getByRole('heading', { name: 'How did we do?' })).toBeVisible()
       await expect(choice(page, 4)).toBeChecked()
-      // Opening the page recorded nothing.
+      // Opening the page recorded nothing, once its script has loaded and run
+      // (a check before then could pass on a page that writes on load).
+      await page.waitForLoadState('networkidle')
       expect((await conversation(thread.row.id)).csat_rating).toBeNull()
 
       await send(page)
@@ -339,6 +341,40 @@ test.describe('the rating page', () => {
     }
   )
 })
+
+test(
+  'EML-CSAT-9 pressing Send with scripts off comes back to the same link and records nothing',
+  { tag: '@nightly' },
+  async ({ request, playwright, baseURL, people, browser, customerEmail, marker }) => {
+    const thread = await coldThread(request, customerEmail, marker)
+    const links = ratingPaths(
+      await closeAndGetMail(
+        playwright,
+        baseURL!,
+        people.people.admin.email,
+        customerEmail,
+        thread.id
+      )
+    )
+    const token = new URL(links[3]!, baseURL).searchParams.get('token')
+    // As a press before the page's script has loaded: a plain form submit.
+    const context = await browser.newContext({ javaScriptEnabled: false })
+    const page = await context.newPage()
+    await page.goto(links[3]!)
+    await expect(choice(page, 4)).toBeChecked()
+    await page.getByRole('button', { name: 'Send rating' }).click()
+    await page.waitForLoadState('load')
+
+    const landed = new URL(page.url())
+    expect(landed.pathname).toBe('/csat')
+    expect(landed.searchParams.get('token')).toBe(token)
+    expect(landed.searchParams.get('rating')).toBe('4')
+    await expect(page.getByRole('heading', { name: 'How did we do?' })).toBeVisible()
+    await expect(page.getByText('This link is incomplete')).toHaveCount(0)
+    await context.close()
+    expect((await conversation(thread.row.id)).csat_rating).toBeNull()
+  }
+)
 
 test.describe('the rating request email', () => {
   test(

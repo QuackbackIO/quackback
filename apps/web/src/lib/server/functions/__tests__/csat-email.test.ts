@@ -84,18 +84,18 @@ describe('mintCsatEmailToken / recordCsatViaTokenFn round trip', () => {
     expect(actorArg).toMatchObject({ principalId, principalType: 'anonymous', role: null })
   })
 
-  it("records a follow-up comment through the same fn", async () => {
+  it('records a follow-up comment through the same fn, without a rating', async () => {
     const token = mintCsatEmailToken(conversationId, principalId)
     recordCsat.mockResolvedValue(undefined)
 
     const result = await recordCsatViaTokenFn({
-      data: { token, rating: 4, comment: 'Great support!' },
+      data: { token, comment: 'Great support!' },
     })
 
     expect(result).toEqual({ success: true })
     expect(recordCsat).toHaveBeenCalledWith(
       conversationId,
-      4,
+      undefined,
       'Great support!',
       expect.anything(),
       { allowChange: true }
@@ -169,6 +169,25 @@ describe('the emailed link may change the rating', () => {
     recordCsat.mockResolvedValue(undefined)
     await recordCsatViaTokenFn({ data: { token, rating: 1 } })
     expect(recordCsat.mock.calls[0]![4]).toEqual({ allowChange: true })
+  })
+})
+
+describe('a comment from the page never carries a rating', () => {
+  it('drops a rating sent with a comment, so a stale page cannot undo a change', async () => {
+    const token = mintCsatEmailToken(conversationId, principalId)
+    recordCsat.mockResolvedValue(undefined)
+    await recordCsatViaTokenFn({ data: { token, rating: 5, comment: 'Thanks' } })
+    expect(recordCsat.mock.calls[0]![1]).toBeUndefined()
+    expect(recordCsat.mock.calls[0]![2]).toBe('Thanks')
+  })
+
+  it('accepts a comment with no rating, and refuses a call with neither', async () => {
+    const token = mintCsatEmailToken(conversationId, principalId)
+    recordCsat.mockResolvedValue(undefined)
+    expect(await recordCsatViaTokenFn({ data: { token, comment: 'Thanks' } })).toEqual({
+      success: true,
+    })
+    await expect(recordCsatViaTokenFn({ data: { token } })).rejects.toThrow()
   })
 })
 

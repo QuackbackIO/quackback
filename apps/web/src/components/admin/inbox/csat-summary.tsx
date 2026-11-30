@@ -7,18 +7,41 @@ import { CSAT_FACES } from '@/lib/shared/db-types'
 import { CSAT_WORDS } from '@/lib/shared/csat-words'
 import { cn } from '@/lib/shared/utils'
 
-/** "🙂 Good" with the score for screen readers and on hover. */
-export function CsatBadge({ rating, className }: { rating: number; className?: string }) {
+/**
+ * "🙂 Good" on one line, named "Good, 4 of 5" for screen readers and on hover.
+ * `compact` shows only the face; `wordClassName` hides the word where space is
+ * tight (the name keeps it either way).
+ */
+export function CsatBadge({
+  rating,
+  className,
+  compact = false,
+  wordClassName,
+}: {
+  rating: number
+  className?: string
+  compact?: boolean
+  wordClassName?: string
+}) {
   const word = CSAT_WORDS[rating - 1]
   if (!word) return null
+  const name = `${word}, ${rating} of 5`
   return (
     <span
-      className={cn('inline-flex items-center gap-1 normal-case text-foreground', className)}
-      title={`${word}, ${rating} of 5`}
+      role="img"
+      aria-label={name}
+      title={name}
+      className={cn(
+        'inline-flex shrink-0 items-center gap-1 whitespace-nowrap normal-case text-foreground',
+        className
+      )}
     >
       <span aria-hidden="true">{CSAT_FACES[rating - 1]}</span>
-      <span>{word}</span>
-      <span className="sr-only">, {rating} of 5</span>
+      {compact ? null : (
+        <span aria-hidden="true" className={wordClassName}>
+          {word}
+        </span>
+      )}
     </span>
   )
 }
