@@ -456,19 +456,6 @@ async function emailRecipientsOf(
 }
 
 /**
- * How many followers a status change on this post, made by `actorPrincipalId`,
- * would email: the same subscriber, actor, audience, preference and address
- * checks the status email's targets go through, so "Notify N followers" is
- * the number of emails that go out. Writes nothing.
- */
-export async function followerCountForStatusEmail(
-  postId: PostId,
-  actorPrincipalId: PrincipalId
-): Promise<number> {
-  return (await statusEmailRecipientIds(postId, actorPrincipalId)).length
-}
-
-/**
  * What a status change on these posts, made by `actorPrincipalId`, would
  * send: `emails` (one per follower per post) and `people` (each follower once,
  * however many of the posts they follow). The Change status dialog shows

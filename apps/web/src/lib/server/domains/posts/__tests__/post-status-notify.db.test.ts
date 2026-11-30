@@ -115,10 +115,7 @@ import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
 import { notificationResolver } from '@/lib/server/events/resolvers/notification.resolver'
 import { emailHook } from '@/lib/server/events/handlers/email'
 import { toLegacyEvent } from '@/lib/server/events/to-legacy-event'
-import {
-  followerCountForStatusEmail,
-  statusEmailFollowerSummary,
-} from '@/lib/server/events/targets'
+import { statusEmailFollowerSummary } from '@/lib/server/events/targets'
 import type { DomainEvent } from '@/lib/server/events/envelope'
 import type { HookTarget } from '@/lib/server/events/hook-types'
 import type { Actor } from '@/lib/server/policy/types'
@@ -367,7 +364,7 @@ describe.skipIf(!fixture.available)('change status: comment and notify', () => {
       .set({ blockedAt: new Date() })
       .where(eq(principal.id, blocked.id))
 
-    const count = await followerCountForStatusEmail(postId, tess.id)
+    const { emails: count } = await statusEmailFollowerSummary([postId], tess.id)
 
     await changeStatus(postId, planned, { principalId: tess.id })
     await deliverAll()
