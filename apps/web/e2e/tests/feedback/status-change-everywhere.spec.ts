@@ -19,13 +19,14 @@
  * EML-STATUS-DRAG-4 EML-STATUS-FORM-1 EML-STATUS-FORM-2 EML-STATUS-PORTAL-1
  * EML-STATUS-PORTAL-2 EML-STATUS-PORTAL-3
  */
-import type { APIRequestContext, Browser, Page } from '@playwright/test'
+import type { APIRequestContext, Browser, Locator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { bellsFor } from '../../support/bells'
 import { emailLogFor } from '../../support/mailpit'
 import type { SeededPeople } from '../../support/people'
 import type { TestTeammate } from '../../support/teammates'
 import { popover, changeStatusDialog } from '../../product/feedback-admin-posts'
+import { statusIdBySlug } from '../../product/feedback-admin'
 import {
   allEventsHandled,
   fn,
@@ -34,7 +35,7 @@ import {
   type FollowedPost,
 } from '../../product/feedback-admin-notify'
 import { writeComment } from '../../product/feedback-portal-notify'
-import { toastWith, cardFor } from '../../product/feedback-portal'
+import { toastWith, cardFor, clickUntil } from '../../product/feedback-portal'
 import {
   adminCard,
   adminColumn,
@@ -266,14 +267,22 @@ test(
   }
 )
 
+/** Open a status picker (clicking until the page has hydrated) and pick `next`. */
+async function pickStatus(page: Page, trigger: Locator, next: string) {
+  const item = popover(page).getByRole('button', { name: next, exact: true })
+  await clickUntil(trigger, async () => {
+    await expect(item).toBeVisible({ timeout: 1_500 })
+  })
+  await item.click()
+}
+
 /** The comment form's status picker on the portal post page, as a teammate. */
 async function pickStatusInCommentForm(page: Page, current: string, next: string) {
   const form = page
     .locator('form')
     .filter({ has: page.getByTestId('comment-form-editor') })
     .first()
-  await form.getByRole('button', { name: current, exact: true }).click()
-  await popover(page).getByRole('button', { name: next }).click()
+  await pickStatus(page, form.getByRole('button', { name: current, exact: true }), next)
   return form
 }
 
@@ -322,22 +331,9 @@ test(
 
       const comment = `Quiet planning ${marker}`
       await writeComment(page, comment, { button: 'Comment & mark Planned' })
-      await expect(page.getByText(comment)).toBeVisible()
-      await expect
-        .poll(
-          async () =>
-            (
-              await fn<{ statusId: string | null }>(
-                api,
-                'fetchPostWithDetails',
-                { id: fp.postId },
-                {
-                  method: 'GET',
-                }
-              )
-            ).statusId
-        )
-        .not.toBeNull()
+      await expect(page.getByText(comment).first()).toBeVisible()
+      const planned = await statusIdBySlug('planned')
+      await expect.poll(() => statusOf(api, fp.postId)).toBe(planned)
 
       await expectNobodyTold(fp)
     } finally {
@@ -347,6 +343,17 @@ test(
     }
   }
 )
+
+/** The post's status id, as the admin post detail loads it. */
+async function statusOf(api: APIRequestContext, postId: string): Promise<string | null> {
+  const post = await fn<{ statusId: string | null }>(
+    api,
+    'fetchPostWithDetails',
+    { id: postId },
+    { method: 'GET' }
+  )
+  return post.statusId
+}
 
 /** The post page sidebar's Status row. */
 function sidebarStatus(page: Page) {
@@ -364,8 +371,7 @@ test(
     const page = await actor.newPage(browser)
     try {
       await page.goto(`/b/${fp.board.slug}/posts/${fp.postId}`)
-      await sidebarStatus(page).getByRole('button', { name: 'Open' }).click()
-      await popover(page).getByRole('button', { name: 'Planned' }).click()
+      await pickStatus(page, sidebarStatus(page).getByRole('button', { name: 'Open' }), 'Planned')
 
       const toast = toastWith(page, 'Status updated')
       await expect(toast).toContainText('2 followers will be notified in 30 seconds.')
@@ -395,8 +401,7 @@ test(
     const page = await actor.newPage(browser)
     try {
       await page.goto(`/b/${fp.board.slug}/posts/${fp.postId}`)
-      await sidebarStatus(page).getByRole('button', { name: 'Open' }).click()
-      await popover(page).getByRole('button', { name: 'Planned' }).click()
+      await pickStatus(page, sidebarStatus(page).getByRole('button', { name: 'Open' }), 'Planned')
 
       const toast = toastWith(page, 'Status updated')
       await expect(toast).toBeVisible()
@@ -426,8 +431,7 @@ test(
     try {
       await page.goto(`/?board=${fp.board.slug}`)
       const card = cardFor(page, fp.title)
-      await card.getByRole('button', { name: 'Open' }).click()
-      await popover(page).getByRole('button', { name: 'Planned' }).click()
+      await pickStatus(page, card.getByRole('button', { name: 'Open' }), 'Planned')
 
       const toast = toastWith(page, 'Status updated to Planned')
       await expect(toast).toContainText('2 followers will be notified in 30 seconds.')

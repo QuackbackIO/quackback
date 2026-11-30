@@ -27,7 +27,7 @@ import { getSubscriberTargets, statusEmailRecipientIds } from '@/lib/server/even
 import { buildHookContext } from '@/lib/server/events/hook-context'
 import type { EventActor, EventData, EventStatusChangeComment } from '@/lib/server/events/types'
 import type { HookTarget } from '@/lib/server/events/hook-types'
-import { STATUS_NOTICE_HOLD_MS } from '@/lib/shared/status-notice-hold'
+import { STATUS_NOTICE_HOLD_MS } from '@/lib/shared/status-change-limit'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'post-status-hold' })

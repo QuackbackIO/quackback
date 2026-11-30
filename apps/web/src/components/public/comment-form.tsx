@@ -1,10 +1,9 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Suspense, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
-import { useQuery, useQueryClient, type UseMutationResult } from '@tanstack/react-query'
+import { useQueryClient, type UseMutationResult } from '@tanstack/react-query'
 import { commentSchema } from '@/lib/shared/schemas/comments'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
-import { Checkbox } from '@/components/ui/checkbox'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { StatusBadge } from '@/components/ui/status-badge'
@@ -22,6 +21,10 @@ import type { PostId, PostCommentId } from '@quackback/ids'
 import { useSessionContext } from '@/lib/client/hooks/use-root-context'
 import { shownName } from '@/lib/shared/greeting-name'
 import { errorText } from '@/lib/client/error-text'
+import { lazyOptional } from '@/lib/client/lazy-with-preload'
+
+// "Notify N followers", loaded once a teammate picks a status.
+const CommentFormNotify = lazyOptional(() => import('./comment-form-notify'), 'CommentFormNotify')
 
 // The refusal a blocked person gets (person-blocked.ts), matched by its code.
 // Kept local so this file loads no extra module.
@@ -151,7 +154,6 @@ export function CommentForm({
   const [selectedStatusId, setSelectedStatusIdState] = useState<string | null>(null)
   // "Notify N followers", ticked again whenever a status is picked.
   const [notify, setNotify] = useState(true)
-  const notifyId = useId()
   function setSelectedStatusId(next: string | null) {
     setSelectedStatusIdState(next)
     setNotify(true)
@@ -229,19 +231,6 @@ export function CommentForm({
   const selectedStatus = statuses?.find((s) => s.id === selectedStatusId) ?? null
   const currentStatus = statuses?.find((s) => s.id === currentStatusId) ?? null
   const showStatusSelector = isTeamMember && !parentId && statuses && statuses.length > 0
-  // How many people the status email would reach, read once a status is
-  // picked (the server function loads only then).
-  const followers = useQuery({
-    queryKey: ['portal', 'status-email-followers', postId],
-    queryFn: async () => {
-      const { statusEmailFollowerSummaryFn } = await import('@/lib/server/functions/posts')
-      return statusEmailFollowerSummaryFn({ data: { postIds: [postId] } })
-    },
-    enabled: !!showStatusSelector && !!selectedStatusId,
-    staleTime: 0,
-    retry: false,
-  })
-  const followerCount = followers.data?.people ?? null
 
   const isPrivateLocked = defaultPrivate === true
 
@@ -483,30 +472,10 @@ export function CommentForm({
             </Popover>
 
             {/* Notify followers of the status change: one email, with the comment */}
-            {selectedStatus && followerCount !== 0 && (
-              <div className="inline-flex items-center gap-1.5">
-                <Checkbox
-                  id={notifyId}
-                  checked={notify}
-                  onCheckedChange={(checked) => setNotify(checked === true)}
-                  className="size-3.5 focus-visible:border-muted-foreground focus-visible:ring-muted-foreground/30"
-                />
-                <Label htmlFor={notifyId} className="text-xs font-normal text-muted-foreground">
-                  {followerCount === null
-                    ? intl.formatMessage({
-                        id: 'portal.commentForm.notifyFollowersUnknown',
-                        defaultMessage: 'Notify followers',
-                      })
-                    : intl.formatMessage(
-                        {
-                          id: 'portal.commentForm.notifyFollowers',
-                          defaultMessage:
-                            'Notify {count, plural, one {# follower} other {# followers}}',
-                        },
-                        { count: followerCount }
-                      )}
-                </Label>
-              </div>
+            {selectedStatus && (
+              <Suspense fallback={null}>
+                <CommentFormNotify postId={postId} checked={notify} onCheckedChange={setNotify} />
+              </Suspense>
             )}
 
             {/* Private toggle */}

@@ -5,6 +5,8 @@
  */
 
 import { useMutation, useQueryClient, type InfiniteData } from '@tanstack/react-query'
+import { useIntl } from 'react-intl'
+import { toast } from 'sonner'
 import {
   changePostStatusFn,
   changePostBoardFn,
@@ -18,6 +20,7 @@ import {
   restorePostFn,
   proxyVoteFn,
   removeVoteFn,
+  cancelHeldStatusNoticeFn,
 } from '@/lib/server/functions/posts'
 import { toggleVoteFn } from '@/lib/server/functions/public-posts'
 import { inboxKeys } from '@/lib/client/hooks/use-inbox-query'
@@ -30,6 +33,8 @@ import { votedPostsKeys } from '@/lib/client/hooks/use-portal-posts-query'
 import { adminQueries } from '@/lib/client/queries/admin'
 import type { PostDetails } from '@/lib/shared/types'
 import { BULK_POST_STATUS_MUTATION_KEY as BULK_STATUS_KEY } from '@/lib/shared/status-change-limit'
+import { STATUS_NOTICE_HOLD_MS, STATUS_NOTICE_HOLD_SECONDS } from '@/lib/shared/status-change-limit'
+import { toastError } from '@/lib/client/error-notice'
 import type { PostListItem, InboxPostListResult, PostTag } from '@/lib/shared/db-types'
 import type { PrincipalId, PostId, PostStatusId, PostTagId, BoardId } from '@quackback/ids'
 import type { CreatePostInput } from '@/lib/shared/types'
@@ -686,4 +691,81 @@ export function useToggleCommentsLock() {
  */
 function announceShipMoment(): void {
   if (typeof window !== 'undefined') window.dispatchEvent(new Event('quackback:ship-moment'))
+}
+
+// ============================================================================
+// Held status notice toast (portal team actions)
+// ============================================================================
+
+/**
+ * The toast a teammate's quick status change in the portal shows (the feed's
+ * status dropdown, the post page's team actions). The change is saved and its
+ * followers are told when the hold runs out; until then the toast offers Undo
+ * (a quiet change back: nobody is told anything) and Don't notify. Kept here,
+ * beside the mutation both callers already load, so it costs no extra chunk.
+ */
+export interface HeldNotice {
+  token: string
+  followers: number
+}
+
+export function useHeldStatusNoticeToast() {
+  const intl = useIntl()
+
+  return function showHeldStatusNoticeToast(opts: {
+    postId: PostId
+    /** The toast's first line, e.g. "Status updated". */
+    message: string
+    heldNotice: HeldNotice | null | undefined
+    undoLabel: string
+    /** Absent when there is nothing to go back to. */
+    onUndo?: () => void
+  }): void {
+    const held = opts.heldNotice
+    toast(opts.message, {
+      id: `held-status-${opts.postId}`,
+      duration: STATUS_NOTICE_HOLD_MS,
+      description:
+        held && held.followers > 0
+          ? intl.formatMessage(
+              {
+                id: 'portal.statusNotice.willNotify',
+                defaultMessage:
+                  '{count, plural, one {# follower} other {# followers}} will be notified in {seconds} seconds.',
+              },
+              { count: held.followers, seconds: STATUS_NOTICE_HOLD_SECONDS }
+            )
+          : undefined,
+      action: opts.onUndo ? { label: opts.undoLabel, onClick: opts.onUndo } : undefined,
+      cancel: held
+        ? {
+            label: intl.formatMessage({
+              id: 'portal.statusNotice.dontNotify',
+              defaultMessage: "Don't notify",
+            }),
+            onClick: () => {
+              void cancelHeldStatusNoticeFn({ data: { id: opts.postId, token: held.token } })
+                .then(({ cancelled }) => {
+                  if (cancelled)
+                    toast(
+                      intl.formatMessage({
+                        id: 'portal.statusNotice.quiet',
+                        defaultMessage: "Followers won't be notified.",
+                      })
+                    )
+                })
+                .catch((err: unknown) =>
+                  toastError(
+                    err,
+                    intl.formatMessage({
+                      id: 'portal.postDetail.team.actionFailed',
+                      defaultMessage: 'Something went wrong',
+                    })
+                  )
+                )
+            },
+          }
+        : undefined,
+    })
+  }
 }

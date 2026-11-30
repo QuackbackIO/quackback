@@ -1,7 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { useIntl, type MessageDescriptor } from 'react-intl'
 import { toast } from 'sonner'
-import { useHeldStatusNoticeToast } from '@/lib/client/held-status-notice-toast'
 import { useQueryClient, type InfiniteData } from '@tanstack/react-query'
 import { useInfiniteScroll } from '@/lib/client/hooks/use-infinite-scroll'
 import { Spinner } from '@/components/shared/spinner'
@@ -30,7 +29,7 @@ import {
   useFirstPage,
   useVotedPosts,
 } from '@/lib/client/hooks/use-portal-posts-query'
-import { useChangePostStatusId } from '@/lib/client/mutations/posts'
+import { useChangePostStatusId, useHeldStatusNoticeToast } from '@/lib/client/mutations/posts'
 import { usePortalPermissions } from '@/lib/client/hooks/use-portal-permissions'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { useApprovePost, useRejectPost } from '@/lib/client/mutations/moderation'

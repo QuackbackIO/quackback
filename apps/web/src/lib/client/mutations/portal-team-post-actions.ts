@@ -25,6 +25,7 @@ import { postOwnerQueries } from '@/lib/client/queries/post-owner'
 import { postVotersQueries } from '@/lib/client/queries/post-voters'
 import {
   useChangePostStatusId,
+  useHeldStatusNoticeToast,
   useChangePostBoard,
   useUpdatePostTags,
   useToggleCommentsLock,
@@ -37,7 +38,6 @@ import { setPostEtaFn, setPostOwnerFn } from '@/lib/server/functions/posts'
 import type { OwnerRef } from '@/lib/server/functions/post-owner-context'
 import type { PostTag } from '@/lib/shared/db-types'
 import { toastError } from '@/lib/client/error-notice'
-import { useHeldStatusNoticeToast } from '@/lib/client/held-status-notice-toast'
 
 /** How long the Undo action stays available on reversible-change toasts. */
 const UNDO_TOAST_DURATION_MS = 5000

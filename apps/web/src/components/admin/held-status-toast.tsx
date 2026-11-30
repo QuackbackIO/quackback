@@ -6,7 +6,7 @@
  */
 import { useState } from 'react'
 import { toast } from 'sonner'
-import { STATUS_NOTICE_HOLD_MS, STATUS_NOTICE_HOLD_SECONDS } from '@/lib/shared/status-notice-hold'
+import { STATUS_NOTICE_HOLD_MS, STATUS_NOTICE_HOLD_SECONDS } from '@/lib/shared/status-change-limit'
 
 /** Every word the toast shows, in one place, for the admin catalogue later. */
 const messages = {
