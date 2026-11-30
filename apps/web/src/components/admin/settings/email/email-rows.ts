@@ -93,7 +93,7 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
   {
     key: 'closing-message',
     name: 'Closing message',
-    when: 'When an email conversation is closed. Carries the rating links.',
+    when: 'When an email conversation is closed. Carries the rating links',
     purposes: ['support.closing_message'],
     group: 'support',
   },
