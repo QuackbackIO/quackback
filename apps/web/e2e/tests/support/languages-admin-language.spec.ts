@@ -169,10 +169,12 @@ test.describe('the teammate language in admin', () => {
         await expectAdminIn(page, 'ar', true)
         await expect.poll(railRight).toBe(true)
 
-        // Tags is not translated yet: back to left to right.
-        const tags = page.getByRole('link', { name: ar['admin.shell.settingsNav.tags'] }).first()
-        await clickUntil(tags, () =>
-          expect(page).toHaveURL(/\/admin\/settings\/tags/, { timeout: 3_000 })
+        // Developers is not translated yet: back to left to right.
+        const developers = page
+          .getByRole('link', { name: ar['admin.shell.settingsNav.developers'] })
+          .first()
+        await clickUntil(developers, () =>
+          expect(page).toHaveURL(/\/admin\/settings\/developers/, { timeout: 3_000 })
         )
         await expectAdminIn(page, 'ar', false)
         await expect.poll(railRight).toBe(false)
