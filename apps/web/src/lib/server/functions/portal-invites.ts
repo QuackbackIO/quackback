@@ -26,6 +26,7 @@ import { safeEmail } from '@/lib/shared/utils/string'
 import { logger } from '@/lib/server/logger'
 import {
   ConflictError,
+  DomainException,
   NotFoundError,
   UnauthorizedError,
   ValidationError,
@@ -254,11 +255,9 @@ export const sendPortalInviteFn = createServerFn({ method: 'POST' })
         results.push({ email, ok: true, inviteId })
       } catch (err) {
         const errorMsg = err instanceof Error ? err.message : 'Unknown error'
-        // The refusal's code lets the admin word it in the teammate's language.
-        const code =
-          err instanceof Error && 'code' in err && typeof err.code === 'string'
-            ? err.code
-            : undefined
+        // The app's own refusal code lets the admin word it in the teammate's
+        // language; other errors (a driver's, say) keep only their sentence.
+        const code = err instanceof DomainException ? err.code : undefined
         log.warn({ email_masked: safeEmail(email), error: errorMsg }, 'bulk send failed')
         results.push({ email, ok: false, error: errorMsg, ...(code ? { code } : {}) })
       }
