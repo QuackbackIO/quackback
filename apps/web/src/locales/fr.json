@@ -4895,7 +4895,7 @@
   "admin.automation.builder.branch.hint": "Le premier chemin correspondant s'exécute, de haut en bas. Gardez un chemin sans condition en dernier pour que rien ne passe entre les mailles.",
   "admin.automation.builder.branch.duplicateName": "Un autre chemin utilise déjà ce nom.",
   "admin.automation.builder.branch.pathName": "Nom du chemin",
-  "admin.automation.builder.branch.defaultName": "Chemin {number}",
+  "admin.automation.graph.branch.defaultName": "Chemin {number}",
   "admin.automation.builder.action.chooseTeammate": "Choisir un membre de l'équipe",
   "admin.automation.builder.action.chooseTeam": "Choisir une équipe",
   "admin.automation.builder.action.chooseTag": "Choisir un tag",

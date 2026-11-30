@@ -4895,7 +4895,7 @@
   "admin.automation.builder.branch.hint": "The first matching path runs, top to bottom. Keep a no-condition path last so nothing falls through.",
   "admin.automation.builder.branch.duplicateName": "Another path already uses this name.",
   "admin.automation.builder.branch.pathName": "Path name",
-  "admin.automation.builder.branch.defaultName": "Path {number}",
+  "admin.automation.graph.branch.defaultName": "Path {number}",
   "admin.automation.builder.action.action": "Action",
   "admin.automation.builder.action.teammate": "Teammate",
   "admin.automation.builder.action.chooseTeammate": "Choose teammate",

@@ -4895,7 +4895,7 @@
   "admin.automation.builder.branch.hint": "Roda o primeiro caminho que corresponder, de cima para baixo. Deixe um caminho sem condição por último para nada ficar de fora.",
   "admin.automation.builder.branch.duplicateName": "Outro caminho já usa este nome.",
   "admin.automation.builder.branch.pathName": "Nome do caminho",
-  "admin.automation.builder.branch.defaultName": "Caminho {number}",
+  "admin.automation.graph.branch.defaultName": "Caminho {number}",
   "admin.automation.builder.action.chooseTeammate": "Escolha um colega",
   "admin.automation.builder.action.chooseTeam": "Escolha uma equipe",
   "admin.automation.builder.action.chooseTag": "Escolha uma tag",

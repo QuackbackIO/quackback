@@ -4895,7 +4895,7 @@
   "admin.automation.builder.branch.hint": "Der erste passende Pfad läuft, von oben nach unten. Lass einen Pfad ohne Bedingung als letzten, damit nichts durchfällt.",
   "admin.automation.builder.branch.duplicateName": "Ein anderer Pfad verwendet diesen Namen bereits.",
   "admin.automation.builder.branch.pathName": "Pfadname",
-  "admin.automation.builder.branch.defaultName": "Pfad {number}",
+  "admin.automation.graph.branch.defaultName": "Pfad {number}",
   "admin.automation.builder.action.chooseTeammate": "Teammitglied auswählen",
   "admin.automation.builder.action.chooseTeam": "Team auswählen",
   "admin.automation.builder.action.chooseTag": "Tag auswählen",

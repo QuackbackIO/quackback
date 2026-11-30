@@ -4895,7 +4895,7 @@
   "admin.automation.builder.branch.hint": "يعمل أول مسار مطابق، من الأعلى إلى الأسفل. اترك مسارًا بلا شرط في الأخير حتى لا يفلت شيء.",
   "admin.automation.builder.branch.duplicateName": "مسار آخر يستخدم هذا الاسم بالفعل.",
   "admin.automation.builder.branch.pathName": "اسم المسار",
-  "admin.automation.builder.branch.defaultName": "المسار {number}",
+  "admin.automation.graph.branch.defaultName": "المسار {number}",
   "admin.automation.builder.action.chooseTeammate": "اختر زميلًا",
   "admin.automation.builder.action.chooseTeam": "اختر فريقًا",
   "admin.automation.builder.action.chooseTag": "اختر وسمًا",

@@ -4895,7 +4895,7 @@
   "admin.automation.builder.branch.hint": "เส้นทางแรกที่ตรงกันจะทำงาน จากบนลงล่าง วางเส้นทางที่ไม่มีเงื่อนไขไว้ท้ายสุดเพื่อไม่ให้มีอะไรหลุด",
   "admin.automation.builder.branch.duplicateName": "มีเส้นทางอื่นใช้ชื่อนี้แล้ว",
   "admin.automation.builder.branch.pathName": "ชื่อเส้นทาง",
-  "admin.automation.builder.branch.defaultName": "เส้นทาง {number}",
+  "admin.automation.graph.branch.defaultName": "เส้นทาง {number}",
   "admin.automation.builder.action.chooseTeammate": "เลือกเพื่อนร่วมทีม",
   "admin.automation.builder.action.chooseTeam": "เลือกทีม",
   "admin.automation.builder.action.chooseTag": "เลือกแท็ก",

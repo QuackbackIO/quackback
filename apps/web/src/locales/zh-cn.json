@@ -4895,7 +4895,7 @@
   "admin.automation.builder.branch.hint": "从上到下运行首个匹配的路径。请把一条无条件路径放在最后，以免遗漏。",
   "admin.automation.builder.branch.duplicateName": "已有其他路径使用此名称。",
   "admin.automation.builder.branch.pathName": "路径名称",
-  "admin.automation.builder.branch.defaultName": "路径 {number}",
+  "admin.automation.graph.branch.defaultName": "路径 {number}",
   "admin.automation.builder.action.chooseTeammate": "选择团队成员",
   "admin.automation.builder.action.chooseTeam": "选择团队",
   "admin.automation.builder.action.chooseTag": "选择标签",

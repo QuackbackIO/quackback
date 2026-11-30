@@ -4895,7 +4895,7 @@
   "admin.automation.builder.branch.hint": "Se ejecuta la primera ruta que coincide, de arriba abajo. Deja una ruta sin condición al final para que nada se quede fuera.",
   "admin.automation.builder.branch.duplicateName": "Otra ruta ya usa este nombre.",
   "admin.automation.builder.branch.pathName": "Nombre de la ruta",
-  "admin.automation.builder.branch.defaultName": "Ruta {number}",
+  "admin.automation.graph.branch.defaultName": "Ruta {number}",
   "admin.automation.builder.action.chooseTeammate": "Elige un compañero",
   "admin.automation.builder.action.chooseTeam": "Elige un equipo",
   "admin.automation.builder.action.chooseTag": "Elige una etiqueta",

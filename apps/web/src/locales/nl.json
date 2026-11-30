@@ -4895,7 +4895,7 @@
   "admin.automation.builder.branch.hint": "Het eerste passende pad draait, van boven naar beneden. Houd een pad zonder voorwaarde als laatste zodat er niets tussendoor glipt.",
   "admin.automation.builder.branch.duplicateName": "Een ander pad gebruikt deze naam al.",
   "admin.automation.builder.branch.pathName": "Padnaam",
-  "admin.automation.builder.branch.defaultName": "Pad {number}",
+  "admin.automation.graph.branch.defaultName": "Pad {number}",
   "admin.automation.builder.action.chooseTeammate": "Kies een teamlid",
   "admin.automation.builder.action.chooseTeam": "Kies een team",
   "admin.automation.builder.action.chooseTag": "Kies een tag",

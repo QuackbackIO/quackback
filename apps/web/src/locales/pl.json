@@ -4895,7 +4895,7 @@
   "admin.automation.builder.branch.hint": "Działa pierwsza pasująca ścieżka, od góry do dołu. Zostaw na końcu ścieżkę bez warunku, aby nic nie przepadło.",
   "admin.automation.builder.branch.duplicateName": "Inna ścieżka już używa tej nazwy.",
   "admin.automation.builder.branch.pathName": "Nazwa ścieżki",
-  "admin.automation.builder.branch.defaultName": "Ścieżka {number}",
+  "admin.automation.graph.branch.defaultName": "Ścieżka {number}",
   "admin.automation.builder.action.chooseTeammate": "Wybierz członka zespołu",
   "admin.automation.builder.action.chooseTeam": "Wybierz zespół",
   "admin.automation.builder.action.chooseTag": "Wybierz tag",

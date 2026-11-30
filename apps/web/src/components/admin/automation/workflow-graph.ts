@@ -129,7 +129,7 @@ const EMPTY_BLOCK_BODY_MESSAGE: MessageDescriptor = {
  * teammates see, so it is worded in the teammate's language.
  */
 export const BRANCH_PATH_NAME_MESSAGE: MessageDescriptor = {
-  id: 'admin.automation.builder.branch.defaultName',
+  id: 'admin.automation.graph.branch.defaultName',
   defaultMessage: 'Path {number}',
 }
 

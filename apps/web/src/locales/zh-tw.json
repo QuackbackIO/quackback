@@ -4895,7 +4895,7 @@
   "admin.automation.builder.branch.hint": "由上而下執行第一個符合的路徑。請把一條無條件的路徑放在最後，以免遺漏。",
   "admin.automation.builder.branch.duplicateName": "已有其他路徑使用此名稱。",
   "admin.automation.builder.branch.pathName": "路徑名稱",
-  "admin.automation.builder.branch.defaultName": "路徑 {number}",
+  "admin.automation.graph.branch.defaultName": "路徑 {number}",
   "admin.automation.builder.action.chooseTeammate": "選擇團隊成員",
   "admin.automation.builder.action.chooseTeam": "選擇團隊",
   "admin.automation.builder.action.chooseTag": "選擇標籤",

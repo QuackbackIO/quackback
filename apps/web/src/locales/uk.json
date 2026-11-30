@@ -4895,7 +4895,7 @@
   "admin.automation.builder.branch.hint": "Виконується перша відповідна гілка, згори вниз. Залиште гілку без умови останньою, щоб ніщо не лишилося без обробки.",
   "admin.automation.builder.branch.duplicateName": "Інша гілка вже має цю назву.",
   "admin.automation.builder.branch.pathName": "Назва гілки",
-  "admin.automation.builder.branch.defaultName": "Гілка {number}",
+  "admin.automation.graph.branch.defaultName": "Гілка {number}",
   "admin.automation.builder.action.chooseTeammate": "Виберіть колегу",
   "admin.automation.builder.action.chooseTeam": "Виберіть команду",
   "admin.automation.builder.action.chooseTag": "Виберіть тег",

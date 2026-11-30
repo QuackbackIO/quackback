@@ -126,7 +126,7 @@ test.describe('the workflow builder new steps in the teammate language', () => {
           const empty = words['admin.automation.graph.block.emptyMessage']
           await expect(page.getByText(empty).first()).toBeVisible()
           for (const n of [1, 2]) {
-            const pathName = words['admin.automation.builder.branch.defaultName'].replace(
+            const pathName = words['admin.automation.graph.branch.defaultName'].replace(
               '{number}',
               String(n)
             )

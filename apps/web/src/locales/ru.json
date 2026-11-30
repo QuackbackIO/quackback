@@ -4895,7 +4895,7 @@
   "admin.automation.builder.branch.hint": "Выполняется первая подходящая ветка, сверху вниз. Оставьте ветку без условия последней, чтобы ничто не осталось без обработки.",
   "admin.automation.builder.branch.duplicateName": "Другая ветка уже использует это название.",
   "admin.automation.builder.branch.pathName": "Название ветки",
-  "admin.automation.builder.branch.defaultName": "Ветка {number}",
+  "admin.automation.graph.branch.defaultName": "Ветка {number}",
   "admin.automation.builder.action.chooseTeammate": "Выберите коллегу",
   "admin.automation.builder.action.chooseTeam": "Выберите команду",
   "admin.automation.builder.action.chooseTag": "Выберите тег",
