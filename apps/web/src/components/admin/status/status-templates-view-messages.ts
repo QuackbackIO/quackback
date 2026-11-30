@@ -63,4 +63,8 @@ export const M = {
     defaultMessage: 'Default affected components',
   },
   cancel: { id: 'admin.status.templatesView.cancel', defaultMessage: 'Cancel' },
+  searchPlaceholder: {
+    id: 'admin.status.templatesView.searchPlaceholder',
+    defaultMessage: 'Search templates…',
+  },
 } satisfies Record<string, MessageDescriptor>

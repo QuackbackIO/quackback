@@ -100,7 +100,10 @@ export function StatusIncidentList({ kind, state, emptyMessage }: StatusIncident
         <AdminListHeader
           searchValue={searchValue}
           onSearchChange={setSearchValue}
-          searchPlaceholder="Search incidents…"
+          searchPlaceholder={intl.formatMessage({
+            id: 'admin.status.incidentList.searchPlaceholder',
+            defaultMessage: 'Search incidents…',
+          })}
           sortOptions={[
             {
               value: 'newest',

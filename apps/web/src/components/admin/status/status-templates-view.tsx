@@ -80,7 +80,7 @@ export function StatusTemplatesView() {
       <AdminListHeader
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Search templates…"
+        searchPlaceholder={intl.formatMessage(M.searchPlaceholder)}
         action={
           canManage ? (
             <NewButton noun="template" onClick={() => setCreating(true)}>

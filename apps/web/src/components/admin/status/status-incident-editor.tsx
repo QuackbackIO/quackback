@@ -718,9 +718,18 @@ function EditorUnavailable({
   description: string
   action?: React.ReactNode
 }) {
+  const intl = useIntl()
   return (
     <div className="flex flex-col h-full">
-      <ModalHeader section="Incidents" title={title} onClose={onClose} hideCopyLink />
+      <ModalHeader
+        section={intl.formatMessage({
+          id: 'admin.status.incidentEditor.sectionIncidents',
+          defaultMessage: 'Incidents',
+        })}
+        title={title}
+        onClose={onClose}
+        hideCopyLink
+      />
       <EmptyState
         icon={ExclamationTriangleIcon}
         title={title}
@@ -1117,6 +1126,7 @@ export function StatusIncidentModal({
 }: {
   incidentId: string | undefined
 }) {
+  const intl = useIntl()
   const { open, validatedId, close } = useUrlModal<StatusIncidentId>({
     urlId: urlIncidentId,
     idPrefix: 'status_incident',
@@ -1129,7 +1139,10 @@ export function StatusIncidentModal({
     <UrlModalShell
       open={open}
       onOpenChange={(o) => !o && close()}
-      srTitle="Status incident"
+      srTitle={intl.formatMessage({
+        id: 'admin.status.incidentEditor.srTitle',
+        defaultMessage: 'Status incident',
+      })}
       hasValidId={open}
     >
       {validatedId ? (

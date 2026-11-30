@@ -29,7 +29,16 @@ export const READ_PROPS = new Set([
   'subtitle',
   'emptyMessage',
   'actionLabel',
+  'searchPlaceholder',
+  'srTitle',
 ])
+
+/**
+ * Props that hold either copy or a value: a section a header names
+ * (`section="Incidents"`) or a key (`section="overview"`). Only a text that
+ * starts with a capital counts.
+ */
+const CAPITALISED_READ_PROPS = new Set(['section'])
 
 /**
  * A parameter or destructured prop whose default a person reads: a read prop,
@@ -171,10 +180,14 @@ export function scanEnglish(source: string, file: string): Finding[] {
       }
       case 'JSXAttribute': {
         const name = jsxName(node.name as Node)
-        if (!READ_PROPS.has(name)) return
+        const capitalisedOnly = CAPITALISED_READ_PROPS.has(name)
+        if (!READ_PROPS.has(name) && !capitalisedOnly) return
         const value = node.value as Node
         const texts = isBranching(value) ? branchLiterals(value) : [literal(value)]
-        for (const text of texts) if (text !== null) add(node, text, (t) => `${name}="${t}"`, true)
+        for (const text of texts) {
+          if (text === null || (capitalisedOnly && !/^[A-Z]/.test(text))) continue
+          add(node, text, (t) => `${name}="${t}"`, true)
+        }
         return
       }
       case 'CallExpression': {

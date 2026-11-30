@@ -221,7 +221,10 @@ export function StatusSubscribersView() {
       <AdminListHeader
         searchValue={searchValue}
         onSearchChange={setSearchValue}
-        searchPlaceholder="Search subscribers…"
+        searchPlaceholder={intl.formatMessage({
+          id: 'admin.status.subscribersView.searchPlaceholder',
+          defaultMessage: 'Search subscribers…',
+        })}
         action={
           <>
             <Button variant="outline" size="sm" onClick={handleExport} disabled={exporting}>

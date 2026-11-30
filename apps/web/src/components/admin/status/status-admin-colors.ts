@@ -4,10 +4,11 @@
  * Reuses the fixed severity ramp from the public portal's
  * `components/portal/status/status-colors.ts` (same hex values, same
  * semantics — emerald/amber/orange/red/blue, never theme `--primary`)
- * instead of re-declaring the palette. Admin surfaces use plain English
- * labels rather than the portal's `{id, defaultMessage}` i18n descriptors,
- * since the rest of /admin is not localized — so labels are derived from
- * the portal's `defaultMessage` strings (kept in sync, not hand-copied).
+ * instead of re-declaring the palette. The admin words each status, impact
+ * and lifecycle in the teammate's language from the portal's own message
+ * descriptors (`componentStatusLabel`, `impactLabel`, `lifecycleLabel`,
+ * `topLevelHeadline`). The plain English maps are the same descriptors'
+ * `defaultMessage`s, for callers with no intl at hand.
  */
 import type { IntlShape } from 'react-intl'
 import type {

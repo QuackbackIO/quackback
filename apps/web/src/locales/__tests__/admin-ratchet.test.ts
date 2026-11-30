@@ -28,6 +28,23 @@ describe('the English scan', () => {
     ])
   })
 
+  it("finds a list's search placeholder, a dialog's screen-reader title and a section named in capitals", () => {
+    expect(
+      texts(
+        `const a = <>
+          <AdminListHeader searchPlaceholder="Search services…" />
+          <UrlModalShell srTitle="Status incident" />
+          <ModalHeader section="Incidents" />
+          <AnalyticsSection section="overview" />
+        </>`
+      )
+    ).toEqual([
+      'searchPlaceholder="Search services…"',
+      'srTitle="Status incident"',
+      'section="Incidents"',
+    ])
+  })
+
   it('finds toast messages and the same fields on objects', () => {
     expect(
       texts(`toast.error('Could not save the view'); const tabs = [{ label: 'General' }]`, 'x.ts')

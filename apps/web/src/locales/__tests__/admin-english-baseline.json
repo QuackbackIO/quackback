@@ -329,7 +329,7 @@
   "routes/admin/settings.help-center.tsx": 8,
   "routes/admin/settings.macros.tsx": 1,
   "routes/admin/settings.members.tsx": 4,
-  "routes/admin/settings.office-hours.tsx": 33,
+  "routes/admin/settings.office-hours.tsx": 34,
   "routes/admin/settings.people.tsx": 1,
   "routes/admin/settings.portal.tsx": 4,
   "routes/admin/settings.security.sso_.new.tsx": 2,

@@ -467,7 +467,10 @@ export function StatusComponentsView() {
       <AdminListHeader
         searchValue={search}
         onSearchChange={setSearch}
-        searchPlaceholder="Search services…"
+        searchPlaceholder={intl.formatMessage({
+          id: 'admin.status.componentsView.searchPlaceholder',
+          defaultMessage: 'Search services…',
+        })}
         action={
           <>
             <Button variant="outline" size="sm" onClick={() => setCreateGroupDialogOpen(true)}>
