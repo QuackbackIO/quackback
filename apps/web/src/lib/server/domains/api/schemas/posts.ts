@@ -165,12 +165,12 @@ const UpdatePostSchema = z
       .meta({ description: 'Assigned team member ID (set to null to unassign)' }),
     comment: z.string().min(1).max(5000).optional().meta({
       description:
-        'A comment (markdown) posted as the caller with the status change. Requires statusId. Followers get one email and one notification carrying the new status and this comment, not a separate new-comment email',
+        'A comment (markdown) posted as the caller with the status change. Requires statusId. Followers get one email and one notification carrying the new status and this comment, not a separate new-comment email. An @name in it is text, not a mention, so it notifies nobody',
     }),
     notifySubscribers: z.boolean().optional().meta({
       default: true,
       description:
-        'With statusId: false changes the status (and posts the comment) without emailing or notifying any follower. People @-mentioned in the comment are still notified, and webhooks and integrations still receive the change',
+        'With statusId: false changes the status (and posts the comment) without emailing or notifying any follower. Webhooks and integrations still receive the change',
     }),
   })
   .meta({ description: 'Update post request body' })

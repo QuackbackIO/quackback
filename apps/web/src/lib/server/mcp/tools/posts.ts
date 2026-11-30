@@ -61,13 +61,13 @@ const triagePostSchema = {
     .max(5000)
     .optional()
     .describe(
-      'With statusId: a comment (markdown) posted as you with the change. Followers get one email and notification with the new status and this comment'
+      'With statusId: a comment (markdown) posted as you with the change. Followers get one email and notification with the new status and this comment. An @name in it is text, not a mention, so it notifies nobody'
     ),
   notifySubscribers: z
     .boolean()
     .optional()
     .describe(
-      'With statusId: false changes the status (and posts the comment) without emailing or notifying followers. People @-mentioned in the comment are still notified, and webhooks and integrations still receive the change. Default true'
+      'With statusId: false changes the status (and posts the comment) without emailing or notifying followers. Webhooks and integrations still receive the change. Default true'
     ),
 }
 
