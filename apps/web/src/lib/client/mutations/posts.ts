@@ -29,8 +29,7 @@ import { roadmapPostsKeys } from '@/lib/client/hooks/use-roadmap-posts-query'
 import { votedPostsKeys } from '@/lib/client/hooks/use-portal-posts-query'
 import { adminQueries } from '@/lib/client/queries/admin'
 import type { PostDetails } from '@/lib/shared/types'
-import { ValidationError } from '@/lib/shared/errors'
-import { STATUS_CHANGE_MAX_POSTS, STATUS_CHANGE_TOO_MANY } from '@/lib/shared/status-change-limit'
+import { BULK_POST_STATUS_MUTATION_KEY as BULK_STATUS_KEY } from '@/lib/shared/status-change-limit'
 import type { PostListItem, InboxPostListResult, PostTag } from '@/lib/shared/db-types'
 import type { PrincipalId, PostId, PostStatusId, PostTagId, BoardId } from '@quackback/ids'
 import type { CreatePostInput } from '@/lib/shared/types'
@@ -220,18 +219,12 @@ export function useChangePostStatusId() {
   })
 }
 
-/** One status change covers at most STATUS_CHANGE_MAX_POSTS posts; above it nothing is sent. */
-export function assertWithinStatusChangeLimit(count: number): void {
-  if (count > STATUS_CHANGE_MAX_POSTS) {
-    throw new ValidationError('TOO_MANY_POSTS', STATUS_CHANGE_TOO_MANY)
-  }
-}
-
 /**
  * Key of the bulk status change (post-bulk-status.ts), so the bulk bar can
- * tell a batch is running without loading the change itself.
+ * tell a batch is running without loading the change itself. Read from the
+ * shared status limits so they keep loading with this module.
  */
-export const BULK_POST_STATUS_MUTATION_KEY = ['posts', 'bulk-status'] as const
+export const BULK_POST_STATUS_MUTATION_KEY = BULK_STATUS_KEY
 
 export function useSetPostEta() {
   const queryClient = useQueryClient()

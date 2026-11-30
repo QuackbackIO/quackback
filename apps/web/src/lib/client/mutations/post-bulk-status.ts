@@ -5,14 +5,14 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { bulkChangePostStatusFn } from '@/lib/server/functions/post-status-bulk'
 import { inboxKeys } from '@/lib/client/hooks/use-inbox-query'
-import type { PostId, PostStatusId } from '@quackback/ids'
+import { ValidationError } from '@/lib/shared/errors'
 import {
   BULK_POST_STATUS_MUTATION_KEY,
-  assertWithinStatusChangeLimit,
-  invalidateRoadmapForStatus,
-  statusChangeOptions,
-  type StatusChangeOptions,
-} from './posts'
+  STATUS_CHANGE_MAX_POSTS,
+  STATUS_CHANGE_TOO_MANY,
+} from '@/lib/shared/status-change-limit'
+import type { PostId, PostStatusId } from '@quackback/ids'
+import { invalidateRoadmapForStatus, statusChangeOptions, type StatusChangeOptions } from './posts'
 
 /**
  * Per-item outcome of a bulk status change so the toolbar can toast partial
@@ -35,7 +35,9 @@ export async function bulkChangePostStatuses(
   statusId: PostStatusId,
   options: StatusChangeOptions = {}
 ): Promise<BulkPostStatusSummary> {
-  assertWithinStatusChangeLimit(postIds.length)
+  if (postIds.length > STATUS_CHANGE_MAX_POSTS) {
+    throw new ValidationError('TOO_MANY_POSTS', STATUS_CHANGE_TOO_MANY)
+  }
   const result = await bulkChangePostStatusFn({
     data: { postIds, statusId, ...statusChangeOptions(options) },
   })
