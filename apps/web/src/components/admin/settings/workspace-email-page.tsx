@@ -16,7 +16,6 @@ const SenderTab = lazy(() =>
 const messages = {
   emails: 'Emails',
   sender: 'Sender',
-  emailsDescription: 'Turn an email off to stop it for everyone. In-app notices still arrive.',
   senderDescription: 'The addresses your email comes from, and which one each kind of email uses.',
 }
 
@@ -52,7 +51,7 @@ export function WorkspaceEmailPage({
     <SettingsPage
       page="/admin/settings/email"
       width={tab === 'emails' ? 'wide' : 'form'}
-      description={tab === 'emails' ? messages.emailsDescription : messages.senderDescription}
+      description={tab === 'sender' ? messages.senderDescription : undefined}
     >
       <Tabs
         value={tab}
