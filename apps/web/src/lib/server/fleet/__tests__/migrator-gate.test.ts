@@ -404,6 +404,7 @@ describe('replayGateVerdict', () => {
       '0327_kb_categories_locale',
       '0328_user_detected_locale',
       '0329_kb_translation_versions',
+      '0330_email_log_purpose',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)
