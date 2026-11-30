@@ -9,7 +9,7 @@
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, screen } from '@testing-library/react'
-import { renderInEnglish } from '@/test/english-intl'
+import { englishIntl as intl, renderInEnglish } from '@/test/english-intl'
 import { CsatEditor } from '../csat-editor'
 import { createStep, newTree, type TreeStep } from '../../../workflow-graph'
 
@@ -52,7 +52,7 @@ function StatefulEditor({ initial }: { initial: CsatStep }) {
 
 function freshStep(): CsatStep {
   const tree = newTree()
-  return createStep(tree, 'request_csat') as CsatStep
+  return createStep(tree, 'request_csat', intl) as CsatStep
 }
 
 describe('CsatEditor', () => {

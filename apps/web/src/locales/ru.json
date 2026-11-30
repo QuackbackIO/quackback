@@ -4482,6 +4482,7 @@
   "admin.automation.workflowFilters.status": "Статус",
   "admin.automation.workflowFilters.type": "Тип",
   "admin.automation.graph.block.message": "Сообщение",
+  "admin.automation.graph.block.emptyMessage": "Пустое сообщение",
   "admin.automation.graph.block.sendTicketForm": "Отправить форму тикета",
   "admin.automation.graph.block.showReplyTime": "Показать ожидаемое время ответа",
   "admin.automation.graph.block.letAssistantAnswer": "Дать ответить ИИ-агенту",

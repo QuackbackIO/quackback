@@ -17,6 +17,7 @@ import { ConditionEditor } from './condition-editor'
 import { Field, movePathAdjacent, usePathRemovalConfirm } from './shared'
 import {
   PATH_LETTERS,
+  branchPathName,
   conditionSummary,
   type BranchPath,
   type TreeStep,
@@ -56,7 +57,7 @@ export function BranchEditor({
   const addPath = () => {
     const used = new Set(step.paths.map((p) => p.key))
     let n = step.paths.length + 1
-    const name = (number: number) => intl.formatMessage(B.defaultName, { number })
+    const name = (number: number) => branchPathName(intl, number)
     while (used.has(name(n))) n++
     onChange({ ...step, paths: [...step.paths, { key: name(n), condition: {}, steps: [] }] })
   }

@@ -29,10 +29,10 @@ const intl = createIntl({ locale: 'en', defaultLocale: 'en' })
 /** trigger -> condition-1 -> branch-1 { Path 1: [action-1 (bad)], Path 2: [wait-1, action-2 (ok)] } */
 function fixtureTree(): WorkflowTree {
   let tree = newTree()
-  const condition = createStep(tree, 'condition')
+  const condition = createStep(tree, 'condition', intl)
   tree = { ...tree, steps: [condition] }
 
-  const branch = createStep(tree, 'branch') as Extract<TreeStep, { kind: 'branch' }>
+  const branch = createStep(tree, 'branch', intl) as Extract<TreeStep, { kind: 'branch' }>
   tree = insertStepAt(tree, ROOT_LOCATION, 1, branch)
 
   const pathOneLoc: StepLocation = {
@@ -105,7 +105,7 @@ describe('step addressing', () => {
     const tree = fixtureTree()
     const branch = tree.steps[1] as Extract<TreeStep, { kind: 'branch' }>
     const loc: StepLocation = { path: [{ branchId: branch.id, pathKey: branch.paths[1]!.key }] }
-    const step = createStep(tree, 'wait')
+    const step = createStep(tree, 'wait', intl)
     const next = insertStepAt(tree, loc, 0, step)
     expect(stepsAtLocation(next, loc)[0]?.id).toBe(step.id)
   })

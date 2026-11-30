@@ -141,10 +141,6 @@ export const BRANCH_EDITOR_MESSAGES = {
     defaultMessage: 'Another path already uses this name.',
   },
   pathName: { id: 'admin.automation.builder.branch.pathName', defaultMessage: 'Path name' },
-  defaultName: {
-    id: 'admin.automation.builder.branch.defaultName',
-    defaultMessage: 'Path {number}',
-  },
 } satisfies Record<string, MessageDescriptor>
 
 export const ACTION_EDITOR_MESSAGES = {

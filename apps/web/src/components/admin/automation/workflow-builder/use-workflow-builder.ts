@@ -198,12 +198,12 @@ export function useWorkflowBuilder(workflow: WorkflowDTO) {
   const insertAtSelection = useCallback(
     (kind: TreeStep['kind'], actionType?: ActionType) => {
       if (graphDraft.mode !== 'visual' || selection?.kind !== 'insert') return
-      const step = createStep(graphDraft.tree, kind, actionType)
+      const step = createStep(graphDraft.tree, kind, intl, actionType)
       const tree = insertStepAt(graphDraft.tree, selection.location, selection.index, step)
       changeGraphDraft({ mode: 'visual', tree })
       setSelection({ kind: 'node', id: step.id })
     },
-    [graphDraft, selection, changeGraphDraft]
+    [graphDraft, selection, changeGraphDraft, intl]
   )
 
   const updateSelectedStep = useCallback(

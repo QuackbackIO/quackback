@@ -4482,6 +4482,7 @@
   "admin.automation.workflowFilters.status": "สถานะ",
   "admin.automation.workflowFilters.type": "ประเภท",
   "admin.automation.graph.block.message": "ข้อความ",
+  "admin.automation.graph.block.emptyMessage": "ข้อความว่าง",
   "admin.automation.graph.block.sendTicketForm": "ส่งแบบฟอร์มคำร้อง",
   "admin.automation.graph.block.showReplyTime": "แสดงเวลาตอบกลับโดยประมาณ",
   "admin.automation.graph.block.letAssistantAnswer": "ให้เอเจนต์ AI ตอบ",

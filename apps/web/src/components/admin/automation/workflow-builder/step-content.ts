@@ -342,7 +342,7 @@ export function buildStepNodeData(step: TreeStep, ctx: StepContentContext): Step
         title: t(BLOCK_STEP_MESSAGES.message),
         icon: 'message',
         tone: 'pink',
-        meta: blockBodyPreview(step.body),
+        meta: blockBodyPreview(ctx.intl, step.body),
       }
     case 'send_ticket_form':
       return {
@@ -353,7 +353,7 @@ export function buildStepNodeData(step: TreeStep, ctx: StepContentContext): Step
         tone: 'pink',
         meta: isBlockBodyEmpty(step.body)
           ? t(CARD_MESSAGES.ticketIntakeForm)
-          : blockBodyPreview(step.body),
+          : blockBodyPreview(ctx.intl, step.body),
       }
     case 'show_reply_time':
       return {
@@ -401,7 +401,7 @@ export function buildStepNodeData(step: TreeStep, ctx: StepContentContext): Step
         title: t(BLOCK_STEP_MESSAGES.reply_buttons),
         icon: 'reply_buttons',
         tone: 'pink',
-        meta: blockBodyPreview(step.body),
+        meta: blockBodyPreview(ctx.intl, step.body),
         chips: step.paths.map((p) => ({ label: p.label })),
         nestedCount: step.paths.reduce((sum, p) => sum + countSteps(p.steps), 0),
       }

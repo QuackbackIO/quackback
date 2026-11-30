@@ -4482,6 +4482,7 @@
   "admin.automation.workflowFilters.status": "Статус",
   "admin.automation.workflowFilters.type": "Тип",
   "admin.automation.graph.block.message": "Повідомлення",
+  "admin.automation.graph.block.emptyMessage": "Порожнє повідомлення",
   "admin.automation.graph.block.sendTicketForm": "Надіслати форму звернення",
   "admin.automation.graph.block.showReplyTime": "Показати очікуваний час відповіді",
   "admin.automation.graph.block.letAssistantAnswer": "Дати відповісти ШІ-агенту",

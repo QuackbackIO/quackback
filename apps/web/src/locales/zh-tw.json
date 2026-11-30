@@ -4482,6 +4482,7 @@
   "admin.automation.workflowFilters.status": "狀態",
   "admin.automation.workflowFilters.type": "類型",
   "admin.automation.graph.block.message": "訊息",
+  "admin.automation.graph.block.emptyMessage": "空白訊息",
   "admin.automation.graph.block.sendTicketForm": "傳送工單表單",
   "admin.automation.graph.block.showReplyTime": "顯示預計回覆時間",
   "admin.automation.graph.block.letAssistantAnswer": "讓 AI 代理回答",

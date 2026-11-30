@@ -8,7 +8,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, screen } from '@testing-library/react'
-import { renderInEnglish } from '@/test/english-intl'
+import { englishIntl as intl, renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   ROOT_LOCATION,
@@ -93,7 +93,7 @@ describe('WorkflowBuilderCanvas (React Flow)', () => {
 
   it('renders a branch card, its rule pills, and the path steps', async () => {
     let tree = newTree()
-    const branch = createStep(tree, 'branch') as Extract<TreeStep, { kind: 'branch' }>
+    const branch = createStep(tree, 'branch', intl) as Extract<TreeStep, { kind: 'branch' }>
     tree = insertStepAt(tree, ROOT_LOCATION, 0, branch)
 
     renderCanvas({ tree })

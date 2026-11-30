@@ -730,7 +730,7 @@ describe('tree editing helpers', () => {
         { id: 'wait-1', kind: 'wait', seconds: 60 },
       ],
     }
-    const branch = createStep(tree, 'branch')
+    const branch = createStep(tree, 'branch', intl)
     const steps = insertStep(tree.steps, 1, branch)
     expect(steps.map((s) => s.kind)).toEqual(['action', 'branch'])
     const inserted = steps[1]
@@ -1695,7 +1695,7 @@ describe('conversational block kinds', () => {
       'reply_buttons',
       'request_csat',
     ] as const) {
-      const step = createStep(tree, kind)
+      const step = createStep(tree, kind, intl)
       const oneStepTree: WorkflowTree = { triggerId: 'trigger', steps: [step] }
       const roundTripped = graphToTree(treeToGraph(oneStepTree))
       expect(roundTripped, kind).toEqual({ ok: true, value: oneStepTree })

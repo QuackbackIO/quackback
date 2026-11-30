@@ -4482,6 +4482,7 @@
   "admin.automation.workflowFilters.status": "Status",
   "admin.automation.workflowFilters.type": "Typ",
   "admin.automation.graph.block.message": "Nachricht",
+  "admin.automation.graph.block.emptyMessage": "Leere Nachricht",
   "admin.automation.graph.block.sendTicketForm": "Ticketformular senden",
   "admin.automation.graph.block.showReplyTime": "Erwartete Antwortzeit anzeigen",
   "admin.automation.graph.block.letAssistantAnswer": "Den KI-Agenten antworten lassen",

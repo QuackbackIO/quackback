@@ -1,0 +1,154 @@
+/**
+ * The workflow builder's new steps in the teammate's language (area
+ * LANG-ADMIN-WORKFLOW-BUILDER, steps): every message-like step, the reply
+ * buttons, the rating request, the AI agent and a branch are inserted from the
+ * palette, the way a teammate adds them, and the canvas, outline and each
+ * step's inspector read in German, Arabic (right to left) and Traditional
+ * Chinese. What a new step starts with counts most here: an empty message and
+ * a new branch's path names are worded in the teammate's language. Reply
+ * buttons start as "Option N" in every language, since customers read them.
+ *
+ * In German the leftover scan only knows English that is in the catalogue, so
+ * the German case also asks for the starting words by name. The top bar keeps
+ * each pill on one line with unsaved changes and issues showing.
+ *
+ * Set E2E_GALLERY_DIR to save a screenshot of each view.
+ */
+import type { Page } from '@playwright/test'
+import { test, expect } from '../../support/fixtures'
+import { createWorkflow, deleteWorkflow, markerChain } from '../../support/automation'
+import { catalogue, snap } from '../../support/languages'
+import { workspaceName } from '../../support/languages-people'
+import {
+  adminLeftovers,
+  adminPage,
+  expectNoSidewaysScroll,
+  openAdminIn,
+} from '../../support/languages-admin'
+
+const LOCALES = ['de', 'ar', 'zh-tw'] as const
+
+/** Format and product names the catalogue keeps in Latin letters. */
+const KEPT_NAMES = ['JSON', 'MCP', 'Messenger', 'Webhook', 'CSAT']
+
+/** A new reply button's label: customer-facing content, written by the workspace. */
+const REPLY_BUTTON_LABEL = /“?Option \d”?/
+
+/** The palette entries, linear steps first so the "+" under the last step stays on the main lane. */
+const STEPS = [
+  'admin.automation.graph.block.message',
+  'admin.automation.graph.block.sendTicketForm',
+  'admin.automation.graph.block.collectData',
+  'admin.automation.graph.block.collectReply',
+  'admin.automation.graph.block.requestCsat',
+  'admin.automation.graph.block.replyButtons',
+  'admin.automation.graph.block.letAssistantAnswer',
+  'admin.automation.builder.palette.branch',
+] as const
+
+/** The pills and labels of the top bar that sit on one line, with the height each one has. */
+async function wrappedTopBarText(page: Page): Promise<string[]> {
+  return page.locator('header').evaluateAll((headers) => {
+    const header = headers.find((h) => h.querySelector('input[aria-label]'))
+    if (!header) return ['no builder top bar']
+    const lineHeight = (el: Element) => parseFloat(getComputedStyle(el).lineHeight) || 16
+    return [...header.querySelectorAll('span, button')]
+      .filter((el) => (el.textContent ?? '').trim() && el.getBoundingClientRect().width > 0)
+      .filter((el) => {
+        const own = el.getBoundingClientRect()
+        const outsideBar = own.right > window.innerWidth + 1 || own.left < -1
+        const inner = el.scrollHeight > el.clientHeight + 1
+        const lines = el.getClientRects().length > 1 || own.height > lineHeight(el) * 1.8 + 8
+        return outsideBar || inner || lines
+      })
+      .map((el) => (el.textContent ?? '').trim())
+  })
+}
+
+test.describe('the workflow builder new steps in the teammate language', () => {
+  for (const locale of LOCALES) {
+    test(
+      `LANG-ADMIN-WORKFLOW-BUILDER-3-${locale} new steps from the palette read in ${locale}`,
+      { tag: '@core' },
+      async ({ browser, newTeammate, marker }) => {
+        test.setTimeout(240_000)
+        const words = catalogue(locale)
+        const name = `Steps ${marker}`
+        const id = await createWorkflow({
+          name,
+          class: 'customer_facing',
+          triggerType: 'conversation.created',
+          live: false,
+          graph: markerChain(marker, []),
+        })
+        const workspace = await workspaceName()
+        const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
+        const allow = [
+          workspace,
+          mate.name,
+          mate.email,
+          name,
+          marker,
+          REPLY_BUTTON_LABEL,
+          ...KEPT_NAMES,
+        ]
+        const expectReads = async (where: string) => {
+          const found = await adminLeftovers(page, locale, { allow })
+          expect(found, `${locale} ${where}`).toEqual([])
+          await expectNoSidewaysScroll(page)
+        }
+        const searchBox = page.getByRole('textbox', {
+          name: words['admin.automation.builder.palette.search'],
+        })
+        const palette = page.locator('div.flex-col').filter({ has: searchBox }).last()
+        try {
+          await openAdminIn(page, `/admin/settings/workflows/${id}`, locale)
+          await expect(
+            page.getByRole('button', { name: words['admin.automation.workflows.setLive'] })
+          ).toBeVisible({ timeout: 20_000 })
+
+          for (const key of STEPS) {
+            // The "+" under the last step can sit under the minimap once the
+            // flow grows, so it is pressed directly rather than by a pointer.
+            await page
+              .getByRole('button', { name: words['automation.builder.addStep'] })
+              .last()
+              .dispatchEvent('click')
+            await expect(searchBox).toBeVisible()
+            await palette.getByRole('button').filter({ hasText: words[key] }).first().click()
+            await expect(searchBox).toBeHidden()
+            await expectReads(`after inserting ${key}`)
+            await snap(page, `builder-steps-${locale}-${key.split('.').pop()}`)
+          }
+
+          // An empty message and a new branch's paths are worded on the canvas,
+          // the outline and the branch inspector (selected after inserting it).
+          const empty = words['admin.automation.graph.block.emptyMessage']
+          await expect(page.getByText(empty).first()).toBeVisible()
+          for (const n of [1, 2]) {
+            const pathName = words['admin.automation.builder.branch.defaultName'].replace(
+              '{number}',
+              String(n)
+            )
+            await expect(page.getByText(pathName).first()).toBeVisible()
+          }
+          await expect(page.getByText('Empty message')).toHaveCount(0)
+          await expect(page.getByText(/\bPath [12]\b/)).toHaveCount(0)
+
+          // The top bar, with unsaved changes and the new steps' issues.
+          await expect(
+            page.getByText(words['automation.agent.tabs.unsaved'], { exact: true })
+          ).toBeVisible()
+          expect(await wrappedTopBarText(page), `${locale} top bar text off one line`).toEqual([])
+          await expect(
+            page.getByRole('button', { name: words['admin.automation.workflows.setLive'] })
+          ).toBeInViewport({ ratio: 1 })
+          await snap(page, `builder-steps-${locale}-topbar`)
+        } finally {
+          deleteWorkflow(id)
+          await context.close()
+        }
+      }
+    )
+  }
+})

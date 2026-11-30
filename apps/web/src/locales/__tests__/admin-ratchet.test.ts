@@ -121,6 +121,28 @@ describe('the English scan', () => {
     ])
   })
 
+  it('finds the copy a function returns, and leaves returned values alone', () => {
+    expect(
+      texts(
+        `function preview(text) {
+          if (!text) return 'Empty message'
+          return text
+        }
+        const fallback = () => 'Untitled'
+        function status(ok) { return ok ? 'Saved' : \`Failed \${n} times\` }
+        function method() { return 'GET' }
+        function key() { return 'admin.inbox' }
+        const kind = () => 'message'
+        function none() { return }`
+      )
+    ).toEqual([
+      'return "Empty message"',
+      'return "Untitled"',
+      'return "Saved"',
+      'return "Failed {…} times"',
+    ])
+  })
+
   it('gives the line of each finding', () => {
     expect(scanEnglish('const a = 1\nconst b = <p>Hello there</p>', 'x.tsx')).toEqual<Finding[]>([
       { line: 2, text: '"Hello there"' },

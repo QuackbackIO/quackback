@@ -4482,6 +4482,7 @@
   "admin.automation.workflowFilters.status": "Status",
   "admin.automation.workflowFilters.type": "Soort",
   "admin.automation.graph.block.message": "Bericht",
+  "admin.automation.graph.block.emptyMessage": "Leeg bericht",
   "admin.automation.graph.block.sendTicketForm": "Ticketformulier sturen",
   "admin.automation.graph.block.showReplyTime": "Verwachte reactietijd tonen",
   "admin.automation.graph.block.letAssistantAnswer": "De AI-agent laten antwoorden",

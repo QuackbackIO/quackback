@@ -118,6 +118,25 @@ function englishLabels<K extends string>(
   ) as Record<K, string>
 }
 
+/** What a canvas card or outline row shows for a block whose body is empty. */
+const EMPTY_BLOCK_BODY_MESSAGE: MessageDescriptor = {
+  id: 'admin.automation.graph.block.emptyMessage',
+  defaultMessage: 'Empty message',
+}
+
+/**
+ * A branch path's starting name. A branch path's key is its name, which only
+ * teammates see, so it is worded in the teammate's language.
+ */
+export const BRANCH_PATH_NAME_MESSAGE: MessageDescriptor = {
+  id: 'admin.automation.builder.branch.defaultName',
+  defaultMessage: 'Path {number}',
+}
+
+export function branchPathName(intl: IntlShape, number: number): string {
+  return intl.formatMessage(BRANCH_PATH_NAME_MESSAGE, { number })
+}
+
 export const BLOCK_STEP_MESSAGES: Record<BlockStepKind, MessageDescriptor> = {
   message: { id: 'admin.automation.graph.block.message', defaultMessage: 'Message' },
   send_ticket_form: {
@@ -209,9 +228,13 @@ function blockBodyText(body: BlockBody): string {
 /** A short plain-text preview of a block's rich body, for canvas cards and
  *  outline rows — the closest thing the builder has to "what the customer
  *  will see" without rendering the full rich text. */
-export function blockBodyPreview(body: BlockBody | undefined, maxLen = 80): string {
+export function blockBodyPreview(
+  intl: IntlShape,
+  body: BlockBody | undefined,
+  maxLen = 80
+): string {
   const text = body ? blockBodyText(body) : ''
-  if (!text) return 'Empty message'
+  if (!text) return intl.formatMessage(EMPTY_BLOCK_BODY_MESSAGE)
   return text.length > maxLen ? `${text.slice(0, maxLen - 1)}…` : text
 }
 
@@ -1603,13 +1626,14 @@ export function freshStepId(tree: WorkflowTree, kind: TreeStep['kind']): string 
   return `${kind}-${n}`
 }
 
-/** A fresh step of the given kind with a tree-unique id. `actionType` picks
- *  the initial action for an 'action' step (the step palette inserts a
+/** A fresh step of the given kind with a tree-unique id. `intl` words a new
+ *  branch's path names. `actionType` picks the initial action for an 'action' step (the step palette inserts a
  *  specific type directly, e.g. "Apply SLA policy" rather than a generic
  *  action the editor then has to be switched away from). */
 export function createStep(
   tree: WorkflowTree,
   kind: TreeStep['kind'],
+  intl: IntlShape,
   actionType?: ActionType
 ): TreeStep {
   const id = freshStepId(tree, kind)
@@ -1623,8 +1647,8 @@ export function createStep(
         id,
         kind,
         paths: [
-          { key: 'Path 1', condition: {}, steps: [] },
-          { key: 'Path 2', condition: {}, steps: [] },
+          { key: branchPathName(intl, 1), condition: {}, steps: [] },
+          { key: branchPathName(intl, 2), condition: {}, steps: [] },
         ],
       }
     case 'wait':
@@ -1698,13 +1722,6 @@ export function insertStep(steps: TreeStep[], index: number, step: TreeStep): Tr
   const head = steps.slice(0, index)
   const tail = steps.slice(index)
   if (tail.length === 0) return [...head, step, ...tail]
-  if (step.kind === 'branch') {
-    const [first, ...rest] = step.paths
-    const firstPath: BranchPath = first
-      ? { ...first, steps: [...first.steps, ...tail] }
-      : { key: 'Path 1', condition: {}, steps: tail }
-    return [...head, { ...step, paths: [firstPath, ...rest] }]
-  }
   const paths = stepPaths(step)
   if (!paths || !paths[0]) return [...head, step, ...tail]
   const merged = withPathSteps(step, paths[0].key, [...paths[0].steps, ...tail])
@@ -3768,11 +3785,11 @@ function stepLabel(intl: IntlShape, step: TreeStep, labels: EntityLabels): strin
         { count: step.paths.length }
       )
     case 'message':
-      return blockBodyPreview(step.body)
+      return blockBodyPreview(intl, step.body)
     case 'send_ticket_form':
       return isBlockBodyEmpty(step.body)
         ? intl.formatMessage(BLOCK_STEP_MESSAGES.send_ticket_form)
-        : `${intl.formatMessage(BLOCK_STEP_MESSAGES.send_ticket_form)} · ${blockBodyPreview(step.body)}`
+        : `${intl.formatMessage(BLOCK_STEP_MESSAGES.send_ticket_form)} · ${blockBodyPreview(intl, step.body)}`
     case 'show_reply_time':
     case 'disable_composer':
     case 'let_assistant_answer':

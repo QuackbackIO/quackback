@@ -4482,6 +4482,7 @@
   "admin.automation.workflowFilters.status": "Statut",
   "admin.automation.workflowFilters.type": "Type",
   "admin.automation.graph.block.message": "Message",
+  "admin.automation.graph.block.emptyMessage": "Message vide",
   "admin.automation.graph.block.sendTicketForm": "Envoyer le formulaire de ticket",
   "admin.automation.graph.block.showReplyTime": "Afficher le délai de réponse prévu",
   "admin.automation.graph.block.letAssistantAnswer": "Laisser l'agent IA répondre",

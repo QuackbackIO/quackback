@@ -9,7 +9,7 @@
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, screen, within } from '@testing-library/react'
-import { renderInEnglish } from '@/test/english-intl'
+import { englishIntl as intl, renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { WorkflowEntitiesProvider } from '../../entities'
 import { BranchEditor } from '../branch-editor'
@@ -50,7 +50,7 @@ function StatefulEditor({ initial }: { initial: BranchStep }) {
 
 function freshStep(): BranchStep {
   const tree = newTree()
-  return createStep(tree, 'branch') as BranchStep
+  return createStep(tree, 'branch', intl) as BranchStep
 }
 
 function renderEditor(initial: BranchStep) {
