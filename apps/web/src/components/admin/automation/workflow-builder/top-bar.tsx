@@ -59,7 +59,7 @@ function NameField({ value, onChange }: { value: string; onChange: (v: string) =
         defaultMessage: 'Workflow name',
       })}
       dir="auto"
-      className="max-w-64 truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-semibold hover:border-border focus:border-border focus:bg-muted/40 focus-visible:outline-none"
+      className="min-w-32 max-w-64 shrink truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-semibold hover:border-border focus:border-border focus:bg-muted/40 focus-visible:outline-none"
     />
   )
 }
@@ -142,14 +142,14 @@ export function WorkflowBuilderTopBar({
       </Button>
       <div className="h-5 w-px bg-border" />
 
-      <span className="text-xs text-muted-foreground">
+      <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
         {intl.formatMessage({ id: 'automation.workflows.title', defaultMessage: 'Workflows' })} /
       </span>
       <NameField value={name} onChange={onChangeName} />
 
       <span
         className={cn(
-          'inline-flex h-5.5 items-center gap-1.5 rounded-full px-2.5 text-[11px] font-semibold',
+          'inline-flex h-5.5 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-2.5 text-[11px] font-semibold',
           STATUS_STYLE[status]
         )}
       >
@@ -167,8 +167,13 @@ export function WorkflowBuilderTopBar({
               })}
       </span>
       {classMessages && (
-        <span className="hidden h-5.5 items-center rounded-full bg-primary/10 px-2.5 text-[11px] font-medium text-primary sm:inline-flex">
-          {intl.formatMessage(classMessages.label)} · {intl.formatMessage(classMessages.mode)}
+        <span
+          title={`${intl.formatMessage(classMessages.label)} · ${intl.formatMessage(classMessages.mode)}`}
+          className="hidden h-5.5 min-w-0 items-center whitespace-nowrap rounded-full bg-primary/10 px-2.5 text-[11px] font-medium text-primary sm:inline-flex"
+        >
+          <span className="truncate">
+            {intl.formatMessage(classMessages.label)} · {intl.formatMessage(classMessages.mode)}
+          </span>
         </span>
       )}
 
@@ -178,7 +183,7 @@ export function WorkflowBuilderTopBar({
         <button
           type="button"
           onClick={onJumpToFirstIssue}
-          className="inline-flex h-5.5 items-center gap-1 rounded-full bg-warning/10 px-2.5 text-[11px] font-semibold text-warning hover:brightness-95"
+          className="inline-flex h-5.5 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-warning/10 px-2.5 text-[11px] font-semibold text-warning hover:brightness-95"
         >
           <ExclamationTriangleIcon className="size-3" />
           {intl.formatMessage(
@@ -227,7 +232,7 @@ export function WorkflowBuilderTopBar({
         {intl.formatMessage({ id: 'automation.agent.tabs.history', defaultMessage: 'History' })}
       </Button>
 
-      <span className="hidden text-xs text-muted-foreground sm:inline">
+      <span className="hidden shrink-0 whitespace-nowrap text-xs text-muted-foreground sm:inline">
         {dirty
           ? intl.formatMessage({
               id: 'automation.agent.tabs.unsaved',
