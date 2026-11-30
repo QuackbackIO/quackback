@@ -58,9 +58,7 @@ describe('an unbranded workspace on a real send', () => {
 
   it('labels the logo with the workspace name where the template names none', async () => {
     const html = await asSent(PasswordResetEmail({ resetLink: 'https://acme.example.com/r' }))
-    expect(html).toMatch(
-      new RegExp(`<img[^>]*alt="Acme Inc"[^>]*src="${escapeRegExp(LOGO_PNG)}"`)
-    )
+    expect(html).toMatch(new RegExp(`<img[^>]*alt="Acme Inc"[^>]*src="${escapeRegExp(LOGO_PNG)}"`))
     expect(html).not.toContain('alt="Quackback"')
     expect(html).not.toContain(DEFAULT_LOGO_URL)
   })
