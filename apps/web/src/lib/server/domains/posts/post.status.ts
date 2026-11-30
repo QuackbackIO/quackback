@@ -7,16 +7,18 @@
 import { db, posts, boards, postStatuses, eq } from '@/lib/server/db'
 import { type PostId, type PostStatusId, type UserId, type PrincipalId } from '@quackback/ids'
 import { dispatchPostStatusChanged, buildEventActor } from '@/lib/server/events/dispatch'
-import { ForbiddenError, NotFoundError } from '@/lib/shared/errors'
+import { ConflictError, ForbiddenError, NotFoundError } from '@/lib/shared/errors'
 import { createActivity } from '@/lib/server/domains/activity/activity.service'
 import { isTeamMember, type Role } from '@/lib/shared/roles'
 import type { Actor } from '@/lib/server/policy/types'
 import type { TiptapContent } from '@/lib/shared/db-types'
 import type { ChangeStatusResult } from './post.types'
 import {
-  holdStatusNotice,
+  heldNoticeFollowers,
+  openHeldStatusNotice,
   takeHeldStatusNotice,
   takeOverHeldStatusNotice,
+  waitingHoldTokens,
   type HeldStatusNoticeInfo,
 } from './post.status-hold'
 
@@ -52,7 +54,18 @@ export interface ChangeStatusOptions {
    * over by a comment, or undone. Never with a comment.
    */
   holdNotice?: boolean
+  /**
+   * An Undo: the status the caller expects the post to have now (the move it
+   * undoes) and the token of that move's held notice. Refused with
+   * STATUS_MOVED_ON when the post has moved on since, or when the waiting
+   * hold belongs to a later move, so an undo never overwrites someone else's
+   * change or drops their notice.
+   */
+  undo?: { expectedStatusId: PostStatusId; token?: string | null }
 }
+
+/** What an undo is refused with when the post has moved on (typed: the UI shows it). */
+export const STATUS_MOVED_ON_MESSAGE = 'This post has moved on since'
 
 /**
  * Whether a status change ships something: a move into a complete status from
@@ -126,13 +139,74 @@ export async function changeStatus(
     })
   }
 
-  // Re-picking the current status is not a change: no activity, no event,
-  // so no subscriber is told the post moved from Open to Open. Confirming it
-  // quietly still cancels a notice held for the post's last move.
-  if (existingPost.statusId === statusId) {
-    if (!notifySubscribers) await takeHeldStatusNotice(postId)
+  const eventActor = buildEventActor(actor)
+  // One change at a time per post: the post row is locked while its status
+  // changes and its held notice is taken over or opened, in one transaction,
+  // so racing changes leave one notice from the status followers last heard.
+  const outcome = await db.transaction(async (tx) => {
+    const [locked] = await tx.select().from(posts).where(eq(posts.id, postId)).for('update')
+    if (!locked) throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
+    if (options.undo) {
+      const tokens = await waitingHoldTokens(postId, tx)
+      const someoneElsesHold =
+        tokens.length > 0 && (!options.undo.token || !tokens.includes(options.undo.token))
+      if (locked.statusId !== options.undo.expectedStatusId || someoneElsesHold) {
+        throw new ConflictError('STATUS_MOVED_ON', STATUS_MOVED_ON_MESSAGE)
+      }
+    }
+    // Re-picking the current status is not a change: no activity, no event,
+    // so no subscriber is told the post moved from Open to Open. Confirming
+    // it quietly still cancels a notice held for the post's last move.
+    if (locked.statusId === statusId) {
+      if (!notifySubscribers) await takeHeldStatusNotice(postId, tx)
+      return { changed: false as const, post: locked }
+    }
+    const prev = locked.statusId
+      ? await tx.query.postStatuses.findFirst({ where: eq(postStatuses.id, locked.statusId) })
+      : null
+    const [updated] = await tx
+      .update(posts)
+      .set({ statusId })
+      .where(eq(posts.id, postId))
+      .returning()
+    if (!updated) throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
+    if (options.holdNotice && notifySubscribers) {
+      // A move inside an earlier move's hold keeps what followers last heard.
+      const held = await takeHeldStatusNotice(postId, tx)
+      const from = held
+        ? { id: held.fromStatusId, name: held.fromStatusName }
+        : { id: locked.statusId, name: prev?.name ?? 'Open' }
+      // Back where followers last heard: nothing to tell.
+      const opened =
+        from.id !== statusId
+          ? await openHeldStatusNotice(
+              {
+                postId,
+                fromStatusId: from.id,
+                fromStatusName: from.name,
+                toStatusId: statusId,
+                actor: eventActor,
+              },
+              tx
+            )
+          : null
+      return { changed: true as const, post: updated, prev, toldSeparately: true, opened }
+    }
+    // An immediate change inside a hold takes it over: followers are told
+    // once, from where they last heard (or not at all when quiet).
+    const tookOver = await takeOverHeldStatusNotice(postId, statusId, notifySubscribers, tx)
     return {
-      ...existingPost,
+      changed: true as const,
+      post: updated,
+      prev,
+      toldSeparately: tookOver && notifySubscribers,
+      opened: null,
+    }
+  })
+
+  if (!outcome.changed) {
+    return {
+      ...outcome.post,
       boardSlug: board.slug,
       previousStatus: previousStatusName,
       newStatus: newStatus.name,
@@ -140,64 +214,29 @@ export async function changeStatus(
       heldNotice: null,
     }
   }
+  const updatedPost = outcome.post
+  const prevStatusNow = outcome.prev
+  const previousNow = prevStatusNow?.name ?? 'Open'
 
-  // Update the post status
-  const [updatedPost] = await db
-    .update(posts)
-    .set({ statusId })
-    .where(eq(posts.id, postId))
-    .returning()
-  if (!updatedPost) {
-    throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
-  }
-
-  const eventActor = buildEventActor(actor)
-  const postRef = {
-    id: updatedPost.id,
-    title: updatedPost.title,
-    boardId: board.id,
-    boardSlug: board.slug,
-  }
-  let heldNotice: HeldStatusNoticeInfo | null = null
-  if (options.holdNotice && notifySubscribers) {
-    // A move inside an earlier move's hold keeps what followers last heard.
-    const held = await takeHeldStatusNotice(postId)
-    await dispatchPostStatusChanged(eventActor, postRef, previousStatusName, newStatus.name, {
-      followersToldSeparately: true,
-    })
-    const from = held
-      ? { id: held.fromStatusId, name: held.fromStatusName }
-      : { id: existingPost.statusId, name: previousStatusName }
-    // Back where followers last heard: nothing to tell.
-    if (from.id !== statusId) {
-      heldNotice = await holdStatusNotice({
-        postId,
-        fromStatusId: from.id,
-        fromStatusName: from.name,
-        toStatusId: statusId,
-        actor: eventActor,
-      })
-    }
-  } else {
-    // An immediate change inside a hold takes it over: followers are told
-    // once, from where they last heard (or not at all when quiet).
-    const tookOver = await takeOverHeldStatusNotice(postId, statusId, notifySubscribers)
-    await dispatchPostStatusChanged(
-      eventActor,
-      postRef,
-      previousStatusName,
-      newStatus.name,
-      tookOver && notifySubscribers ? { followersToldSeparately: true } : { notifySubscribers }
-    )
-  }
+  // The status event reaches webhooks and integrations now, after the commit.
+  await dispatchPostStatusChanged(
+    eventActor,
+    { id: updatedPost.id, title: updatedPost.title, boardId: board.id, boardSlug: board.slug },
+    previousNow,
+    newStatus.name,
+    outcome.toldSeparately ? { followersToldSeparately: true } : { notifySubscribers }
+  )
+  const heldNotice: HeldStatusNoticeInfo | null = outcome.opened
+    ? { ...outcome.opened, followers: await heldNoticeFollowers(postId, actor.principalId) }
+    : null
 
   createActivity({
     postId,
     principalId: actor.principalId,
     type: 'status.changed',
     metadata: {
-      fromName: previousStatusName,
-      fromColor: prevStatus?.color ?? null,
+      fromName: previousNow,
+      fromColor: prevStatusNow?.color ?? null,
       toName: newStatus.name,
       // Stable identifier (names are editable) so analytics can match the
       // target status by slug even after a rename.
@@ -209,9 +248,9 @@ export async function changeStatus(
   return {
     ...updatedPost,
     boardSlug: board.slug,
-    previousStatus: previousStatusName,
+    previousStatus: previousNow,
     newStatus: newStatus.name,
-    enteredComplete: entersComplete(prevStatus?.category ?? null, newStatus.category),
+    enteredComplete: entersComplete(prevStatusNow?.category ?? null, newStatus.category),
     heldNotice,
   }
 }

@@ -2690,5 +2690,6 @@
   "portal.statusNotice.dontNotify": "Não notificar",
   "portal.statusNotice.quiet": "Os seguidores não serão notificados.",
   "portal.commentForm.notifyFollowers": "Notificar {count, plural, one {# seguidor} other {# seguidores}}",
-  "portal.commentForm.notifyFollowersUnknown": "Notificar seguidores"
+  "portal.commentForm.notifyFollowersUnknown": "Notificar seguidores",
+  "portal.statusNotice.movedOn": "Esta publicação mudou desde então"
 }

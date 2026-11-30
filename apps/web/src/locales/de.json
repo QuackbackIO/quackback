@@ -2690,5 +2690,6 @@
   "portal.statusNotice.dontNotify": "Nicht benachrichtigen",
   "portal.statusNotice.quiet": "Follower werden nicht benachrichtigt.",
   "portal.commentForm.notifyFollowers": "{count, plural, one {# Follower} other {# Follower}} benachrichtigen",
-  "portal.commentForm.notifyFollowersUnknown": "Follower benachrichtigen"
+  "portal.commentForm.notifyFollowersUnknown": "Follower benachrichtigen",
+  "portal.statusNotice.movedOn": "Dieser Beitrag hat sich inzwischen weiter verändert"
 }

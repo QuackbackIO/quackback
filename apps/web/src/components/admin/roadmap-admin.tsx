@@ -28,12 +28,10 @@ import {
   useChangePostStatusId,
   useSetPostEta,
 } from '@/lib/client/mutations/posts'
-import { cancelHeldStatusNoticeFn, pauseHeldStatusNoticeFn } from '@/lib/server/functions/posts'
+import { cancelHeldStatusNoticeFn } from '@/lib/server/functions/posts'
 import { useAdminStatuses } from '@/lib/client/hooks/use-admin-catalogues'
-import {
-  ChangeStatusDialog,
-  type ChangeStatusDialogPost,
-} from '@/components/admin/feedback/change-status-dialog'
+import { ChangeStatusDialog } from '@/components/admin/feedback/change-status-dialog'
+import { useHeldNoticeAddComment } from './use-held-notice-add-comment'
 import { dismissHeldStatusToast, showHeldStatusToast } from './held-status-toast'
 import { useAdminSegments } from '@/lib/client/hooks/use-segments-queries'
 import { useAdminBoards, useAdminTags } from '@/lib/client/hooks/use-admin-catalogues'
@@ -50,6 +48,7 @@ import type { PostStatusId, PostId, RoadmapId } from '@quackback/ids'
 const messages = {
   moveFailed: 'Could not move the post. Try again.',
   undoFailed: 'Could not undo the move. Try again.',
+  movedOn: 'This post has moved on since',
   etaFailed: 'Could not update the ETA. Try again.',
 } as const
 
@@ -83,24 +82,7 @@ export function RoadmapAdmin() {
   const queryClient = useQueryClient()
   const { data: statuses = [] } = useAdminStatuses()
   // "Add comment" on a drag's toast: the Change status dialog for that move.
-  const [addComment, setAddComment] = useState<{
-    open: boolean
-    post: ChangeStatusDialogPost
-    statusId: PostStatusId
-    /** The held notice the dialog's comment replaces; its clock stops while open. */
-    token: string | null
-    confirmed: boolean
-  } | null>(null)
-
-  function closeAddComment(open: boolean) {
-    if (!open && addComment?.open && !addComment.confirmed && addComment.token) {
-      // Closed without a comment: followers are told now, without one.
-      void pauseHeldStatusNoticeFn({
-        data: { id: addComment.post.id, token: addComment.token, paused: false },
-      }).catch(() => undefined)
-    }
-    setAddComment((s) => (s ? { ...s, open } : s))
-  }
+  const addComment = useHeldNoticeAddComment()
 
   const handleCardClick = (postId: string) => {
     navigate({ search: { ...search, post: postId } })
@@ -211,21 +193,13 @@ export function RoadmapAdmin() {
               postId,
               statusName: statuses.find((s) => s.id === targetStatusId)?.name ?? result.newStatus,
               followers: held?.followers ?? 0,
-              onAddComment: () => {
-                // Stop the hold's clock while the comment is written.
-                if (held) {
-                  void pauseHeldStatusNoticeFn({
-                    data: { id: postId, token: held.token, paused: true },
-                  }).catch(() => undefined)
-                }
-                setAddComment({
-                  open: true,
-                  post: { id: postId, title: draggedPost.title, statusId: fromStatusId },
-                  statusId: targetStatusId,
-                  token: held?.token ?? null,
-                  confirmed: false,
-                })
-              },
+              onAddComment: () =>
+                // Opens once the hold's clock is stopped (use-held-notice-add-comment.ts).
+                addComment.open(
+                  { id: postId, title: draggedPost.title, statusId: fromStatusId },
+                  targetStatusId,
+                  held?.token ?? null
+                ),
               onDontNotify: async () =>
                 held
                   ? (await cancelHeldStatusNoticeFn({ data: { id: postId, token: held.token } }))
@@ -238,15 +212,22 @@ export function RoadmapAdmin() {
                     // hear nothing of a move they were never told of (and of
                     // the revert only if the first notice already went out).
                     // After Don't notify it is quiet.
+                    // The server refuses it if the post has moved on since.
                     changeStatus.mutate(
                       {
                         postId,
                         statusId: fromStatusId,
                         ...(quiet ? { notifySubscribers: false } : { holdNotice: true }),
+                        undo: { expectedStatusId: targetStatusId, token: held?.token ?? null },
                       },
                       {
                         onSettled: () => invalidateRoadmapForStatus(queryClient, targetStatusId),
-                        onError: () => toast.error(messages.undoFailed),
+                        onError: (err) =>
+                          toast.error(
+                            (err as { code?: unknown }).code === 'STATUS_MOVED_ON'
+                              ? messages.movedOn
+                              : messages.undoFailed
+                          ),
                       }
                     )
                   }
@@ -401,16 +382,16 @@ export function RoadmapAdmin() {
         )}
       </div>
 
-      {addComment && (
+      {addComment.state && (
         <ChangeStatusDialog
-          open={addComment.open}
-          onOpenChange={closeAddComment}
-          posts={[addComment.post]}
-          statusId={addComment.statusId}
+          open={addComment.state.open}
+          onOpenChange={addComment.onOpenChange}
+          posts={[addComment.state.post]}
+          statusId={addComment.state.statusId}
           statuses={statuses}
-          onDone={() => {
-            setAddComment((s) => (s ? { ...s, confirmed: true } : s))
-            dismissHeldStatusToast(addComment.post.id)
+          onDone={(_summary, sent) => {
+            addComment.onDone(sent)
+            if (addComment.state) dismissHeldStatusToast(addComment.state.post.id)
           }}
         />
       )}

@@ -29,7 +29,7 @@ import {
   useFirstPage,
   useVotedPosts,
 } from '@/lib/client/hooks/use-portal-posts-query'
-import { useChangePostStatusId, useHeldStatusNoticeToast } from '@/lib/client/mutations/posts'
+import { useChangePostStatusId } from '@/lib/client/mutations/posts'
 import { usePortalPermissions } from '@/lib/client/hooks/use-portal-permissions'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { useApprovePost, useRejectPost } from '@/lib/client/mutations/moderation'
@@ -175,7 +175,6 @@ export function FeedbackContainer({
   const queryClient = useQueryClient()
   const { can } = usePortalPermissions()
   const changeStatus = useChangePostStatusId()
-  const showHeldStatusNoticeToast = useHeldStatusNoticeToast()
   // Team members with post.set_status get an inline status dropdown on the
   // portal feed; end users and visitors keep the static badge.
   const canSetStatus = can(PERMISSIONS.POST_SET_STATUS)
@@ -427,18 +426,29 @@ export function FeedbackContainer({
     postId: PostId,
     statusId: PostStatusId,
     previousStatusId: PostStatusId | null,
-    options: { holdNotice?: boolean; notifySubscribers?: boolean } = {}
+    options: {
+      holdNotice?: boolean
+      notifySubscribers?: boolean
+      undo?: { expectedStatusId: PostStatusId; token?: string | null }
+    } = {}
   ): Promise<Awaited<ReturnType<typeof changeStatus.mutateAsync>> | null> {
     patchFeedStatus(postId, statusId)
     try {
       return await changeStatus.mutateAsync({ postId, statusId, ...options })
-    } catch {
+    } catch (err) {
       patchFeedStatus(postId, previousStatusId)
+      // An undo the server refused: someone moved the post on since.
+      const movedOn = (err as { code?: unknown } | null)?.code === 'STATUS_MOVED_ON'
       toast.error(
-        intl.formatMessage({
-          id: 'portal.postCard.statusChange.error',
-          defaultMessage: 'Failed to update status',
-        })
+        movedOn
+          ? intl.formatMessage({
+              id: 'portal.statusNotice.movedOn',
+              defaultMessage: 'This post has moved on since',
+            })
+          : intl.formatMessage({
+              id: 'portal.postCard.statusChange.error',
+              defaultMessage: 'Failed to update status',
+            })
       )
       return null
     } finally {
@@ -453,9 +463,11 @@ export function FeedbackContainer({
     // Saved now; followers are told when the hold runs out. The toast waits
     // for the change, whose result carries the held notice's token and count.
     void applyStatusChange(post.id, statusId, previousStatusId, { holdNotice: true }).then(
-      (result) => {
+      async (result) => {
         if (!result) return
-        showHeldStatusNoticeToast({
+        // Loaded with the toast, so the feed carries none of it on first load.
+        const { showHeldStatusNoticeToast } = await import('@/lib/client/held-status-notice-toast')
+        showHeldStatusNoticeToast(intl, {
           postId: post.id,
           message: intl.formatMessage(
             {
@@ -475,6 +487,7 @@ export function FeedbackContainer({
             ? () =>
                 void applyStatusChange(post.id, previousStatusId, statusId, {
                   holdNotice: true,
+                  undo: { expectedStatusId: statusId, token: result.heldNotice?.token ?? null },
                 })
             : undefined,
         })

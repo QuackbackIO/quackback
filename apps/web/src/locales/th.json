@@ -2690,5 +2690,6 @@
   "portal.statusNotice.dontNotify": "ไม่ต้องแจ้งเตือน",
   "portal.statusNotice.quiet": "ผู้ติดตามจะไม่ได้รับการแจ้งเตือน",
   "portal.commentForm.notifyFollowers": "แจ้งเตือนผู้ติดตาม {count, plural, other {# คน}}",
-  "portal.commentForm.notifyFollowersUnknown": "แจ้งเตือนผู้ติดตาม"
+  "portal.commentForm.notifyFollowersUnknown": "แจ้งเตือนผู้ติดตาม",
+  "portal.statusNotice.movedOn": "โพสต์นี้มีการเปลี่ยนแปลงไปแล้ว"
 }

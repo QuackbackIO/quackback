@@ -2690,5 +2690,6 @@
   "portal.statusNotice.dontNotify": "Не сповіщати",
   "portal.statusNotice.quiet": "Підписники не отримають сповіщення.",
   "portal.commentForm.notifyFollowers": "Сповістити {count, plural, one {# підписника} few {# підписників} many {# підписників} other {# підписника}}",
-  "portal.commentForm.notifyFollowersUnknown": "Сповістити підписників"
+  "portal.commentForm.notifyFollowersUnknown": "Сповістити підписників",
+  "portal.statusNotice.movedOn": "Відтоді цей допис змінився"
 }

@@ -2690,5 +2690,6 @@
   "portal.statusNotice.dontNotify": "Nie powiadamiaj",
   "portal.statusNotice.quiet": "Obserwujący nie otrzymają powiadomienia.",
   "portal.commentForm.notifyFollowers": "Powiadom {count, plural, one {# obserwującego} few {# obserwujących} many {# obserwujących} other {# obserwującego}}",
-  "portal.commentForm.notifyFollowersUnknown": "Powiadom obserwujących"
+  "portal.commentForm.notifyFollowersUnknown": "Powiadom obserwujących",
+  "portal.statusNotice.movedOn": "Ten wpis zmienił się od tego czasu"
 }

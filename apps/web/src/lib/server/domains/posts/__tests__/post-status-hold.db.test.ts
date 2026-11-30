@@ -68,6 +68,22 @@ vi.mock('@/lib/server/events/process', async (importOriginal) => ({
   },
 }))
 
+// A held notice's follower send, broken on demand (a comment must still save).
+const announce = vi.hoisted(() => ({ fail: false }))
+vi.mock('@/lib/server/domains/posts/post.status-hold', async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import('@/lib/server/domains/posts/post.status-hold')>()
+  return {
+    ...actual,
+    announceStatusChangeToFollowers: async (
+      ...args: Parameters<typeof actual.announceStatusChangeToFollowers>
+    ) => {
+      if (announce.fail) throw new Error('notice send failed')
+      return actual.announceStatusChangeToFollowers(...args)
+    },
+  }
+})
+
 interface SentStatus {
   to: string
   previousStatus: string
@@ -126,7 +142,7 @@ import { changeStatus } from '../post.status'
 import { updatePost } from '../post.service'
 import { applySyncedPostStatus } from '../post-status-sync'
 import { createComment } from '@/lib/server/domains/comments/comment.service'
-import { events } from '@/lib/server/db'
+import { events, postComments } from '@/lib/server/db'
 import { cancelHeldStatusNotice, pauseHeldStatusNotice } from '../post.status-hold'
 
 const fixture = await createDbTestFixture()
@@ -301,6 +317,7 @@ async function runOutHold(postId: PostId) {
 
 beforeEach(async () => {
   if (!fixture.available) return
+  announce.fail = false
   await fixture.begin()
   dispatched.length = 0
   sent.status.length = 0
@@ -492,6 +509,67 @@ describe.skipIf(!fixture.available)('a held status notice', () => {
     for (const s of sent.status) {
       expect(s).toMatchObject({ previousStatus: 'Open', newStatus: 'Planned' })
     }
+  })
+
+  it('an undo of a move still waiting goes back and sends nothing', async () => {
+    const { by, postId, open, planned } = await seed()
+    const { heldNotice } = await changeStatus(postId, planned, by, { holdNotice: true })
+
+    await changeStatus(postId, open, by, {
+      holdNotice: true,
+      undo: { expectedStatusId: planned, token: heldNotice!.token },
+    })
+
+    expect(await pendingHolds(postId)).toEqual([])
+    await deliverDispatched()
+    await runOutHold(postId)
+    expect(sent.status).toEqual([])
+  })
+
+  it('an undo is refused once the post has moved on, and changes nothing', async () => {
+    const { by, postId, open, planned, building } = await seed()
+    const { heldNotice } = await changeStatus(postId, planned, by, { holdNotice: true })
+    await changeStatus(postId, building, by, { holdNotice: true })
+
+    await expect(
+      changeStatus(postId, open, by, {
+        holdNotice: true,
+        undo: { expectedStatusId: planned, token: heldNotice!.token },
+      })
+    ).rejects.toMatchObject({ code: 'STATUS_MOVED_ON' })
+
+    const [post] = await testDb.select().from(posts).where(eq(posts.id, postId))
+    expect(post!.statusId).toBe(building)
+    // The later move's notice still waits.
+    expect(await pendingHolds(postId)).toHaveLength(1)
+  })
+
+  it("an undo never drops someone else's hold, even when the status matches again", async () => {
+    const { by, postId, open, planned, building } = await seed()
+    const { heldNotice } = await changeStatus(postId, planned, by, { holdNotice: true })
+    await changeStatus(postId, building, by, { holdNotice: true })
+    await changeStatus(postId, planned, by, { holdNotice: true })
+    const [later] = await pendingHolds(postId)
+
+    await expect(
+      changeStatus(postId, open, by, {
+        holdNotice: true,
+        undo: { expectedStatusId: planned, token: heldNotice!.token },
+      })
+    ).rejects.toMatchObject({ code: 'STATUS_MOVED_ON' })
+    expect((await pendingHolds(postId)).map((h) => h.dedupe_key)).toEqual([later!.dedupe_key])
+  })
+
+  it('a comment that takes a hold over is still saved when sending the notice fails', async () => {
+    const { by, postId, planned, commentBy } = await seed()
+    await changeStatus(postId, planned, by, { holdNotice: true })
+    announce.fail = true
+
+    await expect(
+      changeStatus(postId, planned, by, { notifySubscribers: true, comment: commentBy('Saved') })
+    ).resolves.toMatchObject({ statusId: planned })
+    const comments = await testDb.select().from(postComments).where(eq(postComments.postId, postId))
+    expect(comments.map((c) => c.content)).toEqual(['Saved'])
   })
 
   it('undo inside the window restores the status quietly and sends nothing', async () => {

@@ -25,7 +25,6 @@ import { postOwnerQueries } from '@/lib/client/queries/post-owner'
 import { postVotersQueries } from '@/lib/client/queries/post-voters'
 import {
   useChangePostStatusId,
-  useHeldStatusNoticeToast,
   useChangePostBoard,
   useUpdatePostTags,
   useToggleCommentsLock,
@@ -98,7 +97,6 @@ export function usePortalTeamPostActions({
   })
 
   const changeStatus = useChangePostStatusId()
-  const showHeldStatusNoticeToast = useHeldStatusNoticeToast()
   const changeBoard = useChangePostBoard()
   const updateTags = useUpdatePostTags()
   const toggleCommentsLock = useToggleCommentsLock()
@@ -145,7 +143,7 @@ export function usePortalTeamPostActions({
     optimistic: (current: PublicPostDetailView) => PublicPostDetailView
     message: string
     perform: () => Promise<T>
-    undo?: () => Promise<unknown>
+    undo?: (result: T) => Promise<unknown>
     /** Show this toast instead of the plain one (a held status notice). */
     notify?: (result: T, undo: (() => void) | undefined) => void
   }) => {
@@ -161,9 +159,15 @@ export function usePortalTeamPostActions({
       const undo = opts.undo
       const runUndo = undo
         ? () => {
-            void undo()
+            void undo(result)
               .then(() => invalidatePortal())
-              .catch((err: unknown) => {
+              .catch(async (err: unknown) => {
+                invalidatePortal()
+                const { isMovedOn, movedOnMessage } = await import('../held-status-notice-toast')
+                if (isMovedOn(err)) {
+                  toast.error(movedOnMessage(intl))
+                  return
+                }
                 toastError(
                   err,
                   intl.formatMessage({
@@ -204,26 +208,31 @@ export function usePortalTeamPostActions({
         await runReversible({
           optimistic: (p) => ({ ...p, statusId }),
           message,
-          // Followers are told when the hold runs out, so Undo (a quiet change
+          // Followers are told when the hold runs out, so Undo (a held move
           // back) and Don't notify can still keep them from being told at all.
           perform: () => changeStatus.mutateAsync({ postId, statusId, holdNotice: true }),
-          // A post with no prior status has nothing to revert to.
+          // A post with no prior status has nothing to revert to. The server
+          // refuses the undo if the post has moved on since.
           undo: previousStatusId
-            ? () =>
+            ? (result) =>
                 changeStatus.mutateAsync({
                   postId,
                   statusId: previousStatusId,
                   holdNotice: true,
+                  undo: { expectedStatusId: statusId, token: result.heldNotice?.token ?? null },
                 })
             : undefined,
+          // Loaded with the toast, so the post page carries none of it.
           notify: (result, undo) =>
-            showHeldStatusNoticeToast({
-              postId,
-              message,
-              heldNotice: result.heldNotice,
-              undoLabel: undoLabel(),
-              onUndo: undo,
-            }),
+            void import('../held-status-notice-toast').then(({ showHeldStatusNoticeToast }) =>
+              showHeldStatusNoticeToast(intl, {
+                postId,
+                message,
+                heldNotice: result.heldNotice,
+                undoLabel: undoLabel(),
+                onUndo: undo,
+              })
+            ),
         })
       }
     : undefined

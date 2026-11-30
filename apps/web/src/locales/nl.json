@@ -2690,5 +2690,6 @@
   "portal.statusNotice.dontNotify": "Geen melding sturen",
   "portal.statusNotice.quiet": "Volgers krijgen geen melding.",
   "portal.commentForm.notifyFollowers": "{count, plural, one {# volger} other {# volgers}} een melding sturen",
-  "portal.commentForm.notifyFollowersUnknown": "Volgers een melding sturen"
+  "portal.commentForm.notifyFollowersUnknown": "Volgers een melding sturen",
+  "portal.statusNotice.movedOn": "Dit bericht is intussen verder gewijzigd"
 }

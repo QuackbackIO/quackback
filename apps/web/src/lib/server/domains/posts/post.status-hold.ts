@@ -19,9 +19,8 @@
 import { createHash, randomUUID } from 'node:crypto'
 import { sql } from 'drizzle-orm'
 import type { PostId, PostStatusId, PrincipalId } from '@quackback/ids'
-import { db, boards, postStatuses, posts, eq } from '@/lib/server/db'
+import { db, boards, postStatuses, posts, eq, type Transaction } from '@/lib/server/db'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
-import { scheduleDispatch } from '@/lib/server/events/scheduler'
 import { addDelayedJob, enqueueHookJobsWithIds } from '@/lib/server/events/process'
 import { enqueueJob, type JobSqlExecutor } from '@/lib/server/jobs/job-queue'
 import { HOOK_RETRY_ATTEMPTS } from '@/lib/server/events/retry-schedule'
@@ -66,26 +65,60 @@ export interface HeldStatusNoticeInfo {
 }
 
 /**
- * Open a hold: followers are told of the move from `fromStatus` to
- * `toStatusId` once the hold runs out, unless something cancels it first.
+ * Lock the post row for the rest of `tx`: every change to a post's held
+ * notice (open, take over, pause) runs under it, so racing changes on one
+ * post see each other's hold and leave exactly one.
  */
-export async function holdStatusNotice(
-  input: Omit<HeldStatusNotice, 'token'>
-): Promise<HeldStatusNoticeInfo> {
+export async function lockPostForHold(tx: Transaction, postId: PostId): Promise<void> {
+  await tx.select({ id: posts.id }).from(posts).where(eq(posts.id, postId)).for('update')
+}
+
+/**
+ * Open a hold in the caller's transaction (which holds the post lock):
+ * followers are told of the move from `fromStatus` to `toStatusId` once the
+ * hold runs out, unless something cancels it first.
+ */
+export async function openHeldStatusNotice(
+  input: Omit<HeldStatusNotice, 'token'>,
+  tx: JobSqlExecutor
+): Promise<{ token: string; notifyAt: string }> {
   const token = randomUUID()
   const { actor, ...rest } = input
   const notifyAt = new Date(Date.now() + STATUS_NOTICE_HOLD_MS)
-  await scheduleDispatch({
-    jobId: keyFor(input.postId, token),
-    handler: HELD_STATUS_NOTICE_HANDLER,
-    delayMs: STATUS_NOTICE_HOLD_MS,
-    payload: { ...rest, token },
-    actor,
-  })
-  const followers = actor.principalId
-    ? (await statusEmailRecipientIds(input.postId, actor.principalId as PrincipalId)).length
+  // The scheduler's sentinel job shape (scheduleDispatch), in the transaction.
+  await addDelayedJob(
+    HELD_STATUS_NOTICE_HANDLER,
+    {
+      hookType: HELD_STATUS_NOTICE_HANDLER,
+      event: null as never,
+      target: null,
+      config: { ...rest, token, actor },
+    },
+    { delay: STATUS_NOTICE_HOLD_MS, jobId: keyFor(input.postId, token), executor: tx }
+  )
+  return { token, notifyAt: notifyAt.toISOString() }
+}
+
+/** How many people a held notice's status email will reach (for the toast). */
+export async function heldNoticeFollowers(
+  postId: PostId,
+  actorPrincipalId: string | undefined
+): Promise<number> {
+  return actorPrincipalId
+    ? (await statusEmailRecipientIds(postId, actorPrincipalId as PrincipalId)).length
     : 0
-  return { token, notifyAt: notifyAt.toISOString(), followers }
+}
+
+/** The tokens of the post's waiting held notices (an undo checks it still owns the hold). */
+export async function waitingHoldTokens(postId: PostId, tx: JobSqlExecutor): Promise<string[]> {
+  const rows = getExecuteRows<{ dedupe_key: string }>(
+    await tx.execute(sql`
+      SELECT dedupe_key FROM job_queue
+      WHERE queue = ${EVENTS_QUEUE} AND status = 'pending'
+        AND starts_with(coalesce(dedupe_key, ''), ${keyPrefixFor(postId)})
+    `)
+  )
+  return rows.map((r) => r.dedupe_key.slice(keyPrefixFor(postId).length))
 }
 
 function heldNoticeOf(config: Record<string, unknown>): HeldStatusNotice | null {
@@ -192,20 +225,26 @@ export async function pauseHeldStatusNotice(
   paused: boolean
 ): Promise<boolean> {
   const key = keyFor(postId, token)
-  const result = await db.execute(sql`
-    DELETE FROM job_queue
-    WHERE queue = ${EVENTS_QUEUE} AND status = 'pending' AND dedupe_key = ${key}
-    RETURNING payload
-  `)
-  const [row] = getExecuteRows<{ payload: HookJobData & { jobName?: string } }>(result)
-  if (!row) return false
-  // Queued again under the same key, so the scheduler wakes for its new time.
-  const { jobName: _jobName, ...data } = row.payload
-  await addDelayedJob(HELD_STATUS_NOTICE_HANDLER, data, {
-    delay: paused ? PAUSE_LIMIT_MS : 0,
-    jobId: key,
+  // Delete and re-add in one transaction under the post lock: a crash between
+  // them cannot lose the notice, and no take-over can slip into the gap.
+  return db.transaction(async (tx) => {
+    await lockPostForHold(tx, postId)
+    const result = await tx.execute(sql`
+      DELETE FROM job_queue
+      WHERE queue = ${EVENTS_QUEUE} AND status = 'pending' AND dedupe_key = ${key}
+      RETURNING payload
+    `)
+    const [row] = getExecuteRows<{ payload: HookJobData & { jobName?: string } }>(result)
+    if (!row) return false
+    // Queued again under the same key, so the scheduler wakes for its new time.
+    const { jobName: _jobName, ...data } = row.payload
+    await addDelayedJob(HELD_STATUS_NOTICE_HANDLER, data, {
+      delay: paused ? PAUSE_LIMIT_MS : 0,
+      jobId: key,
+      executor: tx,
+    })
+    return true
   })
-  return true
 }
 
 /** The job: the hold ran out. Tell followers, unless the post has moved on since. */

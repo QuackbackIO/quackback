@@ -2690,5 +2690,6 @@
   "portal.statusNotice.dontNotify": "Ne pas notifier",
   "portal.statusNotice.quiet": "Les abonnés ne seront pas notifiés.",
   "portal.commentForm.notifyFollowers": "Notifier {count, plural, one {# abonné} other {# abonnés}}",
-  "portal.commentForm.notifyFollowersUnknown": "Notifier les abonnés"
+  "portal.commentForm.notifyFollowersUnknown": "Notifier les abonnés",
+  "portal.statusNotice.movedOn": "Cette publication a changé depuis"
 }

@@ -2690,5 +2690,6 @@
   "portal.statusNotice.dontNotify": "Не уведомлять",
   "portal.statusNotice.quiet": "Подписчики не получат уведомление.",
   "portal.commentForm.notifyFollowers": "Уведомить {count, plural, one {# подписчика} few {# подписчиков} many {# подписчиков} other {# подписчика}}",
-  "portal.commentForm.notifyFollowersUnknown": "Уведомить подписчиков"
+  "portal.commentForm.notifyFollowersUnknown": "Уведомить подписчиков",
+  "portal.statusNotice.movedOn": "С тех пор этот пост изменился"
 }

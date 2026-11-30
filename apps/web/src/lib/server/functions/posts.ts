@@ -180,6 +180,14 @@ const changeStatusSchema = z.object({
    * a comment.
    */
   holdNotice: z.boolean().optional(),
+  /**
+   * An Undo: the status the post should have now and the token of the held
+   * notice of the move being undone. Refused (STATUS_MOVED_ON) when the post
+   * has moved on since.
+   */
+  undo: z
+    .object({ expectedStatusId: z.string(), token: z.string().max(100).nullable().optional() })
+    .optional(),
 })
 
 const cancelHeldStatusNoticeSchema = z.object({
@@ -659,6 +667,12 @@ export const changePostStatusFn = createServerFn({ method: 'POST' })
       {
         notifySubscribers: data.notifySubscribers,
         holdNotice: data.holdNotice === true && !data.comment,
+        undo: data.undo
+          ? {
+              expectedStatusId: data.undo.expectedStatusId as PostStatusId,
+              token: data.undo.token ?? null,
+            }
+          : undefined,
         comment: data.comment
           ? {
               content: data.comment,

@@ -29,7 +29,9 @@ import {
 import { dispatchCommentCreatedEvent, statusChangeCommentText } from './comment.announce'
 import {
   announceStatusChangeToFollowers,
+  lockPostForHold,
   takeHeldStatusNotice,
+  type HeldStatusNotice,
 } from '@/lib/server/domains/posts/post.status-hold'
 import { prepareCommentContent } from './comment-content'
 import { contentHoldReason } from '@/lib/server/content/content-holds'
@@ -216,6 +218,13 @@ export async function createComment(
       ? await statusChangeCommentText(author, { content: storedContent, contentJson })
       : null
 
+  // A status move still held from moments ago (a roadmap drag) has told no
+  // follower yet: this comment takes it over, in the comment's own
+  // transaction under the post lock, so no other change races it.
+  const takesHold =
+    asStatusComment && !options?.skipDispatch && initialModerationState === 'published'
+  const taken: { held: HeldStatusNotice | null } = { held: null }
+
   if (shouldChangeStatus) {
     // Fetch new status and current post status in parallel
     const [newStatus, prevStatus] = await Promise.all([
@@ -276,6 +285,10 @@ export async function createComment(
         await adjustCanonicalCommentCount(input.postId, 1, tx)
       }
 
+      if (takesHold) {
+        await lockPostForHold(tx, post.id)
+        taken.held = await takeHeldStatusNotice(post.id, tx)
+      }
       return insertedComment
     })
 
@@ -331,6 +344,10 @@ export async function createComment(
         if (counted.length > 0) await adjustCanonicalCommentCount(input.postId, 1, tx)
       }
 
+      if (takesHold) {
+        await lockPostForHold(tx, post.id)
+        taken.held = await takeHeldStatusNotice(post.id, tx)
+      }
       return insertedComment
     })
 
@@ -379,10 +396,9 @@ export async function createComment(
     // files the comment for them (REST authorPrincipalId).
     const statusChange = asStatusComment ? statusChangeOption : undefined
     const changedStatus = shouldChangeStatus && previousStatusName && newStatusName
-    // A status move still held from moments ago (a roadmap drag) has told no
-    // follower yet: this comment takes it over, so they hear of it once, with
-    // the comment, from the status they last heard of. Quiet drops it.
-    const held = statusChange ? await takeHeldStatusNotice(post.id) : null
+    // A taken-over hold: followers hear of its move once, with the comment,
+    // from the status they last heard of. Quiet dropped it.
+    const held = taken.held
     const finalStatusId = shouldChangeStatus ? (input.statusId as PostStatusId) : post.statusId
     const announceHeld =
       !!held && !!statusChange?.notifySubscribers && held.fromStatusId !== finalStatusId
@@ -435,14 +451,20 @@ export async function createComment(
             })
           : undefined
       const finalName = newStatusName ?? finalStatus?.name ?? 'Open'
-      await announceStatusChangeToFollowers({
-        eventId: comment.id,
-        postId: post.id,
-        previousStatus: held.fromStatusName,
-        newStatus: finalName,
-        actor: buildEventActor(author),
-        ...(commentNotice ? { comment: commentNotice } : {}),
-      })
+      // The comment is saved: a failed notice is logged, never turned into a
+      // failed request a retry would duplicate.
+      try {
+        await announceStatusChangeToFollowers({
+          eventId: comment.id,
+          postId: post.id,
+          previousStatus: held.fromStatusName,
+          newStatus: finalName,
+          actor: buildEventActor(author),
+          ...(commentNotice ? { comment: commentNotice } : {}),
+        })
+      } catch (err) {
+        log.error({ err, post_id: post.id, comment_id: comment.id }, 'held status notice failed')
+      }
     }
   }
 

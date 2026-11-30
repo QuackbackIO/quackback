@@ -543,7 +543,7 @@ export async function updatePost(
 
   // Update the post row and replace its tags together: a failed tag insert
   // must never leave the post with its old tags deleted.
-  const updatedPost = await db.transaction(async (tx) => {
+  const updated = await db.transaction(async (tx) => {
     let row = existingPost
     if (Object.keys(updateData).length > 0) {
       const [result] = await tx
@@ -564,8 +564,16 @@ export async function updatePost(
           .values(input.tagIds.map((tagId) => ({ postId: id, tagId })))
       }
     }
-    return row
+    // A status change inside a held notice's window (a roadmap drag moments
+    // ago) takes it over in this transaction, under the row lock the update
+    // took, so followers are told once (post.status-hold.ts).
+    const tookOver =
+      statusChanged && newStatus
+        ? await takeOverHeldStatusNotice(id, newStatus.id, options.notifySubscribers !== false, tx)
+        : false
+    return { row, tookOver }
   })
+  const updatedPost = updated.row
 
   // Regenerate embedding (and cascade to merge check) if title or content changed
   if (input.title !== undefined || input.content !== undefined || input.contentJson !== undefined) {
@@ -579,9 +587,7 @@ export async function updatePost(
   if (statusChanged && newStatus) {
     const previousStatusName = previousStatus?.name ?? 'Open'
     const notify = options.notifySubscribers !== false
-    // A change inside a held notice's window (a roadmap drag moments ago)
-    // takes it over, so followers are told once (post.status-hold.ts).
-    const tookOver = await takeOverHeldStatusNotice(id, newStatus.id, notify)
+    const tookOver = updated.tookOver
     await dispatchPostStatusChanged(
       buildEventActor(actor),
       {

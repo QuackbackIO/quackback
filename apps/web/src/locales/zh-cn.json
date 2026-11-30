@@ -2690,5 +2690,6 @@
   "portal.statusNotice.dontNotify": "不通知",
   "portal.statusNotice.quiet": "关注者不会收到通知。",
   "portal.commentForm.notifyFollowers": "通知 {count, plural, other {# 位关注者}}",
-  "portal.commentForm.notifyFollowersUnknown": "通知关注者"
+  "portal.commentForm.notifyFollowersUnknown": "通知关注者",
+  "portal.statusNotice.movedOn": "此帖子此后已有变动"
 }

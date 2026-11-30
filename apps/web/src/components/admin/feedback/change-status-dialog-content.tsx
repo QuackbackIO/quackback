@@ -169,7 +169,10 @@ function ChangeStatusForm({
       if (!post) return close()
       try {
         await single.mutateAsync({ postId: post.id, statusId, ...options })
-        onDone?.({ succeeded: [post.id], failed: [] })
+        onDone?.(
+          { succeeded: [post.id], failed: [] },
+          { comment: !!options.comment, notifySubscribers: notify }
+        )
         close()
       } catch {
         setError(messages.singleError)
@@ -186,7 +189,7 @@ function ChangeStatusForm({
       }
       summary = { succeeded: [], failed: targetIds.map((id) => ({ id, reason: reasonOf(err) })) }
     }
-    onDone?.(summary)
+    onDone?.(summary, { comment: !!options.comment, notifySubscribers: notify })
     if (summary.failed.length === 0) {
       toast.success(messages.bulkDone(summary.succeeded.length))
       close()

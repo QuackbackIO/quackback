@@ -14,6 +14,7 @@ import { PortalPermissionsProvider } from '@/lib/client/hooks/use-portal-permiss
 import { PERMISSIONS } from '@/lib/shared/permissions'
 
 const calls = vi.hoisted(() => ({
+  refuseUndo: false,
   change: [] as Array<Record<string, unknown>>,
   cancel: [] as Array<Record<string, unknown>>,
 }))
@@ -21,6 +22,9 @@ vi.mock('@/lib/server/functions/posts', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/functions/posts')>()),
   changePostStatusFn: vi.fn(async ({ data }: { data: Record<string, unknown> }) => {
     calls.change.push(data)
+    if (data.undo && calls.refuseUndo) {
+      throw Object.assign(new Error('This post has moved on since'), { code: 'STATUS_MOVED_ON' })
+    }
     return {
       id: data.id,
       statusId: data.statusId,
@@ -43,12 +47,13 @@ interface ToastOpts {
   cancel?: { label: string; onClick: () => void }
 }
 const toasts = vi.hoisted(() => [] as Array<{ message: string; opts?: ToastOpts }>)
+const errors = vi.hoisted(() => [] as string[])
 vi.mock('sonner', () => {
   const toast = Object.assign(
     (message: string, opts?: ToastOpts) => {
       toasts.push({ message, opts })
     },
-    { error: vi.fn(), success: vi.fn(), dismiss: vi.fn() }
+    { error: (message: string) => errors.push(message), success: vi.fn(), dismiss: vi.fn() }
   )
   return { toast }
 })
@@ -91,12 +96,15 @@ describe('portal team status change', () => {
   beforeEach(() => {
     calls.change.length = 0
     calls.cancel.length = 0
+    calls.refuseUndo = false
     toasts.length = 0
+    errors.length = 0
   })
 
   it('holds the notice and says how many followers will be told', async () => {
     const { result } = render()
     await act(() => result.current.onStatusChange!(PLANNED))
+    await vi.waitFor(() => expect(toasts).toHaveLength(1))
 
     expect(calls.change).toEqual([{ id: POST, statusId: PLANNED, holdNotice: true }])
     const [shown] = toasts
@@ -109,17 +117,36 @@ describe('portal team status change', () => {
   it('Undo is a held move back, which takes the hold over', async () => {
     const { result } = render()
     await act(() => result.current.onStatusChange!(PLANNED))
+    await vi.waitFor(() => expect(toasts).toHaveLength(1))
     await act(async () => {
       toasts[0].opts!.action!.onClick()
       await vi.waitFor(() => expect(calls.change).toHaveLength(2))
     })
 
-    expect(calls.change[1]).toEqual({ id: POST, statusId: OPEN, holdNotice: true })
+    // It names the status it expects the post to have and the move's notice.
+    expect(calls.change[1]).toEqual({
+      id: POST,
+      statusId: OPEN,
+      holdNotice: true,
+      undo: { expectedStatusId: PLANNED, token: 'tok-1' },
+    })
+  })
+
+  it('an Undo the server refuses says the post has moved on', async () => {
+    calls.refuseUndo = true
+    const { result } = render()
+    await act(() => result.current.onStatusChange!(PLANNED))
+    await vi.waitFor(() => expect(toasts).toHaveLength(1))
+    await act(async () => {
+      toasts[0].opts!.action!.onClick()
+      await vi.waitFor(() => expect(errors).toEqual(['This post has moved on since']))
+    })
   })
 
   it("Don't notify cancels the held notice by its token", async () => {
     const { result } = render()
     await act(() => result.current.onStatusChange!(PLANNED))
+    await vi.waitFor(() => expect(toasts).toHaveLength(1))
     await act(async () => {
       toasts[0].opts!.cancel!.onClick()
       await vi.waitFor(() => expect(calls.cancel).toHaveLength(1))

@@ -2690,5 +2690,6 @@
   "portal.statusNotice.dontNotify": "عدم الإبلاغ",
   "portal.statusNotice.quiet": "لن يُبلَّغ المتابعون.",
   "portal.commentForm.notifyFollowers": "إبلاغ {count, plural, zero {لا أحد من المتابعين} one {متابع واحد} two {متابعَين} few {# متابعين} many {# متابعًا} other {# متابع}}",
-  "portal.commentForm.notifyFollowersUnknown": "إبلاغ المتابعين"
+  "portal.commentForm.notifyFollowersUnknown": "إبلاغ المتابعين",
+  "portal.statusNotice.movedOn": "تغيّر هذا المنشور منذ ذلك الحين"
 }

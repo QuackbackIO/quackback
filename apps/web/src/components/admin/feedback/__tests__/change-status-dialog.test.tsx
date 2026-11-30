@@ -318,7 +318,10 @@ describe('ChangeStatusDialog, many posts', () => {
     })
     expect(changePostStatusFn).not.toHaveBeenCalled()
     await waitFor(() =>
-      expect(onDone).toHaveBeenCalledWith({ succeeded: [P1.id, P2.id, P3.id], failed: [] })
+      expect(onDone).toHaveBeenCalledWith(
+        { succeeded: [P1.id, P2.id, P3.id], failed: [] },
+        { comment: true, notifySubscribers: true }
+      )
     )
   })
 
@@ -363,10 +366,13 @@ describe('ChangeStatusDialog, many posts', () => {
     expect(within(dialog).getByText('This post was deleted')).toBeInTheDocument()
     expect(within(dialog).queryByText('Dark mode')).toBeNull()
     expect(onOpenChange).not.toHaveBeenCalledWith(false)
-    expect(onDone).toHaveBeenCalledWith({
-      succeeded: [P1.id, P3.id],
-      failed: [{ id: P2.id, reason: 'This post was deleted' }],
-    })
+    expect(onDone).toHaveBeenCalledWith(
+      {
+        succeeded: [P1.id, P3.id],
+        failed: [{ id: P2.id, reason: 'This post was deleted' }],
+      },
+      { comment: false, notifySubscribers: true }
+    )
 
     // The inbox drops the changed posts from its selection; the report stays as it was.
     rerender(ui({ open: true, posts: [P2], statusId: COMPLETE, onOpenChange, onDone, client }))
