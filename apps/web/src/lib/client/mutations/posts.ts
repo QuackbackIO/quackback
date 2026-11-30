@@ -218,6 +218,12 @@ export function useChangePostStatusId() {
   })
 }
 
+/**
+ * Key of the bulk status change (post-bulk-status.ts), so the bulk bar can
+ * tell a batch is running without loading the change itself.
+ */
+export const BULK_POST_STATUS_MUTATION_KEY = ['posts', 'bulk-status'] as const
+
 export function useSetPostEta() {
   const queryClient = useQueryClient()
   return useMutation({

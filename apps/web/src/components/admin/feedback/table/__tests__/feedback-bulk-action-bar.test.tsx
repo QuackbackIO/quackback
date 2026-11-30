@@ -10,7 +10,7 @@ import { render, screen, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { PostStatusEntity } from '@/lib/shared/db-types'
-import { BULK_POST_STATUS_MUTATION_KEY } from '@/lib/client/mutations/post-bulk-status'
+import { BULK_POST_STATUS_MUTATION_KEY } from '@/lib/client/mutations/posts'
 
 import { FeedbackBulkActionBar } from '../feedback-bulk-action-bar'
 
