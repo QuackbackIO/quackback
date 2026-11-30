@@ -14,7 +14,18 @@ import {
 import { RETRIEVED_CONTENT_NOTE } from '@/lib/server/domains/assistant/injection-guard'
 import { getSettingsForActor } from '@/lib/server/domains/assistant/settings-proposals.service'
 import { AREAS } from '@/lib/server/domains/assistant/settings-proposals.areas'
-import { registerTool, jsonResult, READ_ONLY, WRITE } from './helpers'
+import {
+  emailSwitchAuditActor,
+  listEmailSwitches,
+  setEmailPurposeOn,
+} from '@/lib/server/domains/settings/settings.email-switches'
+import type { PermissionKey } from '@/lib/shared/permissions'
+import {
+  EMAIL_SWITCH_READ_PERMISSIONS,
+  emailSwitchWritePermissions,
+} from '@/lib/shared/email-switch-permissions'
+import { isEmailPurposeId, type EmailPurposeModule } from '@quackback/email/purposes'
+import { registerTool, jsonResult, heldPermissions, READ_ONLY, WRITE } from './helpers'
 
 export function registerSettingsTools(server: McpServer, auth: McpAuthContext) {
   /**
@@ -95,6 +106,78 @@ Examples:
         ...(result.status === 'dry_run' ? { status: result.status, ...result.preview } : result),
         note: RETRIEVED_CONTENT_NOTE,
       })
+    },
+  })
+
+  /**
+   * The workspace email switches. A credential holds a switch's permission
+   * when the actor has it and the credential holds the scope it maps to, the
+   * rule the REST routes apply; the domain module refuses the rest.
+   */
+  /** One of `permissions` the caller holds, else the most specific (the last): any one passes. */
+  const anyHeld = (
+    caller: McpAuthContext,
+    permissions: readonly PermissionKey[]
+  ): readonly PermissionKey[] => {
+    if (permissions.length === 0) return []
+    const held = permissions.find((p) => heldPermissions(caller).has(p))
+    return [held ?? permissions[permissions.length - 1]]
+  }
+
+  const emailSwitchCaller = async (scope: 'read:settings' | 'write:settings') => {
+    const actor = await resolveMcpActor(auth, scope)
+    const has = (permission: PermissionKey) => actor.permissions?.has(permission) === true
+    return {
+      holds: (permission: PermissionKey) =>
+        has(permission) && hasApiScope(auth.scopes, scopeForPermission(permission)),
+      reads: has,
+      auditActor: scope === 'write:settings' ? await emailSwitchAuditActor(actor) : {},
+    }
+  }
+
+  registerTool<{ module?: EmailPurposeModule }>(server, auth, {
+    name: 'get_email_switches',
+    title: 'List workspace email switches',
+    // Any one of the switch permissions reads.
+    permissions: (_args, caller) => anyHeld(caller, EMAIL_SWITCH_READ_PERMISSIONS),
+    description: `List the emails the workspace sends, with each one's module, who receives it, its mode, whether it is on, and whether you may change it. Only mode "switch" emails can be turned off; the others (always, workflow, personal, on_request) are always sent. Each switch is changed by its module's permission or settings.manage. Pass module to list one module's emails.
+Examples: {}; {"module":"tickets"}`,
+    schema: {
+      module: z
+        .enum(['feedback', 'support', 'tickets', 'changelog', 'status', 'security', 'notices'])
+        .optional(),
+    },
+    annotations: READ_ONLY,
+    scope: 'read:settings',
+    teamOnly: true,
+    handler: async ({ module }) => {
+      const all = await listEmailSwitches(await emailSwitchCaller('read:settings'))
+      return jsonResult({ switches: module ? all.filter((s) => s.module === module) : all })
+    },
+  })
+
+  registerTool<{ purpose_id: string; on: boolean }>(server, auth, {
+    name: 'set_email_switch',
+    title: 'Turn a workspace email on or off',
+    // The email's module permission or settings.manage. A locked or unknown
+    // email has none, and the domain module refuses it by name.
+    permissions: ({ purpose_id }, caller) =>
+      isEmailPurposeId(purpose_id) ? anyHeld(caller, emailSwitchWritePermissions(purpose_id)) : [],
+    description: `Turn one workspace email on or off for everyone. Off means no email for it to anyone; in-app notifications carry on, and a send already queued is skipped. Needs the email's module permission or settings.manage. An email that is always sent is refused. Read the ids with get_email_switches.
+Examples: {"purpose_id":"feedback.new_comment","on":false}; {"purpose_id":"changelog.new_entry","on":true}`,
+    schema: {
+      purpose_id: z.string().min(1).max(100),
+      on: z.boolean(),
+    },
+    annotations: WRITE,
+    scope: 'write:settings',
+    teamOnly: true,
+    handler: async ({ purpose_id, on }) => {
+      const result = await setEmailPurposeOn(await emailSwitchCaller('write:settings'), {
+        purposeId: purpose_id,
+        on,
+      })
+      return jsonResult(result)
     },
   })
 }

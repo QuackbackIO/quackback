@@ -23,7 +23,9 @@ import {
   type EmailPurposeMode,
   type EmailPurposeModule,
 } from '@quackback/email/purposes'
+import { db, eq, principal, user } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
+import type { Actor } from '@/lib/server/policy/types'
 import { recordAuditEvent, type AuditActor } from '@/lib/server/audit/log'
 import { ForbiddenError, LockedError, NotFoundError } from '@/lib/shared/errors'
 import type { PermissionKey } from '@/lib/shared/permissions'
@@ -156,6 +158,10 @@ export async function isEmailPurposeOn(id: EmailPurposeId | null | undefined): P
 export interface EmailSwitchCaller {
   /** Whether the caller holds a permission (a key: the permission and its scope). */
   holds: (permission: PermissionKey) => boolean
+  /** Whether the caller holds a permission for reading the list. A key reads
+   *  with its read scope, so this ignores the write scope a permission maps
+   *  to. Defaults to `holds`. */
+  reads?: (permission: PermissionKey) => boolean
   auditActor: AuditActor
   headers?: Headers
 }
@@ -184,7 +190,7 @@ function toSwitch(id: EmailPurposeId, on: boolean, holds: EmailSwitchCaller['hol
 
 /** Every email purpose with whether it is on and whether the caller may change it. */
 export async function listEmailSwitches(caller: EmailSwitchCaller): Promise<EmailSwitch[]> {
-  if (!EMAIL_SWITCH_READ_PERMISSIONS.some(caller.holds))
+  if (!EMAIL_SWITCH_READ_PERMISSIONS.some(caller.reads ?? caller.holds))
     throw new ForbiddenError(
       'FORBIDDEN',
       `Requires one of the '${EMAIL_SWITCH_READ_PERMISSIONS.join("', '")}' permissions`
@@ -204,7 +210,7 @@ export async function setEmailPurposeOn(
 ): Promise<EmailSwitch> {
   const { purposeId, on } = input
   if (!isEmailPurposeId(purposeId))
-    throw new NotFoundError('EMAIL_PURPOSE_NOT_FOUND', `There is no email '${purposeId}'`)
+    throw new NotFoundError('EMAIL_PURPOSE_NOT_FOUND', `Email '${purposeId}' not found`)
   const purpose = getEmailPurpose(purposeId)
   if (purpose.mode !== 'switch')
     throw new LockedError(
@@ -241,4 +247,25 @@ export async function setEmailPurposeOn(
     metadata: { module: purpose.module },
   })
   return toSwitch(purposeId, on, caller.holds)
+}
+
+/**
+ * The audit name of a teammate or key acting through the REST API or MCP: the
+ * person a personal key acts for, or the workspace key itself.
+ */
+export async function emailSwitchAuditActor(actor: Actor): Promise<AuditActor> {
+  const [person] = actor.principalId
+    ? await db
+        .select({ userId: principal.userId, email: user.email })
+        .from(principal)
+        .leftJoin(user, eq(principal.userId, user.id))
+        .where(eq(principal.id, actor.principalId))
+        .limit(1)
+    : []
+  return {
+    userId: person?.userId ?? null,
+    email: person?.email ?? null,
+    role: actor.role,
+    type: actor.principalType === 'service' ? 'service' : 'user',
+  }
 }
