@@ -384,7 +384,7 @@ function LiveMaintenanceCard({ windows }: { windows: OverviewIncident[] }) {
                 <span>
                   <FormattedMessage
                     id="admin.status.overviewView.planned"
-                    defaultMessage={'Planned {window}'}
+                    defaultMessage="Planned for {window}"
                     values={{
                       window: formatWindow(intl, formatDate, w.scheduledStartAt, w.scheduledEndAt),
                     }}

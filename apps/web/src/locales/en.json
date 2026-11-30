@@ -5846,7 +5846,7 @@
   "admin.status.overviewView.openIncidents": "Open incidents",
   "admin.status.overviewView.openIncidents2": "Open incidents",
   "admin.status.overviewView.maintenanceInProgress": "Maintenance in progress",
-  "admin.status.overviewView.planned": "Planned {window}",
+  "admin.status.overviewView.planned": "Planned for {window}",
   "admin.status.overviewView.started": "Started {time}",
   "admin.status.overviewView.postUpdate": "Post update",
   "admin.status.overviewView.latestUpdate": "Latest update {time}",

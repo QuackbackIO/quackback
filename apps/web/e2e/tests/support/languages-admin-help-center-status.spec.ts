@@ -22,6 +22,8 @@ import { fromUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { catalogue, seedArticle, seedCollection, snap } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
+import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
+import { isolatedSettingsBaseline, patchSettings } from '../../support/isolated-settings'
 import {
   adminLeftovers,
   adminPage,
@@ -32,6 +34,21 @@ import {
 } from '../../support/languages-admin'
 
 const LOCALES = ['de', 'ar', 'zh-tw'] as const
+
+/**
+ * The help center and the status page are modules a workspace turns on; the
+ * suite's workspace starts with them off, so these tests turn them on (and
+ * put the settings back after each test).
+ */
+function modulesOn() {
+  const baseline = isolatedSettingsBaseline()
+  test.beforeEach(async () => {
+    test.skip(!ISOLATED, ISOLATED_SKIP)
+    await baseline.apply()
+    await patchSettings({ feature_flags: { helpCenter: true, statusPage: true } })
+  })
+  test.afterEach(() => baseline.restore())
+}
 
 /** Teammates, customers, collections and articles the suites make. */
 const MADE_NAMES =
@@ -78,7 +95,8 @@ async function expectReads(
   }
 }
 
-test.describe('the help center admin in the teammate language', () => {
+test.describe('the help center admin in the teammate language', { tag: '@isolated' }, () => {
+  modulesOn()
   for (const locale of LOCALES) {
     test(
       `LANG-ADMIN-HELPCENTER-1-${locale} the article list, its filters, an article in the editor and the category form read in ${locale}`,
@@ -159,7 +177,8 @@ test.describe('the help center admin in the teammate language', () => {
   }
 })
 
-test.describe('the status page admin in the teammate language', () => {
+test.describe('the status page admin in the teammate language', { tag: '@isolated' }, () => {
+  modulesOn()
   for (const locale of LOCALES) {
     test(
       `LANG-ADMIN-STATUS-1-${locale} the overview, incidents, services, templates and subscribers read in ${locale}; a service is created`,
