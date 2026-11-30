@@ -55,6 +55,14 @@ function anchors(html: string): Array<{ href: string; text: string }> {
 }
 
 describe('the closing message rating links', () => {
+  it('the row of ratings sits above the reply line instead of floating beside it', async () => {
+    const html = await render(closing())
+    // A table with align="left" floats, so the text after it wraps beside the faces.
+    const table = html.match(/<table\b[^>]*max-width:360px[^>]*>/)?.[0] ?? ''
+    expect(table).not.toBe('')
+    expect(table).not.toMatch(/\balign="(left|right)"/)
+  })
+
   it('each rating link says what it means, with the face hidden from screen readers', async () => {
     const html = await render(closing())
     const rating = anchors(html).filter((a) => a.href.includes('rating='))

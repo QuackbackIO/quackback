@@ -75,7 +75,7 @@ export function ConversationClosedEmail({
             {/* One cell per rating: the face, then its word, both inside the link,
                 so the link reads as its word (the face is hidden from screen
                 readers) and the plain-text version keeps each word beside its link. */}
-            <Section style={{ margin: '0 0 16px', maxWidth: '360px' }} align="left">
+            <Section style={{ margin: '0 auto 16px 0', maxWidth: '360px' }}>
               <Row>
                 {CSAT_FACES.map((face, i) => (
                   <Column key={face} align="center" style={{ padding: '0 4px' }}>
