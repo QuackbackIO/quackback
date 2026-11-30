@@ -4778,6 +4778,7 @@
   "admin.automation.builder.history.emptyTitle": "Todavía no hay versiones",
   "admin.automation.builder.history.emptyDescription": "Se guarda una versión cada vez que el disparador, los ajustes o los pasos de este flujo de trabajo cambian de verdad.",
   "admin.automation.builder.history.summary": "Resumen de la versión",
+  "admin.automation.builder.history.name": "Nombre",
   "admin.automation.builder.history.steps": "Pasos",
   "admin.automation.builder.history.nodesAndConnections": "{nodes, plural, one {# nodo} other {# nodos}} · {edges, plural, one {# conexión} other {# conexiones}}",
   "admin.automation.builder.history.restore": "Restaurar esta versión",

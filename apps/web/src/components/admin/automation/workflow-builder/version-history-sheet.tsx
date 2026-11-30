@@ -202,7 +202,7 @@ export function VersionHistorySheet({
                       <div className="flex items-center justify-between gap-2">
                         <dt className="text-muted-foreground">
                           {intl.formatMessage({
-                            id: 'automation.agent.identity.name',
+                            id: 'admin.automation.builder.history.name',
                             defaultMessage: 'Name',
                           })}
                         </dt>

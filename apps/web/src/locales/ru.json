@@ -4778,6 +4778,7 @@
   "admin.automation.builder.history.emptyTitle": "Версий пока нет",
   "admin.automation.builder.history.emptyDescription": "Версия сохраняется каждый раз, когда триггер, настройки или шаги этого процесса заметно меняются.",
   "admin.automation.builder.history.summary": "Сводка версии",
+  "admin.automation.builder.history.name": "Название",
   "admin.automation.builder.history.steps": "Шаги",
   "admin.automation.builder.history.nodesAndConnections": "{nodes, plural, one {# узел} few {# узла} many {# узлов} other {# узла}} · {edges, plural, one {# связь} few {# связи} many {# связей} other {# связи}}",
   "admin.automation.builder.history.restore": "Восстановить эту версию",

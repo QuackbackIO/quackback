@@ -4778,6 +4778,7 @@
   "admin.automation.builder.history.emptyTitle": "尚無版本",
   "admin.automation.builder.history.emptyDescription": "每當此自動化流程的觸發條件、設定或步驟有實質變更時，就會儲存一個版本。",
   "admin.automation.builder.history.summary": "版本摘要",
+  "admin.automation.builder.history.name": "名稱",
   "admin.automation.builder.history.steps": "步驟",
   "admin.automation.builder.history.nodesAndConnections": "{nodes, plural, other {# 個節點}} · {edges, plural, other {# 條連線}}",
   "admin.automation.builder.history.restore": "還原此版本",

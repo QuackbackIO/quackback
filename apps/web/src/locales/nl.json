@@ -4778,6 +4778,7 @@
   "admin.automation.builder.history.emptyTitle": "Nog geen versies",
   "admin.automation.builder.history.emptyDescription": "Er wordt een versie opgeslagen telkens als de trigger, instellingen of stappen van deze workflow echt veranderen.",
   "admin.automation.builder.history.summary": "Versieoverzicht",
+  "admin.automation.builder.history.name": "Naam",
   "admin.automation.builder.history.steps": "Stappen",
   "admin.automation.builder.history.nodesAndConnections": "{nodes, plural, one {# knooppunt} other {# knooppunten}} · {edges, plural, one {# verbinding} other {# verbindingen}}",
   "admin.automation.builder.history.restore": "Deze versie herstellen",

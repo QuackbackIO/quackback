@@ -4778,6 +4778,7 @@
   "admin.automation.builder.history.emptyTitle": "Ainda não há versões",
   "admin.automation.builder.history.emptyDescription": "Uma versão é salva sempre que o gatilho, as configurações ou as etapas deste workflow mudam de verdade.",
   "admin.automation.builder.history.summary": "Resumo da versão",
+  "admin.automation.builder.history.name": "Nome",
   "admin.automation.builder.history.steps": "Etapas",
   "admin.automation.builder.history.nodesAndConnections": "{nodes, plural, one {# nó} other {# nós}} · {edges, plural, one {# conexão} other {# conexões}}",
   "admin.automation.builder.history.restore": "Restaurar esta versão",

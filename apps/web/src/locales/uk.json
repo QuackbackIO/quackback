@@ -4778,6 +4778,7 @@
   "admin.automation.builder.history.emptyTitle": "Версій поки немає",
   "admin.automation.builder.history.emptyDescription": "Версія зберігається щоразу, коли тригер, налаштування чи кроки цього процесу помітно змінюються.",
   "admin.automation.builder.history.summary": "Підсумок версії",
+  "admin.automation.builder.history.name": "Назва",
   "admin.automation.builder.history.steps": "Кроки",
   "admin.automation.builder.history.nodesAndConnections": "{nodes, plural, one {# вузол} few {# вузли} many {# вузлів} other {# вузла}} · {edges, plural, one {# зв'язок} few {# зв'язки} many {# зв'язків} other {# зв'язку}}",
   "admin.automation.builder.history.restore": "Відновити цю версію",

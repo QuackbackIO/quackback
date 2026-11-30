@@ -4778,6 +4778,7 @@
   "admin.automation.builder.history.emptyTitle": "Noch keine Versionen",
   "admin.automation.builder.history.emptyDescription": "Eine Version wird jedes Mal gespeichert, wenn sich Auslöser, Einstellungen oder Schritte dieses Workflows spürbar ändern.",
   "admin.automation.builder.history.summary": "Versionsübersicht",
+  "admin.automation.builder.history.name": "Name",
   "admin.automation.builder.history.steps": "Schritte",
   "admin.automation.builder.history.nodesAndConnections": "{nodes, plural, one {# Knoten} other {# Knoten}} · {edges, plural, one {# Verbindung} other {# Verbindungen}}",
   "admin.automation.builder.history.restore": "Diese Version wiederherstellen",

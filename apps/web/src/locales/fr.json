@@ -4778,6 +4778,7 @@
   "admin.automation.builder.history.emptyTitle": "Aucune version pour l'instant",
   "admin.automation.builder.history.emptyDescription": "Une version est enregistrée chaque fois que le déclencheur, les paramètres ou les étapes de ce workflow changent réellement.",
   "admin.automation.builder.history.summary": "Résumé de la version",
+  "admin.automation.builder.history.name": "Nom",
   "admin.automation.builder.history.steps": "Étapes",
   "admin.automation.builder.history.nodesAndConnections": "{nodes, plural, one {# nœud} other {# nœuds}} · {edges, plural, one {# connexion} other {# connexions}}",
   "admin.automation.builder.history.restore": "Restaurer cette version",

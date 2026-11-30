@@ -4778,6 +4778,7 @@
   "admin.automation.builder.history.emptyTitle": "No versions yet",
   "admin.automation.builder.history.emptyDescription": "A version is saved every time this workflow’s trigger, settings, or steps meaningfully change.",
   "admin.automation.builder.history.summary": "Version summary",
+  "admin.automation.builder.history.name": "Name",
   "admin.automation.builder.history.steps": "Steps",
   "admin.automation.builder.history.nodesAndConnections": "{nodes, plural, one {# node} other {# nodes}} · {edges, plural, one {# connection} other {# connections}}",
   "admin.automation.builder.history.restore": "Restore this version",

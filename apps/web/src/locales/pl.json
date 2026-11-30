@@ -4778,6 +4778,7 @@
   "admin.automation.builder.history.emptyTitle": "Brak wersji",
   "admin.automation.builder.history.emptyDescription": "Wersja zapisuje się za każdym razem, gdy wyzwalacz, ustawienia lub kroki tego procesu istotnie się zmienią.",
   "admin.automation.builder.history.summary": "Podsumowanie wersji",
+  "admin.automation.builder.history.name": "Nazwa",
   "admin.automation.builder.history.steps": "Kroki",
   "admin.automation.builder.history.nodesAndConnections": "{nodes, plural, one {# węzeł} few {# węzły} many {# węzłów} other {# węzła}} · {edges, plural, one {# połączenie} few {# połączenia} many {# połączeń} other {# połączenia}}",
   "admin.automation.builder.history.restore": "Przywróć tę wersję",

@@ -4778,6 +4778,7 @@
   "admin.automation.builder.history.emptyTitle": "还没有版本",
   "admin.automation.builder.history.emptyDescription": "每当此工作流的触发器、设置或步骤发生实质变化时，都会保存一个版本。",
   "admin.automation.builder.history.summary": "版本摘要",
+  "admin.automation.builder.history.name": "名称",
   "admin.automation.builder.history.steps": "步骤",
   "admin.automation.builder.history.nodesAndConnections": "{nodes, plural, other {# 个节点}} · {edges, plural, other {# 条连接}}",
   "admin.automation.builder.history.restore": "恢复此版本",

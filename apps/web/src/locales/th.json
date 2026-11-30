@@ -4778,6 +4778,7 @@
   "admin.automation.builder.history.emptyTitle": "ยังไม่มีเวอร์ชัน",
   "admin.automation.builder.history.emptyDescription": "ระบบจะบันทึกเวอร์ชันทุกครั้งที่ทริกเกอร์ การตั้งค่า หรือขั้นตอนของเวิร์กโฟลว์นี้เปลี่ยนไปอย่างมีนัยสำคัญ",
   "admin.automation.builder.history.summary": "สรุปเวอร์ชัน",
+  "admin.automation.builder.history.name": "ชื่อ",
   "admin.automation.builder.history.steps": "ขั้นตอน",
   "admin.automation.builder.history.nodesAndConnections": "{nodes, plural, other {# โหนด}} · {edges, plural, other {# การเชื่อมต่อ}}",
   "admin.automation.builder.history.restore": "กู้คืนเวอร์ชันนี้",

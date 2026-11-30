@@ -4778,6 +4778,7 @@
   "admin.automation.builder.history.emptyTitle": "لا توجد إصدارات بعد",
   "admin.automation.builder.history.emptyDescription": "يُحفظ إصدار في كل مرة يتغيّر فيها المشغّل أو الإعدادات أو الخطوات في سير العمل هذا تغيّرًا فعليًا.",
   "admin.automation.builder.history.summary": "ملخص الإصدار",
+  "admin.automation.builder.history.name": "الاسم",
   "admin.automation.builder.history.steps": "الخطوات",
   "admin.automation.builder.history.nodesAndConnections": "{nodes, plural, zero {بلا عُقد} one {عقدة واحدة} two {عقدتان} few {# عُقد} many {# عقدة} other {# عقدة}} · {edges, plural, zero {بلا روابط} one {رابط واحد} two {رابطان} few {# روابط} many {# رابطًا} other {# رابط}}",
   "admin.automation.builder.history.restore": "استعادة هذا الإصدار",
