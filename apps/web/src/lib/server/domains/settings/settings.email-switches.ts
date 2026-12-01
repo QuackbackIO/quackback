@@ -51,7 +51,7 @@ import type { ModerationDefault } from './settings.types'
 const log = logger.child({ component: 'settings-email-switches' })
 
 /** Key inside the `settings.metadata` JSON bag. */
-const METADATA_KEY = 'emailSettings'
+export const METADATA_KEY = 'emailSettings'
 
 /** The parts of the settings row a switch is stored in. */
 type SwitchSource = Pick<SettingsRecord, 'metadata' | 'portalConfig'>
@@ -98,7 +98,7 @@ export function hasEmailSwitchAdapter(id: EmailPurposeId): boolean {
 }
 
 /** The stored `emailSettings` object, every key kept, or an empty one. */
-function storedEmailSettings(metadataJson: string | null): Record<string, unknown> {
+export function storedEmailSettings(metadataJson: string | null): Record<string, unknown> {
   if (!metadataJson) return {}
   try {
     const meta = JSON.parse(metadataJson) as Record<string, unknown> | null

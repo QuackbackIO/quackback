@@ -206,6 +206,14 @@
       "description": "Turn a workspace email on or off"
     },
     {
+      "name": "get_email_footer",
+      "description": "Read the footer shown at the bottom of every email"
+    },
+    {
+      "name": "set_email_footer",
+      "description": "Set the footer shown at the bottom of every email"
+    },
+    {
       "name": "navigate_workspace",
       "description": "Get a link to a workspace page"
     }

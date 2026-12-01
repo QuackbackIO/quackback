@@ -384,3 +384,40 @@ export function turnOffCopy(
     note: 'You can turn it back on any time.',
   }
 }
+
+/** One email a sheet can preview (email-preview.tsx): a purpose and one of its templates. */
+export interface PreviewChoice {
+  purposeId: EmailPurposeId
+  templateIndex: number
+  label: string
+}
+
+/** What tells the templates of one row apart, where a row has several. */
+const CHOICE_LABELS: Partial<Record<EmailPurposeId, readonly string[]>> = {
+  'status.incident_or_maintenance': ['Incident', 'Maintenance'],
+  'tickets.resolved': ['Customer'],
+  'tickets.resolved_watching': ['Team'],
+  'support.team_reply': ['Conversation', 'Ticket'],
+  'tickets.assigned': ['To a teammate', 'To a team'],
+}
+
+/**
+ * Whether a viewer may send themselves a test of an email: one they can switch,
+ * or, for one that is always sent, only with settings.manage. The server holds
+ * the same rule.
+ */
+export function canTestEmail(purposeId: EmailPurposeId, holds: (p: PermissionKey) => boolean) {
+  const writers = emailSwitchWritePermissions(purposeId)
+  return (writers.length > 0 ? writers : [PERMISSIONS.SETTINGS_MANAGE]).some(holds)
+}
+
+/** Every email a row sends, one per purpose and template, in registry order. */
+export function previewChoices(purposes: readonly EmailPurposeId[]): PreviewChoice[] {
+  return purposes.flatMap((purposeId) =>
+    getEmailPurpose(purposeId).templates.map((template, templateIndex) => ({
+      purposeId,
+      templateIndex,
+      label: CHOICE_LABELS[purposeId]?.[templateIndex] ?? template.emailType,
+    }))
+  )
+}

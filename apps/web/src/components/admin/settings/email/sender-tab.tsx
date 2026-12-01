@@ -8,6 +8,7 @@ import { useEffect } from 'react'
 import { WorkspaceEmailSettings } from '@/components/admin/channels/email-channel-settings'
 import { SENDER_SURFACES, type SenderSurfaceKey } from '@/components/admin/channels/send-from-card'
 import { EmailTransportCard } from '@/components/admin/channels/email-transport-card'
+import { EmailFooterCard } from './email-footer-card'
 import { useFeatureFlags } from '@/lib/client/hooks/use-root-context'
 import { emailModuleOn } from '@/lib/shared/email-settings-tabs'
 import type { FeatureFlags } from '@/lib/shared/types/settings'
@@ -46,6 +47,7 @@ export function SenderTab() {
   return (
     <div className="space-y-6">
       <WorkspaceEmailSettings surfaces={senderSurfacesFor(flags)} />
+      <EmailFooterCard />
       <EmailTransportCard />
     </div>
   )

@@ -13,6 +13,7 @@ import {
   settingsReadSchemas,
 } from '@/lib/shared/settings-registry'
 import { EMAIL_PURPOSES, type EmailPurposeId } from '@quackback/email/purposes'
+import { EMAIL_FOOTER_MAX_LENGTH } from '@/lib/shared/email-footer'
 
 const AreaIdSchema = z.enum(SETTINGS_AREAS).meta({ example: 'messenger' })
 const RevisionSchema = z.string().meta({
@@ -288,6 +289,58 @@ registerPath('/settings/email/switches/{purposeId}', {
         },
       },
       ...errorResponses(400, 403, 404, 423),
+    },
+  },
+})
+
+// ============================================================================
+// Email footer
+// ============================================================================
+
+const EmailFooterSchema = z
+  .object({
+    footer: z
+      .string()
+      .max(EMAIL_FOOTER_MAX_LENGTH)
+      .meta({
+        description: `The text shown at the bottom of every email, above the unsubscribe and preference lines. An empty string means no footer. At most ${EMAIL_FOOTER_MAX_LENGTH} characters.`,
+        example: 'Acme Ltd, 20 Station Road, Leeds',
+      }),
+  })
+  .meta({ description: 'The workspace email footer' })
+
+registerPath('/settings/email/footer', {
+  get: {
+    tags: ['Settings'],
+    summary: 'Get the workspace email footer',
+    description:
+      'Returns the text shown at the bottom of every email the workspace sends, or an empty string when there is none. Requires the read:settings scope and the settings.manage permission.',
+    responses: {
+      200: {
+        description: 'The footer',
+        content: {
+          'application/json': { schema: createItemResponseSchema(EmailFooterSchema, 'Footer') },
+        },
+      },
+      ...errorResponses(403),
+    },
+  },
+  patch: {
+    tags: ['Settings'],
+    summary: 'Set the workspace email footer',
+    description: `Sets the text shown at the bottom of every email, above the unsubscribe and preference lines, which always stay. Plain text only: up to ${EMAIL_FOOTER_MAX_LENGTH} characters, line breaks allowed, surrounding blank space trimmed. Markup and links are shown as typed, never as markup or links. An empty string removes the footer. Requires the write:settings scope and the settings.manage permission. Each change is recorded in the audit log.`,
+    requestBody: {
+      required: true,
+      content: { 'application/json': { schema: asSchema(EmailFooterSchema) } },
+    },
+    responses: {
+      200: {
+        description: 'The footer as saved',
+        content: {
+          'application/json': { schema: createItemResponseSchema(EmailFooterSchema, 'Footer') },
+        },
+      },
+      ...errorResponses(400, 403),
     },
   },
 })

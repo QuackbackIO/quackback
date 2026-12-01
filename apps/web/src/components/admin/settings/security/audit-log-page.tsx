@@ -73,6 +73,7 @@ const FILTER_EVENT_TYPES: FilterEventOption[] = [
   { label: 'Two-factor reset by admin', value: 'two_factor.reset_by_admin' },
   { label: 'Restore: external side effects settled', value: 'restore.side_effects_settled' },
   { label: 'Email turned on or off', value: 'email.switch.changed' },
+  { label: 'Email footer changed', value: 'email.footer.changed' },
   // Portal events
   {
     group: 'Portal',

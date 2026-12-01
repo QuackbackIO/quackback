@@ -29,7 +29,8 @@
  * - files.ts         upload_file
  * - widget.ts        widget_install_status
  * - settings.ts      get_settings, update_settings, get_email_switches,
- *                    set_email_switch
+ *                    set_email_switch, get_email_footer,
+ *                    set_email_footer
  * - navigation.ts    navigate_workspace
  */
 
