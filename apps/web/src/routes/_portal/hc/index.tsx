@@ -16,7 +16,7 @@ import {
   listPopularPublicArticlesFn,
 } from '@/lib/server/functions/help-center'
 import { HC_LOCALE_COOKIE, resolveHcLandingLocale } from '@/lib/shared/help-center-url'
-import type { HelpCenterConfig, LanguageConfig } from '@/lib/shared/types/settings'
+import type { HelpCenterConfig } from '@/lib/shared/types/settings'
 import { landingCopy } from '@/components/help-center/help-center-landing-copy'
 import { useHelpCenterLandingCopy } from '@/components/help-center/use-help-center-landing-copy'
 import { resolvePortalOgImageUrl } from '@/lib/shared/portal-og-image'
@@ -45,7 +45,6 @@ const landingRequestContext = createIsomorphicFn()
 /** Only meaningful during SSR (browser-detect needs the real request headers/cookies). */
 function landingLocaleRedirectTarget(
   helpCenterConfig?: HelpCenterConfig,
-  languageConfig?: LanguageConfig,
   chosenLocale?: string
 ): string | null {
   const additional = helpCenterConfig?.locales?.additional ?? []
@@ -59,7 +58,6 @@ function landingLocaleRedirectTarget(
     acceptLanguage: req.acceptLanguage,
     enabledAdditionalLocales: additional,
     defaultLocale: helpCenterConfig?.locales?.default ?? 'en',
-    mainForEveryone: languageConfig?.visitorLanguage === 'main',
   })
 }
 
@@ -67,11 +65,7 @@ export const Route = createFileRoute('/_portal/hc/')({
   beforeLoad: async ({ context }) => {
     const { settings } = context
     const helpCenterConfig = settings?.helpCenterConfig as HelpCenterConfig | undefined
-    const target = landingLocaleRedirectTarget(
-      helpCenterConfig,
-      settings?.languageConfig,
-      context.chosenLocale
-    )
+    const target = landingLocaleRedirectTarget(helpCenterConfig, context.chosenLocale)
     if (target) throw redirect({ to: `/hc/${target}` as '/', replace: true })
   },
   loader: async ({ context }) => {

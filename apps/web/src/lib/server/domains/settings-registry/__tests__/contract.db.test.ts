@@ -75,9 +75,7 @@ const PATCHES: Record<SettingsArea, (current: Record<string, unknown>) => Record
     messenger: (current) => ({ welcomeMessage: `${current.welcomeMessage}Hello there` }),
     modules: (current) => ({ helpCenter: !current.helpCenter }),
     changelog: (current) => ({ emailsDisabled: !current.emailsDisabled }),
-    languages: (current) => ({
-      visitorLanguage: current.visitorLanguage === 'own' ? 'main' : 'own',
-    }),
+    languages: (current) => ({ glossary: [...(current.glossary as string[]), 'Acme'] }),
   }
 
 /** The path a case reads back to see its change landed. */
@@ -88,7 +86,7 @@ const CHANGED: Record<SettingsArea, string> = {
   messenger: 'welcomeMessage',
   modules: 'helpCenter',
   changelog: 'emailsDisabled',
-  languages: 'visitorLanguage',
+  languages: 'glossary',
 }
 
 describe('every settings area keeps one contract', () => {

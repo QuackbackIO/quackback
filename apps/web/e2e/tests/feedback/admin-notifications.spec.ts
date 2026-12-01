@@ -37,6 +37,7 @@ import {
   unsubscribeLink,
   waitForMails,
 } from '../../product/feedback-admin-notify'
+import { pickStatus } from '../../product/feedback-admin-posts'
 
 /** The status email's subject to the post's author, and to everyone else who follows it. */
 const STATUS_SUBJECT = 'Your feedback is now'
@@ -80,8 +81,8 @@ test(
       const dialog = page.getByRole('dialog')
       // The sidebar's Status row (the comment box has its own status picker).
       const statusRow = dialog.getByText('Status', { exact: true }).locator('..')
-      await statusRow.getByRole('button', { name: 'Open', exact: true }).click()
-      await page.getByRole('button', { name: 'In Progress', exact: true }).click()
+      // The pick opens the Change status dialog, confirmed as it opens (notify on).
+      await pickStatus(page, 'Open', 'In Progress')
       await expect(
         statusRow.getByRole('button', { name: 'In Progress', exact: true })
       ).toBeVisible()
@@ -680,11 +681,13 @@ test(
       'New comment',
       'Mentioned in a post',
       'Mentioned in a comment',
-      'Post assigned',
     ]) {
       await expect(page.getByRole('switch', { name: `${label} - In-app` })).toBeVisible()
       await expect(page.getByRole('switch', { name: `${label} - Email` })).toBeVisible()
     }
+    // Post assigned only rings the bell, so it has no email switch.
+    await expect(page.getByRole('switch', { name: 'Post assigned - In-app' })).toBeVisible()
+    await expect(page.getByRole('switch', { name: 'Post assigned - Email' })).toHaveCount(0)
     const statusEmail = page.getByRole('switch', { name: 'Status changed - Email' })
     await expect(statusEmail).toBeChecked()
     await statusEmail.click()
@@ -794,7 +797,7 @@ async function personApiAnon(playwright: {
 }
 
 test(
-  'FBA-N-19 Comment & mark sends a comment mail and a status mail, never one combined',
+  'FBA-N-19 Comment & mark sends one status mail carrying the comment, and no comment mail',
   { tag: '@nightly' },
   async ({ playwright, browser, marker, newTeammate }) => {
     const actor = await teammateApi(newTeammate, playwright)
@@ -809,10 +812,12 @@ test(
       await allEventsHandled(fp.postId)
       const types = await eventTypesAboutPost(fp.postId)
       expect(types.indexOf('comment.created')).toBeLessThan(types.indexOf('post.status_changed'))
-      expect((await logged(fp.author.email, 'NewCommentEmail')).length).toBe(1)
+      // One email and one bell, the status one, with the teammate's words.
+      expect((await logged(fp.author.email, 'NewCommentEmail')).length).toBe(0)
       expect((await logged(fp.author.email, 'StatusChangeEmail')).length).toBe(1)
       const bells = await bellsFor(fp.author.principalId, fp.postId)
-      expect(bells.map((b) => b.type).sort()).toEqual(['comment_created', 'post_status_changed'])
+      expect(bells.map((b) => b.type)).toEqual(['post_status_changed'])
+      expect(bells[0].body).toContain('Shipping it')
     } finally {
       await fp.close()
       await actor.api.dispose()

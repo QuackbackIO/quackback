@@ -17,7 +17,7 @@ import { PERMISSIONS, type PermissionKey } from './permissions'
 import { AI_ANY_PERMISSIONS } from './ai-permissions'
 import { DOMAINS_PAGE_PERMISSIONS } from './domains-permissions'
 import { PORTAL_PAGE_GATE } from './portal-settings-tabs'
-import { EMAIL_SENDING_PERMISSION } from './email-sending-permissions'
+import { EMAIL_PAGE_PERMISSIONS } from './email-sending-permissions'
 
 /**
  * The ways into a page: a viewer who holds every permission of any one of
@@ -70,7 +70,9 @@ export const SETTINGS_PAGE_ACCESS = {
   '/admin/settings/general': one(PERMISSIONS.SETTINGS_MANAGE),
   '/admin/settings/domains': any(DOMAINS_PAGE_PERMISSIONS),
   '/admin/settings/domains/$domain': any(DOMAINS_PAGE_PERMISSIONS),
-  '/admin/settings/email': one(EMAIL_SENDING_PERMISSION),
+  // The Emails tab opens to anyone who can change one email switch; its
+  // Sender tab needs settings.manage too (email-settings-tabs.ts).
+  '/admin/settings/email': any(EMAIL_PAGE_PERMISSIONS),
   // Design needs settings.branding; Custom domains settings.custom_domain.
   '/admin/settings/portal': PORTAL_PAGE_GATE,
   // Reads and publishes the portal's look, tabs and welcome message.

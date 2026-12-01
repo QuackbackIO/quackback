@@ -619,6 +619,10 @@ test.describe('Admin Roadmap - Cross-View Verification', () => {
       return
     }
 
+    // Known before picking: a post already Planned opens no Change status dialog.
+    const alreadyPlanned = /^planned$/i.test(
+      ((await statusPicker.first().textContent()) ?? '').trim()
+    )
     await statusPicker.first().click()
 
     // Select "Planned" (showOnRoadmap = true in seed defaults)
@@ -635,6 +639,16 @@ test.describe('Admin Roadmap - Cross-View Verification', () => {
     }
 
     await plannedOption.first().click()
+    // The pick opens the Change status dialog unless the post was already Planned.
+    const confirm = page.getByRole('dialog', { name: 'Change status' })
+    if (alreadyPlanned) {
+      await expect(confirm).toHaveCount(0)
+    } else {
+      await expect(confirm).toBeVisible()
+      await confirm.getByRole('button', { name: 'Change status' }).click()
+      await expect(confirm).toBeHidden()
+      await expect(statusPicker.first()).toHaveText(/planned/i)
+    }
     await page.waitForLoadState('networkidle')
 
     // Navigate to the public roadmap

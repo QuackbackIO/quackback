@@ -266,6 +266,7 @@ import { cn, tomorrowAt, inHours, nextMondayAt } from '@/lib/shared/utils'
 import { useFeatureFlag, usePrincipalId, usePermissions } from '@/lib/client/hooks/use-root-context'
 import { useStableCallback } from '@/lib/client/hooks/use-stable-callback'
 import { toastError } from '@/lib/client/error-notice'
+import { CsatBadge } from '@/components/admin/inbox/csat-summary'
 
 // "Jump to message" tuning: how long the flash plays (must match the
 // flash-highlight keyframe duration) and how many older pages we'll auto-pull
@@ -2204,12 +2205,11 @@ export function AgentConversationThread({
               {conversation && <ChannelBadge channel={conversation.channel} />}
               {conversation && <SlaChip sla={conversation.sla} status={conversation.status} />}
               {conversation?.csatRating != null && (
-                <span className="ml-1.5 text-amber-500">
-                  {'★'.repeat(conversation.csatRating)}
-                  <span className="text-muted-foreground/50">
-                    {'★'.repeat(Math.max(0, 5 - conversation.csatRating))}
-                  </span>
-                </span>
+                <CsatBadge
+                  rating={conversation.csatRating}
+                  className="ml-1.5"
+                  wordClassName="hidden xl:inline"
+                />
               )}
             </p>
           </div>
