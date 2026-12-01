@@ -26,6 +26,7 @@ import { uploadedFontFaces } from '@/lib/shared/theme/font-uploads'
 import { RADIO_TILE_DOT, RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { cn } from '@/lib/shared/utils'
 import { FontUploadDialog } from './font-upload-dialog'
+import { cornersWord } from './corners-word'
 import {
   CORNER_STOPS,
   fontFamilyName,
@@ -49,19 +50,6 @@ export function cardStyleName(intl: IntlShape, style: CardStyle): string {
       defaultMessage: '{style, select, shadow {Shadow} flat {Flat} other {Border}}',
     },
     { style }
-  )
-}
-
-/** A corner radius named as its stop is, or in rem when it sits between stops. */
-export function cornersWord(intl: IntlShape, rem: number): string {
-  const stop = CORNER_STOPS.find((s) => Number(s.value) === rem)
-  if (!stop) return `${rem}rem`
-  return intl.formatMessage(
-    {
-      id: 'admin.settings.portal.fontShape.corners',
-      defaultMessage: '{stop, select, sharp {Sharp} slight {Slight} soft {Soft} other {Round}}',
-    },
-    { stop: stop.label.toLowerCase() }
   )
 }
 

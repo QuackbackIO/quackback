@@ -136,6 +136,37 @@ test.describe('portal settings in the teammate language', () => {
             await snap(page, `portal-customise-${locale}-${section}`)
           }
 
+          // The font upload dialog, opened and closed without uploading.
+          const fontRow = page.locator('[data-section="font"] > button')
+          await fontRow.click()
+          await page
+            .getByRole('button', {
+              name: w('admin.settings.portal.fontShapeSection.uploadAFont'),
+              exact: true,
+            })
+            .first()
+            .click()
+          await expect(page.getByRole('dialog')).toBeVisible({ timeout: 20_000 })
+          await expectReads(page, locale, allow, 'font upload dialog')
+          await snap(page, `portal-customise-${locale}-font-upload`)
+          await page.keyboard.press('Escape')
+          await expect(page.getByRole('dialog')).toHaveCount(0)
+          await fontRow.click()
+          await expect(fontRow).toHaveAttribute('aria-expanded', 'false')
+
+          // The Roadmap page, which has a note instead of settings of its own.
+          await page
+            .getByRole('combobox')
+            .filter({ hasText: w('portal.header.nav.feedback') })
+            .first()
+            .click()
+          await page.getByRole('option', { name: w('portal.header.nav.roadmap') }).click()
+          await expect(
+            page.getByText(w('admin.settings.portal.pageSections.roadmapNote'))
+          ).toBeVisible({ timeout: 20_000 })
+          await expectReads(page, locale, allow, 'roadmap page note')
+          await snap(page, `portal-customise-${locale}-roadmap`)
+
           // A request to the chat: the plain fast path makes the change, and
           // the reply says what changed in the teammate's language.
           const ask = page.getByRole('textbox', {

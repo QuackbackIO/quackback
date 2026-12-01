@@ -8524,7 +8524,7 @@
   "admin.settings.portal.import.fontStandsIn": "{site} hebben we niet, dus wordt {font} gebruikt.",
   "admin.settings.portal.import.shapeMissing": "Geen vorm gevonden.",
   "admin.settings.portal.import.shapeButtons": "Knoppen met hoeken van {px} px",
-  "admin.settings.portal.import.shapeCorners": "{corners, select, sharp {Scherpe} slight {Licht ronde} round {Ronde} rem {{rem}-rem-} other {Zachte}} hoeken, {buttons, select, corners {passende knoppen} other {pilknoppen}}",
+  "admin.settings.portal.import.shapeCorners": "{corners, select, sharp {Scherpe hoeken} slight {Licht ronde hoeken} round {Ronde hoeken} rem {Hoeken van {rem} rem} other {Zachte hoeken}}, {buttons, select, corners {passende knoppen} other {pilknoppen}}",
   "admin.settings.portal.import.headingsSame": "Hetzelfde als het tekstlettertype.",
   "admin.settings.portal.import.headingsListed": "{where, select, display {{font}, voor paginakoppen} other {{font}, zoals op de site}}",
   "admin.settings.portal.import.headingsCopied": "{where, select, display {{font}, voor paginakoppen} other {{font}, van de site}}",

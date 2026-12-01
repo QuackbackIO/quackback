@@ -8524,7 +8524,7 @@
   "admin.settings.portal.import.fontStandsIn": "เราไม่มี {site} จึงใช้ {font} แทน",
   "admin.settings.portal.import.shapeMissing": "ไม่พบรูปทรง",
   "admin.settings.portal.import.shapeButtons": "ปุ่มที่มีมุม {px} px",
-  "admin.settings.portal.import.shapeCorners": "มุม{corners, select, sharp {เหลี่ยม} slight {มนเล็กน้อย} round {มน} rem {{rem} rem} other {นุ่ม}} {buttons, select, corners {ปุ่มเข้าชุดกัน} other {ปุ่มทรงแคปซูล}}",
+  "admin.settings.portal.import.shapeCorners": "มุม{corners, select, sharp {เหลี่ยม} slight {มนเล็กน้อย} round {มน} rem { {rem} rem} other {นุ่ม}} {buttons, select, corners {ปุ่มเข้าชุดกัน} other {ปุ่มทรงแคปซูล}}",
   "admin.settings.portal.import.headingsSame": "เหมือนฟอนต์ข้อความ",
   "admin.settings.portal.import.headingsListed": "{where, select, display {{font} ในหัวเรื่องของหน้า} other {{font} เหมือนบนเว็บไซต์}}",
   "admin.settings.portal.import.headingsCopied": "{where, select, display {{font} ในหัวเรื่องของหน้า} other {{font} จากเว็บไซต์}}",

@@ -8524,7 +8524,7 @@
   "admin.settings.portal.import.fontStandsIn": "{site} haben wir nicht, deshalb wird {font} verwendet.",
   "admin.settings.portal.import.shapeMissing": "Keine Form gefunden.",
   "admin.settings.portal.import.shapeButtons": "Schaltflächen mit {px}-px-Ecken",
-  "admin.settings.portal.import.shapeCorners": "{corners, select, sharp {Spitze} slight {Leicht runde} round {Runde} rem {{rem}-rem-} other {Weiche}} Ecken, {buttons, select, corners {passende Schaltflächen} other {Pillen-Schaltflächen}}",
+  "admin.settings.portal.import.shapeCorners": "{corners, select, sharp {Spitze Ecken} slight {Leicht runde Ecken} round {Runde Ecken} rem {Ecken mit {rem} rem} other {Weiche Ecken}}, {buttons, select, corners {passende Schaltflächen} other {Pillen-Schaltflächen}}",
   "admin.settings.portal.import.headingsSame": "Wie die Textschrift.",
   "admin.settings.portal.import.headingsListed": "{where, select, display {{font}, für Seitenüberschriften} other {{font}, wie auf der Website}}",
   "admin.settings.portal.import.headingsCopied": "{where, select, display {{font}, für Seitenüberschriften} other {{font}, von der Website}}",

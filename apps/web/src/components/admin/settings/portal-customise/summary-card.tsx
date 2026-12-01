@@ -4,7 +4,7 @@ import { Button } from '@/components/ui/button'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { portalPreviewSrc } from '@/lib/shared/portal-preview-src'
 import type { SummaryRow } from './summary'
-import { cornersWord } from './font-shape-section'
+import { cornersWord } from './corners-word'
 
 /** A summary row as the card shows it: its name, its value and a swatch. */
 export function summaryRowWords(
