@@ -795,6 +795,15 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'a workspace is kept in here.',
   },
   {
+    file: 'packages/email/src/branding.ts',
+    name: 'resolver',
+    category: 'process-lifetime',
+    reason:
+      'Holds a function pointer installed at boot. Each send awaits it, and the function reads ' +
+      'the workspace brand and logo settings through the settings cache, so sharing the pointer is ' +
+      'not a cross-workspace cache.',
+  },
+  {
     file: 'packages/email/src/default-from.ts',
     name: 'resolver',
     category: 'process-lifetime',
@@ -1033,6 +1042,15 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
     name: '_logged',
     category: 'process-lifetime',
     reason: 'Log-once latch. Named explicitly by §4.4 as a genuine process-lifetime case.',
+  },
+  {
+    file: 'apps/web/src/lib/server/startup.ts',
+    name: 'emailSettingsInstalled',
+    category: 'process-lifetime',
+    reason:
+      'Once-per-process memo of installing the email resolvers (log sink, default From, SES ' +
+      'tenant hooks). It is about this replica, not a workspace: the resolvers it installs read ' +
+      'the workspace scope on every send, so it is safe under pooled tenancy.',
   },
   {
     file: 'apps/web/src/lib/server/startup.ts',

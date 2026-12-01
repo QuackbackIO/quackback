@@ -1,7 +1,8 @@
-import { Button, Heading, Section, Text } from '@react-email/components'
+import { Heading, Section, Text } from '@react-email/components'
 import { EmailLayout, NotificationFooter, feedbackFooterReason } from './email-layout'
-import { typography, button, colors } from './shared-styles'
+import { typography, colors } from './shared-styles'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
+import { BrandButton } from './brand'
 
 export const STATUS_CHANGE_MESSAGES = defineEmailMessages({
   headlineAuthor: {
@@ -120,9 +121,7 @@ export function StatusChangeEmail({
 
       {/* CTA Button */}
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
-        <Button style={button.primary} href={postUrl}>
-          {t(M.cta)}
-        </Button>
+        <BrandButton href={postUrl}>{t(M.cta)}</BrandButton>
       </Section>
 
       {/* Footer */}

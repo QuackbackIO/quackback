@@ -44,15 +44,15 @@ async function storeHelpCenterLocales(locales: { default: string; additional: st
 
 describe('parseLanguageConfig', () => {
   it("falls back to the help center's default, then English", () => {
-    expect(parseLanguageConfig(null, 'de')).toEqual({ mainLanguage: 'de', visitorLanguage: 'own' })
-    expect(parseLanguageConfig(null, null)).toEqual({ mainLanguage: 'en', visitorLanguage: 'own' })
-    expect(parseLanguageConfig('{"mainLanguage":"xx","visitorLanguage":"odd"}', 'fr')).toEqual({
-      mainLanguage: 'fr',
-      visitorLanguage: 'own',
-    })
-    expect(parseLanguageConfig('{"mainLanguage":"pt-BR","visitorLanguage":"main"}')).toEqual({
-      mainLanguage: 'pt-br',
-      visitorLanguage: 'main',
+    expect(parseLanguageConfig(null, 'de')).toEqual({ mainLanguage: 'de' })
+    expect(parseLanguageConfig(null, null)).toEqual({ mainLanguage: 'en' })
+    expect(parseLanguageConfig('{"mainLanguage":"xx"}', 'fr')).toEqual({ mainLanguage: 'fr' })
+    expect(parseLanguageConfig('{"mainLanguage":"pt-BR"}')).toEqual({ mainLanguage: 'pt-br' })
+  })
+
+  it('ignores a stored visitor rule from before the main language became only a default', () => {
+    expect(parseLanguageConfig('{"mainLanguage":"de","visitorLanguage":"main"}')).toEqual({
+      mainLanguage: 'de',
     })
   })
 })
@@ -64,30 +64,31 @@ describe.skipIf(!fixture.available)('the workspace languages', () => {
 
   it('starts from the help center default, so existing workspaces keep what they have', async () => {
     await storeHelpCenterLocales({ default: 'en', additional: ['fr'] })
-    expect(await getLanguageConfig('fresh')).toEqual({
-      mainLanguage: 'en',
-      visitorLanguage: 'own',
-    })
+    expect(await getLanguageConfig('fresh')).toEqual({ mainLanguage: 'en' })
   })
 
   it('changes the main language and the help center default together', async () => {
     await storeHelpCenterLocales({ default: 'en', additional: ['fr'] })
 
-    const next = await updateLanguageConfig({ mainLanguage: 'de', visitorLanguage: 'main' })
+    const next = await updateLanguageConfig({ mainLanguage: 'de' })
 
-    expect(next).toEqual({ mainLanguage: 'de', visitorLanguage: 'main' })
+    expect(next).toEqual({ mainLanguage: 'de' })
     expect(await getLanguageConfig('fresh')).toEqual(next)
     const helpCenter = await getHelpCenterConfig('fresh')
     expect(helpCenter.locales.default).toBe('de')
     expect(helpCenter.locales.additional).toEqual(['fr'])
   })
 
-  it('changes what visitors see without touching the main language', async () => {
-    await storeHelpCenterLocales({ default: 'de', additional: [] })
-    expect(await updateLanguageConfig({ visitorLanguage: 'main' })).toEqual({
-      mainLanguage: 'de',
-      visitorLanguage: 'main',
-    })
+  it('drops a stored visitor rule when the languages are next written', async () => {
+    await storeHelpCenterLocales({ default: 'en', additional: [] })
+    await testDb
+      .update(settings)
+      .set({ languageConfig: '{"mainLanguage":"en","visitorLanguage":"main"}' })
+
+    await updateLanguageConfig({ mainLanguage: 'de' })
+
+    const [row] = await testDb.select({ value: settings.languageConfig }).from(settings).limit(1)
+    expect(JSON.parse(row.value ?? '{}')).toEqual({ mainLanguage: 'de' })
   })
 
   it('swaps in an extra help center language, and the old main language takes its place in the extra languages', async () => {

@@ -1,6 +1,7 @@
 import {
   setDefaultFromResolver,
   setDefaultFromShared,
+  setEmailBrandingResolver,
   setEmailLogSink,
   setEmailPoweredByResolver,
   setSesTenantHooks,
@@ -10,6 +11,7 @@ import type { ConversationId, PostId, TicketId } from '@quackback/ids'
 import { db, emailLog } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
 import { bareMessageId } from './email-log.query'
+import { resolveWorkspaceEmailBranding } from './email-branding'
 import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import { isPooledTenancy } from '@/lib/server/workspaces/mode'
 
@@ -83,6 +85,7 @@ export function ensureEmailLogSink(): void {
     const { shouldShowPoweredBy } = await import('@/lib/server/domains/settings/cloud/powered-by')
     return shouldShowPoweredBy(await getCloudConfig())
   })
+  setEmailBrandingResolver(resolveWorkspaceEmailBranding)
   setDefaultFromResolver(() => getCurrentWorkspace()?.email.from ?? null)
   // A server shared by many workspaces never lends its own From name to one of
   // them, including on a send made outside any workspace's scope.

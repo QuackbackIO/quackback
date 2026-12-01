@@ -78,10 +78,7 @@ async function labelsAfterMigration(
 
 describe.skipIf(!dbAvailable)('migration 0327 kb_categories locale', () => {
   it('labels existing collections with the main language from the language settings', async () => {
-    const r = await labelsAfterMigration(
-      '{"mainLanguage":"de","visitorLanguage":"own"}',
-      '{"locales":{"default":"fr"}}'
-    )
+    const r = await labelsAfterMigration('{"mainLanguage":"de"}', '{"locales":{"default":"fr"}}')
     expect(r.first).toEqual(['de', 'de'])
     expect(r.replayed).toEqual(['de', 'nl'])
   })

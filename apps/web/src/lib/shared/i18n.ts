@@ -117,26 +117,26 @@ export function matchAcceptLanguage(
  * of the product's languages wins, and a step with no value or with a
  * language the product does not have falls through to the next.
  *
- * 1. `hostLocale`: the host page's widget `locale` (widget only)
- * 2. `chosen`: the language the person chose in Preferences
- * 3. `everyone`: the main language, when the workspace shows it to every
- *    visitor (pass it only for a visitor or customer, never for admin)
- * 4. `acceptLanguage`: the browser language of the request (pages, and
+ * 1. `chosen`: the language the person chose in Preferences
+ * 2. `hostLocale`: the host page's widget `locale` (widget only)
+ * 3. `acceptLanguage`: the browser language of the request (pages, and
  *    emails that answer a request)
- * 5. `detected`, then `accountLocale`: the language recorded at the latest
+ * 4. `detected`, then `accountLocale`: the language recorded at the latest
  *    sign-in, then the sign-in provider's (emails only)
- * 6. `mainLanguage`, then English
+ * 5. `mainLanguage`, then English
+ *
+ * The main language is only a default: it never comes before a language the
+ * person chose or their browser's.
  */
 export function resolvePersonLocale(input: {
   hostLocale?: string | null
   chosen?: string | null
-  everyone?: string | null
   acceptLanguage?: string | null
   detected?: string | null
   accountLocale?: string | null
   mainLanguage?: string | null
 }): SupportedLocale {
-  for (const candidate of [input.hostLocale, input.chosen, input.everyone]) {
+  for (const candidate of [input.chosen, input.hostLocale]) {
     const locale = candidate ? normalizeLocale(candidate) : null
     if (locale) return locale
   }
@@ -147,17 +147,6 @@ export function resolvePersonLocale(input: {
     if (locale) return locale
   }
   return DEFAULT_LOCALE
-}
-
-/**
- * The main language as the `everyone` step of {@link resolvePersonLocale}:
- * set only when the workspace shows its main language to every visitor.
- */
-export function everyoneLocale(language: {
-  mainLanguage: string
-  visitorLanguage: 'own' | 'main'
-}): string | null {
-  return language.visitorLanguage === 'main' ? language.mainLanguage : null
 }
 
 /**

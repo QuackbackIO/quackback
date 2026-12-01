@@ -1,7 +1,8 @@
-import { Button, Heading, Section, Text } from '@react-email/components'
+import { Heading, Section, Text } from '@react-email/components'
 import { EmailLayout, NotificationFooter } from './email-layout'
-import { typography, button, colors } from './shared-styles'
+import { typography, colors } from './shared-styles'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
+import { BrandButton } from './brand'
 
 export const CHANGELOG_PUBLISHED_MESSAGES = defineEmailMessages({
   subject: { id: 'email.changelog.subject', defaultMessage: 'New update: {title}' },
@@ -105,9 +106,7 @@ export function ChangelogPublishedEmail({
 
       {/* CTA Button */}
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
-        <Button style={button.primary} href={changelogUrl}>
-          {t(M.cta)}
-        </Button>
+        <BrandButton href={changelogUrl}>{t(M.cta)}</BrandButton>
       </Section>
 
       {/* Footer */}
