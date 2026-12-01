@@ -211,10 +211,11 @@ describe('getNotificationTarget', () => {
     })
   })
 
-  it('routes both sending domain bells to the email channel settings', () => {
+  it('routes both sending domain bells to the Sender tab of the email settings', () => {
     for (const type of ['sending_domain_live', 'sending_domain_needs_attention'] as const)
       expect(getNotificationTarget(buildNotification({ type }))).toEqual({
         to: '/admin/settings/email',
+        search: { tab: 'sender' },
       })
   })
 

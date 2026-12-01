@@ -217,10 +217,9 @@ describe('firstSettingsPath', () => {
     expect(first(new Set([PERMISSIONS.AUTH_MANAGE]))).toBe(
       '/admin/settings/security/authentication'
     )
-    // With the inbox on, the email page is under Channels, which needs more.
-    expect(first(new Set([PERMISSIONS.CHANNEL_ACCOUNT_MANAGE]))).toBe(
-      '/admin/settings/notifications'
-    )
+    // With the inbox on, the inbox email page is under Channels, which needs
+    // more; the support emails' switches are on Settings > Email.
+    expect(first(new Set([PERMISSIONS.CHANNEL_ACCOUNT_MANAGE]))).toBe('/admin/settings/email')
     const email = buildNavSections({ supportTickets: true }, false)
     expect(first(new Set([PERMISSIONS.CHANNEL_ACCOUNT_MANAGE]), email)).toBe(
       '/admin/settings/channels/email'

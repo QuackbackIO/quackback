@@ -1462,6 +1462,7 @@
   "ask.destination.settings_domains": "Dominios",
   "ask.destination.settings_portal_custom-domains": "Dominios personalizados",
   "ask.destination.settings_email": "Correo electrónico",
+  "ask.destination.settings_email_sender": "Remitente de correo",
   "ask.destination.settings_widget": "Widget",
   "ask.destination.settings_members": "Miembros y equipos",
   "ask.destination.settings_security_authentication": "Acceso y seguridad",
