@@ -320,6 +320,8 @@ export const AREA_MESSAGE_PREFIXES = {
   adminCreateBoard: ['admin.settings.channels.createBoard.'],
   // The widget settings and its install page.
   adminWidgetSettings: ['admin.settings.widget.'],
+  // Settings > Portal and its Customise editor.
+  adminPortalSettings: ['admin.settings.portal.'],
   // The support channel pages (Channels, Email, Messenger, GitHub). The
   // sending addresses and domains they show are domain settings.
   adminChannelPages: ['admin.settings.channelPages.'],

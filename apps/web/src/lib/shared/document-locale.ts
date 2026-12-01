@@ -80,6 +80,11 @@ const LOCALIZED_ROUTE_IDS = new Set([
   '/admin/settings/channels_/email',
   '/admin/settings/channels_/messenger',
   '/admin/settings/channels_/github',
+  // Settings > Portal (design summary and custom domains) and the Customise
+  // editor. The portal preview shows the portal in its own language; the
+  // workspace's names, tab labels, welcome message and links stay as written.
+  '/admin/settings/portal',
+  '/admin/settings_/portal/customise',
   // The AI & Automation pages under settings. The other settings pages stay
   // English.
   '/admin/settings/agent',

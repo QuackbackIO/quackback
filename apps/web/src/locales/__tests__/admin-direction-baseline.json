@@ -1,7 +1,5 @@
 {
   "components/admin/admin-sidebar.tsx": 1,
-  "components/admin/settings/branding/portal-nav-editor.tsx": 1,
-  "components/admin/settings/portal-customise/compare-switch.tsx": 1,
   "components/conversation/agent-conversation-thread.tsx": 1,
   "components/help-center/help-center-hero.tsx": 1,
   "components/onboarding/product-tour-runner.tsx": 6,

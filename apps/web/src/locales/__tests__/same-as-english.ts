@@ -32,6 +32,8 @@ export const SAME_AS_ENGLISH_EVERYWHERE = [
 ]
 export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   de: [
+    // The preview's size line: a number of pixels and a percent.
+    '{width} px · {scale}',
     'Layout',
     'Link',
     'Neutral',
@@ -127,6 +129,10 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Workspace × {price}/{unit}',
   ],
   fr: [
+    // The preview's size line: a number of pixels and a percent.
+    '{width} px · {scale}',
+    'Sections',
+    'Auto',
     'Invitation',
     '(service)',
     'Transport',
@@ -230,6 +236,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'claim',
   ],
   es: [
+    // The preview's size line: a number of pixels and a percent.
+    '{width} px · {scale}',
     'Neutral',
     'no',
     'URL',
@@ -285,6 +293,9 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   ar: ['help@yourcompany.com', 'Realm', 'support@yourcompany.com'],
   ru: ['help', 'Realm'],
   'pt-br': [
+    // The preview's size line: a number of pixels and a percent.
+    '{width} px · {scale}',
+    'Changelog ›',
     'Link',
     'URL',
     'Visual',
@@ -343,6 +354,9 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   'zh-cn': ['help', 'help@yourcompany.com', 'support@yourcompany.com'],
   'zh-tw': ['help', 'help@yourcompany.com', 'support@yourcompany.com'],
   nl: [
+    // The preview's size line: a number of pixels and a percent.
+    '{width} px · {scale}',
+    'Changelog ›',
     'help',
     'Inbox',
     'is',
@@ -463,6 +477,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'claim',
   ],
   pl: [
+    // The preview's size line: a number of pixels and a percent.
+    '{width} px · {scale}',
     '(system)',
     'Agent',
     'Audio',

@@ -79,8 +79,8 @@ const PAGES: Record<string, Expected> = {
   'settings.email.tsx': ['adminWorkspaceSettings', 'adminDomainSettings'],
   'settings.labs.tsx': ['adminWorkspaceSettings'],
 
-  'settings.portal.tsx': ['adminChannelSettings', 'adminDomainSettings'],
-  'settings_.portal.customise.tsx': ['adminChannelSettings'],
+  'settings.portal.tsx': ['adminPortalSettings', 'adminDomainSettings'],
+  'settings_.portal.customise.tsx': ['adminPortalSettings'],
   'settings.widget.tsx': ['adminWidgetSettings'],
   'settings.widget.install.tsx': ['adminWidgetSettings'],
   'settings.boards.index.tsx': ['adminChannelSettings', 'adminCreateBoard'],

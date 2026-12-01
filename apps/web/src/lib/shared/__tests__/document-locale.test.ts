@@ -121,6 +121,14 @@ describe('documentLocale', () => {
       expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'ar'), id).toBe('ar')
     }
   })
+  it('localizes Settings > Portal and the Customise editor', () => {
+    expect(
+      documentLocale(['__root__', '/admin', '/admin/settings', '/admin/settings/portal'], 'ar')
+    ).toBe('ar')
+    expect(documentLocale(['__root__', '/admin', '/admin/settings_/portal/customise'], 'de')).toBe(
+      'de'
+    )
+  })
   it('keeps the other settings pages on the default', () => {
     for (const id of [
       '/admin/settings',

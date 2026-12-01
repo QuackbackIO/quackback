@@ -6,10 +6,11 @@
  */
 import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { portalSummary } from '../summary'
-import { PortalSummaryCard } from '../summary-card'
+import { PortalSummaryCard, summaryRowWords } from '../summary-card'
+import { englishIntl, renderInEnglish } from '@/test/english-intl'
 
 vi.mock('@tanstack/react-router', () => ({
   Link: ({ children, to }: { children: ReactNode; to: string }) => <a href={to}>{children}</a>,
@@ -49,7 +50,9 @@ const live = {
 }
 
 const rows = (summary: ReturnType<typeof portalSummary>) =>
-  Object.fromEntries(summary.map((row) => [row.label, row.value]))
+  Object.fromEntries(
+    summary.map((row) => summaryRowWords(englishIntl, row)).map((row) => [row.label, row.value])
+  )
 
 describe('portalSummary', () => {
   it('reads every row from what is live', () => {
@@ -125,7 +128,7 @@ describe('portalSummary', () => {
 
 describe('PortalSummaryCard', () => {
   it('leads to Customise and lists the values', () => {
-    render(<PortalSummaryCard summary={portalSummary(live)} />)
+    renderInEnglish(<PortalSummaryCard summary={portalSummary(live)} />)
     expect(screen.getByRole('link', { name: 'Customise' })).toHaveAttribute(
       'href',
       '/admin/settings/portal/customise'
