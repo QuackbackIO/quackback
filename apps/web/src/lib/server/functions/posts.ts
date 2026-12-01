@@ -162,6 +162,11 @@ const deletePostSchema = z.object({
 const changeStatusSchema = z.object({
   id: z.string(),
   statusId: z.string(),
+  /** A comment posted as the caller with the change; the status email carries it. */
+  comment: z.string().trim().min(1).max(5000).optional(),
+  commentJson: tiptapContentSchema.optional(),
+  /** False: change the status (and post the comment) but tell no follower. Default true. */
+  notifySubscribers: z.boolean().optional(),
 })
 
 const changePostBoardSchema = z.object({
@@ -309,7 +314,7 @@ export const fetchPostWithDetails = createServerFn({ method: 'GET' })
       }),
       hasUserVoted(postId, auth.principal.id),
       data.panels?.length && !data.commentsCursor
-        ? loadAdminPostPanels(postId, data.panels, auth.permissions)
+        ? loadAdminPostPanels(postId, data.panels, auth.permissions, auth.principal.id)
         : undefined,
       // Posts merged into this one (the admin Unmerge list).
       getMergedPosts(postId).then((posts) =>
@@ -608,11 +613,34 @@ export const changePostStatusFn = createServerFn({ method: 'POST' })
     log.info({ post_id: data.id, status_id: data.statusId }, 'change post status')
     const auth = await requireAuth({ permission: PERMISSIONS.POST_SET_STATUS })
 
-    const result = await changeStatus(data.id as PostId, data.statusId as PostStatusId, {
-      principalId: auth.principal.id,
-      userId: auth.user.id as UserId,
-      email: auth.user.email,
-    })
+    const result = await changeStatus(
+      data.id as PostId,
+      data.statusId as PostStatusId,
+      {
+        principalId: auth.principal.id,
+        userId: auth.user.id as UserId,
+        email: auth.user.email,
+      },
+      {
+        notifySubscribers: data.notifySubscribers,
+        comment: data.comment
+          ? {
+              content: data.comment,
+              contentJson: data.commentJson
+                ? sanitizeTiptapContent(data.commentJson as TiptapContent)
+                : undefined,
+              author: {
+                principalId: auth.principal.id,
+                userId: auth.user.id as UserId,
+                name: auth.user.name,
+                email: auth.user.email,
+                role: auth.principal.role,
+              },
+              actor: await policyActorFromAuth(auth),
+            }
+          : undefined,
+      }
+    )
 
     // Events are dispatched by the service layer
 

@@ -75,6 +75,7 @@ import { cn } from '@/lib/shared/utils'
 import { useFeatureFlags } from '@/lib/client/hooks/use-root-context'
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { CsatSummary } from './csat-summary'
 
 const RESOLVED_META = {
   label: 'Resolved',
@@ -781,12 +782,7 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
           )}
           {!isTicketItem && conversation?.csatRating != null && (
             <Row icon={FaceSmileIcon} label="CSAT">
-              <span className="text-sm text-warning">
-                {'★'.repeat(conversation.csatRating)}
-                <span className="text-muted-foreground/40">
-                  {'★'.repeat(Math.max(0, 5 - conversation.csatRating))}
-                </span>
-              </span>
+              <CsatSummary rating={conversation.csatRating} comment={conversation.csatComment} />
             </Row>
           )}
         </div>
