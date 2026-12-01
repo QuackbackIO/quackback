@@ -238,6 +238,10 @@ async function deliverEmail(
         postUrl: cfg.postUrl,
         previousStatus: cfg.previousStatus!,
         newStatus: cfg.newStatus!,
+        // The comment the teammate posted with the change, when there is one.
+        ...(cfg.commentPreview
+          ? { comment: { authorName: cfg.commenterName ?? '', text: cfg.commentPreview } }
+          : {}),
         isPostAuthor: cfg.isPostAuthor === true,
         workspaceName: cfg.workspaceName,
         unsubscribeUrl,

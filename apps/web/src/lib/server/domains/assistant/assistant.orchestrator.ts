@@ -17,6 +17,7 @@ import {
   isNull,
   desc,
   conversationMessages,
+  conversations,
   type AssistantHandoffReason,
 } from '@/lib/server/db'
 import type { AssistantInvolvementId, ConversationId, PrincipalId } from '@quackback/ids'
@@ -608,7 +609,14 @@ export async function attributeCsatIfLastHandler(
       .orderBy(desc(conversationMessages.createdAt), desc(conversationMessages.id))
       .limit(1)
     if (!last || last.principalId !== assistantPrincipal.id) return
-    await setInvolvementRating(involvement.id, rating)
+    // The rating on file, not the one this call was given: a change from the
+    // emailed link can land before an earlier call's attribution does.
+    const [current] = await db
+      .select({ rating: conversations.csatRating })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .limit(1)
+    await setInvolvementRating(involvement.id, current?.rating ?? rating)
   } catch (err) {
     log.warn({ err }, 'attribute csat to assistant involvement failed')
   }

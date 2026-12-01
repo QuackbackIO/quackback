@@ -62,6 +62,7 @@ const agentDto = {
   resolvedAt: null,
   endReason: null,
   endNote: 'internal end note',
+  csatComment: 'The fix did not stick',
   snoozedUntil: '2026-01-02T00:00:00.000Z',
   assignedTeamId: 'team_1',
   customAttributes: { internalNote: 'Account review needed' },
@@ -161,6 +162,7 @@ describe('publishConversationUpdate', () => {
     expect(inboxConv.visitorEmail).toBe('visitor@example.com')
     expect(inboxConv.tags).toHaveLength(1)
     expect(inboxConv.endNote).toBe('internal end note')
+    expect(inboxConv.csatComment).toBe('The fix did not stick')
     expect(inboxConv.sla?.policyName).toBe('Gold')
     expect(inboxConv.customAttributes).toEqual(agentDto.customAttributes)
     expect(inboxConv.translation).toEqual(agentDto.translation)
@@ -170,6 +172,7 @@ describe('publishConversationUpdate', () => {
     expect(visitorConv.visitorEmail).toBeNull()
     expect(visitorConv.tags).toEqual([])
     expect(visitorConv.endNote).toBeNull()
+    expect(visitorConv.csatComment).toBeNull()
     expect(visitorConv.sla).toBeNull()
     expect(visitorConv.snoozedUntil).toBeNull()
     expect(visitorConv.assignedTeamId).toBeNull()

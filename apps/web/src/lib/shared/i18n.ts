@@ -284,6 +284,8 @@ export const AREA_MESSAGE_PREFIXES = {
   errorPage: ['common.errorPage.'],
   // The /device page where a person approves a headless client's sign-in code.
   deviceSignIn: ['oauthDevice.'],
+  // The /csat page a rating link in an email opens.
+  ratingPage: ['ratingPage.'],
   // The public status page's own strings. The status labels it shares with
   // the admin status pages (componentStatus, hero, impact, lifecycle) stay
   // in the seed.

@@ -1169,8 +1169,8 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `lib/server/functions/conversation.ts`::getMyConversationsFn | server-fn |
 | `lib/server/functions/conversation.ts`::getWidgetTeamAvatarsFn | server-fn |
 | `lib/server/functions/copilot-events.ts`::recordCopilotEventFn | server-fn |
+| `lib/server/functions/csat-email.ts`::getCsatEmailStateFn | server-fn |
 | `lib/server/functions/csat-email.ts`::recordCsatViaTokenFn | server-fn |
-| `lib/server/functions/csat-email.ts`::validateCsatEmailTokenFn | server-fn |
 | `lib/server/functions/embeds.ts`::getEmbedPreviewFn | server-fn |
 | `lib/server/functions/entitlement-status.ts`::hasEntitlementFn | server-fn |
 | `lib/server/functions/entitlement-status.ts`::hasTierFeatureFn | server-fn |
