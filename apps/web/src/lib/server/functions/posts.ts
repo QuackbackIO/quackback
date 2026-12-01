@@ -50,6 +50,9 @@ import {
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
 import { logger } from '@/lib/server/logger'
 import { NotFoundError } from '@/lib/shared/errors'
+import { postIdSchema } from '@quackback/ids/zod'
+import { STATUS_CHANGE_MAX_POSTS } from '@/lib/shared/status-change-limit'
+import { statusEmailFollowerSummary } from '@/lib/server/events/targets'
 
 const log = logger.child({ component: 'posts' })
 
@@ -314,7 +317,7 @@ export const fetchPostWithDetails = createServerFn({ method: 'GET' })
       }),
       hasUserVoted(postId, auth.principal.id),
       data.panels?.length && !data.commentsCursor
-        ? loadAdminPostPanels(postId, data.panels, auth.permissions, auth.principal.id)
+        ? loadAdminPostPanels(postId, data.panels, auth.permissions)
         : undefined,
       // Posts merged into this one (the admin Unmerge list).
       getMergedPosts(postId).then((posts) =>
@@ -602,6 +605,19 @@ export const retryPostIntegrationSyncFn = createServerFn({ method: 'POST' })
     if (!(await syncSourceForActor({ sourceType: 'post', sourceId: data.id }, actor)))
       throw new NotFoundError('POST_NOT_FOUND', 'Post not found')
     return syncPostIntegrations(data.id as PostId, actor.principalId ?? undefined)
+  })
+
+/**
+ * What a status change by the caller on these posts would send, for the
+ * Change status dialog: `people` (each follower once) and `emails` (one per
+ * follower per post). Same checks as the status email itself.
+ */
+export const statusEmailFollowerSummaryFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ postIds: z.array(postIdSchema).min(1).max(STATUS_CHANGE_MAX_POSTS) }))
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.POST_SET_STATUS })
+    const postIds = [...new Set(data.postIds)] as PostId[]
+    return statusEmailFollowerSummary(postIds, auth.principal.id)
   })
 
 /**

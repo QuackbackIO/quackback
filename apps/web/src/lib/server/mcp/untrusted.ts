@@ -259,6 +259,7 @@ export const UNTRUSTED_TOOL_FIELDS = {
   ],
 
   triage_post: ['title'],
+  set_posts_status: NONE,
   vote_post: NONE,
   proxy_vote: NONE,
   create_post: NONE,

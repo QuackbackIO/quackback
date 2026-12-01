@@ -115,7 +115,7 @@ import { DEFAULT_BOARD_ACCESS } from '@/lib/shared/db-types'
 import { notificationResolver } from '@/lib/server/events/resolvers/notification.resolver'
 import { emailHook } from '@/lib/server/events/handlers/email'
 import { toLegacyEvent } from '@/lib/server/events/to-legacy-event'
-import { followerCountForStatusEmail } from '@/lib/server/events/targets'
+import { statusEmailFollowerSummary } from '@/lib/server/events/targets'
 import type { DomainEvent } from '@/lib/server/events/envelope'
 import type { HookTarget } from '@/lib/server/events/hook-types'
 import type { Actor } from '@/lib/server/policy/types'
@@ -364,12 +364,42 @@ describe.skipIf(!fixture.available)('change status: comment and notify', () => {
       .set({ blockedAt: new Date() })
       .where(eq(principal.id, blocked.id))
 
-    const count = await followerCountForStatusEmail(postId, tess.id)
+    const { emails: count } = await statusEmailFollowerSummary([postId], tess.id)
 
     await changeStatus(postId, planned, { principalId: tess.id })
     await deliverAll()
     expect(sent.status).toHaveLength(2)
     expect(count).toBe(sent.status.length)
+  })
+
+  it('sums the emails over many posts and counts each person once', async () => {
+    const { ann, vic, tess, postId, planned } = await seed()
+    // A second post Ann also follows, with one more follower: Ann gets two emails.
+    const cal = await seedPerson('user', 'Cal')
+    const [first] = await testDb.select().from(posts).where(eq(posts.id, postId))
+    const second = createId('post') as PostId
+    await testDb.insert(posts).values({
+      id: second,
+      boardId: first.boardId,
+      title: 'Export',
+      content: 'Please',
+      statusId: first.statusId,
+      principalId: ann.id,
+    })
+    await testDb.insert(postSubscriptions).values([
+      { postId: second, principalId: ann.id, reason: 'author' },
+      { postId: second, principalId: cal.id, reason: 'vote' },
+    ])
+
+    const summary = await statusEmailFollowerSummary([postId, second], tess.id)
+    expect(summary).toEqual({ people: 3, emails: 4 })
+
+    await changeStatus(postId, planned, { principalId: tess.id })
+    await changeStatus(second, planned, { principalId: tess.id })
+    await deliverAll()
+    expect(sent.status.map((s) => s.to).sort()).toEqual(
+      [ann.email, ann.email, vic.email, cal.email].sort()
+    )
   })
 
   it('a follower who wants comments but not status emails still hears the comment, once', async () => {

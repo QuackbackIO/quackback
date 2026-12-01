@@ -1,15 +1,16 @@
 /**
  * Coverage for bulkChangePostStatuses (feedback inbox bulk status change): the
- * helper fans one toolbar action out over the selection by REUSING the
- * single-post changePostStatusFn, so every post gets the same events and
- * notifications as an individual status change. These tests pin the per-item
- * error isolation and the summary shape the toolbar toasts from.
+ * whole selection goes to the server in ONE request (bulkChangePostStatusFn),
+ * which changes each post down the single-post path and reports each refused
+ * post with a reason. These tests pin the one request, what it carries, and
+ * the summary shape the dialog reports from.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import type { PostId, PostStatusId } from '@quackback/ids'
 
 const hoisted = vi.hoisted(() => ({
   changePostStatusFn: vi.fn(),
+  bulkChangePostStatusFn: vi.fn(),
 }))
 
 vi.mock('@/lib/server/functions/posts', () => ({
@@ -27,58 +28,73 @@ vi.mock('@/lib/server/functions/posts', () => ({
   removeVoteFn: vi.fn(),
 }))
 
+vi.mock('@/lib/server/functions/post-status-bulk', () => ({
+  bulkChangePostStatusFn: hoisted.bulkChangePostStatusFn,
+}))
+
 vi.mock('@/lib/server/functions/public-posts', () => ({
   toggleVoteFn: vi.fn(),
 }))
 
-import { bulkChangePostStatuses } from '../posts'
+import { bulkChangePostStatuses } from '../post-bulk-status'
 
 const STATUS = 'post_status_planned' as PostStatusId
+const IDS = ['post_p1', 'post_p2', 'post_p3'] as PostId[]
 
 beforeEach(() => {
   vi.clearAllMocks()
-  hoisted.changePostStatusFn.mockResolvedValue({})
+  hoisted.bulkChangePostStatusFn.mockImplementation(
+    async ({ data }: { data: { postIds: string[] } }) => ({
+      succeeded: data.postIds,
+      failed: [],
+    })
+  )
 })
 
 describe('bulkChangePostStatuses', () => {
-  it('applies the status to every post through the single-post fn', async () => {
-    const result = await bulkChangePostStatuses(
-      ['post_p1' as PostId, 'post_p2' as PostId, 'post_p3' as PostId],
-      STATUS
-    )
-    expect(result).toEqual({
-      succeeded: ['post_p1', 'post_p2', 'post_p3'],
-      failed: [],
+  it('sends the whole selection in one request, never one request per post', async () => {
+    const result = await bulkChangePostStatuses(IDS, STATUS)
+    expect(result).toEqual({ succeeded: IDS, failed: [] })
+    expect(hoisted.bulkChangePostStatusFn).toHaveBeenCalledTimes(1)
+    expect(hoisted.bulkChangePostStatusFn).toHaveBeenCalledWith({
+      data: { postIds: IDS, statusId: STATUS },
     })
-    expect(hoisted.changePostStatusFn).toHaveBeenCalledTimes(3)
-    expect(hoisted.changePostStatusFn).toHaveBeenNthCalledWith(1, {
-      data: { id: 'post_p1', statusId: STATUS },
+    expect(hoisted.changePostStatusFn).not.toHaveBeenCalled()
+  })
+
+  it('carries the trimmed comment and the notify choice', async () => {
+    await bulkChangePostStatuses(IDS, STATUS, {
+      comment: '  Shipped  ',
+      notifySubscribers: false,
     })
-    expect(hoisted.changePostStatusFn).toHaveBeenNthCalledWith(3, {
-      data: { id: 'post_p3', statusId: STATUS },
+    expect(hoisted.bulkChangePostStatusFn).toHaveBeenCalledWith({
+      data: { postIds: IDS, statusId: STATUS, comment: 'Shipped', notifySubscribers: false },
     })
   })
 
-  it('isolates a middle failure and reports it in failed without aborting the batch', async () => {
-    hoisted.changePostStatusFn.mockImplementation(async ({ data }: { data: { id: string } }) => {
-      if (data.id === 'post_p2') throw new Error('status is archived')
-      return {}
+  it('reports the posts the server refused, with its reasons', async () => {
+    hoisted.bulkChangePostStatusFn.mockResolvedValueOnce({
+      succeeded: ['post_p1', 'post_p3'],
+      failed: [{ id: 'post_p2', reason: 'Post post_p2 not found' }],
     })
-    const result = await bulkChangePostStatuses(
-      ['post_p1' as PostId, 'post_p2' as PostId, 'post_p3' as PostId],
-      STATUS
-    )
-    expect(result.succeeded).toEqual(['post_p1', 'post_p3'])
-    expect(result.failed).toEqual([{ id: 'post_p2', reason: 'status is archived' }])
-    expect(hoisted.changePostStatusFn).toHaveBeenCalledTimes(3)
+    const result = await bulkChangePostStatuses(IDS, STATUS)
+    expect(result).toEqual({
+      succeeded: ['post_p1', 'post_p3'],
+      failed: [{ id: 'post_p2', reason: 'Post post_p2 not found' }],
+    })
   })
 
-  it('reduces a non-Error throw to a stable reason string', async () => {
-    hoisted.changePostStatusFn.mockRejectedValueOnce('nope')
-    const result = await bulkChangePostStatuses(['post_p1' as PostId], STATUS)
-    expect(result).toEqual({
-      succeeded: [],
-      failed: [{ id: 'post_p1', reason: 'Unknown error' }],
+  it('a refused request rejects as a whole (the dialog marks every post not changed)', async () => {
+    hoisted.bulkChangePostStatusFn.mockRejectedValueOnce(new Error('Status not found'))
+    await expect(bulkChangePostStatuses(IDS, STATUS)).rejects.toThrow('Status not found')
+  })
+
+  it('refuses more posts than one change covers, sending nothing', async () => {
+    const { STATUS_CHANGE_MAX_POSTS } = await import('@/lib/shared/status-change-limit')
+    const ids = Array.from({ length: STATUS_CHANGE_MAX_POSTS + 1 }, (_, i) => `post_${i}` as PostId)
+    await expect(bulkChangePostStatuses(ids, STATUS)).rejects.toMatchObject({
+      code: 'TOO_MANY_POSTS',
     })
+    expect(hoisted.bulkChangePostStatusFn).not.toHaveBeenCalled()
   })
 })

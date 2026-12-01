@@ -29,6 +29,7 @@ import { roadmapPostsKeys } from '@/lib/client/hooks/use-roadmap-posts-query'
 import { votedPostsKeys } from '@/lib/client/hooks/use-portal-posts-query'
 import { adminQueries } from '@/lib/client/queries/admin'
 import type { PostDetails } from '@/lib/shared/types'
+import { BULK_POST_STATUS_MUTATION_KEY as BULK_STATUS_KEY } from '@/lib/shared/status-change-limit'
 import type { PostListItem, InboxPostListResult, PostTag } from '@/lib/shared/db-types'
 import type { PrincipalId, PostId, PostStatusId, PostTagId, BoardId } from '@quackback/ids'
 import type { CreatePostInput } from '@/lib/shared/types'
@@ -103,7 +104,7 @@ function rollbackDetailAndLists<T>(
  * so a predicate can match the status wherever it appears rather than blowing
  * away `roadmapPostsKeys.all`.
  */
-function invalidateRoadmapForStatus(
+export function invalidateRoadmapForStatus(
   queryClient: ReturnType<typeof useQueryClient>,
   statusId: PostStatusId
 ): void {
@@ -132,6 +133,30 @@ function updatePostInLists(
 // ============================================================================
 
 /**
+ * What a status change can carry besides the new status (the Change status
+ * dialog): a comment posted as the caller, and whether followers are told.
+ * Left out, the server's defaults apply (no comment, followers told).
+ */
+export interface StatusChangeOptions {
+  comment?: string
+  notifySubscribers?: boolean
+}
+
+interface ChangePostStatusInput extends StatusChangeOptions {
+  postId: PostId
+  statusId: PostStatusId
+}
+
+/** Only the options that were given, so a plain change sends just id and status. */
+export function statusChangeOptions({ comment, notifySubscribers }: StatusChangeOptions) {
+  const trimmed = comment?.trim()
+  return {
+    ...(trimmed ? { comment: trimmed } : {}),
+    ...(notifySubscribers !== undefined ? { notifySubscribers } : {}),
+  }
+}
+
+/**
  * Hook to change a post's status using TypeID-based statusId.
  *
  * Optimistic like its owner/tags/vote siblings (QC-4): patches the list + detail
@@ -148,8 +173,8 @@ export function useChangePostStatusId() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ postId, statusId }: { postId: PostId; statusId: PostStatusId }) =>
-      changePostStatusFn({ data: { id: postId, statusId } }),
+    mutationFn: ({ postId, statusId, ...options }: ChangePostStatusInput) =>
+      changePostStatusFn({ data: { id: postId, statusId, ...statusChangeOptions(options) } }),
     onMutate: async ({ postId, statusId }) => {
       await queryClient.cancelQueries({ queryKey: inboxKeys.detail(postId) })
       await queryClient.cancelQueries({ queryKey: inboxKeys.lists() })
@@ -195,57 +220,11 @@ export function useChangePostStatusId() {
 }
 
 /**
- * Per-item outcome of a bulk status change so the toolbar can toast partial
- * failures: a post that refuses the change (e.g. its status was archived
- * mid-batch) fails alone without aborting the rest of the selection.
+ * Key of the bulk status change (post-bulk-status.ts), so the bulk bar can
+ * tell a batch is running without loading the change itself. Read from the
+ * shared status limits so they keep loading with this module.
  */
-export interface BulkPostStatusSummary {
-  succeeded: PostId[]
-  failed: { id: PostId; reason: string }[]
-}
-
-/**
- * Apply one status to many posts by REUSING the single-post changePostStatusFn:
- * the fan-out keeps each post on the exact path an individual status change
- * takes (validation, activity events, subscriber notifications), and a per-item
- * failure is isolated to that post rather than aborting the batch.
- */
-export async function bulkChangePostStatuses(
-  postIds: PostId[],
-  statusId: PostStatusId
-): Promise<BulkPostStatusSummary> {
-  const succeeded: PostId[] = []
-  const failed: { id: PostId; reason: string }[] = []
-  for (const postId of postIds) {
-    try {
-      await changePostStatusFn({ data: { id: postId, statusId } })
-      succeeded.push(postId)
-    } catch (err) {
-      failed.push({ id: postId, reason: err instanceof Error ? err.message : 'Unknown error' })
-    }
-  }
-  return { succeeded, failed }
-}
-
-/**
- * Bulk inbox status change behind the multi-select toolbar. No optimistic
- * writes (the selection can span pages and filters), so on success every inbox
- * list is invalidated along with the roadmap column the batch moved into.
- */
-export function useBulkChangePostStatus() {
-  const queryClient = useQueryClient()
-  return useMutation({
-    mutationFn: ({ postIds, statusId }: { postIds: PostId[]; statusId: PostStatusId }) =>
-      bulkChangePostStatuses(postIds, statusId),
-    onSuccess: (summary, { statusId }) => {
-      queryClient.invalidateQueries({ queryKey: inboxKeys.lists() })
-      for (const postId of summary.succeeded) {
-        queryClient.invalidateQueries({ queryKey: inboxKeys.detail(postId) })
-      }
-      invalidateRoadmapForStatus(queryClient, statusId)
-    },
-  })
-}
+export const BULK_POST_STATUS_MUTATION_KEY = BULK_STATUS_KEY
 
 export function useSetPostEta() {
   const queryClient = useQueryClient()
