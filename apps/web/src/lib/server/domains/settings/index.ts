@@ -35,7 +35,6 @@ export type {
   UpdateWidgetConfigInput,
   HelpCenterConfig,
   LanguageConfig,
-  VisitorLanguage,
   HelpCenterHeaderLink,
   HelpCenterSeoConfig,
   HelpCenterDomainConfig,

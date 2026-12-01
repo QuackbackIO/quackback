@@ -439,7 +439,7 @@ export const settings = pgTable('settings', {
   developerConfig: text('developer_config'),
   /**
    * Language settings (JSON)
-   * Structure: { mainLanguage: string, visitorLanguage: 'own' | 'main' }.
+   * Structure: { mainLanguage: string }.
    * NULL means the defaults (see DEFAULT_LANGUAGE_CONFIG).
    */
   languageConfig: text('language_config'),

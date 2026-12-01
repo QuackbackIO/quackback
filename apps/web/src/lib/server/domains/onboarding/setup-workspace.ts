@@ -165,7 +165,7 @@ function ownerLanguageColumns(
   locale: SupportedLocale,
   helpCenterConfig: string | null
 ): { languageConfig: string; helpCenterConfig?: string } {
-  const languageConfig = JSON.stringify({ mainLanguage: locale, visitorLanguage: 'own' })
+  const languageConfig = JSON.stringify({ mainLanguage: locale })
   if (locale === 'en') return { languageConfig }
   // The help center's own record of its main language, as a change of main
   // language writes it, so its languages page and checks agree.

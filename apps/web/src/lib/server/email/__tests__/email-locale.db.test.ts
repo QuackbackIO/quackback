@@ -1,9 +1,8 @@
 /**
  * The language of an email to a person, on a real database: their chosen
- * language first; then, for a customer only, the main language when the
- * workspace shows it to every visitor; then the browser of the request the
- * email answers; then the detected and sign-in provider languages; then the
- * main language. An address with no account gets the visitor rule.
+ * language first; then the browser of the request the email answers; then
+ * the detected and sign-in provider languages; then the main language, which
+ * is only a default. An address with no account gets the same order.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId, type PrincipalId, type UserId } from '@quackback/ids'
@@ -13,7 +12,7 @@ import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixt
 import { principal, user } from '@/lib/server/db'
 
 const hoisted = vi.hoisted(() => ({
-  language: { mainLanguage: 'de', visitorLanguage: 'own' as 'own' | 'main' },
+  language: { mainLanguage: 'de' } as Record<string, string>,
   settingsFail: false,
 }))
 
@@ -67,25 +66,28 @@ async function person(opts: {
 describe.skipIf(!fixture.available)('an email reader language (real DB, rolled back)', () => {
   beforeEach(async () => {
     await fixture.begin()
-    hoisted.language = { mainLanguage: 'de', visitorLanguage: 'own' }
+    hoisted.language = { mainLanguage: 'de' }
   })
   afterEach(fixture.rollback)
   afterAll(fixture.close)
 
   it("takes the person's chosen language first", async () => {
     const p = await person({ chosen: 'nl', detected: 'fr' })
-    hoisted.language = { mainLanguage: 'de', visitorLanguage: 'main' }
     expect(await recipientLocale({ principalId: p.principalId }, { acceptLanguage: 'pl' })).toBe(
       'nl'
     )
   })
 
-  it('gives a customer the main language for everyone, but never a teammate', async () => {
+  it('never gives a customer the main language before their own, even with an old visitor rule', async () => {
+    // A value stored while the main language could be shown to every visitor.
     hoisted.language = { mainLanguage: 'de', visitorLanguage: 'main' }
     const customer = await person({ detected: 'fr' })
-    const teammate = await person({ role: 'admin', detected: 'fr' })
-    expect(await recipientLocale({ principalId: customer.principalId })).toBe('de')
-    expect(await recipientLocale({ principalId: teammate.principalId })).toBe('fr')
+    const chose = await person({ chosen: 'nl' })
+    expect(await recipientLocale({ principalId: customer.principalId })).toBe('fr')
+    expect(
+      await recipientLocale({ principalId: customer.principalId }, { acceptLanguage: 'es' })
+    ).toBe('es')
+    expect(await recipientLocale({ principalId: chose.principalId })).toBe('nl')
   })
 
   it("takes the request's browser before the detected language", async () => {
@@ -109,13 +111,13 @@ describe.skipIf(!fixture.available)('an email reader language (real DB, rolled b
     expect(await recipientLocale({ userId: p.userId })).toBe('ru')
   })
 
-  it('finds a person by address, and gives an address with no account the visitor rule', async () => {
+  it('finds a person by address, and gives an address with no account the browser, then the main language', async () => {
     const p = await person({ chosen: 'th' })
     expect(await recipientLocale({ email: p.email.toUpperCase() })).toBe('th')
     expect(await recipientLocale({ email: 'nobody@example.com' })).toBe('de')
     hoisted.language = { mainLanguage: 'fr', visitorLanguage: 'main' }
     expect(await recipientLocale({ email: 'nobody@example.com' }, { acceptLanguage: 'es' })).toBe(
-      'fr'
+      'es'
     )
   })
 

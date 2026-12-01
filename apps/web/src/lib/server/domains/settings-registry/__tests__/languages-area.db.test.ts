@@ -82,7 +82,6 @@ describe('the languages settings area', () => {
     const read = await readSettingsArea(actor, 'languages')
     expect(read.value).toEqual({
       mainLanguage: 'en',
-      visitorLanguage: 'own',
       extraLanguages: [],
       pageLabels: [],
       autoTranslate: false,
@@ -223,7 +222,7 @@ describe('the languages settings area', () => {
         permissions: new Set(ALL_PERMISSIONS.filter((p) => p !== PERMISSIONS.HELP_CENTER_MANAGE)),
       },
     }
-    await expect(change({ visitorLanguage: 'main' }, settingsOnly)).resolves.toMatchObject({
+    await expect(change({ mainLanguage: 'de' }, settingsOnly)).resolves.toMatchObject({
       status: 'applied',
     })
     await expect(change({ glossary: ['Acme'] }, settingsOnly)).rejects.toMatchObject({
@@ -249,7 +248,7 @@ describe('the languages settings area', () => {
     }
     await expect(
       changeSettingsArea(settingsOnly, 'languages', {
-        patch: { visitorLanguage: 'main' },
+        patch: { mainLanguage: 'de' },
         dryRun: true,
       })
     ).resolves.toMatchObject({ status: 'dry_run' })
@@ -273,10 +272,10 @@ describe('the languages settings area', () => {
     expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
       glossary: ['Acme'],
     })
+  })
 
-    // A change to the workspace-wide fields alone stays theirs to undo.
-    const visitors = await change({ visitorLanguage: 'main' })
-    if (visitors.status !== 'applied') throw new Error('expected applied')
-    await expect(undoSettingsReceipt(settingsOnly, visitors.receipt.id)).resolves.not.toThrow()
+  it('has no setting that shows the main language to every visitor', async () => {
+    await expect(change({ visitorLanguage: 'main' })).rejects.toThrow()
+    expect((await readSettingsArea(actor, 'languages')).value).not.toHaveProperty('visitorLanguage')
   })
 })

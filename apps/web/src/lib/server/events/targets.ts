@@ -68,6 +68,7 @@ import {
   type PostUnmergedPayload,
 } from './types'
 import { logger } from '@/lib/server/logger'
+import { isProductEnabled, type ProductId } from '@/lib/shared/types/settings'
 import { NotFoundError } from '@/lib/shared/errors'
 import { isTestEvent } from './test-event'
 import { loadApiKeyFeedbackAuthors } from '@/lib/server/domains/principals/principal-display'
@@ -317,8 +318,9 @@ export async function getSubscriberTargets(
   const targets: HookTarget[] = []
 
   // Email targets: further filter by global email preferences
-  const emailTargets = await buildEmailTargets(event, nonActorSubscribers, postId, context)
-  targets.push(...emailTargets)
+  if (await isProductOn('feedback')) {
+    targets.push(...(await buildEmailTargets(event, nonActorSubscribers, postId, context)))
+  }
 
   // Notification targets: all non-actor subscribers get in-app notifications
   const notificationTarget = await buildNotificationTarget(event, nonActorSubscribers, context)
@@ -342,6 +344,21 @@ async function surfaceSender(
   const resolved = await resolveSender({ surface })
   if (!resolved) return {}
   return { from: resolved.from, fromDisplayName: resolved.senderName ?? undefined }
+}
+
+/**
+ * Whether a product module is on. Email builders check this so a module that
+ * is switched off sends nothing; in-app targets are not gated here. Fails open:
+ * an unreadable setting must not drop the bell built next to the email.
+ */
+async function isProductOn(productId: ProductId): Promise<boolean> {
+  try {
+    const { getFeatureFlags } = await import('@/lib/server/domains/settings/settings.service')
+    return isProductEnabled(await getFeatureFlags(), productId)
+  } catch (err) {
+    log.warn({ err, product_id: productId }, 'product flag read failed; treating module as on')
+    return true
+  }
 }
 
 /**
@@ -782,7 +799,7 @@ export async function getMentionTargets(
     accountEmail: row.email,
     contactEmail: row.contactEmail,
   })
-  if (mentionTo) {
+  if (mentionTo && (await isProductOn('feedback'))) {
     // Honour the per-type x per-channel preference matrix (this subsumes the
     // global emailMuted kill switch). Without this, a user who hit
     // unsubscribe-all (which sets emailMuted=true) would still get direct
@@ -967,6 +984,7 @@ export async function getModerationDecisionTargets(
 
   const to = contactRecipientFrom({ accountEmail: row.email, contactEmail: row.contactEmail })
   if (!to) return targets
+  if (!(await isProductOn('feedback'))) return targets
   if (!isRecentModerationDecision(data.submittedAt, event.timestamp)) return targets
   if (!(await moderationDecisionEmailsEnabled())) return targets
   const prefs = (await batchGetNotificationPreferences([authorId])).get(authorId)
@@ -2186,6 +2204,7 @@ export async function getSlaEmailTargets(
 ): Promise<HookTarget[]> {
   if (event.type !== 'sla.approaching_breach' && event.type !== 'sla.breached') return []
   const { conversationId, clock, dueAt, ticketId } = event.data
+  if (!(await isProductOn('support'))) return []
 
   const [conv] = await db
     .select({

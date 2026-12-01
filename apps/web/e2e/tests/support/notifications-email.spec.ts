@@ -142,8 +142,8 @@ test.describe('team emails', () => {
         expect(mail.HTML).toContain(`${customer.name} started a conversation in Acme Corp.`)
         expect(mail.HTML).toContain('Open inbox')
         expect(linksIn(mail).some((l) => l.endsWith(`/admin/inbox?i=${conversationId}`))).toBe(true)
-        // A teammate is emailed about every conversation started while nobody
-        // is online, other tests' included: look for this one's row.
+        // Every teammate gets every team alert, so another test's visitor can
+        // log one to this teammate meanwhile: look for this conversation's.
         await waitForEmailLog(teammate.email, {
           email_type: 'ConversationMessageEmail',
           conversation_id: uuidOf(conversationId),

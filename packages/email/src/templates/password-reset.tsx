@@ -1,7 +1,8 @@
-import { Button, Heading, Link, Section, Text } from '@react-email/components'
+import { Heading, Section, Text } from '@react-email/components'
 import { EmailLayout, TransactionalFooter, LAYOUT_MESSAGES } from './email-layout'
-import { typography, button, utils } from './shared-styles'
+import { typography } from './shared-styles'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
+import { BrandButton, BrandLink } from './brand'
 
 export const PASSWORD_RESET_MESSAGES = defineEmailMessages({
   subject: { id: 'email.passwordReset.subject', defaultMessage: 'Reset your password' },
@@ -49,17 +50,12 @@ export function PasswordResetEmail({
 
       {/* CTA Button */}
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
-        <Button style={button.primary} href={resetLink}>
-          {t(M.cta)}
-        </Button>
+        <BrandButton href={resetLink}>{t(M.cta)}</BrandButton>
       </Section>
 
       {/* Fallback Link */}
       <Text style={typography.textSmall}>
-        {t(LAYOUT_MESSAGES.linkFallback)}{' '}
-        <Link href={resetLink} style={utils.link}>
-          {resetLink}
-        </Link>
+        {t(LAYOUT_MESSAGES.linkFallback)} <BrandLink href={resetLink}>{resetLink}</BrandLink>
       </Text>
 
       {/* Footer */}
