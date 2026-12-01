@@ -33,8 +33,11 @@ function ratingCells(html: string) {
     href: m[2]!.replaceAll('&amp;', '&'),
     a: m[3]!,
     words: m[4]!
-      .replace(/<span[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/span>/g, '')
-      .replace(/<[^>]*>/g, '')
+      // Text between the tags, with the screen-reader-hidden face left out.
+      .split(/<span[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/span>/)
+      .join('')
+      .split(/<[^>]*>/)
+      .join('')
       .replace(/\s+/g, ' ')
       .trim(),
   }))
