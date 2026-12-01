@@ -273,7 +273,8 @@ test.describe('every Arabic page lays out right to left', () => {
       test.setTimeout(120_000)
       const { context, page } = await adminPage(browser, newTeammate, { chosen: 'ar' })
       try {
-        for (const path of LOCALIZED_ADMIN_PATHS) {
+        // Plan & billing opens only with plan billing on; the billing spec reads it.
+        for (const path of LOCALIZED_ADMIN_PATHS.filter((p) => p !== '/admin/settings/billing')) {
           await openAdminIn(page, path, 'ar')
           await page.waitForLoadState('networkidle')
           const rail = (await page.locator('[data-admin-rail]').first().boundingBox())!
