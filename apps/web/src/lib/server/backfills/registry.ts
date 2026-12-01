@@ -7,5 +7,13 @@
  */
 import type { BatchedBackfill } from './batched'
 import { ticketFirstResponseBackfill } from '@/lib/server/domains/tickets/ticket-first-response.backfill'
+import {
+  assistantDocumentChunksBackfill,
+  assistantWebSourceChunksBackfill,
+} from '@/lib/server/domains/assistant/knowledge-chunks.backfill'
 
-export const BATCHED_BACKFILLS: readonly BatchedBackfill[] = [ticketFirstResponseBackfill]
+export const BATCHED_BACKFILLS: readonly BatchedBackfill[] = [
+  ticketFirstResponseBackfill,
+  assistantDocumentChunksBackfill,
+  assistantWebSourceChunksBackfill,
+]

@@ -5,14 +5,15 @@
  *
  * The arc in one file: a real (minimal, FlateDecode-compressed) PDF is built
  * in-test, ingested through `ingestAssistantDocument` (text extraction runs
- * for real; the DB and object storage are mocked), and the stored row then
+ * for real, against a real database rolled back after each test; object
+ * storage is mocked), and the stored row then
  * flows through the turn's knowledge snapshot → `retrieveKnowledge` — the
  * exact composition the `search` tool calls at runtime — producing the
  * grounding excerpt and `document` citation the model's answer is assembled
  * from. The edge case (a scanned, image-only PDF) is rejected at ingest with
  * an actionable error instead of poisoning the corpus with an empty row.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { deflateSync } from 'node:zlib'
 import { zipSync, strToU8 } from 'fflate'
 
@@ -34,65 +35,50 @@ vi.mock('@/lib/server/storage/s3', () => ({
   generateStorageKey: vi.fn(),
 }))
 
-const mockLimit = vi.fn()
-const mockInsertValues = vi.fn()
-const mockUpdateWhere = vi.fn()
-
-vi.mock('@/lib/server/db', () => ({
-  db: {
-    select: vi.fn(() => ({
-      from: vi.fn().mockReturnValue({
-        where: vi.fn().mockReturnValue({
-          orderBy: vi.fn().mockReturnValue({
-            limit: (...args: unknown[]) => mockLimit(...args),
-          }),
-        }),
-      }),
-    })),
-    insert: vi.fn(() => ({
-      values: (...args: unknown[]) => {
-        mockInsertValues(...args)
-        return { returning: vi.fn().mockResolvedValue([insertedRow]) }
-      },
-    })),
-    update: vi.fn(() => ({
-      set: vi.fn().mockReturnValue({
-        where: (...args: unknown[]) => mockUpdateWhere(...args),
-      }),
-    })),
-  },
-  assistantDocuments: {
-    id: 'id',
-    title: 'title',
-    fileName: 'file_name',
-    mimeType: 'mime_type',
-    storageKey: 'storage_key',
-    content: 'content',
-    embedding: 'embedding',
-    deletedAt: 'deleted_at',
-    updatedAt: 'updated_at',
-    createdById: 'created_by_id',
-  },
-  and: vi.fn((...args: unknown[]) => ({ op: 'and', args })),
-  eq: vi.fn((...args: unknown[]) => ({ op: 'eq', args })),
-  isNull: vi.fn((...args: unknown[]) => ({ op: 'isNull', args })),
-  sql: Object.assign(
-    vi.fn(() => {
-      const stub: { as: (alias: string) => typeof stub } = { as: () => stub }
-      return stub
-    }),
-    { raw: vi.fn() }
-  ),
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
+  db: (await import('@/lib/server/__tests__/db-test-fixture')).guardedTestDb,
 }))
 
 import { ingestAssistantDocument, DocumentIngestError } from '../document.service'
 import { retrieveKnowledge, resolveAssistantKnowledgeSnapshot } from '../retrieval-sources'
 import { DEFAULT_ASSISTANT_CONFIG } from '@/lib/shared/assistant/config'
+import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
+import { assistantDocuments, assistantKnowledgeChunks, eq } from '@/lib/server/db'
+
+const fixture = await createDbTestFixture({
+  probe: async (db) => {
+    await db.select({ id: assistantKnowledgeChunks.id }).from(assistantKnowledgeChunks).limit(0)
+  },
+})
+
+/**
+ * A stand-in embedding model: one dimension per topic word, so a question
+ * about refunds is near the refund document and nothing else in the database.
+ */
+const TOPICS = ['refund', 'uptime']
+function topicVector(text: string): number[] {
+  const v = new Array<number>(1536).fill(0)
+  TOPICS.forEach((topic, i) => {
+    if (text.toLowerCase().includes(topic)) v[i] = 1
+  })
+  v[1535] = 0.05
+  return v
+}
+
+async function storedDocuments(title: string) {
+  return testDb.select().from(assistantDocuments).where(eq(assistantDocuments.title, title))
+}
+
+async function chunksOf(id: string) {
+  return testDb
+    .select()
+    .from(assistantKnowledgeChunks)
+    .where(eq(assistantKnowledgeChunks.documentId, id as never))
+}
 
 /** The fact only the PDF knows, distinctive enough to prove provenance. */
 const PDF_FACT = 'Refunds are available within 30 days of purchase on all annual plans.'
-
-let insertedRow: Record<string, unknown>
 
 /** The smallest real PDF carrying one compressed text stream with the fact. */
 function buildPolicyPdf(): Uint8Array {
@@ -118,46 +104,44 @@ function buildPolicyDocx(): Uint8Array {
   return zipSync({ 'word/document.xml': strToU8(documentXml) })
 }
 
-beforeEach(() => {
+beforeEach(async () => {
+  await fixture.begin()
   vi.clearAllMocks()
-  mockGenerateEmbedding.mockResolvedValue([0.1, 0.2, 0.3])
-  insertedRow = {
-    id: 'assistant_document_1',
+  mockGenerateEmbedding.mockImplementation(async (text: string) => topicVector(text))
+})
+afterEach(fixture.rollback)
+afterAll(fixture.close)
+
+async function ingestPdf() {
+  return ingestAssistantDocument({
     title: 'Refund Policy',
     fileName: 'refund-policy.pdf',
     mimeType: 'application/pdf',
-    storageKey: null,
-    content: PDF_FACT,
+    bytes: buildPolicyPdf(),
     createdById: null,
-    createdAt: new Date('2026-06-01T00:00:00.000Z'),
-    updatedAt: new Date('2026-06-01T00:00:00.000Z'),
-  }
-  mockLimit.mockResolvedValue([
-    {
-      id: 'assistant_document_1',
-      title: 'Refund Policy',
-      content: PDF_FACT,
-      score: 0.91,
-      updatedAt: new Date('2026-06-01T00:00:00.000Z'),
-    },
-  ])
-})
+  })
+}
 
-describe('knowledge file upload: PDF in, grounded answer out', () => {
+async function ingestDocx() {
+  return ingestAssistantDocument({
+    title: 'Service Level Agreement',
+    fileName: 'sla.docx',
+    mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    bytes: buildPolicyDocx(),
+    createdById: null,
+  })
+}
+
+describe.skipIf(!fixture.available)('knowledge file upload: PDF in, grounded answer out', () => {
   it('ingests an admin-uploaded PDF: text extracted, row stored, embedding attempted', async () => {
-    const row = await ingestAssistantDocument({
-      title: 'Refund Policy',
-      fileName: 'refund-policy.pdf',
-      mimeType: 'application/pdf',
-      bytes: buildPolicyPdf(),
-      createdById: null,
-    })
+    const row = await ingestPdf()
 
-    expect(row.id).toBe('assistant_document_1')
     // The stored row carries the PDF's extracted text, not the raw bytes.
-    expect(mockInsertValues).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Refund Policy', content: PDF_FACT, storageKey: null })
-    )
+    const [stored] = await storedDocuments('Refund Policy')
+    expect(stored).toMatchObject({ id: row.id, content: PDF_FACT, storageKey: null })
+    // And its passages, in the same transaction.
+    const chunks = await chunksOf(row.id)
+    expect(chunks.map((c) => c.content)).toEqual([PDF_FACT])
     // The ingest embeds title + content for semantic retrieval.
     expect(mockGenerateEmbedding).toHaveBeenCalledWith(
       expect.stringContaining(PDF_FACT),
@@ -166,6 +150,7 @@ describe('knowledge file upload: PDF in, grounded answer out', () => {
   })
 
   it('answers a customer question at the public ceiling grounded on the uploaded PDF', async () => {
+    const row = await ingestPdf()
     // The Agent turn's compiled snapshot: the default config's documents
     // toggle registers the documents source at the public ceiling.
     const snapshot = resolveAssistantKnowledgeSnapshot('agent', DEFAULT_ASSISTANT_CONFIG, 'public')
@@ -181,7 +166,7 @@ describe('knowledge file upload: PDF in, grounded answer out', () => {
     expect(doc!.excerpt).toContain(PDF_FACT)
     expect(doc!.citation).toEqual({
       type: 'document',
-      id: 'assistant_document_1',
+      id: row.id,
       title: 'Refund Policy',
       url: '',
     })
@@ -210,80 +195,66 @@ describe('knowledge file upload: PDF in, grounded answer out', () => {
         createdById: null,
       })
     ).rejects.toThrow(DocumentIngestError)
-    expect(mockInsertValues).not.toHaveBeenCalled()
+    expect(await storedDocuments('Scanned Receipt')).toEqual([])
   })
 })
 
-describe('knowledge file upload: Word document in, grounded answer out', () => {
-  it('ingests an admin-uploaded .docx: text extracted, row stored, embedding attempted', async () => {
-    insertedRow = {
-      ...insertedRow,
-      fileName: 'sla.docx',
-      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      content: DOCX_FACT,
-    }
-    const row = await ingestAssistantDocument({
-      title: 'Service Level Agreement',
-      fileName: 'sla.docx',
-      mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-      bytes: buildPolicyDocx(),
-      createdById: null,
+describe.skipIf(!fixture.available)(
+  'knowledge file upload: Word document in, grounded answer out',
+  () => {
+    it('ingests an admin-uploaded .docx: text extracted, row stored, embedding attempted', async () => {
+      const row = await ingestDocx()
+
+      // The stored row carries the .docx's extracted text, not the raw zip bytes.
+      const [stored] = await storedDocuments('Service Level Agreement')
+      expect(stored).toMatchObject({ id: row.id, content: DOCX_FACT })
+      expect((await chunksOf(row.id)).map((c) => c.content)).toEqual([DOCX_FACT])
+      expect(mockGenerateEmbedding).toHaveBeenCalledWith(
+        expect.stringContaining(DOCX_FACT),
+        expect.objectContaining({ pipelineStep: 'assistant_document_embedding' })
+      )
     })
 
-    expect(row.id).toBe('assistant_document_1')
-    // The stored row carries the .docx's extracted text, not the raw zip bytes.
-    expect(mockInsertValues).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'Service Level Agreement', content: DOCX_FACT })
-    )
-    expect(mockGenerateEmbedding).toHaveBeenCalledWith(
-      expect.stringContaining(DOCX_FACT),
-      expect.objectContaining({ pipelineStep: 'assistant_document_embedding' })
-    )
-  })
+    it('answers a customer question grounded on the uploaded Word document', async () => {
+      const row = await ingestDocx()
+      const snapshot = resolveAssistantKnowledgeSnapshot(
+        'agent',
+        DEFAULT_ASSISTANT_CONFIG,
+        'public'
+      )
 
-  it('answers a customer question grounded on the uploaded Word document', async () => {
-    mockLimit.mockResolvedValue([
-      {
-        id: 'assistant_document_1',
-        title: 'Service Level Agreement',
-        content: DOCX_FACT,
-        score: 0.9,
-        updatedAt: new Date('2026-06-01T00:00:00.000Z'),
-      },
-    ])
-    const snapshot = resolveAssistantKnowledgeSnapshot('agent', DEFAULT_ASSISTANT_CONFIG, 'public')
-
-    const items = await retrieveKnowledge('What uptime do you guarantee?', 'public', {
-      enabledSources: snapshot.sources,
-    })
-
-    const doc = items.find((i) => i.sourceType === 'document')
-    expect(doc).toBeDefined()
-    expect(doc!.excerpt).toContain(DOCX_FACT)
-    expect(doc!.citation).toEqual({
-      type: 'document',
-      id: 'assistant_document_1',
-      title: 'Service Level Agreement',
-      url: '',
-    })
-  })
-
-  it('edge case: a .docx with no text runs is rejected at ingest, never stored', async () => {
-    const documentXml =
-      '<?xml version="1.0"?>' +
-      '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
-      '<w:body><w:p><w:r><w:drawing/></w:r></w:p></w:body></w:document>'
-    const bytes = zipSync({ 'word/document.xml': strToU8(documentXml) })
-
-    await expect(
-      ingestAssistantDocument({
-        title: 'Image Scan',
-        fileName: 'scan.docx',
-        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-        bytes,
-        createdById: null,
+      const items = await retrieveKnowledge('What uptime do you guarantee?', 'public', {
+        enabledSources: snapshot.sources,
       })
-    ).rejects.toThrow(DocumentIngestError)
-    expect(mockInsertValues).not.toHaveBeenCalled()
-  })
-})
+
+      const doc = items.find((i) => i.sourceType === 'document')
+      expect(doc).toBeDefined()
+      expect(doc!.excerpt).toContain(DOCX_FACT)
+      expect(doc!.citation).toEqual({
+        type: 'document',
+        id: row.id,
+        title: 'Service Level Agreement',
+        url: '',
+      })
+    })
+
+    it('edge case: a .docx with no text runs is rejected at ingest, never stored', async () => {
+      const documentXml =
+        '<?xml version="1.0"?>' +
+        '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+        '<w:body><w:p><w:r><w:drawing/></w:r></w:p></w:body></w:document>'
+      const bytes = zipSync({ 'word/document.xml': strToU8(documentXml) })
+
+      await expect(
+        ingestAssistantDocument({
+          title: 'Image Scan',
+          fileName: 'scan.docx',
+          mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+          bytes,
+          createdById: null,
+        })
+      ).rejects.toThrow(DocumentIngestError)
+      expect(await storedDocuments('Image Scan')).toEqual([])
+    })
+  }
+)

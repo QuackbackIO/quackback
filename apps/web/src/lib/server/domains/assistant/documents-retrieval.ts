@@ -1,11 +1,21 @@
 /**
  * Knowledge-document grounding source for Quinn.
  *
- * A `KnowledgeSource` (see `./retrieval-sources`) over `assistant_documents`:
- * the same hybrid retrieval shape as the changelog source — semantic
- * (pgvector cosine over `assistant_documents.embedding`) blended with an
- * ILIKE keyword arm when a query embedding is available, keyword-only
- * otherwise. Documents are embedded at ingest by `document.service.ts`.
+ * A `KnowledgeSource` (see `./retrieval-sources`) over `assistant_documents`,
+ * searched by passage: each document is split into passages
+ * (`assistant_knowledge_chunks`, written at ingest by `document.service.ts`),
+ * and retrieval ranks passages, keeps the best one per document, and returns
+ * it as the excerpt. So a fact on page 30 of a manual reaches the model, not
+ * the manual's first page.
+ *
+ * Ranking is the same hybrid as the changelog source: semantic (pgvector
+ * cosine over the passage's embedding, or the whole document's while the
+ * passage has none yet) blended with an ILIKE keyword arm when a query
+ * embedding is available, keyword-only otherwise.
+ *
+ * A document with no passages (a row from before passages existed, until the
+ * startup backfill chunks it) is searched whole-row as before, and both kinds
+ * are merged on the same score.
  *
  * VISIBILITY: documents are admin-curated, customer-answerable content with
  * no draft or audience state, so every non-deleted row is retrievable at
@@ -13,10 +23,20 @@
  * same corpus. A document has no public page, so its citation carries the
  * title with an empty URL and is never flagged internal.
  */
-import { db, assistantDocuments, and, isNull, sql } from '@/lib/server/db'
+import {
+  db,
+  assistantDocuments,
+  assistantKnowledgeChunks,
+  and,
+  eq,
+  isNull,
+  sql,
+} from '@/lib/server/db'
+import type { SQL } from 'drizzle-orm'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
 import type { ContentAudience } from './audience'
 import {
+  KNOWLEDGE_PASSAGE_CHARS,
   KNOWLEDGE_SNIPPET_CHARS,
   type KnowledgeSource,
   type RetrievedItem,
@@ -32,13 +52,14 @@ export const DOCUMENTS_SEMANTIC_SIMILARITY_FLOOR = 0.35
 /** Default number of documents retrieved per query. */
 export const DOCUMENTS_TOP_K = 5
 
-/** Per-document content budget for the retrieval context (trimmed in SQL). */
+/** Per-document content budget for a document with no passages (trimmed in SQL). */
 export const DOCUMENTS_CONTEXT_CHARS = 4000
 
 export interface RetrievedDocument {
   id: string
   title: string
-  content: string
+  /** The best passage (heading first), or the start of the document when it has none. */
+  excerpt: string
   score: number
   /** The row's last-update timestamp, for the copilot citation freshness line. */
   updatedAt: Date
@@ -49,93 +70,111 @@ export interface RetrieveDocumentsOptions {
   minScore?: number
 }
 
-interface DocumentRow {
-  id: string
-  title: string
-  content: string
-  score: number
-  updatedAt: Date
+interface Arms {
+  pattern: string
+  vector: string | null
+  minScore: number
 }
 
-/** Select the document content pre-trimmed to the context budget. */
-const trimmedContent = () =>
-  sql<string>`left(${assistantDocuments.content}, ${DOCUMENTS_CONTEXT_CHARS})`
+/** Passage text as the model sees it: its heading, then the passage. */
+function passageExcerpt(heading: string | null, content: string): string {
+  return (heading ? `${heading}\n\n${content}` : content).slice(0, KNOWLEDGE_PASSAGE_CHARS)
+}
 
-/**
- * Hybrid retrieval: a document matches on a keyword hit OR a semantic hit
- * above the floor, ranked by the weighted blend. The keyword arm is a
- * case-insensitive substring match over title+content (no tsvector on this
- * table), scored 1 when it matches so the blend still rewards a lexical hit.
- */
-async function hybridQuery(
-  query: string,
-  embedding: number[],
-  topK: number,
-  minScore: number
-): Promise<DocumentRow[]> {
-  const vectorStr = `[${embedding.join(',')}]`
-  const pattern = `%${query}%`
-  const semantic = sql<number>`COALESCE(1 - (${assistantDocuments.embedding} <=> ${vectorStr}::vector), 0)`
-  const keyword = sql<number>`(CASE WHEN (${assistantDocuments.title} ILIKE ${pattern} OR ${assistantDocuments.content} ILIKE ${pattern}) THEN 1 ELSE 0 END)`
+/** The hybrid score of a passage, or 0 with no query embedding (no relevance signal). */
+function score(arms: Arms, keywordHit: SQL, embedding: SQL): SQL<number> {
+  // A literal `0` in ORDER BY would be read as a column position.
+  if (!arms.vector) return sql<number>`0::float8`
+  const semantic = sql`COALESCE(1 - (${embedding} <=> ${arms.vector}::vector), 0)`
   // The weights ride as query parameters; without the cast postgres infers
   // their type from the integer CASE arm and rejects the float literal.
-  const combined = sql<number>`(${DOCUMENTS_KEYWORD_WEIGHT}::float8 * ${keyword} + ${DOCUMENTS_SEMANTIC_WEIGHT}::float8 * ${semantic})`
-
-  return db
-    .select({
-      id: assistantDocuments.id,
-      title: assistantDocuments.title,
-      content: trimmedContent(),
-      score: combined.as('score'),
-      updatedAt: assistantDocuments.updatedAt,
-    })
-    .from(assistantDocuments)
-    .where(
-      and(
-        isNull(assistantDocuments.deletedAt),
-        sql`(
-          (${assistantDocuments.title} ILIKE ${pattern} OR ${assistantDocuments.content} ILIKE ${pattern})
-          OR (
-            ${assistantDocuments.embedding} IS NOT NULL
-            AND 1 - (${assistantDocuments.embedding} <=> ${vectorStr}::vector) > ${minScore}
-          )
-        )`
-      )
-    )
-    .orderBy(sql`score DESC`)
-    .limit(topK)
+  return sql<number>`(${DOCUMENTS_KEYWORD_WEIGHT}::float8 * (CASE WHEN ${keywordHit} THEN 1 ELSE 0 END) + ${DOCUMENTS_SEMANTIC_WEIGHT}::float8 * ${semantic})`
 }
 
-/** Keyword-only fallback when embedding generation is unavailable. An ILIKE
- *  hit carries no relevance signal, so its score is 0 (see the changelog
- *  source for why a no-signal row must sort behind genuinely scored items). */
-async function keywordQuery(query: string, topK: number): Promise<DocumentRow[]> {
-  const pattern = `%${query}%`
-
-  return db
-    .select({
-      id: assistantDocuments.id,
-      title: assistantDocuments.title,
-      content: trimmedContent(),
-      score: sql<number>`0`.as('score'),
-      updatedAt: assistantDocuments.updatedAt,
-    })
-    .from(assistantDocuments)
-    .where(
-      and(
-        isNull(assistantDocuments.deletedAt),
-        sql`(${assistantDocuments.title} ILIKE ${pattern} OR ${assistantDocuments.content} ILIKE ${pattern})`
-      )
-    )
-    .orderBy(sql`${assistantDocuments.updatedAt} DESC`)
-    .limit(topK)
+/** A row matches on a keyword hit, or a semantic hit above the floor. */
+function matches(arms: Arms, keywordHit: SQL, embedding: SQL): SQL {
+  if (!arms.vector) return keywordHit
+  return sql`(${keywordHit} OR (${embedding} IS NOT NULL AND 1 - (${embedding} <=> ${arms.vector}::vector) > ${arms.minScore}))`
 }
 
 /**
- * Retrieve the top-k most relevant knowledge documents for a query. Semantic
- * when a query embedding is available, keyword (ILIKE) otherwise. The ceiling
- * parameter is accepted for the `KnowledgeSource` contract but does not
- * narrow anything: the corpus is the same at every ceiling.
+ * The best passage of each matching document. A passage with no embedding
+ * yet ranks on its document's embedding, so a document the embed job has not
+ * reached keeps the semantic match it had before it was chunked. Ties go to
+ * a passage that contains the query words, then to the earliest passage.
+ */
+async function passageQuery(arms: Arms): Promise<RetrievedDocument[]> {
+  const c = assistantKnowledgeChunks
+  const d = assistantDocuments
+  const contentHit = sql`${c.content} ILIKE ${arms.pattern}`
+  const keywordHit = sql`(${d.title} ILIKE ${arms.pattern} OR ${contentHit})`
+  const embedding = sql`COALESCE(${c.embedding}, ${d.embedding})`
+  const rowScore = score(arms, keywordHit, embedding)
+
+  const rows = await db
+    .selectDistinctOn([c.documentId], {
+      id: d.id,
+      title: d.title,
+      heading: c.heading,
+      content: c.content,
+      score: rowScore,
+      updatedAt: d.updatedAt,
+    })
+    .from(c)
+    .innerJoin(d, eq(d.id, c.documentId))
+    .where(and(isNull(d.deletedAt), matches(arms, keywordHit, embedding)))
+    .orderBy(c.documentId, sql`${rowScore} DESC`, sql`${contentHit} DESC`, c.ordinal)
+
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    excerpt: passageExcerpt(r.heading, r.content),
+    score: Number(r.score),
+    updatedAt: r.updatedAt,
+  }))
+}
+
+/** Documents with no passages yet, searched whole-row as before passages existed. */
+async function wholeRowQuery(arms: Arms, topK: number): Promise<RetrievedDocument[]> {
+  const d = assistantDocuments
+  const keywordHit = sql`(${d.title} ILIKE ${arms.pattern} OR ${d.content} ILIKE ${arms.pattern})`
+  const embedding = sql`${d.embedding}`
+  const rowScore = score(arms, keywordHit, embedding)
+
+  const rows = await db
+    .select({
+      id: d.id,
+      title: d.title,
+      content: sql<string>`left(${d.content}, ${DOCUMENTS_CONTEXT_CHARS})`,
+      score: rowScore,
+      updatedAt: d.updatedAt,
+    })
+    .from(d)
+    .where(
+      and(
+        isNull(d.deletedAt),
+        sql`NOT EXISTS (SELECT 1 FROM ${assistantKnowledgeChunks} WHERE ${assistantKnowledgeChunks.documentId} = ${d.id})`,
+        matches(arms, keywordHit, embedding)
+      )
+    )
+    .orderBy(sql`${rowScore} DESC`, sql`${d.updatedAt} DESC`)
+    .limit(topK)
+
+  return rows.map((r) => ({
+    id: r.id,
+    title: r.title,
+    excerpt: (r.content ?? '').slice(0, KNOWLEDGE_SNIPPET_CHARS),
+    score: Number(r.score),
+    updatedAt: r.updatedAt,
+  }))
+}
+
+/**
+ * Retrieve the top-k most relevant knowledge documents for a query, each
+ * with its best passage. Semantic when a query embedding is available,
+ * keyword (ILIKE) otherwise. The ceiling parameter is accepted for the
+ * `KnowledgeSource` contract but does not narrow anything: the corpus is the
+ * same at every ceiling.
  */
 export async function retrieveAssistantDocuments(
   query: string,
@@ -143,23 +182,20 @@ export async function retrieveAssistantDocuments(
   options: RetrieveDocumentsOptions = {}
 ): Promise<RetrievedDocument[]> {
   const topK = options.topK ?? DOCUMENTS_TOP_K
-  const minScore = options.minScore ?? DOCUMENTS_SEMANTIC_SIMILARITY_FLOOR
-
   const embedding = await generateEmbedding(query, {
     pipelineStep: 'assistant_document_query',
   })
+  const arms: Arms = {
+    pattern: `%${query}%`,
+    vector: embedding ? `[${embedding.join(',')}]` : null,
+    minScore: options.minScore ?? DOCUMENTS_SEMANTIC_SIMILARITY_FLOOR,
+  }
 
-  const rows = embedding
-    ? await hybridQuery(query, embedding, topK, minScore)
-    : await keywordQuery(query, topK)
-
-  return rows.map((r) => ({
-    id: r.id,
-    title: r.title,
-    content: r.content ?? '',
-    score: Number(r.score),
-    updatedAt: r.updatedAt,
-  }))
+  const [passages, wholeRows] = await Promise.all([passageQuery(arms), wholeRowQuery(arms, topK)])
+  // Keyword-only scores are all 0, so the newest document leads, as before.
+  return [...passages, ...wholeRows]
+    .sort((a, b) => b.score - a.score || b.updatedAt.getTime() - a.updatedAt.getTime())
+    .slice(0, topK)
 }
 
 /**
@@ -172,23 +208,21 @@ export const documentsKnowledgeSource: KnowledgeSource = {
   sourceType: 'document',
   async retrieve(query, ceiling) {
     const rows = await retrieveAssistantDocuments(query, ceiling)
-    return rows.map(
-      (d): RetrievedItem => ({
+    return rows.map((d): RetrievedItem => ({
+      id: d.id,
+      sourceType: 'document' as const,
+      title: d.title,
+      excerpt: d.excerpt,
+      score: d.score,
+      updatedAt: d.updatedAt.toISOString(),
+      citation: {
+        type: 'document' as const,
         id: d.id,
-        sourceType: 'document' as const,
         title: d.title,
-        excerpt: d.content.slice(0, KNOWLEDGE_SNIPPET_CHARS),
-        score: d.score,
-        updatedAt: d.updatedAt.toISOString(),
-        citation: {
-          type: 'document' as const,
-          id: d.id,
-          title: d.title,
-          // No public page exists for an uploaded document: the citation
-          // carries its title with an empty URL and never trips the leak gate.
-          url: '',
-        },
-      })
-    )
+        // No public page exists for an uploaded document: the citation
+        // carries its title with an empty URL and never trips the leak gate.
+        url: '',
+      },
+    }))
   },
 }

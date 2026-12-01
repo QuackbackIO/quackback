@@ -469,6 +469,7 @@ went stale the moment a queue moved.
 | `help-center-translate`          | —              | 1           | 3        | 120s  |
 | `help-center-translate-resume`   | `25 * * * *`   | 1           | 1        | 60s   |
 | `help-center-translate-catch-up` | `40 3 * * *`   | 1           | 1        | 60s   |
+| `assistant-knowledge-embed`      | —              | 1           | 3        | 120s  |
 | `email-imap`                     | `* * * * *`    | 1           | 1        | 60s   |
 | `workflow-dispatch`              | —              | 1           | 3        | 60s   |
 | `workflow-wait`                  | —              | 4           | 3        | 60s   |

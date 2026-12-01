@@ -9,13 +9,13 @@
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 
-import { createDbTestFixture } from '@/lib/server/__tests__/db-test-fixture'
-import { assistantWebSources } from '@/lib/server/db'
+import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
+import { assistantKnowledgeChunks, assistantWebSources, eq } from '@/lib/server/db'
 import { SsrfError } from '@/lib/server/content/ssrf-guard'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
-  db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
+  db: (await import('@/lib/server/__tests__/db-test-fixture')).guardedTestDb,
 }))
 
 const mockSafeFetch = vi.fn()
@@ -24,9 +24,30 @@ vi.mock('@/lib/server/content/ssrf-guard', async (importOriginal) => ({
   safeFetch: (...args: unknown[]) => mockSafeFetch(...args),
 }))
 
+const mockGenerateEmbedding = vi.fn()
+vi.mock('@/lib/server/domains/embeddings/embedding.service', () => ({
+  generateEmbedding: (...args: unknown[]) => mockGenerateEmbedding(...args),
+}))
+
+vi.mock('@/lib/server/domains/ai/models', () => ({
+  getEmbeddingModel: () => 'test-embedding-model',
+}))
+
+/** A stand-in embedding model: one dimension per topic word. */
+const TOPICS = ['subscription', 'invoice']
+function topicVector(text: string): number[] {
+  const v = new Array<number>(1536).fill(0)
+  TOPICS.forEach((topic, i) => {
+    if (text.toLowerCase().includes(topic)) v[i] = 1
+  })
+  v[1535] = 0.05
+  return v
+}
+
 import {
   addWebSourceFromUrl,
   extractLinks,
+  extractPageBlocks,
   matchesPathFilters,
   listWebSources,
   setWebSourceEnabled,
@@ -34,6 +55,7 @@ import {
 } from '../web-source.service'
 import { webpageKnowledgeSource } from '../web-sources-retrieval'
 import { retrieveKnowledge } from '../retrieval-sources'
+import { embedKnowledgeChunks } from '../knowledge-chunks.service'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -43,12 +65,37 @@ const fixture = await createDbTestFixture({
 
 const PAGE_URL = 'https://docs.example.com/billing'
 
+/**
+ * The sources this suite added. Other suites commit rows to the shared test
+ * database (the chunking backfill walks real commits), so the listing is
+ * narrowed to this suite's own host.
+ */
+async function ownSources() {
+  return (await listWebSources()).filter((r) => r.url.startsWith('https://docs.example.com/'))
+}
+
 function htmlResponse(html: string, init: ResponseInit = {}): Response {
   return new Response(html, {
     status: 200,
     headers: { 'content-type': 'text/html; charset=utf-8' },
     ...init,
   })
+}
+
+const DEEP_FACT = 'To cancel a glimmerstone plan, open Billing and choose Cancel.'
+
+/** A long page: about 8,000 characters of filler, then the fact under its own heading. */
+function longPage(): string {
+  const filler = (part: string, n: number) =>
+    Array.from(
+      { length: n },
+      (_, i) =>
+        `<p>${Array.from({ length: 8 }, (_, j) => `${part} ${i} line ${j} covers the dashboard layout and colors.`).join(' ')}</p>`
+    ).join('\n')
+  return `<!doctype html><html><head><title>Help</title></head><body>
+<h1>Overview</h1>${filler('Section', 16)}
+<h2>Cancelling</h2><p>${DEEP_FACT}</p>
+<h2>More</h2>${filler('Appendix', 4)}</body></html>`
 }
 
 const BILLING_PAGE = `<!doctype html>
@@ -63,6 +110,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
   beforeEach(async () => {
     await fixture.begin()
     vi.clearAllMocks()
+    mockGenerateEmbedding.mockResolvedValue(null)
   })
   afterEach(fixture.rollback)
   afterAll(fixture.close)
@@ -82,7 +130,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
     expect(source.content).not.toContain('color:red')
     expect(source.content).not.toContain('<')
 
-    const rows = await listWebSources()
+    const rows = await ownSources()
     expect(rows.map((r) => r.id)).toEqual([source.id])
   })
 
@@ -104,6 +152,75 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
     expect(items[0].excerpt).toContain('first of each month')
   })
 
+  it('stores the page in passages that carry their headings', async () => {
+    mockSafeFetch.mockResolvedValue(htmlResponse(longPage()))
+    const source = await addWebSourceFromUrl({ url: PAGE_URL })
+    expect(source.content.indexOf(DEEP_FACT)).toBeGreaterThan(5_000)
+
+    const chunks = await testDb
+      .select()
+      .from(assistantKnowledgeChunks)
+      .where(eq(assistantKnowledgeChunks.webSourceId, source.id))
+    expect(chunks.length).toBeGreaterThan(4)
+    expect(chunks.find((c) => c.content.includes(DEEP_FACT))?.heading).toBe('Cancelling')
+  })
+
+  it('keyword search returns the passage deep in a long page as the excerpt', async () => {
+    mockSafeFetch.mockResolvedValue(htmlResponse(longPage()))
+    const source = await addWebSourceFromUrl({ url: PAGE_URL })
+
+    const items = await webpageKnowledgeSource.retrieve('cancel glimmerstone', 'public', {
+      topK: 5,
+    })
+
+    const page = items.find((i) => i.id === source.id)
+    expect(page?.citation).toEqual({
+      type: 'webpage',
+      id: source.id,
+      title: 'Help',
+      url: PAGE_URL,
+    })
+    expect(page?.excerpt).toContain(DEEP_FACT)
+    expect(page?.excerpt).not.toContain('Section 0 line 0')
+  })
+
+  it('semantic search returns the deep passage when the words do not match', async () => {
+    mockGenerateEmbedding.mockImplementation(async (text: string) => topicVector(text))
+    mockSafeFetch.mockResolvedValue(
+      htmlResponse(longPage().replace(DEEP_FACT, `${DEEP_FACT} Your subscription ends at once.`))
+    )
+    const source = await addWebSourceFromUrl({ url: PAGE_URL })
+    await embedKnowledgeChunks({ kind: 'webpage', id: source.id })
+
+    // No query word appears on the page; only the embedding connects them.
+    const items = await webpageKnowledgeSource.retrieve('halting subscriptions', 'public', {
+      topK: 5,
+    })
+
+    const page = items.find((i) => i.id === source.id)
+    expect(page?.excerpt).toContain(DEEP_FACT)
+    expect(page!.score).toBeGreaterThan(0.5)
+  })
+
+  it('still finds a page with no passages, whole-row, as before', async () => {
+    const [legacy] = await testDb
+      .insert(assistantWebSources)
+      .values({
+        url: 'https://docs.example.com/legacy',
+        title: 'Legacy',
+        content: 'Moonquartz exports run nightly at two in the morning.',
+        fetchedAt: new Date(),
+      })
+      .returning()
+
+    const items = await webpageKnowledgeSource.retrieve('moonquartz exports', 'public', {
+      topK: 5,
+    })
+
+    const page = items.find((i) => i.id === legacy.id)
+    expect(page?.excerpt).toContain('Moonquartz exports run nightly')
+  })
+
   it('excludes disabled sources from retrieval', async () => {
     mockSafeFetch.mockResolvedValue(htmlResponse(BILLING_PAGE))
     const source = await addWebSourceFromUrl({ url: PAGE_URL })
@@ -117,7 +234,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
     mockSafeFetch.mockResolvedValue(htmlResponse(BILLING_PAGE))
     const source = await addWebSourceFromUrl({ url: PAGE_URL })
     await deleteWebSource(source.id)
-    expect(await listWebSources()).toEqual([])
+    expect(await ownSources()).toEqual([])
   })
 
   it('edge case: an SSRF-rejected URL (private/loopback target) stores nothing', async () => {
@@ -126,7 +243,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
     await expect(
       addWebSourceFromUrl({ url: 'http://169.254.169.254/latest/meta-data' })
     ).rejects.toThrow(SsrfError)
-    expect(await listWebSources()).toEqual([])
+    expect(await ownSources()).toEqual([])
   })
 
   it('edge case: a non-HTML response is rejected, not stored as grounding content', async () => {
@@ -137,14 +254,14 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
     await expect(addWebSourceFromUrl({ url: 'https://example.com/api.json' })).rejects.toThrow(
       /HTML/i
     )
-    expect(await listWebSources()).toEqual([])
+    expect(await ownSources()).toEqual([])
   })
 
   it('edge case: an error status is rejected', async () => {
     mockSafeFetch.mockResolvedValue(htmlResponse('not found', { status: 404 }))
 
     await expect(addWebSourceFromUrl({ url: 'https://example.com/missing' })).rejects.toThrow(/404/)
-    expect(await listWebSources()).toEqual([])
+    expect(await ownSources()).toEqual([])
   })
 
   describe('crawl mode', () => {
@@ -181,7 +298,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
       const root = await addWebSourceFromUrl({ url: 'https://docs.example.com/', crawl: true })
 
       expect(root.url).toBe('https://docs.example.com/')
-      const urls = (await listWebSources()).map((r) => r.url)
+      const urls = (await ownSources()).map((r) => r.url)
       expect(urls).toHaveLength(4)
       expect(urls).toContain('https://docs.example.com/billing')
       expect(urls).toContain('https://docs.example.com/quickstart')
@@ -205,7 +322,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
 
       await addWebSourceFromUrl({ url: 'https://docs.example.com/', crawl: true, maxPages: 2 })
 
-      expect(await listWebSources()).toHaveLength(2)
+      expect(await ownSources()).toHaveLength(2)
       expect(mockSafeFetch).toHaveBeenCalledTimes(2)
     })
 
@@ -228,7 +345,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
         excludePaths: ['/docs/internal/*'],
       })
 
-      const urls = (await listWebSources()).map((r) => r.url)
+      const urls = (await ownSources()).map((r) => r.url)
       expect(urls).toContain('https://docs.example.com/docs/a')
       expect(urls).not.toContain('https://docs.example.com/docs/internal/draft')
       expect(urls).not.toContain('https://docs.example.com/blog/post')
@@ -247,7 +364,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
       const root = await addWebSourceFromUrl({ url: 'https://docs.example.com/', crawl: true })
 
       expect(root.url).toBe('https://docs.example.com/')
-      const urls = (await listWebSources()).map((r) => r.url)
+      const urls = (await ownSources()).map((r) => r.url)
       expect(urls).toEqual(
         expect.arrayContaining(['https://docs.example.com/', 'https://docs.example.com/fine'])
       )
@@ -263,11 +380,19 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
       await addWebSourceFromUrl({ url: 'https://docs.example.com/', crawl: true })
       await addWebSourceFromUrl({ url: 'https://docs.example.com/', crawl: true })
 
-      expect(await listWebSources()).toHaveLength(2)
+      expect(await ownSources()).toHaveLength(2)
     })
   })
 
   describe('pure helpers', () => {
+    it('extractPageBlocks keeps one line per block and headings as markdown', () => {
+      const text = extractPageBlocks(
+        `<html><head><title>T</title></head><body><script>x()</script><h2>Billing <b>help</b></h2><p>One &amp; two.</p><ul><li>First</li><li>Second</li></ul></body></html>`
+      )
+      expect(text.split(/\n+/)).toEqual(['## Billing help', 'One & two.', 'First', 'Second'])
+      expect(text).toMatch(/^## Billing help\n\n/)
+    })
+
     it('extractLinks resolves relative hrefs and drops non-http schemes', () => {
       const links = extractLinks(
         `<a href="/a">a</a><a href="b">b</a><a href="mailto:x@y.z">m</a><a href="#frag">f</a>`,
