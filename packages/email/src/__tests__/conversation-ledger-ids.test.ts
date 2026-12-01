@@ -38,6 +38,7 @@ describe('conversation send sites stamp conversationId on the outbound ledger', 
     await sendConversationMessageEmail({
       to: 'agent@example.com',
       direction: 'visitor_message',
+      purpose: 'support.new_message',
       senderName: 'Priya',
       messagePreview: 'Need help',
       ctaUrl: 'https://acme.example.com/admin/inbox?i=conversation_1',

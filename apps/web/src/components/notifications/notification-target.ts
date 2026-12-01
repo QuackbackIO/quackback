@@ -104,7 +104,7 @@ export function getNotificationTarget(
     notification.type === 'sending_domain_live' ||
     notification.type === 'sending_domain_needs_attention'
   ) {
-    return { to: '/admin/settings/email' }
+    return { to: '/admin/settings/email', search: { tab: 'sender' } }
   }
 
   // Domain bells open Settings → Domains, where each domain's record is; a

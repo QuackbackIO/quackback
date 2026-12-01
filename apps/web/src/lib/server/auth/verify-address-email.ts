@@ -6,10 +6,9 @@
  */
 export async function sendVerifyAddressCode(email: string, code: string): Promise<void> {
   const { sendVerifyAddressEmail } = await import('@quackback/email')
-  const { getEmailSafeUrl } = await import('@/lib/server/storage/s3')
   const { db } = await import('@/lib/server/db')
   const settings = await db.query.settings.findFirst({
-    columns: { name: true, logoKey: true },
+    columns: { name: true },
   })
   // A request email: the asking person's own language, then the browser that asked.
   const { recipientEmailLocale, requestAcceptLanguage } =
@@ -21,7 +20,6 @@ export async function sendVerifyAddressCode(email: string, code: string): Promis
       acceptLanguage: await requestAcceptLanguage(),
     }),
     workspaceName: settings?.name ?? undefined,
-    logoUrl: getEmailSafeUrl(settings?.logoKey) ?? undefined,
   })
 }
 

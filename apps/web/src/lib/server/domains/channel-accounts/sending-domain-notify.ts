@@ -284,7 +284,7 @@ async function emailManagers(
         domain: domain.domain,
         record,
         deadline: deadline ? formatDeadline(deadline, i18n.lang) : undefined,
-        settingsUrl: base ? `${base}/admin/settings/email` : null,
+        settingsUrl: base ? `${base}/admin/settings/email?tab=sender` : null,
         workspaceName,
         i18n,
       }),

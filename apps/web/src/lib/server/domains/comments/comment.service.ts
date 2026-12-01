@@ -26,7 +26,13 @@ import {
   dispatchPostStatusChanged,
   buildEventActor,
 } from '@/lib/server/events/dispatch'
-import { dispatchCommentCreatedEvent } from './comment.announce'
+import { dispatchCommentCreatedEvent, statusChangeCommentText } from './comment.announce'
+import {
+  announceStatusChangeToFollowers,
+  lockPostForHold,
+  takeHeldStatusNotice,
+  type HeldStatusNotice,
+} from '@/lib/server/domains/posts/post.status-hold'
 import { prepareCommentContent } from './comment-content'
 import { contentHoldReason } from '@/lib/server/content/content-holds'
 import type { CreateCommentInput, CreateCommentResult, UpdateCommentInput } from './comment.types'
@@ -55,7 +61,18 @@ export async function createComment(
     role: Role
   },
   actor: Actor,
-  options?: { skipDispatch?: boolean; headers?: Headers }
+  options?: {
+    skipDispatch?: boolean
+    headers?: Headers
+    /**
+     * The comment is the note on a status change (Change status). Its
+     * followers are told once, by the status email and bell, which carry the
+     * comment; its own comment.created tells no follower. notifySubscribers
+     * false tells nobody at all. Absent: the same, with followers told,
+     * whenever a teammate's comment moves the status.
+     */
+    statusChange?: { notifySubscribers: boolean }
+  }
 ): Promise<CreateCommentResult> {
   log.info({ post_id: input.postId, parent_id: input.parentId ?? null }, 'create comment')
   // Validate post exists (and is not deleted) and eagerly load board in single query.
@@ -186,6 +203,27 @@ export async function createComment(
   let comment: PostComment
   let previousStatusName: string | null = null
   let newStatusName: string | null = null
+  // A teammate's top-level comment with a status change (Change status, the
+  // comment form's status picker): its status email and bell carry it.
+  // Every caller gets this when the comment also moves the status, so its
+  // followers get one email (not a comment email and a status email).
+  const statusChangeOption =
+    options?.statusChange ?? (shouldChangeStatus ? { notifySubscribers: true } : undefined)
+  const asStatusComment = !!statusChangeOption && authorIsTeamMember && !input.parentId
+  // What the status email and bell show of this comment, read before the
+  // comment is written: a failed read refuses the call and writes nothing. A
+  // private comment's words never ride the status email (customers get it).
+  const statusCommentText =
+    asStatusComment && !isPrivate
+      ? await statusChangeCommentText(author, { content: storedContent, contentJson })
+      : null
+
+  // A status move still held from moments ago (a roadmap drag) has told no
+  // follower yet: this comment takes it over, in the comment's own
+  // transaction under the post lock, so no other change races it.
+  const takesHold =
+    asStatusComment && !options?.skipDispatch && initialModerationState === 'published'
+  const taken: { held: HeldStatusNotice | null } = { held: null }
 
   if (shouldChangeStatus) {
     // Fetch new status and current post status in parallel
@@ -207,6 +245,9 @@ export async function createComment(
 
     // Atomic transaction: insert comment + update post status + conditionally increment comment count
     const result = await db.transaction(async (tx) => {
+      // The post lock comes first, before the insert and counter update, so
+      // it never waits behind a vote while holding them.
+      if (takesHold) await lockPostForHold(tx, post.id)
       const [insertedComment] = await tx
         .insert(postComments)
         .values({
@@ -247,6 +288,7 @@ export async function createComment(
         await adjustCanonicalCommentCount(input.postId, 1, tx)
       }
 
+      if (takesHold) taken.held = await takeHeldStatusNotice(post.id, tx)
       return insertedComment
     })
 
@@ -274,6 +316,9 @@ export async function createComment(
   } else {
     // Atomic transaction: insert comment + conditionally increment comment count
     const result = await db.transaction(async (tx) => {
+      // The post lock comes first, before the insert and counter update, so
+      // it never waits behind a vote while holding them.
+      if (takesHold) await lockPostForHold(tx, post.id)
       const [insertedComment] = await tx
         .insert(postComments)
         .values({
@@ -302,6 +347,7 @@ export async function createComment(
         if (counted.length > 0) await adjustCanonicalCommentCount(input.postId, 1, tx)
       }
 
+      if (takesHold) taken.held = await takeHeldStatusNotice(post.id, tx)
       return insertedComment
     })
 
@@ -348,26 +394,77 @@ export async function createComment(
     // mapping with approveCommentFn's release path via dispatchCommentCreatedEvent.
     // The caller wrote the text: the author, or a teammate or API key that
     // files the comment for them (REST authorPrincipalId).
+    const statusChange = asStatusComment ? statusChangeOption : undefined
+    const changedStatus = shouldChangeStatus && previousStatusName && newStatusName
+    // A taken-over hold: followers hear of its move once, with the comment,
+    // from the status they last heard of. Quiet dropped it.
+    const held = taken.held
+    const finalStatusId = shouldChangeStatus ? (input.statusId as PostStatusId) : post.statusId
+    const announceHeld =
+      !!held && !!statusChange?.notifySubscribers && held.fromStatusId !== finalStatusId
+    const postRef = { id: post.id, title: post.title, boardId: board.id, boardSlug: board.slug }
+    // Whether a status notice reaches followers for this comment's move: the
+    // taken-over held one, or (with no hold) the status event's own.
+    const statusNoticeSent = held ? announceHeld : !!changedStatus
     await dispatchCommentCreatedEvent(
       author,
       { id: comment.id, content: comment.content, isPrivate, contentJson },
-      { id: post.id, title: post.title, boardId: board.id, boardSlug: board.slug },
-      actor.principalId ?? author.principalId
+      postRef,
+      actor.principalId ?? author.principalId,
+      // With a status change, the status email and bell carry this comment
+      // to everyone they reach; only the followers they miss hear of it here.
+      // With notify off, nobody does. A private comment is told as one.
+      !statusChange
+        ? {}
+        : !statusChange.notifySubscribers
+          ? { notifySubscribers: false }
+          : statusNoticeSent && statusCommentText
+            ? { postedWithStatusChange: true }
+            : {}
     )
 
+    const commentNotice = statusCommentText ? { id: comment.id, ...statusCommentText } : undefined
     // Dispatch status change event if status was changed
-    if (shouldChangeStatus && previousStatusName && newStatusName) {
+    if (changedStatus && previousStatusName && newStatusName) {
       await dispatchPostStatusChanged(
         buildEventActor(author),
-        {
-          id: post.id,
-          title: post.title,
-          boardId: board.id,
-          boardSlug: board.slug,
-        },
+        postRef,
         previousStatusName,
-        newStatusName
+        newStatusName,
+        !statusChange
+          ? {}
+          : held && statusChange.notifySubscribers
+            ? { followersToldSeparately: true }
+            : {
+                notifySubscribers: statusChange.notifySubscribers,
+                ...(commentNotice ? { comment: commentNotice } : {}),
+              }
       )
+    }
+
+    if (announceHeld && held) {
+      const finalStatus =
+        !newStatusName && finalStatusId
+          ? await db.query.postStatuses.findFirst({
+              where: eq(postStatuses.id, finalStatusId),
+              columns: { name: true },
+            })
+          : undefined
+      const finalName = newStatusName ?? finalStatus?.name ?? 'Open'
+      // The comment is saved: a failed notice is logged, never turned into a
+      // failed request a retry would duplicate.
+      try {
+        await announceStatusChangeToFollowers({
+          eventId: comment.id,
+          postId: post.id,
+          previousStatus: held.fromStatusName,
+          newStatus: finalName,
+          actor: buildEventActor(author),
+          ...(commentNotice ? { comment: commentNotice } : {}),
+        })
+      } catch (err) {
+        log.error({ err, post_id: post.id, comment_id: comment.id }, 'held status notice failed')
+      }
     }
   }
 

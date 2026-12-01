@@ -107,7 +107,14 @@ export const runCreateComment = createServerOnlyFn(async function runCreateComme
       role: auth.principal.role,
     },
     actor,
-    { headers: getRequestHeaders() }
+    {
+      headers: getRequestHeaders(),
+      // A teammate's status change from the comment form is one change: its
+      // followers get one email and one notice, carrying the comment.
+      ...(data.statusId
+        ? { statusChange: { notifySubscribers: data.notifySubscribers ?? true } }
+        : {}),
+    }
   )
 
   // Events are dispatched by the service layer

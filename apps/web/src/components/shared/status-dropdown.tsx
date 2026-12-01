@@ -10,6 +10,8 @@ interface StatusDropdownProps {
   currentStatus: PostStatusEntity | undefined
   statuses: PostStatusEntity[]
   onStatusChange: (statusId: PostStatusId) => void
+  /** The list of statuses opened. */
+  onOpen?: () => void
   disabled?: boolean
   /** Style variant: 'badge' (inline status badge) or 'button' (quick actions style) */
   variant?: 'badge' | 'button'
@@ -25,6 +27,7 @@ export function StatusDropdown({
   currentStatus,
   statuses,
   onStatusChange,
+  onOpen,
   disabled = false,
   variant = 'badge',
 }: StatusDropdownProps): React.ReactElement {
@@ -36,7 +39,13 @@ export function StatusDropdown({
   }
 
   return (
-    <Popover open={open} onOpenChange={setOpen}>
+    <Popover
+      open={open}
+      onOpenChange={(next) => {
+        if (next) onOpen?.()
+        setOpen(next)
+      }}
+    >
       <PopoverTrigger asChild disabled={disabled}>
         {variant === 'badge' ? (
           <button

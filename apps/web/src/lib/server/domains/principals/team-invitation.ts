@@ -59,10 +59,9 @@ export function teamGranterFromAuth(auth: AuthContext): TeamGranter {
   }
 }
 
-/** Workspace branding carried into the invitation email. */
+/** The workspace named in the invitation email (its logo comes with the email branding). */
 export interface InviteWorkspace {
   name: string
-  logoKey: string | null
 }
 
 export type InviteEmailStatus =
@@ -258,8 +257,6 @@ export async function deliverTeamInvite(
     copy?: TeamInviteCopy
   }
 ): Promise<{ sent: boolean }> {
-  const { getEmailSafeUrl } = await import('@/lib/server/storage/s3')
-  const logoUrl = getEmailSafeUrl(opts.workspace.logoKey) ?? undefined
   // Sealed class: the invitee has no account yet, so the address the token
   // was minted for is the only correct recipient.
   const { sealedRecipient } = await import('@/lib/server/email/recipient')
@@ -269,7 +266,6 @@ export async function deliverTeamInvite(
     inviteeName: opts.inviteeName || undefined,
     workspaceName: opts.workspace.name,
     inviteLink: invite.inviteLink,
-    logoUrl,
     copy: opts.copy,
   })
   return { sent: result.sent }

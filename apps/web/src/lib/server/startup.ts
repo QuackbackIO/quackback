@@ -88,6 +88,30 @@ async function runCronJobAndExit(name: string): Promise<never> {
   process.exit(ok ? 0 : 1)
 }
 
+let emailSettingsInstalled: Promise<void> | null = null
+
+/**
+ * Installs the email log sink, default From, SES tenant hooks and the rest
+ * (see ensureEmailLogSink). The module loads lazily, so this is async; every
+ * path that can send mail waits on it, so a send never goes out with the
+ * resolvers missing. Idempotent, and never rejects: a failed install is logged
+ * and the process carries on.
+ */
+export function installEmailSettings(): Promise<void> {
+  emailSettingsInstalled ??= import('@/lib/server/email/email-log.sink')
+    .then(({ ensureEmailLogSink }) => ensureEmailLogSink())
+    .catch((err) => log.error({ err }, 'failed to install the email settings'))
+  return emailSettingsInstalled
+}
+
+/** Starts the job worker once the email settings are in place. */
+export function startJobWorkerAfterEmailSettings(): Promise<void> {
+  return installEmailSettings()
+    .then(() => import('./jobs/worker'))
+    .then(({ startJobWorker }) => startJobWorker())
+    .catch((err) => log.error({ err }, 'failed to start the job worker'))
+}
+
 export function logStartupBanner(): void {
   // Build evaluation is explicitly selected by the build script. A missing
   // runtime secret must never be mistaken for build mode.
@@ -281,9 +305,7 @@ function startBackgroundProcessing(): void {
   // The job worker — every background queue in the process. It runs
   // under BOTH tenancy modes, because a job row lives in the workspace's own
   // database and the job worker opens a real workspace scope around every claim.
-  import('./jobs/worker')
-    .then(({ startJobWorker }) => startJobWorker())
-    .catch((err) => log.error({ err }, 'failed to start the job worker'))
+  void startJobWorkerAfterEmailSettings()
 
   // Boot-time page_views partition ensure. It stays at boot rather than
   // waiting for the 02:30 slot because beacons are dropped while a day has no

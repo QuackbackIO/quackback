@@ -1,7 +1,8 @@
-import { Button, Heading, Link, Section, Text } from '@react-email/components'
+import { Heading, Section, Text } from '@react-email/components'
 import { EmailLayout, TransactionalFooter, LAYOUT_MESSAGES } from './email-layout'
-import { typography, button, utils } from './shared-styles'
+import { typography } from './shared-styles'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
+import { BrandButton, BrandLink } from './brand'
 
 export const PORTAL_INVITE_MESSAGES = defineEmailMessages({
   subject: {
@@ -72,17 +73,12 @@ export function PortalInviteEmail({
 
       {/* CTA Button */}
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
-        <Button style={button.primary} href={inviteLink}>
-          {t(M.cta)}
-        </Button>
+        <BrandButton href={inviteLink}>{t(M.cta)}</BrandButton>
       </Section>
 
       {/* Fallback Link */}
       <Text style={typography.textSmall}>
-        {t(LAYOUT_MESSAGES.linkFallback)}{' '}
-        <Link href={inviteLink} style={utils.link}>
-          {inviteLink}
-        </Link>
+        {t(LAYOUT_MESSAGES.linkFallback)} <BrandLink href={inviteLink}>{inviteLink}</BrandLink>
       </Text>
 
       {/* Footer */}
