@@ -37,7 +37,8 @@ export const Route = createFileRoute('/admin/settings/security/sso_/$providerId'
       context.personLocale,
       'adminWorkspaceSettings',
       'adminDomainSettings',
-      'adminTeamDialogs'
+      'adminTeamDialogs',
+      'adminSsoTest'
     )
   },
   component: ProviderDetailRoute,

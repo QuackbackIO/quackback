@@ -35,7 +35,8 @@ export const Route = createFileRoute('/admin/settings/security/sso_/new')({
         context.personLocale,
         'adminWorkspaceSettings',
         'adminDomainSettings',
-        'adminTeamDialogs'
+        'adminTeamDialogs',
+        'adminSsoTest'
       )),
     }
   },

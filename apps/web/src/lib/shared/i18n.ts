@@ -301,6 +301,9 @@ export const AREA_MESSAGE_PREFIXES = {
     'admin.settings.workspace.roleSelect.',
     'admin.settings.workspace.roleOutcome.',
   ],
+  // The Test sign-in result's steps and stop reasons, ahead of the workspace
+  // settings: only the Access & Security pages show them.
+  adminSsoTest: ['admin.settings.workspace.ssoTestWords.'],
   adminWorkspaceSettings: ['admin.settings.workspace.'],
   // Domains, custom domains and the DNS record table: the Domains pages and
   // every settings page that shows a custom domain or a record to publish.

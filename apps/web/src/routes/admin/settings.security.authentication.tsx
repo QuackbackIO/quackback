@@ -76,7 +76,8 @@ export const Route = createFileRoute('/admin/settings/security/authentication')(
       ...(await seedAdminAreas(
         context.personLocale,
         'adminWorkspaceSettings',
-        'adminDomainSettings'
+        'adminDomainSettings',
+        'adminSsoTest'
       )),
       tabs,
       ssoEntitled: entitlements.sso,

@@ -112,6 +112,13 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
     importers:
       /^(components\/admin\/settings\/(team|teams|security)\/|components\/admin\/users\/|routes\/admin\/(users|settings\.(members|security)[.a-zA-Z_$]*)\.tsx$)/,
   },
+  // The Test sign-in result, on the Access & Security pages only.
+  adminSsoTest: {
+    users:
+      /^components\/admin\/settings\/security\/sso\/(sso-test-words\.ts|use-sso-test-sign-in\.tsx)$/,
+    importers:
+      /^(components\/admin\/settings\/security\/|routes\/admin\/settings\.security[.a-zA-Z_$]*\.tsx$)/,
+  },
   adminWorkspaceSettings: {
     users:
       /^(components\/admin\/settings\/(billing|security|team|teams|auth-shared|portal-auth)\/|components\/admin\/settings\/(workspace-[a-z-]+|logo-uploader)\.tsx$|components\/admin\/settings\/product-words\.ts$|lib\/client\/permission-labels\.ts$|routes\/admin\/settings\.(general|members|billing|security|domains|labs|email)[.a-zA-Z_$]*\.tsx$)/,
