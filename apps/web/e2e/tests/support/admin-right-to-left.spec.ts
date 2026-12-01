@@ -139,13 +139,13 @@ test.describe('admin mirrors right to left', () => {
           expect(result).toEqual({ ...result, inside: true, atEnd: result.on })
 
         // A page still in English reads left to right, then mirrored.
-        await page.goto('/admin/settings/widget')
+        await page.goto('/admin/settings/email')
         await expect(page.locator('html')).toHaveAttribute('dir', 'ltr', { timeout: 20_000 })
         await expect(page.locator('[data-slot="switch"]').first()).toBeVisible({ timeout: 20_000 })
         for (const dir of ['ltr', 'rtl'] as const) {
           await setDirection(page, dir)
           await page.waitForTimeout(400)
-          await snap(page, `${dir}-switch-widget`)
+          await snap(page, `${dir}-switch-email`)
           const results = await switches(page)
           expect(results.some(({ on }) => on)).toBe(true)
           for (const result of results) {

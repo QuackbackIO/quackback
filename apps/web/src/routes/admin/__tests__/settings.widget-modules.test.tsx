@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { render, screen } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
+import { renderInEnglish } from '@/test/english-intl'
 import { describe, expect, it, vi } from 'vitest'
 import en from '@/locales/en.json'
 
@@ -41,7 +42,7 @@ function renderTabs(
     supportTicketsFlagEnabled?: boolean
   } = {}
 ) {
-  return render(
+  return renderInEnglish(
     <TabsCard
       config={config}
       boards={[]}
@@ -94,7 +95,7 @@ describe('Widget Tabs card', () => {
 
 describe('Widget Layout card', () => {
   it('exposes launcher chrome fields separately from the Home greeting', () => {
-    render(
+    renderInEnglish(
       <LayoutCard
         config={{}}
         position="bottom-right"
