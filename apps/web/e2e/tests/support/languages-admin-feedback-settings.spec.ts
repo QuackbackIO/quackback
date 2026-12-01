@@ -22,11 +22,12 @@ import { supportDb } from '../../support/db'
 
 const LOCALES = ['de', 'ar', 'fr'] as const
 
-/** Names the workspace wrote that these pages list. */
+/** Names and board descriptions the workspace wrote, which these pages show. */
 async function writtenNames(): Promise<string[]> {
   const sql = supportDb()
   const rows = await sql<{ name: string }[]>`
     SELECT name FROM boards WHERE deleted_at IS NULL
+    UNION SELECT description AS name FROM boards WHERE deleted_at IS NULL
     UNION SELECT name FROM post_statuses
     UNION SELECT name FROM post_tags
     UNION SELECT name FROM segments`

@@ -88,7 +88,7 @@ export function BoardGeneralForm({ board }: BoardGeneralFormProps) {
                 />
               </FormLabel>
               <FormControl>
-                <Input {...field} />
+                <Input dir="auto" {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -107,7 +107,7 @@ export function BoardGeneralForm({ board }: BoardGeneralFormProps) {
                 />
               </FormLabel>
               <FormControl>
-                <Textarea rows={3} {...field} />
+                <Textarea dir="auto" rows={3} {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
