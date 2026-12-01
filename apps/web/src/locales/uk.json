@@ -1942,6 +1942,7 @@
   "email.statusChange.bodyAuthor": "Гарні новини! Статус вашого відгуку в {workspace} оновлено.",
   "email.statusChange.bodyFollower": "Статус публікації, за якою ви стежите, в {workspace} оновлено.",
   "email.statusChange.cta": "Відкрити відгук",
+  "email.statusChange.commentBy": "{name} пише:",
   "email.newComment.subject": "Новий коментар до «{post}»",
   "email.newComment.headingAuthor": "Новий коментар до вашого відгуку",
   "email.newComment.headingFollower": "Новий коментар до публікації, за якою ви стежите",

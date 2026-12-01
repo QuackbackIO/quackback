@@ -89,6 +89,8 @@ export const P = {
     post: postRef,
     previousStatus: z.string(),
     newStatus: z.string(),
+    notifySubscribers: z.boolean().optional(),
+    comment: z.object({ id, authorName: z.string(), excerpt: z.string() }).optional(),
   }),
   'post.updated': z.looseObject({ post: postRef, changedFields: z.array(z.string()) }),
   'post.deleted': z.looseObject({ post: postRef, deletedBy: nullableStr }),
@@ -124,7 +126,12 @@ export const P = {
     previousOwnerPrincipalId: nullableStr,
   }),
   // comment family
-  'comment.created': z.looseObject({ comment: commentData, post: postRef }),
+  'comment.created': z.looseObject({
+    comment: commentData,
+    post: postRef,
+    notifySubscribers: z.boolean().optional(),
+    postedWithStatusChange: z.boolean().optional(),
+  }),
   'comment.updated': z.looseObject({ comment: commentData, post: postRef }),
   'comment.deleted': z.looseObject({
     comment: z.looseObject({ id, isPrivate: z.boolean().optional() }),

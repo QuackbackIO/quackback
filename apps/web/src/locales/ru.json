@@ -1942,6 +1942,7 @@
   "email.statusChange.bodyAuthor": "Хорошие новости! Статус вашего отзыва в {workspace} обновлён.",
   "email.statusChange.bodyFollower": "Статус публикации, за которой вы следите, в {workspace} обновлён.",
   "email.statusChange.cta": "Открыть отзыв",
+  "email.statusChange.commentBy": "{name} пишет:",
   "email.newComment.subject": "Новый комментарий к «{post}»",
   "email.newComment.headingAuthor": "Новый комментарий к вашему отзыву",
   "email.newComment.headingFollower": "Новый комментарий к публикации, за которой вы следите",

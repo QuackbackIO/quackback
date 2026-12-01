@@ -1942,6 +1942,7 @@
   "email.statusChange.bodyAuthor": "أخبار سارة! تم تحديث حالة ملاحظتك في {workspace}.",
   "email.statusChange.bodyFollower": "تم تحديث حالة منشور تتابعه في {workspace}.",
   "email.statusChange.cta": "عرض الملاحظة",
+  "email.statusChange.commentBy": "كتب {name}:",
   "email.newComment.subject": "تعليق جديد على «{post}»",
   "email.newComment.headingAuthor": "تعليق جديد على ملاحظتك",
   "email.newComment.headingFollower": "تعليق جديد على منشور تتابعه",

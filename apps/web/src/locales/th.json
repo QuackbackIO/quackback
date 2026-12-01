@@ -2314,6 +2314,7 @@
   "email.statusChange.bodyAuthor": "ข่าวดี! สถานะความคิดเห็นของคุณใน {workspace} ได้รับการอัปเดตแล้ว",
   "email.statusChange.bodyFollower": "สถานะของโพสต์ที่คุณติดตามใน {workspace} ได้รับการอัปเดตแล้ว",
   "email.statusChange.cta": "ดูความคิดเห็น",
+  "email.statusChange.commentBy": "{name} เขียนว่า:",
   "email.newComment.subject": "ความเห็นใหม่ใน \"{post}\"",
   "email.newComment.headingAuthor": "ความเห็นใหม่ในความคิดเห็นของคุณ",
   "email.newComment.headingFollower": "ความเห็นใหม่ในโพสต์ที่คุณติดตาม",

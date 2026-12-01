@@ -7,9 +7,39 @@
 import { db, posts, boards, postStatuses, eq } from '@/lib/server/db'
 import { type PostId, type PostStatusId, type UserId, type PrincipalId } from '@quackback/ids'
 import { dispatchPostStatusChanged, buildEventActor } from '@/lib/server/events/dispatch'
-import { NotFoundError } from '@/lib/shared/errors'
+import { ForbiddenError, NotFoundError } from '@/lib/shared/errors'
 import { createActivity } from '@/lib/server/domains/activity/activity.service'
+import { isTeamMember, type Role } from '@/lib/shared/roles'
+import type { Actor } from '@/lib/server/policy/types'
+import type { TiptapContent } from '@/lib/shared/db-types'
 import type { ChangeStatusResult } from './post.types'
+
+/**
+ * The comment a teammate posts with a status change. It is posted as their
+ * own comment, and the status email and bell carry it.
+ */
+export interface StatusChangeCommentInput {
+  /** Markdown, as a comment's content is. */
+  content: string
+  contentJson?: TiptapContent | null
+  /** Who the comment is from: the teammate changing the status. */
+  author: {
+    principalId: PrincipalId
+    userId?: UserId
+    name?: string
+    email?: string
+    displayName?: string
+    role: Role
+  }
+  /** The caller, for the comment's access checks. */
+  actor: Actor
+}
+
+export interface ChangeStatusOptions {
+  /** False: the status changes (and the comment posts) but no follower is told. Default true. */
+  notifySubscribers?: boolean
+  comment?: StatusChangeCommentInput
+}
 
 /**
  * Whether a status change ships something: a move into a complete status from
@@ -33,6 +63,7 @@ export function entersComplete(previousCategory: string | null, nextCategory: st
  * @param postId - Post ID to update
  * @param statusId - New status ID
  * @param actor - Who is making the change (userId, email)
+ * @param options - Whether followers are told, and a comment to post with the change
  * @returns Result containing the updated post or an error
  */
 export async function changeStatus(
@@ -43,8 +74,10 @@ export async function changeStatus(
     userId?: UserId
     email?: string
     displayName?: string
-  }
+  },
+  options: ChangeStatusOptions = {}
 ): Promise<ChangeStatusResult> {
+  const notifySubscribers = options.notifySubscribers ?? true
   // Get existing post
   const existingPost = await db.query.posts.findFirst({ where: eq(posts.id, postId) })
   if (!existingPost) {
@@ -69,6 +102,16 @@ export async function changeStatus(
   }
 
   const previousStatusName = prevStatus?.name ?? 'Open'
+
+  if (options.comment) {
+    return changeStatusWithComment(postId, statusId, options.comment, notifySubscribers, {
+      boardSlug: board.slug,
+      changed: existingPost.statusId !== statusId,
+      previousStatus: previousStatusName,
+      previousCategory: prevStatus?.category ?? null,
+      newStatus,
+    })
+  }
 
   // Re-picking the current status is not a change: no activity, no event,
   // so no subscriber is told the post moved from Open to Open.
@@ -102,7 +145,8 @@ export async function changeStatus(
       boardSlug: board.slug,
     },
     previousStatusName,
-    newStatus.name
+    newStatus.name,
+    { notifySubscribers }
   )
 
   createActivity({
@@ -126,5 +170,53 @@ export async function changeStatus(
     previousStatus: previousStatusName,
     newStatus: newStatus.name,
     enteredComplete: entersComplete(prevStatus?.category ?? null, newStatus.category),
+  }
+}
+
+/**
+ * A status change with a comment: the comment and the new status are written
+ * together by the comment service (the comment shows the move it was posted
+ * with), and the status email and bell carry the comment, so a follower is
+ * told once. On an unchanged status the comment posts on its own.
+ */
+async function changeStatusWithComment(
+  postId: PostId,
+  statusId: PostStatusId,
+  comment: StatusChangeCommentInput,
+  notifySubscribers: boolean,
+  known: {
+    boardSlug: string
+    changed: boolean
+    previousStatus: string
+    previousCategory: string | null
+    newStatus: { name: string; category: string }
+  }
+): Promise<ChangeStatusResult> {
+  // Only a teammate's comment moves the status (see createComment); refuse
+  // anyone else before anything is written, rather than post a bare comment.
+  if (!isTeamMember(comment.author.role)) {
+    throw new ForbiddenError(
+      'STATUS_CHANGE_FORBIDDEN',
+      'You do not have permission to change the status of this post'
+    )
+  }
+  const { createComment } = await import('@/lib/server/domains/comments/comment.service')
+  await createComment(
+    { postId, content: comment.content, contentJson: comment.contentJson, statusId },
+    comment.author,
+    comment.actor,
+    { statusChange: { notifySubscribers } }
+  )
+  const updatedPost = await db.query.posts.findFirst({ where: eq(posts.id, postId) })
+  if (!updatedPost) {
+    throw new NotFoundError('POST_NOT_FOUND', `Post with ID ${postId} not found`)
+  }
+  return {
+    ...updatedPost,
+    boardSlug: known.boardSlug,
+    previousStatus: known.previousStatus,
+    newStatus: known.newStatus.name,
+    enteredComplete:
+      known.changed && entersComplete(known.previousCategory, known.newStatus.category),
   }
 }
