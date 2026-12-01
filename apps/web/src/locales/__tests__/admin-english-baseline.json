@@ -31,7 +31,6 @@
   "components/admin/feedback/table/group-utils.ts": 1,
   "components/admin/github-star-prompt.tsx": 1,
   "components/admin/held-status-toast.tsx": 1,
-  "components/admin/plan-limits/plan-limits-banner.tsx": 3,
   "components/admin/plan-notice-banner.tsx": 4,
   "components/admin/segments/segment-form.tsx": 7,
   "components/admin/settings/api-keys/api-key-reveal-dialog.tsx": 1,
