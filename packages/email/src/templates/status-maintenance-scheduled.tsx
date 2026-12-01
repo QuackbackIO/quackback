@@ -1,9 +1,10 @@
-import { Button, Heading, Section, Text } from '@react-email/components'
+import { Heading, Section, Text } from '@react-email/components'
 import { EmailLayout, NotificationFooter } from './email-layout'
-import { typography, button } from './shared-styles'
+import { typography } from './shared-styles'
 import { withLineBreaks } from './line-breaks'
 import { ENGLISH_EMAIL, type EmailLocale } from '../i18n'
 import { STATUS_EMAIL_MESSAGES as M } from './status-incident-published'
+import { BrandButton } from './brand'
 
 const MAINTENANCE_BLUE = '#3b82f6'
 const MAINTENANCE_BLUE_BG = '#eff6ff'
@@ -113,9 +114,7 @@ export function StatusMaintenanceScheduledEmail({
 
       {/* CTA Button */}
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
-        <Button style={button.primary} href={incidentUrl}>
-          {t(M.viewPage)}
-        </Button>
+        <BrandButton href={incidentUrl}>{t(M.viewPage)}</BrandButton>
       </Section>
 
       {/* Footer */}
