@@ -6,8 +6,10 @@
  * A row is one thing a recipient gets, named for it. Most rows are one
  * purpose (packages/email/src/purposes.ts); Ticket resolved is two, the
  * customer's copy and the watching teammates' copy, switched together.
- * Admin settings copy is English only, kept here rather than in the catalogues.
+ * The words are message descriptors (admin.settings.workspace.email.*), formatted
+ * where they are shown; search matches the names in the viewer's language.
  */
+import { defineMessages, type IntlShape, type MessageDescriptor } from 'react-intl'
 import {
   EMAIL_PURPOSES,
   getEmailPurpose,
@@ -22,25 +24,45 @@ import type { FeatureFlags } from '@/lib/shared/types/settings'
 
 export type EmailGroupKey = 'feedback' | 'support' | 'changelog' | 'status'
 
-export type SentTo = 'Customers' | 'Your team' | 'Customers and team' | 'Subscribers'
+/** Who an email goes to. `both` is customers and the team. */
+export type SentTo = 'customers' | 'team' | 'both' | 'subscribers'
+
+export const SENT_TO_NAMES: Record<SentTo, MessageDescriptor> = defineMessages({
+  customers: { id: 'admin.settings.workspace.email.sentTo.customers', defaultMessage: 'Customers' },
+  team: { id: 'admin.settings.workspace.email.sentTo.team', defaultMessage: 'Your team' },
+  both: { id: 'admin.settings.workspace.email.sentTo.both', defaultMessage: 'Customers and team' },
+  subscribers: {
+    id: 'admin.settings.workspace.email.sentTo.subscribers',
+    defaultMessage: 'Subscribers',
+  },
+})
+
+/** Words more than one part of the tab shows. */
+export const SHARED_WORDS = defineMessages({
+  always: { id: 'admin.settings.workspace.email.alwaysSent', defaultMessage: 'Always sent' },
+  tickets: { id: 'admin.settings.workspace.email.tickets', defaultMessage: 'Tickets' },
+})
 
 export interface EmailRowDef {
   key: string
-  name: string
+  name: MessageDescriptor
   /** A grey line under the name, only where the name is not enough. */
-  when?: string
+  when?: MessageDescriptor
   purposes: readonly EmailPurposeId[]
   group: EmailGroupKey
   /** The Tickets sub-group of Support. */
   tickets?: true
 }
 
-export const GROUP_NAMES: Record<EmailGroupKey, string> = {
-  feedback: 'Feedback & Roadmaps',
-  support: 'Support',
-  changelog: 'Changelog',
-  status: 'Status',
-}
+export const GROUP_NAMES: Record<EmailGroupKey, MessageDescriptor> = defineMessages({
+  feedback: {
+    id: 'admin.settings.workspace.email.group.feedback',
+    defaultMessage: 'Feedback & Roadmaps',
+  },
+  support: { id: 'admin.settings.workspace.email.group.support', defaultMessage: 'Support' },
+  changelog: { id: 'admin.settings.workspace.email.group.changelog', defaultMessage: 'Changelog' },
+  status: { id: 'admin.settings.workspace.email.group.status', defaultMessage: 'Status' },
+})
 
 /** Settings-menu order. */
 const GROUP_ORDER: readonly EmailGroupKey[] = ['feedback', 'support', 'changelog', 'status']
@@ -50,21 +72,35 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
   // Feedback & Roadmaps
   {
     key: 'status-update',
-    name: 'Status update',
+    name: {
+      id: 'admin.settings.workspace.email.rows.statusUpdate',
+      defaultMessage: 'Status update',
+    },
     purposes: ['feedback.status_update'],
     group: 'feedback',
   },
   {
     key: 'new-comment',
-    name: 'New comment',
+    name: { id: 'admin.settings.workspace.email.rows.newComment', defaultMessage: 'New comment' },
     purposes: ['feedback.new_comment'],
     group: 'feedback',
   },
-  { key: 'mention', name: 'Mention', purposes: ['feedback.mention'], group: 'feedback' },
+  {
+    key: 'mention',
+    name: { id: 'admin.settings.workspace.email.rows.mention', defaultMessage: 'Mention' },
+    purposes: ['feedback.mention'],
+    group: 'feedback',
+  },
   {
     key: 'moderation-decision',
-    name: 'Moderation decision',
-    when: 'When a held post or comment is approved or rejected',
+    name: {
+      id: 'admin.settings.workspace.email.rows.moderationDecision',
+      defaultMessage: 'Moderation decision',
+    },
+    when: {
+      id: 'admin.settings.workspace.email.rows.moderationDecisionWhen',
+      defaultMessage: 'When a held post or comment is approved or rejected',
+    },
     purposes: ['feedback.moderation_decision'],
     group: 'feedback',
   },
@@ -72,80 +108,138 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
   // Support
   {
     key: 'new-message',
-    name: 'New message',
-    when: 'When a customer writes and nobody is online',
+    name: { id: 'admin.settings.workspace.email.rows.newMessage', defaultMessage: 'New message' },
+    when: {
+      id: 'admin.settings.workspace.email.rows.newMessageWhen',
+      defaultMessage: 'When a customer writes and nobody is online',
+    },
     purposes: ['support.new_message'],
     group: 'support',
   },
   {
     key: 'note-mention',
-    name: 'Note mention',
+    name: { id: 'admin.settings.workspace.email.rows.noteMention', defaultMessage: 'Note mention' },
     purposes: ['support.note_mention'],
     group: 'support',
   },
   {
     key: 'automatic-reply',
-    name: 'Automatic reply',
-    when: 'When a customer emails your support address',
+    name: {
+      id: 'admin.settings.workspace.email.rows.automaticReply',
+      defaultMessage: 'Automatic reply',
+    },
+    when: {
+      id: 'admin.settings.workspace.email.rows.automaticReplyWhen',
+      defaultMessage: 'When a customer emails your support address',
+    },
     purposes: ['support.automatic_reply'],
     group: 'support',
   },
   {
     key: 'closing-message',
-    name: 'Closing message',
-    when: 'When an email conversation is closed. Carries the rating links',
+    name: {
+      id: 'admin.settings.workspace.email.rows.closingMessage',
+      defaultMessage: 'Closing message',
+    },
+    when: {
+      id: 'admin.settings.workspace.email.rows.closingMessageWhen',
+      defaultMessage: 'When an email conversation is closed. Carries the rating links',
+    },
     purposes: ['support.closing_message'],
     group: 'support',
   },
   {
     key: 'offline-reply',
-    name: 'Reply while offline',
-    when: 'When your team replies in a chat the customer has left',
+    name: {
+      id: 'admin.settings.workspace.email.rows.offlineReply',
+      defaultMessage: 'Reply while offline',
+    },
+    when: {
+      id: 'admin.settings.workspace.email.rows.offlineReplyWhen',
+      defaultMessage: 'When your team replies in a chat the customer has left',
+    },
     purposes: ['support.offline_reply'],
     group: 'support',
   },
-  { key: 'sla-warning', name: 'SLA warning', purposes: ['support.sla_warning'], group: 'support' },
-  { key: 'sla-breach', name: 'SLA breach', purposes: ['support.sla_breach'], group: 'support' },
+  {
+    key: 'sla-warning',
+    name: { id: 'admin.settings.workspace.email.rows.slaWarning', defaultMessage: 'SLA warning' },
+    purposes: ['support.sla_warning'],
+    group: 'support',
+  },
+  {
+    key: 'sla-breach',
+    name: { id: 'admin.settings.workspace.email.rows.slaBreach', defaultMessage: 'SLA breach' },
+    purposes: ['support.sla_breach'],
+    group: 'support',
+  },
   {
     key: 'team-reply',
-    name: 'Reply from your team',
-    when: 'Customers can stop replies on tickets they no longer watch',
+    name: {
+      id: 'admin.settings.workspace.email.rows.teamReply',
+      defaultMessage: 'Reply from your team',
+    },
+    when: {
+      id: 'admin.settings.workspace.email.rows.teamReplyWhen',
+      defaultMessage: 'Customers can stop replies on tickets they no longer watch',
+    },
     purposes: ['support.team_reply'],
     group: 'support',
   },
   {
     key: 'rating-request',
-    name: 'Rating request',
-    when: 'Rating links also ride on the Closing message',
+    name: {
+      id: 'admin.settings.workspace.email.rows.ratingRequest',
+      defaultMessage: 'Rating request',
+    },
+    when: {
+      id: 'admin.settings.workspace.email.rows.ratingRequestWhen',
+      defaultMessage: 'Rating links also ride on the Closing message',
+    },
     purposes: ['support.rating_request'],
     group: 'support',
   },
   {
     key: 'ticket-received',
-    name: 'Ticket received',
-    when: 'When a customer raises a ticket',
+    name: {
+      id: 'admin.settings.workspace.email.rows.ticketReceived',
+      defaultMessage: 'Ticket received',
+    },
+    when: {
+      id: 'admin.settings.workspace.email.rows.ticketReceivedWhen',
+      defaultMessage: 'When a customer raises a ticket',
+    },
     purposes: ['tickets.received'],
     group: 'support',
     tickets: true,
   },
   {
     key: 'ticket-resolved',
-    name: 'Ticket resolved',
+    name: {
+      id: 'admin.settings.workspace.email.rows.ticketResolved',
+      defaultMessage: 'Ticket resolved',
+    },
     purposes: ['tickets.resolved', 'tickets.resolved_watching'],
     group: 'support',
     tickets: true,
   },
   {
     key: 'ticket-reply',
-    name: 'Ticket reply',
-    when: 'On tickets you watch',
+    name: { id: 'admin.settings.workspace.email.rows.ticketReply', defaultMessage: 'Ticket reply' },
+    when: {
+      id: 'admin.settings.workspace.email.rows.ticketReplyWhen',
+      defaultMessage: 'On tickets you watch',
+    },
     purposes: ['tickets.reply'],
     group: 'support',
     tickets: true,
   },
   {
     key: 'assigned-ticket',
-    name: 'Assigned ticket',
+    name: {
+      id: 'admin.settings.workspace.email.rows.assignedTicket',
+      defaultMessage: 'Assigned ticket',
+    },
     purposes: ['tickets.assigned'],
     group: 'support',
     tickets: true,
@@ -154,7 +248,10 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
   // Changelog
   {
     key: 'changelog-entry',
-    name: 'New changelog entry',
+    name: {
+      id: 'admin.settings.workspace.email.rows.changelogEntry',
+      defaultMessage: 'New changelog entry',
+    },
     purposes: ['changelog.new_entry'],
     group: 'changelog',
   },
@@ -162,34 +259,82 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
   // Status
   {
     key: 'status-notice',
-    name: 'Incident or maintenance',
+    name: {
+      id: 'admin.settings.workspace.email.rows.statusNotice',
+      defaultMessage: 'Incident or maintenance',
+    },
     purposes: ['status.incident_or_maintenance'],
     group: 'status',
   },
 ]
 
 /** What each sign-in and security email is called, in registry order. */
-const SECURITY_NAMES: Partial<Record<EmailPurposeId, string>> = {
-  'security.magic_link': 'Sign-in link',
-  'security.signup_not_allowed': 'Sign-up not allowed',
-  'security.password_reset': 'Password reset',
-  'security.verify_address': 'Verify email address',
-  'security.new_sign_in': 'New sign-in',
-  'security.recovery_code_used': 'Recovery code used',
-  'security.invitation': 'Team invitation',
-  'security.portal_invite': 'Portal invitation',
+const SECURITY_NAMES: Partial<Record<EmailPurposeId, MessageDescriptor>> = {
+  'security.magic_link': {
+    id: 'admin.settings.workspace.email.security.magicLink',
+    defaultMessage: 'Sign-in link',
+  },
+  'security.signup_not_allowed': {
+    id: 'admin.settings.workspace.email.security.signupNotAllowed',
+    defaultMessage: 'Sign-up not allowed',
+  },
+  'security.password_reset': {
+    id: 'admin.settings.workspace.email.security.passwordReset',
+    defaultMessage: 'Password reset',
+  },
+  'security.verify_address': {
+    id: 'admin.settings.workspace.email.security.verifyAddress',
+    defaultMessage: 'Verify email address',
+  },
+  'security.new_sign_in': {
+    id: 'admin.settings.workspace.email.security.newSignIn',
+    defaultMessage: 'New sign-in',
+  },
+  'security.recovery_code_used': {
+    id: 'admin.settings.workspace.email.security.recoveryCodeUsed',
+    defaultMessage: 'Recovery code used',
+  },
+  'security.invitation': {
+    id: 'admin.settings.workspace.email.security.invitation',
+    defaultMessage: 'Team invitation',
+  },
+  'security.portal_invite': {
+    id: 'admin.settings.workspace.email.security.portalInvite',
+    defaultMessage: 'Portal invitation',
+  },
+}
+
+export interface SecurityEmail {
+  id: EmailPurposeId
+  /** Its name; none only for an email added to the registry without one. */
+  name: MessageDescriptor | null
 }
 
 /** The sign-in and security emails, all always sent, listed read-only. */
-export const SECURITY_EMAILS: readonly { id: EmailPurposeId; name: string }[] =
-  EMAIL_PURPOSES.filter((p) => p.module === 'security').map((p) => ({
-    id: p.id,
-    name: SECURITY_NAMES[p.id] ?? p.id,
-  }))
+export const SECURITY_EMAILS: readonly SecurityEmail[] = EMAIL_PURPOSES.filter(
+  (p) => p.module === 'security'
+).map((p) => ({ id: p.id, name: SECURITY_NAMES[p.id] ?? null }))
 
-export const SECURITY_TITLE = 'Sign-in and security'
-export const securitySummary = (count: number) =>
-  `${count} emails, such as sign-in links and password resets`
+/** A sign-in or security email's name as the viewer reads it. */
+export function securityEmailName(intl: IntlShape, email: SecurityEmail): string {
+  return email.name ? intl.formatMessage(email.name) : email.id
+}
+
+const SECURITY_WORDS = {
+  title: {
+    id: 'admin.settings.workspace.email.security.title',
+    defaultMessage: 'Sign-in and security',
+  },
+  summary: {
+    id: 'admin.settings.workspace.email.security.summary',
+    defaultMessage:
+      '{count, plural, one {# email, such as sign-in links and password resets} other {# emails, such as sign-in links and password resets}}',
+  },
+} satisfies Record<string, MessageDescriptor>
+
+export const securityTitle = (intl: IntlShape) => intl.formatMessage(SECURITY_WORDS.title)
+export const securitySummary = (intl: IntlShape, count: number) =>
+  intl.formatMessage(SECURITY_WORDS.summary, { count })
 
 /** How a row is controlled: every purpose in a row shares one mode. */
 export function rowMode(row: EmailRowDef): EmailPurposeMode {
@@ -201,10 +346,9 @@ export function rowSentTo(row: EmailRowDef): SentTo {
   const audiences = new Set<EmailPurposeAudience>(
     row.purposes.map((id) => getEmailPurpose(id).audience)
   )
-  if (audiences.has('subscribers')) return 'Subscribers'
-  if (audiences.has('both') || (audiences.has('customers') && audiences.has('team')))
-    return 'Customers and team'
-  return audiences.has('team') ? 'Your team' : 'Customers'
+  if (audiences.has('subscribers')) return 'subscribers'
+  if (audiences.has('both') || (audiences.has('customers') && audiences.has('team'))) return 'both'
+  return audiences.has('team') ? 'team' : 'customers'
 }
 
 /**
@@ -237,22 +381,48 @@ export interface EmailRowView extends EmailRowDef {
   onPurposes: EmailPurposeId[]
   canChange: boolean
   /** Why the viewer cannot change it, for a switch row they cannot change. */
-  lockedReason: string | null
+  lockedReason: MessageDescriptor | null
 }
 
-const PERMISSION_NAMES: Partial<Record<PermissionKey, string>> = {
-  [PERMISSIONS.SETTINGS_MODERATION]: 'Moderation',
-  [PERMISSIONS.BOARD_MANAGE]: 'Boards',
-  [PERMISSIONS.CHANNEL_ACCOUNT_MANAGE]: 'Support channels',
-  [PERMISSIONS.CHANGELOG_MANAGE]: 'Changelog',
-  [PERMISSIONS.STATUS_PAGE_MANAGE]: 'Status page',
+const LOCKED_REASONS = defineMessages({
+  moderation: {
+    id: 'admin.settings.workspace.email.locked.moderation',
+    defaultMessage: 'Needs Moderation access',
+  },
+  boards: {
+    id: 'admin.settings.workspace.email.locked.boards',
+    defaultMessage: 'Needs Boards access',
+  },
+  supportChannels: {
+    id: 'admin.settings.workspace.email.locked.supportChannels',
+    defaultMessage: 'Needs Support channels access',
+  },
+  changelog: {
+    id: 'admin.settings.workspace.email.locked.changelog',
+    defaultMessage: 'Needs Changelog access',
+  },
+  statusPage: {
+    id: 'admin.settings.workspace.email.locked.statusPage',
+    defaultMessage: 'Needs Status page access',
+  },
+  settings: {
+    id: 'admin.settings.workspace.email.locked.settings',
+    defaultMessage: 'Needs Settings access',
+  },
+})
+
+const PERMISSION_REASONS: Partial<Record<PermissionKey, MessageDescriptor>> = {
+  [PERMISSIONS.SETTINGS_MODERATION]: LOCKED_REASONS.moderation,
+  [PERMISSIONS.BOARD_MANAGE]: LOCKED_REASONS.boards,
+  [PERMISSIONS.CHANNEL_ACCOUNT_MANAGE]: LOCKED_REASONS.supportChannels,
+  [PERMISSIONS.CHANGELOG_MANAGE]: LOCKED_REASONS.changelog,
+  [PERMISSIONS.STATUS_PAGE_MANAGE]: LOCKED_REASONS.statusPage,
 }
 
 /** "Needs Moderation access": the purpose's own permission, named. */
-export function lockedReasonFor(id: EmailPurposeId): string {
+export function lockedReasonFor(id: EmailPurposeId): MessageDescriptor {
   const own = emailSwitchWritePermissions(id).find((p) => p !== PERMISSIONS.SETTINGS_MANAGE)
-  const name = own ? PERMISSION_NAMES[own] : undefined
-  return name ? `Needs ${name} access` : 'Needs Settings access'
+  return (own ? PERMISSION_REASONS[own] : undefined) ?? LOCKED_REASONS.settings
 }
 
 function rowView(row: EmailRowDef, switches: ReadonlyMap<string, SwitchState>): EmailRowView {
@@ -286,7 +456,7 @@ export function emailRowView(row: EmailRowDef, switches: readonly SwitchState[])
 
 export interface EmailGroupView {
   key: EmailGroupKey
-  name: string
+  name: MessageDescriptor
   rows: EmailRowView[]
   ticketRows: EmailRowView[]
 }
@@ -305,6 +475,7 @@ const matches = (name: string, query: string) =>
  * group with no rows left is hidden.
  */
 export function buildEmailGroups(input: {
+  intl: IntlShape
   switches: readonly SwitchState[]
   flags: Partial<FeatureFlags> | null | undefined
   query?: string
@@ -315,7 +486,10 @@ export function buildEmailGroups(input: {
   return GROUP_ORDER.filter((group) => groupShown(group, input.flags))
     .map((group) => {
       const rows = EMAIL_ROWS.filter(
-        (r) => r.group === group && matches(r.name, query) && (!r.tickets || ticketsOn)
+        (r) =>
+          r.group === group &&
+          matches(input.intl.formatMessage(r.name), query) &&
+          (!r.tickets || ticketsOn)
       ).map((r) => rowView(r, switches))
       return {
         key: group,
@@ -328,10 +502,13 @@ export function buildEmailGroups(input: {
 }
 
 /** The sign-in and security emails a search matches: all of them when the title matches. */
-export function securityMatches(query: string | undefined): typeof SECURITY_EMAILS {
+export function securityMatches(
+  intl: IntlShape,
+  query: string | undefined
+): typeof SECURITY_EMAILS {
   const q = query?.trim() ?? ''
-  if (!q || matches(SECURITY_TITLE, q)) return SECURITY_EMAILS
-  return SECURITY_EMAILS.filter((e) => matches(e.name, q))
+  if (!q || matches(securityTitle(intl), q)) return SECURITY_EMAILS
+  return SECURITY_EMAILS.filter((e) => matches(securityEmailName(intl, e), q))
 }
 
 /** The row a key names, for the sheet. */
@@ -346,26 +523,81 @@ export function rowSenderSurface(
   return row.group
 }
 
+const TURN_OFF_WORDS = {
+  title: { id: 'admin.settings.workspace.email.turnOff.title', defaultMessage: 'Turn off {name}?' },
+  note: {
+    id: 'admin.settings.workspace.email.turnOff.note',
+    defaultMessage: 'You can turn it back on any time.',
+  },
+} satisfies Record<string, MessageDescriptor>
+
+/** Who stops getting it, without and with the rating links a Closing message carries. */
+const TURN_OFF_BODIES: Record<SentTo, { plain: MessageDescriptor; rating: MessageDescriptor }> = {
+  customers: defineMessages({
+    plain: {
+      id: 'admin.settings.workspace.email.turnOff.customers',
+      defaultMessage:
+        'Customers stop getting this email. New emails stop now; any already on their way may still arrive.',
+    },
+    rating: {
+      id: 'admin.settings.workspace.email.turnOff.customersRating',
+      defaultMessage:
+        'Customers stop getting this email, and the rating links it carries stop too. New emails stop now; any already on their way may still arrive.',
+    },
+  }),
+  team: defineMessages({
+    plain: {
+      id: 'admin.settings.workspace.email.turnOff.team',
+      defaultMessage:
+        'Your team stop getting this email. New emails stop now; any already on their way may still arrive.',
+    },
+    rating: {
+      id: 'admin.settings.workspace.email.turnOff.teamRating',
+      defaultMessage:
+        'Your team stop getting this email, and the rating links it carries stop too. New emails stop now; any already on their way may still arrive.',
+    },
+  }),
+  both: defineMessages({
+    plain: {
+      id: 'admin.settings.workspace.email.turnOff.both',
+      defaultMessage:
+        'Customers and your team both stop getting this email. New emails stop now; any already on their way may still arrive.',
+    },
+    rating: {
+      id: 'admin.settings.workspace.email.turnOff.bothRating',
+      defaultMessage:
+        'Customers and your team both stop getting this email, and the rating links it carries stop too. New emails stop now; any already on their way may still arrive.',
+    },
+  }),
+  subscribers: defineMessages({
+    plain: {
+      id: 'admin.settings.workspace.email.turnOff.subscribers',
+      defaultMessage:
+        'Subscribers stop getting this email. New emails stop now; any already on their way may still arrive.',
+    },
+    rating: {
+      id: 'admin.settings.workspace.email.turnOff.subscribersRating',
+      defaultMessage:
+        'Subscribers stop getting this email, and the rating links it carries stop too. New emails stop now; any already on their way may still arrive.',
+    },
+  }),
+}
+
 /**
  * The words of the dialog that asks before a row reaching customers is turned
  * off, for the purposes the change stops (those still on).
  */
 export function turnOffCopy(
+  intl: IntlShape,
   row: EmailRowDef,
   stopping: readonly EmailPurposeId[] = row.purposes
 ): { title: string; body: string; note: string } {
-  const sentTo = rowSentTo({ ...row, purposes: stopping })
-  const who =
-    sentTo === 'Customers and team'
-      ? 'Customers and your team both stop getting this email'
-      : `${sentTo} stop getting this email`
-  const carries = stopping.includes('support.closing_message')
-    ? ', and the rating links it carries stop too'
-    : ''
+  const bodies = TURN_OFF_BODIES[rowSentTo({ ...row, purposes: stopping })]
+  const carriesRating = stopping.includes('support.closing_message')
   return {
-    title: `Turn off ${row.name}?`,
-    body: `${who}${carries}. New emails stop now; any already on their way may still arrive.`,
-    note: 'You can turn it back on any time.',
+    title: intl.formatMessage(TURN_OFF_WORDS.title, { name: intl.formatMessage(row.name) }),
+    body: intl.formatMessage(carriesRating ? bodies.rating : bodies.plain),
+    note: intl.formatMessage(TURN_OFF_WORDS.note),
   }
 }
 
@@ -377,12 +609,32 @@ export interface PreviewChoice {
 }
 
 /** What tells the templates of one row apart, where a row has several. */
-const CHOICE_LABELS: Partial<Record<EmailPurposeId, readonly string[]>> = {
-  'status.incident_or_maintenance': ['Incident', 'Maintenance'],
-  'tickets.resolved': ['Customer'],
-  'tickets.resolved_watching': ['Team'],
-  'support.team_reply': ['Conversation', 'Ticket'],
-  'tickets.assigned': ['To a teammate', 'To a team'],
+const CHOICE_WORDS = defineMessages({
+  incident: { id: 'admin.settings.workspace.email.choice.incident', defaultMessage: 'Incident' },
+  maintenance: {
+    id: 'admin.settings.workspace.email.choice.maintenance',
+    defaultMessage: 'Maintenance',
+  },
+  customer: { id: 'admin.settings.workspace.email.choice.customer', defaultMessage: 'Customer' },
+  team: { id: 'admin.settings.workspace.email.choice.team', defaultMessage: 'Team' },
+  conversation: {
+    id: 'admin.settings.workspace.email.choice.conversation',
+    defaultMessage: 'Conversation',
+  },
+  ticket: { id: 'admin.settings.workspace.email.choice.ticket', defaultMessage: 'Ticket' },
+  toTeammate: {
+    id: 'admin.settings.workspace.email.choice.toTeammate',
+    defaultMessage: 'To a teammate',
+  },
+  toTeam: { id: 'admin.settings.workspace.email.choice.toTeam', defaultMessage: 'To a team' },
+})
+
+const CHOICE_LABELS: Partial<Record<EmailPurposeId, readonly MessageDescriptor[]>> = {
+  'status.incident_or_maintenance': [CHOICE_WORDS.incident, CHOICE_WORDS.maintenance],
+  'tickets.resolved': [CHOICE_WORDS.customer],
+  'tickets.resolved_watching': [CHOICE_WORDS.team],
+  'support.team_reply': [CHOICE_WORDS.conversation, CHOICE_WORDS.ticket],
+  'tickets.assigned': [CHOICE_WORDS.toTeammate, CHOICE_WORDS.toTeam],
 }
 
 /**
@@ -396,12 +648,18 @@ export function canTestEmail(purposeId: EmailPurposeId, holds: (p: PermissionKey
 }
 
 /** Every email a row sends, one per purpose and template, in registry order. */
-export function previewChoices(purposes: readonly EmailPurposeId[]): PreviewChoice[] {
+export function previewChoices(
+  intl: IntlShape,
+  purposes: readonly EmailPurposeId[]
+): PreviewChoice[] {
   return purposes.flatMap((purposeId) =>
-    getEmailPurpose(purposeId).templates.map((template, templateIndex) => ({
-      purposeId,
-      templateIndex,
-      label: CHOICE_LABELS[purposeId]?.[templateIndex] ?? template.emailType,
-    }))
+    getEmailPurpose(purposeId).templates.map((template, templateIndex) => {
+      const label = CHOICE_LABELS[purposeId]?.[templateIndex]
+      return {
+        purposeId,
+        templateIndex,
+        label: label ? intl.formatMessage(label) : template.emailType,
+      }
+    })
   )
 }

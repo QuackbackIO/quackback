@@ -38,18 +38,20 @@ import { roadmapPostsKeys } from '@/lib/client/hooks/use-roadmap-posts-query'
 import { Route } from '@/routes/admin/roadmap'
 import type { RoadmapViewPost, RoadmapPostsListResult } from '@/lib/shared/types'
 import { Link } from '@tanstack/react-router'
-import { FormattedMessage, useIntl } from 'react-intl'
+import { FormattedMessage, defineMessages, useIntl } from 'react-intl'
 import { roadmapBucketLabel } from './roadmap/roadmap-labels'
 import { Button } from '@/components/ui/button'
 import { NewButton } from '@/components/shared/new-button'
 import { usePageLocale } from '@/components/ui/local-date'
 import type { PostStatusId, PostId, RoadmapId } from '@quackback/ids'
 
-/** The words this page shows in English only (no admin catalogue yet). */
-const messages = {
-  undoFailed: 'Could not undo the move. Try again.',
-  movedOn: 'This post has moved on since',
-} as const
+const messages = defineMessages({
+  undoFailed: {
+    id: 'admin.roadmap.admin.undoFailed',
+    defaultMessage: 'Could not undo the move. Try again.',
+  },
+  movedOn: { id: 'admin.roadmap.admin.movedOn', defaultMessage: 'This post has moved on since' },
+})
 
 /**
  * Renders into document.body once mounted. The board renders on the server
@@ -202,6 +204,7 @@ export function RoadmapAdmin() {
           onSuccess: (result) => {
             const held = result.heldNotice
             showHeldStatusToast({
+              intl,
               postId,
               statusName: statuses.find((s) => s.id === targetStatusId)?.name ?? result.newStatus,
               followers: held?.followers ?? 0,
@@ -238,9 +241,11 @@ export function RoadmapAdmin() {
                         onSettled: () => invalidateRoadmapForStatus(queryClient, targetStatusId),
                         onError: (err) =>
                           toast.error(
-                            (err as { code?: unknown }).code === 'STATUS_MOVED_ON'
-                              ? messages.movedOn
-                              : messages.undoFailed
+                            intl.formatMessage(
+                              (err as { code?: unknown }).code === 'STATUS_MOVED_ON'
+                                ? messages.movedOn
+                                : messages.undoFailed
+                            )
                           ),
                       }
                     )

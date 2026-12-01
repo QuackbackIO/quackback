@@ -2,11 +2,9 @@
  * Settings > Email, Emails tab: every email the workspace sends, grouped by
  * module, with a switch for each one a workspace can turn off. Off means no
  * email for anyone in the workspace; in-app notices carry on.
- *
- * Admin settings copy is English only: the words live in `messages` here and
- * in email-rows.ts, not in the locale catalogues.
  */
 import { Suspense, lazy, useId, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useIntl, type MessageDescriptor } from 'react-intl'
 import type { EmailPurposeId } from '@quackback/email/purposes'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
@@ -27,11 +25,14 @@ import { cn } from '@/lib/shared/utils'
 import { EmailRowControl, rowSubline } from './email-row-control'
 import {
   SECURITY_EMAILS,
-  SECURITY_TITLE,
+  SENT_TO_NAMES,
+  SHARED_WORDS,
   buildEmailGroups,
   rowNeedsConfirm,
+  securityEmailName,
   securityMatches,
   securitySummary,
+  securityTitle,
   type EmailGroupView,
   type EmailRowDef,
   type EmailRowView,
@@ -46,21 +47,50 @@ const EmailSheet = lazy(() =>
 )
 
 const messages = {
-  brand: 'Brand',
-  branded: 'Every email uses your workspace brand',
-  unbranded: 'Emails use the standard look until you set your brand.',
-  editInPortal: 'Edit in Portal',
-  previewEmail: 'Preview an email',
-  setBrand: 'Set your brand',
-  mainColour: 'Main colour',
-  search: 'Search emails',
-  sentTo: 'Sent to',
-  tickets: 'Tickets',
-  accountHolders: 'Account holders',
-  always: 'Always sent',
-  noMatch: (q: string) => `No emails match "${q}"`,
-  found: (n: number) => (n === 0 ? 'No emails match' : n === 1 ? '1 email' : `${n} emails`),
-}
+  brand: { id: 'admin.settings.workspace.email.tab.brand', defaultMessage: 'Brand' },
+  branded: {
+    id: 'admin.settings.workspace.email.tab.branded',
+    defaultMessage: 'Every email uses your workspace brand',
+  },
+  unbranded: {
+    id: 'admin.settings.workspace.email.tab.unbranded',
+    defaultMessage: 'Emails use the standard look until you set your brand.',
+  },
+  editInPortal: {
+    id: 'admin.settings.workspace.email.tab.editInPortal',
+    defaultMessage: 'Edit in Portal',
+  },
+  previewEmail: {
+    id: 'admin.settings.workspace.email.tab.previewEmail',
+    defaultMessage: 'Preview an email',
+  },
+  setBrand: { id: 'admin.settings.workspace.email.tab.setBrand', defaultMessage: 'Set your brand' },
+  mainColour: {
+    id: 'admin.settings.workspace.email.tab.mainColour',
+    defaultMessage: 'Main colour {colour}',
+  },
+  search: {
+    id: 'admin.settings.workspace.email.tab.searchEmails',
+    defaultMessage: 'Search emails',
+  },
+  sentTo: { id: 'admin.settings.workspace.email.tab.sentTo', defaultMessage: 'Sent to' },
+  accountHolders: {
+    id: 'admin.settings.workspace.email.tab.accountHolders',
+    defaultMessage: 'Account holders',
+  },
+  noMatch: {
+    id: 'admin.settings.workspace.email.tab.noMatch',
+    defaultMessage: 'No emails match "{query}"',
+  },
+  foundNone: {
+    id: 'admin.settings.workspace.email.tab.foundNone',
+    defaultMessage: 'No emails match',
+  },
+  found: {
+    id: 'admin.settings.workspace.email.tab.found',
+    defaultMessage: '{count, plural, one {# email} other {# emails}}',
+  },
+} satisfies Record<string, MessageDescriptor>
 
 /** A row waiting on the confirm, with the copies turning it off would stop. */
 interface Confirming {
@@ -98,6 +128,7 @@ const noSubscribe = () => () => {}
 export const PREVIEW_ROW_KEY = 'new-comment'
 
 function BrandStrip({ canEditBrand, onPreview }: { canEditBrand: boolean; onPreview: () => void }) {
+  const intl = useIntl()
   const settings = useWorkspaceSettings()
   const colour = brandMainColour(settings?.brandingConfig)
   const logoUrl = settings?.brandingData?.logoUrl ?? null
@@ -111,7 +142,7 @@ function BrandStrip({ canEditBrand, onPreview }: { canEditBrand: boolean; onPrev
   )
   const previewButton = live ? (
     <Button variant="outline" size="sm" onClick={onPreview}>
-      {messages.previewEmail}
+      {intl.formatMessage(messages.previewEmail)}
     </Button>
   ) : null
   const portalLink = (children: ReactNode, variant: 'outline' | 'default') =>
@@ -131,11 +162,13 @@ function BrandStrip({ canEditBrand, onPreview }: { canEditBrand: boolean; onPrev
           <SparklesIcon className="size-4 text-muted-foreground" aria-hidden />
         </span>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-          <span className="text-sm font-semibold">{messages.brand}</span>
-          <span className="text-[13px] text-muted-foreground">{messages.unbranded}</span>
+          <span className="text-sm font-semibold">{intl.formatMessage(messages.brand)}</span>
+          <span className="text-[13px] text-muted-foreground">
+            {intl.formatMessage(messages.unbranded)}
+          </span>
         </div>
         {previewButton}
-        {portalLink(messages.setBrand, 'default')}
+        {portalLink(intl.formatMessage(messages.setBrand), 'default')}
       </div>
     )
   }
@@ -152,16 +185,18 @@ function BrandStrip({ canEditBrand, onPreview }: { canEditBrand: boolean; onPrev
       )}
       <span
         role="img"
-        aria-label={`${messages.mainColour} ${colour}`}
+        aria-label={intl.formatMessage(messages.mainColour, { colour })}
         className="h-[22px] w-10 rounded-md border border-border/60"
         style={{ background: colour }}
       />
       <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-        <span className="text-sm font-semibold">{messages.brand}</span>
-        <span className="text-[13px] text-muted-foreground">{messages.branded}</span>
+        <span className="text-sm font-semibold">{intl.formatMessage(messages.brand)}</span>
+        <span className="text-[13px] text-muted-foreground">
+          {intl.formatMessage(messages.branded)}
+        </span>
       </div>
       {previewButton}
-      {portalLink(`${messages.editInPortal} ›`, 'outline')}
+      {portalLink(<>{intl.formatMessage(messages.editInPortal)} ›</>, 'outline')}
     </div>
   )
 }
@@ -180,7 +215,8 @@ function EmailRow({
   pending,
   canOpenWorkflows,
 }: RowProps & { row: EmailRowView }) {
-  const subline = rowSubline(row)
+  const intl = useIntl()
+  const subline = rowSubline(intl, row)
   const sublineId = useId()
   const off = row.mode === 'switch' && !row.on
   return (
@@ -192,7 +228,7 @@ function EmailRow({
           onClick={onOpen}
           className={cn('email-row-name', off && 'text-muted-foreground')}
         >
-          {row.name}
+          {intl.formatMessage(row.name)}
         </button>
         {subline && (
           <span id={sublineId} className="email-sub">
@@ -200,7 +236,7 @@ function EmailRow({
           </span>
         )}
       </span>
-      <span className="hidden sm:block">{row.sentTo}</span>
+      <span className="hidden sm:block">{intl.formatMessage(SENT_TO_NAMES[row.sentTo])}</span>
       <EmailRowControl
         row={row}
         onToggle={onToggle}
@@ -222,6 +258,7 @@ function GroupSection({
   group: EmailGroupView
   rowProps: (row: EmailRowView) => RowProps
 }) {
+  const intl = useIntl()
   const headingId = `email-group-${group.key}`
   return (
     <section
@@ -231,9 +268,11 @@ function GroupSection({
     >
       <div className="email-row sticky top-0 z-20 bg-background pb-2">
         <h2 id={headingId} className="text-sm font-semibold">
-          {group.name}
+          {intl.formatMessage(group.name)}
         </h2>
-        <span className="hidden text-xs text-muted-foreground sm:block">{messages.sentTo}</span>
+        <span className="hidden text-xs text-muted-foreground sm:block">
+          {intl.formatMessage(messages.sentTo)}
+        </span>
       </div>
       <div className="overflow-hidden rounded-xl border border-border">
         {group.rows.map((row) => (
@@ -247,7 +286,7 @@ function GroupSection({
                 group.rows.length > 0 && 'border-t border-border/50'
               )}
             >
-              {messages.tickets}
+              {intl.formatMessage(SHARED_WORDS.tickets)}
             </h3>
             {group.ticketRows.map((row) => (
               <EmailRow key={row.key} row={row} {...rowProps(row)} />
@@ -260,8 +299,11 @@ function GroupSection({
 }
 
 function SecuritySection({ query }: { query: string }) {
+  const intl = useIntl()
   const [open, setOpen] = useState(false)
-  const shown = securityMatches(query)
+  const shown = securityMatches(intl, query)
+  const always = intl.formatMessage(SHARED_WORDS.always)
+  const accountHolders = intl.formatMessage(messages.accountHolders)
   if (shown.length === 0) return null
   // A search that matches one of its emails by name shows it.
   const expanded = open || (query.trim() !== '' && shown.length < SECURITY_EMAILS.length)
@@ -273,16 +315,16 @@ function SecuritySection({ query }: { query: string }) {
           aria-expanded={expanded}
           aria-controls="email-security-list"
           onClick={() => setOpen((v) => !v)}
-          className="email-row email-item w-full py-3.5 text-left focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
+          className="email-row email-item w-full py-3.5 text-start focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
         >
           <span className="flex min-w-0 flex-col gap-0.5">
-            <span className="text-sm font-semibold">{SECURITY_TITLE}</span>
+            <span className="text-sm font-semibold">{securityTitle(intl)}</span>
             <span className="text-[13px] text-muted-foreground">
-              {securitySummary(SECURITY_EMAILS.length)}
+              {securitySummary(intl, SECURITY_EMAILS.length)}
             </span>
           </span>
-          <span className="hidden sm:block">{messages.accountHolders}</span>
-          <span className="text-right text-muted-foreground">{messages.always}</span>
+          <span className="hidden sm:block">{accountHolders}</span>
+          <span className="text-end text-muted-foreground">{always}</span>
           <ChevronDownIcon
             className={cn('size-4 text-muted-foreground', expanded && 'rotate-180')}
             aria-hidden
@@ -292,9 +334,9 @@ function SecuritySection({ query }: { query: string }) {
           <ul id="email-security-list" className="border-t border-border/50">
             {shown.map((email) => (
               <li key={email.id} className="email-row">
-                <span className="text-sm">{email.name}</span>
-                <span className="hidden sm:block">{messages.accountHolders}</span>
-                <span className="text-right text-muted-foreground">{messages.always}</span>
+                <span className="text-sm">{securityEmailName(intl, email)}</span>
+                <span className="hidden sm:block">{accountHolders}</span>
+                <span className="text-end text-muted-foreground">{always}</span>
                 <span />
               </li>
             ))}
@@ -306,6 +348,7 @@ function SecuritySection({ query }: { query: string }) {
 }
 
 export function EmailsTab() {
+  const intl = useIntl()
   const { data: switches } = useSuspenseQuery(emailSwitchQueries.list())
   const flags = useFeatureFlags()
   const permissions = usePermissions()
@@ -317,7 +360,7 @@ export function EmailsTab() {
   const [dialogLoaded, setDialogLoaded] = useState(false)
   const [sheetLoaded, setSheetLoaded] = useState(false)
 
-  const groups = buildEmailGroups({ switches, flags, query })
+  const groups = buildEmailGroups({ intl, switches, flags, query })
   const canOpenWorkflows = canOpenSettingsPage(permissions, '/admin/settings/workflows')
   const canEditBrand = canOpenSettingsPage(permissions, '/admin/settings/portal/customise')
 
@@ -341,7 +384,7 @@ export function EmailsTab() {
     pending: pending.has(row.key),
     canOpenWorkflows,
   })
-  const securityFound = securityMatches(query)
+  const securityFound = securityMatches(intl, query)
   const securityShown = securityFound.length > 0
   const searching = query.trim() !== ''
   const found =
@@ -353,16 +396,16 @@ export function EmailsTab() {
 
       <div className="relative w-full sm:w-72">
         <MagnifyingGlassIcon
-          className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
+          className="pointer-events-none absolute top-1/2 start-2.5 size-3.5 -translate-y-1/2 text-muted-foreground"
           aria-hidden
         />
         <Input
           type="search"
-          aria-label={messages.search}
-          placeholder={messages.search}
+          aria-label={intl.formatMessage(messages.search)}
+          placeholder={intl.formatMessage(messages.search)}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="pl-8"
+          className="ps-8"
         />
       </div>
 
@@ -374,11 +417,15 @@ export function EmailsTab() {
 
       {groups.length === 0 && !securityShown && (
         <p className="py-6 text-center text-sm text-muted-foreground">
-          {messages.noMatch(query.trim())}
+          {intl.formatMessage(messages.noMatch, { query: query.trim() })}
         </p>
       )}
       <p role="status" aria-live="polite" className="sr-only">
-        {searching ? messages.found(found) : ''}
+        {!searching
+          ? ''
+          : found === 0
+            ? intl.formatMessage(messages.foundNone)
+            : intl.formatMessage(messages.found, { count: found })}
       </p>
 
       {dialogLoaded && (
