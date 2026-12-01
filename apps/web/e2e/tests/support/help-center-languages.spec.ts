@@ -111,7 +111,7 @@ test.describe('help center in another language', () => {
   )
 
   test(
-    "CUS-HC-L2 a German main language: German articles under the visitor's own menus, German for everyone on request, and German search",
+    "CUS-HC-L2 a German main language: German articles under the visitor's own menus, and German search",
     { tag: ['@core', '@isolated'] },
     async ({ browser, request, marker }) => {
       const sql = supportDb()
@@ -132,12 +132,12 @@ test.describe('help center in another language', () => {
           ${'Öffne die Einstellungen und wähle dein Konto.'}, 'de', ${author.id},
           NOW() - interval '1 minute', NOW(), NOW())`
 
-      const visit = async (visitorLanguage: 'own' | 'main') =>
+      const visit = async () =>
         withSettings(
           {
             feature_flags: { helpCenter: true },
             help_center_config: { 'locales.default': 'de', 'locales.additional': [] },
-            language_config: { mainLanguage: 'de', visitorLanguage },
+            language_config: { mainLanguage: 'de' },
           },
           async () => {
             const context = await browser.newContext({
@@ -148,35 +148,25 @@ test.describe('help center in another language', () => {
             try {
               await page.goto('/hc')
               await expect(page.getByText(collection).first()).toBeVisible({ timeout: 20_000 })
-              return {
-                lang: await page.locator('html').getAttribute('lang'),
-                searchPlaceholder: await page
-                  .getByRole('searchbox')
-                  .first()
-                  .getAttribute('placeholder'),
-              }
+              return { lang: await page.locator('html').getAttribute('lang') }
             } finally {
-              await snap(page, `hc-main-de-${visitorLanguage}`)
+              await snap(page, 'hc-main-de-own')
               await context.close()
             }
           }
         )
 
       // Each visitor's own language: English menus around the German articles.
-      const own = await visit('own')
+      // The main language is only a default, never forced on an English browser.
+      const own = await visit()
       expect(own.lang).toBe('en')
-
-      // German for everyone: the same English browser gets German.
-      const everyone = await visit('main')
-      expect(everyone.lang).toBe('de')
-      expect(everyone.searchPlaceholder).not.toBe(own.searchPlaceholder)
 
       // Search stems German: "Einstellung" finds "Einstellungen".
       await withSettings(
         {
           feature_flags: { helpCenter: true },
           help_center_config: { 'locales.default': 'de', 'locales.additional': [] },
-          language_config: { mainLanguage: 'de', visitorLanguage: 'own' },
+          language_config: { mainLanguage: 'de' },
         },
         async () => {
           const res = await request.get(
@@ -317,7 +307,7 @@ test.describe('help center in another language', () => {
         {
           feature_flags: { helpCenter: true },
           help_center_config: { 'locales.default': 'en', 'locales.additional': ['de'] },
-          language_config: { mainLanguage: 'en', visitorLanguage: 'own' },
+          language_config: { mainLanguage: 'en' },
         },
         async () => {
           const admin = await asPerson('admin')
@@ -339,7 +329,7 @@ test.describe('help center in another language', () => {
             await switchTo(/^German \(Deutsch\)$/, 'Switch to German')
             expect(await mainLanguage()).toContain('"mainLanguage":"de"')
             await expect(admin.locator('#main-language')).toHaveText('German (Deutsch)')
-            await expect(admin.getByText('German for everyone')).toBeVisible()
+            await expect(admin.getByText(/for everyone/)).toHaveCount(0)
             await snap(admin, 'general-language-card-german')
 
             // The help center's languages name German as the main language.

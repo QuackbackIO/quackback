@@ -1,7 +1,8 @@
-import { Button, Heading, Section, Text } from '@react-email/components'
-import { EmailLayout, NotificationFooter } from './email-layout'
-import { typography, button, colors } from './shared-styles'
+import { Heading, Section, Text } from '@react-email/components'
+import { EmailLayout, NotificationFooter, TransactionalFooter } from './email-layout'
+import { typography, colors } from './shared-styles'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
+import { BrandButton } from './brand'
 
 export type ModerationDecision = 'approved' | 'rejected'
 export type ModeratedItem = 'post' | 'comment'
@@ -129,9 +130,9 @@ export function ModerationDecisionEmail({
 
       {decision === 'approved' && postUrl ? (
         <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
-          <Button style={button.primary} href={postUrl}>
+          <BrandButton href={postUrl}>
             {t(item === 'comment' ? M.viewComment : M.viewPost)}
-          </Button>
+          </BrandButton>
         </Section>
       ) : null}
 
@@ -143,7 +144,7 @@ export function ModerationDecisionEmail({
           i18n={i18n}
         />
       ) : (
-        <Text style={typography.footer}>{reason}</Text>
+        <TransactionalFooter>{reason}</TransactionalFooter>
       )}
     </EmailLayout>
   )

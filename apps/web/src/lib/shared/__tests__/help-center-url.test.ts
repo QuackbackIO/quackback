@@ -168,28 +168,6 @@ describe('resolveHcLandingLocale', () => {
     ).toBeNull()
   })
 
-  it('with the main language for everyone, the browser language sends nobody elsewhere', () => {
-    expect(
-      resolveHcLandingLocale({
-        ...base,
-        cookieLocale: null,
-        acceptLanguage: 'de-DE,de;q=0.9',
-        mainForEveryone: true,
-      })
-    ).toBeNull()
-  })
-
-  it('with the main language for everyone, a language chosen in the switcher still opens', () => {
-    expect(
-      resolveHcLandingLocale({
-        ...base,
-        cookieLocale: 'fr',
-        acceptLanguage: 'de-DE',
-        mainForEveryone: true,
-      })
-    ).toBe('fr')
-  })
-
   it("a signed-in person's own language opens its home before the browser language", () => {
     expect(
       resolveHcLandingLocale({
@@ -199,18 +177,6 @@ describe('resolveHcLandingLocale', () => {
         acceptLanguage: 'fr-FR,fr;q=0.9',
       })
     ).toBe('de')
-  })
-
-  it("a person's own language opens under the main language for everyone", () => {
-    expect(
-      resolveHcLandingLocale({
-        ...base,
-        cookieLocale: null,
-        chosenLocale: 'fr',
-        acceptLanguage: null,
-        mainForEveryone: true,
-      })
-    ).toBe('fr')
   })
 
   it('a person who chose the main language stays on its home whatever the browser says', () => {

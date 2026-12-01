@@ -304,6 +304,8 @@ interface MetadataSidebarProps {
   allTags?: Array<{ id: string; name: string; color: string }>
   /** Callback when status changes */
   onStatusChange?: (statusId: PostStatusId) => Promise<void>
+  /** The status picker opened (start loading whatever a pick opens). */
+  onStatusPickerOpen?: () => void
   /** Callback when the ETA is set (ISO string) or cleared (null) */
   onEtaChange?: (eta: string | null) => Promise<void>
   /** Callback when tags change */
@@ -380,6 +382,7 @@ export function MetadataSidebar({
   allStatuses = [],
   allTags = [],
   onStatusChange,
+  onStatusPickerOpen,
   onEtaChange,
   onTagsChange,
   allBoards,
@@ -580,6 +583,7 @@ export function MetadataSidebar({
               currentStatus={currentStatus}
               statuses={allStatuses}
               onStatusChange={onStatusChange}
+              onOpen={onStatusPickerOpen}
               disabled={isUpdating}
               variant="badge"
             />

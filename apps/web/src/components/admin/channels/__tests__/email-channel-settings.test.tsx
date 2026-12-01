@@ -16,10 +16,10 @@ vi.mock('@tanstack/react-router', () => ({
     children: React.ReactNode
     to: string
     params?: { domain?: string }
-    search?: { add?: string }
+    search?: { add?: string; tab?: string }
   }) => (
     <a
-      href={`${to.replace('$domain', params?.domain ?? '')}${search?.add ? `?add=${search.add}` : ''}`}
+      href={`${to.replace('$domain', params?.domain ?? '')}${search?.add ? `?add=${search.add}` : ''}${search?.tab ? `?tab=${search.tab}` : ''}`}
     >
       {children}
     </a>
@@ -1536,7 +1536,7 @@ describe('where each part lives', () => {
     renderSettings({ view: 'support' })
     expect(
       screen.getByRole('link', { name: 'Manage sending addresses' }).getAttribute('href')
-    ).toBe('/admin/settings/email')
+    ).toBe('/admin/settings/email?tab=sender')
   })
 
   it('offers no link to someone who cannot manage sending', () => {

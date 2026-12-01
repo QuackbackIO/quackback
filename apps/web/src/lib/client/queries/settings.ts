@@ -21,7 +21,6 @@ import {
   getSpamFilterConfigFn,
 } from '@/lib/server/functions/settings'
 import { getHelpCenterConfigFn } from '@/lib/server/functions/help-center-settings'
-import { listRedirectRulesFn } from '@/lib/server/functions/help-center-redirect-rules'
 import {
   listTeamsAdminFn,
   listTeamMembersFn,
@@ -44,6 +43,15 @@ const STALE_TIME_MEDIUM = 60 * 1000
 const STALE_TIME_LONG = 5 * 60 * 1000
 
 export const settingsQueries = {
+  /**
+   * The key of the Emails tab's switch list (Settings > Email). The query
+   * itself lives in email-switches.ts, off the entry bundle; the key lives here
+   * so a module page's own email switch (moderation decisions, changelog,
+   * status, automatic reply), which writes the same setting, can invalidate it
+   * without adding a chunk to that page.
+   */
+  emailSwitchesKey: ['settings', 'email-switches'] as const,
+
   branding: () =>
     queryOptions({
       queryKey: ['settings', 'branding'],
@@ -214,13 +222,6 @@ export const settingsQueries = {
       queryKey: ['settings', 'helpCenterConfig'],
       queryFn: () => getHelpCenterConfigFn({ data: {} }),
       staleTime: STALE_TIME_LONG,
-    }),
-
-  helpCenterRedirectRules: () =>
-    queryOptions({
-      queryKey: ['settings', 'helpCenterRedirectRules'],
-      queryFn: () => listRedirectRulesFn({ data: {} }),
-      staleTime: STALE_TIME_MEDIUM,
     }),
 
   workflowAbandonedAutoClose: () =>
