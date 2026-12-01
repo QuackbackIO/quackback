@@ -26,6 +26,7 @@ import {
   PORTAL_DESIGN_READ_PERMISSIONS,
   PORTAL_PAGE_CONFIG_READ_PERMISSIONS,
 } from '@/lib/shared/settings-read-permissions'
+import { EMAIL_SWITCH_READ_PERMISSIONS } from '@/lib/shared/email-switch-permissions'
 
 export type SurfaceIntent =
   /** Bare `requireAuth()`: any authenticated principal (team, portal, or widget). */
@@ -314,6 +315,43 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
   'lib/server/functions/assistant-web-sources.ts::setWebSourceEnabledFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
     'shared AI settings: a holder of either AI permission may use them'
+  ),
+  // Workspace email switches: each switch is changed by its module's permission
+  // or settings.manage, checked per email in settings.email-switches.ts.
+  'lib/server/functions/email-switches.ts::getEmailSwitchesFn': DYNAMIC_PERMISSION(
+    EMAIL_SWITCH_READ_PERMISSIONS,
+    'any one of the switch permissions reads the list; each row says whether the caller may change it'
+  ),
+  'lib/server/functions/email-switches.ts::setEmailPurposeOnFn': DYNAMIC_PERMISSION(
+    EMAIL_SWITCH_READ_PERMISSIONS,
+    "the email's own permission (board.manage, settings.moderation, channel_account.manage, changelog.manage, status_page.manage) or settings.manage; a locked email is refused for everyone"
+  ),
+  // Email previews and test sends: anyone who can open the Emails tab; a test
+  // goes only to the caller's own address (email-preview.ts).
+  'lib/server/functions/email-preview.ts::renderEmailPreviewFn': DYNAMIC_PERMISSION(
+    EMAIL_SWITCH_READ_PERMISSIONS,
+    'any one of the switch permissions previews any email on sample content; the From only to whoever may read that sender'
+  ),
+  'lib/server/functions/email-preview.ts::sendEmailTestFn': DYNAMIC_PERMISSION(
+    EMAIL_SWITCH_READ_PERMISSIONS,
+    "only an email the caller can switch (an always-sent one: settings.manage); sent only to the caller's own address, 10 an hour"
+  ),
+  'routes/api/v1/settings/email/switches.ts::GET': DYNAMIC_PERMISSION(
+    EMAIL_SWITCH_READ_PERMISSIONS,
+    'the key needs the read:settings scope and any one of the switch permissions'
+  ),
+  'routes/api/v1/settings/email/switches.$purposeId.ts::PATCH': DYNAMIC_PERMISSION(
+    EMAIL_SWITCH_READ_PERMISSIONS,
+    "the key needs the write:settings scope and the email's own permission or settings.manage, with the scope that permission maps to"
+  ),
+  // The email footer routes: settings.manage, checked in settings.email-footer.ts.
+  'routes/api/v1/settings/email/footer.ts::GET': DYNAMIC_PERMISSION(
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'the key needs the read:settings scope and settings.manage'
+  ),
+  'routes/api/v1/settings/email/footer.ts::PATCH': DYNAMIC_PERMISSION(
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'the key needs the write:settings scope and settings.manage, with the scope that permission maps to'
   ),
   'routes/api/v1/settings/index.ts::GET': DYNAMIC_PERMISSION(
     SETTINGS_REGISTRY_PERMISSIONS,

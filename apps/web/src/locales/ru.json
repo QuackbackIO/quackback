@@ -1537,6 +1537,7 @@
   "ask.destination.settings_domains": "Домены",
   "ask.destination.settings_portal_custom-domains": "Пользовательские домены",
   "ask.destination.settings_email": "Эл. почта",
+  "ask.destination.settings_email_sender": "Отправитель писем",
   "ask.destination.settings_widget": "Виджет",
   "ask.destination.settings_members": "Участники и команды",
   "ask.destination.settings_security_authentication": "Доступ и безопасность",
@@ -2799,5 +2800,11 @@
   "ratingPage.expiredTitle": "Срок действия ссылки истёк",
   "ratingPage.expiredBody": "Если нужно что-то ещё, просто ответьте на письмо, и мы этим займёмся.",
   "ratingPage.missingTitle": "Ссылка неполная",
-  "ratingPage.missingBody": "Откройте ссылку для оценки из письма ещё раз."
+  "ratingPage.missingBody": "Откройте ссылку для оценки из письма ещё раз.",
+  "portal.statusNotice.willNotify": "{count, plural, one {# подписчик получит} few {# подписчика получат} many {# подписчиков получат} other {# подписчика получат}} уведомление через {seconds} секунд.",
+  "portal.statusNotice.dontNotify": "Не уведомлять",
+  "portal.statusNotice.quiet": "Подписчики не получат уведомление.",
+  "portal.commentForm.notifyFollowers": "Уведомить {count, plural, one {# подписчика} few {# подписчиков} many {# подписчиков} other {# подписчика}}",
+  "portal.commentForm.notifyFollowersUnknown": "Уведомить подписчиков",
+  "portal.statusNotice.movedOn": "С тех пор этот пост изменился"
 }

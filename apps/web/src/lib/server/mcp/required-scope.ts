@@ -8,6 +8,7 @@ import type { McpScope } from './types'
 
 export const TOOL_SCOPES: Readonly<Record<string, McpScope>> = {
   triage_post: 'write:feedback',
+  set_posts_status: 'write:feedback',
   vote_post: 'write:feedback',
   proxy_vote: 'write:feedback',
   create_post: 'write:feedback',
@@ -57,6 +58,10 @@ export const TOOL_SCOPES: Readonly<Record<string, McpScope>> = {
   widget_install_status: 'read:feedback',
   get_settings: 'read:settings',
   update_settings: 'write:settings',
+  get_email_switches: 'read:settings',
+  set_email_switch: 'write:settings',
+  get_email_footer: 'read:settings',
+  set_email_footer: 'write:settings',
 }
 
 export const RESOURCE_SCOPES: Readonly<Record<string, McpScope>> = {

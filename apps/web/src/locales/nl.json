@@ -1537,6 +1537,7 @@
   "ask.destination.settings_domains": "Domeinen",
   "ask.destination.settings_portal_custom-domains": "Aangepaste domeinen",
   "ask.destination.settings_email": "E-mail",
+  "ask.destination.settings_email_sender": "E-mailafzender",
   "ask.destination.settings_widget": "Widget",
   "ask.destination.settings_members": "Leden en teams",
   "ask.destination.settings_security_authentication": "Toegang en beveiliging",
@@ -2799,5 +2800,11 @@
   "ratingPage.expiredTitle": "Deze link is verlopen",
   "ratingPage.expiredBody": "Is er nog iets? Antwoord dan op de e-mail en we pakken het op.",
   "ratingPage.missingTitle": "Deze link is onvolledig",
-  "ratingPage.missingBody": "Open de beoordelingslink uit je e-mail opnieuw."
+  "ratingPage.missingBody": "Open de beoordelingslink uit je e-mail opnieuw.",
+  "portal.statusNotice.willNotify": "{count, plural, one {# volger krijgt} other {# volgers krijgen}} over {seconds} seconden een melding.",
+  "portal.statusNotice.dontNotify": "Geen melding sturen",
+  "portal.statusNotice.quiet": "Volgers krijgen geen melding.",
+  "portal.commentForm.notifyFollowers": "{count, plural, one {# volger} other {# volgers}} een melding sturen",
+  "portal.commentForm.notifyFollowersUnknown": "Volgers een melding sturen",
+  "portal.statusNotice.movedOn": "Dit bericht is intussen verder gewijzigd"
 }

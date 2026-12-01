@@ -1531,6 +1531,7 @@
   "ask.destination.settings_domains": "網域",
   "ask.destination.settings_portal_custom-domains": "自訂網域",
   "ask.destination.settings_email": "電子郵件",
+  "ask.destination.settings_email_sender": "郵件寄件者",
   "ask.destination.settings_notifications": "通知",
   "ask.destination.settings_portal": "入口網站",
   "ask.destination.settings_widget": "小工具",
@@ -2799,5 +2800,11 @@
   "ratingPage.expiredTitle": "此連結已過期",
   "ratingPage.expiredBody": "如還有其他問題，直接回覆郵件即可，我們會跟進處理。",
   "ratingPage.missingTitle": "此連結不完整",
-  "ratingPage.missingBody": "請重新開啟郵件中的評分連結。"
+  "ratingPage.missingBody": "請重新開啟郵件中的評分連結。",
+  "portal.statusNotice.willNotify": "{count, plural, other {# 位追蹤者}}將在 {seconds} 秒後收到通知。",
+  "portal.statusNotice.dontNotify": "不通知",
+  "portal.statusNotice.quiet": "追蹤者不會收到通知。",
+  "portal.commentForm.notifyFollowers": "通知 {count, plural, other {# 位追蹤者}}",
+  "portal.commentForm.notifyFollowersUnknown": "通知追蹤者",
+  "portal.statusNotice.movedOn": "此貼文之後已有變動"
 }

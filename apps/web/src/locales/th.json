@@ -1971,6 +1971,7 @@
   "ask.destination.settings_domains": "โดเมน",
   "ask.destination.settings_portal_custom-domains": "โดเมนที่กำหนดเอง",
   "ask.destination.settings_email": "อีเมล",
+  "ask.destination.settings_email_sender": "ผู้ส่งอีเมล",
   "ask.destination.settings_notifications": "การแจ้งเตือน",
   "ask.destination.settings_portal": "พอร์ทัล",
   "ask.destination.settings_widget": "วิดเจ็ต",
@@ -2799,5 +2800,11 @@
   "ratingPage.expiredTitle": "ลิงก์นี้หมดอายุแล้ว",
   "ratingPage.expiredBody": "หากต้องการความช่วยเหลือเพิ่มเติม เพียงตอบกลับอีเมล แล้วเราจะดูแลให้",
   "ratingPage.missingTitle": "ลิงก์นี้ไม่สมบูรณ์",
-  "ratingPage.missingBody": "เปิดลิงก์ให้คะแนนจากอีเมลของคุณอีกครั้ง"
+  "ratingPage.missingBody": "เปิดลิงก์ให้คะแนนจากอีเมลของคุณอีกครั้ง",
+  "portal.statusNotice.willNotify": "ผู้ติดตาม {count, plural, other {# คน}} จะได้รับการแจ้งเตือนในอีก {seconds} วินาที",
+  "portal.statusNotice.dontNotify": "ไม่ต้องแจ้งเตือน",
+  "portal.statusNotice.quiet": "ผู้ติดตามจะไม่ได้รับการแจ้งเตือน",
+  "portal.commentForm.notifyFollowers": "แจ้งเตือนผู้ติดตาม {count, plural, other {# คน}}",
+  "portal.commentForm.notifyFollowersUnknown": "แจ้งเตือนผู้ติดตาม",
+  "portal.statusNotice.movedOn": "โพสต์นี้มีการเปลี่ยนแปลงไปแล้ว"
 }

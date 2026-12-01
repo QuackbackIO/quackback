@@ -39,6 +39,7 @@ import {
 import { formatTicketNumber } from '@/lib/shared/tickets'
 import { isTeamMember } from '@/lib/shared/roles'
 import { MODERATION_DECISION_EMAIL_MAX_AGE_DAYS } from '@/lib/shared/moderation-policy'
+import { ticketEmailPurpose, type TicketEmailKind } from '@quackback/email/purposes'
 import { isSupportTicketsEnabled } from '@/lib/server/domains/settings/settings.support'
 import { canViewPost, type Actor } from '@/lib/server/policy'
 import {
@@ -285,6 +286,9 @@ export async function getSubscriberTargets(
     event.data.notifySubscribers === false
   )
     return []
+  // Followers hear of this move by their own notice (held, or one that took a
+  // held move over); see domains/posts/post.status-hold.ts.
+  if (event.type === 'post.status_changed' && event.data.followersToldSeparately) return []
 
   const postId = extractPostId(event)
   if (!postId) return []
@@ -456,18 +460,44 @@ async function emailRecipientsOf(
 }
 
 /**
- * How many followers a status change on this post, made by `actorPrincipalId`,
- * would email: the same subscriber, actor, audience, preference and address
- * checks the status email's targets go through, so "Notify N followers" is
- * the number of emails that go out. Writes nothing.
+ * What a status change on these posts, made by `actorPrincipalId`, would
+ * send: `emails` (one per follower per post) and `people` (each follower once,
+ * however many of the posts they follow). The Change status dialog shows
+ * people; each of them gets one email per post they follow. Writes nothing.
  */
-export async function followerCountForStatusEmail(
+export async function statusEmailFollowerSummary(
+  postIds: readonly PostId[],
+  actorPrincipalId: PrincipalId
+): Promise<{ people: number; emails: number }> {
+  const people = new Set<string>()
+  let emails = 0
+  // A few posts at a time: each reads subscribers, audience and preferences.
+  for (let i = 0; i < postIds.length; i += 8) {
+    const batch = await Promise.all(
+      postIds.slice(i, i + 8).map((id) => statusEmailRecipientIds(id, actorPrincipalId))
+    )
+    for (const ids of batch) {
+      emails += ids.length
+      for (const id of ids) people.add(id)
+    }
+  }
+  return { people: people.size, emails }
+}
+
+/**
+ * Who a status change on this post, made by `actorPrincipalId`, would email:
+ * one principal per email, through the same checks as the status email's
+ * targets. Writes nothing.
+ */
+export async function statusEmailRecipientIds(
   postId: PostId,
   actorPrincipalId: PrincipalId
-): Promise<number> {
+): Promise<PrincipalId[]> {
   const event = statusChangeEventFor(postId, { type: 'user', principalId: actorPrincipalId })
   const audience = await subscribersToTell(event, postId, 'status_change')
-  return (await emailRecipientsOf(event.type, audience)).length
+  return (await emailRecipientsOf(event.type, audience)).map(
+    (r) => r.subscriber.principalId as PrincipalId
+  )
 }
 
 /**
@@ -1918,18 +1948,6 @@ function ticketEmailTarget(
   return emailTarget(to, '', config)
 }
 
-type TicketEmailKind =
-  | 'created'
-  | 'reply'
-  | 'status_resolved'
-  | 'assigned'
-  | 'assigned_team'
-  | 'sla_warning'
-  | 'sla_breach'
-  | 'due_soon'
-  | 'overdue'
-  | 'shared'
-
 interface BaseTicketConfigParams {
   kind: TicketEmailKind
   ticketId?: TicketId
@@ -1997,6 +2015,7 @@ async function requesterFacingConfig(
   const replyTo = inboundTicketReplyToAddress(params.ticketId, currentMailSlug()) ?? undefined
   return {
     ...baseTicketConfig(params),
+    purpose: ticketEmailPurpose(params.kind, 'customers'),
     from: sender?.from,
     fromDisplayName: sender?.senderName ?? params.context.workspaceName,
     replyTo,
@@ -2014,6 +2033,7 @@ function agentFacingConfig(
 ): Record<string, unknown> {
   return {
     ...baseTicketConfig(params),
+    purpose: ticketEmailPurpose(params.kind, 'team'),
     clockLabel: params.clockLabel,
     dueLabel: params.dueLabel,
     // Raw facts, so the email names the clock and due time in the reader's language.

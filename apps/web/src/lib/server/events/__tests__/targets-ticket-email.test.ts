@@ -215,6 +215,7 @@ describe('getTicketCreatedEmailTargets', () => {
     })
     expect(targets[0].config).toMatchObject({
       kind: 'created',
+      purpose: 'tickets.received',
       ticketLabel: '#1',
       title: 'Cannot log in',
       // Converged Messages: the requester CTA is the pair's conversation.
@@ -392,12 +393,15 @@ describe('getTicketRepliedEmailTargets', () => {
     )
     expect(byEmail['req@example.com']).toMatchObject({
       kind: 'reply',
+      // The customer's copy is a reply from the team; a watcher's is a ticket reply.
+      purpose: 'support.team_reply',
       ctaUrl: 'https://p/support/conversation_1',
       messageBody: 'Fix is queued.',
       authorName: 'Sarah',
     })
     expect(byEmail['agent1@example.com']).toMatchObject({
       kind: 'reply',
+      purpose: 'tickets.reply',
       ctaUrl: 'https://p/admin/inbox?i=ticket_1',
       messageBody: 'Fix is queued.',
     })
@@ -509,6 +513,7 @@ describe('getTicketResolvedEmailTargets', () => {
     expect(targets).toHaveLength(1)
     expect(targets[0].config).toMatchObject({
       kind: 'status_resolved',
+      purpose: 'tickets.resolved',
       ctaUrl: 'https://p/support/conversation_1',
       statusChange: { previousLabel: 'Received', newLabel: 'Resolved' },
     })
@@ -525,8 +530,31 @@ describe('getTicketResolvedEmailTargets', () => {
     expect(targets).toHaveLength(1)
     expect(targets[0].config).toMatchObject({
       kind: 'status_resolved',
+      purpose: 'tickets.resolved',
       audience: 'participant',
       ctaUrl: 'https://p/support/conversation_1',
+    })
+  })
+
+  it('sends a watching teammate the resolution as a watched-ticket email, the requester as their own', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_requester', 'principal_agent_1'])
+    queueSelect([
+      { id: 'principal_requester', email: 'req@example.com', contactEmail: null },
+      { id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null },
+    ])
+    queueSelect([{ id: 'principal_requester', type: 'user', role: 'user' }]) // the customers
+    queueSelect([{ conversationId: 'conversation_1' }]) // the pair (requester CTA target)
+    const targets = await getTicketResolvedEmailTargets(statusEvent(), context)
+    const byEmail = Object.fromEntries(
+      targets.map((t) => [(t.target as { email: string }).email, t.config])
+    )
+    expect(byEmail['req@example.com']).toMatchObject({
+      kind: 'status_resolved',
+      purpose: 'tickets.resolved',
+    })
+    expect(byEmail['agent1@example.com']).toMatchObject({
+      kind: 'status_resolved',
+      purpose: 'tickets.resolved_watching',
     })
   })
 
@@ -598,6 +626,7 @@ describe('getTicketAssignedEmailTargets', () => {
     expect(targets).toHaveLength(1)
     expect(targets[0].config).toMatchObject({
       kind: 'assigned',
+      purpose: 'tickets.assigned',
       ctaUrl: 'https://p/admin/inbox?i=ticket_1',
     })
   })
@@ -612,7 +641,10 @@ describe('getTicketAssignedEmailTargets', () => {
     )
     expect(targets).toHaveLength(1)
     expect(targets[0].target).toMatchObject({ email: 'member1@example.com' })
-    expect(targets[0].config).toMatchObject({ kind: 'assigned_team' })
+    expect(targets[0].config).toMatchObject({
+      kind: 'assigned_team',
+      purpose: 'tickets.assigned',
+    })
   })
 
   it('returns [] when nothing changed', async () => {
@@ -684,6 +716,7 @@ describe('getSlaEmailTargets', () => {
     expect(targets).toHaveLength(1)
     expect(targets[0].config).toMatchObject({
       kind: 'sla_warning',
+      purpose: 'support.sla_warning',
       title: 'Jane Doe',
       clockLabel: 'first response',
       ctaUrl: 'https://p/admin/inbox?i=conversation_1',
@@ -697,7 +730,7 @@ describe('getSlaEmailTargets', () => {
     queueSelect([{ id: 'principal_member', email: 'member@example.com', contactEmail: null }])
     const targets = await getSlaEmailTargets(slaEvent('sla.breached'), context)
     expect(targets).toHaveLength(1)
-    expect(targets[0].config).toMatchObject({ kind: 'sla_breach' })
+    expect(targets[0].config).toMatchObject({ kind: 'sla_breach', purpose: 'support.sla_breach' })
     expect(targets[0].target).toMatchObject({ email: 'member@example.com' })
   })
 
@@ -759,6 +792,7 @@ describe('getTicketDueEmailTargets', () => {
       dueLabel: 'Jul 17, 02:00 AM UTC',
       // The raw due time too, so the email words it in the reader's language.
       dueAt: '2026-07-17T02:00:00.000Z',
+      purpose: 'tickets.due_soon',
     })
     // The assignee wins: the team is never consulted.
     expect(listTeamMemberPrincipalIds).not.toHaveBeenCalled()
@@ -778,7 +812,7 @@ describe('getTicketDueEmailTargets', () => {
       'm1@example.com',
       'm2@example.com',
     ])
-    expect(targets[0].config).toMatchObject({ kind: 'overdue' })
+    expect(targets[0].config).toMatchObject({ kind: 'overdue', purpose: 'tickets.overdue' })
   })
 
   it('returns [] for an unassigned ticket', async () => {
