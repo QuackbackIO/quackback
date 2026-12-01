@@ -20,6 +20,8 @@ export const emailLog = pgTable(
     status: varchar('status', { length: 16 }).notNull(),
     error: text('error'),
     billable: boolean('billable').notNull().default(false),
+    /** Why it was sent (packages/email/src/purposes.ts). Null on inbound and raw mail. */
+    purpose: text('purpose'),
     createdAt: timestamp('created_at', { withTimezone: true }).notNull().defaultNow(),
   },
   (t) => [
@@ -28,5 +30,8 @@ export const emailLog = pgTable(
     index('email_log_month_billable_idx')
       .on(t.createdAt)
       .where(sql`"direction" = 'outbound' AND "status" = 'sent' AND "billable" = true`),
+    index('email_log_purpose_sent_idx')
+      .on(t.purpose, t.createdAt)
+      .where(sql`"purpose" IS NOT NULL AND "status" = 'sent'`),
   ]
 )

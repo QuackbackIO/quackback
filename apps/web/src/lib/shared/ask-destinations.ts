@@ -5,6 +5,9 @@ import { CUSTOM_DOMAINS_HREF, PORTAL_TAB_LABELS } from './portal-settings-tabs'
 import { isProductEnabled, type FeatureFlags, type ProductId } from './types/settings'
 import type { OnboardingOutcome } from './db-types'
 
+/** The Sender tab of Settings > Email: the addresses email comes from. */
+export const EMAIL_SENDER_HREF = '/admin/settings/email?tab=sender'
+
 export interface AskDestination {
   id: string
   href: string
@@ -79,13 +82,15 @@ const KEYWORDS: Record<string, string[]> = {
   '/admin/settings/widget/install': ['install', 'snippet', 'website', 'embed'],
   '/admin/settings/portal': ['branding', 'logo', 'color', 'theme', 'header', 'customise', 'font'],
   '/admin/settings/general': ['modules', 'workspace', 'name'],
-  '/admin/settings/email': ['sender', 'from address', 'sending domain', 'dkim', 'reply address'],
+  '/admin/settings/email': ['emails', 'turn off email', 'stop email', 'email switch'],
+  [EMAIL_SENDER_HREF]: ['sender', 'from address', 'sending domain', 'dkim', 'reply address'],
   [CUSTOM_DOMAINS_HREF]: ['custom domain', 'hostname', 'cname', 'dns'],
 }
 
 /** Ids for destinations whose href is not a plain path (a tab of a page). */
 const DESTINATION_IDS: Record<string, string> = {
   [CUSTOM_DOMAINS_HREF]: 'settings_portal_custom-domains',
+  [EMAIL_SENDER_HREF]: 'settings_email_sender',
 }
 
 /**
@@ -145,6 +150,11 @@ export function buildAskDestinations(options: AskDestinationOptions): AskDestina
         )
       )
     }
+  }
+  // The Sender tab of Settings > Email, offered on its own so a search for a
+  // sending address or domain finds it.
+  if (permissions.has(PERMISSIONS.SETTINGS_MANAGE)) {
+    result.push(destination(EMAIL_SENDER_HREF, 'Email sender'))
   }
   // A tab of Settings > Portal, offered on its own so a search for custom domains finds it.
   if (permissions.has(PERMISSIONS.SETTINGS_CUSTOM_DOMAIN)) {

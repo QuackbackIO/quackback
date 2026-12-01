@@ -39,8 +39,11 @@ import { PostActivityTimeline } from '@/components/admin/feedback/detail/post-ac
 import { useNavigationContext } from '@/components/admin/feedback/detail/use-navigation-context'
 import { PostSubscribers } from '@/components/admin/feedback/post-subscribers'
 import {
+  ChangeStatusDialog,
+  preloadChangeStatusDialog,
+} from '@/components/admin/feedback/change-status-dialog'
+import {
   useUpdatePost,
-  useChangePostStatusId,
   useUpdatePostTags,
   usePinComment,
   useUnpinComment,
@@ -147,6 +150,10 @@ export const PostModalContent = memo(function PostModalContent({
 
   // UI state
   const [isUpdating, setIsUpdating] = useState(false)
+  const [statusChange, setStatusChange] = useState<{
+    open: boolean
+    statusId: PostStatusId | null
+  }>({ open: false, statusId: null })
   const [showMergeDialog, setShowMergeDialog] = useState(false)
   const [showMergeOthersDialog, setShowMergeOthersDialog] = useState(false)
   const [showDeleteDialog, setShowDeleteDialog] = useState(false)
@@ -181,7 +188,6 @@ export const PostModalContent = memo(function PostModalContent({
 
   // Mutations
   const updatePost = useUpdatePost()
-  const updateStatus = useChangePostStatusId()
   const updateTags = useUpdatePostTags()
   const pinComment = usePinComment({ postId: post.id as PostId })
   const unpinComment = useUnpinComment({ postId: post.id as PostId })
@@ -221,7 +227,9 @@ export const PostModalContent = memo(function PostModalContent({
 
   // Keyboard navigation
   usePostDetailKeyboard({
-    enabled: true,
+    // Off while the Change status dialog is open: its Escape must not close the
+    // post, and j/k must not move to another post under it.
+    enabled: !statusChange.open,
     onNextPost: () => {
       if (navigationContext.nextId) {
         onNavigateToPost(navigationContext.nextId)
@@ -236,13 +244,11 @@ export const PostModalContent = memo(function PostModalContent({
   })
 
   // Handlers
+  // A status pick opens the Change status dialog; the dialog makes the change.
+  // Picking the status the post already has changes nothing.
   const handleStatusChange = async (statusId: PostStatusId) => {
-    setIsUpdating(true)
-    try {
-      await updateStatus.mutateAsync({ postId: post.id as PostId, statusId })
-    } finally {
-      setIsUpdating(false)
-    }
+    if (statusId === post.statusId) return
+    setStatusChange({ open: true, statusId })
   }
 
   const handleTagsChange = async (tagIds: PostTagId[]) => {
@@ -589,6 +595,7 @@ export const PostModalContent = memo(function PostModalContent({
               allTags={tags}
               allBoards={boards}
               onStatusChange={handleStatusChange}
+              onStatusPickerOpen={preloadChangeStatusDialog}
               onEtaChange={handleEtaChange}
               onTagsChange={handleTagsChange}
               onBoardChange={handleBoardChange}
@@ -669,6 +676,16 @@ export const PostModalContent = memo(function PostModalContent({
           }
         }}
       />
+
+      {statusChange.statusId && (
+        <ChangeStatusDialog
+          open={statusChange.open}
+          onOpenChange={(open) => setStatusChange((s) => ({ ...s, open }))}
+          posts={[{ id: post.id as PostId, title: post.title, statusId: post.statusId }]}
+          statusId={statusChange.statusId}
+          statuses={statuses}
+        />
+      )}
     </div>
   )
 })

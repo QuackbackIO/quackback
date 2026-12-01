@@ -152,7 +152,7 @@ describe('use links', () => {
 
   it('opens email and sign-in on their own pages', () => {
     const links = linksFor(ALL)
-    expect(links.email).toEqual({ to: '/admin/settings/email' })
+    expect(links.email).toEqual({ to: '/admin/settings/email', search: { tab: 'sender' } })
     expect(links.signIn).toEqual({
       to: '/admin/settings/security/authentication',
       search: { tab: 'sign-in' },

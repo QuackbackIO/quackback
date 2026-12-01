@@ -1,11 +1,9 @@
 import { useState } from 'react'
 import { FormattedMessage } from 'react-intl'
 import { Link } from '@tanstack/react-router'
-import { useQuery } from '@tanstack/react-query'
-import { TrashIcon, XCircleIcon } from '@heroicons/react/24/solid'
+import { TrashIcon } from '@heroicons/react/24/solid'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
-import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { InlineSpinner } from '@/components/admin/settings/inline-spinner'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -17,17 +15,12 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { settingsQueries } from '@/lib/client/queries/settings'
-import { helpCenterQueries } from '@/lib/client/queries/help-center'
 import {
   useUpdateHelpCenterSeo,
-  useCreateHelpCenterRedirectRule,
-  useDeleteHelpCenterRedirectRule,
   useEnableHelpCenterLocale,
   useDisableHelpCenterLocale,
   useUpdateHelpCenterLocaleChrome,
 } from '@/lib/client/mutations/settings'
-import { listArticlesFn } from '@/lib/server/functions/help-center'
 import { SUPPORTED_LOCALES, type SupportedLocale } from '@/lib/shared/i18n'
 import type { HelpCenterConfig } from '@/lib/shared/types/settings'
 import { SectionDomainSettingsCard } from '@/components/admin/settings/section-domain-card'
@@ -65,167 +58,9 @@ export function DomainsLanguagesTab({ config }: DomainsLanguagesTabProps) {
   return (
     <div className="space-y-6">
       <SectionDomainSettingsCard section="help" />
-      <RedirectRulesCard />
       <IndexingCard indexable={config.seo.indexable} />
       <LocalesCard locales={config.locales} />
       <AutoTranslateCard autoTranslate={config.autoTranslate} locales={config.locales} />
-    </div>
-  )
-}
-
-// ============================================================================
-// Redirect rules
-// ============================================================================
-
-function RedirectRulesCard() {
-  const rulesQuery = useQuery(settingsQueries.helpCenterRedirectRules())
-  const deleteRule = useDeleteHelpCenterRedirectRule()
-  const [deletingRuleId, setDeletingRuleId] = useState<string | null>(null)
-
-  return (
-    <SettingsCard
-      title="Redirect rules"
-      description="Redirect an old /hc path to a published article or category."
-    >
-      <div className="space-y-3">
-        {rulesQuery.isLoading ? (
-          <div className="flex justify-center py-2">
-            <InlineSpinner visible />
-          </div>
-        ) : rulesQuery.data && rulesQuery.data.length > 0 ? (
-          <ul className="divide-y divide-border/50">
-            {rulesQuery.data.map((rule) => (
-              <li key={rule.id} className="flex items-center justify-between gap-3 py-2.5">
-                <div className="min-w-0">
-                  <code className="text-xs font-medium">{rule.path}</code>
-                  <p className="mt-0.5 truncate text-xs text-muted-foreground">
-                    &rarr; {rule.targetType}{' '}
-                    {rule.targetLabel ? `"${rule.targetLabel}"` : '(unpublished)'}
-                  </p>
-                </div>
-                <Button
-                  variant="ghost"
-                  size="icon-sm"
-                  aria-label="Delete redirect rule"
-                  disabled={deleteRule.isPending}
-                  onClick={() => setDeletingRuleId(rule.id)}
-                >
-                  <TrashIcon className="h-3.5 w-3.5" />
-                </Button>
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-[13px] text-muted-foreground">No redirect rules yet.</p>
-        )}
-        <CreateRedirectRuleForm />
-      </div>
-      <ConfirmDialog
-        open={deletingRuleId !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeletingRuleId(null)
-        }}
-        variant="destructive"
-        title="Delete redirect rule?"
-        description="Visitors to the old path will get a not found page instead of being redirected."
-        confirmLabel="Delete redirect rule"
-        onConfirm={() => {
-          if (deletingRuleId) deleteRule.mutate(deletingRuleId)
-        }}
-      />
-    </SettingsCard>
-  )
-}
-
-function CreateRedirectRuleForm() {
-  const [path, setPath] = useState('')
-  const [targetType, setTargetType] = useState<'article' | 'category'>('article')
-  const [targetId, setTargetId] = useState('')
-  const createRule = useCreateHelpCenterRedirectRule()
-
-  const categoriesQuery = useQuery({
-    ...helpCenterQueries.categories(),
-    enabled: targetType === 'category',
-  })
-  const articlesQuery = useQuery({
-    queryKey: ['help-center', 'redirect-target-articles'],
-    queryFn: () => listArticlesFn({ data: { status: 'published', limit: 100 } }),
-    enabled: targetType === 'article',
-  })
-
-  const options =
-    targetType === 'article'
-      ? (articlesQuery.data?.items ?? []).map((a) => ({ id: a.id, label: a.title }))
-      : (categoriesQuery.data ?? [])
-          .filter((c) => c.isPublic)
-          .map((c) => ({ id: c.id, label: c.name }))
-
-  const canSubmit = path.trim().startsWith('/') && !!targetId
-
-  function handleSubmit() {
-    createRule.mutate(
-      { path: path.trim(), targetType, targetId },
-      {
-        onSuccess: () => {
-          setPath('')
-          setTargetId('')
-        },
-      }
-    )
-  }
-
-  return (
-    <div className="space-y-2 border-t border-border/50 pt-3">
-      <div className="grid gap-2 sm:grid-cols-[1fr_auto_1fr_auto]">
-        <Input
-          value={path}
-          onChange={(e) => setPath(e.target.value)}
-          placeholder="/old-slug"
-          aria-label="Redirect path"
-        />
-        <Select
-          value={targetType}
-          onValueChange={(v) => {
-            setTargetType(v as 'article' | 'category')
-            setTargetId('')
-          }}
-        >
-          <SelectTrigger className="w-32">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="article">Article</SelectItem>
-            <SelectItem value="category">Category</SelectItem>
-          </SelectContent>
-        </Select>
-        <Select value={targetId} onValueChange={setTargetId}>
-          <SelectTrigger>
-            <SelectValue placeholder={`Choose ${targetType}…`} />
-          </SelectTrigger>
-          <SelectContent>
-            {options.map((o) => (
-              <SelectItem key={o.id} value={o.id}>
-                {o.label}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <Button
-          variant="outline"
-          size="sm"
-          disabled={!canSubmit || createRule.isPending}
-          onClick={handleSubmit}
-        >
-          <InlineSpinner visible={createRule.isPending} />
-          Add rule
-        </Button>
-      </div>
-      {createRule.isError && (
-        <p className="flex items-center gap-1 text-xs text-destructive">
-          <XCircleIcon className="h-3.5 w-3.5" />
-          {createRule.error instanceof Error ? createRule.error.message : 'Could not create rule'}
-        </p>
-      )}
     </div>
   )
 }

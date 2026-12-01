@@ -1,6 +1,9 @@
-import { Body, Head, Html, Preview, Text } from '@react-email/components'
+import { Body, Html, Preview, Section, Text } from '@react-email/components'
+import { EmailHead } from './email-head'
+import { BrandLink } from './brand'
 import { ENGLISH_EMAIL, type EmailLocale } from '../i18n'
-import { CSAT_MESSAGES as M } from './csat-request'
+import { CSAT_MESSAGES as M, RatingLinks } from './rating-links'
+import { WorkspaceFooterText } from './footer-text'
 
 export interface ConversationClosedEmailProps {
   workspaceName: string
@@ -10,8 +13,6 @@ export interface ConversationClosedEmailProps {
   ratingUrls?: readonly [string, string, string, string, string]
   i18n?: EmailLocale
 }
-
-const CSAT_FACES = ['😞', '🙁', '😐', '🙂', '😄'] as const
 
 const page: React.CSSProperties = {
   backgroundColor: '#ffffff',
@@ -45,7 +46,7 @@ export function ConversationClosedEmail({
 
   return (
     <Html lang={i18n.lang} dir={i18n.dir}>
-      <Head />
+      <EmailHead />
       <Preview>{intro}</Preview>
       <Body style={page}>
         <Text
@@ -58,21 +59,20 @@ export function ConversationClosedEmail({
             <Text style={{ margin: '20px 0 8px', color: '#1d2939', fontSize: '15px' }}>
               {csatPrompt || t(M.heading)}
             </Text>
-            <Text style={{ margin: '0 0 16px', fontSize: '28px', letterSpacing: '8px' }}>
-              {CSAT_FACES.map((face, i) => (
-                <a key={face} href={ratingUrls[i]} style={{ textDecoration: 'none' }}>
-                  {face}
-                </a>
-              ))}
-            </Text>
+            <Section style={{ margin: '0 0 16px' }}>
+              <RatingLinks ratingUrls={ratingUrls} i18n={i18n} />
+            </Section>
           </>
         ) : null}
+        <WorkspaceFooterText
+          style={{ ...muted, marginTop: '16px', marginBottom: '0', textAlign: 'start' }}
+        />
         <Text style={muted}>{followUp}</Text>
         {viewUrl ? (
           <Text style={muted}>
-            <a href={viewUrl} style={{ color: '#667085' }}>
+            <BrandLink as="a" href={viewUrl} style={{ color: '#667085' }}>
               {t(M.viewOnline)}
-            </a>
+            </BrandLink>
           </Text>
         ) : null}
       </Body>
