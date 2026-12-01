@@ -28,7 +28,8 @@
  *                    unlink_ticket, set_ticket_due_date
  * - files.ts         upload_file
  * - widget.ts        widget_install_status
- * - settings.ts      get_settings, update_settings
+ * - settings.ts      get_settings, update_settings, get_email_switches,
+ *                    set_email_switch
  * - navigation.ts    navigate_workspace
  */
 

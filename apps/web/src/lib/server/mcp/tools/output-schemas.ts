@@ -71,6 +71,12 @@ export const TOOL_OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
     nextCursor: cursor,
     untrusted,
   }),
+  get_email_switches: z
+    .looseObject({
+      switches: z.array(item).describe('Every workspace email with whether it is on'),
+      untrusted,
+    })
+    .describe('Workspace emails, each with whether it is on and whether you may change it'),
   get_settings: z
     .looseObject({
       areas: z

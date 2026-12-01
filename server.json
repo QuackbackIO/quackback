@@ -198,6 +198,14 @@
       "description": "Change a workspace settings area"
     },
     {
+      "name": "get_email_switches",
+      "description": "List workspace emails and whether each is on"
+    },
+    {
+      "name": "set_email_switch",
+      "description": "Turn a workspace email on or off"
+    },
+    {
       "name": "navigate_workspace",
       "description": "Get a link to a workspace page"
     }

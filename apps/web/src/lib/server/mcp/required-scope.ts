@@ -50,6 +50,8 @@ export const TOOL_SCOPES: Readonly<Record<string, McpScope>> = {
   widget_install_status: 'read:feedback',
   get_settings: 'read:settings',
   update_settings: 'write:settings',
+  get_email_switches: 'read:settings',
+  set_email_switch: 'write:settings',
 }
 
 export const RESOURCE_SCOPES: Readonly<Record<string, McpScope>> = {

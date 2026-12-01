@@ -43,6 +43,30 @@ vi.mock('@/lib/server/domains/plan-limits/plan-limits.broadcasts', () => ({
   recordSkippedBroadcast: (eventId: string) => recordSkippedBroadcast(eventId),
 }))
 
+/** The workspace email switches: on unless a test turns one off or breaks the read. */
+const switches = vi.hoisted(() => ({
+  off: new Set<string>(),
+  unreadable: false,
+  asked: [] as string[],
+  skipped: [] as unknown[],
+}))
+vi.mock('@/lib/server/domains/settings/settings.email-switches', () => ({
+  isEmailPurposeOn: async (purpose: string) => {
+    switches.asked.push(purpose)
+    if (switches.unreadable)
+      throw Object.assign(new Error('switch unreadable'), {
+        code: 'EMAIL_SWITCH_UNREADABLE',
+        status: 503,
+      })
+    return !switches.off.has(purpose)
+  },
+}))
+vi.mock('@/lib/server/email/email-log.sink', () => ({
+  recordSwitchedOffEmail: async (entry: unknown) => {
+    switches.skipped.push(entry)
+  },
+}))
+
 /**
  * The `email` child logger, observed: the real logger with only this handler's
  * warn and error spied, so the level a failed send is reported at is readable.
@@ -278,6 +302,58 @@ describe('emailHook', () => {
 
       expect(result).toEqual({ success: true })
       expect(mockChangelogPublishedEmail).not.toHaveBeenCalled()
+    })
+
+    it('a broadcast the workspace turned off is skipped before the budget, so it is not counted', async () => {
+      mockChangelogPublishedEmail.mockClear()
+      recordSkippedBroadcast.mockReset()
+      emailBudgetAvailable.mockReset()
+      emailBudgetAvailable.mockResolvedValue(false)
+      switches.off = new Set(['changelog.new_entry'])
+      switches.skipped = []
+      try {
+        const event = {
+          id: 'evt-switched-off',
+          type: 'changelog.published',
+          timestamp: new Date().toISOString(),
+          actor: { type: 'user', displayName: 'Test User' },
+        } as EventData
+        const result = await emailHook.run(event, baseTarget, {
+          workspaceName: 'TestWorkspace',
+          changelogTitle: 'May',
+          changelogUrl: 'u',
+        })
+        expect(result).toEqual({ success: true })
+        expect(emailBudgetAvailable).not.toHaveBeenCalled()
+        expect(recordSkippedBroadcast).not.toHaveBeenCalled()
+        expect(mockChangelogPublishedEmail).not.toHaveBeenCalled()
+        expect(switches.skipped).toEqual([
+          {
+            emailType: 'ChangelogPublishedEmail',
+            to: baseTarget.email,
+            purpose: 'changelog.new_entry',
+          },
+        ])
+      } finally {
+        switches.off = new Set()
+      }
+    })
+
+    it('a status notice waits (retries) when its switch cannot be read', async () => {
+      switches.unreadable = true
+      try {
+        const event = {
+          id: 'evt-unreadable',
+          type: 'status.incident_created',
+          timestamp: new Date().toISOString(),
+          actor: { type: 'user', displayName: 'Test User' },
+        } as EventData
+        const result = await emailHook.run(event, baseTarget, { workspaceName: 'W' })
+        expect(result).toMatchObject({ success: false, shouldRetry: true })
+        expect(vi.mocked(sendStatusIncidentPublishedEmail)).not.toHaveBeenCalled()
+      } finally {
+        switches.unreadable = false
+      }
     })
 
     it('records a skipped broadcast and warns once per broadcast, not per recipient', async () => {

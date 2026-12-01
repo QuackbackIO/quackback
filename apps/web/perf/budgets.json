@@ -594,7 +594,7 @@
     },
     "sweep:doc:admin:/admin/settings/email": {
       "dbQueries": 13,
-      "htmlKB": 95.2
+      "htmlKB": 96.4
     },
     "sweep:ui:admin:/admin/settings/email": {
       "dbQueries": 13,
@@ -991,7 +991,7 @@
       "serverRequests": 4,
       "requests": 99,
       "jsRequests": 92,
-      "jsKB": 386.2,
+      "jsKB": 386.8,
       "htmlTransferKB": 17.5,
       "componentRenders": 267
     },

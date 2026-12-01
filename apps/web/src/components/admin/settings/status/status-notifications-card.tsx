@@ -1,4 +1,4 @@
-import { SettingsCard } from '@/components/admin/settings/settings-card'
+import { SettingsCard, AllEmailsLink } from '@/components/admin/settings/settings-card'
 import { Switch } from '@/components/ui/switch'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import type { StatusSettings } from '@/lib/shared/status-settings'
@@ -16,7 +16,7 @@ export function StatusNotificationsCard({
   disabled,
 }: StatusNotificationsCardProps) {
   return (
-    <SettingsCard title="Notifications">
+    <SettingsCard title="Emails" action={<AllEmailsLink group="status" />}>
       <SettingRows>
         <SettingRow
           label="Email notifications"

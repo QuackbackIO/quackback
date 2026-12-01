@@ -1,6 +1,7 @@
 import { createFileRoute } from '@tanstack/react-router'
 import { SettingsPage } from '@/components/admin/settings/settings-page'
 import { NotificationMatrixForm } from '@/components/settings/notification-matrix-form'
+import { NotificationsIntro } from '@/components/admin/settings/notifications-intro'
 import { AreaMessages } from '@/components/shared/area-messages'
 import { DEFAULT_LOCALE, loadAreaMessages } from '@/lib/shared/i18n'
 import { adminPageHead } from '@/lib/client/admin-head'
@@ -31,7 +32,10 @@ function NotificationsPage() {
   return (
     <SettingsPage page="/admin/settings/notifications">
       <AreaMessages area="notificationPreferences" messages={messages}>
-        <NotificationMatrixForm surface="admin" initialPreferences={preferences} />
+        <div className="space-y-6">
+          <NotificationsIntro />
+          <NotificationMatrixForm surface="admin" initialPreferences={preferences} />
+        </div>
       </AreaMessages>
     </SettingsPage>
   )

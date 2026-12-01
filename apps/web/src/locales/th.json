@@ -1928,6 +1928,7 @@
   "ask.destination.settings_domains": "โดเมน",
   "ask.destination.settings_portal_custom-domains": "โดเมนที่กำหนดเอง",
   "ask.destination.settings_email": "อีเมล",
+  "ask.destination.settings_email_sender": "ผู้ส่งอีเมล",
   "ask.destination.settings_notifications": "การแจ้งเตือน",
   "ask.destination.settings_portal": "พอร์ทัล",
   "ask.destination.settings_widget": "วิดเจ็ต",

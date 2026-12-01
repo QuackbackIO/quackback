@@ -72,6 +72,9 @@ export interface EmailPurpose {
   audience: EmailPurposeAudience
   mode: EmailPurposeMode
   templates: readonly EmailPurposeTemplate[]
+  /** For a `switch` purpose: false when a workspace starts with it off.
+   *  Absent = on. */
+  defaultOn?: false
 }
 
 export const EMAIL_PURPOSES = [
@@ -126,6 +129,8 @@ export const EMAIL_PURPOSES = [
     module: 'support',
     audience: 'customers',
     mode: 'switch',
+    // Off until a workspace turns it on.
+    defaultOn: false,
     templates: [{ emailType: 'ConversationAutoAckEmail' }],
   },
   {
@@ -379,6 +384,36 @@ export function isEmailPurposeId(id: string): id is EmailPurposeId {
 
 export function getEmailPurpose(id: EmailPurposeId): EmailPurpose {
   return EMAIL_PURPOSES.find((p) => p.id === id)!
+}
+
+/** Whether a workspace that never touched a purpose's switch sends it. */
+export function emailPurposeDefaultOn(id: EmailPurposeId): boolean {
+  return getEmailPurpose(id).defaultOn !== false
+}
+
+/**
+ * The switch of a purpose sent to a list of subscribers (a changelog entry, a
+ * status notice) could not be read. Such a send waits for the switch rather
+ * than going out on a guess, so this is retryable (status 503): the queued job
+ * tries again.
+ */
+export class EmailSwitchUnreadableError extends Error {
+  readonly code = 'EMAIL_SWITCH_UNREADABLE'
+  readonly status = 503
+  constructor(purpose: string, cause?: unknown) {
+    super(`The '${purpose}' email switch could not be read`, { cause })
+    this.name = 'EmailSwitchUnreadableError'
+  }
+}
+
+/**
+ * What to do with a send when its switch cannot be read: wait (throw) for a
+ * subscriber broadcast, else whatever the purpose's default is.
+ */
+export function onUnreadableEmailSwitch(id: EmailPurposeId, cause?: unknown): boolean {
+  if (getEmailPurpose(id).audience === 'subscribers')
+    throw new EmailSwitchUnreadableError(id, cause)
+  return emailPurposeDefaultOn(id)
 }
 
 /**

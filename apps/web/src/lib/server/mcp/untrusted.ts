@@ -312,6 +312,8 @@ export const UNTRUSTED_TOOL_FIELDS = {
   widget_install_status: ['originHost'],
   get_settings: NONE,
   update_settings: NONE,
+  get_email_switches: NONE,
+  set_email_switch: NONE,
   navigate_workspace: NONE,
 } satisfies Record<McpToolName, UntrustedSpec>
 

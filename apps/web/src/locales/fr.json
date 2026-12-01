@@ -1494,6 +1494,7 @@
   "ask.destination.settings_domains": "Domaines",
   "ask.destination.settings_portal_custom-domains": "Domaines personnalisés",
   "ask.destination.settings_email": "E-mail",
+  "ask.destination.settings_email_sender": "Expéditeur des e-mails",
   "ask.destination.settings_widget": "Widget",
   "ask.destination.settings_members": "Membres et équipes",
   "ask.destination.settings_security_authentication": "Accès et sécurité",

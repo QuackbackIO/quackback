@@ -1494,6 +1494,7 @@
   "ask.destination.settings_domains": "النطاقات",
   "ask.destination.settings_portal_custom-domains": "النطاقات المخصصة",
   "ask.destination.settings_email": "البريد الإلكتروني",
+  "ask.destination.settings_email_sender": "مرسل البريد الإلكتروني",
   "ask.destination.settings_widget": "الأداة",
   "ask.destination.settings_members": "الأعضاء والفرق",
   "ask.destination.settings_security_authentication": "الوصول والأمان",
