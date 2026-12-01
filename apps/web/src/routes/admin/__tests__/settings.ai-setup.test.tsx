@@ -8,6 +8,7 @@ import { IntlProvider } from 'react-intl'
 const hoisted = vi.hoisted(() => ({
   flags: {} as Record<string, boolean>,
   canManage: true,
+  permissions: new Set<string>(['ai.customer.manage', 'ai.teammate.manage']),
   updateFlags: vi.fn(),
   invalidate: vi.fn(),
 }))
@@ -44,75 +45,98 @@ vi.mock('@/lib/client/hooks/use-root-context', () => ({
     publicWidgetConfig: { messenger: { assistant: { enabled: true, respond: true } } },
   }),
 }))
+vi.mock('@/lib/client/hooks/use-permission', () => ({
+  usePermission: (key: string) => hoisted.permissions.has(key),
+}))
 vi.mock('@/components/admin/settings/settings-page', () => ({
-  SettingsPage: ({
-    description,
-    actions,
-    children,
-  }: {
-    description?: string
-    actions?: ReactNode
-    children?: ReactNode
-  }) => (
-    <div>
-      <p data-testid="description">{description}</p>
-      <div data-testid="actions">{actions}</div>
-      {children}
-    </div>
-  ),
+  SettingsPage: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }))
 vi.mock('@/components/admin/automation/additional-instructions-card', () => ({
-  AdditionalInstructionsCard: () => null,
+  AdditionalInstructionsCard: () => <p>Writing guidelines card</p>,
 }))
 vi.mock('@/components/admin/automation/assistant-identity-card', () => ({
-  AssistantIdentityCard: () => null,
+  AssistantIdentityCard: () => <p>Identity card</p>,
 }))
 vi.mock('@/components/admin/automation/assistant-basics-card', () => ({
-  AssistantVoiceCard: () => null,
-}))
-vi.mock('@/components/admin/automation/assistant-knowledge-card', () => ({
-  AgentKnowledgeCard: () => null,
-}))
-vi.mock('@/components/admin/automation/guidance-rules-card', () => ({
-  GuidanceRulesCard: () => null,
+  AssistantVoiceCard: () => <p>Response style card</p>,
 }))
 vi.mock('@/components/admin/automation/assistant-form', () => ({
   AssistantDirtyStateProvider: ({ children }: { children: ReactNode }) => <>{children}</>,
   useAssistantDirtyState: () => ({ dirtyTabs: new Set(), hasUnsavedChanges: false }),
+  isAssistantFieldManaged: () => false,
+  ManagedSettingHint: () => null,
 }))
 vi.mock('@/lib/client/mutations/assistant', () => ({
   useUpdateWidgetAssistantDeployment: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateAssistantCopilotCapabilities: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 
-const { Route } = await import('../settings.agent')
-const AgentPage = (Route as unknown as { options: { component: () => ReactNode } }).options
+const { Route } = await import('../settings.ai_.setup')
+const SetupPage = (Route as unknown as { options: { component: () => ReactNode } }).options
   .component
 
-function renderPage(flags: Record<string, boolean>, canManage = true) {
+function renderPage(
+  flags: Record<string, boolean>,
+  canManage = true,
+  permissions: string[] = ['ai.customer.manage', 'ai.teammate.manage']
+) {
   hoisted.flags = flags
   hoisted.canManage = canManage
+  hoisted.permissions = new Set(permissions)
   return render(
     <IntlProvider locale="en" defaultLocale="en">
-      <AgentPage />
+      <SetupPage />
     </IntlProvider>
   )
 }
 
+/** The Agent row's text: its label and the status line under it. */
+const agentRow = () => screen.getByText('Agent in Messenger').closest('[data-slot="setting-row"]')!
+
 afterEach(cleanup)
 
-describe('Agent page without the Support inbox', () => {
+describe('Setup: where it works', () => {
+  it('shows the Agent in Messenger and Copilot in the inbox, then the Agent settings', () => {
+    renderPage({ supportInbox: true })
+    expect(screen.getByRole('heading', { name: 'Where it works' })).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Agent in Messenger' })).toBeChecked()
+    expect(screen.getByText('Copilot in the inbox')).toBeInTheDocument()
+    expect(screen.getByText('Identity card')).toBeInTheDocument()
+    expect(screen.getByText('Response style card')).toBeInTheDocument()
+    expect(screen.getByText('Writing guidelines card')).toBeInTheDocument()
+  })
+
+  it('shows a Copilot-only manager the Copilot row and none of the Agent settings', () => {
+    renderPage({ supportInbox: true }, true, ['ai.teammate.manage'])
+    expect(screen.getByText('Copilot in the inbox')).toBeInTheDocument()
+    expect(screen.queryByText('Agent in Messenger')).toBeNull()
+    expect(screen.queryByRole('switch', { name: 'Agent in Messenger' })).toBeNull()
+    expect(screen.queryByText('Identity card')).toBeNull()
+    expect(screen.queryByText('Response style card')).toBeNull()
+    expect(screen.queryByText('Writing guidelines card')).toBeNull()
+  })
+
+  it('shows an Agent-only manager no Copilot row', () => {
+    renderPage({ supportInbox: true }, true, ['ai.customer.manage'])
+    expect(screen.getByRole('switch', { name: 'Agent in Messenger' })).toBeInTheDocument()
+    expect(screen.queryByText('Copilot in the inbox')).toBeNull()
+    expect(screen.getByText('Identity card')).toBeInTheDocument()
+  })
+})
+
+describe('Setup without the Support inbox', () => {
   it('asks to turn on Support when neither the inbox nor tickets is on', () => {
     renderPage({ supportInbox: false, supportTickets: false })
-    expect(screen.getByTestId('description')).toHaveTextContent(/Turn on Support/)
+    expect(agentRow()).toHaveTextContent(/Turn on Support/)
     expect(screen.getByRole('link', { name: 'Open product settings' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Pause Agent' })).toBeNull()
+    expect(screen.queryByRole('switch', { name: 'Agent in Messenger' })).toBeNull()
   })
 
   it('tells a tickets-only workspace that Messenger replies need the Support inbox', () => {
     renderPage({ supportInbox: false, supportTickets: true })
-    expect(screen.getByTestId('description')).toHaveTextContent(/need the Support inbox/)
-    expect(screen.getByTestId('description')).not.toHaveTextContent('Replying in Messenger')
-    expect(screen.queryByRole('button', { name: 'Pause Agent' })).toBeNull()
+    expect(agentRow()).toHaveTextContent(/need the Support inbox/)
+    expect(agentRow()).not.toHaveTextContent('Replying in Messenger')
+    expect(screen.queryByRole('switch', { name: 'Agent in Messenger' })).toBeNull()
     expect(screen.getByRole('button', { name: 'Turn on inbox' })).toBeInTheDocument()
   })
 
@@ -129,20 +153,18 @@ describe('Agent page without the Support inbox', () => {
     renderPage({ supportInbox: false, supportTickets: true }, false)
     expect(screen.queryByRole('button', { name: 'Turn on inbox' })).toBeNull()
     expect(screen.queryByRole('link', { name: 'Open product settings' })).toBeNull()
-    expect(screen.getByTestId('description')).toHaveTextContent(
-      'Messenger replies need the Support inbox.'
-    )
+    expect(agentRow()).toHaveTextContent('Messenger replies need the Support inbox.')
   })
 
-  it('shows the live line and the pause control once the inbox is on', () => {
+  it('shows the live line and the switch once the inbox is on', () => {
     renderPage({ supportInbox: true, supportTickets: false })
-    expect(screen.getByTestId('description')).toHaveTextContent('Replying in Messenger')
-    expect(screen.getByRole('button', { name: 'Pause Agent' })).toBeInTheDocument()
+    expect(agentRow()).toHaveTextContent('Replying in Messenger')
+    expect(screen.getByRole('switch', { name: 'Agent in Messenger' })).toBeInTheDocument()
   })
 
   it('offers the General link only to someone who can open General', () => {
     renderPage({ supportInbox: false, supportTickets: false }, false)
     expect(screen.queryByRole('link', { name: 'Open product settings' })).toBeNull()
-    expect(screen.getByTestId('description')).toHaveTextContent(/Turn on Support/)
+    expect(agentRow()).toHaveTextContent(/Turn on Support/)
   })
 })

@@ -26,10 +26,10 @@ import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { warmQuery } from '@/lib/client/queries/warm-query'
 import { adminPageHead } from '@/lib/client/admin-head'
 
-export const Route = createFileRoute('/admin/settings/connectors')({
-  head: adminPageHead('Connectors settings'),
+export const Route = createFileRoute('/admin/settings/ai_/actions')({
+  head: adminPageHead('Quackback AI actions'),
   beforeLoad: ({ context }) => {
-    assertSettingsPageAccess(context.permissions, '/admin/settings/connectors')
+    assertSettingsPageAccess(context.permissions, '/admin/settings/ai/actions')
   },
   loader: async ({ context }) => {
     const { queryClient } = context
@@ -56,20 +56,13 @@ function ConnectorsPage() {
   const connectors = list.data?.connectors ?? []
 
   const addButton = (
-    <NewButton noun="connector" onClick={() => setAddOpen(true)}>
-      {intl.formatMessage({ id: 'automation.connectors.add', defaultMessage: 'New connector' })}
+    <NewButton noun="MCP server" onClick={() => setAddOpen(true)}>
+      {intl.formatMessage({ id: 'automation.actions.newServer', defaultMessage: 'New MCP server' })}
     </NewButton>
   )
 
   return (
-    <SettingsPage
-      page="/admin/settings/connectors"
-      description={intl.formatMessage({
-        id: 'automation.connectors.description',
-        defaultMessage: 'Give Quackback AI tools from external MCP servers.',
-      })}
-      actions={addButton}
-    >
+    <SettingsPage page="/admin/settings/ai/actions" actions={addButton}>
       {list.isPending ? (
         <p className="text-sm text-muted-foreground">
           {intl.formatMessage({
@@ -91,20 +84,20 @@ function ConnectorsPage() {
               size="compact"
               icon={LinkIcon}
               title={intl.formatMessage({
-                id: 'automation.connectors.empty.title',
-                defaultMessage: 'No connectors yet',
+                id: 'automation.actions.empty.title',
+                defaultMessage: 'No MCP servers yet',
               })}
               description={intl.formatMessage({
-                id: 'automation.connectors.trust',
+                id: 'automation.actions.empty.description',
                 defaultMessage:
-                  'Connectors call external servers from your workspace. Only connect servers you trust.',
+                  'MCP servers give Quackback AI tools from your own systems. Only add servers you trust.',
               })}
             />
           )}
           {connectors.map((connector, index) => (
             <Link
               key={connector.id}
-              to="/admin/settings/connectors/$connectorId"
+              to="/admin/settings/ai/actions/$connectorId"
               params={{ connectorId: connector.id }}
               className={
                 index === 0

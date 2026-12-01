@@ -35,10 +35,10 @@ import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { adminPageHead } from '@/lib/client/admin-head'
 import { errorText } from '@/lib/client/error-text'
 
-export const Route = createFileRoute('/admin/settings/skills')({
-  head: adminPageHead('Skills settings'),
+export const Route = createFileRoute('/admin/settings/ai_/skills')({
+  head: adminPageHead('Quackback AI skills'),
   beforeLoad: ({ context }) => {
-    assertSettingsPageAccess(context.permissions, '/admin/settings/skills')
+    assertSettingsPageAccess(context.permissions, '/admin/settings/ai/skills')
   },
   loader: async ({ context }) => {
     await context.queryClient.ensureQueryData(skillQueries.list())
@@ -134,7 +134,7 @@ function SkillsPage() {
 
   return (
     <SettingsPage
-      page="/admin/settings/skills"
+      page="/admin/settings/ai/skills"
       description={intl.formatMessage({
         id: 'automation.skills.description',
         defaultMessage: 'Procedures Quackback AI follows for specific situations.',

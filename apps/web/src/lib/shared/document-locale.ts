@@ -15,11 +15,12 @@ const LOCALIZED_ROUTE_IDS = new Set([
   '/unsubscribe',
   // The AI & Automation pages under settings. The settings layout and the other
   // settings pages stay English.
-  '/admin/settings/agent',
-  '/admin/settings/copilot',
-  '/admin/settings/skills',
-  '/admin/settings/connectors',
-  '/admin/settings/connectors_/$connectorId',
+  '/admin/settings/ai_/setup',
+  '/admin/settings/ai_/knowledge',
+  '/admin/settings/ai_/guidance',
+  '/admin/settings/ai_/skills',
+  '/admin/settings/ai_/actions',
+  '/admin/settings/ai_/actions_/$connectorId',
   '/admin/settings/workflows',
   '/admin/settings_/workflows/$workflowId',
 ])

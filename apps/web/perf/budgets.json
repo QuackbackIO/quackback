@@ -286,11 +286,15 @@
       "htmlTransferKB": 28.3,
       "componentRenders": 330
     },
-    "sweep:doc:admin:/admin/settings/agent": {
+    "sweep:doc:admin:/admin/settings/ai/setup": {
       "dbQueries": 8,
       "htmlKB": 76.3
     },
-    "sweep:ui:admin:/admin/settings/agent": {
+    "sweep:doc:admin:/admin/settings/ai/guidance": {
+      "dbQueries": 8,
+      "htmlKB": 76.3
+    },
+    "sweep:ui:admin:/admin/settings/ai/setup": {
       "dbQueries": 16,
       "serverRequests": 3,
       "requests": 132,
@@ -299,11 +303,20 @@
       "htmlTransferKB": 31.1,
       "componentRenders": 548
     },
-    "sweep:doc:admin:/admin/settings/connectors": {
+    "sweep:ui:admin:/admin/settings/ai/guidance": {
+      "dbQueries": 16,
+      "serverRequests": 3,
+      "requests": 132,
+      "jsRequests": 126,
+      "jsKB": 469.8,
+      "htmlTransferKB": 31.1,
+      "componentRenders": 548
+    },
+    "sweep:doc:admin:/admin/settings/ai/actions": {
       "dbQueries": 7,
       "htmlKB": 80.6
     },
-    "sweep:ui:admin:/admin/settings/connectors": {
+    "sweep:ui:admin:/admin/settings/ai/actions": {
       "dbQueries": 7,
       "serverRequests": 1,
       "requests": 109,
@@ -312,11 +325,11 @@
       "htmlTransferKB": 31.4,
       "componentRenders": 405
     },
-    "sweep:doc:admin:/admin/settings/copilot": {
+    "sweep:doc:admin:/admin/settings/ai/knowledge": {
       "dbQueries": 6,
       "htmlKB": 68.6
     },
-    "sweep:ui:admin:/admin/settings/copilot": {
+    "sweep:ui:admin:/admin/settings/ai/knowledge": {
       "dbQueries": 16,
       "serverRequests": 3,
       "requests": 129,
@@ -325,11 +338,11 @@
       "htmlTransferKB": 30.4,
       "componentRenders": 467
     },
-    "sweep:doc:admin:/admin/settings/skills": {
+    "sweep:doc:admin:/admin/settings/ai/skills": {
       "dbQueries": 7,
       "htmlKB": 70.5
     },
-    "sweep:ui:admin:/admin/settings/skills": {
+    "sweep:ui:admin:/admin/settings/ai/skills": {
       "dbQueries": 7,
       "serverRequests": 1,
       "requests": 109,

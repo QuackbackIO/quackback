@@ -14,11 +14,19 @@ export const ALLOWLIST: Record<RuleName, string[]> = {
     '/admin/settings/feedback',
     // A module label with no page of its own: its URL redirects to the first page of the module.
     '/admin/settings/support',
+    // A module label with no page of its own: its URL redirects to the first tab of the module.
+    '/admin/settings/ai',
   ],
   'create-labels': [],
   'no-dashes': [],
   'tab-icons': [],
   'toggle-rows': [
+    // The Agent's on switch with its confirm dialog; WhereItWorksCard puts it in a SettingRow.
+    'components/admin/automation/assistant-deployment-card.tsx',
+    // Copilot's on switch with its confirm dialog; WhereItWorksCard puts it in a SettingRow.
+    'components/admin/automation/copilot-deployment-card.tsx',
+    // Two switches per knowledge source, in the Agent and Copilot columns of a grid.
+    'components/admin/automation/assistant-knowledge-card.tsx',
     // A switch on a provider tile in a card grid, not a setting row.
     'components/admin/settings/auth-shared/oauth-provider-grid.tsx',
     // A switch inside a dense draggable row of the portal tab list.

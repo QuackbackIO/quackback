@@ -94,7 +94,7 @@ async function fetchesAfterLoader(path: string, useReads: () => void, context = 
   return { warmed, afterMount: [...calls] }
 }
 
-/** The settings every tab edits and the always-mounted Guidance tab's card. */
+/** The settings and the reads of the Guidance tab's cards. */
 function useAgentSettingsReads() {
   useQuery(assistantQueries.settings())
   useQuery(assistantQueries.guidanceRules())
@@ -102,9 +102,33 @@ function useAgentSettingsReads() {
 }
 
 describe('AI & Automation loaders', () => {
-  it('/admin/settings/agent warms the settings and the hidden Guidance tab reads', async () => {
+  it('/admin/settings/ai/setup warms the settings', async () => {
     const { warmed, afterMount } = await fetchesAfterLoader(
-      '@/routes/admin/settings.agent',
+      '@/routes/admin/settings.ai_.setup',
+      () => {
+        useQuery(assistantQueries.settings())
+      },
+      { permissions: ['ai.customer.manage'] }
+    )
+    expect(afterMount).toEqual([])
+    expect(warmed).toEqual(['settings'])
+  })
+
+  it('/admin/settings/ai/knowledge warms the settings', async () => {
+    const { warmed, afterMount } = await fetchesAfterLoader(
+      '@/routes/admin/settings.ai_.knowledge',
+      () => {
+        useQuery(assistantQueries.settings())
+      },
+      { permissions: ['ai.teammate.manage'] }
+    )
+    expect(afterMount).toEqual([])
+    expect(warmed).toEqual(['settings'])
+  })
+
+  it('/admin/settings/ai/guidance warms the settings and the guidance cards reads', async () => {
+    const { warmed, afterMount } = await fetchesAfterLoader(
+      '@/routes/admin/settings.ai_.guidance',
       useAgentSettingsReads,
       { permissions: ['ai.customer.manage'] }
     )
@@ -112,9 +136,9 @@ describe('AI & Automation loaders', () => {
     expect(warmed).toEqual(['guidanceRules', 'guidanceStats', 'settings'])
   })
 
-  it('/admin/settings/connectors warms the built-in tools card', async () => {
+  it('/admin/settings/ai/actions warms the built-in tools card', async () => {
     const { warmed, afterMount } = await fetchesAfterLoader(
-      '@/routes/admin/settings.connectors',
+      '@/routes/admin/settings.ai_.actions',
       () => {
         useQuery(connectorQueries.list())
         useQuery(assistantQueries.settings())

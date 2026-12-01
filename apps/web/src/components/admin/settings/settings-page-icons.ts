@@ -43,6 +43,7 @@ export const SETTINGS_PAGE_ICONS: Record<
 > = {
   '/admin/settings/feedback': ChatBubbleLeftIcon,
   '/admin/settings/support': ChatBubbleLeftRightIcon,
+  '/admin/settings/ai': SparklesIcon,
   '/admin/settings/boards': Squares2X2Icon,
   '/admin/settings/statuses': FlagIcon,
   '/admin/settings/tags': TagIcon,
@@ -83,9 +84,10 @@ export const AUTOMATION_PAGE_ICONS: Record<
   AutomationPagePath,
   ComponentType<{ className?: string }>
 > = {
-  '/admin/settings/agent': SparklesIcon,
-  '/admin/settings/copilot': UserGroupIcon,
-  '/admin/settings/skills': BookOpenIcon,
-  '/admin/settings/connectors': LinkIcon,
+  '/admin/settings/ai/setup': SparklesIcon,
+  '/admin/settings/ai/knowledge': BookOpenIcon,
+  '/admin/settings/ai/guidance': FlagIcon,
+  '/admin/settings/ai/skills': BookOpenIcon,
+  '/admin/settings/ai/actions': LinkIcon,
   '/admin/settings/workflows': BoltIcon,
 }
