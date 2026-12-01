@@ -17,7 +17,8 @@ export const colors = {
   heading: '#0f172a', // slate-900
   text: '#334155', // slate-700
   textMuted: '#64748b', // slate-500
-  textLight: '#94a3b8', // slate-400
+  // The footer line: reads at 4.8:1 on white (AA).
+  textLight: '#667085',
 
   // Background colors
   background: '#f8fafc', // slate-50
@@ -139,6 +140,26 @@ export const branding = {
     height: 48,
     display: 'block' as const,
     margin: '0 auto',
+  },
+  wordmark: {
+    height: 40,
+    style: {
+      display: 'block' as const,
+      margin: '0 auto',
+      height: '40px',
+      width: 'auto',
+      maxWidth: '100%',
+    },
+  },
+  /** The workspace name, standing in for a logo. */
+  workspaceName: {
+    color: colors.heading,
+    fontSize: '20px',
+    fontWeight: '700',
+    lineHeight: '28px',
+    marginTop: '0',
+    marginBottom: '0',
+    textAlign: 'center' as const,
   },
   appName: {
     color: colors.heading,

@@ -39,7 +39,7 @@ vi.mock('@/lib/shared/i18n', async (original) => ({
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
   getLanguageConfig: async () => {
     if (localeGate.wait) await localeGate.wait
-    return { mainLanguage: 'en', visitorLanguage: 'own' }
+    return { mainLanguage: 'en' }
   },
 }))
 

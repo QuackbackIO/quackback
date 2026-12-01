@@ -12,7 +12,7 @@ import { eq, user } from '@/lib/server/db'
 const hoisted = vi.hoisted(() => ({
   userId: '' as string,
   acceptLanguage: 'fr-FR' as string | null,
-  language: { mainLanguage: 'de', visitorLanguage: 'own' as 'own' | 'main' },
+  language: { mainLanguage: 'de' } as Record<string, string>,
 }))
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -86,7 +86,7 @@ describe.skipIf(!fixture.available)('a person language (real DB, rolled back)', 
   beforeEach(async () => {
     await fixture.begin()
     hoisted.acceptLanguage = 'fr-FR'
-    hoisted.language = { mainLanguage: 'de', visitorLanguage: 'own' }
+    hoisted.language = { mainLanguage: 'de' }
   })
   afterEach(fixture.rollback)
   afterAll(fixture.close)
@@ -125,9 +125,11 @@ describe.skipIf(!fixture.available)('a person language (real DB, rolled back)', 
       automaticFromBrowser: false,
     })
 
+    // A value stored while the main language could be shown to every visitor
+    // gives way to the browser: the main language is only a default.
     hoisted.language = { mainLanguage: 'de', visitorLanguage: 'main' }
     hoisted.acceptLanguage = 'fr'
-    expect(await getLanguage()).toMatchObject({ automatic: 'de', automaticFromBrowser: false })
+    expect(await getLanguage()).toMatchObject({ automatic: 'fr', automaticFromBrowser: true })
   })
 
   it('records the detected language at sign-in only when it changes', async () => {

@@ -9,7 +9,7 @@ import {
 import { useUpdateEmailAutoAck } from '@/lib/client/mutations/channel-settings'
 import { SettingsPage } from '@/components/admin/settings/settings-page'
 import { moduleCrumb } from '@/components/admin/settings/settings-nav-sections'
-import { SettingsCard } from '@/components/admin/settings/settings-card'
+import { SettingsCard, AllEmailsLink } from '@/components/admin/settings/settings-card'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { Button } from '@/components/ui/button'
 import { Switch } from '@/components/ui/switch'
@@ -79,6 +79,7 @@ function AutoAckCard() {
     <SettingsCard
       title="Auto-acknowledgement"
       description="Send a short confirmation when a new inbound email opens a conversation."
+      action={<AllEmailsLink group="support" />}
     >
       <SettingRows>
         <SettingRow

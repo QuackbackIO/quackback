@@ -1,6 +1,9 @@
-import { Body, Head, Html, Link, Preview, Text } from '@react-email/components'
+import { Body, Html, Preview, Text } from '@react-email/components'
+import { EmailHead } from './email-head'
+import { BrandLink } from './brand'
 import { ENGLISH_EMAIL, type EmailLocale } from '../i18n'
 import { CONVERSATION_MESSAGES as M } from '../conversation-copy'
+import { WorkspaceFooterText } from './footer-text'
 
 /**
  * Human correspondence for the email channel: the agent's words are the body.
@@ -109,7 +112,7 @@ export function ConversationReplyEmail({
 
   return (
     <Html lang={i18n.lang} dir={i18n.dir}>
-      <Head />
+      <EmailHead />
       <Preview>{preview}</Preview>
       <Body style={page}>
         {bodyHtml ? (
@@ -123,14 +126,18 @@ export function ConversationReplyEmail({
 
         <hr style={rule} />
 
+        <WorkspaceFooterText
+          style={{ ...footer, marginTop: '0', marginBottom: '12px', textAlign: 'start' }}
+        />
+
         <Text style={footer}>
           {t(M.continueByReply)}
           {viewUrl ? (
             <>
               {' · '}
-              <Link href={viewUrl} style={footerLink}>
+              <BrandLink href={viewUrl} style={footerLink}>
                 {t(M.viewOnline)}
-              </Link>
+              </BrandLink>
             </>
           ) : null}
         </Text>

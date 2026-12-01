@@ -715,6 +715,16 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'key, and nothing inside either scope does.',
   },
   {
+    file: 'packages/email/src/preview.ts',
+    name: 'scope',
+    category: 'process-lifetime',
+    reason:
+      'The AsyncLocalStorage instance marking a send as an email preview or a test send. ' +
+      "previewEmail and sendTestEmail open a new store per call, holding only that call's " +
+      "rendered email and test address, so concurrent workspaces never read each other's " +
+      'store, and the instance holds no value outside those calls. Only the send point reads it.',
+  },
+  {
     file: 'packages/email/src/ses.ts',
     name: 'cachedClient',
     category: 'fleet-wide',
@@ -793,6 +803,15 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'derives the tenant name from getCurrentWorkspace() and reads that workspace row through ' +
       'the scoped db Proxy, so two workspaces in one process get their own tenants. Nothing about ' +
       'a workspace is kept in here.',
+  },
+  {
+    file: 'packages/email/src/branding.ts',
+    name: 'resolver',
+    category: 'process-lifetime',
+    reason:
+      'Holds a function pointer installed at boot. Each send awaits it, and the function reads ' +
+      'the workspace brand and logo settings through the settings cache, so sharing the pointer is ' +
+      'not a cross-workspace cache.',
   },
   {
     file: 'packages/email/src/default-from.ts',
@@ -1033,6 +1052,15 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
     name: '_logged',
     category: 'process-lifetime',
     reason: 'Log-once latch. Named explicitly by §4.4 as a genuine process-lifetime case.',
+  },
+  {
+    file: 'apps/web/src/lib/server/startup.ts',
+    name: 'emailSettingsInstalled',
+    category: 'process-lifetime',
+    reason:
+      'Once-per-process memo of installing the email resolvers (log sink, default From, SES ' +
+      'tenant hooks). It is about this replica, not a workspace: the resolvers it installs read ' +
+      'the workspace scope on every send, so it is safe under pooled tenancy.',
   },
   {
     file: 'apps/web/src/lib/server/startup.ts',
@@ -1493,6 +1521,15 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'AbortControllers for in-flight Slack turns, keyed by Slack team, channel and thread. A Slack ' +
       'team is bound to one workspace install, so a cross-workspace hit misses (different team id) ' +
       'rather than cancelling another tenant’s turn.',
+  },
+  {
+    file: 'packages/email/src/index.ts',
+    name: 'emailPurposeGate',
+    category: 'process-lifetime',
+    reason:
+      'Holds a function pointer installed at boot. Each switchable send awaits it, and the ' +
+      'function reads the email switches from the active workspace settings, so sharing the ' +
+      'pointer is not a cross-workspace cache.',
   },
   {
     file: 'packages/email/src/index.ts',

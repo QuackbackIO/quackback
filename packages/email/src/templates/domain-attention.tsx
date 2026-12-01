@@ -1,7 +1,8 @@
-import { Heading, Link, Text } from '@react-email/components'
+import { Heading, Text } from '@react-email/components'
 import { EmailLayout, TransactionalFooter } from './email-layout'
-import { typography, utils } from './shared-styles'
+import { typography } from './shared-styles'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
+import { BrandLink } from './brand'
 
 export const DOMAIN_ATTENTION_MESSAGES = defineEmailMessages({
   title: { id: 'email.domainAttention.title', defaultMessage: '{domain} needs attention' },
@@ -122,10 +123,7 @@ export function DomainAttentionEmail({
       <Text style={typography.text}>{t(M.value, { value: record.value })}</Text>
       {settingsUrl ? (
         <Text style={typography.text}>
-          <Link href={settingsUrl} style={utils.link}>
-            {t(M.openSettings)}
-          </Link>{' '}
-          {t(M.checkAgain)}
+          <BrandLink href={settingsUrl}>{t(M.openSettings)}</BrandLink> {t(M.checkAgain)}
         </Text>
       ) : null}
       <TransactionalFooter>
