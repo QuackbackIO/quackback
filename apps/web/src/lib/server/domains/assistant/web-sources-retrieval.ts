@@ -22,8 +22,8 @@ import { db, assistantKnowledgeChunks, assistantWebSources, and, eq, sql } from 
 import type { SQL } from 'drizzle-orm'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
 import {
-  KNOWLEDGE_PASSAGE_CHARS,
   KNOWLEDGE_SNIPPET_CHARS,
+  passageExcerpt,
   type KnowledgeSource,
   type RetrievedItem,
 } from './retrieval-sources'
@@ -112,10 +112,7 @@ async function passageQuery(
     id: r.id,
     url: r.url,
     title: r.title,
-    excerpt: (r.heading ? `${r.heading}\n\n${r.content}` : r.content).slice(
-      0,
-      KNOWLEDGE_PASSAGE_CHARS
-    ),
+    excerpt: passageExcerpt(r.heading, r.content),
     score: Number(r.score),
     updatedAt: r.updatedAt,
   }))

@@ -89,6 +89,34 @@ describe('chunkKnowledgeText', () => {
     expect(refund?.heading).toBe('Refund policy')
   })
 
+  it('keeps every line of the source, short list lines included', () => {
+    const lines = [
+      'Supported browsers:',
+      'Chrome 100 or later',
+      'Firefox 98 or later',
+      'Safari 15 or later',
+      'Install the package from the downloads page.',
+      '',
+      'Setup steps',
+      'Open Settings',
+      'Choose Integrations',
+      'Paste the key',
+      '',
+      'Troubleshooting',
+      paragraph('t', 3),
+    ]
+    const joined = chunkKnowledgeText(lines.join('\n'))
+      .map((c) => c.content)
+      .join('\n')
+    for (const line of lines.filter(Boolean)) expect(joined).toContain(line)
+  })
+
+  it('keeps a title-like heading line in the passage text', () => {
+    const chunks = chunkKnowledgeText(['Refund policy', paragraph('rp', 2)].join('\n'))
+    expect(chunks[0].heading).toBe('Refund policy')
+    expect(chunks[0].content.startsWith('Refund policy')).toBe(true)
+  })
+
   it('does not treat a sentence ending in a period as a heading', () => {
     const chunks = chunkKnowledgeText(`Read this first.\n${paragraph('x', 2)}`)
     expect(chunks[0].heading).toBeNull()

@@ -36,8 +36,8 @@ import type { SQL } from 'drizzle-orm'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
 import type { ContentAudience } from './audience'
 import {
-  KNOWLEDGE_PASSAGE_CHARS,
   KNOWLEDGE_SNIPPET_CHARS,
+  passageExcerpt,
   type KnowledgeSource,
   type RetrievedItem,
 } from './retrieval-sources'
@@ -74,11 +74,6 @@ interface Arms {
   pattern: string
   vector: string | null
   minScore: number
-}
-
-/** Passage text as the model sees it: its heading, then the passage. */
-function passageExcerpt(heading: string | null, content: string): string {
-  return (heading ? `${heading}\n\n${content}` : content).slice(0, KNOWLEDGE_PASSAGE_CHARS)
 }
 
 /** The hybrid score of a passage, or 0 with no query embedding (no relevance signal). */

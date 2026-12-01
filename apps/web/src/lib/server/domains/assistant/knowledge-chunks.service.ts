@@ -28,6 +28,7 @@ import {
 import { isValidTypeId, type AssistantDocumentId, type AssistantWebSourceId } from '@quackback/ids'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
 import { getEmbeddingModel } from '@/lib/server/domains/ai/models'
+import { getOpenAI } from '@/lib/server/domains/ai/config'
 import { enqueueJob } from '@/lib/server/jobs/job-queue'
 import type { JobHandler } from '@/lib/server/jobs/definitions'
 import { logger } from '@/lib/server/logger'
@@ -41,6 +42,8 @@ export const KNOWLEDGE_EMBED_MAX_ATTEMPTS = 3
 
 /** Passages embedded at once; bounds provider concurrency for a long manual. */
 const EMBED_CONCURRENCY = 4
+/** Consecutive failed embedding calls after which a run stops. */
+const STOP_AFTER_FAILURES = 8
 /** Rows per insert statement, well under the bind-parameter limit. */
 const INSERT_BATCH = 500
 
@@ -142,16 +145,22 @@ export async function embedKnowledgeChunks(
 
   let embedded = 0
   let next = 0
+  let failedInARow = 0
   const model = getEmbeddingModel() ?? 'unknown'
   const worker = async () => {
-    while (next < pending.length) {
+    // A provider that is down fails every call; stop early rather than spend
+    // one failing call per passage of a long manual. The job retries later.
+    while (next < pending.length && failedInARow < STOP_AFTER_FAILURES) {
       const chunk = pending[next++]
       const input = [title, chunk.heading, chunk.content].filter(Boolean).join('\n\n')
       try {
         const embedding = await generateEmbedding(input, {
           pipelineStep: 'assistant_knowledge_chunk_embedding',
         })
-        if (!embedding) continue
+        if (!embedding) {
+          failedInARow += 1
+          continue
+        }
         await db
           .update(assistantKnowledgeChunks)
           .set({
@@ -161,7 +170,9 @@ export async function embedKnowledgeChunks(
           })
           .where(eq(assistantKnowledgeChunks.id, chunk.id))
         embedded += 1
+        failedInARow = 0
       } catch (err) {
+        failedInARow += 1
         log.error({ err, parent }, 'assistant knowledge chunk embedding failed')
       }
     }
@@ -173,19 +184,31 @@ export async function embedKnowledgeChunks(
   return { embedded, missing }
 }
 
-/** The `assistant-knowledge-embed` job: embed one parent's passages. */
+/**
+ * The `assistant-knowledge-embed` job: embed one parent's passages. With
+ * embeddings configured, a run that leaves passages unembedded (a provider
+ * outage) throws, so the queue retries it with backoff; with them
+ * unconfigured there is nothing to retry, and the passages stay keyword-only.
+ */
 export const runKnowledgeEmbedJob: JobHandler = async (job) => {
   const { documentId, webSourceId } = job.payload as {
     documentId?: unknown
     webSourceId?: unknown
   }
+  let parent: KnowledgeParent
   if (typeof documentId === 'string' && isValidTypeId(documentId, 'assistant_document')) {
-    await embedKnowledgeChunks({ kind: 'document', id: documentId as AssistantDocumentId })
+    parent = { kind: 'document', id: documentId as AssistantDocumentId }
+  } else if (
+    typeof webSourceId === 'string' &&
+    isValidTypeId(webSourceId, 'assistant_web_source')
+  ) {
+    parent = { kind: 'webpage', id: webSourceId as AssistantWebSourceId }
+  } else {
+    log.warn({ payload: job.payload }, 'assistant knowledge embed job has no valid parent')
     return
   }
-  if (typeof webSourceId === 'string' && isValidTypeId(webSourceId, 'assistant_web_source')) {
-    await embedKnowledgeChunks({ kind: 'webpage', id: webSourceId as AssistantWebSourceId })
-    return
+  const { missing } = await embedKnowledgeChunks(parent)
+  if (missing > 0 && getOpenAI() && getEmbeddingModel()) {
+    throw new Error(`${missing} passage(s) of ${parent.kind} ${parent.id} are still unembedded`)
   }
-  log.warn({ payload: job.payload }, 'assistant knowledge embed job has no valid parent')
 }

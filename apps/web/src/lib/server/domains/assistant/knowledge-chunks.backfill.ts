@@ -9,6 +9,11 @@
  * passages is skipped, so a second run changes nothing. Soft-deleted
  * documents are skipped too; retrieval never returns them.
  *
+ * During a rolling deploy an older replica can still store a document or page
+ * without passages after the walk has passed its id. So each walk registers a
+ * follow-up, due about an hour later when the overlap has ended, that walks
+ * the table again with the same step.
+ *
  * Readers tolerate rows the walk has not reached: retrieval searches a parent
  * with no passages whole-row, as before (`documents-retrieval.ts`,
  * `web-sources-retrieval.ts`).
@@ -21,7 +26,12 @@ import {
   type Transaction,
 } from '@/lib/server/db'
 import type { AssistantDocumentId, AssistantWebSourceId } from '@quackback/ids'
-import type { BackfillDb, BackfillRange, BatchedBackfill } from '@/lib/server/backfills/batched'
+import type {
+  BackfillDb,
+  BackfillRange,
+  BackfillWalk,
+  BatchedBackfill,
+} from '@/lib/server/backfills/batched'
 import {
   enqueueKnowledgeEmbed,
   writeKnowledgeChunks,
@@ -114,9 +124,7 @@ async function chunkedAndQueued(
   return row.n > 1 && row.fact > 0 && row.jobs === 1
 }
 
-export const assistantDocumentChunksBackfill: BatchedBackfill = {
-  name: 'assistant-document-chunks',
-  requiresMigration: REQUIRES,
+const documentsWalk: BackfillWalk = {
   table: 'assistant_documents',
   // A document is up to 2,000,000 characters (about 1,500 passages).
   batchSize: 10,
@@ -142,9 +150,7 @@ export const assistantDocumentChunksBackfill: BatchedBackfill = {
   },
 }
 
-export const assistantWebSourceChunksBackfill: BatchedBackfill = {
-  name: 'assistant-web-source-chunks',
-  requiresMigration: REQUIRES,
+const webSourcesWalk: BackfillWalk = {
   table: 'assistant_web_sources',
   batchSize: 50,
   pauseMs: 50,
@@ -170,3 +176,23 @@ export const assistantWebSourceChunksBackfill: BatchedBackfill = {
       chunkedAndQueued(check, 'assistant_web_sources', raw[0].id, marker, `webpage:${uuid}`)
   },
 }
+
+/** The follow-up of a walk: the same step again, after the rolling-deploy overlap. */
+function withFollowUp(name: string, walk: BackfillWalk): BatchedBackfill {
+  return {
+    name,
+    requiresMigration: REQUIRES,
+    ...walk,
+    followUp: { queue: 'ticket-frt-reconcile', delayMs: 60 * 60_000, ...walk },
+  }
+}
+
+export const assistantDocumentChunksBackfill = withFollowUp(
+  'assistant-document-chunks',
+  documentsWalk
+)
+
+export const assistantWebSourceChunksBackfill = withFollowUp(
+  'assistant-web-source-chunks',
+  webSourcesWalk
+)

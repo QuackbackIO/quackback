@@ -311,9 +311,28 @@ export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<Ass
   return rootRow
 }
 
-/** All web sources, enabled or not, newest first. */
-export async function listWebSources(): Promise<AssistantWebSource[]> {
-  return db.select().from(assistantWebSources).orderBy(desc(assistantWebSources.createdAt))
+/** A web source as the admin list shows it: everything but the stored page text. */
+export type WebSourceListItem = Omit<AssistantWebSource, 'content'>
+
+/**
+ * All web sources, enabled or not, newest first. The page text stays out:
+ * the list never shows it, and a crawl of long pages would make it large.
+ */
+export async function listWebSources(): Promise<WebSourceListItem[]> {
+  const w = assistantWebSources
+  return db
+    .select({
+      id: w.id,
+      url: w.url,
+      title: w.title,
+      enabled: w.enabled,
+      fetchedAt: w.fetchedAt,
+      createdById: w.createdById,
+      createdAt: w.createdAt,
+      updatedAt: w.updatedAt,
+    })
+    .from(w)
+    .orderBy(desc(w.createdAt))
 }
 
 export async function setWebSourceEnabled(

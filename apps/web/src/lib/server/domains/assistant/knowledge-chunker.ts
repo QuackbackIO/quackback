@@ -2,10 +2,12 @@
  * Split a document's or web page's extracted text into passages for
  * retrieval. Pure: no I/O, so ingest and the startup backfill share it.
  *
- * The text is read as lines. A markdown heading (`# Billing`) or a short
- * title-like line that starts a block (`Refund policy`, no closing
- * punctuation) becomes the heading carried by the passages under it; every
- * other line is split into sentences, and an over-long sentence into words
+ * The text is read as lines. A markdown heading (`# Billing`) becomes the
+ * heading carried by the passages under it, and is dropped from their text.
+ * A short title-like line that opens a block and is followed by prose
+ * (`Refund policy`, no closing punctuation) becomes the heading too, but
+ * stays in the text, so no word of the source is ever lost. Every line is
+ * split into sentences, and an over-long sentence into words
  * (or, with no spaces at all, into fixed slices). Those pieces are packed into
  * passages of about `KNOWLEDGE_CHUNK_TARGET_CHARS`, each starting with the
  * last `KNOWLEDGE_CHUNK_OVERLAP_CHARS` or so of the passage before it, so a
@@ -81,14 +83,21 @@ function toPieces(text: string): Piece[] {
       continue
     }
     const md = MARKDOWN_HEADING.exec(line)
-    let j = i + 1
-    while (j < lines.length && !lines[j].trim()) j++
-    const hasNext = j < lines.length
-    if (md || (blockStart && hasNext && looksLikeHeading(line))) {
-      heading = (md ? md[1] : line).slice(0, HEADING_MAX_CHARS)
+    if (md) {
+      // A markdown heading is context for the passages under it, not passage text.
+      heading = md[1].slice(0, HEADING_MAX_CHARS)
       blankBefore = true
       blockStart = true
       continue
+    }
+    let j = i + 1
+    while (j < lines.length && !lines[j].trim()) j++
+    const next = j < lines.length ? lines[j].replace(/\s+/g, ' ').trim() : ''
+    // A title-like line opening a block, followed by prose rather than another
+    // short line (a run of short lines is a list), names the section. It stays
+    // in the passage text too, so no word of the source is lost.
+    if (blockStart && next && looksLikeHeading(line) && !looksLikeHeading(next)) {
+      heading = line.slice(0, HEADING_MAX_CHARS)
     }
     const sentences = line.split(/(?<=[.!?])\s+/).flatMap(splitLong)
     sentences.forEach((sentence, index) => {
@@ -96,7 +105,8 @@ function toPieces(text: string): Piece[] {
       pieces.push({ text: sentence, sep, heading })
     })
     blankBefore = false
-    blockStart = /[.!?:]$/.test(line)
+    // A colon introduces a list, whose short lines are not headings.
+    blockStart = /[.!?]$/.test(line)
   }
   return pieces
 }
