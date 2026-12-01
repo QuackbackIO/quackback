@@ -25,7 +25,7 @@
  */
 import { db, eq, sql, conversations } from '@/lib/server/db'
 import type { Database, Transaction } from '@/lib/server/db'
-import type { ConversationId } from '@quackback/ids'
+import type { ConversationId, PrincipalId } from '@quackback/ids'
 
 type Executor = Database | Transaction
 
@@ -110,4 +110,28 @@ export function mayAskForCsat(conversationId: ConversationId) {
     if (!signals) return true
     return signals.closed && !(signals.rated || signals.asked || signals.emailed)
   }
+}
+
+/**
+ * What the emailed rating link shows when it opens: whether the conversation
+ * is closed, and the rating and comment on file. Read-only, so a mail scanner
+ * that opens the link changes nothing. Null when the conversation is gone or
+ * belongs to someone else.
+ */
+export async function readCsatRatingState(
+  conversationId: ConversationId,
+  principalId: PrincipalId
+): Promise<{ closed: boolean; rating: number | null; comment: string | null } | null> {
+  const [row] = await db
+    .select({
+      status: conversations.status,
+      visitor: conversations.visitorPrincipalId,
+      rating: conversations.csatRating,
+      comment: conversations.csatComment,
+    })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .limit(1)
+  if (!row || row.visitor !== principalId) return null
+  return { closed: row.status === 'closed', rating: row.rating, comment: row.comment }
 }

@@ -1,7 +1,8 @@
-import { Button, Heading, Section, Text } from '@react-email/components'
+import { Heading, Section, Text } from '@react-email/components'
 import { EmailLayout, NotificationFooter, LAYOUT_MESSAGES } from './email-layout'
 import { ENGLISH_EMAIL, type EmailLocale } from '../i18n'
-import { typography, button, colors } from './shared-styles'
+import { typography, colors } from './shared-styles'
+import { AccentSection, BrandButton } from './brand'
 
 interface TicketEventEmailProps {
   heading: string
@@ -63,13 +64,12 @@ export function TicketEventEmail({
       <Text style={typography.text}>{intro}</Text>
 
       {paragraphs.length > 0 && (
-        <Section
+        <AccentSection
           style={{
             backgroundColor: colors.surfaceMuted,
             borderRadius: '8px',
             padding: '16px 20px',
             marginBottom: '16px',
-            borderLeft: `3px solid ${colors.primary}`,
           }}
         >
           {authorName && (
@@ -96,7 +96,7 @@ export function TicketEventEmail({
               {p}
             </Text>
           ))}
-        </Section>
+        </AccentSection>
       )}
 
       {statusChange && (
@@ -123,9 +123,7 @@ export function TicketEventEmail({
       {note && <Text style={{ ...typography.textSmall, color: colors.textMuted }}>{note}</Text>}
 
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
-        <Button style={button.primary} href={ctaUrl}>
-          {ctaLabel}
-        </Button>
+        <BrandButton href={ctaUrl}>{ctaLabel}</BrandButton>
       </Section>
 
       <NotificationFooter

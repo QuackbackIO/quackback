@@ -20,7 +20,6 @@ export type {
   WorkspaceSettings,
   HelpCenterConfig,
   LanguageConfig,
-  VisitorLanguage,
   HelpCenterHeaderLink,
   HelpCenterDomainConfig,
   HelpCenterSeoConfig,

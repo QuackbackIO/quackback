@@ -824,7 +824,6 @@ export function parseLanguageConfig(
       normalizeLocale(stored.mainLanguage ?? '') ??
       normalizeLocale(helpCenterDefault ?? '') ??
       DEFAULT_LANGUAGE_CONFIG.mainLanguage,
-    visitorLanguage: stored.visitorLanguage === 'main' ? 'main' : 'own',
   }
 }
 
@@ -856,7 +855,7 @@ export async function getMainLanguage(): Promise<string> {
 }
 
 /**
- * Change the main language or what visitors see. The help center's content
+ * Change the main language. The help center's content
  * and settings move to the new main language in the same locked write (see
  * help-center-main-language.service): each item with a version in the new
  * language swaps to it, and the rest is relabelled, or kept in its own
@@ -881,7 +880,6 @@ export async function updateLanguageConfig(
       const existing = parseLanguageConfig(org.languageConfig, helpCenter.locales?.default)
       const next: LanguageConfig = {
         mainLanguage: mainLanguage ?? existing.mainLanguage,
-        visitorLanguage: input.visitorLanguage ?? existing.visitorLanguage,
       }
       const locales = { ...DEFAULT_HELP_CENTER_LOCALES_CONFIG, ...helpCenter.locales }
       const current = { ...helpCenter, locales: { ...locales, default: existing.mainLanguage } }
