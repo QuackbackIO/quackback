@@ -28,6 +28,11 @@ export const CSAT_MESSAGES = defineEmailMessages({
       'Need anything else? Just reply to this email and the conversation will reopen.',
   },
   viewOnline: { id: 'email.csat.viewOnline', defaultMessage: 'View it online' },
+  ratingVeryBad: { id: 'email.csat.ratingVeryBad', defaultMessage: 'Very bad' },
+  ratingBad: { id: 'email.csat.ratingBad', defaultMessage: 'Bad' },
+  ratingOkay: { id: 'email.csat.ratingOkay', defaultMessage: 'Okay' },
+  ratingGood: { id: 'email.csat.ratingGood', defaultMessage: 'Good' },
+  ratingGreat: { id: 'email.csat.ratingGreat', defaultMessage: 'Great' },
 })
 const M = CSAT_MESSAGES
 
@@ -42,6 +47,15 @@ const M = CSAT_MESSAGES
  * exactly the kind of drift that needs a CI trip-wire, not just a comment.
  */
 export const CSAT_FACES = ['😞', '🙁', '😐', '🙂', '😄'] as const
+
+/** The words for each face, in the same order as CSAT_FACES. */
+export const CSAT_RATING_LABELS = [
+  M.ratingVeryBad,
+  M.ratingBad,
+  M.ratingOkay,
+  M.ratingGood,
+  M.ratingGreat,
+] as const
 
 interface CsatRequestEmailProps {
   /** The workflow block's own prompt text (plain text — the block body

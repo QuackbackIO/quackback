@@ -1,7 +1,8 @@
-import { Body, Head, Html, Preview, Text } from '@react-email/components'
+import { Body, Column, Html, Preview, Row, Section, Text } from '@react-email/components'
+import { EmailHead } from './email-head'
 import { BrandLink } from './brand'
 import { ENGLISH_EMAIL, type EmailLocale } from '../i18n'
-import { CSAT_MESSAGES as M } from './csat-request'
+import { CSAT_FACES, CSAT_MESSAGES as M, CSAT_RATING_LABELS } from './csat-request'
 
 export interface ConversationClosedEmailProps {
   workspaceName: string
@@ -11,8 +12,6 @@ export interface ConversationClosedEmailProps {
   ratingUrls?: readonly [string, string, string, string, string]
   i18n?: EmailLocale
 }
-
-const CSAT_FACES = ['😞', '🙁', '😐', '🙂', '😄'] as const
 
 const page: React.CSSProperties = {
   backgroundColor: '#ffffff',
@@ -31,6 +30,20 @@ const muted: React.CSSProperties = {
   lineHeight: '1.55',
 }
 
+const ratingLink: React.CSSProperties = {
+  color: '#475467',
+  display: 'inline-block',
+  fontSize: '12px',
+  lineHeight: '1.4',
+  textDecoration: 'none',
+}
+
+const ratingFace: React.CSSProperties = {
+  display: 'block',
+  fontSize: '28px',
+  lineHeight: '36px',
+}
+
 export function ConversationClosedEmail({
   workspaceName,
   variant,
@@ -46,7 +59,7 @@ export function ConversationClosedEmail({
 
   return (
     <Html lang={i18n.lang} dir={i18n.dir}>
-      <Head />
+      <EmailHead />
       <Preview>{intro}</Preview>
       <Body style={page}>
         <Text
@@ -59,13 +72,25 @@ export function ConversationClosedEmail({
             <Text style={{ margin: '20px 0 8px', color: '#1d2939', fontSize: '15px' }}>
               {csatPrompt || t(M.heading)}
             </Text>
-            <Text style={{ margin: '0 0 16px', fontSize: '28px', letterSpacing: '8px' }}>
-              {CSAT_FACES.map((face, i) => (
-                <a key={face} href={ratingUrls[i]} style={{ textDecoration: 'none' }}>
-                  {face}
-                </a>
-              ))}
-            </Text>
+            {/* One cell per rating: the face, then its word, both inside the link,
+                so the link reads as its word (the face is hidden from screen
+                readers) and the plain-text version keeps each word beside its link. */}
+            <Section style={{ margin: '0 auto 16px 0', maxWidth: '360px' }}>
+              <Row>
+                {CSAT_FACES.map((face, i) => (
+                  <Column key={face} align="center" style={{ padding: '0 4px' }}>
+                    <div>
+                      <a href={ratingUrls[i]} style={ratingLink}>
+                        <span aria-hidden="true" style={ratingFace}>
+                          {face}
+                        </span>{' '}
+                        {t(CSAT_RATING_LABELS[i]!)}
+                      </a>
+                    </div>
+                  </Column>
+                ))}
+              </Row>
+            </Section>
           </>
         ) : null}
         <Text style={muted}>{followUp}</Text>
