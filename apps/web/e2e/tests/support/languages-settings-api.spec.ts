@@ -54,9 +54,9 @@ test.describe('the languages area over MCP and REST', { tag: '@isolated' }, () =
   })
 
   test(
-    'LANG-API-1 MCP reads the area, previews and applies "English for everyone"; the REST receipt undoes it; a French visitor sees each step',
+    'LANG-API-1 MCP reads the area, previews and applies a French homepage title; the REST receipt undoes it; a French visitor sees each step',
     { tag: '@core' },
-    async ({ playwright, baseURL, browser, people }) => {
+    async ({ playwright, baseURL, browser, people, marker }) => {
       await withSettings(hcLanguages({ main: 'en', extra: ['fr'] }), async () => {
         const mcp = await keyApi(playwright, baseURL, { creatorEmail: people.people.admin.email })
         const { key } = createKey({
@@ -65,27 +65,37 @@ test.describe('the languages area over MCP and REST', { tag: '@isolated' }, () =
           scopes: SETTINGS,
         })
         const rest = await apiFor(playwright, baseURL, key)
+        const title = `Aide ${marker}`
         try {
           const read = await mcpCall(mcp.api, 'get_settings', { area: 'languages' })
           expect(read.isError, read.text).toBe(false)
           expect(read.json.settings).toMatchObject({
             mainLanguage: 'en',
-            visitorLanguage: 'own',
             extraLanguages: ['fr'],
             pageLabels: [expect.objectContaining({ language: 'fr', homepageTitle: 'Help fr' })],
           })
 
+          const patch = {
+            pageLabels: [
+              {
+                language: 'fr',
+                homepageTitle: title,
+                homepageDescription: '',
+                searchPlaceholder: '',
+              },
+            ],
+          }
           const dry = await mcpCall(mcp.api, 'update_settings', {
             area: 'languages',
-            patch: { visitorLanguage: 'main' },
+            patch,
             dry_run: true,
           })
           expect(dry.json).toMatchObject({ status: 'dry_run', area: 'languages' })
-          expect((await storedHelpCenterLanguages()).language.visitorLanguage).toBe('own')
+          expect((await storedHelpCenterLanguages()).chrome.fr?.homepageTitle).toBe('Help fr')
 
           const applied = await mcpCall(mcp.api, 'update_settings', {
             area: 'languages',
-            patch: { visitorLanguage: 'main' },
+            patch,
             expected_revision: read.json.revision,
           })
           expect(applied.isError, applied.text).toBe(false)
@@ -94,8 +104,11 @@ test.describe('the languages area over MCP and REST', { tag: '@isolated' }, () =
             receipt: { area: 'languages', undoable: true },
           })
           await asVisitor(browser, 'fr-FR', async (page) => {
-            await page.goto('/')
-            await expectDocIn(page, 'en')
+            await page.goto('/hc/fr')
+            await expectDocIn(page, 'fr')
+            await expect(page.getByRole('heading', { name: title })).toBeVisible({
+              timeout: 20_000,
+            })
           })
 
           const undone = await expectJson(
@@ -103,10 +116,16 @@ test.describe('the languages area over MCP and REST', { tag: '@isolated' }, () =
             200
           )
           expect(undone.data).toMatchObject({ area: 'languages', undone: true })
-          expect((await restRead(rest)).value.visitorLanguage).toBe('own')
+          expect((await restRead(rest)).value.pageLabels).toEqual([
+            expect.objectContaining({ language: 'fr', homepageTitle: 'Help fr' }),
+          ])
           await asVisitor(browser, 'fr-FR', async (page) => {
-            await page.goto('/')
+            await page.goto('/hc/fr')
             await expectDocIn(page, 'fr')
+            await expect(page.getByRole('heading', { name: 'Help fr' })).toBeVisible({
+              timeout: 20_000,
+            })
+            await expect(page.getByRole('heading', { name: title })).toHaveCount(0)
           })
         } finally {
           await mcp.api.dispose()
@@ -146,12 +165,13 @@ test.describe('the languages area over MCP and REST', { tag: '@isolated' }, () =
               HELP_CENTER_REFUSAL
             )
           }
-          const visitors = await mcpCall(st, 'update_settings', {
+          // The main language is no help center field: settings.manage is enough.
+          const main = await mcpCall(st, 'update_settings', {
             area: 'languages',
-            patch: { visitorLanguage: 'main' },
+            patch: { mainLanguage: 'de' },
             dry_run: true,
           })
-          expect(visitors.isError, visitors.text).toBe(false)
+          expect(main.isError, main.text).toBe(false)
 
           expectToolError(
             await mcpCall(hc, 'get_settings', { area: 'languages' }),

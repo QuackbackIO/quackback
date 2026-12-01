@@ -4,7 +4,7 @@
  * email order, the address check (the signed-in person asking is the reader),
  * the team invitation (in the inviting teammate's browser language), and the
  * teammate emails: a ticket assignment and the new-message alert, each in the
- * teammate's own language and never the visitors' "for everyone" rule.
+ * teammate's own language before the main language.
  *
  * Languages plan, phase 2 (P2.2, P2.3; section 4's email order).
  */
@@ -305,11 +305,11 @@ test.describe('the new-message alert', { tag: '@isolated' }, () => {
   })
 
   test(
-    'LANG-EM-13 under "German for everyone" the new-message alert reaches a teammate in their chosen Arabic and another in their detected French, never German',
+    'LANG-EM-13 under a German main language the new-message alert reaches a teammate in their chosen Arabic and another in their detected French, never German',
     { tag: '@nightly' },
     async ({ playwright, marker }) => {
       test.setTimeout(240_000)
-      await withSettings(hcLanguages({ main: 'de', visitors: 'main' }), async () => {
+      await withSettings(hcLanguages({ main: 'de' }), async () => {
         const arabic = await seedPerson(marker, 'teammate', { tag: 'ar' })
         const french = await seedPerson(marker, 'teammate', { tag: 'fr' })
         const customer = await seedPerson(marker, 'customer')

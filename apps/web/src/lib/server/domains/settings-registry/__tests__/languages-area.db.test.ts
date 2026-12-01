@@ -269,13 +269,13 @@ describe('the languages settings area', () => {
     // The same proposal mixed with a field the teammate may change is refused whole.
     await expect(
       prepareSettingsChanges(settingsOnly, [
-        { area: 'languages', patch: { visitorLanguage: 'main', autoTranslate: true } },
+        { area: 'languages', patch: { mainLanguage: 'de', autoTranslate: true } },
       ])
     ).rejects.toMatchObject({ code: 'SETTINGS_PERMISSION_REQUIRED' })
     const allowed = await prepareSettingsChanges(settingsOnly, [
-      { area: 'languages', patch: { visitorLanguage: 'main' } },
+      { area: 'languages', patch: { mainLanguage: 'de' } },
     ])
-    expect(allowed.changes.map((c) => c.id)).toEqual(['languages.visitorLanguage'])
+    expect(allowed.changes.map((c) => c.id)).toEqual(['languages.mainLanguage'])
   })
 
   it('needs the help center permission to undo a help center field, as to change it', async () => {

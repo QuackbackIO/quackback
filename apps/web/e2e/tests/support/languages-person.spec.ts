@@ -1,8 +1,8 @@
 /**
  * Each person's own language end to end (area LANG-PER): the Language row
  * under Theme in Preferences, in several languages, right to left and with
- * region tags; that the choice wins over the browser and over "<main> for
- * everyone"; what "Automatic" names; that a teammate's choice reaches the
+ * region tags; that the choice wins over the browser and the main language;
+ * what "Automatic" names; that a teammate's choice reaches the
  * translated admin pages (document-locale.test.ts pins which admin pages are
  * translated); and that a stored tag the product does not have reads as the
  * language it maps to, or Automatic.
@@ -278,18 +278,18 @@ test.describe('a person chooses their own language', () => {
   )
 })
 
-test.describe('a person under "<main> for everyone"', { tag: '@isolated' }, () => {
+test.describe('a person under another main language', { tag: '@isolated' }, () => {
   test.beforeEach(() => {
     test.skip(!ISOLATED, ISOLATED_SKIP)
   })
 
   test(
-    'LANG-PER-6 Automatic names the main language with no browser hint; a choice wins over it; a signed-out visitor gets the main language',
+    "LANG-PER-6 Automatic names the main language when the browser's is not one the product has; a choice wins over it; a signed-out visitor gets their browser's language",
     { tag: '@core' },
     async ({ browser, customerEmail }) => {
-      await withSettings(hcLanguages({ main: 'de', visitors: 'main' }), async () => {
+      await withSettings(hcLanguages({ main: 'de' }), async () => {
         const customer = await mintCustomer({ email: customerEmail })
-        const context = await personContext(browser, customer, 'en-US')
+        const context = await personContext(browser, customer, 'sw-KE')
         const page = await context.newPage()
         try {
           await openPreferences(page, 'de')
@@ -302,11 +302,11 @@ test.describe('a person under "<main> for everyone"', { tag: '@isolated' }, () =
           await openLanguageMenu(page, 'de', automaticName)
           const automatic = page.getByRole('menuitemradio', { name: automaticName })
           await expect(automatic).toContainText('Deutsch')
-          // Not from the browser: the browser asked for English.
+          // Not from the browser: the browser asked for Swahili.
           await expect(automatic).not.toContainText(
             words('de', key('appearance.languageFromBrowser'), { language: 'Deutsch' })
           )
-          await snap(page, 'per-german-for-everyone-automatic')
+          await snap(page, 'per-german-main-automatic')
           await page.keyboard.press('Escape')
 
           await choose(page, 'de', /^Español/, 'es')
@@ -316,39 +316,16 @@ test.describe('a person under "<main> for everyone"', { tag: '@isolated' }, () =
           await context.close()
         }
         const visitor = await browser.newContext({
+          locale: 'es-ES',
           extraHTTPHeaders: { 'Accept-Language': 'es-ES,es;q=0.9' },
         })
         try {
           const page = await visitor.newPage()
           await page.goto('/')
-          // The same Spanish browser, signed out: the main language for everyone.
-          await expectDocIn(page, 'de')
+          // A Spanish browser, signed out: Spanish, the main language is only a default.
+          await expectDocIn(page, 'es')
         } finally {
           await visitor.close()
-        }
-      })
-    }
-  )
-
-  test(
-    'LANG-PER-7 "for everyone" never reaches admin: a teammate with no choice gets their browser there, and the main language on the portal',
-    { tag: '@nightly' },
-    async ({ browser, newTeammate }) => {
-      const mate = await newTeammate({ roleKey: 'admin' })
-      await withSettings(hcLanguages({ main: 'pt-br', visitors: 'main' }), async () => {
-        const context = await browser.newContext({
-          storageState: mate.storageState,
-          locale: 'uk-UA',
-          extraHTTPHeaders: { 'Accept-Language': 'uk-UA,uk;q=0.9' },
-        })
-        try {
-          const page = await context.newPage()
-          await page.goto('/admin/notifications')
-          await expectDocIn(page, 'uk')
-          await page.goto('/')
-          await expectDocIn(page, 'pt-br')
-        } finally {
-          await context.close()
         }
       })
     }

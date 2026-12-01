@@ -2,8 +2,8 @@
  * Emails in the reader's language end to end (area LANG-EM): customer and
  * teammate emails captured in Mailpit, subject and body, across languages
  * (right to left and region tags too), and each step of the email order:
- * the person's choice, "<main> for everyone" for customers only, the
- * detected language, the main language, then English. Words people wrote
+ * the person's choice, the detected language, the main language, then
+ * English. Words people wrote
  * (replies, notes, ticket titles) stay as written.
  *
  * Languages plan, phase 2 (P2.2, P2.3; section 4's email order). Existing
@@ -258,13 +258,11 @@ test.describe('the email order', { tag: '@isolated' }, () => {
   })
 
   test(
-    'LANG-EM-5 "German for everyone" beats a customer\'s detected French; their own Spanish beats it; a teammate is never a visitor',
+    "LANG-EM-5 a German main language never beats a customer's detected French, nor their own Spanish",
     { tag: '@core' },
-    async ({ playwright, baseURL, people, marker, customerEmail, request }) => {
-      await withSettings(hcLanguages({ main: 'de', visitors: 'main' }), async () => {
+    async ({ playwright, baseURL, people, marker, customerEmail }) => {
+      await withSettings(hcLanguages({ main: 'de' }), async () => {
         const api = await adminApi(playwright, baseURL!, people)
-        const mate = await seedPerson(marker, 'teammate', { tag: 'fr' })
-        const admin = await fnApiAs(playwright, 'admin')
         try {
           const detected = await customerWithConversation(customerEmail, marker, {
             detected: 'fr',
@@ -276,24 +274,10 @@ test.describe('the email order', { tag: '@isolated' }, () => {
           })
           await agentReply(api, detected.conversationId, `One ${marker}`)
           await agentReply(api, chosen.conversationId, `Two ${marker}`)
-          await expectReplyIn('de', { to: customerEmail, reply: `One ${marker}` })
+          await expectReplyIn('fr', { to: customerEmail, reply: `One ${marker}` })
           await expectReplyIn('es', { to: chosenTo, reply: `Two ${marker}` })
-
-          // A teammate detected as French gets French, not "for everyone".
-          await setPersonLanguage(await userOfPrincipal(mate.principalUuid), { detected: 'fr' })
-          const note = `Look at this ${marker}`
-          await mentionInNote(admin, request, marker, mate, note)
-          const mail = await waitForMailWhere(
-            mate.email,
-            'the French note mention',
-            (m) => m.Subject === emailWords('fr', 'email.mention.notePreview', { name: ADMIN_NAME })
-          )
-          expect(mailText(mail)).toContain(note)
-          expect(mail.HTML).toMatch(/<html[^>]*lang="fr"/)
         } finally {
           await api.dispose()
-          await admin.dispose()
-          await retireTeammate(mate)
         }
       })
     }
