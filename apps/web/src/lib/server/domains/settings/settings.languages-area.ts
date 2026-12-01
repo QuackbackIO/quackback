@@ -30,7 +30,6 @@ export function languagesAreaValues(row: SettingsRecord): Record<string, unknown
   const locales = helpCenter.locales
   return {
     mainLanguage: language.mainLanguage,
-    visitorLanguage: language.visitorLanguage,
     extraLanguages: [...(locales?.additional ?? [])],
     pageLabels: (locales?.additional ?? []).map((locale) => {
       const chrome = locales?.chrome?.[locale]
@@ -75,14 +74,8 @@ export async function writeLanguagesArea(tx: Transaction, input: LanguagesPatch)
         `Making ${patch.mainLanguage} the main language makes ${before.mainLanguage} an extra language. Change the main language on its own, then change the extra languages`
       )
   }
-  if (patch.mainLanguage !== undefined || patch.visitorLanguage !== undefined) {
-    await updateLanguageConfig(
-      {
-        ...(patch.mainLanguage !== undefined ? { mainLanguage: patch.mainLanguage } : {}),
-        ...(patch.visitorLanguage !== undefined ? { visitorLanguage: patch.visitorLanguage } : {}),
-      },
-      options
-    )
+  if (patch.mainLanguage !== undefined) {
+    await updateLanguageConfig({ mainLanguage: patch.mainLanguage }, options)
   }
   const helpCenterChange =
     patch.extraLanguages !== undefined ||

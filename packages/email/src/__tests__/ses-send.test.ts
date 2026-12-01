@@ -953,6 +953,7 @@ describe('dispatch on the ses rung', () => {
     await sendConversationMessageEmail({
       to: 'customer@example.test',
       direction: 'agent_reply',
+      purpose: 'support.team_reply',
       senderName: 'Alex',
       messagePreview: 'hello',
       bodyHtml: '<p>hello</p>',
@@ -970,6 +971,7 @@ describe('dispatch on the ses rung', () => {
     await sendConversationMessageEmail({
       to: 'customer@example.test',
       direction: 'agent_reply',
+      purpose: 'support.team_reply',
       senderName: 'Alex',
       messagePreview: 'I checked the invoice.',
       bodyHtml: '<p>I checked the invoice.</p>',
@@ -991,6 +993,7 @@ describe('dispatch on the ses rung', () => {
     await sendConversationMessageEmail({
       to: 'customer@example.test',
       direction: 'agent_reply',
+      purpose: 'support.team_reply',
       senderName: 'Alex',
       messagePreview: 'On its way.',
       bodyHtml: '<p>On its way.</p>',
@@ -1101,6 +1104,7 @@ describe('dispatch on the ses rung', () => {
     await sendConversationMessageEmail({
       to: 'customer@example.test',
       direction: 'agent_reply',
+      purpose: 'support.team_reply',
       senderName: 'Alex',
       messagePreview: 'see attached',
       bodyHtml: '<p>see attached</p>',

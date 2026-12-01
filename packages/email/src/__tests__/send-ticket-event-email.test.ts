@@ -8,7 +8,7 @@ vi.mock('nodemailer', () => ({
   },
 }))
 
-import { sendTicketEventEmail, type TicketEmailKind } from '../index'
+import { sendTicketEventEmail, ticketEmailPurpose, type TicketEmailKind } from '../index'
 import { sendingAs } from './brands'
 
 const ENV_KEYS = [
@@ -59,7 +59,11 @@ describe('sendTicketEventEmail', () => {
     ['assigned', 'Ticket #142 assigned to you'],
     ['assigned_team', 'Ticket #142 assigned to your team'],
   ])('sends kind %s with the mapped subject', async (kind, subject) => {
-    const result = await sendTicketEventEmail({ ...baseParams, kind })
+    const result = await sendTicketEventEmail({
+      ...baseParams,
+      kind,
+      purpose: ticketEmailPurpose(kind, 'customers'),
+    })
     expect(result.sent).toBe(true)
     expect(sendMailMock).toHaveBeenCalledTimes(1)
     const call = sendMailMock.mock.calls[0][0]
@@ -73,6 +77,7 @@ describe('sendTicketEventEmail', () => {
     await sendTicketEventEmail({
       ...baseParams,
       kind: 'sla_warning',
+      purpose: 'support.sla_warning',
       title: 'jane@customer.io',
       clockLabel: 'first response',
       dueLabel: 'in 32 minutes',
@@ -90,6 +95,7 @@ describe('sendTicketEventEmail', () => {
     const result = await sendTicketEventEmail({
       ...baseParams,
       kind,
+      purpose: ticketEmailPurpose(kind, 'team'),
       ctaUrl: 'https://acme.example.com/admin/inbox?i=ticket_1',
       dueLabel: 'Oct 21, 21:59 UTC',
     })
@@ -106,6 +112,7 @@ describe('sendTicketEventEmail', () => {
     const result = await sendTicketEventEmail({
       ...baseParams,
       kind: 'status_resolved',
+      purpose: 'tickets.resolved',
       statusChange: { previousLabel: 'In progress', newLabel: 'Closed' },
       closedGeneric: true,
     })
@@ -115,13 +122,18 @@ describe('sendTicketEventEmail', () => {
   })
 
   it('tells a customer who shared a ticket with them, and why they got the email', async () => {
-    await sendTicketEventEmail({ ...baseParams, kind: 'shared', authorName: 'Rita' })
+    await sendTicketEventEmail({
+      ...baseParams,
+      kind: 'shared',
+      purpose: 'tickets.shared',
+      authorName: 'Rita',
+    })
     const call = sendMailMock.mock.calls[0][0]
     expect(call.subject).toBe('Rita shared ticket #142 with you')
     expect(call.text).toContain('was shared with you')
 
     sendMailMock.mockClear()
-    await sendTicketEventEmail({ ...baseParams, kind: 'shared' })
+    await sendTicketEventEmail({ ...baseParams, kind: 'shared', purpose: 'tickets.shared' })
     expect(sendMailMock.mock.calls[0][0].subject).toBe('The Acme team shared ticket #142 with you')
   })
 
@@ -129,6 +141,7 @@ describe('sendTicketEventEmail', () => {
     await sendTicketEventEmail({
       ...baseParams,
       kind: 'status_resolved',
+      purpose: 'tickets.resolved',
       audience: 'participant',
       statusChange: { previousLabel: 'In progress', newLabel: 'Done' },
     })
@@ -142,6 +155,7 @@ describe('sendTicketEventEmail', () => {
     await sendTicketEventEmail({
       ...baseParams,
       kind: 'reply',
+      purpose: 'support.team_reply',
       messageBody: 'Full reply body',
       authorName: 'Sarah',
       from: sendingAs('support@acme-support.example.com'),
@@ -159,7 +173,11 @@ describe('sendTicketEventEmail', () => {
   })
 
   it('omits threading headers and replyTo when not provided', async () => {
-    await sendTicketEventEmail({ ...baseParams, kind: 'created' })
+    await sendTicketEventEmail({
+      ...baseParams,
+      kind: 'created',
+      purpose: 'tickets.received',
+    })
     const call = sendMailMock.mock.calls[0][0]
     expect(call.replyTo).toBeUndefined()
     expect(call.messageId).toBeUndefined()
@@ -168,7 +186,11 @@ describe('sendTicketEventEmail', () => {
 
   it('returns { sent: false } from the console provider without sending', async () => {
     delete process.env.EMAIL_SMTP_HOST
-    const result = await sendTicketEventEmail({ ...baseParams, kind: 'created' })
+    const result = await sendTicketEventEmail({
+      ...baseParams,
+      kind: 'created',
+      purpose: 'tickets.received',
+    })
     expect(result.sent).toBe(false)
     expect(sendMailMock).not.toHaveBeenCalled()
   })

@@ -580,7 +580,7 @@ test(
         expect(row.status).toBe('closed')
         expect(String(row.resolved_at)).toBe(String(resolvedAt))
         const note = (await messagesOf(conversationId)).find((m) =>
-          m.content.includes('The customer rated this conversation 4 out of 5')
+          m.content.includes('The customer rated this conversation Good (4 out of 5)')
         )
         expect(note?.is_internal).toBe(true)
         await pollFor('csat_submitted event', async () => {

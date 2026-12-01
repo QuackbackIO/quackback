@@ -359,6 +359,9 @@ export interface ConversationDTO {
   agentLastReadAt: string | null
   /** Post-conversation CSAT rating (1-5), or null if not yet rated. */
   csatRating: number | null
+  /** The customer's comment on their rating; agent-only, and only on a
+   *  single-conversation read (the inbox list leaves it out). */
+  csatComment?: string | null
   /** Captured contact email for an anonymous visitor; agent-only, null otherwise. */
   visitorEmail: string | null
   /** When the conversation was resolved/closed (ISO), or null while still active. */

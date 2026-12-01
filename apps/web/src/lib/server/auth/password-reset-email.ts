@@ -31,10 +31,8 @@ export async function sendPasswordResetLink(user: { id: string }, url: string): 
     )
     return
   }
-  const { getEmailSafeUrl } = await import('@/lib/server/storage/s3')
   const { db } = await import('@/lib/server/db')
-  const settings = await db.query.settings.findFirst({ columns: { name: true, logoKey: true } })
-  const logoUrl = getEmailSafeUrl(settings?.logoKey) ?? undefined
+  const settings = await db.query.settings.findFirst({ columns: { name: true } })
   // A request email: the person's own language, then the browser that asked.
   const { recipientEmailLocale, requestAcceptLanguage } =
     await import('@/lib/server/email/email-locale')
@@ -45,7 +43,6 @@ export async function sendPasswordResetLink(user: { id: string }, url: string): 
       { acceptLanguage: await requestAcceptLanguage() }
     ),
     resetLink: url,
-    logoUrl,
     workspaceName: settings?.name ?? undefined,
   })
 }
