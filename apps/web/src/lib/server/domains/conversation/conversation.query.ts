@@ -518,7 +518,9 @@ export function toConversationDTO(
   // pass null on visitor paths.
   spamReason: ConversationSpamFiledBy | null = null,
   // The visitor is a teammate's test customer (agent-only).
-  isTest = false
+  isTest = false,
+  // The customer's comment on their rating (agent-only, single reads only).
+  csatComment: string | null = null
 ): ConversationDTO {
   return {
     id: conversation.id,
@@ -550,6 +552,7 @@ export function toConversationDTO(
     customAttributes,
     translation,
     isTest,
+    csatComment,
   }
 }
 
@@ -662,7 +665,8 @@ export async function conversationToDTO(
     side === 'agent' ? translationStateFrom(conversation) : null,
     // App-constrained taxonomy (CONVERSATION_SPAM_FILED_BY), like endReason.
     side === 'agent' ? ((conversation.spamReason as ConversationSpamFiledBy | null) ?? null) : null,
-    testOwner !== null
+    testOwner !== null,
+    side === 'agent' ? (conversation.csatComment ?? null) : null
   )
 }
 

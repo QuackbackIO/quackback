@@ -29,12 +29,17 @@ export interface EmailPalette {
  * colours the buttons, links and accent bars; `logoUrl` is the square logo for
  * templates that pass none; `workspaceName` labels the logo and stands in for
  * it when a brand is set but no logo can show.
+ *
+ * `paleLogoUrls` lists the logo images too light to read on the white email
+ * card (a white wordmark made for a coloured header, say). The header passes
+ * over them as it does an SVG logo.
  */
 export interface EmailBranding {
   wordmarkUrl: string | null
   logoUrl?: string | null
   workspaceName?: string | null
   palette?: EmailPalette | null
+  paleLogoUrls?: readonly string[] | null
 }
 
 const DEFAULT_BRANDING: EmailBranding = { wordmarkUrl: null }

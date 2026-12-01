@@ -708,6 +708,52 @@ describe('emailHook — ticket + SLA lifecycle', () => {
     expect(args.dueLabel).toBe('Jul 17')
   })
 
+  it('sends a ticket email for the purpose its target names', async () => {
+    await emailHook.run(
+      evt('ticket.replied'),
+      baseTarget,
+      // The target's word wins over anything the config's shape suggests.
+      ticketConfig({ kind: 'reply', purpose: 'tickets.reply', fromDisplayName: 'Acme' })
+    )
+    await emailHook.run(
+      evt('ticket.replied'),
+      baseTarget,
+      ticketConfig({ kind: 'reply', purpose: 'support.team_reply' })
+    )
+    expect(mockTicketEventEmail.mock.calls.map((c) => c[0].purpose)).toEqual([
+      'tickets.reply',
+      'support.team_reply',
+    ])
+  })
+
+  it('places a ticket email queued before purposes by its kind and audience', async () => {
+    // The customer's config names its sender; a teammate's never does.
+    await emailHook.run(
+      evt('ticket.replied'),
+      baseTarget,
+      ticketConfig({ kind: 'reply', fromDisplayName: 'Acme' })
+    )
+    await emailHook.run(evt('ticket.replied'), baseTarget, ticketConfig({ kind: 'reply' }))
+    await emailHook.run(evt('ticket.created'), baseTarget, ticketConfig({ kind: 'created' }))
+    await emailHook.run(
+      evt('ticket.status_changed'),
+      baseTarget,
+      ticketConfig({ kind: 'status_resolved' })
+    )
+    await emailHook.run(
+      evt('sla.breached'),
+      baseTarget,
+      ticketConfig({ kind: 'sla_breach', ticketId: undefined })
+    )
+    expect(mockTicketEventEmail.mock.calls.map((c) => c[0].purpose)).toEqual([
+      'support.team_reply',
+      'tickets.reply',
+      'tickets.received',
+      'tickets.resolved_watching',
+      'support.sla_breach',
+    ])
+  })
+
   it('an SLA email (no ticket id) threads on nothing', async () => {
     await emailHook.run(
       evt('sla.breached'),

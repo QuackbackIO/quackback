@@ -153,6 +153,7 @@ const workspaceSenders: Record<string, Drive> = {
     email.sendConversationMessageEmail({
       to,
       direction: 'visitor_message',
+      purpose: 'support.new_message',
       senderName: 'Visitor',
       messagePreview: 'Hello',
       ctaUrl: 'https://acme.test/admin/inbox',
@@ -166,6 +167,7 @@ const workspaceSenders: Record<string, Drive> = {
     email.sendTicketEventEmail({
       to,
       kind: 'assigned',
+      purpose: 'tickets.assigned',
       ticketLabel: '#1',
       title: 'Broken',
       workspaceName: w!,
@@ -324,6 +326,7 @@ describe('platform mail for a workspace with a name (registry From installed)', 
     await email.sendConversationMessageEmail({
       to,
       direction: 'agent_reply',
+      purpose: 'support.team_reply',
       senderName: 'Sam',
       messagePreview: 'Hi',
       ctaUrl: 'https://acme.test/p',

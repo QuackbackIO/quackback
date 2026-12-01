@@ -35,6 +35,7 @@ async function writeOutbound(entry: EmailLogSinkEntry): Promise<void> {
       conversationId: (entry.conversationId as ConversationId | null) ?? null,
       ticketId: (entry.ticketId as TicketId | null) ?? null,
       postId: (entry.postId as PostId | null) ?? null,
+      purpose: entry.purpose ?? null,
     })
   } catch (err) {
     log.warn({ err, email_type: entry.emailType, status: entry.status }, 'email log write failed')

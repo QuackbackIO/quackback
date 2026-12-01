@@ -49,6 +49,7 @@ export const API_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   'articles',
   'assign',
   'boards',
+  'bulk-status',
   'card',
   'categories',
   'changelog',

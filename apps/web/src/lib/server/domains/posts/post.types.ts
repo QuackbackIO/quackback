@@ -395,6 +395,14 @@ export interface ChangeStatusResult extends Post {
   newStatus: string
   /** The post moved into a complete status from one that was not: something shipped. */
   enteredComplete: boolean
+  /** The followers' notice, when the change held it (holdNotice); null otherwise. */
+  heldNotice?: {
+    token: string
+    /** When followers will be told, ISO 8601. */
+    notifyAt: string
+    /** How many people the status email will reach. */
+    followers: number
+  } | null
 }
 
 /**

@@ -8,6 +8,7 @@ import type { McpScope } from './types'
 
 export const TOOL_SCOPES: Readonly<Record<string, McpScope>> = {
   triage_post: 'write:feedback',
+  set_posts_status: 'write:feedback',
   vote_post: 'write:feedback',
   proxy_vote: 'write:feedback',
   create_post: 'write:feedback',
