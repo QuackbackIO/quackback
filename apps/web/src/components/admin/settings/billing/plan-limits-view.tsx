@@ -33,7 +33,7 @@ import { useLocalDateFormatter } from '@/components/ui/local-date'
 import {
   DEADLINE_FORMAT,
   INLINE_DATE_FORMAT,
-} from '@/components/admin/plan-limits/plan-limits-banner'
+} from '@/components/admin/plan-limits/plan-limits-dates'
 import { INLINE_LINK } from '@/components/admin/settings/inline-link'
 import { PlanLimitIssues, type PlanLimitRow } from './plan-limit-issues'
 import {

@@ -6,7 +6,7 @@ import { isFullPageAdminPath } from '@/components/admin/admin-full-page'
 import { AdminWorkspaceFrame } from '@/components/admin/admin-workspace-frame'
 import { AdminAreaMessages } from '@/components/admin/admin-area-messages'
 import { useAdminPresence } from '@/lib/client/hooks/use-admin-presence'
-import { DEFAULT_LOCALE, loadAdminMessages } from '@/lib/shared/i18n'
+import { DEFAULT_LOCALE, loadAdminMessages, seedAdminAreas } from '@/lib/shared/i18n'
 import { fetchUserAvatar } from '@/lib/server/functions/portal'
 import { adminQueries } from '@/lib/client/queries/admin'
 import { isProductEnabled } from '@/lib/shared/types/settings'
@@ -155,7 +155,12 @@ export const Route = createFileRoute('/admin')({
         }),
         getLatestVersion(),
         getPlanNotice().catch(() => null),
-        loadAdminMessages(locale),
+        // The plan limits strip's words ride the layout's catalogue, and only
+        // with plan billing on.
+        Promise.all([
+          loadAdminMessages(locale),
+          planLimitsOn ? seedAdminAreas(locale, 'adminPlanLimits') : { areaMessages: undefined },
+        ]).then(([admin, planLimitsWords]) => ({ ...admin, ...planLimitsWords.areaMessages })),
         // Only cloud loads the help launcher, so only cloud asks whether to hide it.
         context.cloudEnabled
           ? import('@/lib/server/functions/onboarding-progress')

@@ -57,14 +57,12 @@ export async function expectReads(
   page: Page,
   locale: string,
   allow: (string | RegExp)[],
-  where: string,
-  ignore?: string
+  where: string
 ): Promise<void> {
   // Lists and counts fill in after the first paint.
   await page.waitForLoadState('networkidle')
   const found = await adminLeftovers(page, locale, {
     allow: [...allow, ...WORKSPACE_DATA, ...KEPT_AS_WRITTEN],
-    ignore,
   })
   expect(found, `${locale} ${where}`).toEqual([])
   await expectNoSidewaysScroll(page)

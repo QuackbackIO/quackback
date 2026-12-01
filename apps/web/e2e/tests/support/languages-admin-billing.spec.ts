@@ -1,8 +1,9 @@
 /**
  * Plan & billing in the teammate's language (area LANG-ADMIN-WORKSPACE): the
  * plan card of a running trial, then a trial that lapsed to Free over its
- * board cap, with the plan limits page, the free downgrade dialog and
- * checkout, in German, Arabic (right to left) and French.
+ * board cap, with the plan limits strip over the page and its sidebar line,
+ * the plan limits page, the free downgrade dialog and checkout, in German,
+ * Arabic (right to left) and French.
  *
  * Plan billing is switched on by writing a billing projection the way the
  * projection write stores it (as e2e/scripts/plan-limits-state.ts does for
@@ -20,13 +21,6 @@ import { ISOLATED } from '../../support/automation'
 
 const LOCALES = ['de', 'ar', 'fr'] as const
 
-/**
- * The plan limits strip over every admin page and its sidebar line are shell
- * parts whose words are still English (lib/shared/billing/plan-limits-copy);
- * they are left to a follow-up and skipped here, so the scan reads only the
- * billing pages themselves.
- */
-const SHELL_PLAN_LIMITS = '[data-plan-limits-banner], [data-plan-limits-quiet]'
 const DAY = 86_400_000
 
 const LIMIT_KEYS = [
@@ -143,7 +137,7 @@ test.describe('plan and billing in the teammate language', () => {
           await expect(page.locator('[data-settings-card]').first()).toBeVisible({
             timeout: 20_000,
           })
-          await expectReads(page, locale, allow, 'billing, running trial', SHELL_PLAN_LIMITS)
+          await expectReads(page, locale, allow, 'billing, running trial')
           await snap(page, `workspace-${locale}-billing-trial`)
 
           // Lapsed two days ago to Free, with one board fewer than the workspace has.
@@ -155,7 +149,11 @@ test.describe('plan and billing in the teammate language', () => {
             freeLimits: limits({ maxBoards: Math.max(boards.length - 1, 0) }),
           })
           await openAdminIn(page, '/admin/settings/billing', locale)
-          await expectReads(page, locale, allow, 'billing, lapsed trial', SHELL_PLAN_LIMITS)
+          // Over the board cap: the strip over the page and its sidebar line
+          // show, and the scan reads them too.
+          await expect(page.locator('[data-plan-limits-banner]')).toBeVisible({ timeout: 20_000 })
+          await expect(page.locator('[data-plan-limits-quiet]:visible')).toHaveCount(1)
+          await expectReads(page, locale, allow, 'billing, lapsed trial')
           await snap(page, `workspace-${locale}-billing-lapsed`)
 
           const downgrade = page
@@ -171,7 +169,7 @@ test.describe('plan and billing in the teammate language', () => {
             await expect(dialog.locator('[data-plan-limit-row="maxBoards"]')).toBeVisible({
               timeout: 20_000,
             })
-            await expectReads(page, locale, allow, 'free downgrade dialog', SHELL_PLAN_LIMITS)
+            await expectReads(page, locale, allow, 'free downgrade dialog')
             await snap(page, `workspace-${locale}-billing-downgrade`)
             await page.keyboard.press('Escape')
           }
@@ -180,11 +178,11 @@ test.describe('plan and billing in the teammate language', () => {
           await expect(page.locator('[data-plan-limit-row="maxBoards"]').first()).toBeVisible({
             timeout: 20_000,
           })
-          await expectReads(page, locale, allow, 'plan limits', SHELL_PLAN_LIMITS)
+          await expectReads(page, locale, allow, 'plan limits')
           await snap(page, `workspace-${locale}-billing-limits`)
 
           await openAdminIn(page, '/admin/settings/billing/checkout', locale)
-          await expectReads(page, locale, allow, 'checkout', SHELL_PLAN_LIMITS)
+          await expectReads(page, locale, allow, 'checkout')
           await snap(page, `workspace-${locale}-billing-checkout`)
         } finally {
           await context.close()

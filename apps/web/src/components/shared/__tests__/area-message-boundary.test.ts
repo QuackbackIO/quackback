@@ -104,11 +104,18 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
     importers:
       /^(components\/admin\/automation\/|routes\/admin\/settings_?\.(agent|copilot|skills|connectors|workflows)[.a-zA-Z_$]*\.tsx$)/,
   },
+  // The plan limits strip and its sidebar line, which the admin layout seeds
+  // with plan billing on.
+  adminPlanLimits: {
+    users: /^components\/admin\/plan-limits\/plan-limits-words\.ts$/,
+    importers:
+      /^(components\/admin\/plan-limits\/|components\/admin\/admin-sidebar\.tsx$|routes\/admin\.tsx$)/,
+  },
   // The team dialogs the People page opens too (Add people, Change role) and
   // the preset role names they and the SSO role rules share.
   adminTeamDialogs: {
     users:
-      /^components\/admin\/settings\/(team\/(add-people(-dialog)?|change-role-dialog|role-select)\.tsx?|security\/identity-providers\/role-outcome\.ts)$/,
+      /^components\/admin\/settings\/(team\/(add-people(-dialog)?|add-refusal-words|change-role-dialog|role-select)\.tsx?|security\/identity-providers\/role-outcome\.ts)$/,
     importers:
       /^(components\/admin\/settings\/(team|teams|security)\/|components\/admin\/users\/|routes\/admin\/(users|settings\.(members|security)[.a-zA-Z_$]*)\.tsx$)/,
   },

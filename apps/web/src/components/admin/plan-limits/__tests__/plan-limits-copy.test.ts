@@ -11,18 +11,22 @@ import {
   type PlanFeatureKey,
 } from '@/lib/server/domains/plan-limits/plan-limits.features'
 import { PLAN_CATALOGUE, type PlanId } from '@/lib/server/domains/settings/cloud/cloud.types'
-import { PLAN_NUMERIC_CAPS, featuresDisabledOnDowngrade, type PlanCapKey } from '../plan-downgrade'
+import {
+  PLAN_NUMERIC_CAPS,
+  featuresDisabledOnDowngrade,
+  type PlanCapKey,
+} from '@/lib/shared/billing/plan-downgrade'
 import {
   capConsequence,
   featureConsequence,
   infoRowNote,
   keepEverythingLines,
-  pausedSummary,
-  planLimitsBannerCopy,
   planLimitsDateOptions,
   planLimitsShownDay,
   type PlanLimitsTense,
-} from '../plan-limits-copy'
+} from '@/lib/shared/billing/plan-limits-copy'
+import { ENGLISH_INTL } from '@/components/ui/use-optional-intl'
+import { pausedSummaryText, planLimitsBannerWords } from '../plan-limits-words'
 
 /** Words and phrases the glossary never shows users, plus em dashes and exclamation marks. */
 const BANNED =
@@ -91,7 +95,8 @@ function everyLine(): string[] {
       }
       for (const canManageBilling of [true, false]) {
         for (const issues of [page({}).issues, page({}).issues.slice(0, 1), []]) {
-          const copy = planLimitsBannerCopy(
+          const copy = planLimitsBannerWords(
+            ENGLISH_INTL,
             page({ phase: tense, planName: plan, canManageBilling, issues }),
             'Nov 24'
           )
@@ -106,7 +111,7 @@ function everyLine(): string[] {
   for (const key of ['aiTokensPerMonth', 'emailsPerMonth']) {
     lines.push(infoRowNote({ key, message: 'AI usage is used up for this month', cap: 1 }))
   }
-  lines.push(pausedSummary(page({})))
+  lines.push(pausedSummaryText(ENGLISH_INTL, page({})))
   for (const target of Object.keys(PLAN_CATALOGUE) as PlanId[]) {
     lines.push(...keepEverythingLines(page({}), target))
     for (const from of Object.keys(PLAN_CATALOGUE) as PlanId[]) {
@@ -124,7 +129,7 @@ describe('plan limits copy: words kept from users', () => {
   })
 
   it('names the plan, or says "this plan" when there is none, never "the current plan"', () => {
-    const copy = planLimitsBannerCopy(page({ planName: null }), 'Nov 24')
+    const copy = planLimitsBannerWords(ENGLISH_INTL, page({ planName: null }), 'Nov 24')
     expect(copy?.title).toBe("Your workspace is over its plan's limits.")
     expect(capConsequence('maxCustomRoles', 1, 'enforced', '')).toBe(
       'Custom roles are locked on this plan. People on them keep their access.'
@@ -144,26 +149,31 @@ describe('plan limits copy: words kept from users', () => {
 describe('plan limits copy: the glossary lines', () => {
   it('words the banner as the glossary does, in both phases', () => {
     const limits = page({ issues: page({}).issues.slice(0, 3), featureIssues: [] })
-    expect(planLimitsBannerCopy(limits, 'Nov 24')).toEqual({
+    expect(planLimitsBannerWords(ENGLISH_INTL, limits, 'Nov 24')).toEqual({
       tone: 'grace',
       title: "Your workspace is over the Free plan's limits.",
       body: 'Fix 3 issues by Nov 24, or upgrade to keep everything.',
       action: 'Review issues',
     })
-    expect(planLimitsBannerCopy({ ...limits, canManageBilling: false }, 'Nov 24')?.body).toBe(
-      'Fix 3 issues by Nov 24. Ask someone who manages billing to upgrade.'
-    )
+    expect(
+      planLimitsBannerWords(ENGLISH_INTL, { ...limits, canManageBilling: false }, 'Nov 24')?.body
+    ).toBe('Fix 3 issues by Nov 24. Ask someone who manages billing to upgrade.')
     // Features alone, before the date: nothing to fix, only what pauses.
     expect(
-      planLimitsBannerCopy(page({ issues: [], featureIssues: page({}).featureIssues }), 'Nov 24')
-        ?.body
+      planLimitsBannerWords(
+        ENGLISH_INTL,
+        page({ issues: [], featureIssues: page({}).featureIssues }),
+        'Nov 24'
+      )?.body
     ).toBe('Some features pause after Nov 24. Upgrade to keep everything.')
   })
 
   it('shows nothing once it fits, with the flag off, or with only features paused after the date', () => {
-    expect(planLimitsBannerCopy(page({ phase: 'ok' }), 'Nov 24')).toBeNull()
-    expect(planLimitsBannerCopy(page({ enabled: false }), 'Nov 24')).toBeNull()
-    expect(planLimitsBannerCopy(page({ phase: 'enforced', issues: [] }), 'Nov 24')).toBeNull()
+    expect(planLimitsBannerWords(ENGLISH_INTL, page({ phase: 'ok' }), 'Nov 24')).toBeNull()
+    expect(planLimitsBannerWords(ENGLISH_INTL, page({ enabled: false }), 'Nov 24')).toBeNull()
+    expect(
+      planLimitsBannerWords(ENGLISH_INTL, page({ phase: 'enforced', issues: [] }), 'Nov 24')
+    ).toBeNull()
   })
 
   it('says each cap with its one verb, and nothing is deleted once per surface, not per row', () => {

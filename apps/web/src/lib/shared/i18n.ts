@@ -284,6 +284,10 @@ export const AREA_MESSAGE_PREFIXES = {
   // shared dialogs) has no area and rides the admin layout's seed. Keys are
   // `admin.<area>.<component>.<name>`.
   adminInbox: ['admin.inbox.'],
+  // The plan limits strip over every admin page and its sidebar line. Only a
+  // workspace on plan billing shows them, so the admin layout seeds them only
+  // then (see `routes/admin.tsx`).
+  adminPlanLimits: ['admin.planLimits.'],
   adminProduct: ['admin.feedback.', 'admin.roadmap.', 'admin.changelog.', 'admin.analytics.'],
   adminPeople: ['admin.people.'],
   adminHelpCenter: ['admin.helpCenter.', 'admin.status.'],
