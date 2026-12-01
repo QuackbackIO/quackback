@@ -3,7 +3,7 @@
  * Languages plan phase 4: a teammate's own choice from Preferences wins over
  * their browser; with Automatic the browser decides (region tags included),
  * then the workspace's main language, then English; a choice the product
- * does not have falls through. "<main> for everyone" never reaches admin.
+ * does not have falls through.
  *
  * Only the admin pages whose every string is translated carry the teammate's
  * lang and dir; every other page keeps lang="en" dir="ltr" around a rail in
@@ -189,37 +189,34 @@ test.describe('the main language and admin', { tag: '@isolated' }, () => {
     async ({ browser, newTeammate }) => {
       const { mate, context } = await adminPage(browser, newTeammate, { chosen: null })
       await context.close()
-      await withSettings(
-        { language_config: { mainLanguage: 'es', visitorLanguage: 'main' } },
-        async () => {
-          for (const [tag, locale] of [
-            ['ja-JP', 'es'],
-            ['fr-FR', 'fr'],
-          ] as const) {
-            // The browser's locale too: without it the page asks in en-US.
-            const ctx = await browser.newContext({
-              storageState: mate.storageState,
-              locale: tag,
-              extraHTTPHeaders: { 'Accept-Language': `${tag},${tag.split('-')[0]};q=0.9` },
-            })
-            try {
-              const page = await ctx.newPage()
-              await openAdminIn(page, '/admin/notifications', locale)
-            } finally {
-              await ctx.close()
-            }
-          }
-          const chosen = await adminPage(browser, newTeammate, {
-            chosen: 'zh-cn',
-            browserTag: 'ja-JP',
+      await withSettings({ language_config: { mainLanguage: 'es' } }, async () => {
+        for (const [tag, locale] of [
+          ['ja-JP', 'es'],
+          ['fr-FR', 'fr'],
+        ] as const) {
+          // The browser's locale too: without it the page asks in en-US.
+          const ctx = await browser.newContext({
+            storageState: mate.storageState,
+            locale: tag,
+            extraHTTPHeaders: { 'Accept-Language': `${tag},${tag.split('-')[0]};q=0.9` },
           })
           try {
-            await openAdminIn(chosen.page, '/admin/notifications', 'zh-cn')
+            const page = await ctx.newPage()
+            await openAdminIn(page, '/admin/notifications', locale)
           } finally {
-            await chosen.context.close()
+            await ctx.close()
           }
         }
-      )
+        const chosen = await adminPage(browser, newTeammate, {
+          chosen: 'zh-cn',
+          browserTag: 'ja-JP',
+        })
+        try {
+          await openAdminIn(chosen.page, '/admin/notifications', 'zh-cn')
+        } finally {
+          await chosen.context.close()
+        }
+      })
     }
   )
 })
