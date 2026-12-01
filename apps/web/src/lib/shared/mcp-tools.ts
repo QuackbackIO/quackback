@@ -8,6 +8,7 @@ export const MCP_TOOL_NAMES = [
   'search',
   'get_details',
   'triage_post',
+  'set_posts_status',
   'vote_post',
   'proxy_vote',
   'create_post',

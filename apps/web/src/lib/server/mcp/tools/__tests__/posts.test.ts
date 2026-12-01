@@ -14,6 +14,10 @@ const mockChangeStatus = vi.fn()
 vi.mock('@/lib/server/domains/posts/post.status', () => ({
   changeStatus: (...args: unknown[]) => mockChangeStatus(...args),
 }))
+const mockChangeStatuses = vi.fn()
+vi.mock('@/lib/server/domains/posts/post.status-bulk', () => ({
+  changeStatuses: (...args: unknown[]) => mockChangeStatuses(...args),
+}))
 vi.mock('@/lib/server/domains/posts/post.voting', () => ({
   voteOnPost: vi.fn(),
   addVoteOnBehalf: vi.fn(),
@@ -173,6 +177,50 @@ describe('triage_post MCP tool', () => {
     expect(result.isError).toBe(true)
     expect(mockUpdatePost).not.toHaveBeenCalled()
     expect(mockChangeStatus).not.toHaveBeenCalled()
+  })
+})
+
+describe('set_posts_status MCP tool', () => {
+  it('changes many posts in one call, with the comment posted as the teammate', async () => {
+    mockChangeStatuses.mockResolvedValue({
+      succeeded: ['post_1', 'post_3'],
+      failed: [{ id: 'post_2', code: 'POST_NOT_FOUND', reason: 'Post post_2 not found' }],
+    })
+    const result = await collect(teamAuth).get('set_posts_status')!({
+      postIds: ['post_1', 'post_2', 'post_3'],
+      statusId: 'post_status_2',
+      comment: 'Shipped',
+      notifySubscribers: false,
+    })
+    expect(result.isError).toBeFalsy()
+    expect(mockChangeStatuses).toHaveBeenCalledTimes(1)
+    expect(mockChangeStatuses).toHaveBeenCalledWith(
+      ['post_1', 'post_2', 'post_3'],
+      'post_status_2',
+      expect.objectContaining({ principalId: 'principal_james' }),
+      expect.objectContaining({
+        notifySubscribers: false,
+        policyActor: expect.objectContaining({ principalId: 'principal_james', role: 'admin' }),
+        comment: expect.objectContaining({
+          content: 'Shipped',
+          author: expect.objectContaining({ principalId: 'principal_james', role: 'admin' }),
+        }),
+      })
+    )
+    const body = JSON.parse((result.content[0] as { text: string }).text)
+    expect(body).toEqual({
+      succeeded: ['post_1', 'post_3'],
+      failed: [{ postId: 'post_2', code: 'POST_NOT_FOUND', reason: 'Post post_2 not found' }],
+    })
+  })
+
+  it('without a comment sends none', async () => {
+    mockChangeStatuses.mockResolvedValue({ succeeded: ['post_1'], failed: [] })
+    await collect(teamAuth).get('set_posts_status')!({
+      postIds: ['post_1'],
+      statusId: 'post_status_2',
+    })
+    expect(mockChangeStatuses.mock.calls[0]![3]).toMatchObject({ comment: undefined })
   })
 })
 

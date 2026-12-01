@@ -50,8 +50,6 @@ function postPanelQueries(postId: PostId, authorEmail: string | null | undefined
     externalLinks: postExternalLinksQuery(postId),
     ownerCandidates: postOwnerQueries.candidates(),
     customerContext: authorEmail ? customerContextQuery(authorEmail) : null,
-    // Read by the Change status dialog when it opens, not with the post.
-    statusEmailFollowers: 'skip' as const,
   } satisfies Record<AdminPostPanel, unknown>
 }
 

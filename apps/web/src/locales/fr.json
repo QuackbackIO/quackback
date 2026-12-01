@@ -2745,5 +2745,11 @@
   "ratingPage.expiredTitle": "Ce lien a expiré",
   "ratingPage.expiredBody": "S’il y a autre chose, répondez simplement à l’e-mail et nous nous en occuperons.",
   "ratingPage.missingTitle": "Ce lien est incomplet",
-  "ratingPage.missingBody": "Ouvrez à nouveau le lien d’évaluation depuis votre e-mail."
+  "ratingPage.missingBody": "Ouvrez à nouveau le lien d’évaluation depuis votre e-mail.",
+  "portal.statusNotice.willNotify": "{count, plural, one {# abonné sera notifié} other {# abonnés seront notifiés}} dans {seconds} secondes.",
+  "portal.statusNotice.dontNotify": "Ne pas notifier",
+  "portal.statusNotice.quiet": "Les abonnés ne seront pas notifiés.",
+  "portal.commentForm.notifyFollowers": "Notifier {count, plural, one {# abonné} other {# abonnés}}",
+  "portal.commentForm.notifyFollowersUnknown": "Notifier les abonnés",
+  "portal.statusNotice.movedOn": "Cette publication a changé depuis"
 }

@@ -158,7 +158,7 @@ test.describe('portal emails', () => {
   )
 
   test(
-    'FBP-N-11 a team comment that also changes the status sends a comment notice and a status notice',
+    'FBP-N-11 a team comment that also changes the status sends one status notice carrying the comment',
     { tag: '@nightly' },
     async ({ browser, people, marker }) => {
       const board = await createBoard(marker)
@@ -171,13 +171,15 @@ test.describe('portal emails', () => {
         statusId: planned.id,
       })
       expect(res.error).toBeUndefined()
-      await mailFor(cass.email, `New comment on "${post.title}"`)
-      await mailFor(cass.email, 'A post you follow is now Planned')
+      const mail = await mailFor(cass.email, 'A post you follow is now Planned')
+      expect(mail.Text).toContain(`${marker} planned it`)
+      await eventHandled(post.id, 'post.status_changed')
+      expect(await mailsFor(cass.email, 'New comment on')).toHaveLength(0)
       await expect
         .poll(async () =>
           (await notificationsOf(cass.principalUuid, post.uuid)).map((n) => n.type).sort()
         )
-        .toEqual(['comment_created', 'post_status_changed'])
+        .toEqual(['post_status_changed'])
       const [row] = await supportDb()`SELECT status_change_to_id FROM post_comments
         WHERE id = ${uuid(res.value?.comment.id as string)}`
       expect(row.status_change_to_id).toBe(planned.uuid)
