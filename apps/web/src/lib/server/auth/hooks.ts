@@ -1874,7 +1874,6 @@ export async function handleNewDeviceNotification(
             location,
             settingsUrl: ssoEnforced ? undefined : settingsUrl,
             ssoEnforced,
-            logoUrl: workspace?.brandingData?.logoUrl ?? undefined,
           })
         : Promise.resolve(),
       recordAuditEvent({

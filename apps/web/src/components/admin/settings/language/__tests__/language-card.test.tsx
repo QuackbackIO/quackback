@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
- * The Language card names the main language in both visitor choices, and a
- * change of main language asks first, with the counts the server gives: the
+ * The Language card holds only the main language, a default for people with
+ * no language of their own, and a change of main language asks first, with the counts the server gives: the
  * articles and collections swapped with their versions in the new language,
  * relabelled, or left in their own language.
  */
@@ -22,7 +22,7 @@ vi.mock('@/lib/server/functions/language-settings', () => ({
 }))
 vi.mock('@tanstack/react-router', () => ({ useRouter: () => ({ invalidate: vi.fn() }) }))
 vi.mock('@/lib/client/hooks/use-root-context', () => ({
-  useWorkspaceSettings: () => ({ languageConfig: { mainLanguage: 'en', visitorLanguage: 'own' } }),
+  useWorkspaceSettings: () => ({ languageConfig: { mainLanguage: 'en' } }),
 }))
 // The select's options open in a portal that happy-dom cannot lay out; a
 // plain select stands in for it.
@@ -53,6 +53,9 @@ vi.mock('@/components/ui/select', () => ({
 }))
 
 const { LanguageCard } = await import('../language-card')
+// The confirmation is a lazy chunk; loading it up front keeps a cold first
+// import out of each test's wait for the dialog.
+await import('../main-language-confirm')
 
 function renderCard() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -72,9 +75,17 @@ afterEach(() => {
 })
 
 describe('LanguageCard', () => {
-  it('names the main language in the choices, and each language in its own name too', () => {
+  it('says the main language is a default, and offers no choice that forces it on visitors', () => {
     renderCard()
-    expect(screen.getByText('English for everyone')).toBeInTheDocument()
+    expect(
+      screen.getByText('The language you write your articles, boards and messages in.')
+    ).toBeInTheDocument()
+    expect(screen.queryByText(/for everyone/)).not.toBeInTheDocument()
+    expect(screen.queryByRole('radio')).not.toBeInTheDocument()
+  })
+
+  it('names each language in its own name too', () => {
+    renderCard()
     expect(screen.getByRole('option', { name: 'German (Deutsch)' })).toBeInTheDocument()
     expect(screen.getByRole('option', { name: 'English' })).toBeInTheDocument()
   })
@@ -88,7 +99,7 @@ describe('LanguageCard', () => {
       keptArticles: 0,
       keptCollections: 0,
     })
-    server.update.mockResolvedValue({ mainLanguage: 'de', visitorLanguage: 'own' })
+    server.update.mockResolvedValue({ mainLanguage: 'de' })
     renderCard()
 
     fireEvent.change(screen.getByLabelText('Main language'), { target: { value: 'de' } })
@@ -106,7 +117,7 @@ describe('LanguageCard', () => {
     await waitFor(() =>
       expect(server.update).toHaveBeenCalledWith({ data: { mainLanguage: 'de' } })
     )
-    expect(await screen.findByText('German for everyone')).toBeInTheDocument()
+    await waitFor(() => expect(screen.getByLabelText('Main language')).toHaveValue('de'))
   })
 
   it('says which articles and collections swap in and which stay', async () => {

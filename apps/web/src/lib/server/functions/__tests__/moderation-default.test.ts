@@ -51,6 +51,12 @@ vi.mock('@/lib/server/domains/settings/settings.service', () => ({
   updateDeveloperConfig: vi.fn(),
 }))
 
+// The email switch audit around the save has its own test against Postgres
+// (email-switch-card-audit.db.test.ts); here it only runs the save.
+vi.mock('@/lib/server/domains/settings/settings.email-switches', () => ({
+  withEmailSwitchAudit: (_caller: unknown, _ids: unknown, write: () => Promise<unknown>) => write(),
+}))
+
 // Other settings.ts deps that get pulled along at import time
 vi.mock('@/lib/server/domains/settings/settings.media', () => ({
   getBrandingConfig: vi.fn(),

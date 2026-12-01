@@ -247,14 +247,27 @@ function buildNotifications(
   const { postId, postTitle, boardSlug, postUrl } = config
 
   if (event.type === 'post.status_changed') {
-    const { previousStatus, newStatus } = config
+    const { previousStatus, newStatus, commentId, commenterName, commentPreview } = config
+    // A comment posted with the change rides on this one notice, so its
+    // follower is told once, with the team's words.
+    const body = commentPreview
+      ? truncate(`${commenterName}: ${commentPreview}`, 150)
+      : `"${postTitle}" moved from ${previousStatus} to ${newStatus}`
     return principalIds.map((principalId) => ({
       principalId,
       type: 'post_status_changed' as NotificationType,
       title: `Status changed to ${newStatus}`,
-      body: `"${postTitle}" moved from ${previousStatus} to ${newStatus}`,
+      body,
       postId,
-      metadata: { postTitle, boardSlug, postUrl, previousStatus, newStatus },
+      ...(commentId ? { commentId } : {}),
+      metadata: {
+        postTitle,
+        boardSlug,
+        postUrl,
+        previousStatus,
+        newStatus,
+        ...(commentPreview ? { commenterName, commentPreview } : {}),
+      },
     }))
   }
 
