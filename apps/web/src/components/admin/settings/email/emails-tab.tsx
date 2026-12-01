@@ -19,6 +19,7 @@ import {
   usePermissions,
   useWorkspaceSettings,
 } from '@/lib/client/hooks/use-root-context'
+import { emailGroupAnchor } from '@/components/admin/settings/settings-card'
 import { canOpenSettingsPage } from '@/lib/shared/settings-page-access'
 import { pickedColour } from '@/lib/shared/theme/base'
 import type { BrandingConfig } from '@/lib/server/domains/settings/settings.types'
@@ -204,7 +205,11 @@ function GroupSection({
 }) {
   const headingId = `email-group-${group.key}`
   return (
-    <section aria-labelledby={headingId} className="flex flex-col">
+    <section
+      id={emailGroupAnchor(group.key)}
+      aria-labelledby={headingId}
+      className="flex scroll-mt-4 flex-col"
+    >
       <div className="email-row sticky top-0 z-20 bg-background pb-2">
         <h2 id={headingId} className="text-sm font-semibold">
           {group.name}
