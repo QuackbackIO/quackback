@@ -306,6 +306,50 @@ export async function confirmResolutionFromCsat(
 }
 
 /**
+ * Keep the AI agent's outcome in step when the customer changes their rating
+ * (the emailed link allows it). The rule is the first rating's: a 4 or 5 on an
+ * active involvement the agent answered confirms it (confirmResolutionFromCsat),
+ * and a change below that takes back a confirmation the earlier rating gave,
+ * leaving the involvement resolved but only assumed. The involvement is the
+ * one open when the rating was first submitted. Best-effort.
+ */
+export async function reconcileResolutionAfterCsatChange(
+  conversationId: ConversationId,
+  rating: number,
+  submittedAt: Date
+): Promise<void> {
+  if (rating >= POSITIVE_CSAT_RATING) {
+    await confirmResolutionFromCsat(conversationId, rating, submittedAt)
+    return
+  }
+  try {
+    const [involvement] = await db
+      .select({ id: assistantInvolvements.id, status: assistantInvolvements.status })
+      .from(assistantInvolvements)
+      .where(
+        and(
+          eq(assistantInvolvements.conversationId, conversationId),
+          lte(assistantInvolvements.createdAt, submittedAt)
+        )
+      )
+      .orderBy(desc(assistantInvolvements.createdAt))
+      .limit(1)
+    if (involvement?.status !== 'resolved_confirmed') return
+    await db
+      .update(assistantInvolvements)
+      .set({ status: 'resolved_assumed' })
+      .where(
+        and(
+          eq(assistantInvolvements.id, involvement.id),
+          eq(assistantInvolvements.status, 'resolved_confirmed')
+        )
+      )
+  } catch (err) {
+    log.warn({ err }, 'take back confirmed resolution after csat change failed')
+  }
+}
+
+/**
  * Revive any assumed-resolved involvement on a conversation back to active — the
  * customer came back needing help, so Quinn re-engages within the same
  * involvement rather than opening a new one. Returns the revived row, which the
