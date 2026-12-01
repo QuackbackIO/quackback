@@ -4,9 +4,15 @@ import type { CallToolResult } from '@modelcontextprotocol/server'
 
 const mockUpdatePost = vi.fn()
 const mockCreatePost = vi.fn()
+const mockAssertValid = vi.fn(async () => undefined)
 vi.mock('@/lib/server/domains/posts/post.service', () => ({
   createPost: (...args: unknown[]) => mockCreatePost(...args),
   updatePost: (...args: unknown[]) => mockUpdatePost(...args),
+  assertPostUpdateValid: (...args: unknown[]) => mockAssertValid(...(args as [])),
+}))
+const mockChangeStatus = vi.fn()
+vi.mock('@/lib/server/domains/posts/post.status', () => ({
+  changeStatus: (...args: unknown[]) => mockChangeStatus(...args),
 }))
 vi.mock('@/lib/server/domains/posts/post.voting', () => ({
   voteOnPost: vi.fn(),
@@ -89,8 +95,84 @@ describe('triage_post MCP tool', () => {
     expect(mockUpdatePost).toHaveBeenCalledWith(
       'post_1',
       expect.objectContaining({ ownerPrincipalId: 'principal_james' }),
-      expect.objectContaining({ principalId: 'principal_james' })
+      expect.objectContaining({ principalId: 'principal_james' }),
+      { notifySubscribers: undefined }
     )
+  })
+
+  const changed = {
+    id: 'post_1',
+    title: 'Dark mode',
+    statusId: 'post_status_2',
+    ownerPrincipalId: null,
+    updatedAt: '2026-09-07T00:00:00.000Z',
+  }
+
+  it('changes the status with a comment posted as the teammate', async () => {
+    mockChangeStatus.mockResolvedValue(changed)
+    const result = await collect(teamAuth).get('triage_post')!({
+      postId: 'post_1',
+      statusId: 'post_status_2',
+      comment: 'Shipping soon',
+      notifySubscribers: false,
+    })
+    expect(result.isError).toBeFalsy()
+    expect(mockChangeStatus).toHaveBeenCalledWith(
+      'post_1',
+      'post_status_2',
+      expect.objectContaining({ principalId: 'principal_james' }),
+      expect.objectContaining({
+        notifySubscribers: false,
+        comment: expect.objectContaining({
+          content: 'Shipping soon',
+          author: expect.objectContaining({ principalId: 'principal_james', role: 'admin' }),
+          actor: expect.objectContaining({ principalId: 'principal_james' }),
+        }),
+      })
+    )
+    expect(mockUpdatePost).not.toHaveBeenCalled()
+  })
+
+  it('passes notifySubscribers false on a plain status change', async () => {
+    mockUpdatePost.mockResolvedValue(changed)
+    await collect(teamAuth).get('triage_post')!({
+      postId: 'post_1',
+      statusId: 'post_status_2',
+      notifySubscribers: false,
+    })
+    expect(mockUpdatePost).toHaveBeenCalledWith(
+      'post_1',
+      expect.objectContaining({ statusId: 'post_status_2' }),
+      expect.anything(),
+      { notifySubscribers: false }
+    )
+    expect(mockChangeStatus).not.toHaveBeenCalled()
+  })
+
+  it('refuses a status change with a comment when the owner is invalid, before writing anything', async () => {
+    const { ValidationError } = await import('@/lib/shared/errors')
+    mockAssertValid.mockRejectedValueOnce(
+      new ValidationError('INVALID_OWNER', 'A post owner must be a teammate')
+    )
+    const result = await collect(teamAuth).get('triage_post')!({
+      postId: 'post_1',
+      statusId: 'post_status_2',
+      comment: 'Shipping soon',
+      ownerPrincipalId: 'principal_customer',
+    })
+    expect(result.isError).toBe(true)
+    expect(mockChangeStatus).not.toHaveBeenCalled()
+    expect(mockUpdatePost).not.toHaveBeenCalled()
+  })
+
+  it('refuses a comment without a status change', async () => {
+    const result = await collect(teamAuth).get('triage_post')!({
+      postId: 'post_1',
+      comment: 'Hello',
+    })
+    expect(result.isError).toBe(true)
+    expect(mockUpdatePost).not.toHaveBeenCalled()
+    expect(mockChangeStatus).not.toHaveBeenCalled()
   })
 })
 

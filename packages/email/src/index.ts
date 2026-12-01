@@ -59,7 +59,11 @@ import { InvitationEmail, type InvitationEmailCopy } from './templates/invitatio
 import { PortalInviteEmail, PORTAL_INVITE_MESSAGES } from './templates/portal-invite'
 import { MessengerInstallEmail, MESSENGER_INSTALL_MESSAGES } from './templates/messenger-install'
 import { OnboardingEmail, type OnboardingEmailContent } from './templates/onboarding-email'
-import { StatusChangeEmail, statusChangeHeadline } from './templates/status-change'
+import {
+  StatusChangeEmail,
+  statusChangeHeadline,
+  type StatusChangeComment,
+} from './templates/status-change'
 import { NewCommentEmail, NEW_COMMENT_MESSAGES } from './templates/new-comment'
 import { ConversationMessageEmail } from './templates/conversation-message'
 import { ConversationReplyEmail } from './templates/conversation-reply'
@@ -1239,6 +1243,8 @@ interface SendStatusChangeParams {
   logoUrl?: string
   /** The reader wrote the post. Absent or false: they follow it, and are not told "your feedback". */
   isPostAuthor?: boolean
+  /** The comment the teammate posted with the change, as plain text. */
+  comment?: StatusChangeComment
   /** Send from the workspace's address for this kind of email, once verified.
    *  Absent = the platform default (EMAIL_FROM). */
   from?: SendingIdentity
@@ -1260,6 +1266,7 @@ export async function sendStatusChangeEmail(params: SendStatusChangeParams): Pro
     preferencesUrl,
     logoUrl,
     isPostAuthor = false,
+    comment,
     from,
     fromDisplayName,
     i18n = ENGLISH_EMAIL,
@@ -1281,6 +1288,7 @@ export async function sendStatusChangeEmail(params: SendStatusChangeParams): Pro
       preferencesUrl,
       logoUrl,
       isPostAuthor,
+      comment,
     }),
     extraHeaders: listUnsubscribeHeaders(unsubscribeUrl),
     from,

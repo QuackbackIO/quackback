@@ -1,4 +1,5 @@
-import { Body, Head, Html, Preview, Text } from '@react-email/components'
+import { Body, Html, Preview, Text } from '@react-email/components'
+import { EmailHead } from './email-head'
 import { BrandLink } from './brand'
 import { ENGLISH_EMAIL, type EmailLocale } from '../i18n'
 import { CONVERSATION_MESSAGES as M } from '../conversation-copy'
@@ -110,7 +111,7 @@ export function ConversationReplyEmail({
 
   return (
     <Html lang={i18n.lang} dir={i18n.dir}>
-      <Head />
+      <EmailHead />
       <Preview>{preview}</Preview>
       <Body style={page}>
         {bodyHtml ? (

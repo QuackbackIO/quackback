@@ -47,7 +47,12 @@ vi.mock('@/lib/server/domains/conversation/conversation.service', () => ({
   CSAT_CONVERSATION_OPEN: 'CSAT_CONVERSATION_OPEN',
 }))
 
-import { recordCsatViaTokenFn } from '../csat-email'
+const readCsatRatingState = vi.hoisted(() => vi.fn())
+vi.mock('@/lib/server/domains/conversation/csat-request.service', () => ({
+  readCsatRatingState,
+}))
+
+import { getCsatEmailStateFn, recordCsatViaTokenFn } from '../csat-email'
 import { mintCsatEmailToken } from '@/lib/server/domains/conversation/csat-email-token'
 import { CSAT_FACES } from '@/lib/shared/db-types'
 import { CSAT_REQUEST_EMAIL_FACES } from '@quackback/email'
@@ -79,16 +84,22 @@ describe('mintCsatEmailToken / recordCsatViaTokenFn round trip', () => {
     expect(actorArg).toMatchObject({ principalId, principalType: 'anonymous', role: null })
   })
 
-  it("records a follow-up comment through the same fn (latest-wins, recordCsat's own contract)", async () => {
+  it('records a follow-up comment through the same fn, without a rating', async () => {
     const token = mintCsatEmailToken(conversationId, principalId)
     recordCsat.mockResolvedValue(undefined)
 
     const result = await recordCsatViaTokenFn({
-      data: { token, rating: 4, comment: 'Great support!' },
+      data: { token, comment: 'Great support!' },
     })
 
     expect(result).toEqual({ success: true })
-    expect(recordCsat).toHaveBeenCalledWith(conversationId, 4, 'Great support!', expect.anything())
+    expect(recordCsat).toHaveBeenCalledWith(
+      conversationId,
+      undefined,
+      'Great support!',
+      expect.anything(),
+      { allowChange: true }
+    )
   })
 
   it('is idempotent: re-clicking the same rating link re-records without erroring', async () => {
@@ -149,6 +160,67 @@ describe('mintCsatEmailToken / recordCsatViaTokenFn round trip', () => {
 
     const result = await recordCsatViaTokenFn({ data: { token, rating: 4 } })
     expect(result).toEqual({ success: false, error: 'open' })
+  })
+})
+
+describe('the emailed link may change the rating', () => {
+  it('records with the change option, which only the link passes', async () => {
+    const token = mintCsatEmailToken(conversationId, principalId)
+    recordCsat.mockResolvedValue(undefined)
+    await recordCsatViaTokenFn({ data: { token, rating: 1 } })
+    expect(recordCsat.mock.calls[0]![4]).toEqual({ allowChange: true })
+  })
+})
+
+describe('a comment from the page never carries a rating', () => {
+  it('drops a rating sent with a comment, so a stale page cannot undo a change', async () => {
+    const token = mintCsatEmailToken(conversationId, principalId)
+    recordCsat.mockResolvedValue(undefined)
+    await recordCsatViaTokenFn({ data: { token, rating: 5, comment: 'Thanks' } })
+    expect(recordCsat.mock.calls[0]![1]).toBeUndefined()
+    expect(recordCsat.mock.calls[0]![2]).toBe('Thanks')
+  })
+
+  it('accepts a comment with no rating, and refuses a call with neither', async () => {
+    const token = mintCsatEmailToken(conversationId, principalId)
+    recordCsat.mockResolvedValue(undefined)
+    expect(await recordCsatViaTokenFn({ data: { token, comment: 'Thanks' } })).toEqual({
+      success: true,
+    })
+    await expect(recordCsatViaTokenFn({ data: { token } })).rejects.toThrow()
+  })
+})
+
+describe('getCsatEmailStateFn (what the page shows when it opens; writes nothing)', () => {
+  it('a bad or expired token is invalid without reading the conversation', async () => {
+    const expired = mintCsatEmailToken(conversationId, principalId, -1000)
+    expect(await getCsatEmailStateFn({ data: { token: expired } })).toEqual({ state: 'invalid' })
+    expect(await getCsatEmailStateFn({ data: { token: 'nope' } })).toEqual({ state: 'invalid' })
+    expect(readCsatRatingState).not.toHaveBeenCalled()
+  })
+
+  it('reads the rating and comment for the token conversation and customer', async () => {
+    const token = mintCsatEmailToken(conversationId, principalId)
+    readCsatRatingState.mockResolvedValue({ closed: true, rating: 4, comment: 'Nice' })
+    expect(await getCsatEmailStateFn({ data: { token } })).toEqual({
+      state: 'ready',
+      rating: 4,
+      comment: 'Nice',
+    })
+    expect(readCsatRatingState).toHaveBeenCalledWith(conversationId, principalId)
+    expect(recordCsat).not.toHaveBeenCalled()
+  })
+
+  it('an open conversation says so before anyone picks a rating', async () => {
+    const token = mintCsatEmailToken(conversationId, principalId)
+    readCsatRatingState.mockResolvedValue({ closed: false, rating: null, comment: null })
+    expect(await getCsatEmailStateFn({ data: { token } })).toEqual({ state: 'open' })
+  })
+
+  it('a conversation that is gone, or not this customer, is invalid', async () => {
+    const token = mintCsatEmailToken(conversationId, principalId)
+    readCsatRatingState.mockResolvedValue(null)
+    expect(await getCsatEmailStateFn({ data: { token } })).toEqual({ state: 'invalid' })
   })
 })
 
