@@ -1,4 +1,3 @@
-import { plainList } from '@/lib/client/plain-list'
 import {
   useCallback,
   useEffect,
@@ -10,6 +9,7 @@ import {
 } from 'react'
 import { createPortal } from 'react-dom'
 import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
+import { plainList } from '@/lib/shared/i18n'
 import { useForm } from 'react-hook-form'
 import { Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'

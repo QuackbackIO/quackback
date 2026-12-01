@@ -1,4 +1,3 @@
-import { plainList } from '@/lib/client/plain-list'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
@@ -17,7 +16,7 @@ import { warmQuery } from '@/lib/client/queries/warm-query'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { isProductEnabled } from '@/lib/shared/types/settings'
 import { adminPageHead } from '@/lib/client/admin-head'
-import { seedAdminAreas } from '@/lib/shared/i18n'
+import { seedAdminAreas, plainList } from '@/lib/shared/i18n'
 
 const searchSchema = z.object({
   board: z.string().optional(),

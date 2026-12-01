@@ -575,3 +575,13 @@ describe('resolvePersonLocale', () => {
     expect(resolvePersonLocale({ detected: 'ja', accountLocale: 'uk-UA', ...german })).toBe('uk')
   })
 })
+
+describe('plainList', () => {
+  it('keeps the plain English comma list and uses each other language its own way', async () => {
+    const { createIntl } = await import('react-intl')
+    const { plainList } = await import('../i18n')
+    const items = ['Vote', 'Comment', 'Submit posts']
+    expect(plainList(createIntl({ locale: 'en' }), items)).toBe('Vote, Comment, Submit posts')
+    expect(plainList(createIntl({ locale: 'de' }), items)).toBe('Vote, Comment und Submit posts')
+  })
+})
