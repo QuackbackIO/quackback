@@ -20,7 +20,7 @@ export const Route = createFileRoute('/admin/settings/channels_/messenger')({
       ensure(settingsQueries.widgetConfig()),
       ensure(settingsQueries.portalConfig()),
     ])
-    return seedAdminAreas(context.personLocale, 'adminChannelSettings')
+    return seedAdminAreas(context.personLocale, 'adminChannelPages')
   },
   component: MessengerChannelPage,
 })

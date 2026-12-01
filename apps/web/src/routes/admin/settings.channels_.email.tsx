@@ -42,7 +42,7 @@ export const Route = createFileRoute('/admin/settings/channels_/email')({
       warmQuery(ensure, channels.emailAutoAck()),
       warmQuery(ensure, channels.emailActivity()),
     ])
-    return seedAdminAreas(context.personLocale, 'adminChannelSettings', 'adminDomainSettings')
+    return seedAdminAreas(context.personLocale, 'adminChannelPages', 'adminDomainSettings')
   },
   component: EmailChannelPage,
 })

@@ -129,6 +129,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   fr: [
     'Invitation',
     '(service)',
+    'Transport',
     'URL',
     '{count, plural, one {# minute} other {# minutes}}',
     'Condition',
@@ -281,8 +282,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'claim',
   ],
   // Keycloak's own name for a tenant, shown only for that provider.
-  ar: ['Realm'],
-  ru: ['Realm'],
+  ar: ['help@yourcompany.com', 'Realm', 'support@yourcompany.com'],
+  ru: ['help', 'Realm'],
   'pt-br': [
     'Link',
     'URL',
@@ -339,13 +340,16 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Webhooks',
     'claim',
   ],
-  'zh-cn': [],
-  'zh-tw': [],
+  'zh-cn': ['help', 'help@yourcompany.com', 'support@yourcompany.com'],
+  'zh-tw': ['help', 'help@yourcompany.com', 'support@yourcompany.com'],
   nl: [
+    'help',
+    'Inbox',
     'is',
     'Link',
     'parallel',
     'Tabs',
+    'Transport',
     'Trigger',
     'Live',
     'URL',
@@ -478,6 +482,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Tag',
     'Tag:',
     'Test',
+    'Transport',
     'URL',
     'Widget',
     'AI',
@@ -495,5 +500,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   ],
   // Messenger is the product's name for the chat surface; the catalog keeps it
   // in Latin script in running text too.
-  uk: ['Messenger', 'Realm'],
+  uk: ['help', 'Messenger', 'Realm'],
+  // Example addresses and the local part `help` stay as typed.
+  th: ['help', 'help@yourcompany.com', 'support@yourcompany.com'],
 }

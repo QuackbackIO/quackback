@@ -5,12 +5,15 @@ interface GitHubConnectionActionsProps {
   integrationId?: string
   isConnected: boolean
   returnPath?: string
+  /** The connect button's words, for a page that names it in the teammate's language. */
+  connectLabel?: string
 }
 
 export function GitHubConnectionActions({
   integrationId,
   isConnected,
   returnPath,
+  connectLabel = 'Connect GitHub',
 }: GitHubConnectionActionsProps) {
   return (
     <OAuthConnectionActions
@@ -21,7 +24,7 @@ export function GitHubConnectionActions({
         returnPath ? getGitHubConnectUrl({ data: { returnPath } }) : getGitHubConnectUrl()
       }
       displayName="GitHub"
-      connectLabel="Connect GitHub"
+      connectLabel={connectLabel}
       disconnectDescription="This will remove the GitHub integration and stop all issue syncing. You can reconnect at any time."
     />
   )

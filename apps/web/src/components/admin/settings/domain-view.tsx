@@ -660,6 +660,7 @@ function SendingAddressesCard({
                     // Removing the last address on a domain removes the domain too.
                     alsoDomain: addresses.length === 1 ? domain.domain : null,
                     note: removalNote(
+                      intl,
                       a.id,
                       sending.view.senders,
                       sending.view.platformFrom,

@@ -300,7 +300,7 @@ describe('address rows', () => {
     // When it was last looked at is said, not left to a tooltip.
     expect(
       screen.getByText(
-        "We check automatically and will let you know when it's verified. Last checked less than a minute ago."
+        "We check automatically and will let you know when it's verified. Last checked now."
       )
     ).toBeTruthy()
   })

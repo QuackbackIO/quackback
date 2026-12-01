@@ -32,7 +32,7 @@ export const Route = createFileRoute('/admin/settings/channels')({
       warmQuery(ensure, channels.emailStatus()),
       warmQuery(ensure, githubStatus()),
     ])
-    return seedAdminAreas(context.personLocale, 'adminChannelSettings', 'adminDomainSettings')
+    return seedAdminAreas(context.personLocale, 'adminChannelPages', 'adminDomainSettings')
   },
   component: ChannelsHubPage,
 })

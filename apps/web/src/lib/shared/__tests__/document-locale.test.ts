@@ -111,13 +111,22 @@ describe('documentLocale', () => {
       )
     ).toBe('de')
   })
+  it('localizes the support channel pages', () => {
+    for (const id of [
+      '/admin/settings/channels',
+      '/admin/settings/channels_/email',
+      '/admin/settings/channels_/messenger',
+      '/admin/settings/channels_/github',
+    ]) {
+      expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'ar'), id).toBe('ar')
+    }
+  })
   it('keeps the other settings pages on the default', () => {
     for (const id of [
       '/admin/settings',
       '/admin/settings/email',
       '/admin/settings/agents',
       '/admin/settings/integrations',
-      '/admin/settings/channels',
     ]) {
       expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'zh-cn'), id).toBe('en')
     }
