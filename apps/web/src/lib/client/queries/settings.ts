@@ -21,7 +21,6 @@ import {
   getSpamFilterConfigFn,
 } from '@/lib/server/functions/settings'
 import { getHelpCenterConfigFn } from '@/lib/server/functions/help-center-settings'
-import { listRedirectRulesFn } from '@/lib/server/functions/help-center-redirect-rules'
 import {
   listTeamsAdminFn,
   listTeamMembersFn,
@@ -214,13 +213,6 @@ export const settingsQueries = {
       queryKey: ['settings', 'helpCenterConfig'],
       queryFn: () => getHelpCenterConfigFn({ data: {} }),
       staleTime: STALE_TIME_LONG,
-    }),
-
-  helpCenterRedirectRules: () =>
-    queryOptions({
-      queryKey: ['settings', 'helpCenterRedirectRules'],
-      queryFn: () => listRedirectRulesFn({ data: {} }),
-      staleTime: STALE_TIME_MEDIUM,
     }),
 
   workflowAbandonedAutoClose: () =>
