@@ -57,16 +57,22 @@ const PAGES: Record<string, Expected> = {
   'settings.billing.tsx': ['adminWorkspaceSettings'],
   'settings.billing_.checkout.tsx': ['adminWorkspaceSettings'],
   'settings.billing_.limits.tsx': ['adminWorkspaceSettings'],
-  'settings.security.authentication.tsx': ['adminWorkspaceSettings', 'adminDomainSettings'],
+  'settings.security.authentication.tsx': [
+    'adminWorkspaceSettings',
+    'adminDomainSettings',
+    'adminSsoTest',
+  ],
   'settings.security.sso_.$providerId.tsx': [
     'adminWorkspaceSettings',
     'adminDomainSettings',
     'adminTeamDialogs',
+    'adminSsoTest',
   ],
   'settings.security.sso_.new.tsx': [
     'adminWorkspaceSettings',
     'adminDomainSettings',
     'adminTeamDialogs',
+    'adminSsoTest',
   ],
   'settings.domains.tsx': ['adminWorkspaceSettings', 'adminDomainSettings'],
   'settings.domains_.$domain.tsx': ['adminWorkspaceSettings', 'adminDomainSettings'],

@@ -25,6 +25,13 @@ function wordsPattern(message: string): RegExp {
   return new RegExp(escaped.replace(/\\?\{[a-z]+\\?\}/gi, '.+'))
 }
 
+/** The provider a test seeded, removed after it even when the test times out. */
+let provider: TestProvider | null = null
+test.afterEach(async () => {
+  await removeProvider(provider)
+  provider = null
+})
+
 test.describe('workspace settings dialogs in the teammate language', () => {
   for (const locale of LOCALES) {
     test(
@@ -34,7 +41,6 @@ test.describe('workspace settings dialogs in the teammate language', () => {
         test.setTimeout(180_000)
         const words = catalogue(locale)
         const workspace = await workspaceName()
-        let provider: TestProvider | null = null
         const { context, page, mate } = await adminPage(browser, newTeammate, {
           chosen: locale,
           roleKey: 'owner',
@@ -124,7 +130,11 @@ test.describe('workspace settings dialogs in the teammate language', () => {
           await expect(
             menu.getByText(words['admin.settings.workspace.memberActions.changeRole'])
           ).toBeVisible()
-          await menu.getByRole('menuitem').first().click()
+          // The first role the member does not hold (the held one is disabled).
+          await menu
+            .locator('[role="menuitem"]:not([aria-disabled="true"]):not([data-disabled])')
+            .first()
+            .click({ timeout: 20_000 })
           const confirm = page.getByRole('alertdialog').or(page.getByRole('dialog'))
           await expect(
             confirm.getByText(
@@ -140,7 +150,6 @@ test.describe('workspace settings dialogs in the teammate language', () => {
           await expectReads(page, locale, allow, 'labs')
           await snap(page, `workspace-${locale}-labs`)
         } finally {
-          await removeProvider(provider)
           await context.close()
         }
       }

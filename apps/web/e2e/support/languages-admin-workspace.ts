@@ -44,6 +44,8 @@ export const WORKSPACE_DATA = [
   /\b(Ada Admin|Ben Agent|Cora Contributor|Demo User|Emily Davis|Jordan Moore|Morgan Taylor|Nico Noaccess|Sam Scoped)\b/g,
   /support e2e/g,
   /_quackback|quackback-domain-verification=[0-9a-f]+/g,
+  // Identity provider domains other specs make, on a domain only tests use.
+  /[\w.-]+\.e2e-sso\.com/g,
 ]
 
 /** Labels that must not wrap past two lines (tabs, menu items, table headers). */
