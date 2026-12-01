@@ -129,48 +129,71 @@ const RESOURCE: Record<PlanCapKey, { singular: string; plural: string; href: str
  * insights and the audit log stop at once). Copilot drafts and the REST API
  * are on every plan, so no downgrade loses them.
  */
-const PLAN_FEATURES: ReadonlyArray<{ lost: string; plans: readonly PlanId[] }> = [
+/** A paid feature a plan change can pause, by the key the admin words it by. */
+export type PlanLostFeatureKey =
+  | 'customDomain'
+  | 'workflows'
+  | 'sso'
+  | 'aiAssistant'
+  | 'aiTranslation'
+  | 'webhooks'
+  | 'mcp'
+  | 'auditLog'
+
+const PLAN_FEATURES: ReadonlyArray<{
+  key: PlanLostFeatureKey
+  lost: string
+  plans: readonly PlanId[]
+}> = [
   {
+    key: 'customDomain',
     lost: 'Your custom domain pauses after 7 days. Links go to your workspace address.',
     plans: ['pro', 'business', 'enterprise'],
   },
   {
+    key: 'workflows',
     lost: 'Live workflows pause after 7 days.',
     plans: ['business', 'enterprise'],
   },
   {
+    key: 'sso',
     lost: 'Single sign-on pauses after 7 days. Your team signs in with email links.',
     plans: ['enterprise'],
   },
   {
+    key: 'aiAssistant',
     lost: 'The AI assistant pauses after 7 days. AI insights pause now.',
     plans: ['pro', 'business', 'enterprise'],
   },
   {
+    key: 'aiTranslation',
     lost: 'AI article translation pauses after 7 days. Published translations stay.',
     plans: ['business', 'enterprise'],
   },
   {
+    key: 'webhooks',
     lost: 'Webhooks pause after 7 days.',
     plans: ['pro', 'business', 'enterprise'],
   },
   {
+    key: 'mcp',
     lost: 'MCP access pauses.',
     plans: ['pro', 'business', 'enterprise'],
   },
   {
+    key: 'auditLog',
     lost: 'The audit log is hidden. New entries are still recorded.',
     plans: ['enterprise'],
   },
 ]
 
-function featuresLost(fromPlanId: string, toPlanId: string): string[] {
+function lostFeatures(fromPlanId: string, toPlanId: string): typeof PLAN_FEATURES {
   const from = canonicalPlanId(fromPlanId)
   const to = canonicalPlanId(toPlanId)
   if (!isPlanId(from) || !isPlanId(to)) return []
   return PLAN_FEATURES.filter(
     (feature) => feature.plans.includes(from) && !feature.plans.includes(to)
-  ).map((feature) => feature.lost)
+  )
 }
 
 export function usedByKey(lines: readonly PlanUsageLine[]): Record<string, number> {
@@ -247,15 +270,36 @@ export function freeDowngradeIssues(used: Record<string, number>): PlanDowngrade
   return planDowngradeIssues(used, 'free')
 }
 
+/**
+ * The paid features a change from `fromPlanId` to `toPlanId` pauses. Going to
+ * Free from an unknown plan counts from Business, the plan a trial runs on.
+ */
+function downgradeFeatures(
+  fromPlanId: string | null | undefined,
+  toPlanId: string
+): typeof PLAN_FEATURES {
+  if (canonicalPlanId(toPlanId) === 'free') {
+    const from = fromPlanId ? canonicalPlanId(fromPlanId) : 'business'
+    return lostFeatures(isPlanId(from) ? from : 'business', 'free')
+  }
+  return fromPlanId ? lostFeatures(fromPlanId, toPlanId) : []
+}
+
 export function featuresDisabledOnFree(planId: string | null | undefined): string[] {
-  const from = planId ? canonicalPlanId(planId) : 'business'
-  return featuresLost(isPlanId(from) ? from : 'business', 'free')
+  return downgradeFeatures(planId, 'free').map((feature) => feature.lost)
 }
 
 export function featuresDisabledOnDowngrade(
   fromPlanId: string | null | undefined,
   toPlanId: string
 ): string[] {
-  if (canonicalPlanId(toPlanId) === 'free') return featuresDisabledOnFree(fromPlanId)
-  return fromPlanId ? featuresLost(fromPlanId, toPlanId) : []
+  return downgradeFeatures(fromPlanId, toPlanId).map((feature) => feature.lost)
+}
+
+/** The keys of `featuresDisabledOnDowngrade`'s lines, in the same order, for the admin to word. */
+export function featureKeysDisabledOnDowngrade(
+  fromPlanId: string | null | undefined,
+  toPlanId: string
+): PlanLostFeatureKey[] {
+  return downgradeFeatures(fromPlanId, toPlanId).map((feature) => feature.key)
 }

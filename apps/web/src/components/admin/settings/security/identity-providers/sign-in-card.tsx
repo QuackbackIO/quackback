@@ -180,7 +180,14 @@ export function SignInCard({ provider }: { provider: IdentityProvider }) {
             defaultMessage: 'Account options',
           })}
           defaultOpen={storedAllowMissingEmail}
-          summary={allowMissingEmail ? 'Sign-in without email allowed' : undefined}
+          summary={
+            allowMissingEmail
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.signInCard.withoutEmailAllowed',
+                  defaultMessage: 'Sign-in without email allowed',
+                })
+              : undefined
+          }
         >
           <div className="flex items-start gap-2 text-sm">
             <Checkbox

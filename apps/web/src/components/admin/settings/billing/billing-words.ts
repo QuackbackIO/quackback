@@ -5,9 +5,13 @@
  * banner and the server; plan names (Free, Pro and the like) are product
  * names and are passed in as written.
  */
-import type { IntlShape } from 'react-intl'
+import { defineMessages, type IntlShape, type MessageDescriptor } from 'react-intl'
 import { formatUsd } from '@/lib/shared/format-usd'
-import { PLAN_NUMERIC_CAPS, type PlanCapKey } from '@/lib/shared/billing/plan-downgrade'
+import {
+  PLAN_NUMERIC_CAPS,
+  type PlanCapKey,
+  type PlanLostFeatureKey,
+} from '@/lib/shared/billing/plan-downgrade'
 import { planIncludesFeature, type PlanLimitsTense } from '@/lib/shared/billing/plan-limits-copy'
 import type { PlanId } from '@/lib/server/domains/settings/cloud/cloud.types'
 import type { PlanLimitsPage } from '@/lib/server/domains/plan-limits/plan-limits.page'
@@ -248,9 +252,24 @@ export function capConsequenceText(
 /** The quiet note under an information row: nothing to fix, only new ones stop. */
 export function infoRowNoteText(
   intl: IntlShape,
-  row: { key: string; message: string; cap: number }
+  row: { key: string; message: string; cap: number; skipped?: number }
 ): string {
-  if (row.key === 'aiTokensPerMonth' || row.key === 'emailsPerMonth') return `${row.message}.`
+  if (row.key === 'aiTokensPerMonth') {
+    return intl.formatMessage({
+      id: 'admin.settings.workspace.billing.info.aiUsedUp',
+      defaultMessage: 'AI usage for this month is used up.',
+    })
+  }
+  if (row.key === 'emailsPerMonth') {
+    return intl.formatMessage(
+      {
+        id: 'admin.settings.workspace.billing.info.emailsUsedUp',
+        defaultMessage:
+          'Emails for this month are used up.{skipped, plural, =0 {} one { # update was not sent.} other { # updates were not sent.}}',
+      },
+      { skipped: row.skipped ?? 0 }
+    )
+  }
   if (row.key === 'maxPosts') return postsStopAt(intl, row.cap)
   if (row.key === 'maxStatusSubscribers') {
     return intl.formatMessage(
@@ -748,4 +767,41 @@ function joinFeatures(intl: IntlShape, items: string[]): string {
     return `${lowered.slice(0, -1).join(', ')} and ${lowered[lowered.length - 1]}`
   }
   return intl.formatList(items, { type: 'conjunction' })
+}
+
+const LOST_FEATURES = defineMessages({
+  customDomain: {
+    id: 'admin.settings.workspace.billing.lost.customDomain',
+    defaultMessage: 'Your custom domain pauses after 7 days. Links go to your workspace address.',
+  },
+  workflows: {
+    id: 'admin.settings.workspace.billing.lost.workflows',
+    defaultMessage: 'Live workflows pause after 7 days.',
+  },
+  sso: {
+    id: 'admin.settings.workspace.billing.lost.sso',
+    defaultMessage: 'Single sign-on pauses after 7 days. Your team signs in with email links.',
+  },
+  aiAssistant: {
+    id: 'admin.settings.workspace.billing.lost.aiAssistant',
+    defaultMessage: 'The AI assistant pauses after 7 days. AI insights pause now.',
+  },
+  aiTranslation: {
+    id: 'admin.settings.workspace.billing.lost.aiTranslation',
+    defaultMessage: 'AI article translation pauses after 7 days. Published translations stay.',
+  },
+  webhooks: {
+    id: 'admin.settings.workspace.billing.lost.webhooks',
+    defaultMessage: 'Webhooks pause after 7 days.',
+  },
+  mcp: { id: 'admin.settings.workspace.billing.lost.mcp', defaultMessage: 'MCP access pauses.' },
+  auditLog: {
+    id: 'admin.settings.workspace.billing.lost.auditLog',
+    defaultMessage: 'The audit log is hidden. New entries are still recorded.',
+  },
+} satisfies Record<PlanLostFeatureKey, MessageDescriptor>)
+
+/** What a plan change pauses, one line per paid feature, by its key. */
+export function lostFeatureText(intl: IntlShape, key: PlanLostFeatureKey): string {
+  return intl.formatMessage(LOST_FEATURES[key])
 }

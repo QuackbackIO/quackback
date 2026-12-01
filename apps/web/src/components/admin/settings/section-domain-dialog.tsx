@@ -54,6 +54,7 @@ import {
   DOMAIN_WORDS,
   sectionNotAnswering,
   usedForName,
+  sectionDomainRefusalText,
 } from '@/components/admin/settings/domain-words'
 import { errorText } from '@/lib/client/error-text'
 import { setSectionDomainFn, verifySectionDomainFn } from '@/lib/server/functions/section-domains'
@@ -583,8 +584,8 @@ function SectionDomainForm({
         return
       }
       if (!result.ok) {
-        // A refusal comes back as a value whose words are written for this dialog.
-        const { message: refusal } = result
+        // A refusal comes back as a value with a code this page words.
+        const refusal = sectionDomainRefusalText(intl, result, hostname)
         setError(
           wasAdded
             ? intl.formatMessage(
@@ -1063,8 +1064,7 @@ function PointDns({
       }
       const result = await verifySectionDomainFn({ data: { section: step.section } })
       if (!result.ok) {
-        const { message: refusal } = result
-        setError(refusal)
+        setError(sectionDomainRefusalText(intl, result, step.hostname))
         return
       }
       const entry = result.sectionDomains[step.section] ?? step.entry

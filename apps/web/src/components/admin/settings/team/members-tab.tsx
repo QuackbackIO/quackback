@@ -213,12 +213,17 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
   }, [formattedInvitations])
 
   const inviteBlocked = seatInviteBlocked(seatUsage)
-  const seatLine = seatUsage?.limit != null ? `${seatUsage.used} of ${seatUsage.limit} seats` : null
-  const seatDescription = seatLine
-    ? inviteBlocked
-      ? `${seatLine}. Upgrade to add more people.`
-      : seatLine
-    : null
+  const seatDescription =
+    seatUsage?.limit != null
+      ? intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.membersTab.seatUsage',
+            defaultMessage:
+              '{used} of {limit, plural, one {# seat} other {# seats}}{blocked, select, yes {. Upgrade to add more people.} other {}}',
+          },
+          { used: seatUsage.used, limit: seatUsage.limit, blocked: inviteBlocked ? 'yes' : 'no' }
+        )
+      : null
 
   const adminCount = members.filter((m) => isAdmin(m.role)).length
   const isLastAdmin = adminCount <= 1

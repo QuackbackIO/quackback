@@ -8,12 +8,7 @@ import { createIntl } from 'react-intl'
 import de from '@/locales/de.json'
 import ar from '@/locales/ar.json'
 import { englishIntl } from '@/test/english-intl'
-import {
-  domainRefusalText,
-  usedForName,
-  verifiedThroughText,
-  sectionNotAnswering,
-} from '../domain-words'
+import { usedForName, verifiedThroughText, sectionNotAnswering } from '../domain-words'
 import {
   capConsequenceText,
   featureConsequenceText,
@@ -121,16 +116,5 @@ describe('team words', () => {
       })
     ).toBe('Admin (Regel 1, nicht gespeichert)')
     expect(describeSignInRole({ source: 'none' } as never)).toBe('Portal user')
-  })
-})
-
-describe('domain refusals', () => {
-  it('words the not-a-public-domain refusal in the page language, other text as sent', () => {
-    const sent = 'Must be a public FQDN (e.g. "acme.com")'
-    expect(domainRefusalText(german, sent)).toBe(
-      'Muss eine öffentliche Domain sein (z. B. „acme.com“)'
-    )
-    expect(domainRefusalText(englishIntl, sent)).toBe(sent)
-    expect(domainRefusalText(german, 'Something else')).toBe('Something else')
   })
 })

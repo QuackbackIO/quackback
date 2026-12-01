@@ -283,25 +283,46 @@ function CurrentPlanCard(props: {
       : overview.status
         ? subscriptionStatusText(intl, overview.status)
         : null
-  const renewalBits: string[] = []
+  let renewal: string | null = null
   if (overview.trialActive && overview.trialExpiresAt) {
-    const left =
-      daysLeft === null
-        ? ''
-        : daysLeft === 0
-          ? ' (ends today)'
-          : ` (${daysLeft} ${daysLeft === 1 ? 'day' : 'days'} left)`
-    renewalBits.push(`Trial ends ${formatDate(format, overview.trialExpiresAt)}${left}`)
+    renewal = intl.formatMessage(
+      {
+        id: 'admin.settings.workspace.billingSettings.trialEnds',
+        defaultMessage:
+          '{left, select, today {Trial ends {date} (ends today)} unknown {Trial ends {date}} other {Trial ends {date} ({days, plural, one {# day} other {# days}} left)}}',
+      },
+      {
+        date: formatDate(format, overview.trialExpiresAt),
+        left: daysLeft === null ? 'unknown' : daysLeft === 0 ? 'today' : 'some',
+        days: daysLeft ?? 0,
+      }
+    )
   } else if (overview.trialEnded && overview.trialExpiresAt) {
-    renewalBits.push(
-      trialPlanName
-        ? `Your ${trialPlanName} trial ended ${formatDate(format, overview.trialExpiresAt)}. Everything you built is still here.`
-        : `Your trial ended ${formatDate(format, overview.trialExpiresAt)}. Everything you built is still here.`
+    renewal = intl.formatMessage(
+      {
+        id: 'admin.settings.workspace.billingSettings.trialEndedOn',
+        defaultMessage:
+          '{named, select, yes {Your {plan} trial ended {date}.} other {Your trial ended {date}.}} Everything you built is still here.',
+      },
+      {
+        named: trialPlanName ? 'yes' : 'no',
+        plan: trialPlanName ?? '',
+        date: formatDate(format, overview.trialExpiresAt),
+      }
     )
   } else if (overview.cancellationAt) {
-    renewalBits.push(`Paid through ${formatDate(format, overview.cancellationAt)}`)
+    renewal = intl.formatMessage(
+      {
+        id: 'admin.settings.workspace.billingSettings.paidThrough',
+        defaultMessage: 'Paid through {date}',
+      },
+      { date: formatDate(format, overview.cancellationAt) }
+    )
   } else if (overview.renewalAt) {
-    renewalBits.push(`Renews ${formatDate(format, overview.renewalAt)}`)
+    renewal = intl.formatMessage(
+      { id: 'admin.settings.workspace.billingSettings.renews', defaultMessage: 'Renews {date}' },
+      { date: formatDate(format, overview.renewalAt) }
+    )
   }
   return (
     <section data-settings-card="" className="overflow-hidden rounded-xl border bg-card">
@@ -323,9 +344,7 @@ function CurrentPlanCard(props: {
               </Badge>
             ) : null}
           </div>
-          {renewalBits.length > 0 ? (
-            <p className="text-[13px] text-muted-foreground">{renewalBits.join(' · ')}</p>
-          ) : null}
+          {renewal ? <p className="text-[13px] text-muted-foreground">{renewal}</p> : null}
         </div>
         <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">
           {props.overLimits ? (
@@ -369,16 +388,24 @@ function CurrentPlanCard(props: {
 }
 
 function TrialSeatsRow(props: { overview: BillingProjectionOverview }) {
+  const intl = useIntl()
   const seats = props.overview.seats
   const used = seats?.used ?? 0
   const cap = seats?.limit
   const planName = props.overview.planName
-  const included =
-    cap === null
-      ? `Unlimited seats included with ${planName}`
-      : typeof cap === 'number'
-        ? `${used} of ${cap} seats included with ${planName}`
-        : `${used} ${used === 1 ? 'seat' : 'seats'} included with ${planName}`
+  const included = intl.formatMessage(
+    {
+      id: 'admin.settings.workspace.billingSettings.trialSeatsIncluded',
+      defaultMessage:
+        '{kind, select, unlimited {Unlimited seats included with {plan}} capped {{used} of {cap} seats included with {plan}} other {{used, plural, one {# seat} other {# seats}} included with {plan}}}',
+    },
+    {
+      kind: cap === null ? 'unlimited' : typeof cap === 'number' ? 'capped' : 'counted',
+      used,
+      cap: cap ?? 0,
+      plan: planName,
+    }
+  )
   return (
     <div className="border-t border-border/50 px-6 py-5">
       <p className="text-[13px] text-muted-foreground">{included}</p>

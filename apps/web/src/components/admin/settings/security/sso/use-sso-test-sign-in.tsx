@@ -39,6 +39,8 @@ import {
 import { Button } from '@/components/ui/button'
 import { Badge } from '@/components/ui/badge'
 import { Alert, AlertDescription } from '@/components/ui/alert'
+import { errorText } from '@/lib/client/error-text'
+import { hintText, stepWords } from './sso-test-words'
 import {
   Dialog,
   DialogContent,
@@ -152,7 +154,10 @@ export function SsoTestSignInProvider({ children }: { children: ReactNode }) {
       clearPoll()
       dispatch({
         type: 'failed',
-        error: 'You closed the popup before sign-in finished. Try again.',
+        error: intl.formatMessage({
+          id: 'admin.settings.workspace.useSsoTestSignIn.popupClosed',
+          defaultMessage: 'You closed the popup before sign-in finished. Try again.',
+        }),
       })
     },
   })
@@ -291,7 +296,13 @@ export function SsoTestSignInProvider({ children }: { children: ReactNode }) {
     } catch (err) {
       dispatch({
         type: 'failed',
-        error: err instanceof Error ? err.message : "Couldn't start the test.",
+        error: errorText(
+          err,
+          intl.formatMessage({
+            id: 'admin.settings.workspace.useSsoTestSignIn.startFailed',
+            defaultMessage: "Couldn't start the test.",
+          })
+        ),
       })
       return
     }
@@ -320,7 +331,11 @@ export function SsoTestSignInProvider({ children }: { children: ReactNode }) {
         clearPopup()
         dispatch({
           type: 'failed',
-          error: "Sign-in didn't finish in time. Try again, or check your IdP's redirect URI.",
+          error: intl.formatMessage({
+            id: 'admin.settings.workspace.useSsoTestSignIn.timedOut',
+            defaultMessage:
+              "Sign-in didn't finish in time. Try again, or check your IdP's redirect URI.",
+          }),
         })
         return
       }
@@ -689,6 +704,24 @@ const STAGE_LABELS: Record<string, MessageDescriptor> = {
   },
 }
 
+function StepText({ step }: { step: WireResult['steps'][number] }) {
+  const intl = useIntl()
+  const { label, detail } = stepWords(intl, step)
+  return (
+    <span className={step.severity === 'info' ? 'text-muted-foreground' : undefined}>
+      {detail ? (
+        <FormattedMessage
+          id="admin.settings.workspace.ssoTestWords.stepWithDetail"
+          defaultMessage="<b>{label}</b>: {detail}"
+          values={{ label, detail, b: (chunks) => <span className="font-medium">{chunks}</span> }}
+        />
+      ) : (
+        <span className="font-medium">{label}</span>
+      )}
+    </span>
+  )
+}
+
 function StepList({ steps }: { steps: WireResult['steps'] }) {
   if (steps.length === 0) return null
   return (
@@ -702,10 +735,7 @@ function StepList({ steps }: { steps: WireResult['steps'] }) {
           ) : (
             <ExclamationTriangleIcon className="h-3.5 w-3.5 text-destructive mt-0.5 shrink-0" />
           )}
-          <span className={s.severity === 'info' ? 'text-muted-foreground' : undefined}>
-            <span className="font-medium">{s.label}</span>
-            {s.detail && <span className="text-muted-foreground">: {s.detail}</span>}
-          </span>
+          <StepText step={s} />
         </li>
       ))}
     </ul>
@@ -774,7 +804,7 @@ function TestResultPanel({
           <code className="ms-1 text-[11px] text-muted-foreground">({result.errorCode})</code>
         )}
       </div>
-      <p className="text-xs text-muted-foreground">{result.hint}</p>
+      <p className="text-xs text-muted-foreground">{hintText(intl, result)}</p>
       <StepList steps={result.steps} />
     </div>
   )

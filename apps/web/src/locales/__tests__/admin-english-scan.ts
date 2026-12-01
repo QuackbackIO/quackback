@@ -151,10 +151,43 @@ function isMessageDescriptor(object: Node): boolean {
   )
 }
 
+/**
+ * A literal anywhere else that reads as a sentence or a phrase: a word, a
+ * space and a lowercase word (`Manual (assign the team only)`,
+ * `${used} of ${cap} seats`), unless it is a class list or a value. Catches
+ * copy built in a lookup table, a variable or a template before it reaches a
+ * read prop under another name.
+ */
+export function readsAsPhrase(text: string): boolean {
+  const words = text.replaceAll(VALUE, ' Xx ').replace(/\s+/g, ' ').trim()
+  if (!/[A-Za-z]{2,}[,.:;!?)]? \(?[a-z]{2,}/.test(words)) return false
+  // A class list (`flex items-center gap-2`) or a list of keys: every token
+  // lowercase, at least one of them shaped like a class or a key.
+  const tokens = words.split(' ').filter((token) => token !== 'Xx')
+  const lowercase = tokens.every((token) => !/[A-Z]/.test(token))
+  if (lowercase && tokens.some((token) => /[-:[\]/=_.#]/.test(token))) return false
+  return hasWords(words, true)
+}
+
+/**
+ * Calls whose arguments are not page copy: logging, class names, DOM and
+ * storage keys, and the admin page title (`adminPageHead`), which stays
+ * English because analytics and support links read it.
+ */
+const UNSHOWN_CALLS =
+  /^(console|log|logger)\.|^(cn|clsx|cva|twMerge|require|invariant|assert|adminPageHead)$|(^|\.)(matchMedia|querySelector|querySelectorAll|getElementById|setAttribute|getAttribute|addEventListener|removeEventListener|setItem|getItem|removeItem)$/
+
+/** Props whose value is a value, not words: classes, ids, links, keys. */
+const VALUE_PROPS =
+  /^(className|class|id|key|href|to|src|type|name|value|role|variant|size|side|align|as|method|target|rel|htmlFor|form|autoComplete|inputMode|pattern|style|data-[\w-]+|aria-(describedby|labelledby|controls))$/
+
 export function scanEnglish(source: string, file: string): Finding[] {
   const program = parseSource(source, file)
   if (!program) return []
   const findings: Finding[] = []
+  // Texts already counted, so the phrase rule does not count a literal a
+  // rule above it has read (or let pass) a second time.
+  const seen = new Set<string>()
   const add = (
     node: Node,
     text: string,
@@ -162,6 +195,7 @@ export function scanEnglish(source: string, file: string): Finding[] {
     loose = false
   ) => {
     const collapsed = text.replace(/\s+/g, ' ').trim()
+    seen.add(collapsed)
     if (!hasWords(collapsed.replaceAll(VALUE, ' ').trim(), loose)) return
     findings.push({ line: node.loc?.start.line ?? 0, text: show(collapsed) })
   }
@@ -191,6 +225,7 @@ export function scanEnglish(source: string, file: string): Finding[] {
       case 'JSXAttribute': {
         // A read prop, or any prop named like one (`submitLabel`, `emptyTitle`).
         const name = jsxName(node.name as Node)
+        if (VALUE_PROPS.test(name)) return false
         const capitalisedOnly = CAPITALISED_READ_PROPS.has(name)
         if (!readsBinding(name) && !capitalisedOnly) return
         const value = node.value as Node
@@ -204,6 +239,7 @@ export function scanEnglish(source: string, file: string): Finding[] {
       case 'CallExpression': {
         const callee = calleeName(node.callee as Node)
         if (/(^|\.)(formatMessage|defineMessages?)$/.test(callee)) return false
+        if (UNSHOWN_CALLS.test(callee)) return false
         const fallback = FALLBACK_CALLS.test(callee)
         if (!READ_CALLS.test(callee) && !fallback) return
         const shown = (node.arguments as Node[])[fallback ? 1 : 0]
@@ -265,6 +301,29 @@ export function scanEnglish(source: string, file: string): Finding[] {
         for (const text of texts) {
           if (text !== null && /^[A-Z]/.test(text)) add(node, text, (t) => `${name}: "${t}"`)
         }
+        return
+      }
+      case 'ImportDeclaration':
+      case 'ExportAllDeclaration':
+      case 'TSTypeAnnotation':
+      case 'TSTypeAliasDeclaration':
+      case 'TSInterfaceDeclaration':
+      case 'TSLiteralType':
+      case 'NewExpression':
+        return false
+      case 'StringLiteral':
+      case 'TemplateLiteral': {
+        if (!parent) return
+        // A key, a comparison with a value or a case of a switch is a value.
+        if (parent.type === 'ObjectProperty' && parent.key === node) return
+        if (parent.type === 'MemberExpression' && parent.property === node) return
+        if (parent.type === 'SwitchCase' || parent.type === 'TaggedTemplateExpression') return
+        if (parent.type === 'BinaryExpression' && /^[!=]==?$/.test(parent.operator as string))
+          return
+        if (parent.type === 'JSXAttribute') return
+        const text = literal(node)
+        if (text === null || seen.has(text.replace(/\s+/g, ' ').trim())) return
+        if (readsAsPhrase(text)) add(node, text)
         return
       }
       default:

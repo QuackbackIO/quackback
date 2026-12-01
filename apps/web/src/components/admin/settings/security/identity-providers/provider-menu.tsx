@@ -48,9 +48,20 @@ export function ProviderMenu({
   const [pending, setPending] = useState(false)
 
   const blockedReason = isOnlyMethod
-    ? 'This is the only enabled sign-in method. Enable another before deleting it.'
+    ? intl.formatMessage({
+        id: 'admin.settings.workspace.providerMenu.onlyMethod',
+        defaultMessage:
+          'This is the only enabled sign-in method. Enable another before deleting it.',
+      })
     : accountCount > 0
-      ? `${accountCount} ${accountCount === 1 ? 'user signs' : 'users sign'} in through this provider. Disable it instead, or remove those accounts first.`
+      ? intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.providerMenu.hasAccounts',
+            defaultMessage:
+              '{count, plural, one {# user signs} other {# users sign}} in through this provider. Disable it instead, or remove those accounts first.',
+          },
+          { count: accountCount }
+        )
       : null
 
   const handleDelete = async () => {

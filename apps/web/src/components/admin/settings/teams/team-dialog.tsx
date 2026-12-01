@@ -1,6 +1,6 @@
 'use client'
 
-import { FormattedMessage, useIntl } from 'react-intl'
+import { defineMessages, FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -35,11 +35,20 @@ import {
 } from '@/components/ui/select'
 import { toastError } from '@/lib/client/error-notice'
 
-const METHOD_LABELS: Record<TeamAssignmentMethod, string> = {
-  manual: 'Manual (assign the team only)',
-  round_robin: 'Round robin (rotate over online members)',
-  balanced: 'Balanced (least busy online member)',
-}
+const METHOD_LABELS: Record<TeamAssignmentMethod, MessageDescriptor> = defineMessages({
+  manual: {
+    id: 'admin.settings.workspace.teamDialog.methodManual',
+    defaultMessage: 'Manual (assign the team only)',
+  },
+  round_robin: {
+    id: 'admin.settings.workspace.teamDialog.methodRoundRobin',
+    defaultMessage: 'Round robin (rotate over online members)',
+  },
+  balanced: {
+    id: 'admin.settings.workspace.teamDialog.methodBalanced',
+    defaultMessage: 'Balanced (least busy online member)',
+  },
+})
 
 interface TeamDialogProps {
   open: boolean
@@ -268,7 +277,7 @@ export function TeamDialog({
                 <SelectContent>
                   {TEAM_ASSIGNMENT_METHODS.map((m) => (
                     <SelectItem key={m} value={m}>
-                      {METHOD_LABELS[m]}
+                      {intl.formatMessage(METHOD_LABELS[m])}
                     </SelectItem>
                   ))}
                 </SelectContent>

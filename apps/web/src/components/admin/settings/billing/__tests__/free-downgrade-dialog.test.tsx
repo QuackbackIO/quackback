@@ -19,6 +19,7 @@ const { FreeDowngradeDialog } = await import('../free-downgrade-dialog')
 const OVER_LIMITS = {
   planName: 'Free',
   featuresDisabled: [],
+  featureKeysDisabled: [],
   info: [],
   issues: [
     {
@@ -102,6 +103,7 @@ describe('FreeDowngradeDialog', () => {
     hoisted.preview.mockResolvedValue({
       ...OVER_LIMITS,
       featuresDisabled: ['Webhooks pause after 7 days.'],
+      featureKeysDisabled: ['webhooks'],
     })
     renderDialog()
     const link = await screen.findByRole('link', { name: 'Remove 2 boards' })

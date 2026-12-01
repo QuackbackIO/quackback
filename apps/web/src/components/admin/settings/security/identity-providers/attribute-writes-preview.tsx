@@ -145,7 +145,7 @@ export function AttributeWritesPreview({
                       </>
                     ) : (
                       <span className="text-muted-foreground">
-                        skipped: {skipReason(skip?.reason, raw)}
+                        <SkipReason reason={skip?.reason} raw={raw} />
                       </span>
                     )}
                   </dd>
@@ -181,11 +181,17 @@ export function AttributeWritesPreview({
   )
 }
 
-function skipReason(reason: string | undefined, raw: unknown): string {
-  if (reason === 'type_mismatch') {
-    const kind = raw === null ? 'null' : Array.isArray(raw) ? 'array' : typeof raw
-    return `type mismatch (${kind})`
-  }
-  if (reason === 'kept_existing') return 'kept existing'
-  return 'missing claim'
+/** Why a field gets no value. The value's JSON type (`array`, `number`) stays as named. */
+function SkipReason({ reason, raw }: { reason: string | undefined; raw: unknown }) {
+  const kind = raw === null ? 'null' : Array.isArray(raw) ? 'array' : typeof raw
+  return (
+    <FormattedMessage
+      id="admin.settings.workspace.attributeWritesPreview.skipped"
+      defaultMessage="{reason, select, type_mismatch {skipped: type mismatch ({kind})} kept_existing {skipped: kept existing} other {skipped: missing claim}}"
+      values={{
+        reason: reason === 'type_mismatch' || reason === 'kept_existing' ? reason : 'missing',
+        kind,
+      }}
+    />
+  )
 }

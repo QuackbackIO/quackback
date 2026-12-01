@@ -1,4 +1,4 @@
-import { FormattedMessage, defineMessages, useIntl, type MessageDescriptor } from 'react-intl'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -33,66 +33,12 @@ import { adminPageHead } from '@/lib/client/admin-head'
 import { AreaMessages } from '@/components/shared/area-messages'
 import { LanguageCard } from '@/components/admin/settings/language/language-card'
 import { seedAdminAreas } from '@/lib/shared/i18n'
+import { PRODUCT_WORDS } from '@/components/admin/settings/product-words'
 
 const searchSchema = z.object({
   /** `logo` scrolls to the workspace logo and highlights it. */
   focus: z.enum(['logo']).optional().catch(undefined),
 })
-
-/** Each module's name and summary, worded in the teammate's language. */
-const PRODUCT_WORDS = {
-  feedback: defineMessages({
-    label: {
-      id: 'admin.settings.workspace.general.product.feedback.label',
-      defaultMessage: 'Feedback & Roadmaps',
-    },
-    description: {
-      id: 'admin.settings.workspace.general.product.feedback.description',
-      defaultMessage: 'Collect ideas, votes, and comments from customers and share your roadmap.',
-    },
-  }),
-  support: defineMessages({
-    label: {
-      id: 'admin.settings.workspace.general.product.support.label',
-      defaultMessage: 'Support',
-    },
-    description: {
-      id: 'admin.settings.workspace.general.product.support.description',
-      defaultMessage: 'Manage customer conversations and tickets together in a shared inbox.',
-    },
-  }),
-  helpCenter: defineMessages({
-    label: {
-      id: 'admin.settings.workspace.general.product.helpCenter.label',
-      defaultMessage: 'Help Center',
-    },
-    description: {
-      id: 'admin.settings.workspace.general.product.helpCenter.description',
-      defaultMessage: 'Publish searchable help articles so customers can find answers themselves.',
-    },
-  }),
-  changelog: defineMessages({
-    label: {
-      id: 'admin.settings.workspace.general.product.changelog.label',
-      defaultMessage: 'Changelog',
-    },
-    description: {
-      id: 'admin.settings.workspace.general.product.changelog.description',
-      defaultMessage: 'Publish product updates and keep customers informed about what you ship.',
-    },
-  }),
-  status: defineMessages({
-    label: {
-      id: 'admin.settings.workspace.general.product.status.label',
-      defaultMessage: 'Status',
-    },
-    description: {
-      id: 'admin.settings.workspace.general.product.status.description',
-      defaultMessage:
-        'Publish a status page with live service status, incidents, maintenance, and uptime history.',
-    },
-  }),
-} satisfies Record<ProductId, Record<'label' | 'description', MessageDescriptor>>
 
 export const Route = createFileRoute('/admin/settings/general')({
   head: adminPageHead('General settings'),

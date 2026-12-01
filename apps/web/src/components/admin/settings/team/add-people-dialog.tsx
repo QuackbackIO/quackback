@@ -258,7 +258,13 @@ function AddPeopleForm({
       else onClose()
     } catch {
       // A thrown failure is unexpected (network, server fault); its text is not for people.
-      setError({ code: null, message: "Couldn't add people. Try again." })
+      setError({
+        code: null,
+        message: intl.formatMessage({
+          id: 'admin.settings.workspace.addPeopleDialog.addFailed',
+          defaultMessage: "Couldn't add people. Try again.",
+        }),
+      })
     } finally {
       setSubmitting(false)
     }

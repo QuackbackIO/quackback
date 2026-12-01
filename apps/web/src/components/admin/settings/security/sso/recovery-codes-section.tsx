@@ -31,8 +31,9 @@ import {
 import { adminQueries } from '@/lib/client/queries/admin'
 import { generateRecoveryCodesFn } from '@/lib/server/functions/recovery-codes'
 
-function downloadCodes(codes: string[]): void {
-  const content = ['Quackback SSO recovery codes', '', ...codes].join('\n')
+/** Saves the codes as a text file under `heading`. */
+function downloadCodes(heading: string, codes: string[]): void {
+  const content = [heading, '', ...codes].join('\n')
   const blob = new Blob([content], { type: 'text/plain;charset=utf-8' })
   const url = URL.createObjectURL(blob)
   const a = document.createElement('a')
@@ -205,7 +206,19 @@ export function RecoveryCodesSection() {
                     defaultMessage="Copy"
                   />
                 </Button>
-                <Button variant="outline" size="sm" onClick={() => downloadCodes(revealedCodes)}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() =>
+                    downloadCodes(
+                      intl.formatMessage({
+                        id: 'admin.settings.workspace.recoveryCodesSection.fileHeading',
+                        defaultMessage: 'Quackback SSO recovery codes',
+                      }),
+                      revealedCodes
+                    )
+                  }
+                >
                   <ArrowDownTrayIcon className="size-3.5" />
                   <FormattedMessage
                     id="admin.settings.workspace.recoveryCodesSection.downloadTxt"

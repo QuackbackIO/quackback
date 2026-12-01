@@ -119,8 +119,9 @@ const METER_MESSAGE: Record<PlanLimitMeterKey, string> = {
 
 export type PlanLimitIssue = PlanDowngradeIssue & { key: PlanLimitIssueKey }
 
+/** A meter row's `skipped` (emails only) counts updates not sent this month. */
 export type PlanLimitInfoRow =
-  PlanCapInfo | { key: PlanLimitMeterKey; used: number; cap: number; message: string }
+  PlanCapInfo | (Omit<PlanCapInfo, 'key'> & { key: PlanLimitMeterKey; skipped?: number })
 
 /** A paid feature that is set up but not in the current plan. */
 export interface PlanFeatureIssue {

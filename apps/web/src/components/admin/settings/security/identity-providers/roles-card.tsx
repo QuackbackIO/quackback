@@ -74,7 +74,12 @@ const CUSTOM_PREFIX = 'custom:'
 
 export function RolesCard({ provider }: { provider: IdentityProvider }) {
   const intl = useIntl()
-  const label = provider.label.trim() || 'your provider'
+  const label =
+    provider.label.trim() ||
+    intl.formatMessage({
+      id: 'admin.settings.workspace.rolesCard.yourProvider',
+      defaultMessage: 'your provider',
+    })
   return (
     <div id="roles" className="scroll-mt-6">
       <SettingsCard

@@ -16,77 +16,13 @@
  *
  * Set E2E_GALLERY_DIR to save a screenshot of each page and dialog.
  */
-import type { Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { catalogue, snap } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
-import {
-  adminLeftovers,
-  adminPage,
-  expectAdminIn,
-  expectNoSidewaysScroll,
-  lineCounts,
-  openAdminIn,
-} from '../../support/languages-admin'
+import { adminPage, expectAdminIn, openAdminIn } from '../../support/languages-admin'
+import { AUDIT_RECORDS, MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
 
 const LOCALES = ['de', 'ar', 'fr'] as const
-
-/** Other teammates the suite makes, named in the members list. */
-const MADE_NAMES = /(Teammate|Customer) [0-9a-z]{6,12}/
-
-/**
- * Names the pages keep as written in every language: products, protocols,
- * plan names, built-in role names stored with the workspace, and example
- * values such as claim paths.
- */
-const KEPT_AS_WRITTEN = [
-  /\b(SSO|DNS|OAuth|OIDC|OpenID Connect|IdP|URL|URI|SMTP|SES|CSS|API|MCP|TXT|CNAME|JWKS|JWT|REST|2FA)\b/g,
-  /\b(Quackback|Stripe|Google Workspace|Google|GitHub|GitLab|Microsoft|Entra|Okta|Auth0|Keycloak|Amazon|Resend|Apple|Discord|Slack|Copilot|Facebook|LinkedIn|Reddit|Twitter \/ X)\b/g,
-  /\b(Free|Pro|Business|Enterprise|Owner|Admin|Member|Manager|Support lead|Contributor)\b/g,
-  /\b(UserInfo|groups|Realm|openid email profile)\b/g,
-]
-
-/**
- * The audit log lists event codes (company.created), record ids, sign-in
- * method codes (api_key) and API key names as recorded, in a fixed-width face.
- */
-const AUDIT_RECORDS = [
-  /\b[a-z]+(?:[._][a-z]+)+\b/g,
-  /\b[a-z_]+_[0-9a-z]{26}\b/g,
-  /support e2e personal key \d+/g,
-]
-
-/**
- * Written by the workspace or by other tests: the seeded teammates' names, a
- * team other suites make ("support e2e"), and the DNS record values a domain
- * is proven with.
- */
-const WORKSPACE_DATA = [
-  /\b(Ada Admin|Ben Agent|Cora Contributor|Demo User|Emily Davis|Jordan Moore|Morgan Taylor|Nico Noaccess|Sam Scoped)\b/g,
-  /support e2e/g,
-  /_quackback|quackback-domain-verification=[0-9a-f]+/g,
-]
-
-/** Labels that must not wrap past two lines (tabs, menu items, table headers). */
-const LABELS = '[role="tab"], [role="menuitem"], th, [role="columnheader"]'
-
-async function expectReads(
-  page: Page,
-  locale: string,
-  allow: (string | RegExp)[],
-  where: string
-): Promise<void> {
-  // Lists and counts fill in after the first paint.
-  await page.waitForLoadState('networkidle')
-  const found = await adminLeftovers(page, locale, {
-    allow: [...allow, ...WORKSPACE_DATA, ...KEPT_AS_WRITTEN],
-  })
-  expect(found, `${locale} ${where}`).toEqual([])
-  await expectNoSidewaysScroll(page)
-  for (const { text, lines } of await lineCounts(page, LABELS)) {
-    expect(lines, `${locale} ${where}: "${text}" wraps`).toBeLessThanOrEqual(2)
-  }
-}
 
 test.describe('workspace settings in the teammate language', () => {
   for (const locale of LOCALES) {
@@ -146,7 +82,7 @@ test.describe('workspace settings in the teammate language', () => {
             .getByRole('button', { name: words['admin.settings.domains.addDomainDialog.add'] })
             .click()
           await expect(
-            dialog.getByText(words['admin.settings.domains.addDomainDialog.notPublicDomain'])
+            dialog.getByText(words['admin.shell.errorNotice.code.domainNotPublic'])
           ).toBeVisible({ timeout: 20_000 })
           await expectReads(page, locale, [...allow, /acme\.com/], 'add domain refusal')
           await dialog.getByRole('textbox').fill(domain)

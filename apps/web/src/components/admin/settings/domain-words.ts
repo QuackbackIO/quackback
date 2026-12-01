@@ -4,10 +4,14 @@
  * `lib/shared/custom-domains` and `lib/shared/domain-proof` stays for the
  * server's own messages.
  */
-import { defineMessages, type IntlShape } from 'react-intl'
+import { defineMessages, type IntlShape, type MessageDescriptor } from 'react-intl'
 import type { CustomDomainUsedFor } from '@/lib/shared/custom-domains'
 import type { ShownProofSource } from '@/lib/shared/domain-proof'
-import { UNCONFIRMED_GRACE_MS, type SectionDomain } from '@/lib/shared/section-domains'
+import {
+  UNCONFIRMED_GRACE_MS,
+  type SectionDomain,
+  type SectionDomainRefusalCode,
+} from '@/lib/shared/section-domains'
 import { ENGLISH_INTL } from '@/components/ui/use-optional-intl'
 
 const USED_FOR = defineMessages({
@@ -192,17 +196,47 @@ export function sectionReachWarning(intl: IntlShape, entry: SectionDomain): stri
   }
 }
 
-/** The server's refusal of a name that is not a public domain, as it words it. */
-const NOT_PUBLIC_DOMAIN = 'Must be a public FQDN (e.g. "acme.com")'
+const SECTION_REFUSALS = defineMessages({
+  SECTION_DOMAIN_INVALID: {
+    id: 'admin.settings.domains.sectionRefusal.invalid',
+    defaultMessage: 'Enter a domain name, such as help.acme.com.',
+  },
+  SECTION_DOMAIN_TAKEN: {
+    id: 'admin.settings.domains.sectionRefusal.taken',
+    defaultMessage: '{hostname} is already used for another section.',
+  },
+  SECTION_DOMAIN_PRIMARY: {
+    id: 'admin.settings.domains.sectionRefusal.primary',
+    defaultMessage: '{hostname} is the primary domain.',
+  },
+  SECTION_DOMAIN_NOT_CUSTOM: {
+    id: 'admin.settings.domains.sectionRefusal.notCustom',
+    defaultMessage: 'Add {hostname} as a custom domain first.',
+  },
+  SECTION_DOMAIN_NOT_ENTITLED: {
+    id: 'admin.settings.domains.sectionRefusal.notEntitled',
+    defaultMessage: 'Your plan does not include custom domains.',
+  },
+  SECTION_DOMAIN_CLOUD_UNAVAILABLE: {
+    id: 'admin.settings.domains.sectionRefusal.cloudUnavailable',
+    defaultMessage: 'Custom domains cannot be read right now. Try again shortly.',
+  },
+  SECTION_DOMAIN_NOT_SET: {
+    id: 'admin.settings.domains.sectionRefusal.notSet',
+    defaultMessage: 'Set a domain before verifying it.',
+  },
+} satisfies Record<SectionDomainRefusalCode, MessageDescriptor>)
 
 /**
- * A refusal from adding a domain, in the page language when it is the one the
- * server words for a name that is not a public domain; any other text as sent.
+ * A section domain refusal in the teammate's language, by its code. A code
+ * this page does not know keeps the server's sentence.
  */
-export function domainRefusalText(intl: IntlShape, text: string): string {
-  if (!text.includes(NOT_PUBLIC_DOMAIN)) return text
-  return intl.formatMessage({
-    id: 'admin.settings.domains.addDomainDialog.notPublicDomain',
-    defaultMessage: 'Must be a public FQDN (e.g. "acme.com")',
-  })
+export function sectionDomainRefusalText(
+  intl: IntlShape,
+  refusal: { code: string; message: string },
+  hostname: string
+): string {
+  const words = SECTION_REFUSALS[refusal.code as SectionDomainRefusalCode] as
+    MessageDescriptor | undefined
+  return words ? intl.formatMessage(words, { hostname }) : refusal.message
 }

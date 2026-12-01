@@ -11,9 +11,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
-import type { PlanCapInfo, PlanDowngradeIssue } from '@/lib/shared/billing/plan-downgrade'
+import type {
+  PlanCapInfo,
+  PlanDowngradeIssue,
+  PlanLostFeatureKey,
+} from '@/lib/shared/billing/plan-downgrade'
 import { errorText } from '@/lib/client/error-text'
-import { infoRowNoteText } from '@/components/admin/settings/billing/billing-words'
+import { infoRowNoteText, lostFeatureText } from '@/components/admin/settings/billing/billing-words'
 import { PlanLimitIssues, type PlanLimitRow } from './plan-limit-issues'
 
 export type PlanDowngradeCheckout = {
@@ -33,7 +37,7 @@ export function PlanDowngradeDialog(props: {
   const intl = useIntl()
   const [issues, setIssues] = useState<PlanDowngradeIssue[]>([])
   const [info, setInfo] = useState<PlanCapInfo[]>([])
-  const [features, setFeatures] = useState<string[]>([])
+  const [features, setFeatures] = useState<PlanLostFeatureKey[]>([])
   const [resolvedName, setResolvedName] = useState(props.planName)
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -49,7 +53,7 @@ export function PlanDowngradeDialog(props: {
         if (cancelled) return
         setIssues(preview.issues)
         setInfo(preview.info)
-        setFeatures(preview.featuresDisabled)
+        setFeatures(preview.featureKeysDisabled)
         setResolvedName(preview.planName)
       })
       .catch((err: unknown) => {
@@ -172,10 +176,10 @@ export function PlanDowngradeDialog(props: {
               />
             </p>
             <ul className="space-y-1 rounded-xl border border-border px-4 py-3">
-              {features.map((line) => (
-                <li key={line} className="flex gap-2 text-[13px] text-muted-foreground">
+              {features.map((key) => (
+                <li key={key} className="flex gap-2 text-[13px] text-muted-foreground">
                   <span className="mt-[7px] size-1 shrink-0 rounded-full bg-muted-foreground/70" />
-                  {line}
+                  {lostFeatureText(intl, key)}
                 </li>
               ))}
             </ul>

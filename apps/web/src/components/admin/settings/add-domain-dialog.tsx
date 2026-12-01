@@ -5,7 +5,6 @@
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { useNavigate } from '@tanstack/react-router'
-import { domainRefusalText } from './domain-words'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -50,16 +49,15 @@ export function AddDomainButton({
       const added = await addDomainFn({ data: { name: name.trim() } })
       await navigate({ to: DOMAIN_VIEW_ROUTE, params: { domain: added.name } })
     } catch (err) {
+      // A name that is not a public domain comes back as DOMAIN_NOT_PUBLIC,
+      // which the error notice words in the page language.
       setError(
-        domainRefusalText(
-          intl,
-          errorText(
-            err,
-            intl.formatMessage({
-              id: 'admin.settings.domains.addDomainDialog.addFailed',
-              defaultMessage: "Couldn't add the domain.",
-            })
-          )
+        errorText(
+          err,
+          intl.formatMessage({
+            id: 'admin.settings.domains.addDomainDialog.addFailed',
+            defaultMessage: "Couldn't add the domain.",
+          })
         )
       )
     } finally {

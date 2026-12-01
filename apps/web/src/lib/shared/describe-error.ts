@@ -101,6 +101,10 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.notificationNotFound',
     defaultMessage: 'Notification not found',
   },
+  DOMAIN_NOT_PUBLIC: {
+    id: 'admin.shell.errorNotice.code.domainNotPublic',
+    defaultMessage: 'Must be a public FQDN (e.g. "acme.com")',
+  },
   EMAIL_TAKEN: {
     id: 'admin.shell.errorNotice.code.emailTaken',
     defaultMessage: 'A user with this email already exists',

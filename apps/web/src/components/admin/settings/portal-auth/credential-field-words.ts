@@ -8,9 +8,9 @@ import { defineMessages, type IntlShape, type MessageDescriptor } from 'react-in
 import type { PlatformCredentialField } from '@/lib/shared/integration-types'
 
 interface FieldWords {
-  label: [english: string, words: MessageDescriptor]
-  placeholder?: [english: string, words: MessageDescriptor]
-  helpText?: [english: string, words: MessageDescriptor]
+  label: MessageDescriptor
+  placeholder?: MessageDescriptor
+  helpText?: MessageDescriptor
 }
 
 const M = defineMessages({
@@ -83,51 +83,25 @@ const M = defineMessages({
 })
 
 const FIELDS: Record<string, FieldWords> = {
-  clientId: {
-    label: ['Client ID', M.clientId],
-    placeholder: ['Enter your Client ID', M.clientIdPlaceholder],
-  },
-  clientSecret: {
-    label: ['Client Secret', M.clientSecret],
-    placeholder: ['Enter your Client Secret', M.clientSecretPlaceholder],
-  },
-  appBundleIdentifier: {
-    label: ['App Bundle Identifier', M.appBundleIdentifier],
-    helpText: ['Required only for native app sign-in', M.appBundleIdentifierHelp],
-  },
-  issuer: {
-    label: ['Issuer URL', M.issuer],
-    helpText: ['For self-hosted GitLab instances', M.issuerHelp],
-  },
-  tenantId: { label: ['Tenant ID', M.tenantId] },
-  displayName: {
-    label: ['Display Name', M.displayName],
-    helpText: ['Name shown on the sign-in button', M.displayNameHelp],
-  },
-  discoveryUrl: {
-    label: ['Discovery URL', M.discoveryUrl],
-    helpText: ['If provided, authorization and token URLs are auto-discovered', M.discoveryUrlHelp],
-  },
-  authorizationUrl: {
-    label: ['Authorization URL', M.authorizationUrl],
-    helpText: ['Required if Discovery URL is not provided', M.requiredWithoutDiscovery],
-  },
-  tokenUrl: {
-    label: ['Token URL', M.tokenUrl],
-    helpText: ['Required if Discovery URL is not provided', M.requiredWithoutDiscovery],
-  },
-  scopes: {
-    label: ['Scopes', M.scopes],
-    helpText: ['Space-separated list of scopes (defaults to "openid email profile")', M.scopesHelp],
-  },
+  clientId: { label: M.clientId, placeholder: M.clientIdPlaceholder },
+  clientSecret: { label: M.clientSecret, placeholder: M.clientSecretPlaceholder },
+  appBundleIdentifier: { label: M.appBundleIdentifier, helpText: M.appBundleIdentifierHelp },
+  issuer: { label: M.issuer, helpText: M.issuerHelp },
+  tenantId: { label: M.tenantId },
+  displayName: { label: M.displayName, helpText: M.displayNameHelp },
+  discoveryUrl: { label: M.discoveryUrl, helpText: M.discoveryUrlHelp },
+  authorizationUrl: { label: M.authorizationUrl, helpText: M.requiredWithoutDiscovery },
+  tokenUrl: { label: M.tokenUrl, helpText: M.requiredWithoutDiscovery },
+  scopes: { label: M.scopes, helpText: M.scopesHelp },
 }
 
+/** The known words when the server's English is still the catalogue's English. */
 function worded(
   intl: IntlShape,
   sent: string | undefined,
-  known: [string, MessageDescriptor] | undefined
+  known: MessageDescriptor | undefined
 ): string | undefined {
-  return known && sent === known[0] ? intl.formatMessage(known[1]) : sent
+  return known && sent === known.defaultMessage ? intl.formatMessage(known) : sent
 }
 
 /** A credential field with its label, placeholder and help in the teammate's language. */
