@@ -136,9 +136,11 @@ export function ratingLinks(html: string): Array<{ rating: string | null; words:
     .map((a) => ({
       rating: new URL(a.href).searchParams.get('rating'),
       words: a.inner
-        .replace(/<span[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/span>/g, '')
-        .replace(/<[^>]*>/g, '')
-        .replace(/[<>]/g, '')
+        // Text between the tags, with the screen-reader-hidden face left out.
+        .split(/<span[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/span>/)
+        .join('')
+        .split(/<[^>]*>/)
+        .join('')
         .replace(/\s+/g, ' ')
         .trim(),
     }))

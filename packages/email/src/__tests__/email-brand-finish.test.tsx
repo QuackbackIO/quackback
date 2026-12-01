@@ -47,9 +47,11 @@ function anchors(html: string): Array<{ href: string; text: string }> {
   return [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => ({
     href: m[1]!.replaceAll('&amp;', '&'),
     text: m[2]!
-      .replace(/<span[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/span>/g, '')
-      .replace(/<[^>]*>/g, '')
-      .replace(/[<>]/g, '')
+      // Text between the tags, with the screen-reader-hidden face left out.
+      .split(/<span[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/span>/)
+      .join('')
+      .split(/<[^>]*>/)
+      .join('')
       .replace(/\s+/g, ' ')
       .trim(),
   }))
