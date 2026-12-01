@@ -12,6 +12,34 @@ import {
 import { layout, branding, typography, utils, colors, DEFAULT_LOGO_URL } from './shared-styles'
 import { useEmailShowPoweredBy } from '../powered-by'
 import { useEmailBranding } from '../branding'
+import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
+
+const M = defineEmailMessages({
+  poweredBy: { id: 'email.layout.poweredBy', defaultMessage: 'Powered by Quackback' },
+  reasonAuthor: {
+    id: 'email.layout.reasonAuthor',
+    defaultMessage: 'You received this email because you submitted this feedback.',
+  },
+  reasonFollower: {
+    id: 'email.layout.reasonFollower',
+    defaultMessage: 'You received this email because you follow this post.',
+  },
+  unsubscribePost: {
+    id: 'email.layout.unsubscribePost',
+    defaultMessage: 'Unsubscribe from this post',
+  },
+  preferences: {
+    id: 'email.layout.preferences',
+    defaultMessage: 'Manage notification preferences',
+  },
+  linkFallback: {
+    id: 'email.layout.linkFallback',
+    defaultMessage: 'Or copy and paste this link into your browser:',
+  },
+})
+
+/** The shared footer words, for templates that build their own. */
+export const LAYOUT_MESSAGES = M
 
 interface EmailLayoutProps {
   preview: string
@@ -28,6 +56,8 @@ interface EmailLayoutProps {
   lang?: string
   /** Text direction of the copy; `rtl` lays the email out right to left. */
   dir?: 'ltr' | 'rtl'
+  /** The email's locale: its language and direction, and the footer's words. */
+  i18n?: EmailLocale
 }
 
 /**
@@ -43,9 +73,12 @@ export function EmailLayout({
   children,
   footer,
   showPoweredBy: showPoweredByOverride,
-  lang,
-  dir,
+  lang: langProp,
+  dir: dirProp,
+  i18n,
 }: EmailLayoutProps) {
+  const lang = langProp ?? i18n?.lang
+  const dir = dirProp ?? i18n?.dir
   const fromContext = useEmailShowPoweredBy()
   const showPoweredBy = showPoweredByOverride ?? fromContext
   const { wordmarkUrl } = useEmailBranding()
@@ -86,7 +119,7 @@ export function EmailLayout({
             {showPoweredBy ? (
               <Text style={typography.footer}>
                 <Link href="https://quackback.io" style={{ ...utils.link, fontSize: '13px' }}>
-                  Powered by Quackback
+                  {(i18n ?? ENGLISH_EMAIL).t(M.poweredBy)}
                 </Link>
               </Text>
             ) : null}
@@ -103,36 +136,39 @@ export function TransactionalFooter({ children }: { children: React.ReactNode })
 }
 
 /** Why a post's status or comment email reached this reader: they wrote the post, or follow it. */
-export function feedbackFooterReason(isPostAuthor: boolean): string {
-  return isPostAuthor
-    ? 'You received this email because you submitted this feedback.'
-    : 'You received this email because you follow this post.'
+export function feedbackFooterReason(
+  isPostAuthor: boolean,
+  i18n: EmailLocale = ENGLISH_EMAIL
+): string {
+  return i18n.t(isPostAuthor ? M.reasonAuthor : M.reasonFollower)
 }
 
 /** Standard footer for notification emails with unsubscribe link */
 export function NotificationFooter({
   reason,
   unsubscribeUrl,
-  unsubscribeLabel = 'Unsubscribe from this post',
+  unsubscribeLabel,
   preferencesUrl,
+  i18n = ENGLISH_EMAIL,
 }: {
   reason: string
   unsubscribeUrl: string
   unsubscribeLabel?: string
   preferencesUrl?: string
+  i18n?: EmailLocale
 }) {
   return (
     <Text style={typography.footer}>
       {reason}
       <br />
       <Link href={unsubscribeUrl} style={{ ...utils.link, fontSize: '13px' }}>
-        {unsubscribeLabel}
+        {unsubscribeLabel ?? i18n.t(M.unsubscribePost)}
       </Link>
       {preferencesUrl ? (
         <>
           {' · '}
           <Link href={preferencesUrl} style={{ ...utils.link, fontSize: '13px' }}>
-            Manage notification preferences
+            {i18n.t(M.preferences)}
           </Link>
         </>
       ) : null}

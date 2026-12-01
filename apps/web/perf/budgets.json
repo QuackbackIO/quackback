@@ -64,7 +64,7 @@
     },
     "doc:admin-settings": {
       "dbQueries": 8,
-      "htmlKB": 78.6
+      "htmlKB": 87
     },
     "ui:portal-load": {
       "dbQueries": 7,
@@ -327,7 +327,7 @@
     },
     "sweep:doc:admin:/admin/settings/skills": {
       "dbQueries": 7,
-      "htmlKB": 67.1
+      "htmlKB": 70.5
     },
     "sweep:ui:admin:/admin/settings/skills": {
       "dbQueries": 7,
@@ -464,7 +464,7 @@
       "serverRequests": 1,
       "requests": 123,
       "jsRequests": 117,
-      "jsKB": 428,
+      "jsKB": 430,
       "htmlTransferKB": 30.8,
       "componentRenders": 426
     },
@@ -509,7 +509,7 @@
     },
     "sweep:doc:admin:/admin/settings/channels/github": {
       "dbQueries": 8,
-      "htmlKB": 66.3
+      "htmlKB": 69.7
     },
     "sweep:ui:admin:/admin/settings/channels/github": {
       "dbQueries": 8,
@@ -607,14 +607,14 @@
     },
     "sweep:doc:admin:/admin/settings/general": {
       "dbQueries": 8,
-      "htmlKB": 78.6
+      "htmlKB": 87
     },
     "sweep:ui:admin:/admin/settings/general": {
       "dbQueries": 8,
       "serverRequests": 1,
-      "requests": 118,
-      "jsRequests": 113,
-      "jsKB": 423.9,
+      "requests": 121,
+      "jsRequests": 114,
+      "jsKB": 445.6,
       "htmlTransferKB": 31.5,
       "componentRenders": 396
     },
@@ -750,7 +750,7 @@
     },
     "sweep:doc:admin:/admin/settings/people": {
       "dbQueries": 7,
-      "htmlKB": 73.2
+      "htmlKB": 76.9
     },
     "sweep:ui:admin:/admin/settings/people": {
       "dbQueries": 7,
@@ -900,7 +900,7 @@
       "serverRequests": 1,
       "requests": 138,
       "jsRequests": 133,
-      "jsKB": 458,
+      "jsKB": 460,
       "htmlTransferKB": 33.1,
       "componentRenders": 413
     },
@@ -926,7 +926,7 @@
       "serverRequests": 4,
       "requests": 99,
       "jsRequests": 92,
-      "jsKB": 389.9,
+      "jsKB": 397.4,
       "htmlTransferKB": 15.7,
       "componentRenders": 182
     },
@@ -939,7 +939,7 @@
       "serverRequests": 3,
       "requests": 102,
       "jsRequests": 96,
-      "jsKB": 441.6,
+      "jsKB": 443.7,
       "htmlTransferKB": 17.6,
       "componentRenders": 173
     },
@@ -978,7 +978,7 @@
       "serverRequests": 3,
       "requests": 92,
       "jsRequests": 86,
-      "jsKB": 380.5,
+      "jsKB": 389,
       "htmlTransferKB": 20.8,
       "componentRenders": 336
     },

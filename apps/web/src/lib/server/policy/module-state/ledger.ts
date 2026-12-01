@@ -427,6 +427,16 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'outlives the result once the response is sent.',
   },
   {
+    file: 'apps/web/src/lib/server/domains/settings/settings.after-commit.ts',
+    name: 'pending',
+    category: 'workspace-scoped-key',
+    keyedBy: 'executor',
+    reason:
+      "Keyed by one settings write's transaction object, which exists only for the request that " +
+      'opened it, so a lookup can only find its own write. It is a WeakMap and the entry is removed ' +
+      'when run or dropped, so nothing outlives the transaction.',
+  },
+  {
     file: 'apps/web/src/lib/server/response-hooks.ts',
     name: 'bodyEndHooks',
     category: 'workspace-scoped-key',
@@ -585,6 +595,22 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
     category: 'content-addressed',
     reason:
       'Up to 32 theme stylesheets this module generated, as a set of their exact text, so reading one back trusts its picked colours. A cross-workspace hit means another workspace has byte-identical generated theme text, which reads back to the same palettes either way.',
+  },
+  {
+    file: 'apps/web/src/lib/server/email/email-locale.ts',
+    name: 'locales',
+    category: 'content-addressed',
+    reason:
+      'Email formatters keyed by locale, built from the static message catalogues in the bundle; ' +
+      'the same for every workspace.',
+  },
+  {
+    file: 'packages/email/src/i18n.ts',
+    name: 'registry',
+    category: 'process-lifetime',
+    reason:
+      'The email templates register their message ids and English at import time; static code, ' +
+      'the same for every workspace.',
   },
   {
     file: 'apps/web/src/lib/shared/i18n.ts',
@@ -1016,6 +1042,15 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
     name: '_logged',
     category: 'process-lifetime',
     reason: 'Log-once latch. Named explicitly by §4.4 as a genuine process-lifetime case.',
+  },
+  {
+    file: 'apps/web/src/lib/server/startup.ts',
+    name: 'emailSettingsInstalled',
+    category: 'process-lifetime',
+    reason:
+      'Once-per-process memo of installing the email resolvers (log sink, default From, SES ' +
+      'tenant hooks). It is about this replica, not a workspace: the resolvers it installs read ' +
+      'the workspace scope on every send, so it is safe under pooled tenancy.',
   },
   {
     file: 'apps/web/src/lib/server/startup.ts',

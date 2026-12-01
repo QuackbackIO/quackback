@@ -5,6 +5,7 @@ import {
   resolveHcLandingLocale,
   formatHcIdSlug,
   parseHcIdSlug,
+  hcPathLocale,
   hcArticlePath,
   hcCollectionPath,
 } from '../help-center-url'
@@ -165,5 +166,67 @@ describe('resolveHcLandingLocale', () => {
     expect(
       resolveHcLandingLocale({ ...base, cookieLocale: null, acceptLanguage: 'en-US' })
     ).toBeNull()
+  })
+
+  it("a signed-in person's own language opens its home before the browser language", () => {
+    expect(
+      resolveHcLandingLocale({
+        ...base,
+        cookieLocale: null,
+        chosenLocale: 'de',
+        acceptLanguage: 'fr-FR,fr;q=0.9',
+      })
+    ).toBe('de')
+  })
+
+  it('a person who chose the main language stays on its home whatever the browser says', () => {
+    expect(
+      resolveHcLandingLocale({
+        ...base,
+        cookieLocale: null,
+        chosenLocale: 'en',
+        acceptLanguage: 'fr',
+      })
+    ).toBeNull()
+  })
+
+  it('a person whose language the help center does not offer is not sent on by the browser', () => {
+    expect(
+      resolveHcLandingLocale({
+        ...base,
+        cookieLocale: null,
+        chosenLocale: 'uk',
+        acceptLanguage: 'fr',
+      })
+    ).toBeNull()
+  })
+
+  it("a switcher choice still wins over the person's own language", () => {
+    expect(
+      resolveHcLandingLocale({
+        ...base,
+        cookieLocale: 'fr',
+        chosenLocale: 'de',
+        acceptLanguage: null,
+      })
+    ).toBe('fr')
+  })
+})
+
+describe('hcPathLocale', () => {
+  it('reads the language a help center address names', () => {
+    expect(hcPathLocale('/hc/fr')).toBe('fr')
+    expect(hcPathLocale('/hc/fr/articles/12-set-up')).toBe('fr')
+    expect(hcPathLocale('/hc/pt-br/collections/3-billing')).toBe('pt-br')
+    expect(hcPathLocale('/hc/zh-TW/articles/1')).toBe('zh-tw')
+  })
+
+  it('returns null for an address without a supported language', () => {
+    expect(hcPathLocale('/hc')).toBeNull()
+    expect(hcPathLocale('/hc/categories/getting-started')).toBeNull()
+    expect(hcPathLocale('/hc/getting-started')).toBeNull()
+    expect(hcPathLocale('/hc/ja/articles/1')).toBeNull()
+    expect(hcPathLocale('/roadmap')).toBeNull()
+    expect(hcPathLocale('/hcx/fr')).toBeNull()
   })
 })

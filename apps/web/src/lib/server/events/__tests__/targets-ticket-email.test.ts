@@ -8,7 +8,7 @@
  * queued result per select() call (FIFO), so email/ticket-fact/conversation
  * lookups return exactly what each case wants.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mailSlugFor, withWorkspace } from '@/lib/server/__tests__/workspace-scope'
 import { SELF_HOSTED_MAIL_SLUG } from '@/lib/server/domains/conversation/conversation.mail-slug'
 import type { EventData } from '../types'
@@ -46,6 +46,13 @@ vi.mock('@/lib/server/domains/notifications/recipient-scope', async () =>
 const isSupportTicketsEnabled = vi.fn<() => Promise<boolean>>()
 vi.mock('@/lib/server/domains/settings/settings.support', () => ({
   isSupportTicketsEnabled: () => isSupportTicketsEnabled(),
+}))
+
+// --- product flags: Support is on unless a case switches it off ---
+const featureFlags = vi.hoisted(() => ({ supportInbox: true, supportTickets: true }))
+vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
+  getFeatureFlags: async () => ({ ...featureFlags }),
 }))
 
 // --- watcher service ---
@@ -601,6 +608,31 @@ function slaEvent(type: 'sla.approaching_breach' | 'sla.breached'): EventData {
 }
 
 describe('getSlaEmailTargets', () => {
+  afterEach(() => {
+    featureFlags.supportInbox = true
+    featureFlags.supportTickets = true
+  })
+
+  const agentRows = () => {
+    queueSelect([
+      { assignedAgentPrincipalId: 'principal_agent', assignedTeamId: null, visitorName: 'Jane' },
+    ])
+    queueSelect([{ id: 'principal_agent', email: 'agent@example.com', contactEmail: null }])
+  }
+
+  it('sends nothing while Support is off', async () => {
+    featureFlags.supportInbox = false
+    featureFlags.supportTickets = false
+    agentRows()
+    expect(await getSlaEmailTargets(slaEvent('sla.breached'), context)).toEqual([])
+  })
+
+  it('still sends when only one of the two Support capabilities is on', async () => {
+    featureFlags.supportInbox = false
+    agentRows()
+    expect(await getSlaEmailTargets(slaEvent('sla.breached'), context)).toHaveLength(1)
+  })
+
   it('prefers the assigned agent and propagates clock/due labels', async () => {
     queueSelect([
       {

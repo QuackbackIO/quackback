@@ -97,7 +97,7 @@ export async function emailLogFor(address: string): Promise<EmailLogRow[]> {
 /** Wait for an email_log row for `address` matching `where`. */
 export async function waitForEmailLog(
   address: string,
-  where: Partial<Pick<EmailLogRow, 'direction' | 'email_type' | 'status'>> = {},
+  where: Partial<Pick<EmailLogRow, 'direction' | 'email_type' | 'status' | 'conversation_id'>> = {},
   timeoutMs = 15_000
 ): Promise<EmailLogRow> {
   return pollFor(
