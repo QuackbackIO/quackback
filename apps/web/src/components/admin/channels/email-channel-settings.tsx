@@ -150,7 +150,9 @@ export function SupportInboxSettings({ canManageSending }: { canManageSending: b
         action={
           canManageSending ? (
             <Button variant="outline" size="sm" asChild>
-              <Link to="/admin/settings/email">Manage sending addresses</Link>
+              <Link to="/admin/settings/email" search={{ tab: 'sender' }}>
+                Manage sending addresses
+              </Link>
             </Button>
           ) : undefined
         }

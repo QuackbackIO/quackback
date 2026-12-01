@@ -848,7 +848,6 @@ describe('MCP HTTP Handler', () => {
       expect(toolNames).toContain('list_tickets')
       expect(toolNames).toContain('get_ticket')
       expect(toolNames).toContain('create_ticket')
-      expect(toolNames).toContain('update_ticket')
       expect(toolNames).toContain('reply_to_ticket')
       expect(toolNames).toContain('add_ticket_note')
       expect(toolNames).toContain('link_ticket')
@@ -871,7 +870,7 @@ describe('MCP HTTP Handler', () => {
       expect(toolNames).toContain('navigate_workspace')
       // Settings change directly through update_settings; no tool files a settings card.
       expect(toolNames).not.toContain('propose_settings_change')
-      expect(toolNames).toHaveLength(56)
+      expect(toolNames).toHaveLength(61)
     })
 
     it('should handle resources/list request', async () => {

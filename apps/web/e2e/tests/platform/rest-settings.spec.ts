@@ -397,42 +397,44 @@ test.describe('REST settings: workspace-wide areas', () => {
 
 test.describe('REST settings: languages', () => {
   test(
-    'API-R-180 the languages area shows the main language to every visitor and keeps a glossary',
+    'API-R-180 the languages area keeps a glossary, and its main language never overrides a visitor browser',
     { tag: ['@core', '@isolated'] },
     async ({ playwright, baseURL, people, browser }) => {
       test.skip(!ISOLATED, 'runs in product-isolated')
       const { api } = await adminApi(playwright, baseURL, people, { scopes: SETTINGS })
       await withSettings(
         {
-          language_config: { mainLanguage: 'de', visitorLanguage: 'own' },
+          language_config: { mainLanguage: 'de' },
           help_center_config: { 'autoTranslate.protectedTerms': [] },
         },
         async () => {
           const before = await readArea(api, 'languages')
-          expect(before.value).toMatchObject({ mainLanguage: 'de', visitorLanguage: 'own' })
+          expect(before.value).toMatchObject({ mainLanguage: 'de' })
+          expect(before.value).not.toHaveProperty('visitorLanguage')
+          // There is no setting that shows the main language to every visitor.
+          const refused = await expectJson(
+            await patchArea(api, 'languages', { visitorLanguage: 'main' }, before.revision),
+            400
+          )
+          expect(refused.error.code).toBe('VALIDATION_ERROR')
           const applied = await expectJson(
-            await patchArea(
-              api,
-              'languages',
-              { visitorLanguage: 'main', glossary: ['Quackback'] },
-              before.revision
-            ),
+            await patchArea(api, 'languages', { glossary: ['Quackback'] }, before.revision),
             200
           )
           expect(applied.data.status).toBe('applied')
           expect((await readArea(api, 'languages')).value).toMatchObject({
-            visitorLanguage: 'main',
             glossary: ['Quackback'],
           })
 
-          // A visitor whose browser asks for English now gets the main language.
+          // A visitor whose browser asks for English gets English, not the
+          // main language: the main language is only a default.
           const context = await browser.newContext({
             extraHTTPHeaders: { 'Accept-Language': 'en-US,en;q=0.9' },
           })
           try {
             const page = await context.newPage()
             await page.goto(`${baseURL}/`)
-            await expect(page.locator('html')).toHaveAttribute('lang', 'de')
+            await expect(page.locator('html')).toHaveAttribute('lang', 'en')
           } finally {
             await context.close()
           }

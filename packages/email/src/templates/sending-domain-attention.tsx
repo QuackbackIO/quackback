@@ -1,7 +1,8 @@
-import { Heading, Link, Text } from '@react-email/components'
+import { Heading, Text } from '@react-email/components'
 import { EmailLayout, TransactionalFooter } from './email-layout'
-import { typography, utils } from './shared-styles'
+import { typography } from './shared-styles'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
+import { BrandLink } from './brand'
 
 export const SENDING_DOMAIN_ATTENTION_MESSAGES = defineEmailMessages({
   title: {
@@ -188,10 +189,7 @@ export function SendingDomainAttentionEmail({
       </Text>
       {settingsUrl ? (
         <Text style={typography.text}>
-          <Link href={settingsUrl} style={utils.link}>
-            {t(M.openSettings)}
-          </Link>{' '}
-          {t(M.seeRecords)}
+          <BrandLink href={settingsUrl}>{t(M.openSettings)}</BrandLink> {t(M.seeRecords)}
         </Text>
       ) : null}
       <TransactionalFooter>

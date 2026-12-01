@@ -27,6 +27,8 @@ export const ALLOWLIST: Record<RuleName, string[]> = {
     'components/admin/settings/security/identity-providers/provider-detail-page.tsx',
     // A switch inside a provider list row, not a setting row.
     'components/admin/settings/security/identity-providers/provider-list.tsx',
+    // One switch per email in the dense list of Settings > Email, and in its sheet.
+    'components/admin/settings/email/email-row-control.tsx',
     // A switch inside a dense draggable row.
     'components/admin/settings/statuses/status-list.tsx',
     // A per-field Visible switch inside a dense draggable row.

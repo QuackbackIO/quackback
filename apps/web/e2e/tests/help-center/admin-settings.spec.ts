@@ -1,5 +1,6 @@
 /**
- * Help center settings: redirect rules, homepage texts and header links.
+ * Help center settings: redirect rules (deprecated, hidden from the admin
+ * UI), homepage texts and header links.
  *
  * Journeys: HC-A-62, HC-A-63, HC-A-64, HC-A-66, HC-A-67.
  */
@@ -15,7 +16,7 @@ import { articlePath, hcApi, hcArticle, hcCategory } from '../../product/help-ce
 const SETTINGS = '/admin/settings/help-center'
 
 test(
-  'HC-A-62 a redirect rule sends an old /hc path to a published article',
+  'HC-A-62 redirect rules are hidden from settings, but an existing rule still redirects',
   { tag: '@core' },
   async ({ asPerson, marker, playwright, request }) => {
     const hc = await hcApi(playwright)
@@ -25,23 +26,22 @@ test(
       title: `Redirect target ${marker}`,
       publish: true,
     })
+    // Redirect rules are deprecated, so no admin UI creates them.
     const admin = await asPerson('admin')
     await admin.goto(`${SETTINGS}?tab=domains-languages`)
-    const pathInput = admin.getByRole('textbox', { name: 'Redirect path' })
-    await waitForHydration(pathInput)
-    const add = admin.getByRole('button', { name: 'Add rule' })
-    // The path must start with / before Add rule is offered.
-    await pathInput.fill(`hc/old/${marker}`)
-    await expect(add).toBeDisabled()
+    await waitForHydration(admin.getByText('Indexing', { exact: true }))
+    await expect(admin.getByText('Redirect rules', { exact: true })).toHaveCount(0)
+    await expect(admin.getByRole('textbox', { name: 'Redirect path' })).toHaveCount(0)
+
     // Messy but valid: normalised to /hc/old/<marker>.
-    await pathInput.fill(`/hc//old/${marker}/`)
-    const card = admin.locator('div').filter({ has: pathInput }).last()
-    await card.getByRole('combobox').last().click()
-    await admin.getByRole('option', { name: article.title }).click()
-    await add.click()
+    const api = await personApi(playwright, 'admin')
+    const made = await callServerFn(api, 'createRedirectRuleFn', {
+      path: `/hc//old/${marker}/`,
+      targetType: 'article',
+      targetId: article.id,
+    })
+    expect(made.ok, made.error).toBe(true)
     const path = `/hc/old/${marker}`
-    await expect(admin.getByText(path, { exact: true })).toBeVisible()
-    await expect(admin.getByText(`→ article "${article.title}"`)).toBeVisible()
 
     // First hop: the rule (legacy article form); second hop: the canonical URL.
     const first = await request.get(path, { maxRedirects: 0 })
@@ -121,15 +121,15 @@ test(
 )
 
 test(
-  'HC-A-64 deleting a redirect rule asks first and the path stops redirecting',
+  'HC-A-64 deleting a redirect rule stops the path redirecting',
   { tag: '@nightly' },
-  async ({ asPerson, marker, playwright, request }) => {
+  async ({ marker, playwright, request }) => {
     const hc = await hcApi(playwright)
     const category = await hcCategory(hc, `Rule delete ${marker}`)
     await hcArticle(hc, { categoryId: category.id, title: `In ${marker}`, publish: true })
     const api = await personApi(playwright, 'admin')
     const path = `/hc/gone/${marker}`
-    const made = await callServerFn(api, 'createRedirectRuleFn', {
+    const made = await callServerFn<{ id: string }>(api, 'createRedirectRuleFn', {
       path,
       targetType: 'category',
       targetId: category.id,
@@ -137,16 +137,8 @@ test(
     expect(made.ok, made.error).toBe(true)
     expect((await request.get(path, { maxRedirects: 0 })).status()).toBe(301)
 
-    const admin = await asPerson('admin')
-    await admin.goto(`${SETTINGS}?tab=domains-languages`)
-    const row = admin.getByRole('listitem').filter({ hasText: path })
-    const del = row.getByRole('button', { name: 'Delete redirect rule' })
-    await waitForHydration(del)
-    await del.click()
-    const confirm = admin.getByRole('alertdialog')
-    await expect(confirm).toContainText('Visitors to the old path will get a not found page')
-    await confirm.getByRole('button', { name: 'Delete redirect rule' }).click()
-    await expect(row).toBeHidden()
+    const gone = await callServerFn(api, 'deleteRedirectRuleFn', { id: made.data.id })
+    expect(gone.ok, gone.error).toBe(true)
     expect((await request.get(path, { maxRedirects: 0 })).status()).toBe(404)
   }
 )

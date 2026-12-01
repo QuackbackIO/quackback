@@ -54,6 +54,8 @@ interface CreateCommentInput {
   principalId?: string | null
   statusId?: string | null
   isPrivate?: boolean
+  /** With a status change: false tells no follower. */
+  notifySubscribers?: boolean
 }
 
 interface UseCreateCommentOptions {
@@ -120,6 +122,8 @@ export function useCreateComment({ postId, author, onSuccess, onError }: UseCrea
           parentId: (input.parentId || undefined) as PostCommentId | undefined,
           statusId: input.statusId || undefined,
           isPrivate: input.isPrivate,
+          // Read only with a status change (runCreateComment).
+          notifySubscribers: input.notifySubscribers,
         },
       }),
     onMutate: async (input) => {

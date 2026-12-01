@@ -82,6 +82,7 @@ import {
 import type { Actor } from '@/lib/server/policy/types'
 import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
+import { actorFromAuth } from '@/lib/server/audit/log'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'status' })
@@ -820,8 +821,14 @@ export const updateStatusSettingsFn = createServerFn({ method: 'POST' })
   .validator(statusSettingsSchema)
   .handler(async ({ data }) => {
     log.debug(data, 'update status settings')
-    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
-    return await updateStatusSettings(data)
+    const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    const { withEmailSwitchAudit } =
+      await import('@/lib/server/domains/settings/settings.email-switches')
+    return await withEmailSwitchAudit(
+      { auditActor: actorFromAuth(auth) },
+      ['status.incident_or_maintenance'],
+      () => updateStatusSettings(data)
+    )
   })
 
 // ============================================================================

@@ -111,6 +111,19 @@ vi.mock('@/lib/server/events/dispatch', () => ({
 vi.mock('@/lib/server/audit/log', () => ({
   recordAuditEvent: vi.fn(),
 }))
+// The held-notice hand-off reads the job queue; no notice is held in these tests
+// (post-status-hold.db.test.ts covers it on a real database).
+vi.mock('@/lib/server/domains/posts/post.status-hold', () => ({
+  takeHeldStatusNotice: vi.fn(async () => null),
+  takeOverHeldStatusNotice: vi.fn(async () => false),
+  announceStatusChangeToFollowers: vi.fn(async () => undefined),
+}))
+// The status email's author name for a comment that moves the status; no API
+// key authors here.
+vi.mock('@/lib/server/domains/principals/principal-display', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/principals/principal-display')>()),
+  loadApiKeyFeedbackAuthors: vi.fn(async () => new Map()),
+}))
 vi.mock('@/lib/server/domains/activity/activity.service', () => ({
   createActivity: vi.fn(),
 }))

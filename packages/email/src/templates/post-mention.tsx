@@ -1,8 +1,9 @@
-import { Button, Column, Heading, Row, Section, Text } from '@react-email/components'
-import { EmailLayout, NotificationFooter } from './email-layout'
+import { Column, Heading, Row, Section, Text } from '@react-email/components'
+import { EmailLayout, NotificationFooter, TransactionalFooter } from './email-layout'
 import { ENGLISH_EMAIL, type EmailLocale } from '../i18n'
 import { MENTION_MESSAGES as M } from './note-mention'
-import { typography, button, colors } from './shared-styles'
+import { typography, colors } from './shared-styles'
+import { AccentColumn, BrandButton } from './brand'
 
 export interface PostMentionEmailProps {
   mentionerName: string
@@ -70,7 +71,7 @@ export function PostMentionEmail({
       {/* Excerpt — using Row/Column instead of border-left for Outlook compatibility */}
       {hasExcerpt ? (
         <Row style={{ marginBottom: '24px' }}>
-          <Column style={{ width: '3px', backgroundColor: colors.primary, borderRadius: '2px' }} />
+          <AccentColumn />
           <Column style={{ paddingLeft: '16px' }}>
             <Text
               style={{
@@ -88,9 +89,7 @@ export function PostMentionEmail({
 
       {/* CTA Button */}
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
-        <Button style={button.primary} href={postUrl}>
-          {t(M.viewFeedback)}
-        </Button>
+        <BrandButton href={postUrl}>{t(M.viewFeedback)}</BrandButton>
       </Section>
 
       {/* Footer */}
@@ -103,7 +102,7 @@ export function PostMentionEmail({
           i18n={i18n}
         />
       ) : (
-        <Text style={typography.footer}>{t(M.reason, { workspace: workspaceName })}</Text>
+        <TransactionalFooter>{t(M.reason, { workspace: workspaceName })}</TransactionalFooter>
       )}
     </EmailLayout>
   )

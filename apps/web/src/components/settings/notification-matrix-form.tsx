@@ -493,12 +493,14 @@ function MatrixRow({
         )}
       </div>
       <div className="flex justify-center">
-        <Switch
-          aria-label={`${label} - ${intl.formatMessage(CHANNEL_LABELS.email)}`}
-          checked={emailChecked}
-          onCheckedChange={(checked) => onToggle(meta.type, 'email', checked)}
-          disabled={busy}
-        />
+        {deliversOn(meta, 'email') && (
+          <Switch
+            aria-label={`${label} - ${intl.formatMessage(CHANNEL_LABELS.email)}`}
+            checked={emailChecked}
+            onCheckedChange={(checked) => onToggle(meta.type, 'email', checked)}
+            disabled={busy}
+          />
+        )}
       </div>
     </div>
   )

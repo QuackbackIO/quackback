@@ -98,6 +98,10 @@
       "description": "Update a post: set status, tags, and/or owner"
     },
     {
+      "name": "set_posts_status",
+      "description": "Change the status of many posts at once"
+    },
+    {
       "name": "vote_post",
       "description": "Toggle vote on a feedback post"
     },
@@ -192,6 +196,22 @@
     {
       "name": "update_settings",
       "description": "Change a workspace settings area"
+    },
+    {
+      "name": "get_email_switches",
+      "description": "List workspace emails and whether each is on"
+    },
+    {
+      "name": "set_email_switch",
+      "description": "Turn a workspace email on or off"
+    },
+    {
+      "name": "get_email_footer",
+      "description": "Read the footer shown at the bottom of every email"
+    },
+    {
+      "name": "set_email_footer",
+      "description": "Set the footer shown at the bottom of every email"
     },
     {
       "name": "navigate_workspace",
