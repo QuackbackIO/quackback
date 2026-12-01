@@ -8,6 +8,7 @@ export const MCP_TOOL_NAMES = [
   'search',
   'get_details',
   'triage_post',
+  'set_posts_status',
   'vote_post',
   'proxy_vote',
   'list_post_subscribers',
@@ -60,6 +61,10 @@ export const MCP_TOOL_NAMES = [
   'widget_install_status',
   'get_settings',
   'update_settings',
+  'get_email_switches',
+  'set_email_switch',
+  'get_email_footer',
+  'set_email_footer',
   'navigate_workspace',
 ] as const
 

@@ -1,7 +1,8 @@
-import { Button, Heading, Hr, Section, Text } from '@react-email/components'
+import { Heading, Hr, Section, Text } from '@react-email/components'
 import { EmailLayout, TransactionalFooter } from './email-layout'
-import { typography, button, utils } from './shared-styles'
+import { typography, utils } from './shared-styles'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
+import { BrandButton } from './brand'
 
 export const MAGIC_LINK_MESSAGES = defineEmailMessages({
   subject: { id: 'email.magicLink.subject', defaultMessage: '{code} is your sign-in code' },
@@ -67,9 +68,7 @@ export function MagicLinkEmail({
       <Text style={{ ...typography.text, textAlign: 'center' }}>{t(M.body)}</Text>
 
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
-        <Button style={button.primary} href={signInUrl}>
-          {t(M.cta)}
-        </Button>
+        <BrandButton href={signInUrl}>{t(M.cta)}</BrandButton>
       </Section>
 
       <Hr style={{ margin: '32px 0', borderColor: '#e5e7eb' }} />

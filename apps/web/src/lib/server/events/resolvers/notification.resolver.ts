@@ -42,6 +42,7 @@ import {
   getTicketDueEmailTargets,
   getModerationDecisionTargets,
 } from '../targets'
+import { dropSwitchedOffEmail } from '../email-switch-filter'
 import type { SinkResolver } from './registry'
 import type { DomainEvent } from '../envelope'
 import type { EventData } from '../types'
@@ -162,6 +163,7 @@ export const notificationResolver: SinkResolver = {
       if (t) out.push(t)
     }
 
-    return out
+    // An email the workspace turned off is not queued at all; the bells stay.
+    return dropSwitchedOffEmail(event.type, out)
   },
 }

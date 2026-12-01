@@ -1,4 +1,4 @@
-import { SettingsCard } from '@/components/admin/settings/settings-card'
+import { SettingsCard, AllEmailsLink } from '@/components/admin/settings/settings-card'
 import { Switch } from '@/components/ui/switch'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { CsvImportSection } from './csv-import-section'
@@ -13,7 +13,11 @@ interface EmailCardProps {
 
 export function EmailCard({ settings, onChange, disabled }: EmailCardProps) {
   return (
-    <SettingsCard title="Email" description="Who gets emailed when you publish an entry.">
+    <SettingsCard
+      title="Email"
+      description="Who gets emailed when you publish an entry."
+      action={<AllEmailsLink group="changelog" />}
+    >
       <SettingRows>
         <SettingRow
           label="Send changelog emails"
