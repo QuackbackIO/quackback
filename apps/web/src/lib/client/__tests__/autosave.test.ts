@@ -319,13 +319,12 @@ describe('autosave toasts for plan refusals', () => {
   )
 
   it('stays silent when the page shows its own upgrade prompt for the refusal', async () => {
+    // The portal publish owns plan refusals this way and opens its upgrade prompt.
+    const { isPlanRefusal } = await import('@/lib/shared/describe-upgrade')
     const client = clientWithHandler()
     const mutation = client.getMutationCache().build(client, {
-      meta: {
-        ...AUTOSAVE,
-        ownsError: (error) => (error as { code?: unknown }).code === 'TIER_LIMIT_EXCEEDED',
-      },
-      mutationFn: async () => Promise.reject(planRefusal()),
+      meta: { ...AUTOSAVE, showServerMessage: true, ownsError: isPlanRefusal },
+      mutationFn: async () => Promise.reject(Object.assign(planRefusal(), { statusCode: 402 })),
     })
     await expect(mutation.execute(undefined)).rejects.toThrow()
     await new Promise((resolve) => setTimeout(resolve, 20))
