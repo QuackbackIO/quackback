@@ -109,11 +109,23 @@ vi.mock('../hook-utils', () => ({
 const resolveSender = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/server/domains/channel-accounts/sender-resolver', () => ({ resolveSender }))
 
+// Feedback is on unless a case switches it off.
+const featureFlags = vi.hoisted(() => ({ feedback: true, throws: false }))
+vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
+  getFeatureFlags: async () => {
+    if (featureFlags.throws) throw new Error('settings unavailable')
+    return { feedback: featureFlags.feedback }
+  },
+}))
+
 // Import after mocks
 const { getHookTargets } = await import('../targets')
 
 beforeEach(() => {
   vi.clearAllMocks()
+  featureFlags.feedback = true
+  featureFlags.throws = false
   resolveSender.mockResolvedValue({
     from: 'ideas@acme.example',
     source: 'default',
@@ -447,5 +459,45 @@ describe('comment.mentioned target resolution', () => {
     const targets = await getHookTargets(makeCommentMentionedEvent(true))
 
     expect(targets.filter((t) => t.type === 'notification')).toHaveLength(1)
+  })
+})
+
+describe('mention emails follow the Feedback product', () => {
+  const person = {
+    id: 'principal_mentioned',
+    type: 'user',
+    role: 'user',
+    email: 'alice@example.com',
+  }
+
+  it('sends the bell but no email for a post mention while Feedback is off', async () => {
+    featureFlags.feedback = false
+    setupMentionDbChain([person])
+    const targets = await getHookTargets(makePostMentionedEvent())
+    expect(targets.map((t) => t.type)).toEqual(['notification'])
+  })
+
+  it('sends the bell but no email for a comment mention while Feedback is off', async () => {
+    featureFlags.feedback = false
+    setupMentionDbChain([person])
+    const targets = await getHookTargets({
+      ...makePostMentionedEvent(),
+      type: 'comment.mentioned' as const,
+      data: { ...makePostMentionedEvent().data, commentId: 'comment_1', isPrivate: false },
+    } as never)
+    expect(targets.map((t) => t.type)).toEqual(['notification'])
+  })
+
+  it('fails open: an unreadable flag still yields the bell and the email', async () => {
+    featureFlags.throws = true
+    setupMentionDbChain([person])
+    const targets = await getHookTargets(makePostMentionedEvent())
+    expect(targets.map((t) => t.type).sort()).toEqual(['email', 'notification'])
+  })
+
+  it('sends both while Feedback is on', async () => {
+    setupMentionDbChain([person])
+    const targets = await getHookTargets(makePostMentionedEvent())
+    expect(targets.map((t) => t.type).sort()).toEqual(['email', 'notification'])
   })
 })

@@ -1,8 +1,8 @@
 /**
  * The workspace's languages as one settings area (REST settings API and MCP
- * get_settings / update_settings): the main language and what visitors see,
- * the help center's extra languages and the words each one shows on its pages,
- * automatic translation and its glossary.
+ * get_settings / update_settings): the main language, the help center's
+ * extra languages and the words each one shows on its pages, automatic
+ * translation and its glossary.
  */
 import { z } from 'zod'
 import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
@@ -21,7 +21,6 @@ export const languagePageLabelsSchema = z
 
 export const languagesValueSchema = z.object({
   mainLanguage: language,
-  visitorLanguage: z.enum(['own', 'main']),
   extraLanguages: z.array(language),
   pageLabels: z.array(languagePageLabelsSchema),
   autoTranslate: z.boolean(),
@@ -36,7 +35,6 @@ export const languagesValueSchema = z.object({
 export const languagesPatchSchema = z
   .object({
     mainLanguage: language.optional(),
-    visitorLanguage: z.enum(['own', 'main']).optional(),
     extraLanguages: z.array(language).max(SUPPORTED_LOCALES.length).optional(),
     pageLabels: z.array(languagePageLabelsSchema).max(SUPPORTED_LOCALES.length).optional(),
     autoTranslate: z.boolean().optional(),

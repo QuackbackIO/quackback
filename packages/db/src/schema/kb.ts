@@ -223,6 +223,9 @@ export const helpCenterArticleFeedback = pgTable(
 // ============================================
 
 /**
+ * @deprecated Help center redirect rules are hidden from the admin UI and
+ * will be removed (table dropped in a later migration).
+ *
  * Admin-defined path -> published article|category 301s for the /hc site.
  * `targetType`/`targetId` is a polymorphic reference with no FK constraint
  * (a single FK can't span kb_articles and kb_categories) -- the owning

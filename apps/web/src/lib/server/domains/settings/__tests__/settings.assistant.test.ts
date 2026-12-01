@@ -290,7 +290,7 @@ describe('V2 assistant configuration reads', () => {
     hoisted.requireSettings.mockResolvedValue(
       settingsRow({
         assistantConfig: CONFIG,
-        languageConfig: JSON.stringify({ mainLanguage: 'de', visitorLanguage: 'own' }),
+        languageConfig: JSON.stringify({ mainLanguage: 'de' }),
       })
     )
     expect((await getAssistantRuntimeConfig()).mainLanguage).toBe('de')
