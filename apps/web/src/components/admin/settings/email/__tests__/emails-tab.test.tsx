@@ -26,6 +26,15 @@ vi.mock('@/lib/server/functions/channel-accounts', () => ({
   getEmailChannelConfigFn: vi.fn(async () => null),
   getSurfaceSenderFn: vi.fn(async () => ({ from: 'Acme <hello@acme.io>' })),
 }))
+vi.mock('@/lib/server/functions/email-preview', () => ({
+  renderEmailPreviewFn: vi.fn(async ({ data }: { data: { purposeId: string } }) => ({
+    subject: `Sample subject of ${data.purposeId}`,
+    html: '<html><head></head><body>Sample body</body></html>',
+    text: 'Sample body',
+    from: null,
+  })),
+  sendEmailTestFn: vi.fn(async () => ({ ok: true, to: 'me@acme.test', subject: 'S' })),
+}))
 vi.mock('@/lib/client/error-notice', () => ({
   toastError: (...a: unknown[]) => toastError(...a),
 }))
@@ -394,6 +403,30 @@ describe('Emails tab', () => {
     expect(within(sheet).getByRole('link', { name: 'Change' }).getAttribute('href')).toBe(
       '/admin/settings/email?tab=sender#send-from'
     )
+  })
+
+  it('previews the email a row opens', async () => {
+    await renderTab()
+    fireEvent.click(screen.getByRole('button', { name: 'Note mention' }))
+    const sheet = await screen.findByRole('dialog')
+    expect((await within(sheet).findByTestId('email-preview-subject')).textContent).toBe(
+      'Sample subject of support.note_mention'
+    )
+    expect(within(sheet).getByTitle('Preview of Note mention').getAttribute('sandbox')).toBe('')
+  })
+
+  it('opens New comment from Preview an email, branded or not', async () => {
+    const { unmount } = await renderTab()
+    fireEvent.click(screen.getByRole('button', { name: 'Preview an email' }))
+    const sheet = await screen.findByRole('dialog')
+    expect(within(sheet).getByRole('switch', { name: 'New comment' })).toBeTruthy()
+    expect((await within(sheet).findByTestId('email-preview-subject')).textContent).toBe(
+      'Sample subject of feedback.new_comment'
+    )
+    unmount()
+    branding = { name: 'Acme', brandingConfig: {}, brandingData: { name: 'Acme', logoUrl: null } }
+    await renderTab()
+    expect(screen.getByRole('button', { name: 'Preview an email' })).toBeTruthy()
   })
 
   it('shows the brand, or asks for one when none is set', async () => {

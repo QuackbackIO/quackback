@@ -326,6 +326,16 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     EMAIL_SWITCH_READ_PERMISSIONS,
     "the email's own permission (board.manage, settings.moderation, channel_account.manage, changelog.manage, status_page.manage) or settings.manage; a locked email is refused for everyone"
   ),
+  // Email previews and test sends: anyone who can open the Emails tab; a test
+  // goes only to the caller's own address (email-preview.ts).
+  'lib/server/functions/email-preview.ts::renderEmailPreviewFn': DYNAMIC_PERMISSION(
+    EMAIL_SWITCH_READ_PERMISSIONS,
+    'any one of the switch permissions previews any email on sample content; the From only to whoever may read that sender'
+  ),
+  'lib/server/functions/email-preview.ts::sendEmailTestFn': DYNAMIC_PERMISSION(
+    EMAIL_SWITCH_READ_PERMISSIONS,
+    "only an email the caller can switch (an always-sent one: settings.manage); sent only to the caller's own address, 10 an hour"
+  ),
   'routes/api/v1/settings/email/switches.ts::GET': DYNAMIC_PERMISSION(
     EMAIL_SWITCH_READ_PERMISSIONS,
     'the key needs the read:settings scope and any one of the switch permissions'
