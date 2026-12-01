@@ -309,8 +309,9 @@ export async function getSubscriberTargets(
   const targets: HookTarget[] = []
 
   // Email targets: further filter by global email preferences
-  const emailTargets = await buildEmailTargets(event, emailAudience, postId, context)
-  targets.push(...emailTargets)
+  if (await isProductOn('feedback')) {
+    targets.push(...(await buildEmailTargets(event, emailAudience, postId, context)))
+  }
 
   // Notification targets: all non-actor subscribers get in-app notifications
   const notificationTarget =
