@@ -7750,6 +7750,8 @@
   "admin.settings.channels.statusList.slugHint": "أحرف صغيرة وأرقام وشرطات سفلية فقط",
   "admin.settings.channels.statusList.saving": "جارٍ الحفظ…",
   "admin.settings.channels.statusList.save": "حفظ التغييرات",
+  "admin.settings.channels.statusList.inUse": "{count, plural, zero {لا يمكن حذف الحالة. لا توجد منشورات تستخدمها.} one {لا يمكن حذف الحالة. يستخدمها منشور واحد. انقله إلى حالة أخرى أولًا.} two {لا يمكن حذف الحالة. يستخدمها منشوران. انقلهما إلى حالة أخرى أولًا.} few {لا يمكن حذف الحالة. تستخدمها # منشورات. انقلها إلى حالة أخرى أولًا.} many {لا يمكن حذف الحالة. يستخدمها # منشورًا. انقلها إلى حالة أخرى أولًا.} other {لا يمكن حذف الحالة. يستخدمها # منشور. انقلها إلى حالة أخرى أولًا.}}",
+  "admin.settings.channels.statusList.inUseNoCount": "لا يمكن حذف الحالة. هناك منشورات تستخدمها. انقلها إلى حالة أخرى أولًا.",
   "admin.settings.channels.aiBackfill.none": "لا توجد منشورات بلا وسوم في هذه الفئة",
   "admin.settings.channels.aiBackfill.tagged": "وُسم {tagged, number} من {scanned, plural, zero {لا منشورات بلا وسوم} one {منشور واحد بلا وسوم} two {منشورين بلا وسوم} few {# منشورات بلا وسوم} many {# منشورًا بلا وسوم} other {# منشور بلا وسوم}}{more, select, yes { (بقي المزيد، شغّله مجددًا للمتابعة)} other {}}",
   "admin.settings.channels.aiBackfill.title": "الوسم التلقائي بالذكاء الاصطناعي",

@@ -7750,6 +7750,8 @@
   "admin.settings.channels.statusList.slugHint": "Nur Kleinbuchstaben, Ziffern und Unterstriche",
   "admin.settings.channels.statusList.saving": "Wird gespeichert…",
   "admin.settings.channels.statusList.save": "Änderungen speichern",
+  "admin.settings.channels.statusList.inUse": "{count, plural, one {Status kann nicht gelöscht werden. # Beitrag hat diesen Status. Weise ihm zuerst einen anderen zu.} other {Status kann nicht gelöscht werden. # Beiträge haben diesen Status. Weise ihnen zuerst einen anderen zu.}}",
+  "admin.settings.channels.statusList.inUseNoCount": "Status kann nicht gelöscht werden. Beiträge haben diesen Status. Weise ihnen zuerst einen anderen zu.",
   "admin.settings.channels.aiBackfill.none": "Keine Beiträge ohne Tag auf diesem Board",
   "admin.settings.channels.aiBackfill.tagged": "{tagged, number} von {scanned, plural, one {# Beitrag ohne Tag} other {# Beiträgen ohne Tag}} getaggt{more, select, yes { (es sind noch welche übrig, starte erneut, um weiterzumachen)} other {}}",
   "admin.settings.channels.aiBackfill.title": "Automatisches Taggen mit KI",

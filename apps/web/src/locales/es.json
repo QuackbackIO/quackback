@@ -7750,6 +7750,8 @@
   "admin.settings.channels.statusList.slugHint": "Solo minúsculas, números y guiones bajos",
   "admin.settings.channels.statusList.saving": "Guardando…",
   "admin.settings.channels.statusList.save": "Guardar cambios",
+  "admin.settings.channels.statusList.inUse": "{count, plural, one {No se puede eliminar el estado. # publicación lo usa. Cámbiale primero el estado.} other {No se puede eliminar el estado. # publicaciones lo usan. Cámbiales primero el estado.}}",
+  "admin.settings.channels.statusList.inUseNoCount": "No se puede eliminar el estado. Hay publicaciones que lo usan. Cámbiales primero el estado.",
   "admin.settings.channels.aiBackfill.none": "No hay publicaciones sin etiqueta en esta categoría",
   "admin.settings.channels.aiBackfill.tagged": "Se etiquetaron {tagged, number} de {scanned, plural, one {# publicación sin etiqueta} other {# publicaciones sin etiqueta}}{more, select, yes { (quedan más, vuelve a ejecutarlo para continuar)} other {}}",
   "admin.settings.channels.aiBackfill.title": "Etiquetado automático con IA",

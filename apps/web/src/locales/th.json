@@ -7750,6 +7750,8 @@
   "admin.settings.channels.statusList.slugHint": "ใช้ได้เฉพาะตัวพิมพ์เล็ก ตัวเลข และขีดล่าง",
   "admin.settings.channels.statusList.saving": "กำลังบันทึก…",
   "admin.settings.channels.statusList.save": "บันทึกการเปลี่ยนแปลง",
+  "admin.settings.channels.statusList.inUse": "{count, plural, other {ลบสถานะไม่ได้ มี # โพสต์ใช้สถานะนี้อยู่ ย้ายโพสต์ไปสถานะอื่นก่อน}}",
+  "admin.settings.channels.statusList.inUseNoCount": "ลบสถานะไม่ได้ มีโพสต์ใช้สถานะนี้อยู่ ย้ายโพสต์ไปสถานะอื่นก่อน",
   "admin.settings.channels.aiBackfill.none": "ไม่มีโพสต์ที่ยังไม่มีแท็กในบอร์ดนี้",
   "admin.settings.channels.aiBackfill.tagged": "ติดแท็กแล้ว {tagged, number} จาก {scanned, plural, other {# โพสต์ที่ไม่มีแท็ก}}{more, select, yes { (ยังเหลืออีก เรียกใช้อีกครั้งเพื่อทำต่อ)} other {}}",
   "admin.settings.channels.aiBackfill.title": "ติดแท็กอัตโนมัติด้วย AI",

@@ -7750,6 +7750,8 @@
   "admin.settings.channels.statusList.slugHint": "Lowercase letters, numbers, and underscores only",
   "admin.settings.channels.statusList.saving": "Saving…",
   "admin.settings.channels.statusList.save": "Save changes",
+  "admin.settings.channels.statusList.inUse": "{count, plural, one {Cannot delete status. # post is using this status. Reassign it first.} other {Cannot delete status. # posts are using this status. Reassign them first.}}",
+  "admin.settings.channels.statusList.inUseNoCount": "Cannot delete status. Posts are using this status. Reassign them first.",
   "admin.settings.channels.aiBackfill.none": "No untagged posts on this board",
   "admin.settings.channels.aiBackfill.tagged": "Tagged {tagged, number} of {scanned, plural, one {# untagged post} other {# untagged posts}}{more, select, yes { (more remain, run again to continue)} other {}}",
   "admin.settings.channels.aiBackfill.title": "AI auto-tagging",

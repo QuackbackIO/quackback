@@ -76,6 +76,18 @@ test.describe('feedback settings in the teammate language', () => {
             )
             await expectReads(page, locale, allow, `board ${tab}`)
             await snap(page, `feedback-settings-${locale}-board-${tab}`)
+            if (tab === 'general') {
+              // The delete confirmation asks for the board's name; it is only opened.
+              await page
+                .getByRole('button', {
+                  name: words['admin.settings.channels.deleteBoard.deleteBoard'],
+                })
+                .click()
+              await expect(page.getByRole('alertdialog')).toBeVisible({ timeout: 20_000 })
+              await expectReads(page, locale, allow, 'delete board confirm')
+              await snap(page, `feedback-settings-${locale}-delete-board`)
+              await page.keyboard.press('Escape')
+            }
           }
 
           await openAdminIn(page, '/admin/settings/statuses', locale)
@@ -84,6 +96,56 @@ test.describe('feedback settings in the teammate language', () => {
           ).toBeVisible({ timeout: 20_000 })
           await expectReads(page, locale, allow, 'statuses')
           await snap(page, `feedback-settings-${locale}-statuses`)
+
+          // A status's menu and its Edit dialog.
+          const statusName = allow.includes('Open') ? 'Open' : null
+          if (statusName) {
+            await page
+              .getByRole('button', {
+                name: words['admin.shell.settingsList.actionsFor']!.replace('{name}', statusName),
+              })
+              .first()
+              .click()
+            await expectReads(page, locale, allow, 'status menu')
+            await page
+              .getByRole('menuitem', { name: words['admin.settings.channels.statusList.edit'] })
+              .click()
+            await expect(page.getByRole('dialog')).toBeVisible({ timeout: 20_000 })
+            await expectReads(page, locale, allow, 'edit status dialog')
+            await snap(page, `feedback-settings-${locale}-edit-status`)
+            await page.keyboard.press('Escape')
+          }
+
+          // Deleting a status posts still use is refused in the language, with the count.
+          const [used] = await supportDb()<{ name: string; count: number }[]>`
+            SELECT s.name, count(p.id)::int AS count FROM post_statuses s
+            JOIN posts p ON p.status_id = s.id AND p.deleted_at IS NULL
+            WHERE s.deleted_at IS NULL AND NOT s.is_default
+            GROUP BY s.id, s.name ORDER BY count(p.id) DESC LIMIT 1`
+          if (used) {
+            await page
+              .getByRole('button', {
+                name: words['admin.shell.settingsList.actionsFor']!.replace('{name}', used.name),
+              })
+              .first()
+              .click()
+            await page
+              .getByRole('menuitem', { name: words['admin.settings.channels.statusList.delete'] })
+              .click()
+            const confirm = page.getByRole('alertdialog')
+            await expect(confirm).toBeVisible({ timeout: 20_000 })
+            await expectReads(page, locale, allow, 'delete status confirm')
+            await confirm
+              .getByRole('button', {
+                name: words['admin.settings.channels.statusList.deleteConfirm'],
+              })
+              .click()
+            const toast = page.locator('[data-sonner-toast]').last()
+            await expect(toast).toBeVisible({ timeout: 20_000 })
+            await expect(toast).toContainText(String(used.count))
+            await expectReads(page, locale, allow, 'status in use refusal')
+            await snap(page, `feedback-settings-${locale}-status-in-use`)
+          }
           await page
             .getByRole('button', { name: words['admin.settings.channels.statusList.newStatus'] })
             .click()
@@ -95,6 +157,33 @@ test.describe('feedback settings in the teammate language', () => {
           await openAdminIn(page, '/admin/settings/tags', locale)
           await expectReads(page, locale, allow, 'tags')
           await snap(page, `feedback-settings-${locale}-tags`)
+          // A tag's Edit dialog and its delete confirmation, opened and closed.
+          const [tag] = await supportDb()<{ name: string }[]>`
+            SELECT name FROM post_tags WHERE deleted_at IS NULL ORDER BY name LIMIT 1`
+          if (tag) {
+            const menu = page
+              .getByRole('button', {
+                name: words['admin.shell.settingsList.actionsFor']!.replace('{name}', tag.name),
+              })
+              .first()
+            await menu.click()
+            await page
+              .getByRole('menuitem', { name: words['admin.settings.channels.tagList.edit'] })
+              .click()
+            await expect(page.getByRole('dialog')).toBeVisible({ timeout: 20_000 })
+            await expectReads(page, locale, allow, 'edit tag dialog')
+            await snap(page, `feedback-settings-${locale}-edit-tag`)
+            await page.keyboard.press('Escape')
+            await expect(page.getByRole('dialog')).toHaveCount(0)
+            await menu.click()
+            await page
+              .getByRole('menuitem', { name: words['admin.settings.channels.tagList.delete'] })
+              .click()
+            await expect(page.getByRole('alertdialog')).toBeVisible({ timeout: 20_000 })
+            await expectReads(page, locale, allow, 'delete tag confirm')
+            await snap(page, `feedback-settings-${locale}-delete-tag`)
+            await page.keyboard.press('Escape')
+          }
           await page
             .getByRole('button', { name: words['admin.settings.channels.tagList.newTag'] })
             .first()

@@ -55,7 +55,7 @@ import {
   reorderStatusesFn,
   createStatusFn,
 } from '@/lib/server/functions/statuses'
-import { toastError } from '@/lib/client/error-notice'
+import { toastError, toastErrorLine } from '@/lib/client/error-notice'
 
 interface StatusListProps {
   initialStatuses: PostStatusEntity[]
@@ -190,6 +190,27 @@ export function StatusesSettingsPage({ initialStatuses }: StatusListProps) {
       setStatuses((prev) => prev.filter((s) => s.id !== deleteStatus.id))
       startTransition(() => router.invalidate())
     } catch (error) {
+      // Posts still on the status: worded here, with the count the server sends.
+      if (codeOf(error) === 'CANNOT_DELETE_IN_USE') {
+        const count = (error as { values?: { count?: unknown } }).values?.count
+        toastErrorLine(
+          typeof count === 'number'
+            ? intl.formatMessage(
+                {
+                  id: 'admin.settings.channels.statusList.inUse',
+                  defaultMessage:
+                    '{count, plural, one {Cannot delete status. # post is using this status. Reassign it first.} other {Cannot delete status. # posts are using this status. Reassign them first.}}',
+                },
+                { count }
+              )
+            : intl.formatMessage({
+                id: 'admin.settings.channels.statusList.inUseNoCount',
+                defaultMessage:
+                  'Cannot delete status. Posts are using this status. Reassign them first.',
+              })
+        )
+        return
+      }
       toastError(
         error,
         intl.formatMessage({
@@ -767,4 +788,10 @@ function EditStatusDialog({ open, onOpenChange, status, onSubmit }: EditStatusDi
       </DialogContent>
     </Dialog>
   )
+}
+
+/** A refusal's code, or '' for anything that carries none. */
+function codeOf(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code
+  return typeof code === 'string' ? code : ''
 }

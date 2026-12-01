@@ -7750,6 +7750,8 @@
   "admin.settings.channels.statusList.slugHint": "Лише малі латинські літери, цифри та підкреслення",
   "admin.settings.channels.statusList.saving": "Збереження…",
   "admin.settings.channels.statusList.save": "Зберегти зміни",
+  "admin.settings.channels.statusList.inUse": "{count, plural, one {Не можна видалити статус: його має # допис. Спершу змініть йому статус.} few {Не можна видалити статус: його мають # дописи. Спершу змініть їм статус.} many {Не можна видалити статус: його мають # дописів. Спершу змініть їм статус.} other {Не можна видалити статус: його мають # допису. Спершу змініть їм статус.}}",
+  "admin.settings.channels.statusList.inUseNoCount": "Не можна видалити статус: його мають дописи. Спершу змініть їм статус.",
   "admin.settings.channels.aiBackfill.none": "На цій дошці немає дописів без тегів",
   "admin.settings.channels.aiBackfill.tagged": "Позначено тегами {tagged, number} з {scanned, plural, one {# допису без тегів} few {# дописів без тегів} many {# дописів без тегів} other {# допису без тегів}}{more, select, yes { (залишилися ще, запустіть знову, щоб продовжити)} other {}}",
   "admin.settings.channels.aiBackfill.title": "Автоматичні теги з ШІ",

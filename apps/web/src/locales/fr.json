@@ -7750,6 +7750,8 @@
   "admin.settings.channels.statusList.slugHint": "Lettres minuscules, chiffres et tirets bas uniquement",
   "admin.settings.channels.statusList.saving": "Enregistrement…",
   "admin.settings.channels.statusList.save": "Enregistrer les modifications",
+  "admin.settings.channels.statusList.inUse": "{count, plural, one {Impossible de supprimer le statut. # publication l’utilise. Changez-la d’abord de statut.} other {Impossible de supprimer le statut. # publications l’utilisent. Changez-les d’abord de statut.}}",
+  "admin.settings.channels.statusList.inUseNoCount": "Impossible de supprimer le statut. Des publications l’utilisent. Changez-les d’abord de statut.",
   "admin.settings.channels.aiBackfill.none": "Aucune publication sans tag dans cette catégorie",
   "admin.settings.channels.aiBackfill.tagged": "{tagged, number} sur {scanned, plural, one {# publication sans tag} other {# publications sans tag}} étiquetées{more, select, yes { (il en reste, relancez pour continuer)} other {}}",
   "admin.settings.channels.aiBackfill.title": "Étiquetage automatique par IA",

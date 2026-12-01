@@ -7750,6 +7750,8 @@
   "admin.settings.channels.statusList.slugHint": "只能使用小写字母、数字和下划线",
   "admin.settings.channels.statusList.saving": "正在保存…",
   "admin.settings.channels.statusList.save": "保存更改",
+  "admin.settings.channels.statusList.inUse": "{count, plural, other {无法删除状态。有 # 个帖子正在使用此状态，请先为它们更换状态。}}",
+  "admin.settings.channels.statusList.inUseNoCount": "无法删除状态。仍有帖子正在使用此状态，请先为它们更换状态。",
   "admin.settings.channels.aiBackfill.none": "此看板没有未加标签的帖子",
   "admin.settings.channels.aiBackfill.tagged": "已为 {scanned, plural, other {# 个未加标签的帖子}}中的 {tagged, number} 个加标签{more, select, yes {（还有剩余，再次运行以继续）} other {}}",
   "admin.settings.channels.aiBackfill.title": "AI 自动加标签",

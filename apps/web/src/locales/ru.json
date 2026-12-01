@@ -7750,6 +7750,8 @@
   "admin.settings.channels.statusList.slugHint": "Только строчные латинские буквы, цифры и подчёркивания",
   "admin.settings.channels.statusList.saving": "Сохранение…",
   "admin.settings.channels.statusList.save": "Сохранить изменения",
+  "admin.settings.channels.statusList.inUse": "{count, plural, one {Нельзя удалить статус: его использует # предложение. Сначала смените ему статус.} few {Нельзя удалить статус: его используют # предложения. Сначала смените им статус.} many {Нельзя удалить статус: его используют # предложений. Сначала смените им статус.} other {Нельзя удалить статус: его используют # предложения. Сначала смените им статус.}}",
+  "admin.settings.channels.statusList.inUseNoCount": "Нельзя удалить статус: его используют предложения. Сначала смените им статус.",
   "admin.settings.channels.aiBackfill.none": "В этой категории нет предложений без тегов",
   "admin.settings.channels.aiBackfill.tagged": "Отмечено тегами {tagged, number} из {scanned, plural, one {# предложения без тегов} few {# предложений без тегов} many {# предложений без тегов} other {# предложения без тегов}}{more, select, yes { (остались ещё, запустите снова, чтобы продолжить)} other {}}",
   "admin.settings.channels.aiBackfill.title": "Автоматические теги с ИИ",

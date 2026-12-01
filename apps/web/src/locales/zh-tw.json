@@ -7750,6 +7750,8 @@
   "admin.settings.channels.statusList.slugHint": "只能使用小寫字母、數字和底線",
   "admin.settings.channels.statusList.saving": "正在儲存…",
   "admin.settings.channels.statusList.save": "儲存變更",
+  "admin.settings.channels.statusList.inUse": "{count, plural, other {無法刪除狀態。有 # 則貼文正在使用此狀態，請先為它們變更狀態。}}",
+  "admin.settings.channels.statusList.inUseNoCount": "無法刪除狀態。仍有貼文正在使用此狀態，請先為它們變更狀態。",
   "admin.settings.channels.aiBackfill.none": "此看板沒有未加標籤的貼文",
   "admin.settings.channels.aiBackfill.tagged": "已為 {scanned, plural, other {# 則未加標籤的貼文}}中的 {tagged, number} 則加上標籤{more, select, yes {（還有剩餘，再次執行以繼續）} other {}}",
   "admin.settings.channels.aiBackfill.title": "AI 自動加標籤",

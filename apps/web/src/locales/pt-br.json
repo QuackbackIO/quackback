@@ -7750,6 +7750,8 @@
   "admin.settings.channels.statusList.slugHint": "Apenas letras minúsculas, números e sublinhados",
   "admin.settings.channels.statusList.saving": "Salvando…",
   "admin.settings.channels.statusList.save": "Salvar alterações",
+  "admin.settings.channels.statusList.inUse": "{count, plural, one {Não é possível excluir o status. # post usa este status. Mude o status dele primeiro.} other {Não é possível excluir o status. # posts usam este status. Mude o status deles primeiro.}}",
+  "admin.settings.channels.statusList.inUseNoCount": "Não é possível excluir o status. Há posts usando este status. Mude o status deles primeiro.",
   "admin.settings.channels.aiBackfill.none": "Nenhum post sem tag neste quadro",
   "admin.settings.channels.aiBackfill.tagged": "{tagged, number} de {scanned, plural, one {# post sem tag} other {# posts sem tag}} receberam tags{more, select, yes { (ainda há mais, rode de novo para continuar)} other {}}",
   "admin.settings.channels.aiBackfill.title": "Tags automáticas com IA",

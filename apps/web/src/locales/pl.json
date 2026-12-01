@@ -7750,6 +7750,8 @@
   "admin.settings.channels.statusList.slugHint": "Tylko małe litery, cyfry i podkreślenia",
   "admin.settings.channels.statusList.saving": "Zapisywanie…",
   "admin.settings.channels.statusList.save": "Zapisz zmiany",
+  "admin.settings.channels.statusList.inUse": "{count, plural, one {Nie można usunąć statusu. # wpis ma ten status. Najpierw zmień mu status.} few {Nie można usunąć statusu. # wpisy mają ten status. Najpierw zmień im status.} many {Nie można usunąć statusu. # wpisów ma ten status. Najpierw zmień im status.} other {Nie można usunąć statusu. # wpisu ma ten status. Najpierw zmień im status.}}",
+  "admin.settings.channels.statusList.inUseNoCount": "Nie można usunąć statusu. Niektóre wpisy mają ten status. Najpierw zmień im status.",
   "admin.settings.channels.aiBackfill.none": "Brak wpisów bez tagów na tej tablicy",
   "admin.settings.channels.aiBackfill.tagged": "Otagowano {tagged, number} z {scanned, plural, one {# wpisu bez tagów} few {# wpisów bez tagów} many {# wpisów bez tagów} other {# wpisu bez tagów}}{more, select, yes { (zostały kolejne, uruchom ponownie, aby kontynuować)} other {}}",
   "admin.settings.channels.aiBackfill.title": "Automatyczne tagowanie przez AI",

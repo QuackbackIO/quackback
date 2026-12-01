@@ -7750,6 +7750,8 @@
   "admin.settings.channels.statusList.slugHint": "Alleen kleine letters, cijfers en underscores",
   "admin.settings.channels.statusList.saving": "Opslaan…",
   "admin.settings.channels.statusList.save": "Wijzigingen opslaan",
+  "admin.settings.channels.statusList.inUse": "{count, plural, one {Kan de status niet verwijderen. # post gebruikt deze status. Geef die eerst een andere status.} other {Kan de status niet verwijderen. # posts gebruiken deze status. Geef die eerst een andere status.}}",
+  "admin.settings.channels.statusList.inUseNoCount": "Kan de status niet verwijderen. Er zijn posts met deze status. Geef die eerst een andere status.",
   "admin.settings.channels.aiBackfill.none": "Geen posts zonder tag op dit bord",
   "admin.settings.channels.aiBackfill.tagged": "{tagged, number} van {scanned, plural, one {# post zonder tag} other {# posts zonder tag}} getagd{more, select, yes { (er zijn er nog meer, voer het opnieuw uit om door te gaan)} other {}}",
   "admin.settings.channels.aiBackfill.title": "Automatisch taggen met AI",
