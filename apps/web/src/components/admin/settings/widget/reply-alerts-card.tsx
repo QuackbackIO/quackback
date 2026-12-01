@@ -1,4 +1,5 @@
 import { useState, useTransition } from 'react'
+import { useIntl, type MessageDescriptor } from 'react-intl'
 import { Radio } from '@base-ui/react/radio'
 import { useRouter } from '@tanstack/react-router'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
@@ -32,10 +33,22 @@ function Picture({ kind }: { kind: ReplyAlerts }) {
   )
 }
 
-const OPTIONS: { value: ReplyAlerts; title: string }[] = [
-  { value: 'badge', title: 'Badge only' },
-  { value: 'preview', title: 'Preview' },
-  { value: 'full', title: 'Full message' },
+const OPTIONS: { value: ReplyAlerts; title: MessageDescriptor }[] = [
+  {
+    value: 'badge',
+    title: { id: 'admin.settings.widget.replyAlertsCard.badgeOnly', defaultMessage: 'Badge only' },
+  },
+  {
+    value: 'preview',
+    title: { id: 'admin.settings.widget.replyAlertsCard.preview', defaultMessage: 'Preview' },
+  },
+  {
+    value: 'full',
+    title: {
+      id: 'admin.settings.widget.replyAlertsCard.fullMessage',
+      defaultMessage: 'Full message',
+    },
+  },
 ]
 
 /**
@@ -48,6 +61,7 @@ export function ReplyAlertsCard({
 }: {
   config: { messenger?: { replyAlerts?: ReplyAlerts; titleAlerts?: boolean } }
 }) {
+  const intl = useIntl()
   const router = useRouter()
   const updateWidgetConfig = useUpdateWidgetConfig()
   const [isPending, startTransition] = useTransition()
@@ -85,10 +99,22 @@ export function ReplyAlertsCard({
   }
 
   return (
-    <SettingsCard title="Reply alerts" description="How a reply shows while the widget is closed.">
+    <SettingsCard
+      title={intl.formatMessage({
+        id: 'admin.settings.widget.replyAlertsCard.replyAlerts',
+        defaultMessage: 'Reply alerts',
+      })}
+      description={intl.formatMessage({
+        id: 'admin.settings.widget.replyAlertsCard.howAReplyShows',
+        defaultMessage: 'How a reply shows while the widget is closed.',
+      })}
+    >
       <RadioGroup
         name="reply-alerts"
-        aria-label="Reply alerts"
+        aria-label={intl.formatMessage({
+          id: 'admin.settings.widget.replyAlertsCard.replyAlerts',
+          defaultMessage: 'Reply alerts',
+        })}
         value={replyAlerts}
         onValueChange={(next) => chooseStyle(next as ReplyAlerts)}
         disabled={isBusy}
@@ -101,15 +127,21 @@ export function ReplyAlertsCard({
             className="flex cursor-pointer flex-col gap-1.5 rounded-xl border p-2 text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring data-checked:border-primary data-checked:bg-primary/10 data-disabled:opacity-50"
           >
             <Picture kind={option.value} />
-            {option.title}
+            {intl.formatMessage(option.title)}
           </Radio.Root>
         ))}
       </RadioGroup>
 
       <SettingRows className="mt-4">
         <SettingRow
-          label="Show replies in the tab title"
-          description={'"Alex replied" while the visitor is on another tab.'}
+          label={intl.formatMessage({
+            id: 'admin.settings.widget.replyAlertsCard.showRepliesInThe',
+            defaultMessage: 'Show replies in the tab title',
+          })}
+          description={intl.formatMessage({
+            id: 'admin.settings.widget.replyAlertsCard.alexRepliedWhileThe',
+            defaultMessage: '"Alex replied" while the visitor is on another tab.',
+          })}
           htmlFor="widget-title-alerts"
           control={
             <Switch

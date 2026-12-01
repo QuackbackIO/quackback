@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { useIntl } from 'react-intl'
 import {
   createLauncher,
   type LauncherHandle,
@@ -57,6 +58,7 @@ export function WidgetPreview({
   theme = 'light',
   refreshKey,
 }: WidgetPreviewProps) {
+  const intl = useIntl()
   const hostRef = useRef<HTMLDivElement>(null)
   const launcherRef = useRef<LauncherHandle | null>(null)
   const themeConfigRef = useRef<PreviewServerTheme | null>(null)
@@ -151,7 +153,10 @@ export function WidgetPreview({
                 <iframe
                   key={refreshKey}
                   src={`/widget?theme=${theme}`}
-                  title="Widget preview"
+                  title={intl.formatMessage({
+                    id: 'admin.settings.widget.preview.title',
+                    defaultMessage: 'Widget preview',
+                  })}
                   allow="clipboard-write"
                   className="h-full w-full border-0"
                 />

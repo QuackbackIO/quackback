@@ -68,6 +68,11 @@ const LOCALIZED_ROUTE_IDS = new Set([
   // languages and automatic translation. Link labels, paths and article and
   // collection names stay as written.
   '/admin/settings/help-center',
+  // The widget settings and its install page. The launcher label, greeting,
+  // card titles and board names stay as written; the install snippet and the
+  // agent prompt are code and stay as they are.
+  '/admin/settings/widget',
+  '/admin/settings/widget/install',
   // The AI & Automation pages under settings. The other settings pages stay
   // English.
   '/admin/settings/agent',

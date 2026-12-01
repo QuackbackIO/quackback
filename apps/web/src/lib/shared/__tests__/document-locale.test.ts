@@ -94,13 +94,30 @@ describe('documentLocale', () => {
       documentLocale(['__root__', '/admin', '/admin/settings', '/admin/settings/help-center'], 'de')
     ).toBe('de')
   })
+  it('localizes the widget settings and its install page', () => {
+    expect(
+      documentLocale(['__root__', '/admin', '/admin/settings', '/admin/settings/widget'], 'ar')
+    ).toBe('ar')
+    expect(
+      documentLocale(
+        [
+          '__root__',
+          '/admin',
+          '/admin/settings',
+          '/admin/settings/widget',
+          '/admin/settings/widget/install',
+        ],
+        'de'
+      )
+    ).toBe('de')
+  })
   it('keeps the other settings pages on the default', () => {
     for (const id of [
       '/admin/settings',
       '/admin/settings/email',
       '/admin/settings/agents',
       '/admin/settings/integrations',
-      '/admin/settings/widget',
+      '/admin/settings/channels',
     ]) {
       expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'zh-cn'), id).toBe('en')
     }

@@ -5,7 +5,8 @@
  * stored), and the tab title switch, off unless stored on. Both save under
  * the messenger settings and revert when the save fails.
  */
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 const { mutateAsync } = vi.hoisted(() => ({
@@ -26,7 +27,7 @@ const { ReplyAlertsCard } = await import('@/components/admin/settings/widget/rep
 
 type Config = Parameters<typeof ReplyAlertsCard>[0]['config']
 
-const renderCard = (config: Config = {}) => render(<ReplyAlertsCard config={config} />)
+const renderCard = (config: Config = {}) => renderInEnglish(<ReplyAlertsCard config={config} />)
 const tile = (name: string) => screen.getByRole('radio', { name })
 const titleSwitch = () => screen.getByRole('switch', { name: 'Show replies in the tab title' })
 

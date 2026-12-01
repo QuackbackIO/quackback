@@ -13,7 +13,8 @@
  *     the preview honours it like the SDK would, but only from its own origin.
  */
 import { describe, it, expect, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { WidgetPreview } from '../widget-preview'
 
 function sendClose(origin: string) {
@@ -34,14 +35,14 @@ describe('WidgetPreview', () => {
   })
 
   it('embeds the real widget with the selected theme forced', () => {
-    render(<WidgetPreview position="bottom-right" theme="dark" />)
+    renderInEnglish(<WidgetPreview position="bottom-right" theme="dark" />)
 
     const iframe = screen.getByTitle<HTMLIFrameElement>('Widget preview')
     expect(iframe.getAttribute('src')).toBe('/widget?theme=dark')
   })
 
   it('uses the real SDK launcher button', () => {
-    render(<WidgetPreview position="bottom-right" />)
+    renderInEnglish(<WidgetPreview position="bottom-right" />)
 
     const btn = launcher()
     expect(btn.querySelector('svg')).toBeTruthy()
@@ -52,14 +53,14 @@ describe('WidgetPreview', () => {
   })
 
   it('turns the real launcher into a pill when a label is set', () => {
-    render(<WidgetPreview position="bottom-right" label="Feedback" />)
+    renderInEnglish(<WidgetPreview position="bottom-right" label="Feedback" />)
 
     expect(launcher().textContent).toContain('Feedback')
     expect(launcher().style.borderRadius).toBe('24px')
   })
 
   it('toggles the panel via the launcher button', () => {
-    render(<WidgetPreview position="bottom-right" />)
+    renderInEnglish(<WidgetPreview position="bottom-right" />)
 
     fireEvent.click(launcher())
     expect(screen.queryByTitle('Widget preview')).toBeNull()
@@ -69,14 +70,14 @@ describe('WidgetPreview', () => {
   })
 
   it('closes the panel when the widget posts quackback:close from our origin', () => {
-    render(<WidgetPreview position="bottom-right" />)
+    renderInEnglish(<WidgetPreview position="bottom-right" />)
 
     sendClose(window.location.origin)
     expect(screen.queryByTitle('Widget preview')).toBeNull()
   })
 
   it("shows no What's new card: the preview cannot open an entry", () => {
-    render(<WidgetPreview position="bottom-right" />)
+    renderInEnglish(<WidgetPreview position="bottom-right" />)
     fireEvent.click(launcher())
     fireEvent(
       window,
@@ -107,21 +108,21 @@ describe('WidgetPreview', () => {
   })
 
   it('ignores quackback:close from foreign origins', () => {
-    render(<WidgetPreview position="bottom-right" />)
+    renderInEnglish(<WidgetPreview position="bottom-right" />)
 
     sendClose('https://evil.example')
     expect(screen.getByTitle('Widget preview')).toBeTruthy()
   })
 
   it('places the launcher on the configured side', () => {
-    render(<WidgetPreview position="bottom-left" />)
+    renderInEnglish(<WidgetPreview position="bottom-left" />)
 
     expect(launcher().style.left).toBe('0px')
     expect(launcher().style.right).toBe('')
   })
 
   it('stacks the open panel above the launcher in the same corner', () => {
-    render(<WidgetPreview position="bottom-right" />)
+    renderInEnglish(<WidgetPreview position="bottom-right" />)
 
     const panel = screen.getByTitle('Widget preview').parentElement
     const btn = launcher()
@@ -134,7 +135,7 @@ describe('WidgetPreview', () => {
   })
 
   it('shows the launcher greeting bubble while the panel is closed', () => {
-    render(<WidgetPreview position="bottom-right" greeting="Need a hand?" />)
+    renderInEnglish(<WidgetPreview position="bottom-right" greeting="Need a hand?" />)
 
     const bubble = () => screen.getByText('Need a hand?').parentElement
     expect(bubble()?.style.display).toBe('none')
@@ -145,7 +146,7 @@ describe('WidgetPreview', () => {
   })
 
   it('opens the panel when the greeting bubble is clicked', () => {
-    render(<WidgetPreview position="bottom-right" greeting="Hi there" />)
+    renderInEnglish(<WidgetPreview position="bottom-right" greeting="Hi there" />)
 
     fireEvent.click(launcher())
     expect(screen.queryByTitle('Widget preview')).toBeNull()
@@ -156,14 +157,14 @@ describe('WidgetPreview', () => {
   })
 
   it('places the greeting bubble on the same side as the launcher', () => {
-    render(<WidgetPreview position="bottom-left" greeting="Hello" />)
+    renderInEnglish(<WidgetPreview position="bottom-left" greeting="Hello" />)
 
     fireEvent.click(launcher())
     expect(screen.getByText('Hello').parentElement?.style.left).toBe('0px')
   })
 
   it('does not persist greeting dismiss to the host-page session key', () => {
-    render(<WidgetPreview position="bottom-right" greeting="Need a hand?" />)
+    renderInEnglish(<WidgetPreview position="bottom-right" greeting="Need a hand?" />)
     fireEvent.click(launcher())
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(sessionStorage.getItem('quackback:launcher-greeting-dismissed')).toBeNull()
