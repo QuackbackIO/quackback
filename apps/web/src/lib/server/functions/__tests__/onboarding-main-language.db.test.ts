@@ -116,7 +116,7 @@ describe('setup sets the main language from the owner browser', () => {
       name: 'Acme',
       slug: `acme-${createId('workspace')}`,
       createdAt: new Date(),
-      languageConfig: JSON.stringify({ mainLanguage: 'nl', visitorLanguage: 'own' }),
+      languageConfig: JSON.stringify({ mainLanguage: 'nl' }),
     })
     await saveWorkspaceAndGoalFn({ data: { workspaceName: 'Acme', goals: ['product_feedback'] } })
     expect(await mainLanguage()).toBe('nl')

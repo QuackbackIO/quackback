@@ -20,7 +20,6 @@ vi.mock('@tanstack/react-router', () => ({
 const fns = vi.hoisted(() => ({
   updateChrome: vi.fn(),
   updateAutoTranslate: vi.fn(),
-  deleteRule: vi.fn(),
 }))
 
 vi.mock('@/components/admin/settings/section-domain-card', () => ({
@@ -34,22 +33,11 @@ vi.mock('@/lib/server/functions/help-center-settings', () => ({
   updateHelpCenterLocaleChromeFn: fns.updateChrome,
   updateHelpCenterAutoTranslateFn: fns.updateAutoTranslate,
 }))
-vi.mock('@/lib/server/functions/help-center-redirect-rules', () => ({
-  listRedirectRulesFn: vi.fn(),
-  createRedirectRuleFn: vi.fn(),
-  deleteRedirectRuleFn: fns.deleteRule,
-}))
 vi.mock('@/lib/server/functions/help-center', () => ({ listArticlesFn: vi.fn() }))
 
 vi.mock('@/lib/client/queries/settings', () => ({
   settingsQueries: {
     helpCenterConfig: () => ({ queryKey: ['hc-config'] }),
-    helpCenterRedirectRules: () => ({
-      queryKey: ['hc-redirects'],
-      queryFn: async () => [
-        { id: 'rule_1', path: '/old-slug', targetType: 'article', targetLabel: 'Refunds' },
-      ],
-    }),
   },
 }))
 vi.mock('@/lib/client/queries/help-center', () => ({
@@ -96,7 +84,6 @@ function typeAndBlur(input: HTMLElement, value: string) {
 beforeEach(() => {
   fns.updateChrome.mockResolvedValue({})
   fns.updateAutoTranslate.mockResolvedValue({})
-  fns.deleteRule.mockResolvedValue({})
 })
 
 afterEach(() => {
@@ -239,23 +226,11 @@ describe('Help Center domains and languages autosave', () => {
     })
   })
 
-  describe('redirect rules', () => {
-    it('asks before deleting a rule and deletes only on confirm', async () => {
-      renderTab()
-      fireEvent.click(await screen.findByRole('button', { name: 'Delete redirect rule' }))
-      expect(fns.deleteRule).not.toHaveBeenCalled()
-      expect(await screen.findByText('Delete redirect rule?')).toBeTruthy()
-      fireEvent.click(screen.getByRole('button', { name: 'Delete redirect rule' }))
-      await waitFor(() => expect(fns.deleteRule).toHaveBeenCalledTimes(1))
-      expect(fns.deleteRule).toHaveBeenCalledWith({ data: { id: 'rule_1' } })
-    })
-
-    it('keeps the rule when the confirmation is cancelled', async () => {
-      renderTab()
-      fireEvent.click(await screen.findByRole('button', { name: 'Delete redirect rule' }))
-      fireEvent.click(await screen.findByRole('button', { name: 'Cancel' }))
-      await new Promise((resolve) => setTimeout(resolve, 30))
-      expect(fns.deleteRule).not.toHaveBeenCalled()
-    })
+  // Redirect rules are deprecated and hidden from settings.
+  it('does not show redirect rules', async () => {
+    renderTab()
+    expect(await screen.findByText('Indexing')).toBeTruthy()
+    expect(screen.queryByText('Redirect rules')).toBeNull()
+    expect(screen.queryByRole('textbox', { name: 'Redirect path' })).toBeNull()
   })
 })

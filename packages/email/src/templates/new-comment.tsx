@@ -1,7 +1,8 @@
-import { Button, Column, Heading, Row, Section, Text } from '@react-email/components'
+import { Column, Heading, Row, Section, Text } from '@react-email/components'
 import { EmailLayout, NotificationFooter, feedbackFooterReason } from './email-layout'
-import { typography, button, colors } from './shared-styles'
+import { typography, colors } from './shared-styles'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
+import { AccentColumn, BrandButton } from './brand'
 
 export const NEW_COMMENT_MESSAGES = defineEmailMessages({
   subject: { id: 'email.newComment.subject', defaultMessage: 'New comment on "{post}"' },
@@ -98,7 +99,7 @@ export function NewCommentEmail({
 
       {/* Comment Preview - using Row/Column instead of border-left for Outlook compatibility */}
       <Row style={{ marginBottom: '24px' }}>
-        <Column style={{ width: '3px', backgroundColor: colors.primary, borderRadius: '2px' }} />
+        <AccentColumn />
         <Column style={{ paddingLeft: '16px' }}>
           <Text
             style={{
@@ -115,9 +116,7 @@ export function NewCommentEmail({
 
       {/* CTA Button */}
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
-        <Button style={button.primary} href={postUrl}>
-          {t(M.cta)}
-        </Button>
+        <BrandButton href={postUrl}>{t(M.cta)}</BrandButton>
       </Section>
 
       {/* Footer */}

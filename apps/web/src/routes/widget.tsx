@@ -109,7 +109,7 @@ export const Route = createFileRoute('/widget')({
         },
       }
     })
-    const [{ portalSessionToken, portalUser }, locale] = await Promise.all([
+    const [{ portalSessionToken, portalUser }, { locale, chosenLocale }] = await Promise.all([
       portalSessionPromise,
       getWidgetLocaleFn({ data: { explicitLocale } }),
     ])
@@ -132,6 +132,7 @@ export const Route = createFileRoute('/widget')({
       locale,
       messages,
       hostLocale: explicitLocale,
+      chosenLocale,
     }
   },
   head: () => ({ meta: [] }),
@@ -171,6 +172,7 @@ function WidgetLayout() {
     locale,
     messages,
     hostLocale,
+    chosenLocale,
   } = Route.useLoaderData()
 
   // Widget documents render branding fonts the same way the portal does (the
@@ -189,6 +191,7 @@ function WidgetLayout() {
       initialLocale={locale}
       initialMessages={messages}
       hostLocale={hostLocale}
+      chosenLocale={chosenLocale}
     >
       {themeStyles && (
         <style dangerouslySetInnerHTML={{ __html: escapeInlineStyle(themeStyles) }} />

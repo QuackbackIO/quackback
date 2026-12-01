@@ -34,10 +34,6 @@ import {
   updateHelpCenterAutoTranslateFn,
 } from '@/lib/server/functions/help-center-settings'
 import {
-  createRedirectRuleFn,
-  deleteRedirectRuleFn,
-} from '@/lib/server/functions/help-center-redirect-rules'
-import {
   getLogoUploadUrlFn,
   getWidgetHeroUploadUrlFn,
   getFaviconUploadUrlFn,
@@ -347,31 +343,6 @@ export function useUpdateHelpCenterAutoTranslate() {
       updateHelpCenterAutoTranslateFn({ data }),
     onSuccess: () =>
       queryClient.invalidateQueries({ queryKey: settingsQueries.helpCenterConfig().queryKey }),
-  })
-}
-
-export function useCreateHelpCenterRedirectRule() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (data: Parameters<typeof createRedirectRuleFn>[0]['data']) =>
-      createRedirectRuleFn({ data }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: settingsQueries.helpCenterRedirectRules().queryKey,
-      }),
-  })
-}
-
-export function useDeleteHelpCenterRedirectRule() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (id: string) => deleteRedirectRuleFn({ data: { id } }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: settingsQueries.helpCenterRedirectRules().queryKey,
-      }),
   })
 }
 
