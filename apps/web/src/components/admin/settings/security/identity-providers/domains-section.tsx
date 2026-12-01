@@ -46,7 +46,7 @@ import {
 } from '@/components/admin/settings/domain-words'
 import { ENGLISH_INTL } from '@/components/ui/use-optional-intl'
 import { IDENTITY_PROVIDERS_KEY, getConnectionTestState } from './provider-shared'
-import { errorText } from '@/lib/client/error-text'
+import { errorText, unplannedErrorText } from '@/lib/client/error-text'
 
 const VERIFY_REASON_MESSAGES = defineMessages({
   'no-record': {
@@ -320,20 +320,7 @@ function DomainRow({
       await setEnforced({ data: { id: domain.id, enforced: next } })
       await onChanged()
     } catch (err) {
-      const msg = err instanceof Error ? err.message : ''
-      setEnforceError(
-        msg === 'recovery_codes_required'
-          ? intl.formatMessage({
-              id: 'admin.settings.workspace.domainsSection.recoveryRequired',
-              defaultMessage:
-                'Generate recovery codes before enforcing SSO. They are the only break-glass way back in.',
-            })
-          : msg ||
-              intl.formatMessage({
-                id: 'admin.settings.workspace.domainsSection.enforceFailed',
-                defaultMessage: 'Could not update enforcement.',
-              })
-      )
+      setEnforceError(enforceRefusalText(intl, err))
     } finally {
       setPending(false)
     }
@@ -511,5 +498,44 @@ function DomainRow({
         onConfirm={handleRemove}
       />
     </div>
+  )
+}
+
+/**
+ * Why requiring SSO for a domain was refused, worded by the server's code. Any
+ * other failure keeps its connection wording or reads as the general failure,
+ * never as the server's English.
+ */
+export function enforceRefusalText(intl: IntlShape, err: unknown): string {
+  const code =
+    err !== null && typeof err === 'object' && typeof (err as { code?: unknown }).code === 'string'
+      ? (err as { code: string }).code
+      : ''
+  const message = err instanceof Error ? err.message : ''
+  if (code === 'RECOVERY_CODES_REQUIRED' || message === 'recovery_codes_required') {
+    return intl.formatMessage({
+      id: 'admin.settings.workspace.domainsSection.recoveryRequired',
+      defaultMessage:
+        'Generate recovery codes before enforcing SSO. They are the only break-glass way back in.',
+    })
+  }
+  if (code === 'SSO_TEST_REQUIRED') {
+    return intl.formatMessage({
+      id: 'admin.settings.workspace.domainsSection.testRequired',
+      defaultMessage: 'Run a successful test sign-in before requiring SSO.',
+    })
+  }
+  if (code === 'VERIFIED_DOMAIN_NOT_FOUND') {
+    return intl.formatMessage({
+      id: 'admin.settings.workspace.domainsSection.domainNotLinked',
+      defaultMessage: 'This domain is not linked to an identity provider.',
+    })
+  }
+  return unplannedErrorText(
+    err,
+    intl.formatMessage({
+      id: 'admin.settings.workspace.domainsSection.enforceFailed',
+      defaultMessage: 'Could not update enforcement.',
+    })
   )
 }

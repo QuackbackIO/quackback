@@ -140,11 +140,14 @@ function ConnectionSummary({
           ) : state.kind === 'verified' ? (
             <p className="flex items-center gap-1.5 font-medium">
               <CheckCircleIcon className="size-4 shrink-0 text-success" />
-              <FormattedMessage
-                id="admin.settings.workspace.connectionCard.connectedTestedAgo"
-                defaultMessage="Connected · Tested {time}"
-                values={{ time: <TimeAgo date={state.testedAt} /> }}
-              />
+              {/* One flex item, so the gap does not double the space before the time. */}
+              <span>
+                <FormattedMessage
+                  id="admin.settings.workspace.connectionCard.connectedTestedAgo"
+                  defaultMessage="Connected · Tested {time}"
+                  values={{ time: <TimeAgo date={state.testedAt} /> }}
+                />
+              </span>
             </p>
           ) : state.kind === 'stale' ? (
             <p className="flex items-center gap-1.5 font-medium text-warning">

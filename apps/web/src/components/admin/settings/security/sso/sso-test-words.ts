@@ -164,7 +164,7 @@ const HINTS = defineMessages({
   discoveryUnreachable: {
     id: 'admin.settings.workspace.ssoTestWords.hint.discoveryUnreachable',
     defaultMessage:
-      'Discovery URL could not be reached{hasDetail, select, yes {: {detail}} other {}}. Check the URL, your DNS/firewall, and IdP availability.',
+      'Discovery URL could not be reached{hasDetail, select, yes {: {detail}} other {: network error}}. Check the URL, your DNS/firewall, and IdP availability.',
   },
   discoveryStatus: {
     id: 'admin.settings.workspace.ssoTestWords.hint.discoveryStatus',
@@ -173,7 +173,7 @@ const HINTS = defineMessages({
   discoveryNotJson: {
     id: 'admin.settings.workspace.ssoTestWords.hint.discoveryNotJson',
     defaultMessage:
-      'Discovery URL returned non-JSON response{hasDetail, select, yes {: {detail}} other {}}. Check that the URL points at a valid OIDC discovery document.',
+      'Discovery URL returned non-JSON response{hasDetail, select, yes {: {detail}} other {: parse error}}. Check that the URL points at a valid OIDC discovery document.',
   },
   noTokenEndpoint: {
     id: 'admin.settings.workspace.ssoTestWords.hint.noTokenEndpoint',
@@ -187,17 +187,17 @@ const HINTS = defineMessages({
   tokenUnreachable: {
     id: 'admin.settings.workspace.ssoTestWords.hint.tokenUnreachable',
     defaultMessage:
-      'Token endpoint could not be reached{hasDetail, select, yes {: {detail}} other {}}.',
+      'Token endpoint could not be reached{hasDetail, select, yes {: {detail}} other {: network error}}.',
   },
   tokenNotJson: {
     id: 'admin.settings.workspace.ssoTestWords.hint.tokenNotJson',
     defaultMessage:
-      'Token endpoint returned non-JSON success response{hasDetail, select, yes {: {detail}} other {}}. The IdP responded 2xx but the body could not be parsed as JSON.',
+      'Token endpoint returned non-JSON success response{hasDetail, select, yes {: {detail}} other {: parse error}}. The IdP responded 2xx but the body could not be parsed as JSON.',
   },
   idTokenMalformed: {
     id: 'admin.settings.workspace.ssoTestWords.hint.idTokenMalformed',
     defaultMessage:
-      'ID token is not a well-formed JWT (cannot decode header){hasDetail, select, yes {: {detail}} other {}}. The IdP returned an id_token that is not a valid compact JWS.',
+      'ID token is not a well-formed JWT (cannot decode header){hasDetail, select, yes {: {detail}} other {: decode error}}. The IdP returned an id_token that is not a valid compact JWS.',
   },
   noJwks: {
     id: 'admin.settings.workspace.ssoTestWords.hint.noJwks',
@@ -217,7 +217,7 @@ const HINTS = defineMessages({
   signatureFailed: {
     id: 'admin.settings.workspace.ssoTestWords.hint.signatureFailed',
     defaultMessage:
-      "ID token signature verification failed{hasDetail, select, yes {: {detail}} other {}}. Likely causes: JWKS rotation, wrong issuer, or 'aud' claim does not include your client_id.",
+      "ID token signature verification failed{hasDetail, select, yes {: {detail}} other {: unknown error}}. Likely causes: JWKS rotation, wrong issuer, or 'aud' claim does not include your client_id.",
   },
   nonceMismatch: {
     id: 'admin.settings.workspace.ssoTestWords.hint.nonceMismatch',

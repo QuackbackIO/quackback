@@ -2,12 +2,13 @@
  * More of the workspace settings in the teammate's language (area
  * LANG-ADMIN-WORKSPACE): an existing identity provider's page (connection,
  * roles, the claims table and the outcome preview), the New team and Edit
- * team dialogs with their assignment methods, the Change role dialog, and
+ * team dialogs with their assignment methods, the Change role dialog, Add
+ * people refusing an address that already has a pending invitation, and
  * Labs. Each reads in German and Arabic with the checks of
  * languages-admin-workspace.spec.ts.
  *
  * The identity provider is seeded directly, disabled and on a domain only
- * this test uses, and removed when the test ends.
+ * this test uses, and removed when the test ends, as is the invitation.
  */
 import { test, expect } from '../../support/fixtures'
 import { catalogue, snap } from '../../support/languages'
@@ -16,6 +17,8 @@ import { adminPage, expectAdminIn, openAdminIn } from '../../support/languages-a
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
 import { personApi } from '../../support/server-fns'
 import { createProvider, removeProvider, type TestProvider } from '../../product/auth'
+import { inviteByEmail } from '../../product/people-team'
+import { supportDb } from '../../support/db'
 
 const LOCALES = ['de', 'ar'] as const
 
@@ -25,11 +28,16 @@ function wordsPattern(message: string): RegExp {
   return new RegExp(escaped.replace(/\\?\{[a-z]+\\?\}/gi, '.+'))
 }
 
-/** The provider a test seeded, removed after it even when the test times out. */
+/** The provider and invitations a test seeded, removed after it even when the test times out. */
 let provider: TestProvider | null = null
+let invited: string[] = []
 test.afterEach(async () => {
   await removeProvider(provider)
   provider = null
+  if (invited.length > 0) {
+    await supportDb()`DELETE FROM invitation WHERE lower(email) IN ${supportDb()(invited)}`
+  }
+  invited = []
 })
 
 test.describe('workspace settings dialogs in the teammate language', () => {
@@ -48,6 +56,12 @@ test.describe('workspace settings dialogs in the teammate language', () => {
         try {
           const admin = await personApi(playwright, 'admin')
           provider = await createProvider(admin, marker, { enabled: false })
+          // Short addresses, so the chips and the refusal fit the dialog.
+          const tag = marker.slice(-12).toLowerCase()
+          const pending = `pending-${tag}@example.com`
+          const fresh = `fresh-${tag}@example.com`
+          invited = [pending, fresh]
+          await inviteByEmail(admin, pending)
           await admin.dispose()
           // The provider's name, client id, endpoints and domain are what the
           // test wrote; the claim paths the table lists are the protocol's.
@@ -59,6 +73,8 @@ test.describe('workspace settings dialogs in the teammate language', () => {
             `IdP ${marker}`.slice(0, 120),
             `client-${marker}`,
             provider.domain,
+            pending,
+            fresh,
             /https:\/\/idp\.e2e-sso\.com\/\w+/g,
             /\b(sub|email|name|picture|preferred_username|email_verified|given_name|family_name|id_token|access_token)\b/g,
           ]
@@ -143,6 +159,41 @@ test.describe('workspace settings dialogs in the teammate language', () => {
           ).toBeVisible({ timeout: 20_000 })
           await expectReads(page, locale, allow, 'change role dialog')
           await snap(page, `workspace-${locale}-change-role`)
+          await page.keyboard.press('Escape')
+
+          // Add people: an address with a pending invitation, pasted with
+          // another, is refused in the language, naming the address.
+          await page
+            .getByRole('button', { name: words['admin.settings.workspace.membersTab.addPeople'] })
+            .first()
+            .click()
+          const add = page.getByRole('dialog')
+          await expect(add).toBeVisible({ timeout: 20_000 })
+          await add
+            .locator('input')
+            .first()
+            .evaluate((input, text) => {
+              const data = new DataTransfer()
+              data.setData('text', text)
+              input.dispatchEvent(
+                new ClipboardEvent('paste', {
+                  clipboardData: data,
+                  bubbles: true,
+                  cancelable: true,
+                })
+              )
+            }, `${pending}, ${fresh}`)
+          await add.locator('button[type="submit"]').click()
+          await expect(
+            add.getByText(
+              words['admin.settings.workspace.addPeopleDialog.refusal.invitePending'].replace(
+                '{who}',
+                pending
+              )
+            )
+          ).toBeVisible({ timeout: 20_000 })
+          await expectReads(page, locale, allow, 'add people refusal')
+          await snap(page, `workspace-${locale}-add-people-refusal`)
           await page.keyboard.press('Escape')
 
           await openAdminIn(page, '/admin/settings/labs', locale)

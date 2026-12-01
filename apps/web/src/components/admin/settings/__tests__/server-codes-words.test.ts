@@ -147,6 +147,23 @@ describe('the Test sign-in result', () => {
     ).toBe("Token endpoint returned HTTP 500. Check the IdP application's logs for details.")
   })
 
+  it('names a failure the server could not describe, as its English does', () => {
+    const unreachable = {
+      hint: 'x',
+      hintCode: 'tokenUnreachable' as const,
+      hintValues: { detail: '' },
+    }
+    expect(hintText(englishIntl, unreachable)).toBe(
+      'Token endpoint could not be reached: network error.'
+    )
+    expect(hintText(german, unreachable)).toBe(
+      'Der Token-Endpunkt war nicht erreichbar: Netzwerkfehler.'
+    )
+    expect(hintText(german, { ...unreachable, hintValues: { detail: 'ECONNREFUSED' } })).toBe(
+      'Der Token-Endpunkt war nicht erreichbar: ECONNREFUSED.'
+    )
+  })
+
   it("keeps the server's hint when it sent no code", () => {
     expect(hintText(german, { hint: 'As sent' })).toBe('As sent')
   })
