@@ -49,6 +49,7 @@ vi.mock('../targets', () => {
     getTicketAssignedEmailTargets: empty,
     getTicketDueTargets: none,
     getTicketDueEmailTargets: empty,
+    getTicketSubscriberAddedTargets: none,
     getSlaEmailTargets: empty,
     getConversationNoteMentionedEmailTargets: empty,
     getModerationDecisionTargets: empty,
