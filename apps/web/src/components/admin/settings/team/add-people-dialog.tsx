@@ -59,6 +59,7 @@ import {
 } from '@/components/admin/settings/team/add-people'
 import { RoleNotes, RoleSelect, useRoleChoice } from '@/components/admin/settings/team/role-select'
 import { toastError } from '@/lib/client/error-notice'
+import { addRefusalText, type AddRefusalShown } from './add-refusal-words'
 
 const SEARCH_DEBOUNCE_MS = 250
 
@@ -163,12 +164,14 @@ function AddPeopleForm({
   const [query, setQuery] = useState('')
   const [roleValue, setRoleValue] = useState<string>('member')
   const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<{
-    code: AddRefusal['code'] | null
-    message: string
-    needed?: number
-    free?: number
-  } | null>(null)
+  const [error, setError] = useState<
+    | (AddRefusalShown & {
+        code: AddRefusal['code'] | null
+        needed?: number
+        free?: number
+      })
+    | null
+  >(null)
   const [inviteLinks, setInviteLinks] = useState<Array<{ email: string; link: string }> | null>(
     null
   )
@@ -228,7 +231,9 @@ function AddPeopleForm({
       if (result.ok === false) {
         setError({
           code: result.code,
-          message: result.message,
+          reason: result.reason,
+          email: result.email,
+          principalId: result.principalId,
           needed: result.needed,
           free: result.free,
         })
@@ -257,14 +262,9 @@ function AddPeopleForm({
       if (unsent.length > 0) setInviteLinks(unsent)
       else onClose()
     } catch {
-      // A thrown failure is unexpected (network, server fault); its text is not for people.
-      setError({
-        code: null,
-        message: intl.formatMessage({
-          id: 'admin.settings.workspace.addPeopleDialog.addFailed',
-          defaultMessage: "Couldn't add people. Try again.",
-        }),
-      })
+      // A thrown failure is unexpected (network, server fault); its text is
+      // not for people, and no reason words it as the general failure.
+      setError({ code: null })
     } finally {
       setSubmitting(false)
     }
@@ -293,7 +293,9 @@ function AddPeopleForm({
         void submit()
       }}
     >
-      {error && !seatError && !roleError && <FormError message={error.message} />}
+      {error && !seatError && !roleError && (
+        <FormError message={addRefusalText(intl, error, chips)} />
+      )}
 
       <PeopleField
         chips={chips}
