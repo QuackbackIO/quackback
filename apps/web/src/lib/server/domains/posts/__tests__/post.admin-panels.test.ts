@@ -44,6 +44,11 @@ vi.mock('@/lib/server/integrations/context', () => ({
   hasCustomerContextProvider: () => mockHasCustomerContextProvider(),
 }))
 
+const mockFollowerCount = vi.fn()
+vi.mock('@/lib/server/events/targets', () => ({
+  followerCountForStatusEmail: (...args: unknown[]) => mockFollowerCount(...args),
+}))
+
 vi.mock('@/lib/server/logger', () => ({
   logger: { child: () => ({ debug: vi.fn(), error: vi.fn(), warn: vi.fn(), info: vi.fn() }) },
 }))
@@ -51,6 +56,7 @@ vi.mock('@/lib/server/logger', () => ({
 const { loadAdminPostPanels } = await import('../post.admin-panels')
 
 const POST = 'post_01h00000000000000000000000' as PostId
+const VIEWER = 'principal_01h00000000000000000000000' as PrincipalId
 const VOTED_AT = new Date('2026-01-02T03:04:05.000Z')
 const SUGGESTED_AT = new Date('2026-02-03T04:05:06.000Z')
 const ALL = ['voters', 'mergeSuggestions', 'externalLinks', 'ownerCandidates'] as const
@@ -73,8 +79,45 @@ beforeEach(() => {
 })
 
 describe('loadAdminPostPanels', () => {
+  it('counts the followers a status change by the viewer would email', async () => {
+    mockFollowerCount.mockResolvedValue(3)
+    const panels = await loadAdminPostPanels(
+      POST,
+      ['statusEmailFollowers'],
+      [PERMISSIONS.POST_SET_STATUS],
+      VIEWER
+    )
+
+    expect(panels).toEqual({ statusEmailFollowers: 3 })
+    expect(mockFollowerCount).toHaveBeenCalledWith(POST, VIEWER)
+  })
+
+  it('answers a count of none as 0, not as a missing panel', async () => {
+    mockFollowerCount.mockResolvedValue(0)
+    const panels = await loadAdminPostPanels(
+      POST,
+      ['statusEmailFollowers'],
+      [PERMISSIONS.POST_SET_STATUS],
+      VIEWER
+    )
+
+    expect(panels).toEqual({ statusEmailFollowers: 0 })
+  })
+
+  it('leaves the follower count out without post.set_status', async () => {
+    const panels = await loadAdminPostPanels(
+      POST,
+      ['statusEmailFollowers'],
+      [PERMISSIONS.POST_VIEW_PRIVATE],
+      VIEWER
+    )
+
+    expect(panels).toEqual({})
+    expect(mockFollowerCount).not.toHaveBeenCalled()
+  })
+
   it('reads nothing when nothing is asked for', async () => {
-    const panels = await loadAdminPostPanels(POST, [], [PERMISSIONS.POST_SET_OWNER])
+    const panels = await loadAdminPostPanels(POST, [], [PERMISSIONS.POST_SET_OWNER], VIEWER)
 
     expect(panels).toEqual({})
     expect(mockGetPostVoters).not.toHaveBeenCalled()
@@ -84,7 +127,7 @@ describe('loadAdminPostPanels', () => {
   })
 
   it('reads only the panels asked for', async () => {
-    const panels = await loadAdminPostPanels(POST, ['voters'], [PERMISSIONS.POST_SET_OWNER])
+    const panels = await loadAdminPostPanels(POST, ['voters'], [PERMISSIONS.POST_SET_OWNER], VIEWER)
 
     expect(Object.keys(panels)).toEqual(['voters'])
     expect(mockGetPostVoters).toHaveBeenCalledWith(POST)
@@ -94,7 +137,7 @@ describe('loadAdminPostPanels', () => {
   })
 
   it('returns each panel in the shape its own server function returns', async () => {
-    const panels = await loadAdminPostPanels(POST, ALL, [PERMISSIONS.POST_SET_OWNER])
+    const panels = await loadAdminPostPanels(POST, ALL, [PERMISSIONS.POST_SET_OWNER], VIEWER)
 
     expect(panels).toEqual({
       voters: [
@@ -112,7 +155,7 @@ describe('loadAdminPostPanels', () => {
   })
 
   it('leaves the owner roster out without post.set_owner', async () => {
-    const panels = await loadAdminPostPanels(POST, ALL, [PERMISSIONS.POST_VIEW_PRIVATE])
+    const panels = await loadAdminPostPanels(POST, ALL, [PERMISSIONS.POST_VIEW_PRIVATE], VIEWER)
 
     expect(panels).not.toHaveProperty('ownerCandidates')
     expect(mockListTeamMembers).not.toHaveBeenCalled()
@@ -122,7 +165,7 @@ describe('loadAdminPostPanels', () => {
   it('answers no merge suggestions when they cannot be read, like the panel fn', async () => {
     mockGetPendingSuggestions.mockRejectedValueOnce(new Error('boom'))
 
-    const panels = await loadAdminPostPanels(POST, ['mergeSuggestions'], [])
+    const panels = await loadAdminPostPanels(POST, ['mergeSuggestions'], [], VIEWER)
 
     expect(panels).toEqual({ mergeSuggestions: [] })
   })
@@ -132,7 +175,8 @@ describe('loadAdminPostPanels', () => {
       const panels = await loadAdminPostPanels(
         POST,
         ['customerContext'],
-        [PERMISSIONS.INTEGRATION_VIEW]
+        [PERMISSIONS.INTEGRATION_VIEW],
+        VIEWER
       )
 
       expect(panels).toEqual({ customerContext: [] })
@@ -144,7 +188,8 @@ describe('loadAdminPostPanels', () => {
       const panels = await loadAdminPostPanels(
         POST,
         ['customerContext'],
-        [PERMISSIONS.INTEGRATION_VIEW]
+        [PERMISSIONS.INTEGRATION_VIEW],
+        VIEWER
       )
 
       expect(panels).not.toHaveProperty('customerContext')
@@ -153,7 +198,7 @@ describe('loadAdminPostPanels', () => {
     it('answers no cards without integration.view, whose lookup would be refused', async () => {
       mockHasCustomerContextProvider.mockResolvedValueOnce(true)
 
-      const panels = await loadAdminPostPanels(POST, ['customerContext'], [])
+      const panels = await loadAdminPostPanels(POST, ['customerContext'], [], VIEWER)
 
       expect(panels).toEqual({ customerContext: [] })
       expect(mockHasCustomerContextProvider).not.toHaveBeenCalled()

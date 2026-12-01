@@ -187,15 +187,38 @@ export interface PostCreatedPayload {
   post: EventPostData
 }
 
+/** The comment a teammate posted with a status change, as its email and bell show it. */
+export interface EventStatusChangeComment {
+  id: string
+  /** The name the post page shows for the comment's author. */
+  authorName: string
+  /** The comment as plain text, shortened. */
+  excerpt: string
+}
+
 export interface PostStatusChangedPayload {
   post: EventPostRef
   previousStatus: string
   newStatus: string
+  /** False: tell no follower (no email, no in-app notice). Absent means true. */
+  notifySubscribers?: boolean
+  /** The comment posted with the change; its email and bell carry it. */
+  comment?: EventStatusChangeComment
 }
 
 export interface CommentCreatedPayload {
   comment: EventCommentData
   post: EventPostRef
+  /**
+   * False: no follower is told about this comment. A comment posted with a
+   * status change with notify off is one. Absent means true.
+   */
+  notifySubscribers?: boolean
+  /**
+   * The comment was posted with a status change whose email and bell carry
+   * it: only followers that status event does not reach are told of it here.
+   */
+  postedWithStatusChange?: boolean
 }
 
 /**

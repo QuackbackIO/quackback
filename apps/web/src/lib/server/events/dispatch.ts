@@ -23,6 +23,7 @@ import type {
   EventData,
   EventMessageData,
   EventPostRef,
+  EventStatusChangeComment,
   EventTicketData,
   EventTicketMessageAttachment,
   EventTicketRef,
@@ -141,16 +142,32 @@ export async function dispatchPostCreated(
   })
 }
 
+/** What a status change tells its followers, beyond the move itself. */
+export interface StatusChangeNotice {
+  /** False: no follower is told (no email, no in-app notice). Default true. */
+  notifySubscribers?: boolean
+  /** The comment posted with the change, carried by its email and bell. */
+  comment?: EventStatusChangeComment
+}
+
 export async function dispatchPostStatusChanged(
   actor: EventActor,
   post: PostStatusChangedInput,
   previousStatus: string,
-  newStatus: string
+  newStatus: string,
+  notice: StatusChangeNotice = {}
 ): Promise<void> {
   await dispatchEvent({
     ...eventEnvelope(actor),
     type: 'post.status_changed',
-    data: { post, previousStatus, newStatus },
+    data: {
+      post,
+      previousStatus,
+      newStatus,
+      // Only a departure from the defaults is written, so today's payload is unchanged.
+      ...(notice.notifySubscribers === false ? { notifySubscribers: false } : {}),
+      ...(notice.comment ? { comment: notice.comment } : {}),
+    },
   })
 }
 
@@ -178,12 +195,18 @@ export async function dispatchPostVoted(actor: EventActor, input: PostVotedInput
 export async function dispatchCommentCreated(
   actor: EventActor,
   comment: CommentCreatedInput,
-  post: CommentPostInput
+  post: CommentPostInput,
+  opts: { notifySubscribers?: boolean; postedWithStatusChange?: boolean } = {}
 ): Promise<void> {
   await dispatchEvent({
     ...eventEnvelope(actor),
     type: 'comment.created',
-    data: { comment, post },
+    data: {
+      comment,
+      post,
+      ...(opts.notifySubscribers === false ? { notifySubscribers: false } : {}),
+      ...(opts.postedWithStatusChange ? { postedWithStatusChange: true } : {}),
+    },
   })
 }
 

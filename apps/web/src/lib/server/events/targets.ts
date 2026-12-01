@@ -19,6 +19,7 @@ import {
   eq,
   and,
   inArray,
+  isNotNull,
   principal,
   user,
   userSegments,
@@ -62,6 +63,7 @@ import {
   isModerationDecisionEventType,
   type EventData,
   type EventActor,
+  type EventStatusChangeComment,
   type ModerationDecisionPayload,
   type PostMergedPayload,
   type PostUnmergedPayload,
@@ -207,11 +209,105 @@ export async function getSubscriberTargets(
   event: EventData,
   context: HookContext
 ): Promise<HookTarget[]> {
+  // A status change the team chose not to announce, or a comment that rides on
+  // a status change's email: no follower hears of it, by email or in the app.
+  // The incident flag works the same way (getStatusSubscriberTargets).
+  if (
+    (event.type === 'post.status_changed' || event.type === 'comment.created') &&
+    event.data.notifySubscribers === false
+  )
+    return []
+
   const postId = extractPostId(event)
   if (!postId) return []
 
   const notifEventType = getNotificationEventType(event.type)
   if (!notifEventType) return []
+
+  const audience = await subscribersToTell(event, postId, notifEventType)
+  if (audience.length === 0) return []
+
+  // A comment posted with a status change: the status email and bell carry it,
+  // so it is told here only to the followers they do not reach (someone who
+  // turned status emails off but wants comments still hears it, once).
+  let emailAudience = audience
+  let bellAudience = audience
+  if (event.type === 'comment.created' && event.data.postedWithStatusChange) {
+    const reached = await statusChangeReach(event.actor, postId)
+    emailAudience = audience.filter((s) => !reached.email.has(s.principalId))
+    bellAudience = audience.filter((s) => !reached.inApp.has(s.principalId))
+  }
+
+  const targets: HookTarget[] = []
+
+  // Email targets: further filter by global email preferences
+  if (await isProductOn('feedback')) {
+    targets.push(...(await buildEmailTargets(event, emailAudience, postId, context)))
+  }
+
+  // Notification targets: all non-actor subscribers get in-app notifications
+  const notificationTarget =
+    bellAudience.length > 0 ? await buildNotificationTarget(event, bellAudience, context) : null
+  if (notificationTarget) {
+    targets.push(notificationTarget)
+  }
+
+  return targets
+}
+
+/**
+ * A post.status_changed event by `actor` on the post, shaped as the relay
+ * rebuilds one (the actor known by principal only), for the questions below.
+ */
+function statusChangeEventFor(postId: PostId, actor: EventActor): EventData {
+  return {
+    id: 'status-change-reach',
+    type: 'post.status_changed',
+    timestamp: new Date().toISOString(),
+    actor,
+    data: { post: { id: postId }, previousStatus: '', newStatus: '' },
+  } as unknown as EventData
+}
+
+/**
+ * Who a status change by `actor` on the post reaches: by email (the status
+ * email's recipients) and in the app (its bell's audience, less anyone whose
+ * in-app preference turns status notices off, as the bell hook drops them).
+ */
+async function statusChangeReach(
+  actor: EventActor,
+  postId: PostId
+): Promise<{ email: Set<string>; inApp: Set<string> }> {
+  const event = statusChangeEventFor(postId, actor)
+  const audience = await subscribersToTell(event, postId, 'status_change')
+  const [recipients, prefsMap] = await Promise.all([
+    emailRecipientsOf(event.type, audience),
+    batchGetNotificationPreferences(audience.map((s) => s.principalId)),
+  ])
+  return {
+    email: new Set(recipients.map((r) => r.subscriber.principalId)),
+    inApp: new Set(
+      audience
+        .filter((s) => {
+          const prefs = prefsMap.get(s.principalId)
+          return !prefs || shouldNotify(prefs, 'post_status_changed', 'inApp')
+        })
+        .map((s) => s.principalId)
+    ),
+  }
+}
+
+/**
+ * The followers a post event may reach at all: the post's subscribers for
+ * this kind of event, without the actor (nobody is told about their own
+ * action), without anyone who can no longer view the post, and only the team
+ * for a private comment. Empty for a test post or a test actor.
+ */
+async function subscribersToTell(
+  event: EventData,
+  postId: PostId,
+  notifEventType: NotificationEventType
+): Promise<Subscriber[]> {
   if (
     await isTestEvent({ entityId: postId, payload: event.data, actorId: event.actor.principalId })
   )
@@ -244,23 +340,66 @@ export async function getSubscriberTargets(
   // For private comments, only notify team member subscribers
   if (event.type === 'comment.created' && event.data.comment.isPrivate) {
     nonActorSubscribers = await filterToTeamMembers(nonActorSubscribers)
-    if (nonActorSubscribers.length === 0) return []
   }
+  return nonActorSubscribers
+}
 
-  const targets: HookTarget[] = []
+/**
+ * The subscribers an email goes to, with the address it goes to: those whose
+ * preferences allow this kind of email, who have an address to reach, and who
+ * are not blocked (the email hook sends no automated email to a blocked
+ * person, so they are dropped here too and a count of these is the number of
+ * emails sent). The plan's email budget is not checked: it applies to
+ * broadcasts, not to feedback emails.
+ */
+async function emailRecipientsOf(
+  eventType: string,
+  subscribers: Subscriber[]
+): Promise<Array<{ subscriber: Subscriber; to: ContactEmail }>> {
+  const notificationType = EVENT_TO_NOTIFICATION_TYPE[eventType]
+  if (!notificationType || subscribers.length === 0) return []
+  const ids = subscribers.map((s) => s.principalId as PrincipalId)
+  // Batch get notification preferences (single query instead of N queries)
+  const [prefsMap, blockedRows] = await Promise.all([
+    batchGetNotificationPreferences(ids),
+    db
+      .select({ id: principal.id })
+      .from(principal)
+      .where(and(inArray(principal.id, ids), isNotNull(principal.blockedAt))),
+  ])
+  const blocked = new Set<string>(blockedRows.map((r) => r.id))
 
-  // Email targets: further filter by global email preferences
-  if (await isProductOn('feedback')) {
-    targets.push(...(await buildEmailTargets(event, nonActorSubscribers, postId, context)))
-  }
+  // `Subscriber.email` is the IDENTITY field `isActorSubscriber` compares
+  // against the actor, so it is read, never overwritten. The delivery address is
+  // decided separately and may differ — a placeholder account reachable only
+  // via its contact address is the case that motivates this. Both fields come
+  // from the subscriber query, so this costs no extra round trip.
+  return subscribers.flatMap((subscriber) => {
+    // Filter by per-type x per-channel notification preferences
+    if (blocked.has(subscriber.principalId)) return []
+    const prefs = prefsMap.get(subscriber.principalId)
+    if (!prefs || !shouldNotify(prefs, notificationType, 'email')) return []
+    const to = contactRecipientFrom({
+      accountEmail: subscriber.email,
+      contactEmail: subscriber.contactEmail,
+    })
+    return to ? [{ subscriber, to }] : []
+  })
+}
 
-  // Notification targets: all non-actor subscribers get in-app notifications
-  const notificationTarget = await buildNotificationTarget(event, nonActorSubscribers, context)
-  if (notificationTarget) {
-    targets.push(notificationTarget)
-  }
-
-  return targets
+/**
+ * How many followers a status change on this post, made by `actorPrincipalId`,
+ * would email: the same subscriber, actor, audience, preference and address
+ * checks the status email's targets go through, so "Notify N followers" is
+ * the number of emails that go out. Writes nothing.
+ */
+export async function followerCountForStatusEmail(
+  postId: PostId,
+  actorPrincipalId: PrincipalId
+): Promise<number> {
+  const event = statusChangeEventFor(postId, { type: 'user', principalId: actorPrincipalId })
+  const audience = await subscribersToTell(event, postId, 'status_change')
+  return (await emailRecipientsOf(event.type, audience)).length
 }
 
 /**
@@ -305,24 +444,15 @@ async function buildEmailTargets(
   const eventConfig = await buildEmailEventConfig(event, hookOrigins(context))
   if (!eventConfig) return []
 
-  // Batch get notification preferences (single query instead of N queries)
-  const principalIds = subscribers.map((s) => s.principalId)
-  const prefsMap = await batchGetNotificationPreferences(principalIds)
-
-  // Filter by per-type x per-channel notification preferences
-  const notificationType = EVENT_TO_NOTIFICATION_TYPE[event.type]
-  const eligibleSubscribers = subscribers.filter((subscriber) => {
-    const prefs = prefsMap.get(subscriber.principalId)
-    return prefs && notificationType && shouldNotify(prefs, notificationType, 'email')
-  })
-  if (eligibleSubscribers.length === 0) return []
+  const recipients = await emailRecipientsOf(event.type, subscribers)
+  if (recipients.length === 0) return []
 
   // Batch generate unsubscribe tokens (single insert instead of N inserts)
   const [sender, tokenMap, postAuthorId] = await Promise.all([
     surfaceSender('feedback'),
     batchGenerateUnsubscribeTokens(
-      eligibleSubscribers.map((s) => ({
-        principalId: s.principalId,
+      recipients.map(({ subscriber }) => ({
+        principalId: subscriber.principalId,
         postId,
         action: 'unsubscribe_post' as const,
       }))
@@ -330,32 +460,20 @@ async function buildEmailTargets(
     postAuthorOf(postId),
   ])
 
-  // `Subscriber.email` is the IDENTITY field `isActorSubscriber` compares
-  // against the actor, so it is read, never overwritten. The delivery address is
-  // decided separately and may differ — a placeholder account reachable only
-  // via its contact address is the case that motivates this. Both fields come
-  // from the subscriber query, so this costs no extra round trip.
-  return eligibleSubscribers.flatMap((subscriber) => {
-    const to = contactRecipientFrom({
-      accountEmail: subscriber.email,
-      contactEmail: subscriber.contactEmail,
-    })
-    if (!to) return []
-    return [
-      emailTarget(
-        { principalId: subscriber.principalId, email: to },
-        `${context.portalBaseUrl}/unsubscribe?token=${tokenMap.get(subscriber.principalId)}`,
-        {
-          workspaceName: context.workspaceName,
-          logoUrl: context.logoUrl ?? undefined,
-          preferencesUrl: `${context.portalBaseUrl}/settings/preferences`,
-          ...eventConfig,
-          ...sender,
-          isPostAuthor: subscriber.principalId === postAuthorId,
-        }
-      ),
-    ]
-  })
+  return recipients.map(({ subscriber, to }) =>
+    emailTarget(
+      { principalId: subscriber.principalId, email: to },
+      `${context.portalBaseUrl}/unsubscribe?token=${tokenMap.get(subscriber.principalId)}`,
+      {
+        workspaceName: context.workspaceName,
+        logoUrl: context.logoUrl ?? undefined,
+        preferencesUrl: `${context.portalBaseUrl}/settings/preferences`,
+        ...eventConfig,
+        ...sender,
+        isPostAuthor: subscriber.principalId === postAuthorId,
+      }
+    )
+  )
 }
 
 /**
@@ -500,6 +618,18 @@ async function feedbackCommenterName(
   return resolveCommenterName(comment)
 }
 
+/** The comment posted with a status change, for its email and bell. */
+function statusCommentConfig(
+  comment: EventStatusChangeComment | undefined
+): Record<string, unknown> {
+  if (!comment) return {}
+  return {
+    commentId: comment.id,
+    commenterName: comment.authorName,
+    commentPreview: comment.excerpt,
+  }
+}
+
 /**
  * Build event-specific email config.
  */
@@ -508,12 +638,13 @@ async function buildEmailEventConfig(
   origins: SectionOrigins
 ): Promise<Record<string, unknown> | null> {
   if (event.type === 'post.status_changed') {
-    const { post, previousStatus, newStatus } = event.data
+    const { post, previousStatus, newStatus, comment } = event.data
     return {
       postTitle: post.title,
       postUrl: buildPostUrl(origins, post),
       previousStatus,
       newStatus,
+      ...statusCommentConfig(comment),
     }
   }
 
@@ -559,7 +690,7 @@ async function buildNotificationConfig(
   origins: SectionOrigins
 ): Promise<Record<string, unknown> | null> {
   if (event.type === 'post.status_changed') {
-    const { post, previousStatus, newStatus } = event.data
+    const { post, previousStatus, newStatus, comment } = event.data
     return {
       postId: post.id,
       postTitle: post.title,
@@ -567,6 +698,7 @@ async function buildNotificationConfig(
       postUrl: buildPostUrl(origins, post),
       previousStatus,
       newStatus,
+      ...statusCommentConfig(comment),
     }
   }
 
