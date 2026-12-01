@@ -16,6 +16,11 @@ import {
   slaClockLabel,
 } from '@quackback/email'
 import type { EmailResult, IncidentImpact, SendingIdentity } from '@quackback/email'
+import {
+  ticketEmailPurpose,
+  type EmailPurposeId,
+  type TicketEmailPurpose,
+} from '@quackback/email/purposes'
 import type { TicketId } from '@quackback/ids'
 import type {
   HookHandler,
@@ -103,6 +108,18 @@ function ticketThreading(cfg: TicketEmailConfig): {
 }
 
 /**
+ * Why a ticket email is sent. The target builder names it, since only it knows
+ * whether the recipient is the customer or a teammate. A job queued before it
+ * did carries none; only a reply goes to both audiences, and of the two configs
+ * only the customer's names its sender (`fromDisplayName`), so that tells them
+ * apart.
+ */
+function ticketPurpose(cfg: TicketEmailConfig): TicketEmailPurpose {
+  if (cfg.purpose) return cfg.purpose
+  return ticketEmailPurpose(cfg.kind, cfg.fromDisplayName ? 'customers' : 'team')
+}
+
+/**
  * Threading headers for an internal-note @-mention alert. Each send mints its
  * own Message-ID and References the conversation's deterministic note-thread
  * root, so every mention on one conversation lands in a single thread in the
@@ -165,6 +182,19 @@ const BROADCAST_EMAIL_EVENTS = new Set([
   'status.maintenance_scheduled',
 ])
 
+/** Each broadcast's purpose and template, for its switch and its log row. */
+const BROADCAST_EMAIL: Record<string, { purpose: EmailPurposeId; emailType: string }> = {
+  'changelog.published': { purpose: 'changelog.new_entry', emailType: 'ChangelogPublishedEmail' },
+  'status.incident_created': {
+    purpose: 'status.incident_or_maintenance',
+    emailType: 'StatusIncidentPublishedEmail',
+  },
+  'status.maintenance_scheduled': {
+    purpose: 'status.incident_or_maintenance',
+    emailType: 'StatusMaintenanceScheduledEmail',
+  },
+}
+
 export const emailHook: HookHandler = {
   async run(
     event: EventData,
@@ -204,6 +234,23 @@ async function deliverEmail(
     }
 
     if (BROADCAST_EMAIL_EVENTS.has(event.type)) {
+      // The workspace's switch first: a broadcast it turned off is not one the
+      // budget skipped, so the Plan limits page never counts it. A switch that
+      // cannot be read throws a retryable error, and the job waits.
+      const broadcast = BROADCAST_EMAIL[event.type]
+      const { isEmailPurposeOn } =
+        await import('@/lib/server/domains/settings/settings.email-switches')
+      if (!(await isEmailPurposeOn(broadcast.purpose))) {
+        const { recordSwitchedOffEmail } = await import('@/lib/server/email/email-log.sink')
+        await recordSwitchedOffEmail({
+          emailType: broadcast.emailType,
+          to: email,
+          purpose: broadcast.purpose,
+        })
+        log.info({ event_type: event.type }, 'email off for this workspace; not sent')
+        return { success: true }
+      }
+
       const { emailBudgetAvailable } = await import('@/lib/server/domains/settings/tier-enforce')
       if (!(await emailBudgetAvailable())) {
         // With plan limits on, one line per broadcast (not per recipient) that
@@ -390,6 +437,7 @@ async function deliverEmail(
         ...t,
         ...(t.clock ? { clockLabel: slaClockLabel(t.clock, i18n) } : {}),
         ...(t.dueAt ? { dueLabel: formatSlaDueFor(t.dueAt, i18n.lang) } : {}),
+        purpose: ticketPurpose(t),
         i18n,
         // Agent-facing ticket mail carries no From, so no name either: it goes
         // from the platform address, which the email package names for

@@ -3,12 +3,23 @@ import { PostCard } from '@/components/public/post-card'
 import { Square2StackIcon } from '@heroicons/react/24/outline'
 import type { PostListItem, PostStatusEntity } from '@/lib/shared/db-types'
 
+/** The words a row adds to its card. */
+const messages = {
+  select: (title: string) => `Select ${title}`,
+} as const
+
 interface FeedbackRowProps {
   post: PostListItem
   statuses: PostStatusEntity[]
   duplicateCount?: number
   /** Opens a post; stable across renders so the row renders only for its own post. */
   onOpen: (postId: string) => void
+  /** Multi-select for the bulk bar; without it the row has no checkbox. */
+  selected?: boolean
+  /** Stable across renders, like onOpen. */
+  onSelectChange?: (post: PostListItem, selected: boolean) => void
+  /** The pointer or focus reached a row's checkbox (start loading the bulk bar). */
+  onSelectIntent?: () => void
 }
 
 /**
@@ -20,9 +31,28 @@ export const FeedbackRow = memo(function FeedbackRow({
   statuses,
   duplicateCount,
   onOpen,
+  selected = false,
+  onSelectChange,
+  onSelectIntent,
 }: FeedbackRowProps) {
+  // The select box is always there, first in the row, and hidden by opacity
+  // only (globals.css .qb-row-select): keyboard and screen reader users reach
+  // it in order. Its space is the row's left padding.
   return (
-    <div className="group relative flex items-center">
+    <div
+      className={onSelectChange ? 'relative flex items-center pl-9' : 'relative flex items-center'}
+    >
+      {onSelectChange && (
+        <input
+          type="checkbox"
+          className="qb-row-select"
+          checked={selected}
+          onChange={(e) => onSelectChange(post, e.target.checked)}
+          onPointerEnter={onSelectIntent}
+          onFocus={onSelectIntent}
+          aria-label={messages.select(post.title)}
+        />
+      )}
       <div className="relative flex-1 min-w-0">
         <PostCard
           // Core post data

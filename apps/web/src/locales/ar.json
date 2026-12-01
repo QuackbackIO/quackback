@@ -1521,6 +1521,7 @@
   "ask.destination.settings_domains": "النطاقات",
   "ask.destination.settings_portal_custom-domains": "النطاقات المخصصة",
   "ask.destination.settings_email": "البريد الإلكتروني",
+  "ask.destination.settings_email_sender": "مرسل البريد الإلكتروني",
   "ask.destination.settings_widget": "الأداة",
   "ask.destination.settings_members": "الأعضاء والفرق",
   "ask.destination.settings_security_authentication": "الوصول والأمان",
@@ -2772,5 +2773,11 @@
   "ratingPage.expiredTitle": "انتهت صلاحية هذا الرابط",
   "ratingPage.expiredBody": "إذا احتجت إلى أي شيء آخر، فقط ردّ على البريد الإلكتروني وسنتابع الأمر.",
   "ratingPage.missingTitle": "هذا الرابط غير مكتمل",
-  "ratingPage.missingBody": "افتح رابط التقييم من بريدك الإلكتروني مرة أخرى."
+  "ratingPage.missingBody": "افتح رابط التقييم من بريدك الإلكتروني مرة أخرى.",
+  "portal.statusNotice.willNotify": "{count, plural, zero {لن يُبلَّغ أي متابع} one {سيُبلَّغ متابع واحد} two {سيُبلَّغ متابعان} few {سيُبلَّغ # متابعين} many {سيُبلَّغ # متابعًا} other {سيُبلَّغ # متابع}} خلال {seconds} ثانية.",
+  "portal.statusNotice.dontNotify": "عدم الإبلاغ",
+  "portal.statusNotice.quiet": "لن يُبلَّغ المتابعون.",
+  "portal.commentForm.notifyFollowers": "إبلاغ {count, plural, zero {لا أحد من المتابعين} one {متابع واحد} two {متابعَين} few {# متابعين} many {# متابعًا} other {# متابع}}",
+  "portal.commentForm.notifyFollowersUnknown": "إبلاغ المتابعين",
+  "portal.statusNotice.movedOn": "تغيّر هذا المنشور منذ ذلك الحين"
 }

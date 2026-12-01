@@ -1515,6 +1515,7 @@
   "ask.destination.settings_domains": "Домени",
   "ask.destination.settings_portal_custom-domains": "Власні домени",
   "ask.destination.settings_email": "Електронна пошта",
+  "ask.destination.settings_email_sender": "Відправник листів",
   "ask.destination.settings_notifications": "Сповіщення",
   "ask.destination.settings_portal": "Портал",
   "ask.destination.settings_widget": "Віджет",
@@ -2772,5 +2773,11 @@
   "ratingPage.expiredTitle": "Термін дії посилання минув",
   "ratingPage.expiredBody": "Якщо потрібно щось іще, просто дайте відповідь на лист, і ми цим займемося.",
   "ratingPage.missingTitle": "Посилання неповне",
-  "ratingPage.missingBody": "Відкрийте посилання для оцінки з листа ще раз."
+  "ratingPage.missingBody": "Відкрийте посилання для оцінки з листа ще раз.",
+  "portal.statusNotice.willNotify": "{count, plural, one {# підписник отримає} few {# підписники отримають} many {# підписників отримають} other {# підписника отримають}} сповіщення через {seconds} секунд.",
+  "portal.statusNotice.dontNotify": "Не сповіщати",
+  "portal.statusNotice.quiet": "Підписники не отримають сповіщення.",
+  "portal.commentForm.notifyFollowers": "Сповістити {count, plural, one {# підписника} few {# підписників} many {# підписників} other {# підписника}}",
+  "portal.commentForm.notifyFollowersUnknown": "Сповістити підписників",
+  "portal.statusNotice.movedOn": "Відтоді цей допис змінився"
 }

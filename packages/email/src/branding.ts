@@ -40,6 +40,11 @@ export interface EmailBranding {
   workspaceName?: string | null
   palette?: EmailPalette | null
   paleLogoUrls?: readonly string[] | null
+  /**
+   * The workspace's footer text (plain, line breaks kept), shown above the
+   * unsubscribe and preference lines of every email. Absent or blank shows nothing.
+   */
+  footerText?: string | null
 }
 
 const DEFAULT_BRANDING: EmailBranding = { wordmarkUrl: null }

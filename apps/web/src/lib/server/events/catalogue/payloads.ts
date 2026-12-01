@@ -93,6 +93,7 @@ export const P = {
     newStatus: z.string(),
     notifySubscribers: z.boolean().optional(),
     comment: z.object({ id, authorName: z.string(), excerpt: z.string() }).optional(),
+    followersToldSeparately: z.boolean().optional(),
   }),
   'post.updated': z.looseObject({ post: postRef, changedFields: z.array(z.string()) }),
   'post.deleted': z.looseObject({ post: postRef, deletedBy: nullableStr }),
