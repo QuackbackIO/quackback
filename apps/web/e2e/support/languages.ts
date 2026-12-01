@@ -60,13 +60,12 @@ export const RTL_LOCALES = new Set(['ar'])
 
 /**
  * The settings patch for a help center with these languages: the help center
- * on, its main and extra languages, and what visitors see. Always names both
- * `help_center_config` and `language_config`, so `withSettings` puts both back.
+ * on, and its main and extra languages. Always names both `help_center_config`
+ * and `language_config`, so `withSettings` puts both back.
  */
 export function hcLanguages(opts: {
   main?: string
   extra?: string[]
-  visitors?: 'own' | 'main'
   helpCenter?: Record<string, unknown>
 }): SettingsPatch {
   const main = opts.main ?? 'en'
@@ -87,7 +86,7 @@ export function hcLanguages(opts: {
       'locales.chrome': chrome,
       ...opts.helpCenter,
     },
-    language_config: { mainLanguage: main, visitorLanguage: opts.visitors ?? 'own' },
+    language_config: { mainLanguage: main },
   }
 }
 
@@ -303,7 +302,7 @@ export async function storedHelpCenterLanguages(): Promise<{
   extra: string[]
   homepageTitle: string | undefined
   chrome: Record<string, { homepageTitle?: string; searchPlaceholder?: string }>
-  language: { mainLanguage?: string; visitorLanguage?: string }
+  language: { mainLanguage?: string }
 }> {
   const [row] = await supportDb()`SELECT help_center_config, language_config FROM settings LIMIT 1`
   const hc = JSON.parse((row.help_center_config as string | null) || '{}') as {

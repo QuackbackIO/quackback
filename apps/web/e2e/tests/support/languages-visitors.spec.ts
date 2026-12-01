@@ -1,10 +1,9 @@
 /**
  * Which language a visitor's pages read in (area LANG-VIS): the browser
- * language, else the workspace's main language (never English by default);
- * "<main> for everyone" in place of the browser for visitors only; a signed-in
- * person's own language before it; the help center address before all of
- * them; admin untouched. Also the bare /hc landing and the sitemap's language
- * links.
+ * language, else the workspace's main language (never English by default),
+ * which is only ever a default; a signed-in person's own language before the
+ * browser; the help center address before all of them. Also the bare /hc
+ * landing and the sitemap's language links.
  *
  * Set E2E_GALLERY_DIR to also save a screenshot of each result there.
  */
@@ -12,7 +11,6 @@ import { test, expect } from '../../support/fixtures'
 import { ISOLATED } from '../../support/automation'
 import { supportDb } from '../../support/db'
 import { supportEnv } from '../../support/env'
-import { personStatePath } from '../../support/people'
 import { withSettings } from '../../support/isolated-settings'
 import { mintCustomer, portalContext } from '../../support/widget-portal'
 import {
@@ -88,71 +86,37 @@ test.describe('the language a visitor reads in', () => {
   )
 
   test(
-    'LANG-VIS-2 German for everyone: every visitor browser reads German, Arabic included; admin keeps following the browser',
-    { tag: ['@core', '@isolated'] },
-    async ({ browser }) => {
-      test.setTimeout(180_000)
-      await withSettings(hcLanguages({ main: 'de', visitors: 'main' }), async () => {
-        for (const tag of ['en-US', 'fr-FR', 'ar-EG', 'zh-TW', 'sw-KE']) {
-          for (const path of ['/hc', '/', '/roadmap']) {
-            expect(await langOf(browser, tag, path), `${tag} on ${path}`).toEqual({
-              lang: 'de',
-              dir: 'ltr',
-            })
-          }
-        }
-        await asVisitor(browser, 'ar-EG', async (page) => {
-          await page.goto('/hc')
-          await snap(page, 'vis-german-for-everyone-arabic-browser')
-        })
-
-        // Admin: a French browser gets the French inbox, an English one English.
-        for (const tag of ['fr-FR', 'en-US']) {
-          const context = await browser.newContext({
-            storageState: personStatePath('admin'),
-            locale: tag,
-            extraHTTPHeaders: { 'Accept-Language': tag },
-          })
-          try {
-            const page = await context.newPage()
-            await page.goto('/admin/inbox')
-            await expect(page.locator('html')).toHaveAttribute('lang', tag.slice(0, 2), {
-              timeout: 20_000,
-            })
-            if (tag === 'fr-FR')
-              await snap(page, 'vis-admin-french-browser-under-german-for-everyone')
-          } finally {
-            await context.close()
-          }
-        }
-      })
-    }
-  )
-
-  test(
-    'LANG-VIS-3 Arabic for everyone turns visitor pages right to left; the help center address still wins',
+    'LANG-VIS-3 an Arabic main language turns pages right to left for a browser the product lacks; the help center address still wins',
     { tag: ['@nightly', '@isolated'] },
     async ({ browser }) => {
-      await withSettings(hcLanguages({ main: 'ar', visitors: 'main', extra: ['fr'] }), async () => {
-        expect(await langOf(browser, 'en-US', '/hc')).toEqual({ lang: 'ar', dir: 'rtl' })
-        expect(await langOf(browser, 'en-US', '/')).toEqual({ lang: 'ar', dir: 'rtl' })
-        expect(await langOf(browser, 'en-US', '/hc/fr')).toEqual({ lang: 'fr', dir: 'ltr' })
-        await asVisitor(browser, 'en-US', async (page) => {
+      await withSettings(hcLanguages({ main: 'ar', extra: ['fr'] }), async () => {
+        expect(await langOf(browser, 'sw-KE', '/hc')).toEqual({ lang: 'ar', dir: 'rtl' })
+        expect(await langOf(browser, 'sw-KE', '/')).toEqual({ lang: 'ar', dir: 'rtl' })
+        expect(await langOf(browser, 'sw-KE', '/hc/fr')).toEqual({ lang: 'fr', dir: 'ltr' })
+        await asVisitor(browser, 'sw-KE', async (page) => {
           await page.goto('/hc')
-          await snap(page, 'vis-arabic-for-everyone')
+          await snap(page, 'vis-arabic-main-unsupported-browser')
         })
       })
     }
   )
 
   test(
-    "LANG-VIS-4 a signed-in person's own language wins over German for everyone; without one they read German",
+    "LANG-VIS-4 a signed-in person's own language wins over the German main language; without one, a browser the product lacks reads German",
     { tag: ['@core', '@isolated'] },
     async ({ browser, customerEmail }) => {
       const customer = await mintCustomer({ email: customerEmail, name: 'Demo User' })
+      // The session cookie, locale and Accept-Language are all set before the first request.
+      const signed = await portalContext(browser, customer)
+      const session = await signed.cookies()
+      await signed.close()
       const read = async () => {
-        const context = await portalContext(browser, customer)
-        await context.setExtraHTTPHeaders({ 'Accept-Language': 'en-US' })
+        const context = await browser.newContext({
+          baseURL: supportEnv().baseUrl,
+          locale: 'sw-KE',
+          extraHTTPHeaders: { 'Accept-Language': 'sw-KE' },
+        })
+        await context.addCookies(session)
         try {
           const page = await context.newPage()
           await page.goto('/hc')
@@ -164,7 +128,7 @@ test.describe('the language a visitor reads in', () => {
           await context.close()
         }
       }
-      await withSettings(hcLanguages({ main: 'de', visitors: 'main' }), async () => {
+      await withSettings(hcLanguages({ main: 'de' }), async () => {
         expect(await read()).toEqual({ lang: 'de', dir: 'ltr' })
         await supportDb()`UPDATE "user" SET preferred_language = 'uk' WHERE id = ${customer.userUuid}`
         expect(await read()).toEqual({ lang: 'uk', dir: 'ltr' })
@@ -173,31 +137,28 @@ test.describe('the language a visitor reads in', () => {
   )
 
   test(
-    'LANG-VIS-5 the /hc/<language> address wins over the browser and over German for everyone',
+    'LANG-VIS-5 the /hc/<language> address wins over the browser and over the German main language',
     { tag: ['@nightly', '@isolated'] },
     async ({ browser }) => {
-      await withSettings(
-        hcLanguages({ main: 'de', visitors: 'main', extra: ['fr', 'pt-br', 'zh-cn'] }),
-        async () => {
-          for (const [tag, path, want] of [
-            ['en-US', '/hc/fr', 'fr'],
-            ['ar-EG', '/hc/pt-br', 'pt-br'],
-            ['fr-FR', '/hc/zh-cn', 'zh-cn'],
-            // The main language's own address is German, whatever the browser.
-            ['fr-FR', '/hc/de', 'de'],
-          ] as const) {
-            expect(await langOf(browser, tag, path), `${tag} on ${path}`).toEqual({
-              lang: htmlLang(want),
-              dir: 'ltr',
-            })
-          }
+      await withSettings(hcLanguages({ main: 'de', extra: ['fr', 'pt-br', 'zh-cn'] }), async () => {
+        for (const [tag, path, want] of [
+          ['en-US', '/hc/fr', 'fr'],
+          ['ar-EG', '/hc/pt-br', 'pt-br'],
+          ['fr-FR', '/hc/zh-cn', 'zh-cn'],
+          // The main language's own address is German, whatever the browser.
+          ['fr-FR', '/hc/de', 'de'],
+        ] as const) {
+          expect(await langOf(browser, tag, path), `${tag} on ${path}`).toEqual({
+            lang: htmlLang(want),
+            dir: 'ltr',
+          })
         }
-      )
+      })
     }
   )
 
   test(
-    'LANG-VIS-6 the bare /hc sends a browser in an offered language to its page, unless the visitor chose a language or German is shown to everyone',
+    'LANG-VIS-6 the bare /hc sends a browser in an offered language to its page, unless the visitor chose a language in the switcher',
     { tag: ['@nightly', '@isolated'] },
     async ({ browser }) => {
       const landing = async (tag: string, cookie?: string) => {
@@ -226,11 +187,7 @@ test.describe('the language a visitor reads in', () => {
         expect(await landing('en-US')).toEqual({ path: '/hc', lang: 'en', dir: 'ltr' })
         // A visitor who picked German in the switcher stays on it.
         expect(await landing('fr-FR', 'de')).toEqual({ path: '/hc', lang: 'fr', dir: 'ltr' })
-      })
-      await withSettings(hcLanguages({ main: 'de', visitors: 'main', extra: ['fr'] }), async () => {
-        // German for everyone: the browser step is replaced, so no redirect.
-        expect(await landing('fr-FR')).toEqual({ path: '/hc', lang: 'de', dir: 'ltr' })
-        // A language the visitor chose in the switcher still opens.
+        // A language the visitor chose in the switcher opens over the browser's.
         expect(await landing('en-US', 'fr')).toEqual({ path: '/hc/fr', lang: 'fr', dir: 'ltr' })
       })
     }

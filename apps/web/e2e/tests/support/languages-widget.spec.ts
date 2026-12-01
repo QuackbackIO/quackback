@@ -1,9 +1,9 @@
 /**
  * The widget's Help tab follows the same language rules as the help center
  * (area LANG-W): menus in the visitor's browser language, else the main
- * language; "<main> for everyone" for every browser; the host page's own
- * `locale` before both; articles in the menus' language where the help center
- * offers it, else in their own language with a notice; search in it too.
+ * language; the host page's own `locale` before both; articles in the menus'
+ * language where the help center offers it, else in their own language with a
+ * notice; search in it too.
  *
  * Set E2E_GALLERY_DIR to also save a screenshot of each result there.
  */
@@ -138,25 +138,15 @@ test.describe("the widget's Help tab in each language", () => {
   )
 
   test(
-    "LANG-W-2 German for everyone: every browser gets German menus; the host page's locale still wins",
+    "LANG-W-2 the host page's locale comes before the browser and the main language: an English browser on a French page gets French menus",
     { tag: ['@core', '@isolated'] },
     async ({ browser, marker }) => {
-      test.slow()
       const collection = await seedCollection({ name: `Account ${marker}` })
       await translateCollection(collection, 'fr', `Compte ${marker}`)
       await seedArticle(collection, { title: `Close your account ${marker}`, body: 'Contact us.' })
       await withSettings(
-        {
-          ...hcLanguages({ main: 'de', visitors: 'main', extra: ['fr'] }),
-          widget_config: HELP_TAB,
-        },
+        { ...hcLanguages({ main: 'de', extra: ['fr'] }), widget_config: HELP_TAB },
         async () => {
-          for (const tag of ['en-US', 'fr-FR', 'ar-EG']) {
-            await helpWidget(browser, tag, {}, async (widget, page) => {
-              await expectWidgetIn(widget, 'de')
-              if (tag === 'ar-EG') await snap(page, 'w-german-for-everyone-arabic-browser')
-            })
-          }
           // The host page says French: French menus and the French collection name.
           await helpWidget(browser, 'en-US', { locale: 'fr' }, async (widget, page) => {
             await expectWidgetIn(widget, 'fr')

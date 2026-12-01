@@ -1,6 +1,7 @@
 /**
  * The workspace main language on Settings > General (area LANG-ML): the
- * Language card and its two "what visitors see" tiles; a change of main
+ * Language card, which only sets the default a person gets when they have not
+ * chosen a language and their browser's is not available; a change of main
  * language waits for a confirmation that counts what it does, and a cancel
  * changes nothing; a language the help center does not offer relabels (text
  * is never rewritten), and items that already have a version in it swap; and
@@ -66,44 +67,19 @@ test.describe('the main language on Settings > General', () => {
   test.skip(!ISOLATED, 'changes the workspace main language; runs in support-isolated')
 
   test(
-    "LANG-ML-1 the Language card: English and each visitor's own language by default; the tiles save at once and decide what a French browser reads",
+    'LANG-ML-1 the Language card: English by default, and only a default: a French browser still reads French',
     { tag: ['@core', '@isolated'] },
     async ({ browser, asPerson }) => {
       await withSettings(hcLanguages({ main: 'en' }), async () => {
         const admin = await asPerson('admin')
         await admin.goto('/admin/settings/general')
         await expect(admin.locator('#main-language')).toHaveText('English', { timeout: 20_000 })
-        const own = admin.getByRole('radio', { name: /Each visitor's own language/ })
-        const everyone = admin.getByRole('radio', { name: /English for everyone/ })
-        await expect(own).toBeChecked()
-        await expect(everyone).not.toBeChecked()
         await snap(admin, 'ml-general-language-card-default')
-        const frenchReads = () =>
-          asVisitor(browser, 'fr-FR', async (page) => {
-            await page.goto('/hc')
-            await expect(page.locator('main').first()).toBeVisible({ timeout: 20_000 })
-            return page.locator('html').getAttribute('lang')
-          })
-        expect(await frenchReads()).toBe('fr')
-
-        // "English for everyone" saves without a confirmation.
-        // A click before the page hydrates does nothing: click until it saves.
-        await expect(async () => {
-          await everyone.click()
-          expect((await storedHelpCenterLanguages()).language.visitorLanguage).toBe('main')
-        }).toPass({ timeout: 20_000 })
-        await expect(admin.getByRole('alertdialog')).toHaveCount(0)
-        await expect(everyone).toBeChecked()
-        await snap(admin, 'ml-general-language-card-everyone')
-        expect(await frenchReads()).toBe('en')
-
-        // And back.
-        await expect(async () => {
-          await own.click()
-          expect((await storedHelpCenterLanguages()).language.visitorLanguage).toBe('own')
-        }).toPass({ timeout: 20_000 })
-        expect(await frenchReads()).toBe('fr')
-        // The main language itself never moved.
+        await asVisitor(browser, 'fr-FR', async (page) => {
+          await page.goto('/hc')
+          await expect(page.locator('main').first()).toBeVisible({ timeout: 20_000 })
+          await expect(page.locator('html')).toHaveAttribute('lang', 'fr')
+        })
         expect((await storedHelpCenterLanguages()).language.mainLanguage).toBe('en')
       })
     }
@@ -163,7 +139,6 @@ test.describe('the main language on Settings > General', () => {
           await dialog.getByRole('button', { name: 'Switch to Polish' }).click()
           await expect(dialog).toBeHidden({ timeout: 60_000 })
           await expect(admin.locator('#main-language')).toHaveText('Polish (Polski)')
-          await expect(admin.getByRole('radio', { name: /Polish for everyone/ })).toBeVisible()
           const stored = await storedHelpCenterLanguages()
           expect(stored.language.mainLanguage).toBe('pl')
           expect(stored.main).toBe('pl')
@@ -184,7 +159,7 @@ test.describe('the main language on Settings > General', () => {
           await asVisitor(browser, 'en-US', async (page) => {
             await page.goto('/hc')
             await expect(page.locator('html')).toHaveAttribute('lang', 'en', { timeout: 20_000 })
-            const card = page.getByRole('link', { name: new RegExp(collection.name) })
+            const card = page.getByRole('link', { name: new RegExp(`^${collection.name}`) })
             await expect(card).toBeVisible()
             await expect(card.getByTestId('hc-language-label')).toHaveCount(0)
             await page.goto(article.path('pl'))
@@ -286,7 +261,6 @@ test.describe('the main language on Settings > General', () => {
           for (const [name, data, method] of [
             ['getLanguageSettingsFn', undefined, 'GET'],
             ['updateLanguageSettingsFn', { mainLanguage: 'de' }, 'POST'],
-            ['updateLanguageSettingsFn', { visitorLanguage: 'main' }, 'POST'],
             ['previewMainLanguageChangeFn', { mainLanguage: 'fr' }, 'GET'],
           ] as const) {
             const res = await callServerFn(hc, name, data, { method })
@@ -334,7 +308,7 @@ test.describe('the main language on Settings > General', () => {
             creatorEmail: settingsOnly.email,
             scopes: ['read:settings'],
           }).key
-          const ro = await patch(readOnly, { visitorLanguage: 'main' })
+          const ro = await patch(readOnly, { mainLanguage: 'de' })
           expect(ro.status, ro.body).toBe(403)
           expect(await rowText()).toEqual(start)
         } finally {
@@ -346,7 +320,7 @@ test.describe('the main language on Settings > General', () => {
   )
 
   test(
-    'LANG-ML-5 a main language or visitor choice outside the product refuses and changes nothing',
+    'LANG-ML-5 a main language outside the product refuses and changes nothing',
     { tag: ['@nightly', '@isolated'] },
     async ({ playwright }) => {
       const api = await personApi(playwright, 'admin')
@@ -357,7 +331,6 @@ test.describe('the main language on Settings > General', () => {
             { mainLanguage: 'xx' },
             { mainLanguage: 'pt-PT' },
             { mainLanguage: 'EN' },
-            { visitorLanguage: 'everyone' },
             {},
           ]) {
             const res = await callServerFn(api, 'updateLanguageSettingsFn', data)
