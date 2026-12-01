@@ -344,6 +344,15 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     EMAIL_SWITCH_READ_PERMISSIONS,
     "the key needs the write:settings scope and the email's own permission or settings.manage, with the scope that permission maps to"
   ),
+  // The email footer routes: settings.manage, checked in settings.email-footer.ts.
+  'routes/api/v1/settings/email/footer.ts::GET': DYNAMIC_PERMISSION(
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'the key needs the read:settings scope and settings.manage'
+  ),
+  'routes/api/v1/settings/email/footer.ts::PATCH': DYNAMIC_PERMISSION(
+    [PERMISSIONS.SETTINGS_MANAGE],
+    'the key needs the write:settings scope and settings.manage, with the scope that permission maps to'
+  ),
   'routes/api/v1/settings/index.ts::GET': DYNAMIC_PERMISSION(
     SETTINGS_REGISTRY_PERMISSIONS,
     'the key needs the read:settings scope; the list holds only the areas whose permission the key holds'

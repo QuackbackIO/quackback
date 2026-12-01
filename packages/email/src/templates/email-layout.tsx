@@ -3,6 +3,7 @@ import { EmailHead } from './email-head'
 import { layout, branding, typography, utils, colors, DEFAULT_LOGO_URL } from './shared-styles'
 import { useEmailShowPoweredBy } from '../powered-by'
 import { useEmailBranding, type EmailBranding } from '../branding'
+import { WorkspaceFooterText } from './footer-text'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
 import { BrandLink } from './brand'
 
@@ -154,7 +155,12 @@ export function EmailLayout({
 
 /** Standard footer for transactional emails (sign-in, password reset, welcome, invitation) */
 export function TransactionalFooter({ children }: { children: React.ReactNode }) {
-  return <Text style={typography.footer}>{children}</Text>
+  return (
+    <>
+      <WorkspaceFooterText />
+      <Text style={typography.footer}>{children}</Text>
+    </>
+  )
 }
 
 /** Why a post's status or comment email reached this reader: they wrote the post, or follow it. */
@@ -180,20 +186,23 @@ export function NotificationFooter({
   i18n?: EmailLocale
 }) {
   return (
-    <Text style={typography.footer}>
-      {reason}
-      <br />
-      <BrandLink href={unsubscribeUrl} style={{ ...utils.link, fontSize: '13px' }}>
-        {unsubscribeLabel ?? i18n.t(M.unsubscribePost)}
-      </BrandLink>
-      {preferencesUrl ? (
-        <>
-          {' · '}
-          <BrandLink href={preferencesUrl} style={{ ...utils.link, fontSize: '13px' }}>
-            {i18n.t(M.preferences)}
-          </BrandLink>
-        </>
-      ) : null}
-    </Text>
+    <>
+      <WorkspaceFooterText />
+      <Text style={typography.footer}>
+        {reason}
+        <br />
+        <BrandLink href={unsubscribeUrl} style={{ ...utils.link, fontSize: '13px' }}>
+          {unsubscribeLabel ?? i18n.t(M.unsubscribePost)}
+        </BrandLink>
+        {preferencesUrl ? (
+          <>
+            {' · '}
+            <BrandLink href={preferencesUrl} style={{ ...utils.link, fontSize: '13px' }}>
+              {i18n.t(M.preferences)}
+            </BrandLink>
+          </>
+        ) : null}
+      </Text>
+    </>
   )
 }

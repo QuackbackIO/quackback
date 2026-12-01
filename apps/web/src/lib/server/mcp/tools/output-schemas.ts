@@ -77,6 +77,12 @@ export const TOOL_OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
       untrusted,
     })
     .describe('Workspace emails, each with whether it is on and whether you may change it'),
+  get_email_footer: z
+    .looseObject({
+      footer: z.string().describe('The text shown at the bottom of every email; "" when none'),
+      untrusted,
+    })
+    .describe('The workspace email footer'),
   get_settings: z
     .looseObject({
       areas: z
