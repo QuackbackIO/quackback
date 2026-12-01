@@ -138,6 +138,13 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
     importers:
       /^(components\/shared\/dns-record-table\.tsx|components\/admin\/channels\/|components\/admin\/settings\/(security\/|help-center\/|domain-words\.ts$|(domain-view|domains-cards|domains-overview|section-domain[a-z-]*|add-custom-domain-dialog|add-domain-dialog|verified-domain-picker|portal-custom-domains-tab|channels-hub-page|email-channel-page|workspace-email-page|email\/sender-tab)\.tsx$)|routes\/admin\/settings_?\.(domains|security|portal|status|help-center|channels|email)[.a-zA-Z_$-]*\.tsx$)/,
   },
+  // The New board dialog: the boards list, and Home's and the Launch plan's
+  // board task, which load it with their own strings.
+  adminCreateBoard: {
+    users: /^components\/admin\/settings\/boards\/create-board-dialog\.tsx$/,
+    importers:
+      /^(components\/admin\/settings\/boards\/|components\/onboarding\/|routes\/admin\/(index|getting-started|settings\.boards[.a-zA-Z_$]*)\.tsx$)/,
+  },
   adminChannelSettings: {
     users:
       /^(components\/admin\/settings\/(boards|branding|changelog|help-center|portal-customise|status|statuses|tags|tickets|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal|moderation|macros|sla)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|changelog|statuses|status|moderation|macros|tags|ticket-statuses|ticket-types|sla|office-hours)[.a-zA-Z_$-]*\.tsx$)/,

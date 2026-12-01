@@ -3,8 +3,6 @@
   "components/admin/feedback/change-status-dialog-content.tsx": 2,
   "components/admin/feedback/table/feedback-row.tsx": 1,
   "components/admin/inbox/csat-summary.tsx": 3,
-  "components/admin/settings/boards/board-access-form.tsx": 2,
-  "components/admin/settings/boards/board-moderation-form.tsx": 1,
   "components/admin/settings/branding/portal-nav-editor.tsx": 1,
   "components/admin/settings/email/email-row-control.tsx": 3,
   "components/admin/settings/email/emails-tab.tsx": 5,

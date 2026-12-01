@@ -446,7 +446,15 @@ describe('launch plan strings', () => {
     }
     expect(launch['onboarding.win.generic']).toBe(all['onboarding.win.generic'])
     expect(Object.keys(launch).length).toBeGreaterThan(60)
-    expect(Object.keys(launch).every(isLaunchMessage)).toBe(true)
+    // The board task's New board dialog rides along.
+    expect(launch['admin.settings.channels.createBoard.title']).toBe(
+      all['admin.settings.channels.createBoard.title']
+    )
+    expect(
+      Object.keys(launch).every(
+        (key) => isLaunchMessage(key) || messageArea(key) === 'adminCreateBoard'
+      )
+    ).toBe(true)
   })
 
   it("keep Home's counts and the first win's copy-link buttons out of other pages", async () => {

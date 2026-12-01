@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
 import { ChatBubbleLeftIcon, LockClosedIcon } from '@heroicons/react/24/solid'
 import { Badge } from '@/components/ui/badge'
 import { RowIcon, SettingsList, SettingsListRow } from '@/components/admin/settings/settings-list'
@@ -32,17 +33,29 @@ function BoardAccessBadge({ access }: { access: BoardAccess }) {
       {teamOnly ? (
         <>
           <LockClosedIcon />
-          Team only
+          <FormattedMessage
+            id="admin.settings.channels.boardsList.teamOnly"
+            defaultMessage="Team only"
+          />
         </>
       ) : (
-        'Segments'
+        <FormattedMessage
+          id="admin.settings.channels.boardsList.segments"
+          defaultMessage="Segments"
+        />
       )}
     </Badge>
   )
 }
 
-function postCountLabel(count: number): string {
-  return count === 1 ? '1 post' : `${count} posts`
+function postCountLabel(intl: IntlShape, count: number): string {
+  return intl.formatMessage(
+    {
+      id: 'admin.settings.channels.boardsList.postCount',
+      defaultMessage: '{count, plural, one {# post} other {# posts}}',
+    },
+    { count }
+  )
 }
 
 /**
@@ -60,23 +73,36 @@ function BoardOpenBadge({
   if (!readOnly && planReadOnly === undefined) {
     return (
       <Badge size="sm" variant="success">
-        Open
+        <FormattedMessage id="admin.settings.channels.boardsList.open" defaultMessage="Open" />
       </Badge>
     )
   }
   return (
     <Badge size="sm" variant="secondary">
-      {readOnly || planReadOnly === undefined
-        ? 'Read-only'
-        : planReadOnly
-          ? `Read-only on the ${planReadOnly} plan`
-          : 'Read-only by plan limit'}
+      {readOnly || planReadOnly === undefined ? (
+        <FormattedMessage
+          id="admin.settings.channels.boardsList.readOnly"
+          defaultMessage="Read-only"
+        />
+      ) : planReadOnly ? (
+        <FormattedMessage
+          id="admin.settings.channels.boardsList.readOnlyOnPlan"
+          defaultMessage="Read-only on the {plan} plan"
+          values={{ plan: planReadOnly }}
+        />
+      ) : (
+        <FormattedMessage
+          id="admin.settings.channels.boardsList.readOnlyByPlan"
+          defaultMessage="Read-only by plan limit"
+        />
+      )}
     </Badge>
   )
 }
 
 /** Open and read-only labels show only while some board is read-only. */
 export function BoardsList({ boards }: { boards: BoardRow[] }) {
+  const intl = useIntl()
   const anyReadOnly = boards.some((board) => board.readOnly || board.planReadOnly !== undefined)
   return (
     <SettingsList>
@@ -96,9 +122,14 @@ export function BoardsList({ boards }: { boards: BoardRow[] }) {
             </>
           }
           meta={
-            board.description
-              ? `${board.description} · ${postCountLabel(board.postCount)}`
-              : postCountLabel(board.postCount)
+            board.description ? (
+              <>
+                <span dir="auto">{board.description}</span>
+                {` · ${postCountLabel(intl, board.postCount)}`}
+              </>
+            ) : (
+              postCountLabel(intl, board.postCount)
+            )
           }
         />
       ))}

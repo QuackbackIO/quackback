@@ -83,7 +83,7 @@ const PAGES: Record<string, Expected> = {
   'settings_.portal.customise.tsx': ['adminChannelSettings'],
   'settings.widget.tsx': ['adminChannelSettings'],
   'settings.widget.install.tsx': ['adminChannelSettings'],
-  'settings.boards.index.tsx': ['adminChannelSettings'],
+  'settings.boards.index.tsx': ['adminChannelSettings', 'adminCreateBoard'],
   'settings.boards.$slug.tsx': ['adminChannelSettings'],
   'settings.help-center.tsx': ['adminChannelSettings', 'adminDomainSettings'],
   'settings.channels.tsx': ['adminChannelSettings', 'adminDomainSettings'],

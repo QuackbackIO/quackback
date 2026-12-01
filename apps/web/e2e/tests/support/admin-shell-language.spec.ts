@@ -92,8 +92,8 @@ test.describe('the admin shell reads in the teammate language', () => {
         await expectNoSidewaysScroll(page)
         await snap(page, 'shell-de-search')
 
-        // The tag settings are not translated yet: lang stays English, the rail is German.
-        await page.goto('/admin/settings/tags')
+        // The developer settings are not translated yet: lang stays English, the rail is German.
+        await page.goto('/admin/settings/developers')
         await expect(page.locator('[data-admin-rail]').getByText(de['admin.nav.home'])).toBeVisible(
           {
             timeout: 20_000,
