@@ -93,7 +93,9 @@ export const ERROR_NOTICE_MESSAGES = {
 
 /**
  * Refusals the server explains by code, worded in the page's language. The
- * English is the server's own sentence for that code. A code not listed here
+ * English is the server's own sentence for that code, except for a code the
+ * server sends with more than one sentence (a plan refusal), whose English is
+ * one sentence that holds for all of them. A code not listed here
  * shows the server's sentence as written. A `{name}` in the words is filled
  * from the refusal's own values (a plan cap's size); when the refusal does not
  * carry that value, the words are not used and the server's sentence shows.

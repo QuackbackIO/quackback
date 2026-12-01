@@ -11,8 +11,8 @@
  * written.
  *
  * The help center is a module a workspace turns on and the suite's workspace
- * starts with it off, so the test turns it on and puts the settings back
- * after (support-isolated job).
+ * starts with it off and with one language, so the test turns it on, adds two
+ * languages, and puts the settings back after (support-isolated job).
  *
  * Set E2E_GALLERY_DIR to save a screenshot of each page and state.
  */
@@ -67,7 +67,12 @@ test.describe('help center settings in the teammate language', () => {
   test.beforeEach(async () => {
     test.skip(!ISOLATED, ISOLATED_SKIP)
     await baseline.apply()
-    await patchSettings({ feature_flags: { helpCenter: true } })
+    // Two extra languages, so the languages list has rows and a language's
+    // texts editor to read.
+    await patchSettings({
+      feature_flags: { helpCenter: true },
+      help_center_config: { 'locales.additional': ['fr', 'ar'] },
+    })
   })
   test.afterEach(() => baseline.restore())
 
@@ -138,18 +143,16 @@ test.describe('help center settings in the teammate language', () => {
               name: words['admin.settings.channels.helpCenterDomains.editTexts'],
             })
             .first()
-          if (await editTexts.count()) {
-            await editTexts.click()
-            await expect(
-              page
-                .getByRole('textbox', {
-                  name: words['admin.settings.channels.helpCenterDomains.homepageTitle'],
-                })
-                .first()
-            ).toBeVisible()
-            await expectReads(page, locale, allow, 'language texts')
-            await snap(page, `hc-settings-${locale}-language-texts`)
-          }
+          await editTexts.click()
+          await expect(
+            page
+              .getByRole('textbox', {
+                name: words['admin.settings.channels.helpCenterDomains.homepageTitle'],
+              })
+              .first()
+          ).toBeVisible()
+          await expectReads(page, locale, allow, 'language texts')
+          await snap(page, `hc-settings-${locale}-language-texts`)
         } finally {
           await context.close()
         }
