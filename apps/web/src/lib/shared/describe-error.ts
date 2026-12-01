@@ -94,7 +94,9 @@ export const ERROR_NOTICE_MESSAGES = {
 /**
  * Refusals the server explains by code, worded in the page's language. The
  * English is the server's own sentence for that code. A code not listed here
- * shows the server's sentence as written.
+ * shows the server's sentence as written. A `{name}` in the words is filled
+ * from the refusal's own values (a plan cap's size), and stays out when the
+ * refusal does not carry it.
  */
 export const ERROR_CODE_MESSAGES = {
   NOTIFICATION_NOT_FOUND: {
@@ -289,7 +291,27 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.managedSetting',
     defaultMessage: 'This AI agent setting is managed by your deployment configuration.',
   },
+  TIER_LIMIT_EXCEEDED: {
+    id: 'admin.shell.errorNotice.code.tierLimitExceeded',
+    defaultMessage: "You've reached a limit of your plan. Upgrade to add more.",
+  },
+  CUSTOM_ROLES_LOCKED: {
+    id: 'admin.shell.errorNotice.code.customRolesLocked',
+    defaultMessage: 'Custom roles are locked on your plan.',
+  },
+  INTEGRATIONS_PAUSED: {
+    id: 'admin.shell.errorNotice.code.integrationsPaused',
+    defaultMessage: "Integrations are paused on your plan, so you can't create issues right now.",
+  },
+  HC_LOCALE_LIMIT: {
+    id: 'admin.shell.errorNotice.code.helpCenterLanguageLimit',
+    defaultMessage:
+      "You've reached your plan's help center languages limit ({max}). Upgrade to add more.",
+  },
 } as const
+
+/** The refusal values a code's words may name; each is kept as `{name}` until filled. */
+export const ERROR_CODE_VALUE_NAMES = ['max'] as const
 
 export type ErrorNoticeWord = keyof typeof ERROR_NOTICE_MESSAGES
 export type ErrorCode = keyof typeof ERROR_CODE_MESSAGES
@@ -340,6 +362,30 @@ function codeOf(error: unknown): string {
  */
 export function hasWordedCode(error: unknown): boolean {
   return Object.hasOwn(ERROR_CODE_MESSAGES, codeOf(error))
+}
+
+function valuesOf(error: unknown): Record<string, unknown> {
+  if (error !== null && typeof error === 'object' && 'values' in error) {
+    const values = error.values
+    if (values !== null && typeof values === 'object') return values as Record<string, unknown>
+  }
+  return {}
+}
+
+/**
+ * Fills each `{name}` in a code's words from the refusal's values. Words that
+ * name a value the refusal did not send are not used.
+ */
+function fillValues(words: string, error: unknown): string | null {
+  const values = valuesOf(error)
+  let missing = false
+  const filled = words.replace(/\{(\w+)\}/g, (_, name: string) => {
+    const value = values[name]
+    if (typeof value === 'string' || typeof value === 'number') return String(value)
+    missing = true
+    return ''
+  })
+  return missing ? null : filled
 }
 
 function nameOf(error: unknown): string {
@@ -431,7 +477,8 @@ export function describeError(
   // A bug in the browser's own code: its message was not written for anyone.
   if (RUNTIME_ERROR_NAMES.has(nameOf(error))) return quiet
 
-  const worded = words.codes?.[codeOf(error) as ErrorCode]
+  const codeWords = words.codes?.[codeOf(error) as ErrorCode]
+  const worded = codeWords ? fillValues(codeWords, error) : null
   if (worded) return { title: worded }
   return message ? { title: message } : quiet
 }

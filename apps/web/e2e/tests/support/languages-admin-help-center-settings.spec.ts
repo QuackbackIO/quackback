@@ -23,7 +23,11 @@ import { adminPage, openAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
 import { supportDb } from '../../support/db'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
-import { isolatedSettingsBaseline, patchSettings } from '../../support/isolated-settings'
+import {
+  isolatedSettingsBaseline,
+  patchSettings,
+  withTierLimits,
+} from '../../support/isolated-settings'
 
 const LOCALES = ['de', 'ar', 'fr'] as const
 
@@ -32,8 +36,10 @@ const LANGUAGE_NAMES =
   /\b(English|Deutsch|Français|Español|Português|Nederlands|Polski)\b|العربية|Русский|中文|简体中文|繁體中文|ไทย|Українська|\((Brasil|Simplified|Traditional)\)/g
 
 /** Web terms the sentences keep as written: the scheme, the /hc path and the crawler files. */
-const WEB_TERMS =
-  /http\(s\)|https?:\/\/\S+|\/hc\b|\/\S*|noindex|sitemap|robots\.txt|SDK|Quackback|Board/g
+const WEB_TERMS = /http\(s\)|https?:\/\/\S+|\/hc\b|noindex|sitemap|robots\.txt|SDK|Quackback/g
+
+/** Words a language keeps from English by its own convention (German keeps "Board"). */
+const KEPT_IN: Partial<Record<(typeof LOCALES)[number], RegExp[]>> = { de: [/\bBoard\b/g] }
 
 /** What the workspace wrote that the help center settings show. */
 async function writtenTexts(): Promise<string[]> {
@@ -84,6 +90,7 @@ test.describe('help center settings in the teammate language', () => {
           MADE_NAMES,
           LANGUAGE_NAMES,
           WEB_TERMS,
+          ...(KEPT_IN[locale] ?? []),
           ...(await writtenTexts()),
         ]
         try {
@@ -153,4 +160,47 @@ test.describe('help center settings in the teammate language', () => {
       }
     )
   }
+
+  test(
+    'LANG-ADMIN-HC-SETTINGS-2-de a language past the plan cap is refused in German, with the cap',
+    { tag: ['@core', '@isolated'] },
+    async ({ browser, newTeammate }) => {
+      test.setTimeout(90_000)
+      const words = catalogue('de')
+      const [settings] = await supportDb()<{ config: string | null }[]>`
+        SELECT help_center_config AS config FROM settings LIMIT 1`
+      const config = JSON.parse(settings?.config ?? '{}') as {
+        locales?: { additional?: string[] }
+      }
+      // The main language counts toward the cap, so the plan is full as it stands.
+      const cap = 1 + (config.locales?.additional?.length ?? 0)
+      await withTierLimits({ maxHelpCenterLocales: cap }, async () => {
+        const { context, page } = await adminPage(browser, newTeammate, { chosen: 'de' })
+        try {
+          await openAdminIn(page, '/admin/settings/help-center?tab=domains-languages', 'de')
+          await page
+            .getByRole('combobox')
+            .filter({ hasText: words['admin.settings.channels.helpCenterDomains.addLanguage']! })
+            .click()
+          await page.getByRole('option').first().click()
+          await page
+            .getByRole('button', {
+              name: words['admin.settings.channels.helpCenterDomains.add'],
+              exact: true,
+            })
+            .click()
+          const refusal = words['admin.shell.errorNotice.code.helpCenterLanguageLimit']!.replace(
+            '{max}',
+            String(cap)
+          )
+          await expect(page.getByText(refusal)).toBeVisible({ timeout: 15_000 })
+          await page.getByText(refusal).scrollIntoViewIfNeeded()
+          await expect(page.getByText(/help center languages limit/i)).toHaveCount(0)
+          await snap(page, 'hc-settings-de-language-cap')
+        } finally {
+          await context.close()
+        }
+      })
+    }
+  )
 })
