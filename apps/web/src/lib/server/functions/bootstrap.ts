@@ -8,12 +8,7 @@ import {
   type Theme,
 } from '@/lib/shared/theme'
 import { getUpdateBannerDismissedVersionCookie } from '@/lib/shared/update-banner-cookie'
-import {
-  everyoneLocale,
-  normalizeLocale,
-  resolvePersonLocale,
-  type SupportedLocale,
-} from '@/lib/shared/i18n'
+import { normalizeLocale, resolvePersonLocale, type SupportedLocale } from '@/lib/shared/i18n'
 import { DEFAULT_LANGUAGE_CONFIG } from '@/lib/server/domains/settings/settings.types'
 import { starPromptAllowedHere } from '@/lib/server/github-star-prompt'
 import { redactSettingsForClient } from '@/lib/shared/redact-portal-config'
@@ -93,9 +88,9 @@ export interface BootstrapData {
    *  language. Resolved here so it rides the bootstrap request without a
    *  separate round-trip, and used by the root document for `<html lang>`. */
   personLocale: SupportedLocale
-  /** The language for a visitor's page (portal, help center, status page):
-   *  as `personLocale`, except that a workspace showing its main language to
-   *  every visitor gives that before the browser language. */
+  /** The language for a visitor's page (portal, help center, status page).
+   *  The same order as `personLocale`, since the main language is only a
+   *  default for visitors too. */
   visitorLocale: SupportedLocale
   /** The language the signed-in person chose in Preferences, absent for
    *  "Automatic" and for visitors. The help center landing reads it, since
@@ -392,21 +387,15 @@ const getBootstrapDataInternal = createServerOnlyFn(async (): Promise<BootstrapD
   const updateBannerDismissedVersion = getUpdateBannerDismissedVersionCookie(
     headers.get('cookie') ?? null
   )
-  // The person's chosen language, then (visitors only) the main language for
-  // everyone, then the browser language, then the main language.
+  // The person's chosen language, then the browser language, then the main
+  // language, for teammates and visitors alike.
   const languageConfig = settings?.languageConfig ?? DEFAULT_LANGUAGE_CONFIG
-  const acceptLanguage = headers.get('accept-language')
   const personLocale = resolvePersonLocale({
     chosen: chosenLocale,
-    acceptLanguage,
+    acceptLanguage: headers.get('accept-language'),
     mainLanguage: languageConfig.mainLanguage,
   })
-  const visitorLocale = resolvePersonLocale({
-    chosen: chosenLocale,
-    everyone: everyoneLocale(languageConfig),
-    acceptLanguage,
-    mainLanguage: languageConfig.mainLanguage,
-  })
+  const visitorLocale = personLocale
   const chosen = chosenLocale ? normalizeLocale(chosenLocale) : null
 
   // Ask for the prefers-color-scheme client hint, so Chromium sends the OS

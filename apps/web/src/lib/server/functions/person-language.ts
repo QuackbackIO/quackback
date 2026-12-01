@@ -8,7 +8,6 @@ import { createServerFn } from '@tanstack/react-start'
 import { requireAuth } from './auth-helpers'
 import {
   SUPPORTED_LOCALES,
-  everyoneLocale,
   matchAcceptLanguage,
   normalizeLocale,
   resolvePersonLocale,
@@ -47,15 +46,10 @@ export const getMyLanguageFn = createServerFn({ method: 'GET' }).handler(
     const stored = (session?.user as { preferredLanguage?: string | null } | undefined)
       ?.preferredLanguage
     const acceptLanguage = getRequestHeaders().get('accept-language')
-    const everyone = everyoneLocale(language)
     return {
       chosen: stored ? normalizeLocale(stored) : null,
-      automatic: resolvePersonLocale({
-        everyone,
-        acceptLanguage,
-        mainLanguage: language.mainLanguage,
-      }),
-      automaticFromBrowser: !everyone && matchAcceptLanguage(acceptLanguage) !== null,
+      automatic: resolvePersonLocale({ acceptLanguage, mainLanguage: language.mainLanguage }),
+      automaticFromBrowser: matchAcceptLanguage(acceptLanguage) !== null,
     }
   }
 )
