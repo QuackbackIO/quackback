@@ -50,6 +50,18 @@ vi.mock('@/lib/server/domains/settings/settings.support', () => ({
   isSupportTicketsEnabled: async () => true,
   isPortalSupportEnabled: async () => false,
 }))
+// Support is on: the SLA emails belong to it.
+vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
+  getFeatureFlags: async () => ({
+    feedback: true,
+    changelog: true,
+    helpCenter: false,
+    supportInbox: true,
+    supportTickets: true,
+    statusPage: false,
+  }),
+}))
 const sendEmail = vi.hoisted(() =>
   vi.fn<(options: Record<string, unknown>) => Promise<{ sent: boolean }>>()
 )

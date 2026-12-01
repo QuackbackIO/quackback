@@ -1,4 +1,4 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { Suspense, useId, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useQueryClient, type UseMutationResult } from '@tanstack/react-query'
 import { commentSchema } from '@/lib/shared/schemas/comments'
@@ -21,6 +21,10 @@ import type { PostId, PostCommentId } from '@quackback/ids'
 import { useSessionContext } from '@/lib/client/hooks/use-root-context'
 import { shownName } from '@/lib/shared/greeting-name'
 import { errorText } from '@/lib/client/error-text'
+import { lazyOptional } from '@/lib/client/lazy-with-preload'
+
+// "Notify N followers", loaded once a teammate picks a status.
+const CommentFormNotify = lazyOptional(() => import('./comment-form-notify'), 'CommentFormNotify')
 
 // The refusal a blocked person gets (person-blocked.ts), matched by its code.
 // Kept local so this file loads no extra module.
@@ -104,6 +108,8 @@ export type CreateCommentMutation = UseMutationResult<
     principalId?: string | null
     statusId?: string | null
     isPrivate?: boolean
+    /** With a status change: false tells no follower. */
+    notifySubscribers?: boolean
   }
 >
 
@@ -145,7 +151,13 @@ export function CommentForm({
   const queryClient = useQueryClient()
   const session = useSessionContext()
   const [error, setError] = useState<string | null>(null)
-  const [selectedStatusId, setSelectedStatusId] = useState<string | null>(null)
+  const [selectedStatusId, setSelectedStatusIdState] = useState<string | null>(null)
+  // "Notify N followers", ticked again whenever a status is picked.
+  const [notify, setNotify] = useState(true)
+  function setSelectedStatusId(next: string | null) {
+    setSelectedStatusIdState(next)
+    setNotify(true)
+  }
   const [statusPopoverOpen, setStatusPopoverOpen] = useState(false)
   const [isPrivate, setIsPrivate] = useState(defaultPrivate ?? false)
 
@@ -263,6 +275,7 @@ export function CommentForm({
         principalId: effectiveUser?.principalId || null,
         statusId: selectedStatusId,
         isPrivate: isPrivate,
+        ...(selectedStatusId ? { notifySubscribers: notify } : {}),
       },
       {
         onSuccess: () => {
@@ -457,6 +470,13 @@ export function CommentForm({
                 )}
               </PopoverContent>
             </Popover>
+
+            {/* Notify followers of the status change: one email, with the comment */}
+            {selectedStatus && (
+              <Suspense fallback={null}>
+                <CommentFormNotify postId={postId} checked={notify} onCheckedChange={setNotify} />
+              </Suspense>
+            )}
 
             {/* Private toggle */}
             <TooltipProvider>

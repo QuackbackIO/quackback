@@ -24,7 +24,12 @@ const log = logger.child({ component: 'e2e-sweep-runner' })
 interface SweepEntry {
   /** Whether the sweep can run against a clock other than the wall clock. */
   asOf: boolean
-  run: (at: Date) => Promise<Record<string, unknown>>
+  /**
+   * The sweep acts on one entity only, named by `scope` (an id), so parallel
+   * tests never fire each other's timers. Required when set.
+   */
+  scoped?: boolean
+  run: (at: Date, scope?: string) => Promise<Record<string, unknown>>
 }
 
 const SWEEPS: Record<string, SweepEntry> = {
@@ -77,6 +82,14 @@ const SWEEPS: Record<string, SweepEntry> = {
   'changelog-publish': {
     asOf: true,
     run: (at) => promoteDueJobs('events', at, 'changelog-publish--'),
+  },
+  // A held status notice (a roadmap drag, a portal team action) is a delayed
+  // `events` job named post-status-notice--<post id>--<token>; promote only
+  // the named post's, so another test's held notice keeps its own clock.
+  'post-status-notice': {
+    asOf: true,
+    scoped: true,
+    run: (at, scope) => promoteDueJobs('events', at, `post-status-notice--${scope}--`),
   },
   'email-log-retention': {
     asOf: false,
@@ -222,7 +235,7 @@ async function promoteDueJobs(
   return { promoted: rows.length }
 }
 
-export type E2eSweepRequest = { job: string; asOf?: string }
+export type E2eSweepRequest = { job: string; asOf?: string; scope?: string }
 
 export type E2eSweepResult =
   | { ok: true; job: string; asOf: string; result: Record<string, unknown> }
@@ -230,7 +243,7 @@ export type E2eSweepResult =
 
 /** Validate a request body and run the sweep it names. */
 export async function runE2eSweep(body: unknown): Promise<E2eSweepResult> {
-  const input = (body ?? {}) as { job?: unknown; asOf?: unknown }
+  const input = (body ?? {}) as { job?: unknown; asOf?: unknown; scope?: unknown }
   const job = typeof input.job === 'string' ? input.job : ''
   const entry = Object.hasOwn(SWEEPS, job) ? SWEEPS[job] : undefined
   if (!entry) {
@@ -253,7 +266,17 @@ export async function runE2eSweep(body: unknown): Promise<E2eSweepResult> {
     at = parsed
   }
 
-  log.info({ job, as_of: at.toISOString() }, 'e2e sweep run')
-  const result = await entry.run(at)
+  let scope: string | undefined
+  if (entry.scoped) {
+    if (typeof input.scope !== 'string' || !/^[a-z_]+_[0-9a-z]+$/.test(input.scope)) {
+      return { ok: false, status: 400, error: `Sweep "${job}" needs a scope: the id it acts on` }
+    }
+    scope = input.scope
+  } else if (input.scope !== undefined && input.scope !== null) {
+    return { ok: false, status: 400, error: `Sweep "${job}" takes no scope` }
+  }
+
+  log.info({ job, as_of: at.toISOString(), scope }, 'e2e sweep run')
+  const result = await entry.run(at, scope)
   return { ok: true, job, asOf: at.toISOString(), result }
 }

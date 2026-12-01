@@ -2,13 +2,12 @@ import { useState } from 'react'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { createFileRoute, redirect } from '@tanstack/react-router'
-import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
+import { useSuspenseQuery } from '@tanstack/react-query'
 import { SettingsPage } from '@/components/admin/settings/settings-page'
-import { AUTOSAVE } from '@/lib/client/autosave'
 import { VisibilityCard } from '@/components/admin/settings/changelog/visibility-card'
 import { LabelsCard } from '@/components/admin/settings/changelog/labels-card'
 import { EmailCard } from '@/components/admin/settings/changelog/email-card'
-import { updateChangelogSettingsFn } from '@/lib/server/functions/settings'
+import { useUpdateChangelogSettings } from '@/lib/client/mutations/changelog-settings'
 import { changelogCategoryQueries, changelogSettingsQueries } from '@/lib/client/queries/changelog'
 import { DEFAULT_CHANGELOG_SETTINGS, type ChangelogSettings } from '@/lib/shared/changelog-settings'
 import { isProductEnabled } from '@/lib/shared/types/settings'
@@ -47,19 +46,11 @@ export const Route = createFileRoute('/admin/settings/changelog')({
 })
 
 function ChangelogSettingsPage() {
-  const queryClient = useQueryClient()
   const { data } = useSuspenseQuery(changelogSettingsQueries.get())
   const { data: categories } = useSuspenseQuery(changelogCategoryQueries.list())
   const [settings, setSettings] = useState<ChangelogSettings>(data ?? DEFAULT_CHANGELOG_SETTINGS)
 
-  const mutation = useMutation({
-    meta: AUTOSAVE,
-    mutationFn: (patch: Partial<ChangelogSettings>) => updateChangelogSettingsFn({ data: patch }),
-    onSuccess: (saved) => {
-      setSettings(saved)
-      queryClient.setQueryData(changelogSettingsQueries.get().queryKey, saved)
-    },
-  })
+  const mutation = useUpdateChangelogSettings(setSettings)
 
   function onChange(patch: Partial<ChangelogSettings>) {
     setSettings((prev) => ({ ...prev, ...patch }))

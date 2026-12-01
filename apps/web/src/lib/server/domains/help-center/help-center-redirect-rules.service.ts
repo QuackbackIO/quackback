@@ -6,6 +6,9 @@
  * kb_categories), so deleting a target requires an explicit cascade — see
  * {@link deleteRedirectRulesForTarget}, called from the article/category
  * delete services.
+ *
+ * @deprecated Help center redirect rules are hidden from the admin UI and
+ * slated for removal. Existing rules still resolve; do not build on this.
  */
 import {
   db,

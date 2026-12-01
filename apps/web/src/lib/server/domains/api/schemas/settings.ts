@@ -12,6 +12,8 @@ import {
   settingsChangeEntrySchema,
   settingsReadSchemas,
 } from '@/lib/shared/settings-registry'
+import { EMAIL_PURPOSES, type EmailPurposeId } from '@quackback/email/purposes'
+import { EMAIL_FOOTER_MAX_LENGTH } from '@/lib/shared/email-footer'
 
 const AreaIdSchema = z.enum(SETTINGS_AREAS).meta({ example: 'messenger' })
 const RevisionSchema = z.string().meta({
@@ -195,6 +197,150 @@ registerPath('/settings/receipts/{receiptId}/undo', {
         },
       },
       ...errorResponses(403, 404, 409),
+    },
+  },
+})
+
+// ============================================================================
+// Email switches
+// ============================================================================
+
+const EmailSwitchSchema = z
+  .object({
+    id: z.enum(EMAIL_PURPOSES.map((p) => p.id) as [EmailPurposeId, ...EmailPurposeId[]]).meta({
+      description: 'The email: one thing sent, to one audience, for one reason.',
+      example: 'feedback.new_comment',
+    }),
+    module: z.enum([
+      'feedback',
+      'support',
+      'tickets',
+      'changelog',
+      'status',
+      'security',
+      'notices',
+    ]),
+    audience: z.enum(['customers', 'team', 'both', 'subscribers', 'account']).meta({
+      description: 'Who receives it',
+    }),
+    mode: z.enum(['switch', 'always', 'workflow', 'personal', 'on_request']).meta({
+      description:
+        'How a workspace controls it. Only `switch` emails can be turned off. `always` (sign-in, security, replies a person wrote), `workflow` (a workflow step decides), `personal` (a notice to one teammate about their own setup) and `on_request` (sent when someone asks for it) are always on.',
+    }),
+    on: z.boolean().meta({ description: 'Whether the workspace sends it' }),
+    canChange: z.boolean().meta({ description: 'Whether this key may turn it on or off' }),
+  })
+  .meta({ description: 'A workspace email and whether it is on' })
+
+const purposeIdParam = {
+  name: 'purposeId',
+  in: 'path' as const,
+  required: true,
+  schema: { type: 'string' as const, example: 'feedback.new_comment' },
+  description: 'The email, as listed by GET /settings/email/switches',
+}
+
+registerPath('/settings/email/switches', {
+  get: {
+    tags: ['Settings'],
+    summary: 'List workspace email switches',
+    description:
+      "Returns every email the workspace sends, with whether it is on and whether the key may change it. A switchable email is changed by its module's permission (board.manage for feedback, settings.moderation for moderation decisions, channel_account.manage for support and tickets, changelog.manage, status_page.manage) or by settings.manage. Requires the read:settings scope and one of those permissions.",
+    responses: {
+      200: {
+        description: 'Workspace emails',
+        content: {
+          'application/json': {
+            schema: z.object({ data: z.array(EmailSwitchSchema) }).meta({
+              description: 'Workspace emails',
+            }),
+          },
+        },
+      },
+      ...errorResponses(403),
+    },
+  },
+})
+
+registerPath('/settings/email/switches/{purposeId}', {
+  patch: {
+    tags: ['Settings'],
+    summary: 'Turn a workspace email on or off',
+    description:
+      "Turns one email on or off for everyone in the workspace. Off means no email for it to anyone; in-app notifications carry on, and a send already queued is skipped. Needs the email's module permission or settings.manage (403 otherwise; a scoped key also needs the scope that permission maps to), and the write:settings scope. An email that is always on is refused with 423. Each change is recorded in the audit log.",
+    parameters: [purposeIdParam],
+    requestBody: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: asSchema(
+            z
+              .object({ on: z.boolean().meta({ description: 'true to send it, false to stop' }) })
+              .meta({ description: 'The switch state' })
+          ),
+        },
+      },
+    },
+    responses: {
+      200: {
+        description: 'The email with its new state',
+        content: {
+          'application/json': { schema: createItemResponseSchema(EmailSwitchSchema, 'Email') },
+        },
+      },
+      ...errorResponses(400, 403, 404, 423),
+    },
+  },
+})
+
+// ============================================================================
+// Email footer
+// ============================================================================
+
+const EmailFooterSchema = z
+  .object({
+    footer: z
+      .string()
+      .max(EMAIL_FOOTER_MAX_LENGTH)
+      .meta({
+        description: `The text shown at the bottom of every email, above the unsubscribe and preference lines. An empty string means no footer. At most ${EMAIL_FOOTER_MAX_LENGTH} characters.`,
+        example: 'Acme Ltd, 20 Station Road, Leeds',
+      }),
+  })
+  .meta({ description: 'The workspace email footer' })
+
+registerPath('/settings/email/footer', {
+  get: {
+    tags: ['Settings'],
+    summary: 'Get the workspace email footer',
+    description:
+      'Returns the text shown at the bottom of every email the workspace sends, or an empty string when there is none. Requires the read:settings scope and the settings.manage permission.',
+    responses: {
+      200: {
+        description: 'The footer',
+        content: {
+          'application/json': { schema: createItemResponseSchema(EmailFooterSchema, 'Footer') },
+        },
+      },
+      ...errorResponses(403),
+    },
+  },
+  patch: {
+    tags: ['Settings'],
+    summary: 'Set the workspace email footer',
+    description: `Sets the text shown at the bottom of every email, above the unsubscribe and preference lines, which always stay. Plain text only: up to ${EMAIL_FOOTER_MAX_LENGTH} characters, line breaks allowed, surrounding blank space trimmed. Markup and links are shown as typed, never as markup or links. An empty string removes the footer. Requires the write:settings scope and the settings.manage permission. Each change is recorded in the audit log.`,
+    requestBody: {
+      required: true,
+      content: { 'application/json': { schema: asSchema(EmailFooterSchema) } },
+    },
+    responses: {
+      200: {
+        description: 'The footer as saved',
+        content: {
+          'application/json': { schema: createItemResponseSchema(EmailFooterSchema, 'Footer') },
+        },
+      },
+      ...errorResponses(400, 403),
     },
   },
 })
