@@ -28,6 +28,8 @@ export const KEPT_AS_WRITTEN = [
  * method codes (api_key) and API key names as recorded, in a fixed-width face.
  */
 export const AUDIT_RECORDS = [
+  // Who acted, by email, before the dotted codes below can cut it up.
+  /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,
   /\b[a-z]+(?:[._][a-z]+)+\b/g,
   /\b[a-z_]+_[0-9a-z]{26}\b/g,
   /support e2e personal key \d+/g,
@@ -51,12 +53,14 @@ export async function expectReads(
   page: Page,
   locale: string,
   allow: (string | RegExp)[],
-  where: string
+  where: string,
+  ignore?: string
 ): Promise<void> {
   // Lists and counts fill in after the first paint.
   await page.waitForLoadState('networkidle')
   const found = await adminLeftovers(page, locale, {
     allow: [...allow, ...WORKSPACE_DATA, ...KEPT_AS_WRITTEN],
+    ignore,
   })
   expect(found, `${locale} ${where}`).toEqual([])
   await expectNoSidewaysScroll(page)

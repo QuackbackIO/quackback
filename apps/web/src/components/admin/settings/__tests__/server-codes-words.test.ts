@@ -20,7 +20,7 @@ import {
   featuresDisabledOnDowngrade,
 } from '@/lib/shared/billing/plan-downgrade'
 import { sectionDomainRefusalText } from '../domain-words'
-import { infoRowNoteText, lostFeatureText } from '../billing/billing-words'
+import { infoRowNoteText, lostFeatureText, removeActionText } from '../billing/billing-words'
 import { hintText, stepWords } from '../security/sso/sso-test-words'
 
 const german = createIntl({ locale: 'de', messages: de as Record<string, string> })
@@ -75,6 +75,12 @@ describe('plan change notes', () => {
       featuresDisabledOnDowngrade('enterprise', 'free')
     )
     expect(lostFeatureText(german, 'webhooks')).toBe('Webhooks pausieren nach 7 Tagen.')
+  })
+
+  it('word the fix on an over-cap row by its key, with the count', () => {
+    expect(removeActionText(englishIntl, 'maxBoards', 2)).toBe('Remove 2 boards')
+    expect(removeActionText(englishIntl, 'maxTeamSeats', 1)).toBe('Remove 1 seat')
+    expect(removeActionText(german, 'maxCustomRoles', 3)).toBe('Entferne 3 eigene Rollen')
   })
 
   it('word the used-up meters by key, with the updates not sent', () => {

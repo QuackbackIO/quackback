@@ -114,9 +114,9 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
   },
   adminWorkspaceSettings: {
     users:
-      /^(components\/admin\/settings\/(billing|security|team|teams|auth-shared|portal-auth)\/|components\/admin\/settings\/(workspace-[a-z-]+|logo-uploader)\.tsx$|lib\/client\/permission-labels\.ts$|routes\/admin\/settings\.(general|members|billing|security|domains|labs|email)[.a-zA-Z_$]*\.tsx$)/,
+      /^(components\/admin\/settings\/(billing|security|team|teams|auth-shared|portal-auth)\/|components\/admin\/settings\/(workspace-[a-z-]+|logo-uploader)\.tsx$|components\/admin\/settings\/product-words\.ts$|lib\/client\/permission-labels\.ts$|routes\/admin\/settings\.(general|members|billing|security|domains|labs|email)[.a-zA-Z_$]*\.tsx$)/,
     importers:
-      /^(components\/admin\/settings\/(billing|security|team|teams|auth-shared|portal-auth)\/|components\/admin\/settings\/(workspace-[a-z-]+|logo-uploader)\.tsx$|lib\/client\/permission-labels\.ts$|routes\/admin\/settings\.(general|members|billing|security|domains|labs|email)[.a-zA-Z_$]*\.tsx$)/,
+      /^(components\/admin\/settings\/(billing|security|team|teams|auth-shared|portal-auth)\/|components\/admin\/settings\/(workspace-[a-z-]+|logo-uploader)\.tsx$|components\/admin\/settings\/product-words\.ts$|lib\/client\/permission-labels\.ts$|routes\/admin\/settings\.(general|members|billing|security|domains|labs|email)[.a-zA-Z_$]*\.tsx$)/,
   },
   adminDomainSettings: {
     users:

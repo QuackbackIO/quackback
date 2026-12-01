@@ -314,7 +314,10 @@ export function MemberActions({
               defaultMessage={
                 '<b>{name}</b> will be able to manage team settings, members, and all workspace configurations.'
               }
-              values={{ name: memberName, b: (chunks: ReactNode) => <strong>{chunks}</strong> }}
+              values={{
+                name: memberName,
+                b: (chunks: ReactNode) => <strong dir="auto">{chunks}</strong>,
+              }}
             />
           ) : pendingRole?.roleId ? (
             <FormattedMessage
@@ -325,7 +328,7 @@ export function MemberActions({
               values={{
                 name: memberName,
                 role: pendingRole.label,
-                b: (chunks: ReactNode) => <strong>{chunks}</strong>,
+                b: (chunks: ReactNode) => <strong dir="auto">{chunks}</strong>,
               }}
             />
           ) : (
@@ -334,7 +337,10 @@ export function MemberActions({
               defaultMessage={
                 '<b>{name}</b> will no longer be able to manage team settings or members.'
               }
-              values={{ name: memberName, b: (chunks: ReactNode) => <strong>{chunks}</strong> }}
+              values={{
+                name: memberName,
+                b: (chunks: ReactNode) => <strong dir="auto">{chunks}</strong>,
+              }}
             />
           )
         }
@@ -369,7 +375,10 @@ export function MemberActions({
             defaultMessage={
               '<b>{name}</b> will be removed from the team and converted to a portal user. They will lose access to the admin dashboard but can still interact with the feedback portal.'
             }
-            values={{ name: memberName, b: (chunks: ReactNode) => <strong>{chunks}</strong> }}
+            values={{
+              name: memberName,
+              b: (chunks: ReactNode) => <strong dir="auto">{chunks}</strong>,
+            }}
           />
         }
         variant="destructive"
@@ -401,7 +410,10 @@ export function MemberActions({
             defaultMessage={
               "<b>{name}</b>'s two-factor enrollment will be cleared and any trusted devices revoked. They'll be able to sign in with just their password until they re-enroll. Use this only when they've lost their authenticator and backup codes."
             }
-            values={{ name: memberName, b: (chunks: ReactNode) => <strong>{chunks}</strong> }}
+            values={{
+              name: memberName,
+              b: (chunks: ReactNode) => <strong dir="auto">{chunks}</strong>,
+            }}
           />
         }
         variant="destructive"
@@ -433,7 +445,10 @@ export function MemberActions({
             defaultMessage={
               "All active sessions for <b>{name}</b> will be revoked. They'll need to sign in again on every device. Use this when an account is compromised, a device is lost, or a team member is leaving."
             }
-            values={{ name: memberName, b: (chunks: ReactNode) => <strong>{chunks}</strong> }}
+            values={{
+              name: memberName,
+              b: (chunks: ReactNode) => <strong dir="auto">{chunks}</strong>,
+            }}
           />
         }
         variant="destructive"

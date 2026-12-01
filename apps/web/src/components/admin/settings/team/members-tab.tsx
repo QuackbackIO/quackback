@@ -418,7 +418,14 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
               <MemberActions
                 principalId={r.principalId}
                 userId={r.userId}
-                memberName={r.name || r.email || 'Unnamed'}
+                memberName={
+                  r.name ||
+                  r.email ||
+                  intl.formatMessage({
+                    id: 'admin.settings.workspace.teamDialog.unnamed',
+                    defaultMessage: 'Unnamed',
+                  })
+                }
                 memberRole={r.role as 'admin' | 'member'}
                 assignedRoleId={r.assignedRole?.id ?? null}
                 isLastAdmin={isLastAdmin && isAdmin(r.role)}
@@ -651,7 +658,14 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
                           <MemberActions
                             principalId={r.principalId}
                             userId={r.userId}
-                            memberName={r.name || r.email || 'Unnamed'}
+                            memberName={
+                              r.name ||
+                              r.email ||
+                              intl.formatMessage({
+                                id: 'admin.settings.workspace.teamDialog.unnamed',
+                                defaultMessage: 'Unnamed',
+                              })
+                            }
                             memberRole={r.role as 'admin' | 'member'}
                             assignedRoleId={r.assignedRole?.id ?? null}
                             isLastAdmin={isLastAdmin && isAdmin(r.role)}

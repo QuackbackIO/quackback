@@ -111,7 +111,8 @@ test.describe('workspace settings dialogs in the teammate language', () => {
           await snap(page, `workspace-${locale}-edit-team`)
           await page.keyboard.press('Escape')
 
-          // Change role, from another member's menu.
+          // Change role: another member's menu lists the roles, and picking
+          // one asks first.
           await openAdminIn(page, '/admin/settings/members', locale)
           await page
             .getByRole('button', {
@@ -119,12 +120,17 @@ test.describe('workspace settings dialogs in the teammate language', () => {
             })
             .first()
             .click()
-          await page
-            .getByRole('menuitem', {
-              name: words['admin.settings.workspace.memberActions.changeRole'],
-            })
-            .click()
-          await expect(page.getByRole('dialog')).toBeVisible({ timeout: 20_000 })
+          const menu = page.getByRole('menu')
+          await expect(
+            menu.getByText(words['admin.settings.workspace.memberActions.changeRole'])
+          ).toBeVisible()
+          await menu.getByRole('menuitem').first().click()
+          const confirm = page.getByRole('alertdialog').or(page.getByRole('dialog'))
+          await expect(
+            confirm.getByText(
+              wordsPattern(words['admin.settings.workspace.memberActions.changeRoleTitle'])
+            )
+          ).toBeVisible({ timeout: 20_000 })
           await expectReads(page, locale, allow, 'change role dialog')
           await snap(page, `workspace-${locale}-change-role`)
           await page.keyboard.press('Escape')
@@ -134,8 +140,8 @@ test.describe('workspace settings dialogs in the teammate language', () => {
           await expectReads(page, locale, allow, 'labs')
           await snap(page, `workspace-${locale}-labs`)
         } finally {
-          await context.close()
           await removeProvider(provider)
+          await context.close()
         }
       }
     )

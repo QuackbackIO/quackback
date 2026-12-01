@@ -800,7 +800,19 @@ function ActorCell({ row }: { row: AuditEventRow }) {
         <FormattedMessage id="admin.settings.workspace.auditLogPage.none" defaultMessage="None" />
       </span>
     )
-  const role = row.actorRole ? row.actorRole.charAt(0).toUpperCase() + row.actorRole.slice(1) : null
+  const role = row.actorRole
+    ? intl.formatMessage(
+        {
+          id: 'admin.settings.workspace.auditLogPage.actorRole',
+          defaultMessage:
+            '{role, select, admin {Admin} member {Member} user {Portal user} other {{raw}}}',
+        },
+        {
+          role: row.actorRole,
+          raw: row.actorRole.charAt(0).toUpperCase() + row.actorRole.slice(1),
+        }
+      )
+    : null
   const subtitle = [role, row.authMethod].filter(Boolean).join(' · ')
   return (
     <div className="flex flex-col">

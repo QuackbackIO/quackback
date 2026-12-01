@@ -312,7 +312,7 @@ export function TeamDialog({
                       data-in-label
                     />
                     <span className="min-w-0">
-                      <span className="block text-sm font-medium truncate">
+                      <span dir="auto" className="block text-sm font-medium truncate">
                         {t.name ??
                           t.email ??
                           intl.formatMessage({

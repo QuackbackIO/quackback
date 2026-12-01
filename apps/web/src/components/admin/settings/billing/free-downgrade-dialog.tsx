@@ -17,7 +17,11 @@ import type {
   PlanLostFeatureKey,
 } from '@/lib/shared/billing/plan-downgrade'
 import { errorText } from '@/lib/client/error-text'
-import { infoRowNoteText, lostFeatureText } from '@/components/admin/settings/billing/billing-words'
+import {
+  infoRowNoteText,
+  lostFeatureText,
+  removeActionText,
+} from '@/components/admin/settings/billing/billing-words'
 import { PlanLimitIssues, type PlanLimitRow } from './plan-limit-issues'
 
 export type PlanDowngradeCheckout = {
@@ -131,7 +135,9 @@ export function PlanDowngradeDialog(props: {
                 status: 'over',
                 actions: (
                   <Button size="sm" variant="outline" asChild>
-                    <a href={issue.href}>{issue.actionLabel}</a>
+                    <a href={issue.href}>
+                      {removeActionText(intl, issue.key, issue.used - issue.cap)}
+                    </a>
                   </Button>
                 ),
               })),

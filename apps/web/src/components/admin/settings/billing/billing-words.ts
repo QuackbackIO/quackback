@@ -805,3 +805,15 @@ const LOST_FEATURES = defineMessages({
 export function lostFeatureText(intl: IntlShape, key: PlanLostFeatureKey): string {
   return intl.formatMessage(LOST_FEATURES[key])
 }
+
+/** The fix on an over-cap row: "Remove 3 boards", by the cap's key. */
+export function removeActionText(intl: IntlShape, key: PlanCapKey, count: number): string {
+  return intl.formatMessage(
+    {
+      id: 'admin.settings.workspace.billing.removeAction',
+      defaultMessage:
+        '{key, select, maxBoards {Remove {count, plural, one {# board} other {# boards}}} maxPosts {Remove {count, plural, one {# post} other {# posts}}} maxTeamSeats {Remove {count, plural, one {# seat} other {# seats}}} maxStatusComponents {Remove {count, plural, one {# status component} other {# status components}}} maxCustomRoles {Remove {count, plural, one {# custom role} other {# custom roles}}} maxSendingDomains {Remove {count, plural, one {# sending domain} other {# sending domains}}} maxInboundEmailAddresses {Remove {count, plural, one {# inbound email address} other {# inbound email addresses}}} maxHelpCenterLocales {Remove {count, plural, one {# help center language} other {# help center languages}}} other {Remove {count, plural, one {# status subscriber} other {# status subscribers}}}}',
+    },
+    { key, count }
+  )
+}

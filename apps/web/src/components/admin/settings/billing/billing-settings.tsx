@@ -1,3 +1,4 @@
+import { errorText } from '@/lib/client/error-text'
 import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
 import { lazy, Suspense, useState } from 'react'
 import { skipToken, useQuery, useSuspenseQuery } from '@tanstack/react-query'
@@ -79,9 +80,9 @@ export function BillingSettings() {
     <BillingPlansView
       overview={overview}
       catalogue={catalogue.data ?? null}
-      catalogueError={catalogue.error instanceof Error ? catalogue.error.message : null}
+      catalogueError={catalogue.error ? errorText(catalogue.error, '') : null}
       invoices={invoices.data ?? []}
-      invoicesError={invoices.error instanceof Error ? invoices.error.message : null}
+      invoicesError={invoices.error ? errorText(invoices.error, '') : null}
       usage={usage.data ?? []}
       limits={limits}
     />

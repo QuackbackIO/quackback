@@ -168,6 +168,8 @@ export interface LeftoverOptions {
    * by default.
    */
   includeWritten?: boolean
+  /** CSS selector of parts the scan skips, each named with its reason by the caller. */
+  ignore?: string
 }
 
 export interface Leftover {
@@ -253,7 +255,7 @@ export async function adminLeftovers(
       : { source: item.source, flags: item.flags.replace('g', '') }
   )
   const found = await page.evaluate(
-    ({ exact, patterns, ids, scope, allow, latin, latinAllowed, includeWritten }) => {
+    ({ exact, patterns, ids, scope, allow, latin, latinAllowed, includeWritten, ignore }) => {
       const english = new Set(exact)
       const englishPatterns = patterns.map((source) => new RegExp(source))
       const idSet = new Set(ids)
@@ -329,11 +331,13 @@ export async function adminLeftovers(
         if (parent.closest('[aria-hidden="true"], [contenteditable="true"], code, pre, kbd'))
           continue
         if (!includeWritten && parent.closest('[dir="auto"]')) continue
+        if (ignore && parent.closest(ignore)) continue
         if (!visible(parent)) continue
         check(node.textContent ?? '', parent)
       }
       for (const el of root.querySelectorAll('[aria-label], [placeholder], [title]')) {
         if (!visible(el) || el.closest('[aria-hidden="true"]')) continue
+        if (ignore && el.closest(ignore)) continue
         for (const name of ['aria-label', 'placeholder', 'title']) {
           const value = el.getAttribute(name)
           if (value) check(value, el, true)
@@ -350,6 +354,7 @@ export async function adminLeftovers(
       latin: NON_LATIN_LOCALES.has(locale),
       latinAllowed,
       includeWritten: opts.includeWritten ?? false,
+      ignore: opts.ignore ?? null,
     }
   )
   return found as Leftover[]

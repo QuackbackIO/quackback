@@ -129,7 +129,7 @@ export function RoleSelect({
             </SelectLabel>
             {customRoles.map((r) => (
               <SelectItem key={r.id} value={r.id}>
-                {r.name}
+                <span dir="auto">{r.name}</span>
               </SelectItem>
             ))}
           </SelectGroup>
