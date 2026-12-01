@@ -39,6 +39,7 @@ import {
 import { formatTicketNumber } from '@/lib/shared/tickets'
 import { isTeamMember } from '@/lib/shared/roles'
 import { MODERATION_DECISION_EMAIL_MAX_AGE_DAYS } from '@/lib/shared/moderation-policy'
+import { ticketEmailPurpose, type TicketEmailKind } from '@quackback/email/purposes'
 import { isSupportTicketsEnabled } from '@/lib/server/domains/settings/settings.support'
 import { canViewPost, type Actor } from '@/lib/server/policy'
 import {
@@ -1871,17 +1872,6 @@ function ticketEmailTarget(
   return emailTarget(to, '', config)
 }
 
-type TicketEmailKind =
-  | 'created'
-  | 'reply'
-  | 'status_resolved'
-  | 'assigned'
-  | 'assigned_team'
-  | 'sla_warning'
-  | 'sla_breach'
-  | 'due_soon'
-  | 'overdue'
-
 interface BaseTicketConfigParams {
   kind: TicketEmailKind
   ticketId?: TicketId
@@ -1945,6 +1935,7 @@ async function requesterFacingConfig(
   const replyTo = inboundTicketReplyToAddress(params.ticketId, currentMailSlug()) ?? undefined
   return {
     ...baseTicketConfig(params),
+    purpose: ticketEmailPurpose(params.kind, 'customers'),
     from: sender?.from,
     fromDisplayName: sender?.senderName ?? params.context.workspaceName,
     replyTo,
@@ -1962,6 +1953,7 @@ function agentFacingConfig(
 ): Record<string, unknown> {
   return {
     ...baseTicketConfig(params),
+    purpose: ticketEmailPurpose(params.kind, 'team'),
     clockLabel: params.clockLabel,
     dueLabel: params.dueLabel,
     // Raw facts, so the email names the clock and due time in the reader's language.

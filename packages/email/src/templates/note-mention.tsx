@@ -1,5 +1,10 @@
 import { Heading, Section, Text } from '@react-email/components'
-import { EmailLayout, LAYOUT_MESSAGES, NotificationFooter } from './email-layout'
+import {
+  EmailLayout,
+  LAYOUT_MESSAGES,
+  NotificationFooter,
+  TransactionalFooter,
+} from './email-layout'
 import { typography, colors } from './shared-styles'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
 import { AccentSection, BrandButton } from './brand'
@@ -126,7 +131,7 @@ export function NoteMentionEmail({
           i18n={i18n}
         />
       ) : (
-        <Text style={typography.footer}>{t(M.reason, { workspace: workspaceName })}</Text>
+        <TransactionalFooter>{t(M.reason, { workspace: workspaceName })}</TransactionalFooter>
       )}
     </EmailLayout>
   )

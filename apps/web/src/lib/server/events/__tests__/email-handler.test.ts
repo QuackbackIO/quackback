@@ -43,6 +43,30 @@ vi.mock('@/lib/server/domains/plan-limits/plan-limits.broadcasts', () => ({
   recordSkippedBroadcast: (eventId: string) => recordSkippedBroadcast(eventId),
 }))
 
+/** The workspace email switches: on unless a test turns one off or breaks the read. */
+const switches = vi.hoisted(() => ({
+  off: new Set<string>(),
+  unreadable: false,
+  asked: [] as string[],
+  skipped: [] as unknown[],
+}))
+vi.mock('@/lib/server/domains/settings/settings.email-switches', () => ({
+  isEmailPurposeOn: async (purpose: string) => {
+    switches.asked.push(purpose)
+    if (switches.unreadable)
+      throw Object.assign(new Error('switch unreadable'), {
+        code: 'EMAIL_SWITCH_UNREADABLE',
+        status: 503,
+      })
+    return !switches.off.has(purpose)
+  },
+}))
+vi.mock('@/lib/server/email/email-log.sink', () => ({
+  recordSwitchedOffEmail: async (entry: unknown) => {
+    switches.skipped.push(entry)
+  },
+}))
+
 /**
  * The `email` child logger, observed: the real logger with only this handler's
  * warn and error spied, so the level a failed send is reported at is readable.
@@ -278,6 +302,58 @@ describe('emailHook', () => {
 
       expect(result).toEqual({ success: true })
       expect(mockChangelogPublishedEmail).not.toHaveBeenCalled()
+    })
+
+    it('a broadcast the workspace turned off is skipped before the budget, so it is not counted', async () => {
+      mockChangelogPublishedEmail.mockClear()
+      recordSkippedBroadcast.mockReset()
+      emailBudgetAvailable.mockReset()
+      emailBudgetAvailable.mockResolvedValue(false)
+      switches.off = new Set(['changelog.new_entry'])
+      switches.skipped = []
+      try {
+        const event = {
+          id: 'evt-switched-off',
+          type: 'changelog.published',
+          timestamp: new Date().toISOString(),
+          actor: { type: 'user', displayName: 'Test User' },
+        } as EventData
+        const result = await emailHook.run(event, baseTarget, {
+          workspaceName: 'TestWorkspace',
+          changelogTitle: 'May',
+          changelogUrl: 'u',
+        })
+        expect(result).toEqual({ success: true })
+        expect(emailBudgetAvailable).not.toHaveBeenCalled()
+        expect(recordSkippedBroadcast).not.toHaveBeenCalled()
+        expect(mockChangelogPublishedEmail).not.toHaveBeenCalled()
+        expect(switches.skipped).toEqual([
+          {
+            emailType: 'ChangelogPublishedEmail',
+            to: baseTarget.email,
+            purpose: 'changelog.new_entry',
+          },
+        ])
+      } finally {
+        switches.off = new Set()
+      }
+    })
+
+    it('a status notice waits (retries) when its switch cannot be read', async () => {
+      switches.unreadable = true
+      try {
+        const event = {
+          id: 'evt-unreadable',
+          type: 'status.incident_created',
+          timestamp: new Date().toISOString(),
+          actor: { type: 'user', displayName: 'Test User' },
+        } as EventData
+        const result = await emailHook.run(event, baseTarget, { workspaceName: 'W' })
+        expect(result).toMatchObject({ success: false, shouldRetry: true })
+        expect(vi.mocked(sendStatusIncidentPublishedEmail)).not.toHaveBeenCalled()
+      } finally {
+        switches.unreadable = false
+      }
     })
 
     it('records a skipped broadcast and warns once per broadcast, not per recipient', async () => {
@@ -706,6 +782,52 @@ describe('emailHook — ticket + SLA lifecycle', () => {
     expect(args.messageId).toMatch(/^ticket-1\..+@acme\.test$/)
     expect(args.references).toEqual(['ticket-1@acme.test'])
     expect(args.dueLabel).toBe('Jul 17')
+  })
+
+  it('sends a ticket email for the purpose its target names', async () => {
+    await emailHook.run(
+      evt('ticket.replied'),
+      baseTarget,
+      // The target's word wins over anything the config's shape suggests.
+      ticketConfig({ kind: 'reply', purpose: 'tickets.reply', fromDisplayName: 'Acme' })
+    )
+    await emailHook.run(
+      evt('ticket.replied'),
+      baseTarget,
+      ticketConfig({ kind: 'reply', purpose: 'support.team_reply' })
+    )
+    expect(mockTicketEventEmail.mock.calls.map((c) => c[0].purpose)).toEqual([
+      'tickets.reply',
+      'support.team_reply',
+    ])
+  })
+
+  it('places a ticket email queued before purposes by its kind and audience', async () => {
+    // The customer's config names its sender; a teammate's never does.
+    await emailHook.run(
+      evt('ticket.replied'),
+      baseTarget,
+      ticketConfig({ kind: 'reply', fromDisplayName: 'Acme' })
+    )
+    await emailHook.run(evt('ticket.replied'), baseTarget, ticketConfig({ kind: 'reply' }))
+    await emailHook.run(evt('ticket.created'), baseTarget, ticketConfig({ kind: 'created' }))
+    await emailHook.run(
+      evt('ticket.status_changed'),
+      baseTarget,
+      ticketConfig({ kind: 'status_resolved' })
+    )
+    await emailHook.run(
+      evt('sla.breached'),
+      baseTarget,
+      ticketConfig({ kind: 'sla_breach', ticketId: undefined })
+    )
+    expect(mockTicketEventEmail.mock.calls.map((c) => c[0].purpose)).toEqual([
+      'support.team_reply',
+      'tickets.reply',
+      'tickets.received',
+      'tickets.resolved_watching',
+      'support.sla_breach',
+    ])
   })
 
   it('an SLA email (no ticket id) threads on nothing', async () => {

@@ -715,6 +715,16 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'key, and nothing inside either scope does.',
   },
   {
+    file: 'packages/email/src/preview.ts',
+    name: 'scope',
+    category: 'process-lifetime',
+    reason:
+      'The AsyncLocalStorage instance marking a send as an email preview or a test send. ' +
+      "previewEmail and sendTestEmail open a new store per call, holding only that call's " +
+      "rendered email and test address, so concurrent workspaces never read each other's " +
+      'store, and the instance holds no value outside those calls. Only the send point reads it.',
+  },
+  {
     file: 'packages/email/src/ses.ts',
     name: 'cachedClient',
     category: 'fleet-wide',
@@ -1511,6 +1521,15 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'AbortControllers for in-flight Slack turns, keyed by Slack team, channel and thread. A Slack ' +
       'team is bound to one workspace install, so a cross-workspace hit misses (different team id) ' +
       'rather than cancelling another tenant’s turn.',
+  },
+  {
+    file: 'packages/email/src/index.ts',
+    name: 'emailPurposeGate',
+    category: 'process-lifetime',
+    reason:
+      'Holds a function pointer installed at boot. Each switchable send awaits it, and the ' +
+      'function reads the email switches from the active workspace settings, so sharing the ' +
+      'pointer is not a cross-workspace cache.',
   },
   {
     file: 'packages/email/src/index.ts',

@@ -14,11 +14,11 @@ export const Route = createFileRoute('/admin/settings/channels_/email')({
   beforeLoad: ({ context }) => {
     if (!isProductEnabled(context.settings?.featureFlags, 'support')) {
       // Sending addresses used to live here, and old links still point here.
-      throw redirect({
-        to: context.permissions?.includes(EMAIL_SENDING_PERMISSION)
-          ? '/admin/settings/email'
-          : '/admin/settings/general',
-      })
+      throw redirect(
+        context.permissions?.includes(EMAIL_SENDING_PERMISSION)
+          ? { to: '/admin/settings/email', search: { tab: 'sender' } }
+          : { to: '/admin/settings/general' }
+      )
     }
   },
   loader: async ({ context }) => {

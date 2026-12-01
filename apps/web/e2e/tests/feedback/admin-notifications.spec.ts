@@ -681,11 +681,13 @@ test(
       'New comment',
       'Mentioned in a post',
       'Mentioned in a comment',
-      'Post assigned',
     ]) {
       await expect(page.getByRole('switch', { name: `${label} - In-app` })).toBeVisible()
       await expect(page.getByRole('switch', { name: `${label} - Email` })).toBeVisible()
     }
+    // Post assigned only rings the bell, so it has no email switch.
+    await expect(page.getByRole('switch', { name: 'Post assigned - In-app' })).toBeVisible()
+    await expect(page.getByRole('switch', { name: 'Post assigned - Email' })).toHaveCount(0)
     const statusEmail = page.getByRole('switch', { name: 'Status changed - Email' })
     await expect(statusEmail).toBeChecked()
     await statusEmail.click()

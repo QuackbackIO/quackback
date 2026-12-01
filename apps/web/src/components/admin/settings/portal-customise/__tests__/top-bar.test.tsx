@@ -51,6 +51,17 @@ describe('CustomiseTopBar', () => {
     expect(screen.getByRole('button', { name: 'Undo' })).toBeEnabled()
   })
 
+  it('says emails use this look too, beside Publish, whether or not anything changed', () => {
+    const { rerender } = render(<CustomiseTopBar {...props} />)
+    const note = screen.getByText('Emails use this look too')
+    const publish = screen.getByRole('button', { name: 'Publish' })
+    // Same row as Publish, ahead of it.
+    expect(note.parentElement).toBe(publish.parentElement)
+    expect(note.compareDocumentPosition(publish) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    rerender(<CustomiseTopBar {...props} changes={3} />)
+    expect(screen.getByText('Emails use this look too')).toBeInTheDocument()
+  })
+
   it('names a single change', () => {
     render(<CustomiseTopBar {...props} changes={1} />)
     expect(screen.getByText('1 change')).toBeInTheDocument()

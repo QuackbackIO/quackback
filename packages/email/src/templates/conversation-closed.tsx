@@ -3,6 +3,7 @@ import { EmailHead } from './email-head'
 import { BrandLink } from './brand'
 import { ENGLISH_EMAIL, type EmailLocale } from '../i18n'
 import { CSAT_MESSAGES as M, RatingLinks } from './rating-links'
+import { WorkspaceFooterText } from './footer-text'
 
 export interface ConversationClosedEmailProps {
   workspaceName: string
@@ -63,6 +64,9 @@ export function ConversationClosedEmail({
             </Section>
           </>
         ) : null}
+        <WorkspaceFooterText
+          style={{ ...muted, marginTop: '16px', marginBottom: '0', textAlign: 'start' }}
+        />
         <Text style={muted}>{followUp}</Text>
         {viewUrl ? (
           <Text style={muted}>
