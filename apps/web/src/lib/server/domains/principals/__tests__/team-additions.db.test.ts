@@ -167,7 +167,7 @@ function granterFor(p: Person, role: 'admin' | 'member') {
 }
 
 const ctx = {
-  workspace: { name: 'Acme', logoKey: null },
+  workspace: { name: 'Acme' },
   actor: { email: 'granter@example.com', role: 'admin', type: 'user' as const },
 }
 

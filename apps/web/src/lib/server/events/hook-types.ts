@@ -9,6 +9,7 @@
 import type { EventData } from './types'
 import type { ContactEmail } from '@/lib/server/email/recipient'
 import type { PrincipalId } from '@quackback/ids'
+import type { TicketEmailKind, TicketEmailPurpose } from '@quackback/email/purposes'
 
 /**
  * Result of running a hook.
@@ -176,17 +177,10 @@ export interface ModerationDecisionEmailConfig {
  */
 export interface TicketEmailConfig {
   /** Which of the ten copy-map kinds to render. */
-  kind:
-    | 'created'
-    | 'reply'
-    | 'status_resolved'
-    | 'assigned'
-    | 'assigned_team'
-    | 'sla_warning'
-    | 'sla_breach'
-    | 'due_soon'
-    | 'overdue'
-    | 'shared'
+  kind: TicketEmailKind
+  /** Why it is sent, set where the audience is known (the target builder).
+   *  Absent on a job queued before purposes existed. */
+  purpose?: TicketEmailPurpose
   /** Customer-facing kinds: the requester (default) or a customer the ticket
    *  was shared with, whom the copy never calls its owner. */
   audience?: 'requester' | 'participant'

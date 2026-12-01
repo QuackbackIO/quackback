@@ -4,7 +4,7 @@
  * once, with the toast in the new language; "Automatic" goes back to the
  * browser. A teammate's chosen language reaches the admin pages that are
  * translated. In the widget, an identified person's chosen language shows
- * unless the host page set a locale, and the identify records the detected
+ * even when the host page set a locale, and the identify records the detected
  * language for emails.
  *
  * Set E2E_GALLERY_DIR to also save a screenshot of each result there.
@@ -147,7 +147,7 @@ test.describe('a person chooses their own language', () => {
   )
 
   test(
-    "CUS-LANG-P3 the widget shows an identified person's chosen language unless the host page set one, and records the detected language",
+    "CUS-LANG-P3 the widget shows an identified person's chosen language even when the host page set one, and records the detected language",
     { tag: '@core' },
     async ({ browser, request, customerEmail }) => {
       const customer = await mintCustomer({ email: customerEmail })
@@ -176,8 +176,9 @@ test.describe('a person chooses their own language', () => {
       try {
         const page = await hosted.newPage()
         const widget = await openWidget(page, { ssoToken, locale: 'es' })
-        // The host page's locale wins over the person's own choice.
-        await expect(widget.locator('html')).toHaveAttribute('lang', 'es', { timeout: 20_000 })
+        // The person's own choice comes before the host page's locale, which
+        // is still what the identify records as the detected language.
+        await expect(widget.locator('html')).toHaveAttribute('lang', 'nl', { timeout: 20_000 })
         await expect
           .poll(async () => (await storedLanguage(customer.userUuid)).detected_locale)
           .toBe('es')

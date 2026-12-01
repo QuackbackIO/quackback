@@ -2,8 +2,7 @@
  * The language an email is written in, and its words in that language.
  *
  * Each email resolves its reader's language with the email order of
- * `resolvePersonLocale`: the language the person chose, then (customers only)
- * the main language when the workspace shows it to every visitor, then the
+ * `resolvePersonLocale`: the language the person chose, then the
  * browser language of the request the email answers (sign-in links, password
  * resets, address checks), then the language detected at their latest
  * sign-in, the sign-in provider's language, the main language, English.
@@ -16,13 +15,11 @@ import type { PrincipalId, UserId } from '@quackback/ids'
 import type { EmailLocale } from '@quackback/email'
 import {
   DEFAULT_LOCALE,
-  everyoneLocale,
   loadMessages,
   resolvePersonLocale,
   type SupportedLocale,
 } from '@/lib/shared/i18n'
 import { htmlLangDir } from '@/lib/shared/document-locale'
-import { isTeamMember } from '@/lib/shared/roles'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'email-locale' })
@@ -67,7 +64,6 @@ interface ReaderFacts {
   chosen: string | null
   detected: string | null
   accountLocale: string | null
-  teammate: boolean
 }
 
 async function readerFacts(reader: EmailReader): Promise<ReaderFacts | null> {
@@ -76,7 +72,6 @@ async function readerFacts(reader: EmailReader): Promise<ReaderFacts | null> {
     chosen: user.preferredLanguage,
     detected: user.detectedLocale,
     accountLocale: user.locale,
-    role: principal.role,
   }
   const where = reader.principalId
     ? eq(principal.id, reader.principalId as PrincipalId)
@@ -97,7 +92,6 @@ async function readerFacts(reader: EmailReader): Promise<ReaderFacts | null> {
     chosen: row.chosen,
     detected: row.detected,
     accountLocale: row.accountLocale,
-    teammate: isTeamMember(row.role),
   }
 }
 
@@ -126,8 +120,6 @@ export async function recipientLocale(
     ])
     return resolvePersonLocale({
       chosen: facts?.chosen,
-      // "For everyone" is the visitors' rule; a teammate is never a visitor.
-      everyone: facts?.teammate || !language ? null : everyoneLocale(language),
       acceptLanguage: opts.acceptLanguage,
       // A sign-in alert skips it: the sign-in it reports may have just
       // written someone else's browser language there.

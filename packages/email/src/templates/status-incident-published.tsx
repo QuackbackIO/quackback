@@ -1,8 +1,9 @@
-import { Button, Heading, Section, Text } from '@react-email/components'
+import { Heading, Section, Text } from '@react-email/components'
 import { EmailLayout, NotificationFooter } from './email-layout'
-import { typography, button, colors } from './shared-styles'
+import { typography, colors } from './shared-styles'
 import { withLineBreaks } from './line-breaks'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
+import { BrandButton } from './brand'
 
 export const STATUS_EMAIL_MESSAGES = defineEmailMessages({
   incidentSubject: { id: 'email.status.incidentSubject', defaultMessage: 'Incident: {title}' },
@@ -183,9 +184,7 @@ export function StatusIncidentPublishedEmail({
 
       {/* CTA Button */}
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
-        <Button style={button.primary} href={incidentUrl}>
-          {t(M.viewLive)}
-        </Button>
+        <BrandButton href={incidentUrl}>{t(M.viewLive)}</BrandButton>
       </Section>
 
       {/* Footer */}

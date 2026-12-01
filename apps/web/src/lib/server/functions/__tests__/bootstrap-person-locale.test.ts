@@ -1,7 +1,7 @@
 /**
  * The bootstrap's page languages: the signed-in person's chosen language
- * first, for admin and visitor pages alike; then, for visitor pages only, the
- * main language when the workspace shows it to everyone; then the browser.
+ * first, then the browser, then the main language, for admin and visitor
+ * pages alike. The main language is only a default.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
@@ -88,7 +88,7 @@ async function locales(): Promise<PageLocales> {
   return (await hoisted.handlers[0]!()) as PageLocales
 }
 
-function workspace(language: { mainLanguage: string; visitorLanguage: 'own' | 'main' }) {
+function workspace(language: Record<string, string>) {
   return { name: 'Acme', languageConfig: language, settings: {}, managedFieldPaths: [] }
 }
 
@@ -96,9 +96,7 @@ describe('getBootstrapData page languages', () => {
   beforeEach(() => {
     hoisted.signedIn = true
     hoisted.chosen = null
-    hoisted.getWorkspaceSettings.mockResolvedValue(
-      workspace({ mainLanguage: 'de', visitorLanguage: 'own' })
-    )
+    hoisted.getWorkspaceSettings.mockResolvedValue(workspace({ mainLanguage: 'de' }))
   })
 
   it('follows the browser when the person chose no language', async () => {
@@ -110,15 +108,14 @@ describe('getBootstrapData page languages', () => {
     expect(await locales()).toMatchObject({ personLocale: 'nl', visitorLocale: 'nl' })
   })
 
-  it("puts the person's chosen language before the main language for everyone", async () => {
+  it("never puts the main language before a visitor's browser, even with an old visitor rule", async () => {
+    // A value stored while the main language could be shown to every visitor.
     hoisted.getWorkspaceSettings.mockResolvedValue(
       workspace({ mainLanguage: 'de', visitorLanguage: 'main' })
     )
+    expect(await locales()).toMatchObject({ personLocale: 'fr', visitorLocale: 'fr' })
     hoisted.chosen = 'nl'
     expect(await locales()).toMatchObject({ personLocale: 'nl', visitorLocale: 'nl' })
-    hoisted.chosen = null
-    // Admin pages never take the main language for everyone.
-    expect(await locales()).toMatchObject({ personLocale: 'fr', visitorLocale: 'de' })
   })
 
   it('skips a chosen language the product does not have', async () => {

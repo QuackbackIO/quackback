@@ -128,6 +128,7 @@ describe('sendTicketEventEmail', () => {
   const ticket = {
     to: 'customer@example.org',
     kind: 'created' as const,
+    purpose: 'tickets.received' as const,
     workspaceName: 'Example Co',
     ticketLabel: '#1',
     title: 'Cannot sign in',

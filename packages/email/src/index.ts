@@ -30,6 +30,7 @@ import { reportSesTenantPaused, resolveSesTenant } from './tenant-hooks'
 import { sendViaResend } from './resend'
 import { listUnsubscribeHeaders } from './list-unsubscribe'
 import { currentEmailIdempotencyKey } from './idempotency'
+import { TEMPLATE_TEST_EMAIL_TYPE, currentEmailScope, type RenderedEmail } from './preview'
 import { EmailConfigError, resendApiKey, resolveEmailProvider } from './provider'
 import type { EmailProvider } from './provider'
 export {
@@ -59,7 +60,11 @@ import { InvitationEmail, type InvitationEmailCopy } from './templates/invitatio
 import { PortalInviteEmail, PORTAL_INVITE_MESSAGES } from './templates/portal-invite'
 import { MessengerInstallEmail, MESSENGER_INSTALL_MESSAGES } from './templates/messenger-install'
 import { OnboardingEmail, type OnboardingEmailContent } from './templates/onboarding-email'
-import { StatusChangeEmail, statusChangeHeadline } from './templates/status-change'
+import {
+  StatusChangeEmail,
+  statusChangeHeadline,
+  type StatusChangeComment,
+} from './templates/status-change'
 import { NewCommentEmail, NEW_COMMENT_MESSAGES } from './templates/new-comment'
 import { ConversationMessageEmail } from './templates/conversation-message'
 import { ConversationReplyEmail } from './templates/conversation-reply'
@@ -71,6 +76,38 @@ import {
 import { singleLineSubject } from './subject'
 import { ConversationClosedEmail } from './templates/conversation-closed'
 import { isEmailBillable } from './mail-class'
+import {
+  emailPurposeFor,
+  getEmailPurpose,
+  isEmailPurposeId,
+  onUnreadableEmailSwitch,
+  type ConversationMessagePurpose,
+  type EmailPurposeId,
+  type TicketEmailKind,
+  type TicketEmailPurpose,
+} from './purposes'
+export {
+  EMAIL_PURPOSES,
+  EmailSwitchUnreadableError,
+  TICKET_EMAIL_KINDS,
+  emailPurposeDefaultOn,
+  emailPurposeFor,
+  getEmailPurpose,
+  onUnreadableEmailSwitch,
+  isEmailPurposeId,
+  ticketEmailPurpose,
+} from './purposes'
+export type {
+  ConversationMessagePurpose,
+  EmailPurpose,
+  EmailPurposeAudience,
+  EmailPurposeId,
+  EmailPurposeMode,
+  EmailPurposeModule,
+  TicketEmailAudience,
+  TicketEmailKind,
+  TicketEmailPurpose,
+} from './purposes'
 import { PostMentionEmail } from './templates/post-mention'
 import {
   ModerationDecisionEmail,
@@ -108,6 +145,7 @@ import { StatusMaintenanceScheduledEmail } from './templates/status-maintenance-
 import { CsatRequestEmail } from './templates/csat-request'
 import { VerifyAddressEmail, VERIFY_ADDRESS_MESSAGES } from './templates/verify-address'
 export { setEmailPoweredByResolver } from './powered-by'
+export { setEmailBrandingResolver, type EmailBranding, type EmailPalette } from './branding'
 export { setSesTenantHooks } from './tenant-hooks'
 export type { SesTenantHooks, SesTenantSendContext } from './tenant-hooks'
 export { SesTenantPausedError } from './ses'
@@ -118,6 +156,7 @@ export {
 } from './default-from'
 import { createElement } from 'react'
 import { EmailPoweredByProvider, resolveEmailPoweredBy } from './powered-by'
+import { EmailBrandingProvider, resolveEmailBranding } from './branding'
 import { defaultFromIsShared, resolvedDefaultFrom } from './default-from'
 import { platformDisplayName, QUACKBACK_DISPLAY_NAME } from './platform-name'
 export { platformDisplayName, QUACKBACK_DISPLAY_NAME } from './platform-name'
@@ -193,6 +232,10 @@ export type EmailNotSentReason =
   /** The recipient was the synthetic anonymous placeholder address, which is
    *  never deliverable. Refusing it is the guard doing its job. */
   | 'anon_recipient'
+  /** The workspace turned this email off (its purpose's switch). */
+  | 'workspace_off'
+  /** Rendered for a preview (./preview), which never sends. */
+  | 'preview'
 
 export type EmailResult = {
   sent: boolean
@@ -309,6 +352,8 @@ export interface EmailLogSinkEntry {
   conversationId?: string | null
   ticketId?: string | null
   postId?: string | null
+  /** Why it was sent (./purposes). Null for a raw email, which has no template. */
+  purpose?: EmailPurposeId | null
 }
 
 export type EmailLogSink = (entry: EmailLogSinkEntry) => void | Promise<void>
@@ -320,20 +365,60 @@ export function setEmailLogSink(sink: EmailLogSink | null): void {
   emailLogSink = sink
 }
 
-function entityIds(options: {
+/**
+ * Whether the workspace sends email for a purpose: its switch, read again at
+ * delivery so a send queued before the workspace turned it off does not go
+ * out. Registered by apps/web; with none installed everything is on.
+ */
+export type EmailPurposeGate = (purpose: EmailPurposeId) => Promise<boolean>
+
+let emailPurposeGate: EmailPurposeGate | null = null
+
+/** Registered by apps/web. */
+export function setEmailPurposeGate(gate: EmailPurposeGate | null): void {
+  emailPurposeGate = gate
+}
+
+/**
+ * Whether a send for this purpose is off. Only a switchable purpose asks the
+ * gate: a locked one (sign-in, a reply a person wrote), a raw email and an id
+ * this version does not know (a job queued by another) never do. When the gate
+ * fails, the purpose's default decides, and a subscriber broadcast throws a
+ * retryable error so its job waits for the switch instead of guessing.
+ */
+async function purposeSwitchedOff(purpose: EmailPurposeId | null | undefined): Promise<boolean> {
+  if (!purpose || !emailPurposeGate) return false
+  if (!isEmailPurposeId(purpose) || getEmailPurpose(purpose).mode !== 'switch') return false
+  try {
+    return !(await emailPurposeGate(purpose))
+  } catch (err) {
+    log.warn({ err, purpose }, 'email switch check failed; using its default')
+    return !onUnreadableEmailSwitch(purpose, err)
+  }
+}
+
+/** What every ledger row of one send carries, whatever became of it. */
+function ledgerFields(options: {
   conversationId?: string | null
   ticketId?: string | null
   postId?: string | null
-}): Pick<EmailLogSinkEntry, 'conversationId' | 'ticketId' | 'postId'> {
+  purpose?: EmailPurposeId | null
+}): Pick<EmailLogSinkEntry, 'conversationId' | 'ticketId' | 'postId' | 'purpose'> {
   return {
     conversationId: options.conversationId,
     ticketId: options.ticketId,
     postId: options.postId,
+    purpose: options.purpose ?? null,
   }
 }
 
 function recordOutboundLog(entry: EmailLogSinkEntry): void {
   if (!emailLogSink) return
+  // A test send is logged as a test, never billable and with no purpose, so it
+  // never counts as the email it tests. A preview never reaches here.
+  if (currentEmailScope()?.mode === 'test') {
+    entry = { ...entry, emailType: TEMPLATE_TEST_EMAIL_TYPE, billable: false, purpose: null }
+  }
   try {
     void Promise.resolve(emailLogSink(entry)).catch(() => undefined)
   } catch {
@@ -406,6 +491,8 @@ async function dispatch(
     conversationId?: string | null
     ticketId?: string | null
     postId?: string | null
+    /** Why it was sent, for the ledger. Absent on a raw email. */
+    purpose?: EmailPurposeId | null
     /** Real files to carry as MIME attachments, on every rung. */
     attachments?: EmailAttachment[]
   } & ThreadingOptions
@@ -413,6 +500,17 @@ async function dispatch(
   // One line, whatever the template built: a provider may reject a subject with
   // a line break outright. Rebound so every rung and ledger row sees the same.
   options = { ...options, subject: singleLineSubject(options.subject) }
+
+  // A preview stops here, rendered, before the guards, the switch and any
+  // provider: nothing is sent and nothing is logged. A test send goes to the
+  // scope's address instead of the one the sender was given.
+  const emailScope = currentEmailScope()
+  if (emailScope?.mode === 'preview') {
+    emailScope.rendered = await renderForScope(options)
+    return { sent: false, reason: 'preview' }
+  }
+  if (emailScope?.mode === 'test') options = { ...options, to: emailScope.to }
+
   const threadingHeaders = buildThreadingHeaders(options)
 
   // Defense in depth: the synthetic anonymous placeholder domain
@@ -428,9 +526,27 @@ async function dispatch(
       subject: options.subject,
       status: 'skipped',
       billable: false,
-      ...entityIds(options),
+      ...ledgerFields(options),
     })
     return { sent: false, reason: 'anon_recipient' }
+  }
+
+  // The workspace's switch for this email, read again at delivery. A test of
+  // an email that is off still goes: the person asked to see it.
+  if (!emailScope && (await purposeSwitchedOff(options.purpose))) {
+    log.info({ purpose: options.purpose }, 'email off for this workspace; not sent')
+    recordOutboundLog({
+      direction: 'outbound',
+      emailType: options.emailType ?? 'RawEmail',
+      provider: getProvider(),
+      to: options.to,
+      subject: options.subject,
+      status: 'skipped',
+      error: 'workspace_off',
+      billable: false,
+      ...ledgerFields(options),
+    })
+    return { sent: false, reason: 'workspace_off' }
   }
 
   const provider = getProvider()
@@ -473,26 +589,25 @@ async function dispatch(
       subject: options.subject,
       status: 'skipped',
       billable: false,
-      ...entityIds(options),
+      ...ledgerFields(options),
     })
     return { sent: false, reason: 'no_provider' }
   }
 
-  const resolvedFrom = options.from ?? getEmailFrom()
-  // On the platform address the registry's display name names the platform, so
-  // the name is decided here for every sender rather than trusted to each one.
-  // An install's own EMAIL_FROM (no registry From) keeps a name it already has.
-  const operatorNamed = !options.from && isOperatorNamed(resolvedFrom)
-  const displayName = options.from
-    ? options.fromDisplayName
-    : platformDisplayName(emailType, options.workspaceName, {
-        operatorNamed,
-        callerName: options.fromDisplayName,
-      })
-  const from = displayName ? applyDisplayName(resolvedFrom, displayName) : resolvedFrom
+  const from = fromHeader(options, emailType)
   const html = options.html ?? (options.react ? await render(options.react) : undefined)
   const text =
     options.text ?? (options.react ? await render(options.react, { plainText: true }) : undefined)
+  if (emailScope?.mode === 'test') {
+    emailScope.rendered = {
+      subject: options.subject,
+      html: html ?? '',
+      text: text ?? '',
+      from,
+      emailType,
+      purpose: options.purpose ?? null,
+    }
+  }
 
   if (provider === 'ses') {
     // Message-ID is platform-controlled: the transport drops ours on the way
@@ -537,7 +652,7 @@ async function dispatch(
       messageId: result.messageId,
       providerMessageId: result.messageId,
       billable,
-      ...entityIds(options),
+      ...ledgerFields(options),
     })
     return { sent: true, messageId: result.messageId }
   }
@@ -577,7 +692,7 @@ async function dispatch(
         messageId: null,
         providerMessageId: result.id,
         billable,
-        ...entityIds(options),
+        ...ledgerFields(options),
       })
     } catch (error) {
       log.error({ err: error, provider: 'resend' }, 'email send failed')
@@ -590,7 +705,7 @@ async function dispatch(
         status: 'failed',
         error: error instanceof Error ? error.message : 'send failed',
         billable,
-        ...entityIds(options),
+        ...ledgerFields(options),
       })
       throw error
     }
@@ -629,7 +744,7 @@ async function dispatch(
       messageId: result.messageId,
       providerMessageId: result.messageId,
       billable,
-      ...entityIds(options),
+      ...ledgerFields(options),
     })
   } catch (error) {
     // Reset transporter on connection errors so next attempt creates a fresh connection
@@ -650,11 +765,56 @@ async function dispatch(
       status: 'failed',
       error: error instanceof Error ? error.message : 'send failed',
       billable,
-      ...entityIds(options),
+      ...ledgerFields(options),
     })
     throw error
   }
   return { sent: true }
+}
+
+/** The From header a send goes out with: its address under the right name. */
+function fromHeader(
+  options: { from?: SendingIdentity; fromDisplayName?: string; workspaceName?: string },
+  emailType: string
+): string {
+  const resolvedFrom = options.from ?? getEmailFrom()
+  // On the platform address the registry's display name names the platform, so
+  // the name is decided here for every sender rather than trusted to each one.
+  // An install's own EMAIL_FROM (no registry From) keeps a name it already has.
+  const operatorNamed = !options.from && isOperatorNamed(resolvedFrom)
+  const displayName = options.from
+    ? options.fromDisplayName
+    : platformDisplayName(emailType, options.workspaceName, {
+        operatorNamed,
+        callerName: options.fromDisplayName,
+      })
+  return displayName ? applyDisplayName(resolvedFrom, displayName) : resolvedFrom
+}
+
+/** A send as a preview shows it: rendered, with the From a real send would use. */
+async function renderForScope(options: {
+  subject: string
+  html?: string
+  react?: React.ReactElement
+  text?: string
+  emailType?: string
+  purpose?: EmailPurposeId | null
+  from?: SendingIdentity
+  fromDisplayName?: string
+  workspaceName?: string
+}): Promise<RenderedEmail> {
+  const emailType = options.emailType ?? 'RawEmail'
+  let from: string | null
+  try {
+    from = fromHeader(options, emailType)
+  } catch {
+    // No From configured (the normal development case): the preview still shows.
+    from = null
+  }
+  const html = options.html ?? (options.react ? await render(options.react) : '')
+  const text =
+    options.text ?? (options.react ? await render(options.react, { plainText: true }) : '')
+  return { subject: options.subject, html, text, from, emailType, purpose: options.purpose ?? null }
 }
 
 /**
@@ -681,16 +841,43 @@ async function sendEmail(
     ticketId?: string | null
     postId?: string | null
     attachments?: EmailAttachment[]
+    /** Why it was sent. Required where one template serves several purposes;
+     *  otherwise it follows from `emailType`. */
+    purpose?: EmailPurposeId
   } & ThreadingOptions
 ): Promise<EmailResult> {
-  const showPoweredBy = await resolveEmailPoweredBy()
+  const [showPoweredBy, branding] = await Promise.all([
+    resolveEmailPoweredBy(),
+    resolveEmailBranding(),
+  ])
   return dispatch({
     ...options,
-    react: createElement(EmailPoweredByProvider, {
-      value: showPoweredBy,
-      children: options.react,
+    purpose: options.purpose ?? purposeOfTemplate(options.emailType),
+    react: createElement(EmailBrandingProvider, {
+      value: branding,
+      children: createElement(EmailPoweredByProvider, {
+        value: showPoweredBy,
+        children: options.react,
+      }),
     }),
   })
+}
+
+/**
+ * The purpose a single-purpose template is sent for. A template the registry
+ * cannot place on its own logs and records none: the coverage test keeps that
+ * from shipping, and a ledger column is never a reason to drop a send.
+ */
+function purposeOfTemplate(emailType: string | undefined): EmailPurposeId | null {
+  try {
+    return emailPurposeFor({ emailType: emailType ?? 'RawEmail' })
+  } catch (err) {
+    // Loud under test, so a template nobody placed fails its suite; quiet in
+    // production, where the email still goes out.
+    if (process.env.NODE_ENV === 'test') throw err
+    log.error({ err, email_type: emailType }, 'email sent without a purpose')
+    return null
+  }
 }
 
 /** A prerendered, custom-From email (no template). */
@@ -1231,6 +1418,8 @@ interface SendStatusChangeParams {
   logoUrl?: string
   /** The reader wrote the post. Absent or false: they follow it, and are not told "your feedback". */
   isPostAuthor?: boolean
+  /** The comment the teammate posted with the change, as plain text. */
+  comment?: StatusChangeComment
   /** Send from the workspace's address for this kind of email, once verified.
    *  Absent = the platform default (EMAIL_FROM). */
   from?: SendingIdentity
@@ -1252,6 +1441,7 @@ export async function sendStatusChangeEmail(params: SendStatusChangeParams): Pro
     preferencesUrl,
     logoUrl,
     isPostAuthor = false,
+    comment,
     from,
     fromDisplayName,
     i18n = ENGLISH_EMAIL,
@@ -1273,6 +1463,7 @@ export async function sendStatusChangeEmail(params: SendStatusChangeParams): Pro
       preferencesUrl,
       logoUrl,
       isPostAuthor,
+      comment,
     }),
     extraHeaders: listUnsubscribeHeaders(unsubscribeUrl),
     from,
@@ -1407,6 +1598,10 @@ interface SendConversationMessageEmailParams {
   attachments?: EmailAttachment[]
   /** The reader's language; English without one. */
   i18n?: EmailLocale
+  /** Why it is sent: a teammate told of a customer's message, a teammate's
+   *  reply to a customer who writes by email, or a chat reply mailed to a
+   *  customer who is not on the page. */
+  purpose: ConversationMessagePurpose
 }
 
 /**
@@ -1440,6 +1635,7 @@ export async function sendConversationMessageEmail(
     conversationId,
     attachments,
     i18n,
+    purpose,
   } = params
 
   const copy = conversationMessageCopy({
@@ -1493,6 +1689,7 @@ export async function sendConversationMessageEmail(
     conversationId,
     attachments,
     emailType: copy.useHumanTemplate ? 'ConversationReplyEmail' : 'ConversationMessageEmail',
+    purpose,
     workspaceName,
     preview: { ctaUrl },
   })
@@ -1592,21 +1789,12 @@ export async function sendConversationAutoAckEmail(params: {
 // Ticket Event Email (support platform: watcher/lifecycle notifications)
 // ============================================================================
 
-export type TicketEmailKind =
-  | 'created'
-  | 'reply'
-  | 'status_resolved'
-  | 'assigned'
-  | 'assigned_team'
-  | 'sla_warning'
-  | 'sla_breach'
-  | 'due_soon'
-  | 'overdue'
-  | 'shared'
-
 export interface SendTicketEventEmailParams {
   to: string
   kind: TicketEmailKind
+  /** Why it is sent. A reply is a reply from the team to the customer and a
+   *  ticket reply to a watching teammate, so the caller says which. */
+  purpose: TicketEmailPurpose
   /** Formatted ticket reference, e.g. "#142". */
   ticketLabel: string
   /** Ticket title (or, for SLA kinds, the counterpart identifier). */
@@ -2032,6 +2220,7 @@ export async function sendTicketEventEmail(
     inReplyTo: params.inReplyTo,
     references: params.references,
     emailType: 'TicketEventEmail',
+    purpose: params.purpose,
     workspaceName: params.workspaceName,
     preview: {
       kind: params.kind,

@@ -4,6 +4,10 @@ import { ArrowUturnLeftIcon, ArrowUturnRightIcon, ChevronLeftIcon } from '@heroi
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 
+const messages = {
+  emailsToo: 'Emails use this look too',
+}
+
 interface CustomiseTopBarProps {
   /** How many settings differ from what is live. */
   changes: number
@@ -61,6 +65,9 @@ export const CustomiseTopBar = memo(function CustomiseTopBar({
             </Button>
           </>
         ) : null}
+        <span className="ms-2 me-1 text-[12.5px] text-muted-foreground max-lg:hidden">
+          {messages.emailsToo}
+        </span>
         <Button size="sm" onClick={onPublish} disabled={changes === 0 || publishing}>
           {publishing ? 'Publishing…' : 'Publish'}
         </Button>

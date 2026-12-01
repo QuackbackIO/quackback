@@ -316,6 +316,7 @@ export const deleteCategoryTranslationSchema = z.object({
 
 // ============================================================================
 // Redirect Rule Schemas (domains/languages §2)
+// @deprecated Redirect rules are hidden from the admin UI and will be removed.
 // ============================================================================
 
 const redirectRulePath = z
