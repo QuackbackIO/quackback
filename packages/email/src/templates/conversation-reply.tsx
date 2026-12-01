@@ -1,4 +1,5 @@
-import { Body, Head, Html, Link, Preview, Text } from '@react-email/components'
+import { Body, Head, Html, Preview, Text } from '@react-email/components'
+import { BrandLink } from './brand'
 import { ENGLISH_EMAIL, type EmailLocale } from '../i18n'
 import { CONVERSATION_MESSAGES as M } from '../conversation-copy'
 
@@ -128,9 +129,9 @@ export function ConversationReplyEmail({
           {viewUrl ? (
             <>
               {' · '}
-              <Link href={viewUrl} style={footerLink}>
+              <BrandLink href={viewUrl} style={footerLink}>
                 {t(M.viewOnline)}
-              </Link>
+              </BrandLink>
             </>
           ) : null}
         </Text>

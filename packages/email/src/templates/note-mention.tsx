@@ -1,7 +1,8 @@
-import { Button, Heading, Section, Text } from '@react-email/components'
+import { Heading, Section, Text } from '@react-email/components'
 import { EmailLayout, LAYOUT_MESSAGES, NotificationFooter } from './email-layout'
-import { typography, button, colors } from './shared-styles'
+import { typography, colors } from './shared-styles'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
+import { AccentSection, BrandButton } from './brand'
 
 export const MENTION_MESSAGES = defineEmailMessages({
   someone: { id: 'email.mention.someone', defaultMessage: 'A teammate' },
@@ -82,13 +83,12 @@ export function NoteMentionEmail({
       <Text style={typography.text}>{t(M.body, { name: displayName })}</Text>
 
       {paragraphs.length > 0 && (
-        <Section
+        <AccentSection
           style={{
             backgroundColor: colors.surfaceMuted,
             borderRadius: '8px',
             padding: '16px 20px',
             marginBottom: '16px',
-            borderLeft: `3px solid ${colors.primary}`,
           }}
         >
           <Text
@@ -109,15 +109,13 @@ export function NoteMentionEmail({
               {p}
             </Text>
           ))}
-        </Section>
+        </AccentSection>
       )}
 
       <Text style={{ ...typography.textSmall, color: colors.textMuted }}>{t(M.internal)}</Text>
 
       <Section style={{ textAlign: 'center', marginTop: '32px', marginBottom: '32px' }}>
-        <Button style={button.primary} href={conversationUrl}>
-          {t(M.cta)}
-        </Button>
+        <BrandButton href={conversationUrl}>{t(M.cta)}</BrandButton>
       </Section>
 
       {preferencesUrl ? (

@@ -800,7 +800,7 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
     category: 'process-lifetime',
     reason:
       'Holds a function pointer installed at boot. Each send awaits it, and the function reads ' +
-      'the workspace header-logo settings through the scoped db Proxy, so sharing the pointer is ' +
+      'the workspace brand and logo settings through the settings cache, so sharing the pointer is ' +
       'not a cross-workspace cache.',
   },
   {

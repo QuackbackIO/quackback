@@ -1,18 +1,32 @@
-import {
-  Body,
-  Container,
-  Head,
-  Html,
-  Img,
-  Preview,
-  Section,
-  Text,
-  Link,
-} from '@react-email/components'
+import { Body, Container, Head, Html, Img, Preview, Section, Text } from '@react-email/components'
 import { layout, branding, typography, utils, colors, DEFAULT_LOGO_URL } from './shared-styles'
 import { useEmailShowPoweredBy } from '../powered-by'
-import { useEmailBranding } from '../branding'
+import { useEmailBranding, type EmailBranding } from '../branding'
 import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from '../i18n'
+import { BrandLink } from './brand'
+
+/** Many mail clients do not show SVG images, so an SVG logo is never sent. */
+function isSvgUrl(url: string): boolean {
+  return /\.svgz?$/i.test(url.split(/[?#]/)[0])
+}
+
+type HeaderMark =
+  { kind: 'wordmark'; src: string } | { kind: 'logo'; src: string } | { kind: 'name'; name: string }
+
+/**
+ * What the email header shows: the portal wordmark, else the square logo,
+ * else (when a brand is set, or the logo uploaded is one no client shows) the
+ * workspace name as text, else the default logo.
+ */
+function headerMarkOf(logoUrl: string | undefined, brand: EmailBranding): HeaderMark {
+  const { wordmarkUrl, palette, workspaceName } = brand
+  if (wordmarkUrl && !isSvgUrl(wordmarkUrl)) return { kind: 'wordmark', src: wordmarkUrl }
+  const square = logoUrl ?? brand.logoUrl ?? null
+  if (square && !isSvgUrl(square)) return { kind: 'logo', src: square }
+  const uploadedButHidden = !!square || !!wordmarkUrl
+  if (workspaceName && (palette || uploadedButHidden)) return { kind: 'name', name: workspaceName }
+  return { kind: 'logo', src: DEFAULT_LOGO_URL }
+}
 
 const M = defineEmailMessages({
   poweredBy: { id: 'email.layout.poweredBy', defaultMessage: 'Powered by Quackback' },
@@ -69,7 +83,7 @@ interface EmailLayoutProps {
 export function EmailLayout({
   preview,
   logoUrl,
-  logoAlt = 'Quackback',
+  logoAlt: logoAltProp,
   children,
   footer,
   showPoweredBy: showPoweredByOverride,
@@ -81,7 +95,9 @@ export function EmailLayout({
   const dir = dirProp ?? i18n?.dir
   const fromContext = useEmailShowPoweredBy()
   const showPoweredBy = showPoweredByOverride ?? fromContext
-  const { wordmarkUrl } = useEmailBranding()
+  const brand = useEmailBranding()
+  const logoAlt = logoAltProp ?? brand.workspaceName ?? 'Quackback'
+  const mark = headerMarkOf(logoUrl, brand)
   return (
     <Html lang={lang ?? 'en'} dir={dir ?? 'ltr'}>
       <Head />
@@ -93,17 +109,19 @@ export function EmailLayout({
           <Container style={layout.container} dir={dir}>
             {/* Logo */}
             <Section style={branding.logoContainer}>
-              {wordmarkUrl ? (
+              {mark.kind === 'wordmark' ? (
                 // The portal's horizontal header logo: fixed height, natural width.
                 <Img
-                  src={wordmarkUrl}
+                  src={mark.src}
                   alt={logoAlt}
                   height={branding.wordmark.height}
                   style={branding.wordmark.style}
                 />
+              ) : mark.kind === 'name' ? (
+                <Text style={branding.workspaceName}>{mark.name}</Text>
               ) : (
                 <Img
-                  src={logoUrl ?? DEFAULT_LOGO_URL}
+                  src={mark.src}
                   alt={logoAlt}
                   width={branding.logo.width}
                   height={branding.logo.height}
@@ -118,9 +136,9 @@ export function EmailLayout({
             {footer}
             {showPoweredBy ? (
               <Text style={typography.footer}>
-                <Link href="https://quackback.io" style={{ ...utils.link, fontSize: '13px' }}>
+                <BrandLink href="https://quackback.io" style={{ ...utils.link, fontSize: '13px' }}>
                   {(i18n ?? ENGLISH_EMAIL).t(M.poweredBy)}
-                </Link>
+                </BrandLink>
               </Text>
             ) : null}
           </Container>
@@ -161,15 +179,15 @@ export function NotificationFooter({
     <Text style={typography.footer}>
       {reason}
       <br />
-      <Link href={unsubscribeUrl} style={{ ...utils.link, fontSize: '13px' }}>
+      <BrandLink href={unsubscribeUrl} style={{ ...utils.link, fontSize: '13px' }}>
         {unsubscribeLabel ?? i18n.t(M.unsubscribePost)}
-      </Link>
+      </BrandLink>
       {preferencesUrl ? (
         <>
           {' · '}
-          <Link href={preferencesUrl} style={{ ...utils.link, fontSize: '13px' }}>
+          <BrandLink href={preferencesUrl} style={{ ...utils.link, fontSize: '13px' }}>
             {i18n.t(M.preferences)}
-          </Link>
+          </BrandLink>
         </>
       ) : null}
     </Text>
