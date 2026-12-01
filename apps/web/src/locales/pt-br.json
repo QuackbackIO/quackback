@@ -1550,6 +1550,7 @@
   "ask.destination.settings_domains": "Domínios",
   "ask.destination.settings_portal_custom-domains": "Domínios personalizados",
   "ask.destination.settings_email": "E-mail",
+  "ask.destination.settings_email_sender": "Remetente de e-mail",
   "ask.destination.settings_notifications": "Notificações",
   "ask.destination.settings_portal": "Portal",
   "ask.destination.settings_widget": "Widget",
@@ -2827,5 +2828,11 @@
   "ratingPage.expiredTitle": "Este link expirou",
   "ratingPage.expiredBody": "Se precisar de mais alguma coisa, responda ao e-mail e cuidaremos disso.",
   "ratingPage.missingTitle": "Este link está incompleto",
-  "ratingPage.missingBody": "Abra o link de avaliação do seu e-mail novamente."
+  "ratingPage.missingBody": "Abra o link de avaliação do seu e-mail novamente.",
+  "portal.statusNotice.willNotify": "{count, plural, one {# seguidor será notificado} other {# seguidores serão notificados}} em {seconds} segundos.",
+  "portal.statusNotice.dontNotify": "Não notificar",
+  "portal.statusNotice.quiet": "Os seguidores não serão notificados.",
+  "portal.commentForm.notifyFollowers": "Notificar {count, plural, one {# seguidor} other {# seguidores}}",
+  "portal.commentForm.notifyFollowersUnknown": "Notificar seguidores",
+  "portal.statusNotice.movedOn": "Esta publicação mudou desde então"
 }

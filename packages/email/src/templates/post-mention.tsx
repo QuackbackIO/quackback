@@ -1,5 +1,5 @@
 import { Column, Heading, Row, Section, Text } from '@react-email/components'
-import { EmailLayout, NotificationFooter } from './email-layout'
+import { EmailLayout, NotificationFooter, TransactionalFooter } from './email-layout'
 import { ENGLISH_EMAIL, type EmailLocale } from '../i18n'
 import { MENTION_MESSAGES as M } from './note-mention'
 import { typography, colors } from './shared-styles'
@@ -102,7 +102,7 @@ export function PostMentionEmail({
           i18n={i18n}
         />
       ) : (
-        <Text style={typography.footer}>{t(M.reason, { workspace: workspaceName })}</Text>
+        <TransactionalFooter>{t(M.reason, { workspace: workspaceName })}</TransactionalFooter>
       )}
     </EmailLayout>
   )

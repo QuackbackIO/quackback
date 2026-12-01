@@ -1550,6 +1550,7 @@
   "ask.destination.settings_domains": "域名",
   "ask.destination.settings_portal_custom-domains": "自定义域名",
   "ask.destination.settings_email": "邮箱",
+  "ask.destination.settings_email_sender": "邮件发件人",
   "ask.destination.settings_notifications": "通知",
   "ask.destination.settings_portal": "门户",
   "ask.destination.settings_widget": "小组件",
@@ -2827,5 +2828,11 @@
   "ratingPage.expiredTitle": "此链接已过期",
   "ratingPage.expiredBody": "如还有其他问题，直接回复邮件即可，我们会跟进处理。",
   "ratingPage.missingTitle": "此链接不完整",
-  "ratingPage.missingBody": "请重新打开邮件中的评分链接。"
+  "ratingPage.missingBody": "请重新打开邮件中的评分链接。",
+  "portal.statusNotice.willNotify": "{count, plural, other {# 位关注者}}将在 {seconds} 秒后收到通知。",
+  "portal.statusNotice.dontNotify": "不通知",
+  "portal.statusNotice.quiet": "关注者不会收到通知。",
+  "portal.commentForm.notifyFollowers": "通知 {count, plural, other {# 位关注者}}",
+  "portal.commentForm.notifyFollowersUnknown": "通知关注者",
+  "portal.statusNotice.movedOn": "此帖子此后已有变动"
 }

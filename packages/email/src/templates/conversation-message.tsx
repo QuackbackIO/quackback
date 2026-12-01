@@ -1,5 +1,6 @@
 import { Column, Heading, Row, Section, Text } from '@react-email/components'
 import { EmailLayout } from './email-layout'
+import { WorkspaceFooterText } from './footer-text'
 import type { EmailLocale } from '../i18n'
 import { typography, colors, utils } from './shared-styles'
 import { AccentColumn, BrandLink } from './brand'
@@ -96,6 +97,7 @@ export function ConversationMessageEmail({
         </BrandLink>
       </Section>
 
+      <WorkspaceFooterText />
       <Text style={typography.footer}>{reason}</Text>
     </EmailLayout>
   )

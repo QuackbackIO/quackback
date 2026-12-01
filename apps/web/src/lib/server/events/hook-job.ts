@@ -37,6 +37,10 @@ import {
   handleMaintenanceComplete,
 } from '@/lib/server/domains/status/status.maintenance'
 import { checkPostForMergeCandidates } from '@/lib/server/domains/merge-suggestions/merge-check.service'
+import {
+  HELD_STATUS_NOTICE_HANDLER,
+  runHeldStatusNotice,
+} from '@/lib/server/domains/posts/post.status-hold'
 import { buildEventActor } from './dispatch'
 import { TerminalJobError } from '@/lib/server/jobs/definitions'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
@@ -73,6 +77,13 @@ export async function runHookJob(job: ClaimedJob): Promise<void> {
   // Handle delayed changelog publish sentinel
   if (hookType === '__changelog_publish__') {
     await handleDelayedChangelogPublish(hookConfig)
+    return
+  }
+
+  // A held status notice ran out: tell the post's followers, unless the post
+  // moved on (the handler re-reads it).
+  if (hookType === HELD_STATUS_NOTICE_HANDLER) {
+    await runHeldStatusNotice(hookConfig)
     return
   }
 

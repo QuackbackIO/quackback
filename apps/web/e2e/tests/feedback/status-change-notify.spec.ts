@@ -43,20 +43,17 @@ function followersOf(fp: FollowedPost) {
   ] as const
 }
 
-/** The post as the admin post detail loads it, with the status email's follower count. */
+/** The post as the admin post detail loads it. */
 async function postDetail(api: APIRequestContext, postId: string) {
   return fn<{
     statusId: string | null
     comments: Array<{ content: string; statusChangeTo?: { name: string } | null }>
-    panels?: { statusEmailFollowers?: number }
-  }>(
-    api,
-    'fetchPostWithDetails',
-    { id: postId, panels: ['statusEmailFollowers'] },
-    {
-      method: 'GET',
-    }
-  )
+  }>(api, 'fetchPostWithDetails', { id: postId }, { method: 'GET' })
+}
+
+/** What the Change status dialog reads for "Notify N followers": people and emails. */
+async function followerSummary(api: APIRequestContext, postIds: string[]) {
+  return fn<{ people: number; emails: number }>(api, 'statusEmailFollowerSummaryFn', { postIds })
 }
 
 /** Exactly one status email per follower, each carrying the new status and the comment. */
@@ -211,8 +208,8 @@ test(
       await fn(fp.voter.api, 'updateNotificationPreferencesFn', { emailMuted: true })
       await allEventsHandled(fp.postId)
 
-      const before = await postDetail(api, fp.postId)
-      expect(before.panels?.statusEmailFollowers).toBe(1)
+      const before = await followerSummary(api, [fp.postId])
+      expect(before).toEqual({ people: 1, emails: 1 })
 
       await fn(api, 'changePostStatusFn', {
         id: fp.postId,
@@ -227,7 +224,7 @@ test(
         ...(await logged(fp.voter.email, 'StatusChangeEmail')),
         ...(await logged(actor.email, 'StatusChangeEmail')),
       ]
-      expect(delivered).toHaveLength(before.panels!.statusEmailFollowers!)
+      expect(delivered).toHaveLength(before.emails)
     } finally {
       await fp.close()
       await api.dispose()

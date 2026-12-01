@@ -41,6 +41,7 @@ const DEFAULT_LOOK = {
   workspaceName: null,
   palette: null,
   paleLogoUrls: [],
+  footerText: null,
 }
 
 const fixture = (name: string) => readFileSync(join(__dirname, 'fixtures', 'logos', name))
@@ -102,6 +103,7 @@ describe('resolveWorkspaceEmailBranding', () => {
         buttonShape: 'rounded',
       },
       paleLogoUrls: [],
+      footerText: '',
     })
     expect(getWorkspaceSettingsRow).toHaveBeenCalledTimes(1)
   })
@@ -125,8 +127,16 @@ describe('resolveWorkspaceEmailBranding', () => {
         workspaceName: 'Acme Inc',
         palette: null,
         paleLogoUrls: [],
+        footerText: '',
       })
     }
+  })
+
+  it('carries the footer text saved on the Sender tab', async () => {
+    getWorkspaceSettingsRow.mockResolvedValue(
+      row({ metadata: JSON.stringify({ emailSettings: { footer: 'Acme Ltd, 1 High St' } }) })
+    )
+    expect((await resolveWorkspaceEmailBranding()).footerText).toBe('Acme Ltd, 1 High St')
   })
 
   it('is the default look, without logging, when no settings row is in scope', async () => {

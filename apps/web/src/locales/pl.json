@@ -1556,6 +1556,7 @@
   "ask.destination.settings_domains": "Domeny",
   "ask.destination.settings_portal_custom-domains": "Domeny niestandardowe",
   "ask.destination.settings_email": "E-mail",
+  "ask.destination.settings_email_sender": "Nadawca e-maili",
   "ask.destination.settings_widget": "Widget",
   "ask.destination.settings_members": "Członkowie i zespoły",
   "ask.destination.settings_security_authentication": "Dostęp i bezpieczeństwo",
@@ -2827,5 +2828,11 @@
   "ratingPage.expiredTitle": "Ten link wygasł",
   "ratingPage.expiredBody": "Jeśli potrzebujesz czegoś jeszcze, odpowiedz na e-mail, a zajmiemy się tym.",
   "ratingPage.missingTitle": "Ten link jest niekompletny",
-  "ratingPage.missingBody": "Otwórz ponownie link do oceny z e-maila."
+  "ratingPage.missingBody": "Otwórz ponownie link do oceny z e-maila.",
+  "portal.statusNotice.willNotify": "{count, plural, one {# obserwujący otrzyma} few {# obserwujących otrzyma} many {# obserwujących otrzyma} other {# obserwującego otrzyma}} powiadomienie za {seconds} sekund.",
+  "portal.statusNotice.dontNotify": "Nie powiadamiaj",
+  "portal.statusNotice.quiet": "Obserwujący nie otrzymają powiadomienia.",
+  "portal.commentForm.notifyFollowers": "Powiadom {count, plural, one {# obserwującego} few {# obserwujących} many {# obserwujących} other {# obserwującego}}",
+  "portal.commentForm.notifyFollowersUnknown": "Powiadom obserwujących",
+  "portal.statusNotice.movedOn": "Ten wpis zmienił się od tego czasu"
 }

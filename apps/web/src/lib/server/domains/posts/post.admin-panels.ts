@@ -23,7 +23,6 @@ import { getSubscriptionStatus } from '@/lib/server/domains/subscriptions/subscr
 import { getPostVoters } from './post.voters'
 import { getPostExternalLinks } from './post.cascade-delete'
 import { readPostSubscribers } from './post.subscribers'
-import { followerCountForStatusEmail } from '@/lib/server/events/targets'
 
 const log = logger.child({ component: 'merge-suggestions' })
 
@@ -35,7 +34,6 @@ export const ADMIN_POST_PANELS = [
   'customerContext',
   'subscribers',
   'subscription',
-  'statusEmailFollowers',
 ] as const
 
 export type AdminPostPanel = (typeof ADMIN_POST_PANELS)[number]
@@ -92,28 +90,23 @@ type Panels = {
   customerContext?: EnrichmentCard[]
   subscribers?: Awaited<ReturnType<typeof loadPostSubscribersPanel>>
   subscription?: Awaited<ReturnType<typeof getSubscriptionStatus>>
-  /** How many followers a status change by the caller would email ("Notify N followers"). */
-  statusEmailFollowers?: number
 }
 
 /**
  * Load the requested panels for a post the caller may already view privately.
  * The owner roster also needs post.set_owner, like `listOwnerCandidatesFn`;
  * without it that panel is left out and the client never shows the picker.
- * The follow bell is the caller's own status, read for `viewerPrincipalId`; a
+ * The follow bell is the caller's own status, read for `viewerId`; a
  * subscriber list that fails is left for its own request.
- * The status email's follower count needs post.set_status, and counts the
- * followers a change by `viewerPrincipalId` would email (never themselves).
  */
 export async function loadAdminPostPanels(
   postId: PostId,
   requested: readonly AdminPostPanel[],
   permissions: readonly PermissionKey[],
-  viewerPrincipalId: PrincipalId
+  viewerId?: PrincipalId
 ): Promise<Panels> {
   const wanted = new Set(requested)
   if (!permissions.includes(PERMISSIONS.POST_SET_OWNER)) wanted.delete('ownerCandidates')
-  if (!permissions.includes(PERMISSIONS.POST_SET_STATUS)) wanted.delete('statusEmailFollowers')
 
   const [
     voters,
@@ -123,7 +116,6 @@ export async function loadAdminPostPanels(
     customerContext,
     subscribers,
     subscription,
-    statusEmailFollowers,
   ] = await Promise.all([
     wanted.has('voters') ? loadPostVotersPanel(postId) : undefined,
     wanted.has('mergeSuggestions') ? loadMergeSuggestionsPanel(postId) : undefined,
@@ -133,10 +125,7 @@ export async function loadAdminPostPanels(
       : undefined,
     wanted.has('customerContext') ? loadCustomerContextPanel(permissions) : undefined,
     wanted.has('subscribers') ? loadPostSubscribersPanel(postId).catch(() => undefined) : undefined,
-    wanted.has('subscription') ? getSubscriptionStatus(viewerPrincipalId, postId) : undefined,
-    wanted.has('statusEmailFollowers')
-      ? followerCountForStatusEmail(postId, viewerPrincipalId)
-      : undefined,
+    viewerId && wanted.has('subscription') ? getSubscriptionStatus(viewerId, postId) : undefined,
   ])
 
   const panels: Panels = {}
@@ -147,6 +136,5 @@ export async function loadAdminPostPanels(
   if (customerContext) panels.customerContext = customerContext
   if (subscribers) panels.subscribers = subscribers
   if (subscription) panels.subscription = subscription
-  if (statusEmailFollowers !== undefined) panels.statusEmailFollowers = statusEmailFollowers
   return panels
 }

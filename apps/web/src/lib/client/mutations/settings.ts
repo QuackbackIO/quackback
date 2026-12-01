@@ -204,7 +204,10 @@ export function useUpdateModerationDefault() {
     mutationFn: (data: NonNullable<Parameters<typeof updateModerationDefaultFn>[0]>['data']) =>
       updateModerationDefaultFn({ data }),
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: settingsQueries.portalConfig().queryKey }),
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: settingsQueries.portalConfig().queryKey }),
+        queryClient.invalidateQueries({ queryKey: settingsQueries.emailSwitchesKey }),
+      ]),
   })
 }
 

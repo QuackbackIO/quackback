@@ -43,6 +43,15 @@ const STALE_TIME_MEDIUM = 60 * 1000
 const STALE_TIME_LONG = 5 * 60 * 1000
 
 export const settingsQueries = {
+  /**
+   * The key of the Emails tab's switch list (Settings > Email). The query
+   * itself lives in email-switches.ts, off the entry bundle; the key lives here
+   * so a module page's own email switch (moderation decisions, changelog,
+   * status, automatic reply), which writes the same setting, can invalidate it
+   * without adding a chunk to that page.
+   */
+  emailSwitchesKey: ['settings', 'email-switches'] as const,
+
   branding: () =>
     queryOptions({
       queryKey: ['settings', 'branding'],

@@ -11,12 +11,13 @@ const DEFAULT_LOOK: EmailBranding = {
   workspaceName: null,
   palette: null,
   paleLogoUrls: [],
+  footerText: null,
 }
 
 /**
  * The workspace brand for one email send: the portal's main colour as an
  * all-hex palette (null when the workspace has none), the square logo, the
- * portal wordmark, the workspace name, and which of the logos are too pale to
+ * portal wordmark, the workspace name, the footer text, and which of the logos are too pale to
  * read on the white card (judged once per image, pale-logo.ts), all from one
  * read of the cached settings row. No row in scope (a pooled send outside any
  * workspace) is the default look, quietly. Never throws: a failed read sends
@@ -24,12 +25,17 @@ const DEFAULT_LOOK: EmailBranding = {
  */
 export async function resolveWorkspaceEmailBranding(): Promise<EmailBranding> {
   try {
-    const [{ findSettingsCached, parseJsonOrNull }, { getEmailSafeUrl }, { paleEmailLogoKeys }] =
-      await Promise.all([
-        import('@/lib/server/domains/settings/settings.helpers'),
-        import('@/lib/server/storage/s3'),
-        import('./pale-logo'),
-      ])
+    const [
+      { findSettingsCached, parseJsonOrNull },
+      { getEmailSafeUrl },
+      { paleEmailLogoKeys },
+      { resolveEmailFooter },
+    ] = await Promise.all([
+      import('@/lib/server/domains/settings/settings.helpers'),
+      import('@/lib/server/storage/s3'),
+      import('./pale-logo'),
+      import('@/lib/server/domains/settings/settings.email-footer'),
+    ])
     const row = await findSettingsCached()
     if (!row) return DEFAULT_LOOK
     const config = parseJsonOrNull<ThemeConfig>(row.brandingConfig)
@@ -48,6 +54,7 @@ export async function resolveWorkspaceEmailBranding(): Promise<EmailBranding> {
       workspaceName: row.name,
       palette: emailPaletteFromBranding(config),
       paleLogoUrls: paleKeys.map((key) => getEmailSafeUrl(key)).filter((u) => u !== null),
+      footerText: resolveEmailFooter(row.metadata ?? null),
     }
   } catch (err) {
     log.warn({ err }, 'email branding read failed; sending in the default look')

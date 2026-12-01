@@ -67,6 +67,7 @@ import { isTestCustomer, notTestPrincipal } from '@/lib/server/test-data'
 import { resolveTestFeedbackActor } from '@/lib/server/test-customer-feedback'
 import { getSectionOrigins } from '@/lib/server/domains/settings/section-links'
 import { assertBoardOpen } from '@/lib/server/domains/plan-limits/plan-limits.board-guard'
+import { takeOverHeldStatusNotice } from './post.status-hold'
 
 const log = logger.child({ component: 'posts' })
 
@@ -542,7 +543,7 @@ export async function updatePost(
 
   // Update the post row and replace its tags together: a failed tag insert
   // must never leave the post with its old tags deleted.
-  const updatedPost = await db.transaction(async (tx) => {
+  const updated = await db.transaction(async (tx) => {
     let row = existingPost
     if (Object.keys(updateData).length > 0) {
       const [result] = await tx
@@ -563,8 +564,16 @@ export async function updatePost(
           .values(input.tagIds.map((tagId) => ({ postId: id, tagId })))
       }
     }
-    return row
+    // A status change inside a held notice's window (a roadmap drag moments
+    // ago) takes it over in this transaction, under the row lock the update
+    // took, so followers are told once (post.status-hold.ts).
+    const tookOver =
+      statusChanged && newStatus
+        ? await takeOverHeldStatusNotice(id, newStatus.id, options.notifySubscribers !== false, tx)
+        : false
+    return { row, tookOver }
   })
+  const updatedPost = updated.row
 
   // Regenerate embedding (and cascade to merge check) if title or content changed
   if (input.title !== undefined || input.content !== undefined || input.contentJson !== undefined) {
@@ -577,6 +586,8 @@ export async function updatePost(
 
   if (statusChanged && newStatus) {
     const previousStatusName = previousStatus?.name ?? 'Open'
+    const notify = options.notifySubscribers !== false
+    const tookOver = updated.tookOver
     await dispatchPostStatusChanged(
       buildEventActor(actor),
       {
@@ -587,7 +598,9 @@ export async function updatePost(
       },
       previousStatusName,
       newStatus.name,
-      { notifySubscribers: options.notifySubscribers }
+      tookOver && notify
+        ? { followersToldSeparately: true }
+        : { notifySubscribers: options.notifySubscribers }
     )
 
     createActivity({

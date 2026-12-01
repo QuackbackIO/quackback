@@ -18,6 +18,8 @@
  * (promotes delayed changelog-publish--<id> announcement jobs due by then). Wall clock only:
  * email-log-retention, workflow-retention, spam-retention, anon-sweep,
  * changelog-notify (the reconciler that announces live, unannounced entries).
+ * post-status-notice (scoped to one post id: promotes that post's held status
+ * notice, a roadmap drag's or portal team action's, due by then).
  */
 import { expect, type APIRequestContext } from '@playwright/test'
 
@@ -37,6 +39,7 @@ export type SweepName =
   | 'merge-sweep'
   | 'changelog-notify'
   | 'changelog-publish'
+  | 'post-status-notice'
 
 export interface SweepRun {
   ok: true
@@ -48,10 +51,14 @@ export interface SweepRun {
 export async function runSweep(
   request: APIRequestContext,
   job: SweepName,
-  opts: { asOf?: Date } = {}
+  opts: { asOf?: Date; scope?: string } = {}
 ): Promise<SweepRun> {
   const res = await request.post('/api/e2e/sweep', {
-    data: { job, ...(opts.asOf ? { asOf: opts.asOf.toISOString() } : {}) },
+    data: {
+      job,
+      ...(opts.asOf ? { asOf: opts.asOf.toISOString() } : {}),
+      ...(opts.scope ? { scope: opts.scope } : {}),
+    },
   })
   expect(res.status(), `sweep ${job}: ${await res.text()}`).toBe(200)
   return (await res.json()) as SweepRun
