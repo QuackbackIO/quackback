@@ -138,6 +138,7 @@ export function ratingLinks(html: string): Array<{ rating: string | null; words:
       words: a.inner
         .replace(/<span[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/span>/g, '')
         .replace(/<[^>]*>/g, '')
+        .replace(/[<>]/g, '')
         .replace(/\s+/g, ' ')
         .trim(),
     }))

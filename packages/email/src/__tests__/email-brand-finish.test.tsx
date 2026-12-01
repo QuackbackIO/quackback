@@ -49,6 +49,7 @@ function anchors(html: string): Array<{ href: string; text: string }> {
     text: m[2]!
       .replace(/<span[^>]*aria-hidden="true"[^>]*>[\s\S]*?<\/span>/g, '')
       .replace(/<[^>]*>/g, '')
+      .replace(/[<>]/g, '')
       .replace(/\s+/g, ' ')
       .trim(),
   }))
