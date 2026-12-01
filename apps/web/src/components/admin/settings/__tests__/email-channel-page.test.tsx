@@ -10,11 +10,27 @@ const updateSpam = vi.fn()
 // A viewer holding every permission, so each permission-gated read runs.
 vi.mock('@/lib/client/hooks/use-permission', () => ({ usePermission: () => true }))
 vi.mock('@tanstack/react-router', () => ({
-  Link: ({ to, children }: { to: string; children: React.ReactNode }) => (
-    <a href={to}>{children}</a>
+  Link: ({
+    to,
+    search,
+    hash,
+    children,
+  }: {
+    to: string
+    search?: Record<string, string>
+    hash?: string
+    children: React.ReactNode
+  }) => (
+    <a href={`${to}${search ? `?${new URLSearchParams(search)}` : ''}${hash ? `#${hash}` : ''}`}>
+      {children}
+    </a>
   ),
 }))
-vi.mock('@/lib/client/hooks/use-root-context', () => ({ useHasPermission: () => true }))
+let permissions: string[] = ['settings.manage']
+vi.mock('@/lib/client/hooks/use-root-context', () => ({
+  usePermissions: () => new Set(permissions),
+  useHasPermission: () => true,
+}))
 vi.mock('@/lib/server/functions/settings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/functions/settings')>()),
   updateEmailAutoAckFn: (...a: unknown[]) => updateAck(...a),
@@ -77,7 +93,28 @@ beforeEach(() => {
   updateSpam.mockResolvedValue({})
   client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } })
 })
-afterEach(cleanup)
+afterEach(() => {
+  cleanup()
+  permissions = ['settings.manage']
+})
+
+describe('EmailChannelPage link to all emails', () => {
+  it('links the auto-acknowledgement card to the Support group of Settings > Email', () => {
+    renderPage()
+    const card = screen.getByRole('heading', { name: 'Auto-acknowledgement' }).closest('section')!
+    const link = Array.from(card.querySelectorAll('a')).find((a) =>
+      /All emails/.test(a.textContent ?? '')
+    )
+    expect(link?.getAttribute('href')).toBe('/admin/settings/email?tab=emails#group-support')
+    expect(screen.getByRole('switch', { name: 'Acknowledge new inbound mail' })).toBeTruthy()
+  })
+
+  it('hides the link from a viewer who cannot open the Email page', () => {
+    permissions = ['feedback.view']
+    renderPage()
+    expect(screen.queryByRole('link', { name: /All emails/ })).toBeNull()
+  })
+})
 
 describe('EmailChannelPage', () => {
   it('shows the Support / Channels / Email breadcrumb', () => {
