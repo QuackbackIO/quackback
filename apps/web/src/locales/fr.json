@@ -4421,7 +4421,7 @@
   "admin.shell.errorNotice.code.connectorOauthReady": "Ce connecteur est déjà autorisé.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Une autre compétence utilise déjà ce nom. Choisissez un nom distinct.",
   "admin.shell.errorNotice.code.managedSetting": "Ce réglage de l'agent IA est géré par la configuration de votre déploiement.",
-  "admin.shell.errorNotice.code.tierLimitExceeded": "Vous avez atteint une limite de votre offre. Passez à une offre supérieure pour en avoir davantage.",
+  "admin.shell.errorNotice.code.tierLimitExceeded": "Votre offre ne permet pas cela. Passez à une offre supérieure pour continuer.",
   "admin.shell.errorNotice.code.customRolesLocked": "Les rôles personnalisés sont verrouillés avec votre offre.",
   "admin.shell.errorNotice.code.integrationsPaused": "Les intégrations sont en pause avec votre offre, vous ne pouvez donc pas créer de tickets pour le moment.",
   "admin.shell.errorNotice.code.helpCenterLanguageLimit": "Vous avez atteint la limite de langues du centre d'aide de votre offre ({max}). Passez à une offre supérieure pour en avoir davantage.",

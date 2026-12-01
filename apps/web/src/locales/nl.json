@@ -4421,7 +4421,7 @@
   "admin.shell.errorNotice.code.connectorOauthReady": "Deze koppeling is al geautoriseerd.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Een andere vaardigheid gebruikt deze naam al. Kies een andere naam.",
   "admin.shell.errorNotice.code.managedSetting": "Deze instelling van de AI-agent wordt beheerd door de configuratie van je installatie.",
-  "admin.shell.errorNotice.code.tierLimitExceeded": "Je hebt een limiet van je abonnement bereikt. Upgrade je abonnement voor meer.",
+  "admin.shell.errorNotice.code.tierLimitExceeded": "Je abonnement staat dit niet toe. Upgrade je abonnement om door te gaan.",
   "admin.shell.errorNotice.code.customRolesLocked": "Aangepaste rollen zijn vergrendeld in je abonnement.",
   "admin.shell.errorNotice.code.integrationsPaused": "Integraties zijn gepauzeerd in je abonnement, dus je kunt nu geen issues aanmaken.",
   "admin.shell.errorNotice.code.helpCenterLanguageLimit": "Je hebt de limiet voor helpcentertalen van je abonnement bereikt ({max}). Upgrade je abonnement voor meer.",

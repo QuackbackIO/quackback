@@ -95,8 +95,8 @@ export const ERROR_NOTICE_MESSAGES = {
  * Refusals the server explains by code, worded in the page's language. The
  * English is the server's own sentence for that code. A code not listed here
  * shows the server's sentence as written. A `{name}` in the words is filled
- * from the refusal's own values (a plan cap's size), and stays out when the
- * refusal does not carry it.
+ * from the refusal's own values (a plan cap's size); when the refusal does not
+ * carry that value, the words are not used and the server's sentence shows.
  */
 export const ERROR_CODE_MESSAGES = {
   NOTIFICATION_NOT_FOUND: {
@@ -293,7 +293,7 @@ export const ERROR_CODE_MESSAGES = {
   },
   TIER_LIMIT_EXCEEDED: {
     id: 'admin.shell.errorNotice.code.tierLimitExceeded',
-    defaultMessage: "You've reached a limit of your plan. Upgrade to add more.",
+    defaultMessage: "Your plan doesn't allow this. Upgrade to continue.",
   },
   CUSTOM_ROLES_LOCKED: {
     id: 'admin.shell.errorNotice.code.customRolesLocked',

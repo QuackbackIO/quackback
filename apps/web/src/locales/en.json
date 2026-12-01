@@ -4421,7 +4421,7 @@
   "admin.shell.errorNotice.code.connectorOauthReady": "This connector is already authorized.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Another skill already uses this name. Choose a distinct name.",
   "admin.shell.errorNotice.code.managedSetting": "This AI agent setting is managed by your deployment configuration.",
-  "admin.shell.errorNotice.code.tierLimitExceeded": "You've reached a limit of your plan. Upgrade to add more.",
+  "admin.shell.errorNotice.code.tierLimitExceeded": "Your plan doesn't allow this. Upgrade to continue.",
   "admin.shell.errorNotice.code.customRolesLocked": "Custom roles are locked on your plan.",
   "admin.shell.errorNotice.code.integrationsPaused": "Integrations are paused on your plan, so you can't create issues right now.",
   "admin.shell.errorNotice.code.helpCenterLanguageLimit": "You've reached your plan's help center languages limit ({max}). Upgrade to add more.",

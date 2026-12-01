@@ -4421,7 +4421,7 @@
   "admin.shell.errorNotice.code.connectorOauthReady": "هذا الموصل مصرَّح له بالفعل.",
   "admin.shell.errorNotice.code.skillDuplicateName": "تستخدم مهارة أخرى هذا الاسم بالفعل. اختر اسمًا مختلفًا.",
   "admin.shell.errorNotice.code.managedSetting": "يُدار إعداد وكيل الذكاء الاصطناعي هذا من إعدادات النشر لديك.",
-  "admin.shell.errorNotice.code.tierLimitExceeded": "لقد بلغت أحد حدود خطتك. قم بترقية خطتك للحصول على المزيد.",
+  "admin.shell.errorNotice.code.tierLimitExceeded": "خطتك لا تسمح بذلك. قم بترقية خطتك للمتابعة.",
   "admin.shell.errorNotice.code.customRolesLocked": "الأدوار المخصصة مقفلة في خطتك.",
   "admin.shell.errorNotice.code.integrationsPaused": "التكاملات متوقفة مؤقتًا في خطتك، لذا لا يمكنك إنشاء مهام الآن.",
   "admin.shell.errorNotice.code.helpCenterLanguageLimit": "لقد بلغت حد لغات مركز المساعدة في خطتك ({max}). قم بترقية خطتك للحصول على المزيد.",

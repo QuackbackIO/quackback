@@ -4421,7 +4421,7 @@
   "admin.shell.errorNotice.code.connectorOauthReady": "Цей конектор уже авторизовано.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Інша навичка вже має цю назву. Виберіть іншу назву.",
   "admin.shell.errorNotice.code.managedSetting": "Цим налаштуванням ШІ-агента керує конфігурація вашого розгортання.",
-  "admin.shell.errorNotice.code.tierLimitExceeded": "Ви досягли одного з лімітів тарифу. Перейдіть на тариф вище, щоб отримати більше.",
+  "admin.shell.errorNotice.code.tierLimitExceeded": "Ваш тариф цього не дозволяє. Перейдіть на тариф вище, щоб продовжити.",
   "admin.shell.errorNotice.code.customRolesLocked": "Власні ролі заблоковано на вашому тарифі.",
   "admin.shell.errorNotice.code.integrationsPaused": "Інтеграції призупинено на вашому тарифі, тому зараз не можна створювати задачі.",
   "admin.shell.errorNotice.code.helpCenterLanguageLimit": "Ви досягли ліміту мов центру допомоги на вашому тарифі ({max}). Перейдіть на тариф вище, щоб отримати більше.",

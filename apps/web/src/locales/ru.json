@@ -4421,7 +4421,7 @@
   "admin.shell.errorNotice.code.connectorOauthReady": "Этот коннектор уже авторизован.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Другая процедура уже использует это название. Выберите другое название.",
   "admin.shell.errorNotice.code.managedSetting": "Этой настройкой ИИ-агента управляет конфигурация вашего развёртывания.",
-  "admin.shell.errorNotice.code.tierLimitExceeded": "Вы достигли одного из лимитов тарифа. Перейдите на более высокий тариф, чтобы получить больше.",
+  "admin.shell.errorNotice.code.tierLimitExceeded": "Ваш тариф этого не позволяет. Перейдите на более высокий тариф, чтобы продолжить.",
   "admin.shell.errorNotice.code.customRolesLocked": "Пользовательские роли заблокированы на вашем тарифе.",
   "admin.shell.errorNotice.code.integrationsPaused": "Интеграции приостановлены на вашем тарифе, поэтому сейчас нельзя создавать задачи.",
   "admin.shell.errorNotice.code.helpCenterLanguageLimit": "Вы достигли лимита языков справочного центра на вашем тарифе ({max}). Перейдите на более высокий тариф, чтобы получить больше.",

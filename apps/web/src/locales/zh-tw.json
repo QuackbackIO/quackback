@@ -4421,7 +4421,7 @@
   "admin.shell.errorNotice.code.connectorOauthReady": "此連接器已獲授權。",
   "admin.shell.errorNotice.code.skillDuplicateName": "已有技能使用此名稱。請換一個名稱。",
   "admin.shell.errorNotice.code.managedSetting": "此 AI 代理設定由你的部署設定管理。",
-  "admin.shell.errorNotice.code.tierLimitExceeded": "你已達到方案的某項上限。升級方案即可獲得更多。",
+  "admin.shell.errorNotice.code.tierLimitExceeded": "你的方案不支援此操作。升級方案即可繼續。",
   "admin.shell.errorNotice.code.customRolesLocked": "你的方案已鎖定自訂角色。",
   "admin.shell.errorNotice.code.integrationsPaused": "你的方案已暫停整合，因此目前無法建立事項。",
   "admin.shell.errorNotice.code.helpCenterLanguageLimit": "你已達到方案的說明中心語言上限（{max}）。升級方案即可獲得更多。",

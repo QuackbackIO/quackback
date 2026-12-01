@@ -35,21 +35,37 @@ function serverFiles(dir: string): string[] {
   })
 }
 
+/**
+ * The object literal that opens at `start` (a `{`), to its matching brace. A
+ * message such as `limit (${max}).` holds braces of its own, so the first `})`
+ * is not always the end.
+ */
+function objectAt(text: string, start: number): string {
+  let depth = 0
+  for (let i = start; i < text.length; i++) {
+    if (text[i] === '{') depth++
+    else if (text[i] === '}' && --depth === 0) return text.slice(start, i + 1)
+  }
+  throw new Error(`unclosed payload at ${start}`)
+}
+
+/** The code of each tier-limit payload in one file (TIER_LIMIT_EXCEEDED when it names none). */
+function payloadCodes(text: string): string[] {
+  const opener = /extends TierLimitError\b/.test(text)
+    ? /(?:new TierLimitError|super)\(\{/g
+    : /new TierLimitError\(\{/g
+  return [...text.matchAll(opener)].map((match) => {
+    const body = objectAt(text, match.index + match[0].length - 1)
+    const plain = body.replace(/\$\{[^}]*\}/g, '')
+    return /\bcode:\s*'([A-Z_]+)'/.exec(plain)?.[1] ?? 'TIER_LIMIT_EXCEEDED'
+  })
+}
+
 /** Each tier-limit payload in the server source, with the code it throws. */
 function tierLimitCodes(): Array<{ file: string; code: string }> {
-  const found: Array<{ file: string; code: string }> = []
-  for (const path of serverFiles(SERVER)) {
-    const text = readFileSync(path, 'utf8')
-    const payloads = [
-      ...text.matchAll(/new TierLimitError\(\{([\s\S]*?)\}\)/g),
-      ...(/extends TierLimitError\b/.test(text) ? text.matchAll(/super\(\{([\s\S]*?)\}\)/g) : []),
-    ]
-    for (const [, body] of payloads) {
-      const code = /\bcode:\s*'([A-Z_]+)'/.exec(body!)?.[1] ?? 'TIER_LIMIT_EXCEEDED'
-      found.push({ file: relative(SRC, path), code })
-    }
-  }
-  return found
+  return serverFiles(SERVER).flatMap((path) =>
+    payloadCodes(readFileSync(path, 'utf8')).map((code) => ({ file: relative(SRC, path), code }))
+  )
 }
 
 const german = createIntl({ locale: 'de', messages: de as Record<string, string> })
@@ -85,6 +101,19 @@ describe('tier-limit refusals', () => {
     expect(unworded).toEqual([])
   })
 
+  it('are read whole, a code after a message with values included', () => {
+    const text =
+      "throw new TierLimitError({ limit: 'x', message: `cap (${max}).`, code: 'LATE_CODE' })"
+    expect(payloadCodes(text)).toEqual(['LATE_CODE'])
+    expect(payloadCodes("new TierLimitError({ limit: 'x', message: `(${n})` })")).toEqual([
+      'TIER_LIMIT_EXCEEDED',
+    ])
+    const codes = tierLimitCodes().map((found) => found.code)
+    expect(codes).toEqual(
+      expect.arrayContaining(['SEAT_LIMIT', 'CUSTOM_ROLES_LOCKED', 'HC_LOCALE_LIMIT'])
+    )
+  })
+
   it('worded by a page are branched on there', () => {
     for (const [code, file] of Object.entries(WORDED_BY_PAGE)) {
       expect(readFileSync(join(SRC, file), 'utf8')).toContain(`'${code}'`)
@@ -103,11 +132,14 @@ describe('tier-limit refusals', () => {
     )
   })
 
-  it('without a code of their own read as a plan limit', () => {
-    const refused = new TierLimitError({ limit: 'maxBoards', max: 2, message: 'English' })
-    expect(describeError(overTheWire(refused), 'x', team, germanWords()).title).toBe(
-      'Du hast ein Limit deines Tarifs erreicht. Upgrade deinen Tarif für mehr.'
-    )
+  it('without a code of their own read as something the plan does not allow', () => {
+    // The shared code covers caps, feature gates and monthly meters alike.
+    for (const limit of ['maxBoards', 'features.webhooks', 'emailsPerMonth']) {
+      const refused = new TierLimitError({ limit, message: 'English' })
+      expect(describeError(overTheWire(refused), 'x', team, germanWords()).title).toBe(
+        'Dein Tarif erlaubt das nicht. Upgrade deinen Tarif, um fortzufahren.'
+      )
+    }
   })
 
   it("keep the server's sentence when the words name a value it did not send", () => {

@@ -4421,7 +4421,7 @@
   "admin.shell.errorNotice.code.connectorOauthReady": "ตัวเชื่อมต่อนี้ได้รับอนุญาตแล้ว",
   "admin.shell.errorNotice.code.skillDuplicateName": "มีทักษะอื่นใช้ชื่อนี้อยู่แล้ว เลือกชื่ออื่น",
   "admin.shell.errorNotice.code.managedSetting": "การตั้งค่าเอเจนต์ AI นี้จัดการโดยการกำหนดค่าการติดตั้งของคุณ",
-  "admin.shell.errorNotice.code.tierLimitExceeded": "คุณใช้ถึงขีดจำกัดของแพ็กเกจแล้ว อัปเกรดแพ็กเกจของคุณเพื่อใช้งานเพิ่ม",
+  "admin.shell.errorNotice.code.tierLimitExceeded": "แพ็กเกจของคุณไม่รองรับการดำเนินการนี้ อัปเกรดแพ็กเกจของคุณเพื่อดำเนินการต่อ",
   "admin.shell.errorNotice.code.customRolesLocked": "บทบาทที่กำหนดเองถูกล็อกในแพ็กเกจของคุณ",
   "admin.shell.errorNotice.code.integrationsPaused": "การผสานรวมถูกหยุดชั่วคราวในแพ็กเกจของคุณ จึงสร้างงานไม่ได้ในขณะนี้",
   "admin.shell.errorNotice.code.helpCenterLanguageLimit": "คุณใช้ภาษาศูนย์ช่วยเหลือครบตามขีดจำกัดของแพ็กเกจแล้ว ({max}) อัปเกรดแพ็กเกจของคุณเพื่อใช้งานเพิ่ม",

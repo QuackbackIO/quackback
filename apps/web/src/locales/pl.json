@@ -4421,7 +4421,7 @@
   "admin.shell.errorNotice.code.connectorOauthReady": "Ten konektor jest już autoryzowany.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Inna umiejętność ma już tę nazwę. Wybierz inną nazwę.",
   "admin.shell.errorNotice.code.managedSetting": "Tym ustawieniem agenta AI zarządza konfiguracja Twojego wdrożenia.",
-  "admin.shell.errorNotice.code.tierLimitExceeded": "Osiągnięto limit Twojego planu. Ulepsz swój plan, aby uzyskać więcej.",
+  "admin.shell.errorNotice.code.tierLimitExceeded": "Twój plan na to nie pozwala. Ulepsz swój plan, aby kontynuować.",
   "admin.shell.errorNotice.code.customRolesLocked": "Role niestandardowe są zablokowane w Twoim planie.",
   "admin.shell.errorNotice.code.integrationsPaused": "Integracje są wstrzymane w Twoim planie, więc nie możesz teraz tworzyć zadań.",
   "admin.shell.errorNotice.code.helpCenterLanguageLimit": "Osiągnięto limit języków centrum pomocy w Twoim planie ({max}). Ulepsz swój plan, aby uzyskać więcej.",

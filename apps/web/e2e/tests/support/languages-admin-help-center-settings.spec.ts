@@ -38,9 +38,6 @@ const LANGUAGE_NAMES =
 /** Web terms the sentences keep as written: the scheme, the /hc path and the crawler files. */
 const WEB_TERMS = /http\(s\)|https?:\/\/\S+|\/hc\b|noindex|sitemap|robots\.txt|SDK|Quackback/g
 
-/** Words a language keeps from English by its own convention (German keeps "Board"). */
-const KEPT_IN: Partial<Record<(typeof LOCALES)[number], RegExp[]>> = { de: [/\bBoard\b/g] }
-
 /** What the workspace wrote that the help center settings show. */
 async function writtenTexts(): Promise<string[]> {
   const sql = supportDb()
@@ -90,7 +87,6 @@ test.describe('help center settings in the teammate language', () => {
           MADE_NAMES,
           LANGUAGE_NAMES,
           WEB_TERMS,
-          ...(KEPT_IN[locale] ?? []),
           ...(await writtenTexts()),
         ]
         try {

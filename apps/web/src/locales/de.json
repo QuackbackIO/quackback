@@ -4421,7 +4421,7 @@
   "admin.shell.errorNotice.code.connectorOauthReady": "Dieser Connector ist bereits autorisiert.",
   "admin.shell.errorNotice.code.skillDuplicateName": "Ein anderer Skill hat bereits diesen Namen. Wähle einen eindeutigen Namen.",
   "admin.shell.errorNotice.code.managedSetting": "Diese Einstellung des KI-Agenten wird von der Konfiguration deiner Installation verwaltet.",
-  "admin.shell.errorNotice.code.tierLimitExceeded": "Du hast ein Limit deines Tarifs erreicht. Upgrade deinen Tarif für mehr.",
+  "admin.shell.errorNotice.code.tierLimitExceeded": "Dein Tarif erlaubt das nicht. Upgrade deinen Tarif, um fortzufahren.",
   "admin.shell.errorNotice.code.customRolesLocked": "Eigene Rollen sind in deinem Tarif gesperrt.",
   "admin.shell.errorNotice.code.integrationsPaused": "Integrationen sind in deinem Tarif pausiert, daher kannst du gerade keine Issues erstellen.",
   "admin.shell.errorNotice.code.helpCenterLanguageLimit": "Du hast das Limit deines Tarifs für Hilfe-Center-Sprachen erreicht ({max}). Upgrade deinen Tarif für mehr.",
