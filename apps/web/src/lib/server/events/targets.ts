@@ -285,6 +285,9 @@ export async function getSubscriberTargets(
     event.data.notifySubscribers === false
   )
     return []
+  // Followers hear of this move by their own notice (held, or one that took a
+  // held move over); see domains/posts/post.status-hold.ts.
+  if (event.type === 'post.status_changed' && event.data.followersToldSeparately) return []
 
   const postId = extractPostId(event)
   if (!postId) return []

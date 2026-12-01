@@ -36,7 +36,11 @@ export interface ChangeStatusDialogProps {
   statusId: PostStatusId
   statuses: PostStatusEntity[]
   /** After the change finished, with which posts changed (also on partial failure). */
-  onDone?: (summary: BulkPostStatusSummary) => void
+  onDone?: (
+    summary: BulkPostStatusSummary,
+    /** What the change carried: whether a comment went with it, and notify. */
+    sent: { comment: boolean; notifySubscribers: boolean }
+  ) => void
 }
 
 function loadContent() {

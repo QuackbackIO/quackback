@@ -795,7 +795,7 @@ async function personApiAnon(playwright: {
 }
 
 test(
-  'FBA-N-19 Comment & mark sends a comment mail and a status mail, never one combined',
+  'FBA-N-19 Comment & mark sends one status mail carrying the comment, and no comment mail',
   { tag: '@nightly' },
   async ({ playwright, browser, marker, newTeammate }) => {
     const actor = await teammateApi(newTeammate, playwright)
@@ -810,10 +810,12 @@ test(
       await allEventsHandled(fp.postId)
       const types = await eventTypesAboutPost(fp.postId)
       expect(types.indexOf('comment.created')).toBeLessThan(types.indexOf('post.status_changed'))
-      expect((await logged(fp.author.email, 'NewCommentEmail')).length).toBe(1)
+      // One email and one bell, the status one, with the teammate's words.
+      expect((await logged(fp.author.email, 'NewCommentEmail')).length).toBe(0)
       expect((await logged(fp.author.email, 'StatusChangeEmail')).length).toBe(1)
       const bells = await bellsFor(fp.author.principalId, fp.postId)
-      expect(bells.map((b) => b.type).sort()).toEqual(['comment_created', 'post_status_changed'])
+      expect(bells.map((b) => b.type)).toEqual(['post_status_changed'])
+      expect(bells[0].body).toContain('Shipping it')
     } finally {
       await fp.close()
       await actor.api.dispose()

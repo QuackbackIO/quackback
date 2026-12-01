@@ -2685,5 +2685,11 @@
   "ratingPage.expiredTitle": "Dieser Link ist abgelaufen",
   "ratingPage.expiredBody": "Wenn noch etwas ist, antworte einfach auf die E-Mail und wir kümmern uns darum.",
   "ratingPage.missingTitle": "Dieser Link ist unvollständig",
-  "ratingPage.missingBody": "Öffne den Bewertungslink aus deiner E-Mail noch einmal."
+  "ratingPage.missingBody": "Öffne den Bewertungslink aus deiner E-Mail noch einmal.",
+  "portal.statusNotice.willNotify": "{count, plural, one {# Follower wird} other {# Follower werden}} in {seconds} Sekunden benachrichtigt.",
+  "portal.statusNotice.dontNotify": "Nicht benachrichtigen",
+  "portal.statusNotice.quiet": "Follower werden nicht benachrichtigt.",
+  "portal.commentForm.notifyFollowers": "{count, plural, one {# Follower} other {# Follower}} benachrichtigen",
+  "portal.commentForm.notifyFollowersUnknown": "Follower benachrichtigen",
+  "portal.statusNotice.movedOn": "Dieser Beitrag hat sich inzwischen weiter verändert"
 }

@@ -147,6 +147,11 @@ export interface StatusChangeNotice {
   notifySubscribers?: boolean
   /** The comment posted with the change, carried by its email and bell. */
   comment?: EventStatusChangeComment
+  /**
+   * Followers are told by their own (held) notice, not by this event, which
+   * still reaches webhooks and integrations at once.
+   */
+  followersToldSeparately?: boolean
 }
 
 export async function dispatchPostStatusChanged(
@@ -166,6 +171,7 @@ export async function dispatchPostStatusChanged(
       // Only a departure from the defaults is written, so today's payload is unchanged.
       ...(notice.notifySubscribers === false ? { notifySubscribers: false } : {}),
       ...(notice.comment ? { comment: notice.comment } : {}),
+      ...(notice.followersToldSeparately ? { followersToldSeparately: true } : {}),
     },
   })
 }

@@ -170,6 +170,20 @@ const changeStatusSchema = z.object({
   commentJson: tiptapContentSchema.optional(),
   /** False: change the status (and post the comment) but tell no follower. Default true. */
   notifySubscribers: z.boolean().optional(),
+  /**
+   * Hold the followers' notice for a short window (a roadmap drag, a portal
+   * team action), so it can be cancelled, given a comment, or undone. Not with
+   * a comment.
+   */
+  holdNotice: z.boolean().optional(),
+  /**
+   * An Undo: the status the post should have now and the token of the held
+   * notice of the move being undone. Refused (STATUS_MOVED_ON) when the post
+   * has moved on since.
+   */
+  undo: z
+    .object({ expectedStatusId: z.string(), token: z.string().max(100).nullable().optional() })
+    .optional(),
 })
 
 const changePostBoardSchema = z.object({
@@ -639,6 +653,13 @@ export const changePostStatusFn = createServerFn({ method: 'POST' })
       },
       {
         notifySubscribers: data.notifySubscribers,
+        holdNotice: data.holdNotice === true && !data.comment,
+        undo: data.undo
+          ? {
+              expectedStatusId: data.undo.expectedStatusId as PostStatusId,
+              token: data.undo.token ?? null,
+            }
+          : undefined,
         comment: data.comment
           ? {
               content: data.comment,

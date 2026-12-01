@@ -145,6 +145,14 @@ export interface StatusChangeOptions {
 interface ChangePostStatusInput extends StatusChangeOptions {
   postId: PostId
   statusId: PostStatusId
+  /**
+   * Hold the followers' notice for a short window (a roadmap drag, a portal
+   * team action); the result's heldNotice says how many will be told and
+   * carries the token "Don't notify" cancels.
+   */
+  holdNotice?: boolean
+  /** An Undo: the status the post should have now and the undone move's held notice token. */
+  undo?: { expectedStatusId: PostStatusId; token?: string | null }
 }
 
 /** Only the options that were given, so a plain change sends just id and status. */
@@ -173,8 +181,16 @@ export function useChangePostStatusId() {
   const queryClient = useQueryClient()
 
   return useMutation({
-    mutationFn: ({ postId, statusId, ...options }: ChangePostStatusInput) =>
-      changePostStatusFn({ data: { id: postId, statusId, ...statusChangeOptions(options) } }),
+    mutationFn: ({ postId, statusId, holdNotice, undo, ...options }: ChangePostStatusInput) =>
+      changePostStatusFn({
+        data: {
+          id: postId,
+          statusId,
+          ...statusChangeOptions(options),
+          holdNotice,
+          undo,
+        },
+      }),
     onMutate: async ({ postId, statusId }) => {
       await queryClient.cancelQueries({ queryKey: inboxKeys.detail(postId) })
       await queryClient.cancelQueries({ queryKey: inboxKeys.lists() })

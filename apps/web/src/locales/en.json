@@ -2685,5 +2685,11 @@
   "ratingPage.expiredTitle": "This link has expired",
   "ratingPage.expiredBody": "If there is anything else, reply to the email and we will pick it up.",
   "ratingPage.missingTitle": "This link is incomplete",
-  "ratingPage.missingBody": "Open the rating link from your email again."
+  "ratingPage.missingBody": "Open the rating link from your email again.",
+  "portal.statusNotice.willNotify": "{count, plural, one {# follower} other {# followers}} will be notified in {seconds} seconds.",
+  "portal.statusNotice.dontNotify": "Don't notify",
+  "portal.statusNotice.quiet": "Followers won't be notified.",
+  "portal.commentForm.notifyFollowers": "Notify {count, plural, one {# follower} other {# followers}}",
+  "portal.commentForm.notifyFollowersUnknown": "Notify followers",
+  "portal.statusNotice.movedOn": "This post has moved on since"
 }
