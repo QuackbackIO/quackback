@@ -151,8 +151,8 @@ export function infoRowNote(row: { key: string; message: string; cap: number }):
   }
   if (row.key === 'maxStatusMonitors') {
     return row.cap === 0
-      ? 'Checks pause. Monitors and their history stay.'
-      : `Checks pause on monitors over ${row.cap}. Monitors and their history stay.`
+      ? 'Checks pause after 7 days. Monitors and their history stay.'
+      : `Checks on monitors over ${row.cap} pause after 7 days. Monitors and their history stay.`
   }
   return capConsequence(row.key as PlanCapKey, 0, 'enforced', '')
 }

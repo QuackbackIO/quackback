@@ -85,10 +85,10 @@ describe('checked monitor copy', () => {
 
   it('notes a downgrade row without asking for a fix', () => {
     expect(infoRowNote({ key: 'maxStatusMonitors', message: '', cap: 0 })).toBe(
-      'Checks pause. Monitors and their history stay.'
+      'Checks pause after 7 days. Monitors and their history stay.'
     )
     expect(infoRowNote({ key: 'maxStatusMonitors', message: '', cap: 10 })).toBe(
-      'Checks pause on monitors over 10. Monitors and their history stay.'
+      'Checks on monitors over 10 pause after 7 days. Monitors and their history stay.'
     )
   })
 
