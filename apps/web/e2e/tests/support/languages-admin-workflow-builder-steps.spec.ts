@@ -51,7 +51,8 @@ const STEPS = [
 /**
  * The pills and labels of the top bar whose text a teammate cannot read whole:
  * text that wraps past one line, runs past the window, is cut short inside its
- * box, or sits in a box squeezed to nothing.
+ * box, or sits in a box squeezed to nothing; and any item of the bar that
+ * reaches past the bar's padding, where the page cuts it off.
  */
 async function unreadableTopBarText(page: Page): Promise<string[]> {
   return page.locator('header').evaluateAll((headers) => {
@@ -59,7 +60,18 @@ async function unreadableTopBarText(page: Page): Promise<string[]> {
     if (!header) return ['no builder top bar']
     const lineHeight = (el: Element) => parseFloat(getComputedStyle(el).lineHeight) || 16
     const shown = (el: Element) => getComputedStyle(el).display !== 'none'
-    return [...header.querySelectorAll('span, button')]
+    const bar = header.getBoundingClientRect()
+    const style = getComputedStyle(header)
+    const start = bar.left + parseFloat(style.paddingLeft)
+    const end = bar.right - parseFloat(style.paddingRight)
+    const pastPadding = [...header.children]
+      .filter((el) => shown(el) && el.getBoundingClientRect().width > 0)
+      .filter((el) => {
+        const own = el.getBoundingClientRect()
+        return own.left < start - 1 || own.right > end + 1
+      })
+      .map((el) => `past the bar: ${(el.textContent ?? '').trim() || el.tagName}`)
+    const cut = [...header.querySelectorAll('span, button')]
       .filter((el) => (el.textContent ?? '').trim() && shown(el) && el.getClientRects().length)
       .filter((el) => {
         const own = el.getBoundingClientRect()
@@ -70,6 +82,7 @@ async function unreadableTopBarText(page: Page): Promise<string[]> {
         return squeezed || outsideBar || inner || lines
       })
       .map((el) => (el.textContent ?? '').trim())
+    return [...pastPadding, ...cut]
   })
 }
 
@@ -163,62 +176,81 @@ test.describe('the workflow builder new steps in the teammate language', () => {
   }
 })
 
+/**
+ * Window widths to check the top bar at. The bar sizes its words to its own
+ * width in three steps; 1280, 1478 and 1638 are the narrowest windows for each
+ * step beside the admin sidebar, and 1366 and 1536 are common laptop widths.
+ */
+const TOP_BAR_WIDTHS = [1280, 1366, 1478, 1536, 1638] as const
+
 test.describe('the builder top bar in every language', () => {
-  for (const locale of ['en', ...OTHER_LOCALES] as const) {
-    test(
-      `LANG-ADMIN-WORKFLOW-BUILDER-4-${locale} the top bar's pills read whole at 1440px with unsaved changes and issues`,
-      { tag: locale === 'fr' || locale === 'ru' ? '@core' : '@nightly' },
-      async ({ browser, newTeammate, marker }) => {
-        test.setTimeout(90_000)
-        const words = catalogue(locale)
-        const id = await createWorkflow({
-          name: `Top bar ${marker}`,
-          class: 'customer_facing',
-          triggerType: 'conversation.created',
-          live: false,
-          graph: markerChain(marker, []),
-        })
-        const { context, page } = await adminPage(browser, newTeammate, { chosen: locale })
-        try {
-          await openAdminIn(page, `/admin/settings/workflows/${id}`, locale)
-          const setLive = page.getByRole('button', {
-            name: words['admin.automation.workflows.setLive'],
+  for (const width of TOP_BAR_WIDTHS)
+    for (const locale of ['en', ...OTHER_LOCALES] as const) {
+      test(
+        `LANG-ADMIN-WORKFLOW-BUILDER-4-${locale}-${width} the top bar's pills and buttons read whole at ${width}px with unsaved changes and issues`,
+        {
+          tag:
+            (locale === 'fr' || locale === 'ru') && (width === 1280 || width === 1478)
+              ? '@core'
+              : '@nightly',
+        },
+        async ({ browser, newTeammate, marker }) => {
+          test.setTimeout(90_000)
+          const words = catalogue(locale)
+          const id = await createWorkflow({
+            name: `Top bar ${marker}`,
+            class: 'customer_facing',
+            triggerType: 'conversation.created',
+            live: false,
+            graph: markerChain(marker, []),
           })
-          await expect(setLive).toBeVisible({ timeout: 20_000 })
-          // An empty message step: unsaved changes and one issue.
-          await page
-            .getByRole('button', { name: words['automation.builder.addStep'] })
-            .last()
-            .dispatchEvent('click')
-          const searchBox = page.getByRole('textbox', {
-            name: words['admin.automation.builder.palette.search'],
+          const { context, page } = await adminPage(browser, newTeammate, {
+            chosen: locale,
+            viewport: { width, height: 900 },
           })
-          await expect(searchBox).toBeVisible()
-          const palette = page.locator('div.flex-col').filter({ has: searchBox }).last()
-          await palette
-            .getByRole('button')
-            .filter({ hasText: words['admin.automation.graph.block.message'] })
-            .first()
-            .click()
-          await expect(searchBox).toBeHidden()
-          await expect(
-            page.getByText(words['automation.agent.tabs.unsaved'], { exact: true })
-          ).toBeVisible()
-          const header = page.locator('header').filter({ has: page.locator('input[aria-label]') })
-          // The issues pill.
-          await expect(header.locator('button.text-warning')).toBeVisible()
-          const classPill = header.getByText(words['automation.workflows.customerFacing'], {
-            exact: false,
-          })
-          await expect(classPill.first()).toBeVisible()
-          expect(await unreadableTopBarText(page), `${locale} top bar text cut`).toEqual([])
-          await expect(setLive).toBeInViewport({ ratio: 1 })
-          await snap(page, `builder-topbar-${locale}`)
-        } finally {
-          deleteWorkflow(id)
-          await context.close()
+          try {
+            await openAdminIn(page, `/admin/settings/workflows/${id}`, locale)
+            const setLive = page.getByRole('button', {
+              name: words['admin.automation.workflows.setLive'],
+            })
+            await expect(setLive).toBeVisible({ timeout: 20_000 })
+            // An empty message step: unsaved changes and one issue.
+            await page
+              .getByRole('button', { name: words['automation.builder.addStep'] })
+              .last()
+              .dispatchEvent('click')
+            const searchBox = page.getByRole('textbox', {
+              name: words['admin.automation.builder.palette.search'],
+            })
+            await expect(searchBox).toBeVisible()
+            const palette = page.locator('div.flex-col').filter({ has: searchBox }).last()
+            await palette
+              .getByRole('button')
+              .filter({ hasText: words['admin.automation.graph.block.message'] })
+              .first()
+              .click()
+            await expect(searchBox).toBeHidden()
+            await expect(
+              page.getByText(words['automation.agent.tabs.unsaved'], { exact: true })
+            ).toBeVisible()
+            const header = page.locator('header').filter({ has: page.locator('input[aria-label]') })
+            // The issues pill.
+            await expect(header.locator('button.text-warning')).toBeVisible()
+            const classPill = header.getByText(words['automation.workflows.customerFacing'], {
+              exact: false,
+            })
+            await expect(classPill.first()).toBeVisible()
+            expect(await unreadableTopBarText(page), `${locale} top bar text cut`).toEqual([])
+            await expect(setLive).toBeInViewport({ ratio: 1 })
+            await expect(
+              header.getByRole('button', { name: words['admin.automation.builder.topBar.save'] })
+            ).toBeInViewport({ ratio: 1 })
+            await snap(page, `builder-topbar-${locale}-${width}`)
+          } finally {
+            deleteWorkflow(id)
+            await context.close()
+          }
         }
-      }
-    )
-  }
+      )
+    }
 })

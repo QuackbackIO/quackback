@@ -2,7 +2,6 @@
   "components/admin/ask/search-palette.tsx": 1,
   "components/admin/automation/workflow-builder/inspector/action-editor.tsx": 1,
   "components/admin/automation/workflow-builder/inspector/reply-buttons-editor.tsx": 1,
-  "components/admin/automation/workflow-builder/top-bar.tsx": 1,
   "components/admin/automation/workflow-graph.ts": 19,
   "components/admin/automation/workflow-templates.ts": 4,
   "components/admin/channels/domain-setup-panel.tsx": 19,

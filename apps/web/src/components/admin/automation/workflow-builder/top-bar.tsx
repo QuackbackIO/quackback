@@ -20,6 +20,9 @@ import { Button } from '@/components/ui/button'
 import type { WorkflowClassValue, WorkflowStatusValue } from '../workflow-graph'
 import { WORKFLOW_CLASS_MESSAGES } from '../workflow-graph'
 
+/** A format name, the same in every language. */
+const JSON_LABEL = 'JSON'
+
 const STATUS_STYLE: Record<WorkflowStatusValue, string> = {
   draft: 'bg-muted text-muted-foreground',
   live: 'bg-success/10 text-success',
@@ -106,9 +109,30 @@ export function WorkflowBuilderTopBar({
 }) {
   const intl = useIntl()
   const classMessages = WORKFLOW_CLASS_MESSAGES[workflowClass]
+  const issuesLabel = intl.formatMessage(
+    {
+      id: 'admin.automation.builder.topBar.issues',
+      defaultMessage: '{count, plural, one {# issue} other {# issues}}',
+    },
+    { count: issuesCount }
+  )
+  const visualLabel = intl.formatMessage({
+    id: 'admin.automation.builder.topBar.visual',
+    defaultMessage: 'Visual',
+  })
+  const historyLabel = intl.formatMessage({
+    id: 'automation.agent.tabs.history',
+    defaultMessage: 'History',
+  })
 
+  // The bar sizes its words to its own width, so it fits whatever the window
+  // and sidebar leave it in every language. Under 1220px of room the issues pill shows
+  // its count and the Visual/JSON toggle and History show their icons (each
+  // keeps its words as its name and hover title); under 1380px the back button
+  // stands for the "Workflows /" breadcrumb and the class pill shows the class
+  // alone. The name gives way down to 5rem; the pills and buttons never shrink.
   return (
-    <header className="flex h-13 shrink-0 items-center gap-2 border-b border-border/50 px-3">
+    <header className="@container flex h-13 shrink-0 items-center gap-2 border-b border-border/50 px-3">
       <Button variant="ghost" size="icon" className="size-8" asChild>
         <Link
           to="/admin/settings/workflows"
@@ -142,9 +166,7 @@ export function WorkflowBuilderTopBar({
       </Button>
       <div className="h-5 w-px bg-border" />
 
-      {/* Below 1536px the back button stands for the breadcrumb, so the bar
-          keeps room for every pill's whole text in long languages. */}
-      <span className="hidden shrink-0 whitespace-nowrap text-xs text-muted-foreground 2xl:inline">
+      <span className="hidden shrink-0 whitespace-nowrap text-xs text-muted-foreground @min-[1380px]:inline">
         {intl.formatMessage({ id: 'automation.workflows.title', defaultMessage: 'Workflows' })} /
       </span>
       <NameField value={name} onChange={onChangeName} />
@@ -174,7 +196,7 @@ export function WorkflowBuilderTopBar({
           className="hidden h-5.5 shrink-0 items-center whitespace-nowrap rounded-full bg-primary/10 px-2.5 text-[11px] font-medium text-primary sm:inline-flex"
         >
           {intl.formatMessage(classMessages.label)}
-          <span className="hidden 2xl:inline">
+          <span className="hidden @min-[1380px]:inline">
             &nbsp;· {intl.formatMessage(classMessages.mode)}
           </span>
         </span>
@@ -186,16 +208,13 @@ export function WorkflowBuilderTopBar({
         <button
           type="button"
           onClick={onJumpToFirstIssue}
+          aria-label={issuesLabel}
+          title={issuesLabel}
           className="inline-flex h-5.5 shrink-0 items-center gap-1 whitespace-nowrap rounded-full bg-warning/10 px-2.5 text-[11px] font-semibold text-warning hover:brightness-95"
         >
           <ExclamationTriangleIcon className="size-3" />
-          {intl.formatMessage(
-            {
-              id: 'admin.automation.builder.topBar.issues',
-              defaultMessage: '{count, plural, one {# issue} other {# issues}}',
-            },
-            { count: issuesCount }
-          )}
+          <span className="hidden @min-[1220px]:inline">{issuesLabel}</span>
+          <span className="@min-[1220px]:hidden">{intl.formatNumber(issuesCount)}</span>
         </button>
       )}
 
@@ -203,6 +222,8 @@ export function WorkflowBuilderTopBar({
         <button
           type="button"
           onClick={() => onSetMode('visual')}
+          aria-label={visualLabel}
+          title={visualLabel}
           className={cn(
             'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
             mode === 'visual'
@@ -210,15 +231,14 @@ export function WorkflowBuilderTopBar({
               : 'text-muted-foreground hover:text-foreground'
           )}
         >
-          <RectangleGroupIcon className="size-3.5" />{' '}
-          {intl.formatMessage({
-            id: 'admin.automation.builder.topBar.visual',
-            defaultMessage: 'Visual',
-          })}
+          <RectangleGroupIcon className="size-3.5" />
+          <span className="hidden @min-[1220px]:inline">{visualLabel}</span>
         </button>
         <button
           type="button"
           onClick={() => onSetMode('json')}
+          aria-label={JSON_LABEL}
+          title={JSON_LABEL}
           className={cn(
             'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
             mode === 'json'
@@ -226,13 +246,21 @@ export function WorkflowBuilderTopBar({
               : 'text-muted-foreground hover:text-foreground'
           )}
         >
-          <CodeBracketIcon className="size-3.5" /> JSON
+          <CodeBracketIcon className="size-3.5" />
+          <span className="hidden @min-[1220px]:inline">{JSON_LABEL}</span>
         </button>
       </div>
 
-      <Button size="sm" variant="outline" className="shrink-0" onClick={onOpenHistory}>
+      <Button
+        size="sm"
+        variant="outline"
+        className="shrink-0"
+        onClick={onOpenHistory}
+        aria-label={historyLabel}
+        title={historyLabel}
+      >
         <ClockIcon className="size-3.5" />
-        {intl.formatMessage({ id: 'automation.agent.tabs.history', defaultMessage: 'History' })}
+        <span className="hidden @min-[1220px]:inline">{historyLabel}</span>
       </Button>
 
       <span className="hidden shrink-0 whitespace-nowrap text-xs text-muted-foreground sm:inline">
