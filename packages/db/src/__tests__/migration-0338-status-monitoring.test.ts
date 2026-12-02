@@ -8,7 +8,9 @@ import { createDb, type Database } from '../client'
  * 0338 adds monitoring to status components. Existing components get a
  * visibility from their segments (narrowed to segments -> 'segments', else
  * 'everyone') and a manual_status equal to their status, as the columns are
- * added. The file runs on a migrated database with those two columns dropped
+ * added. A component an open incident or running maintenance holds shows that
+ * row's status, not one a person set, so its manual_status starts at
+ * operational: what it returns to when the row ends. The file runs on a migrated database with those two columns dropped
  * again, then a second time after the values change, so a backfill that reads
  * the wrong source or rewrites values on replay fails here. Everything runs in
  * a transaction that is rolled back.
@@ -61,7 +63,31 @@ describe.skipIf(!dbAvailable)('migration 0338 status monitoring', () => {
         INSERT INTO status_components (id, name, status, segment_ids) VALUES
           (gen_random_uuid(), 'Acme API', 'operational', '[]'::jsonb),
           (gen_random_uuid(), 'Acme Billing', 'major_outage', '["seg_a"]'::jsonb),
-          (gen_random_uuid(), 'Acme Search', 'degraded_performance', '[]'::jsonb)
+          (gen_random_uuid(), 'Acme Search', 'degraded_performance', '[]'::jsonb),
+          (gen_random_uuid(), 'Acme Checkout', 'major_outage', '[]'::jsonb),
+          (gen_random_uuid(), 'Acme Docs', 'under_maintenance', '[]'::jsonb),
+          (gen_random_uuid(), 'Acme Mail', 'partial_outage', '[]'::jsonb)
+      `)
+      // Checkout is held by an open incident and Docs by a running window.
+      // Mail was set by hand: the incident it was in is resolved, and the
+      // one still open was deleted, so neither holds it.
+      await tx.execute(sql`
+        WITH incidents AS (
+          INSERT INTO status_incidents (id, kind, title, status, deleted_at) VALUES
+            (gen_random_uuid(), 'incident', 'Acme open', 'identified', NULL),
+            (gen_random_uuid(), 'maintenance', 'Acme window', 'in_progress', NULL),
+            (gen_random_uuid(), 'incident', 'Acme over', 'resolved', NULL),
+            (gen_random_uuid(), 'incident', 'Acme removed', 'investigating', now())
+          RETURNING id, title
+        )
+        INSERT INTO status_incident_components (incident_id, component_id, component_status)
+        SELECT i.id, c.id, c.status
+        FROM incidents i
+        JOIN status_components c ON c.name = CASE i.title
+          WHEN 'Acme open' THEN 'Acme Checkout'
+          WHEN 'Acme window' THEN 'Acme Docs'
+          ELSE 'Acme Mail'
+        END
       `)
       const read = async () =>
         (await tx.execute(sql`
@@ -83,11 +109,17 @@ describe.skipIf(!dbAvailable)('migration 0338 status monitoring', () => {
     expect(first).toEqual([
       { name: 'Acme API', visibility: 'everyone', manual_status: 'operational' },
       { name: 'Acme Billing', visibility: 'segments', manual_status: 'major_outage' },
+      { name: 'Acme Checkout', visibility: 'everyone', manual_status: 'operational' },
+      { name: 'Acme Docs', visibility: 'everyone', manual_status: 'operational' },
+      { name: 'Acme Mail', visibility: 'everyone', manual_status: 'partial_outage' },
       { name: 'Acme Search', visibility: 'everyone', manual_status: 'degraded_performance' },
     ])
     expect(replayed).toEqual([
       { name: 'Acme API', visibility: 'hidden', manual_status: 'partial_outage' },
       { name: 'Acme Billing', visibility: 'segments', manual_status: 'major_outage' },
+      { name: 'Acme Checkout', visibility: 'everyone', manual_status: 'operational' },
+      { name: 'Acme Docs', visibility: 'everyone', manual_status: 'operational' },
+      { name: 'Acme Mail', visibility: 'everyone', manual_status: 'partial_outage' },
       { name: 'Acme Search', visibility: 'everyone', manual_status: 'degraded_performance' },
     ])
   })

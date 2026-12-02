@@ -43,7 +43,10 @@ BEGIN
 END $$;
 --> statement-breakpoint
 
--- The status a person set by hand starts as each component's current status.
+-- The status a person set by hand starts as each component's current status,
+-- unless an open incident or a running maintenance window holds it: then its
+-- status is that row's, and it starts at operational, which is what it
+-- returns to when the row ends.
 -- @replay: guarded-by the manual_status column not existing; once it exists the block does nothing
 DO $$
 BEGIN
@@ -54,7 +57,20 @@ BEGIN
       AND column_name = 'manual_status'
   ) THEN
     ALTER TABLE "status_components" ADD COLUMN "manual_status" text;
-    UPDATE "status_components" SET "manual_status" = "status";
+    UPDATE "status_components" c SET "manual_status" = CASE
+      WHEN EXISTS (
+        SELECT 1
+        FROM "status_incident_components" l
+        JOIN "status_incidents" i ON i."id" = l."incident_id"
+        WHERE l."component_id" = c."id"
+          AND i."deleted_at" IS NULL
+          AND (
+            (i."kind" = 'incident' AND i."status" <> 'resolved')
+            OR (i."kind" = 'maintenance' AND i."status" IN ('in_progress', 'verifying'))
+          )
+      ) THEN 'operational'
+      ELSE c."status"
+    END;
   END IF;
 END $$;
 --> statement-breakpoint

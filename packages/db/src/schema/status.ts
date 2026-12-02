@@ -123,7 +123,7 @@ export const statusComponents = pgTable(
     publicName: text('public_name'),
     // Who sees the component. 'segments' narrows it to `segmentIds`.
     visibility: text('visibility').$type<StatusComponentVisibility>().default('everyone').notNull(),
-    // The status a person set by hand; null reads `status`.
+    // The status a person set on a manual monitor; null reads operational.
     manualStatus: text('manual_status').$type<StatusComponentStatus>(),
     // The monitor state the public status last reflected.
     publishedCheckState: text('published_check_state').$type<StatusMonitorState>(),
