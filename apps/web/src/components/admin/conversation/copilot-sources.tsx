@@ -9,7 +9,9 @@ import type { MouseEvent as ReactMouseEvent } from 'react'
 import {
   BookOpenIcon,
   ChatBubbleLeftRightIcon,
+  DocumentIcon,
   DocumentTextIcon,
+  GlobeAltIcon,
   LifebuoyIcon,
   LockClosedIcon,
   MapIcon,
@@ -34,52 +36,33 @@ export interface SourceOption {
 
 // Single source of truth for each source type's icon + labels: the popover
 // filter list and the citation-row hovercard both read off this one table
-// instead of keeping their own icon/label maps in sync by hand.
-export const SOURCE_OPTIONS: SourceOption[] = [
-  {
-    type: 'article',
-    label: 'Help center articles',
-    rowLabel: 'Help center article',
-    icon: BookOpenIcon,
-  },
-  {
-    type: 'snippet',
-    label: 'Snippets',
-    rowLabel: 'Snippet',
-    icon: DocumentTextIcon,
-  },
-  {
-    type: 'post',
-    label: 'Roadmap posts',
-    rowLabel: 'Roadmap post',
-    icon: MapIcon,
-  },
-  {
-    type: 'summary',
+// instead of keeping their own icon/label maps in sync by hand. Keyed by type,
+// so a citation type without a row is a type error rather than a crash when
+// the Copilot cites it.
+const SOURCE_META: Record<SourceType, Omit<SourceOption, 'type'>> = {
+  article: { label: 'Help center articles', rowLabel: 'Help center article', icon: BookOpenIcon },
+  snippet: { label: 'Snippets', rowLabel: 'Snippet', icon: DocumentTextIcon },
+  document: { label: 'Documents', rowLabel: 'Document', icon: DocumentIcon },
+  webpage: { label: 'Websites', rowLabel: 'Web page', icon: GlobeAltIcon },
+  post: { label: 'Roadmap posts', rowLabel: 'Roadmap post', icon: MapIcon },
+  summary: {
     label: 'Past conversations',
     rowLabel: 'Past conversation',
     subtitle: "This customer's closed conversations",
     icon: ChatBubbleLeftRightIcon,
   },
-  {
-    type: 'ticket',
+  ticket: {
     label: 'Tickets',
     rowLabel: 'Ticket',
     subtitle: 'Closed-ticket resolution summaries',
     icon: LifebuoyIcon,
   },
-  {
-    type: 'changelog',
-    label: 'Changelog',
-    rowLabel: 'Changelog entry',
-    icon: MegaphoneIcon,
-  },
-]
+  changelog: { label: 'Changelog', rowLabel: 'Changelog entry', icon: MegaphoneIcon },
+}
 
-const SOURCE_TYPE_META: Record<SourceType, { icon: typeof BookOpenIcon; label: string }> =
-  Object.fromEntries(
-    SOURCE_OPTIONS.map((opt) => [opt.type, { icon: opt.icon, label: opt.rowLabel }])
-  ) as Record<SourceType, { icon: typeof BookOpenIcon; label: string }>
+export const SOURCE_OPTIONS: SourceOption[] = (
+  Object.entries(SOURCE_META) as [SourceType, Omit<SourceOption, 'type'>][]
+).map(([type, meta]) => ({ type, ...meta }))
 
 /**
  * The Answer-sources the Copilot picker offers — every citation source type.
@@ -111,7 +94,7 @@ export function CopilotSourcesList({ citations }: { citations: CopilotCitation[]
 }
 
 function CopilotSourceRow({ citation }: { citation: CopilotCitation }) {
-  const meta = SOURCE_TYPE_META[citation.type]
+  const meta = SOURCE_META[citation.type]
   const Icon = meta.icon
   const isInternal = citation.internal === true
   const hasUrl = !!citation.url
@@ -134,7 +117,7 @@ function CopilotSourceRow({ citation }: { citation: CopilotCitation }) {
           {citation.title}
         </span>
         <span className="mb-1 block text-[11px] text-muted-foreground">
-          {meta.label}
+          {meta.rowLabel}
           {isInternal ? ' · Internal' : ''}
         </span>
         <CitationFreshness updatedAt={citation.updatedAt} className="mb-1" />
