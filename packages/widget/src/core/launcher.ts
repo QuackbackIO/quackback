@@ -24,9 +24,8 @@ export interface LauncherOptions {
   onWhatsNewDismiss?: (entryId: string) => void
   /** The "What's new" card appeared for an entry it had not shown yet. */
   onWhatsNewShown?: (data: WhatsNew) => void
-  /** Builds the reply preview card. The SDK passes it; a launcher without
-   *  it (the admin preview) shows no reply preview and leaves the card's
-   *  code out of its bundle. */
+  /** Builds the reply preview card. A launcher without it shows no reply
+   *  preview and leaves the card's code out of its bundle. */
   replyCard?: (opts: ReplyPreviewCardOptions) => ReplyPreviewCardHandle
   /** The reply preview was clicked: open the widget on this conversation. */
   onReplyOpen?: (conversationId: string) => void

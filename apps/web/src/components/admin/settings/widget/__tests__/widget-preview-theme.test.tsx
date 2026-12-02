@@ -48,7 +48,19 @@ function renderColumn(themeMode?: string) {
   routeContext.settings.brandingConfig = themeMode ? { themeMode } : {}
   render(
     <IntlProvider locale="en" defaultLocale="en">
-      <WidgetPreviewColumn position="bottom-right" refreshKey="k" />
+      <WidgetPreviewColumn
+        position="bottom-right"
+        greeting=""
+        refreshKey="k"
+        open
+        onOpenChange={() => {}}
+        moments={['greeting']}
+        moment="greeting"
+        replay={0}
+        onMomentChange={() => {}}
+        replyAlerts="preview"
+        updates="dot"
+      />
     </IntlProvider>
   )
 }
