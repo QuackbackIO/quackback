@@ -129,15 +129,12 @@ describe('WebsitesView', () => {
     })
     renderView()
     await screen.findByText('docs.acme.com')
-    await userEvent.click(screen.getByRole('button', { name: 'Sync now: docs.acme.com' }))
+    await userEvent.click(within(rowOf('docs.acme.com')).getByRole('button', { name: 'Sync now' }))
     expect(syncWebsite).toHaveBeenCalledWith({ data: { id: 'w1' } })
-    const button = within(rowOf('docs.acme.com')).getByRole('button', {
-      name: 'Sync now: docs.acme.com',
-    })
-    await waitFor(() => expect(button.textContent).toContain('Syncing…'))
+    const button = await within(rowOf('docs.acme.com')).findByRole('button', { name: 'Syncing…' })
     expect(button).toHaveProperty('disabled', true)
     expect(
-      within(rowOf('acme.com/legal')).getByRole('button', { name: 'Sync now: acme.com/legal' })
+      within(rowOf('acme.com/legal')).getByRole('button', { name: 'Sync now' })
     ).toHaveProperty('disabled', false)
   })
 

@@ -15,7 +15,6 @@ import {
 } from '@/components/ui/dialog'
 import {
   DropdownMenuGroup,
-  DropdownMenuItem,
   DropdownMenuLabel,
   DropdownMenuSeparator,
 } from '@/components/ui/dropdown-menu'
@@ -253,16 +252,16 @@ export function WebsitesView({
                         defaultMessage: 'Failed pages',
                       })}
                     </DropdownMenuLabel>
-                    {failed.map((page) => (
-                      <DropdownMenuItem key={page.id} disabled data-failed-page={page.id}>
-                        <span className="flex min-w-0 flex-col">
+                    <ul className="max-h-56 max-w-72 overflow-y-auto">
+                      {failed.map((page) => (
+                        <li key={page.id} className="flex min-w-0 flex-col px-2 py-1.5">
                           <span className="truncate text-[13px]">{pagePath(page.url)}</span>
                           <span className="text-[12px] text-muted-foreground">
                             {failureLabel(intl, page.reason)}
                           </span>
-                        </span>
-                      </DropdownMenuItem>
-                    ))}
+                        </li>
+                      ))}
+                    </ul>
                   </DropdownMenuGroup>
                   {items.length > 0 && <DropdownMenuSeparator />}
                 </>
@@ -315,10 +314,6 @@ export function WebsitesView({
                         variant="ghost"
                         size="sm"
                         disabled={syncing}
-                        aria-label={`${intl.formatMessage({
-                          id: 'automation.knowledge.websites.syncNow',
-                          defaultMessage: 'Sync now',
-                        })}: ${site.label}`}
                         onClick={() => site.id && void syncNow(site.id)}
                       >
                         <ArrowPathIcon

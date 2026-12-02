@@ -46,7 +46,12 @@ import {
   setWebsiteAvailability,
 } from '../web-source.service'
 import { syncWebsite } from '../website-sync'
-import { STALE_SYNC_MS, WEBSITE_SYNC_QUEUE, runWebsiteSyncJob } from '../website-sync-jobs'
+import {
+  STALE_SYNC_MS,
+  WEBSITE_SYNC_QUEUE,
+  onWebsiteSyncFailure,
+  runWebsiteSyncJob,
+} from '../website-sync-jobs'
 import { WEBSITE_SYNC_INTERVAL_MS, hasWebsitesDue, sweepWebsitesDue } from '../website-sync-sweep'
 import { stepWebsites } from '../websites.backfill'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
@@ -343,6 +348,49 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
       expect(site.status).toBe('idle')
       // And it can be synced again: each run has its own key.
       expect(await requestWebsiteSync(id)).toEqual({ queued: true })
+    })
+
+    async function siteRow(id: AssistantWebsiteId) {
+      const [row] = await testDb
+        .select()
+        .from(assistantWebsites)
+        .where(eq(assistantWebsites.id, id))
+      return row
+    }
+    const jobFor = (websiteId: string, runId: string) =>
+      ({ payload: { websiteId, runId } }) as unknown as ClaimedJob
+
+    it('a run that fails for good leaves the website idle, its last sync unchanged', async () => {
+      const id = await addSite()
+      const before = (await siteRow(id)).lastSyncedAt
+      await requestWebsiteSync(id)
+      const runId = (await siteRow(id)).syncRequestedAt!.toISOString()
+
+      // A failure with attempts left keeps it syncing.
+      await onWebsiteSyncFailure(jobFor(id, runId), new Error('boom'), false)
+      expect((await siteRow(id)).status).toBe('syncing')
+
+      await onWebsiteSyncFailure(jobFor(id, runId), new Error('boom'), true)
+      const after = await siteRow(id)
+      expect(after.status).toBe('idle')
+      expect(after.lastSyncedAt?.getTime()).toBe(before?.getTime())
+    })
+
+    it('a run replaced by a newer request does nothing', async () => {
+      const id = await addSite()
+      await requestWebsiteSync(id)
+      const current = (await siteRow(id)).syncRequestedAt!
+      served[`${HOST}/a`] = page('A', 'Read by a stale run.')
+
+      await runWebsiteSyncJob(jobFor(id, new Date(current.getTime() - 60_000).toISOString()))
+      await onWebsiteSyncFailure(
+        jobFor(id, new Date(current.getTime() - 60_000).toISOString()),
+        new Error('boom'),
+        true
+      )
+
+      expect((await pageAt('/a')).content).toContain('Alpha text.')
+      expect((await siteRow(id)).status).toBe('syncing')
     })
 
     it('a refused authorize queues nothing', async () => {
