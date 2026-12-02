@@ -20,6 +20,7 @@
  *
  * Set E2E_GALLERY_DIR to save a screenshot of each page and state.
  */
+import type { Locator } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { catalogue, snap } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
@@ -29,6 +30,26 @@ import { supportDb } from '../../support/db'
 import { waitForHydration } from '../../utils/helpers'
 
 const LOCALES = ['de', 'ar', 'fr'] as const
+
+/** Is a hex code's leading '#' drawn to the left of its last character? */
+async function hashDrawnFirst(locator: Locator): Promise<boolean> {
+  return locator.evaluate((node) => {
+    const walker = document.createTreeWalker(node, NodeFilter.SHOW_TEXT)
+    let text: Text | null = null
+    for (let n = walker.nextNode(); n && !text; n = walker.nextNode()) {
+      if ((n.textContent ?? '').trim().startsWith('#')) text = n as Text
+    }
+    if (!text) return false
+    const value = text.textContent ?? ''
+    const at = (offset: number) => {
+      const range = document.createRange()
+      range.setStart(text, offset)
+      range.setEnd(text, offset + 1)
+      return range.getBoundingClientRect().left
+    }
+    return value.startsWith('#') && at(0) < at(value.length - 1)
+  })
+}
 
 /** A plain request the chat answers on the page, with no model. */
 const REQUEST = 'make the cards flat'
@@ -151,6 +172,27 @@ test.describe('portal settings in the teammate language', () => {
             await expectReads(page, locale, allow, `customise ${section}`)
             await snap(page, `portal-customise-${locale}-${section}`)
           }
+
+          // A colour's hex code reads left to right in every language: in its
+          // role row ('#' drawn first, on the left) and in the picker's box.
+          const colours = page.locator('[data-section="colours"]')
+          const coloursRow = colours.locator('> button')
+          if ((await coloursRow.getAttribute('aria-expanded')) !== 'true') await coloursRow.click()
+          await expect(coloursRow).toHaveAttribute('aria-expanded', 'true')
+          const code = colours
+            .locator('button span.font-mono')
+            .filter({ hasText: /^#[0-9a-f]{6}$/i })
+          await expect(code.first()).toBeVisible()
+          expect(await hashDrawnFirst(code.first()), `${locale} hex code drawn order`).toBe(true)
+          await code.first().click()
+          const hexBox = page.getByRole('textbox', {
+            name: w('admin.settings.portal.colourPicker.hexCode'),
+          })
+          await expect(hexBox).toBeVisible()
+          await expect(hexBox).toHaveCSS('direction', 'ltr')
+          await snap(page, `portal-customise-${locale}-colour-picker`)
+          await page.keyboard.press('Escape')
+          await expect(hexBox).toHaveCount(0)
 
           // The font upload dialog, opened and closed without uploading.
           const fontRow = page.locator('[data-section="font"] > button')

@@ -261,6 +261,7 @@ function HexBox({ value, onCommit }: { value: string; onCommit: (hex: string) =>
         aria-invalid={error || undefined}
         aria-describedby={error ? 'colour-hex-error' : undefined}
         spellCheck={false}
+        dir="ltr"
         className="h-8 font-mono text-[13px]"
         onChange={(event) => setText(event.target.value)}
         onBlur={commit}

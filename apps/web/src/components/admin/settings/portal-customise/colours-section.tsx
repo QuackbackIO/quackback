@@ -195,12 +195,15 @@ function ColourRow({
                 className="size-4 rounded border border-border/70"
                 style={{ backgroundColor: hex }}
               />
-              {auto
-                ? intl.formatMessage({
-                    id: 'admin.settings.portal.coloursSection.auto',
-                    defaultMessage: 'Auto',
-                  })
-                : hex}
+              {auto ? (
+                intl.formatMessage({
+                  id: 'admin.settings.portal.coloursSection.auto',
+                  defaultMessage: 'Auto',
+                })
+              ) : (
+                // A hex code reads left to right in every language.
+                <span dir="ltr">{hex}</span>
+              )}
             </span>
           </button>
         </PopoverTrigger>
