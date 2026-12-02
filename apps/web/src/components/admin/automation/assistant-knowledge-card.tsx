@@ -75,7 +75,7 @@ const SOURCE_META = {
     labelId: 'automation.knowledge.source.documents.label',
     label: 'Documents',
     descriptionId: 'automation.knowledge.source.documents.description',
-    description: 'Uploaded knowledge documents (PDFs).',
+    description: 'Files you upload. Each can be limited to one assistant.',
     readiness: 'ready',
   },
   status: {

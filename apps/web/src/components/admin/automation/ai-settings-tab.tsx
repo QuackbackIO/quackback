@@ -21,16 +21,19 @@ type AiSettingsTabPage =
 export function AiSettingsTab({
   page,
   notice,
+  actions,
   children,
 }: {
   page: AiSettingsTabPage & AutomationPagePath
   /** Shown above the settings whatever their load state (the plan notice). */
   notice?: ReactNode
+  /** The page header's actions (the Knowledge libraries' Upload or New button). */
+  actions?: ReactNode
   children: ReactNode
 }) {
   return (
     <AssistantDirtyStateProvider>
-      <AiSettingsTabBody page={page} notice={notice}>
+      <AiSettingsTabBody page={page} notice={notice} actions={actions}>
         {children}
       </AiSettingsTabBody>
     </AssistantDirtyStateProvider>
@@ -40,10 +43,12 @@ export function AiSettingsTab({
 function AiSettingsTabBody({
   page,
   notice,
+  actions,
   children,
 }: {
   page: AiSettingsTabPage
   notice?: ReactNode
+  actions?: ReactNode
   children: ReactNode
 }) {
   const intl = useIntl()
@@ -57,7 +62,7 @@ function AiSettingsTabBody({
 
   return (
     <>
-      <SettingsPage page={page}>
+      <SettingsPage page={page} actions={actions}>
         {notice}
         {settingsQuery.isPending ? (
           <div className="rounded-xl border bg-card p-6" role="status">
