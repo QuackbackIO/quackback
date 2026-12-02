@@ -16,7 +16,7 @@ import type { AssistantSnippetWithAvailability } from '@/lib/server/domains/assi
 import { canChangeAiItem } from '@/lib/shared/ai-permissions'
 import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
 import { AgentCopilotSwitches } from '../agent-copilot-switches'
-import { lockedSides, type heldAiPermissions } from './knowledge-library'
+import { lockedSides, shownSnippetAvailability, type heldAiPermissions } from './knowledge-library'
 
 /** The server's limits on a Q&A's question and answer. */
 export const QUESTION_MAX = 120
@@ -61,7 +61,7 @@ export function SnippetDialog({
     if (!open) return
     setQuestion((snippet?.title ?? draft?.question ?? '').slice(0, QUESTION_MAX))
     setAnswer((snippet?.content ?? draft?.answer ?? '').slice(0, ANSWER_MAX))
-    setAvailability(snippet?.availability ?? newAvailability)
+    setAvailability(snippet ? shownSnippetAvailability(snippet) : newAvailability)
     setError(false)
     // newAvailability and draft are rebuilt every render; their values are what matter.
   }, [
@@ -86,12 +86,20 @@ export function SnippetDialog({
       const text = { title: question.trim(), content: answer.trim() }
       if (snippet) {
         // Who uses it is sent only when the switches changed, so editing the
-        // words of a legacy snippet leaves its stored audience as it is.
+        // words of a legacy snippet leaves its stored audience as it is. One
+        // turned off is saved on again, used by whoever the switches say.
+        const shown = shownSnippetAvailability(snippet)
         const moved =
-          availability.agent !== snippet.availability.agent ||
-          availability.copilot !== snippet.availability.copilot
+          !snippet.enabled ||
+          availability.agent !== shown.agent ||
+          availability.copilot !== shown.copilot
         await updateSnippetFn({
-          data: { id: snippet.id, ...text, ...(moved ? { availability } : {}) },
+          data: {
+            id: snippet.id,
+            ...text,
+            ...(moved ? { availability } : {}),
+            ...(snippet.enabled ? {} : { enabled: true }),
+          },
         })
       } else await createSnippetFn({ data: { ...text, availability } })
       await onSaved()

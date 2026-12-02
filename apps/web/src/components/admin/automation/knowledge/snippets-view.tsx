@@ -17,7 +17,12 @@ import type { AssistantSnippetWithAvailability } from '@/lib/server/domains/assi
 import { canChangeAiItem } from '@/lib/shared/ai-permissions'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { TrainingSectionHead } from '../training-sections'
-import { defaultAvailability, heldAiPermissions, matchesQuery } from './knowledge-library'
+import {
+  defaultAvailability,
+  heldAiPermissions,
+  matchesQuery,
+  shownSnippetAvailability,
+} from './knowledge-library'
 import {
   AvailabilityBadge,
   KnowledgeRow,
@@ -178,7 +183,7 @@ export function SnippetsView({ head: sectionHead }: { head: TrainingSectionHead 
                   icon={ChatBubbleBottomCenterTextIcon}
                   title={snippet.title}
                   onOpen={() => setDialog({ snippet })}
-                  trailing={<AvailabilityBadge availability={snippet.availability} />}
+                  trailing={<AvailabilityBadge availability={shownSnippetAvailability(snippet)} />}
                   menu={<RowMenu label={snippet.title} items={items} />}
                 />
               )

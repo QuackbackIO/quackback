@@ -176,6 +176,33 @@ describe('SnippetsView', () => {
     )
   })
 
+  it('shows a Q&A turned off through the API as Not used, and saving turns it on with the switches', async () => {
+    state.snippets = [snippet({ enabled: false })]
+    updateSnippet.mockResolvedValue({})
+    renderView()
+    const row = (await screen.findByText('Can I get a refund after 30 days?')).closest<HTMLElement>(
+      '[data-slot="knowledge-row"]'
+    )!
+    expect(within(row).getByText('Not used')).toBeTruthy()
+    await userEvent.click(within(row).getByText('Can I get a refund after 30 days?'))
+    const dialog = await screen.findByRole('dialog')
+    const agent = within(dialog).getByRole('switch', { name: 'Agent' })
+    expect(agent.getAttribute('aria-checked')).toBe('false')
+    await userEvent.click(agent)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(updateSnippet).toHaveBeenCalledWith({
+        data: {
+          id: 'assistant_snippet_1',
+          title: 'Can I get a refund after 30 days?',
+          content: 'Refunds are available within 30 days.',
+          availability: { agent: true, copilot: false },
+          enabled: true,
+        },
+      })
+    )
+  })
+
   it('opens a snippet the Agent uses read-only for a Copilot-only manager', async () => {
     state.held = new Set(['ai.teammate.manage'])
     state.snippets = [snippet({})]

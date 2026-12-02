@@ -32,6 +32,20 @@ export function availabilityChip(availability: AssistantAvailability): Availabil
   return 'neither'
 }
 
+const UNUSED: AssistantAvailability = { agent: false, copilot: false }
+
+/**
+ * Who uses a Q&A, as the list and dialog show it. One turned off (`enabled`,
+ * which only the API sets) is used by neither assistant, so it reads "Not
+ * used" and saving it from the dialog turns it back on with the switches set.
+ */
+export function shownSnippetAvailability(snippet: {
+  enabled: boolean
+  availability: AssistantAvailability
+}): AssistantAvailability {
+  return snippet.enabled ? snippet.availability : UNUSED
+}
+
 /**
  * Which Used by switches are locked: a side is locked when flipping it is a
  * change the server refuses. The server needs the permission of every
@@ -109,7 +123,9 @@ export function uploadRefusal(error: string | null): {
 } {
   const text = (error ?? '').toLowerCase()
   const permanent = (problem: UploadProblem) => ({ problem, retryable: false })
-  if (text.includes('pdf or word')) return permanent('unsupported_type')
+  if (text.includes('pdf or word') || text.includes('does not match its type')) {
+    return permanent('unsupported_type')
+  }
   if (text.includes('too large')) return permanent('too_large')
   if (text.includes('empty')) return permanent('empty')
   if (text.includes('document not found')) return permanent('document_gone')

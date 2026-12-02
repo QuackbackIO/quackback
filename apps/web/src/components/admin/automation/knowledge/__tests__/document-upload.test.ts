@@ -124,6 +124,23 @@ describe('uploadKnowledgeDocument', () => {
       ok: false,
       error: null,
     })
+
+    // Local storage reads the bytes and says why it refused them.
+    start.mockResolvedValueOnce({
+      ok: true,
+      mode: 'presigned',
+      uploadUrl: '/p',
+      key: 'k',
+      ticket: 't',
+    })
+    send.mockResolvedValueOnce({
+      status: 400,
+      json: { error: 'File content does not match its type' },
+    })
+    expect(await uploadKnowledgeDocument({ file, mimeType: PDF })).toEqual({
+      ok: false,
+      error: 'File content does not match its type',
+    })
     expect(confirm).not.toHaveBeenCalled()
   })
 })
