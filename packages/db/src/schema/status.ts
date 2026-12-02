@@ -48,7 +48,8 @@ export type StatusComponentEventSource = 'incident' | 'maintenance' | 'manual' |
  * What a monitor checks. 'manual' has no check: a person sets its status.
  * Stored as text with no CHECK, so a new type or a rollback needs no DDL.
  */
-export type StatusCheckType = 'manual' | 'http' | 'keyword' | 'heartbeat' | 'port' | 'dns'
+export type StatusCheckType =
+  'manual' | 'http' | 'keyword' | 'heartbeat' | 'port' | 'dns' | 'inbound'
 /** What a confirmed Down does: hold the incident for a person, or post it. */
 export type StatusPublishMode = 'confirm_first' | 'post_automatically'
 /** Who sees a component on the public page. */
@@ -74,7 +75,9 @@ export type StatusDowntimeEndReason = 'recovered' | 'check_changed' | 'paused' |
  * - `source_unavailable`: a confirming source's lease lapsed or its breaker
  *   is open;
  * - `check_passed`, `not_checked`: the fresh check passed, or could not run;
- * - `not_verifiable`: no fresh check exists for this check type.
+ * - `not_verifiable`: no fresh check exists for this check type;
+ * - `alert_stale`: an inbound alert monitor's last Down alert is older than
+ *   its staleness window, so the sender may no longer be alerting.
  */
 export type StatusPostBlockedReason =
   | 'paused'
@@ -87,6 +90,7 @@ export type StatusPostBlockedReason =
   | 'check_passed'
   | 'not_checked'
   | 'not_verifiable'
+  | 'alert_stale'
 export type StatusRollupGranularity = 'hour' | 'day'
 /** 'probe' checks targets on a schedule; 'push' receives pings or alerts. */
 export type StatusMonitorSourceKind = 'probe' | 'push'
@@ -426,7 +430,7 @@ export const statusSubscriptionRequests = pgTable(
 /**
  * Where checks come from. A probe source is a pool of probers in one place; a
  * push source receives pings or alerts. Seeded with one probe source,
- * 'builtin', and the push source 'heartbeat'. Pooled deployments keep the
+ * 'builtin', and the push sources 'heartbeat' and 'inbound'. Pooled deployments keep the
  * probe sources in the registry database; this table serves a
  * single-database deployment.
  */
@@ -512,8 +516,15 @@ export const statusMonitorState = pgTable(
     quorumTotal: integer('quorum_total'),
     quorumSourceIds: jsonb('quorum_source_ids').$type<string[]>().notNull().default([]),
     lastPingAt: timestamp('last_ping_at', { withTimezone: true }),
-    // SHA-256 of the heartbeat ping token; the token itself is never stored.
+    // SHA-256 of the monitor's push token (a Heartbeat's ping URL or an
+    // Inbound alert's webhook URL); the token itself is never stored.
     heartbeatTokenHash: text('heartbeat_token_hash'),
+    // An Inbound alert monitor's last accepted alert: when, what it said and
+    // the alert id it carried. A repeat of the same id and verdict only moves
+    // `last_alert_at`.
+    lastAlertAt: timestamp('last_alert_at', { withTimezone: true }),
+    lastAlertVerdict: text('last_alert_verdict').$type<'down' | 'up'>(),
+    lastAlertId: text('last_alert_id'),
     // The certificate last warned about (its expiry) and the threshold in days
     // it was warned at: each threshold is told once per certificate.
     certExpiresAt: timestamp('cert_expires_at', { withTimezone: true }),

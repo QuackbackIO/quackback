@@ -16,6 +16,8 @@ const domain = vi.hoisted(() => ({
   remove: vi.fn(),
   find: vi.fn(),
   rotate: vi.fn(),
+  rotateWebhook: vi.fn(),
+  importMonitors: vi.fn(),
 }))
 const enforceStatusComponentLimit = vi.hoisted(() => vi.fn())
 
@@ -36,6 +38,8 @@ vi.mock('@/lib/server/domains/status', () => ({
   deleteStatusComponent: (...a: unknown[]) => domain.remove(...a),
   findStatusComponentRow: (...a: unknown[]) => domain.find(...a),
   rotateHeartbeatPingUrl: (...a: unknown[]) => domain.rotate(...a),
+  rotateInboundWebhookUrl: (...a: unknown[]) => domain.rotateWebhook(...a),
+  importStatusMonitors: (...a: unknown[]) => domain.importMonitors(...a),
   assertStatusSettableByHand: vi.fn(),
   setManualStatus: vi.fn(),
 }))
@@ -45,7 +49,9 @@ import {
   deleteStatusComponentHandler,
   listStatusComponentsHandler,
   patchStatusComponentHandler,
+  importMonitorsHandler,
   rotatePingUrlHandler,
+  rotateWebhookUrlHandler,
 } from '../-service-handlers'
 
 const ID = 'status_component_01h455vb4pex5vsknk084sn02q'
@@ -276,6 +282,86 @@ describe('Heartbeat monitors', () => {
       noun: 'monitor',
     })
     expect(res.status).toBe(404)
+  })
+})
+
+describe('inbound alert monitors', () => {
+  const WEBHOOK_URL = `https://acme.example.com/api/v1/status/inbound/${'c'.repeat(64)}`
+  const INBOUND = {
+    checkType: 'inbound',
+    intervalSeconds: null,
+    checkConfig: null,
+    inboundAlert: {
+      statePath: 'status',
+      downValues: ['down'],
+      upValues: ['up'],
+      signatureHeader: 'X-Signature',
+      hasSigningSecret: true,
+    },
+  }
+
+  it('returns the mapping to manage holders, never the secret, and the webhook URL only when issued', async () => {
+    domain.create.mockResolvedValue(monitor({ ...INBOUND, webhookUrl: WEBHOOK_URL }))
+    const res = await createStatusComponentHandler({
+      request: req('status/monitors', 'POST', {
+        name: 'Payments alerts',
+        checkType: 'inbound',
+        inbound: {
+          statePath: 'status',
+          downValues: ['down'],
+          upValues: ['up'],
+          signatureHeader: 'X-Signature',
+        },
+        signingSecret: 'acme-shared-secret-1234',
+      }),
+    })
+    expect(res.status).toBe(201)
+    const { data } = await res.json()
+    expect(data.webhookUrl).toBe(WEBHOOK_URL)
+    expect(data.inboundAlert).toMatchObject({ statePath: 'status', hasSigningSecret: true })
+    expect(JSON.stringify(data)).not.toContain('acme-shared-secret-1234')
+    expect(domain.create.mock.calls[0][0].monitor).toMatchObject({
+      checkType: 'inbound',
+      signingSecret: 'acme-shared-secret-1234',
+    })
+
+    auth.manage = false
+    domain.find.mockResolvedValue(monitor(INBOUND))
+    const listed = await listStatusComponentsHandler({ request: req('status/monitors') })
+    expect(JSON.stringify(await listed.json())).not.toContain('statePath')
+  })
+
+  it('rotate returns the new webhook URL', async () => {
+    domain.rotateWebhook.mockResolvedValue({ webhookUrl: WEBHOOK_URL })
+    const res = await rotateWebhookUrlHandler({
+      request: req(`status/monitors/${ID}/webhook-url`, 'POST'),
+      id: ID,
+      noun: 'monitor',
+    })
+    expect(await res.json()).toEqual({ data: { webhookUrl: WEBHOOK_URL } })
+    expect(domain.rotateWebhook).toHaveBeenCalledWith(ID)
+  })
+})
+
+describe('POST /status/monitors/import', () => {
+  it('passes the file to the domain and answers with its rows', async () => {
+    const result = { dryRun: true, rows: [], errors: [], created: 0 }
+    domain.importMonitors.mockResolvedValue(result)
+    const body = { format: 'csv', content: 'name\nWebsite', dryRun: true }
+    const res = await importMonitorsHandler({
+      request: req('status/monitors/import', 'POST', body),
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ data: result })
+    expect(domain.importMonitors).toHaveBeenCalledWith(body)
+  })
+
+  it('refuses a body that is not an import', async () => {
+    const res = await importMonitorsHandler({
+      request: req('status/monitors/import', 'POST', { format: 'xml', content: '' }),
+    })
+    expect(res.status).toBe(400)
+    expect(domain.importMonitors).not.toHaveBeenCalled()
   })
 })
 

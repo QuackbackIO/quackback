@@ -86,6 +86,8 @@ export {
 
 export { onMonitorConfigChanged, findStatusComponentRow } from './status.monitors'
 export { rotateHeartbeatPingUrl } from './status.heartbeat'
+export { rotateInboundWebhookUrl } from './status.inbound-alert'
+export { importStatusMonitors } from './status.monitor-import'
 
 // A monitor's Not posted incident: Post, Post as past incident, Snooze and
 // Not an outage. Unattended posting runs in the escalation sweep.

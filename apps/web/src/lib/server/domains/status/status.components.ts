@@ -23,7 +23,7 @@ import {
   positionCaseSql,
   retryOnDeadlock,
 } from '@/lib/server/utils'
-import { toComponentRow } from './status.monitors'
+import { toComponentRow } from './status.monitor-row'
 import type {
   CreateStatusComponentGroupInput,
   UpdateStatusComponentGroupInput,

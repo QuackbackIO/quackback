@@ -28,6 +28,8 @@ export interface MonitorHealth {
   lastLatencyMs: number | null
   lastError: string | null
   lastPingAt: string | null
+  /** An Inbound alert monitor's last accepted alert. */
+  lastAlertAt: string | null
   openDowntime: MonitorOpenDowntime | null
   uptime24h: number | null
   /** The last 24 hours, oldest first: whether each hour had downtime, or null with no data. */
@@ -79,6 +81,8 @@ export interface MonitorDetail {
   downtimes: MonitorDowntimeRow[]
   /** A Heartbeat monitor's ping URL with the token masked; null for other types. */
   maskedPingUrl: string | null
+  /** An Inbound alert monitor's webhook URL with the token masked; null for other types. */
+  maskedWebhookUrl: string | null
 }
 
 export type DowntimeSpan = {
