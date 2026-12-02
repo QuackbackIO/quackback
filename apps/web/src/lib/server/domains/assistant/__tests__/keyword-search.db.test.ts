@@ -26,6 +26,7 @@ import {
   assistantWebSources,
   changelogEntries,
 } from '@/lib/server/db'
+import type { AssistantDocumentId } from '@quackback/ids'
 import { retrieveAssistantDocuments } from '../documents-retrieval'
 import { KEYWORD_PASSAGE_SHORTLIST } from '../keyword-search'
 import { retrieveWebSources } from '../web-sources-retrieval'
@@ -130,7 +131,7 @@ describe.skipIf(!fixture.available)('word search with no embedding model', () =>
       const manual = await document('Zephyrine manual', 'The zephyrine quorbit restart, part 0.')
       await testDb.insert(assistantKnowledgeChunks).values(
         Array.from({ length: KEYWORD_PASSAGE_SHORTLIST + 10 }, (_, i) => ({
-          documentId: manual,
+          documentId: manual as AssistantDocumentId,
           ordinal: i + 1,
           content: `The zephyrine quorbit restart, part ${i + 1}.`,
         }))
