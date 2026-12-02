@@ -756,8 +756,10 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
   {
     // Reads one Quackback AI website again (assistant/website-sync.ts):
     // queued by Sync now and by the weekly sweep below, under a key unique to
-    // each run. Up to a few hundred page reads, so one at a time per process
-    // and two across the fleet. A final failure leaves the website idle.
+    // each run. Up to a few hundred page reads, so one at a time per
+    // workspace loop and at most two at once across all the workspace loops
+    // this process runs (fleetConcurrency is per process, not global). A final
+    // failure leaves the website idle.
     name: 'assistant-website-sync',
     concurrency: 1,
     fleetConcurrency: 2,

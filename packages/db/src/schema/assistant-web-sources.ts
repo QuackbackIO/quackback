@@ -30,7 +30,15 @@ export type AssistantWebsiteMode = 'site' | 'page'
 
 /** Why a page could not be read on its last sync. */
 export type WebPageFailureReason =
-  'not_found' | 'http_error' | 'not_html' | 'no_text' | 'blocked' | 'unreachable'
+  | 'not_found'
+  | 'moved'
+  | 'forbidden'
+  | 'http_error'
+  | 'not_html'
+  | 'no_text'
+  | 'blocked'
+  | 'unreachable'
+  | 'error'
 
 export const assistantWebsites = pgTable(
   'assistant_websites',
@@ -101,8 +109,9 @@ export const assistantWebSources = pgTable(
     contentHash: text('content_hash'),
     /** Set while the page failed its last read; the last good text is kept and still used. */
     failureReason: text('failure_reason').$type<WebPageFailureReason>(),
+    /** When the page's current run of failures (of one kind: gone, or not) began. */
     failedAt: timestamp('failed_at', { withTimezone: true }),
-    /** Syncs in a row that found the page gone (404/410); at two it is removed. */
+    /** Syncs in a row that found the page gone (404/410, moved, behind a sign-in). */
     missingCount: integer('missing_count').notNull().default(0),
     /** The sync run that last counted this page, so a retried run does not count it twice. */
     lastSyncRun: text('last_sync_run'),

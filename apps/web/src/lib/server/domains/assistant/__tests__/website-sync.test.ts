@@ -11,6 +11,7 @@ import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vites
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
+  inArray,
   notInArray,
   assistantKnowledgeChunks,
   assistantWebSources,
@@ -37,6 +38,23 @@ vi.mock('@/lib/server/domains/embeddings/embedding.service', () => ({
 vi.mock('@/lib/server/domains/ai/models', () => ({
   getEmbeddingModel: () => 'test-embedding-model',
 }))
+const ai = vi.hoisted(() => ({ on: false }))
+vi.mock('@/lib/server/domains/ai/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/ai/config')>()),
+  getOpenAI: () => (ai.on ? {} : null),
+}))
+/** Passages of a page whose text holds this marker cannot be written. */
+const POISON = 'POISON-PASSAGE'
+vi.mock('../knowledge-chunks.service', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../knowledge-chunks.service')>()
+  return {
+    ...real,
+    writeKnowledgeChunks: (...args: Parameters<typeof real.writeKnowledgeChunks>) => {
+      if (args[2].includes(POISON)) throw new Error('passage write failed')
+      return real.writeKnowledgeChunks(...args)
+    },
+  }
+})
 
 import {
   addWebSourceFromUrl,
@@ -47,12 +65,13 @@ import {
 } from '../web-source.service'
 import { syncWebsite } from '../website-sync'
 import {
-  STALE_SYNC_MS,
+  INLINE_SYNC_HOLD_MS,
   WEBSITE_SYNC_QUEUE,
   onWebsiteSyncFailure,
   runWebsiteSyncJob,
 } from '../website-sync-jobs'
 import { WEBSITE_SYNC_INTERVAL_MS, hasWebsitesDue, sweepWebsitesDue } from '../website-sync-sweep'
+import { FAILING_SPAN_BEFORE_REMOVAL_MS } from '../website-sync'
 import { stepWebsites } from '../websites.backfill'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 
@@ -125,10 +144,30 @@ async function chunkText(webSourceId: string): Promise<string> {
 let run = 0
 const nextRun = () => new Date(Date.UTC(2026, 11, 1, 0, run++)).toISOString()
 
+/** Run a sync as the run the website stores, as a claimed job would. */
+async function syncAs(id: AssistantWebsiteId, runId: string) {
+  await testDb
+    .update(assistantWebsites)
+    .set({ syncRequestedAt: new Date(runId) })
+    .where(eq(assistantWebsites.id, id))
+  return syncWebsite(id, runId)
+}
+
+/** Move a page's current run of failures back in time. */
+async function failingFor(path: string, ms: number) {
+  await testDb
+    .update(assistantWebSources)
+    .set({ failedAt: new Date(Date.now() - ms) })
+    .where(eq(assistantWebSources.url, `${HOST}${path}`))
+}
+
+const DAY = 24 * 60 * 60 * 1000
+
 describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () => {
   beforeEach(async () => {
     await fixture.begin()
     vi.clearAllMocks()
+    ai.on = false
   })
   afterEach(fixture.rollback)
   afterAll(fixture.close)
@@ -162,7 +201,7 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
     const bJobsBefore = await embedJobs(b.id)
 
     served[`${HOST}/a`] = page('A', 'Alpha text, now with refunds.')
-    const result = await syncWebsite(id, nextRun())
+    const result = await syncAs(id, nextRun())
 
     expect(result).toMatchObject({ added: 0, updated: 1, unchanged: 2, failed: 0, removed: 0 })
     const a2 = await pageAt('/a')
@@ -178,9 +217,9 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
     const id = await addSite()
     const a = await pageAt('/a')
     served[`${HOST}/a`] = page('A', 'Second version.')
-    await syncWebsite(id, nextRun())
+    await syncAs(id, nextRun())
     served[`${HOST}/a`] = page('A', 'Alpha text.')
-    await syncWebsite(id, nextRun())
+    await syncAs(id, nextRun())
     const keys = await embedJobs(a.id)
     expect(keys).toHaveLength(3)
     expect(new Set(keys).size).toBe(3)
@@ -194,7 +233,7 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
     served[`${HOST}/`] = page('Home', 'Welcome home.', ['/a', '/b', '/c'])
     served[`${HOST}/c`] = page('C', 'Gamma text.')
 
-    const result = await syncWebsite(id, nextRun())
+    const result = await syncAs(id, nextRun())
 
     expect(result?.added).toBe(1)
     const c = await pageAt('/c')
@@ -217,7 +256,7 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
     served[`${HOST}/a`] = page('A', 'Alpha changed.')
     served[`${HOST}/b`] = page('B', 'Beta text.')
 
-    const result = await syncWebsite(id, nextRun())
+    const result = await syncAs(id, nextRun())
 
     expect(result?.added).toBe(0)
     expect(await pageAt('/b')).toBeUndefined()
@@ -228,7 +267,7 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
     const id = await addSite()
     served[`${HOST}/b`] = 500
 
-    const result = await syncWebsite(id, nextRun())
+    const result = await syncAs(id, nextRun())
 
     expect(result?.failed).toBe(1)
     const b = await pageAt('/b')
@@ -239,7 +278,7 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
 
     // Readable again: the failure clears.
     served[`${HOST}/b`] = page('B', 'Beta text.')
-    await syncWebsite(id, nextRun())
+    await syncAs(id, nextRun())
     expect(await pageAt('/b')).toMatchObject({ failureReason: null, failedAt: null })
   })
 
@@ -250,26 +289,182 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
     served[`${HOST}/`] = page('Home', 'Welcome home.', ['/a'])
 
     const first = nextRun()
-    await syncWebsite(id, first)
+    await syncAs(id, first)
     expect(await pageAt('/b')).toMatchObject({ failureReason: 'not_found', missingCount: 1 })
 
-    // A retry of the same run does not count the page twice.
-    await syncWebsite(id, first)
-    expect(await pageAt('/b')).toMatchObject({ missingCount: 1 })
-
-    const result = await syncWebsite(id, nextRun())
+    await failingFor('/b', DAY + 60_000)
+    const result = await syncAs(id, nextRun())
     expect(result?.removed).toBe(1)
     expect(await pageAt('/b')).toBeUndefined()
+  })
+
+  it('a retried run against a 404 does not count the page twice', async () => {
+    const id = await addSite()
+    served[`${HOST}/b`] = 404
+    const runId = nextRun()
+    await syncAs(id, runId)
+    await failingFor('/b', DAY + 60_000)
+    // The same run again (a job retry): still one miss, still stored.
+    await syncAs(id, runId)
+    expect(await pageAt('/b')).toMatchObject({ failureReason: 'not_found', missingCount: 1 })
+  })
+
+  it('two misses within a day keep the page (a deploy is not gone)', async () => {
+    const id = await addSite()
+    served[`${HOST}/b`] = 404
+    await syncAs(id, nextRun())
+    await syncAs(id, nextRun())
+    expect(await pageAt('/b')).toMatchObject({ failureReason: 'not_found', missingCount: 2 })
+    // A day after the first miss, the next one removes it.
+    await failingFor('/b', DAY + 60_000)
+    await syncAs(id, nextRun())
+    expect(await pageAt('/b')).toBeUndefined()
+  })
+
+  it('a permanent redirect or a sign-in counts as gone; a temporary redirect does not', async () => {
+    const id = await addSite()
+    served[`${HOST}/a`] = 301
+    served[`${HOST}/b`] = 302
+    await syncAs(id, nextRun())
+    expect(await pageAt('/a')).toMatchObject({ failureReason: 'moved', missingCount: 1 })
+    expect(await pageAt('/b')).toMatchObject({ failureReason: 'http_error', missingCount: 0 })
+
+    served[`${HOST}/a`] = 403
+    await failingFor('/a', DAY + 60_000)
+    await syncAs(id, nextRun())
+    expect(await pageAt('/a')).toBeUndefined()
+    expect(await pageAt('/b')).toBeDefined()
+  })
+
+  it('a page that keeps failing is removed once it has failed for four weeks', async () => {
+    const id = await addSite()
+    served[`${HOST}/b`] = 503
+    await syncAs(id, nextRun())
+    await failingFor('/b', FAILING_SPAN_BEFORE_REMOVAL_MS - DAY)
+    await syncAs(id, nextRun())
+    expect(await pageAt('/b')).toMatchObject({ failureReason: 'http_error' })
+    await failingFor('/b', FAILING_SPAN_BEFORE_REMOVAL_MS + 60_000)
+    const result = await syncAs(id, nextRun())
+    expect(result?.removed).toBe(1)
+    expect(await pageAt('/b')).toBeUndefined()
+  })
+
+  it('a page that cannot be stored is recorded as failed and the run goes on', async () => {
+    const id = await addSite()
+    served[`${HOST}/a`] = page('A', `Alpha ${POISON}`)
+    served[`${HOST}/b`] = page('B', 'Beta changed.')
+    const result = await syncAs(id, nextRun())
+    expect(result).toMatchObject({ failed: 1, updated: 1 })
+    expect(await pageAt('/a')).toMatchObject({ failureReason: 'error', content: 'A Alpha text.' })
+    expect((await pageAt('/b')).content).toContain('Beta changed.')
+  })
+
+  it('adding a whole site survives one page that cannot be stored', async () => {
+    serve({
+      [`${HOST}/`]: page('Home', 'Welcome home.', ['/a', '/b']),
+      [`${HOST}/a`]: page('A', `Alpha ${POISON}`),
+      [`${HOST}/b`]: page('B', 'Beta text.'),
+    })
+    await addWebSourceFromUrl({ url: `${HOST}/`, crawl: true, availability: BOTH })
+    expect(await pageAt('/a')).toBeUndefined()
+    expect(await pageAt('/b')).toBeDefined()
+  })
+
+  it('entities no string can hold and NUL bytes are read, not fatal', async () => {
+    serve({
+      [`${HOST}/`]: page('Home', 'Odd &#1114112; &#x110000; &#0; &#xD800; raw\u0000nul text.'),
+    })
+    await addWebSourceFromUrl({ url: `${HOST}/`, availability: BOTH })
+    const home = await pageAt('/')
+    expect(home.content).toContain('Odd')
+    expect(home.content).not.toContain('\u0000')
+    expect(await chunkText(home.id)).not.toContain('\u0000')
+  })
+
+  it('a link with a query, fragment or trailing slash is the page already stored', async () => {
+    serve({
+      // The seed `/docs/` is read as `/docs`, the page its links name.
+      [`${HOST}/docs`]: page('Docs', 'Docs home.', [
+        '/docs/',
+        '/docs/?ref=nav',
+        '/docs#top',
+        '/docs/a?x=1',
+        '/docs/a/',
+      ]),
+      [`${HOST}/docs/a`]: page('A', 'Docs a.'),
+    })
+    await addWebSourceFromUrl({ url: `${HOST}/docs/`, crawl: true, availability: BOTH })
+    const id = await websiteOf('/docs')
+    expect((await pagesOf(id)).map((p) => p.url).sort()).toEqual([`${HOST}/docs`, `${HOST}/docs/a`])
+  })
+
+  it('a run that a newer one replaced writes nothing', async () => {
+    const id = await addSite()
+    await syncAs(id, nextRun())
+    served[`${HOST}/a`] = page('A', 'Written by the old run.')
+    // The website now belongs to a newer run; the old one goes on anyway.
+    const result = await syncWebsite(id, nextRun())
+    expect(result?.superseded).toBe(true)
+    expect((await pageAt('/a')).content).toContain('Alpha text.')
+  })
+
+  it('the cap is counted when each new page is written', async () => {
+    serve({
+      [`${HOST}/`]: page('Home', 'Welcome home.', ['/a']),
+      [`${HOST}/a`]: page('A', 'Alpha text.'),
+    })
+    await addWebSourceFromUrl({ url: `${HOST}/`, crawl: true, availability: BOTH, maxPages: 3 })
+    const id = await websiteOf('/')
+    served[`${HOST}/`] = page('Home', 'Welcome home.', ['/a', '/b'])
+    served[`${HOST}/b`] = page('B', 'Beta text.')
+    // While this run reads, another writer fills the last place.
+    const realFetch = mockSafeFetch.getMockImplementation()!
+    mockSafeFetch.mockImplementation(async (url: string, init: unknown) => {
+      if (url === `${HOST}/b`) {
+        await testDb.insert(assistantWebSources).values({
+          url: `${HOST}/other`,
+          title: 'other',
+          content: 'other',
+          websiteId: id,
+          fetchedAt: new Date(),
+        })
+      }
+      return realFetch(url, init)
+    })
+    const result = await syncAs(id, nextRun())
+    expect(result?.added).toBe(0)
+    expect(await pageAt('/b')).toBeUndefined()
+    expect(await pagesOf(id)).toHaveLength(3)
+  })
+
+  it('an unchanged page with a passage still unembedded queues its embedding again', async () => {
+    const id = await addSite()
+    ai.on = true
+    const b = await pageAt('/b')
+    const a = await pageAt('/a')
+    // /a's passages were embedded; /b's were not (a provider outage).
+    await testDb
+      .update(assistantKnowledgeChunks)
+      .set({ embedding: sql`array_fill(0.1::real, ARRAY[1536])::vector` })
+      .where(eq(assistantKnowledgeChunks.webSourceId, a.id))
+    const aBefore = await embedJobs(a.id)
+    const bBefore = await embedJobs(b.id)
+
+    const result = await syncAs(id, nextRun())
+
+    expect(result).toMatchObject({ updated: 0 })
+    expect(await embedJobs(b.id)).toHaveLength(bBefore.length + 1)
+    expect(await embedJobs(a.id)).toEqual(aBefore)
   })
 
   it('a different failure between two misses starts the count again', async () => {
     const id = await addSite()
     served[`${HOST}/b`] = 404
-    await syncWebsite(id, nextRun())
+    await syncAs(id, nextRun())
     served[`${HOST}/b`] = 503
-    await syncWebsite(id, nextRun())
+    await syncAs(id, nextRun())
     served[`${HOST}/b`] = 404
-    await syncWebsite(id, nextRun())
+    await syncAs(id, nextRun())
     expect(await pageAt('/b')).toMatchObject({ failureReason: 'not_found', missingCount: 1 })
   })
 
@@ -311,7 +506,7 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
     served[`${HOST}/`] = page('Home', 'Welcome home.', ['/a', '/b', '/new'])
     served[`${HOST}/new`] = page('New', 'Nobody asked for this page.')
 
-    const result = await syncWebsite(id, nextRun())
+    const result = await syncAs(id, nextRun())
 
     expect(result).toMatchObject({ added: 0, failed: 0 })
     expect(await pagesOf(id)).toHaveLength(3)
@@ -340,6 +535,11 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
       await runWebsiteSyncJob({
         payload: { websiteId: id, runId: jobs[0].payload.runId },
       } as unknown as ClaimedJob)
+      // The runner marks the job done.
+      await testDb.execute(sql`
+        UPDATE job_queue SET status = 'succeeded'
+        WHERE queue = ${WEBSITE_SYNC_QUEUE} AND payload->>'websiteId' = ${id}
+      `)
       expect((await pageAt('/a')).content).toContain('Changed by the run.')
       const [site] = await testDb
         .select()
@@ -407,13 +607,65 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
       expect(site.status).toBe('idle')
     })
 
-    it('a stale sync no longer blocks the next', async () => {
+    it('a syncing mark with no job behind it and past the inline hold does not block', async () => {
       const id = await addSite()
       await testDb
         .update(assistantWebsites)
-        .set({ status: 'syncing', syncRequestedAt: new Date(Date.now() - STALE_SYNC_MS - 1000) })
+        .set({
+          status: 'syncing',
+          syncRequestedAt: new Date(Date.now() - INLINE_SYNC_HOLD_MS - 1000),
+        })
         .where(eq(assistantWebsites.id, id))
       expect(await requestWebsiteSync(id)).toEqual({ queued: true })
+    })
+
+    it('a queued run blocks another however long the queue takes', async () => {
+      const id = await addSite()
+      expect(await requestWebsiteSync(id)).toEqual({ queued: true })
+      // The queue is backed up: the request is hours old and its job still waits.
+      await testDb
+        .update(assistantWebsites)
+        .set({ syncRequestedAt: new Date(Date.now() - 3 * 60 * 60 * 1000) })
+        .where(eq(assistantWebsites.id, id))
+      expect(await requestWebsiteSync(id)).toEqual({ queued: false })
+      const [listed] = (await listWebsites()).filter((w) => w.id === id)
+      expect(listed.syncing).toBe(true)
+    })
+
+    it('a website whose run failed for good waits a day, and the others are swept', async () => {
+      const ids: AssistantWebsiteId[] = []
+      for (const host of ['f1', 'f2', 'f3', 'f4']) {
+        serve({ [`https://${host}.example.com/`]: page(host, `${host} text.`) })
+        await addWebSourceFromUrl({ url: `https://${host}.example.com/`, availability: BOTH })
+        const [row] = await testDb
+          .select()
+          .from(assistantWebSources)
+          .where(eq(assistantWebSources.url, `https://${host}.example.com/`))
+        ids.push(row.websiteId!)
+      }
+      // Other suites' committed websites must not be in the way.
+      await testDb
+        .update(assistantWebsites)
+        .set({ lastSyncedAt: new Date() })
+        .where(notInArray(assistantWebsites.id, ids))
+      // All never synced; f1's run just failed for good (idle, asked for an hour ago).
+      await testDb
+        .update(assistantWebsites)
+        .set({ lastSyncedAt: null, syncRequestedAt: null, status: 'idle' })
+        .where(inArray(assistantWebsites.id, ids))
+      await testDb
+        .update(assistantWebsites)
+        .set({ syncRequestedAt: new Date(Date.now() - 60 * 60 * 1000) })
+        .where(eq(assistantWebsites.id, ids[0]))
+
+      expect(await sweepWebsitesDue()).toBe(3)
+      const statuses = await testDb
+        .select({ id: assistantWebsites.id, status: assistantWebsites.status })
+        .from(assistantWebsites)
+        .where(inArray(assistantWebsites.id, ids))
+      const byId = new Map(statuses.map((r) => [r.id, r.status]))
+      expect(byId.get(ids[0])).toBe('idle')
+      expect(ids.slice(1).map((i) => byId.get(i))).toEqual(['syncing', 'syncing', 'syncing'])
     })
 
     it('the sweep queues a website last synced a week ago, not one synced yesterday', async () => {
@@ -426,7 +678,10 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
         .where(eq(assistantWebSources.url, 'https://fresh.example.com/'))
       await testDb
         .update(assistantWebsites)
-        .set({ lastSyncedAt: new Date(Date.now() - WEBSITE_SYNC_INTERVAL_MS - 60_000) })
+        .set({
+          lastSyncedAt: new Date(Date.now() - WEBSITE_SYNC_INTERVAL_MS - 60_000),
+          syncRequestedAt: new Date(Date.now() - WEBSITE_SYNC_INTERVAL_MS - 60_000),
+        })
         .where(eq(assistantWebsites.id, old))
       await testDb
         .update(assistantWebsites)
@@ -501,7 +756,7 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
     it('the list shows page counts, failed pages and a host of older pages', async () => {
       const id = await addSite()
       served[`${HOST}/b`] = 500
-      await syncWebsite(id, nextRun())
+      await syncAs(id, nextRun())
       await testDb.insert(assistantWebSources).values({
         url: 'https://legacy-list.example.com/x',
         title: 'x',

@@ -4,19 +4,27 @@
  *
  * One run, for one website:
  * - **Every page it has is read again.** A page whose title and text hash the
- *   same is only stamped; a changed page gets its new text, its passages cut
- *   again and their embedding queued under a revision unique to this run (a
- *   dedupe key is spent for good once used, and text can change back).
+ *   same is only stamped (and its embedding queued again if a passage is still
+ *   missing one); a changed page gets its new text, its passages cut again and
+ *   their embedding queued under a revision unique to this run (a dedupe key
+ *   is spent for good once used, and text can change back).
  * - **A page that fails keeps its last good text**, which retrieval keeps
- *   using, and records why and when. A page that answers 404 or 410 on two
- *   syncs in a row is removed. A run stamps each page it counts, so a retried
- *   run does not count a page twice.
+ *   using, and records why and since when. A page that is gone (404/410, a
+ *   permanent redirect, now behind a sign-in) on two syncs at least a day
+ *   apart is removed; one that keeps failing any other way is removed after
+ *   four weeks. A run stamps each page it counts, so a retried run does not
+ *   count a page twice. One page that cannot be read or stored never stops
+ *   the run: it is recorded as failed and the run moves on.
  * - **New pages** are found by following same-origin links from the seed
  *   (whole-site websites only), within the path filters, while the website
- *   has fewer pages than its cap. A new page takes the website's availability
- *   as it stands when the page is written. A page another website already
- *   holds is left to that website. A stored page's availability is never
- *   changed by a sync.
+ *   has fewer pages than its cap, counted when each page is written. A new
+ *   page takes the website's availability as it stands when the page is
+ *   written. A page another website already holds is left to that website. A
+ *   stored page's availability is never changed by a sync.
+ * - **One run at a time.** A run's id is the instant it was asked for, which
+ *   the website stores (`sync_requested_at`). Every write checks it under the
+ *   website's row lock, so a run that a newer one replaced stops at its next
+ *   page instead of writing beside it.
  * - A website made from pages stored before websites existed
  *   (`refresh_only`) only re-reads its pages: its path filters are unknown,
  *   so it never follows links to pages nobody asked for.
@@ -25,14 +33,23 @@ import {
   db,
   and,
   eq,
+  isNull,
+  sql,
+  assistantKnowledgeChunks,
   assistantWebSources,
   assistantWebsites,
   type AssistantWebsite,
+  type Transaction,
+  type WebPageFailureReason,
 } from '@/lib/server/db'
 import type { AssistantWebSourceId, AssistantWebsiteId } from '@quackback/ids'
 import { logger } from '@/lib/server/logger'
+import { getEmbeddingModel } from '@/lib/server/domains/ai/models'
+import { getOpenAI } from '@/lib/server/domains/ai/config'
 import { enqueueKnowledgeEmbed, writeKnowledgeChunks } from './knowledge-chunks.service'
 import {
+  GONE_FAILURES,
+  canonicalPageUrl,
   extractLinks,
   matchesPathFilters,
   pageContentHash,
@@ -43,8 +60,12 @@ import {
 
 const log = logger.child({ component: 'assistant-website-sync' })
 
-/** Syncs in a row a page must answer 404/410 before it is removed. */
+/** Syncs in a row a page must be gone on before it is removed. */
 export const MISSING_SYNCS_BEFORE_REMOVAL = 2
+/** How far apart the first and last of those must be: a deploy's brief 404 is not gone. */
+export const MISSING_SPAN_BEFORE_REMOVAL_MS = 24 * 60 * 60 * 1000
+/** How long a page may keep failing any other way before its stale text goes. */
+export const FAILING_SPAN_BEFORE_REMOVAL_MS = 28 * 24 * 60 * 60 * 1000
 
 export interface WebsiteSyncResult {
   added: number
@@ -54,12 +75,46 @@ export interface WebsiteSyncResult {
   removed: number
   /** Set when the seed address could not be read and is not a stored page. */
   seedFailure: Extract<PageFetchResult, { ok: false }> | null
+  /** A newer run replaced this one, which stopped writing. */
+  superseded: boolean
 }
 
 interface StoredPage {
   id: AssistantWebSourceId
   url: string
-  contentHash: string | null
+}
+
+/** Thrown inside a page write when a newer run owns the website. */
+class SyncSupersededError extends Error {
+  constructor() {
+    super('a newer sync of this website replaced this run')
+    this.name = 'SyncSupersededError'
+  }
+}
+
+/**
+ * Lock the website row (`share` for a page update, `update` for a new page,
+ * so cap counts serialize) and check this run still owns it. Returns the row.
+ */
+async function lockOwnRun(
+  tx: Transaction,
+  websiteId: AssistantWebsiteId,
+  runId: string,
+  mode: 'share' | 'update'
+) {
+  const [site] = await tx
+    .select({
+      syncRequestedAt: assistantWebsites.syncRequestedAt,
+      availableToAgent: assistantWebsites.availableToAgent,
+      availableToCopilot: assistantWebsites.availableToCopilot,
+      createdById: assistantWebsites.createdById,
+      maxPages: assistantWebsites.maxPages,
+    })
+    .from(assistantWebsites)
+    .where(eq(assistantWebsites.id, websiteId))
+    .for(mode)
+  if (!site || site.syncRequestedAt?.toISOString() !== runId) throw new SyncSupersededError()
+  return site
 }
 
 /** The revision an embed job of a page's passages is queued under: its text and the run. */
@@ -67,106 +122,180 @@ function embedRevision(hash: string, runId: string): string {
   return `${hash.slice(0, 16)}:${runId}`
 }
 
+function embeddingsConfigured(): boolean {
+  return Boolean(getOpenAI() && getEmbeddingModel())
+}
+
+/** Apply a successful read to a stored page. Returns true when its text changed. */
+async function applyRead(
+  tx: Transaction,
+  page: StoredPage,
+  fetched: FetchedPage,
+  runId: string
+): Promise<boolean | null> {
+  const w = assistantWebSources
+  const now = new Date()
+  const hash = pageContentHash(fetched)
+  const [current] = await tx
+    .select({ contentHash: w.contentHash, title: w.title, content: w.content })
+    .from(w)
+    .where(eq(w.id, page.id))
+    .for('update')
+  if (!current) return null // deleted meanwhile
+  const parent = { kind: 'webpage', id: page.id } as const
+  // A page stored before hashes existed is unchanged when its text is the same.
+  const same =
+    current.contentHash === hash ||
+    (current.contentHash === null &&
+      current.content === fetched.content &&
+      (current.title === fetched.title || !fetched.title))
+  const base = {
+    contentHash: hash,
+    fetchedAt: now,
+    failureReason: null,
+    failedAt: null,
+    missingCount: 0,
+    lastSyncRun: runId,
+  }
+  if (same) {
+    await tx.update(w).set(base).where(eq(w.id, page.id))
+    // Passages a provider outage left unembedded get another try.
+    if (embeddingsConfigured()) {
+      const [missing] = await tx
+        .select({ id: assistantKnowledgeChunks.id })
+        .from(assistantKnowledgeChunks)
+        .where(
+          and(
+            eq(assistantKnowledgeChunks.webSourceId, page.id),
+            isNull(assistantKnowledgeChunks.embedding)
+          )
+        )
+        .limit(1)
+      if (missing) await enqueueKnowledgeEmbed(tx, parent, embedRevision(hash, runId))
+    }
+    return false
+  }
+  await tx
+    .update(w)
+    .set({
+      ...base,
+      title: fetched.title || current.title,
+      content: fetched.content,
+      updatedAt: now,
+    })
+    .where(eq(w.id, page.id))
+  await writeKnowledgeChunks(tx, parent, fetched.blocks)
+  await enqueueKnowledgeEmbed(tx, parent, embedRevision(hash, runId))
+  return true
+}
+
+/**
+ * Apply a failed read to a stored page: record it (its last good text stays)
+ * or remove it once it has been gone long enough.
+ */
+async function applyFailure(
+  tx: Transaction,
+  page: StoredPage,
+  reason: WebPageFailureReason,
+  runId: string
+): Promise<'failed' | 'removed' | 'gone'> {
+  const w = assistantWebSources
+  const now = new Date()
+  const [current] = await tx
+    .select({
+      missingCount: w.missingCount,
+      lastSyncRun: w.lastSyncRun,
+      failureReason: w.failureReason,
+      failedAt: w.failedAt,
+    })
+    .from(w)
+    .where(eq(w.id, page.id))
+    .for('update')
+  if (!current) return 'gone'
+  // A retried run already counted this page.
+  if (current.lastSyncRun === runId) return 'failed'
+
+  const gone = GONE_FAILURES.has(reason)
+  const wasGone = current.failureReason !== null && GONE_FAILURES.has(current.failureReason)
+  const wasFailing = current.failureReason !== null && !wasGone
+  // A run of failures of one kind keeps the time it began.
+  const sameRun = gone ? wasGone : wasFailing
+  const since = sameRun && current.failedAt ? current.failedAt : now
+  const missingCount = gone ? (wasGone ? current.missingCount + 1 : 1) : 0
+  const span = now.getTime() - since.getTime()
+
+  const remove = gone
+    ? missingCount >= MISSING_SYNCS_BEFORE_REMOVAL && span >= MISSING_SPAN_BEFORE_REMOVAL_MS
+    : span >= FAILING_SPAN_BEFORE_REMOVAL_MS
+  if (remove) {
+    await tx.delete(w).where(eq(w.id, page.id))
+    return 'removed'
+  }
+  await tx
+    .update(w)
+    .set({ failureReason: reason, failedAt: since, missingCount, lastSyncRun: runId })
+    .where(eq(w.id, page.id))
+  return 'failed'
+}
+
 /**
  * Read one stored page again and apply the outcome. Returns the page's HTML
- * when it was read (for link discovery), else null.
+ * when it was read (for link discovery), else null. A write that throws
+ * (anything but a newer run taking over) is recorded as the page failing.
  */
 async function refreshPage(
+  websiteId: AssistantWebsiteId,
   page: StoredPage,
   runId: string,
   result: WebsiteSyncResult
 ): Promise<string | null> {
   const read = await readPage(page.url)
-  const w = assistantWebSources
-  const now = new Date()
-
   if (read.ok) {
-    const fetched = read.page
-    const hash = pageContentHash(fetched)
-    const changed = await db.transaction(async (tx) => {
-      const [current] = await tx
-        .select({ contentHash: w.contentHash, title: w.title, content: w.content })
-        .from(w)
-        .where(eq(w.id, page.id))
-        .for('update')
-      if (!current) return null // deleted meanwhile
-      // A page stored before hashes existed is unchanged when its text is the same.
-      const same =
-        current.contentHash === hash ||
-        (current.contentHash === null &&
-          current.content === fetched.content &&
-          (current.title === fetched.title || !fetched.title))
-      const base = {
-        contentHash: hash,
-        fetchedAt: now,
-        failureReason: null,
-        failedAt: null,
-        missingCount: 0,
-        lastSyncRun: runId,
-      }
-      if (same) {
-        await tx.update(w).set(base).where(eq(w.id, page.id))
-        return false
-      }
-      await tx
-        .update(w)
-        .set({
-          ...base,
-          title: fetched.title || current.title,
-          content: fetched.content,
-          updatedAt: now,
-        })
-        .where(eq(w.id, page.id))
-      const parent = { kind: 'webpage', id: page.id } as const
-      await writeKnowledgeChunks(tx, parent, fetched.blocks)
-      await enqueueKnowledgeEmbed(tx, parent, embedRevision(hash, runId))
-      return true
-    })
-    if (changed === true) result.updated += 1
-    else if (changed === false) result.unchanged += 1
-    return fetched.html
-  }
-
-  const outcome = await db.transaction(async (tx) => {
-    const [current] = await tx
-      .select({ missingCount: w.missingCount, lastSyncRun: w.lastSyncRun })
-      .from(w)
-      .where(eq(w.id, page.id))
-      .for('update')
-    if (!current) return 'gone' as const
-    // A retried run already counted this page.
-    if (current.lastSyncRun === runId) return 'failed' as const
-    const missingCount = read.reason === 'not_found' ? current.missingCount + 1 : 0
-    if (missingCount >= MISSING_SYNCS_BEFORE_REMOVAL) {
-      await tx.delete(w).where(eq(w.id, page.id))
-      return 'removed' as const
-    }
-    await tx
-      .update(w)
-      .set({
-        failureReason: read.reason,
-        failedAt: now,
-        missingCount,
-        lastSyncRun: runId,
+    try {
+      const changed = await db.transaction(async (tx) => {
+        await lockOwnRun(tx, websiteId, runId, 'share')
+        return applyRead(tx, page, read.page, runId)
       })
-      .where(eq(w.id, page.id))
-    return 'failed' as const
-  })
-  if (outcome === 'removed') {
-    result.removed += 1
-    log.info({ id: page.id, url: page.url }, 'website page removed after answering not found twice')
-  } else if (outcome === 'failed') {
-    result.failed += 1
-    log.warn({ id: page.id, url: page.url, reason: read.reason }, 'website page could not be read')
+      if (changed === true) result.updated += 1
+      else if (changed === false) result.unchanged += 1
+      return read.page.html
+    } catch (err) {
+      if (err instanceof SyncSupersededError) throw err
+      log.warn({ err, id: page.id, url: page.url }, 'website page could not be stored')
+      await recordFailure(websiteId, page, 'error', runId, result)
+      return null
+    }
   }
+  await recordFailure(websiteId, page, read.reason, runId, result)
   return null
 }
 
+async function recordFailure(
+  websiteId: AssistantWebsiteId,
+  page: StoredPage,
+  reason: WebPageFailureReason,
+  runId: string,
+  result: WebsiteSyncResult
+): Promise<void> {
+  const outcome = await db.transaction(async (tx) => {
+    await lockOwnRun(tx, websiteId, runId, 'share')
+    return applyFailure(tx, page, reason, runId)
+  })
+  if (outcome === 'removed') {
+    result.removed += 1
+    log.info({ id: page.id, url: page.url, reason }, 'website page removed')
+  } else if (outcome === 'failed') {
+    result.failed += 1
+    log.warn({ id: page.id, url: page.url, reason }, 'website page could not be read')
+  }
+}
+
 /**
- * Store a page this website found. The website's availability is read under
- * its row lock in the same transaction, so a change an admin made during the
- * run is what the page gets. Returns false when another website (or a
- * concurrent run) already holds the address, or the website is gone.
+ * Store a page this website found. The website's availability and page count
+ * are read under its row lock in the same transaction, so a change an admin
+ * made during the run is what the page gets, and two writers cannot both take
+ * the last place under the cap. Returns false when another website (or a
+ * concurrent run) already holds the address, or the website is full.
  */
 async function storeNewPage(
   websiteId: AssistantWebsiteId,
@@ -175,16 +304,12 @@ async function storeNewPage(
   runId: string
 ): Promise<boolean> {
   return db.transaction(async (tx) => {
-    const [site] = await tx
-      .select({
-        availableToAgent: assistantWebsites.availableToAgent,
-        availableToCopilot: assistantWebsites.availableToCopilot,
-        createdById: assistantWebsites.createdById,
-      })
-      .from(assistantWebsites)
-      .where(eq(assistantWebsites.id, websiteId))
-      .for('share')
-    if (!site) return false
+    const site = await lockOwnRun(tx, websiteId, runId, 'update')
+    const [{ pages }] = await tx
+      .select({ pages: sql<number>`count(*)::int` })
+      .from(assistantWebSources)
+      .where(eq(assistantWebSources.websiteId, websiteId))
+    if (pages >= site.maxPages) return false
     const hash = pageContentHash(fetched)
     const [row] = await tx
       .insert(assistantWebSources)
@@ -211,9 +336,9 @@ async function storeNewPage(
 }
 
 /**
- * Read a website again. `runId` names this run (the instant it was asked
- * for): a retry of the same run passes the same one. Returns null when the
- * website is gone.
+ * Read a website again. `runId` names this run: the instant it was asked
+ * for, as the website stores it (`sync_requested_at`). A retry of the same
+ * run passes the same one. Returns null when the website is gone.
  */
 export async function syncWebsite(
   websiteId: AssistantWebsiteId,
@@ -224,10 +349,6 @@ export async function syncWebsite(
     .from(assistantWebsites)
     .where(eq(assistantWebsites.id, websiteId))
   if (!site) return null
-  return runSync(site, runId)
-}
-
-async function runSync(site: AssistantWebsite, runId: string): Promise<WebsiteSyncResult> {
   const result: WebsiteSyncResult = {
     added: 0,
     updated: 0,
@@ -235,49 +356,96 @@ async function runSync(site: AssistantWebsite, runId: string): Promise<WebsiteSy
     failed: 0,
     removed: 0,
     seedFailure: null,
+    superseded: false,
   }
+  try {
+    await runSync(site, runId, result)
+  } catch (err) {
+    if (!(err instanceof SyncSupersededError)) throw err
+    result.superseded = true
+    log.info({ website_id: site.id }, 'website sync replaced by a newer run')
+  }
+  log.info(
+    {
+      website_id: site.id,
+      added: result.added,
+      updated: result.updated,
+      unchanged: result.unchanged,
+      failed: result.failed,
+      removed: result.removed,
+    },
+    'website synced'
+  )
+  return result
+}
+
+async function runSync(
+  site: AssistantWebsite,
+  runId: string,
+  result: WebsiteSyncResult
+): Promise<void> {
   const stored = await db
-    .select({
-      id: assistantWebSources.id,
-      url: assistantWebSources.url,
-      contentHash: assistantWebSources.contentHash,
-    })
+    .select({ id: assistantWebSources.id, url: assistantWebSources.url })
     .from(assistantWebSources)
     .where(eq(assistantWebSources.websiteId, site.id))
-  const byUrl = new Map(stored.map((page) => [page.url, page]))
-  const visited = new Set<string>()
+  const byUrl = new Map<string, StoredPage>()
+  for (const page of stored) {
+    try {
+      byUrl.set(canonicalPageUrl(page.url), page)
+    } catch {
+      byUrl.set(page.url, page)
+    }
+  }
+  const visited = new Set<AssistantWebSourceId>()
 
+  let seedUrl: string | null = null
   let seed: URL | null = null
   try {
-    seed = new URL(site.seedUrl)
+    seedUrl = canonicalPageUrl(site.seedUrl)
+    seed = new URL(seedUrl)
   } catch {
-    seed = null
+    seedUrl = null
   }
   const follow = site.mode === 'site' && !site.refreshOnly && seed !== null
-  let pageCount = stored.length
   // Bounds the reads spent on addresses that turn out unreadable.
   let newReadsLeft = site.maxPages * 2
+  let full = stored.length >= site.maxPages
 
-  const queue = site.refreshOnly ? [] : [site.seedUrl]
+  const queue = site.refreshOnly || !seedUrl ? [] : [seedUrl]
   const queued = new Set(queue)
   while (queue.length > 0) {
     const url = queue.shift()!
     const existing = byUrl.get(url)
     let html: string | null = null
     if (existing) {
-      visited.add(url)
-      html = await refreshPage(existing, runId, result)
+      if (visited.has(existing.id)) continue
+      visited.add(existing.id)
+      html = await refreshPage(site.id, existing, runId, result)
     } else {
-      if (pageCount >= site.maxPages || newReadsLeft <= 0) continue
+      if (full || newReadsLeft <= 0) continue
       newReadsLeft -= 1
       const read = await readPage(url)
       if (!read.ok) {
-        if (url === site.seedUrl) result.seedFailure = read
+        if (url === seedUrl) result.seedFailure = read
         continue
       }
-      if (await storeNewPage(site.id, read.page, seed?.hostname ?? url, runId)) {
-        pageCount += 1
-        result.added += 1
+      try {
+        if (await storeNewPage(site.id, read.page, seed?.hostname ?? url, runId)) {
+          result.added += 1
+        }
+        // The write's own count is the cap's check; this only saves reads.
+        if (stored.length + result.added >= site.maxPages) full = true
+      } catch (err) {
+        if (err instanceof SyncSupersededError) throw err
+        log.warn({ err, url }, 'website page could not be stored')
+        if (url === seedUrl) {
+          result.seedFailure = {
+            ok: false,
+            reason: 'error',
+            error: err instanceof Error ? err : new Error(String(err)),
+          }
+        }
+        continue
       }
       html = read.page.html
     }
@@ -294,21 +462,8 @@ async function runSync(site: AssistantWebsite, runId: string): Promise<WebsiteSy
 
   // The pages the links no longer reach are still the website's: read them too.
   for (const page of stored) {
-    if (!visited.has(page.url)) await refreshPage(page, runId, result)
+    if (!visited.has(page.id)) await refreshPage(site.id, page, runId, result)
   }
-
-  log.info(
-    {
-      website_id: site.id,
-      added: result.added,
-      updated: result.updated,
-      unchanged: result.unchanged,
-      failed: result.failed,
-      removed: result.removed,
-    },
-    'website synced'
-  )
-  return result
 }
 
 /** A run of a website is over: it is idle again, synced now. Only the run that is current finishes it. */

@@ -140,7 +140,15 @@ export function matchesQuery(query: string, ...fields: (string | null | undefine
 
 /** Why a website's page failed its last read. */
 export type WebsiteFailureReason =
-  'not_found' | 'http_error' | 'not_html' | 'no_text' | 'blocked' | 'unreachable'
+  | 'not_found'
+  | 'moved'
+  | 'forbidden'
+  | 'http_error'
+  | 'not_html'
+  | 'no_text'
+  | 'blocked'
+  | 'unreachable'
+  | 'error'
 
 /**
  * One website as the list shows it (the server's `listWebsites`). `id` is

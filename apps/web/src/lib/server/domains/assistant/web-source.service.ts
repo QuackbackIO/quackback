@@ -30,7 +30,8 @@ import { ValidationError, NotFoundError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
 import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
 import { finishWebsiteSync, syncWebsite } from './website-sync'
-import { claimWebsiteSync, STALE_SYNC_MS } from './website-sync-jobs'
+import { claimWebsiteSync, syncInProgress, websitesWithActiveSync } from './website-sync-jobs'
+import { canonicalPageUrl } from './web-page-fetch'
 
 export { extractPage, extractPageBlocks, extractLinks, matchesPathFilters } from './web-page-fetch'
 
@@ -110,8 +111,10 @@ export interface AddWebSourceInput {
  * own is not kept. Returns the seed's page.
  */
 export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<AssistantWebSource> {
+  let seedUrl: string
   try {
-    new URL(input.url)
+    // The seed is one page like any link to it: no query, fragment or trailing slash.
+    seedUrl = canonicalPageUrl(input.url)
   } catch {
     throw new ValidationError('VALIDATION_ERROR', 'URL is not valid')
   }
@@ -120,7 +123,7 @@ export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<Ass
   const [site] = await db
     .insert(assistantWebsites)
     .values({
-      seedUrl: input.url,
+      seedUrl,
       mode: input.crawl ? 'site' : 'page',
       includePaths: input.crawl ? (input.includePaths ?? []) : [],
       excludePaths: input.crawl ? (input.excludePaths ?? []) : [],
@@ -153,9 +156,9 @@ export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<Ass
   const [seedPage] = await db
     .select()
     .from(assistantWebSources)
-    .where(eq(assistantWebSources.url, input.url))
+    .where(eq(assistantWebSources.url, seedUrl))
   if (!seedPage) throw new NotFoundError('NOT_FOUND', 'Web source not found')
-  log.info({ website_id: site.id, url: input.url, pages: added }, 'website added')
+  log.info({ website_id: site.id, url: seedUrl, pages: added }, 'website added')
   return seedPage
 }
 
@@ -277,7 +280,7 @@ function hostAndPath(url: string): string {
 export async function listWebsites(now = new Date()): Promise<WebsiteListItem[]> {
   const w = assistantWebsites
   const p = assistantWebSources
-  const [sites, counts, failed, loose] = await Promise.all([
+  const [sites, counts, failed, loose, active] = await Promise.all([
     db.select().from(w),
     db
       .select({
@@ -311,6 +314,7 @@ export async function listWebsites(now = new Date()): Promise<WebsiteListItem[]>
       })
       .from(p)
       .where(isNull(p.websiteId)),
+    websitesWithActiveSync(),
   ])
   const countOf = new Map(counts.map((c) => [c.websiteId, c]))
   const items: WebsiteListItem[] = sites.map((site) => {
@@ -331,10 +335,7 @@ export async function listWebsites(now = new Date()): Promise<WebsiteListItem[]>
           failedAt: page.failedAt,
         })),
       lastSyncedAt: site.lastSyncedAt,
-      syncing:
-        site.status === 'syncing' &&
-        site.syncRequestedAt !== null &&
-        site.syncRequestedAt.getTime() > now.getTime() - STALE_SYNC_MS,
+      syncing: syncInProgress(site, active, now),
       availability: {
         agent: site.availableToAgent || Boolean(c?.agent),
         copilot: site.availableToCopilot || Boolean(c?.copilot),

@@ -19,12 +19,23 @@ const FETCH_MAX_RESPONSE_BYTES = 1024 * 1024
 const CONTENT_MAX_LENGTH = 200_000
 const TITLE_MAX_LENGTH = 200
 
+/**
+ * A numeric entity's character, or U+FFFD for one no string can hold (past
+ * U+10FFFF, a lone surrogate) or Postgres text cannot store (NUL).
+ */
+function codePoint(n: number): string {
+  if (!Number.isFinite(n) || n <= 0 || n > 0x10ffff || (n >= 0xd800 && n <= 0xdfff)) {
+    return '\uFFFD'
+  }
+  return String.fromCodePoint(n)
+}
+
 /** Decode the handful of named/numeric entities readable page text contains. */
 function decodeEntities(text: string): string {
   return (
     text
-      .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-      .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+      .replace(/&#(\d+);/g, (_, n) => codePoint(Number(n)))
+      .replace(/&#x([0-9a-f]+);/gi, (_, n) => codePoint(parseInt(n, 16)))
       .replace(/&lt;/g, '<')
       .replace(/&gt;/g, '>')
       .replace(/&quot;/g, '"')
@@ -85,7 +96,20 @@ export function extractPageBlocks(html: string): string {
     .slice(0, CONTENT_MAX_LENGTH)
 }
 
-/** Same-origin, hash-stripped, http(s)-only link targets found in a page. */
+/**
+ * A page's identity: the address without its query or fragment, and without a
+ * trailing slash except on the root, so `/docs`, `/docs/` and `/docs?ref=nav`
+ * are one page. The seed and every discovered link go through this.
+ */
+export function canonicalPageUrl(input: string | URL): string {
+  const url = new URL(input.toString())
+  url.hash = ''
+  url.search = ''
+  if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, '') || '/'
+  return url.toString()
+}
+
+/** http(s)-only link targets found in a page, as canonical page addresses. */
 export function extractLinks(html: string, baseUrl: string): string[] {
   const links = new Set<string>()
   const hrefRe = /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi
@@ -95,13 +119,27 @@ export function extractLinks(html: string, baseUrl: string): string[] {
     try {
       const resolved = new URL(href, baseUrl)
       if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') continue
-      resolved.hash = ''
-      links.add(resolved.toString())
+      links.add(canonicalPageUrl(resolved))
     } catch {
       // A malformed href is not a crawl target.
     }
   }
   return [...links]
+}
+
+/**
+ * A path as the filters compare it: percent-encoding decoded, repeated
+ * slashes collapsed, lower case. `/Docs//Setup` and `/docs/%53etup` are the
+ * same path to an admin who wrote `/docs/*`.
+ */
+function normalizePath(path: string): string {
+  let decoded = path
+  try {
+    decoded = decodeURIComponent(path)
+  } catch {
+    // A malformed escape is compared as written.
+  }
+  return decoded.replace(/\/{2,}/g, '/').toLowerCase()
 }
 
 /** Include-then-exclude glob matching against a URL path; `*` spans any run. */
@@ -111,9 +149,12 @@ export function matchesPathFilters(
   excludePaths: readonly string[]
 ): boolean {
   const toRe = (glob: string) =>
-    new RegExp(`^${glob.replace(/[.*+?^${}()|[\]\\]/g, (c) => (c === '*' ? '.*' : `\\${c}`))}$`)
-  if (excludePaths.some((g) => toRe(g).test(path))) return false
-  if (includePaths.length > 0 && !includePaths.some((g) => toRe(g).test(path))) return false
+    new RegExp(
+      `^${normalizePath(glob).replace(/[.*+?^${}()|[\]\\]/g, (c) => (c === '*' ? '.*' : `\\${c}`))}$`
+    )
+  const normalized = normalizePath(path)
+  if (excludePaths.some((g) => toRe(g).test(normalized))) return false
+  if (includePaths.length > 0 && !includePaths.some((g) => toRe(g).test(normalized))) return false
   return true
 }
 
@@ -135,6 +176,25 @@ function failure(reason: WebPageFailureReason, error: Error): PageFetchResult {
   return { ok: false, reason, error }
 }
 
+/**
+ * The failure an HTTP status means. A permanent redirect (the fetch follows
+ * none), a page now behind a sign-in and a missing page all count as the page
+ * being gone; anything else may pass.
+ */
+function failureForStatus(status: number): WebPageFailureReason {
+  if (status === 404 || status === 410) return 'not_found'
+  if (status === 301 || status === 308) return 'moved'
+  if (status === 401 || status === 403) return 'forbidden'
+  return 'http_error'
+}
+
+/** The failures that mean a page is gone, not unwell: counted toward its removal. */
+export const GONE_FAILURES: ReadonlySet<WebPageFailureReason> = new Set([
+  'not_found',
+  'moved',
+  'forbidden',
+])
+
 /** Fetch one page through the SSRF guard. Never throws: a failure says why. */
 export async function readPage(url: string): Promise<PageFetchResult> {
   let res: Response
@@ -152,7 +212,7 @@ export async function readPage(url: string): Promise<PageFetchResult> {
   }
   if (res.status < 200 || res.status >= 300) {
     const error = new ValidationError('VALIDATION_ERROR', `URL returned status ${res.status}`)
-    return failure(res.status === 404 || res.status === 410 ? 'not_found' : 'http_error', error)
+    return failure(failureForStatus(res.status), error)
   }
   const contentType = res.headers.get('content-type') ?? ''
   if (!contentType.toLowerCase().includes('text/html')) {
@@ -167,16 +227,22 @@ export async function readPage(url: string): Promise<PageFetchResult> {
   } catch (err) {
     return failure('unreachable', err instanceof Error ? err : new Error(String(err)))
   }
-  const { title, content } = extractPage(html)
-  if (!content) {
-    return failure(
-      'no_text',
-      new ValidationError('VALIDATION_ERROR', 'No readable text found on the page')
-    )
-  }
-  return {
-    ok: true,
-    page: { url, title, content, blocks: extractPageBlocks(html) || content, html },
+  try {
+    // Postgres text cannot hold NUL, raw or decoded.
+    const clean = html.replace(/\0/g, '')
+    const { title, content } = extractPage(clean)
+    if (!content) {
+      return failure(
+        'no_text',
+        new ValidationError('VALIDATION_ERROR', 'No readable text found on the page')
+      )
+    }
+    return {
+      ok: true,
+      page: { url, title, content, blocks: extractPageBlocks(clean) || content, html: clean },
+    }
+  } catch (err) {
+    return failure('error', err instanceof Error ? err : new Error(String(err)))
   }
 }
 

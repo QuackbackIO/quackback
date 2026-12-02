@@ -501,8 +501,8 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
       expect(links).toContain('https://docs.example.com/a')
       expect(links).toContain('https://docs.example.com/dir/b')
       expect(links).not.toContain('mailto:x@y.z')
-      // Same-page fragment resolves to the page itself, hash stripped.
-      expect(links).toContain('https://docs.example.com/dir/')
+      // Same-page fragment resolves to the page itself: hash and trailing slash stripped.
+      expect(links).toContain('https://docs.example.com/dir')
     })
 
     it('matchesPathFilters applies include-then-exclude glob semantics', () => {
@@ -511,6 +511,15 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
       expect(matchesPathFilters('/docs/internal/x', ['/docs/*'], ['/docs/internal/*'])).toBe(false)
       expect(matchesPathFilters('/anything', [], [])).toBe(true)
       expect(matchesPathFilters('/exact', ['/exact'], [])).toBe(true)
+    })
+
+    it('matchesPathFilters compares decoded, single-slashed, case-insensitive paths', () => {
+      expect(matchesPathFilters('/Docs/Setup', ['/docs/*'], [])).toBe(true)
+      expect(matchesPathFilters('/docs//internal/x', ['/docs/*'], ['/docs/internal/*'])).toBe(false)
+      expect(matchesPathFilters('/docs/%69nternal/x', [], ['/docs/internal/*'])).toBe(false)
+      expect(matchesPathFilters('/DOCS/a', [], ['/docs/*'])).toBe(false)
+      // A malformed escape is compared as written, not thrown on.
+      expect(matchesPathFilters('/docs/%zz', ['/docs/*'], [])).toBe(true)
     })
   })
 })

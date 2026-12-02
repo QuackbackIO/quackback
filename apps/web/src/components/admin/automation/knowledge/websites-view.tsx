@@ -64,6 +64,21 @@ function failureLabel(intl: IntlShape, reason: WebsiteFailureReason): string {
         id: 'automation.knowledge.websites.failure.notFound',
         defaultMessage: 'Page not found',
       })
+    case 'moved':
+      return intl.formatMessage({
+        id: 'automation.knowledge.websites.failure.moved',
+        defaultMessage: 'Page moved',
+      })
+    case 'forbidden':
+      return intl.formatMessage({
+        id: 'automation.knowledge.websites.failure.forbidden',
+        defaultMessage: 'Needs a sign-in',
+      })
+    case 'error':
+      return intl.formatMessage({
+        id: 'automation.knowledge.websites.failure.error',
+        defaultMessage: 'Could not be read',
+      })
     case 'http_error':
       return intl.formatMessage({
         id: 'automation.knowledge.websites.failure.httpError',
