@@ -7635,6 +7635,7 @@
   "admin.shell.errorNotice.code.orgMismatch": "รายการงานต้องอยู่ในองค์กรที่เชื่อมต่อไว้ ({organization})",
   "admin.shell.errorNotice.code.siteMismatch": "งานต้องอยู่ในไซต์ Jira ที่เชื่อมต่อไว้ ({host})",
   "admin.shell.errorNotice.code.repoMismatch": "งานต้องอยู่ในรีโพซิทอรีที่เชื่อมต่อไว้ ({repository})",
+  "admin.shell.errorNotice.code.syncRequestFailed": "ดำเนินการคำขอซิงค์นี้ไม่สำเร็จ รีเฟรชหน้าแล้วลองอีกครั้ง",
   "admin.settings.workspace.billing.removeAction": "{key, select, maxBoards {ลบบอร์ด {count} รายการ} maxPosts {ลบโพสต์ {count} รายการ} maxTeamSeats {ลบที่นั่ง {count} รายการ} maxStatusComponents {ลบคอมโพเนนต์สถานะ {count} รายการ} maxCustomRoles {ลบบทบาทที่กำหนดเอง {count} รายการ} maxSendingDomains {ลบโดเมนผู้ส่ง {count} รายการ} maxInboundEmailAddresses {ลบที่อยู่อีเมลขาเข้า {count} รายการ} maxHelpCenterLocales {ลบภาษาของศูนย์ช่วยเหลือ {count} รายการ} other {ลบผู้ติดตามสถานะ {count} รายการ}}",
   "admin.settings.channels.boardAccess.tierEveryone": "ทุกคน",
   "admin.settings.channels.boardAccess.tierEveryoneBlurb": "ไม่ต้องลงชื่อเข้าใช้",

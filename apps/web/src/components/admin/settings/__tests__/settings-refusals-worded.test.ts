@@ -13,7 +13,12 @@ import { createIntl } from 'react-intl'
 import de from '@/locales/de.json'
 import { describeError, ENGLISH_NOTICE_WORDS } from '@/lib/shared/describe-error'
 import { ERROR_CODE_MESSAGES, ERROR_CODE_VALUE_NAMES } from '@/lib/shared/error-code-messages'
-import { ForbiddenError, ValidationError, withRefusalValues } from '@/lib/shared/errors'
+import {
+  ForbiddenError,
+  ServiceUnavailableError,
+  ValidationError,
+  withRefusalValues,
+} from '@/lib/shared/errors'
 import { typedErrorSerializationAdapter } from '@/lib/shared/typed-error-serialization'
 
 const SRC = join(__dirname, '../../../..')
@@ -43,13 +48,21 @@ const SOURCES: Record<string, string[]> = {
     'lib/server/functions/company-attributes.ts',
     'lib/server/functions/user-attributes.ts',
   ],
-  // The integrations pages: each provider's server code and the shared calls.
+  // The integrations pages: each provider's server code, the shared calls and
+  // the integrations server code those calls reach. The Slack assistant card's
+  // revision conflict is thrown by the AI agent settings, worded already.
   integrations: [
     'integrations',
     'lib/server/functions/integrations.ts',
     'lib/server/functions/integration-destinations.ts',
     'lib/server/functions/integration-sync.ts',
     'lib/server/functions/segment-integration.ts',
+    'lib/server/functions/status-sync.ts',
+    'lib/server/functions/platform-credentials.ts',
+    'lib/server/functions/external-statuses.ts',
+    'lib/server/integrations/destination.ts',
+    'lib/server/integrations/sync/errors.ts',
+    'lib/server/integrations/webhook-registration.ts',
   ],
 }
 
@@ -61,6 +74,11 @@ const NOT_WORDED: Record<string, string> = {
   NOT_FOUND:
     'Met only when another teammate deleted the record under the page. Every area shares the code with its own sentences, so its words belong to a pass over the whole shell.',
   FORBIDDEN: 'The page opens only for teammates who hold the permission the call checks.',
+  NOT_SUPPORTED:
+    'Status sync shows only for providers that support it; the code carries other sentences elsewhere.',
+  UNKNOWN_INTEGRATION_TYPE: "A provider's page exists only for a known provider type.",
+  SYNC_REQUEST_REJECTED:
+    "The sync history dialog's own refusals: eight sentences, one per action state, that need a code each before they can be worded.",
 }
 
 function sourceFiles(path: string): string[] {
@@ -234,6 +252,19 @@ describe('the settings pages’ refusals', () => {
     )
     expect(describeError(overTheWire(host), 'x', team, germanWords()).title).toBe(
       'Die Webhook-URL muss eine hooks.zapier.com-URL sein'
+    )
+  })
+
+  it('read in German from a refusal on our side, a provider request that failed', () => {
+    const failed = withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        'Failed to list Linear teams: HTTP 502'
+      ),
+      { status: 502 }
+    )
+    expect(describeError(overTheWire(failed), 'x', team, germanWords()).title).toBe(
+      'Die Anfrage an den Anbieter ist fehlgeschlagen (HTTP 502). Versuch es erneut.'
     )
   })
 

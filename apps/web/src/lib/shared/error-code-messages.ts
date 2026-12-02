@@ -386,6 +386,10 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.repoMismatch',
     defaultMessage: 'Issue must belong to the connected repository ({repository})',
   },
+  SYNC_REQUEST_FAILED: {
+    id: 'admin.shell.errorNotice.code.syncRequestFailed',
+    defaultMessage: 'Could not complete this sync request. Refresh and try again.',
+  },
 } as const
 
 /** The refusal values a code's words may name; each is kept as `{name}` until filled. */

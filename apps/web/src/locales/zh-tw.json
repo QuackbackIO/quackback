@@ -7635,6 +7635,7 @@
   "admin.shell.errorNotice.code.orgMismatch": "工作項目必須屬於已連線的組織（{organization}）",
   "admin.shell.errorNotice.code.siteMismatch": "事項必須屬於已連線的 Jira 網站（{host}）",
   "admin.shell.errorNotice.code.repoMismatch": "事項必須屬於已連線的儲存庫（{repository}）",
+  "admin.shell.errorNotice.code.syncRequestFailed": "無法完成這個同步請求。請重新整理頁面後再試一次。",
   "admin.settings.workspace.billing.removeAction": "{key, select, maxBoards {移除 {count} 個看板} maxPosts {移除 {count} 則貼文} maxTeamSeats {移除 {count} 個席次} maxStatusComponents {移除 {count} 個狀態元件} maxCustomRoles {移除 {count} 個自訂角色} maxSendingDomains {移除 {count} 個寄件網域} maxInboundEmailAddresses {移除 {count} 個收件地址} maxHelpCenterLocales {移除 {count} 種說明中心語言} other {移除 {count} 位狀態訂閱者}}",
   "admin.settings.channels.boardAccess.tierEveryone": "所有人",
   "admin.settings.channels.boardAccess.tierEveryoneBlurb": "無需登入",

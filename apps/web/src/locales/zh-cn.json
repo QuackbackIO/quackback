@@ -7635,6 +7635,7 @@
   "admin.shell.errorNotice.code.orgMismatch": "工作项必须属于已连接的组织（{organization}）",
   "admin.shell.errorNotice.code.siteMismatch": "事项必须属于已连接的 Jira 站点（{host}）",
   "admin.shell.errorNotice.code.repoMismatch": "事项必须属于已连接的仓库（{repository}）",
+  "admin.shell.errorNotice.code.syncRequestFailed": "无法完成此同步请求。请刷新页面后重试。",
   "admin.settings.workspace.billing.removeAction": "{key, select, maxBoards {删除 {count} 个看板} maxPosts {删除 {count} 条帖子} maxTeamSeats {删除 {count} 个席位} maxStatusComponents {删除 {count} 个状态组件} maxCustomRoles {删除 {count} 个自定义角色} maxSendingDomains {删除 {count} 个发件域名} maxInboundEmailAddresses {删除 {count} 个收件地址} maxHelpCenterLocales {删除 {count} 种帮助中心语言} other {删除 {count} 位状态订阅者}}",
   "admin.settings.channels.boardAccess.tierEveryone": "所有人",
   "admin.settings.channels.boardAccess.tierEveryoneBlurb": "无需登录",

@@ -7635,6 +7635,7 @@
   "admin.shell.errorNotice.code.orgMismatch": "O item de trabalho precisa pertencer à organização conectada ({organization})",
   "admin.shell.errorNotice.code.siteMismatch": "A issue precisa pertencer ao site do Jira conectado ({host})",
   "admin.shell.errorNotice.code.repoMismatch": "A issue precisa pertencer ao repositório conectado ({repository})",
+  "admin.shell.errorNotice.code.syncRequestFailed": "Não foi possível concluir esta solicitação de sincronização. Atualize a página e tente novamente.",
   "admin.settings.workspace.billing.removeAction": "{key, select, maxBoards {Remova {count, plural, one {# quadro} other {# quadros}}} maxPosts {Remova {count, plural, one {# post} other {# posts}}} maxTeamSeats {Remova {count, plural, one {# vaga} other {# vagas}}} maxStatusComponents {Remova {count, plural, one {# componente de status} other {# componentes de status}}} maxCustomRoles {Remova {count, plural, one {# função personalizada} other {# funções personalizadas}}} maxSendingDomains {Remova {count, plural, one {# domínio de envio} other {# domínios de envio}}} maxInboundEmailAddresses {Remova {count, plural, one {# endereço de entrada} other {# endereços de entrada}}} maxHelpCenterLocales {Remova {count, plural, one {# idioma da central de ajuda} other {# idiomas da central de ajuda}}} other {Remova {count, plural, one {# assinante de status} other {# assinantes de status}}}}",
   "admin.settings.channels.boardAccess.tierEveryone": "Todos",
   "admin.settings.channels.boardAccess.tierEveryoneBlurb": "Sem precisar entrar",
