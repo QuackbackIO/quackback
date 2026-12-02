@@ -41,7 +41,7 @@ import type { EventData } from '@/lib/server/events/types'
 import { deriveImpact } from './status.calc'
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { defaultNotifyOnUpdate, updateEmailAllowed } from '@/lib/shared/status-update-notify'
-import { holdsComponents, keepShownStatus, recomputeComponents } from './status.recompute'
+import { holdsComponents, keepAppliedStatus, recomputeComponents } from './status.recompute'
 import { writeStatusEvent } from './status.components'
 import { retryOnDeadlock } from '@/lib/server/utils'
 import {
@@ -697,8 +697,8 @@ export async function postIncidentUpdate(
       // A terminal update releases the services the row was holding; one
       // that wasn't holding them (a window completed before it started, a
       // note on a resolved incident) leaves them as they are. With the
-      // partial-recovery box ticked, the services keep the status they show
-      // now (keepShownStatus). Any other move recomputes them only when it
+      // partial-recovery box ticked, the services keep the status this row
+      // applied (keepAppliedStatus). Any other move recomputes them only when it
       // changes whether the row holds them (a start, a reopen, a window moved
       // back to scheduled).
       const heldBefore = holdsComponents(existing.kind, existing.status)
@@ -794,12 +794,15 @@ export async function postIncidentUpdate(
         const links = await tx.query.statusIncidentComponents.findMany({
           where: eq(statusIncidentComponents.incidentId, id),
         })
-        const componentIds = links.map((link) => link.componentId)
-        if (becomesTerminal && input.skipRestore) await keepShownStatus(componentIds, tx)
-        await recomputeComponents(componentIds, tx, {
-          source: existing.kind === 'incident' ? 'incident' : 'maintenance',
-          incidentId: id,
-        })
+        if (becomesTerminal && input.skipRestore) await keepAppliedStatus(id, tx)
+        await recomputeComponents(
+          links.map((link) => link.componentId),
+          tx,
+          {
+            source: existing.kind === 'incident' ? 'incident' : 'maintenance',
+            incidentId: id,
+          }
+        )
       }
 
       await writeStatusEvent(

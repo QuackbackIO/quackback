@@ -416,5 +416,40 @@ describe('status recompute (Postgres)', () => {
       )
       expect(await statusOf(api)).toBe('major_outage')
     })
+
+    it('keeps what that incident applied, not what another open incident does', async () => {
+      const api = await service('API')
+      const partial = await openIncident([
+        { componentId: api, componentStatus: 'degraded_performance' },
+      ])
+      const other = await openIncident([{ componentId: api, componentStatus: 'major_outage' }])
+      await postIncidentUpdate(
+        partial.id,
+        { status: 'resolved', body: 'Mostly fixed.', skipRestore: true },
+        { principalId: author }
+      )
+      expect(await statusOf(api)).toBe('major_outage')
+
+      await postIncidentUpdate(
+        other.id,
+        { status: 'resolved', body: 'Fixed.' },
+        { principalId: author }
+      )
+      expect(await statusOf(api)).toBe('degraded_performance')
+    })
+
+    it('never lowers a status a person set', async () => {
+      const api = await service('API')
+      await setManualStatus(api, 'partial_outage', 'manual')
+      const incident = await openIncident([
+        { componentId: api, componentStatus: 'degraded_performance' },
+      ])
+      await postIncidentUpdate(
+        incident.id,
+        { status: 'resolved', body: 'Mostly fixed.', skipRestore: true },
+        { principalId: author }
+      )
+      expect(await statusOf(api)).toBe('partial_outage')
+    })
   })
 })

@@ -7,7 +7,6 @@ import {
   db,
   eq,
   and,
-  inArray,
   isNull,
   asc,
   sql,
@@ -184,9 +183,7 @@ export async function recompute(
         )`
       )
     )
-  const status = [baseStatus(component), ...holds.map((h) => h.status)].reduce((worst, s) =>
-    STATUS_WEIGHT[s] > STATUS_WEIGHT[worst] ? s : worst
-  )
+  const status = worst([baseStatus(component), ...holds.map((h) => h.status)])
   if (status === component.status) return
 
   await tx
@@ -215,6 +212,11 @@ export async function recompute(
   }
 }
 
+/** The most severe of these statuses. */
+function worst(statuses: StatusComponentStatus[]): StatusComponentStatus {
+  return statuses.reduce((a, b) => (STATUS_WEIGHT[b] > STATUS_WEIGHT[a] ? b : a), 'operational')
+}
+
 /** A service's status before incidents and maintenance. */
 function baseStatus(component: typeof statusComponents.$inferSelect): StatusComponentStatus {
   if (component.checkType === 'manual') return component.manualStatus ?? 'operational'
@@ -233,37 +235,40 @@ export async function recomputeComponents(
 }
 
 /**
- * Keep each manual monitor among these services at the status it shows now,
- * as if a person had set it: an incident resolved as a partial recovery
- * leaves its services where they are, and a later incident ending doesn't
- * quietly restore them. A checked monitor's status stays with its check.
- * Locked in id order, like recomputeComponents.
+ * Resolve an incident as a partial recovery: each manual monitor it held
+ * keeps the status this incident applied to it, as if a person had set it
+ * (or the status a person set, if that is worse). A later incident ending
+ * then doesn't quietly restore it, and what other open incidents apply is
+ * not carried over. A checked monitor's status stays with its check. Locked
+ * in id order, like recomputeComponents.
  */
-export async function keepShownStatus(
-  componentIds: StatusComponentId[],
+export async function keepAppliedStatus(
+  incidentId: StatusIncidentId,
   tx: Transaction
 ): Promise<void> {
-  if (componentIds.length === 0) return
-  const manual = await tx
-    .select({ id: statusComponents.id })
+  const held = await tx
+    .select({
+      id: statusComponents.id,
+      manualStatus: statusComponents.manualStatus,
+      applied: statusIncidentComponents.componentStatus,
+    })
     .from(statusComponents)
-    .where(
+    .innerJoin(
+      statusIncidentComponents,
       and(
-        inArray(statusComponents.id, componentIds),
-        eq(statusComponents.checkType, 'manual'),
-        componentReadFilter('team')
+        eq(statusIncidentComponents.componentId, statusComponents.id),
+        eq(statusIncidentComponents.incidentId, incidentId)
       )
     )
+    .where(and(eq(statusComponents.checkType, 'manual'), componentReadFilter('team')))
     .orderBy(asc(statusComponents.id))
-    .for('no key update')
-  if (manual.length === 0) return
-  await tx
-    .update(statusComponents)
-    .set({ manualStatus: sql`${statusComponents.status}`, updatedAt: new Date() })
-    .where(
-      inArray(
-        statusComponents.id,
-        manual.map((row) => row.id)
-      )
-    )
+    .for('no key update', { of: statusComponents })
+  for (const row of held) {
+    const kept = worst([row.manualStatus ?? 'operational', row.applied])
+    if (kept === row.manualStatus) continue
+    await tx
+      .update(statusComponents)
+      .set({ manualStatus: kept, updatedAt: new Date() })
+      .where(eq(statusComponents.id, row.id))
+  }
 }
