@@ -56,9 +56,8 @@ export function answerText(content: string): string {
 
 /**
  * The seed for the reply `replyId` in `messages` (oldest first). The question
- * is the run of customer messages nearest before the reply, so "Hi" then the
- * real question both count; notes, system events and other replies between
- * are skipped.
+ * is the customer's last message before the reply (a greeting sent before it
+ * is left out); notes, system events and other replies between are skipped.
  */
 export function improveAnswerSeed(
   messages: readonly ThreadMessage[],
@@ -67,17 +66,11 @@ export function improveAnswerSeed(
   const index = messages.findIndex((m) => m.id === replyId)
   if (index < 0) return null
   const reply = messages[index]
-  const asked: string[] = []
-  for (let i = index - 1; i >= 0; i--) {
-    const m = messages[i]
-    if (m.senderType === 'visitor' && !m.isInternal) {
-      if (m.content.trim()) asked.unshift(m.content.trim())
-      continue
-    }
-    if (asked.length > 0) break
-  }
+  const asked = messages
+    .slice(0, index)
+    .findLast((m) => m.senderType === 'visitor' && !m.isInternal && m.content.trim())
   return {
-    question: asked.join(' ').replace(/\s+/g, ' '),
+    question: (asked?.content ?? '').trim().replace(/\s+/g, ' '),
     answer: answerText(reply.content),
     snippetId: reply.citations.find((c) => c.type === 'snippet')?.id ?? null,
   }

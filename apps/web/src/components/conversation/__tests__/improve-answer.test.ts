@@ -74,7 +74,7 @@ describe('answerText', () => {
 })
 
 describe('improveAnswerSeed', () => {
-  it('asks the customer messages just before the reply and answers with its text', () => {
+  it('asks the customer last message before the reply, not a greeting before it, and answers with its text', () => {
     const thread = [
       msg({ id: 'v0', content: 'Old question' }),
       msg({ id: 'a0', senderType: 'agent', isAssistant: true, content: 'Old answer' }),
@@ -84,7 +84,7 @@ describe('improveAnswerSeed', () => {
       aiReply({ content: 'Refunds take 5 days [1].' }),
     ]
     expect(improveAnswerSeed(thread, 'r1')).toEqual({
-      question: 'Hi How long do refunds take?',
+      question: 'How long do refunds take?',
       answer: 'Refunds take 5 days.',
       snippetId: null,
     })
