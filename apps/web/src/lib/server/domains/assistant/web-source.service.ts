@@ -31,7 +31,7 @@ import { logger } from '@/lib/server/logger'
 import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
 import { finishWebsiteSync, syncWebsite } from './website-sync'
 import { claimWebsiteSync, syncInProgress, websitesWithActiveSync } from './website-sync-jobs'
-import { canonicalPageUrl } from './web-page-fetch'
+import { WebsiteReadError, canonicalPageUrl, readPage } from './web-page-fetch'
 
 export { extractPage, extractPageBlocks, extractLinks, matchesPathFilters } from './web-page-fetch'
 
@@ -98,10 +98,13 @@ export interface AddWebSourceInput {
 }
 
 /**
- * Add a website and read it now. Throws `SsrfError` when the seed URL fails
- * the SSRF guard (scheme, DNS, or a private resolved address) and
- * `ValidationError` when it is not a successful HTML page with extractable
- * text — in every rejection path nothing is stored.
+ * Add a website and read it now. The address is read first, following up to
+ * `MAX_REDIRECTS` redirects (each hop through the SSRF guard), and the
+ * address it lands on is the website's seed: the crawl's host and path
+ * filters apply where the content lives, and the list shows that address.
+ * Throws `WebsiteReadError`, with the reason, when the address cannot be
+ * read (the SSRF guard refuses a hop, an error status, not an HTML page with
+ * extractable text); nothing is stored then.
  *
  * With `crawl` enabled the seed's same-origin links are followed breadth-first
  * up to the page cap, honoring the admin's include/exclude path filters. A
@@ -111,13 +114,20 @@ export interface AddWebSourceInput {
  * own is not kept. Returns the seed's page.
  */
 export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<AssistantWebSource> {
-  let seedUrl: string
+  let requested: string
   try {
     // The seed is one page like any link to it: no query, fragment or trailing slash.
-    seedUrl = canonicalPageUrl(input.url)
+    requested = canonicalPageUrl(input.url)
   } catch {
     throw new ValidationError('VALIDATION_ERROR', 'URL is not valid')
   }
+  const read = await readPage(requested, { redirects: 'any' })
+  if (!read.ok) {
+    log.info({ url: requested, reason: read.reason, err: read.error }, 'website not added')
+    throw new WebsiteReadError(read.reason, read.error)
+  }
+  const seedUrl = canonicalPageUrl(read.page.fetchedUrl)
+  const seed = { ...read.page, url: seedUrl }
 
   const requestedAt = new Date()
   const [site] = await db
@@ -140,7 +150,7 @@ export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<Ass
 
   let added = 0
   try {
-    const result = await syncWebsite(site.id, requestedAt.toISOString())
+    const result = await syncWebsite(site.id, requestedAt.toISOString(), { seed })
     added = result?.added ?? 0
     if (added > 0) await finishWebsiteSync(site.id, requestedAt, true)
     else if (result?.seedFailure) throw result.seedFailure.error

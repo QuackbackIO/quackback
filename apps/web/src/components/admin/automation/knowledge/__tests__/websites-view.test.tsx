@@ -153,7 +153,7 @@ describe('WebsitesView', () => {
 
   it('adds a whole site with its path filters as crawl globs', async () => {
     state.sites = [site('w1', 'docs.acme.com')]
-    addWebSource.mockResolvedValue({})
+    addWebSource.mockResolvedValue({ ok: true, source: {} })
     const { press } = renderView()
     await screen.findByText('docs.acme.com')
     press(1)
@@ -177,7 +177,7 @@ describe('WebsitesView', () => {
   })
 
   it('adds just one page, without path filters', async () => {
-    addWebSource.mockResolvedValue({})
+    addWebSource.mockResolvedValue({ ok: true, source: {} })
     renderView()
     await userEvent.click(await screen.findByRole('button', { name: 'Add website' }))
     const dialog = await screen.findByRole('dialog')
@@ -193,6 +193,38 @@ describe('WebsitesView', () => {
           availability: { agent: true, copilot: true },
         },
       })
+    )
+  })
+
+  async function addAndFail(outcome: () => void) {
+    outcome()
+    renderView()
+    await userEvent.click(await screen.findByRole('button', { name: 'Add website' }))
+    const dialog = await screen.findByRole('dialog')
+    await userEvent.type(within(dialog).getByLabelText('Address'), 'https://acme.com/docs')
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Add website' }))
+    return (await within(dialog).findByRole('alert')).textContent
+  }
+
+  it.each([
+    ['not_found', 'Page not found'],
+    ['forbidden', 'Needs a sign-in'],
+    ['blocked', 'Address not allowed'],
+    ['not_html', 'Not a web page'],
+    ['unreachable', 'Could not connect'],
+  ])('a refused add (%s) says why', async (reason, text) => {
+    const alert = await addAndFail(() => addWebSource.mockResolvedValue({ ok: false, reason }))
+    expect(alert).toBe(text)
+    expect(screen.getByRole('dialog')).toBeTruthy()
+  })
+
+  it('an add that fails for another reason says the address could not be read', async () => {
+    expect(
+      await addAndFail(() => addWebSource.mockResolvedValue({ ok: false, reason: 'error' }))
+    ).toBe("Couldn't read this address.")
+    cleanup()
+    expect(await addAndFail(() => addWebSource.mockRejectedValue(new Error('boom')))).toBe(
+      "Couldn't read this address."
     )
   })
 

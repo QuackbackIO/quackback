@@ -10,14 +10,16 @@
  *   is spent for good once used, and text can change back).
  * - **A page that fails keeps its last good text**, which retrieval keeps
  *   using, and records why and since when. A page that is gone (404/410, a
- *   permanent redirect, now behind a sign-in) on two syncs at least a day
+ *   permanent redirect to another page, now behind a sign-in) on two syncs at least a day
  *   apart is removed; one that keeps failing any other way is removed after
  *   four weeks. A run stamps each page it counts, so a retried run does not
  *   count a page twice. One page that cannot be read or stored never stops
  *   the run: it is recorded as failed and the run moves on.
  * - **New pages** are found by following same-origin links from the seed
  *   (whole-site websites only), within the path filters, while the website
- *   has fewer pages than its cap, counted when each page is written. A new
+ *   has fewer pages than its cap, counted when each page is written. A read
+ *   follows a redirect only to the same page (a trailing slash added or
+ *   dropped); a link that redirects anywhere else is not stored. A new
  *   page takes the website's availability as it stands when the page is
  *   written. A page another website already holds is left to that website. A
  *   stored page's availability is never changed by a sync.
@@ -239,8 +241,8 @@ async function applyFailure(
 }
 
 /**
- * Read one stored page again and apply the outcome. Returns the page's HTML
- * when it was read (for link discovery), else null. A write that throws
+ * Read one stored page again and apply the outcome. Returns the page when it
+ * was read (for link discovery), else null. A write that throws
  * (anything but a newer run taking over) is recorded as the page failing.
  */
 async function refreshPage(
@@ -248,7 +250,7 @@ async function refreshPage(
   page: StoredPage,
   runId: string,
   result: WebsiteSyncResult
-): Promise<string | null> {
+): Promise<FetchedPage | null> {
   const read = await readPage(page.url)
   if (read.ok) {
     try {
@@ -258,7 +260,7 @@ async function refreshPage(
       })
       if (changed === true) result.updated += 1
       else if (changed === false) result.unchanged += 1
-      return read.page.html
+      return read.page
     } catch (err) {
       if (err instanceof SyncSupersededError) throw err
       log.warn({ err, id: page.id, url: page.url }, 'website page could not be stored')
@@ -338,11 +340,14 @@ async function storeNewPage(
 /**
  * Read a website again. `runId` names this run: the instant it was asked
  * for, as the website stores it (`sync_requested_at`). A retry of the same
- * run passes the same one. Returns null when the website is gone.
+ * run passes the same one. `seed` is the seed page already read, when adding
+ * the website read it to find where its address leads, so it is not read
+ * twice. Returns null when the website is gone.
  */
 export async function syncWebsite(
   websiteId: AssistantWebsiteId,
-  runId: string
+  runId: string,
+  { seed: seedPage }: { seed?: FetchedPage } = {}
 ): Promise<WebsiteSyncResult | null> {
   const [site] = await db
     .select()
@@ -359,7 +364,7 @@ export async function syncWebsite(
     superseded: false,
   }
   try {
-    await runSync(site, runId, result)
+    await runSync(site, runId, result, seedPage)
   } catch (err) {
     if (!(err instanceof SyncSupersededError)) throw err
     result.superseded = true
@@ -382,7 +387,8 @@ export async function syncWebsite(
 async function runSync(
   site: AssistantWebsite,
   runId: string,
-  result: WebsiteSyncResult
+  result: WebsiteSyncResult,
+  seedPage: FetchedPage | undefined
 ): Promise<void> {
   const stored = await db
     .select({ id: assistantWebSources.id, url: assistantWebSources.url })
@@ -416,21 +422,24 @@ async function runSync(
   while (queue.length > 0) {
     const url = queue.shift()!
     const existing = byUrl.get(url)
-    let html: string | null = null
+    let read: FetchedPage | null = null
     if (existing) {
       if (visited.has(existing.id)) continue
       visited.add(existing.id)
-      html = await refreshPage(site.id, existing, runId, result)
+      read = await refreshPage(site.id, existing, runId, result)
     } else {
       if (full || newReadsLeft <= 0) continue
       newReadsLeft -= 1
-      const read = await readPage(url)
-      if (!read.ok) {
-        if (url === seedUrl) result.seedFailure = read
+      const fetched =
+        url === seedUrl && seedPage?.url === url
+          ? { ok: true as const, page: seedPage }
+          : await readPage(url)
+      if (!fetched.ok) {
+        if (url === seedUrl) result.seedFailure = fetched
         continue
       }
       try {
-        if (await storeNewPage(site.id, read.page, seed?.hostname ?? url, runId)) {
+        if (await storeNewPage(site.id, fetched.page, seed?.hostname ?? url, runId)) {
           result.added += 1
         }
         // The write's own count is the cap's check; this only saves reads.
@@ -447,10 +456,11 @@ async function runSync(
         }
         continue
       }
-      html = read.page.html
+      read = fetched.page
     }
-    if (!follow || !html || !seed) continue
-    for (const link of extractLinks(html, url)) {
+    if (!follow || !read || !seed) continue
+    // Relative links resolve against where the page was read from (`/docs/`, not `/docs`).
+    for (const link of extractLinks(read.html, read.fetchedUrl)) {
       if (queued.has(link)) continue
       queued.add(link)
       const linkUrl = new URL(link)

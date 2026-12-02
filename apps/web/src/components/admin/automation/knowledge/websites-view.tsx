@@ -509,6 +509,8 @@ function AddWebsiteDialog({
   const [availability, setAvailability] = useState<AssistantAvailability>(newAvailability)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<'address' | 'failed' | null>(null)
+  /** Why the address could not be read, when the server could say. */
+  const [failure, setFailure] = useState<WebsiteFailureReason | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -518,6 +520,7 @@ function AddWebsiteDialog({
     setSkip('')
     setAvailability({ agent: newAvailability.agent, copilot: newAvailability.copilot })
     setError(null)
+    setFailure(null)
   }, [open, newAvailability.agent, newAvailability.copilot])
 
   const locked = lockedSides(held, null, availability)
@@ -530,11 +533,12 @@ function AddWebsiteDialog({
     }
     setSaving(true)
     setError(null)
+    setFailure(null)
     try {
       const crawl = scope === 'site'
       const includePaths = crawl ? pathPrefixesToGlobs(only) : []
       const excludePaths = crawl ? pathPrefixesToGlobs(skip) : []
-      await addWebSourceFn({
+      const result = await addWebSourceFn({
         data: {
           url,
           crawl,
@@ -543,6 +547,11 @@ function AddWebsiteDialog({
           availability,
         },
       })
+      if (!result.ok) {
+        setError('failed')
+        setFailure(result.reason)
+        return
+      }
       await onAdded()
     } catch {
       setError('failed')
@@ -694,10 +703,12 @@ function AddWebsiteDialog({
           </p>
           {error === 'failed' && (
             <p role="alert" className="text-sm text-destructive">
-              {intl.formatMessage({
-                id: 'automation.knowledge.websites.addError',
-                defaultMessage: "Couldn't read this address.",
-              })}
+              {failure && failure !== 'error'
+                ? failureLabel(intl, failure)
+                : intl.formatMessage({
+                    id: 'automation.knowledge.websites.addError',
+                    defaultMessage: "Couldn't read this address.",
+                  })}
             </p>
           )}
           <DialogFooter>

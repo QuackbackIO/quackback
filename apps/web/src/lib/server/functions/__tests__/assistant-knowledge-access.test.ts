@@ -90,7 +90,8 @@ vi.mock('@/lib/server/domains/assistant/document-signed-upload', () => ({
     return { id: 'assistant_document_new' }
   },
 }))
-vi.mock('@/lib/server/domains/assistant/web-source.service', () => {
+vi.mock('@/lib/server/domains/assistant/web-source.service', async () => {
+  const { WebsiteReadError } = await import('@/lib/server/domains/assistant/web-page-fetch')
   const locked = (id: string, authorize: ((c: Sides) => void) | undefined, what: string) => {
     authorize?.(hoisted.stored[id])
     hoisted.writes.push(`${what} ${id}`)
@@ -98,7 +99,11 @@ vi.mock('@/lib/server/domains/assistant/web-source.service', () => {
   }
   return {
     listWebSources: async () => [],
-    addWebSourceFromUrl: async (input: { availability: Sides }) => {
+    addWebSourceFromUrl: async (input: { url: string; availability: Sides }) => {
+      if (input.url.endsWith('/missing')) {
+        throw new WebsiteReadError('not_found', new Error('URL returned status 404'))
+      }
+      if (input.url.endsWith('/broken')) throw new Error('database is down')
       hoisted.writes.push(`add ${JSON.stringify(input.availability)}`)
       return { id: 'assistant_web_source_new' }
     },
@@ -297,6 +302,21 @@ describe('web pages', () => {
     as(CUSTOMER, TEAMMATE)
     await addWebSourceFn({ data: { url: 'https://example.com/' } })
     expect(writes).toEqual([`add ${JSON.stringify(COPILOT)}`, `add ${JSON.stringify(BOTH)}`])
+  })
+
+  it('adding returns the page, or why the address could not be read, as a value', async () => {
+    as(CUSTOMER, TEAMMATE)
+    await expect(addWebSourceFn({ data: { url: 'https://example.com/' } })).resolves.toEqual({
+      ok: true,
+      source: { id: 'assistant_web_source_new' },
+    })
+    await expect(addWebSourceFn({ data: { url: 'https://example.com/missing' } })).resolves.toEqual(
+      { ok: false, reason: 'not_found' }
+    )
+    // Anything but an unreadable address is still a failure, not a refusal.
+    await expect(addWebSourceFn({ data: { url: 'https://example.com/broken' } })).rejects.toThrow(
+      'database is down'
+    )
   })
 
   it('toggling, setting availability and deleting need every side the page is on', async () => {

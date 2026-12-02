@@ -91,9 +91,15 @@ const page = (title: string, body: string, links: string[] = []) =>
 
 /** The site the fetch serves: url -> html, or a status for an error page. */
 let served: Record<string, string | number> = {}
+/** Addresses the fetch answers with a 301 to the address given. */
+let redirects: Record<string, string> = {}
 function serve(pages: Record<string, string | number>) {
   served = pages
+  redirects = {}
   mockSafeFetch.mockImplementation(async (url: string) => {
+    if (redirects[url]) {
+      return new Response(null, { status: 301, headers: { location: redirects[url] } })
+    }
     const body = served[url]
     if (body === undefined || typeof body === 'number') {
       return new Response('gone', {
@@ -334,6 +340,23 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
     await syncAs(id, nextRun())
     expect(await pageAt('/a')).toBeUndefined()
     expect(await pageAt('/b')).toBeDefined()
+  })
+
+  it('a sync reads through a redirect that only adds a trailing slash; one to another page is moved', async () => {
+    const id = await addSite()
+    redirects[`${HOST}/a`] = `${HOST}/a/`
+    served[`${HOST}/a/`] = page('A', 'Alpha text, revised.')
+    redirects[`${HOST}/b`] = `${HOST}/elsewhere`
+    served[`${HOST}/elsewhere`] = page('Elsewhere', 'Somewhere else.')
+    const result = await syncAs(id, nextRun())
+    expect(await pageAt('/a')).toMatchObject({
+      failureReason: null,
+      content: 'A Alpha text, revised.',
+    })
+    expect(await pageAt('/b')).toMatchObject({ failureReason: 'moved', missingCount: 1 })
+    expect(await pageAt('/elsewhere')).toBeUndefined()
+    expect(result).toMatchObject({ updated: 1, failed: 1 })
+    expect(mockSafeFetch).not.toHaveBeenCalledWith(`${HOST}/elsewhere`, expect.anything())
   })
 
   it('a page that keeps failing is removed once it has failed for four weeks', async () => {

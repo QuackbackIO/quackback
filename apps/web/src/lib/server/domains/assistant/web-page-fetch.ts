@@ -159,7 +159,10 @@ export function matchesPathFilters(
 }
 
 export interface FetchedPage {
+  /** The address asked for: the page's identity. */
   url: string
+  /** The address the page was read from, after any redirects: its links resolve against it. */
+  fetchedUrl: string
   title: string
   /** The flattened text the page row stores. */
   content: string
@@ -176,10 +179,37 @@ function failure(reason: WebPageFailureReason, error: Error): PageFetchResult {
   return { ok: false, reason, error }
 }
 
+/** Why a website could not be added: its address could not be read, and why. */
+export class WebsiteReadError extends Error {
+  constructor(
+    readonly reason: WebPageFailureReason,
+    cause: Error
+  ) {
+    super(cause.message, { cause })
+    this.name = 'WebsiteReadError'
+  }
+}
+
+/** The most redirects one read follows. */
+export const MAX_REDIRECTS = 5
+const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
+
 /**
- * The failure an HTTP status means. A permanent redirect (the fetch follows
- * none), a page now behind a sign-in and a missing page all count as the page
- * being gone; anything else may pass.
+ * Which redirects a read follows. The fetch itself follows none, so each hop
+ * is a fresh `safeFetch` and passes the SSRF guard on its own.
+ * - `same-page` (the default): only one that lands on the same page, by
+ *   `canonicalPageUrl` (a trailing slash added or dropped, a query). A
+ *   redirect anywhere else is the page having moved.
+ * - `any`: any http(s) redirect. Adding a website reads the address an admin
+ *   pasted this way, so http to https, apex to www and a moved docs path all
+ *   land where the content lives.
+ */
+export type RedirectPolicy = 'same-page' | 'any'
+
+/**
+ * The failure an HTTP status means. A permanent redirect a read did not
+ * follow, a page now behind a sign-in and a missing page all count as the
+ * page being gone; anything else may pass.
  */
 function failureForStatus(status: number): WebPageFailureReason {
   if (status === 404 || status === 410) return 'not_found'
@@ -195,21 +225,74 @@ export const GONE_FAILURES: ReadonlySet<WebPageFailureReason> = new Set([
   'forbidden',
 ])
 
-/** Fetch one page through the SSRF guard. Never throws: a failure says why. */
-export async function readPage(url: string): Promise<PageFetchResult> {
-  let res: Response
-  try {
-    res = await safeFetch(url, {
-      method: 'GET',
-      headers: { accept: 'text/html,application/xhtml+xml' },
-      timeoutMs: 10000,
-      maxResponseBytes: FETCH_MAX_RESPONSE_BYTES,
-    })
-  } catch (err) {
-    const error = err instanceof Error ? err : new Error(String(err))
-    if (err instanceof SsrfError && err.reason !== 'dns-error') return failure('blocked', error)
-    return failure('unreachable', error)
+/**
+ * Fetch an address through the SSRF guard, following the redirects `policy`
+ * allows, up to `MAX_REDIRECTS`. Returns the last response and its address,
+ * or why it failed.
+ */
+async function fetchFollowing(
+  url: string,
+  policy: RedirectPolicy
+): Promise<{ ok: true; res: Response; url: string } | Extract<PageFetchResult, { ok: false }>> {
+  const samePage = (next: URL) => {
+    try {
+      return canonicalPageUrl(next) === canonicalPageUrl(url)
+    } catch {
+      return false
+    }
   }
+  let current = url
+  for (let hop = 0; ; hop++) {
+    let res: Response
+    try {
+      res = await safeFetch(current, {
+        method: 'GET',
+        headers: { accept: 'text/html,application/xhtml+xml' },
+        timeoutMs: 10000,
+        maxResponseBytes: FETCH_MAX_RESPONSE_BYTES,
+      })
+    } catch (err) {
+      const error = err instanceof Error ? err : new Error(String(err))
+      if (err instanceof SsrfError && err.reason !== 'dns-error') {
+        return { ok: false, reason: 'blocked', error }
+      }
+      return { ok: false, reason: 'unreachable', error }
+    }
+    const location = REDIRECT_STATUSES.has(res.status) ? res.headers.get('location') : null
+    let next: URL | null = null
+    try {
+      next = location ? new URL(location, current) : null
+    } catch {
+      next = null
+    }
+    // Not a redirect, or one this read does not follow: the status decides.
+    if (!next) return { ok: true, res, url: current }
+    if (policy === 'same-page' && !samePage(next)) return { ok: true, res, url: current }
+    if (next.protocol !== 'http:' && next.protocol !== 'https:') {
+      return { ok: false, reason: 'blocked', error: new SsrfError('scheme-rejected') }
+    }
+    if (hop >= MAX_REDIRECTS) {
+      return {
+        ok: false,
+        reason: 'http_error',
+        error: new ValidationError('VALIDATION_ERROR', `More than ${MAX_REDIRECTS} redirects`),
+      }
+    }
+    current = next.toString()
+  }
+}
+
+/**
+ * Fetch one page through the SSRF guard, following the redirects `redirects`
+ * allows. Never throws: a failure says why.
+ */
+export async function readPage(
+  url: string,
+  { redirects = 'same-page' }: { redirects?: RedirectPolicy } = {}
+): Promise<PageFetchResult> {
+  const fetched = await fetchFollowing(url, redirects)
+  if (!fetched.ok) return fetched
+  const { res, url: fetchedUrl } = fetched
   if (res.status < 200 || res.status >= 300) {
     const error = new ValidationError('VALIDATION_ERROR', `URL returned status ${res.status}`)
     return failure(failureForStatus(res.status), error)
@@ -239,7 +322,14 @@ export async function readPage(url: string): Promise<PageFetchResult> {
     }
     return {
       ok: true,
-      page: { url, title, content, blocks: extractPageBlocks(clean) || content, html: clean },
+      page: {
+        url,
+        fetchedUrl,
+        title,
+        content,
+        blocks: extractPageBlocks(clean) || content,
+        html: clean,
+      },
     }
   } catch (err) {
     return failure('error', err instanceof Error ? err : new Error(String(err)))

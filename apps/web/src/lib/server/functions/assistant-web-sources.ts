@@ -8,6 +8,9 @@
  * include/exclude path filters, and stores a website the weekly sync reads
  * again. Website-level changes (who uses it, Sync now, delete) take the same
  * rule against every assistant the website or any of its pages is on.
+ *
+ * An address that cannot be read is returned as `{ ok: false, reason }`, so
+ * the page can say why: a thrown error reaches the client without its details.
  */
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
@@ -62,15 +65,22 @@ export const addWebSourceFn = createServerFn({ method: 'POST' })
     assertCanChangeAiItem(ctx, null, availability)
     const { addWebSourceFromUrl } =
       await import('@/lib/server/domains/assistant/web-source.service')
-    return addWebSourceFromUrl({
-      url: data.url,
-      availability,
-      createdById: ctx.principal.id,
-      crawl: data.crawl,
-      includePaths: data.includePaths,
-      excludePaths: data.excludePaths,
-      maxPages: data.maxPages,
-    })
+    const { WebsiteReadError } = await import('@/lib/server/domains/assistant/web-page-fetch')
+    try {
+      const source = await addWebSourceFromUrl({
+        url: data.url,
+        availability,
+        createdById: ctx.principal.id,
+        crawl: data.crawl,
+        includePaths: data.includePaths,
+        excludePaths: data.excludePaths,
+        maxPages: data.maxPages,
+      })
+      return { ok: true as const, source }
+    } catch (err) {
+      if (err instanceof WebsiteReadError) return { ok: false as const, reason: err.reason }
+      throw err
+    }
   })
 
 export const setWebSourceEnabledFn = createServerFn({ method: 'POST' })
