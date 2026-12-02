@@ -53,7 +53,7 @@ test(
       await createIncident(admin, { title, services: [[svc.id, 'major_outage']] })
 
       const [slackCall] = await fakeProvider.waitForRequests({
-        contains: marker,
+        contains: slackChannel,
         host: 'slack.com',
       })
       expect(slackCall.path).toBe('/api/chat.postMessage')
@@ -70,7 +70,9 @@ test(
 
       // One message each, not one per service or per retry.
       await new Promise((resolve) => setTimeout(resolve, 2_000))
-      expect(await fakeProvider.requests({ contains: marker, host: 'slack.com' })).toHaveLength(1)
+      expect(
+        await fakeProvider.requests({ contains: slackChannel, host: 'slack.com' })
+      ).toHaveLength(1)
       expect(await posts()).toHaveLength(1)
     } finally {
       for (const channel of channels) {
