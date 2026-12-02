@@ -65,7 +65,7 @@ const WORDS = {
   type: { id: 'admin.integrationProviders.azureDevOps.type', defaultMessage: 'Work item type' },
   loadingTypes: {
     id: 'admin.integrationProviders.azureDevOps.loadingTypes',
-    defaultMessage: 'Loading work item types...',
+    defaultMessage: 'Loading work item types…',
   },
   selectType: {
     id: 'admin.integrationProviders.azureDevOps.selectType',

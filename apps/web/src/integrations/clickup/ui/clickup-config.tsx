@@ -58,7 +58,7 @@ const WORDS = {
   space: { id: 'admin.integrationProviders.clickup.space', defaultMessage: 'Space' },
   loadingSpaces: {
     id: 'admin.integrationProviders.clickup.loadingSpaces',
-    defaultMessage: 'Loading spaces...',
+    defaultMessage: 'Loading spaces…',
   },
   selectSpace: {
     id: 'admin.integrationProviders.clickup.selectSpace',
@@ -71,7 +71,7 @@ const WORDS = {
   list: { id: 'admin.integrationProviders.clickup.list', defaultMessage: 'List' },
   loadingLists: {
     id: 'admin.integrationProviders.clickup.loadingLists',
-    defaultMessage: 'Loading lists...',
+    defaultMessage: 'Loading lists…',
   },
   selectList: {
     id: 'admin.integrationProviders.clickup.selectList',

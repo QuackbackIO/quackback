@@ -64,7 +64,7 @@ const WORDS = {
   repository: { id: 'admin.integrationProviders.github.repository', defaultMessage: 'Repository' },
   loadingRepositories: {
     id: 'admin.integrationProviders.github.loadingRepositories',
-    defaultMessage: 'Loading repositories...',
+    defaultMessage: 'Loading repositories…',
   },
   selectRepository: {
     id: 'admin.integrationProviders.github.selectRepository',

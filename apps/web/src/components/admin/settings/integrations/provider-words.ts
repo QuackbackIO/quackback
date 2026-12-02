@@ -20,7 +20,7 @@ export const PROVIDER_WORDS = {
     defaultMessage: 'Webhook enabled',
   },
   refresh: { id: 'admin.integrationProviders.common.refresh', defaultMessage: 'Refresh' },
-  saving: { id: 'admin.integrationProviders.common.saving', defaultMessage: 'Saving...' },
+  saving: { id: 'admin.integrationProviders.common.saving', defaultMessage: 'Saving…' },
   saveFailed: {
     id: 'admin.integrationProviders.common.saveFailed',
     defaultMessage: 'Failed to save changes',
@@ -30,12 +30,12 @@ export const PROVIDER_WORDS = {
   connect: { id: 'admin.integrationProviders.common.connect', defaultMessage: 'Connect' },
   connecting: {
     id: 'admin.integrationProviders.common.connecting',
-    defaultMessage: 'Connecting...',
+    defaultMessage: 'Connecting…',
   },
   disconnect: { id: 'admin.integrationProviders.common.disconnect', defaultMessage: 'Disconnect' },
   disconnecting: {
     id: 'admin.integrationProviders.common.disconnecting',
-    defaultMessage: 'Disconnecting...',
+    defaultMessage: 'Disconnecting…',
   },
   disconnectTitle: {
     id: 'admin.integrationProviders.common.disconnectTitle',
@@ -48,23 +48,23 @@ export const PROVIDER_WORDS = {
   issueType: { id: 'admin.integrationProviders.common.issueType', defaultMessage: 'Issue type' },
   loadingProjects: {
     id: 'admin.integrationProviders.common.loadingProjects',
-    defaultMessage: 'Loading projects...',
+    defaultMessage: 'Loading projects…',
   },
   loadingTeams: {
     id: 'admin.integrationProviders.common.loadingTeams',
-    defaultMessage: 'Loading teams...',
+    defaultMessage: 'Loading teams…',
   },
   loadingChannels: {
     id: 'admin.integrationProviders.common.loadingChannels',
-    defaultMessage: 'Loading channels...',
+    defaultMessage: 'Loading channels…',
   },
   loadingBoards: {
     id: 'admin.integrationProviders.common.loadingBoards',
-    defaultMessage: 'Loading boards...',
+    defaultMessage: 'Loading boards…',
   },
   loadingIssueTypes: {
     id: 'admin.integrationProviders.common.loadingIssueTypes',
-    defaultMessage: 'Loading issue types...',
+    defaultMessage: 'Loading issue types…',
   },
   selectProject: {
     id: 'admin.integrationProviders.common.selectProject',

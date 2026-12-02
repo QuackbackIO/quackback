@@ -64,7 +64,7 @@ const WORDS = {
   list: { id: 'admin.integrationProviders.trello.list', defaultMessage: 'Trello list' },
   loadingLists: {
     id: 'admin.integrationProviders.trello.loadingLists',
-    defaultMessage: 'Loading lists...',
+    defaultMessage: 'Loading lists…',
   },
   selectList: {
     id: 'admin.integrationProviders.trello.selectList',

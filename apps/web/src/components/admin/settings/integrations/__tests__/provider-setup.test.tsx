@@ -2,6 +2,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { createIntl, IntlProvider } from 'react-intl'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { render } from '@testing-library/react'
 import de from '@/locales/de.json'
 import ar from '@/locales/ar.json'
 import { englishIntl } from '@/test/english-intl'
@@ -24,11 +25,14 @@ function stepText(
   messages: Record<string, string>,
   step: React.ReactNode
 ): string {
-  return renderToStaticMarkup(
+  const { container, unmount } = render(
     <IntlProvider locale={intl.locale} messages={messages}>
       {step}
     </IntlProvider>
-  ).replace(/<[^>]+>/g, '')
+  )
+  const text = container.textContent ?? ''
+  unmount()
+  return text
 }
 
 describe("a provider's not-connected copy", () => {

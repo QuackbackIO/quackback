@@ -48,7 +48,7 @@ const WORDS = {
   database: { id: 'admin.integrationProviders.notion.database', defaultMessage: 'Target database' },
   loadingDatabases: {
     id: 'admin.integrationProviders.notion.loadingDatabases',
-    defaultMessage: 'Loading databases...',
+    defaultMessage: 'Loading databases…',
   },
   selectDatabase: {
     id: 'admin.integrationProviders.notion.selectDatabase',
