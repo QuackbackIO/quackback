@@ -129,6 +129,34 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       "The one prober this process runs, started and stopped with the process. It holds shard leases for its source, not for a workspace; each workspace it checks is loaded and written inside that workspace's own scope, and its fence row is in that workspace's database. A cross-workspace hit returns the runtime itself, which names no workspace.",
   },
   {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'indexTimer',
+    category: 'process-lifetime',
+    reason:
+      "The timer that reads the registry database's monitoring index for this process's prober. It belongs to the process, not a workspace; a cross-workspace hit returns the timer handle, which names no workspace.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'preflightTimer',
+    category: 'process-lifetime',
+    reason:
+      "The timer that retries the prober's registry preflight at start. Process-level startup state; a cross-workspace hit returns a timer handle, which names no workspace.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'generation',
+    category: 'process-lifetime',
+    reason:
+      'A counter bumped by every prober start and stop, so a preflight that lands after a stop starts nothing. A cross-workspace hit returns a number that names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'started',
+    category: 'process-lifetime',
+    reason:
+      'Whether this process has started its prober. Process-level; a cross-workspace hit returns a boolean that names no workspace.',
+  },
+  {
     file: 'apps/web/src/lib/server/integrations/sync/transport.ts',
     name: 'evidence',
     category: 'process-lifetime',
