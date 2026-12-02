@@ -61,7 +61,8 @@ async function expectReads(
 /** A connector of this run's own, with one read tool and one write tool. */
 async function seedConnector(marker: string): Promise<{ id: string; uuid: string; name: string }> {
   const name = `Tools ${marker}`.slice(0, 40)
-  const slug = `t${marker}`.replace(/[^a-z0-9]/gi, '').slice(0, 20)
+  // The marker's end is what differs between runs and languages.
+  const slug = `t${marker}`.replace(/[^a-z0-9]/gi, '').slice(-20)
   const tools = [
     {
       name: `lookup_${marker}`,

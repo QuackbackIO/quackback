@@ -149,6 +149,10 @@ async function writtenTexts(): Promise<string[]> {
   return [...new Set(rows.map((row) => row.text ?? '').filter((text) => text.trim()))]
 }
 
+function escapeRegExp(text: string): string {
+  return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+}
+
 /** Labels that must not wrap past two lines (tabs, menu items, table headers). */
 const LABELS = '[role="tab"], [role="menuitem"], th, [role="columnheader"]'
 
@@ -268,6 +272,7 @@ test.describe('every translated admin page in every language', { tag: '@isolated
         const workspace = await workspaceName()
         const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
         const words = catalogue(locale)
+        const written = await writtenTexts()
         const allow = [
           // The widget greeting's placeholder shows the {name} token the
           // widget fills in.
@@ -278,9 +283,13 @@ test.describe('every translated admin page in every language', { tag: '@isolated
           workspace,
           mate.name,
           mate.email,
-          // Whole written texts first: a pattern below could cut a word out
-          // of a name ("a-board-with") and leave the rest unmatched.
-          ...(await writtenTexts()),
+          // A text that is a written name, whole, before any pattern can cut
+          // a word out of it ("a-board-with"); then product and protocol
+          // names, before a written word can cut one up ("OpenID Connect");
+          // then written names inside sentences.
+          ...written.map((text) => new RegExp(`^${escapeRegExp(text)}$`)),
+          ...KEPT_AS_WRITTEN,
+          ...written,
           // Portuguese "Use" (as in "Use o código") starts a sentence split
           // around code, and reads the same as the English button.
           ...(locale === 'pt-br' ? ['Use'] : []),
@@ -288,7 +297,6 @@ test.describe('every translated admin page in every language', { tag: '@isolated
           PROVIDER_NAMES,
           ...PROVIDER_TERMS,
           ...WORKSPACE_DATA,
-          ...KEPT_AS_WRITTEN,
           ...KEPT,
         ]
         try {

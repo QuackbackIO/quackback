@@ -98,6 +98,9 @@ test.describe('Imports and data fields in the teammate language', () => {
           ...KEPT,
           ...(await writtenTexts()),
           'Lang Tester',
+          // Attributes this spec's refusal tests make while it runs.
+          /\bLang (\d|options [\w-]+)\b/g,
+          /\b(Alpha|Beta)\b/g,
           'Dark mode please',
           'Export to PDF',
         ]
