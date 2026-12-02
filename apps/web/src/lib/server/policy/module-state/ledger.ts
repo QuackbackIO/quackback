@@ -122,6 +122,13 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'The process-wide uptime probe limiter: in-flight counts and waiters keyed by target host name and address. Sharing it across workspaces is the point, since the cap protects a target from this process as a whole. A cross-workspace hit only makes one probe wait for a slot; it returns no data, and nothing in it names a workspace.',
   },
   {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'runtime',
+    category: 'process-lifetime',
+    reason:
+      "The one prober this process runs, started and stopped with the process. It holds shard leases for its source, not for a workspace; each workspace it checks is loaded and written inside that workspace's own scope, and its fence row is in that workspace's database. A cross-workspace hit returns the runtime itself, which names no workspace.",
+  },
+  {
     file: 'apps/web/src/lib/server/integrations/sync/transport.ts',
     name: 'evidence',
     category: 'process-lifetime',
@@ -1010,6 +1017,13 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
     category: 'process-lifetime',
     reason:
       'Warn-once latch for an invalid QUACKBACK_ROLE, which is a process-level environment variable.',
+  },
+  {
+    file: 'apps/web/src/lib/server/process-role.ts',
+    name: 'warnedInvalidProber',
+    category: 'process-lifetime',
+    reason:
+      'Warn-once latch for an invalid QUACKBACK_PROBER, which is a process-level environment variable.',
   },
   {
     file: 'apps/web/src/lib/server/realtime/pubsub.ts',

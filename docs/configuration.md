@@ -12,7 +12,7 @@ Production Compose supplies `DATABASE_URL` from its bundled service. You must se
 
 | Operational variable       |                Default | Description                                                                                                     |
 | -------------------------- | ---------------------: | --------------------------------------------------------------------------------------------------------------- |
-| `QUACKBACK_ROLE`           |                  `all` | `web`, `worker`, or `all`; split roles when scaling replicas.                                                   |
+| `QUACKBACK_ROLE`           |                  `all` | `web`, `worker`, `prober`, or `all`; split roles when scaling replicas.                                         |
 | `DB_POOL_MAX`              | `10` web / `20` worker | Maximum PostgreSQL connections per process. Keep the replica total below the server budget.                     |
 | `DB_IDLE_TIMEOUT`          |                   `20` | Seconds before an idle database connection is closed.                                                           |
 | `TRUSTED_PROXY_HOPS`       |                    `0` | Proxy hops permitted to supply client-IP headers. Keep `0` when directly exposed.                               |
@@ -60,6 +60,13 @@ Uptime checks fetch a URL that a workspace admin enters, so the app refuses any 
 | `QUACKBACK_MONITOR_MAX_PER_TARGET` |                          `2` | Most checks one process runs at once against one host name or one address.                                                                             |
 
 (\*) With `QUACKBACK_TENANCY=pooled` the default is none.
+
+One process runs the checks at a time. While there is at least one checked monitor, it holds a lease in the database, renews it every 10 seconds and stops checking if it cannot renew, so two processes never check the same monitor. When it stops, it gives the lease up and another process takes over within about 10 seconds; if it crashes, within about 30 seconds.
+
+| Variable                  | Default   | Description                                                                                                                          |
+| ------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `QUACKBACK_PROBER`        | `auto`    | Which processes run checks. `auto`: `QUACKBACK_ROLE=prober` and `all`. `on`: a `worker` as well. `off`: none. `web` never runs them. |
+| `QUACKBACK_PROBER_SOURCE` | `builtin` | The check location this process checks from, a row in `status_monitor_sources`.                                                      |
 
 For optional email, storage, AI, authentication, and integration settings, see [`.env.example`](../.env.example).
 
