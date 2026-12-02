@@ -15,6 +15,7 @@
  * rather than storing an empty document.
  */
 import { openZip } from '@/lib/shared/files/zip-budget'
+import { tidyExtractedText } from './extracted-text'
 
 /** A numeric character reference, or nothing when it names no character text can hold. */
 function codePoint(n: number): string {
@@ -107,11 +108,7 @@ export function docxDocumentText(documentXml: string): string {
     if (text.trim()) lines.push(text)
   }
 
-  return lines
-    .join('\n')
-    .replace(/[ \t]+\n/g, '\n')
-    .replace(/\n{3,}/g, '\n\n')
-    .trim()
+  return tidyExtractedText(lines.join('\n'))
 }
 
 /**

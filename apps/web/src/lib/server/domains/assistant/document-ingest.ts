@@ -44,7 +44,7 @@ import {
   sniffDocumentType,
   type KnowledgeDocumentFailureReason,
 } from '@/lib/shared/assistant/knowledge-documents'
-import { readPdf } from './pdf-text'
+import { PdfReadTimeout, readPdf } from './pdf-text'
 import { enqueueKnowledgeEmbed, writeKnowledgeChunks } from './knowledge-chunks.service'
 
 const log = logger.child({ component: 'assistant-document-ingest' })
@@ -153,7 +153,15 @@ function extractText(
 ): { text: string; pageCount: number | null } | { failed: KnowledgeDocumentFailureReason } {
   if (sniffDocumentType(bytes) !== mimeType) return { failed: 'unsupported_type' }
   if (mimeType === PDF_MIME_TYPE) {
-    const pdf = readPdf(bytes, { maxChars: ASSISTANT_DOCUMENT_MAX_CONTENT_CHARS })
+    let pdf: ReturnType<typeof readPdf>
+    try {
+      pdf = readPdf(bytes, { maxChars: ASSISTANT_DOCUMENT_MAX_CONTENT_CHARS })
+    } catch (err) {
+      // A file that takes longer than the budget to read is not worth more of
+      // the worker; an honest one reads in well under a second.
+      if (err instanceof PdfReadTimeout) return { failed: 'unreadable' }
+      throw err
+    }
     if (pdf.encrypted) return { failed: 'password_protected' }
     if (!pdf.text) return { failed: 'no_text' }
     return { text: pdf.text, pageCount: pdf.pageCount }

@@ -6,10 +6,9 @@
  * - the shortlist query can be answered from each kind's own hnsw index
  *   (EXPLAIN with sequential scans disabled names the index; an expression
  *   the index cannot serve, like PR 1's COALESCE, falls back to a scan);
- * - a crowd of nearer passages of the other kind never starves the shortlist
- *   (each kind walks its own index);
- * - a short shortlist (dead or unusable index entries took its places)
- *   falls back to scoring every passage, so a live match is never lost;
+ * - a crowd of nearer passages of the other kind, or dead entries, never
+ *   take the shortlist's places (each kind walks its own index, and the scan
+ *   is iterative), while a disabled page's passages make it fall back;
  * - with a full shortlist only its passages (and keyword hits) are scored.
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
@@ -33,13 +32,9 @@ import {
   sql,
 } from '@/lib/server/db'
 import type { AssistantDocumentId, AssistantWebSourceId } from '@quackback/ids'
-import {
-  documentShortlistQuery,
-  rankDocumentPassages,
-  retrieveAssistantDocuments,
-} from '../documents-retrieval'
-import { rankWebPassages, retrieveWebSources, webShortlistQuery } from '../web-sources-retrieval'
-import { withVectorScan } from '../vector-search'
+import { documentShortlistQuery, rankDocumentPassages } from '../documents-retrieval'
+import { rankWebPassages, webShortlistQuery } from '../web-sources-retrieval'
+import { fetchShortlist, withVectorScan } from '../vector-search'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -98,6 +93,54 @@ async function webPage(title: string, off: number, jitter = 0): Promise<Assistan
   return row.id
 }
 
+/** Sequential scans and sorts priced out, so the planner takes the hnsw index. */
+async function forceIndexScans(): Promise<void> {
+  await testDb.execute(sql`SET LOCAL enable_seqscan = off`)
+  await testDb.execute(sql`SET LOCAL enable_sort = off`)
+}
+
+/**
+ * `count` embedded passages of one ready document or one enabled page, each
+ * a distinct vector `off` from the query. Returns their ids.
+ */
+async function crowd(
+  kind: 'document' | 'webpage',
+  count: number,
+  off: number
+): Promise<Set<string>> {
+  let parent: { documentId?: AssistantDocumentId; webSourceId?: AssistantWebSourceId }
+  if (kind === 'document') {
+    const [row] = await testDb
+      .insert(assistantDocuments)
+      .values({ title: 'Crowd', fileName: 'crowd.pdf', mimeType: 'application/pdf', content: 'x' })
+      .returning({ id: assistantDocuments.id })
+    parent = { documentId: row.id }
+  } else {
+    const [row] = await testDb
+      .insert(assistantWebSources)
+      .values({
+        url: `https://example.com/crowd-${Math.random()}`,
+        title: 'Crowd',
+        content: 'x',
+        fetchedAt: new Date(),
+      })
+      .returning({ id: assistantWebSources.id })
+    parent = { webSourceId: row.id }
+  }
+  const rows = await testDb
+    .insert(assistantKnowledgeChunks)
+    .values(
+      Array.from({ length: count }, (_, i) => ({
+        ...parent,
+        ordinal: i,
+        content: `Crowd passage ${i}.`,
+        embedding: sql`${literal(vector(off, (i + 1) / 10_000))}::vector` as unknown as number[],
+      }))
+    )
+    .returning({ id: assistantKnowledgeChunks.id })
+  return new Set(rows.map((r) => r.id))
+}
+
 /** The plan for a query, with sequential scans priced out so any usable index is taken. */
 async function planOf(query: ReturnType<typeof sql>): Promise<string> {
   await testDb.execute(sql`SET LOCAL enable_seqscan = off`)
@@ -137,40 +180,60 @@ describe.skipIf(!fixture.available)('semantic shortlist over the hnsw index', ()
     expect(plan).not.toContain('hnsw_idx')
   })
 
-  it('a crowd of nearer web passages never starves the document shortlist', async () => {
-    await testDb.execute(sql`SET LOCAL enable_seqscan = off`)
-    await testDb.execute(sql`SET LOCAL enable_sort = off`)
-    for (let i = 0; i < 60; i++) await webPage(`Web page ${i}`, 0.01, i / 1000)
-    const doc = await document('Device manual', 0.6)
+  // These seed more usable passages of the searched kind than the shortlist
+  // holds, so a working shortlist comes back full and restricts scoring; a
+  // broken one (wrong index, other kind's rows, dead entries in its places)
+  // comes back short or unusable and the assertion fails.
 
-    const docs = await retrieveAssistantDocuments('no keyword matches this', 'public')
-    expect(docs.map((d) => d.id)).toEqual([doc])
+  it('a crowd of nearer web passages never takes the document shortlist', async () => {
+    await forceIndexScans()
+    await crowd('webpage', 200, 0.01)
+    const docPassages = await crowd('document', 150, 0.3)
+
+    const ids = await fetchShortlist(documentShortlistQuery(literal(QUERY), 100), 100)
+    expect(ids).toHaveLength(100)
+    expect(ids!.every((id) => docPassages.has(id))).toBe(true)
   })
 
-  it('a crowd of nearer document passages never starves the web shortlist', async () => {
-    await testDb.execute(sql`SET LOCAL enable_seqscan = off`)
-    await testDb.execute(sql`SET LOCAL enable_sort = off`)
-    for (let i = 0; i < 60; i++) await document(`Document ${i}`, 0.01, i / 1000)
-    const page = await webPage('Status page', 0.6)
+  it('a crowd of nearer document passages never takes the web shortlist', async () => {
+    await forceIndexScans()
+    await crowd('document', 200, 0.01)
+    const webPassages = await crowd('webpage', 150, 0.3)
 
-    const pages = await retrieveWebSources('no keyword matches this')
-    expect(pages.map((p) => p.id)).toEqual([page])
+    const ids = await fetchShortlist(webShortlistQuery(literal(QUERY), 100), 100)
+    expect(ids).toHaveLength(100)
+    expect(ids!.every((id) => webPassages.has(id))).toBe(true)
   })
 
-  it('passages deleted but not yet vacuumed never crowd out a live one', async () => {
-    // Their index entries stay until vacuum; a plain hnsw scan returns its 40
-    // nearest, all of them dead, and stops.
-    await testDb.execute(sql`SET LOCAL enable_seqscan = off`)
-    await testDb.execute(sql`SET LOCAL enable_sort = off`)
-    const old: AssistantDocumentId[] = []
-    for (let i = 0; i < 60; i++) old.push(await document(`Replaced ${i}`, 0.01, i / 1000))
+  it('passages deleted but not yet vacuumed never take shortlist places', async () => {
+    // Their index entries stay until vacuum; a plain hnsw scan returns its
+    // nearest entries, all of them dead, and stops.
+    await forceIndexScans()
+    const dead = await crowd('document', 200, 0.01)
     await testDb
       .delete(assistantKnowledgeChunks)
-      .where(inArray(assistantKnowledgeChunks.documentId, old))
-    const live = await document('Current manual', 0.6)
+      .where(inArray(assistantKnowledgeChunks.id, [...dead]))
+    const live = await crowd('document', 150, 0.3)
 
-    const docs = await retrieveAssistantDocuments('no keyword matches this', 'public')
-    expect(docs.map((d) => d.id)).toEqual([live])
+    const ids = await fetchShortlist(documentShortlistQuery(literal(QUERY), 100), 100)
+    expect(ids).toHaveLength(100)
+    expect(ids!.every((id) => live.has(id))).toBe(true)
+  })
+
+  it('passages of a page that is switched off make the shortlist fall back', async () => {
+    await forceIndexScans()
+    const off = await crowd('webpage', 150, 0.01)
+    await crowd('webpage', 150, 0.3)
+    const [{ webSourceId }] = await testDb
+      .select({ webSourceId: assistantKnowledgeChunks.webSourceId })
+      .from(assistantKnowledgeChunks)
+      .where(eq(assistantKnowledgeChunks.id, [...off][0]))
+    await testDb
+      .update(assistantWebSources)
+      .set({ enabled: false })
+      .where(eq(assistantWebSources.id, webSourceId!))
+
+    expect(await fetchShortlist(webShortlistQuery(literal(QUERY), 100), 100)).toBeNull()
   })
 
   it('the scan is widened to the shortlist and iterative inside its transaction', async () => {

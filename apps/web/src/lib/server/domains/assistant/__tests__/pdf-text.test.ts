@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { deflateSync } from 'node:zlib'
-import { extractPdfText, readPdf, PDF_MAX_STREAM_BYTES } from '../pdf-text'
+import { extractPdfText, readPdf, PdfReadTimeout, PDF_MAX_STREAM_BYTES } from '../pdf-text'
 
 /**
  * Build the smallest PDF that carries real content: one FlateDecode-compressed
@@ -116,5 +116,59 @@ describe('readPdf', () => {
     // Some of the stream, never all of it.
     expect(text.length).toBeGreaterThan(1000)
     expect(text.length).toBeLessThan(PDF_MAX_STREAM_BYTES)
+  })
+})
+
+/**
+ * Crafted files, each a few megabytes, that made the earlier reader's
+ * backtracking regexes and repeated searches run for minutes or hours while
+ * blocking the event loop. Each must now finish well inside two seconds.
+ */
+describe('readPdf on crafted input', () => {
+  const MB = 1024 * 1024
+  const latin1 = (text: string) => new Uint8Array(Buffer.from(text, 'latin1'))
+  const uncompressed = (ops: string) =>
+    latin1(`%PDF-1.4\n4 0 obj\n<< /Length ${ops.length} >>\nstream\n${ops}\nendstream\nendobj\n%%EOF`)
+
+  function timed(bytes: Uint8Array): { ms: number; text: string } {
+    const started = performance.now()
+    const { text } = readPdf(bytes, { maxChars: 2_000_000 })
+    return { ms: performance.now() - started, text }
+  }
+
+  it('a literal string holding megabytes of spaces', () => {
+    const { ms, text } = timed(uncompressed(`BT (a${' '.repeat(3 * MB)}b) Tj ET`))
+    expect(ms).toBeLessThan(2000)
+    expect(text.startsWith('a')).toBe(true)
+  })
+
+  it('a stream of nothing but BT operators', () => {
+    expect(timed(uncompressed('BT'.repeat(1.5 * MB))).ms).toBeLessThan(2000)
+  })
+
+  it('a text block that never ends, then megabytes of operands', () => {
+    expect(timed(uncompressed(`BT ${'1 '.repeat(1.5 * MB)}`)).ms).toBeLessThan(2000)
+  })
+
+  it('an unclosed string of nested parentheses', () => {
+    expect(timed(uncompressed(`BT ${'('.repeat(3 * MB)}`)).ms).toBeLessThan(2000)
+  })
+
+  it('stream keywords with no endstream', () => {
+    expect(timed(latin1(`%PDF-1.4\n${'stream\n'.repeat(500_000)}`)).ms).toBeLessThan(2000)
+  })
+
+  it('hundreds of thousands of empty streams', () => {
+    const many = latin1(`%PDF-1.4\n${'<<>>stream\nendstream\n'.repeat(200_000)}`)
+    expect(timed(many).ms).toBeLessThan(2000)
+  })
+
+  it('an encryption key with a megabyte-long number', () => {
+    expect(timed(latin1(`%PDF-1.4\n/Encrypt ${'9'.repeat(3 * MB)}`)).ms).toBeLessThan(2000)
+  })
+
+  it('stops with PdfReadTimeout once its time budget is spent', () => {
+    const big = uncompressed(`BT ${'(x) Tj '.repeat(600_000)} ET`)
+    expect(() => readPdf(big, { budgetMs: -1 })).toThrow(PdfReadTimeout)
   })
 })
