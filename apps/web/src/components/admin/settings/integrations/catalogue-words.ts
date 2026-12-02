@@ -72,6 +72,26 @@ const CREDENTIAL_FIELD: Record<string, MessageDescriptor> = defineMessages({
   },
 })
 
+/** Credential field help, by the English the catalogue gives it. */
+const CREDENTIAL_HELP: Record<string, MessageDescriptor> = defineMessages({
+  'Leave blank to use GitLab.com. For a self-hosted instance, enter the base URL (https://gitlab.example.com).':
+    {
+      id: 'admin.integrationCatalog.credentialHelp.gitlabInstanceUrl',
+      defaultMessage:
+        'Leave blank to use GitLab.com. For a self-hosted instance, enter the base URL (https://gitlab.example.com).',
+    },
+  'Create an OAuth application on your GitLab instance and register the redirect URI shown above.':
+    {
+      id: 'admin.integrationCatalog.credentialHelp.gitlabApplication',
+      defaultMessage:
+        'Create an OAuth application on your GitLab instance and register the redirect URI shown above.',
+    },
+  'Found under Basic Information > App Credentials': {
+    id: 'admin.integrationCatalog.credentialHelp.slackAppCredentials',
+    defaultMessage: 'Found under Basic Information > App Credentials',
+  },
+})
+
 export function categoryWord(intl: IntlShape, category: IntegrationCategory): string {
   return intl.formatMessage(CATEGORY[category])
 }
@@ -79,4 +99,10 @@ export function categoryWord(intl: IntlShape, category: IntegrationCategory): st
 export function credentialFieldWord(intl: IntlShape, label: string): string {
   const message = CREDENTIAL_FIELD[label]
   return message ? intl.formatMessage(message) : label
+}
+
+/** A credential field's help, or the catalogue's own words when it has none here. */
+export function credentialHelpWord(intl: IntlShape, help: string): string {
+  const message = CREDENTIAL_HELP[help]
+  return message ? intl.formatMessage(message) : help
 }

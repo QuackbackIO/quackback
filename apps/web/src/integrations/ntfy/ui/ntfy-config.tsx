@@ -3,6 +3,11 @@ import { ArrowPathIcon } from '@heroicons/react/24/solid'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useUpdateIntegration } from '@/lib/client/mutations'
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import {
+  FEEDBACK_EVENTS,
+  PROVIDER_WORDS,
+} from '@/components/admin/settings/integrations/provider-words'
 
 interface EventMapping {
   id: string
@@ -16,30 +21,20 @@ interface NtfyConfigProps {
   enabled: boolean
 }
 
-const EVENT_CONFIG = [
-  {
-    id: 'post.created' as const,
-    label: 'New feedback submitted',
-    description: 'When a user submits new feedback',
+const WORDS = {
+  chooseEvents: {
+    id: 'admin.integrationProviders.ntfy.chooseEvents',
+    defaultMessage: 'Choose which events trigger ntfy notifications',
   },
-  {
-    id: 'post.status_changed' as const,
-    label: 'Feedback status changed',
-    description: 'When the status of a feedback post is updated',
-  },
-  {
-    id: 'comment.created' as const,
-    label: 'New comment on feedback',
-    description: 'When someone comments on a feedback post',
-  },
-]
+} satisfies Record<string, MessageDescriptor>
 
 export function NtfyConfig({ integrationId, initialEventMappings, enabled }: NtfyConfigProps) {
+  const intl = useIntl()
   const updateMutation = useUpdateIntegration()
   const [integrationEnabled, setIntegrationEnabled] = useState(enabled)
   const [eventSettings, setEventSettings] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(
-      EVENT_CONFIG.map((event) => [
+      FEEDBACK_EVENTS.map((event) => [
         event.id,
         initialEventMappings.find((m) => m.eventType === event.id)?.enabled ?? false,
       ])
@@ -70,9 +65,11 @@ export function NtfyConfig({ integrationId, initialEventMappings, enabled }: Ntf
       <div className="flex items-center justify-between">
         <div>
           <Label htmlFor="enabled-toggle" className="text-base font-medium">
-            Notifications enabled
+            {intl.formatMessage(PROVIDER_WORDS.notificationsEnabled)}
           </Label>
-          <p className="text-xs text-muted-foreground">Turn off to pause all ntfy notifications</p>
+          <p className="text-xs text-muted-foreground">
+            {intl.formatMessage(PROVIDER_WORDS.pauseNotifications, { name: 'ntfy' })}
+          </p>
         </div>
         <Switch
           id="enabled-toggle"
@@ -83,19 +80,19 @@ export function NtfyConfig({ integrationId, initialEventMappings, enabled }: Ntf
       </div>
 
       <div className="space-y-3">
-        <Label className="text-base font-medium">Events</Label>
-        <p className="text-xs text-muted-foreground">
-          Choose which events trigger ntfy notifications
-        </p>
+        <Label className="text-base font-medium">{intl.formatMessage(PROVIDER_WORDS.events)}</Label>
+        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.chooseEvents)}</p>
         <div className="space-y-3 pt-2">
-          {EVENT_CONFIG.map((event) => (
+          {FEEDBACK_EVENTS.map((event) => (
             <div
               key={event.id}
               className="flex items-center justify-between rounded-lg border border-border/50 p-3"
             >
               <div>
-                <div className="font-medium text-sm">{event.label}</div>
-                <div className="text-xs text-muted-foreground">{event.description}</div>
+                <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
+                <div className="text-xs text-muted-foreground">
+                  {intl.formatMessage(event.description)}
+                </div>
               </div>
               <Switch
                 checked={eventSettings[event.id] ?? false}
@@ -110,13 +107,13 @@ export function NtfyConfig({ integrationId, initialEventMappings, enabled }: Ntf
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
-          <span>Saving...</span>
+          <span>{intl.formatMessage(PROVIDER_WORDS.saving)}</span>
         </div>
       )}
 
       {updateMutation.isError && (
         <div className="text-sm text-destructive">
-          {updateMutation.error?.message || 'Failed to save changes'}
+          {updateMutation.error?.message || intl.formatMessage(PROVIDER_WORDS.saveFailed)}
         </div>
       )}
     </div>

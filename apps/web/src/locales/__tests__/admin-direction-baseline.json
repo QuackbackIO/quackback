@@ -9,6 +9,5 @@
   "components/ui/alert-dialog.tsx": 1,
   "components/ui/dialog.tsx": 1,
   "components/ui/sheet.tsx": 4,
-  "components/widget/widget-shell.tsx": 3,
-  "integrations/freshdesk/ui/freshdesk-connection-actions.tsx": 1
+  "components/widget/widget-shell.tsx": 3
 }

@@ -106,7 +106,12 @@ const PAGES: Record<string, Expected> = {
     'adminIntegrationSettings',
     'adminIntegrationCatalog',
   ],
-  'settings/integrations/$type.tsx': ['adminIntegrationCatalog'],
+  'settings/integrations/$type.tsx': [
+    'adminIntegrationConnect',
+    'adminIntegrationSettings',
+    'adminIntegrationCatalog',
+    'adminIntegrationProviders',
+  ],
   'settings.developers.tsx': ['adminDeveloperSettings'],
   'settings.developers_.workspace-keys.new.tsx': ['adminDeveloperSettings'],
   'settings.imports.tsx': ['adminImportSettings'],

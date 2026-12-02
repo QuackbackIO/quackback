@@ -1,5 +1,7 @@
 import { OAuthConnectionActions } from '@/components/admin/settings/integrations/oauth-connection-actions'
 import { getSalesforceConnectUrl } from '@/integrations/salesforce/server/functions'
+import { useIntl } from 'react-intl'
+import { disconnectDescription } from '@/components/admin/settings/integrations/disconnect-words'
 
 interface SalesforceConnectionActionsProps {
   integrationId?: string
@@ -10,6 +12,7 @@ export function SalesforceConnectionActions({
   integrationId,
   isConnected,
 }: SalesforceConnectionActionsProps) {
+  const intl = useIntl()
   return (
     <OAuthConnectionActions
       integrationId={integrationId}
@@ -17,7 +20,7 @@ export function SalesforceConnectionActions({
       searchParamKey="salesforce"
       getConnectUrl={getSalesforceConnectUrl}
       displayName="Salesforce"
-      disconnectDescription="This will remove the Salesforce integration and stop all CRM data enrichment. You can reconnect at any time."
+      disconnectDescription={disconnectDescription(intl, 'crmEnrichment', 'Salesforce')}
     />
   )
 }

@@ -39,6 +39,10 @@ export const SAME_AS_ENGLISH_EVERYWHERE = [
 ]
 export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   de: [
+    // A provider's own names for its containers (a ClickUp space, a code
+    // repository), as German UIs show them.
+    'Space',
+    'Repository',
     // The preview's size line: a number of pixels and a percent.
     '{width} px · {scale}',
     'Layout',
@@ -381,6 +385,11 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   'zh-cn': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL'],
   'zh-tw': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL'],
   nl: [
+    // A provider's own names for its containers (a ClickUp space, a code
+    // repository, a project), as Dutch UIs show them.
+    'Space',
+    'Repository',
+    'Project',
     // The preview's size line: a number of pixels and a percent.
     '{width} px · {scale}',
     'Changelog ›',

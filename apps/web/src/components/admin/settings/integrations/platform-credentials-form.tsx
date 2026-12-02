@@ -1,6 +1,6 @@
 'use client'
 
-import { credentialFieldWord } from './catalogue-words'
+import { credentialFieldWord, credentialHelpWord } from './catalogue-words'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
@@ -207,7 +207,7 @@ export function PlatformCredentialsForm({
             />
             {field.helpText && (
               <p className="mt-1 text-xs text-muted-foreground" dir="auto">
-                {field.helpText}
+                {credentialHelpWord(intl, field.helpText)}
               </p>
             )}
             {field.helpUrl && (

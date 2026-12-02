@@ -7,7 +7,8 @@
  * English, no raw ids or placeholders, no Latin leftovers in Arabic, no
  * sideways scroll, labels within two lines, and the teammate's lang and dir.
  *
- * Provider names are product names and stay as written.
+ * Provider names are product names and stay as written. A provider's own
+ * page has its own spec (languages-admin-integration-providers).
  *
  * Set E2E_GALLERY_DIR to save a screenshot of each page and dialog.
  */
@@ -16,12 +17,9 @@ import { catalogue, snap } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, expectAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
+import { PROVIDER_NAMES, PROVIDER_TERMS } from '../../support/languages-admin-integrations'
 
 const LOCALES = ['de', 'ar', 'fr'] as const
-
-/** Provider and protocol names, kept as written. */
-const PRODUCTS =
-  /\b(Asana|Azure DevOps|ClickUp|Discord|Freshdesk|GitHub|GitLab|HubSpot|Intercom|Jira|Linear|Make|[Mm]onday\.com|Monday|n8n|Notion|ntfy|Salesforce|Segment|Shortcut|Slack|Microsoft Teams|Teams|Stripe|Trello|Zapier|Zendesk|OAuth|CRM|API|URL|ID)\b/g
 
 test.describe('the integrations list in the teammate language', () => {
   for (const locale of LOCALES) {
@@ -38,7 +36,14 @@ test.describe('the integrations list in the teammate language', () => {
         }
         const workspace = await workspaceName()
         const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
-        const allow = [workspace, mate.name, mate.email, MADE_NAMES, PRODUCTS]
+        const allow = [
+          workspace,
+          mate.name,
+          mate.email,
+          MADE_NAMES,
+          PROVIDER_NAMES,
+          ...PROVIDER_TERMS,
+        ]
         try {
           await page.goto('/admin/settings/integrations')
           await expectAdminIn(page, locale, true)
@@ -65,26 +70,26 @@ test.describe('the integrations list in the teammate language', () => {
 
           // An unconfigured provider opens its credentials dialog.
           const unconfigured = page.locator('button[data-settings-tile]').first()
-          if (await unconfigured.count()) {
-            await unconfigured.click()
-            const dialog = page.getByRole('dialog')
-            await expect(dialog).toBeVisible({ timeout: 20_000 })
-            // The form loads with the dialog; read it once its fields are in.
-            await expect(
-              dialog.getByRole('button', {
-                name: w('admin.settings.integrations.credentialsForm.save'),
-                exact: true,
-              })
-            ).toBeVisible({ timeout: 20_000 })
-            await expectReads(page, locale, allow, 'credentials dialog')
-            await snap(page, `integrations-${locale}-credentials`)
-            await page.keyboard.press('Escape')
-            await expect(page.getByRole('dialog')).toHaveCount(0)
-          }
+          await expect(unconfigured).toBeVisible()
+          await unconfigured.click()
+          const dialog = page.getByRole('dialog')
+          await expect(dialog).toBeVisible({ timeout: 20_000 })
+          // The form loads with the dialog; read it once its fields are in.
+          await expect(
+            dialog.getByRole('button', {
+              name: w('admin.settings.integrations.credentialsForm.save'),
+              exact: true,
+            })
+          ).toBeVisible({ timeout: 20_000 })
+          await expectReads(page, locale, allow, 'credentials dialog')
+          await snap(page, `integrations-${locale}-credentials`)
+          await page.keyboard.press('Escape')
+          await expect(page.getByRole('dialog')).toHaveCount(0)
 
-          // A provider's own page is not translated yet: English document, translated rail.
+          // A provider's own page reads in the teammate's language too (its
+          // parts are checked in languages-admin-integration-providers).
           await page.goto('/admin/settings/integrations/slack')
-          await expectAdminIn(page, locale, false)
+          await expectAdminIn(page, locale, true)
         } finally {
           await context.close()
         }

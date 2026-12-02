@@ -339,6 +339,9 @@ export const AREA_MESSAGE_PREFIXES = {
   adminIntegrationConnect: ['admin.settings.integrations.oauthConnectionActions.'],
   adminIntegrationSettings: ['admin.settings.integrations.'],
   adminIntegrationCatalog: ['admin.integrationCatalog.'],
+  // A provider's own settings page: its setup copy, settings panel and
+  // connection form.
+  adminIntegrationProviders: ['admin.integrationProviders.'],
   twoFactor: ['portal.auth.twoFactor.'],
   notificationText: ['portal.notifications.text.'],
   accessGate: ['portal.accessGate.'],
