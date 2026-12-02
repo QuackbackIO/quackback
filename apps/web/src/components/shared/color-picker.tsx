@@ -124,6 +124,7 @@ export function ColorHexInput({
       <Input
         value={hexInput}
         onChange={(e) => handleHexChange(e.target.value)}
+        dir="ltr"
         className="font-mono text-xs h-7"
         placeholder="#000000"
       />

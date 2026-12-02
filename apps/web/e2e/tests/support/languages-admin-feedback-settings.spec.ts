@@ -191,6 +191,17 @@ test.describe('feedback settings in the teammate language', () => {
             .click()
           await expect(page.getByRole('dialog')).toBeVisible({ timeout: 20_000 })
           await expectReads(page, locale, allow, 'new tag dialog')
+          // The tag's hex code reads left to right in every language.
+          await page
+            .getByRole('dialog')
+            .getByRole('button', { name: words['admin.settings.channels.tagList.color'] })
+            .click()
+          const hexBox = page.getByPlaceholder('#000000')
+          await expect(hexBox).toBeVisible()
+          await expect(hexBox).toHaveCSS('direction', 'ltr')
+          await snap(page, `feedback-settings-${locale}-tag-colour`)
+          await page.keyboard.press('Escape')
+          await expect(hexBox).toHaveCount(0)
           await snap(page, `feedback-settings-${locale}-new-tag`)
           await page.keyboard.press('Escape')
         } finally {
