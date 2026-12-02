@@ -43,6 +43,14 @@ const SOURCES: Record<string, string[]> = {
     'lib/server/functions/company-attributes.ts',
     'lib/server/functions/user-attributes.ts',
   ],
+  // The integrations pages: each provider's server code and the shared calls.
+  integrations: [
+    'integrations',
+    'lib/server/functions/integrations.ts',
+    'lib/server/functions/integration-destinations.ts',
+    'lib/server/functions/integration-sync.ts',
+    'lib/server/functions/segment-integration.ts',
+  ],
 }
 
 /** Codes thrown there that no teammate reads as a sentence, and why. */
@@ -209,6 +217,23 @@ describe('the settings pages’ refusals', () => {
     )
     expect(describeError(overTheWire(kept), 'x', team, germanWords()).title).toBe(
       'Gespeicherte Optionen können nicht entfernt werden, weil Unterhaltungen sie verwenden können: Beta. Benenne sie stattdessen um.'
+    )
+  })
+
+  it('read in German with the status and host the server sent', () => {
+    const failed = withRefusalValues(
+      new ValidationError('CONNECTION_TEST_FAILED', 'Webhook test failed: HTTP 404'),
+      { status: 404 }
+    )
+    expect(describeError(overTheWire(failed), 'x', team, germanWords()).title).toBe(
+      'Der Verbindungstest ist fehlgeschlagen (HTTP 404). Prüfe die Angaben und versuch es erneut.'
+    )
+    const host = withRefusalValues(
+      new ValidationError('INVALID_WEBHOOK_URL', 'Webhook URL must be a hooks.zapier.com URL'),
+      { host: 'hooks.zapier.com' }
+    )
+    expect(describeError(overTheWire(host), 'x', team, germanWords()).title).toBe(
+      'Die Webhook-URL muss eine hooks.zapier.com-URL sein'
     )
   })
 

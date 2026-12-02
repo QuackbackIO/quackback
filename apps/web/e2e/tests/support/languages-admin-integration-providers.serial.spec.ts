@@ -175,4 +175,44 @@ test.describe("a provider's page in the teammate language", () => {
       }
     )
   }
+
+  for (const locale of ['de', 'ar'] as const) {
+    test(
+      `LANG-ADMIN-PROVIDERS-3-${locale} a refused connect reads in ${locale}`,
+      { tag: '@core' },
+      async ({ browser, newTeammate }) => {
+        const words = catalogue(locale)
+        const w = (key: string) => {
+          const value = words[key]
+          if (!value) throw new Error(`no ${locale} message ${key}`)
+          return value
+        }
+        const { context, page } = await adminPage(browser, newTeammate, { chosen: locale })
+        try {
+          await openAdminIn(page, '/admin/settings/integrations/zapier', locale)
+          // A URL that is not the provider's own: the server refuses it before any request.
+          await page.locator('#webhook-url').fill('https://example.com/hook')
+          await page
+            .getByRole('button', {
+              name: w('admin.settings.integrations.webhookConnectionActions.save'),
+              exact: true,
+            })
+            .click()
+          await expect(
+            page.getByText(
+              w('admin.shell.errorNotice.code.invalidWebhookUrl').replace(
+                '{host}',
+                'hooks.zapier.com'
+              ),
+              { exact: true }
+            )
+          ).toBeVisible({ timeout: 20_000 })
+          await expect(page.getByText('Webhook URL must be a hooks.zapier.com URL')).toHaveCount(0)
+          await snap(page, `providers-${locale}-connect-refused`)
+        } finally {
+          await context.close()
+        }
+      }
+    )
+  }
 })

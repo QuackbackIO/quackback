@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from '@/lib/shared/errors'
+import { ServiceUnavailableError, withRefusalValues } from '@/lib/shared/errors'
 /**
  * ClickUp space and list listing via REST API.
  */
@@ -17,9 +17,12 @@ export async function listClickUpSpaces(
   })
 
   if (!response.ok) {
-    throw new ServiceUnavailableError(
-      'PROVIDER_REQUEST_FAILED',
-      `Failed to list ClickUp spaces: HTTP ${response.status}`
+    throw withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        `Failed to list ClickUp spaces: HTTP ${response.status}`
+      ),
+      { status: response.status }
     )
   }
 
@@ -45,9 +48,12 @@ export async function listClickUpLists(
   })
 
   if (!response.ok) {
-    throw new ServiceUnavailableError(
-      'PROVIDER_REQUEST_FAILED',
-      `Failed to list ClickUp lists: HTTP ${response.status}`
+    throw withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        `Failed to list ClickUp lists: HTTP ${response.status}`
+      ),
+      { status: response.status }
     )
   }
 
