@@ -233,6 +233,8 @@ export interface MonitorFormValues {
   description: string
   groupId: string | null
   showUptime: boolean
+  /** Chart the response time on the public page (probed types only). */
+  showResponseTime: boolean
   downStatus: 'major_outage' | 'partial_outage' | 'degraded_performance'
   publishMode: 'confirm_first' | 'post_automatically'
   escalationMinutes: number
@@ -305,6 +307,7 @@ export function emptyMonitorForm(
     description: '',
     groupId,
     showUptime: true,
+    showResponseTime: false,
     downStatus: 'major_outage',
     publishMode: 'confirm_first',
     escalationMinutes: 10,
@@ -354,6 +357,7 @@ export function formFromComponent(
     publicName: c.publicName ?? '',
     description: c.description ?? '',
     showUptime: c.showUptime,
+    showResponseTime: c.showResponseTime,
     downStatus:
       c.downStatus === 'partial_outage' || c.downStatus === 'degraded_performance'
         ? c.downStatus
@@ -676,6 +680,11 @@ export function toSavePayload(
     if (!sameJson(down, original?.downAlertRecipients ?? null)) monitor.downAlertRecipients = down
     const up = alertRecipientsToStored(values.upAlerts)
     if (!sameJson(up, original?.upAlertRecipients ?? null)) monitor.upAlertRecipients = up
+  }
+  // Only a probed check measures a response time to chart.
+  const showResponseTime = isProbed(values.type) && values.showResponseTime
+  if (showResponseTime !== (original?.showResponseTime ?? false)) {
+    monitor.showResponseTime = showResponseTime
   }
   if (isProbed(values.type)) {
     const stored = original?.checkConfig ?? null

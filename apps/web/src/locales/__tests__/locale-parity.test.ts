@@ -47,12 +47,15 @@ const SAME_AS_ENGLISH_EVERYWHERE = [
   'HTTP(S)',
   '{ms} ms',
   'DNS',
+  'HTML',
+  'Markdown',
 ]
 const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   th: ['Heartbeat', 'Ping URL'],
   de: [
     'Training',
     'Websites',
+    'Badges',
     'Chat',
     '{name} (Team)',
     '(optional)',
@@ -122,6 +125,7 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   ],
   fr: [
     'Question',
+    'Badges',
     'Accent',
     'Actions',
     'Admin',
@@ -262,6 +266,7 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   nl: [
     'Training',
     'Websites',
+    'Badges',
     'Chat',
     'webhooks',
     'workflows',

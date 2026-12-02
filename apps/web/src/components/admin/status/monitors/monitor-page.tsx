@@ -491,6 +491,23 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
                       }),
                       publishText(intl, component),
                     ],
+                    probed
+                      ? [
+                          intl.formatMessage({
+                            id: 'admin.status.monitors.page.responseTime',
+                            defaultMessage: 'Response time',
+                          }),
+                          component.showResponseTime
+                            ? intl.formatMessage({
+                                id: 'admin.status.monitors.page.responseTimeShown',
+                                defaultMessage: 'Shown on the status page',
+                              })
+                            : intl.formatMessage({
+                                id: 'admin.status.monitors.page.off',
+                                defaultMessage: 'Off',
+                              }),
+                        ]
+                      : null,
                   ]
             }
           />

@@ -9,6 +9,8 @@ export type {
   StatusComponentUptime,
 } from './status-components-list'
 export { StatusOverallUptime, overallUptime } from './status-overall-uptime'
+export { StatusResponseTime } from './status-response-time'
+export type { StatusResponseTimePoint } from './status-response-time'
 export type { StatusUptimeRangesData } from './status-overall-uptime'
 export { StatusIncidentCard } from './status-incident-card'
 export type { StatusIncidentCardData } from './status-incident-card'

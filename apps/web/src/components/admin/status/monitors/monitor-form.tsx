@@ -1053,6 +1053,7 @@ function StatusPageCard({
   const intl = useIntl()
   const hidden = values.visibility === 'hidden'
   const checked = values.type !== 'manual'
+  const probed = isProbed(values.type)
   const visibilities = [
     [
       'everyone',
@@ -1234,6 +1235,18 @@ function StatusPageCard({
               })}
             </label>
           </div>
+          {probed && (
+            <label className="flex items-center gap-2 text-sm">
+              <Switch
+                checked={values.showResponseTime}
+                onCheckedChange={(c) => set('showResponseTime', c)}
+              />
+              {intl.formatMessage({
+                id: 'admin.status.monitors.form.showResponseTime',
+                defaultMessage: 'Show response time on the status page',
+              })}
+            </label>
+          )}
 
           {checked && <WhenDown values={values} set={set} errorFor={errorFor} />}
         </>

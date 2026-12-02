@@ -34,6 +34,7 @@ function component(id: string, over: Partial<StatusComponentAdmin> = {}): Status
     escalationMinutes: 10,
     slowThresholdMs: null,
     slowAsDegraded: false,
+    showResponseTime: false,
     checkSources: null,
     downQuorum: null,
     checkConfig: { url: 'https://example.com', secretHeaderNames: [] },
@@ -232,6 +233,30 @@ describe('the monitor form', () => {
       visibility: 'everyone',
       publicName: null,
     })
+  })
+
+  it('sends the response time chart switch when it changes, and only for a probed check', () => {
+    const base = { ...emptyMonitorForm(60), name: 'API', url: 'https://example.com' }
+    // Off is the default, so a new monitor leaves it out until it is turned on.
+    expect(toSavePayload(base, null, 60).monitor.showResponseTime).toBeUndefined()
+    expect(
+      toSavePayload({ ...base, showResponseTime: true }, null, 60).monitor.showResponseTime
+    ).toBe(true)
+
+    const stored = component('api', {
+      checkConfig: { url: 'https://example.com', secretHeaderNames: [] },
+      showResponseTime: true,
+    })
+    const values = formFromComponent(stored, 60)
+    expect(values.showResponseTime).toBe(true)
+    expect(toSavePayload(values, stored, 60).monitor.showResponseTime).toBeUndefined()
+    expect(
+      toSavePayload({ ...values, showResponseTime: false }, stored, 60).monitor.showResponseTime
+    ).toBe(false)
+    // A switch to a type with no response time turns it off.
+    expect(
+      toSavePayload({ ...values, type: 'heartbeat' }, stored, 60).monitor.showResponseTime
+    ).toBe(false)
   })
 
   it('sends a grace period only for a Heartbeat', () => {

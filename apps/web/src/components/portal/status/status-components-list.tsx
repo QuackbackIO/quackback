@@ -15,6 +15,7 @@ import {
   StatusUptimeRangeLabels,
   type StatusUptimeDay,
 } from './status-uptime-bar'
+import { StatusResponseTime, type StatusResponseTimePoint } from './status-response-time'
 import type { StatusComponentId, StatusComponentGroupId } from '@quackback/ids'
 import type { StatusComponentStatus } from '@/lib/server/domains/status'
 
@@ -46,6 +47,8 @@ interface StatusComponentsListProps {
   /** Uptime per component id. Components with `showUptime: false` or no entry
    *  render without the uptime bar. */
   uptimeByComponentId: Map<string, StatusComponentUptime>
+  /** Response time per component id, for those whose chart is turned on. */
+  responseTimeByComponentId?: Map<string, StatusResponseTimePoint[]>
   className?: string
 }
 
@@ -91,10 +94,12 @@ function StatusLabel({ status }: { status: StatusComponentStatus }) {
 function ComponentRow({
   component,
   uptime,
+  responseTime,
   indent,
 }: {
   component: StatusComponentData
   uptime: StatusComponentUptime | undefined
+  responseTime: StatusResponseTimePoint[] | undefined
   indent?: boolean
 }) {
   const showBar = component.showUptime && uptime && uptime.days.length > 0
@@ -123,6 +128,7 @@ function ComponentRow({
         <StatusLabel status={component.status} />
       </div>
       {showBar && <StatusUptimeBar days={uptime.days} componentName={component.name} />}
+      {responseTime && <StatusResponseTime points={responseTime} />}
     </div>
   )
 }
@@ -130,9 +136,11 @@ function ComponentRow({
 function ComponentGroupSection({
   group,
   uptimeByComponentId,
+  responseTimeByComponentId,
 }: {
   group: StatusComponentGroupData
   uptimeByComponentId: Map<string, StatusComponentUptime>
+  responseTimeByComponentId?: Map<string, StatusResponseTimePoint[]>
 }) {
   const intl = useIntl()
   const worst = worstComponentStatus(group.components.map((c) => c.status))
@@ -176,6 +184,7 @@ function ComponentGroupSection({
               key={component.id}
               component={component}
               uptime={uptimeByComponentId.get(component.id)}
+              responseTime={responseTimeByComponentId?.get(component.id)}
               indent
             />
           ))}
@@ -192,6 +201,7 @@ export function StatusComponentsList({
   groups,
   ungroupedComponents,
   uptimeByComponentId,
+  responseTimeByComponentId,
   className,
 }: StatusComponentsListProps) {
   const barDays = Math.max(
@@ -213,6 +223,7 @@ export function StatusComponentsList({
             key={component.id}
             component={component}
             uptime={uptimeByComponentId.get(component.id)}
+            responseTime={responseTimeByComponentId?.get(component.id)}
           />
         ))}
         {groups.map((group) => (
@@ -220,6 +231,7 @@ export function StatusComponentsList({
             key={group.id}
             group={group}
             uptimeByComponentId={uptimeByComponentId}
+            responseTimeByComponentId={responseTimeByComponentId}
           />
         ))}
       </div>

@@ -74,6 +74,7 @@ export interface StoredMonitorSettings {
   downStatus: StatusComponentStatus
   slowThresholdMs: number | null
   slowAsDegraded: boolean
+  showResponseTime: boolean
   checkSources: string[] | null
   downQuorum: number | null
   /** Who gets its Down and Up alerts; null is every teammate who manages the status page. */
@@ -94,6 +95,7 @@ export const NEW_MONITOR_SETTINGS: StoredMonitorSettings = {
   downStatus: 'major_outage',
   slowThresholdMs: null,
   slowAsDegraded: false,
+  showResponseTime: false,
   checkSources: null,
   downQuorum: null,
   downAlertRecipients: null,
@@ -466,6 +468,7 @@ export function resolveMonitorSettings(
       slowThresholdMs:
         edit.slowThresholdMs === undefined ? current.slowThresholdMs : edit.slowThresholdMs,
       slowAsDegraded: edit.slowAsDegraded ?? current.slowAsDegraded,
+      showResponseTime: edit.showResponseTime ?? current.showResponseTime,
       checkSources: checkSources === null ? null : [...new Set(checkSources)],
       downQuorum,
       downAlertRecipients: recipients(edit.downAlertRecipients, current.downAlertRecipients),

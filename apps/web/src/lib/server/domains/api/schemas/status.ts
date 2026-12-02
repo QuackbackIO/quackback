@@ -97,6 +97,10 @@ const StatusComponentSchema = z.object({
   escalationMinutes: z.number(),
   slowThresholdMs: z.number().nullable(),
   slowAsDegraded: z.boolean(),
+  showResponseTime: z.boolean().meta({
+    description:
+      "Whether the public status page charts the monitor's response time. Off by default.",
+  }),
   checkSources: z.array(z.string()).nullable().meta({
     description: 'Locations the monitor is checked from; null is every location',
   }),
@@ -345,6 +349,106 @@ registerPath('/status/summary', {
       403: {
         description: 'The key lacks the read:feedback scope',
         content: { 'application/json': { schema: ForbiddenErrorSchema } },
+      },
+    },
+  },
+})
+
+const UptimeRangesSchema = z
+  .object({
+    h24: z.number().nullable(),
+    d7: z.number().nullable(),
+    d30: z.number().nullable(),
+    d90: z.number().nullable(),
+  })
+  .meta({
+    description:
+      'Uptime in percent over the last 24 hours and 7, 30 and 90 days; null where nothing was measured',
+  })
+
+const PublicIncidentSchema = StatusSummarySchema.shape.activeIncidents.element
+
+const PublicStatusSummarySchema = z
+  .object({
+    page: z.object({
+      name: z.string().meta({ example: 'Acme' }),
+      url: z.string().meta({ example: 'https://status.example.com/' }),
+    }),
+    status: ComponentStatusSchema.meta({ description: 'Worst-of status across the services' }),
+    uptime: UptimeRangesSchema.meta({
+      description: "The mean of the services' uptime over each range",
+    }),
+    components: z.array(
+      z.object({
+        id: TypeIdSchema,
+        name: z.string().meta({ description: 'Name on status page', example: 'API' }),
+        group: z.string().nullable().meta({ description: "The group's name, if any" }),
+        status: ComponentStatusSchema,
+        uptime: UptimeRangesSchema.nullable().meta({
+          description: "Null when the service's uptime bar is turned off",
+        }),
+      })
+    ),
+    activeIncidents: z.array(PublicIncidentSchema).meta({
+      description: 'Open incidents and maintenance in progress',
+    }),
+    scheduledMaintenance: z.array(PublicIncidentSchema),
+  })
+  .meta({ description: 'The public status page as data' })
+
+// Register GET /status/summary.json
+registerPath('/status/summary.json', {
+  get: {
+    tags: ['Status'],
+    summary: 'Get the public status page as data',
+    description:
+      'What the status page shows the caller, as JSON: overall status and uptime, each service by its name on the status page, open incidents and maintenance, and scheduled maintenance. Public: no API key needed. Hidden monitors never appear, services narrowed to segments appear only for visitors in them, and incidents appear once posted. Anonymous responses may be cached by a CDN, and served stale for up to a day while the origin is down.',
+    security: [],
+    responses: {
+      200: {
+        description: 'Status page summary',
+        content: {
+          'application/json': {
+            schema: createItemResponseSchema(PublicStatusSummarySchema, 'Public status summary'),
+          },
+        },
+      },
+      404: {
+        description: 'The status page is not published, or the caller may not see it',
+        content: { 'application/json': { schema: NotFoundErrorSchema } },
+      },
+    },
+  },
+})
+
+// Register GET /status/badge.svg
+registerPath('/status/badge.svg', {
+  get: {
+    tags: ['Status'],
+    summary: 'Get a status badge',
+    description:
+      "An SVG badge saying whether the status page, or one monitor, is Up, has Issues, is Down, or is Unknown, with its uptime when asked. Public: no API key needed. It always shows what an anonymous visitor's page shows, so a monitor that is hidden, narrowed to segments or missing reads Unknown, as does a page that is not public. Responses may be cached by a CDN.",
+    security: [],
+    parameters: [
+      {
+        name: 'monitor',
+        in: 'query' as const,
+        required: false,
+        schema: { type: 'string' as const },
+        description: "A monitor's id, for its badge; left out, the whole page's",
+      },
+      {
+        name: 'uptime',
+        in: 'query' as const,
+        required: false,
+        schema: { type: 'string' as const, enum: ['24h', '7d', '30d', '90d'] },
+        description: 'Add the uptime over this range',
+      },
+    ],
+    responses: {
+      200: {
+        description: 'The badge',
+        content: { 'image/svg+xml': { schema: { type: 'string' as const } } },
       },
     },
   },
