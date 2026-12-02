@@ -63,7 +63,7 @@ import {
   listIncidentHistory,
   listStatusFeedItems,
   listActiveStatusIncidents,
-  pickStatusBanner,
+  rankStatusBannerItems,
 } from '@/lib/server/domains/status'
 import type {
   StatusIncidentWithDetails,
@@ -885,22 +885,24 @@ export const resolveStatusPageGate = createServerOnlyFn(async function resolveSt
 })
 
 /**
- * The messenger's status banner for the widget's caller: the most severe
- * active incident or in-progress maintenance they can see on the status page,
- * and how many more there are. Null whenever the page would turn them away
- * or nothing is wrong, so the widget shows nothing.
+ * The messenger's status banner for the widget's caller: the active incidents
+ * and in-progress maintenance they can see on the status page that the
+ * workspace's banner setting shows, most severe first (the widget leads with
+ * the first one the visitor has not dismissed). Null whenever the page would
+ * turn them away, the banner is off, or nothing is wrong, so the widget shows
+ * nothing.
  */
 export const runGetWidgetStatusBanner = createServerOnlyFn(async function runGetWidgetStatusBanner(
   authCtx: Awaited<ReturnType<typeof getOptionalAuth>>
 ) {
   const gate = await resolveStatusPageGate(authCtx)
-  if (!gate.available) return null
-  const banner = pickStatusBanner(await listActiveStatusIncidents(gate.actor))
-  if (!banner) return null
-  return {
-    ...banner,
-    incident: { ...banner.incident, updatedAt: toIsoString(banner.incident.updatedAt) },
-  }
+  if (!gate.available || gate.settings.messengerBanner === 'off') return null
+  const items = rankStatusBannerItems(
+    await listActiveStatusIncidents(gate.actor),
+    gate.settings.messengerBanner
+  )
+  if (items.length === 0) return null
+  return { items: items.map((item) => ({ ...item, updatedAt: toIsoString(item.updatedAt) })) }
 })
 
 /** Full public status page: component tree, active incidents/maintenance,

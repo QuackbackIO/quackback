@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { StatusIncidentId } from '@quackback/ids'
-import { pickStatusBanner } from '../status.banner'
+import { rankStatusBannerItems } from '../status.banner'
 import type { PublicStatusIncident } from '../status.types'
 
 const at = (iso: string) => new Date(iso)
@@ -27,66 +27,62 @@ function incident(
   }
 }
 
-describe('pickStatusBanner', () => {
+const rank = (active: PublicStatusIncident[], setting: 'all' | 'major_critical' | 'off' = 'all') =>
+  rankStatusBannerItems(active, setting)
+const ids = (active: PublicStatusIncident[], setting?: 'all' | 'major_critical' | 'off') =>
+  rank(active, setting).map((item) => item.id)
+
+const maintenance = (id: string) =>
+  incident({ id, kind: 'maintenance', status: 'in_progress', impact: 'maintenance' })
+
+const everything = () => [
+  incident({ id: 'minor', impact: 'minor' }),
+  incident({ id: 'none', impact: 'none' }),
+  incident({ id: 'critical', impact: 'critical' }),
+  maintenance('maint'),
+  incident({ id: 'major', impact: 'major' }),
+]
+
+describe('rankStatusBannerItems', () => {
   it('shows nothing when nothing is active', () => {
-    expect(pickStatusBanner([])).toBeNull()
+    expect(rank([])).toEqual([])
   })
 
   it('never shows an incident with no impact', () => {
-    expect(pickStatusBanner([incident({ id: 'a', impact: 'none' })])).toBeNull()
+    expect(rank([incident({ id: 'a', impact: 'none' })])).toEqual([])
   })
 
-  it('leads with the most severe item and counts the others', () => {
-    const banner = pickStatusBanner([
-      incident({ id: 'minor', impact: 'minor' }),
-      incident({ id: 'none', impact: 'none' }),
-      incident({ id: 'critical', impact: 'critical' }),
-      incident({ id: 'maint', kind: 'maintenance', status: 'in_progress', impact: 'maintenance' }),
-      incident({ id: 'major', impact: 'major' }),
-    ])
-    expect(banner?.incident.id).toBe('critical')
-    // The no-impact incident is not counted.
-    expect(banner?.moreCount).toBe(3)
-  })
-
-  it('ranks in-progress maintenance below every incident impact', () => {
-    const banner = pickStatusBanner([
-      incident({ id: 'maint', kind: 'maintenance', status: 'in_progress', impact: 'maintenance' }),
-      incident({ id: 'minor', impact: 'minor' }),
-    ])
-    expect(banner?.incident.id).toBe('minor')
+  it('orders by severity, maintenance below every incident impact', () => {
+    expect(ids(everything())).toEqual(['critical', 'major', 'minor', 'maint'])
   })
 
   it('shows maintenance on its own', () => {
-    const banner = pickStatusBanner([
-      incident({ id: 'maint', kind: 'maintenance', status: 'in_progress', impact: 'maintenance' }),
-    ])
-    expect(banner?.incident).toMatchObject({ id: 'maint', impact: 'maintenance' })
-    expect(banner?.moreCount).toBe(0)
+    expect(ids([maintenance('maint')])).toEqual(['maint'])
   })
 
   it('between equally severe items, leads with the one updated last', () => {
-    const banner = pickStatusBanner([
-      incident({
-        id: 'older',
-        impact: 'major',
-        updates: [
-          { id: 'u1', status: 'investigating', body: 'x', createdAt: at('2026-12-01T09:00:00Z') },
-        ],
-      }),
-      incident({
-        id: 'newer',
-        impact: 'major',
-        updates: [
-          { id: 'u2', status: 'identified', body: 'y', createdAt: at('2026-12-01T10:00:00Z') },
-        ],
-      }),
-    ])
-    expect(banner?.incident.id).toBe('newer')
+    expect(
+      ids([
+        incident({
+          id: 'older',
+          impact: 'major',
+          updates: [
+            { id: 'u1', status: 'investigating', body: 'x', createdAt: at('2026-12-01T09:00:00Z') },
+          ],
+        }),
+        incident({
+          id: 'newer',
+          impact: 'major',
+          updates: [
+            { id: 'u2', status: 'identified', body: 'y', createdAt: at('2026-12-01T10:00:00Z') },
+          ],
+        }),
+      ])
+    ).toEqual(['newer', 'older'])
   })
 
   it('carries the public title, the latest update and when it was posted', () => {
-    const banner = pickStatusBanner([
+    const [item] = rank([
       incident({
         id: 'a',
         title: 'Slow sign-in',
@@ -108,22 +104,36 @@ describe('pickStatusBanner', () => {
         ],
       }),
     ])
-    expect(banner).toEqual({
-      incident: {
-        id: 'a',
-        kind: 'incident',
-        title: 'Slow sign-in',
-        impact: 'major',
-        latestUpdate: 'Fix on the way',
-        updatedAt: at('2026-12-01T09:51:00Z'),
-      },
-      moreCount: 0,
+    expect(item).toEqual({
+      id: 'a',
+      kind: 'incident',
+      title: 'Slow sign-in',
+      impact: 'major',
+      latestUpdate: 'Fix on the way',
+      updatedAt: at('2026-12-01T09:51:00Z'),
     })
   })
 
   it('falls back to the start time when an item has no updates yet', () => {
-    const banner = pickStatusBanner([incident({ id: 'a', impact: 'minor' })])
-    expect(banner?.incident.latestUpdate).toBeNull()
-    expect(banner?.incident.updatedAt).toEqual(at('2026-12-01T09:00:00Z'))
+    const [item] = rank([incident({ id: 'a', impact: 'minor' })])
+    expect(item.latestUpdate).toBeNull()
+    expect(item.updatedAt).toEqual(at('2026-12-01T09:00:00Z'))
+  })
+
+  describe('workspace setting', () => {
+    it('shows every incident and maintenance in progress on "all"', () => {
+      expect(ids(everything(), 'all')).toEqual(['critical', 'major', 'minor', 'maint'])
+    })
+
+    it('shows only major and critical incidents on "major_critical"', () => {
+      expect(ids(everything(), 'major_critical')).toEqual(['critical', 'major'])
+      expect(
+        ids([incident({ id: 'minor', impact: 'minor' }), maintenance('m')], 'major_critical')
+      ).toEqual([])
+    })
+
+    it('shows nothing on "off"', () => {
+      expect(ids(everything(), 'off')).toEqual([])
+    })
   })
 })

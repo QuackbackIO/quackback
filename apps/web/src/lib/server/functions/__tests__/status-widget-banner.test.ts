@@ -46,7 +46,8 @@ vi.mock('@/lib/server/domains/status', async () => ({
   listActiveStatusIncidents: hoisted.listActiveStatusIncidents,
   isStatusAudienceGranted: (await import('@/lib/server/domains/status/status.audience'))
     .isStatusAudienceGranted,
-  pickStatusBanner: (await import('@/lib/server/domains/status/status.banner')).pickStatusBanner,
+  rankStatusBannerItems: (await import('@/lib/server/domains/status/status.banner'))
+    .rankStatusBannerItems,
 }))
 
 import { runGetWidgetStatusBanner } from '../status'
@@ -89,6 +90,7 @@ beforeEach(() => {
     enabled: true,
     audience: 'public',
     allowedSegmentIds: [],
+    messengerBanner: 'all',
   })
   hoisted.isFeatureEnabled.mockResolvedValue(true)
   hoisted.policyActorFromAuth.mockResolvedValue(visitor)
@@ -96,22 +98,24 @@ beforeEach(() => {
 })
 
 describe('runGetWidgetStatusBanner', () => {
-  it('returns the most severe active item, serialized, with the count of the rest', async () => {
+  it('returns the active items, most severe first, serialized', async () => {
     hoisted.listActiveStatusIncidents.mockResolvedValue([
       active('minor', 'minor'),
       active('major', 'major'),
     ])
 
     expect(await runGetWidgetStatusBanner(widgetAuth)).toEqual({
-      incident: {
-        id: 'major',
-        kind: 'incident',
-        title: 'Title major',
-        impact: 'major',
-        latestUpdate: 'Update major',
-        updatedAt: '2026-12-01T09:51:00.000Z',
-      },
-      moreCount: 1,
+      items: [
+        {
+          id: 'major',
+          kind: 'incident',
+          title: 'Title major',
+          impact: 'major',
+          latestUpdate: 'Update major',
+          updatedAt: '2026-12-01T09:51:00.000Z',
+        },
+        expect.objectContaining({ id: 'minor', updatedAt: '2026-12-01T09:51:00.000Z' }),
+      ],
     })
   })
 
@@ -160,6 +164,7 @@ describe('runGetWidgetStatusBanner', () => {
       enabled: true,
       audience: 'authenticated',
       allowedSegmentIds: [],
+      messengerBanner: 'all',
     })
     hoisted.policyActorFromAuth.mockResolvedValue({
       principalId: null,
@@ -177,6 +182,7 @@ describe('runGetWidgetStatusBanner', () => {
       enabled: true,
       audience: 'segments',
       allowedSegmentIds: ['segment_beta'],
+      messengerBanner: 'all',
     })
     hoisted.listActiveStatusIncidents.mockResolvedValue([active('major', 'major')])
     expect(await runGetWidgetStatusBanner(widgetAuth)).toBeNull()
@@ -187,12 +193,48 @@ describe('runGetWidgetStatusBanner', () => {
       enabled: true,
       audience: 'segments',
       allowedSegmentIds: ['segment_beta'],
+      messengerBanner: 'all',
     })
     hoisted.policyActorFromAuth.mockResolvedValue({
       ...visitor,
       segmentIds: new Set(['segment_beta']),
     })
     hoisted.listActiveStatusIncidents.mockResolvedValue([active('major', 'major')])
-    expect((await runGetWidgetStatusBanner(widgetAuth))?.incident.id).toBe('major')
+    expect((await runGetWidgetStatusBanner(widgetAuth))?.items[0].id).toBe('major')
+  })
+
+  describe('the workspace banner setting', () => {
+    function withSetting(messengerBanner: string) {
+      hoisted.getStatusSettings.mockResolvedValue({
+        enabled: true,
+        audience: 'public',
+        allowedSegmentIds: [],
+        messengerBanner,
+      })
+    }
+
+    it('shows only major and critical incidents on "major_critical"', async () => {
+      withSetting('major_critical')
+      hoisted.listActiveStatusIncidents.mockResolvedValue([
+        active('minor', 'minor'),
+        active('maint', 'maintenance'),
+        active('critical', 'critical'),
+      ])
+      const banner = await runGetWidgetStatusBanner(widgetAuth)
+      expect(banner?.items.map((item) => item.id)).toEqual(['critical'])
+    })
+
+    it('returns nothing on "major_critical" while only minor items are active', async () => {
+      withSetting('major_critical')
+      hoisted.listActiveStatusIncidents.mockResolvedValue([active('minor', 'minor')])
+      expect(await runGetWidgetStatusBanner(widgetAuth)).toBeNull()
+    })
+
+    it('returns nothing, without reading incidents, when the banner is off', async () => {
+      withSetting('off')
+      hoisted.listActiveStatusIncidents.mockResolvedValue([active('critical', 'critical')])
+      expect(await runGetWidgetStatusBanner(widgetAuth)).toBeNull()
+      expect(hoisted.listActiveStatusIncidents).not.toHaveBeenCalled()
+    })
   })
 })

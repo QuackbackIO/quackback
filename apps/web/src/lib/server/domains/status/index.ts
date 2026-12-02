@@ -121,7 +121,7 @@ export {
   listActiveStatusIncidents,
 } from './status.public'
 
-export { pickStatusBanner, type StatusBanner, type StatusBannerItem } from './status.banner'
+export { rankStatusBannerItems, type StatusBannerItem } from './status.banner'
 
 export {
   subscribe,

@@ -362,9 +362,11 @@ export const Route = createFileRoute('/widget/')({
       portalOrigin,
       showPoweredBy,
       // Whether Home asks for the status banner at all. The read applies the
-      // page's own gates for the visitor; this only skips it where there is
-      // no status page.
-      statusPagePublished: isStatusPagePublished(settings?.featureFlags, settings?.statusConfig),
+      // page's own gates and the banner setting for the visitor; this only
+      // skips it where there is no status page or the banner is off.
+      statusBannerOn:
+        isStatusPagePublished(settings?.featureFlags, settings?.statusConfig) &&
+        settings?.statusConfig?.messengerBanner !== 'off',
     }
   },
   component: WidgetRoute,
@@ -472,7 +474,7 @@ function WidgetPage() {
     team,
     messengerEnabled,
     showPoweredBy,
-    statusPagePublished,
+    statusBannerOn,
   } = Route.useLoaderData()
   const { board: initialBoardSlug } = Route.useSearch()
   const { ensureSession, sessionVersion } = useWidgetAuth()
@@ -1022,7 +1024,7 @@ function WidgetPage() {
             assistant={assistant}
             team={team}
             topArticles={topArticles}
-            statusPagePublished={statusPagePublished}
+            statusBannerOn={statusBannerOn}
             canStartConversation={messengerEnabled}
             onLeaveFeedback={() => crossNavigate('feedback')}
             onOpenHelp={() => crossNavigate('help')}

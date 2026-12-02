@@ -1,13 +1,15 @@
 // @vitest-environment happy-dom
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
+import { installInMemoryLocalStorage } from '@/test/local-storage'
 
 const state = vi.hoisted(() => ({
   banner: null as unknown,
   isIdentified: false,
+  identityResolved: true,
   sendToHost: vi.fn(),
 }))
 
@@ -16,6 +18,8 @@ vi.mock('../widget-auth-provider', () => ({
     sessionVersion: 0,
     isIdentified: state.isIdentified,
     canPortalHandoff: true,
+    user: null,
+    identityResolved: state.identityResolved,
   }),
 }))
 vi.mock('@/lib/client/widget-auth', () => ({
@@ -30,10 +34,13 @@ vi.mock('@/lib/server/functions/widget/status', () => ({
 
 import { WidgetStatusBanner } from '../widget-status-banner'
 
+installInMemoryLocalStorage()
+
+let queryClient: QueryClient
+
 function wrapper({ children }: { children: ReactNode }) {
-  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return (
-    <QueryClientProvider client={qc}>
+    <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en" messages={{}} timeZone="UTC">
         {children}
       </IntlProvider>
@@ -41,22 +48,39 @@ function wrapper({ children }: { children: ReactNode }) {
   )
 }
 
+const item = (id: string, impact: string, updatedAt = '2026-12-01T09:51:00.000Z') => ({
+  id,
+  kind: 'incident',
+  title: `Title ${id}`,
+  impact,
+  latestUpdate: `Update ${id}`,
+  updatedAt,
+})
+
 const majorIncident = {
-  incident: {
-    id: 'status_incident_1',
-    kind: 'incident',
-    title: 'Slow sign-in',
-    impact: 'major',
-    latestUpdate: 'A fix is rolling out',
-    updatedAt: '2026-12-01T09:51:00.000Z',
-  },
-  moreCount: 0,
+  items: [
+    {
+      ...item('status_incident_1', 'major'),
+      title: 'Slow sign-in',
+      latestUpdate: 'A fix is rolling out',
+    },
+  ],
 }
+
+/** Let the query settle before asserting an empty render. */
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
+
+beforeEach(() => {
+  queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
+  window.localStorage.clear()
+})
 
 afterEach(() => {
   cleanup()
+  queryClient.clear()
   state.banner = null
   state.isIdentified = false
+  state.identityResolved = true
   state.sendToHost.mockClear()
 })
 
@@ -74,10 +98,11 @@ describe('WidgetStatusBanner', () => {
     expect(screen.queryByText(/more/)).toBeNull()
   })
 
-  it('counts the other active items', async () => {
-    state.banner = { ...majorIncident, moreCount: 2 }
+  it('leads with the first item and counts the others', async () => {
+    state.banner = { items: [item('a', 'critical'), item('b', 'major'), item('c', 'minor')] }
     render(<WidgetStatusBanner />, { wrapper })
-    expect(await screen.findByText('+2 more')).toBeTruthy()
+    expect(await screen.findByText('Title a')).toBeTruthy()
+    expect(screen.getByText('+2 more')).toBeTruthy()
   })
 
   it('opens the incident on the status page', async () => {
@@ -106,8 +131,52 @@ describe('WidgetStatusBanner', () => {
   it('renders nothing when all is operational', async () => {
     state.banner = null
     const { container } = render(<WidgetStatusBanner />, { wrapper })
-    // Let the query settle before asserting the empty render.
-    await new Promise((resolve) => setTimeout(resolve, 0))
+    await settle()
     expect(container.innerHTML).toBe('')
+  })
+
+  describe('dismissing', () => {
+    it('shows the next item, with the rest counted, after the lead is dismissed', async () => {
+      state.banner = { items: [item('a', 'critical'), item('b', 'major'), item('c', 'minor')] }
+      render(<WidgetStatusBanner />, { wrapper })
+      fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
+      expect(await screen.findByText('Title b')).toBeTruthy()
+      expect(screen.queryByText('Title a')).toBeNull()
+      expect(screen.getByText('+1 more')).toBeTruthy()
+    })
+
+    it('renders nothing once every item is dismissed', async () => {
+      state.banner = { items: [item('a', 'major')] }
+      const { container } = render(<WidgetStatusBanner />, { wrapper })
+      fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
+      await settle()
+      expect(container.innerHTML).toBe('')
+    })
+
+    it('stays dismissed on the next visit, and returns when the item gets a new update', async () => {
+      state.banner = { items: [item('a', 'major')] }
+      const first = render(<WidgetStatusBanner />, { wrapper })
+      fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
+      first.unmount()
+
+      queryClient.clear()
+      const again = render(<WidgetStatusBanner />, { wrapper })
+      await settle()
+      expect(again.container.innerHTML).toBe('')
+      again.unmount()
+
+      queryClient.clear()
+      state.banner = { items: [item('a', 'major', '2026-12-01T10:05:00.000Z')] }
+      render(<WidgetStatusBanner />, { wrapper })
+      expect(await screen.findByText('Title a')).toBeTruthy()
+    })
+
+    it('is not offered until the widget knows who the visitor is', async () => {
+      state.banner = majorIncident
+      state.identityResolved = false
+      render(<WidgetStatusBanner />, { wrapper })
+      expect(await screen.findByText('Slow sign-in')).toBeTruthy()
+      expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull()
+    })
   })
 })

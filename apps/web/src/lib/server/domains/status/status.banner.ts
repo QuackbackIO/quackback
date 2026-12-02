@@ -5,6 +5,7 @@
  * from the viewer never raises or reveals anything here.
  */
 import type { StatusIncidentId } from '@quackback/ids'
+import type { StatusMessengerBanner } from '@/lib/shared/status-settings'
 import type { PublicStatusIncident, StatusIncidentImpact, StatusIncidentKind } from './status.types'
 
 export interface StatusBannerItem {
@@ -18,13 +19,6 @@ export interface StatusBannerItem {
   updatedAt: Date
 }
 
-export interface StatusBanner {
-  /** The most severe active item. */
-  incident: StatusBannerItem
-  /** How many other active items there are ("+N more"). */
-  moreCount: number
-}
-
 /** Banner order: the most severe first. Maintenance ranks below every
  *  incident impact; `none` never shows. */
 const BANNER_RANK: Record<StatusIncidentImpact, number> = {
@@ -33,6 +27,13 @@ const BANNER_RANK: Record<StatusIncidentImpact, number> = {
   minor: 2,
   major: 3,
   critical: 4,
+}
+
+/** The lowest rank each workspace setting shows; `off` shows nothing. */
+const MIN_RANK: Record<StatusMessengerBanner, number> = {
+  all: BANNER_RANK.maintenance,
+  major_critical: BANNER_RANK.major,
+  off: Number.POSITIVE_INFINITY,
 }
 
 function toBannerItem(incident: PublicStatusIncident): StatusBannerItem {
@@ -51,18 +52,21 @@ function toBannerItem(incident: PublicStatusIncident): StatusBannerItem {
 }
 
 /**
- * The banner for a viewer's active items, or null when there is nothing to
- * show. Ties in severity go to the item updated last.
+ * The items the banner may show for a viewer's active list under the
+ * workspace's setting, most severe first; ties go to the item updated last.
+ * The widget leads with the first one the visitor has not dismissed.
  */
-export function pickStatusBanner(active: readonly PublicStatusIncident[]): StatusBanner | null {
-  const items = active
-    .filter((incident) => BANNER_RANK[incident.impact] > 0)
+export function rankStatusBannerItems(
+  active: readonly PublicStatusIncident[],
+  setting: StatusMessengerBanner
+): StatusBannerItem[] {
+  const minRank = MIN_RANK[setting]
+  return active
+    .filter((incident) => BANNER_RANK[incident.impact] >= minRank)
     .map(toBannerItem)
     .sort(
       (a, b) =>
         BANNER_RANK[b.impact] - BANNER_RANK[a.impact] ||
         b.updatedAt.getTime() - a.updatedAt.getTime()
     )
-  if (items.length === 0) return null
-  return { incident: items[0], moreCount: items.length - 1 }
 }

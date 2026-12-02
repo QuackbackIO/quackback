@@ -46,9 +46,9 @@ interface WidgetOverviewProps {
   team: { name: string; avatarUrl: string | null }[]
   /** Top help articles for the search card (SSR'd by the loader). */
   topArticles: { slug: string; title: string }[]
-  /** Whether the workspace publishes a status page; the status banner is
-   *  only asked for when it does. */
-  statusPagePublished?: boolean
+  /** Whether the workspace publishes a status page with its messenger banner
+   *  on; the status banner is only asked for when it does. */
+  statusBannerOn?: boolean
   /** Open the feedback feed (Suggest a feature). */
   onLeaveFeedback: () => void
   /** Open the help articles surface. */
@@ -96,7 +96,7 @@ export function WidgetOverview({
   assistant,
   team,
   topArticles,
-  statusPagePublished = false,
+  statusBannerOn = false,
   onLeaveFeedback,
   onOpenHelp,
   onOpenHelpArticle,
@@ -330,7 +330,7 @@ export function WidgetOverview({
             <div className="flex flex-col gap-2.5">
               {/* Fetched after mount (the visitor's Bearer decides what they
                   can see); fades in, and renders nothing while all is well. */}
-              {statusPagePublished && (
+              {statusBannerOn && (
                 <div className={cn('empty:hidden', CARD_FADE_IN)}>
                   <WidgetStatusBanner />
                 </div>
