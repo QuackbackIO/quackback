@@ -48,7 +48,10 @@ export function serializeStatusComponent(row: StatusComponentRow, viewer: { mana
     slowAsDegraded: row.slowAsDegraded,
     checkSources: row.checkSources,
     downQuorum: row.downQuorum,
+    graceSeconds: row.graceSeconds,
     ...(viewer.manage && { checkConfig: row.checkConfig }),
+    // Issued by this request (create, a switch to Heartbeat); never shown again.
+    ...(viewer.manage && row.pingUrl && { pingUrl: row.pingUrl }),
   }
 }
 

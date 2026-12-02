@@ -1,8 +1,9 @@
 /**
  * Creating, editing, pausing and deleting monitors (status components).
  *
- * A monitor is Manual (a person sets its status) or checked (HTTP(S) or
- * Keyword, checked by the prober). Its settings are resolved in
+ * A monitor is Manual (a person sets its status) or checked: HTTP(S) or
+ * Keyword, checked by the prober, or Heartbeat, checked by its pings
+ * (status.heartbeat.ts). Its settings are resolved in
  * status.monitor-config.ts; this module reads what that needs, applies the
  * plan limits and writes the row.
  *
@@ -20,6 +21,9 @@
  *   downtime closes as paused) and the line shows `manual_status`. Resume
  *   leaves the monitor Pending until its next checks.
  * - **Delete** is soft and stops the check the same way.
+ * - **Heartbeat**: becoming one issues a ping token, returned once as
+ *   `pingUrl`; switching away forgets it. Resuming forgets the last ping, so
+ *   the monitor waits for a new one.
  *
  * Locks: the monitor's state row first, then the component (read under its
  * lock to decide the write), and only then, in a check reset, the source
@@ -32,7 +36,17 @@
  */
 import { enqueueMonitorRegistrySync } from './status-monitor-registry-sync-queue'
 import type { StatusComponentId } from '@quackback/ids'
-import { and, db, eq, isNull, ne, sql, statusComponents, type Transaction } from '@/lib/server/db'
+import {
+  and,
+  db,
+  eq,
+  isNull,
+  ne,
+  sql,
+  statusComponents,
+  statusMonitorState,
+  type Transaction,
+} from '@/lib/server/db'
 import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
 import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service'
 import { enforceCountLimit } from '@/lib/server/domains/settings/tier-enforce'
@@ -45,12 +59,14 @@ import type { MonitorCheckInput } from '@/lib/shared/status-monitor-config'
 import { assertTrimmedName, nextPosition, retryOnDeadlock } from '@/lib/server/utils'
 import {
   NEW_MONITOR_SETTINGS,
+  heartbeatGraceSeconds,
   isCheckedType,
   resolveMonitorSettings,
   type MonitorSettingsEdit,
   type ResolvedMonitorSettings,
 } from './status.monitor-config'
 import { lockMonitorState, resetMonitorForCheckChange } from './status.monitor'
+import { clearHeartbeatToken, heartbeatPingUrl, issueHeartbeatToken } from './status.heartbeat'
 import {
   singleDatabaseSourceRegistry,
   type MonitorSource,
@@ -100,6 +116,10 @@ function openSecrets(row: Pick<ComponentRecord, 'id' | 'checkSecretsEnc'>): Chec
 }
 
 export function toComponentRow(row: ComponentRecord): StatusComponentRow {
+  const heartbeat = row.checkType === 'heartbeat'
+  // A heartbeat's config holds only its grace period, returned on its own;
+  // an HTTP check kept from before a switch to Heartbeat is not shown.
+  const { graceSeconds: _grace, ...check } = row.checkConfig ?? {}
   return {
     id: row.id,
     groupId: row.groupId,
@@ -121,13 +141,19 @@ export function toComponentRow(row: ComponentRecord): StatusComponentRow {
     slowAsDegraded: row.slowAsDegraded,
     checkSources: row.checkSources,
     downQuorum: row.downQuorum,
-    checkConfig: row.checkConfig
-      ? {
-          ...(row.checkConfig as MonitorCheckInput),
-          secretHeaderNames: (openSecrets(row)?.headers ?? []).map((h) => h.name),
-        }
-      : null,
+    checkConfig:
+      !heartbeat && row.checkConfig
+        ? {
+            ...(check as MonitorCheckInput),
+            secretHeaderNames: (openSecrets(row)?.headers ?? []).map((h) => h.name),
+          }
+        : null,
+    graceSeconds: heartbeat ? heartbeatGraceSeconds(row) : null,
   }
+}
+
+function withPingUrl(row: StatusComponentRow, token: string | null): StatusComponentRow {
+  return token ? { ...row, pingUrl: heartbeatPingUrl(token) } : row
 }
 
 function validateName(name: string): string {
@@ -241,14 +267,16 @@ export async function createStatusComponent(
           checkSecretsEnc,
         })
         .returning()
+      const token =
+        resolved.values.checkType === 'heartbeat' ? await issueHeartbeatToken(tx, created.id) : null
       await recompute(created.id, tx, { source: input.source ?? 'manual' })
       await onMonitorConfigChanged(tx, created.id)
-      return readComponent(tx, created.id)
+      return { row: await readComponent(tx, created.id), token }
     })
   )
 
   await invalidatePlanLimits()
-  return toComponentRow(component)
+  return withPingUrl(toComponentRow(component.row), component.token)
 }
 
 async function findComponentOrThrow(id: StatusComponentId): Promise<ComponentRecord> {
@@ -312,7 +340,7 @@ export async function updateStatusComponent(
     before.visibility === 'hidden' && edit.visibility !== undefined && edit.visibility !== 'hidden'
   const ctx = await readContext({ limits: monitorWrite || unhides, sources: monitorWrite }, deps)
 
-  const { row, resolved } = await retryOnDeadlock(() =>
+  const { row, resolved, token } = await retryOnDeadlock(() =>
     db.transaction(async (tx) => {
       if (monitorWrite) await lockMonitorState(tx, id)
       const locked = await lockComponent(tx, id)
@@ -328,6 +356,10 @@ export async function updateStatusComponent(
         await assertPublicLineRoom(tx, ctx.limits)
       }
       if (resolved.checkChanged) await resetMonitorForCheckChange(id, tx)
+      const toHeartbeat = resolved.values.checkType === 'heartbeat'
+      const token =
+        toHeartbeat && locked.checkType !== 'heartbeat' ? await issueHeartbeatToken(tx, id) : null
+      if (!toHeartbeat && locked.checkType === 'heartbeat') await clearHeartbeatToken(tx, id)
 
       await tx
         .update(statusComponents)
@@ -344,7 +376,7 @@ export async function updateStatusComponent(
         .where(eq(statusComponents.id, id))
       await recompute(id, tx, { source: input.source ?? 'manual' })
       await onMonitorConfigChanged(tx, id)
-      return { row: await readComponent(tx, id), resolved }
+      return { row: await readComponent(tx, id), resolved, token }
     })
   )
 
@@ -354,7 +386,7 @@ export async function updateStatusComponent(
   ) {
     await invalidatePlanLimits()
   }
-  return toComponentRow(row)
+  return withPingUrl(toComponentRow(row), token)
 }
 
 /**
@@ -389,6 +421,11 @@ export async function setStatusMonitorPaused(
         // This monitor is among those counted, so room means fewer than the cap without it.
         const error = statusMonitorLimitError((await countCheckedMonitors(tx)) - 1, limits)
         if (error) throw error
+        // Pings while paused are stored; a resumed heartbeat waits for a new one.
+        await tx
+          .update(statusMonitorState)
+          .set({ lastPingAt: null })
+          .where(eq(statusMonitorState.componentId, id))
       }
       await tx
         .update(statusComponents)

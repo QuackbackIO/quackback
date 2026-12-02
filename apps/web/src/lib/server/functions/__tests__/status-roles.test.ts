@@ -79,12 +79,14 @@ describe('status monitor permissions', () => {
     expect(fnPermissionFor('testStatusMonitorNowFn')).toBe('STATUS_PAGE_MANAGE')
   })
 
-  it.each([['createStatusComponentFn'], ['updateStatusComponentFn'], ['setStatusMonitorPausedFn']])(
-    '%s (monitor setup, edit and pause) gates on status_page.manage',
-    (fn) => {
-      expect(fnPermissionFor(fn)).toBe('STATUS_PAGE_MANAGE')
-    }
-  )
+  it.each([
+    ['createStatusComponentFn'],
+    ['updateStatusComponentFn'],
+    ['setStatusMonitorPausedFn'],
+    ['rotateStatusHeartbeatPingUrlFn'],
+  ])('%s (monitor setup, edit, pause and ping URL) gates on status_page.manage', (fn) => {
+    expect(fnPermissionFor(fn)).toBe('STATUS_PAGE_MANAGE')
+  })
 })
 
 describe('status subscriber permissions', () => {

@@ -48,6 +48,15 @@ export interface MonitorSourceRegistry {
   openBreaker(sourceId: string, holdMs: number): Promise<Date | null>
 }
 
+/**
+ * The push source every Heartbeat monitor is checked by, so a heartbeat is
+ * always 1 of 1. It holds no lease: its fence row in
+ * `status_monitor_prober_claims` stays at `HEARTBEAT_EPOCH`, and it is
+ * available while ingest is alive (`status.ingest-liveness.ts`).
+ */
+export const HEARTBEAT_SOURCE_ID = 'heartbeat'
+export const HEARTBEAT_EPOCH = 0
+
 /** A source is available when it can be trusted to confirm a Down. */
 export type SourceAvailability =
   /** A probe source: its lease is live and its circuit breaker is closed. */
@@ -82,7 +91,7 @@ export function isBreakerClosed(source: Pick<MonitorSource, 'breakerOpenUntil'>,
  * The sources a monitor is checked from: its chosen list, or every enabled
  * probe source when it has none. A chosen source that is disabled or no
  * longer exists is not assigned. Heartbeat monitors are checked by their push
- * source and do not use this.
+ * source (`HEARTBEAT_SOURCE_ID`) and do not use this.
  */
 export function assignedSourceIds(
   checkSources: readonly string[] | null,

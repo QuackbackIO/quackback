@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { ValidationError } from '@/lib/shared/errors'
 import {
   NEW_MONITOR_SETTINGS,
+  heartbeatGraceSeconds,
   resolveMonitorSettings,
   type MonitorSettingsContext,
   type StoredMonitorSettings,
@@ -398,5 +399,109 @@ describe('resolveMonitorSettings: a stored interval under a risen floor', () => 
     expect(resolveMonitorSettings(fast, { publicName: 'API' }, ctx()).values.intervalSeconds).toBe(
       30
     )
+  })
+})
+
+describe('resolveMonitorSettings: heartbeat', () => {
+  const HEARTBEAT: StoredMonitorSettings = {
+    ...NEW_MONITOR_SETTINGS,
+    checkType: 'heartbeat',
+    checkConfig: null,
+    intervalSeconds: 3600,
+  }
+
+  it('needs no URL, takes its period as the interval, and waits the default grace', () => {
+    const out = resolveMonitorSettings(
+      NEW_MONITOR_SETTINGS,
+      { checkType: 'heartbeat', intervalSeconds: 3600 },
+      ctx()
+    )
+    expect(out.checked).toBe(true)
+    expect(out.checkChanged).toBe(true)
+    expect(out.values.intervalSeconds).toBe(3600)
+    expect(out.values.checkConfig).toBeNull()
+    expect(out.values.checkSources).toBeNull()
+    expect(out.values.downQuorum).toBeNull()
+    expect(heartbeatGraceSeconds(out.values)).toBe(360)
+  })
+
+  it('is not held to the two-interval escalation rule, since Down already waits the period', () => {
+    const out = resolveMonitorSettings(
+      NEW_MONITOR_SETTINGS,
+      { checkType: 'heartbeat', intervalSeconds: 86_400, escalationMinutes: 5 },
+      ctx()
+    )
+    expect(out.values.escalationMinutes).toBe(5)
+  })
+
+  it('stores a chosen grace period, and null goes back to the default', () => {
+    const set = resolveMonitorSettings(HEARTBEAT, { graceSeconds: 900 }, ctx())
+    expect(set.values.checkConfig).toEqual({ graceSeconds: 900 })
+    expect(heartbeatGraceSeconds(set.values)).toBe(900)
+    expect(set.checkChanged).toBe(false)
+
+    const cleared = resolveMonitorSettings(set.values, { graceSeconds: null }, ctx())
+    expect(cleared.values.checkConfig).toBeNull()
+    expect(heartbeatGraceSeconds(cleared.values)).toBe(360)
+  })
+
+  it('waits at least a minute past a short period', () => {
+    expect(heartbeatGraceSeconds({ ...HEARTBEAT, intervalSeconds: 60 })).toBe(60)
+    expect(heartbeatGraceSeconds({ ...HEARTBEAT, intervalSeconds: 601 })).toBe(61)
+  })
+
+  it('refuses a period under the plan floor', () => {
+    expect(
+      refusal(() =>
+        resolveMonitorSettings(
+          NEW_MONITOR_SETTINGS,
+          { checkType: 'heartbeat', intervalSeconds: 30 },
+          ctx()
+        )
+      )
+    ).toMatch(/at least 60 seconds/)
+  })
+
+  it('a changed period does not reset the monitor', () => {
+    const out = resolveMonitorSettings(HEARTBEAT, { intervalSeconds: 600 }, ctx())
+    expect(out.checkChanged).toBe(false)
+    expect(out.values.intervalSeconds).toBe(600)
+  })
+
+  it('refuses a grace period on a monitor that is not a heartbeat', () => {
+    expect(refusal(() => resolveMonitorSettings(HTTP, { graceSeconds: 120 }, ctx()))).toMatch(
+      /Only a Heartbeat monitor/
+    )
+  })
+
+  it('refuses locations: a heartbeat is checked by its pings', () => {
+    const three = ctx({
+      sources: THREE,
+      limits: { minStatusMonitorIntervalSeconds: 60, maxStatusMonitorLocations: 3 },
+    })
+    expect(
+      refusal(() => resolveMonitorSettings(HEARTBEAT, { checkSources: ['loc_a'] }, three))
+    ).toMatch(/pings/)
+    expect(refusal(() => resolveMonitorSettings(HEARTBEAT, { downQuorum: 2 }, three))).toMatch(
+      /pings/
+    )
+  })
+
+  it('switching from HTTP resets the monitor and keeps the HTTP check for switching back', () => {
+    const toHeartbeat = resolveMonitorSettings(HTTP, { checkType: 'heartbeat' }, ctx())
+    expect(toHeartbeat.checkChanged).toBe(true)
+    const back = resolveMonitorSettings(toHeartbeat.values, { checkType: 'http' }, ctx())
+    expect(back.checkChanged).toBe(true)
+    expect(back.values.checkConfig).toMatchObject({ url: 'https://example.com/health' })
+  })
+
+  it('switching to HTTP drops the grace period', () => {
+    const withGrace = { ...HEARTBEAT, checkConfig: { graceSeconds: 900 } }
+    const out = resolveMonitorSettings(
+      withGrace,
+      { checkType: 'http', check: { url: 'https://example.com/health' } },
+      ctx()
+    )
+    expect(out.values.checkConfig).toEqual({ url: 'https://example.com/health' })
   })
 })

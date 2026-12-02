@@ -112,6 +112,13 @@ export interface StatusComponentRow {
    * For people who manage the status page only.
    */
   checkConfig: (MonitorCheckInput & { secretHeaderNames: string[] }) | null
+  /** A Heartbeat monitor's grace period in seconds, the default filled in; null for other types. */
+  graceSeconds: number | null
+  /**
+   * A Heartbeat monitor's ping URL, present only on the write that issued
+   * it (create, a switch to Heartbeat, or rotate). It is never shown again.
+   */
+  pingUrl?: string
 }
 
 // ============================================================================

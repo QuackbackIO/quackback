@@ -32,6 +32,7 @@ import {
   updateStatusComponent,
   deleteStatusComponent,
   setStatusMonitorPaused,
+  rotateHeartbeatPingUrl,
   reorderStatusComponents,
   setManualStatus,
   createIncident,
@@ -216,7 +217,7 @@ export const listStatusComponentChoicesFn = createServerFn({ method: 'GET' }).ha
   }
 })
 
-// A component is a monitor: Manual, or checked (HTTP(S), Keyword). Its
+// A component is a monitor: Manual, or checked (HTTP(S), Keyword, Heartbeat). Its
 // settings (`monitor`) are optional: left out, it is a manual service.
 const createStatusComponentSchema = z.object({
   name: z.string().min(1).max(200),
@@ -281,6 +282,18 @@ export const setStatusMonitorPausedFn = createServerFn({ method: 'POST' })
     log.debug({ component_id: data.id, paused: data.paused }, 'pause status monitor')
     await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
     return await setStatusMonitorPaused(data.id as StatusComponentId, data.paused)
+  })
+
+/**
+ * Issue a new ping URL for a Heartbeat monitor; the old one stops working at
+ * once. The new URL is returned this once.
+ */
+export const rotateStatusHeartbeatPingUrlFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: z.string() }))
+  .handler(async ({ data }) => {
+    log.debug({ component_id: data.id }, 'rotate heartbeat ping url')
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    return await rotateHeartbeatPingUrl(data.id as StatusComponentId)
   })
 
 const idSchema = EntityIdSchema

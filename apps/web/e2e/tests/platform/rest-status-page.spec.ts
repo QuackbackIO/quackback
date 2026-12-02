@@ -48,6 +48,7 @@ const SERVICE_KEYS = [
   'downQuorum',
   'downStatus',
   'escalationMinutes',
+  'graceSeconds',
   'groupId',
   'id',
   'intervalSeconds',

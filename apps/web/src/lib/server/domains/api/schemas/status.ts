@@ -78,7 +78,8 @@ const StatusComponentSchema = z.object({
   showUptime: z.boolean(),
   segmentIds: z.array(z.string()),
   checkType: z.enum(['manual', 'http', 'keyword', 'heartbeat']).meta({
-    description: 'manual: a person sets the status. http and keyword: checked on a schedule.',
+    description:
+      'manual: a person sets the status. http and keyword: checked on a schedule. heartbeat: Down when no ping arrives within the period (intervalSeconds) plus the grace period.',
   }),
   visibility: z.enum(MONITOR_VISIBILITIES).meta({
     description:
@@ -101,14 +102,22 @@ const StatusComponentSchema = z.object({
   downQuorum: z.number().nullable().meta({
     description: 'Down when this many locations fail; null is a majority',
   }),
+  graceSeconds: z.number().nullable().meta({
+    description:
+      "A heartbeat monitor's grace period in seconds, the default filled in; null for other types",
+  }),
   checkConfig: MonitorCheckResponseSchema.nullable().optional(),
+  pingUrl: z.string().optional().meta({
+    description:
+      "A heartbeat monitor's ping URL. Returned only by the request that issued it (a create, a switch to heartbeat, or a rotate), to keys whose creator holds status_page.manage. It is never shown again.",
+  }),
 })
 
 const monitorSettingsFields = {
   ...monitorSettingsSchema.shape,
   checkType: monitorSettingsSchema.shape.checkType.meta({
     description:
-      'Manual (a person sets the status), HTTP(S) or Keyword. Checked types need a plan that includes checked monitors.',
+      'Manual (a person sets the status), HTTP(S), Keyword or Heartbeat. Checked types need a plan that includes checked monitors. A new heartbeat monitor returns its ping URL once, as pingUrl.',
   }),
   check: monitorSettingsSchema.shape.check.meta({
     description:
@@ -119,11 +128,16 @@ const monitorSettingsFields = {
       'Request headers sent with each check and never returned. Left out on update, the stored ones are kept; a header without a value keeps its stored value (not when the URL moves to another site); an empty list removes them.',
   }),
   intervalSeconds: monitorSettingsSchema.shape.intervalSeconds.meta({
-    description: 'Monitoring interval. Refused below the plan floor.',
+    description:
+      'Monitoring interval; for a heartbeat, the period a ping is due in. Refused below the plan floor.',
+  }),
+  graceSeconds: monitorSettingsSchema.shape.graceSeconds.meta({
+    description:
+      'Heartbeat only: how long past the period to wait for a ping before Down. Null is 10% of the period, at least 60 seconds.',
   }),
   escalationMinutes: monitorSettingsSchema.shape.escalationMinutes.meta({
     description:
-      'Under confirm_first, how long to wait for a person before posting. At least 2 monitoring intervals.',
+      'Under confirm_first, how long to wait for a person before posting. At least 2 monitoring intervals (not for heartbeat monitors).',
   }),
   checkSources: monitorSettingsSchema.shape.checkSources.meta({
     description:
@@ -349,6 +363,34 @@ registerPath('/status/monitor-ips', {
   },
 })
 
+// Register GET+POST+HEAD /status/heartbeat/{token}
+const heartbeatPing = (method: string) => ({
+  tags: ['Status'],
+  summary: `Ping a heartbeat monitor (${method})`,
+  description:
+    'Records a ping for the heartbeat monitor the token belongs to. The token in the path is the only credential: no API key. Pings are stored at most once every 10 seconds per token; the rest are answered and not stored. The response has no body.',
+  security: [],
+  parameters: [
+    {
+      name: 'token',
+      in: 'path' as const,
+      required: true,
+      schema: { type: 'string' as const, pattern: '^[0-9a-f]{64}$' },
+      description: "The token from the monitor's ping URL",
+    },
+  ],
+  responses: {
+    200: { description: 'Ping received' },
+    404: { description: 'No heartbeat monitor has this token' },
+    503: { description: 'The ping could not be stored; try again' },
+  },
+})
+registerPath('/status/heartbeat/{token}', {
+  get: heartbeatPing('GET'),
+  post: heartbeatPing('POST'),
+  head: heartbeatPing('HEAD'),
+})
+
 // Component/service shared response + param building blocks. `/status/services*`
 // is the current public naming (D4: the workspace's public wording is
 // "service"); `/status/components*` is the deprecated original path. Both
@@ -550,6 +592,32 @@ registerPath('/status/monitors/{monitorId}', {
     parameters: componentIdParam('monitorId', 'monitor'),
     responses: {
       204: { description: 'Status monitor deleted' },
+      401: componentUnauthorizedResponse,
+      404: componentNotFoundResponse('monitor'),
+    },
+  },
+})
+
+// Register POST /status/monitors/{monitorId}/ping-url
+registerPath('/status/monitors/{monitorId}/ping-url', {
+  post: {
+    tags: ['Status'],
+    summary: "Rotate a heartbeat monitor's ping URL",
+    description:
+      'Issues a new ping URL for a heartbeat monitor and returns it this once. The old URL stops working at once. Requires status_page.manage.',
+    parameters: componentIdParam('monitorId', 'monitor'),
+    responses: {
+      200: {
+        description: 'The new ping URL',
+        content: {
+          'application/json': {
+            schema: createItemResponseSchema(
+              z.object({ pingUrl: z.string() }),
+              'Heartbeat ping URL'
+            ),
+          },
+        },
+      },
       401: componentUnauthorizedResponse,
       404: componentNotFoundResponse('monitor'),
     },

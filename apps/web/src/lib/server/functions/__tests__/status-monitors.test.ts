@@ -35,7 +35,9 @@ vi.mock('@/lib/server/domains/settings/tier-enforce', () => ({
 const createStatusComponent = vi.fn()
 const updateStatusComponent = vi.fn()
 const setStatusMonitorPaused = vi.fn()
+const rotateHeartbeatPingUrl = vi.fn()
 vi.mock('@/lib/server/domains/status', () => ({
+  rotateHeartbeatPingUrl: (...a: unknown[]) => rotateHeartbeatPingUrl(...a),
   createStatusComponent: (...a: unknown[]) => createStatusComponent(...a),
   updateStatusComponent: (...a: unknown[]) => updateStatusComponent(...a),
   setStatusMonitorPaused: (...a: unknown[]) => setStatusMonitorPaused(...a),
@@ -48,6 +50,7 @@ vi.mock('@/lib/server/domains/status/monitor/test-now', () => ({
 
 import {
   createStatusComponentFn,
+  rotateStatusHeartbeatPingUrlFn,
   setStatusMonitorPausedFn,
   testStatusMonitorNowFn,
   updateStatusComponentFn,
@@ -92,6 +95,20 @@ describe('monitor server functions', () => {
   it('pause passes through', async () => {
     await call(setStatusMonitorPausedFn, { id: ID, paused: true })
     expect(setStatusMonitorPaused).toHaveBeenCalledWith(ID, true)
+  })
+
+  it('rotate returns the new ping URL', async () => {
+    rotateHeartbeatPingUrl.mockResolvedValue({ pingUrl: 'https://acme.example.com/p' })
+    expect(await call(rotateStatusHeartbeatPingUrlFn, { id: ID })).toEqual({
+      pingUrl: 'https://acme.example.com/p',
+    })
+    expect(rotateHeartbeatPingUrl).toHaveBeenCalledWith(ID)
+  })
+
+  it('create passes Heartbeat settings', async () => {
+    const monitor = { checkType: 'heartbeat', intervalSeconds: 3600, graceSeconds: 600 }
+    await call(createStatusComponentFn, { name: 'Nightly backup', monitor })
+    expect(createStatusComponent).toHaveBeenCalledWith(expect.objectContaining({ monitor }))
   })
 
   it("Test now passes a saved monitor's id apart from the request", async () => {
