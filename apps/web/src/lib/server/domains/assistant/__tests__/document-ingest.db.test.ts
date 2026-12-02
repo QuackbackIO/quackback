@@ -1,0 +1,698 @@
+/**
+ * Real-DB coverage for background document ingest: an upload writes a
+ * `processing` row and its file, the ingest job reads it to `ready` (text,
+ * passages, an embed job) or to `failed` with the reason the settings page
+ * shows, Replace file re-reads under the same id, and a job for a replaced
+ * or deleted file writes nothing.
+ *
+ * Object storage is mocked so both paths run: no storage (upload parts in
+ * the database) and storage (the job reads the object back).
+ */
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
+import { deflateSync } from 'node:zlib'
+import { zipSync, strToU8 } from 'fflate'
+import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
+
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
+  db: (await import('@/lib/server/__tests__/db-test-fixture')).guardedTestDb,
+}))
+vi.mock('@/lib/server/domains/embeddings/embedding.service', () => ({
+  generateEmbedding: vi.fn(async () => null),
+}))
+vi.mock('@/lib/server/domains/ai/models', () => ({
+  getEmbeddingModel: () => 'test-embedding-model',
+}))
+
+/** In-memory object storage, switched on per test. */
+const objects = new Map<string, Uint8Array>()
+const storage = { usable: false }
+const mockGetS3Object = vi.fn(async (key: string, range?: string) => {
+  const bytes = objects.get(key)
+  if (!bytes) throw new Error('NoSuchKey')
+  const body = range ? bytes.subarray(0, 1) : bytes
+  return {
+    body: new ReadableStream<Uint8Array>({
+      start(controller) {
+        controller.enqueue(body)
+        controller.close()
+      },
+    }),
+    contentType: 'application/octet-stream',
+    contentLength: body.byteLength,
+    contentRange: range ? `bytes 0-0/${bytes.byteLength}` : undefined,
+  }
+})
+vi.mock('@/lib/server/storage/s3', () => ({
+  isS3Usable: () => storage.usable,
+  uploadObject: vi.fn(async (key: string, body: Uint8Array) => {
+    objects.set(key, body)
+    return `https://storage.test/${key}`
+  }),
+  generateStorageKey: (prefix: string, name: string) => `${prefix}/test/${objects.size}-${name}`,
+  generatePresignedUploadUrl: vi.fn(async (key: string) => ({
+    uploadUrl: `/api/storage/${key}?sig=x`,
+    publicUrl: `https://storage.test/${key}`,
+    key,
+  })),
+  getStorageSigningSecret: () => 'test-signing-secret',
+  getS3Object: (key: string, range?: string) => mockGetS3Object(key, range),
+  deleteObject: vi.fn(async (key: string) => {
+    objects.delete(key)
+  }),
+}))
+
+import {
+  assistantDocuments,
+  assistantDocumentUploadParts,
+  assistantKnowledgeChunks,
+  principal,
+  user,
+  eq,
+  sql,
+} from '@/lib/server/db'
+import { createId, type AssistantDocumentId, type PrincipalId } from '@quackback/ids'
+import {
+  confirmAssistantDocumentUpload,
+  startAssistantDocumentUpload,
+} from '../document-signed-upload'
+import {
+  createAssistantDocumentFromBytes,
+  deleteAssistantDocument,
+  listAssistantDocuments,
+  renameAssistantDocument,
+  DocumentIngestError,
+  DOCUMENT_UPLOAD_PART_BYTES,
+} from '../document.service'
+import { ingestAssistantDocumentFile, runDocumentIngestJob } from '../document-ingest'
+import { documentsKnowledgeSource } from '../documents-retrieval'
+import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
+import { KNOWLEDGE_DOCUMENT_STALE_PROCESSING_MS } from '@/lib/shared/assistant/knowledge-documents'
+
+const fixture = await createDbTestFixture({
+  probe: async (db) => {
+    await db
+      .select({ id: assistantDocumentUploadParts.documentId })
+      .from(assistantDocumentUploadParts)
+      .limit(0)
+  },
+})
+
+const PDF = 'application/pdf'
+const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
+
+/** A one-page PDF whose compressed content stream shows `text`. */
+function textPdf(text: string, trailer = '<< /Root 1 0 R >>'): Uint8Array {
+  const stream = deflateSync(Buffer.from(`BT /F1 12 Tf 72 720 Td (${text}) Tj ET`, 'latin1'))
+  return new Uint8Array(
+    Buffer.from(
+      [
+        '%PDF-1.4',
+        '3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>\nendobj',
+        `4 0 obj\n<< /Length ${stream.length} /Filter /FlateDecode >>\nstream\n${stream.toString('latin1')}\nendstream\nendobj`,
+        `trailer\n${trailer}\n%%EOF`,
+      ].join('\n'),
+      'latin1'
+    )
+  )
+}
+
+/** A scanned page: one compressed image and a content stream that only draws it. */
+function scannedPdf(): Uint8Array {
+  const pixels = deflateSync(Buffer.alloc(40_000, 0x80))
+  const draw = deflateSync(Buffer.from('q 612 0 0 792 0 0 cm /Im1 Do Q', 'latin1'))
+  return new Uint8Array(
+    Buffer.from(
+      [
+        '%PDF-1.4',
+        '3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>\nendobj',
+        `5 0 obj\n<< /Type /XObject /Subtype /Image /Width 612 /Height 792 /Filter /FlateDecode /Length ${pixels.length} >>\nstream\n${pixels.toString('latin1')}\nendstream\nendobj`,
+        `4 0 obj\n<< /Length ${draw.length} /Filter /FlateDecode >>\nstream\n${draw.toString('latin1')}\nendstream\nendobj`,
+        'trailer\n<< /Root 1 0 R >>\n%%EOF',
+      ].join('\n'),
+      'latin1'
+    )
+  )
+}
+
+function textDocx(text: string): Uint8Array {
+  const xml =
+    '<?xml version="1.0"?><w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
+    `<w:body><w:p><w:r><w:t>${text}</w:t></w:r></w:p></w:body></w:document>`
+  return zipSync({ 'word/document.xml': strToU8(xml) })
+}
+
+async function rowOf(id: string) {
+  const [row] = await testDb
+    .select()
+    .from(assistantDocuments)
+    .where(eq(assistantDocuments.id, id as AssistantDocumentId))
+  return row
+}
+
+async function chunksOf(id: string) {
+  return testDb
+    .select({ content: assistantKnowledgeChunks.content })
+    .from(assistantKnowledgeChunks)
+    .where(eq(assistantKnowledgeChunks.documentId, id as AssistantDocumentId))
+}
+
+async function partsOf(id: string) {
+  return testDb
+    .select({ part: assistantDocumentUploadParts.part })
+    .from(assistantDocumentUploadParts)
+    .where(eq(assistantDocumentUploadParts.documentId, id as AssistantDocumentId))
+}
+
+async function jobKeys(queue: string, id: string): Promise<string[]> {
+  const rows = await testDb.execute<{ dedupe_key: string }>(
+    sql`SELECT dedupe_key FROM job_queue WHERE queue = ${queue} AND dedupe_key LIKE ${`%${id}%`} ORDER BY dedupe_key`
+  )
+  return [...rows].map((r) => r.dedupe_key)
+}
+
+function claimed(payload: Record<string, unknown>, attempts: number): ClaimedJob {
+  return {
+    id: 1,
+    jobId: 'job-test',
+    queue: 'assistant-document-ingest',
+    dedupeKey: null,
+    payload,
+    workspaceKey: null,
+    attempts,
+    maxAttempts: 3,
+    leaseToken: 'lease',
+  } as unknown as ClaimedJob
+}
+
+async function seedUploader(): Promise<PrincipalId> {
+  const userId = createId('user')
+  const principalId = createId('principal')
+  await testDb
+    .insert(user)
+    .values({ id: userId, name: 'Una Uploader', email: `${userId}@example.com` })
+  await testDb
+    .insert(principal)
+    .values({ id: principalId, userId, role: 'admin', type: 'user', createdAt: new Date() })
+  return principalId
+}
+
+beforeEach(async () => {
+  await fixture.begin()
+  vi.clearAllMocks()
+  objects.clear()
+  storage.usable = false
+})
+afterEach(fixture.rollback)
+afterAll(fixture.close)
+
+describe.skipIf(!fixture.available)('document upload and ingest (real DB)', () => {
+  it('an upload is stored as processing with its file in parts, and queues one ingest job', async () => {
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'Warranty terms.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Warranty covers two years.'),
+      createdById: null,
+    })
+
+    expect(await rowOf(staged.id)).toMatchObject({
+      title: 'Warranty terms',
+      status: 'processing',
+      content: '',
+      storageKey: null,
+      fileVersion: 1,
+    })
+    expect(await partsOf(staged.id)).toEqual([{ part: 0 }])
+    expect(await jobKeys('assistant-document-ingest', staged.id)).toEqual([`${staged.id}:v1`])
+    // Not searchable until read.
+    expect(await documentsKnowledgeSource.retrieve('Warranty', 'public', { topK: 5 })).toEqual([])
+  })
+
+  it('splits a large file into parts and reads it back whole', async () => {
+    const text = 'Spare parts ship within five days.'
+    const pdf = textPdf(text)
+    // Pad past one part with a comment line the extractor ignores.
+    const padded = new Uint8Array(DOCUMENT_UPLOAD_PART_BYTES + 1000)
+    padded.set(pdf)
+    padded.fill(0x20, pdf.byteLength)
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'parts.pdf',
+      mimeType: PDF,
+      bytes: padded,
+      createdById: null,
+    })
+    expect((await partsOf(staged.id)).length).toBe(2)
+
+    const outcome = await ingestAssistantDocumentFile(staged.id, 1)
+    expect(outcome).toMatchObject({ kind: 'ready' })
+    expect((await rowOf(staged.id)).content).toBe(text)
+  })
+
+  it('the job reads a PDF to ready: text, page count, passages, an embed job, parts gone', async () => {
+    const staged = await createAssistantDocumentFromBytes({
+      title: 'Warranty',
+      fileName: 'warranty.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Warranty covers two years of parts and labour.'),
+      createdById: null,
+    })
+
+    await runDocumentIngestJob(claimed({ documentId: staged.id, fileVersion: 1 }, 1))
+
+    expect(await rowOf(staged.id)).toMatchObject({
+      status: 'ready',
+      failureReason: null,
+      pageCount: 1,
+      content: 'Warranty covers two years of parts and labour.',
+    })
+    expect(await chunksOf(staged.id)).toEqual([
+      { content: 'Warranty covers two years of parts and labour.' },
+    ])
+    expect(await partsOf(staged.id)).toEqual([])
+    expect(await jobKeys('assistant-knowledge-embed', staged.id)).toEqual([
+      `document:${staged.id}:v1`,
+    ])
+    const items = await documentsKnowledgeSource.retrieve('parts and labour', 'public', { topK: 5 })
+    expect(items.map((i) => i.id)).toEqual([staged.id])
+  })
+
+  it('reads a Word document too', async () => {
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'sla.docx',
+      mimeType: DOCX,
+      bytes: textDocx('Uptime is 99.9 percent.'),
+      createdById: null,
+    })
+    expect(await ingestAssistantDocumentFile(staged.id, 1)).toMatchObject({ kind: 'ready' })
+    expect(await rowOf(staged.id)).toMatchObject({ content: 'Uptime is 99.9 percent.' })
+  })
+
+  it('a scanned PDF fails with "no_text" and keeps no passages', async () => {
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'Signed contract scan.pdf',
+      mimeType: PDF,
+      bytes: scannedPdf(),
+      createdById: null,
+    })
+
+    expect(await ingestAssistantDocumentFile(staged.id, 1)).toEqual({
+      kind: 'failed',
+      reason: 'no_text',
+    })
+    expect(await rowOf(staged.id)).toMatchObject({ status: 'failed', failureReason: 'no_text' })
+    expect(await chunksOf(staged.id)).toEqual([])
+    expect(await partsOf(staged.id)).toEqual([])
+  })
+
+  it('a password-protected PDF fails with "password_protected"', async () => {
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'locked.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Secret terms.', '<< /Root 1 0 R /Encrypt 9 0 R >>'),
+      createdById: null,
+    })
+    expect(await ingestAssistantDocumentFile(staged.id, 1)).toEqual({
+      kind: 'failed',
+      reason: 'password_protected',
+    })
+  })
+
+  it('a Word file that is not a readable archive fails with "unreadable"', async () => {
+    // Starts like a zip, but nothing after the signature is.
+    const bytes = new Uint8Array([0x50, 0x4b, 0x03, 0x04, 1, 2, 3, 4, 5, 6, 7, 8])
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'broken.docx',
+      mimeType: DOCX,
+      bytes,
+      createdById: null,
+    })
+    expect(await ingestAssistantDocumentFile(staged.id, 1)).toEqual({
+      kind: 'failed',
+      reason: 'unreadable',
+    })
+  })
+
+  it('a document whose parts are missing fails with "upload_incomplete"', async () => {
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'gone.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Anything.'),
+      createdById: null,
+    })
+    await testDb
+      .delete(assistantDocumentUploadParts)
+      .where(eq(assistantDocumentUploadParts.documentId, staged.id))
+    expect(await ingestAssistantDocumentFile(staged.id, 1)).toEqual({
+      kind: 'failed',
+      reason: 'upload_incomplete',
+    })
+  })
+
+  it('bytes that are not what the upload claims fail with "unsupported_type"', async () => {
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'real.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Anything.'),
+      createdById: null,
+    })
+    await testDb
+      .update(assistantDocumentUploadParts)
+      .set({ bytes: Buffer.from('GIF89a not a pdf at all') })
+      .where(eq(assistantDocumentUploadParts.documentId, staged.id))
+    await testDb
+      .update(assistantDocuments)
+      .set({ byteSize: 23 })
+      .where(eq(assistantDocuments.id, staged.id))
+    expect(await ingestAssistantDocumentFile(staged.id, 1)).toEqual({
+      kind: 'failed',
+      reason: 'unsupported_type',
+    })
+  })
+
+  it('a storage fault is retried, and on the last attempt the document fails as "unreadable"', async () => {
+    storage.usable = true
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'stored.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Stored in the bucket.'),
+      createdById: null,
+    })
+    expect(await partsOf(staged.id)).toEqual([])
+    mockGetS3Object
+      .mockRejectedValueOnce(new Error('storage down'))
+      .mockRejectedValueOnce(new Error('storage down'))
+
+    const job = { documentId: staged.id, fileVersion: 1 }
+    await expect(runDocumentIngestJob(claimed(job, 1))).rejects.toThrow('storage down')
+    expect((await rowOf(staged.id)).status).toBe('processing')
+
+    await runDocumentIngestJob(claimed(job, 3))
+    expect(await rowOf(staged.id)).toMatchObject({ status: 'failed', failureReason: 'unreadable' })
+  })
+
+  it('with object storage, the job reads the stored object', async () => {
+    storage.usable = true
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'stored.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Stored in the bucket.'),
+      createdById: null,
+    })
+    expect((await rowOf(staged.id)).storageKey).toMatch(/^assistant-documents\//)
+    expect(await ingestAssistantDocumentFile(staged.id, 1)).toMatchObject({ kind: 'ready' })
+    expect((await rowOf(staged.id)).content).toBe('Stored in the bucket.')
+  })
+})
+
+describe.skipIf(!fixture.available)('upload limits', () => {
+  it('refuses a file over 50 MB before storing anything', async () => {
+    const bytes = new Uint8Array(50 * 1024 * 1024 + 1)
+    bytes.set(textPdf('x'))
+    await expect(
+      createAssistantDocumentFromBytes({
+        fileName: 'huge.pdf',
+        mimeType: PDF,
+        bytes,
+        createdById: null,
+      })
+    ).rejects.toThrow(/too large/)
+    await expect(
+      startAssistantDocumentUpload({
+        fileName: 'huge.pdf',
+        mimeType: PDF,
+        byteSize: 50 * 1024 * 1024 + 1,
+        principalId: createId('principal'),
+      })
+    ).rejects.toThrow(DocumentIngestError)
+    expect(
+      await testDb
+        .select()
+        .from(assistantDocuments)
+        .where(eq(assistantDocuments.fileName, 'huge.pdf'))
+    ).toEqual([])
+  })
+
+  it('accepts a file of exactly 50 MB', async () => {
+    const bytes = new Uint8Array(50 * 1024 * 1024)
+    bytes.set(textPdf('Edge of the limit.'))
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'edge.pdf',
+      mimeType: PDF,
+      bytes,
+      createdById: null,
+    })
+    expect((await rowOf(staged.id)).byteSize).toBe(50 * 1024 * 1024)
+  })
+
+  it('refuses a type that is not PDF or Word, and bytes that do not match the type', async () => {
+    await expect(
+      createAssistantDocumentFromBytes({
+        fileName: 'notes.txt',
+        mimeType: 'text/plain',
+        bytes: new Uint8Array(Buffer.from('hello')),
+        createdById: null,
+      })
+    ).rejects.toThrow(/PDF or Word/)
+    await expect(
+      createAssistantDocumentFromBytes({
+        fileName: 'fake.pdf',
+        mimeType: PDF,
+        bytes: new Uint8Array(Buffer.from('GIF89a')),
+        createdById: null,
+      })
+    ).rejects.toThrow(DocumentIngestError)
+  })
+
+  it('without object storage, start sends the browser to the direct upload route', async () => {
+    expect(
+      await startAssistantDocumentUpload({
+        fileName: 'a.pdf',
+        mimeType: PDF,
+        byteSize: 1000,
+        principalId: createId('principal'),
+      })
+    ).toEqual({ mode: 'direct', uploadUrl: '/api/admin/assistant/documents/upload' })
+  })
+
+  it('a signed upload is confirmed only by the session it was signed for, with the size read from storage', async () => {
+    storage.usable = true
+    const uploader = await seedUploader()
+    const start = await startAssistantDocumentUpload({
+      fileName: 'manual.pdf',
+      mimeType: PDF,
+      byteSize: 10,
+      principalId: uploader,
+    })
+    if (start.mode !== 'presigned') throw new Error('expected a signed upload')
+    const pdf = textPdf('Signed upload text.')
+    objects.set(start.key, pdf)
+    const confirm = {
+      key: start.key,
+      ticket: start.ticket,
+      fileName: 'manual.pdf',
+      mimeType: PDF,
+    }
+
+    // Someone else, or another key, cannot use the ticket.
+    await expect(
+      confirmAssistantDocumentUpload({ ...confirm, principalId: createId('principal') })
+    ).rejects.toThrow(/expired/)
+    await expect(
+      confirmAssistantDocumentUpload({
+        ...confirm,
+        key: 'assistant-documents/other.pdf',
+        principalId: uploader,
+      })
+    ).rejects.toThrow(/expired/)
+
+    const staged = await confirmAssistantDocumentUpload({ ...confirm, principalId: uploader })
+    // The browser said 10 bytes; storage knows better.
+    expect(await rowOf(staged.id)).toMatchObject({
+      storageKey: start.key,
+      byteSize: pdf.byteLength,
+      status: 'processing',
+      createdById: uploader,
+    })
+    // The same upload cannot become a second document.
+    await expect(
+      confirmAssistantDocumentUpload({ ...confirm, principalId: uploader })
+    ).rejects.toThrow(/already added/)
+  })
+
+  it('confirm refuses a stored object over the limit and removes it', async () => {
+    storage.usable = true
+    const uploader = await seedUploader()
+    const start = await startAssistantDocumentUpload({
+      fileName: 'big.pdf',
+      mimeType: PDF,
+      byteSize: 10,
+      principalId: uploader,
+    })
+    if (start.mode !== 'presigned') throw new Error('expected a signed upload')
+    objects.set(start.key, new Uint8Array(50 * 1024 * 1024 + 1))
+
+    await expect(
+      confirmAssistantDocumentUpload({
+        key: start.key,
+        ticket: start.ticket,
+        fileName: 'big.pdf',
+        mimeType: PDF,
+        principalId: uploader,
+      })
+    ).rejects.toThrow(/too large/)
+    expect(objects.has(start.key)).toBe(false)
+  })
+})
+
+describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
+  async function readyDocument(text: string, title = 'Returns policy') {
+    const staged = await createAssistantDocumentFromBytes({
+      title,
+      fileName: 'returns.pdf',
+      mimeType: PDF,
+      bytes: textPdf(text),
+      createdById: null,
+    })
+    await ingestAssistantDocumentFile(staged.id, staged.fileVersion)
+    return staged.id
+  }
+
+  it('replace keeps the id and title, drops the old passages at once, and re-reads the new file', async () => {
+    const id = await readyDocument('Returns are accepted within thirty days.')
+    await renameAssistantDocument(id, 'Returns and refunds policy')
+
+    const replaced = await createAssistantDocumentFromBytes({
+      fileName: 'returns-2027.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Returns are accepted within sixty days.'),
+      createdById: null,
+      replaceId: id,
+    })
+    expect(replaced).toMatchObject({ id, fileVersion: 2, status: 'processing' })
+    expect(await rowOf(id)).toMatchObject({
+      title: 'Returns and refunds policy',
+      fileName: 'returns-2027.pdf',
+      status: 'processing',
+      content: '',
+    })
+    // The old file answers nothing while the new one is read.
+    expect(await chunksOf(id)).toEqual([])
+    expect(await documentsKnowledgeSource.retrieve('thirty days', 'public', { topK: 5 })).toEqual(
+      []
+    )
+
+    await ingestAssistantDocumentFile(id, 2)
+    expect(await chunksOf(id)).toEqual([{ content: 'Returns are accepted within sixty days.' }])
+    // Each file version queues its own embed job; the first one's key is spent.
+    expect(await jobKeys('assistant-knowledge-embed', id)).toEqual([
+      `document:${id}:v1`,
+      `document:${id}:v2`,
+    ])
+    expect(await jobKeys('assistant-document-ingest', id)).toEqual([`${id}:v1`, `${id}:v2`])
+  })
+
+  it('a job for a replaced file writes nothing', async () => {
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'old.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Old wording.'),
+      createdById: null,
+    })
+    await createAssistantDocumentFromBytes({
+      fileName: 'new.pdf',
+      mimeType: PDF,
+      bytes: textPdf('New wording.'),
+      createdById: null,
+      replaceId: staged.id,
+    })
+
+    expect(await ingestAssistantDocumentFile(staged.id, 1)).toEqual({ kind: 'skipped' })
+    expect(await rowOf(staged.id)).toMatchObject({ status: 'processing', content: '' })
+    expect(await ingestAssistantDocumentFile(staged.id, 2)).toMatchObject({ kind: 'ready' })
+    expect((await rowOf(staged.id)).content).toBe('New wording.')
+  })
+
+  it('a job for a deleted document writes nothing, and delete drops its passages', async () => {
+    const id = await readyDocument('Kept until deleted.')
+    expect((await chunksOf(id)).length).toBe(1)
+    await deleteAssistantDocument(id as AssistantDocumentId)
+    expect(await chunksOf(id)).toEqual([])
+
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'doomed.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Never read.'),
+      createdById: null,
+    })
+    await deleteAssistantDocument(staged.id)
+    expect(await ingestAssistantDocumentFile(staged.id, 1)).toEqual({ kind: 'skipped' })
+    expect(await partsOf(staged.id)).toEqual([])
+  })
+
+  it('replace and rename refuse a deleted document', async () => {
+    const id = await readyDocument('Short lived.')
+    await deleteAssistantDocument(id as AssistantDocumentId)
+    await expect(renameAssistantDocument(id as AssistantDocumentId, 'New')).rejects.toThrow(
+      /not found/
+    )
+    await expect(
+      createAssistantDocumentFromBytes({
+        fileName: 'x.pdf',
+        mimeType: PDF,
+        bytes: textPdf('x'),
+        createdById: null,
+        replaceId: id as AssistantDocumentId,
+      })
+    ).rejects.toThrow(/not found/)
+  })
+
+  it('the list carries status, reason, size, type, dates and uploader, and reports a stuck row as failed', async () => {
+    const uploader = await seedUploader()
+    const ready = await createAssistantDocumentFromBytes({
+      fileName: 'ready.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Ready text.'),
+      createdById: uploader,
+    })
+    await ingestAssistantDocumentFile(ready.id, 1)
+    const scan = await createAssistantDocumentFromBytes({
+      fileName: 'scan.pdf',
+      mimeType: PDF,
+      bytes: scannedPdf(),
+      createdById: null,
+    })
+    await ingestAssistantDocumentFile(scan.id, 1)
+    const stuck = await createAssistantDocumentFromBytes({
+      fileName: 'stuck.docx',
+      mimeType: DOCX,
+      bytes: textDocx('Never reached.'),
+      createdById: null,
+    })
+    await testDb
+      .update(assistantDocuments)
+      .set({ updatedAt: new Date(Date.now() - KNOWLEDGE_DOCUMENT_STALE_PROCESSING_MS - 1000) })
+      .where(eq(assistantDocuments.id, stuck.id))
+    const fresh = await createAssistantDocumentFromBytes({
+      fileName: 'fresh.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Just uploaded.'),
+      createdById: null,
+    })
+
+    const list = await listAssistantDocuments()
+    const byId = new Map(list.map((d) => [d.id, d]))
+    expect(byId.get(ready.id)).toMatchObject({
+      status: 'ready',
+      failureReason: null,
+      mimeType: PDF,
+      byteSize: textPdf('Ready text.').byteLength,
+      pageCount: 1,
+      uploadedBy: { id: uploader, name: 'Una Uploader' },
+    })
+    expect(byId.get(ready.id)?.createdAt).toBeInstanceOf(Date)
+    expect(byId.get(ready.id)?.updatedAt).toBeInstanceOf(Date)
+    expect(byId.get(scan.id)).toMatchObject({ status: 'failed', failureReason: 'no_text' })
+    expect(byId.get(stuck.id)).toMatchObject({ status: 'failed', failureReason: 'unreadable' })
+    expect(byId.get(fresh.id)).toMatchObject({ status: 'processing', uploadedBy: null })
+  })
+})

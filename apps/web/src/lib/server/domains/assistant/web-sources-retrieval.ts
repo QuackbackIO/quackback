@@ -10,7 +10,8 @@
  * Ranking blends a per-term keyword arm (an ILIKE per query word over the
  * page title and the passage, scored by the share of words matched) with
  * pgvector cosine over the passage's embedding when a query embedding is
- * available. A page with no passages (a row from before passages existed,
+ * available; the semantic arm scores only the nearest passages taken from
+ * the hnsw index (`webSemanticShortlist`), never every passage. A page with no passages (a row from before passages existed,
  * until the startup backfill chunks it) is searched whole-row by keyword.
  *
  * Every row is public by construction (the page was publicly fetchable), so
@@ -22,6 +23,7 @@ import { db, assistantKnowledgeChunks, assistantWebSources, and, eq, sql } from 
 import type { SQL } from 'drizzle-orm'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
 import {
+  KNOWLEDGE_SEMANTIC_SHORTLIST,
   KNOWLEDGE_SNIPPET_CHARS,
   passageExcerpt,
   type KnowledgeSource,
@@ -72,6 +74,21 @@ function termHits(terms: string[], columns: SQL[]): SQL<number> {
 }
 
 /**
+ * The nearest embedded web passages, walked off the web-passage hnsw index:
+ * the only passages the semantic arm scores. Written bare, with the index's
+ * own predicate, so the planner can answer it from the index.
+ */
+export function webSemanticShortlist(vector: string, size: number): SQL {
+  const c = assistantKnowledgeChunks
+  return sql`(
+    SELECT ${c.id} FROM ${c}
+    WHERE ${c.embedding} IS NOT NULL AND ${c.webSourceId} IS NOT NULL
+    ORDER BY ${c.embedding} <=> ${vector}::vector
+    LIMIT ${size}
+  )`
+}
+
+/**
  * The best passage of each matching enabled page. The keyword arm is the
  * share of query words in the title or passage; ties go to the passage with
  * more of the words itself, then to the earliest passage.
@@ -79,7 +96,8 @@ function termHits(terms: string[], columns: SQL[]): SQL<number> {
 async function passageQuery(
   terms: string[],
   vector: string | null,
-  minScore: number
+  minScore: number,
+  shortlist: number
 ): Promise<RetrievedWebSource[]> {
   const c = assistantKnowledgeChunks
   const w = assistantWebSources
@@ -90,7 +108,7 @@ async function passageQuery(
     ? sql<number>`(${WEB_SOURCES_KEYWORD_WEIGHT}::float8 * ${keyword} + ${WEB_SOURCES_SEMANTIC_WEIGHT}::float8 * COALESCE(${semantic}, 0))`
     : sql<number>`${keyword}`
   const matched = semantic
-    ? sql`(${keyword} > 0 OR (${c.embedding} IS NOT NULL AND ${semantic} > ${minScore}))`
+    ? sql`(${keyword} > 0 OR (${c.id} IN ${webSemanticShortlist(vector!, shortlist)} AND ${semantic} > ${minScore}))`
     : sql`${keyword} > 0`
 
   const rows = await db
@@ -169,7 +187,7 @@ async function wholeRowQuery(
  */
 export async function retrieveWebSources(
   query: string,
-  options: { topK?: number; minScore?: number } = {}
+  options: { topK?: number; minScore?: number; shortlist?: number } = {}
 ): Promise<RetrievedWebSource[]> {
   const topK = options.topK ?? WEB_SOURCES_TOP_K
   const terms = queryTerms(query)
@@ -177,7 +195,12 @@ export async function retrieveWebSources(
   const vector = embedding ? `[${embedding.join(',')}]` : null
 
   const [passages, wholeRows] = await Promise.all([
-    passageQuery(terms, vector, options.minScore ?? WEB_SOURCES_SEMANTIC_SIMILARITY_FLOOR),
+    passageQuery(
+      terms,
+      vector,
+      options.minScore ?? WEB_SOURCES_SEMANTIC_SIMILARITY_FLOOR,
+      options.shortlist ?? KNOWLEDGE_SEMANTIC_SHORTLIST
+    ),
     wholeRowQuery(terms, vector !== null, topK),
   ])
   return [...passages, ...wholeRows]

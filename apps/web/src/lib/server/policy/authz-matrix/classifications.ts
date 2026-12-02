@@ -215,7 +215,20 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
     'shared AI settings: a holder of either AI permission may use them'
   ),
-  'lib/server/functions/assistant-documents.ts::uploadAssistantDocumentFn': DYNAMIC_PERMISSION(
+  'lib/server/functions/assistant-documents.ts::startAssistantDocumentUploadFn': DYNAMIC_PERMISSION(
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'shared AI settings: a holder of either AI permission may use them'
+  ),
+  'lib/server/functions/assistant-documents.ts::confirmAssistantDocumentUploadFn':
+    DYNAMIC_PERMISSION(
+      [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+      'shared AI settings: a holder of either AI permission may use them'
+    ),
+  'lib/server/functions/assistant-documents.ts::renameAssistantDocumentFn': DYNAMIC_PERMISSION(
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'shared AI settings: a holder of either AI permission may use them'
+  ),
+  'routes/api/admin/assistant/documents.upload.ts::handleDocumentUpload': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
     'shared AI settings: a holder of either AI permission may use them'
   ),

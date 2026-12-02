@@ -515,6 +515,9 @@ export {
   // Schema tables - assistant knowledge documents
   assistantDocuments,
   assistantDocumentsRelations,
+  assistantDocumentUploadParts,
+  ASSISTANT_DOCUMENT_STATUSES,
+  ASSISTANT_DOCUMENT_FAILURE_REASONS,
   files,
   filesRelations,
   // Schema tables - assistant web sources

@@ -4,14 +4,14 @@
  * PDF's content, citing the document.
  *
  * The arc in one file: a real (minimal, FlateDecode-compressed) PDF is built
- * in-test, ingested through `ingestAssistantDocument` (text extraction runs
+ * in-test, uploaded and then read by the ingest job (text extraction runs
  * for real, against a real database rolled back after each test; object
  * storage is mocked), and the stored row then
  * flows through the turn's knowledge snapshot → `retrieveKnowledge` — the
  * exact composition the `search` tool calls at runtime — producing the
  * grounding excerpt and `document` citation the model's answer is assembled
- * from. The edge case (a scanned, image-only PDF) is rejected at ingest with
- * an actionable error instead of poisoning the corpus with an empty row.
+ * from. The edge case (a scanned, image-only PDF) ends `failed` with the
+ * reason "no text", and is never searched.
  */
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { deflateSync } from 'node:zlib'
@@ -33,6 +33,10 @@ vi.mock('@/lib/server/storage/s3', () => ({
   isS3Usable: () => false,
   uploadObject: vi.fn(),
   generateStorageKey: vi.fn(),
+  generatePresignedUploadUrl: vi.fn(),
+  getStorageSigningSecret: vi.fn(),
+  getS3Object: vi.fn(),
+  deleteObject: vi.fn(),
 }))
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -40,7 +44,8 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
   db: (await import('@/lib/server/__tests__/db-test-fixture')).guardedTestDb,
 }))
 
-import { ingestAssistantDocument, DocumentIngestError } from '../document.service'
+import { createAssistantDocumentFromBytes, type CreateFromBytesInput } from '../document.service'
+import { ingestAssistantDocumentFile } from '../document-ingest'
 import { retrieveKnowledge, resolveAssistantKnowledgeSnapshot } from '../retrieval-sources'
 import { DEFAULT_ASSISTANT_CONFIG } from '@/lib/shared/assistant/config'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
@@ -64,6 +69,17 @@ function topicVector(text: string): number[] {
   })
   v[1535] = 0.05
   return v
+}
+
+/** Upload a file and run its ingest job, as the queue would; returns the stored row. */
+async function ingestAssistantDocument(input: CreateFromBytesInput) {
+  const staged = await createAssistantDocumentFromBytes(input)
+  await ingestAssistantDocumentFile(staged.id, staged.fileVersion)
+  const [row] = await testDb
+    .select()
+    .from(assistantDocuments)
+    .where(eq(assistantDocuments.id, staged.id))
+  return row
 }
 
 async function storedDocuments(title: string) {
@@ -176,7 +192,7 @@ describe.skipIf(!fixture.available)('knowledge file upload: PDF in, grounded ans
     expect(doc!.citation.title).toBe('Refund Policy')
   })
 
-  it('edge case: a scanned (image-only) PDF is rejected at ingest, never stored', async () => {
+  it('edge case: a scanned (image-only) PDF fails with "no text", and is never searched', async () => {
     const ops = 'q 200 0 0 100 0 0 cm /Im1 Do Q' // draws an image, shows no text
     const stream = deflateSync(Buffer.from(ops, 'latin1'))
     const pdf = new Uint8Array(
@@ -186,16 +202,19 @@ describe.skipIf(!fixture.available)('knowledge file upload: PDF in, grounded ans
       )
     )
 
-    await expect(
-      ingestAssistantDocument({
-        title: 'Scanned Receipt',
-        fileName: 'receipt.pdf',
-        mimeType: 'application/pdf',
-        bytes: pdf,
-        createdById: null,
-      })
-    ).rejects.toThrow(DocumentIngestError)
-    expect(await storedDocuments('Scanned Receipt')).toEqual([])
+    const row = await ingestAssistantDocument({
+      title: 'Scanned Receipt',
+      fileName: 'receipt.pdf',
+      mimeType: 'application/pdf',
+      bytes: pdf,
+      createdById: null,
+    })
+    expect(row).toMatchObject({ status: 'failed', failureReason: 'no_text', content: '' })
+    expect(await chunksOf(row.id)).toEqual([])
+    const items = await retrieveKnowledge('Scanned Receipt', 'public', {
+      enabledSources: new Set(['document']),
+    })
+    expect(items.filter((i) => i.sourceType === 'document')).toEqual([])
   })
 })
 
@@ -238,23 +257,21 @@ describe.skipIf(!fixture.available)(
       })
     })
 
-    it('edge case: a .docx with no text runs is rejected at ingest, never stored', async () => {
+    it('edge case: a .docx with no text runs fails with "no text"', async () => {
       const documentXml =
         '<?xml version="1.0"?>' +
         '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
         '<w:body><w:p><w:r><w:drawing/></w:r></w:p></w:body></w:document>'
       const bytes = zipSync({ 'word/document.xml': strToU8(documentXml) })
 
-      await expect(
-        ingestAssistantDocument({
-          title: 'Image Scan',
-          fileName: 'scan.docx',
-          mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-          bytes,
-          createdById: null,
-        })
-      ).rejects.toThrow(DocumentIngestError)
-      expect(await storedDocuments('Image Scan')).toEqual([])
+      const row = await ingestAssistantDocument({
+        title: 'Image Scan',
+        fileName: 'scan.docx',
+        mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+        bytes,
+        createdById: null,
+      })
+      expect(row).toMatchObject({ status: 'failed', failureReason: 'no_text' })
     })
   }
 )

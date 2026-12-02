@@ -115,18 +115,28 @@ export function docxDocumentText(documentXml: string): string {
 }
 
 /**
+ * Read a .docx: its text layer, one line per paragraph, and whether the
+ * archive could be opened at all. `readable` is false when the bytes are not
+ * a zip, the archive is over the zip budget, or it has no
+ * `word/document.xml`; a readable document with no text runs has empty text.
+ */
+export function readDocx(bytes: Uint8Array): { text: string; readable: boolean } {
+  let documentXml: Uint8Array | null
+  try {
+    documentXml = openZip(bytes).read('word/document.xml')
+  } catch {
+    return { text: '', readable: false } // Not a readable zip, or one over budget.
+  }
+  if (!documentXml) return { text: '', readable: false }
+  return { text: docxDocumentText(new TextDecoder().decode(documentXml)), readable: true }
+}
+
+/**
  * Extract the text layer of a .docx, one line per paragraph. Returns an
  * empty string when the bytes are not a zip, the archive is over the zip
  * budget, it has no `word/document.xml`, or the document has no text runs —
  * the caller decides what that means.
  */
 export function extractDocxText(bytes: Uint8Array): string {
-  let documentXml: Uint8Array | null
-  try {
-    documentXml = openZip(bytes).read('word/document.xml')
-  } catch {
-    return '' // Not a readable zip, or one over budget.
-  }
-  if (!documentXml) return ''
-  return docxDocumentText(new TextDecoder().decode(documentXml))
+  return readDocx(bytes).text
 }

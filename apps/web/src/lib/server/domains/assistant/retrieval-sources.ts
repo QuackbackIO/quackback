@@ -51,6 +51,14 @@ export function passageExcerpt(heading: string | null, content: string): string 
   return text.slice(0, KNOWLEDGE_PASSAGE_CHARS)
 }
 
+/**
+ * How many nearest passages the semantic arm of document and web search
+ * considers, taken from the hnsw index (`ORDER BY embedding <=> query LIMIT
+ * n`) instead of scoring every passage. 40 is pgvector's default
+ * `hnsw.ef_search`, the most one index scan returns without tuning.
+ */
+export const KNOWLEDGE_SEMANTIC_SHORTLIST = 40
+
 /** Default number of merged items handed to the model per search call. */
 export const KNOWLEDGE_TOP_K = 5
 

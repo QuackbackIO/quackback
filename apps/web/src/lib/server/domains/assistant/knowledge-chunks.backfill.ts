@@ -60,7 +60,8 @@ async function stepDocuments(tx: Transaction, range: BackfillRange): Promise<voi
     .select({ id: d.id, content: d.content })
     .from(d)
     .where(
-      sql`${inRange(d.id, range)} AND ${d.deletedAt} IS NULL AND NOT EXISTS (
+      // A processing document is chunked by its ingest job, not here.
+      sql`${inRange(d.id, range)} AND ${d.deletedAt} IS NULL AND ${d.status} = 'ready' AND NOT EXISTS (
         SELECT 1 FROM ${assistantKnowledgeChunks} WHERE ${assistantKnowledgeChunks.documentId} = ${d.id}
       )`
     )

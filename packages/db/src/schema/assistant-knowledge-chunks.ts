@@ -67,9 +67,14 @@ export const assistantKnowledgeChunks = pgTable(
     uniqueIndex('assistant_knowledge_chunks_web_source_ordinal_uidx')
       .on(table.webSourceId, table.ordinal)
       .where(sql`${table.webSourceId} IS NOT NULL`),
-    index('assistant_knowledge_chunks_embedding_hnsw_idx')
+    // One nearest-neighbour index per parent kind: a document search walks
+    // only document passages, a web search only web passages.
+    index('assistant_knowledge_chunks_document_embedding_hnsw_idx')
       .using('hnsw', sql`${table.embedding} vector_cosine_ops`)
-      .where(sql`${table.embedding} IS NOT NULL`),
+      .where(sql`${table.embedding} IS NOT NULL AND ${table.documentId} IS NOT NULL`),
+    index('assistant_knowledge_chunks_web_source_embedding_hnsw_idx')
+      .using('hnsw', sql`${table.embedding} vector_cosine_ops`)
+      .where(sql`${table.embedding} IS NOT NULL AND ${table.webSourceId} IS NOT NULL`),
     check(
       'assistant_knowledge_chunks_one_parent_check',
       sql`num_nonnulls(${table.documentId}, ${table.webSourceId}) = 1`

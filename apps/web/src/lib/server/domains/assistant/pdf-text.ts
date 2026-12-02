@@ -15,7 +15,7 @@
  * nothing, which the ingest service rejects with a clear error rather than
  * storing an empty document.
  */
-import { inflateSync } from 'node:zlib'
+import { constants, inflateSync } from 'node:zlib'
 
 /** PDF literal-string escapes worth translating; the rest pass through. */
 function decodeLiteralString(raw: string): string {
@@ -81,31 +81,79 @@ function extractTextBlock(block: string): string {
 }
 
 /**
- * Extract the text layer of a PDF, one line per text segment. Returns an
- * empty string when the file has no extractable text (scanned images, or a
- * file that is not a PDF at all) — the caller decides what that means.
+ * Most bytes one stream may inflate to. A page's content stream is a few
+ * kilobytes; this only bounds a pathological file (one stream holding a whole
+ * book, or a compression bomb) so it cannot take the worker's memory.
  */
-export function extractPdfText(bytes: Uint8Array): string {
-  const source = Buffer.from(bytes).toString('latin1')
+export const PDF_MAX_STREAM_BYTES = 16 * 1024 * 1024
+
+/** Inflate a stream, keeping at most `PDF_MAX_STREAM_BYTES` of output. */
+function inflateBounded(raw: Buffer): Buffer | null {
+  try {
+    return inflateSync(raw, { maxOutputLength: PDF_MAX_STREAM_BYTES })
+  } catch (err) {
+    if (!(err instanceof RangeError)) return null // Not a deflate stream at all.
+  }
+  // Over the bound: inflate a shrinking prefix until its output fits. A sync
+  // flush lets zlib return what a truncated input yields.
+  for (let take = Math.min(raw.length, PDF_MAX_STREAM_BYTES / 4); take >= 1024; take >>= 1) {
+    try {
+      return inflateSync(raw.subarray(0, take), {
+        maxOutputLength: PDF_MAX_STREAM_BYTES,
+        finishFlush: constants.Z_SYNC_FLUSH,
+      })
+    } catch {
+      // Still too big; try half as much.
+    }
+  }
+  return null
+}
+
+export interface PdfReadResult {
+  /** The text layer, one line per text segment; empty when there is none. */
+  text: string
+  /** Pages counted from the page objects, or null when none are visible (compressed object streams). */
+  pageCount: number | null
+  /** The file is encrypted (password-protected), so its streams cannot be read. */
+  encrypted: boolean
+}
+
+/**
+ * Read a PDF: its text layer, page count and whether it is encrypted.
+ * `maxChars` stops reading once that much text has been collected, so a long
+ * file is never inflated past what the caller keeps.
+ */
+export function readPdf(bytes: Uint8Array, options: { maxChars?: number } = {}): PdfReadResult {
+  const maxChars = options.maxChars ?? Number.POSITIVE_INFINITY
+  // A view, not a copy: a large upload should be held in memory once.
+  const source = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).toString('latin1')
+  // An encrypted file names its security handler in the trailer.
+  const encrypted = /\/Encrypt\s*(?:\d+\s+\d+\s+R|<<)/.test(source)
+  const pages = source.match(/\/Type\s*\/Page(?![A-Za-z])/g)?.length ?? 0
   const lines: string[] = []
+  let chars = 0
 
   const streamRe = /stream\r?\n/g
-  for (const match of source.matchAll(streamRe)) {
+  for (const match of encrypted ? [] : source.matchAll(streamRe)) {
+    // Text past the caller's ceiling would be cut anyway; stop reading rather
+    // than inflate the rest of a long file into memory.
+    if (chars >= maxChars) break
     const start = match.index + match[0].length
     const end = source.indexOf('endstream', start)
     if (end === -1) continue
     // The object dictionary sits before the stream keyword on the same object.
     const dictStart = source.lastIndexOf('<<', match.index)
     const dictionary = dictStart === -1 ? '' : source.slice(dictStart, match.index)
+    // Images are most of a large file's bytes and never hold text; inflating
+    // one only to scan it would also read its pixels as text operators.
+    if (/\/Subtype\s*\/Image/.test(dictionary)) continue
     const raw = Buffer.from(source.slice(start, end).replace(/\r?\n$/, ''), 'latin1')
 
     let content: string
     if (dictionary.includes('FlateDecode')) {
-      try {
-        content = inflateSync(raw).toString('latin1')
-      } catch {
-        continue // A stream that does not inflate is not a text stream.
-      }
+      const inflated = inflateBounded(raw)
+      if (!inflated) continue // A stream that does not inflate is not a text stream.
+      content = inflated.toString('latin1')
     } else if (dictionary.includes('Filter')) {
       continue // DCTDecode (images) and friends carry no usable text.
     } else {
@@ -114,13 +162,27 @@ export function extractPdfText(bytes: Uint8Array): string {
 
     for (const block of content.matchAll(/BT([\s\S]*?)ET/g)) {
       const text = extractTextBlock(block[1])
-      if (text.trim()) lines.push(text)
+      if (text.trim()) {
+        lines.push(text)
+        chars += text.length + 1
+      }
     }
   }
 
-  return lines
+  const text = lines
     .join('\n')
     .replace(/[ \t]+\n/g, '\n')
     .replace(/\n{3,}/g, '\n\n')
     .trim()
+  return { text, pageCount: pages > 0 ? pages : null, encrypted }
+}
+
+/**
+ * Extract the text layer of a PDF, one line per text segment. Returns an
+ * empty string when the file has no extractable text (scanned images, an
+ * encrypted file, or a file that is not a PDF at all) — the caller decides
+ * what that means.
+ */
+export function extractPdfText(bytes: Uint8Array, options: { maxChars?: number } = {}): string {
+  return readPdf(bytes, options).text
 }

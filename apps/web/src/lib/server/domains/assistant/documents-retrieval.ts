@@ -11,7 +11,12 @@
  * Ranking is the same hybrid as the changelog source: semantic (pgvector
  * cosine over the passage's embedding, or the whole document's while the
  * passage has none yet) blended with an ILIKE keyword arm when a query
- * embedding is available, keyword-only otherwise.
+ * embedding is available, keyword-only otherwise. The semantic arm scores
+ * only a shortlist of the nearest passages taken from the hnsw index
+ * (`documentSemanticShortlist`), never every passage.
+ *
+ * Only `ready` documents are searched: one still being read, or one that
+ * could not be read, has no text to give.
  *
  * A document with no passages (a row from before passages existed, until the
  * startup backfill chunks it) is searched whole-row as before, and both kinds
@@ -36,6 +41,7 @@ import type { SQL } from 'drizzle-orm'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
 import type { ContentAudience } from './audience'
 import {
+  KNOWLEDGE_SEMANTIC_SHORTLIST,
   KNOWLEDGE_SNIPPET_CHARS,
   passageExcerpt,
   type KnowledgeSource,
@@ -68,12 +74,15 @@ export interface RetrievedDocument {
 export interface RetrieveDocumentsOptions {
   topK?: number
   minScore?: number
+  /** Nearest passages the semantic arm considers; see `KNOWLEDGE_SEMANTIC_SHORTLIST`. */
+  shortlist?: number
 }
 
 interface Arms {
   pattern: string
   vector: string | null
   minScore: number
+  shortlist: number
 }
 
 /** The hybrid score of a passage, or 0 with no query embedding (no relevance signal). */
@@ -93,10 +102,44 @@ function matches(arms: Arms, keywordHit: SQL, embedding: SQL): SQL {
 }
 
 /**
- * The best passage of each matching document. A passage with no embedding
- * yet ranks on its document's embedding, so a document the embed job has not
- * reached keeps the semantic match it had before it was chunked. Ties go to
- * a passage that contains the query words, then to the earliest passage.
+ * The passages the semantic arm may score: the nearest embedded document
+ * passages, walked off the document-passage hnsw index, plus the passages
+ * of the nearest documents whose passages are not embedded yet (they rank
+ * on the whole document's embedding). Scoring every passage instead is a
+ * full scan of cosine over the whole corpus, which large files make slow.
+ *
+ * Each `ORDER BY embedding <=> query LIMIT n` is written bare, with the
+ * index's own predicate, so the planner can answer it from the index.
+ */
+export function documentSemanticShortlist(vector: string, size: number): SQL {
+  const c = assistantKnowledgeChunks
+  const d = assistantDocuments
+  return sql`(
+    (
+      SELECT ${c.id} FROM ${c}
+      WHERE ${c.embedding} IS NOT NULL AND ${c.documentId} IS NOT NULL
+      ORDER BY ${c.embedding} <=> ${vector}::vector
+      LIMIT ${size}
+    )
+    UNION ALL
+    (
+      SELECT ${c.id} FROM ${c}
+      WHERE ${c.embedding} IS NULL AND ${c.documentId} IN (
+        SELECT ${d.id} FROM ${d}
+        WHERE ${d.embedding} IS NOT NULL AND ${d.deletedAt} IS NULL
+        ORDER BY ${d.embedding} <=> ${vector}::vector
+        LIMIT ${DOCUMENTS_TOP_K}
+      )
+    )
+  )`
+}
+
+/**
+ * The best passage of each matching document. Candidates are the keyword
+ * hits plus the semantic shortlist. A passage with no embedding yet ranks on
+ * its document's embedding, so a document the embed job has not reached
+ * keeps the semantic match it had before it was chunked. Ties go to a
+ * passage that contains the query words, then to the earliest passage.
  */
 async function passageQuery(arms: Arms): Promise<RetrievedDocument[]> {
   const c = assistantKnowledgeChunks
@@ -105,6 +148,9 @@ async function passageQuery(arms: Arms): Promise<RetrievedDocument[]> {
   const keywordHit = sql`(${d.title} ILIKE ${arms.pattern} OR ${contentHit})`
   const embedding = sql`COALESCE(${c.embedding}, ${d.embedding})`
   const rowScore = score(arms, keywordHit, embedding)
+  const candidate = arms.vector
+    ? sql`(${keywordHit} OR ${c.id} IN ${documentSemanticShortlist(arms.vector, arms.shortlist)})`
+    : keywordHit
 
   const rows = await db
     .selectDistinctOn([c.documentId], {
@@ -117,7 +163,14 @@ async function passageQuery(arms: Arms): Promise<RetrievedDocument[]> {
     })
     .from(c)
     .innerJoin(d, eq(d.id, c.documentId))
-    .where(and(isNull(d.deletedAt), matches(arms, keywordHit, embedding)))
+    .where(
+      and(
+        isNull(d.deletedAt),
+        eq(d.status, 'ready'),
+        candidate,
+        matches(arms, keywordHit, embedding)
+      )
+    )
     .orderBy(c.documentId, sql`${rowScore} DESC`, sql`${contentHit} DESC`, c.ordinal)
 
   return rows.map((r) => ({
@@ -148,6 +201,8 @@ async function wholeRowQuery(arms: Arms, topK: number): Promise<RetrievedDocumen
     .where(
       and(
         isNull(d.deletedAt),
+        // A document being read (or that could not be read) has no text to give.
+        eq(d.status, 'ready'),
         sql`NOT EXISTS (SELECT 1 FROM ${assistantKnowledgeChunks} WHERE ${assistantKnowledgeChunks.documentId} = ${d.id})`,
         matches(arms, keywordHit, embedding)
       )
@@ -184,6 +239,7 @@ export async function retrieveAssistantDocuments(
     pattern: `%${query}%`,
     vector: embedding ? `[${embedding.join(',')}]` : null,
     minScore: options.minScore ?? DOCUMENTS_SEMANTIC_SIMILARITY_FLOOR,
+    shortlist: options.shortlist ?? KNOWLEDGE_SEMANTIC_SHORTLIST,
   }
 
   const [passages, wholeRows] = await Promise.all([passageQuery(arms), wholeRowQuery(arms, topK)])

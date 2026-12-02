@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { deflateSync } from 'node:zlib'
-import { extractPdfText } from '../pdf-text'
+import { extractPdfText, readPdf, PDF_MAX_STREAM_BYTES } from '../pdf-text'
 
 /**
  * Build the smallest PDF that carries real content: one FlateDecode-compressed
@@ -59,5 +59,62 @@ describe('extractPdfText', () => {
 
   it('returns an empty string for input that is not a PDF at all', () => {
     expect(extractPdfText(new Uint8Array(Buffer.from('not a pdf')))).toBe('')
+  })
+})
+
+/** A PDF of raw object strings, joined with newlines. */
+function pdfOf(...objects: string[]): Uint8Array {
+  return new Uint8Array(Buffer.from(['%PDF-1.4', ...objects, '%%EOF'].join('\n'), 'latin1'))
+}
+
+function streamObject(n: number, dictionary: string, body: Buffer): string {
+  return `${n} 0 obj\n<< /Length ${body.length}${dictionary} >>\nstream\n${body.toString('latin1')}\nendstream\nendobj`
+}
+
+describe('readPdf', () => {
+  it('counts pages and reports an unencrypted file', () => {
+    const result = readPdf(buildPdf('BT (One page.) Tj ET'))
+    expect(result).toEqual({ text: 'One page.', pageCount: 1, encrypted: false })
+  })
+
+  it('reports a password-protected file and reads none of its streams', () => {
+    const body = Buffer.from('BT (Looks like text.) Tj ET', 'latin1')
+    const pdf = pdfOf(streamObject(4, '', body), 'trailer\n<< /Root 1 0 R /Encrypt 9 0 R >>')
+    expect(readPdf(pdf)).toMatchObject({ encrypted: true, text: '' })
+  })
+
+  it('skips image streams, whose pixels would otherwise read as text operators', () => {
+    // Compressed "pixels" that happen to contain a text block.
+    const pixels = deflateSync(Buffer.from('BT (pixel noise) Tj ET', 'latin1'))
+    const text = deflateSync(Buffer.from('BT (Real caption.) Tj ET', 'latin1'))
+    const pdf = pdfOf(
+      streamObject(5, ' /Type /XObject /Subtype /Image /Filter /FlateDecode', pixels),
+      streamObject(4, ' /Filter /FlateDecode', text)
+    )
+    expect(readPdf(pdf).text).toBe('Real caption.')
+  })
+
+  it('stops reading once maxChars of text are collected', () => {
+    const streams = Array.from({ length: 20 }, (_, i) =>
+      streamObject(
+        10 + i,
+        ' /Filter /FlateDecode',
+        deflateSync(Buffer.from(`BT (Stream ${i} text.) Tj ET`, 'latin1'))
+      )
+    )
+    const text = readPdf(pdfOf(...streams), { maxChars: 30 }).text
+    expect(text).toContain('Stream 0 text.')
+    expect(text).not.toContain('Stream 5 text.')
+  })
+
+  it('keeps a bounded prefix of a stream that inflates past the per-stream limit', () => {
+    const line = 'BT (Lorem ipsum dolor sit amet.) Tj ET\n'
+    const huge = line.repeat(Math.ceil((PDF_MAX_STREAM_BYTES * 1.5) / line.length))
+    const pdf = pdfOf(streamObject(4, ' /Filter /FlateDecode', deflateSync(Buffer.from(huge))))
+    const text = readPdf(pdf).text
+    expect(text.startsWith('Lorem ipsum dolor sit amet.')).toBe(true)
+    // Some of the stream, never all of it.
+    expect(text.length).toBeGreaterThan(1000)
+    expect(text.length).toBeLessThan(PDF_MAX_STREAM_BYTES)
   })
 })
