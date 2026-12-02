@@ -2669,6 +2669,8 @@
   "automation.nav.setup": "设置",
   "automation.setup.whereItWorks.title": "在哪里工作",
   "automation.setup.whereItWorks.agent": "Messenger 中的智能体",
+  "automation.setup.whereItWorks.handoff": "转交给团队成员",
+  "automation.setup.whereItWorks.handoffDescription": "当客户要求人工服务时。关闭后，智能体永远不会转交。",
   "automation.setup.whereItWorks.copilot": "收件箱中的 Copilot",
   "automation.knowledge.column.source": "来源",
   "automation.knowledge.toggleAgentAria": "智能体使用{source}",

@@ -2669,6 +2669,8 @@
   "automation.nav.setup": "Налаштування",
   "automation.setup.whereItWorks.title": "Де працює",
   "automation.setup.whereItWorks.agent": "Агент у Messenger",
+  "automation.setup.whereItWorks.handoff": "Передати колезі",
+  "automation.setup.whereItWorks.handoffDescription": "Коли клієнт просить зв'язати його з людиною. Якщо вимкнено, Агент ніколи не передає розмову.",
   "automation.setup.whereItWorks.copilot": "Copilot у вхідних",
   "automation.knowledge.column.source": "Джерело",
   "automation.knowledge.toggleAgentAria": "Агент використовує {source}",

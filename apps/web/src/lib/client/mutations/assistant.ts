@@ -16,6 +16,7 @@ import {
   updateAssistantAgentKnowledgeFn,
   updateAssistantCopilotKnowledgeFn,
   updateAssistantCopilotCapabilitiesFn,
+  updateAssistantHandoffFn,
   updateWidgetAssistantDeploymentFn,
 } from '@/lib/server/functions/assistant-settings'
 import { AUTOSAVE, isRevisionConflict } from '@/lib/client/autosave'
@@ -140,6 +141,16 @@ export function useUpdateAssistantCopilotCapabilities() {
     meta: AUTOSAVE,
     mutationFn: (data: Parameters<typeof updateAssistantCopilotCapabilitiesFn>[0]['data']) =>
       updateAssistantCopilotCapabilitiesFn({ data }),
+    onSuccess: (result) => setAssistantConfig(queryClient, result),
+  })
+}
+
+export function useUpdateAssistantHandoff() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    meta: AUTOSAVE,
+    mutationFn: (data: Parameters<typeof updateAssistantHandoffFn>[0]['data']) =>
+      updateAssistantHandoffFn({ data }),
     onSuccess: (result) => setAssistantConfig(queryClient, result),
   })
 }

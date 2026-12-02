@@ -273,6 +273,12 @@ export interface AssistantToolContext {
    */
   knowledge: AssistantKnowledgeSnapshot
   /**
+   * Whether the workspace lets the customer-facing Agent hand off to a
+   * teammate (`agents.agent.handoff`). False keeps `handoff_to_human` out of
+   * the turn entirely. Read once per turn, never mid-turn.
+   */
+  handoffEnabled: boolean
+  /**
    * The per-attempt mutable ledger: sources surfaced, calls/outcomes recorded,
    * and orchestration decisions (handoff/inability/proposals) emitted this
    * attempt. Reset as a whole between attempts by the runtime
@@ -355,6 +361,7 @@ export function makeAssistantToolContext(init: {
   customerPrincipalId?: PrincipalId | null
   sourceTypes?: RetrievedItem['sourceType'][]
   knowledge?: AssistantKnowledgeSnapshot
+  handoffEnabled?: boolean
   involvementId?: AssistantInvolvementId | null
   latestCustomerMessageId?: string | null
   simulate?: boolean
@@ -386,6 +393,8 @@ export function makeAssistantToolContext(init: {
       sources: new Set<AssistantCitationType>(['article']),
       status: false,
     },
+    // On unless the turn says otherwise, matching the setting's default.
+    handoffEnabled: init.handoffEnabled ?? true,
     ledger: makeAssistantToolLedger(),
     simulate: init.simulate ?? (init.conversationId === null && !init.workspaceThreadKey),
     writeToolPolicy: init.writeToolPolicy,
@@ -1410,8 +1419,10 @@ const SPECS: readonly AssistantToolSpec[] = [
     execute: executeHandoffToHuman,
     summarize: (args) => `Handoff to a human: ${args.reason}`,
     // The customer-facing widget is the public-audience turn with a real
-    // conversation. Never expose an operational handoff in sandbox/copilot.
-    availableWhen: (ctx) => ctx.audience === 'public' && ctx.conversationId !== null,
+    // conversation. Never expose an operational handoff in sandbox/copilot,
+    // nor when the workspace turned the Agent's handoff off.
+    availableWhen: (ctx) =>
+      ctx.handoffEnabled && ctx.audience === 'public' && ctx.conversationId !== null,
   }),
   defineToolSpec({
     label: 'Report inability',

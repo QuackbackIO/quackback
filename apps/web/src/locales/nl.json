@@ -2669,6 +2669,8 @@
   "automation.nav.setup": "Instellen",
   "automation.setup.whereItWorks.title": "Waar het werkt",
   "automation.setup.whereItWorks.agent": "De agent in Messenger",
+  "automation.setup.whereItWorks.handoff": "Overdragen aan een teamlid",
+  "automation.setup.whereItWorks.handoffDescription": "Wanneer een klant om een persoon vraagt. Uit betekent dat de agent nooit overdraagt.",
   "automation.setup.whereItWorks.copilot": "Copilot in de inbox",
   "automation.knowledge.column.source": "Bron",
   "automation.knowledge.toggleAgentAria": "Agent gebruikt {source}",

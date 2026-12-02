@@ -2669,6 +2669,8 @@
   "automation.nav.setup": "Konfiguracja",
   "automation.setup.whereItWorks.title": "Gdzie działa",
   "automation.setup.whereItWorks.agent": "Agent w Messengerze",
+  "automation.setup.whereItWorks.handoff": "Przekaż członkowi zespołu",
+  "automation.setup.whereItWorks.handoffDescription": "Gdy klient prosi o rozmowę z osobą. Wyłączone oznacza, że Agent nigdy nie przekazuje rozmowy.",
   "automation.setup.whereItWorks.copilot": "Copilot w skrzynce odbiorczej",
   "automation.knowledge.column.source": "Źródło",
   "automation.knowledge.toggleAgentAria": "Agent używa: {source}",

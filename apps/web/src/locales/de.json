@@ -2669,6 +2669,8 @@
   "automation.nav.setup": "Einrichtung",
   "automation.setup.whereItWorks.title": "Wo es arbeitet",
   "automation.setup.whereItWorks.agent": "Agent im Messenger",
+  "automation.setup.whereItWorks.handoff": "An ein Teammitglied übergeben",
+  "automation.setup.whereItWorks.handoffDescription": "Wenn ein Kunde nach einer Person fragt. Aus bedeutet, dass der Agent nie übergibt.",
   "automation.setup.whereItWorks.copilot": "Copilot im Posteingang",
   "automation.knowledge.column.source": "Quelle",
   "automation.knowledge.toggleAgentAria": "Agent nutzt {source}",

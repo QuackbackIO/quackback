@@ -338,6 +338,23 @@ describe('assembleAssistantToolset: built-in actions', () => {
   })
 })
 
+describe('assembleAssistantToolset: Agent handoff setting', () => {
+  const customerTurn = { audience: 'public' as const, conversationId: 'conversation_1' as never }
+
+  it('offers handoff_to_human on a real customer turn by default', async () => {
+    const names = (await assembleTools(ctx(customerTurn))).map((t) => t.name)
+    expect(names).toContain('handoff_to_human')
+  })
+
+  it('never offers handoff_to_human when the workspace turned handoff off', async () => {
+    const names = (await assembleTools(ctx({ ...customerTurn, handoffEnabled: false }))).map(
+      (t) => t.name
+    )
+    expect(names).not.toContain('handoff_to_human')
+    expect(names).toContain('report_inability')
+  })
+})
+
 describe('assembleAssistantToolset: write-policy gating', () => {
   it('registers a write tool for a real customer-support turn (autonomous execution)', async () => {
     const tools = await assembleTools(

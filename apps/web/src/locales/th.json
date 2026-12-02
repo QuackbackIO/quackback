@@ -2669,6 +2669,8 @@
   "automation.nav.setup": "การตั้งค่า",
   "automation.setup.whereItWorks.title": "ทำงานที่ไหน",
   "automation.setup.whereItWorks.agent": "เอเจนต์ในแชต",
+  "automation.setup.whereItWorks.handoff": "ส่งต่อให้เพื่อนร่วมทีม",
+  "automation.setup.whereItWorks.handoffDescription": "เมื่อลูกค้าขอคุยกับคน ปิดหมายความว่าเอเจนต์จะไม่ส่งต่อเลย",
   "automation.setup.whereItWorks.copilot": "Copilot ในกล่องข้อความ",
   "automation.knowledge.column.source": "แหล่งข้อมูล",
   "automation.knowledge.toggleAgentAria": "เอเจนต์ใช้ {source}",

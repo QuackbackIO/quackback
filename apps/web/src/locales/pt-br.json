@@ -2669,6 +2669,8 @@
   "automation.nav.setup": "Configuração",
   "automation.setup.whereItWorks.title": "Onde funciona",
   "automation.setup.whereItWorks.agent": "Agente no Messenger",
+  "automation.setup.whereItWorks.handoff": "Transferir para um colega",
+  "automation.setup.whereItWorks.handoffDescription": "Quando um cliente pede uma pessoa. Desativado significa que o Agente nunca transfere.",
   "automation.setup.whereItWorks.copilot": "Copilot na caixa de entrada",
   "automation.knowledge.column.source": "Fonte",
   "automation.knowledge.toggleAgentAria": "O agente usa {source}",

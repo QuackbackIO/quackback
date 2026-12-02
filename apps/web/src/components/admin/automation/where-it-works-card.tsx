@@ -1,7 +1,11 @@
 import { useState } from 'react'
+import { useQuery } from '@tanstack/react-query'
 import { useIntl } from 'react-intl'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
+import { Switch } from '@/components/ui/switch'
+import { useUpdateAssistantHandoff } from '@/lib/client/mutations/assistant'
+import { assistantQueries } from '@/lib/client/queries/assistant'
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import { useWorkspaceSettings } from '@/lib/client/hooks/use-root-context'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -11,12 +15,15 @@ import {
   useAgentStatusLine,
   type WidgetAssistantDeployment,
 } from './assistant-deployment-card'
+import { isAssistantFieldManaged, ManagedSettingHint } from './assistant-form'
+import { useAssistantSave } from './assistant-save-queue'
 import { CopilotPauseControl, useCopilotStatusLine } from './copilot-deployment-card'
 
 /**
- * Where Quackback AI is switched on: the Agent in Messenger and Copilot in the
- * inbox. Each row shows only to a viewer who may change it, the Agent's to
- * ai.customer.manage and Copilot's to ai.teammate.manage.
+ * Where Quackback AI is switched on: the Agent in Messenger, whether it may
+ * hand off to a teammate, and Copilot in the inbox. Each row shows only to a
+ * viewer who may change it, the Agent's two to ai.customer.manage and
+ * Copilot's to ai.teammate.manage.
  */
 export function WhereItWorksCard() {
   const intl = useIntl()
@@ -32,6 +39,7 @@ export function WhereItWorksCard() {
     >
       <SettingRows>
         {canAgent && <AgentRow />}
+        {canAgent && <HandoffRow />}
         {canCopilot && <CopilotRow />}
       </SettingRows>
     </SettingsCard>
@@ -67,6 +75,49 @@ function AgentRow() {
           ticketsOn={ticketsOn}
           onChange={setDeployment}
         />
+      }
+    />
+  )
+}
+
+/** Whether the Agent may hand a conversation to a teammate (agents.agent.handoff). */
+function HandoffRow() {
+  const intl = useIntl()
+  const settingsQuery = useQuery(assistantQueries.settings())
+  const update = useUpdateAssistantHandoff()
+  const saveQueued = useAssistantSave()
+  const settings = settingsQuery.data
+  const managed = isAssistantFieldManaged(settings?.managedFieldPaths ?? [], 'agents.agent.handoff')
+
+  function change(handoff: boolean) {
+    // The autosave handler shows the failure toast.
+    void saveQueued((latest) =>
+      update.mutateAsync({ expectedRevision: latest.revision, handoff })
+    ).catch(() => {})
+  }
+
+  return (
+    <SettingRow
+      htmlFor="ai-setup-handoff"
+      label={intl.formatMessage({
+        id: 'automation.setup.whereItWorks.handoff',
+        defaultMessage: 'Hand off to a teammate',
+      })}
+      description={intl.formatMessage({
+        id: 'automation.setup.whereItWorks.handoffDescription',
+        defaultMessage: 'When a customer asks for a person. Off means the Agent never hands off.',
+      })}
+      control={
+        !settings ? null : managed ? (
+          <ManagedSettingHint />
+        ) : (
+          <Switch
+            id="ai-setup-handoff"
+            checked={settings.config.agents.agent.handoff}
+            disabled={update.isPending}
+            onCheckedChange={change}
+          />
+        )
       }
     />
   )
