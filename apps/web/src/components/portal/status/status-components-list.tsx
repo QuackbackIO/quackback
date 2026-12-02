@@ -105,7 +105,10 @@ function ComponentRow({
   const showBar = component.showUptime && uptime && uptime.days.length > 0
 
   return (
-    <div className={cn('flex flex-col gap-2.5 px-4 py-3.5 sm:px-5', indent && 'sm:pl-9')}>
+    <div
+      className={cn('flex flex-col gap-2.5 px-4 py-3.5 sm:px-5', indent && 'sm:pl-9')}
+      data-status-service={component.id}
+    >
       <div className="flex items-center justify-between gap-3">
         <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
           <span className="truncate">{component.name}</span>
