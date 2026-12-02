@@ -35,6 +35,13 @@ vi.mock('@/lib/server/encryption', () => ({
   },
 }))
 
+const prober = vi.hoisted(() => ({ reloads: [] as string[] }))
+vi.mock('../prober', () => ({
+  reloadProberWorkspace: async (key: string) => {
+    prober.reloads.push(key)
+  },
+}))
+
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).guardedTestDb,
@@ -386,7 +393,10 @@ describe.skipIf(!fixture.available)('monitor writes (real Postgres)', () => {
       await verdict(row.id, 'down')
       expect(await openDowntimes(row.id)).toHaveLength(1)
 
+      prober.reloads = []
       await setStatusMonitorPaused(row.id, true, 'manual', deps())
+      // A prober in this process reads the workspace again at once.
+      expect(prober.reloads).toEqual(['__single__'])
       const paused = await stored(row.id)
       expect(paused.pausedAt).toBeInstanceOf(Date)
       expect(paused.status).toBe('operational')

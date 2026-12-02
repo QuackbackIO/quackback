@@ -453,6 +453,32 @@ describe('prober runtime', () => {
     )
   })
 
+  it('discards a check still running when a reload removes its monitor (a pause)', async () => {
+    h = harness()
+    h.probe.mockResolvedValue(result('down'))
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    await toNextSlot()
+    // The next check hangs on the network while the monitor is paused.
+    let finish: (r: ProbeResult) => void = () => {}
+    h.probe.mockImplementation(() => new Promise<ProbeResult>((resolve) => (finish = resolve)))
+    await toNextSlot()
+    expect(h.probe).toHaveBeenCalledTimes(4)
+    h.monitors.list = []
+    await h.runtime.reloadWorkspace('ws_acme')
+    finish(result('down'))
+    await vi.advanceTimersByTimeAsync(0)
+    // No retry, no verdict, and nothing for the flush.
+    expect(h.probe).toHaveBeenCalledTimes(4)
+    expect(h.backend.recordSourceVerdict).not.toHaveBeenCalled()
+    await h.runtime.stop()
+    // Only the check before the pause is counted.
+    const flushed = (h.backend.flush.mock.calls as unknown as Array<[string, FlushBatch]>).flatMap(
+      ([, batch]) => batch.rollups
+    )
+    expect(flushed.reduce((n, r) => n + r.counts.checks, 0)).toBe(1)
+  })
+
   it('picks up edits on the periodic reload', async () => {
     h = harness([assignment(MONITOR)], 15_000)
     h.runtime.start()
