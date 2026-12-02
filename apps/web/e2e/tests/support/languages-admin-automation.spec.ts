@@ -207,8 +207,13 @@ test.describe('the AI pages in the teammate language', () => {
           await page.keyboard.press('Escape')
           await expect(again).toBeHidden()
 
-          // Delete it again, through the editor and the confirmation.
-          await page.getByRole('button', { name: words['automation.skills.edit'] }).first().click()
+          // Delete it again, through its own row's editor and the
+          // confirmation (other languages' runs list their skills too).
+          await page
+            .locator('[data-slot="setting-row"]')
+            .filter({ hasText: skillName })
+            .getByRole('button', { name: words['automation.skills.edit'] })
+            .click()
           await page
             .getByRole('dialog')
             .getByRole('button', { name: words['admin.automation.skills.deleteSkill'] })

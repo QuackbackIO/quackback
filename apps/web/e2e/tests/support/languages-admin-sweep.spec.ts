@@ -111,7 +111,7 @@ const KEPT = [
   // Developer and GitHub terms the catalogues keep in Latin letters, the
   // example teammate in the widget's tab title hint, a font name, hex codes
   // and the CSV columns an import reads.
-  /\b(SDK|npm|Issues?|Alex|Inter)\b/g,
+  /\b(SDK|npm|Issues?|Alex|Inter|localhost)\b/g,
   /#[0-9a-f]{6}\b/gi,
   /(?<![\w-])(title|content|author_email|author_name|source_id|board|status)(?![\w-])/g,
   // The kind of email as the activity log records it (VerifyAddressEmail).
@@ -229,7 +229,15 @@ const ENGLISH_PAGES = [
   '/admin/settings/ticket-types',
 ] as const
 
-test.describe('admin pages not translated yet', () => {
+test.describe('the admin pages in the teammate language', { tag: '@isolated' }, () => {
+  const baseline = isolatedSettingsBaseline()
+  test.beforeEach(async () => {
+    test.skip(!ISOLATED, ISOLATED_SKIP)
+    await baseline.apply()
+    await patchSettings({ feature_flags: { helpCenter: true, statusPage: true } })
+  })
+  test.afterEach(() => baseline.restore())
+
   test(
     'LANG-SWEEP-ADMIN-2 an Arabic teammate reads the pages not marked translated as English documents, left to right, under an Arabic rail',
     { tag: '@core' },
@@ -239,8 +247,10 @@ test.describe('admin pages not translated yet', () => {
       try {
         for (const path of ENGLISH_PAGES) {
           await test.step(path, async () => {
-            // openAdminIn checks the Arabic rail and the English document.
+            // openAdminIn checks the Arabic rail and the English document;
+            // the page must be the one asked for, not a redirect.
             await openAdminIn(page, path, 'ar')
+            expect(new URL(page.url()).pathname.replace(/(.)\/$/, '$1')).toBe(path)
             await snap(
               page,
               `sweep-ar-english-${path.replace(/^\/admin\/?/, '').replace(/\//g, '-') || 'home'}`
@@ -252,16 +262,6 @@ test.describe('admin pages not translated yet', () => {
       }
     }
   )
-})
-
-test.describe('every translated admin page in every language', { tag: '@isolated' }, () => {
-  const baseline = isolatedSettingsBaseline()
-  test.beforeEach(async () => {
-    test.skip(!ISOLATED, ISOLATED_SKIP)
-    await baseline.apply()
-    await patchSettings({ feature_flags: { helpCenter: true, statusPage: true } })
-  })
-  test.afterEach(() => baseline.restore())
 
   for (const locale of ['en', ...OTHER_LOCALES] as const) {
     test(
