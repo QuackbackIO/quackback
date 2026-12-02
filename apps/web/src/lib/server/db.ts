@@ -487,6 +487,9 @@ export {
   statusIncidentComponentsRelations,
   statusSubscriptions,
   statusSubscriptionsRelations,
+  statusIncidentSubscriptions,
+  statusIncidentSubscriptionsRelations,
+  statusSubscriptionRequests,
   statusIncidentTemplates,
   // Schema tables - uptime monitoring
   statusMonitorSources,
@@ -659,6 +662,7 @@ export type {
   StatusMonitorState,
   StatusSubscriptionScope,
   StatusSubscriptionSource,
+  StatusSubscriptionRequestScope,
   StatusSourceVerdict,
   StatusMonitorSourceKind,
   StatusDowntimeEndReason,

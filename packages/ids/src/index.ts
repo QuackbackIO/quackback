@@ -97,6 +97,8 @@ export type {
   StatusIncidentId,
   StatusUpdateId,
   StatusSubscriptionId,
+  StatusSubscriptionRequestId,
+  StatusIncidentSubscriptionId,
   StatusIncidentTemplateId,
   StatusMonitorDowntimeId,
   StatusMonitorFailureId,
