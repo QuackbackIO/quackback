@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { lazy, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { StateBadge } from '@/components/shared/state-badge'
@@ -43,6 +44,7 @@ interface SelectedIntegration {
 }
 
 export function IntegrationList({ catalog, integrations }: IntegrationListProps) {
+  const intl = useIntl()
   const [selectedIntegration, setSelectedIntegration] = useState<SelectedIntegration | null>(null)
   const [activeCategory, setActiveCategory] = useState<IntegrationCategory | 'all'>('all')
   // An integration's page and its credentials are set up under integration.manage;
@@ -73,9 +75,23 @@ export function IntegrationList({ catalog, integrations }: IntegrationListProps)
 
   return (
     <div className="space-y-4">
-      <div role="group" aria-label="Categories" className="flex flex-wrap gap-1.5">
+      <div
+        role="group"
+        aria-label={intl.formatMessage({
+          id: 'admin.settings.integrations.integrationList.categories',
+          defaultMessage: 'Categories',
+        })}
+        className="flex flex-wrap gap-1.5"
+      >
         {[
-          { id: 'all' as const, label: 'All', count: catalog.length },
+          {
+            id: 'all' as const,
+            label: intl.formatMessage({
+              id: 'admin.settings.integrations.integrationList.all',
+              defaultMessage: 'All',
+            }),
+            count: catalog.length,
+          },
           ...populatedCategories.map((cat) => ({
             id: cat,
             label: INTEGRATION_CATEGORIES[cat].label,
@@ -184,7 +200,12 @@ export function IntegrationList({ catalog, integrations }: IntegrationListProps)
               <span className="min-w-0 flex-1 truncate text-sm font-medium text-foreground">
                 {entry.name}
               </span>
-              <span className="text-xs text-muted-foreground">Coming soon</span>
+              <span className="text-xs text-muted-foreground">
+                <FormattedMessage
+                  id="admin.settings.integrations.integrationList.comingSoon"
+                  defaultMessage="Coming soon"
+                />
+              </span>
             </div>
           )
         })}

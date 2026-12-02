@@ -248,6 +248,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{count, plural, one {# conversation} other {# conversations}}',
     '{name} (tag)',
     '{count, plural, one {# tag} other {# tags}}',
+    'Notification',
   ],
   es: [
     // The preview's size line: a number of pixels and a percent.
@@ -375,8 +376,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{name} (tag)',
     '{count, plural, one {# tag} other {# tags}}',
   ],
-  'zh-cn': ['help', 'help@yourcompany.com', 'support@yourcompany.com'],
-  'zh-tw': ['help', 'help@yourcompany.com', 'support@yourcompany.com'],
+  'zh-cn': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL'],
+  'zh-tw': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL'],
   nl: [
     // The preview's size line: a number of pixels and a percent.
     '{width} px · {scale}',

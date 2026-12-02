@@ -88,7 +88,7 @@ const PAGES: Record<string, Expected> = {
   'settings.help-center.tsx': ['adminChannelSettings', 'adminDomainSettings'],
   'settings.channels.tsx': ['adminChannelPages', 'adminDomainSettings'],
   'settings.channels_.email.tsx': ['adminChannelPages', 'adminDomainSettings'],
-  'settings.channels_.github.tsx': ['adminChannelPages'],
+  'settings.channels_.github.tsx': ['adminChannelPages', 'adminIntegrationConnect'],
   'settings.channels_.messenger.tsx': ['adminChannelPages'],
   'settings.changelog.tsx': ['adminChannelSettings'],
   'settings.statuses.tsx': ['adminChannelSettings'],
@@ -101,8 +101,16 @@ const PAGES: Record<string, Expected> = {
   'settings.sla.tsx': ['adminChannelSettings'],
   'settings.office-hours.tsx': ['adminChannelSettings'],
 
-  'settings.integrations.index.tsx': ['adminIntegrationSettings', 'adminIntegrationCatalog'],
-  'settings/integrations/$type.tsx': ['adminIntegrationSettings', 'adminIntegrationCatalog'],
+  'settings.integrations.index.tsx': [
+    'adminIntegrationConnect',
+    'adminIntegrationSettings',
+    'adminIntegrationCatalog',
+  ],
+  'settings/integrations/$type.tsx': [
+    'adminIntegrationConnect',
+    'adminIntegrationSettings',
+    'adminIntegrationCatalog',
+  ],
   'settings.developers.tsx': ['adminDeveloperSettings'],
   'settings.developers_.workspace-keys.new.tsx': ['adminDeveloperSettings'],
   'settings.imports.tsx': ['adminImportSettings'],

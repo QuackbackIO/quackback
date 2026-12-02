@@ -29,6 +29,7 @@ export const Route = createFileRoute('/admin/settings/integrations/')({
       integrationsEnabled,
       ...(await seedAdminAreas(
         context.personLocale,
+        'adminIntegrationConnect',
         'adminIntegrationSettings',
         'adminIntegrationCatalog'
       )),

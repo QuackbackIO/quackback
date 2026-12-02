@@ -21,7 +21,7 @@ export const Route = createFileRoute('/admin/settings/channels_/github')({
     const { githubChannelStatusQuery: githubStatus } =
       await import('@/integrations/github/ui/github-channel-status-query')
     await warmQuery(queryClient, githubStatus())
-    return seedAdminAreas(context.personLocale, 'adminChannelPages')
+    return seedAdminAreas(context.personLocale, 'adminChannelPages', 'adminIntegrationConnect')
   },
   component: GitHubChannelPage,
 })

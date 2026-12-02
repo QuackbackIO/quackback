@@ -54,6 +54,7 @@ export const Route = createFileRoute('/admin/settings/integrations/$type')({
     await context.queryClient.ensureQueryData(adminQueries.integrationByType(type))
     return seedAdminAreas(
       context.personLocale,
+      'adminIntegrationConnect',
       'adminIntegrationSettings',
       'adminIntegrationCatalog'
     )
