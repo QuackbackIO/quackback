@@ -173,7 +173,11 @@ test.describe('the workflow builder in the teammate language', () => {
             )
             .toBe('urgent')
 
-          // Set it live.
+          // Set it live, once the bar says the edit is saved.
+          await expect(
+            page.getByText(words['admin.automation.builder.topBar.saved'], { exact: true })
+          ).toBeVisible()
+          await expect(setLive).toBeEnabled()
           await setLive.click()
           await expect
             .poll(
