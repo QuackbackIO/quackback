@@ -16,6 +16,7 @@ import type { Browser, Page } from '@playwright/test'
 import { toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
+import { clickUntilVisible } from '../../support/tickets'
 
 function catalogue(locale: string): Record<string, string> {
   const here = dirname(fileURLToPath(import.meta.url))
@@ -180,9 +181,13 @@ test.describe('the admin shell reads in the teammate language', () => {
           await snap(page, `shell-${language}-settings-nav`)
 
           await page.goto('/admin/changelog')
-          await page.getByRole('button', { name: words['admin.changelog.list.newEntry'] }).click()
           const dialog = page.getByRole('dialog')
           const editor = dialog.locator('.ProseMirror[contenteditable="true"]')
+          // The page is server rendered: a click before hydration opens nothing.
+          await clickUntilVisible(
+            page.getByRole('button', { name: words['admin.changelog.list.newEntry'] }),
+            dialog
+          )
           await expect(editor).toBeVisible({ timeout: 20_000 })
           await editor.click()
           await page.keyboard.type('/')
