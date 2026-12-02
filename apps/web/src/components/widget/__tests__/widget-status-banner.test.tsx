@@ -32,7 +32,12 @@ vi.mock('@/lib/server/functions/widget/status', () => ({
   widgetGetStatusBannerFn: () => Promise.resolve(state.banner),
 }))
 
-import { WidgetStatusBanner } from '../widget-status-banner'
+import {
+  BANNER_IMPACT_LABEL,
+  BANNER_IMPACT_STYLE,
+  WidgetStatusBanner,
+} from '../widget-status-banner'
+import { IMPACT_LABEL, IMPACT_STYLE } from '@/components/portal/status/status-colors'
 
 installInMemoryLocalStorage()
 
@@ -178,5 +183,18 @@ describe('WidgetStatusBanner', () => {
       expect(await screen.findByText('Slow sign-in')).toBeTruthy()
       expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull()
     })
+  })
+})
+
+describe('banner impact pills', () => {
+  it('use the status page impact colours and labels', () => {
+    expect(Object.keys(BANNER_IMPACT_STYLE).sort()).toEqual(Object.keys(IMPACT_STYLE).sort())
+    for (const impact of Object.keys(IMPACT_STYLE) as (keyof typeof IMPACT_STYLE)[]) {
+      expect(BANNER_IMPACT_STYLE[impact]).toEqual({
+        text: IMPACT_STYLE[impact].text,
+        soft: IMPACT_STYLE[impact].soft,
+      })
+      expect(BANNER_IMPACT_LABEL[impact]).toEqual(IMPACT_LABEL[impact])
+    }
   })
 })

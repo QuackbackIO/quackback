@@ -7,7 +7,7 @@ import { generateOneTimeToken, getWidgetAuthHeaders } from '@/lib/client/widget-
 import { widgetQueryKeys } from '@/lib/client/hooks/use-widget-vote'
 import { useSectionLinks } from '@/lib/client/hooks/use-root-context'
 import { sendToHost } from '@/lib/client/widget-bridge'
-import { IMPACT_LABEL, IMPACT_STYLE } from '@/components/portal/status/status-colors'
+import type { StatusIncidentImpact } from '@/lib/server/domains/status'
 import { cn } from '@/lib/shared/utils'
 import { widgetSectionUrl } from './build-portal-url'
 import { useWidgetAuth } from './widget-auth-provider'
@@ -19,6 +19,31 @@ import {
   readStatusBannerDismissals,
   undismissedStatusItems,
 } from './status-banner-dismissal'
+
+/**
+ * The status page's impact pill colours and labels (`IMPACT_STYLE` and
+ * `IMPACT_LABEL` in components/portal/status/status-colors.ts), repeated here:
+ * importing that module from the widget splits it into a chunk of its own that
+ * every messenger load fetches. A test keeps the two in step.
+ */
+export const BANNER_IMPACT_STYLE: Record<StatusIncidentImpact, { text: string; soft: string }> = {
+  none: { text: 'text-muted-foreground', soft: 'bg-muted/60' },
+  minor: { text: 'text-amber-700 dark:text-amber-400', soft: 'bg-amber-500/10' },
+  major: { text: 'text-orange-700 dark:text-orange-400', soft: 'bg-orange-500/10' },
+  critical: { text: 'text-red-700 dark:text-red-400', soft: 'bg-red-500/10' },
+  maintenance: { text: 'text-blue-700 dark:text-blue-400', soft: 'bg-blue-500/10' },
+}
+
+export const BANNER_IMPACT_LABEL: Record<
+  StatusIncidentImpact,
+  { id: string; defaultMessage: string }
+> = {
+  none: { id: 'portal.status.impact.none', defaultMessage: 'No impact' },
+  minor: { id: 'portal.status.impact.minor', defaultMessage: 'Minor impact' },
+  major: { id: 'portal.status.impact.major', defaultMessage: 'Major impact' },
+  critical: { id: 'portal.status.impact.critical', defaultMessage: 'Critical impact' },
+  maintenance: { id: 'portal.status.impact.maintenance', defaultMessage: 'Maintenance' },
+}
 
 /** How often a shown banner checks for a newer update or a resolution. */
 const REFRESH_WHILE_SHOWN_MS = 60 * 1000
@@ -97,7 +122,7 @@ export function WidgetStatusBanner() {
   }, [incidentId, isIdentified, canPortalHandoff, sectionLinks])
 
   if (!incident) return null
-  const impactStyle = IMPACT_STYLE[incident.impact]
+  const impactStyle = BANNER_IMPACT_STYLE[incident.impact]
   const updatedAt = intl.formatTime(incident.updatedAt, {
     hour: '2-digit',
     minute: '2-digit',
@@ -121,7 +146,7 @@ export function WidgetStatusBanner() {
             impactStyle.text
           )}
         >
-          {intl.formatMessage(IMPACT_LABEL[incident.impact])}
+          {intl.formatMessage(BANNER_IMPACT_LABEL[incident.impact])}
         </span>
         {moreCount > 0 && (
           <span className="text-xs text-muted-foreground">
