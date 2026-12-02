@@ -190,10 +190,9 @@ const SWEEP_PAGES: { path: string; as: Actor }[] = [
   ].map((page) => ({ path: `/admin/${page}`, as: 'admin' as const })),
   ...[
     'ai/actions',
-    'ai/guidance',
-    'ai/knowledge',
     'ai/setup',
     'ai/skills',
+    'ai/training',
     'billing',
     'boards',
     'changelog',

@@ -47,8 +47,7 @@ describe('settings page registry', () => {
   it('maps the Quackback AI tabs and Workflows to message descriptors', () => {
     expect(Object.keys(AUTOMATION_PAGES)).toEqual([
       '/admin/settings/ai/setup',
-      '/admin/settings/ai/knowledge',
-      '/admin/settings/ai/guidance',
+      '/admin/settings/ai/training',
       '/admin/settings/ai/skills',
       '/admin/settings/ai/actions',
       '/admin/settings/workflows',
@@ -89,7 +88,7 @@ describe('settings page registry', () => {
     )!
     expect(section.items).toHaveLength(2)
     const rows = section.items.flatMap((item) => ('pages' in item ? item.pages : [item]))
-    expect(rows).toHaveLength(6)
+    expect(rows).toHaveLength(5)
     for (const item of rows) {
       const path = item.to as keyof typeof AUTOMATION_PAGES
       expect(item.label).toBe(AUTOMATION_PAGES[path].defaultMessage)

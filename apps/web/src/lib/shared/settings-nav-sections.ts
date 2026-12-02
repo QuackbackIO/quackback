@@ -187,8 +187,7 @@ export function buildAiModule(): NavModule {
     id: '/admin/settings/ai',
     pages: [
       navAutomationPage('/admin/settings/ai/setup'),
-      navAutomationPage('/admin/settings/ai/knowledge'),
-      navAutomationPage('/admin/settings/ai/guidance'),
+      navAutomationPage('/admin/settings/ai/training'),
       navAutomationPage('/admin/settings/ai/skills'),
       navAutomationPage('/admin/settings/ai/actions'),
     ],

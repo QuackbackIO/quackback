@@ -5,6 +5,7 @@ import { toast } from 'sonner'
 import { ChatBubbleBottomCenterTextIcon } from '@heroicons/react/24/outline'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
+import { NewButton } from '@/components/shared/new-button'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -31,6 +32,7 @@ import { canChangeAiItem } from '@/lib/shared/ai-permissions'
 import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { AgentCopilotSwitches } from '../agent-copilot-switches'
+import { useTrainingSectionHead } from '../training-sections'
 import {
   defaultAvailability,
   heldAiPermissions,
@@ -43,24 +45,18 @@ import {
   LibrarySearch,
   RowMenu,
   type RowMenuItem,
-  useHeaderPress,
 } from './knowledge-row'
 
 const QUESTION_MAX = 120
 const ANSWER_MAX = 2000
 
 /**
- * Snippets: short question-and-answer pairs Quackback AI answers from. New
- * snippet (the header button) and a row both open one dialog; a snippet on an
- * assistant the viewer does not manage opens read-only.
+ * Training's Q&A section (stored as snippets): short question-and-answer
+ * pairs Quackback AI answers from. New Q&A (the section's button) and a row
+ * both open one dialog; one on an assistant the viewer does not manage opens
+ * read-only.
  */
-export function SnippetsView({
-  createRequest,
-  onReady,
-}: {
-  createRequest: number
-  onReady?: () => void
-}) {
+export function SnippetsView() {
   const intl = useIntl()
   const queryClient = useQueryClient()
   const canAgent = usePermission(PERMISSIONS.AI_CUSTOMER_MANAGE)
@@ -73,7 +69,17 @@ export function SnippetsView({
   )
   const [deleting, setDeleting] = useState<AssistantSnippetWithAvailability | null>(null)
 
-  useHeaderPress(createRequest, () => setDialog({ snippet: null }), onReady)
+  const head = {
+    ...useTrainingSectionHead('qa'),
+    action: (
+      <NewButton noun="Q&A" onClick={() => setDialog({ snippet: null })}>
+        {intl.formatMessage({
+          id: 'automation.knowledge.snippets.new',
+          defaultMessage: 'New Q&A',
+        })}
+      </NewButton>
+    ),
+  }
 
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: assistantKnowledgeKeys.snippets() })
@@ -102,7 +108,7 @@ export function SnippetsView({
   let body
   if (snippetsQuery.isError) {
     body = (
-      <SettingsCard>
+      <SettingsCard {...head}>
         <div className="flex flex-col items-start gap-3">
           <p role="alert" className="text-sm text-destructive">
             {intl.formatMessage({
@@ -118,7 +124,7 @@ export function SnippetsView({
     )
   } else if (snippetsQuery.isPending) {
     body = (
-      <SettingsCard>
+      <SettingsCard {...head}>
         <p role="status" className="text-sm text-muted-foreground">
           {intl.formatMessage({
             id: 'automation.knowledge.library.loading',
@@ -129,7 +135,7 @@ export function SnippetsView({
     )
   } else if (snippets.length === 0) {
     body = (
-      <SettingsCard>
+      <SettingsCard {...head}>
         <div
           data-testid="snippets-empty"
           className="flex flex-col items-center justify-center rounded-xl border-[1.5px] border-dashed border-border px-4 py-11 text-center"
@@ -137,32 +143,21 @@ export function SnippetsView({
           <h3 className="text-[15px] font-semibold">
             {intl.formatMessage({
               id: 'automation.knowledge.snippets.emptyTitle',
-              defaultMessage: 'No snippets yet',
+              defaultMessage: 'No Q&A yet',
             })}
           </h3>
-          <Button
-            variant="outline"
-            size="sm"
-            className="mt-4"
-            onClick={() => setDialog({ snippet: null })}
-          >
-            {intl.formatMessage({
-              id: 'automation.knowledge.snippets.new',
-              defaultMessage: 'New snippet',
-            })}
-          </Button>
         </div>
       </SettingsCard>
     )
   } else {
     body = (
-      <SettingsCard flush>
+      <SettingsCard {...head} flush>
         <LibrarySearch
           value={query}
           onChange={setQuery}
           placeholder={intl.formatMessage({
             id: 'automation.knowledge.snippets.search',
-            defaultMessage: 'Search snippets',
+            defaultMessage: 'Search Q&A',
           })}
         />
         {shown.length === 0 ? (
@@ -240,7 +235,7 @@ export function SnippetsView({
         }}
         title={intl.formatMessage({
           id: 'automation.knowledge.snippets.deleteTitle',
-          defaultMessage: 'Delete snippet?',
+          defaultMessage: 'Delete Q&A?',
         })}
         description={intl.formatMessage(
           {
@@ -332,11 +327,11 @@ function SnippetDialog({
             {snippet
               ? intl.formatMessage({
                   id: 'automation.knowledge.snippets.editTitle',
-                  defaultMessage: 'Edit snippet',
+                  defaultMessage: 'Edit Q&A',
                 })
               : intl.formatMessage({
                   id: 'automation.knowledge.snippets.new',
-                  defaultMessage: 'New snippet',
+                  defaultMessage: 'New Q&A',
                 })}
           </DialogTitle>
         </DialogHeader>
@@ -396,7 +391,7 @@ function SnippetDialog({
             <p role="alert" className="text-sm text-destructive">
               {intl.formatMessage({
                 id: 'automation.knowledge.snippets.saveError',
-                defaultMessage: 'The snippet could not be saved.',
+                defaultMessage: 'The Q&A could not be saved.',
               })}
             </p>
           )}

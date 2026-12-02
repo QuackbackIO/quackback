@@ -56,7 +56,7 @@ describe('retired /admin/automation URLs', () => {
     const { href } = await redirectOf('../automation.$', visit('assistant', '?tab=guidance'))
     const [path, search] = href!.replace('/admin/settings/', '').split('?')
     expect((await redirectOf('../settings.$', visit(path!, `?${search}`))).href).toBe(
-      '/admin/settings/ai/guidance'
+      '/admin/settings/ai/training#guidance'
     )
   })
 
@@ -106,20 +106,36 @@ describe('retired AI settings URLs', () => {
   it.each<[string, string, string]>([
     ['agent', '', '/admin/settings/ai/setup'],
     ['agent', '?tab=basics', '/admin/settings/ai/setup'],
-    ['agent', '?tab=knowledge', '/admin/settings/ai/knowledge'],
-    ['agent', '?tab=guidance', '/admin/settings/ai/guidance'],
+    ['agent', '?tab=knowledge', '/admin/settings/ai/training#sources'],
+    ['agent', '?tab=guidance', '/admin/settings/ai/training#guidance'],
     ['agent', '?tab=actions', '/admin/settings/ai/actions'],
     ['agent', '?tab=nope', '/admin/settings/ai/setup'],
     ['copilot', '', '/admin/settings/ai/setup'],
-    ['copilot', '?tab=knowledge', '/admin/settings/ai/knowledge'],
-    ['copilot', '?tab=guidance', '/admin/settings/ai/guidance'],
+    ['copilot', '?tab=knowledge', '/admin/settings/ai/training#sources'],
+    ['copilot', '?tab=guidance', '/admin/settings/ai/training#guidance'],
     ['copilot', '?tab=actions', '/admin/settings/ai/actions'],
     ['skills', '', '/admin/settings/ai/skills'],
     ['connectors', '', '/admin/settings/ai/actions'],
     ['connectors', '?oauth=error', '/admin/settings/ai/actions?oauth=error'],
     // The tab picks the page; the rest of the query travels with the visit.
-    ['agent', '?tab=guidance&rule=r1', '/admin/settings/ai/guidance?rule=r1'],
+    ['agent', '?tab=guidance&rule=r1', '/admin/settings/ai/training?rule=r1#guidance'],
   ])('/admin/settings/%s%s lands on %s', async (path, search, target) => {
+    expect((await redirectOf('../settings.$', visit(path, search))).href).toBe(target)
+  })
+
+  it.each<[string, string, string]>([
+    // Knowledge and Guidance became sections of the one Training page.
+    ['ai/knowledge', '', '/admin/settings/ai/training#sources'],
+    ['ai/knowledge', '?view=documents', '/admin/settings/ai/training#documents'],
+    ['ai/knowledge', '?view=websites', '/admin/settings/ai/training#websites'],
+    // Snippets are called Q&A now.
+    ['ai/knowledge', '?view=snippets', '/admin/settings/ai/training#qa'],
+    ['ai/knowledge', '?view=sources', '/admin/settings/ai/training#sources'],
+    ['ai/knowledge', '?view=nope', '/admin/settings/ai/training#sources'],
+    ['ai/knowledge', '?view=documents&x=1', '/admin/settings/ai/training?x=1#documents'],
+    ['ai/guidance', '', '/admin/settings/ai/training#guidance'],
+    ['ai/guidance', '?rule=r1', '/admin/settings/ai/training?rule=r1#guidance'],
+  ])('/admin/settings/%s%s lands on the Training section, %s', async (path, search, target) => {
     expect((await redirectOf('../settings.$', visit(path, search))).href).toBe(target)
   })
 
@@ -131,6 +147,8 @@ describe('retired AI settings URLs', () => {
   it('answers not found for any other settings path', async () => {
     expect((await thrownBy('../settings.$', visit('nope'))).isNotFound).toBe(true)
     expect((await thrownBy('../settings.$', visit('skills/x'))).isNotFound).toBe(true)
+    expect((await thrownBy('../settings.$', visit('ai/nope'))).isNotFound).toBe(true)
+    expect((await thrownBy('../settings.$', visit('ai/knowledge/x'))).isNotFound).toBe(true)
   })
 })
 
@@ -139,7 +157,10 @@ describe('the Quackback AI hub', () => {
     expect((await redirectOf('../settings.$', visit('ai'))).href).toBe('/admin/settings/ai/setup')
     // An old ?tab= link opens that tab.
     expect((await redirectOf('../settings.$', visit('ai', '?tab=guidance'))).href).toBe(
-      '/admin/settings/ai/guidance'
+      '/admin/settings/ai/training#guidance'
+    )
+    expect((await redirectOf('../settings.$', visit('ai', '?tab=knowledge'))).href).toBe(
+      '/admin/settings/ai/training#sources'
     )
     // Setup is the first tab any viewer can open only while no tab has a narrower gate.
     const { buildAiModule } = await import('@/lib/shared/settings-nav-sections')

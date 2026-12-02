@@ -23,6 +23,7 @@ import { Bars3Icon } from '@heroicons/react/24/solid'
 import { NewButton } from '@/components/shared/new-button'
 import { SettingsList, SettingsListRow } from '@/components/admin/settings/settings-list'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
+import { useTrainingSectionHead } from './training-sections'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { SearchInput } from '@/components/shared/search-input'
 import { Badge } from '@/components/ui/badge'
@@ -138,6 +139,8 @@ export function GuidanceRulesCard() {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [deletingRule, setDeletingRule] = useState<AssistantGuidanceRule | null>(null)
   const [announcement, setAnnouncement] = useState('')
+  // Training's Guidance section: its anchor, heading and line.
+  const head = useTrainingSectionHead('guidance')
   const sensors = useSensors(
     useSensor(PointerSensor),
     useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
@@ -149,12 +152,7 @@ export function GuidanceRulesCard() {
 
   if (rulesQuery.isError) {
     return (
-      <SettingsCard
-        title={intl.formatMessage({
-          id: 'automation.agent.guidance.title',
-          defaultMessage: 'Situational guidance',
-        })}
-      >
+      <SettingsCard {...head}>
         <div className="flex flex-col items-start gap-3">
           <p role="alert" className="text-sm text-destructive">
             {intl.formatMessage({
@@ -172,12 +170,7 @@ export function GuidanceRulesCard() {
 
   if (rulesQuery.isPending) {
     return (
-      <SettingsCard
-        title={intl.formatMessage({
-          id: 'automation.agent.guidance.title',
-          defaultMessage: 'Situational guidance',
-        })}
-      >
+      <SettingsCard {...head}>
         <p role="status" className="text-sm text-muted-foreground">
           {intl.formatMessage({
             id: 'automation.agent.guidance.loading',
@@ -326,14 +319,7 @@ export function GuidanceRulesCard() {
     <>
       <SettingsCard
         flush
-        title={intl.formatMessage({
-          id: 'automation.agent.guidance.title',
-          defaultMessage: 'Situational guidance',
-        })}
-        description={intl.formatMessage({
-          id: 'automation.agent.guidance.description',
-          defaultMessage: 'What Quackback AI does when a conversation matches a situation.',
-        })}
+        {...head}
         action={
           <NewButton noun="guidance" onClick={openNew} className="min-h-11 sm:min-h-8">
             {newButtonLabel}
@@ -354,7 +340,7 @@ export function GuidanceRulesCard() {
         )}
 
         {listedRules.length === 0 ? (
-          <div className="px-4 pb-4 sm:px-6 sm:pb-6">
+          <div className="px-4 py-4 sm:px-6 sm:pb-6">
             <div className="rounded-lg border border-dashed border-border/70 p-5">
               <p className="text-sm font-medium">
                 {intl.formatMessage({
@@ -369,9 +355,6 @@ export function GuidanceRulesCard() {
                     'For example, when a customer asks about refunds, explain the 30-day policy before sharing the relevant help center article.',
                 })}
               </p>
-              <NewButton noun="guidance" onClick={openNew} className="mt-4 min-h-11 sm:min-h-8">
-                {newButtonLabel}
-              </NewButton>
             </div>
           </div>
         ) : filteredRules.length === 0 ? (

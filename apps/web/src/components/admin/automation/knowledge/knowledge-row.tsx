@@ -1,4 +1,4 @@
-import { useEffect, useRef, type ComponentType, type ReactNode } from 'react'
+import type { ComponentType, ReactNode } from 'react'
 import { useIntl } from 'react-intl'
 import { EllipsisHorizontalIcon } from '@heroicons/react/24/solid'
 import {
@@ -16,28 +16,6 @@ import {
 import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
 import { cn } from '@/lib/shared/utils'
 import { availabilityChip } from './knowledge-library'
-
-/**
- * Act once per press of the page header's button (Upload, New snippet, Add
- * website), which lives on the route and counts its presses. A count already
- * there when the view mounts is an old press, not a new one.
- */
-export function useHeaderPress(count: number, act: () => void, onReady?: () => void) {
-  const seen = useRef(count)
-  const latest = useRef(act)
-  latest.current = act
-  useEffect(() => {
-    if (count === seen.current) return
-    seen.current = count
-    latest.current()
-  }, [count])
-  // Tell the route the view can take presses now: until then (the lazy
-  // chunk still loading) its header button is disabled, so none is lost.
-  const ready = useRef(onReady)
-  useEffect(() => {
-    ready.current?.()
-  }, [])
-}
 
 const CHIP =
   'inline-flex h-[22px] shrink-0 items-center gap-1 rounded-md border px-1.5 text-[11.5px] font-medium'

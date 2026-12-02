@@ -85,8 +85,7 @@ export const AUTOMATION_PAGE_ICONS: Record<
   ComponentType<{ className?: string }>
 > = {
   '/admin/settings/ai/setup': SparklesIcon,
-  '/admin/settings/ai/knowledge': BookOpenIcon,
-  '/admin/settings/ai/guidance': FlagIcon,
+  '/admin/settings/ai/training': BookOpenIcon,
   '/admin/settings/ai/skills': BookOpenIcon,
   '/admin/settings/ai/actions': LinkIcon,
   '/admin/settings/workflows': BoltIcon,

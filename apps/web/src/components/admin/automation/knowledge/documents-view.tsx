@@ -29,6 +29,7 @@ import type {
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { cn } from '@/lib/shared/utils'
 import { AgentCopilotSwitches } from '../agent-copilot-switches'
+import { useTrainingSectionHead } from '../training-sections'
 import { uploadKnowledgeDocument } from './document-upload'
 import {
   DOCUMENT_ACCEPT,
@@ -48,7 +49,6 @@ import {
   ProblemBadge,
   RowMenu,
   type RowMenuItem,
-  useHeaderPress,
 } from './knowledge-row'
 
 /** The English source of each failure reason is KNOWLEDGE_DOCUMENT_FAILURE_MESSAGES. */
@@ -129,20 +129,14 @@ let pendingCounter = 0
 
 /**
  * The Documents library: the files Quackback AI answers from. Upload takes
- * several PDF or Word files at once, from the header button or dropped
+ * several PDF or Word files at once, from the section's Upload button or dropped
  * anywhere on the view; each is checked against the server's limits first,
  * uploads with its own progress, then reads in the background (the list
  * rereads until none is left reading). A row opens a sheet with its title,
  * who uses it and its file. What a viewer cannot change (anything on an
  * assistant they do not manage) is shown, not offered.
  */
-export function DocumentsView({
-  uploadRequest,
-  onReady,
-}: {
-  uploadRequest: number
-  onReady?: () => void
-}) {
+export function DocumentsView() {
   const intl = useIntl()
   const queryClient = useQueryClient()
   const canAgent = usePermission(PERMISSIONS.AI_CUSTOMER_MANAGE)
@@ -160,8 +154,19 @@ export function DocumentsView({
   const replaceInput = useRef<HTMLInputElement>(null)
   const replaceTarget = useRef<string | null>(null)
 
-  // The header's Upload button lives on the route; each press opens the picker.
-  useHeaderPress(uploadRequest, () => fileInput.current?.click(), onReady)
+  // The section's Upload button opens the picker.
+  const head = {
+    ...useTrainingSectionHead('documents'),
+    action: (
+      <Button size="sm" onClick={() => fileInput.current?.click()}>
+        <ArrowUpTrayIcon className="size-4" aria-hidden="true" />
+        {intl.formatMessage({
+          id: 'automation.knowledge.documents.upload',
+          defaultMessage: 'Upload',
+        })}
+      </Button>
+    ),
+  }
 
   const documents = documentsQuery.data ?? []
   const canEdit = (doc: AssistantDocumentListItem) => canChangeAiItem(held, doc.availability, null)
@@ -332,7 +337,7 @@ export function DocumentsView({
   let body
   if (documentsQuery.isError) {
     body = (
-      <SettingsCard>
+      <SettingsCard {...head}>
         <div className="flex flex-col items-start gap-3">
           <p role="alert" className="text-sm text-destructive">
             {intl.formatMessage({
@@ -348,7 +353,7 @@ export function DocumentsView({
     )
   } else if (documentsQuery.isPending) {
     body = (
-      <SettingsCard>
+      <SettingsCard {...head}>
         <p role="status" className="text-sm text-muted-foreground">
           {intl.formatMessage({
             id: 'automation.knowledge.library.loading',
@@ -359,7 +364,7 @@ export function DocumentsView({
     )
   } else if (empty) {
     body = (
-      <SettingsCard>
+      <SettingsCard {...head}>
         <div
           data-testid="documents-drop-zone"
           className={cn(
@@ -398,7 +403,7 @@ export function DocumentsView({
     )
   } else {
     body = (
-      <SettingsCard flush>
+      <SettingsCard {...head} flush>
         <LibrarySearch
           value={query}
           onChange={setQuery}

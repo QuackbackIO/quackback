@@ -21,7 +21,7 @@ import {
 
 test.describe.configure({ timeout: 120_000 })
 
-const DOCUMENTS = '/admin/settings/ai/knowledge?view=documents'
+const DOCUMENTS = '/admin/settings/ai/training#documents'
 
 /** About 9,000 characters of filler, so a fact after it is far past any first excerpt. */
 function filler(tag: string): string {

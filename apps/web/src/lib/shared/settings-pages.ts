@@ -61,8 +61,7 @@ export type SettingsPagePath = keyof typeof SETTINGS_PAGES
 
 const automationMessages = defineMessages({
   setup: { id: 'automation.nav.setup', defaultMessage: 'Setup' },
-  knowledge: { id: 'automation.agent.tabs.knowledge', defaultMessage: 'Knowledge' },
-  guidance: { id: 'automation.agent.tabs.guidance', defaultMessage: 'Guidance' },
+  training: { id: 'automation.nav.training', defaultMessage: 'Training' },
   skills: { id: 'automation.nav.skills', defaultMessage: 'Skills' },
   actions: { id: 'automation.agent.tabs.actions', defaultMessage: 'Actions' },
   workflows: { id: 'automation.nav.workflows', defaultMessage: 'Workflows' },
@@ -75,8 +74,7 @@ const automationMessages = defineMessages({
  */
 export const AUTOMATION_PAGES = {
   '/admin/settings/ai/setup': automationMessages.setup,
-  '/admin/settings/ai/knowledge': automationMessages.knowledge,
-  '/admin/settings/ai/guidance': automationMessages.guidance,
+  '/admin/settings/ai/training': automationMessages.training,
   '/admin/settings/ai/skills': automationMessages.skills,
   '/admin/settings/ai/actions': automationMessages.actions,
   '/admin/settings/workflows': automationMessages.workflows,

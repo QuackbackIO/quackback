@@ -3,6 +3,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useIntl, type IntlShape } from 'react-intl'
 import { toast } from 'sonner'
 import { ArrowPathIcon, GlobeAltIcon } from '@heroicons/react/24/outline'
+import { PlusIcon } from '@heroicons/react/16/solid'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { Button } from '@/components/ui/button'
@@ -38,6 +39,7 @@ import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { cn } from '@/lib/shared/utils'
 import { AgentCopilotSwitches } from '../agent-copilot-switches'
+import { useTrainingSectionHead } from '../training-sections'
 import {
   defaultAvailability,
   heldAiPermissions,
@@ -54,7 +56,6 @@ import {
   ProblemBadge,
   RowMenu,
   type RowMenuItem,
-  useHeaderPress,
 } from './knowledge-row'
 
 function failureLabel(intl: IntlShape, reason: WebsiteFailureReason): string {
@@ -153,13 +154,7 @@ function websiteMeta(intl: IntlShape, site: WebsiteRow): string {
  * one of its pages, so it takes the permission of every assistant the
  * website or any of its pages is on.
  */
-export function WebsitesView({
-  createRequest,
-  onReady,
-}: {
-  createRequest: number
-  onReady?: () => void
-}) {
+export function WebsitesView() {
   const intl = useIntl()
   const queryClient = useQueryClient()
   const canAgent = usePermission(PERMISSIONS.AI_CUSTOMER_MANAGE)
@@ -171,7 +166,18 @@ export function WebsitesView({
   const [deleting, setDeleting] = useState<WebsiteRow | null>(null)
   const [asking, setAsking] = useState<ReadonlySet<string>>(new Set())
 
-  useHeaderPress(createRequest, () => setAdding(true), onReady)
+  const head = {
+    ...useTrainingSectionHead('websites'),
+    action: (
+      <Button size="sm" onClick={() => setAdding(true)}>
+        <PlusIcon className="size-4" aria-hidden="true" />
+        {intl.formatMessage({
+          id: 'automation.knowledge.websites.add',
+          defaultMessage: 'Add website',
+        })}
+      </Button>
+    ),
+  }
 
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: assistantKnowledgeKeys.websites() })
@@ -219,7 +225,7 @@ export function WebsitesView({
   let body
   if (websitesQuery.isError) {
     body = (
-      <SettingsCard>
+      <SettingsCard {...head}>
         <div className="flex flex-col items-start gap-3">
           <p role="alert" className="text-sm text-destructive">
             {intl.formatMessage({
@@ -235,7 +241,7 @@ export function WebsitesView({
     )
   } else if (websitesQuery.isPending) {
     body = (
-      <SettingsCard>
+      <SettingsCard {...head}>
         <p role="status" className="text-sm text-muted-foreground">
           {intl.formatMessage({
             id: 'automation.knowledge.library.loading',
@@ -246,7 +252,7 @@ export function WebsitesView({
     )
   } else if (websites.length === 0) {
     body = (
-      <SettingsCard>
+      <SettingsCard {...head}>
         <div
           data-testid="websites-empty"
           className="flex flex-col items-center justify-center rounded-xl border-[1.5px] border-dashed border-border px-4 py-11 text-center"
@@ -257,18 +263,12 @@ export function WebsitesView({
               defaultMessage: 'No websites yet',
             })}
           </h3>
-          <Button variant="outline" size="sm" className="mt-4" onClick={() => setAdding(true)}>
-            {intl.formatMessage({
-              id: 'automation.knowledge.websites.add',
-              defaultMessage: 'Add website',
-            })}
-          </Button>
         </div>
       </SettingsCard>
     )
   } else {
     body = (
-      <SettingsCard flush>
+      <SettingsCard {...head} flush>
         <div className="divide-y divide-border/50">
           {websites.map((site) => {
             const editable = canEdit(site)

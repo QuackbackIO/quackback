@@ -9,12 +9,11 @@ import { Button } from '@/components/ui/button'
 import { assistantQueries } from '@/lib/client/queries/assistant'
 import { AssistantDirtyStateProvider, useAssistantDirtyState } from './assistant-form'
 
-type AiSettingsTabPage =
-  '/admin/settings/ai/setup' | '/admin/settings/ai/knowledge' | '/admin/settings/ai/guidance'
+type AiSettingsTabPage = '/admin/settings/ai/setup' | '/admin/settings/ai/training'
 
 /**
  * The shell of the Quackback AI tabs that edit the assistant settings (Setup,
- * Knowledge, Guidance): the module page, its loading and error states, and the
+ * Training): the module page, its loading and error states, and the
  * prompt before leaving with unsaved changes. Each tab is a page of its own, so
  * moving to another tab with a form still open asks first.
  */
@@ -27,7 +26,7 @@ export function AiSettingsTab({
   page: AiSettingsTabPage & AutomationPagePath
   /** Shown above the settings whatever their load state (the plan notice). */
   notice?: ReactNode
-  /** The page header's actions (the Knowledge libraries' Upload or New button). */
+  /** The page header's actions. */
   actions?: ReactNode
   children: ReactNode
 }) {
