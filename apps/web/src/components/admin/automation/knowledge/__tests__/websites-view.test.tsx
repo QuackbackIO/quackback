@@ -169,9 +169,9 @@ describe('WebsitesView', () => {
         ]
         return { ok: true, source: {} }
       })
-      const { press } = renderView()
+      renderView()
       await screen.findByText('docs.acme.com')
-      press(1)
+      await user.click(screen.getByRole('button', { name: 'Add website' }))
       const dialog = await screen.findByRole('dialog')
       await user.type(within(dialog).getByLabelText('Address'), 'help.acme.com')
       await user.click(within(dialog).getByRole('button', { name: 'Add website' }))
