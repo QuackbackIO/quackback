@@ -30,6 +30,10 @@ vi.mock('@/lib/server/storage/s3', () => ({
   isS3Usable: () => false,
   uploadObject: vi.fn(),
   generateStorageKey: vi.fn(),
+  generatePresignedUploadUrl: vi.fn(),
+  getStorageSigningSecret: vi.fn(),
+  getS3Object: vi.fn(),
+  deleteObject: vi.fn(),
 }))
 
 function topicVector(text: string): number[] {
@@ -45,7 +49,12 @@ function topicVector(text: string): number[] {
 
 import { assistantDocuments, assistantKnowledgeChunks, eq } from '@/lib/server/db'
 import { testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { ingestAssistantDocument, DOCX_MIME_TYPE } from '../document.service'
+import {
+  createAssistantDocumentFromBytes,
+  DOCX_MIME_TYPE,
+  type CreateFromBytesInput,
+} from '../document.service'
+import { ingestAssistantDocumentFile } from '../document-ingest'
 import { documentsKnowledgeSource } from '../documents-retrieval'
 import { embedKnowledgeChunks } from '../knowledge-chunks.service'
 import type { AssistantDocumentId } from '@quackback/ids'
@@ -82,6 +91,17 @@ function manualDocx(): Uint8Array {
     '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">' +
     `<w:body>${body}</w:body></w:document>`
   return zipSync({ 'word/document.xml': strToU8(documentXml) })
+}
+
+/** Upload a file and run its ingest job, as the queue would; returns the stored row. */
+async function ingestAssistantDocument(input: CreateFromBytesInput) {
+  const staged = await createAssistantDocumentFromBytes(input)
+  await ingestAssistantDocumentFile(staged.id, staged.fileVersion)
+  const [row] = await testDb
+    .select()
+    .from(assistantDocuments)
+    .where(eq(assistantDocuments.id, staged.id))
+  return row
 }
 
 async function ingestManual(title = 'Device manual') {

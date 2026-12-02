@@ -91,28 +91,37 @@ export async function writeKnowledgeChunks(
 
 /**
  * Queue the embedding of a parent's passages. Pass the transaction that wrote
- * them, so the job exists exactly when the passages do.
+ * them, so the job exists exactly when the passages do. A dedupe key is
+ * spent for good once used, so a parent whose passages are rewritten (a
+ * replaced file) passes a `revision` that names this set of passages.
  */
 export async function enqueueKnowledgeEmbed(
   executor: Executor,
-  parent: KnowledgeParent
+  parent: KnowledgeParent,
+  revision?: string
 ): Promise<void> {
   await enqueueJob({
     queue: KNOWLEDGE_EMBED_QUEUE,
-    dedupeKey: `${parent.kind}:${parent.id}`,
+    dedupeKey: `${parent.kind}:${parent.id}${revision ? `:${revision}` : ''}`,
     payload: parent.kind === 'document' ? { documentId: parent.id } : { webSourceId: parent.id },
     maxAttempts: KNOWLEDGE_EMBED_MAX_ATTEMPTS,
     executor,
   })
 }
 
-/** The parent's title, or null when it is gone (deleted, or a soft-deleted document). */
+/** The parent's title, or null when it is gone (deleted, or a soft-deleted or unready document). */
 async function parentTitle(parent: KnowledgeParent): Promise<string | null> {
   if (parent.kind === 'document') {
     const [row] = await db
       .select({ title: assistantDocuments.title })
       .from(assistantDocuments)
-      .where(and(eq(assistantDocuments.id, parent.id), isNull(assistantDocuments.deletedAt)))
+      .where(
+        and(
+          eq(assistantDocuments.id, parent.id),
+          isNull(assistantDocuments.deletedAt),
+          eq(assistantDocuments.status, 'ready')
+        )
+      )
     return row?.title ?? null
   }
   const [row] = await db

@@ -406,6 +406,7 @@ describe('replayGateVerdict', () => {
       '0329_kb_translation_versions',
       '0330_email_log_purpose',
       '0331_assistant_knowledge_chunks',
+      '0332_assistant_document_ingest',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)

@@ -197,7 +197,22 @@ export const CONCURRENT_INDEX_SPECS: readonly ConcurrentIndexSpec[] = [
  * Same shape as the boot list. A missing or invalid index from this list is
  * pending work, not a post-condition violation.
  */
-export const DEFERRED_INDEX_SPECS: readonly ConcurrentIndexSpec[] = []
+export const DEFERRED_INDEX_SPECS: readonly ConcurrentIndexSpec[] = [
+  // Nearest-neighbour search over knowledge passages, one index per parent
+  // kind (assistant/documents-retrieval.ts, web-sources-retrieval.ts). Until
+  // they exist the semantic shortlist cannot fill, and search scores every
+  // passage instead: correct, slower on a large corpus.
+  {
+    name: 'assistant_knowledge_chunks_document_embedding_hnsw_idx',
+    concurrent: true,
+    ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS assistant_knowledge_chunks_document_embedding_hnsw_idx ON assistant_knowledge_chunks USING hnsw (embedding vector_cosine_ops) WHERE embedding IS NOT NULL AND document_id IS NOT NULL',
+  },
+  {
+    name: 'assistant_knowledge_chunks_web_source_embedding_hnsw_idx',
+    concurrent: true,
+    ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS assistant_knowledge_chunks_web_source_embedding_hnsw_idx ON assistant_knowledge_chunks USING hnsw (embedding vector_cosine_ops) WHERE embedding IS NOT NULL AND web_source_id IS NOT NULL',
+  },
+]
 
 /** The oldest server the lineage runs on (`CREATE OR REPLACE TRIGGER`). */
 export const MIN_SERVER_VERSION_NUM = 140000
