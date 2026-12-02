@@ -10,8 +10,9 @@
  * Ranking blends a per-term keyword arm (an ILIKE per query word over the
  * page title and the passage, scored by the share of words matched) with
  * pgvector cosine over the passage's embedding when a query embedding is
- * available; the semantic arm scores only the nearest passages taken from
- * the hnsw index (`webSemanticShortlist`), never every passage. A page with no passages (a row from before passages existed,
+ * available; the semantic arm scores a shortlist of the nearest passages
+ * taken from the hnsw index (`webShortlistQuery`) when the index fills it,
+ * and every passage otherwise (see `./vector-search`). A page with no passages (a row from before passages existed,
  * until the startup backfill chunks it) is searched whole-row by keyword.
  *
  * Every row is public by construction (the page was publicly fetchable), so
@@ -19,9 +20,18 @@
  * consulted; the citation links back to the original external URL and is
  * never flagged internal.
  */
-import { db, assistantKnowledgeChunks, assistantWebSources, and, eq, sql } from '@/lib/server/db'
+import {
+  db,
+  assistantKnowledgeChunks,
+  assistantWebSources,
+  and,
+  eq,
+  inArray,
+  sql,
+} from '@/lib/server/db'
 import type { SQL } from 'drizzle-orm'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
+import { fetchShortlist } from './vector-search'
 import {
   KNOWLEDGE_SEMANTIC_SHORTLIST,
   KNOWLEDGE_SNIPPET_CHARS,
@@ -74,30 +84,37 @@ function termHits(terms: string[], columns: SQL[]): SQL<number> {
 }
 
 /**
- * The nearest embedded web passages, walked off the web-passage hnsw index:
- * the only passages the semantic arm scores. Written bare, with the index's
- * own predicate, so the planner can answer it from the index.
+ * The nearest embedded web passages, walked off the web-passage hnsw index,
+ * each with whether its page is enabled. Rows of `id`, `eligible`, for
+ * `fetchShortlist`. Written bare, with the index's own predicate, so the
+ * planner can answer it from the index.
  */
-export function webSemanticShortlist(vector: string, size: number): SQL {
+export function webShortlistQuery(vector: string, size: number): SQL {
   const c = assistantKnowledgeChunks
-  return sql`(
-    SELECT ${c.id} FROM ${c}
-    WHERE ${c.embedding} IS NOT NULL AND ${c.webSourceId} IS NOT NULL
-    ORDER BY ${c.embedding} <=> ${vector}::vector
-    LIMIT ${size}
-  )`
+  const w = assistantWebSources
+  return sql`
+    SELECT nearest.id, COALESCE(${w.enabled}, false) AS eligible
+    FROM (
+      SELECT ${c.id} AS id, ${c.webSourceId} AS web_source_id FROM ${c}
+      WHERE ${c.embedding} IS NOT NULL AND ${c.webSourceId} IS NOT NULL
+      ORDER BY ${c.embedding} <=> ${vector}::vector
+      LIMIT ${size}
+    ) AS nearest
+    LEFT JOIN ${w} ON ${w.id} = nearest.web_source_id`
 }
 
 /**
  * The best passage of each matching enabled page. The keyword arm is the
  * share of query words in the title or passage; ties go to the passage with
- * more of the words itself, then to the earliest passage.
+ * more of the words itself, then to the earliest passage. With a shortlist
+ * (`ids`) the semantic arm scores only those passages; with `ids` null it
+ * scores every passage, as before the shortlist existed.
  */
-async function passageQuery(
+export async function rankWebPassages(
   terms: string[],
   vector: string | null,
   minScore: number,
-  shortlist: number
+  ids: string[] | null
 ): Promise<RetrievedWebSource[]> {
   const c = assistantKnowledgeChunks
   const w = assistantWebSources
@@ -107,8 +124,9 @@ async function passageQuery(
   const score = semantic
     ? sql<number>`(${WEB_SOURCES_KEYWORD_WEIGHT}::float8 * ${keyword} + ${WEB_SOURCES_SEMANTIC_WEIGHT}::float8 * COALESCE(${semantic}, 0))`
     : sql<number>`${keyword}`
+  const inShortlist = ids ? sql`${inArray(c.id, ids)} AND ` : sql``
   const matched = semantic
-    ? sql`(${keyword} > 0 OR (${c.id} IN ${webSemanticShortlist(vector!, shortlist)} AND ${semantic} > ${minScore}))`
+    ? sql`(${keyword} > 0 OR (${inShortlist}${c.embedding} IS NOT NULL AND ${semantic} > ${minScore}))`
     : sql`${keyword} > 0`
 
   const rows = await db
@@ -134,6 +152,17 @@ async function passageQuery(
     score: Number(r.score),
     updatedAt: r.updatedAt,
   }))
+}
+
+/** Passage search: the shortlist when the index fills it, else every passage. */
+async function passageQuery(
+  terms: string[],
+  vector: string | null,
+  minScore: number,
+  shortlist: number
+): Promise<RetrievedWebSource[]> {
+  const ids = vector ? await fetchShortlist(webShortlistQuery(vector, shortlist), shortlist) : null
+  return rankWebPassages(terms, vector, minScore, ids)
 }
 
 /** Enabled pages with no passages yet, searched whole-row by keyword as before. */

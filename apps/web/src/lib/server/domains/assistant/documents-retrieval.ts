@@ -12,8 +12,9 @@
  * cosine over the passage's embedding, or the whole document's while the
  * passage has none yet) blended with an ILIKE keyword arm when a query
  * embedding is available, keyword-only otherwise. The semantic arm scores
- * only a shortlist of the nearest passages taken from the hnsw index
- * (`documentSemanticShortlist`), never every passage.
+ * a shortlist of the nearest passages taken from the hnsw index
+ * (`documentShortlistQuery`) when the index fills it, and every passage
+ * otherwise (see `./vector-search`).
  *
  * Only `ready` documents are searched: one still being read, or one that
  * could not be read, has no text to give.
@@ -34,12 +35,14 @@ import {
   assistantKnowledgeChunks,
   and,
   eq,
+  inArray,
   isNull,
   sql,
 } from '@/lib/server/db'
 import type { SQL } from 'drizzle-orm'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
 import type { ContentAudience } from './audience'
+import { fetchShortlist } from './vector-search'
 import {
   KNOWLEDGE_SEMANTIC_SHORTLIST,
   KNOWLEDGE_SNIPPET_CHARS,
@@ -86,7 +89,7 @@ interface Arms {
 }
 
 /** The hybrid score of a passage, or 0 with no query embedding (no relevance signal). */
-function score(arms: Arms, keywordHit: SQL, embedding: SQL): SQL<number> {
+function score(arms: Pick<Arms, 'vector'>, keywordHit: SQL, embedding: SQL): SQL<number> {
   // A literal `0` in ORDER BY would be read as a column position.
   if (!arms.vector) return sql<number>`0::float8`
   const semantic = sql`COALESCE(1 - (${embedding} <=> ${arms.vector}::vector), 0)`
@@ -96,61 +99,73 @@ function score(arms: Arms, keywordHit: SQL, embedding: SQL): SQL<number> {
 }
 
 /** A row matches on a keyword hit, or a semantic hit above the floor. */
-function matches(arms: Arms, keywordHit: SQL, embedding: SQL): SQL {
+function matches(arms: Pick<Arms, 'vector' | 'minScore'>, keywordHit: SQL, embedding: SQL): SQL {
   if (!arms.vector) return keywordHit
   return sql`(${keywordHit} OR (${embedding} IS NOT NULL AND 1 - (${embedding} <=> ${arms.vector}::vector) > ${arms.minScore}))`
 }
 
 /**
- * The passages the semantic arm may score: the nearest embedded document
- * passages, walked off the document-passage hnsw index, plus the passages
- * of the nearest documents whose passages are not embedded yet (they rank
- * on the whole document's embedding). Scoring every passage instead is a
- * full scan of cosine over the whole corpus, which large files make slow.
+ * The nearest embedded document passages, walked off the document-passage
+ * hnsw index, each with whether its document may be searched. Rows of `id`,
+ * `eligible`, for `fetchShortlist`.
  *
- * Each `ORDER BY embedding <=> query LIMIT n` is written bare, with the
+ * The `ORDER BY embedding <=> query LIMIT n` is written bare, with the
  * index's own predicate, so the planner can answer it from the index.
  */
-export function documentSemanticShortlist(vector: string, size: number): SQL {
+export function documentShortlistQuery(vector: string, size: number): SQL {
   const c = assistantKnowledgeChunks
   const d = assistantDocuments
-  return sql`(
-    (
-      SELECT ${c.id} FROM ${c}
+  return sql`
+    SELECT nearest.id, (${d.id} IS NOT NULL AND ${d.deletedAt} IS NULL AND ${d.status} = 'ready') AS eligible
+    FROM (
+      SELECT ${c.id} AS id, ${c.documentId} AS document_id FROM ${c}
       WHERE ${c.embedding} IS NOT NULL AND ${c.documentId} IS NOT NULL
       ORDER BY ${c.embedding} <=> ${vector}::vector
       LIMIT ${size}
-    )
-    UNION ALL
-    (
-      SELECT ${c.id} FROM ${c}
-      WHERE ${c.embedding} IS NULL AND ${c.documentId} IN (
-        SELECT ${d.id} FROM ${d}
-        WHERE ${d.embedding} IS NOT NULL AND ${d.deletedAt} IS NULL
-        ORDER BY ${d.embedding} <=> ${vector}::vector
-        LIMIT ${DOCUMENTS_TOP_K}
-      )
-    )
+    ) AS nearest
+    LEFT JOIN ${d} ON ${d.id} = nearest.document_id`
+}
+
+/**
+ * The passages a shortlisted search scores: the shortlist, keyword hits, and
+ * the passages not embedded yet of the documents nearest by their whole
+ * embedding (those rank on it until the embed job reaches them).
+ */
+function shortlistCandidates(vector: string, ids: string[], keywordHit: SQL): SQL {
+  const c = assistantKnowledgeChunks
+  const d = assistantDocuments
+  return sql`(
+    ${keywordHit}
+    OR ${inArray(c.id, ids)}
+    OR (${c.embedding} IS NULL AND ${c.documentId} IN (
+      SELECT ${d.id} FROM ${d}
+      WHERE ${d.embedding} IS NOT NULL AND ${d.deletedAt} IS NULL
+      ORDER BY ${d.embedding} <=> ${vector}::vector
+      LIMIT ${DOCUMENTS_TOP_K}
+    ))
   )`
 }
 
 /**
- * The best passage of each matching document. Candidates are the keyword
- * hits plus the semantic shortlist. A passage with no embedding yet ranks on
- * its document's embedding, so a document the embed job has not reached
- * keeps the semantic match it had before it was chunked. Ties go to a
- * passage that contains the query words, then to the earliest passage.
+ * The best passage of each matching document. With a shortlist (`ids`), only
+ * the candidates above are scored; with `ids` null, every passage is, as
+ * before the shortlist existed. A passage with no embedding yet ranks on its
+ * document's embedding, so a document the embed job has not reached keeps
+ * the semantic match it had before it was chunked. Ties go to a passage that
+ * contains the query words, then to the earliest passage.
  */
-async function passageQuery(arms: Arms): Promise<RetrievedDocument[]> {
+export async function rankDocumentPassages(
+  arms: Pick<Arms, 'pattern' | 'vector' | 'minScore'>,
+  ids: string[] | null
+): Promise<RetrievedDocument[]> {
   const c = assistantKnowledgeChunks
   const d = assistantDocuments
   const contentHit = sql`${c.content} ILIKE ${arms.pattern}`
   const keywordHit = sql`(${d.title} ILIKE ${arms.pattern} OR ${contentHit})`
   const embedding = sql`COALESCE(${c.embedding}, ${d.embedding})`
   const rowScore = score(arms, keywordHit, embedding)
-  const candidate = arms.vector
-    ? sql`(${keywordHit} OR ${c.id} IN ${documentSemanticShortlist(arms.vector, arms.shortlist)})`
-    : keywordHit
+  const candidate =
+    arms.vector && ids ? shortlistCandidates(arms.vector, ids, keywordHit) : undefined
 
   const rows = await db
     .selectDistinctOn([c.documentId], {
@@ -180,6 +195,14 @@ async function passageQuery(arms: Arms): Promise<RetrievedDocument[]> {
     score: Number(r.score),
     updatedAt: r.updatedAt,
   }))
+}
+
+/** Passage search: the shortlist when the index fills it, else every passage. */
+async function passageQuery(arms: Arms): Promise<RetrievedDocument[]> {
+  const ids = arms.vector
+    ? await fetchShortlist(documentShortlistQuery(arms.vector, arms.shortlist), arms.shortlist)
+    : null
+  return rankDocumentPassages(arms, ids)
 }
 
 /** Documents with no passages yet, searched whole-row as before passages existed. */
