@@ -571,7 +571,9 @@ async function executeSearchKnowledge(
   if (ctx.ledger.searchCalls > SEARCH_BUDGET_PER_TURN) {
     return {
       results: [],
-      note: 'Search limit reached for this turn. Answer the customer now using only the results already retrieved; if none were relevant, say you do not know and offer to connect a human.',
+      note: ctx.handoffEnabled
+        ? 'Search limit reached for this turn. Answer the customer now using only the results already retrieved; if none were relevant, say you do not know and offer to connect a human.'
+        : 'Search limit reached for this turn. Answer the customer now using only the results already retrieved; if none were relevant, say you do not know.',
     }
   }
   // Audience-scoped from day one: the citation set can never exceed what the
