@@ -64,6 +64,8 @@ vi.mock('@/lib/server/domains/assistant/document.service', () => {
       locked(id, authorize, 'rename'),
     deleteAssistantDocument: async (id: string, authorize?: (c: Sides) => void) =>
       locked(id, authorize, 'delete'),
+    dismissAssistantDocumentReplacement: async (id: string, authorize?: (c: Sides) => void) =>
+      locked(id, authorize, 'dismiss'),
   }
 })
 vi.mock('@/lib/server/domains/assistant/document-list', () => ({
@@ -128,6 +130,7 @@ vi.mock('@/lib/server/domains/assistant/web-source.service', async () => {
 import {
   confirmAssistantDocumentUploadFn,
   deleteAssistantDocumentFn,
+  dismissAssistantDocumentReplacementFn,
   listAssistantDocumentsFn,
   renameAssistantDocumentFn,
   setAssistantDocumentAvailabilityFn,
@@ -255,13 +258,22 @@ describe('knowledge documents', () => {
         'Access denied'
       )
       await expect(deleteAssistantDocumentFn({ data: { id } })).rejects.toThrow('Access denied')
+      await expect(dismissAssistantDocumentReplacementFn({ data: { id } })).rejects.toThrow(
+        'Access denied'
+      )
     }
     expect(writes).toEqual([])
 
     await renameAssistantDocumentFn({ data: { id: 'doc_copilot', title: 'New' } })
+    await dismissAssistantDocumentReplacementFn({ data: { id: 'doc_copilot' } })
     await deleteAssistantDocumentFn({ data: { id: 'doc_copilot' } })
     await deleteAssistantDocumentFn({ data: { id: 'doc_neither' } })
-    expect(writes).toEqual(['rename doc_copilot', 'delete doc_copilot', 'delete doc_neither'])
+    expect(writes).toEqual([
+      'rename doc_copilot',
+      'dismiss doc_copilot',
+      'delete doc_copilot',
+      'delete doc_neither',
+    ])
   })
 
   it('setting availability needs the sides it is on and the sides it goes to', async () => {

@@ -6,13 +6,12 @@
  */
 import { db, assistantDocuments, principal, user, and, eq, isNull, sql } from '@/lib/server/db'
 import type { AssistantDocumentId, PrincipalId } from '@quackback/ids'
-import {
-  KNOWLEDGE_DOCUMENT_STALE_PROCESSING_MS,
-  type KnowledgeDocumentFailureReason,
-  type KnowledgeDocumentStatus,
+import type {
+  KnowledgeDocumentFailureReason,
+  KnowledgeDocumentStatus,
 } from '@/lib/shared/assistant/knowledge-documents'
 import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
-import { DOCUMENT_INGEST_QUEUE, ingestDedupeKey } from './document.service'
+import { ingestDedupeKey, ingestJobStatuses, readIsStuck } from './document.service'
 
 export interface AssistantDocumentListItem {
   id: AssistantDocumentId
@@ -75,34 +74,18 @@ export async function listAssistantDocuments(
     .where(only ? and(isNull(d.deletedAt), eq(d.id, only)) : isNull(d.deletedAt))
     .orderBy(sql`${d.createdAt} DESC`)
 
-  // A file being read (a processing row, or a replacement waiting) is stuck
-  // when its ingest job has failed (out of attempts, or reaped after its
-  // worker died). A job still queued or running is not stuck however long
-  // the queue is. A row whose job is gone (pruned), or finished without
-  // reading it (run by a replica that predates replacements), falls back to
-  // its age: a job that just finished may have committed after the row was
-  // read here.
+  // A file being read (a processing row, or a replacement waiting) that is
+  // stuck (`readIsStuck`) reads as failed.
   const reading = (r: (typeof rows)[number]) =>
     r.status === 'processing' || (r.status === 'ready' && r.pendingFileName !== null)
-  const ingestKeys = rows.filter(reading).map((r) => ingestDedupeKey(r.id, r.fileVersion))
-  const jobStatus = new Map<string, string>()
-  if (ingestKeys.length > 0) {
-    const jobs = await db.execute<{ dedupe_key: string; status: string }>(sql`
-      SELECT dedupe_key, status FROM job_queue
-      WHERE queue = ${DOCUMENT_INGEST_QUEUE}
-        AND dedupe_key IN (${sql.join(
-          ingestKeys.map((k) => sql`${k}`),
-          sql`, `
-        )})`)
-    for (const job of jobs) jobStatus.set(job.dedupe_key, job.status)
-  }
-  const staleBefore = now.getTime() - KNOWLEDGE_DOCUMENT_STALE_PROCESSING_MS
+  const jobStatus = await ingestJobStatuses(
+    db,
+    rows.filter(reading).map((r) => ingestDedupeKey(r.id, r.fileVersion))
+  )
   return rows.map((r) => {
-    const job = reading(r) ? jobStatus.get(ingestDedupeKey(r.id, r.fileVersion)) : undefined
     const stuck =
       reading(r) &&
-      (job === 'failed' ||
-        ((job === undefined || job === 'completed') && r.updatedAt.getTime() < staleBefore))
+      readIsStuck(jobStatus.get(ingestDedupeKey(r.id, r.fileVersion)), r.updatedAt, now)
     const failedRead = stuck && r.status === 'processing'
     const replacing = r.status === 'ready' && r.pendingFileName !== null
     return {

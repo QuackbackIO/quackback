@@ -1140,6 +1140,26 @@ describe.skipIf(!fixture.available)(
       ).rejects.toThrow('refused')
     })
 
+    it('dismiss leaves a replacement still being read alone', async () => {
+      const { id, key: oldKey } = await workingDocument(true)
+      await replaceWith(id, scannedPdf())
+      await ingestAssistantDocumentFile(id, 2)
+      // Another admin replaces it again before the failure is dismissed.
+      await replaceWith(id, textPdf('Claims within three days.'), 'warranty-v3.pdf')
+      const waitingKey = (await rowOf(id)).pendingStorageKey
+
+      await dismissAssistantDocumentReplacement(id)
+      expect(await rowOf(id)).toMatchObject({
+        pendingFileName: 'warranty-v3.pdf',
+        pendingStorageKey: waitingKey,
+        fileVersion: 3,
+        replacementFailureReason: null,
+      })
+      expect(objects.has(waitingKey!)).toBe(true)
+      expect(await ingestAssistantDocumentFile(id, 3)).toMatchObject({ kind: 'ready' })
+      expect(objects.has(oldKey!)).toBe(false)
+    })
+
     it('a replacement whose job gave up reads as failed; dismissing it discards the waiting file', async () => {
       const { id, key: oldKey } = await workingDocument(true)
       await replaceWith(id, textPdf('Never read.'))
@@ -1390,6 +1410,55 @@ describe.skipIf(!fixture.available)('crafted files, signed uploads and leftovers
         .from(assistantDocumentPendingUploads)
         .where(eq(assistantDocumentPendingUploads.storageKey, confirm.key))
     ).toEqual([])
+  })
+
+  it('a signed Replace file on a working document waits beside it, once, and swaps in', async () => {
+    storage.usable = true
+    const uploader = await seedUploader()
+    const working = await createAssistantDocumentFromBytes({
+      fileName: 'working.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Working text.'),
+      createdById: null,
+      availability: { agent: true, copilot: true },
+    })
+    await ingestAssistantDocumentFile(working.id, 1)
+    const liveKey = (await rowOf(working.id)).storageKey
+    const confirm = await signedUpload(uploader, working.id)
+
+    expect(await confirmAssistantDocumentUpload(confirm)).toMatchObject({
+      id: working.id,
+      status: 'ready',
+      fileVersion: 2,
+    })
+    expect(await rowOf(working.id)).toMatchObject({
+      storageKey: liveKey,
+      pendingStorageKey: confirm.key,
+      content: 'Working text.',
+    })
+    // The key is claimed, so the sweep never takes the waiting file, however old.
+    await testDb
+      .update(assistantDocumentUploadParts)
+      .set({ createdAt: new Date(Date.now() - STALE_UPLOAD_PARTS_MS - 60_000) })
+    expect(await sweepStaleUploads(new Date(Date.now() + STALE_PENDING_UPLOAD_MS * 2))).toEqual({
+      objects: 0,
+      parts: 0,
+    })
+    expect(objects.has(confirm.key)).toBe(true)
+    // A second confirm of the same upload is refused and removes nothing.
+    await expect(confirmAssistantDocumentUpload(confirm)).rejects.toMatchObject({
+      statusCode: 409,
+    })
+    expect(objects.has(confirm.key)).toBe(true)
+    expect(objects.has(liveKey!)).toBe(true)
+
+    expect(await ingestAssistantDocumentFile(working.id, 2)).toMatchObject({ kind: 'ready' })
+    expect(await rowOf(working.id)).toMatchObject({
+      storageKey: confirm.key,
+      pendingStorageKey: null,
+      content: 'Signed upload text.',
+    })
+    expect(objects.has(liveKey!)).toBe(false)
   })
 
   it('a direct upload refused after storing its file removes the object', async () => {

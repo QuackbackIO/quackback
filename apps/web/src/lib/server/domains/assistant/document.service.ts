@@ -40,6 +40,7 @@ import {
   and,
   eq,
   isNull,
+  sql,
   type Transaction,
 } from '@/lib/server/db'
 import { isValidTypeId, type AssistantDocumentId, type PrincipalId } from '@quackback/ids'
@@ -49,6 +50,7 @@ import { logger } from '@/lib/server/logger'
 import {
   DOCX_MIME_TYPE,
   KNOWLEDGE_DOCUMENT_MAX_BYTES,
+  KNOWLEDGE_DOCUMENT_STALE_PROCESSING_MS,
   KNOWLEDGE_DOCUMENT_STORAGE_PREFIX,
   isKnowledgeDocumentMimeType,
   sniffDocumentType,
@@ -77,6 +79,7 @@ export async function lockDocument(
       pendingFileName: assistantDocuments.pendingFileName,
       pendingStorageKey: assistantDocuments.pendingStorageKey,
       fileVersion: assistantDocuments.fileVersion,
+      updatedAt: assistantDocuments.updatedAt,
       availableToAgent: assistantDocuments.availableToAgent,
       availableToCopilot: assistantDocuments.availableToCopilot,
     })
@@ -196,6 +199,38 @@ async function writeUploadParts(
 /** The ingest job's dedupe key: one job per version of a document's file. */
 export function ingestDedupeKey(documentId: AssistantDocumentId, fileVersion: number): string {
   return `${documentId}:v${fileVersion}`
+}
+
+/** The ingest jobs' statuses (queued, running, completed, failed) by dedupe key. */
+export async function ingestJobStatuses(
+  executor: Pick<typeof db, 'execute'>,
+  keys: string[]
+): Promise<Map<string, string>> {
+  const statuses = new Map<string, string>()
+  if (keys.length === 0) return statuses
+  const jobs = await executor.execute<{ dedupe_key: string; status: string }>(sql`
+    SELECT dedupe_key, status FROM job_queue
+    WHERE queue = ${DOCUMENT_INGEST_QUEUE}
+      AND dedupe_key IN (${sql.join(
+        keys.map((k) => sql`${k}`),
+        sql`, `
+      )})`)
+  for (const job of jobs) statuses.set(job.dedupe_key, job.status)
+  return statuses
+}
+
+/**
+ * Whether a file being read (a first read, or a replacement waiting) is
+ * stuck: its ingest job has failed (out of attempts, or reaped after its
+ * worker died). A job still queued or running is not stuck however long the
+ * queue is. A file whose job is gone (pruned), or finished without reading
+ * it (run by a replica that predates replacements), falls back to its age:
+ * a job that just finished may have committed after the row was read.
+ */
+export function readIsStuck(job: string | undefined, updatedAt: Date, now: Date): boolean {
+  if (job === 'failed') return true
+  const old = updatedAt.getTime() < now.getTime() - KNOWLEDGE_DOCUMENT_STALE_PROCESSING_MS
+  return (job === undefined || job === 'completed') && old
 }
 
 /** Queue the ingest of one version of a document's file, in the caller's transaction. */
@@ -449,21 +484,26 @@ export async function deleteAssistantDocument(
 
 /**
  * Clear a failed replacement from a document's row. A replacement still
- * recorded as waiting (its job gave up without a word, so the list reports
+ * recorded as waiting whose read is stuck (`readIsStuck`: the list reports
  * it failed) is discarded too: the version moves on, so a late job for it
- * writes nothing, and its stored file is removed after the commit. The
- * document's current file is untouched.
+ * writes nothing, and its stored file is removed after the commit. One
+ * still being read (a newer Replace file) is left alone. The document's
+ * current file is untouched.
  */
 export async function dismissAssistantDocumentReplacement(
   id: AssistantDocumentId,
-  authorize?: DocumentAuthorizer
+  authorize?: DocumentAuthorizer,
+  now = new Date()
 ): Promise<void> {
   assertDocumentId(id)
   const discardedKey = await db.transaction(async (tx) => {
     const current = await lockDocument(tx, id, authorize)
     // A document still being read for the first time has no replacement.
     if (current.status !== 'ready') return null
-    const waiting = current.pendingFileName !== null
+    const jobs = await ingestJobStatuses(tx, [ingestDedupeKey(id, current.fileVersion)])
+    const waiting =
+      current.pendingFileName !== null &&
+      readIsStuck(jobs.get(ingestDedupeKey(id, current.fileVersion)), current.updatedAt, now)
     await tx
       .update(assistantDocuments)
       .set({
@@ -476,7 +516,7 @@ export async function dismissAssistantDocumentReplacement(
         .delete(assistantDocumentUploadParts)
         .where(eq(assistantDocumentUploadParts.documentId, id))
     }
-    return current.pendingStorageKey
+    return waiting ? current.pendingStorageKey : null
   })
   if (discardedKey) await removeStoredObject(discardedKey)
   log.info({ assistant_document_id: id }, 'assistant document replacement dismissed')
