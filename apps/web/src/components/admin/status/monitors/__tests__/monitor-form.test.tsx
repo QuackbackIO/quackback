@@ -90,13 +90,46 @@ describe('<MonitorForm>', () => {
     expect(screen.getByLabelText('Port')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Test now' })).toBeTruthy()
     expect(screen.queryByText('Certificate expiry warning')).toBeNull()
-    const tls = screen.getByText('Use TLS and check the certificate').closest('label')!
-    fireEvent.click(tls.querySelector('[role="checkbox"]')!)
-    expect(screen.getByText('Certificate expiry warning')).toBeTruthy()
+    expect(screen.getByText('Use TLS and check the certificate')).toBeTruthy()
     fireEvent.submit(container.querySelector('form')!)
     expect(screen.getByText('Enter the host to check.')).toBeTruthy()
     expect(screen.getByText('Enter a port from 1 to 65535.')).toBeTruthy()
     expect(createMutate).not.toHaveBeenCalled()
+  })
+
+  it('shows a saved TLS Port check with its certificate warning', () => {
+    const original = {
+      id: 'status_comp_db',
+      groupId: null,
+      name: 'Mail',
+      description: null,
+      status: 'operational',
+      position: 0,
+      showUptime: true,
+      segmentIds: [],
+      checkType: 'port',
+      visibility: 'everyone',
+      publicName: null,
+      pausedAt: null,
+      intervalSeconds: 60,
+      publishMode: 'confirm_first',
+      downStatus: 'major_outage',
+      escalationMinutes: 10,
+      checkConfig: {
+        host: 'mail.example.com',
+        port: 994,
+        tls: true,
+        certExpiryWarnDays: [14, 3],
+        secretHeaderNames: [],
+      },
+      graceSeconds: null,
+      downAlertRecipients: null,
+      upAlertRecipients: null,
+    } as unknown as StatusComponentAdmin
+    renderForm(health(), original)
+    expect((screen.getByLabelText('Host') as HTMLInputElement).value).toBe('mail.example.com')
+    expect((screen.getByLabelText('Port') as HTMLInputElement).value).toBe('994')
+    expect(screen.getByText('Certificate expiry warning')).toBeTruthy()
   })
 
   it('asks for a domain name, record type and DNS server on DNS', () => {

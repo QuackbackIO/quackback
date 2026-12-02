@@ -7,11 +7,11 @@
  *   and the secret headers. A change to it (URL, method, expected codes,
  *   keyword, headers, body, redirects, timeout; a Port check's host, port or
  *   TLS; a DNS check's name, record type, resolver or expected answer; or
- *   the type) resets the monitor (`checkChanged`).
+ *   the type) resets the monitor (`checkChanged`). Names, visibility,
+ *   publish settings, the interval, the locations, the alert recipients and
+ *   the certificate warning do not.
  * - **The check config** keeps only the type's fields. Port and DNS checks
- *   send no headers, so a monitor that becomes one drops its secret headers. Names, visibility, publish settings, the
- *   interval, the locations, the alert recipients and the certificate
- *   warning do not.
+ *   send no headers, so a monitor that becomes one drops its secret headers.
  * - **Interval**: refused below the plan's floor when it is set, or when a
  *   monitor becomes checked. A stored interval under a floor that rose since
  *   (a downgrade) is left alone and raised at schedule time.
