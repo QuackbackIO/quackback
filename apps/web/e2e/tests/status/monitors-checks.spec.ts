@@ -1,15 +1,18 @@
 /**
  * Uptime monitors, end to end: what a check finds on the monitor fake target
  * and how the admin shows it. Test now, Keyword, the certificate warning,
- * Pause, Heartbeat, hostile targets and who may do what.
+ * Pause, Heartbeat, Port, DNS, hostile targets and who may do what.
  *
  * Journeys: STA-M-04 (Test now), STA-M-14 (Keyword and the certificate
  * warning), STA-M-15 (Pause), STA-M-13 (Heartbeat), STA-M-19 (hostile
- * targets), STA-M-17 (permissions), STA-M-16 (measured uptime bars, waiting
- * on the public page's measured bars).
+ * targets), STA-M-17 (permissions), STA-M-28 (Port), STA-M-29 (DNS),
+ * STA-M-16 (measured uptime bars, waiting on the public page's measured
+ * bars).
  *
- * Each test checks its own key on the target. Test now is metered at 10 a
- * minute per workspace, so only STA-M-04 uses it; the hostile targets are
+ * Each test checks its own key on the target; Port monitors share the
+ * target's one TCP listener, which only STA-M-28 closes, and each DNS test
+ * scripts a name of its own. Test now is metered at 10 a minute per
+ * workspace, so only STA-M-04, STA-M-28 and STA-M-29 use it; the hostile targets are
  * real monitors, which show the same refusals on their page.
  */
 import type { APIRequestContext } from '@playwright/test'
@@ -314,6 +317,83 @@ test(
     // Nothing moved.
     const detail = await monitorDetail(admin, m.id)
     expect(detail.health.openDowntime).toMatchObject({ id: downtime.id, state: 'not_posted' })
+  }
+)
+
+test(
+  'STA-M-28 Port: Test now connects, the form saves host and port, and a refused port reads Down in words',
+  { tag: '@core' },
+  async ({ asPerson, marker }) => {
+    const target = monitorTarget.tcpTarget()
+    const ui = await asPerson('admin')
+    await openAdmin(ui, '/admin/status/monitors/new')
+    await ui.locator('[data-type-tile="port"]').click()
+    await expect(ui.getByLabel('URL')).toHaveCount(0)
+    await ui.getByRole('textbox', { name: 'Host' }).fill(target.host)
+    await ui.getByRole('textbox', { name: 'Port' }).fill(String(target.port))
+    await ui.getByRole('button', { name: 'Test now' }).click()
+    const result = ui.locator('[data-test-now-result]')
+    await expect(result).toContainText('Up')
+    await expect(result).toContainText('Connected')
+    await expect(result).toContainText(/\d+ ms/)
+
+    await ui.getByLabel('Friendly name').fill(`${marker} Database`)
+    await ui.getByRole('button', { name: 'Create monitor' }).click()
+    await expect(ui).toHaveURL(/\/admin\/status\/monitors\/status_component_/)
+    trackMonitor(ui.url().split('/').pop()!.split('?')[0])
+    await expect(ui.getByText(`${target.host}:${target.port}`)).toBeVisible()
+
+    // A monitor checked every 2 seconds follows the listener down and up.
+    const m = await createMonitor(admin, marker, {
+      checkType: 'port',
+      check: { host: target.host, port: target.port },
+    })
+    await waitForState(admin, m.id, 'up')
+    try {
+      await monitorTarget.tcp(false)
+      await waitForState(admin, m.id, 'down')
+      await openMonitor(ui, m.id)
+      await expect(ui.getByText(/Connection refused since/)).toBeVisible()
+    } finally {
+      await monitorTarget.tcp(true)
+    }
+    await waitForState(admin, m.id, 'up')
+  }
+)
+
+test(
+  'STA-M-29 DNS: a name that resolves to the expected answer is Up; another answer is Down in words',
+  { tag: '@core' },
+  async ({ asPerson, marker }) => {
+    const name = monitorTarget.dnsName(targetKey(marker))
+    await monitorTarget.dns(name, { records: { A: ['203.0.113.10'] } })
+    const m = await createMonitor(admin, marker, {
+      checkType: 'dns',
+      check: {
+        host: name,
+        recordType: 'A',
+        resolver: monitorTarget.dnsServer,
+        expectedAnswer: { mode: 'equals', value: '203.0.113.10' },
+      },
+    })
+    await waitForState(admin, m.id, 'up')
+
+    const ui = await asPerson('admin')
+    await openMonitor(ui, m.id)
+    await expect(ui.getByText(`A ${name}`)).toBeVisible()
+    await expect(ui.getByText('is “203.0.113.10”')).toBeVisible()
+    await ui.getByRole('button', { name: 'Test now' }).click()
+    const result = ui.locator('[data-test-now-result]')
+    await expect(result).toContainText('Up')
+    await expect(result).toContainText('203.0.113.10')
+
+    await monitorTarget.dns(name, { records: { A: ['203.0.113.99'] } })
+    await waitForState(admin, m.id, 'down')
+    await openMonitor(ui, m.id)
+    await expect(ui.getByText(/Answer did not match since/)).toBeVisible()
+
+    await monitorTarget.dns(name, { records: { A: ['203.0.113.10'] } })
+    await waitForState(admin, m.id, 'up')
   }
 )
 
