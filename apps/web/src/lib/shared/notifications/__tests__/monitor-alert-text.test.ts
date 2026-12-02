@@ -54,10 +54,24 @@ describe('a monitor alert in the bell', () => {
       actorName: null,
       params: { monitorAlert: downAlert({ neverUp: true, postAt: null }) },
     }
-    expect(notificationText(row, french).body).toBe(
+    expect(notificationText(row, french, monitorAlertText).body).toBe(
       'Non publié. En panne depuis sa configuration ; vérifiez l’URL'
     )
-    expect(notificationText({ ...row, params: {} }, french)).toEqual({
+    expect(notificationText({ ...row, params: {} }, french, monitorAlertText)).toEqual({
+      title: 'Down: Checkout API health',
+      body: 'stored',
+    })
+  })
+
+  it('keeps the stored text until the wording is loaded', () => {
+    const row = {
+      type: 'status_monitor_alert' as const,
+      title: 'Down: Checkout API health',
+      body: 'stored',
+      actorName: null,
+      params: { monitorAlert: downAlert() },
+    }
+    expect(notificationText(row, french)).toEqual({
       title: 'Down: Checkout API health',
       body: 'stored',
     })

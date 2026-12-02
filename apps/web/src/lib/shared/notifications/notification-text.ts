@@ -1,7 +1,7 @@
 import type { IntlShape } from 'react-intl'
 import type { NotificationType } from '@/lib/shared/types'
+import type { MonitorAlert } from '@/lib/shared/status-monitor-alert'
 import type { NotificationTextParams } from './text-params'
-import { monitorAlertText } from './monitor-alert-text'
 
 /** The parts of a notification row its wording depends on. */
 export interface NotificationTextSource {
@@ -17,6 +17,9 @@ export interface NotificationText {
   body: string | null
 }
 
+/** Words a monitor alert (`monitor-alert-text.ts`, loaded with the first alert row). */
+export type MonitorAlertWording = (alert: MonitorAlert, intl: IntlShape) => NotificationText
+
 /**
  * A notification's title and body in the reader's language.
  *
@@ -25,9 +28,14 @@ export interface NotificationText {
  * same sentence can be worded again here. A row missing a value it needs (one
  * stored before the value was recorded) and the agent-only types keep their
  * stored text. Bodies that quote user content (comment and message previews)
- * are left as they are.
+ * are left as they are. A monitor alert keeps its stored text until
+ * `wordMonitorAlert` is at hand.
  */
-export function notificationText(n: NotificationTextSource, intl: IntlShape): NotificationText {
+export function notificationText(
+  n: NotificationTextSource,
+  intl: IntlShape,
+  wordMonitorAlert?: MonitorAlertWording
+): NotificationText {
   const stored = { title: n.title, body: n.body }
   const p = n.params ?? {}
   const name = n.actorName
@@ -145,7 +153,7 @@ export function notificationText(n: NotificationTextSource, intl: IntlShape): No
         ),
       }
     case 'status_monitor_alert':
-      return p.monitorAlert ? monitorAlertText(p.monitorAlert, intl) : stored
+      return p.monitorAlert && wordMonitorAlert ? wordMonitorAlert(p.monitorAlert, intl) : stored
     case 'status_incident':
       if (!p.incidentTitle || !p.kind) return stored
       return {
