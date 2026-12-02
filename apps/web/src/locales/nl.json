@@ -3288,5 +3288,10 @@
   "email.statusCertExpiring.subject": "Certificaat verloopt binnenkort: {name} (over {days, plural, one {# dag} other {# dagen}})",
   "email.statusCertExpiring.heading": "Het certificaat voor {name} verloopt binnenkort",
   "email.statusCertExpiring.body": "Het verloopt over {days, plural, one {# dag} other {# dagen}}, op {date}. Vernieuw het daarvoor, anders mislukken bezoeken en controles.",
-  "email.statusCertExpiring.openMonitor": "Monitor openen"
+  "email.statusCertExpiring.openMonitor": "Monitor openen",
+  "status.monitor.public.isDown": "{name} is onbereikbaar",
+  "status.monitor.public.investigating": "We onderzoeken een probleem met {name} en delen binnenkort een update.",
+  "status.monitor.public.returned": "Het probleem is terug. We onderzoeken het.",
+  "status.monitor.public.recovered": "{name} werkt weer normaal. Dit incident is opgelost.",
+  "status.monitor.public.wasUnavailable": "{name} was {minutes, plural, one {# minuut} other {# minuten}} onbereikbaar en werkt weer."
 }

@@ -3288,5 +3288,10 @@
   "email.statusCertExpiring.subject": "Сертифікат незабаром спливе: {name} (через {days, plural, one {# день} few {# дні} many {# днів} other {# дня}})",
   "email.statusCertExpiring.heading": "Сертифікат для {name} незабаром спливе",
   "email.statusCertExpiring.body": "Він спливає через {days, plural, one {# день} few {# дні} many {# днів} other {# дня}}, {date}. Оновіть його заздалегідь, інакше відвідування й перевірки завершуватимуться помилкою.",
-  "email.statusCertExpiring.openMonitor": "Відкрити монітор"
+  "email.statusCertExpiring.openMonitor": "Відкрити монітор",
+  "status.monitor.public.isDown": "{name} не працює",
+  "status.monitor.public.investigating": "Ми досліджуємо проблему з {name} і незабаром поділимося оновленням.",
+  "status.monitor.public.returned": "Проблема повернулася. Ми її досліджуємо.",
+  "status.monitor.public.recovered": "{name} знову працює нормально. Інцидент усунено.",
+  "status.monitor.public.wasUnavailable": "{name} був недоступний {minutes, plural, one {# хвилину} few {# хвилини} many {# хвилин} other {# хвилини}} і знову працює."
 }

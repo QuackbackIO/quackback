@@ -3288,5 +3288,10 @@
   "email.statusCertExpiring.subject": "憑證即將到期：{name}（{days, plural, other {# 天}}後）",
   "email.statusCertExpiring.heading": "{name} 的憑證即將到期",
   "email.statusCertExpiring.body": "它將在 {days, plural, other {# 天}}後（{date}）到期。請在此之前續期，否則造訪和檢查都會失敗。",
-  "email.statusCertExpiring.openMonitor": "開啟監控"
+  "email.statusCertExpiring.openMonitor": "開啟監控",
+  "status.monitor.public.isDown": "{name} 停機",
+  "status.monitor.public.investigating": "我們正在調查 {name} 的問題，稍後會發布最新進展。",
+  "status.monitor.public.returned": "問題再次出現。我們正在調查。",
+  "status.monitor.public.recovered": "{name} 已恢復正常。此事件已解決。",
+  "status.monitor.public.wasUnavailable": "{name} 曾有 {minutes, plural, other {# 分鐘}}無法使用，現已恢復。"
 }

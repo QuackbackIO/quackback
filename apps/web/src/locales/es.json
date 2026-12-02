@@ -3288,5 +3288,10 @@
   "email.statusCertExpiring.subject": "Certificado a punto de caducar: {name} (en {days, plural, one {# día} other {# días}})",
   "email.statusCertExpiring.heading": "El certificado de {name} caduca pronto",
   "email.statusCertExpiring.body": "Caduca en {days, plural, one {# día} other {# días}}, el {date}. Renuévalo antes o fallarán las visitas y las comprobaciones.",
-  "email.statusCertExpiring.openMonitor": "Abrir monitor"
+  "email.statusCertExpiring.openMonitor": "Abrir monitor",
+  "status.monitor.public.isDown": "{name} está caído",
+  "status.monitor.public.investigating": "Estamos investigando un problema con {name} y compartiremos una actualización pronto.",
+  "status.monitor.public.returned": "El problema ha vuelto. Lo estamos investigando.",
+  "status.monitor.public.recovered": "{name} vuelve a funcionar con normalidad. Esta incidencia se ha resuelto.",
+  "status.monitor.public.wasUnavailable": "{name} no estuvo disponible durante {minutes, plural, one {# minuto} other {# minutos}} y ya se ha recuperado."
 }

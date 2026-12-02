@@ -3288,5 +3288,10 @@
   "email.statusCertExpiring.subject": "证书即将过期：{name}（{days, plural, other {# 天}}后）",
   "email.statusCertExpiring.heading": "{name} 的证书即将过期",
   "email.statusCertExpiring.body": "它将在 {days, plural, other {# 天}}后（{date}）过期。请在此之前续期，否则访问和检查都会失败。",
-  "email.statusCertExpiring.openMonitor": "打开监控"
+  "email.statusCertExpiring.openMonitor": "打开监控",
+  "status.monitor.public.isDown": "{name} 宕机",
+  "status.monitor.public.investigating": "我们正在调查 {name} 的问题，稍后会发布最新进展。",
+  "status.monitor.public.returned": "问题再次出现。我们正在调查。",
+  "status.monitor.public.recovered": "{name} 已恢复正常。此事件已解决。",
+  "status.monitor.public.wasUnavailable": "{name} 曾有 {minutes, plural, other {# 分钟}}无法使用，现已恢复。"
 }

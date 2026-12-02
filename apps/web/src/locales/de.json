@@ -3288,5 +3288,10 @@
   "email.statusCertExpiring.subject": "Zertifikat läuft ab: {name} (in {days, plural, one {# Tag} other {# Tagen}})",
   "email.statusCertExpiring.heading": "Das Zertifikat für {name} läuft bald ab",
   "email.statusCertExpiring.body": "Es läuft in {days, plural, one {# Tag} other {# Tagen}} ab, am {date}. Erneuere es vorher, sonst schlagen Besuche und Prüfungen fehl.",
-  "email.statusCertExpiring.openMonitor": "Monitor öffnen"
+  "email.statusCertExpiring.openMonitor": "Monitor öffnen",
+  "status.monitor.public.isDown": "{name} ist ausgefallen",
+  "status.monitor.public.investigating": "Wir untersuchen ein Problem mit {name} und melden uns bald mit einem Update.",
+  "status.monitor.public.returned": "Das Problem ist zurück. Wir untersuchen es.",
+  "status.monitor.public.recovered": "{name} funktioniert wieder normal. Diese Störung ist behoben.",
+  "status.monitor.public.wasUnavailable": "{name} war {minutes, plural, one {# Minute} other {# Minuten}} lang nicht verfügbar und funktioniert wieder."
 }

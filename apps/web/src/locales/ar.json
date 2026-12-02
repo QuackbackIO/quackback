@@ -3288,5 +3288,10 @@
   "email.statusCertExpiring.subject": "الشهادة على وشك الانتهاء: {name} (خلال {days, plural, zero {أقل من يوم} one {يوم واحد} two {يومين} few {# أيام} many {# يومًا} other {# يوم}})",
   "email.statusCertExpiring.heading": "شهادة {name} على وشك الانتهاء",
   "email.statusCertExpiring.body": "تنتهي صلاحيتها خلال {days, plural, zero {أقل من يوم} one {يوم واحد} two {يومين} few {# أيام} many {# يومًا} other {# يوم}}، في {date}. جدّدها قبل ذلك، وإلا ستفشل زيارات الزوار والفحوصات.",
-  "email.statusCertExpiring.openMonitor": "فتح المراقب"
+  "email.statusCertExpiring.openMonitor": "فتح المراقب",
+  "status.monitor.public.isDown": "{name} متوقف",
+  "status.monitor.public.investigating": "نحقق في مشكلة في {name} وسنشارك تحديثًا قريبًا.",
+  "status.monitor.public.returned": "عادت المشكلة. نحن نحقق فيها.",
+  "status.monitor.public.recovered": "يعمل {name} بشكل طبيعي مرة أخرى. تم حل هذا الحادث.",
+  "status.monitor.public.wasUnavailable": "كان {name} غير متاح لمدة {minutes, plural, zero {أقل من دقيقة} one {دقيقة واحدة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}} وقد عاد للعمل."
 }

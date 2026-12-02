@@ -46,6 +46,7 @@ import { getStatusSettings } from '@/lib/server/domains/settings/settings.status
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
 import { draftBodyOf, draftTitleOf } from './status.monitor-draft'
+import { monitorPublicWords } from './status.monitor-words'
 import { HEARTBEAT_SOURCE_ID } from './status.monitor-sources'
 import { countActiveSubscribersForComponents } from './status.subscription'
 import type { StatusIncidentWithDetails } from './status.types'
@@ -322,10 +323,11 @@ export async function getDowntimeIncident(
     includeDeleted: true,
   })
   if (!row) return null
-  const [names, counts, lastLatencyMs] = await Promise.all([
+  const [names, counts, lastLatencyMs, words] = await Promise.all([
     namesOf([row.snoozedBy, row.dismissedBy, row.postedBy]),
     subscriberCountFor([row.componentId]),
     lastLatencyOf(row.componentId),
+    monitorPublicWords(),
   ])
   const monitor = { name: row.monitorName, publicName: row.publicNameRaw }
   return {
@@ -334,8 +336,8 @@ export async function getDowntimeIncident(
     downStatus: row.downStatus,
     subscriberCount: counts.get(row.componentId) ?? 0,
     checkType: row.checkType,
-    draftTitle: draftTitleOf(row, monitor),
-    draftBody: draftBodyOf(row, monitor),
+    draftTitle: draftTitleOf(row, monitor, words),
+    draftBody: draftBodyOf(row, monitor, words),
     postedAt: toIsoStringOrNull(row.postedAt),
     postedByName: row.postedBy ? (names.get(row.postedBy) ?? null) : null,
     autoPosted: row.postedAt !== null && row.postedBy === null,

@@ -3288,5 +3288,10 @@
   "email.statusCertExpiring.subject": "Certificate expiring: {name} (in {days, plural, one {# day} other {# days}})",
   "email.statusCertExpiring.heading": "The certificate for {name} expires soon",
   "email.statusCertExpiring.body": "It expires in {days, plural, one {# day} other {# days}}, on {date}. Renew it before then, or visitors and checks will fail.",
-  "email.statusCertExpiring.openMonitor": "Open monitor"
+  "email.statusCertExpiring.openMonitor": "Open monitor",
+  "status.monitor.public.isDown": "{name} is down",
+  "status.monitor.public.investigating": "We are investigating an issue with {name} and will share an update soon.",
+  "status.monitor.public.returned": "The issue has returned. We are investigating.",
+  "status.monitor.public.recovered": "{name} is working normally again. This incident has been resolved.",
+  "status.monitor.public.wasUnavailable": "{name} was unavailable for {minutes, plural, one {# minute} other {# minutes}} and has recovered."
 }

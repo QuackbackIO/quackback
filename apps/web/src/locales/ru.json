@@ -3288,5 +3288,10 @@
   "email.statusCertExpiring.subject": "Сертификат скоро истечёт: {name} (через {days, plural, one {# день} few {# дня} many {# дней} other {# дня}})",
   "email.statusCertExpiring.heading": "Сертификат для {name} скоро истечёт",
   "email.statusCertExpiring.body": "Он истекает через {days, plural, one {# день} few {# дня} many {# дней} other {# дня}}, {date}. Обновите его заранее, иначе посещения и проверки будут завершаться ошибкой.",
-  "email.statusCertExpiring.openMonitor": "Открыть монитор"
+  "email.statusCertExpiring.openMonitor": "Открыть монитор",
+  "status.monitor.public.isDown": "{name} не работает",
+  "status.monitor.public.investigating": "Мы изучаем проблему с {name} и скоро сообщим подробности.",
+  "status.monitor.public.returned": "Проблема вернулась. Мы её изучаем.",
+  "status.monitor.public.recovered": "{name} снова работает нормально. Инцидент устранён.",
+  "status.monitor.public.wasUnavailable": "{name} был недоступен {minutes, plural, one {# минуту} few {# минуты} many {# минут} other {# минуты}} и снова работает."
 }
