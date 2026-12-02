@@ -27,6 +27,7 @@ import {
   PORTAL_PAGE_CONFIG_READ_PERMISSIONS,
 } from '@/lib/shared/settings-read-permissions'
 import { EMAIL_SWITCH_READ_PERMISSIONS } from '@/lib/shared/email-switch-permissions'
+import { AI_ANY_PERMISSIONS } from '@/lib/shared/ai-permissions'
 
 export type SurfaceIntent =
   /** Bare `requireAuth()`: any authenticated principal (team, portal, or widget). */
@@ -96,6 +97,10 @@ const SCOPED_READ = (
   resolvesToAny: readonly PermissionKey[],
   why: string
 ): Classification => ({ intent: 'SCOPED_READ', scope, resolvesToAny, why })
+
+/** The AI knowledge item rule, for the REST knowledge routes. */
+const AI_ITEM_RULE =
+  'the key needs the write:feedback scope and the AI permission of every assistant the item is on now and every one it is put on (ai.customer.manage for the Agent, ai.teammate.manage for Copilot)'
 
 /** Who reads the admin status shapes over REST (`status/-serialize.ts`). */
 const STATUS_PAGE_READ = [PERMISSIONS.STATUS_PAGE_PUBLISH, PERMISSIONS.STATUS_PAGE_MANAGE]
@@ -390,6 +395,53 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
   'routes/api/v1/settings/email/footer.ts::PATCH': DYNAMIC_PERMISSION(
     [PERMISSIONS.SETTINGS_MANAGE],
     'the key needs the write:settings scope and settings.manage, with the scope that permission maps to'
+  ),
+  // Quackback AI knowledge (documents and snippets). Reads take either AI
+  // permission (both are write-verbed, so they are checked after the read
+  // scope by hand). A change takes the AI permission of every assistant the
+  // item is on now and every one it is put on, within the key's scopes
+  // (domains/api/ai-knowledge.ts), checked again under the row lock.
+  'routes/api/v1/ai/documents/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    AI_ANY_PERMISSIONS,
+    'the key needs the read:feedback scope and either AI permission'
+  ),
+  'routes/api/v1/ai/documents/index.ts::POST': DYNAMIC_PERMISSION(AI_ANY_PERMISSIONS, AI_ITEM_RULE),
+  'routes/api/v1/ai/documents/$documentId.ts::GET': SCOPED_READ(
+    'read:feedback',
+    AI_ANY_PERMISSIONS,
+    'the key needs the read:feedback scope and either AI permission'
+  ),
+  'routes/api/v1/ai/documents/$documentId.ts::PATCH': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/documents/$documentId.ts::DELETE': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/documents/$documentId.file.ts::PUT': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/snippets/index.ts::GET': SCOPED_READ(
+    'read:feedback',
+    AI_ANY_PERMISSIONS,
+    'the key needs the read:feedback scope and either AI permission'
+  ),
+  'routes/api/v1/ai/snippets/index.ts::POST': DYNAMIC_PERMISSION(AI_ANY_PERMISSIONS, AI_ITEM_RULE),
+  'routes/api/v1/ai/snippets/$snippetId.ts::GET': SCOPED_READ(
+    'read:feedback',
+    AI_ANY_PERMISSIONS,
+    'the key needs the read:feedback scope and either AI permission'
+  ),
+  'routes/api/v1/ai/snippets/$snippetId.ts::PATCH': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
+  ),
+  'routes/api/v1/ai/snippets/$snippetId.ts::DELETE': DYNAMIC_PERMISSION(
+    AI_ANY_PERMISSIONS,
+    AI_ITEM_RULE
   ),
   'routes/api/v1/settings/index.ts::GET': DYNAMIC_PERMISSION(
     SETTINGS_REGISTRY_PERMISSIONS,
