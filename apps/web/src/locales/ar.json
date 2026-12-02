@@ -2730,6 +2730,8 @@
   "automation.knowledge.websites.adding": "جارٍ قراءة الصفحات…",
   "automation.knowledge.websites.emptyTitle": "لا توجد مواقع إلكترونية بعد",
   "automation.knowledge.websites.meta": "{count, plural, zero {لا صفحات} one {صفحة واحدة} two {صفحتان} few {# صفحات} many {# صفحة} other {# صفحة}} · تمت المزامنة {ago}",
+  "automation.knowledge.websites.capped": "توقف عند {count, plural, zero {# صفحة} one {صفحة واحدة} two {صفحتين} few {# صفحات} many {# صفحة} other {# صفحة}}",
+  "automation.knowledge.websites.cappedMeta": "توقف عند {count, plural, zero {# صفحة} one {صفحة واحدة} two {صفحتين} few {# صفحات} many {# صفحة} other {# صفحة}} · تمت المزامنة {ago}",
   "automation.knowledge.websites.address": "عنوان الويب",
   "automation.knowledge.websites.addressInvalid": "أدخل عنوان ويب.",
   "automation.knowledge.websites.scope": "نطاق القراءة",

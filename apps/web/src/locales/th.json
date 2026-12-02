@@ -2730,6 +2730,8 @@
   "automation.knowledge.websites.adding": "กำลังอ่านหน้าเว็บ…",
   "automation.knowledge.websites.emptyTitle": "ยังไม่มีเว็บไซต์",
   "automation.knowledge.websites.meta": "{count, plural, other {# หน้า}} · ซิงค์เมื่อ {ago}",
+  "automation.knowledge.websites.capped": "หยุดที่ {count, plural, other {# หน้า}}",
+  "automation.knowledge.websites.cappedMeta": "หยุดที่ {count, plural, other {# หน้า}} · ซิงค์เมื่อ {ago}",
   "automation.knowledge.websites.address": "ที่อยู่",
   "automation.knowledge.websites.addressInvalid": "ป้อนที่อยู่เว็บ",
   "automation.knowledge.websites.scope": "สิ่งที่จะอ่าน",

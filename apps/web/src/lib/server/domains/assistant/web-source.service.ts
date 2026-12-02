@@ -29,7 +29,7 @@ import type { AssistantWebSourceId, AssistantWebsiteId, PrincipalId } from '@qua
 import { ValidationError, NotFoundError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
 import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
-import { finishWebsiteSync, syncWebsite } from './website-sync'
+import { CRAWL_DEFAULT_MAX_PAGES, finishWebsiteSync, syncWebsite } from './website-sync'
 import { claimWebsiteSync, syncInProgress, websitesWithActiveSync } from './website-sync-jobs'
 import { WebsiteReadError, canonicalPageUrl, readPage } from './web-page-fetch'
 
@@ -72,8 +72,7 @@ async function withLockedWebSource<T>(
 
 const log = logger.child({ component: 'assistant-web-sources' })
 
-/** Default and hard ceiling for pages ingested by one crawl-enabled source. */
-const CRAWL_DEFAULT_MAX_PAGES = 25
+/** Hard ceiling for pages ingested by one crawl-enabled source. */
 const CRAWL_MAX_PAGES_CEILING = 100
 
 export interface AddWebSourceInput {
@@ -261,6 +260,12 @@ export interface WebsiteListItem {
   label: string
   mode: AssistantWebsiteMode
   pageCount: number
+  /**
+   * The page cap, when a whole-site website holds as many pages as it: its
+   * syncs add no more. Null otherwise, and for a refresh-only website, which
+   * never adds pages.
+   */
+  pageLimit: number | null
   failedPages: FailedWebPage[]
   lastSyncedAt: Date | null
   syncing: boolean
@@ -329,13 +334,18 @@ export async function listWebsites(now = new Date()): Promise<WebsiteListItem[]>
   const countOf = new Map(counts.map((c) => [c.websiteId, c]))
   const items: WebsiteListItem[] = sites.map((site) => {
     const c = countOf.get(site.id)
+    const pageCount = c?.pages ?? 0
     return {
       id: site.id,
       key: site.id,
       label:
         site.backfillKey && site.mode === 'site' ? hostOf(site.seedUrl) : hostAndPath(site.seedUrl),
       mode: site.mode,
-      pageCount: c?.pages ?? 0,
+      pageCount,
+      pageLimit:
+        site.mode === 'site' && !site.refreshOnly && pageCount >= site.maxPages
+          ? site.maxPages
+          : null,
       failedPages: failed
         .filter((page) => page.websiteId === site.id)
         .map((page) => ({
@@ -368,6 +378,7 @@ export async function listWebsites(now = new Date()): Promise<WebsiteListItem[]>
       label: single ? hostAndPath(pages[0].url) : host,
       mode: single ? 'page' : 'site',
       pageCount: pages.length,
+      pageLimit: null,
       failedPages: [],
       lastSyncedAt: new Date(Math.max(...pages.map((page) => page.fetchedAt.getTime()))),
       syncing: false,

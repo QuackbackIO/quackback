@@ -62,6 +62,13 @@ import {
 
 const log = logger.child({ component: 'assistant-website-sync' })
 
+/**
+ * The page cap a whole-site website is added with when none is given. An add
+ * always writes its cap: the column's own default is the old 25, and websites
+ * still at it are raised by `./websites-crawl-cap.backfill.ts`.
+ */
+export const CRAWL_DEFAULT_MAX_PAGES = 100
+
 /** Syncs in a row a page must be gone on before it is removed. */
 export const MISSING_SYNCS_BEFORE_REMOVAL = 2
 /** How far apart the first and last of those must be: a deploy's brief 404 is not gone. */

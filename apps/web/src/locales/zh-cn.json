@@ -2730,6 +2730,8 @@
   "automation.knowledge.websites.adding": "正在读取页面…",
   "automation.knowledge.websites.emptyTitle": "还没有网站",
   "automation.knowledge.websites.meta": "{count, plural, other {# 个页面}} · {ago}同步",
+  "automation.knowledge.websites.capped": "停在 {count, plural, other {# 个页面}}",
+  "automation.knowledge.websites.cappedMeta": "停在 {count, plural, other {# 个页面}} · {ago}同步",
   "automation.knowledge.websites.address": "地址",
   "automation.knowledge.websites.addressInvalid": "请输入网址。",
   "automation.knowledge.websites.scope": "读取范围",

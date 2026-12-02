@@ -2730,6 +2730,8 @@
   "automation.knowledge.websites.adding": "Seiten werden gelesen …",
   "automation.knowledge.websites.emptyTitle": "Noch keine Websites",
   "automation.knowledge.websites.meta": "{count, plural, one {# Seite} other {# Seiten}} · synchronisiert {ago}",
+  "automation.knowledge.websites.capped": "Bei {count, plural, one {# Seite} other {# Seiten}} gestoppt",
+  "automation.knowledge.websites.cappedMeta": "Bei {count, plural, one {# Seite} other {# Seiten}} gestoppt · synchronisiert {ago}",
   "automation.knowledge.websites.address": "Adresse",
   "automation.knowledge.websites.addressInvalid": "Gib eine Webadresse ein.",
   "automation.knowledge.websites.scope": "Was gelesen wird",

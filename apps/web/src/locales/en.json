@@ -2730,6 +2730,8 @@
   "automation.knowledge.websites.adding": "Reading pages…",
   "automation.knowledge.websites.emptyTitle": "No websites yet",
   "automation.knowledge.websites.meta": "{count, plural, one {# page} other {# pages}} · synced {ago}",
+  "automation.knowledge.websites.capped": "Stopped at {count, plural, one {# page} other {# pages}}",
+  "automation.knowledge.websites.cappedMeta": "Stopped at {count, plural, one {# page} other {# pages}} · synced {ago}",
   "automation.knowledge.websites.address": "Address",
   "automation.knowledge.websites.addressInvalid": "Enter a web address.",
   "automation.knowledge.websites.scope": "What to read",

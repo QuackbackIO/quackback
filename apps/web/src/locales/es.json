@@ -2730,6 +2730,8 @@
   "automation.knowledge.websites.adding": "Leyendo páginas…",
   "automation.knowledge.websites.emptyTitle": "Aún no hay sitios web",
   "automation.knowledge.websites.meta": "{count, plural, one {# página} other {# páginas}} · sincronizado {ago}",
+  "automation.knowledge.websites.capped": "Detenido en {count, plural, one {# página} other {# páginas}}",
+  "automation.knowledge.websites.cappedMeta": "Detenido en {count, plural, one {# página} other {# páginas}} · sincronizado {ago}",
   "automation.knowledge.websites.address": "Dirección",
   "automation.knowledge.websites.addressInvalid": "Introduce una dirección web.",
   "automation.knowledge.websites.scope": "Qué leer",

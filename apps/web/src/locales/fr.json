@@ -2730,6 +2730,8 @@
   "automation.knowledge.websites.adding": "Lecture des pages…",
   "automation.knowledge.websites.emptyTitle": "Aucun site web pour l'instant",
   "automation.knowledge.websites.meta": "{count, plural, one {# page} other {# pages}} · synchronisé {ago}",
+  "automation.knowledge.websites.capped": "Arrêté à {count, plural, one {# page} other {# pages}}",
+  "automation.knowledge.websites.cappedMeta": "Arrêté à {count, plural, one {# page} other {# pages}} · synchronisé {ago}",
   "automation.knowledge.websites.address": "Adresse",
   "automation.knowledge.websites.addressInvalid": "Saisissez une adresse web.",
   "automation.knowledge.websites.scope": "Contenu à lire",

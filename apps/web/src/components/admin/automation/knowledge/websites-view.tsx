@@ -108,6 +108,47 @@ function failureLabel(intl: IntlShape, reason: WebsiteFailureReason): string {
 }
 
 /**
+ * A website's page count and last sync. A website that reached its page cap
+ * says it stopped there, so a missing page is not a mystery.
+ */
+function websiteMeta(intl: IntlShape, site: WebsiteRow): string {
+  const ago = site.lastSyncedAt ? getTimeAgo(new Date(site.lastSyncedAt), intl.locale) : null
+  if (site.pageLimit !== null) {
+    return ago
+      ? intl.formatMessage(
+          {
+            id: 'automation.knowledge.websites.cappedMeta',
+            defaultMessage:
+              'Stopped at {count, plural, one {# page} other {# pages}} · synced {ago}',
+          },
+          { count: site.pageLimit, ago }
+        )
+      : intl.formatMessage(
+          {
+            id: 'automation.knowledge.websites.capped',
+            defaultMessage: 'Stopped at {count, plural, one {# page} other {# pages}}',
+          },
+          { count: site.pageLimit }
+        )
+  }
+  return ago
+    ? intl.formatMessage(
+        {
+          id: 'automation.knowledge.websites.meta',
+          defaultMessage: '{count, plural, one {# page} other {# pages}} · synced {ago}',
+        },
+        { count: site.pageCount, ago }
+      )
+    : intl.formatMessage(
+        {
+          id: 'automation.knowledge.websites.pages',
+          defaultMessage: '{count, plural, one {# page} other {# pages}}',
+        },
+        { count: site.pageCount }
+      )
+}
+
+/**
  * Websites: the public pages Quackback AI answers from, one row per website.
  * A change to a website (who uses it, Sync now, deleting it) applies to every
  * one of its pages, so it takes the permission of every assistant the
@@ -282,33 +323,12 @@ export function WebsitesView({
                 </>
               ) : undefined
             const syncing = site.syncing || (site.id !== null && asking.has(site.id))
-            const pages = intl.formatMessage(
-              {
-                id: 'automation.knowledge.websites.pages',
-                defaultMessage: '{count, plural, one {# page} other {# pages}}',
-              },
-              { count: site.pageCount }
-            )
             return (
               <KnowledgeRow
                 key={site.key}
                 icon={GlobeAltIcon}
                 title={site.label}
-                meta={
-                  site.lastSyncedAt
-                    ? intl.formatMessage(
-                        {
-                          id: 'automation.knowledge.websites.meta',
-                          defaultMessage:
-                            '{count, plural, one {# page} other {# pages}} · synced {ago}',
-                        },
-                        {
-                          count: site.pageCount,
-                          ago: getTimeAgo(new Date(site.lastSyncedAt), intl.locale),
-                        }
-                      )
-                    : pages
-                }
+                meta={websiteMeta(intl, site)}
                 trailing={
                   <>
                     <AvailabilityBadge availability={site.availability} />

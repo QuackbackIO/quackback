@@ -16,6 +16,7 @@ import {
   assistantSnippetAvailabilityBackfill,
 } from '@/lib/server/domains/assistant/availability.backfill'
 import { assistantWebsitesBackfill } from '@/lib/server/domains/assistant/websites.backfill'
+import { assistantWebsitesCrawlCapBackfill } from '@/lib/server/domains/assistant/websites-crawl-cap.backfill'
 
 export const BATCHED_BACKFILLS: readonly BatchedBackfill[] = [
   ticketFirstResponseBackfill,
@@ -24,4 +25,5 @@ export const BATCHED_BACKFILLS: readonly BatchedBackfill[] = [
   assistantSnippetAvailabilityBackfill,
   assistantGuidanceAvailabilityBackfill,
   assistantWebsitesBackfill,
+  assistantWebsitesCrawlCapBackfill,
 ]

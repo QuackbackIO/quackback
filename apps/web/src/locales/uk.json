@@ -2730,6 +2730,8 @@
   "automation.knowledge.websites.adding": "Читання сторінок…",
   "automation.knowledge.websites.emptyTitle": "Сайтів поки немає",
   "automation.knowledge.websites.meta": "{count, plural, one {# сторінка} few {# сторінки} many {# сторінок} other {# сторінки}} · синхронізовано {ago}",
+  "automation.knowledge.websites.capped": "Зупинено на {count, plural, one {# сторінці} few {# сторінках} many {# сторінках} other {# сторінках}}",
+  "automation.knowledge.websites.cappedMeta": "Зупинено на {count, plural, one {# сторінці} few {# сторінках} many {# сторінках} other {# сторінках}} · синхронізовано {ago}",
   "automation.knowledge.websites.address": "Адреса",
   "automation.knowledge.websites.addressInvalid": "Введіть вебадресу.",
   "automation.knowledge.websites.scope": "Що читати",

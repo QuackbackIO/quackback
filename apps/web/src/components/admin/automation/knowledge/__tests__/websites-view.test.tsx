@@ -14,6 +14,7 @@ function site(id: string | null, label: string, over: Record<string, unknown> = 
     label,
     mode: 'site',
     pageCount: 1,
+    pageLimit: null,
     failedPages: [],
     lastSyncedAt: TWO_DAYS_AGO,
     syncing: false,
@@ -94,6 +95,24 @@ describe('WebsitesView', () => {
     expect(rows).toHaveLength(2)
     expect(within(rows[1]).getByText('Copilot only')).toBeTruthy()
     // The normal state is quiet: no failure chip on either row.
+    expect(document.querySelector('[data-chip="problem"]')).toBeNull()
+  })
+
+  it('says quietly when a website stopped at its page cap, and only then', async () => {
+    state.sites = [
+      site('w1', 'docs.acme.com', { pageCount: 100, pageLimit: 100 }),
+      site('w2', 'acme.com/legal', { pageCount: 12 }),
+      site('w3', 'help.acme.com', { pageCount: 100, pageLimit: 100, lastSyncedAt: null }),
+    ]
+    renderView()
+    await screen.findByText('docs.acme.com')
+    expect(
+      within(rowOf('docs.acme.com')).getByText('Stopped at 100 pages · synced 2 days ago')
+    ).toBeTruthy()
+    expect(within(rowOf('help.acme.com')).getByText('Stopped at 100 pages')).toBeTruthy()
+    expect(within(rowOf('acme.com/legal')).queryByText(/Stopped/)).toBeNull()
+    expect(within(rowOf('acme.com/legal')).getByText('12 pages · synced 2 days ago')).toBeTruthy()
+    // A note, not a problem.
     expect(document.querySelector('[data-chip="problem"]')).toBeNull()
   })
 

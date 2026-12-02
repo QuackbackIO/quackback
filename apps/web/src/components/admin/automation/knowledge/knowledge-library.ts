@@ -160,6 +160,8 @@ export interface WebsiteRow {
   key: string
   label: string
   pageCount: number
+  /** The page cap, when a whole-site website holds that many pages and adds no more. */
+  pageLimit: number | null
   failedPages: { id: string; url: string; reason: WebsiteFailureReason }[]
   lastSyncedAt: Date | string | null
   syncing: boolean

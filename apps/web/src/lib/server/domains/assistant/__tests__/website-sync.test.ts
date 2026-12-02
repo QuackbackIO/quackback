@@ -246,6 +246,12 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
     expect(c).toMatchObject({ websiteId: id, availableToAgent: false, availableToCopilot: true })
   })
 
+  it('a whole-site website added with no page cap given takes 100', async () => {
+    const id = await addSite()
+    const [site] = await testDb.select().from(assistantWebsites).where(eq(assistantWebsites.id, id))
+    expect(site.maxPages).toBe(100)
+  })
+
   it('never changes a stored page availability, and never adds past the cap', async () => {
     serve({
       [`${HOST}/`]: page('Home', 'Welcome home.', ['/a']),
@@ -798,6 +804,40 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
         label: 'legacy-list.example.com/x',
         pageCount: 1,
       })
+    })
+    it('the list gives the page cap of a whole-site website that reached it, and only then', async () => {
+      serve({
+        [`${HOST}/`]: page('Home', 'Welcome home.', ['/a', '/b']),
+        [`${HOST}/a`]: page('A', 'Alpha text.'),
+        [`${HOST}/b`]: page('B', 'Beta text.'),
+      })
+      await addWebSourceFromUrl({ url: `${HOST}/`, crawl: true, availability: BOTH, maxPages: 2 })
+      const full = await websiteOf('/')
+      serve({
+        'https://roomy.example.com/': page('Roomy', 'Room to grow.', ['/a']),
+        'https://roomy.example.com/a': page('A', 'Alpha text.'),
+      })
+      await addWebSourceFromUrl({
+        url: 'https://roomy.example.com/',
+        crawl: true,
+        availability: BOTH,
+        maxPages: 5,
+      })
+
+      let items = await listWebsites()
+      expect(items.find((w) => w.id === full)).toMatchObject({ pageCount: 2, pageLimit: 2 })
+      expect(items.find((w) => w.label === 'roomy.example.com')).toMatchObject({
+        pageCount: 2,
+        pageLimit: null,
+      })
+
+      // A refresh-only website made from older pages adds none: its count is not a cap.
+      await testDb
+        .update(assistantWebsites)
+        .set({ refreshOnly: true })
+        .where(eq(assistantWebsites.id, full))
+      items = await listWebsites()
+      expect(items.find((w) => w.id === full)?.pageLimit).toBeNull()
     })
   })
 
