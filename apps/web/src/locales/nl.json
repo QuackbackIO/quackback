@@ -3281,5 +3281,12 @@
   "admin.status.monitors.alerts.chosen": "Gekozen teamgenoten",
   "admin.status.monitors.alerts.teammates": "{count, plural, one {# teamgenoot} other {# teamgenoten}}",
   "admin.status.monitors.alerts.namesAndMore": "{names} en {count, plural, one {# ander} other {# anderen}}",
-  "admin.status.monitors.error.alertRecipients": "Kies minstens één teamgenoot, of zet deze meldingen uit."
+  "admin.status.monitors.error.alertRecipients": "Kies minstens één teamgenoot, of zet deze meldingen uit.",
+  "email.statusCertExpiring.footer": "Je ontvangt dit omdat je uitvalmeldingen voor {monitor} krijgt.",
+  "portal.notifications.text.monitorAlert.certExpiring": "Certificaat verloopt binnenkort: {name}",
+  "portal.notifications.text.monitorAlert.certExpiringBody": "Het certificaat verloopt over {days, plural, one {# dag} other {# dagen}}, op {date}. Vernieuw het daarvoor.",
+  "email.statusCertExpiring.subject": "Certificaat verloopt binnenkort: {name} (over {days, plural, one {# dag} other {# dagen}})",
+  "email.statusCertExpiring.heading": "Het certificaat voor {name} verloopt binnenkort",
+  "email.statusCertExpiring.body": "Het verloopt over {days, plural, one {# dag} other {# dagen}}, op {date}. Vernieuw het daarvoor, anders mislukken bezoeken en controles.",
+  "email.statusCertExpiring.openMonitor": "Monitor openen"
 }

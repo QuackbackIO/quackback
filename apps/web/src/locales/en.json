@@ -3281,5 +3281,12 @@
   "admin.status.monitors.alerts.chosen": "Chosen teammates",
   "admin.status.monitors.alerts.teammates": "{count, plural, one {# teammate} other {# teammates}}",
   "admin.status.monitors.alerts.namesAndMore": "{names} and {count, plural, one {# other} other {# others}}",
-  "admin.status.monitors.error.alertRecipients": "Choose at least one teammate, or turn these alerts off."
+  "admin.status.monitors.error.alertRecipients": "Choose at least one teammate, or turn these alerts off.",
+  "email.statusCertExpiring.footer": "You're receiving this because you get Down alerts for {monitor}.",
+  "portal.notifications.text.monitorAlert.certExpiring": "Certificate expiring: {name}",
+  "portal.notifications.text.monitorAlert.certExpiringBody": "The certificate expires in {days, plural, one {# day} other {# days}}, on {date}. Renew it before then.",
+  "email.statusCertExpiring.subject": "Certificate expiring: {name} (in {days, plural, one {# day} other {# days}})",
+  "email.statusCertExpiring.heading": "The certificate for {name} expires soon",
+  "email.statusCertExpiring.body": "It expires in {days, plural, one {# day} other {# days}}, on {date}. Renew it before then, or visitors and checks will fail.",
+  "email.statusCertExpiring.openMonitor": "Open monitor"
 }

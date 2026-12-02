@@ -3281,5 +3281,12 @@
   "admin.status.monitors.alerts.chosen": "指定的团队成员",
   "admin.status.monitors.alerts.teammates": "{count, plural, other {# 位团队成员}}",
   "admin.status.monitors.alerts.namesAndMore": "{names} 等另外 {count, plural, other {# 人}}",
-  "admin.status.monitors.error.alertRecipients": "请至少选择一位团队成员，或关闭这些告警。"
+  "admin.status.monitors.error.alertRecipients": "请至少选择一位团队成员，或关闭这些告警。",
+  "email.statusCertExpiring.footer": "你收到这封邮件，是因为你会收到 {monitor} 的宕机告警。",
+  "portal.notifications.text.monitorAlert.certExpiring": "证书即将过期：{name}",
+  "portal.notifications.text.monitorAlert.certExpiringBody": "证书将在 {days, plural, other {# 天}}后（{date}）过期。请在此之前续期。",
+  "email.statusCertExpiring.subject": "证书即将过期：{name}（{days, plural, other {# 天}}后）",
+  "email.statusCertExpiring.heading": "{name} 的证书即将过期",
+  "email.statusCertExpiring.body": "它将在 {days, plural, other {# 天}}后（{date}）过期。请在此之前续期，否则访问和检查都会失败。",
+  "email.statusCertExpiring.openMonitor": "打开监控"
 }

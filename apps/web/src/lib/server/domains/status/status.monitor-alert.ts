@@ -150,6 +150,8 @@ export async function loadMonitorAlert(event: {
       typeof data.incidentResolved === 'boolean' && data.incidentId ? data.incidentResolved : null,
     autoPosts: typeof data.autoPosts === 'number' ? data.autoPosts : null,
     windowMinutes: typeof data.windowMinutes === 'number' ? data.windowMinutes : null,
+    certExpiresAt: kind === 'cert_expiring' ? str(data.expiresAt) : null,
+    certDaysLeft: kind === 'cert_expiring' && typeof data.daysLeft === 'number' ? data.daysLeft : null,
     path: downtime ? monitorIncidentPath(downtime.id) : monitorPath(monitor.id),
   }
 }

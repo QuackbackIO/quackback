@@ -3281,5 +3281,12 @@
   "admin.status.monitors.alerts.chosen": "เพื่อนร่วมทีมที่เลือก",
   "admin.status.monitors.alerts.teammates": "{count, plural, other {เพื่อนร่วมทีม # คน}}",
   "admin.status.monitors.alerts.namesAndMore": "{names} และอีก {count, plural, other {# คน}}",
-  "admin.status.monitors.error.alertRecipients": "เลือกเพื่อนร่วมทีมอย่างน้อยหนึ่งคน หรือปิดการแจ้งเตือนเหล่านี้"
+  "admin.status.monitors.error.alertRecipients": "เลือกเพื่อนร่วมทีมอย่างน้อยหนึ่งคน หรือปิดการแจ้งเตือนเหล่านี้",
+  "email.statusCertExpiring.footer": "คุณได้รับอีเมลนี้เพราะคุณรับการแจ้งเตือนเมื่อ {monitor} ล่ม",
+  "portal.notifications.text.monitorAlert.certExpiring": "ใบรับรองใกล้หมดอายุ: {name}",
+  "portal.notifications.text.monitorAlert.certExpiringBody": "ใบรับรองจะหมดอายุในอีก {days, plural, other {# วัน}} ในวันที่ {date} โปรดต่ออายุก่อนหน้านั้น",
+  "email.statusCertExpiring.subject": "ใบรับรองใกล้หมดอายุ: {name} (อีก {days, plural, other {# วัน}})",
+  "email.statusCertExpiring.heading": "ใบรับรองของ {name} ใกล้หมดอายุ",
+  "email.statusCertExpiring.body": "จะหมดอายุในอีก {days, plural, other {# วัน}} ในวันที่ {date} โปรดต่ออายุก่อนหน้านั้น ไม่เช่นนั้นการเข้าชมและการตรวจสอบจะล้มเหลว",
+  "email.statusCertExpiring.openMonitor": "เปิดมอนิเตอร์"
 }

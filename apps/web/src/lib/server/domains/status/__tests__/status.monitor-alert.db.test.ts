@@ -27,6 +27,7 @@ vi.mock('@/lib/server/cache', async (importOriginal) => ({
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
+  eq,
   integrationEventMappings,
   integrations,
   integrationSyncOperations,
@@ -251,6 +252,39 @@ describe('the bell and the Down alert email', () => {
     )
     expect(targets.map((t) => t.type)).toEqual(['notification'])
   })
+
+  it('rings the bell and emails a certificate expiry warning to the Down alert recipients', async () => {
+    const admin = await person('admin', 'Avery')
+    const { monitor: m } = await monitor()
+    const cert = domainEvent('status.monitor_cert_expiring', {
+      version: 1,
+      componentId: m.id,
+      componentName: m.name,
+      expiresAt: '2026-12-15T12:00:00.000Z',
+      daysLeft: 14,
+      thresholdDays: 14,
+    })
+    const targets = await notificationResolver.resolve(cert)
+    expect(targets.find((t) => t.type === 'notification')!.target).toEqual({
+      principalIds: [admin],
+    })
+    expect(targets.find((t) => t.type === 'email')!.config).toMatchObject({
+      incidentUrl: `https://acme.example.com/admin/status/monitors/${m.id}`,
+      monitorAlert: {
+        kind: 'cert_expiring',
+        name: 'Checkout API health',
+        certExpiresAt: '2026-12-15T12:00:00.000Z',
+        certDaysLeft: 14,
+      },
+    })
+
+    // Down alerts turned off: nobody hears the warning either.
+    await testDb
+      .update(statusComponents)
+      .set({ downAlertRecipients: [] })
+      .where(eq(statusComponents.id, m.id))
+    expect(await notificationResolver.resolve(cert)).toEqual([])
+  })
 })
 
 describe('chat channels', () => {
@@ -288,6 +322,7 @@ describe('chat channels', () => {
       'status.monitor_auto_posted',
       'status.monitor_post_blocked',
       'status.monitor_flap_damped',
+      'status.monitor_cert_expiring',
     ]) {
       const targets = await integrationResolver.resolve(
         domainEvent(type, { componentId: m.id, downtimeId: downtime.id })
@@ -333,7 +368,10 @@ describe('chat channels', () => {
       expect(await reached(type), type).toEqual([subscribed.id])
     }
     for (const type of MONITOR_ALERT_EVENT_TYPES.filter(
-      (t) => t !== 'status.monitor_down' && t !== 'status.monitor_up'
+      (t) =>
+        t !== 'status.monitor_down' &&
+        t !== 'status.monitor_up' &&
+        t !== 'status.monitor_cert_expiring'
     )) {
       expect(await reached(type), type).toEqual([])
       const event = domainEvent(type, { componentId: m.id, downtimeId: downtime.id })

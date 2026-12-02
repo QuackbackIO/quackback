@@ -3281,5 +3281,12 @@
   "admin.status.monitors.alerts.chosen": "Ausgewählte Teammitglieder",
   "admin.status.monitors.alerts.teammates": "{count, plural, one {# Teammitglied} other {# Teammitglieder}}",
   "admin.status.monitors.alerts.namesAndMore": "{names} und {count, plural, one {# weitere Person} other {# weitere Personen}}",
-  "admin.status.monitors.error.alertRecipients": "Wähle mindestens ein Teammitglied aus oder schalte diese Warnungen aus."
+  "admin.status.monitors.error.alertRecipients": "Wähle mindestens ein Teammitglied aus oder schalte diese Warnungen aus.",
+  "email.statusCertExpiring.footer": "Du erhältst diese E-Mail, weil du Ausfallwarnungen für {monitor} bekommst.",
+  "portal.notifications.text.monitorAlert.certExpiring": "Zertifikat läuft ab: {name}",
+  "portal.notifications.text.monitorAlert.certExpiringBody": "Das Zertifikat läuft in {days, plural, one {# Tag} other {# Tagen}} ab, am {date}. Erneuere es vorher.",
+  "email.statusCertExpiring.subject": "Zertifikat läuft ab: {name} (in {days, plural, one {# Tag} other {# Tagen}})",
+  "email.statusCertExpiring.heading": "Das Zertifikat für {name} läuft bald ab",
+  "email.statusCertExpiring.body": "Es läuft in {days, plural, one {# Tag} other {# Tagen}} ab, am {date}. Erneuere es vorher, sonst schlagen Besuche und Prüfungen fehl.",
+  "email.statusCertExpiring.openMonitor": "Monitor öffnen"
 }

@@ -250,7 +250,7 @@ export const EMAIL_PURPOSES = [
     module: 'status',
     audience: 'team',
     mode: 'switch',
-    templates: [{ emailType: 'StatusDownAlertEmail' }],
+    templates: [{ emailType: 'StatusDownAlertEmail' }, { emailType: 'StatusCertExpiringEmail' }],
   },
 
   // Sign-in and security

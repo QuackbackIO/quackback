@@ -3281,5 +3281,12 @@
   "admin.status.monitors.alerts.chosen": "Colegas escolhidos",
   "admin.status.monitors.alerts.teammates": "{count, plural, one {# colega} other {# colegas}}",
   "admin.status.monitors.alerts.namesAndMore": "{names} e {count, plural, one {mais # pessoa} other {mais # pessoas}}",
-  "admin.status.monitors.error.alertRecipients": "Escolha pelo menos um colega ou desative esses alertas."
+  "admin.status.monitors.error.alertRecipients": "Escolha pelo menos um colega ou desative esses alertas.",
+  "email.statusCertExpiring.footer": "Você recebeu isto porque recebe os alertas de queda de {monitor}.",
+  "portal.notifications.text.monitorAlert.certExpiring": "Certificado expirando: {name}",
+  "portal.notifications.text.monitorAlert.certExpiringBody": "O certificado expira em {days, plural, one {# dia} other {# dias}}, em {date}. Renove antes disso.",
+  "email.statusCertExpiring.subject": "Certificado expirando: {name} (em {days, plural, one {# dia} other {# dias}})",
+  "email.statusCertExpiring.heading": "O certificado de {name} expira em breve",
+  "email.statusCertExpiring.body": "Ele expira em {days, plural, one {# dia} other {# dias}}, em {date}. Renove antes disso, ou visitas e verificações vão falhar.",
+  "email.statusCertExpiring.openMonitor": "Abrir monitor"
 }

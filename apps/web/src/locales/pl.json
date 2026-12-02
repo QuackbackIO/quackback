@@ -3281,5 +3281,12 @@
   "admin.status.monitors.alerts.chosen": "Wybrane osoby z zespołu",
   "admin.status.monitors.alerts.teammates": "{count, plural, one {# osoba z zespołu} few {# osoby z zespołu} many {# osób z zespołu} other {# osoby z zespołu}}",
   "admin.status.monitors.alerts.namesAndMore": "{names} i {count, plural, one {# inna osoba} few {# inne osoby} many {# innych osób} other {# innej osoby}}",
-  "admin.status.monitors.error.alertRecipients": "Wybierz co najmniej jedną osobę z zespołu albo wyłącz te alerty."
+  "admin.status.monitors.error.alertRecipients": "Wybierz co najmniej jedną osobę z zespołu albo wyłącz te alerty.",
+  "email.statusCertExpiring.footer": "Otrzymujesz tę wiadomość, bo dostajesz alerty o awarii dla {monitor}.",
+  "portal.notifications.text.monitorAlert.certExpiring": "Certyfikat wkrótce wygaśnie: {name}",
+  "portal.notifications.text.monitorAlert.certExpiringBody": "Certyfikat wygasa za {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}, {date}. Odnów go wcześniej.",
+  "email.statusCertExpiring.subject": "Certyfikat wkrótce wygaśnie: {name} (za {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}})",
+  "email.statusCertExpiring.heading": "Certyfikat dla {name} wkrótce wygaśnie",
+  "email.statusCertExpiring.body": "Wygasa za {days, plural, one {# dzień} few {# dni} many {# dni} other {# dnia}}, {date}. Odnów go wcześniej, inaczej odwiedziny i sprawdzenia zakończą się błędem.",
+  "email.statusCertExpiring.openMonitor": "Otwórz monitor"
 }

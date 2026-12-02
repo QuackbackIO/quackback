@@ -3281,5 +3281,12 @@
   "admin.status.monitors.alerts.chosen": "Вибрані учасники команди",
   "admin.status.monitors.alerts.teammates": "{count, plural, one {# учасник команди} few {# учасники команди} many {# учасників команди} other {# учасника команди}}",
   "admin.status.monitors.alerts.namesAndMore": "{names} та ще {count, plural, one {# людина} few {# людини} many {# людей} other {# людини}}",
-  "admin.status.monitors.error.alertRecipients": "Виберіть принаймні одного учасника команди або вимкніть ці сповіщення."
+  "admin.status.monitors.error.alertRecipients": "Виберіть принаймні одного учасника команди або вимкніть ці сповіщення.",
+  "email.statusCertExpiring.footer": "Ви отримали цей лист, бо отримуєте сповіщення про збої {monitor}.",
+  "portal.notifications.text.monitorAlert.certExpiring": "Сертифікат незабаром спливе: {name}",
+  "portal.notifications.text.monitorAlert.certExpiringBody": "Сертифікат спливає через {days, plural, one {# день} few {# дні} many {# днів} other {# дня}}, {date}. Оновіть його заздалегідь.",
+  "email.statusCertExpiring.subject": "Сертифікат незабаром спливе: {name} (через {days, plural, one {# день} few {# дні} many {# днів} other {# дня}})",
+  "email.statusCertExpiring.heading": "Сертифікат для {name} незабаром спливе",
+  "email.statusCertExpiring.body": "Він спливає через {days, plural, one {# день} few {# дні} many {# днів} other {# дня}}, {date}. Оновіть його заздалегідь, інакше відвідування й перевірки завершуватимуться помилкою.",
+  "email.statusCertExpiring.openMonitor": "Відкрити монітор"
 }

@@ -3281,5 +3281,12 @@
   "admin.status.monitors.alerts.chosen": "指定的團隊成員",
   "admin.status.monitors.alerts.teammates": "{count, plural, other {# 位團隊成員}}",
   "admin.status.monitors.alerts.namesAndMore": "{names} 等另外 {count, plural, other {# 人}}",
-  "admin.status.monitors.error.alertRecipients": "請至少選擇一位團隊成員，或關閉這些警示。"
+  "admin.status.monitors.error.alertRecipients": "請至少選擇一位團隊成員，或關閉這些警示。",
+  "email.statusCertExpiring.footer": "你收到這封電子郵件，是因為你會收到 {monitor} 的停機警示。",
+  "portal.notifications.text.monitorAlert.certExpiring": "憑證即將到期：{name}",
+  "portal.notifications.text.monitorAlert.certExpiringBody": "憑證將在 {days, plural, other {# 天}}後（{date}）到期。請在此之前續期。",
+  "email.statusCertExpiring.subject": "憑證即將到期：{name}（{days, plural, other {# 天}}後）",
+  "email.statusCertExpiring.heading": "{name} 的憑證即將到期",
+  "email.statusCertExpiring.body": "它將在 {days, plural, other {# 天}}後（{date}）到期。請在此之前續期，否則造訪和檢查都會失敗。",
+  "email.statusCertExpiring.openMonitor": "開啟監控"
 }

@@ -3281,5 +3281,12 @@
   "admin.status.monitors.alerts.chosen": "Compañeros elegidos",
   "admin.status.monitors.alerts.teammates": "{count, plural, one {# compañero} other {# compañeros}}",
   "admin.status.monitors.alerts.namesAndMore": "{names} y {count, plural, one {# más} other {# más}}",
-  "admin.status.monitors.error.alertRecipients": "Elige al menos un compañero o desactiva estas alertas."
+  "admin.status.monitors.error.alertRecipients": "Elige al menos un compañero o desactiva estas alertas.",
+  "email.statusCertExpiring.footer": "Recibes esto porque recibes las alertas de caída de {monitor}.",
+  "portal.notifications.text.monitorAlert.certExpiring": "Certificado a punto de caducar: {name}",
+  "portal.notifications.text.monitorAlert.certExpiringBody": "El certificado caduca en {days, plural, one {# día} other {# días}}, el {date}. Renuévalo antes.",
+  "email.statusCertExpiring.subject": "Certificado a punto de caducar: {name} (en {days, plural, one {# día} other {# días}})",
+  "email.statusCertExpiring.heading": "El certificado de {name} caduca pronto",
+  "email.statusCertExpiring.body": "Caduca en {days, plural, one {# día} other {# días}}, el {date}. Renuévalo antes o fallarán las visitas y las comprobaciones.",
+  "email.statusCertExpiring.openMonitor": "Abrir monitor"
 }

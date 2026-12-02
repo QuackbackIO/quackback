@@ -3281,5 +3281,12 @@
   "admin.status.monitors.alerts.chosen": "Выбранные участники команды",
   "admin.status.monitors.alerts.teammates": "{count, plural, one {# участник команды} few {# участника команды} many {# участников команды} other {# участника команды}}",
   "admin.status.monitors.alerts.namesAndMore": "{names} и ещё {count, plural, one {# человек} few {# человека} many {# человек} other {# человека}}",
-  "admin.status.monitors.error.alertRecipients": "Выберите хотя бы одного участника команды или отключите эти оповещения."
+  "admin.status.monitors.error.alertRecipients": "Выберите хотя бы одного участника команды или отключите эти оповещения.",
+  "email.statusCertExpiring.footer": "Вы получили это письмо, потому что получаете оповещения о сбоях {monitor}.",
+  "portal.notifications.text.monitorAlert.certExpiring": "Сертификат скоро истечёт: {name}",
+  "portal.notifications.text.monitorAlert.certExpiringBody": "Сертификат истекает через {days, plural, one {# день} few {# дня} many {# дней} other {# дня}}, {date}. Обновите его заранее.",
+  "email.statusCertExpiring.subject": "Сертификат скоро истечёт: {name} (через {days, plural, one {# день} few {# дня} many {# дней} other {# дня}})",
+  "email.statusCertExpiring.heading": "Сертификат для {name} скоро истечёт",
+  "email.statusCertExpiring.body": "Он истекает через {days, plural, one {# день} few {# дня} many {# дней} other {# дня}}, {date}. Обновите его заранее, иначе посещения и проверки будут завершаться ошибкой.",
+  "email.statusCertExpiring.openMonitor": "Открыть монитор"
 }
