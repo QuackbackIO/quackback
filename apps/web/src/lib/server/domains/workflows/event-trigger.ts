@@ -170,7 +170,8 @@ export function eventToWorkflowTrigger(
     case 'conversation.status_changed':
     case 'conversation.assigned':
     case 'conversation.priority_changed':
-    case 'conversation.csat_submitted': {
+    case 'conversation.csat_submitted':
+    case 'conversation.csat_changed': {
       return {
         triggerType: event.type,
         conversationId: event.data.conversation.id as ConversationId,

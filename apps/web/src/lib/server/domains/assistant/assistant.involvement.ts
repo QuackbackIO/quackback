@@ -11,6 +11,7 @@ import {
   db,
   assistantInvolvements,
   conversationMessages,
+  conversations,
   and,
   eq,
   lte,
@@ -294,9 +295,16 @@ export async function confirmResolutionFromCsat(
       return
     }
     if (!involvement.lastAssistantAnswerAt) return
+    // The reaction runs from a queued event, so the customer may have changed
+    // the rating since. The rating on file is the one that counts.
+    const [current] = await db
+      .select({ rating: conversations.csatRating })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .limit(1)
     const eligible = confirmedResolutionEligible({
       gaveRealAnswer: true,
-      explicitAffirmation: rating >= POSITIVE_CSAT_RATING,
+      explicitAffirmation: (current?.rating ?? rating) >= POSITIVE_CSAT_RATING,
     })
     if (!eligible) return
     await recordOutcome(involvement.id, 'confirmed')
@@ -309,9 +317,12 @@ export async function confirmResolutionFromCsat(
  * Keep the AI agent's outcome in step when the customer changes their rating
  * (the emailed link allows it). The rule is the first rating's: a 4 or 5 on an
  * active involvement the agent answered confirms it (confirmResolutionFromCsat),
- * and a change below that takes back a confirmation the earlier rating gave,
- * leaving the involvement resolved but only assumed. The involvement is the
- * one open when the rating was first submitted. Best-effort.
+ * and a change below that takes back a confirmation the earlier rating gave.
+ * Only a rating confirms an involvement, so a confirmed one was confirmed by
+ * the rating now changed: it goes back to active, as it stood before, and the
+ * inactivity sweep settles it as assumed like any unrated conversation. A
+ * later change back up confirms it again. The involvement is the one open
+ * when the rating was first submitted. Best-effort.
  */
 export async function reconcileResolutionAfterCsatChange(
   conversationId: ConversationId,
@@ -337,7 +348,7 @@ export async function reconcileResolutionAfterCsatChange(
     if (involvement?.status !== 'resolved_confirmed') return
     await db
       .update(assistantInvolvements)
-      .set({ status: 'resolved_assumed' })
+      .set({ status: 'active', endedAt: null })
       .where(
         and(
           eq(assistantInvolvements.id, involvement.id),

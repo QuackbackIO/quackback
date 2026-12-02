@@ -61,9 +61,17 @@ async function seedInvolvement(conversationId: ConversationId) {
   return row!
 }
 
+async function setRating(conversationId: ConversationId, csatRating: number) {
+  await testDb.update(conversations).set({ csatRating }).where(eq(conversations.id, conversationId))
+}
+
 async function involvement(id: AssistantInvolvementId) {
   const [row] = await testDb
-    .select({ status: assistantInvolvements.status, rating: assistantInvolvements.rating })
+    .select({
+      status: assistantInvolvements.status,
+      rating: assistantInvolvements.rating,
+      endedAt: assistantInvolvements.endedAt,
+    })
     .from(assistantInvolvements)
     .where(eq(assistantInvolvements.id, id))
   return row!
@@ -77,8 +85,45 @@ describe('a changed rating and the AI outcome', () => {
     await confirmResolutionFromCsat(conversationId, 5, submittedAt)
     expect((await involvement(inv.id)).status).toBe('resolved_confirmed')
 
+    await setRating(conversationId, 1)
     await reconcileResolutionAfterCsatChange(conversationId, 1, submittedAt)
+    // Back to where it stood before the rating confirmed it: the agent's
+    // answer may still settle it as assumed, as for any unrated conversation.
+    const row = await involvement(inv.id)
+    expect(row.status).toBe('active')
+    expect(row.endedAt).toBeNull()
+  })
+
+  it('a change back up confirms again', async () => {
+    const conversationId = await seedConversation()
+    const inv = await seedInvolvement(conversationId)
+    const submittedAt = new Date()
+    await confirmResolutionFromCsat(conversationId, 5, submittedAt)
+    await setRating(conversationId, 1)
+    await reconcileResolutionAfterCsatChange(conversationId, 1, submittedAt)
+    await setRating(conversationId, 5)
+    await reconcileResolutionAfterCsatChange(conversationId, 5, submittedAt)
+    expect((await involvement(inv.id)).status).toBe('resolved_confirmed')
+  })
+
+  it('an assumed resolution the rating never confirmed stays assumed on a low change', async () => {
+    const conversationId = await seedConversation()
+    const inv = await seedInvolvement(conversationId)
+    await testDb
+      .update(assistantInvolvements)
+      .set({ status: 'resolved_assumed', endedAt: new Date() })
+      .where(eq(assistantInvolvements.id, inv.id))
+    await reconcileResolutionAfterCsatChange(conversationId, 1, new Date())
     expect((await involvement(inv.id)).status).toBe('resolved_assumed')
+  })
+
+  it('a late confirm from the first rating does not undo a change to a low one', async () => {
+    // First rating 5, changed to 2 before the queued confirm ran: the queued
+    // job still carries the 5, but the rating on file is what counts.
+    const conversationId = await seedConversation(2)
+    const inv = await seedInvolvement(conversationId)
+    await confirmResolutionFromCsat(conversationId, 5, new Date())
+    expect((await involvement(inv.id)).status).toBe('active')
   })
 
   it('a change to a high rating confirms, as a first high rating would', async () => {
