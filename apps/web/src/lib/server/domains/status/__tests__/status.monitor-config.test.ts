@@ -578,13 +578,19 @@ describe('resolveMonitorSettings: Port and DNS monitors', () => {
     expect(plain.values.checkConfig).toEqual({ host: 'db.example.com', port: 5432 })
   })
 
-  it('refuses a Port check without a host and port, on a bad port, or with a URL for a host', () => {
+  it('refuses a Port check without a host and port or with a URL for a host, and accepts mail ports', () => {
     const create = (check: Record<string, unknown>) =>
       refusal(() =>
         resolveMonitorSettings(NEW_MONITOR_SETTINGS, { checkType: 'port', check }, ctx())
       )
     expect(create({ host: 'db.example.com' })).toBe('Enter the host and port to check.')
-    expect(create({ host: 'mail.example.com', port: 25 })).toBe('This port cannot be checked.')
+    expect(() =>
+      resolveMonitorSettings(
+        NEW_MONITOR_SETTINGS,
+        { checkType: 'port', check: { host: 'mail.example.com', port: 25 } },
+        ctx()
+      )
+    ).not.toThrow()
     expect(create({ host: 'https://db.example.com', port: 5432 })).toBe(
       'Enter a host name or IP address, without http://.'
     )

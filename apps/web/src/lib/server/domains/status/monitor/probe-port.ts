@@ -33,7 +33,6 @@ import {
   DEFAULT_PROBE_TIMEOUT_MS,
   MAX_PROBE_TIMEOUT_MS,
   ProbeFailure,
-  isBadPort,
   type ProbeCause,
 } from './probe-request'
 import type { ProbeSample } from './probe-sample'
@@ -63,7 +62,12 @@ export interface PortProbeRequest {
 export function validatePortRequest(request: PortProbeRequest): ProbeFailure | null {
   const host = request.host.replace(/^\[|\]$/g, '')
   if (!isIP(host) && !isProbeHostname(host)) return new ProbeFailure('invalid_request', 'host')
-  if (isBadPort(request.port)) return new ProbeFailure('blocked_port', String(request.port))
+  // Only a valid port number is required. The browser bad-port list does not apply: a Port
+  // check opens a connection and sends nothing, so services such as SSH (22) and mail (25,
+  // 465, 587, 993, 995), which people watch most, stay checkable. Address rules still apply.
+  if (!Number.isInteger(request.port) || request.port < 1 || request.port > 65_535) {
+    return new ProbeFailure('blocked_port', String(request.port))
+  }
   return null
 }
 

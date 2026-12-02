@@ -270,17 +270,23 @@ describe.each([
   })
 
   describe('ports and hosts', () => {
-    it.each([0, 22, 25, 6667, 65_536, -1, 1.5])(
-      'refuses port %s before resolving or dialling',
+    it.each([22, 25, 465, 587, 993, 995, 6667])(
+      'checks port %s, which the browser bad-port list would refuse',
       async (port) => {
-        const { deps, resolve, connectTo } = makeDeps({ 'db.example.com': [PUBLIC_A] }, {})
-        const result = await probePort(req('db.example.com', { port }), deps)
-        expect(result.outcome).toBe('down')
-        expect(result.cause).toBe('blocked_port')
-        expect(resolve).not.toHaveBeenCalled()
-        expect(connectTo).not.toHaveBeenCalled()
+        const { deps, connectTo } = makeDeps({ 'db.example.com': [PUBLIC_A] }, {})
+        await probePort(req('db.example.com', { port }), deps)
+        expect(connectTo).toHaveBeenCalledWith(PUBLIC_A, port)
       }
     )
+
+    it.each([0, 65_536, -1, 1.5])('refuses port %s before resolving or dialling', async (port) => {
+      const { deps, resolve, connectTo } = makeDeps({ 'db.example.com': [PUBLIC_A] }, {})
+      const result = await probePort(req('db.example.com', { port }), deps)
+      expect(result.outcome).toBe('down')
+      expect(result.cause).toBe('blocked_port')
+      expect(resolve).not.toHaveBeenCalled()
+      expect(connectTo).not.toHaveBeenCalled()
+    })
 
     it.each(['http://db.example.com', 'db example.com', 'db.example.com:5432', 'a..b', ''])(
       'refuses the host %j as not valid',
