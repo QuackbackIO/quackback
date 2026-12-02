@@ -31,6 +31,11 @@ export const SAME_AS_ENGLISH_EVERYWHERE = [
   'Webhook',
   'MCP',
   'OAuth',
+  '{totals}.',
+  '{size} B',
+  '{size} KB',
+  '{size} MB',
+  '"{label}": {description}',
 ]
 export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   de: [
@@ -129,6 +134,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Scopes',
     'Upgrade',
     'Workspace × {price}/{unit}',
+    'Workflow',
+    'Download',
   ],
   fr: [
     // The preview's size line: a number of pixels and a percent.
@@ -236,6 +243,11 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Scopes',
     'Webhooks',
     'claim',
+    'Workflow',
+    'Options',
+    '{count, plural, one {# conversation} other {# conversations}}',
+    '{name} (tag)',
+    '{count, plural, one {# tag} other {# tags}}',
   ],
   es: [
     // The preview's size line: a number of pixels and a percent.
@@ -357,6 +369,11 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'claim',
     'Endpoint',
     '<b>Endpoint:</b> {url}',
+    'Workflow',
+    'Download',
+    '{name} (status)',
+    '{name} (tag)',
+    '{count, plural, one {# tag} other {# tags}}',
   ],
   'zh-cn': ['help', 'help@yourcompany.com', 'support@yourcompany.com'],
   'zh-tw': ['help', 'help@yourcompany.com', 'support@yourcompany.com'],
@@ -484,6 +501,10 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'claim',
     'Endpoint',
     '<b>Endpoint:</b> {url}',
+    'Workflow',
+    '{name} (status)',
+    '{name} (tag)',
+    '{count, plural, one {# tag} other {# tags}}',
   ],
   pl: [
     // The preview's size line: a number of pixels and a percent.
@@ -524,10 +545,13 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'claim',
     'Endpoint',
     '<b>Endpoint:</b> {url}',
+    '{name} (status)',
+    '{name} (tag)',
+    'Import',
   ],
   // Messenger is the product's name for the chat surface; the catalog keeps it
   // in Latin script in running text too.
   uk: ['help', 'Messenger', 'Realm'],
   // Example addresses and the local part `help` stay as typed.
-  th: ['help', 'help@yourcompany.com', 'support@yourcompany.com'],
+  th: ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'AI'],
 }

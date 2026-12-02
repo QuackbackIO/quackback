@@ -90,6 +90,14 @@ const LOCALIZED_ROUTE_IDS = new Set([
   // and the code samples stay as written.
   '/admin/settings/developers',
   '/admin/settings/developers_/workspace-keys/new',
+  // Data > Imports & exports and the data field pages (user, company and
+  // conversation attributes, conversation tags). Attribute keys and labels,
+  // tag, board, file and column names and what the workspace wrote stay as
+  // written.
+  '/admin/settings/imports',
+  '/admin/settings/people',
+  '/admin/settings/companies',
+  '/admin/settings/conversation-data',
   // The AI & Automation pages under settings. The other settings pages stay
   // English.
   '/admin/settings/agent',

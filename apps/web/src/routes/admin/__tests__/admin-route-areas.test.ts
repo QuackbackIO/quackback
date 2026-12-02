@@ -105,10 +105,10 @@ const PAGES: Record<string, Expected> = {
   'settings/integrations/$type.tsx': ['adminIntegrationSettings', 'adminIntegrationCatalog'],
   'settings.developers.tsx': ['adminDeveloperSettings'],
   'settings.developers_.workspace-keys.new.tsx': ['adminDeveloperSettings'],
-  'settings.imports.tsx': ['adminIntegrationSettings'],
-  'settings.conversation-data.tsx': ['adminIntegrationSettings'],
-  'settings.people.tsx': ['adminIntegrationSettings'],
-  'settings.companies.tsx': ['adminIntegrationSettings'],
+  'settings.imports.tsx': ['adminImportSettings'],
+  'settings.conversation-data.tsx': ['adminDataFieldSettings'],
+  'settings.people.tsx': ['adminDataFieldSettings'],
+  'settings.companies.tsx': ['adminDataFieldSettings'],
 }
 
 function routeFiles(dir: string, out: string[] = []): string[] {

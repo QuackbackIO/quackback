@@ -1,4 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
+import { useIntl } from 'react-intl'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { adminQueries } from '@/lib/client/queries/admin'
@@ -13,18 +14,22 @@ export const Route = createFileRoute('/admin/settings/people')({
     assertSettingsPageAccess(context.permissions, '/admin/settings/people')
     const { queryClient } = context
     await queryClient.ensureQueryData(adminQueries.userAttributes())
-    return seedAdminAreas(context.personLocale, 'adminIntegrationSettings')
+    return seedAdminAreas(context.personLocale, 'adminDataFieldSettings')
   },
   component: PeoplePage,
 })
 
 function PeoplePage() {
+  const intl = useIntl()
   const attrsQuery = useSuspenseQuery(adminQueries.userAttributes())
 
   return (
     <SettingsPage
       page="/admin/settings/people"
-      description="Custom attributes on users, used in segments."
+      description={intl.formatMessage({
+        id: 'admin.settings.dataFields.users.pageDescription',
+        defaultMessage: 'Custom attributes on users, used in segments.',
+      })}
     >
       <UserAttributesList initialAttributes={attrsQuery.data} />
     </SettingsPage>

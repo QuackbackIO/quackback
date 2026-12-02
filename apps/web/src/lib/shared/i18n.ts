@@ -328,6 +328,11 @@ export const AREA_MESSAGE_PREFIXES = {
   adminChannelSettings: ['admin.settings.channels.'],
   // The Developers page: API keys, webhooks and the MCP server.
   adminDeveloperSettings: ['admin.settings.developers.'],
+  // Data > Imports & exports.
+  adminImportSettings: ['admin.settings.imports.'],
+  // The data field pages: user, company and conversation attributes and the
+  // conversation tags.
+  adminDataFieldSettings: ['admin.settings.dataFields.'],
   adminIntegrationSettings: ['admin.settings.integrations.'],
   adminIntegrationCatalog: ['admin.integrationCatalog.'],
   twoFactor: ['portal.auth.twoFactor.'],

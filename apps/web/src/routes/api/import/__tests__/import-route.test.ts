@@ -229,3 +229,28 @@ describe('POST /api/import — mode=dry_run (§I2)', () => {
     expect(hoisted.mockEnqueueImportCommitJob).toHaveBeenCalled()
   })
 })
+
+describe('POST /api/import — refusal codes', () => {
+  it('sends a code beside the English, with the missing columns', async () => {
+    const { request } = makeRequest({ file: csvFile('title,author_name\nOnly a title,Ada\n') })
+
+    const res = await handleImportPost(request)
+
+    expect(res.status).toBe(400)
+    expect(await res.json()).toEqual({
+      error: 'Missing required columns: content',
+      code: 'MISSING_COLUMNS',
+      columns: ['content'],
+    })
+  })
+
+  it('codes a missing file and an oversized body', async () => {
+    const missing = await handleImportPost(makeRequest({ file: null }).request)
+    expect(((await missing.json()) as { code: string }).code).toBe('NO_FILE')
+
+    const oversized = await handleImportPost(
+      makeRequest({ contentLength: 20 * 1024 * 1024, file: csvFile(VALID_CSV) }).request
+    )
+    expect(((await oversized.json()) as { code: string }).code).toBe('TOO_LARGE')
+  })
+})
