@@ -34,6 +34,15 @@ import { sql, type SQL } from 'drizzle-orm'
 /** The most words of a question searched; a longer question keeps its first ones. */
 export const KEYWORD_MAX_TERMS = 12
 
+/**
+ * How many passages the keyword arm of document and web search scores: those
+ * with the most of the question's words, counted from the index. Scoring
+ * reads each passage's text once, so a common word found in thousands of
+ * passages would otherwise cost seconds. Like the semantic shortlist, wide
+ * enough that one long manual cannot take every place.
+ */
+export const KEYWORD_PASSAGE_SHORTLIST = 200
+
 /** Words this long or longer match as a prefix. */
 const PREFIX_MIN_LENGTH = 4
 
@@ -45,31 +54,23 @@ const PREFIX_MIN_LENGTH = 4
 export const KEYWORD_MIN_COVERAGE = 1 / 3
 
 /**
- * The keyword score, 0..1: mostly the share of the question's words the row
- * contains, plus `ts_rank_cd` (cover density, normalized to 0..1) to order
- * rows that contain the same share by how often and how close together the
- * words appear.
- */
-export const KEYWORD_COVERAGE_WEIGHT = 0.8
-export const KEYWORD_DENSITY_WEIGHT = 0.2
-
-/**
  * Words too common to tell rows apart, in a few widely used languages. The
  * `'simple'` configuration has no stopwords of its own. A question made only
- * of these words still searches on them.
+ * of these words still searches on them. A word that is also a common
+ * English word ("comment", "die", "pour", "van", "mit") is left out.
  */
 const STOPWORDS = new Set(
   [
     // English
     'about after all also and any are because been but can cannot could did does doing don for from get had has have her here his how into its just like more most not now off one only other our out over please should some such than that the their them then there these they this those too very was way were what when where which while who why will with would you your',
     // German
-    'aber auch auf aus bei das dass dem den der die ein eine einen einer für ich ist kann mit nicht oder sich sie sind und von wie wir zum zur',
+    'aber auch auf aus bei das dass dem der ein eine einen einer für ich ist kann nicht oder sich sie sind und von wie wir zum zur',
     // French
-    'avec ces comment dans des est les leur mais mon nous par pas peut pour que qui sur une vous',
+    'avec ces dans des est les leur mais nous pas peut que qui sur une vous',
     // Spanish and Portuguese
-    'como con del el esta este las los mas muy não para pero por qué sus uma una uno',
+    'como esta este las los mas muy não para pero por qué sus uma una uno',
     // Italian and Dutch
-    'che della gli het non een van voor zijn',
+    'che della gli het non een voor zijn',
   ]
     .join(' ')
     .split(' ')
@@ -83,16 +84,17 @@ function meaningful(word: string): boolean {
 }
 
 /**
- * The question's words to search on: split on anything that is not a letter
- * or digit, lowercased, deduplicated, short and common words dropped (unless
+ * The question's words to search on: split on anything that is not a letter,
+ * combining mark or digit (so Hindi or Thai words stay whole), lowercased, deduplicated, short and common words dropped (unless
  * nothing else is left), and capped at `KEYWORD_MAX_TERMS`.
  */
 export function keywordTerms(query: string): string[] {
   const words = [
     ...new Set(
       query
+        .normalize('NFC')
         .toLowerCase()
-        .split(/[^\p{L}\p{N}]+/u)
+        .split(/[^\p{L}\p{M}\p{N}]+/u)
         .filter((w) => w.length > 0)
     ),
   ]
@@ -134,23 +136,60 @@ export function keywordMatch(search: KeywordSearch | null, tsvector: SQL): SQL {
   return sql`(${tsvector} @@ ${search.anyTerm})`
 }
 
+/** Whether `matched` of the question's words reach `KEYWORD_MIN_COVERAGE`. */
+export function keywordCoverageMet(search: KeywordSearch | null, matched: SQL): SQL {
+  if (!search) return sql`false`
+  const needed = Math.ceil(search.terms.length * KEYWORD_MIN_COVERAGE - 1e-9)
+  return sql`(${matched} >= ${needed}::int)`
+}
+
 /**
- * The keyword score of `tsvector`, 0..1, and 0 for a row with less than
- * `KEYWORD_MIN_COVERAGE` of the question's words (so `> 0` is the hit test).
- *
- * `tsvector` is computed once per row: the `OFFSET 0` fences the subquery so
- * the planner does not copy the expression into each word's test, which would
- * parse the row's text once per word.
+ * How many of the question's words a row contains, from `hasWord`: the SQL
+ * test for one word's tsquery. Pass a test the GIN index answers, such as
+ * `id IN (SELECT id FROM t WHERE to_tsvector('simple', col) @@ word)`: each
+ * word is then one index scan for the whole query, and no row's text is
+ * parsed to count.
+ */
+export function keywordWordCount(
+  search: KeywordSearch | null,
+  hasWord: (wordQuery: SQL) => SQL
+): SQL<number> {
+  if (!search) return sql<number>`0`
+  const parts = search.termQueries.map((q) => sql`(CASE WHEN ${hasWord(q)} THEN 1 ELSE 0 END)`)
+  return sql<number>`(${sql.join(parts, sql` + `)})`
+}
+
+/**
+ * The keyword score, 0..1: `(matched + density) / (n + 1)`, where `matched`
+ * is how many of the question's `n` words the row contains and `density` is
+ * `ts_rank_cd` over `tsvector`, normalized to 0..1 (how often and how close
+ * together the words appear). Density is worth less than one more word, so a
+ * row with more of the words always ranks above one with fewer; among rows
+ * with the same words, the denser one wins. A row below
+ * `KEYWORD_MIN_COVERAGE` scores 0 (so `> 0` is the hit test).
+ */
+export function keywordScoreFromCount(
+  search: KeywordSearch | null,
+  matched: SQL,
+  tsvector: SQL
+): SQL<number> {
+  if (!search) return sql<number>`0::float8`
+  return sql<number>`(CASE WHEN ${keywordCoverageMet(search, matched)}
+    THEN (${matched} + ts_rank_cd(${tsvector}, ${search.anyTerm}, 32)) / ${search.terms.length + 1}::float8
+    ELSE 0::float8 END)`
+}
+
+/**
+ * `keywordScoreFromCount` for a small table, counting the words on the row's
+ * own text. `tsvector` is computed once per row: the `OFFSET 0` fences the
+ * subquery so the planner does not copy the expression into each word's
+ * test, which would parse the row's text once per word.
  */
 export function keywordScore(search: KeywordSearch | null, tsvector: SQL): SQL<number> {
   if (!search) return sql<number>`0::float8`
-  const n = search.terms.length
-  const matched = sql`(SELECT count(*) FROM unnest(ARRAY[${sql.join(search.termQueries, sql`, `)}]) AS term(q) WHERE kw.tsv @@ term.q)::float8`
+  const matched = sql`(SELECT count(*) FROM unnest(ARRAY[${sql.join(search.termQueries, sql`, `)}]) AS term(q) WHERE kw.tsv @@ term.q)::int`
   return sql<number>`(
-    SELECT CASE WHEN ${matched} / ${n}::float8 >= ${KEYWORD_MIN_COVERAGE}::float8 - 1e-9
-      THEN ${KEYWORD_COVERAGE_WEIGHT}::float8 * ${matched} / ${n}::float8
-         + ${KEYWORD_DENSITY_WEIGHT}::float8 * ts_rank_cd(kw.tsv, ${search.anyTerm}, 32)
-      ELSE 0::float8 END
+    SELECT ${keywordScoreFromCount(search, matched, sql`kw.tsv`)}
     FROM (SELECT ${tsvector} AS tsv OFFSET 0) AS kw
   )`
 }

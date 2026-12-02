@@ -49,7 +49,16 @@ import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.ser
 import type { ContentAudience } from './audience'
 import { documentAvailableTo, sideForCeiling, type AssistantSide } from './knowledge-availability'
 import { fetchShortlist } from './vector-search'
-import { keywordMatch, keywordScore, keywordSearch, type KeywordSearch } from './keyword-search'
+import {
+  KEYWORD_PASSAGE_SHORTLIST,
+  keywordCoverageMet,
+  keywordMatch,
+  keywordScore,
+  keywordScoreFromCount,
+  keywordSearch,
+  keywordWordCount,
+  type KeywordSearch,
+} from './keyword-search'
 import {
   KNOWLEDGE_SEMANTIC_SHORTLIST,
   KNOWLEDGE_SNIPPET_CHARS,
@@ -121,17 +130,8 @@ function score(arms: Pick<Arms, 'vector'>, keyword: SQL, embedding: SQL): SQL<nu
   return sql<number>`(${DOCUMENTS_KEYWORD_WEIGHT}::float8 * ${keyword} + ${DOCUMENTS_SEMANTIC_WEIGHT}::float8 * ${semantic})`
 }
 
-/**
- * A row matches on a keyword hit (`anyWord`, which an index can answer, then
- * a keyword score above 0), or a semantic hit above the floor.
- */
-function matches(
-  arms: Pick<Arms, 'vector' | 'minScore'>,
-  anyWord: SQL,
-  keyword: SQL,
-  embedding: SQL
-): SQL {
-  const keywordHit = sql`(${anyWord} AND ${keyword} > 0)`
+/** A row matches on a keyword hit, or a semantic hit above the floor. */
+function matches(arms: Pick<Arms, 'vector' | 'minScore'>, keywordHit: SQL, embedding: SQL): SQL {
   if (!arms.vector) return keywordHit
   return sql`(${keywordHit} OR (${embedding} IS NOT NULL AND 1 - (${embedding} <=> ${arms.vector}::vector) > ${arms.minScore}))`
 }
@@ -189,13 +189,13 @@ export function documentShortlistQuery(vector: string, size: number, side: Assis
 function shortlistCandidates(
   vector: string,
   ids: string[],
-  anyWord: SQL,
+  keywordHit: SQL,
   side: AssistantSide
 ): SQL {
   const c = assistantKnowledgeChunks
   const d = assistantDocuments
   return sql`(
-    ${anyWord}
+    ${keywordHit}
     OR ${inArray(c.id, ids)}
     OR (${c.embedding} IS NULL AND ${c.documentId} IN (
       SELECT ${d.id} FROM ${d}
@@ -222,14 +222,37 @@ export async function rankDocumentPassages(
   const c = assistantKnowledgeChunks
   const d = assistantDocuments
   const anyWord = documentWordHits(arms.keyword)
-  const keyword = keywordScore(
+  // Each word is counted from the indexes (one scan per word for the whole
+  // query), so a passage's text is parsed only once, for the density.
+  const matched = keywordWordCount(
     arms.keyword,
+    (word) => sql`(
+      ${c.id} IN (SELECT ${c.id} FROM ${c} WHERE ${c.documentId} IS NOT NULL AND to_tsvector('simple', ${c.content}) @@ ${word})
+      OR ${c.documentId} IN (SELECT ${d.id} FROM ${d} WHERE to_tsvector('simple', ${d.title}) @@ ${word})
+    )`
+  )
+  const keyword = keywordScoreFromCount(
+    arms.keyword,
+    matched,
     sql`(to_tsvector('simple', ${d.title}) || to_tsvector('simple', ${c.content}))`
   )
+  // The passages with the most words, of documents this search may read, a
+  // document's best passage before any document's second; the ids are fixed
+  // before any passage's text is parsed for its score.
+  const keywordHit = arms.keyword
+    ? sql`${c.id} IN (
+        SELECT ${c.id} FROM ${c} INNER JOIN ${d} ON ${d.id} = ${c.documentId}
+        WHERE ${d.deletedAt} IS NULL AND ${d.status} = 'ready' AND ${documentAvailableTo(arms.side)}
+          AND ${anyWord} AND ${keywordCoverageMet(arms.keyword, matched)}
+        ORDER BY ${matched} DESC,
+          row_number() OVER (PARTITION BY ${c.documentId} ORDER BY ${matched} DESC, ${c.ordinal})
+        LIMIT ${KEYWORD_PASSAGE_SHORTLIST}
+      )`
+    : sql`false`
   const embedding = sql`COALESCE(${c.embedding}, ${d.embedding})`
   const rowScore = score(arms, keyword, embedding)
   const candidate =
-    arms.vector && ids ? shortlistCandidates(arms.vector, ids, anyWord, arms.side) : undefined
+    arms.vector && ids ? shortlistCandidates(arms.vector, ids, keywordHit, arms.side) : undefined
 
   const rows = await db
     .selectDistinctOn([c.documentId], {
@@ -237,7 +260,7 @@ export async function rankDocumentPassages(
       title: d.title,
       heading: c.heading,
       content: c.content,
-      score: rowScore,
+      score: rowScore.as('score'),
       availableToAgent: d.availableToAgent,
       updatedAt: d.updatedAt,
     })
@@ -249,10 +272,11 @@ export async function rankDocumentPassages(
         eq(d.status, 'ready'),
         documentAvailableTo(arms.side),
         candidate,
-        matches(arms, anyWord, keyword, embedding)
+        matches(arms, keywordHit, embedding)
       )
     )
-    .orderBy(c.documentId, sql`${rowScore} DESC`, c.ordinal)
+    // By the output column, so the score is computed once per passage.
+    .orderBy(c.documentId, sql`score DESC`, c.ordinal)
 
   return rows.map((r) => ({
     id: r.id,
@@ -302,7 +326,7 @@ async function wholeRowQuery(arms: Arms, topK: number): Promise<RetrievedDocumen
         eq(d.status, 'ready'),
         documentAvailableTo(arms.side),
         sql`NOT EXISTS (SELECT 1 FROM ${assistantKnowledgeChunks} WHERE ${assistantKnowledgeChunks.documentId} = ${d.id})`,
-        matches(arms, keywordMatch(arms.keyword, text), keyword, embedding)
+        matches(arms, sql`(${keywordMatch(arms.keyword, text)} AND ${keyword} > 0)`, embedding)
       )
     )
     .orderBy(sql`${rowScore} DESC`, sql`${d.updatedAt} DESC`)

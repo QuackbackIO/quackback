@@ -32,6 +32,22 @@ describe('keywordTerms', () => {
     expect(keywordTerms('비번 변경')).toEqual(['비번', '변경'])
   })
 
+  it('keeps a word with combining marks whole, and composes decomposed accents', () => {
+    expect(keywordTerms('पासवर्ड रीसेट')).toEqual(['पासवर्ड', 'रीसेट'])
+    expect(keywordTerms('café menu')).toEqual(['café', 'menu'])
+  })
+
+  it('keeps English words that are common words in another language', () => {
+    expect(keywordTerms('delete a comment, pour die van mit')).toEqual([
+      'delete',
+      'comment',
+      'pour',
+      'die',
+      'van',
+      'mit',
+    ])
+  })
+
   it('keeps the common words when they are all the question has', () => {
     expect(keywordTerms('is it on')).toEqual(['is', 'it', 'on'])
   })

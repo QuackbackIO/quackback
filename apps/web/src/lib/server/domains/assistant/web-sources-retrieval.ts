@@ -34,7 +34,16 @@ import {
 import type { SQL } from 'drizzle-orm'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
 import { fetchShortlist } from './vector-search'
-import { keywordMatch, keywordScore, keywordSearch, type KeywordSearch } from './keyword-search'
+import {
+  KEYWORD_PASSAGE_SHORTLIST,
+  keywordCoverageMet,
+  keywordMatch,
+  keywordScore,
+  keywordScoreFromCount,
+  keywordSearch,
+  keywordWordCount,
+  type KeywordSearch,
+} from './keyword-search'
 import type { ContentAudience } from './audience'
 import { sideForCeiling, webSourceAvailableTo, type AssistantSide } from './knowledge-availability'
 import {
@@ -132,11 +141,33 @@ export async function rankWebPassages(
   const c = assistantKnowledgeChunks
   const w = assistantWebSources
   const anyWord = webWordHits(search)
-  const keyword = keywordScore(
+  // Each word is counted from the indexes (one scan per word for the whole
+  // query), so a passage's text is parsed only once, for the density.
+  const wordCount = keywordWordCount(
     search,
+    (word) => sql`(
+      ${c.id} IN (SELECT ${c.id} FROM ${c} WHERE ${c.webSourceId} IS NOT NULL AND to_tsvector('simple', ${c.content}) @@ ${word})
+      OR ${c.webSourceId} IN (SELECT ${w.id} FROM ${w} WHERE to_tsvector('simple', ${w.title}) @@ ${word})
+    )`
+  )
+  const keyword = keywordScoreFromCount(
+    search,
+    wordCount,
     sql`(to_tsvector('simple', ${w.title}) || to_tsvector('simple', ${c.content}))`
   )
-  const keywordHit = sql`(${anyWord} AND ${keyword} > 0)`
+  // The passages with the most words, of pages this search may read, a page's
+  // best passage before any page's second; the ids are fixed before any
+  // passage's text is parsed for its score.
+  const keywordHit = search
+    ? sql`${c.id} IN (
+        SELECT ${c.id} FROM ${c} INNER JOIN ${w} ON ${w.id} = ${c.webSourceId}
+        WHERE ${w.enabled} AND ${webSourceAvailableTo(side)}
+          AND ${anyWord} AND ${keywordCoverageMet(search, wordCount)}
+        ORDER BY ${wordCount} DESC,
+          row_number() OVER (PARTITION BY ${c.webSourceId} ORDER BY ${wordCount} DESC, ${c.ordinal})
+        LIMIT ${KEYWORD_PASSAGE_SHORTLIST}
+      )`
+    : sql`false`
   const semantic = vector ? sql`(1 - (${c.embedding} <=> ${vector}::vector))` : null
   const score = semantic
     ? sql<number>`(${WEB_SOURCES_KEYWORD_WEIGHT}::float8 * ${keyword} + ${WEB_SOURCES_SEMANTIC_WEIGHT}::float8 * COALESCE(${semantic}, 0))`
@@ -153,14 +184,14 @@ export async function rankWebPassages(
       title: w.title,
       heading: c.heading,
       content: c.content,
-      score,
+      score: score.as('score'),
       availableToAgent: w.availableToAgent,
       updatedAt: w.updatedAt,
     })
     .from(c)
     .innerJoin(w, eq(w.id, c.webSourceId))
     .where(and(eq(w.enabled, true), webSourceAvailableTo(side), matched))
-    .orderBy(c.webSourceId, sql`${score} DESC`, c.ordinal)
+    .orderBy(c.webSourceId, sql`score DESC`, c.ordinal)
 
   return rows.map((r) => ({
     id: r.id,
