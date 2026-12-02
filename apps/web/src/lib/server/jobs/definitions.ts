@@ -775,16 +775,18 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
   },
   {
     // Hourly: queues the sync of the websites last read a week ago or more, a
-    // few per pass (assistant/website-sync-jobs.ts). Inert while none is due.
+    // few per pass (assistant/website-sync-sweep.ts). Inert while none is due.
     name: 'assistant-website-sync-sweep',
     cron: '5 * * * *',
     maxAttempts: 1,
     retentionMs: DAY_MS,
     failedRetentionMs: 7 * DAY_MS,
     cronEnabled: () =>
-      import('@/lib/server/domains/assistant/website-sync-jobs').then((m) => m.hasWebsitesDue()),
+      import('@/lib/server/domains/assistant/website-sync-sweep').then((m) => m.hasWebsitesDue()),
     handler: () =>
-      import('@/lib/server/domains/assistant/website-sync-jobs').then((m) => m.runWebsiteSyncSweep),
+      import('@/lib/server/domains/assistant/website-sync-sweep').then(
+        (m) => m.runWebsiteSyncSweep
+      ),
   },
   {
     // Was `{email-imap}`, a 60s repeatable poll. `cronEnabled` keeps the

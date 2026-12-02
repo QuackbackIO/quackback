@@ -46,14 +46,8 @@ import {
   setWebsiteAvailability,
 } from '../web-source.service'
 import { syncWebsite } from '../website-sync'
-import {
-  STALE_SYNC_MS,
-  WEBSITE_SYNC_INTERVAL_MS,
-  WEBSITE_SYNC_QUEUE,
-  hasWebsitesDue,
-  runWebsiteSyncJob,
-  sweepWebsitesDue,
-} from '../website-sync-jobs'
+import { STALE_SYNC_MS, WEBSITE_SYNC_QUEUE, runWebsiteSyncJob } from '../website-sync-jobs'
+import { WEBSITE_SYNC_INTERVAL_MS, hasWebsitesDue, sweepWebsitesDue } from '../website-sync-sweep'
 import { stepWebsites } from '../websites.backfill'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 

@@ -7,29 +7,13 @@
  *   again. Asking marks the website `syncing`; the run, or its final failure,
  *   puts it back to idle. A request older than `STALE_SYNC_MS` no longer
  *   blocks a new one, so a run lost to a crash cannot hold a website forever.
- * - `assistant-website-sync-sweep` runs hourly and asks for the websites
- *   last synced a week ago or more, a few per pass. Each website keeps the
- *   weekday and hour it was added (or last synced), so a workspace's
- *   websites spread over the week instead of all landing on one slot. Inert
- *   while nothing is due.
+ * - The weekly sweep that asks for websites due is `./website-sync-sweep.ts`.
  */
-import {
-  db,
-  and,
-  asc,
-  eq,
-  isNull,
-  lt,
-  or,
-  sql,
-  assistantWebsites,
-  type Transaction,
-} from '@/lib/server/db'
+import { db, and, eq, isNull, lt, or, assistantWebsites, type Transaction } from '@/lib/server/db'
 import { isValidTypeId, type AssistantWebsiteId } from '@quackback/ids'
 import { enqueueJob } from '@/lib/server/jobs/job-queue'
 import type { JobHandler } from '@/lib/server/jobs/definitions'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
-import { migrationAppliedIn } from '@/lib/server/fleet/schema-floor'
 import { logger } from '@/lib/server/logger'
 import { finishWebsiteSync, syncWebsite } from './website-sync'
 
@@ -39,29 +23,15 @@ export const WEBSITE_SYNC_QUEUE = 'assistant-website-sync'
 export const WEBSITE_SYNC_MAX_ATTEMPTS = 2
 export const WEBSITES_REQUIRE_MIGRATION = '0335_assistant_websites'
 
-/** How often a website is read again. */
-export const WEBSITE_SYNC_INTERVAL_MS = 7 * 24 * 60 * 60 * 1000
 /** A sync asked for this long ago and not finished no longer blocks the next. */
 export const STALE_SYNC_MS = 2 * 60 * 60 * 1000
-/** Websites one sweep pass asks for, per workspace; the next pass takes the rest. */
-export const SWEEP_BATCH = 3
 
 /** A website that is not in a sync, or whose sync request went stale. */
-function notSyncing(now: Date) {
+export function notSyncing(now: Date) {
   return or(
     eq(assistantWebsites.status, 'idle'),
     isNull(assistantWebsites.syncRequestedAt),
     lt(assistantWebsites.syncRequestedAt, new Date(now.getTime() - STALE_SYNC_MS))
-  )!
-}
-
-function due(now: Date) {
-  return and(
-    notSyncing(now),
-    or(
-      isNull(assistantWebsites.lastSyncedAt),
-      lt(assistantWebsites.lastSyncedAt, new Date(now.getTime() - WEBSITE_SYNC_INTERVAL_MS))
-    )
   )!
 }
 
@@ -128,36 +98,4 @@ export async function onWebsiteSyncFailure(
   if (!permanent) return
   const parsed = parsePayload(job)
   if (parsed) await finishWebsiteSync(parsed.websiteId, parsed.requestedAt, false)
-}
-
-/** Whether any website is due; false before this workspace has websites at all. */
-export async function hasWebsitesDue(now = new Date()): Promise<boolean> {
-  if (!(await migrationAppliedIn(db, WEBSITES_REQUIRE_MIGRATION))) return false
-  const [row] = await db
-    .select({ id: assistantWebsites.id })
-    .from(assistantWebsites)
-    .where(due(now))
-    .limit(1)
-  return Boolean(row)
-}
-
-/** Ask for the websites due, oldest sync first, a few at a time. Returns how many were queued. */
-export async function sweepWebsitesDue(now = new Date()): Promise<number> {
-  const candidates = await db
-    .select({ id: assistantWebsites.id })
-    .from(assistantWebsites)
-    .where(due(now))
-    .orderBy(sql`${assistantWebsites.lastSyncedAt} ASC NULLS FIRST`, asc(assistantWebsites.id))
-    .limit(SWEEP_BATCH)
-  let queued = 0
-  for (const { id } of candidates) {
-    const at = await db.transaction((tx) => claimWebsiteSync(tx, id, now))
-    if (at) queued += 1
-  }
-  if (queued > 0) log.info({ queued }, 'weekly website syncs queued')
-  return queued
-}
-
-export const runWebsiteSyncSweep: JobHandler = async () => {
-  await sweepWebsitesDue()
 }
