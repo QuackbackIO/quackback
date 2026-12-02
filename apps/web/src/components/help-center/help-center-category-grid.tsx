@@ -4,7 +4,7 @@ import { getTopLevelCategories } from './help-center-utils'
 import { CategoryIcon } from './category-icon'
 import { useHelpCenterMainLanguage } from '@/lib/client/hooks/use-help-center-main-language'
 import { hcCollectionPath } from '@/lib/shared/help-center-url'
-import { DEFAULT_LOCALE, isRtlLocale, normalizeLocale } from '@/lib/shared/i18n'
+import { DEFAULT_LOCALE, normalizeLocale } from '@/lib/shared/i18n'
 
 interface SerializedCategory {
   id: string
@@ -64,7 +64,7 @@ export function HelpCenterCategoryGrid({ categories, locale }: HelpCenterCategor
             <div className="flex items-center gap-2">
               <h3
                 {...contentLangProps(cat.locale ?? pageLocale, interfaceLocale)}
-                className="text-base font-semibold text-foreground"
+                className="written text-base font-semibold text-foreground"
               >
                 {cat.name}
               </h3>
@@ -73,7 +73,7 @@ export function HelpCenterCategoryGrid({ categories, locale }: HelpCenterCategor
             {cat.description && (
               <p
                 {...contentLangProps(cat.locale ?? pageLocale, interfaceLocale)}
-                className="mt-1 line-clamp-2 text-sm leading-relaxed text-muted-foreground"
+                className="written mt-1 line-clamp-2 text-sm leading-relaxed text-muted-foreground"
               >
                 {cat.description}
               </p>
@@ -113,19 +113,18 @@ export function useInterfaceLocale(): string {
 }
 
 /**
- * `lang` and `dir` for text in `contentLocale` on a page in `pageLocale`, or
- * nothing when they match.
+ * `lang` for text in `contentLocale` on a page in `pageLocale`, or nothing
+ * when they match. The element also takes the `written` utility, which reads
+ * the text in its own direction while it keeps the page's alignment, so an
+ * English title on an Arabic page still sits beside its icon.
  */
 export function contentLangProps(
   contentLocale: string | undefined,
   pageLocale: string
-): { lang?: string; dir?: 'ltr' | 'rtl' } {
+): { lang?: string } {
   if (!contentLocale || contentLocale === pageLocale) return {}
   const [language, region] = contentLocale.split('-')
-  return {
-    lang: region ? `${language}-${region.toUpperCase()}` : language,
-    dir: isRtlLocale(contentLocale) ? 'rtl' : 'ltr',
-  }
+  return { lang: region ? `${language}-${region.toUpperCase()}` : language }
 }
 
 const LANGUAGE_NAMES: Record<string, { id: string; defaultMessage: string }> = {

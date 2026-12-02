@@ -54,7 +54,7 @@ export function FilterPill({
           style={{ backgroundColor: color }}
         />
       )}
-      <span className="min-w-0 truncate">{children}</span>
+      <span className="written min-w-0 truncate">{children}</span>
       {count && (
         <span className="shrink-0 font-normal tabular-nums text-muted-foreground">{count}</span>
       )}

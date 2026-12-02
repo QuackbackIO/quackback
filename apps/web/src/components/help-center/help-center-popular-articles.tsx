@@ -43,12 +43,12 @@ export function HelpCenterPopularArticles({ articles }: HelpCenterPopularArticle
             className="group flex items-center gap-4 px-6 py-5 transition-colors hover:bg-primary/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             <DocumentTextIcon className="size-5 shrink-0 text-primary" />
-            <span {...textLang} className="flex-1 text-base font-medium text-foreground">
+            <span {...textLang} className="written flex-1 text-base font-medium text-foreground">
               {article.title}
             </span>
             <span
               {...textLang}
-              className="shrink-0 whitespace-nowrap text-xs text-muted-foreground"
+              className="written shrink-0 whitespace-nowrap text-xs text-muted-foreground"
             >
               {article.categoryName}
             </span>

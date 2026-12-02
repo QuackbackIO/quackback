@@ -67,7 +67,9 @@ function ComponentRow({
                   <span className="sr-only">{component.description}</span>
                 </button>
               </TooltipTrigger>
-              <TooltipContent>{component.description}</TooltipContent>
+              <TooltipContent>
+                <span className="written">{component.description}</span>
+              </TooltipContent>
             </Tooltip>
           )}
         </span>

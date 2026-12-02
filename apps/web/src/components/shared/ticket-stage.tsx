@@ -52,7 +52,7 @@ export function StageChip({
   return (
     <span
       className={cn(
-        'inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-medium',
+        'written inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-medium',
         (slot && STAGE_CHIP_CLASS[slot]) ?? 'bg-muted/60 text-muted-foreground'
       )}
     >

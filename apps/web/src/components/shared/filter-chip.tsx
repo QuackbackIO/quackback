@@ -90,9 +90,10 @@ export function FilterChip({
       >
         {label}
       </span>
+      {/* The value is a name someone wrote: it reads in its own direction. */}
       <span
         className={cn(
-          'font-medium',
+          'written font-medium',
           internal ? 'text-amber-800 dark:text-amber-400' : 'text-foreground'
         )}
       >
@@ -160,7 +161,7 @@ export function FilterChip({
                       style={{ backgroundColor: option.color }}
                     />
                   )}
-                  {option.label}
+                  <span className="written">{option.label}</span>
                 </button>
               ))}
             </div>

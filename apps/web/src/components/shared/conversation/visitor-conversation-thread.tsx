@@ -1416,7 +1416,9 @@ export function VisitorConversationThread({
         <div className="flex items-center gap-2.5 px-4 py-2 border-b border-border/40 shrink-0">
           <Avatar src={assistant.avatarUrl} name={assistant.name} className="size-7 text-xs" />
           <div className="min-w-0">
-            <p className="text-sm font-semibold leading-tight text-foreground">{assistant.name}</p>
+            <p className="written text-sm font-semibold leading-tight text-foreground">
+              {assistant.name}
+            </p>
             <p className="text-[11px] leading-tight text-muted-foreground">
               <FormattedMessage
                 id="widget.messenger.assistant.teamAlso"

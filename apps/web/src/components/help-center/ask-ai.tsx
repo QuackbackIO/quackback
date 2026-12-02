@@ -433,7 +433,9 @@ export function AskAiAnswerPanel({ state, onDismiss, onSourceClick }: AskAiAnswe
         <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/15">
           <SparklesIcon className="w-3 h-3 text-primary" />
         </span>
-        <p className="min-w-0 flex-1 text-sm font-medium text-foreground">{state.question}</p>
+        <p className="written min-w-0 flex-1 text-sm font-medium text-foreground">
+          {state.question}
+        </p>
         {busy && (
           <span className="mt-0.5 size-3.5 shrink-0 animate-spin rounded-full border-2 border-muted-foreground/40 border-t-transparent" />
         )}

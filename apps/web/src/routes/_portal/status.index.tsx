@@ -242,13 +242,18 @@ function StatusPage() {
                           incident.scheduledEndAt,
                           intl.locale
                         )}
-                        {latestUpdate ? ` · ${latestUpdate.body}` : ''}
+                        {latestUpdate && (
+                          <>
+                            {' · '}
+                            <span className="written">{latestUpdate.body}</span>
+                          </>
+                        )}
                       </p>
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         {incident.affectedComponents.map((component) => (
                           <span
                             key={component.id}
-                            className="inline-flex items-center gap-1.5 rounded-full bg-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                            className="written inline-flex items-center gap-1.5 rounded-full bg-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground"
                           >
                             {component.name}
                           </span>

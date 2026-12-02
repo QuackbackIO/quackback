@@ -156,7 +156,7 @@ export function PortalFilterPanel({
             onClick={() => setFilters({ board: board.slug })}
             className={rowClass(filters.board === board.slug)}
           >
-            <span className="min-w-0 truncate">{board.name}</span>
+            <span className="written min-w-0 truncate">{board.name}</span>
             <Count value={counts?.boards[board.slug]} />
           </button>
         ))}

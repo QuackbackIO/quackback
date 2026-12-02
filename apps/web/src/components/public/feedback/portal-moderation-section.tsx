@@ -326,11 +326,11 @@ function PendingPostCard({
               defaultMessage="Pending approval"
             />
           </span>
-          <h3 className="mt-1 line-clamp-1 text-base font-semibold text-foreground">
+          <h3 className="written mt-1 line-clamp-1 text-base font-semibold text-foreground">
             {post.title}
           </h3>
           {post.content && (
-            <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
+            <p className="written mt-1 line-clamp-2 text-sm text-muted-foreground">
               {contentPreview(post.content)}
             </p>
           )}

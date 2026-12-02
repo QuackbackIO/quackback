@@ -62,7 +62,7 @@ export function RoadmapColumn({
                   {icon}
                 </span>
               )}
-              {title}
+              <span className="written">{title}</span>
             </CardTitle>
           </div>
           <Badge variant="secondary" className="text-xs">

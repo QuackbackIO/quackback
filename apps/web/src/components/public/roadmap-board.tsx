@@ -118,7 +118,9 @@ export function RoadmapBoard({
           {selectedRoadmap?.description && (
             <Card className="border-none">
               <CardContent className="py-3 px-4">
-                <p className="text-sm text-muted-foreground">{selectedRoadmap.description}</p>
+                <p className="written text-sm text-muted-foreground">
+                  {selectedRoadmap.description}
+                </p>
               </CardContent>
             </Card>
           )}

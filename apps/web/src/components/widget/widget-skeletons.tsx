@@ -437,7 +437,7 @@ export function WidgetHelpCategoryViewSkeleton({
       <div className="shrink-0 border-b border-border/30 px-3 pt-2 pb-2">
         <div className="flex items-center gap-2">
           {hasIcon && <Skeleton className="size-5 shrink-0 rounded-md" />}
-          <h3 className="text-sm font-semibold text-foreground">{categoryName}</h3>
+          <h3 className="written text-sm font-semibold text-foreground">{categoryName}</h3>
         </div>
       </div>
       <div className="px-3 pt-1 pb-3">

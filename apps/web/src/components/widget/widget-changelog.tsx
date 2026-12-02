@@ -221,7 +221,7 @@ export function WidgetChangelog({ teamName, onEntrySelect }: WidgetChangelogProp
                 type="button"
                 onClick={() => setActiveCategoryId(category.id)}
                 aria-pressed={activeCategoryId === category.id}
-                className="rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors"
+                className="written rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors"
                 style={{
                   backgroundColor:
                     activeCategoryId === category.id ? category.color : category.color + '1a',

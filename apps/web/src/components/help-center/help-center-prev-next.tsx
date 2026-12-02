@@ -33,7 +33,7 @@ export function HelpCenterPrevNext({ prev, next, locale }: HelpCenterPrevNextPro
             <ArrowLeftIcon className="rtl:-scale-x-100 size-3" aria-hidden />
             <FormattedMessage id="portal.hc.prevNext.previous" defaultMessage="Previous" />
           </span>
-          <p className="text-sm font-medium text-foreground group-hover:text-primary-ink transition-colors mt-0.5">
+          <p className="written text-sm font-medium text-foreground group-hover:text-primary-ink transition-colors mt-0.5">
             {prev.title}
           </p>
         </Link>
@@ -46,7 +46,7 @@ export function HelpCenterPrevNext({ prev, next, locale }: HelpCenterPrevNextPro
             <FormattedMessage id="portal.hc.prevNext.next" defaultMessage="Next" />
             <ArrowRightIcon className="rtl:-scale-x-100 size-3" aria-hidden />
           </span>
-          <p className="text-sm font-medium text-foreground group-hover:text-primary-ink transition-colors mt-0.5">
+          <p className="written text-sm font-medium text-foreground group-hover:text-primary-ink transition-colors mt-0.5">
             {next.title}
           </p>
         </Link>

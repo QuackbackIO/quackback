@@ -214,11 +214,11 @@ export function WidgetHelp({
                         >
                           <CategoryIcon icon={cat.icon} className="w-6 h-6 shrink-0" />
                           <span className="min-w-0 flex-1">
-                            <span className="block text-sm font-semibold text-foreground line-clamp-1">
+                            <span className="written block text-sm font-semibold text-foreground line-clamp-1">
                               {cat.name}
                             </span>
                             {cat.description && (
-                              <span className="block text-xs text-muted-foreground/70 mt-0.5 line-clamp-2 leading-relaxed">
+                              <span className="written block text-xs text-muted-foreground/70 mt-0.5 line-clamp-2 leading-relaxed">
                                 {cat.description}
                               </span>
                             )}
@@ -307,7 +307,7 @@ export function WidgetHelp({
                       }`}
                     >
                       <div className="flex items-center gap-2 mb-0.5">
-                        <span className="text-[11px] font-medium text-muted-foreground/60 uppercase tracking-wide">
+                        <span className="written text-[11px] font-medium text-muted-foreground/60 uppercase tracking-wide">
                           {article.category.name}
                         </span>
                       </div>

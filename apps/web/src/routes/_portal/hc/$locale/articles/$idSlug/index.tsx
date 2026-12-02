@@ -176,13 +176,16 @@ function ArticleDetailPage() {
 
             <h1
               {...textLang}
-              className="mt-6 text-3xl sm:text-4xl font-bold leading-tight tracking-tight"
+              className="written mt-6 text-3xl sm:text-4xl font-bold leading-tight tracking-tight"
             >
               {article.title}
             </h1>
 
             {article.description && (
-              <p {...textLang} className="mt-4 text-lg text-muted-foreground leading-relaxed">
+              <p
+                {...textLang}
+                className="written mt-4 text-lg text-muted-foreground leading-relaxed"
+              >
                 {article.description}
               </p>
             )}
@@ -232,7 +235,7 @@ function ArticleDetailPage() {
               </div>
             )}
 
-            <div {...textLang} className="prose prose-neutral dark:prose-invert max-w-none">
+            <div {...textLang} className="written prose prose-neutral dark:prose-invert max-w-none">
               {article.contentJson && isRichTextContent(article.contentJson) ? (
                 <EmbedHydration>
                   <RichTextContent content={article.contentJson as JSONContent} />

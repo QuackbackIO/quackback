@@ -682,7 +682,7 @@ export function MetadataSidebar({
                       )}
                     >
                       <FolderIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                      <span className="truncate flex-1">{b.name}</span>
+                      <span className="written truncate flex-1">{b.name}</span>
                       {b.id === board.id && (
                         <CheckIcon className="h-3.5 w-3.5 text-primary-ink shrink-0" />
                       )}
@@ -726,7 +726,7 @@ export function MetadataSidebar({
                         name={owner.name}
                         fallbackClassName="text-xs"
                       />
-                      <span className="truncate text-foreground">{owner.name}</span>
+                      <span className="written truncate text-foreground">{owner.name}</span>
                     </>
                   ) : (
                     <span className="text-muted-foreground">
@@ -779,7 +779,7 @@ export function MetadataSidebar({
                           name={m.name}
                           fallbackClassName="text-xs"
                         />
-                        <span className="flex-1 truncate">{m.name}</span>
+                        <span className="written flex-1 truncate">{m.name}</span>
                         {owner?.principalId === m.principalId && (
                           <CheckIcon className="h-3.5 w-3.5 text-primary-ink shrink-0" />
                         )}
@@ -821,7 +821,7 @@ export function MetadataSidebar({
                     ['--ink' as string]: tag.color,
                   }}
                 >
-                  {tag.name}
+                  <span className="written">{tag.name}</span>
                   <XMarkIcon className="h-2.5 w-2.5 opacity-50 group-hover:opacity-100 transition-opacity" />
                 </button>
               ))}
@@ -869,7 +869,7 @@ export function MetadataSidebar({
                               className="h-2.5 w-2.5 rounded-full shrink-0"
                               style={{ backgroundColor: tag.color }}
                             />
-                            {tag.name}
+                            <span className="written">{tag.name}</span>
                           </button>
                         ))}
                       </div>
@@ -892,7 +892,7 @@ export function MetadataSidebar({
                     ['--ink' as string]: tag.color,
                   }}
                 >
-                  {tag.name}
+                  <span className="written">{tag.name}</span>
                 </span>
               ))}
             </div>
@@ -951,7 +951,7 @@ export function MetadataSidebar({
                     name={authorName}
                     fallbackClassName="text-xs"
                   />
-                  <span className="text-sm font-medium text-foreground">
+                  <span className="written text-sm font-medium text-foreground">
                     {authorName ||
                       intl.formatMessage({
                         id: 'portal.postDetail.metadata.authorFallback',

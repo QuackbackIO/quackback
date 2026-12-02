@@ -383,7 +383,7 @@ export function StatusSubscribeButton({ className }: StatusSubscribeButtonProps)
                       onCheckedChange={(checked) => toggleComponent(component.id, checked === true)}
                       data-in-label
                     />
-                    {component.name}
+                    <span className="written">{component.name}</span>
                   </label>
                 ))
               )}

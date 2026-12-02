@@ -232,13 +232,13 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
                     className="size-2 rounded-full shrink-0"
                     style={{ backgroundColor: status.color }}
                   />
-                  {status.name}
+                  <span className="written">{status.name}</span>
                 </span>
               )}
             </div>
             <WidgetPortalTitle title={post.title} onClick={handleViewOnPortal} />
             <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground/60 mt-1">
-              <span>
+              <span className="written">
                 {post.authorName ||
                   intl.formatMessage({
                     id: 'widget.postDetail.authorFallback',
@@ -250,7 +250,7 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
               <span className="text-muted-foreground/30">&middot;</span>
               <span className="inline-flex items-center gap-0.5">
                 <Squares2X2Icon className="h-3 w-3 text-muted-foreground/40" />
-                {post.board.name}
+                <span className="written">{post.board.name}</span>
               </span>
             </div>
           </div>

@@ -258,13 +258,13 @@ const WidgetPostRow = memo(
                   className="size-1.5 rounded-full shrink-0"
                   style={{ backgroundColor: status.color }}
                 />
-                {status.name}
+                <span className="written">{status.name}</span>
               </span>
             )}
             {showBoard && post.board && (
               <span className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground/60">
                 <Squares2X2Icon className="h-2.5 w-2.5 text-muted-foreground/40" />
-                {post.board.name}
+                <span className="written">{post.board.name}</span>
               </span>
             )}
             {post.commentCount > 0 && (
@@ -1274,7 +1274,7 @@ export function WidgetHomeAnimated({
                           : 'bg-muted/50 text-muted-foreground hover:bg-muted'
                       }`}
                     >
-                      {board.name}
+                      <span className="written">{board.name}</span>
                     </button>
                   ))}
                 </div>

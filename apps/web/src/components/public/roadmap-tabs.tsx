@@ -46,7 +46,7 @@ export function RoadmapTabs({ roadmaps, selectedId, onSelect }: RoadmapTabsProps
                   : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
               )}
             >
-              {roadmap.name}
+              <span className="written">{roadmap.name}</span>
             </button>
           )
         })}

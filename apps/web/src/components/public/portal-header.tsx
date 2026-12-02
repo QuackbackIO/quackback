@@ -274,7 +274,7 @@ export function PortalHeader({
           <DropdownMenuContent align="end" className="w-56">
             <DropdownMenuLabel>
               <div className="flex flex-col space-y-1">
-                <p className="text-sm font-medium">{name}</p>
+                <p className="written text-sm font-medium">{name}</p>
                 <p className="text-xs text-muted-foreground">{email}</p>
               </div>
             </DropdownMenuLabel>
@@ -428,7 +428,7 @@ function Navigation({
               rel="noopener noreferrer"
               className={navItemClass(false)}
             >
-              {item.label}
+              <span className="written">{item.label}</span>
             </a>
           )
         }
@@ -451,7 +451,7 @@ function Navigation({
             rel={external ? 'noopener noreferrer' : undefined}
             className={navItemClass(false)}
           >
-            {link.label}
+            <span className="written">{link.label}</span>
           </a>
         )
       })}
@@ -496,12 +496,12 @@ const NavTab = memo(
     )
     return crossHostHref ? (
       <a href={crossHostHref} className={navItemClass(false)}>
-        {label}
+        <span className="written">{label}</span>
         {badge}
       </a>
     ) : (
       <Link to={item.to} className={navItemClass(isActive)}>
-        {label}
+        <span className="written">{label}</span>
         {badge}
       </Link>
     )

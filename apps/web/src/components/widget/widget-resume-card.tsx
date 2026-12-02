@@ -64,7 +64,7 @@ export function WidgetResumeCard({
       </div>
       <span className="flex-1 min-w-0">
         <span className="flex items-center justify-between gap-2">
-          <span className="text-sm font-medium text-foreground truncate">{name}</span>
+          <span className="written text-sm font-medium text-foreground truncate">{name}</span>
           <TimeAgo
             date={conversation.lastMessageAt}
             className="text-xs text-muted-foreground/60 shrink-0"

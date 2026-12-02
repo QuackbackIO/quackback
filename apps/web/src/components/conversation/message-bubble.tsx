@@ -1175,8 +1175,10 @@ export function VisitorMessageBubble({
         <div className="mt-1 px-1">
           <p className="flex items-center gap-1 text-[11px] text-muted-foreground/70">
             {isAssistant && <SparklesIcon className="h-3 w-3 shrink-0" aria-hidden />}
-            {authorName}
-            {isAssistant && !/(?:\b[Aa][Ii]|[a-z]AI)$/.test(authorName ?? '') ? ' AI' : ''}
+            <span className="written">
+              {authorName}
+              {isAssistant && !/(?:\b[Aa][Ii]|[a-z]AI)$/.test(authorName ?? '') ? ' AI' : ''}
+            </span>
             {time && (
               <>
                 {' · '}
