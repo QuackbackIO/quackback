@@ -63,7 +63,7 @@ import {
 } from './status.monitor-guard-facts'
 import { lockMonitorState } from './status.monitor'
 import { initialPostAt } from './status.monitor-timing'
-import { autoPostGroupDraft } from './status.monitor-group-escalation'
+import { autoPostGroupDraft, postGroupDraftUnattended } from './status.monitor-group-escalation'
 import { publishDowntime } from './status.monitor-post'
 import {
   lockDowntime,
@@ -415,7 +415,8 @@ export async function autoPostDowntime(
  * does. It brings the time to post forward to now and makes the same guarded
  * post the sweep makes at that time: a post the guard holds back is retried
  * each minute and the team is told why, as for Post automatically. One that
- * will never post without a person (no time to post) is left alone.
+ * will never post without a person (no time to post) is left alone. A
+ * monitor in a group's shared incident posts with its group.
  */
 export async function postDowntimeUnattended(
   id: StatusMonitorDowntimeId,
@@ -423,12 +424,16 @@ export async function postDowntimeUnattended(
 ): Promise<AutoPostOutcome> {
   // A hidden monitor never posts: its outages are for the team only.
   const [monitor] = await db
-    .select({ visibility: statusComponents.visibility })
+    .select({
+      visibility: statusComponents.visibility,
+      groupDraftId: statusMonitorDowntimes.groupDraftId,
+    })
     .from(statusMonitorDowntimes)
     .innerJoin(statusComponents, eq(statusComponents.id, statusMonitorDowntimes.componentId))
     .where(and(eq(statusMonitorDowntimes.id, id), componentReadFilter('team')))
   if (!monitor || monitor.visibility === 'hidden') return 'skipped'
   const now = new Date()
+  if (monitor.groupDraftId) return postGroupDraftUnattended(monitor.groupDraftId, now, deps)
   await db
     .update(statusMonitorDowntimes)
     .set({ postAt: now, updatedAt: now })

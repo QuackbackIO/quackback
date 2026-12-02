@@ -70,6 +70,10 @@ const TABLES = [
   'status_monitor_source_state',
   'status_group_drafts',
   'status_monitor_downtimes',
+  // A Down reads whether maintenance holds the monitor.
+  'status_maintenance_windows',
+  // An Up looks for conversations linked to the downtime it ends.
+  'status_incident_conversations',
 ]
 
 let admin: postgres.Sql | null = null

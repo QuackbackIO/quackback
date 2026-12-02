@@ -10,9 +10,12 @@
  */
 import type { StatusGroupDraftId } from '@quackback/ids'
 import {
+  and,
   db,
   eq,
+  gt,
   inArray,
+  isNull,
   sql,
   statusGroupDrafts,
   statusMonitorState,
@@ -37,6 +40,7 @@ import {
   type PostGuardFacts,
 } from './status.monitor-guard'
 import { heartbeatFreshCheck, ingestCoversDown } from './status.heartbeat'
+import { inboundFreshCheck, inboundStaleMs } from './status.inbound-alert'
 import {
   readIngestAliveSince,
   readSourceAvailability,
@@ -52,7 +56,7 @@ import {
 } from './status.monitor-group'
 import { joinPostedIncident, moveToNewDraft, publishGroupDraft } from './status.monitor-group-post'
 import { withLockedDraft } from './status.monitor-locks'
-import { HEARTBEAT_SOURCE_ID } from './status.monitor-sources'
+import { HEARTBEAT_SOURCE_ID, pushSourceOf } from './status.monitor-sources'
 import { initialPostAt, strictestMode } from './status.monitor-timing'
 
 const log = logger.child({ component: 'status-escalation' })
@@ -60,7 +64,7 @@ const log = logger.child({ component: 'status-escalation' })
 /** What was found about one monitor before the locks: its sources and its fresh check. */
 interface MemberCheck {
   sourcesAvailable: Record<string, boolean>
-  /** A probed monitor's fresh check; null when checks 1 to 3 held it or for a heartbeat. */
+  /** A probed monitor's fresh check; null when checks 1 to 3 held it or for a push-checked one. */
   probed: Awaited<ReturnType<typeof runFreshCheck>> | null
   preOk: boolean
   configRevision: number
@@ -98,20 +102,26 @@ export async function autoPostGroupDraft(
   const seenPending = (await draftMembers(db, id)).filter(isPending)
   if (seenPending.length === 0) return 'skipped'
 
-  const ingestAliveSince = seenPending.some((m) => m.monitor.checkType === 'heartbeat')
+  const ingestAliveSince = seenPending.some((m) => pushSourceOf(m.monitor.checkType))
     ? await readIngestAliveSince(now, deps)
     : null
   const checks = new Map<string, MemberCheck>()
   await Promise.all(
     seenPending.map(async ({ downtime, monitor }) => {
+      const push = pushSourceOf(monitor.checkType)
+      // A heartbeat's silence is trusted once ingest covers its window; an
+      // inbound alert needs only ingest alive now to hear the Up that would end it.
       const pushAvailable =
-        downtime.confirmingSources.includes(HEARTBEAT_SOURCE_ID) &&
-        ingestCoversDown({
-          monitor,
-          confirmedAt: downtime.confirmedAt ?? downtime.startedAt,
-          ingestAliveSince,
-          now,
-        })
+        push !== null &&
+        downtime.confirmingSources.includes(push) &&
+        (push === HEARTBEAT_SOURCE_ID
+          ? ingestCoversDown({
+              monitor,
+              confirmedAt: downtime.confirmedAt ?? downtime.startedAt,
+              ingestAliveSince,
+              now,
+            })
+          : ingestAliveSince !== null)
       const sourcesAvailable = await readSourceAvailability(
         downtime.confirmingSources,
         now,
@@ -124,9 +134,7 @@ export async function autoPostGroupDraft(
         sourcesAvailable,
       })
       const probed =
-        pre.ok && monitor.checkType !== 'heartbeat'
-          ? await runFreshCheck(monitor, downtime.confirmingSources, deps)
-          : null
+        pre.ok && !push ? await runFreshCheck(monitor, downtime.confirmingSources, deps) : null
       checks.set(downtime.id, {
         sourcesAvailable,
         probed,
@@ -233,6 +241,30 @@ export async function autoPostGroupDraft(
 }
 
 /**
+ * A workflow's Post on a monitor of a group's shared incident: the draft
+ * holds the time to post, so it comes forward to now and the whole group
+ * posts through the guard (`autoPostGroupDraft`). A draft that will never
+ * post without a person (no time to post) is left alone.
+ */
+export async function postGroupDraftUnattended(
+  id: StatusGroupDraftId,
+  now: Date,
+  deps: EscalationDeps
+): Promise<AutoPostOutcome> {
+  await db
+    .update(statusGroupDrafts)
+    .set({ postAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(statusGroupDrafts.id, id),
+        isNull(statusGroupDrafts.closedAt),
+        gt(statusGroupDrafts.postAt, now)
+      )
+    )
+  return autoPostGroupDraft(id, now, deps)
+}
+
+/**
  * The unattended post guard for each Not posted monitor of a locked draft:
  * `verified` pass it all, `held` fail it (with the reason), `unsure` need a
  * fresh check this tick did not run (it attached after the probes, or its
@@ -255,6 +287,8 @@ async function judgeMembers(
     .select({
       componentId: statusMonitorState.componentId,
       lastPingAt: statusMonitorState.lastPingAt,
+      lastAlertAt: statusMonitorState.lastAlertAt,
+      lastAlertVerdict: statusMonitorState.lastAlertVerdict,
     })
     .from(statusMonitorState)
     .where(
@@ -263,7 +297,7 @@ async function judgeMembers(
         pending.map((m) => m.monitor.id)
       )
     )
-  const lastPing = new Map(states.map((s) => [s.componentId, s.lastPingAt]))
+  const stateOf = new Map(states.map((s) => [s.componentId as string, s]))
   for (const member of pending) {
     const { downtime, monitor } = member
     const check = checks.get(downtime.id)
@@ -271,17 +305,27 @@ async function judgeMembers(
       unsure.push(member)
       continue
     }
-    const freshCheck =
-      monitor.checkType === 'heartbeat'
-        ? check.preOk
+    // A push-checked monitor's fresh check: its last ping or alert, read
+    // under the state row lock a ping or alert takes to be stored.
+    const push = pushSourceOf(monitor.checkType)
+    const state = stateOf.get(monitor.id)
+    const freshCheck = !push
+      ? check.probed
+      : !check.preOk
+        ? null
+        : push === HEARTBEAT_SOURCE_ID
           ? heartbeatFreshCheck({
               monitor,
-              lastPingAt: lastPing.get(monitor.id) ?? null,
+              lastPingAt: state?.lastPingAt ?? null,
               confirmedAt: downtime.confirmedAt ?? downtime.startedAt,
               now,
             })
-          : null
-        : check.probed
+          : inboundFreshCheck({
+              lastAlertAt: state?.lastAlertAt ?? null,
+              lastAlertVerdict: state?.lastAlertVerdict ?? null,
+              staleMs: inboundStaleMs(monitor.checkConfig),
+              now,
+            })
     const facts: PostGuardFacts = {
       monitor: guardMonitor(monitor),
       downtime,
