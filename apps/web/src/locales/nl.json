@@ -3091,7 +3091,6 @@
   "admin.status.overview.autoStart": "Automatisch starten",
   "admin.status.overview.autoComplete": "Automatisch afronden",
   "admin.status.overview.startNow": "Nu starten",
-  "admin.status.overview.edit": "Bewerken",
   "admin.status.overview.startConfirmTitle": "Onderhoud nu starten?",
   "admin.status.overview.startConfirmBody": "Het venster begint direct: getroffen diensten gaan op de openbare pagina naar In onderhoud en er verschijnt een update in de tijdlijn. Abonnees krijgen geen e-mail.",
   "admin.status.overview.maintenanceStarted": "Onderhoud gestart",

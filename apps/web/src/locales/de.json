@@ -3091,7 +3091,6 @@
   "admin.status.overview.autoStart": "Automatischer Start",
   "admin.status.overview.autoComplete": "Automatischer Abschluss",
   "admin.status.overview.startNow": "Jetzt starten",
-  "admin.status.overview.edit": "Bearbeiten",
   "admin.status.overview.startConfirmTitle": "Wartung jetzt starten?",
   "admin.status.overview.startConfirmBody": "Das Zeitfenster beginnt sofort: Betroffene Dienste wechseln auf der öffentlichen Seite zu Wartung, und ein Update erscheint im Verlauf. Abonnenten erhalten keine E-Mail.",
   "admin.status.overview.maintenanceStarted": "Wartung gestartet",

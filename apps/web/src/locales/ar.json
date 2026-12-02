@@ -3091,7 +3091,6 @@
   "admin.status.overview.autoStart": "بدء تلقائي",
   "admin.status.overview.autoComplete": "إنهاء تلقائي",
   "admin.status.overview.startNow": "ابدأ الآن",
-  "admin.status.overview.edit": "تعديل",
   "admin.status.overview.startConfirmTitle": "بدء الصيانة الآن؟",
   "admin.status.overview.startConfirmBody": "تبدأ النافذة فورًا: تتحول الخدمات المتأثرة إلى «قيد الصيانة» على الصفحة العامة ويُنشر تحديث في الخط الزمني. لا تُرسل رسائل بريد إلى المشتركين.",
   "admin.status.overview.maintenanceStarted": "بدأت الصيانة",

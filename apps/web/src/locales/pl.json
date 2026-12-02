@@ -3091,7 +3091,6 @@
   "admin.status.overview.autoStart": "Automatyczny start",
   "admin.status.overview.autoComplete": "Automatyczne zakończenie",
   "admin.status.overview.startNow": "Rozpocznij teraz",
-  "admin.status.overview.edit": "Edytuj",
   "admin.status.overview.startConfirmTitle": "Rozpocząć prace serwisowe teraz?",
   "admin.status.overview.startConfirmBody": "Okno zaczyna się od razu: usługi, których dotyczy, przechodzą na stronie publicznej w stan prac serwisowych, a na osi czasu pojawia się aktualizacja. Subskrybenci nie dostają e-maila.",
   "admin.status.overview.maintenanceStarted": "Rozpoczęto prace serwisowe",

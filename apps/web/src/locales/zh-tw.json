@@ -3091,7 +3091,6 @@
   "admin.status.overview.autoStart": "自動開始",
   "admin.status.overview.autoComplete": "自動結束",
   "admin.status.overview.startNow": "立即開始",
-  "admin.status.overview.edit": "編輯",
   "admin.status.overview.startConfirmTitle": "現在開始維護？",
   "admin.status.overview.startConfirmBody": "維護時段立即開始：受影響的服務在公開頁面上變為「維護中」，並在時間軸發布一則更新。不會寄信給訂閱者。",
   "admin.status.overview.maintenanceStarted": "維護已開始",

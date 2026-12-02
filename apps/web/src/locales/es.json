@@ -3091,7 +3091,6 @@
   "admin.status.overview.autoStart": "Inicio automático",
   "admin.status.overview.autoComplete": "Cierre automático",
   "admin.status.overview.startNow": "Empezar ahora",
-  "admin.status.overview.edit": "Editar",
   "admin.status.overview.startConfirmTitle": "¿Empezar el mantenimiento ahora?",
   "admin.status.overview.startConfirmBody": "La ventana empieza de inmediato: los servicios afectados pasan a En mantenimiento en la página pública y se publica una actualización en la cronología. No se envía correo a los suscriptores.",
   "admin.status.overview.maintenanceStarted": "Mantenimiento iniciado",

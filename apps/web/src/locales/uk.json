@@ -3091,7 +3091,6 @@
   "admin.status.overview.autoStart": "Автозапуск",
   "admin.status.overview.autoComplete": "Автозавершення",
   "admin.status.overview.startNow": "Почати зараз",
-  "admin.status.overview.edit": "Редагувати",
   "admin.status.overview.startConfirmTitle": "Почати технічні роботи зараз?",
   "admin.status.overview.startConfirmBody": "Вікно починається одразу: зачеплені сервіси на публічній сторінці переходять у стан технічних робіт, а в хронології з’являється оновлення. Підписники не отримають листа.",
   "admin.status.overview.maintenanceStarted": "Технічні роботи почато",

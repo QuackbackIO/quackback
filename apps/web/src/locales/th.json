@@ -3091,7 +3091,6 @@
   "admin.status.overview.autoStart": "เริ่มอัตโนมัติ",
   "admin.status.overview.autoComplete": "ปิดอัตโนมัติ",
   "admin.status.overview.startNow": "เริ่มเลย",
-  "admin.status.overview.edit": "แก้ไข",
   "admin.status.overview.startConfirmTitle": "เริ่มการบำรุงรักษาเลยไหม",
   "admin.status.overview.startConfirmBody": "ช่วงเวลาจะเริ่มทันที บริการที่ได้รับผลกระทบจะเปลี่ยนเป็นกำลังบำรุงรักษาบนหน้าสาธารณะ และจะมีอัปเดตในไทม์ไลน์ ผู้ติดตามจะไม่ได้รับอีเมล",
   "admin.status.overview.maintenanceStarted": "เริ่มการบำรุงรักษาแล้ว",

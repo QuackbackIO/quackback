@@ -19,7 +19,6 @@ import {
   ArrowTopRightOnSquareIcon,
   ChevronDownIcon,
   ExclamationTriangleIcon,
-  PencilIcon,
 } from '@heroicons/react/24/outline'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/shared/page-header'
@@ -39,6 +38,7 @@ import {
   COMPONENT_STATUS_LABEL,
   HERO_HEADLINE,
   IMPACT_LABEL,
+  LIFECYCLE_LABEL,
 } from '@/components/portal/status/status-colors'
 import { LifecycleBadge } from './status-incident-fields'
 import { ReportIncidentDialog } from './status-report-incident-dialog'
@@ -151,7 +151,6 @@ const m = {
   autoStart: { id: 'admin.status.overview.autoStart', defaultMessage: 'Auto-start' },
   autoComplete: { id: 'admin.status.overview.autoComplete', defaultMessage: 'Auto-complete' },
   startNow: { id: 'admin.status.overview.startNow', defaultMessage: 'Start now' },
-  edit: { id: 'admin.status.overview.edit', defaultMessage: 'Edit' },
   startConfirmTitle: {
     id: 'admin.status.overview.startConfirmTitle',
     defaultMessage: 'Start maintenance now?',
@@ -630,10 +629,15 @@ function AlsoOnStatusPageCard({ data }: { data: StatusOverview }) {
                 >
                   {item.title}
                 </button>
-                <div className="flex items-center flex-wrap gap-2 text-xs text-muted-foreground mt-0.5">
-                  <LifecycleBadge status={item.status as StatusIncidentLifecycle} />
-                  {detail && <span className="truncate">{detail}</span>}
-                </div>
+                {/* Plain text: during an outage the only coloured pill is the impact Post sets. */}
+                <p className="text-xs text-muted-foreground mt-0.5 truncate">
+                  {[
+                    intl.formatMessage(LIFECYCLE_LABEL[item.status as StatusIncidentLifecycle]),
+                    detail,
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
               </div>
             </div>
           ))}
@@ -765,11 +769,6 @@ function LiveRow({ item, meta }: { item: OverviewIncident; meta?: React.ReactNod
   )
 }
 
-/** The day of the month as plain digits ("2", never "2."), in the formatter's zone. */
-function dayOfMonth(format: LocalDateFormatter, date: Date): string {
-  return format(date, { day: 'numeric', numberingSystem: 'latn' }).replace(/\D/g, '')
-}
-
 /** Windows still ahead. One that has started is under Maintenance in
  *  progress instead. */
 function UpcomingMaintenanceCard({ windows }: { windows: OverviewIncident[] }) {
@@ -788,66 +787,42 @@ function UpcomingMaintenanceCard({ windows }: { windows: OverviewIncident[] }) {
         action={<ViewAllLink view="maintenance" label={intl.formatMessage(m.viewAll)} />}
       >
         <div className="divide-y divide-border/40">
-          {windows.map((w) => {
-            const start = w.scheduledStartAt ? new Date(w.scheduledStartAt) : null
-            const lifecycle = w.status as StatusIncidentLifecycle
-            return (
-              <div key={w.id} className="px-4 py-3 flex items-center gap-3">
-                <div className="w-11 shrink-0 rounded-lg border border-border/60 text-center overflow-hidden">
-                  <div className="text-[11px] font-medium bg-muted text-muted-foreground py-0.5">
-                    {start ? formatDate(start, { month: 'short' }) : '-'}
-                  </div>
-                  <div className="text-base font-semibold py-0.5 tabular-nums">
-                    {start ? dayOfMonth(formatDate, start) : '?'}
-                  </div>
-                </div>
-                <div className="flex-1 min-w-0">
-                  <button
-                    type="button"
-                    className="font-semibold text-sm text-left hover:underline underline-offset-2 line-clamp-1"
-                    onClick={() => goToIncident(w.id)}
-                  >
-                    {w.title}
-                  </button>
-                  <div className="flex items-center flex-wrap gap-2 text-[11px] text-muted-foreground mt-1">
-                    <LifecycleBadge status={lifecycle} />
-                    <span>
-                      {formatWindow(intl, formatDate, w.scheduledStartAt, w.scheduledEndAt)}
-                    </span>
-                    {w.autoStart && (
-                      <Badge variant="outline" size="sm">
-                        {intl.formatMessage(m.autoStart)}
-                      </Badge>
-                    )}
-                    {w.autoComplete && (
-                      <Badge variant="outline" size="sm">
-                        {intl.formatMessage(m.autoComplete)}
-                      </Badge>
-                    )}
-                  </div>
-                </div>
-                {w.status === 'scheduled' && (
-                  <Button
-                    variant="outline"
-                    size="sm"
-                    onClick={() => setStartTarget(w)}
-                    disabled={startMutation.isPending}
-                  >
-                    {intl.formatMessage(m.startNow)}
-                  </Button>
-                )}
-                <Button
-                  variant="ghost"
-                  size="icon"
-                  className="h-7 w-7"
-                  aria-label={intl.formatMessage(m.edit)}
+          {windows.map((w) => (
+            <div key={w.id} className="px-4 py-3 flex items-start gap-2.5">
+              <span
+                className="mt-1.5 h-2 w-2 rounded-full shrink-0"
+                style={{ backgroundColor: IMPACT_COLORS.maintenance }}
+              />
+              <div className="flex-1 min-w-0">
+                <button
+                  type="button"
+                  className="text-sm font-medium text-left hover:underline underline-offset-2 line-clamp-1"
                   onClick={() => goToIncident(w.id)}
                 >
-                  <PencilIcon className="h-3.5 w-3.5" />
-                </Button>
+                  {w.title}
+                </button>
+                <p className="text-xs text-muted-foreground mt-0.5">
+                  {[
+                    formatWindow(intl, formatDate, w.scheduledStartAt, w.scheduledEndAt),
+                    w.autoStart && intl.formatMessage(m.autoStart),
+                    w.autoComplete && intl.formatMessage(m.autoComplete),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </p>
               </div>
-            )
-          })}
+              {w.status === 'scheduled' && (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setStartTarget(w)}
+                  disabled={startMutation.isPending}
+                >
+                  {intl.formatMessage(m.startNow)}
+                </Button>
+              )}
+            </div>
+          ))}
         </div>
       </CardShell>
 

@@ -3091,7 +3091,6 @@
   "admin.status.overview.autoStart": "Auto-start",
   "admin.status.overview.autoComplete": "Auto-complete",
   "admin.status.overview.startNow": "Start now",
-  "admin.status.overview.edit": "Edit",
   "admin.status.overview.startConfirmTitle": "Start maintenance now?",
   "admin.status.overview.startConfirmBody": "The window begins immediately: affected services switch to Under maintenance on the public page and an update is posted to the timeline. Subscribers are not emailed.",
   "admin.status.overview.maintenanceStarted": "Maintenance started",

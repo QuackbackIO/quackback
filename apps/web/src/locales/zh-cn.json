@@ -3091,7 +3091,6 @@
   "admin.status.overview.autoStart": "自动开始",
   "admin.status.overview.autoComplete": "自动结束",
   "admin.status.overview.startNow": "立即开始",
-  "admin.status.overview.edit": "编辑",
   "admin.status.overview.startConfirmTitle": "现在开始维护？",
   "admin.status.overview.startConfirmBody": "维护时段立即开始：受影响的服务在公开页面上变为“维护中”，并在时间线中发布一条更新。不会给订阅者发送邮件。",
   "admin.status.overview.maintenanceStarted": "维护已开始",

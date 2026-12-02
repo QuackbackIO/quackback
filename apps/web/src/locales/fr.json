@@ -3091,7 +3091,6 @@
   "admin.status.overview.autoStart": "Démarrage auto",
   "admin.status.overview.autoComplete": "Clôture auto",
   "admin.status.overview.startNow": "Démarrer maintenant",
-  "admin.status.overview.edit": "Modifier",
   "admin.status.overview.startConfirmTitle": "Démarrer la maintenance maintenant ?",
   "admin.status.overview.startConfirmBody": "La fenêtre commence immédiatement : les services concernés passent en maintenance sur la page publique et une mise à jour est publiée dans la chronologie. Les abonnés ne reçoivent pas d’e-mail.",
   "admin.status.overview.maintenanceStarted": "Maintenance démarrée",
