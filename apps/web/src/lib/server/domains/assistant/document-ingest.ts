@@ -4,7 +4,8 @@
  *
  * Loads the file (object storage, or the upload parts written when storage
  * is not configured), checks it is what it claims to be, extracts its text
- * (`./pdf-text`, `lib/server/content/docx-text`), then in one transaction
+ * (a PDF with mupdf on the preview worker thread, `files/preview/sandbox`;
+ * a Word file with `lib/server/content/docx-text`), then in one transaction
  * stores the text, writes the passages (`./knowledge-chunks.service`), queues
  * their embedding and sets the document `ready`. A file that cannot be read
  * sets it `failed` with a reason code the settings page shows in words:
@@ -15,10 +16,10 @@
  * file that has since been replaced, or a document deleted meanwhile, writes
  * nothing.
  *
- * Memory: the file is held once, and a PDF is read only up to the stored
- * text ceiling (see `readPdf`). Measured on a 50 MB PDF the whole read peaks
- * at about 250 MB of process memory and takes under a second; the queue runs
- * one file at a time per process for that reason.
+ * Memory: the file is held once (a PDF's bytes move to the worker rather
+ * than being copied), and a PDF is read only up to the stored text ceiling.
+ * The worker's JavaScript heap is capped and it is terminated at the read
+ * budget; the queue runs one file at a time per process.
  */
 import {
   db,
@@ -44,10 +45,18 @@ import {
   sniffDocumentType,
   type KnowledgeDocumentFailureReason,
 } from '@/lib/shared/assistant/knowledge-documents'
-import { PdfReadTimeout, readPdf } from './pdf-text'
+import { readPdfTextInWorker } from '@/lib/server/domains/files/preview/sandbox'
+import type { PdfText } from '@/lib/server/domains/files/preview/pdf'
+import { PreviewDependencyError } from '@/lib/server/domains/files/preview/result'
 import { enqueueKnowledgeEmbed, writeKnowledgeChunks } from './knowledge-chunks.service'
 
 const log = logger.child({ component: 'assistant-document-ingest' })
+
+/**
+ * How long one PDF may take to read, worker start-up included. An honest
+ * file reads in a few seconds at most; the job's lease is far longer.
+ */
+export const PDF_READ_BUDGET_MS = 30_000
 
 /**
  * Stored-text ceiling. Retrieval reads passages, not the whole row; this
@@ -146,26 +155,42 @@ async function loadFile(row: IngestRow): Promise<Uint8Array | 'too_large' | null
   return offset === out.byteLength ? out : null
 }
 
-/** The file's text, or why it has none. */
-function extractText(
-  mimeType: string,
-  bytes: Uint8Array
-): { text: string; pageCount: number | null } | { failed: KnowledgeDocumentFailureReason } {
-  if (sniffDocumentType(bytes) !== mimeType) return { failed: 'unsupported_type' }
-  if (mimeType === PDF_MIME_TYPE) {
-    let pdf: ReturnType<typeof readPdf>
-    try {
-      pdf = readPdf(bytes, { maxChars: ASSISTANT_DOCUMENT_MAX_CONTENT_CHARS })
-    } catch (err) {
-      // A file that takes longer than the budget to read is not worth more of
-      // the worker; an honest one reads in well under a second.
-      if (err instanceof PdfReadTimeout) return { failed: 'unreadable' }
-      throw err
-    }
-    if (pdf.encrypted) return { failed: 'password_protected' }
-    if (!pdf.text) return { failed: 'no_text' }
-    return { text: pdf.text, pageCount: pdf.pageCount }
+type Extracted =
+  { text: string; pageCount: number | null } | { failed: KnowledgeDocumentFailureReason }
+
+/**
+ * A PDF's text, read on the preview worker thread: mupdf parses the file
+ * there, under {@link PDF_READ_BUDGET_MS} and a capped heap, and the worker
+ * is terminated when the budget runs out, so a crafted file never holds this
+ * process. A worker that cannot start is a deployment fault and throws (the
+ * queue retries); anything the file causes is an answer.
+ */
+async function extractPdf(bytes: Uint8Array): Promise<Extracted> {
+  let pdf: PdfText
+  try {
+    pdf = await readPdfTextInWorker({
+      bytes,
+      maxChars: ASSISTANT_DOCUMENT_MAX_CONTENT_CHARS,
+      deadlineAt: Date.now() + PDF_READ_BUDGET_MS,
+    })
+  } catch (err) {
+    if (err instanceof PreviewDependencyError) throw err
+    // Out of time, a parser that gave up, or a worker that died on the file.
+    log.info(
+      { reason: err instanceof Error ? err.name : 'Error' },
+      'assistant document PDF not readable'
+    )
+    return { failed: 'unreadable' }
   }
+  if (pdf.encrypted) return { failed: 'password_protected' }
+  if (!pdf.text) return { failed: 'no_text' }
+  return { text: pdf.text, pageCount: pdf.pageCount }
+}
+
+/** The file's text, or why it has none. */
+async function extractText(mimeType: string, bytes: Uint8Array): Promise<Extracted> {
+  if (sniffDocumentType(bytes) !== mimeType) return { failed: 'unsupported_type' }
+  if (mimeType === PDF_MIME_TYPE) return extractPdf(bytes)
   const docx = readDocx(bytes)
   if (!docx.readable) return { failed: 'unreadable' }
   if (!docx.text) return { failed: 'no_text' }
@@ -269,7 +294,9 @@ export async function ingestAssistantDocumentFile(
   if (file === null) return failDocumentIngest(id, fileVersion, 'upload_incomplete')
   if (file === 'too_large') return failDocumentIngest(id, fileVersion, 'too_large')
 
-  const extracted = extractText(row.mimeType, file)
+  // A PDF's bytes move to the reading thread, so the size is taken first.
+  const bytes = file.byteLength
+  const extracted = await extractText(row.mimeType, file)
   if ('failed' in extracted) return failDocumentIngest(id, fileVersion, extracted.failed)
   const content = extracted.text.slice(0, ASSISTANT_DOCUMENT_MAX_CONTENT_CHARS)
 
@@ -300,7 +327,7 @@ export async function ingestAssistantDocumentFile(
     {
       assistant_document_id: id,
       file_version: fileVersion,
-      bytes: file.byteLength,
+      bytes,
       chars: content.length,
       truncated: extracted.text.length > content.length,
       chunks,

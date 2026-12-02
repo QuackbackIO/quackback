@@ -1,9 +1,9 @@
 /**
  * Minimal Word (.docx) text extraction for knowledge-document ingest.
  *
- * Deliberately dependency-free in the same sense as `./pdf-text`: a .docx is
- * a zip of XML, so the zip reader in `lib/shared/files/zip-budget` checks the archive
- * against its budget, inflates only `word/document.xml`, and a small scanner
+ * Deliberately dependency-free: a .docx is a zip of XML, so the zip reader
+ * in `lib/shared/files/zip-budget` checks the archive against its budget,
+ * inflates only `word/document.xml`, and a small scanner
  * pulls the text layer out of it — `<w:t>` run contents joined within a
  * paragraph, `</w:p>` treated as a line break, `<w:tab/>`/`<w:br/>` as their
  * characters, with XML entities decoded.

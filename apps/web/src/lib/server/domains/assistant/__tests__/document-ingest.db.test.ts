@@ -1,3 +1,4 @@
+// @vitest-environment node
 /**
  * Real-DB coverage for background document ingest: an upload writes a
  * `processing` row and its file, the ingest job reads it to `ready` (text,
@@ -9,7 +10,9 @@
  * the database) and storage (the job reads the object back).
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
-import { deflateSync } from 'node:zlib'
+import { readFileSync } from 'node:fs'
+import { join } from 'node:path'
+import * as mupdf from 'mupdf'
 import { zipSync, strToU8 } from 'fflate'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 
@@ -27,16 +30,26 @@ vi.mock('@/lib/server/domains/ai/models', () => ({
 /** In-memory object storage, switched on per test, and the workspace tokens are bound to. */
 const objects = new Map<string, Uint8Array>()
 const storage = { usable: false, workspace: 'one', keys: 0 }
-/** A PDF read budget forced on the ingest job, to make it time out. */
-const pdfBudget = vi.hoisted(() => ({ ms: undefined as number | undefined }))
-vi.mock('../pdf-text', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../pdf-text')>()
+/**
+ * What a test forces on the ingest job's PDF read: a deadline already past
+ * (to make it time out), or a worker script that cannot start. The real
+ * worker reads the file otherwise; the request is passed through as given.
+ */
+const pdfRead = vi.hoisted(() => ({
+  deadlineAt: undefined as number | undefined,
+  workerUrl: undefined as URL | undefined,
+}))
+vi.mock('@/lib/server/domains/files/preview/sandbox', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/server/domains/files/preview/sandbox')>()
   return {
     ...actual,
-    readPdf: (bytes: Uint8Array, options: { maxChars?: number; budgetMs?: number } = {}) =>
-      actual.readPdf(
-        bytes,
-        pdfBudget.ms === undefined ? options : { ...options, budgetMs: pdfBudget.ms }
+    readPdfTextInWorker: (
+      request: Parameters<typeof actual.readPdfTextInWorker>[0],
+      options: Parameters<typeof actual.readPdfTextInWorker>[1] = {}
+    ) =>
+      actual.readPdfTextInWorker(
+        pdfRead.deadlineAt === undefined ? request : { ...request, deadlineAt: pdfRead.deadlineAt },
+        pdfRead.workerUrl === undefined ? options : { ...options, workerUrl: pdfRead.workerUrl }
       ),
   }
 })
@@ -110,6 +123,7 @@ import {
 } from '../document-upload-sweep'
 import { documentsKnowledgeSource } from '../documents-retrieval'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
+import { PreviewDependencyError } from '@/lib/server/domains/files/preview/result'
 import { KNOWLEDGE_DOCUMENT_STALE_PROCESSING_MS } from '@/lib/shared/assistant/knowledge-documents'
 
 const fixture = await createDbTestFixture({
@@ -122,40 +136,38 @@ const fixture = await createDbTestFixture({
 })
 
 const PDF = 'application/pdf'
+/** Real exported PDFs, kept with the PDF reader's tests. */
+const PDF_FIXTURES = join(__dirname, '../../files/preview/__tests__/fixtures')
+/** One A4 page from Chrome's page.pdf(). */
+const CHROME_PDF = join(PDF_FIXTURES, 'chrome-returns.pdf')
+/** One page exported by LibreOffice Writer, as from a Word file. */
+const LIBREOFFICE_PDF = join(PDF_FIXTURES, 'libreoffice-warranty.pdf')
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 
-/** A one-page PDF whose compressed content stream shows `text`. */
-function textPdf(text: string, trailer = '<< /Root 1 0 R >>'): Uint8Array {
-  const stream = deflateSync(Buffer.from(`BT /F1 12 Tf 72 720 Td (${text}) Tj ET`, 'latin1'))
-  return new Uint8Array(
-    Buffer.from(
-      [
-        '%PDF-1.4',
-        '3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>\nendobj',
-        `4 0 obj\n<< /Length ${stream.length} /Filter /FlateDecode >>\nstream\n${stream.toString('latin1')}\nendstream\nendobj`,
-        `trailer\n${trailer}\n%%EOF`,
-      ].join('\n'),
-      'latin1'
-    )
+/**
+ * A one-page PDF from mupdf's own writer whose page shows `text`; `save`
+ * is the writer's options (for example, encryption).
+ */
+function textPdf(text: string, save = 'compress'): Uint8Array {
+  const doc = new mupdf.PDFDocument()
+  const font = doc.addSimpleFont(new mupdf.Font('Helvetica'))
+  const resources = doc.addObject({ Font: { F1: font } })
+  doc.insertPage(
+    -1,
+    doc.addPage([0, 0, 612, 792], 0, resources, `BT /F1 12 Tf 72 720 Td (${text}) Tj ET`)
   )
+  return doc.saveToBuffer(save).asUint8Array().slice()
 }
 
-/** A scanned page: one compressed image and a content stream that only draws it. */
+/** A scanned page: one image and a content stream that only draws it. */
 function scannedPdf(): Uint8Array {
-  const pixels = deflateSync(Buffer.alloc(40_000, 0x80))
-  const draw = deflateSync(Buffer.from('q 612 0 0 792 0 0 cm /Im1 Do Q', 'latin1'))
-  return new Uint8Array(
-    Buffer.from(
-      [
-        '%PDF-1.4',
-        '3 0 obj\n<< /Type /Page /Parent 2 0 R /Contents 4 0 R >>\nendobj',
-        `5 0 obj\n<< /Type /XObject /Subtype /Image /Width 612 /Height 792 /Filter /FlateDecode /Length ${pixels.length} >>\nstream\n${pixels.toString('latin1')}\nendstream\nendobj`,
-        `4 0 obj\n<< /Length ${draw.length} /Filter /FlateDecode >>\nstream\n${draw.toString('latin1')}\nendstream\nendobj`,
-        'trailer\n<< /Root 1 0 R >>\n%%EOF',
-      ].join('\n'),
-      'latin1'
-    )
-  )
+  const doc = new mupdf.PDFDocument()
+  const pixmap = new mupdf.Pixmap(mupdf.ColorSpace.DeviceGray, [0, 0, 64, 64], false)
+  pixmap.clear(128)
+  const image = doc.addImage(new mupdf.Image(pixmap))
+  const resources = doc.addObject({ XObject: { Im1: image } })
+  doc.insertPage(-1, doc.addPage([0, 0, 612, 792], 0, resources, 'q 612 0 0 792 0 0 cm /Im1 Do Q'))
+  return doc.saveToBuffer('compress').asUint8Array().slice()
 }
 
 function textDocx(text: string): Uint8Array {
@@ -226,7 +238,8 @@ beforeEach(async () => {
   objects.clear()
   storage.usable = false
   storage.workspace = 'one'
-  pdfBudget.ms = undefined
+  pdfRead.deadlineAt = undefined
+  pdfRead.workerUrl = undefined
 })
 afterEach(fixture.rollback)
 afterAll(fixture.close)
@@ -301,6 +314,37 @@ describe.skipIf(!fixture.available)('document upload and ingest (real DB)', () =
     expect(items.map((i) => i.id)).toEqual([staged.id])
   })
 
+  it('reads a PDF printed by a browser, whose text is hex glyph ids in a Type0 font', async () => {
+    // Chrome's page.pdf(), as Word, Google Docs and macOS export too: an
+    // Identity-H font with a ToUnicode map, text shown as <hex> strings.
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'returns.pdf',
+      mimeType: PDF,
+      bytes: new Uint8Array(readFileSync(CHROME_PDF)),
+      createdById: null,
+    })
+
+    expect(await ingestAssistantDocumentFile(staged.id, 1)).toMatchObject({ kind: 'ready' })
+    const row = await rowOf(staged.id)
+    expect(row).toMatchObject({ status: 'ready', pageCount: 1 })
+    expect(row.content).toContain('Refunds are paid within 14 days of the return arriving.')
+    expect(row.content).toContain('Gift cards are valid for 37 months.')
+  })
+
+  it('reads a PDF exported by LibreOffice Writer', async () => {
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'warranty.pdf',
+      mimeType: PDF,
+      bytes: new Uint8Array(readFileSync(LIBREOFFICE_PDF)),
+      createdById: null,
+    })
+
+    expect(await ingestAssistantDocumentFile(staged.id, 1)).toMatchObject({ kind: 'ready' })
+    const row = await rowOf(staged.id)
+    expect(row).toMatchObject({ status: 'ready', pageCount: 1 })
+    expect(row.content).toContain('Every rocket is covered for 37 months from delivery.')
+  })
+
   it('reads a Word document too', async () => {
     const staged = await createAssistantDocumentFromBytes({
       fileName: 'sla.docx',
@@ -333,12 +377,41 @@ describe.skipIf(!fixture.available)('document upload and ingest (real DB)', () =
     const staged = await createAssistantDocumentFromBytes({
       fileName: 'locked.pdf',
       mimeType: PDF,
-      bytes: textPdf('Secret terms.', '<< /Root 1 0 R /Encrypt 9 0 R >>'),
+      bytes: textPdf('Secret terms.', 'encrypt=aes-256,user-password=open,owner-password=own'),
       createdById: null,
     })
     expect(await ingestAssistantDocumentFile(staged.id, 1)).toEqual({
       kind: 'failed',
       reason: 'password_protected',
+    })
+    expect(await rowOf(staged.id)).toMatchObject({
+      status: 'failed',
+      failureReason: 'password_protected',
+      content: '',
+    })
+  })
+
+  it('a PDF encrypted with only an owner password opens without one, so it is read', async () => {
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'no-print.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Open to read.', 'encrypt=aes-256,owner-password=own'),
+      createdById: null,
+    })
+    expect(await ingestAssistantDocumentFile(staged.id, 1)).toMatchObject({ kind: 'ready' })
+    expect(await rowOf(staged.id)).toMatchObject({ content: 'Open to read.' })
+  })
+
+  it('a file that starts like a PDF but is not one fails with "unreadable"', async () => {
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'broken.pdf',
+      mimeType: PDF,
+      bytes: strToU8('%PDF-1.7\nnothing a reader can use'),
+      createdById: null,
+    })
+    expect(await ingestAssistantDocumentFile(staged.id, 1)).toEqual({
+      kind: 'failed',
+      reason: 'unreadable',
     })
   })
 
@@ -769,17 +842,36 @@ describe.skipIf(!fixture.available)('crafted files, signed uploads and leftovers
   }
 
   it('a PDF that takes longer than the read budget fails as unreadable', async () => {
+    // A readable file; only the deadline the worker is handed has passed.
     const staged = await createAssistantDocumentFromBytes({
       fileName: 'slow.pdf',
       mimeType: PDF,
-      bytes: textPdf('Long text. '.repeat(5_000)),
+      bytes: textPdf('Long text. '.repeat(50)),
       createdById: null,
     })
-    pdfBudget.ms = -1
+    pdfRead.deadlineAt = Date.now() - 1
     expect(await ingestAssistantDocumentFile(staged.id, 1)).toEqual({
       kind: 'failed',
       reason: 'unreadable',
     })
+  })
+
+  it('a PDF reader that cannot start is retried, and leaves the document processing', async () => {
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'later.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Read on the next attempt.'),
+      createdById: null,
+    })
+    pdfRead.workerUrl = new URL('file:///nonexistent/quackback-preview-worker.mjs')
+    await expect(ingestAssistantDocumentFile(staged.id, 1)).rejects.toBeInstanceOf(
+      PreviewDependencyError
+    )
+    expect(await rowOf(staged.id)).toMatchObject({ status: 'processing', failureReason: null })
+
+    pdfRead.workerUrl = undefined
+    expect(await ingestAssistantDocumentFile(staged.id, 1)).toMatchObject({ kind: 'ready' })
+    expect(await rowOf(staged.id)).toMatchObject({ content: 'Read on the next attempt.' })
   })
 
   it('a confirm that passes the early check after another claimed the key makes no document', async () => {

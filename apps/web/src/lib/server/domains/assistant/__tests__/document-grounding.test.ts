@@ -1,10 +1,11 @@
+// @vitest-environment node
 /**
  * Capability proof for knowledge-file upload: an admin uploads a PDF, and
  * Quinn's customer-facing agent answers a customer question grounded on the
  * PDF's content, citing the document.
  *
- * The arc in one file: a real (minimal, FlateDecode-compressed) PDF is built
- * in-test, uploaded and then read by the ingest job (text extraction runs
+ * The arc in one file: a real one-page PDF is built in-test with mupdf's
+ * writer, uploaded and then read by the ingest job (text extraction runs
  * for real, against a real database rolled back after each test; object
  * storage is mocked), and the stored row then
  * flows through the turn's knowledge snapshot → `retrieveKnowledge` — the
@@ -14,7 +15,7 @@
  * reason "no text", and is never searched.
  */
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
-import { deflateSync } from 'node:zlib'
+import * as mupdf from 'mupdf'
 import { zipSync, strToU8 } from 'fflate'
 
 const mockGenerateEmbedding = vi.fn()
@@ -96,16 +97,19 @@ async function chunksOf(id: string) {
 /** The fact only the PDF knows, distinctive enough to prove provenance. */
 const PDF_FACT = 'Refunds are available within 30 days of purchase on all annual plans.'
 
-/** The smallest real PDF carrying one compressed text stream with the fact. */
+/** A one-page PDF from mupdf's own writer whose page runs `contents`. */
+function onePagePdf(contents: string, resources: (doc: mupdf.PDFDocument) => unknown) {
+  const doc = new mupdf.PDFDocument()
+  const page = doc.addPage([0, 0, 612, 792], 0, doc.addObject(resources(doc)), contents)
+  doc.insertPage(-1, page)
+  return doc.saveToBuffer('compress').asUint8Array().slice()
+}
+
+/** A real PDF whose one page shows the fact. */
 function buildPolicyPdf(): Uint8Array {
-  const ops = `BT /F1 12 Tf 72 720 Td (${PDF_FACT}) Tj ET`
-  const stream = deflateSync(Buffer.from(ops, 'latin1'))
-  const pdf =
-    '%PDF-1.4\n' +
-    `4 0 obj\n<< /Length ${stream.length} /Filter /FlateDecode >>\nstream\n` +
-    stream.toString('latin1') +
-    '\nendstream\nendobj\ntrailer\n<< >>\n%%EOF'
-  return new Uint8Array(Buffer.from(pdf, 'latin1'))
+  return onePagePdf(`BT /F1 12 Tf 72 720 Td (${PDF_FACT}) Tj ET`, (doc) => ({
+    Font: { F1: doc.addSimpleFont(new mupdf.Font('Helvetica')) },
+  }))
 }
 
 /** The Word-document sibling of the fact, distinctive enough to prove provenance. */
@@ -193,14 +197,12 @@ describe.skipIf(!fixture.available)('knowledge file upload: PDF in, grounded ans
   })
 
   it('edge case: a scanned (image-only) PDF fails with "no text", and is never searched', async () => {
-    const ops = 'q 200 0 0 100 0 0 cm /Im1 Do Q' // draws an image, shows no text
-    const stream = deflateSync(Buffer.from(ops, 'latin1'))
-    const pdf = new Uint8Array(
-      Buffer.from(
-        `%PDF-1.4\n4 0 obj\n<< /Length ${stream.length} /Filter /FlateDecode >>\nstream\n${stream.toString('latin1')}\nendstream\nendobj\n%%EOF`,
-        'latin1'
-      )
-    )
+    // Draws an image, shows no text.
+    const pdf = onePagePdf('q 200 0 0 100 0 0 cm /Im1 Do Q', (doc) => {
+      const pixmap = new mupdf.Pixmap(mupdf.ColorSpace.DeviceGray, [0, 0, 64, 32], false)
+      pixmap.clear(128)
+      return { XObject: { Im1: doc.addImage(new mupdf.Image(pixmap)) } }
+    })
 
     const row = await ingestAssistantDocument({
       title: 'Scanned Receipt',

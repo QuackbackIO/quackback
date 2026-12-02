@@ -38,9 +38,9 @@ export function sniffDocumentType(bytes: Uint8Array): KnowledgeDocumentMimeType 
 export const KNOWLEDGE_DOCUMENT_STORAGE_PREFIX = 'assistant-documents'
 
 /**
- * Largest file one upload may carry. Measured before it was raised from 5 MB:
- * reading a 50 MB PDF peaks at about 250 MB of process memory and takes under
- * a second (see the ingest job), and the job runs one file at a time.
+ * Largest file one upload may carry. A PDF is parsed on a worker thread with
+ * a capped heap that is terminated at the read budget (see the ingest job),
+ * and the job runs one file at a time.
  */
 export const KNOWLEDGE_DOCUMENT_MAX_BYTES = 50 * 1024 * 1024
 
