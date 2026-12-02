@@ -312,7 +312,7 @@ describe('notifyConversationClosed', () => {
     expect(ratingUrls?.[4]).toContain('rating=5')
   })
 
-  it('a switched-off closing message neither sends nor takes the rating ask', async () => {
+  it('a switched-off closing message does not take the rating ask', async () => {
     limitQueue = [
       [
         {
@@ -336,7 +336,10 @@ describe('notifyConversationClosed', () => {
 
     expect(isEmailPurposeOn).toHaveBeenCalledWith('support.closing_message')
     expect(claimCloseEmailRatingAsk).not.toHaveBeenCalled()
-    expect(sendConversationClosedEmail).not.toHaveBeenCalled()
+    // The send still runs, so it can log the email as skipped; it carries no links.
+    expect(
+      (sendConversationClosedEmail.mock.calls[0][0] as { ratingUrls?: unknown }).ratingUrls
+    ).toBeUndefined()
   })
 
   it('gives the rating ask back when the close email does not go out', async () => {

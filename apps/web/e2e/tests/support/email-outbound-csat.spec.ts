@@ -122,7 +122,7 @@ async function expectPicker(page: Page, selected: number | null) {
 
 test.describe('rating request emails', () => {
   test(
-    'CUS-O-21 a workflow rating block on a closed email conversation sends one rating request email',
+    'CUS-O-21 a workflow rating block on a closed email conversation asks once per close, with the close email',
     { tag: '@core' },
     async ({ request, playwright, baseURL, people, customerEmail, marker }) => {
       test.setTimeout(90_000)
@@ -152,18 +152,36 @@ test.describe('rating request emails', () => {
           async (workflow) => {
             // A rating is only asked for once the conversation is closed. The
             // teammate closes it with their personal key, which counts as them
-            // and so starts the workflow like a close in the app.
+            // and so starts the workflow like a close in the app. One ask per
+            // close: the close email's links or the workflow's rating email,
+            // whichever asks first, never both. The workflow's own email is
+            // EML-CSAT-15 (settings-isolated-email-rating-ask.spec.ts).
+            const asksSoFar = async () => {
+              const closeEmails = await mailsMatching({ to: customerEmail, body: RESOLVED })
+              return {
+                withLinks: closeEmails.filter((m) =>
+                  linksIn(m).some((h) => h.includes('/csat?token='))
+                ).length,
+                ratingEmails: (await mailsMatching({ to: customerEmail, body: prompt })).length,
+              }
+            }
             await setConversationStatus(api, thread.id, 'closed')
-
-            const mail = await waitForMailMatching({ to: customerEmail, body: prompt })
-            expect(mail.Subject).toBe(`Re: ${thread.subject}`)
-            const text = mailText(mail)
-            expect(text).toContain('How did we do?')
-            expect(text).toContain('Pick the one that fits. You can add a comment next.')
-            expect(text).toContain(
-              `You received this email because you had a conversation with ${WORKSPACE}.`
-            )
-            const links = linksIn(mail).filter((h) => h.includes('/csat?token='))
+            await waitForMailMatching({ to: customerEmail, body: RESOLVED })
+            await expect
+              .poll(async () => (await workflowRuns(workflow.id)).map((r) => r.state).join(','), {
+                timeout: 20_000,
+              })
+              .toMatch(/^(done|waiting)$/)
+            await new Promise((r) => setTimeout(r, 2_000))
+            const first = await asksSoFar()
+            expect(first.withLinks + first.ratingEmails).toBe(1)
+            // Whichever asked, its five links open this app's rating page with
+            // one token, in an email from this workspace.
+            const [asked] = await mailsMatching({
+              to: customerEmail,
+              body: first.ratingEmails ? prompt : RESOLVED,
+            })
+            const links = linksIn(asked).filter((h) => h.includes('/csat?token='))
             expect(links.map((h) => new URL(h).searchParams.get('rating'))).toEqual([
               '1',
               '2',
@@ -173,20 +191,17 @@ test.describe('rating request emails', () => {
             ])
             expect(new Set(links.map((h) => new URL(h).searchParams.get('token'))).size).toBe(1)
             expect(new URL(links[0]).origin).toBe(supportEnv().baseUrl)
-
-            // The block is in the thread, as the assistant's message.
-            expect(await csatBlocks(thread.row.id)).toHaveLength(1)
-            const log = await pollFor('the CsatRequestEmail log row', async () =>
-              (await emailLogForConversation(thread.row.id)).find(
-                (r) => r.email_type === 'CsatRequestEmail'
-              )
+            expect(mailText(asked)).toContain(
+              first.ratingEmails
+                ? `You received this email because you had a conversation with ${WORKSPACE}.`
+                : `${WORKSPACE} marked this conversation as resolved.`
             )
-            expect(log.status).toBe('sent')
+            expect(await csatBlocks(thread.row.id)).toHaveLength(first.ratingEmails)
             expect((await conversation(thread.row.id)).status).toBe('closed')
 
-            // Asked once: the customer writes again (which reopens it), a
-            // teammate answers, and it is closed a second time. The workflow
-            // runs again on that close and asks nobody.
+            // The customer writes again (which reopens it), a teammate
+            // answers, and it is closed a second time: at most one ask on that
+            // close too, and the workflow never asks a conversation twice.
             await deliver(request, {
               from: customerEmail,
               to: conversationReplyAddress(thread.id),
@@ -203,15 +218,18 @@ test.describe('rating request emails', () => {
             await expect
               .poll(async () => (await mailsMatching({ to: customerEmail, body: RESOLVED })).length)
               .toBe(2)
-            // Settle, then count: one rating request email, one log row, one block.
             await new Promise((r) => setTimeout(r, 2_000))
-            expect(await mailsMatching({ to: customerEmail, body: prompt })).toHaveLength(1)
+            const second = await asksSoFar()
+            expect(
+              second.withLinks - first.withLinks + (second.ratingEmails - first.ratingEmails)
+            ).toBeLessThanOrEqual(1)
+            expect(second.ratingEmails).toBeLessThanOrEqual(1)
             expect(
               (await emailLogForConversation(thread.row.id)).filter(
                 (r) => r.email_type === 'CsatRequestEmail'
               )
-            ).toHaveLength(1)
-            expect(await csatBlocks(thread.row.id)).toHaveLength(1)
+            ).toHaveLength(second.ratingEmails)
+            expect(await csatBlocks(thread.row.id)).toHaveLength(second.ratingEmails)
           }
         )
       } finally {

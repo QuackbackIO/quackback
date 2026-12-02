@@ -64,20 +64,19 @@ export async function notifyConversationClosed(opts: {
       await isPortalSupportEnabled()
     )
 
-    // A switched-off closing message never goes out, so it never asks: leave
-    // the ask to a workflow's rating step.
-    const { isEmailPurposeOn } =
-      await import('@/lib/server/domains/settings/settings.email-switches')
-    if (!(await isEmailPurposeOn('support.closing_message'))) return
-
     // Automated mail goes under the address's sender name, else the workspace's.
     // Rating links ride the close email when it claims this close's one rating
     // ask: not when the conversation is rated, a rating email went out, or a
     // workflow's rating step already asked during this close (csat-request.service).
-    const [envelope, ratingAsk] = await Promise.all([
+    // A switched-off closing message is still handed to the send, which logs it
+    // as skipped, but it never goes out, so it leaves the ask to a workflow.
+    const { isEmailPurposeOn } =
+      await import('@/lib/server/domains/settings/settings.email-switches')
+    const [envelope, closingMessageOn] = await Promise.all([
       conversationEnvelope(opts.conversationId, ctx.workspaceName),
-      claimCloseEmailRatingAsk(opts.conversationId),
+      isEmailPurposeOn('support.closing_message'),
     ])
+    const ratingAsk = closingMessageOn ? await claimCloseEmailRatingAsk(opts.conversationId) : null
     let ratingUrls: [string, string, string, string, string] | undefined
     if (ratingAsk) {
       const { mintCsatEmailToken } = await import('./csat-email-token')

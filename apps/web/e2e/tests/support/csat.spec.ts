@@ -634,40 +634,6 @@ function csatUrl(conversationId: string, principalId: string, ttlMs?: number) {
 
 test.describe('ratings by email', () => {
   test(
-    'CSAT-11 on an email conversation the ask is also sent by email with rating links',
-    { tag: '@core' },
-    async ({ playwright, request, marker }) => {
-      test.setTimeout(90_000)
-      const admin = await apiAs(playwright, 'admin')
-      const customer = await seedPerson(marker, 'customer')
-      const conversation = await startEmailConversation(request, marker, {
-        customer,
-        subject: `Email help ${marker}`,
-      })
-      await withLiveWorkflow(admin, askOnClose(customer, marker), async () => {
-        await close(admin, conversation.id)
-        await waitForCsatBlock(conversation.uuid)
-        const row = await waitForEmailLog(customer.email, { email_type: 'CsatRequestEmail' })
-        expect(row.conversation_id).toBe(conversation.uuid)
-        const mail = await waitForMailWhere(customer.email, 'the rating request', (m) =>
-          m.HTML.includes('Pick the one that fits. You can add a comment next.')
-        )
-        expect(mail.Subject).toBe(`Re: Email help ${marker}`)
-        expect(mail.HTML).toContain('How did we do?')
-        const faces = linksIn(mail).filter((l) => l.includes('/csat?token='))
-        expect(faces.map((l) => new URL(l).searchParams.get('rating'))).toEqual([
-          '1',
-          '2',
-          '3',
-          '4',
-          '5',
-        ])
-      })
-      await admin.dispose()
-    }
-  )
-
-  test(
     'CSAT-12 the close email has rating links unless the thread is rated or was asked by email',
     { tag: '@nightly' },
     async ({ playwright, request, marker }) => {
