@@ -3293,5 +3293,10 @@
   "status.monitor.public.investigating": "我們正在調查 {name} 的問題，稍後會發布最新進展。",
   "status.monitor.public.returned": "問題再次出現。我們正在調查。",
   "status.monitor.public.recovered": "{name} 已恢復正常。此事件已解決。",
-  "status.monitor.public.wasUnavailable": "{name} 曾有 {minutes, plural, other {# 分鐘}}無法使用，現已恢復。"
+  "status.monitor.public.wasUnavailable": "{name} 曾有 {minutes, plural, other {# 分鐘}}無法使用，現已恢復。",
+  "admin.status.incidents.activity.alertDown": "停機警示",
+  "admin.status.incidents.activity.alertUp": "恢復警示",
+  "admin.status.incidents.activity.alertOther": "警示",
+  "admin.status.incidents.activity.alertTeam": "{alert}已傳送給 {count, plural, other {# 位團隊成員}}",
+  "admin.status.incidents.activity.alertChat": "{alert}已發布到 {channel}"
 }

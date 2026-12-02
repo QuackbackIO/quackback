@@ -3293,5 +3293,10 @@
   "status.monitor.public.investigating": "Ми досліджуємо проблему з {name} і незабаром поділимося оновленням.",
   "status.monitor.public.returned": "Проблема повернулася. Ми її досліджуємо.",
   "status.monitor.public.recovered": "{name} знову працює нормально. Інцидент усунено.",
-  "status.monitor.public.wasUnavailable": "{name} був недоступний {minutes, plural, one {# хвилину} few {# хвилини} many {# хвилин} other {# хвилини}} і знову працює."
+  "status.monitor.public.wasUnavailable": "{name} був недоступний {minutes, plural, one {# хвилину} few {# хвилини} many {# хвилин} other {# хвилини}} і знову працює.",
+  "admin.status.incidents.activity.alertDown": "Сповіщення про збій",
+  "admin.status.incidents.activity.alertUp": "Сповіщення про відновлення",
+  "admin.status.incidents.activity.alertOther": "Сповіщення",
+  "admin.status.incidents.activity.alertTeam": "{alert}: надіслано {count, plural, one {# учаснику команди} few {# учасникам команди} many {# учасникам команди} other {# учасника команди}}",
+  "admin.status.incidents.activity.alertChat": "{alert}: опубліковано в {channel}"
 }

@@ -3293,5 +3293,10 @@
   "status.monitor.public.investigating": "Estamos investigando um problema com {name} e vamos compartilhar uma atualização em breve.",
   "status.monitor.public.returned": "O problema voltou. Estamos investigando.",
   "status.monitor.public.recovered": "{name} voltou a funcionar normalmente. Este incidente foi resolvido.",
-  "status.monitor.public.wasUnavailable": "{name} ficou indisponível por {minutes, plural, one {# minuto} other {# minutos}} e já se recuperou."
+  "status.monitor.public.wasUnavailable": "{name} ficou indisponível por {minutes, plural, one {# minuto} other {# minutos}} e já se recuperou.",
+  "admin.status.incidents.activity.alertDown": "Alerta de queda",
+  "admin.status.incidents.activity.alertUp": "Alerta de retorno",
+  "admin.status.incidents.activity.alertOther": "Alerta",
+  "admin.status.incidents.activity.alertTeam": "{alert} enviado para {count, plural, one {# colega} other {# colegas}}",
+  "admin.status.incidents.activity.alertChat": "{alert} publicado no {channel}"
 }

@@ -3293,5 +3293,10 @@
   "status.monitor.public.investigating": "Badamy problem z {name} i wkrótce podzielimy się aktualizacją.",
   "status.monitor.public.returned": "Problem powrócił. Badamy go.",
   "status.monitor.public.recovered": "{name} znowu działa normalnie. Ten incydent został rozwiązany.",
-  "status.monitor.public.wasUnavailable": "{name} był niedostępny przez {minutes, plural, one {# minutę} few {# minuty} many {# minut} other {# minuty}} i znowu działa."
+  "status.monitor.public.wasUnavailable": "{name} był niedostępny przez {minutes, plural, one {# minutę} few {# minuty} many {# minut} other {# minuty}} i znowu działa.",
+  "admin.status.incidents.activity.alertDown": "Alert o awarii",
+  "admin.status.incidents.activity.alertUp": "Alert o przywróceniu",
+  "admin.status.incidents.activity.alertOther": "Powiadomienie",
+  "admin.status.incidents.activity.alertTeam": "{alert} wysłane do {count, plural, one {# osoby z zespołu} few {# osób z zespołu} many {# osób z zespołu} other {# osoby z zespołu}}",
+  "admin.status.incidents.activity.alertChat": "{alert} opublikowane w {channel}"
 }

@@ -3293,5 +3293,10 @@
   "status.monitor.public.investigating": "เรากำลังตรวจสอบปัญหาของ {name} และจะแจ้งความคืบหน้าเร็ว ๆ นี้",
   "status.monitor.public.returned": "ปัญหากลับมาอีกครั้ง เรากำลังตรวจสอบ",
   "status.monitor.public.recovered": "{name} กลับมาทำงานตามปกติแล้ว เหตุการณ์นี้ได้รับการแก้ไขแล้ว",
-  "status.monitor.public.wasUnavailable": "{name} ใช้งานไม่ได้เป็นเวลา {minutes, plural, other {# นาที}} และกลับมาทำงานแล้ว"
+  "status.monitor.public.wasUnavailable": "{name} ใช้งานไม่ได้เป็นเวลา {minutes, plural, other {# นาที}} และกลับมาทำงานแล้ว",
+  "admin.status.incidents.activity.alertDown": "การแจ้งเตือนเมื่อล่ม",
+  "admin.status.incidents.activity.alertUp": "การแจ้งเตือนเมื่อกลับมา",
+  "admin.status.incidents.activity.alertOther": "การแจ้งเตือน",
+  "admin.status.incidents.activity.alertTeam": "ส่ง{alert}ถึงเพื่อนร่วมทีม {count, plural, other {# คน}}",
+  "admin.status.incidents.activity.alertChat": "โพสต์{alert}ใน {channel}"
 }

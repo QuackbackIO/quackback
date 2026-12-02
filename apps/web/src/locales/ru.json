@@ -3293,5 +3293,10 @@
   "status.monitor.public.investigating": "Мы изучаем проблему с {name} и скоро сообщим подробности.",
   "status.monitor.public.returned": "Проблема вернулась. Мы её изучаем.",
   "status.monitor.public.recovered": "{name} снова работает нормально. Инцидент устранён.",
-  "status.monitor.public.wasUnavailable": "{name} был недоступен {minutes, plural, one {# минуту} few {# минуты} many {# минут} other {# минуты}} и снова работает."
+  "status.monitor.public.wasUnavailable": "{name} был недоступен {minutes, plural, one {# минуту} few {# минуты} many {# минут} other {# минуты}} и снова работает.",
+  "admin.status.incidents.activity.alertDown": "Оповещение о сбое",
+  "admin.status.incidents.activity.alertUp": "Оповещение о восстановлении",
+  "admin.status.incidents.activity.alertOther": "Оповещение",
+  "admin.status.incidents.activity.alertTeam": "{alert}: отправлено {count, plural, one {# участнику команды} few {# участникам команды} many {# участникам команды} other {# участника команды}}",
+  "admin.status.incidents.activity.alertChat": "{alert}: опубликовано в {channel}"
 }

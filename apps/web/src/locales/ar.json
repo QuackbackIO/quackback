@@ -3293,5 +3293,10 @@
   "status.monitor.public.investigating": "نحقق في مشكلة في {name} وسنشارك تحديثًا قريبًا.",
   "status.monitor.public.returned": "عادت المشكلة. نحن نحقق فيها.",
   "status.monitor.public.recovered": "يعمل {name} بشكل طبيعي مرة أخرى. تم حل هذا الحادث.",
-  "status.monitor.public.wasUnavailable": "كان {name} غير متاح لمدة {minutes, plural, zero {أقل من دقيقة} one {دقيقة واحدة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}} وقد عاد للعمل."
+  "status.monitor.public.wasUnavailable": "كان {name} غير متاح لمدة {minutes, plural, zero {أقل من دقيقة} one {دقيقة واحدة} two {دقيقتين} few {# دقائق} many {# دقيقة} other {# دقيقة}} وقد عاد للعمل.",
+  "admin.status.incidents.activity.alertDown": "تنبيه التوقف",
+  "admin.status.incidents.activity.alertUp": "تنبيه العودة",
+  "admin.status.incidents.activity.alertOther": "تنبيه",
+  "admin.status.incidents.activity.alertTeam": "أُرسل {alert} إلى {count, plural, zero {لا أحد من الفريق} one {عضو واحد من الفريق} two {عضوين من الفريق} few {# أعضاء من الفريق} many {# عضوًا من الفريق} other {# عضو من الفريق}}",
+  "admin.status.incidents.activity.alertChat": "نُشر {alert} في {channel}"
 }

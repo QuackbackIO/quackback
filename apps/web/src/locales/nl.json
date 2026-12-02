@@ -3293,5 +3293,10 @@
   "status.monitor.public.investigating": "We onderzoeken een probleem met {name} en delen binnenkort een update.",
   "status.monitor.public.returned": "Het probleem is terug. We onderzoeken het.",
   "status.monitor.public.recovered": "{name} werkt weer normaal. Dit incident is opgelost.",
-  "status.monitor.public.wasUnavailable": "{name} was {minutes, plural, one {# minuut} other {# minuten}} onbereikbaar en werkt weer."
+  "status.monitor.public.wasUnavailable": "{name} was {minutes, plural, one {# minuut} other {# minuten}} onbereikbaar en werkt weer.",
+  "admin.status.incidents.activity.alertDown": "Uitvalmelding",
+  "admin.status.incidents.activity.alertUp": "Herstelmelding",
+  "admin.status.incidents.activity.alertOther": "Melding",
+  "admin.status.incidents.activity.alertTeam": "{alert} verstuurd naar {count, plural, one {# teamgenoot} other {# teamgenoten}}",
+  "admin.status.incidents.activity.alertChat": "{alert} geplaatst in {channel}"
 }

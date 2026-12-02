@@ -3293,5 +3293,10 @@
   "status.monitor.public.investigating": "Wir untersuchen ein Problem mit {name} und melden uns bald mit einem Update.",
   "status.monitor.public.returned": "Das Problem ist zurück. Wir untersuchen es.",
   "status.monitor.public.recovered": "{name} funktioniert wieder normal. Diese Störung ist behoben.",
-  "status.monitor.public.wasUnavailable": "{name} war {minutes, plural, one {# Minute} other {# Minuten}} lang nicht verfügbar und funktioniert wieder."
+  "status.monitor.public.wasUnavailable": "{name} war {minutes, plural, one {# Minute} other {# Minuten}} lang nicht verfügbar und funktioniert wieder.",
+  "admin.status.incidents.activity.alertDown": "Ausfallwarnung",
+  "admin.status.incidents.activity.alertUp": "Wieder-erreichbar-Warnung",
+  "admin.status.incidents.activity.alertOther": "Warnung",
+  "admin.status.incidents.activity.alertTeam": "{alert} an {count, plural, one {# Teammitglied} other {# Teammitglieder}} gesendet",
+  "admin.status.incidents.activity.alertChat": "{alert} in {channel} gepostet"
 }

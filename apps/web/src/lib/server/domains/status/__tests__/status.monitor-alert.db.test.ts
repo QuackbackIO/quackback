@@ -28,6 +28,7 @@ vi.mock('@/lib/server/cache', async (importOriginal) => ({
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   eq,
+  inAppNotifications,
   integrationEventMappings,
   integrations,
   integrationSyncOperations,
@@ -46,6 +47,7 @@ import type { DomainEvent } from '@/lib/server/events/envelope'
 import { MONITOR_ALERT_EVENT_TYPES } from '@/lib/shared/status-monitor-alert'
 import { isAlerting, loadMonitorAlert, monitorAlertRecipients } from '../status.monitor-alert'
 import { findDownAlertMessage } from '@/lib/server/integrations/monitor-alert-messages'
+import { alertsSentFor } from '../status.incident-admin'
 
 const fixture = await createDbTestFixture()
 beforeEach(fixture.begin)
@@ -432,5 +434,46 @@ describe('chat channels', () => {
         downtimeId: downtime.id,
       })
     ).toBeNull()
+  })
+
+  it('list the alerts sent about a downtime for its Activity: the bell and each chat provider', async () => {
+    const admin = await person('admin', 'Avery')
+    const other = await person('admin', 'Blake')
+    const integration = await chatChannel('slack', 'C_ONCALL', ['status.monitor_down'])
+    const { downtime } = await monitor()
+    const bell = (who: PrincipalId, kind: string) => ({
+      principalId: who,
+      type: 'status_monitor_alert',
+      title: 'Down: Checkout API health',
+      metadata: { monitorAlert: { kind, downtimeId: downtime.id } },
+    })
+    await testDb
+      .insert(inAppNotifications)
+      .values([bell(admin, 'down'), bell(other, 'down'), bell(admin, 'up')])
+    await testDb.insert(integrationSyncOperations).values({
+      integrationId: integration.id,
+      installation: 'install',
+      provider: 'slack',
+      direction: 'outbound',
+      kind: 'notify',
+      sourceType: 'status_downtime',
+      sourceId: downtime.id,
+      destination: {},
+      destinationKey: 'dest',
+      state: 'succeeded',
+      operationKey: createId('event'),
+      remoteId: '1.0',
+      result: { externalId: '1.0', alert: 'down', channelId: 'C_ONCALL' },
+    })
+    const sent = (await alertsSentFor([downtime.id])).get(downtime.id)!
+    expect(sent.map(({ alert, via, count }) => ({ alert, via, count }))).toEqual(
+      expect.arrayContaining([
+        { alert: 'down', via: 'team', count: 2 },
+        { alert: 'up', via: 'team', count: 1 },
+        { alert: 'down', via: 'slack', count: 1 },
+      ])
+    )
+    expect(sent).toHaveLength(3)
+    expect((await alertsSentFor([])).size).toBe(0)
   })
 })
