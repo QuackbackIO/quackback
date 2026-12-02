@@ -1,11 +1,13 @@
 /**
  * The sending addresses and domains in the teammate's language: a failed
- * action the server sends with values, a record's fix line, and the
+ * action the server sends with values (through the real wire adapter), a record's fix line, and the
  * ownership deadline, worded from the German catalogue.
  */
 import { describe, expect, it, vi } from 'vitest'
 import { createIntl } from 'react-intl'
 import de from '@/locales/de.json'
+import { ServiceUnavailableError } from '@/lib/shared/errors'
+import { typedErrorSerializationAdapter } from '@/lib/shared/typed-error-serialization'
 import { englishIntl } from '@/test/english-intl'
 import { recordStatus } from '../dns-record-table'
 import { ownershipWarning, recordLabel } from '../sending-domain-view'
@@ -17,11 +19,19 @@ vi.mock('@/lib/client/error-text', () => ({
 
 const german = createIntl({ locale: 'de', messages: de })
 
+/** A failed action as the server throws it, revived as the browser sees it. */
 function failure(values: Record<string, string>) {
-  return Object.assign(new Error('Couldn’t check the records. Try again.'), {
-    code: 'SENDING_DOMAIN_ACTION_FAILED',
-    values,
-  })
+  const thrown = Object.assign(
+    new ServiceUnavailableError('SENDING_DOMAIN_ACTION_FAILED', 'Couldn’t check the records.'),
+    { values }
+  )
+  const adapter = typedErrorSerializationAdapter as unknown as {
+    test: (value: unknown) => boolean
+    toSerializable: (value: unknown) => unknown
+    fromSerializable: (value: unknown) => unknown
+  }
+  if (!adapter.test(thrown)) return new Error(thrown.message)
+  return adapter.fromSerializable(adapter.toSerializable(thrown))
 }
 
 describe('sending words in German', () => {

@@ -7,16 +7,21 @@
  * never on the message. A rate-limit refusal also carries its `retryAfter`
  * seconds, so the client can say how long to wait, and a refusal may carry
  * `values` (strings and numbers, such as a count) for the page to word it
- * with. Nothing else on it crosses (no cause, no stack, no other fields). A typed error of 500 or above and a plain throw keep the
- * framework's message-only shape; in production the server-function logging
- * middleware has already replaced a technical one with a plain sentence.
+ * with. Nothing else on it crosses (no cause, no stack, no other fields).
+ *
+ * A failure on our side that was written for people (`safeToShow`, such as
+ * `ServiceUnavailableError`) crosses the same way, so the page can word it
+ * from its code and values in the reader's language. Any other typed error of
+ * 500 or above and a plain throw keep the framework's message-only shape; in
+ * production the server-function logging middleware has already replaced a
+ * technical one with a plain sentence.
  *
  * In the browser the error arrives as a plain `Error` with those fields as its
  * own properties and its class name as `name`; `instanceof` a domain class
  * does not hold there, so readers check `code` or `statusCode`.
  */
 import { createSerializationAdapter } from '@tanstack/react-router'
-import { DomainException } from './errors'
+import { DomainException, isSafeToShow } from './errors'
 
 interface TypedErrorWire {
   name: string
@@ -30,9 +35,12 @@ interface TypedErrorWire {
 /** Strings and numbers a refusal names, for the page's own wording of it. */
 export type RefusalValues = Record<string, string | number>
 
-/** A typed error the browser may see in full: a planned refusal below 500. */
+/**
+ * A typed error the browser may see in full: a planned refusal below 500, or a
+ * failure on our side whose message was written for people.
+ */
 function isPlannedTypedError(value: unknown): value is DomainException {
-  return value instanceof DomainException && value.statusCode < 500
+  return value instanceof DomainException && (value.statusCode < 500 || isSafeToShow(value))
 }
 
 /** The seconds a refusal asks the caller to wait, when it says so. */
