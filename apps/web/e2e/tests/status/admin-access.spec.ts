@@ -67,7 +67,7 @@ test(
     await openAdmin(contributor, '/admin/status')
     await expect(contributor.getByText('Visitors currently see')).toBeVisible()
     await expect(contributor.getByRole('button', { name: /^Monitors/ })).toHaveCount(0)
-    await expect(contributor.getByRole('link', { name: 'Status' })).toBeVisible()
+    await expect(contributor.getByRole('link', { name: 'Status', exact: true })).toBeVisible()
 
     // Manage only: lands on Monitors; the nav still shows Status.
     const manager = await teammateWith(playwright, marker, ['status_page.manage'])
@@ -78,7 +78,7 @@ test(
       await expect(page).toHaveURL(/\/admin\/status\/monitors$/)
       await expect(page.getByPlaceholder('Search monitors…')).toBeVisible()
       await expect(page.getByRole('button', { name: 'Overview', exact: true })).toHaveCount(0)
-      await expect(page.getByRole('link', { name: 'Status' })).toBeVisible()
+      await expect(page.getByRole('link', { name: 'Status', exact: true })).toBeVisible()
     } finally {
       await context.close()
       await manager.api.dispose()
