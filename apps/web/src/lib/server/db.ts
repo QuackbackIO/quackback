@@ -502,6 +502,7 @@ export {
   statusMonitorDowntimesRelations,
   statusMonitorRollups,
   statusMonitorFailures,
+  statusMaintenanceWindows,
   // Schema tables - push devices
   pushDevices,
   // Schema tables - assistant (Quinn) involvement record
@@ -662,6 +663,7 @@ export type {
   StatusMonitorSourceKind,
   StatusDowntimeEndReason,
   StatusPostBlockedReason,
+  StatusMaintenanceRepeat,
   StatusDowntimeState,
   StatusCheckSample,
   StatusCheckType,

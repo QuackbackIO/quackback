@@ -82,6 +82,9 @@ export type StatusMonitorDowntimeId = TypeId<'status_downtime'>
 /** Monitor failed-check ID - e.g., status_failure_01h455vb4pex5vsknk084sn02q */
 export type StatusMonitorFailureId = TypeId<'status_failure'>
 
+/** Maintenance window ID - e.g., status_window_01h455vb4pex5vsknk084sn02q */
+export type StatusMaintenanceWindowId = TypeId<'status_window'>
+
 /** Support-inbox conversation ID - e.g., conversation_01h455vb4pex5vsknk084sn02q */
 export type ConversationId = TypeId<'conversation'>
 
@@ -515,6 +518,7 @@ export interface EntityIdMap {
   status_tmpl: StatusIncidentTemplateId
   status_downtime: StatusMonitorDowntimeId
   status_failure: StatusMonitorFailureId
+  status_window: StatusMaintenanceWindowId
   conversation: ConversationId
   conversation_message: ConversationMessageId
   conversation_tag: ConversationTagId

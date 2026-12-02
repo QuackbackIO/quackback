@@ -75,6 +75,7 @@ export const API_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   'json',
   'link',
   'linked',
+  'maintenance-windows',
   'members',
   'mentions',
   'merge',
