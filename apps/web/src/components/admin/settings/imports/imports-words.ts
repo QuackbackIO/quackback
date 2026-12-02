@@ -116,8 +116,16 @@ const REFUSAL: Record<ImportRefusal['code'], MessageDescriptor> = {
     id: 'admin.settings.imports.refusal.tooLarge',
     defaultMessage: 'File size exceeds 10MB limit',
   },
+  REQUEST_TOO_LARGE: {
+    id: 'admin.settings.imports.refusal.requestTooLarge',
+    defaultMessage: 'Request body exceeds 10MB limit',
+  },
   NO_FILE: { id: 'admin.settings.imports.refusal.noFile', defaultMessage: 'No file provided' },
   NOT_CSV: { id: 'admin.settings.imports.refusal.notCsv', defaultMessage: 'File must be a CSV' },
+  BOARD_ID_INVALID: {
+    id: 'admin.settings.imports.refusal.boardIdInvalid',
+    defaultMessage: 'Invalid board ID format',
+  },
   BOARD_NOT_FOUND: {
     id: 'admin.settings.imports.refusal.boardNotFound',
     defaultMessage: 'Board not found',
@@ -127,8 +135,8 @@ const REFUSAL: Record<ImportRefusal['code'], MessageDescriptor> = {
     defaultMessage: 'No boards found. Create a board first.',
   },
   UNREADABLE: {
-    id: 'admin.settings.imports.refusal.unreadable',
-    defaultMessage: 'Could not read that CSV',
+    id: 'admin.settings.imports.refusal.parseError',
+    defaultMessage: 'CSV parsing error: {detail}',
   },
   MISSING_COLUMNS: {
     id: 'admin.settings.imports.refusal.missingColumns',
@@ -152,6 +160,7 @@ export function importRefusalText(intl: IntlShape, body: unknown, fallback: stri
     return intl.formatMessage(message, {
       columns: intl.formatList(refusal.columns ?? [], { type: 'unit' }),
       max: intl.formatNumber(refusal.maxRows ?? 0),
+      detail: refusal.detail ?? '',
     })
   }
   return refusal.error ?? fallback

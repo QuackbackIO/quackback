@@ -7,8 +7,10 @@
 export type ImportRefusalCode =
   | 'NOT_ALLOWED'
   | 'TOO_LARGE'
+  | 'REQUEST_TOO_LARGE'
   | 'NO_FILE'
   | 'NOT_CSV'
+  | 'BOARD_ID_INVALID'
   | 'BOARD_NOT_FOUND'
   | 'NO_BOARDS'
   | 'UNREADABLE'
@@ -22,4 +24,6 @@ export interface ImportRefusal {
   /** The missing column names (MISSING_COLUMNS) or the row limit (TOO_MANY_ROWS). */
   columns?: string[]
   maxRows?: number
+  /** The CSV parser's own words for an UNREADABLE file. */
+  detail?: string
 }

@@ -61,7 +61,7 @@ export async function handleImportPost(request: Request): Promise<Response> {
     // or garbage Content-Length is inconclusive and falls through to the
     // post-parse file-size backstop below.
     if (contentLengthExceeds(request, MAX_REQUEST_SIZE)) {
-      return refuse({ error: 'Request body exceeds 10MB limit', code: 'TOO_LARGE' }, 413)
+      return refuse({ error: 'Request body exceeds 10MB limit', code: 'REQUEST_TOO_LARGE' }, 413)
     }
 
     // Parse multipart form data
@@ -93,7 +93,7 @@ export async function handleImportPost(request: Request): Promise<Response> {
     let boardId: BoardId | null = null
     if (boardIdParam) {
       if (!isValidTypeId(boardIdParam, 'board')) {
-        return refuse({ error: 'Invalid board ID format', code: 'BOARD_NOT_FOUND' })
+        return refuse({ error: 'Invalid board ID format', code: 'BOARD_ID_INVALID' })
       }
       boardId = boardIdParam as BoardId
     }
@@ -130,6 +130,7 @@ export async function handleImportPost(request: Request): Promise<Response> {
       return refuse({
         error: `CSV parsing error: ${parseResult.errors[0].message}`,
         code: 'UNREADABLE',
+        detail: parseResult.errors[0].message,
       })
     }
 

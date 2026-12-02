@@ -57,6 +57,8 @@ vi.mock('@/lib/server/domains/boards/board.service', () => ({
   listBoards: hoisted.mockListBoards,
 }))
 
+import { englishIntl } from '@/test/english-intl'
+import { importRefusalText } from '@/components/admin/settings/imports/imports-words'
 import { handleImportPost } from '../index'
 
 const MAX_FILE_SIZE = 10 * 1024 * 1024
@@ -251,6 +253,42 @@ describe('POST /api/import — refusal codes', () => {
     const oversized = await handleImportPost(
       makeRequest({ contentLength: 20 * 1024 * 1024, file: csvFile(VALID_CSV) }).request
     )
-    expect(((await oversized.json()) as { code: string }).code).toBe('TOO_LARGE')
+    expect(((await oversized.json()) as { code: string }).code).toBe('REQUEST_TOO_LARGE')
+  })
+})
+
+describe('POST /api/import — the admin page words each refusal as the API does in English', () => {
+  async function refusalOf(opts: Parameters<typeof makeRequest>[0]) {
+    hoisted.mockGetBoardById.mockResolvedValue({ id: 'board_1' })
+    const res = await handleImportPost(makeRequest(opts).request)
+    return (await res.json()) as { error: string; code: string; detail?: string }
+  }
+
+  it('keeps the sentence, and the parser detail, for every refusal it codes', async () => {
+    const refusals = [
+      await refusalOf({ contentLength: 20 * 1024 * 1024, file: csvFile(VALID_CSV) }),
+      await refusalOf({ file: null }),
+      await refusalOf({ file: { ...csvFile(VALID_CSV), size: MAX_FILE_SIZE + 1 } }),
+      await refusalOf({ file: { ...csvFile(VALID_CSV), name: 'notes.txt', type: 'text/plain' } }),
+      await refusalOf({ file: csvFile(VALID_CSV), fields: { boardId: 'not-a-board-id' } }),
+      await refusalOf({ file: csvFile('title,content\n"unclosed,quote\n') }),
+      await refusalOf({ file: csvFile('title,author_name\nOnly a title,Ada\n') }),
+      await refusalOf({ file: csvFile('title,content\n') }),
+    ]
+
+    expect(refusals.map((r) => r.code)).toEqual([
+      'REQUEST_TOO_LARGE',
+      'NO_FILE',
+      'TOO_LARGE',
+      'NOT_CSV',
+      'BOARD_ID_INVALID',
+      'UNREADABLE',
+      'MISSING_COLUMNS',
+      'EMPTY',
+    ])
+    expect(refusals[5].detail).toBeTruthy()
+    for (const refusal of refusals) {
+      expect(importRefusalText(englishIntl, refusal, 'fallback')).toBe(refusal.error)
+    }
   })
 })
