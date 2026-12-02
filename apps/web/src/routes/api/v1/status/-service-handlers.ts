@@ -19,9 +19,10 @@ import {
   badRequestResponse,
   notFoundResponse,
   handleDomainError,
+  errorResponse,
 } from '@/lib/server/domains/api/responses'
 import { parseTypeId, parseTypeIdArray } from '@/lib/server/domains/api/validation'
-import { NotFoundError } from '@/lib/shared/errors'
+import { ConflictError, NotFoundError } from '@/lib/shared/errors'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { serializeStatusComponent, STATUS_PAGE_READ_PERMISSIONS } from './-serialize'
 import { STATUS_COMPONENT_STATUSES, parseNullableTypeId } from './-validation'
@@ -44,8 +45,7 @@ const patchComponentSchema = z.object({
   groupId: z.string().nullable().optional(),
   showUptime: z.boolean().optional(),
   segmentIds: z.array(z.string()).optional(),
-  // The monitoring-tool automation hook: a webhook from Datadog, Pingdom,
-  // etc. drives a component's live status via `{ status }` alone.
+  // A manual monitor's status (manual_status); a checked monitor refuses it.
   status: z.enum(STATUS_COMPONENT_STATUSES).optional(),
 })
 
@@ -165,6 +165,10 @@ function serviceError(error: unknown, noun: ServiceNoun): Response {
   if (error instanceof NotFoundError && error.code === 'STATUS_COMPONENT_NOT_FOUND') {
     return serviceNotFound(noun)
   }
+  // Clients branch on this one: the monitor's check sets its status.
+  if (error instanceof ConflictError && error.code === 'MONITOR_CONTROLLED') {
+    return errorResponse(error.code, error.message, 409)
+  }
   return handleDomainError(error)
 }
 
@@ -191,9 +195,9 @@ export async function getStatusComponentHandler({ request, id, noun }: ServiceRe
 /**
  * PATCH /api/v1/status/components/:componentId (aliased at
  * /api/v1/status/services/:serviceId)
- * Updates metadata (name/description/group/etc.) and/or the live
- * status in one call. A `{ status }`-only body is the primary
- * automation hook — see the schema comment above.
+ * Updates metadata (name/description/group/etc.) and/or a manual
+ * monitor's status in one call. A checked monitor refuses `status` with 409
+ * MONITOR_CONTROLLED before anything is written.
  */
 export async function patchStatusComponentHandler({ request, id, noun }: ServiceRequest) {
   try {
@@ -221,8 +225,11 @@ export async function patchStatusComponentHandler({ request, id, noun }: Service
       return badRequestResponse('At least one field is required')
     }
 
-    const { updateStatusComponent, setComponentStatus } =
+    const { updateStatusComponent, setManualStatus, assertStatusSettableByHand } =
       await import('@/lib/server/domains/status')
+
+    // A checked monitor refuses a status before its details are touched.
+    if (status !== undefined) await assertStatusSettableByHand(componentId)
 
     if (hasMetadataUpdate) {
       await updateStatusComponent(componentId, {
@@ -235,7 +242,7 @@ export async function patchStatusComponentHandler({ request, id, noun }: Service
     }
 
     if (status !== undefined) {
-      await setComponentStatus(componentId, status, 'api')
+      await setManualStatus(componentId, status, 'api')
     }
 
     const row = await findComponentRow(componentId)

@@ -26,11 +26,12 @@ export const Route = createFileRoute('/api/v1/status/incidents/$incidentId/updat
       /**
        * POST /api/v1/status/incidents/:incidentId/updates
        * Post a new lifecycle update (status change) to an incident or
-       * maintenance window. A terminal status (resolved/completed) restores
-       * its affected components to operational, unless `skipRestore` is set
-       * (partial-recovery case). `notifySubscribers` emails the update to the
-       * incident's subscribers; left out, it is on for the update that
-       * resolves an incident whose publish was emailed and off otherwise.
+       * maintenance window. A terminal status (resolved/completed) releases
+       * its affected components, which go back to their own status, unless
+       * `skipRestore` is set (partial recovery: they keep the status they
+       * show). `notifySubscribers` emails the update to the incident's
+       * subscribers; left out, it is on for the update that resolves an
+       * incident whose publish was emailed and off otherwise.
        */
       POST: async ({ request, params }) => {
         try {
