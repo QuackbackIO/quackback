@@ -70,6 +70,7 @@ export const TOOL_SCOPES: Readonly<Record<string, McpScope>> = {
   snooze_status_incident: 'write:feedback',
   dismiss_status_incident: 'write:feedback',
   add_status_incident_update: 'write:feedback',
+  create_maintenance_window: 'write:feedback',
 }
 
 export const RESOURCE_SCOPES: Readonly<Record<string, McpScope>> = {

@@ -38,7 +38,8 @@
  *                    update_knowledge_snippet, delete_knowledge_snippet
  * - status.ts        list_monitors, get_monitor, list_status_incidents,
  *                    post_status_incident, snooze_status_incident,
- *                    dismiss_status_incident, add_status_incident_update
+ *                    dismiss_status_incident, add_status_incident_update,
+ *                    create_maintenance_window
  * - navigation.ts    navigate_workspace
  */
 

@@ -1,8 +1,8 @@
 /**
  * Status page tools: monitors and their incidents, for the team. Each is gated
  * like its REST route: reading needs `read:feedback` and status_page.publish
- * or status_page.manage; acting on an incident needs `write:feedback` and
- * status_page.publish. A refusal (already posted, dismissed, recovered, a time
+ * or status_page.manage; acting on an incident or scheduling maintenance
+ * needs `write:feedback` and status_page.publish. A refusal (already posted, dismissed, recovered, a time
  * out of range) comes back as an error naming why.
  */
 import { z } from 'zod'
@@ -309,6 +309,75 @@ Example: {"incident_id":"status_incident_01h455vb4pex5vsknk084sn02q","status":"m
         id: incident.id,
         status: incident.status,
         updates: incident.updates.length,
+      })
+    },
+  })
+
+  registerTool<{
+    title: string
+    message?: string
+    monitor_ids: string[]
+    post_on_status_page?: boolean
+    starts_on: string
+    start_time: string
+    timezone?: string
+    duration_minutes: number
+    repeat?: 'none' | 'daily' | 'weekly' | 'monthly'
+    repeat_days?: number[]
+  }>(server, auth, {
+    name: 'create_maintenance_window',
+    title: 'Schedule maintenance',
+    permissions: [PERMISSIONS.STATUS_PAGE_PUBLISH],
+    description: `Schedule a maintenance window: while it runs, its monitors' checks and alerts are held. It starts on starts_on (YYYY-MM-DD) at start_time (HH:MM) in timezone (IANA, default UTC) and lasts duration_minutes. repeat is none (default), daily, weekly (repeat_days: 0 Sunday to 6 Saturday) or monthly. With post_on_status_page (default true) it is announced on the status page with message, and subscribers are told once. Find monitor ids with list_monitors. Refused when it ends in the past.
+Example: {"title":"Database upgrade","message":"Writes pause for a few minutes.","monitor_ids":["status_component_01h455vb4pex5vsknk084sn02q"],"starts_on":"2026-12-05","start_time":"02:00","timezone":"Europe/London","duration_minutes":30}`,
+    schema: {
+      title: z.string().min(1).max(200),
+      message: z.string().max(5000).optional(),
+      monitor_ids: z
+        .array(z.string().min(1))
+        .max(200)
+        .describe('Monitor TypeIDs (status_component_...)'),
+      post_on_status_page: z.boolean().optional(),
+      starts_on: z.string().describe('First day, YYYY-MM-DD'),
+      start_time: z.string().describe('Start time, HH:MM, 24-hour'),
+      timezone: z.string().optional().describe('IANA time zone; default UTC'),
+      duration_minutes: z.number().int().min(1),
+      repeat: z.enum(['none', 'daily', 'weekly', 'monthly']).optional(),
+      repeat_days: z.array(z.number().int().min(0).max(6)).max(7).optional(),
+    },
+    annotations: WRITE,
+    scope: 'write:feedback',
+    teamOnly: true,
+    handler: async (args) => {
+      const componentIds = args.monitor_ids.map((id) =>
+        parseTypeId<StatusComponentId>(id, 'status_component', 'monitor_ids')
+      )
+      const { createMaintenanceWindow } = await import('@/lib/server/domains/status')
+      const window = await createMaintenanceWindow(
+        {
+          title: args.title,
+          message: args.message ?? '',
+          componentIds,
+          postOnStatusPage: args.post_on_status_page ?? true,
+          startsOn: args.starts_on,
+          startTime: args.start_time,
+          timezone: args.timezone ?? 'UTC',
+          durationMinutes: args.duration_minutes,
+          repeat: args.repeat ?? 'none',
+          repeatDays: args.repeat_days ?? [],
+        },
+        { principalId: auth.principalId }
+      )
+      return jsonResult({
+        id: window.id,
+        title: window.title,
+        monitorIds: window.componentIds,
+        postOnStatusPage: window.postOnStatusPage,
+        repeat: window.repeat,
+        state: window.state,
+        nextStartAt: iso(window.occurrenceStartAt),
+        nextEndAt: iso(window.occurrenceEndAt),
+        incidentId: window.incidentId,
       })
     },
   })

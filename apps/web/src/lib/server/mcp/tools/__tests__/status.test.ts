@@ -1,7 +1,8 @@
 /**
  * The status page MCP tools: gated like their REST routes. Reading needs
  * read:feedback and status_page.publish or status_page.manage; acting on an
- * incident needs write:feedback and status_page.publish. A refusal from the
+ * incident or scheduling maintenance needs write:feedback and
+ * status_page.publish. A refusal from the
  * status domain (already posted, a time out of range) comes back as an error
  * naming it. The status domain itself is stood in for.
  */
@@ -22,6 +23,7 @@ const status = vi.hoisted(() => ({
   getMonitorDetail: vi.fn(),
   listOpenNotPosted: vi.fn(),
   listIncidentHistory: vi.fn(),
+  createMaintenanceWindow: vi.fn(),
 }))
 
 vi.mock('@/lib/server/domains/status', () => status)
@@ -344,5 +346,119 @@ describe('acting on incidents', () => {
     })
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('write:feedback')
+  })
+})
+
+describe('scheduling maintenance', () => {
+  const WINDOW = {
+    id: 'status_window_01h455vb4pex5vsknk084sn02q',
+    title: 'Database upgrade',
+    message: 'Writes pause for a few minutes.',
+    componentIds: [MONITOR],
+    monitors: [{ id: MONITOR, name: 'Acme API' }],
+    postOnStatusPage: true,
+    startsOn: '2026-12-05',
+    startTime: '02:00',
+    timezone: 'Europe/London',
+    durationMinutes: 30,
+    repeat: 'none',
+    repeatDays: [],
+    pausedAt: null,
+    state: 'upcoming',
+    occurrenceStartAt: new Date('2026-12-05T02:00:00Z'),
+    occurrenceEndAt: new Date('2026-12-05T02:30:00Z'),
+    lastEndedAt: null,
+    incidentId: INCIDENT,
+  }
+
+  it('create_maintenance_window creates the window as the caller, with the REST defaults', async () => {
+    status.createMaintenanceWindow.mockResolvedValue(WINDOW)
+    const result = await tools([PUBLISH]).get('create_maintenance_window')!({
+      title: 'Database upgrade',
+      message: 'Writes pause for a few minutes.',
+      monitor_ids: [MONITOR],
+      starts_on: '2026-12-05',
+      start_time: '02:00',
+      timezone: 'Europe/London',
+      duration_minutes: 30,
+    })
+    expect(result.isError).toBeFalsy()
+    expect(status.createMaintenanceWindow).toHaveBeenCalledWith(
+      {
+        title: 'Database upgrade',
+        message: 'Writes pause for a few minutes.',
+        componentIds: [MONITOR],
+        postOnStatusPage: true,
+        startsOn: '2026-12-05',
+        startTime: '02:00',
+        timezone: 'Europe/London',
+        durationMinutes: 30,
+        repeat: 'none',
+        repeatDays: [],
+      },
+      { principalId: 'principal_lead' }
+    )
+    expect(body(result)).toEqual({
+      id: WINDOW.id,
+      title: 'Database upgrade',
+      monitorIds: [MONITOR],
+      postOnStatusPage: true,
+      repeat: 'none',
+      state: 'upcoming',
+      nextStartAt: '2026-12-05T02:00:00.000Z',
+      nextEndAt: '2026-12-05T02:30:00.000Z',
+      incidentId: INCIDENT,
+    })
+  })
+
+  it('refuses a monitor id of the wrong kind before creating', async () => {
+    const result = await tools([PUBLISH]).get('create_maintenance_window')!({
+      title: 'Database upgrade',
+      monitor_ids: [DOWNTIME],
+      starts_on: '2026-12-05',
+      start_time: '02:00',
+      duration_minutes: 30,
+    })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain('Invalid monitor_ids format')
+    expect(status.createMaintenanceWindow).not.toHaveBeenCalled()
+  })
+
+  it('names the status domain refusal', async () => {
+    const { ValidationError } = await import('@/lib/shared/errors')
+    status.createMaintenanceWindow.mockRejectedValue(
+      new ValidationError(
+        'VALIDATION_ERROR',
+        'This window ends in the past. Choose a later date or time.'
+      )
+    )
+    const result = await tools([PUBLISH]).get('create_maintenance_window')!({
+      title: 'Database upgrade',
+      monitor_ids: [MONITOR],
+      starts_on: '2020-01-01',
+      start_time: '02:00',
+      duration_minutes: 30,
+    })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain('This window ends in the past')
+  })
+
+  it('needs status_page.publish and write:feedback, as the REST endpoint does', async () => {
+    const args = {
+      title: 'Database upgrade',
+      monitor_ids: [MONITOR],
+      starts_on: '2026-12-05',
+      start_time: '02:00',
+      duration_minutes: 30,
+    }
+    const manageOnly = await tools(['status_page.manage']).get('create_maintenance_window')!(args)
+    expect(manageOnly.isError).toBe(true)
+    expect(text(manageOnly)).toContain("'status_page.publish'")
+    const readOnly = await tools([PUBLISH], ['read:feedback']).get('create_maintenance_window')!(
+      args
+    )
+    expect(readOnly.isError).toBe(true)
+    expect(text(readOnly)).toContain('write:feedback')
+    expect(status.createMaintenanceWindow).not.toHaveBeenCalled()
   })
 })

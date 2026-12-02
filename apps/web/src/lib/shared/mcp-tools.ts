@@ -70,6 +70,7 @@ export const MCP_TOOL_NAMES = [
   'snooze_status_incident',
   'dismiss_status_incident',
   'add_status_incident_update',
+  'create_maintenance_window',
   'navigate_workspace',
 ] as const
 

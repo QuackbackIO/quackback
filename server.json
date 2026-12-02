@@ -278,6 +278,10 @@
       "description": "Add an update to a status page incident"
     },
     {
+      "name": "create_maintenance_window",
+      "description": "Schedule a maintenance window for status page monitors"
+    },
+    {
       "name": "navigate_workspace",
       "description": "Get a link to a workspace page"
     }

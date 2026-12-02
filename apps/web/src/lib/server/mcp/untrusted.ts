@@ -335,6 +335,7 @@ export const UNTRUSTED_TOOL_FIELDS = {
   snooze_status_incident: NONE,
   dismiss_status_incident: NONE,
   add_status_incident_update: NONE,
+  create_maintenance_window: NONE,
   navigate_workspace: NONE,
 } satisfies Record<McpToolName, UntrustedSpec>
 
