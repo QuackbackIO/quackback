@@ -6,21 +6,24 @@
  * words from the page.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, render, screen, waitFor } from '@testing-library/react'
 import { createIntl, IntlProvider } from 'react-intl'
 import de from '@/locales/de.json'
 import ar from '@/locales/ar.json'
 import en from '@/locales/en.json'
 import { adminSeedMessages, loadPortalMessages, messageArea } from '@/lib/shared/i18n'
-import {
-  describeError,
-  noticeText,
-  ERROR_CODE_MESSAGES,
-  ERROR_NOTICE_MESSAGES,
-} from '@/lib/shared/describe-error'
+import { describeError, noticeText, ERROR_NOTICE_MESSAGES } from '@/lib/shared/describe-error'
+import { ERROR_CODE_MESSAGES } from '@/lib/shared/error-code-messages'
 import { errorNoticeWords, setErrorNoticeWords } from '@/lib/client/error-notice-words'
 import { StateBadge } from '@/components/shared/state-badge'
 import { ErrorNoticeLanguage } from '@/lib/client/error-notice-words'
+
+/** Mounts the notice words and waits for the code words, which load on demand. */
+async function mountWorded(ui: React.ReactElement) {
+  const view = render(ui)
+  await waitFor(() => expect(Object.keys(errorNoticeWords().codes ?? {})).not.toHaveLength(0))
+  return view
+}
 import { Calendar } from '@/components/ui/calendar'
 import { slashMenuItems } from '@/components/ui/rich-text-editor'
 import { SETTINGS_PAGES, settingsPageTitle } from '@/lib/shared/settings-pages'
@@ -96,8 +99,8 @@ describe('in German', () => {
     expect(slashMenuItems({ headings: true }, intl, 'heading').length).toBe(3)
   })
 
-  it("words error notices raised outside React while it's mounted", () => {
-    const view = render(wrap(<ErrorNoticeLanguage />))
+  it("words error notices raised outside React while it's mounted", async () => {
+    const view = await mountWorded(wrap(<ErrorNoticeLanguage />))
     const offline = describeError(new TypeError('Failed to fetch'), 'x', team, errorNoticeWords())
     expect(offline.title).toBe('Du bist offline')
     expect(
@@ -124,7 +127,7 @@ describe('in German', () => {
     ).toBe("You're offline")
   })
 
-  it("keeps the server's own sentence for a coded refusal on an English page", () => {
+  it("keeps the server's own sentence for a coded refusal on an English page", async () => {
     // EMAIL_TAKEN carries two server sentences; the catalogue holds one.
     const taken = Object.assign(new Error('That email is taken'), {
       code: 'EMAIL_TAKEN',
@@ -133,14 +136,14 @@ describe('in German', () => {
     const english = render(wrap(<ErrorNoticeLanguage />, 'en', {}))
     expect(describeError(taken, 'x', team, errorNoticeWords()).title).toBe('That email is taken')
     english.unmount()
-    const german = render(wrap(<ErrorNoticeLanguage />))
+    const german = await mountWorded(wrap(<ErrorNoticeLanguage />))
     expect(describeError(taken, 'x', team, errorNoticeWords()).title).toBe(
       de['admin.shell.errorNotice.code.emailTaken']
     )
     german.unmount()
   })
 
-  it("words the product area's refusals in German, merge refusals included", () => {
+  it("words the product area's refusals in German, merge refusals included", async () => {
     const refusals: [string, string, string][] = [
       [
         'ALREADY_MERGED',
@@ -173,7 +176,7 @@ describe('in German', () => {
       ['DUPLICATE_NAME', 'A category named "Fixes" already exists', 'duplicateName'],
       ['DUPLICATE_SLUG', 'A roadmap with slug "next" already exists', 'duplicateSlug'],
     ]
-    const german = render(wrap(<ErrorNoticeLanguage />))
+    const german = await mountWorded(wrap(<ErrorNoticeLanguage />))
     for (const [code, sentence, word] of refusals) {
       const refusal = Object.assign(new Error(sentence), { code, statusCode: 400 })
       const title = describeError(refusal, 'x', team, errorNoticeWords()).title
@@ -185,7 +188,7 @@ describe('in German', () => {
     german.unmount()
   })
 
-  it("words the people area's refusals in German", () => {
+  it("words the people area's refusals in German", async () => {
     const refusals: [string, string, string][] = [
       [
         'INVITE_NOT_PENDING',
@@ -203,7 +206,7 @@ describe('in German', () => {
       ['CANNOT_BLOCK_SERVICE', 'Service principals cannot be blocked.', 'cannotBlockService'],
       ['EMAIL_IN_USE', 'Email already in use', 'emailInUse'],
     ]
-    const german = render(wrap(<ErrorNoticeLanguage />))
+    const german = await mountWorded(wrap(<ErrorNoticeLanguage />))
     for (const [code, sentence, word] of refusals) {
       const refusal = Object.assign(new Error(sentence), { code, statusCode: 409 })
       const title = describeError(refusal, 'x', team, errorNoticeWords()).title

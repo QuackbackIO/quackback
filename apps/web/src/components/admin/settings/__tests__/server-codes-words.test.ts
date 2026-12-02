@@ -9,11 +9,8 @@ import { describe, expect, it } from 'vitest'
 import { createIntl } from 'react-intl'
 import de from '@/locales/de.json'
 import { englishIntl } from '@/test/english-intl'
-import {
-  describeError,
-  ENGLISH_NOTICE_WORDS,
-  ERROR_CODE_MESSAGES,
-} from '@/lib/shared/describe-error'
+import { describeError, ENGLISH_NOTICE_WORDS } from '@/lib/shared/describe-error'
+import { ERROR_CODE_MESSAGES } from '@/lib/shared/error-code-messages'
 import { domainRefusal, verifiableDomain } from '@/lib/server/auth/normalize-domain'
 import {
   featureKeysDisabledOnDowngrade,

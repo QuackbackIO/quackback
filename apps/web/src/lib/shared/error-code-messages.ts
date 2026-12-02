@@ -1,0 +1,243 @@
+/**
+ * The words for refusals the server explains by code.
+ *
+ * Only a teammate's page in a language other than English uses them:
+ * `ErrorNoticeLanguage` loads this module on demand and hands the words to
+ * `describeError`. Nothing every page loads imports it, so a portal or widget
+ * visitor never downloads these admin sentences.
+ */
+
+/**
+ * Refusals the server explains by code, worded in the page's language. The
+ * English is the server's own sentence for that code, except for a code the
+ * server sends with more than one sentence (a plan refusal), whose English is
+ * one sentence that holds for all of them. A code not listed here
+ * shows the server's sentence as written. A `{name}` in the words is filled
+ * from the refusal's own values (a plan cap's size); when the refusal does not
+ * carry that value, the words are not used and the server's sentence shows.
+ */
+export const ERROR_CODE_MESSAGES = {
+  NOTIFICATION_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.notificationNotFound',
+    defaultMessage: 'Notification not found',
+  },
+  CLOUD_UNAVAILABLE: {
+    id: 'admin.shell.errorNotice.code.cloudUnavailable',
+    defaultMessage: 'Quackback Cloud is temporarily unavailable. Please try again.',
+  },
+  DOMAIN_NOT_PUBLIC: {
+    id: 'admin.shell.errorNotice.code.domainNotPublic',
+    defaultMessage: 'Must be a public FQDN (e.g. "acme.com")',
+  },
+  EMAIL_TAKEN: {
+    id: 'admin.shell.errorNotice.code.emailTaken',
+    defaultMessage: 'A user with this email already exists',
+  },
+  USER_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.userNotFound',
+    defaultMessage: 'User not found',
+  },
+  INVALID_EMAIL: {
+    id: 'admin.shell.errorNotice.code.invalidEmail',
+    defaultMessage: 'Enter a valid email address',
+  },
+  CONVERSATION_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.conversationNotFound',
+    defaultMessage: 'Conversation not found',
+  },
+  TICKET_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.ticketNotFound',
+    defaultMessage: 'Ticket not found',
+  },
+  MESSAGE_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.messageNotFound',
+    defaultMessage: 'Message not found',
+  },
+  MACRO_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.macroNotFound',
+    defaultMessage: 'Macro not found',
+  },
+  INVALID_ASSIGNEE: {
+    id: 'admin.shell.errorNotice.code.invalidAssignee',
+    defaultMessage: 'Can only assign to a team member',
+  },
+  INVALID_WATCHER: {
+    id: 'admin.shell.errorNotice.code.invalidWatcher',
+    defaultMessage: 'Can only add team members as watchers',
+  },
+  LINK_FAILED: {
+    id: 'admin.shell.errorNotice.code.linkFailed',
+    defaultMessage: 'Could not link the issue. Please try again.',
+  },
+  REPLY_ALL_ATTACHMENTS: {
+    id: 'admin.shell.errorNotice.code.replyAllAttachments',
+    defaultMessage: 'Reply all cannot include attachments',
+  },
+  TAG_NOT_ARCHIVED: {
+    id: 'admin.shell.errorNotice.code.tagNotArchived',
+    defaultMessage: 'Archive the tag before deleting it permanently',
+  },
+  SUPPORT_INBOX_NOT_ENABLED: {
+    id: 'admin.shell.errorNotice.code.supportInboxNotEnabled',
+    defaultMessage: 'Support inbox is not enabled',
+  },
+  POST_NOT_PENDING: {
+    id: 'admin.shell.errorNotice.code.postNotPending',
+    defaultMessage: 'Post is not awaiting review',
+  },
+  COMMENT_NOT_PENDING: {
+    id: 'admin.shell.errorNotice.code.commentNotPending',
+    defaultMessage: 'Comment is not awaiting review',
+  },
+  INVALID_MERGE: {
+    id: 'admin.shell.errorNotice.code.invalidMerge',
+    defaultMessage: 'A post cannot be merged into itself',
+  },
+  NOT_MERGED: {
+    id: 'admin.shell.errorNotice.code.notMerged',
+    defaultMessage: 'This post is not currently merged into another post',
+  },
+  INVALID_OWNER: {
+    id: 'admin.shell.errorNotice.code.invalidOwner',
+    defaultMessage: 'A post owner must be a teammate',
+  },
+  INVALID_ROADMAP_BUCKET: {
+    id: 'admin.shell.errorNotice.code.invalidRoadmapBucket',
+    defaultMessage: 'Invalid roadmap date bucket',
+  },
+  ALREADY_MERGED: {
+    id: 'admin.shell.errorNotice.code.alreadyMerged',
+    defaultMessage: 'This post is already merged into another post. Reload and try again.',
+  },
+  INVALID_MERGE_TARGET: {
+    id: 'admin.shell.errorNotice.code.invalidMergeTarget',
+    defaultMessage: 'These posts cannot be merged this way. Reload and try again.',
+  },
+  ARCHIVE_SELECTION_UNAVAILABLE: {
+    id: 'admin.shell.errorNotice.code.archiveSelectionUnavailable',
+    defaultMessage: 'An issue chosen for archiving is no longer linked. Reload and try again.',
+  },
+  INVALID_ROADMAP_FILTER: {
+    id: 'admin.shell.errorNotice.code.invalidRoadmapFilter',
+    defaultMessage: "The roadmap's filter is not valid",
+  },
+  NOT_DELETED: {
+    id: 'admin.shell.errorNotice.code.notDeleted',
+    defaultMessage: 'Comment is not deleted',
+  },
+  RESTORE_EXPIRED: {
+    id: 'admin.shell.errorNotice.code.restoreExpired',
+    defaultMessage: 'Posts can only be restored within 30 days of deletion',
+  },
+  STATUS_CHANGE_FORBIDDEN: {
+    id: 'admin.shell.errorNotice.code.statusChangeForbidden',
+    defaultMessage: "You do not have permission to change this post's status",
+  },
+  CANNOT_PIN: {
+    id: 'admin.shell.errorNotice.code.cannotPin',
+    defaultMessage: 'This comment cannot be pinned',
+  },
+  DUPLICATE_NAME: {
+    id: 'admin.shell.errorNotice.code.duplicateName',
+    defaultMessage: 'That name is already in use',
+  },
+  DUPLICATE_SLUG: {
+    id: 'admin.shell.errorNotice.code.duplicateSlug',
+    defaultMessage: 'That name or URL is already in use',
+  },
+  CONNECTOR_URL_INVALID: {
+    id: 'admin.shell.errorNotice.code.connectorUrlInvalid',
+    defaultMessage: 'Enter an HTTPS MCP server URL',
+  },
+  CONNECTOR_BEARER_REQUIRED: {
+    id: 'admin.shell.errorNotice.code.connectorBearerRequired',
+    defaultMessage: 'Enter a bearer token for this server.',
+  },
+  CONNECTOR_DUPLICATE_SLUG: {
+    id: 'admin.shell.errorNotice.code.connectorDuplicateSlug',
+    defaultMessage: 'Another connector already uses a similar name. Choose a distinct name.',
+  },
+  CONNECTOR_OAUTH_READY: {
+    id: 'admin.shell.errorNotice.code.connectorOauthReady',
+    defaultMessage: 'This connector is already authorized.',
+  },
+  CONNECTOR_URL_REJECTED: {
+    id: 'admin.shell.errorNotice.code.connectorUrlRejected',
+    defaultMessage: 'That address cannot be reached from this workspace.',
+  },
+  CONNECTOR_URL_UNRESOLVED: {
+    id: 'admin.shell.errorNotice.code.connectorUrlUnresolved',
+    defaultMessage: 'The MCP server URL could not be resolved.',
+  },
+  CONNECTOR_DISCOVER_FAILED: {
+    id: 'admin.shell.errorNotice.code.connectorDiscoverFailed',
+    defaultMessage: 'Could not connect to that MCP server.',
+  },
+  SKILL_DUPLICATE_NAME: {
+    id: 'admin.shell.errorNotice.code.skillDuplicateName',
+    defaultMessage: 'Another skill already uses this name. Choose a distinct name.',
+  },
+  INVITE_NOT_PENDING: {
+    id: 'admin.shell.errorNotice.code.inviteNotPending',
+    defaultMessage: 'This invitation is no longer pending. Refresh and try again.',
+  },
+  INVITE_EXPIRED: {
+    id: 'admin.shell.errorNotice.code.inviteExpired',
+    defaultMessage: 'This invitation has expired.',
+  },
+  COMPANY_DOMAIN_EXISTS: {
+    id: 'admin.shell.errorNotice.code.companyDomainExists',
+    defaultMessage: 'A company with that domain already exists',
+  },
+  COMPANY_EXTERNAL_ID_EXISTS: {
+    id: 'admin.shell.errorNotice.code.companyExternalIdExists',
+    defaultMessage: 'That external ID is already in use',
+  },
+  CANNOT_BLOCK_TEAM: {
+    id: 'admin.shell.errorNotice.code.cannotBlockTeam',
+    defaultMessage: 'Team members cannot be blocked.',
+  },
+  CANNOT_BLOCK_SERVICE: {
+    id: 'admin.shell.errorNotice.code.cannotBlockService',
+    defaultMessage: 'Service principals cannot be blocked.',
+  },
+  EMAIL_IN_USE: {
+    id: 'admin.shell.errorNotice.code.emailInUse',
+    defaultMessage: 'Email already in use',
+  },
+  MANAGED_SETTING: {
+    id: 'admin.shell.errorNotice.code.managedSetting',
+    defaultMessage: 'This AI agent setting is managed by your deployment configuration.',
+  },
+  TIER_LIMIT_EXCEEDED: {
+    id: 'admin.shell.errorNotice.code.tierLimitExceeded',
+    defaultMessage: "Your plan doesn't allow this. Upgrade to continue.",
+  },
+  CUSTOM_ROLES_LOCKED: {
+    id: 'admin.shell.errorNotice.code.customRolesLocked',
+    defaultMessage: 'Custom roles are locked on your plan.',
+  },
+  INTEGRATIONS_PAUSED: {
+    id: 'admin.shell.errorNotice.code.integrationsPaused',
+    defaultMessage: "Integrations are paused on your plan, so you can't create issues right now.",
+  },
+  HC_LOCALE_LIMIT: {
+    id: 'admin.shell.errorNotice.code.helpCenterLanguageLimit',
+    defaultMessage:
+      "You've reached your plan's help center languages limit ({max}). Upgrade to add more.",
+  },
+} as const
+
+/** The refusal values a code's words may name; each is kept as `{name}` until filled. */
+export const ERROR_CODE_VALUE_NAMES = ['max'] as const
+
+export type ErrorCode = keyof typeof ERROR_CODE_MESSAGES
+
+/**
+ * True for a refusal the server explains by a code listed in
+ * ERROR_CODE_MESSAGES: its sentence is written for the person who acted.
+ */
+export function hasWordedCode(error: unknown): boolean {
+  if (error === null || typeof error !== 'object' || !('code' in error)) return false
+  return typeof error.code === 'string' && Object.hasOwn(ERROR_CODE_MESSAGES, error.code)
+}

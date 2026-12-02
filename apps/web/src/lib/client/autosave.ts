@@ -2,7 +2,7 @@ import { MutationCache } from '@tanstack/react-query'
 import { toastError, toastErrorLine } from '@/lib/client/error-notice'
 import { errorAudience } from '@/lib/client/error-text'
 import { errorNoticeWords } from '@/lib/client/error-notice-words'
-import { describeError, hasWordedCode } from '@/lib/shared/describe-error'
+import { describeError } from '@/lib/shared/describe-error'
 
 /**
  * `meta` for a mutation that saves on change, with no Save button. The save
@@ -43,11 +43,20 @@ function toastFailedSave(error: unknown, showServerMessage: boolean | undefined)
     toastError(error, words.saveFailed)
     return
   }
-  toastErrorLine(
-    (showServerMessage || hasWordedCode(error)) && notice.title
-      ? words.saveFailedReason.replace('{reason}', notice.title)
-      : words.saveTryAgain
-  )
+  const reason = notice.title ? words.saveFailedReason.replace('{reason}', notice.title) : null
+  if (showServerMessage && reason) {
+    toastErrorLine(reason)
+    return
+  }
+  // A refusal worded by code names its reason too. The list of those codes
+  // loads only when a save fails, so the chunk every page shares stays
+  // without it.
+  void import('@/lib/shared/error-code-messages')
+    .then(
+      ({ hasWordedCode }) => hasWordedCode(error),
+      () => false
+    )
+    .then((worded) => toastErrorLine(worded && reason ? reason : words.saveTryAgain))
 }
 
 /**
