@@ -340,7 +340,7 @@ export function GuidanceRulesCard() {
         )}
 
         {listedRules.length === 0 ? (
-          <div className="px-4 pb-4 sm:px-6 sm:pb-6">
+          <div className="px-4 py-4 sm:px-6 sm:pb-6">
             <div className="rounded-lg border border-dashed border-border/70 p-5">
               <p className="text-sm font-medium">
                 {intl.formatMessage({
@@ -355,9 +355,6 @@ export function GuidanceRulesCard() {
                     'For example, when a customer asks about refunds, explain the 30-day policy before sharing the relevant help center article.',
                 })}
               </p>
-              <NewButton noun="guidance" onClick={openNew} className="mt-4 min-h-11 sm:min-h-8">
-                {newButtonLabel}
-              </NewButton>
             </div>
           </div>
         ) : filteredRules.length === 0 ? (
