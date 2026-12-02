@@ -309,6 +309,19 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.credentialUrlNotPublic',
     defaultMessage: 'Enter a valid public URL.',
   },
+  SLACK_RECONNECT_REQUIRED: {
+    id: 'admin.shell.errorNotice.code.slackReconnectRequired',
+    defaultMessage: 'Reconnect Slack before enabling the assistant.',
+  },
+  SLACK_ROUTING_NOT_REGISTERED: {
+    id: 'admin.shell.errorNotice.code.slackRoutingNotRegistered',
+    defaultMessage: 'Register Slack routing before enabling the assistant.',
+  },
+  ASSISTANT_CONFIG_REVISION_CONFLICT: {
+    id: 'admin.shell.errorNotice.code.assistantConfigRevisionConflict',
+    defaultMessage:
+      'AI agent settings changed in another session. Reload the latest settings and try again.',
+  },
 } as const
 
 /** The refusal values a code's words may name; each is kept as `{name}` until filled. */

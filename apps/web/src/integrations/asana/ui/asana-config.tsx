@@ -23,6 +23,7 @@ import { OnDeleteConfig } from '@/components/admin/settings/integrations/on-dele
 import { fetchAsanaProjectsFn, type AsanaProject } from '@/integrations/asana/server/functions'
 import { useIntl, type MessageDescriptor } from 'react-intl'
 import { PROVIDER_WORDS } from '@/components/admin/settings/integrations/provider-words'
+import { errorText } from '@/lib/client/error-text'
 
 interface EventMapping {
   id: string
@@ -225,7 +226,7 @@ export function AsanaConfig({
 
       {updateMutation.isError && (
         <div className="text-sm text-destructive">
-          {updateMutation.error?.message || intl.formatMessage(PROVIDER_WORDS.saveFailed)}
+          {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
 

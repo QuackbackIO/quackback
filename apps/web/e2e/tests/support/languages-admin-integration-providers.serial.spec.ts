@@ -126,6 +126,29 @@ test.describe("a provider's page in the teammate language", () => {
           await expectReads(page, locale, allow, 'connected chat provider')
           await snap(page, `providers-${locale}-router`)
 
+          // A save that never reaches the server reads in the language, not as
+          // the browser's own English.
+          await page.route('**/_serverFn/**', (route) =>
+            route.request().method() === 'POST' ? route.abort('failed') : route.continue()
+          )
+          await page
+            .getByRole('switch', {
+              name: w('admin.integrationProviders.common.notificationsEnabled'),
+            })
+            .click()
+          const unreachable = w('admin.shell.errorNotice.unreachable')
+          await expect(
+            page.getByText(
+              `${/[.!?]$/.test(unreachable) ? unreachable : `${unreachable}.`} ${w(
+                'admin.shell.errorNotice.connectionDescription'
+              )}`,
+              { exact: true }
+            )
+          ).toBeVisible({ timeout: 20_000 })
+          await expect(page.getByText(/failed to fetch|networkerror/i)).toHaveCount(0)
+          await snap(page, `providers-${locale}-save-failed`)
+          await page.unroute('**/_serverFn/**')
+
           await page
             .getByRole('button', {
               name: w('admin.settings.integrations.oauthConnectionActions.disconnect'),

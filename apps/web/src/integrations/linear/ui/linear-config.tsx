@@ -23,6 +23,7 @@ import { TicketStatusSyncConfig } from '@/components/admin/settings/integrations
 import { OnDeleteConfig } from '@/components/admin/settings/integrations/on-delete-config'
 import { useIntl, type MessageDescriptor } from 'react-intl'
 import { PROVIDER_WORDS } from '@/components/admin/settings/integrations/provider-words'
+import { errorText } from '@/lib/client/error-text'
 
 interface EventMapping {
   id: string
@@ -234,7 +235,7 @@ export function LinearConfig({
 
       {updateMutation.isError && (
         <div className="text-sm text-destructive">
-          {updateMutation.error?.message || intl.formatMessage(PROVIDER_WORDS.saveFailed)}
+          {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
 

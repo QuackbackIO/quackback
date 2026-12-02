@@ -27,6 +27,7 @@ import {
 import type { AzureDevOpsProject, AzureDevOpsWorkItemType } from '@/lib/shared/integration-types'
 import { useIntl, type MessageDescriptor } from 'react-intl'
 import { PROVIDER_WORDS } from '@/components/admin/settings/integrations/provider-words'
+import { errorText } from '@/lib/client/error-text'
 
 interface EventMapping {
   id: string
@@ -340,7 +341,7 @@ export function AzureDevOpsConfig({
 
       {updateMutation.isError && (
         <div className="text-sm text-destructive">
-          {updateMutation.error?.message || intl.formatMessage(PROVIDER_WORDS.saveFailed)}
+          {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
 

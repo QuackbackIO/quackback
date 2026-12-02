@@ -5,6 +5,8 @@ import { usePermission } from '@/lib/client/hooks/use-permission'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { getSlackAgentSettingsFn, setSlackAssistantEnabledFn } from '../server/agent/settings'
 import { useIntl, type MessageDescriptor } from 'react-intl'
+import { errorText } from '@/lib/client/error-text'
+import { PROVIDER_WORDS } from '@/components/admin/settings/integrations/provider-words'
 
 const WORDS = {
   title: {
@@ -39,6 +41,10 @@ const WORDS = {
   scopesGranted: {
     id: 'admin.integrationProviders.slack.agent.scopesGranted',
     defaultMessage: 'Assistant permissions granted ✓',
+  },
+  loadFailed: {
+    id: 'admin.integrationProviders.slack.agent.loadFailed',
+    defaultMessage: 'Failed to load assistant settings. Please try again.',
   },
 } satisfies Record<string, MessageDescriptor>
 
@@ -102,7 +108,9 @@ export function SlackAgentCard() {
       )}
       {(query.error || save.error) && (
         <p role="alert" className="text-sm text-destructive">
-          {(save.error ?? query.error)?.message}
+          {save.error
+            ? errorText(save.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))
+            : errorText(query.error, intl.formatMessage(WORDS.loadFailed))}
         </p>
       )}
     </section>
