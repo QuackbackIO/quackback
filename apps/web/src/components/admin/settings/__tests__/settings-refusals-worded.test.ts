@@ -1,0 +1,132 @@
+/**
+ * A refusal the settings pages can meet reads in the teammate's language.
+ * Every code the server code behind those pages throws is worded by the
+ * client: in the shell's ERROR_CODE_MESSAGES, or by the page that branches on
+ * it. A code with neither is listed below with the reason it never reaches a
+ * teammate as a sentence. A new code with no words fails here instead of
+ * showing the server's English to a German or Arabic teammate.
+ */
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { createIntl } from 'react-intl'
+import de from '@/locales/de.json'
+import { describeError, ENGLISH_NOTICE_WORDS } from '@/lib/shared/describe-error'
+import { ERROR_CODE_MESSAGES, ERROR_CODE_VALUE_NAMES } from '@/lib/shared/error-code-messages'
+import { ForbiddenError, ValidationError, withRefusalValues } from '@/lib/shared/errors'
+import { typedErrorSerializationAdapter } from '@/lib/shared/typed-error-serialization'
+
+const SRC = join(__dirname, '../../../..')
+
+/**
+ * The server code behind each settings area: a file, or a folder read whole.
+ * The API key services are left out: their server functions return each
+ * refusal as a value the key dialogs word (`api-keys/key-messages.ts`).
+ */
+const SOURCES: Record<string, string[]> = {
+  developers: [
+    'lib/server/domains/webhooks/webhook.service.ts',
+    'lib/server/domains/webhooks/webhook-event-access.ts',
+    'lib/server/functions/webhooks.ts',
+  ],
+}
+
+/** Codes thrown there that no teammate reads as a sentence, and why. */
+const NOT_WORDED: Record<string, string> = {
+  VALIDATION_ERROR:
+    'The catch-all for input the forms check before sending (a URL, an event, a name); its sentence differs at each site.',
+}
+
+function sourceFiles(path: string): string[] {
+  const full = join(SRC, path)
+  if (!statSync(full).isDirectory()) return [full]
+  return readdirSync(full).flatMap((name) =>
+    name === '__tests__' ? [] : sourceFiles(join(path, name))
+  )
+}
+
+/** Each code a domain error is thrown with, with the file that throws it. */
+function thrownCodes(paths: string[]): Array<{ file: string; code: string }> {
+  return paths
+    .flatMap(sourceFiles)
+    .filter((path) => /\.tsx?$/.test(path) && !/\.test\.tsx?$/.test(path))
+    .flatMap((path) =>
+      [...readFileSync(path, 'utf8').matchAll(/new \w+Error\(\s*'([A-Z][A-Z_]+)'/g)].map(
+        (match) => ({ file: relative(SRC, path), code: match[1]! })
+      )
+    )
+}
+
+const german = createIntl({ locale: 'de', messages: de as Record<string, string> })
+const team = { team: true, online: true }
+
+function germanWords() {
+  const placeholders = Object.fromEntries(ERROR_CODE_VALUE_NAMES.map((n) => [n, `{${n}}`]))
+  const codes = Object.fromEntries(
+    Object.entries(ERROR_CODE_MESSAGES).map(([code, message]) => [
+      code,
+      german.formatMessage(message, placeholders),
+    ])
+  )
+  return { ...ENGLISH_NOTICE_WORDS, codes }
+}
+
+/** The error as the browser receives it, after the wire. */
+function overTheWire(error: Error): unknown {
+  const adapter = typedErrorSerializationAdapter as unknown as {
+    toSerializable: (e: unknown) => unknown
+    fromSerializable: (w: unknown) => unknown
+  }
+  return adapter.fromSerializable(JSON.parse(JSON.stringify(adapter.toSerializable(error))))
+}
+
+describe('the settings pages’ refusals', () => {
+  for (const [area, paths] of Object.entries(SOURCES)) {
+    it(`are all worded in the ${area} area`, () => {
+      const found = thrownCodes(paths)
+      expect(found.length).toBeGreaterThan(0)
+      const unworded = found.filter(
+        ({ code }) => !Object.hasOwn(ERROR_CODE_MESSAGES, code) && !NOT_WORDED[code]
+      )
+      expect(unworded).toEqual([])
+    })
+  }
+
+  it('are read from the throw site, the code first', () => {
+    const codes = thrownCodes(SOURCES.developers!).map((found) => found.code)
+    expect(codes).toEqual(
+      expect.arrayContaining(['WEBHOOK_LIMIT_REACHED', 'WEBHOOK_URL_NOT_ALLOWED'])
+    )
+  })
+
+  it('read in German with the values the server sent', () => {
+    const limit = withRefusalValues(
+      new ValidationError('WEBHOOK_LIMIT_REACHED', 'Maximum of 25 webhooks allowed per workspace'),
+      { max: 25 }
+    )
+    expect(describeError(overTheWire(limit), 'x', team, germanWords()).title).toBe(
+      'Pro Workspace sind höchstens 25 Webhooks erlaubt'
+    )
+    const event = withRefusalValues(
+      new ForbiddenError('WEBHOOK_EVENT_NOT_ALLOWED', "Subscribing to 'ticket.created' requires"),
+      { event: 'ticket.created' }
+    )
+    expect(describeError(overTheWire(event), 'x', team, germanWords()).title).toBe(
+      'Um ticket.created zu abonnieren, brauchst du Zugriff, den du nicht hast'
+    )
+  })
+
+  it('stay off the chunk every page loads', () => {
+    // Only `import type` and on-demand `import()` may reach the code words.
+    const staticImports = sourceFiles('.')
+      .filter((path) => /\.tsx?$/.test(path) && !/\.test\.tsx?$/.test(path))
+      .filter((path) =>
+        [...readFileSync(path, 'utf8').matchAll(/^import ([\s\S]*?) from '([^']+)'/gm)].some(
+          ([, names, from]) =>
+            from === '@/lib/shared/error-code-messages' && !names!.startsWith('type ')
+        )
+      )
+      .map((path) => relative(SRC, path))
+    expect(staticImports).toEqual([])
+  })
+})

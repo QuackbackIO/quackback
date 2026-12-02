@@ -230,6 +230,57 @@ test.describe('Developers page in the teammate language', () => {
     )
   }
 
+  for (const locale of ['de', 'ar'] as const) {
+    test(
+      `LANG-ADMIN-DEVELOPERS-3-${locale} a refused webhook URL reads in ${locale}`,
+      { tag: '@core' },
+      async ({ browser, newTeammate }) => {
+        const words = catalogue(locale)
+        const w = (key: string) => {
+          const value = words[key]
+          if (!value) throw new Error(`no ${locale} message ${key}`)
+          return value
+        }
+        const { context, page } = await adminPage(browser, newTeammate, { chosen: locale })
+        try {
+          await openAdminIn(page, '/admin/settings/developers?tab=webhooks', locale)
+          await page
+            .getByRole('button', { name: w('admin.settings.developers.webhooks.newWebhook') })
+            .first()
+            .click()
+          const create = page.getByRole('dialog')
+          // A well-formed URL the server refuses: webhooks are sent over HTTPS only.
+          await create
+            .getByLabel(w('admin.settings.developers.webhookForm.endpointUrl'))
+            .fill('http://example.com/hook')
+          await create
+            .getByRole('checkbox', {
+              name: w('admin.settings.developers.webhookForm.subscribeTo').replace(
+                '{event}',
+                w('admin.settings.developers.webhookEvents.postCreated.label')
+              ),
+            })
+            .check()
+          await create
+            .getByRole('button', {
+              name: w('admin.settings.developers.webhookForm.createTitle'),
+              exact: true,
+            })
+            .click()
+          await expect(
+            create.getByText(w('admin.shell.errorNotice.code.webhookUrlNotAllowed'), {
+              exact: true,
+            })
+          ).toBeVisible({ timeout: 20_000 })
+          await expect(create.getByText(/must be HTTPS/)).toHaveCount(0)
+          await snap(page, `developers-${locale}-webhook-url-refused`)
+        } finally {
+          await context.close()
+        }
+      }
+    )
+  }
+
   test(
     'LANG-ADMIN-DEVELOPERS-2 an English teammate sees the Developers page as before',
     { tag: '@core' },
@@ -246,6 +297,12 @@ test.describe('Developers page in the teammate language', () => {
           page.getByRole('checkbox', { name: 'Subscribe to New Post Created events' })
         ).toBeVisible()
         await expect(page.getByText('When a user submits feedback')).toBeVisible()
+        await page.getByLabel('Endpoint URL').fill('http://example.com/hook')
+        await page.getByRole('checkbox', { name: 'Subscribe to New Post Created events' }).check()
+        await page.getByRole('dialog').getByRole('button', { name: 'Create webhook' }).click()
+        await expect(
+          page.getByText('Invalid webhook URL: must be HTTPS and cannot target private networks')
+        ).toBeVisible({ timeout: 20_000 })
         await page.keyboard.press('Escape')
         await page.goto('/admin/settings/developers?tab=mcp')
         await expect(page.getByText('Connect an AI tool to your MCP server')).toBeVisible({

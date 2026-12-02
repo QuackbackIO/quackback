@@ -13,7 +13,7 @@
  * server sends with more than one sentence (a plan refusal), whose English is
  * one sentence that holds for all of them. A code not listed here
  * shows the server's sentence as written. A `{name}` in the words is filled
- * from the refusal's own values (a plan cap's size); when the refusal does not
+ * from the refusal's own values (a plan cap's size, see `withRefusalValues`); when the refusal does not
  * carry that value, the words are not used and the server's sentence shows.
  */
 export const ERROR_CODE_MESSAGES = {
@@ -226,10 +226,26 @@ export const ERROR_CODE_MESSAGES = {
     defaultMessage:
       "You've reached your plan's help center languages limit ({max}). Upgrade to add more.",
   },
+  WEBHOOK_LIMIT_REACHED: {
+    id: 'admin.shell.errorNotice.code.webhookLimitReached',
+    defaultMessage: 'Maximum of {max} webhooks allowed per workspace',
+  },
+  WEBHOOK_URL_NOT_ALLOWED: {
+    id: 'admin.shell.errorNotice.code.webhookUrlNotAllowed',
+    defaultMessage: 'Invalid webhook URL: must be HTTPS and cannot target private networks',
+  },
+  WEBHOOK_EVENT_NOT_ALLOWED: {
+    id: 'admin.shell.errorNotice.code.webhookEventNotAllowed',
+    defaultMessage: "Subscribing to {event} needs access you don't have",
+  },
+  WEBHOOK_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.webhookNotFound',
+    defaultMessage: 'Webhook not found',
+  },
 } as const
 
 /** The refusal values a code's words may name; each is kept as `{name}` until filled. */
-export const ERROR_CODE_VALUE_NAMES = ['max'] as const
+export const ERROR_CODE_VALUE_NAMES = ['max', 'event'] as const
 
 export type ErrorCode = keyof typeof ERROR_CODE_MESSAGES
 
