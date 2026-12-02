@@ -61,7 +61,7 @@ vi.mock('@/components/admin/automation/knowledge/knowledge-libraries', () => ({
 }))
 vi.mock('@/lib/server/functions/assistant-documents', () => ({ listAssistantDocumentsFn: vi.fn() }))
 vi.mock('@/lib/server/functions/assistant-snippets', () => ({ listSnippetsFn: vi.fn() }))
-vi.mock('@/lib/server/functions/assistant-web-sources', () => ({ listWebSourcesFn: vi.fn() }))
+vi.mock('@/lib/server/functions/assistant-web-sources', () => ({ listWebsitesFn: vi.fn() }))
 vi.mock('@/lib/server/functions/assistant-settings', () => ({ getAssistantSettingsFn: vi.fn() }))
 
 const { Route } = await import('../settings.ai_.knowledge')

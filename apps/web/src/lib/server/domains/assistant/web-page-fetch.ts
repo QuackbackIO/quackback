@@ -1,0 +1,190 @@
+/**
+ * Reading one public web page for Quackback AI's web knowledge: the fetch
+ * through the SSRF guard (a URL resolving to a private/loopback address never
+ * reaches the network), the text extraction, link discovery and the admin's
+ * path filters. Adding a website and the weekly sync (`./website-sync.ts`)
+ * both read pages through here.
+ */
+import { createHash } from 'node:crypto'
+import type { WebPageFailureReason } from '@/lib/server/db'
+import { ValidationError } from '@/lib/shared/errors'
+import { safeFetch, SsrfError } from '@/lib/server/content/ssrf-guard'
+
+/** Hard cap on the fetched page body — a page is grounding context, not a dump. */
+const FETCH_MAX_RESPONSE_BYTES = 1024 * 1024
+/**
+ * Cap on the stored extracted text. Retrieval reads passages, not the whole
+ * row, so a long page is kept whole; the fetch cap above bounds it anyway.
+ */
+const CONTENT_MAX_LENGTH = 200_000
+const TITLE_MAX_LENGTH = 200
+
+/** Decode the handful of named/numeric entities readable page text contains. */
+function decodeEntities(text: string): string {
+  return (
+    text
+      .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+      .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;|&apos;/g, "'")
+      .replace(/&nbsp;/g, ' ')
+      // Last, so `&amp;lt;` decodes to the literal `&lt;` instead of `<`.
+      .replace(/&amp;/g, '&')
+  )
+}
+
+/**
+ * Reduce an HTML page to its readable text: drop script/style/noscript
+ * subtrees, take the `<title>` for the title, strip every remaining tag, and
+ * collapse whitespace. Deliberately a plain-text extraction, not a reader
+ * mode — the model gets the page's words, not its chrome.
+ */
+export function extractPage(html: string): { title: string; content: string } {
+  const withoutSubtrees = html.replace(/<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(withoutSubtrees)
+  const title = decodeEntities(titleMatch?.[1] ?? '')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, TITLE_MAX_LENGTH)
+  const content = decodeEntities(withoutSubtrees.replace(/<[^>]+>/g, ' '))
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, CONTENT_MAX_LENGTH)
+  return { title, content }
+}
+
+const BLOCK_TAGS =
+  /<\/?(p|div|li|ul|ol|tr|table|section|article|header|footer|main|nav|aside|blockquote|pre|dd|dt|figcaption)\b[^>]*>/gi
+
+/**
+ * The page's readable text with its block structure kept, for splitting into
+ * passages: one line per block, and each `<h1>`-`<h6>` as a markdown heading
+ * line so the passages under it carry it. `extractPage` flattens all of this
+ * to one line, which is what the stored row keeps.
+ */
+export function extractPageBlocks(html: string): string {
+  const body = html.replace(/<(script|style|noscript|head)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+  const marked = body
+    .replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_, level: string, inner: string) => {
+      const text = inner
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+      return text ? `\n\n${'#'.repeat(Number(level))} ${text}\n\n` : '\n'
+    })
+    .replace(/<(br|hr)\b[^>]*>/gi, '\n')
+    .replace(BLOCK_TAGS, '\n')
+  return decodeEntities(marked.replace(/<[^>]+>/g, ' '))
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, CONTENT_MAX_LENGTH)
+}
+
+/** Same-origin, hash-stripped, http(s)-only link targets found in a page. */
+export function extractLinks(html: string, baseUrl: string): string[] {
+  const links = new Set<string>()
+  const hrefRe = /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi
+  let match: RegExpExecArray | null
+  while ((match = hrefRe.exec(html)) !== null) {
+    const href = match[1] ?? match[2] ?? match[3] ?? ''
+    try {
+      const resolved = new URL(href, baseUrl)
+      if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') continue
+      resolved.hash = ''
+      links.add(resolved.toString())
+    } catch {
+      // A malformed href is not a crawl target.
+    }
+  }
+  return [...links]
+}
+
+/** Include-then-exclude glob matching against a URL path; `*` spans any run. */
+export function matchesPathFilters(
+  path: string,
+  includePaths: readonly string[],
+  excludePaths: readonly string[]
+): boolean {
+  const toRe = (glob: string) =>
+    new RegExp(`^${glob.replace(/[.*+?^${}()|[\]\\]/g, (c) => (c === '*' ? '.*' : `\\${c}`))}$`)
+  if (excludePaths.some((g) => toRe(g).test(path))) return false
+  if (includePaths.length > 0 && !includePaths.some((g) => toRe(g).test(path))) return false
+  return true
+}
+
+export interface FetchedPage {
+  url: string
+  title: string
+  /** The flattened text the page row stores. */
+  content: string
+  /** The block-structured text its passages are cut from. */
+  blocks: string
+  html: string
+}
+
+/** A page read, or why it could not be read. `error` is what an add surfaces. */
+export type PageFetchResult =
+  { ok: true; page: FetchedPage } | { ok: false; reason: WebPageFailureReason; error: Error }
+
+function failure(reason: WebPageFailureReason, error: Error): PageFetchResult {
+  return { ok: false, reason, error }
+}
+
+/** Fetch one page through the SSRF guard. Never throws: a failure says why. */
+export async function readPage(url: string): Promise<PageFetchResult> {
+  let res: Response
+  try {
+    res = await safeFetch(url, {
+      method: 'GET',
+      headers: { accept: 'text/html,application/xhtml+xml' },
+      timeoutMs: 10000,
+      maxResponseBytes: FETCH_MAX_RESPONSE_BYTES,
+    })
+  } catch (err) {
+    const error = err instanceof Error ? err : new Error(String(err))
+    if (err instanceof SsrfError && err.reason !== 'dns-error') return failure('blocked', error)
+    return failure('unreachable', error)
+  }
+  if (res.status < 200 || res.status >= 300) {
+    const error = new ValidationError('VALIDATION_ERROR', `URL returned status ${res.status}`)
+    return failure(res.status === 404 || res.status === 410 ? 'not_found' : 'http_error', error)
+  }
+  const contentType = res.headers.get('content-type') ?? ''
+  if (!contentType.toLowerCase().includes('text/html')) {
+    return failure(
+      'not_html',
+      new ValidationError('VALIDATION_ERROR', 'URL did not return an HTML page')
+    )
+  }
+  let html: string
+  try {
+    html = await res.text()
+  } catch (err) {
+    return failure('unreachable', err instanceof Error ? err : new Error(String(err)))
+  }
+  const { title, content } = extractPage(html)
+  if (!content) {
+    return failure(
+      'no_text',
+      new ValidationError('VALIDATION_ERROR', 'No readable text found on the page')
+    )
+  }
+  return {
+    ok: true,
+    page: { url, title, content, blocks: extractPageBlocks(html) || content, html },
+  }
+}
+
+/**
+ * What a page's passages and their embeddings derive from: its title (part of
+ * every passage's embedding input) and its block text. A sync re-chunks and
+ * re-embeds a page only when this changes.
+ */
+export function pageContentHash(page: Pick<FetchedPage, 'title' | 'blocks'>): string {
+  return createHash('sha256').update(page.title).update('\n\0\n').update(page.blocks).digest('hex')
+}

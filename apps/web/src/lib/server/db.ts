@@ -523,6 +523,7 @@ export {
   filesRelations,
   // Schema tables - assistant web sources
   assistantWebSources,
+  assistantWebsites,
   // Schema tables - assistant knowledge chunks (document and web page passages)
   assistantKnowledgeChunks,
   // Schema tables - assistant pending actions
@@ -595,6 +596,9 @@ export type {
   AssistantToolCallStatus,
   AssistantSnippet,
   AssistantWebSource,
+  AssistantWebsite,
+  AssistantWebsiteMode,
+  WebPageFailureReason,
   ConversationSummary,
   MacroScope,
   MacroPriority,

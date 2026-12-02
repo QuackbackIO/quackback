@@ -326,6 +326,22 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
     'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the item is on now or is put on'
   ),
+  'lib/server/functions/assistant-web-sources.ts::deleteWebsiteFn': DYNAMIC_PERMISSION(
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the website or any of its pages is on'
+  ),
+  'lib/server/functions/assistant-web-sources.ts::listWebsitesFn': DYNAMIC_PERMISSION(
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'shared AI settings: a holder of either AI permission may use them'
+  ),
+  'lib/server/functions/assistant-web-sources.ts::setWebsiteAvailabilityFn': DYNAMIC_PERMISSION(
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the website or any of its pages is on now or is put on'
+  ),
+  'lib/server/functions/assistant-web-sources.ts::syncWebsiteFn': DYNAMIC_PERMISSION(
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the website or any of its pages is on'
+  ),
   'lib/server/functions/assistant-web-sources.ts::listWebSourcesFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
     'shared AI settings: a holder of either AI permission may use them'

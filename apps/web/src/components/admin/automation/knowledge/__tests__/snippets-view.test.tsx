@@ -37,7 +37,7 @@ vi.mock('@/lib/server/functions/assistant-snippets', () => ({
   deleteSnippetFn: (input: unknown) => deleteSnippet(input),
 }))
 vi.mock('@/lib/server/functions/assistant-documents', () => ({ listAssistantDocumentsFn: vi.fn() }))
-vi.mock('@/lib/server/functions/assistant-web-sources', () => ({ listWebSourcesFn: vi.fn() }))
+vi.mock('@/lib/server/functions/assistant-web-sources', () => ({ listWebsitesFn: vi.fn() }))
 
 import { SnippetsView } from '../snippets-view'
 

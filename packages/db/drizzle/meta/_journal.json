@@ -2185,6 +2185,13 @@
       "when": 1791007400000,
       "tag": "0334_assistant_availability_legacy_writes",
       "breakpoints": true
+    },
+    {
+      "idx": 312,
+      "version": "7",
+      "when": 1791007500000,
+      "tag": "0335_assistant_websites",
+      "breakpoints": true
     }
   ]
 }

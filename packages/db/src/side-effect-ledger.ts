@@ -290,6 +290,12 @@ export const SIDE_EFFECT_LEDGER: readonly LedgerRegistration[] = [
     reason:
       'When the remote MCP tool catalogue was last refreshed. Nothing outbound reads it — sync is operator-initiated or scheduled against the remote, not drained on IS NULL — so after a restore an older value merely reports the catalogue as staler than it is, and the next sync overwrites it.',
   },
+  {
+    column: schema.assistantWebsites.lastSyncedAt,
+    policy: 'preserve',
+    reason:
+      'When a Quackback AI website was last re-read. The weekly sweep queues a website whose stamp is a week old or NULL, and the run only re-reads public pages (idempotent GETs, nothing sent to a person). An older value after a restore makes that re-read come sooner, which is harmless; clearing it would queue every website at once and spread the stagger it keeps.',
+  },
 ]
 
 // ---------------------------------------------------------------------------

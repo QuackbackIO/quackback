@@ -65,10 +65,8 @@ function AiKnowledgePage() {
   const libraryOpen = libraryView !== undefined
   const documents = useQuery({ ...assistantKnowledgeQueries.documents(), enabled: libraryOpen })
   const snippets = useQuery({ ...assistantKnowledgeQueries.snippets(), enabled: libraryOpen })
-  const webSources = useQuery({ ...assistantKnowledgeQueries.webSources(), enabled: libraryOpen })
-  const websiteCount = webSources.data
-    ? new Set(webSources.data.map((page) => hostOf(page.url))).size
-    : undefined
+  const websites = useQuery({ ...assistantKnowledgeQueries.websites(), enabled: libraryOpen })
+  const websiteCount = websites.data ? websites.data.length : undefined
 
   const action =
     view === 'documents' ? (
@@ -137,13 +135,4 @@ function AiKnowledgePage() {
       </div>
     </AiSettingsTab>
   )
-}
-
-/** A page's host, how the Websites view groups pages into websites. */
-function hostOf(url: string): string {
-  try {
-    return new URL(url).host
-  } catch {
-    return url
-  }
 }

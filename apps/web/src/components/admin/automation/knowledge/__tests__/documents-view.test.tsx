@@ -46,7 +46,7 @@ vi.mock('@/lib/server/functions/assistant-documents', () => ({
   setAssistantDocumentAvailabilityFn: (input: unknown) => setAvailability(input),
 }))
 vi.mock('@/lib/server/functions/assistant-snippets', () => ({ listSnippetsFn: vi.fn() }))
-vi.mock('@/lib/server/functions/assistant-web-sources', () => ({ listWebSourcesFn: vi.fn() }))
+vi.mock('@/lib/server/functions/assistant-web-sources', () => ({ listWebsitesFn: vi.fn() }))
 vi.mock('../document-upload', () => ({
   uploadKnowledgeDocument: (input: unknown) => upload(input),
 }))
