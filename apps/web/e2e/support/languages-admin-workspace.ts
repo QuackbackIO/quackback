@@ -32,6 +32,10 @@ export const AUDIT_RECORDS = [
   /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,
   /\b[a-z]+(?:[._][a-z]+)+\b/g,
   /\b[a-z_]+_[0-9a-z]{26}\b/g,
+  // A one-word sign-in method code after the actor's role ("Member · oauth").
+  /· [a-z]+$/g,
+  // A record id or code that is a cell's whole text (a settings section such as "languages").
+  /^[a-z]+$/g,
   /support e2e (personal|workspace) key \d+/g,
 ]
 
@@ -48,6 +52,8 @@ export const WORKSPACE_DATA = [
   /_quackback|quackback-domain-verification=[0-9a-f]+/g,
   // Identity provider domains other specs make, on a domain only tests use.
   /[\w.-]+\.e2e-sso\.com/g,
+  // People and clients other specs make, named after their test ("e2e-lang-api-2-... settings").
+  /\be2e-[a-z0-9-]+(?: [a-z]+)?/g,
 ]
 
 /** Labels that must not wrap past two lines (tabs, menu items, table headers). */
