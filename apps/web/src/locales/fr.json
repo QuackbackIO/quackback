@@ -9064,7 +9064,7 @@
   "admin.settings.dataFields.companies.field.domainDescription": "Le domaine e-mail qui identifie cette entreprise (unique).",
   "admin.settings.dataFields.companies.field.plan": "Offre",
   "admin.settings.dataFields.companies.field.planDescription": "Libellé d'offre en texte libre affiché dans la barre latérale de l'équipe.",
-  "admin.settings.dataFields.companies.field.mrr": "Dépense mensuelle",
+  "admin.settings.dataFields.companies.field.mrr": "Dépenses mensuelles",
   "admin.settings.dataFields.companies.field.mrrDescription": "Revenu mensuel récurrent, stocké en centimes et affiché comme montant.",
   "admin.settings.dataFields.companies.field.size": "Taille",
   "admin.settings.dataFields.companies.field.sizeDescription": "Taille de l'entreprise, par ex. « 11-50 ».",

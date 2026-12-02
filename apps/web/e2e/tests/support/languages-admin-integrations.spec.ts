@@ -81,6 +81,10 @@ test.describe('the integrations list in the teammate language', () => {
             await page.keyboard.press('Escape')
             await expect(page.getByRole('dialog')).toHaveCount(0)
           }
+
+          // A provider's own page is not translated yet: English document, translated rail.
+          await page.goto('/admin/settings/integrations/slack')
+          await expectAdminIn(page, locale, false)
         } finally {
           await context.close()
         }
@@ -89,7 +93,7 @@ test.describe('the integrations list in the teammate language', () => {
   }
 
   test(
-    'LANG-ADMIN-INTEGRATIONS-2 an English teammate sees the integrations list as before, and a provider page stays English',
+    'LANG-ADMIN-INTEGRATIONS-2 an English teammate sees the integrations list as before',
     { tag: '@core' },
     async ({ browser, newTeammate }) => {
       const { context, page } = await adminPage(browser, newTeammate, { chosen: 'en' })

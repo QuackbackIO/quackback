@@ -9064,7 +9064,7 @@
   "admin.settings.dataFields.companies.field.domainDescription": "Die E-Mail-Domain, an der dieses Unternehmen erkannt wird (eindeutig).",
   "admin.settings.dataFields.companies.field.plan": "Tarif",
   "admin.settings.dataFields.companies.field.planDescription": "Freitext-Tarif, der in der Seitenleiste des Teams angezeigt wird.",
-  "admin.settings.dataFields.companies.field.mrr": "Monatlicher Umsatz",
+  "admin.settings.dataFields.companies.field.mrr": "Monatliche Ausgaben",
   "admin.settings.dataFields.companies.field.mrrDescription": "Monatlich wiederkehrender Umsatz, in Cent gespeichert und als Währung angezeigt.",
   "admin.settings.dataFields.companies.field.size": "Größe",
   "admin.settings.dataFields.companies.field.sizeDescription": "Unternehmensgröße, z. B. „11-50“.",
