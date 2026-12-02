@@ -198,7 +198,11 @@ test.describe(
     test.beforeEach(async () => {
       test.skip(!ISOLATED, ISOLATED_SKIP)
       await baseline.apply()
-      await patchSettings({ feature_flags: { statusPage: true } })
+      // Published to everyone, whatever an earlier isolated spec left.
+      await patchSettings({
+        feature_flags: { statusPage: true },
+        metadata: { 'statusSettings.enabled': true, 'statusSettings.audience': 'public' },
+      })
     })
     test.afterEach(() => baseline.restore())
 
