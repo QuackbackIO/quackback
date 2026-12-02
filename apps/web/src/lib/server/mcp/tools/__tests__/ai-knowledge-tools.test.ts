@@ -19,27 +19,46 @@ const state = vi.hoisted(() => ({
   snippets: [] as Array<Record<string, unknown> & { id: string; availability: Sides }>,
   writes: [] as Array<{ op: string; id?: string; input?: Record<string, unknown> }>,
   staleRead: {} as Record<string, Sides>,
+  audits: [] as Array<{ tool: string; errorCode: string | null }>,
 }))
 
-vi.mock('@/lib/server/mcp/tool-call-audit', () => ({ recordMcpToolCall: async () => {} }))
+vi.mock('@/lib/server/mcp/tool-call-audit', () => ({
+  recordMcpToolCall: async (input: { tool: string; errorCode: string | null }) => {
+    state.audits.push({ tool: input.tool, errorCode: input.errorCode })
+  },
+}))
+
+/** The service's refusal: a status, no code. */
+class FakeIngestError extends Error {
+  constructor(
+    message: string,
+    readonly statusCode = 400
+  ) {
+    super(message)
+  }
+}
 
 vi.mock('@/lib/server/domains/assistant/document-availability', () => ({
   getAssistantDocumentAvailability: async (id: string) =>
     state.staleRead[id] ?? state.docs.find((d) => d.id === id)?.availability ?? null,
-  setAssistantDocumentAvailability: async (
+  // One transaction: `authorize` under the lock, then both halves.
+  updateAssistantDocument: async (
     id: string,
-    availability: Sides,
+    patch: { title?: string; availability?: Sides },
     authorize?: (current: Sides) => void
   ) => {
-    const doc = state.docs.find((d) => d.id === id)!
+    const doc = state.docs.find((d) => d.id === id)
+    if (!doc) throw new FakeIngestError('Document not found.', 404)
     authorize?.(doc.availability)
-    state.writes.push({ op: 'availability', id, input: availability })
-    doc.availability = availability
+    state.writes.push({ op: 'update', id, input: patch })
+    if (patch.title !== undefined) doc.title = patch.title
+    if (patch.availability) doc.availability = patch.availability
   },
 }))
 
 vi.mock('@/lib/server/domains/assistant/document.service', () => ({
-  listAssistantDocuments: async () => [...state.docs],
+  listAssistantDocuments: async (_now?: Date, only?: string) =>
+    state.docs.filter((d) => !only || d.id === only),
   createAssistantDocumentFromBytes: async (input: {
     title?: string
     fileName: string
@@ -74,16 +93,6 @@ vi.mock('@/lib/server/domains/assistant/document.service', () => ({
     state.writes.push({ op: 'create', id, input })
     return { id, title: 'x', status: 'processing', fileVersion: 1 }
   },
-  renameAssistantDocument: async (
-    id: string,
-    title: string,
-    authorize?: (current: Sides) => void
-  ) => {
-    const doc = state.docs.find((d) => d.id === id)!
-    authorize?.(doc.availability)
-    state.writes.push({ op: 'rename', id, input: { title } })
-    doc.title = title
-  },
   deleteAssistantDocument: async (id: string, authorize?: (current: Sides) => void) => {
     const doc = state.docs.find((d) => d.id === id)
     if (!doc) return
@@ -95,6 +104,7 @@ vi.mock('@/lib/server/domains/assistant/document.service', () => ({
 
 vi.mock('@/lib/server/domains/assistant/snippet.service', () => ({
   listSnippets: async () => [...state.snippets],
+  getSnippet: async (id: string) => state.snippets.find((s) => s.id === id) ?? null,
   createSnippet: async (input: Record<string, unknown> & { availability: Sides }) => {
     const row = {
       id: createId('assistant_snippet'),
@@ -221,6 +231,7 @@ beforeEach(() => {
   state.snippets = []
   state.writes = []
   state.staleRead = {}
+  state.audits = []
 })
 
 describe('registration', () => {
@@ -260,7 +271,12 @@ describe('reads', () => {
   it('refuses a caller with no AI permission, and an unknown or malformed id', async () => {
     const refused = await call(['post.view_private'], 'list_knowledge_snippets', {})
     expect(refused.isError).toBe(true)
-    expect(text(refused)).toContain('ai.customer.manage')
+    expect(text(refused)).toContain("'ai.customer.manage' or 'ai.teammate.manage'")
+    const write = await call(['post.create'], 'create_knowledge_snippet', {
+      title: 'x',
+      content: 'y',
+    })
+    expect(text(write)).toContain("'ai.customer.manage' or 'ai.teammate.manage'")
     for (const id of [createId('assistant_document'), 'post_nope']) {
       const missing = await call(BOTH, 'get_knowledge_document', { id })
       expect(missing.isError).toBe(true)
@@ -309,6 +325,23 @@ describe('snippets', () => {
     expect(del.isError).toBe(true)
     expect(state.writes).toEqual([])
     expect(state.snippets).toHaveLength(1)
+  })
+
+  it('update refuses an empty change', async () => {
+    const row = seedSnippet({ agent: true, copilot: true })
+    const result = await call(BOTH, 'update_knowledge_snippet', { id: row.id })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain('at least one')
+    expect(state.writes).toEqual([])
+  })
+
+  it('a cursor that names no snippet is refused, not a restart', async () => {
+    seedSnippet({ agent: true, copilot: true })
+    const result = await call(BOTH, 'list_knowledge_snippets', {
+      cursor: createId('assistant_snippet'),
+    })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain('Invalid cursor')
   })
 
   it('update and delete work for a caller holding both', async () => {
@@ -376,6 +409,42 @@ describe('documents', () => {
     })
     expect(notADoc.isError).toBe(true)
     expect(state.writes).toHaveLength(1)
+  })
+
+  it('upload from text refuses text whose document passes the upload cap', async () => {
+    // Every line is a paragraph: a short text, a large document.
+    const result = await call(BOTH, 'upload_knowledge_document', {
+      name: 'Blank',
+      text: '\n'.repeat(900_000),
+    })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain('max')
+    expect(state.writes).toEqual([])
+  })
+
+  it('replace takes the file only: a title or availability with replace_id is refused', async () => {
+    const doc = seedDoc({ agent: true, copilot: true })
+    for (const extra of [{ title: 'New' }, { availability: { agent: true, copilot: true } }]) {
+      const result = await call(BOTH, 'upload_knowledge_document', {
+        name: 'v2',
+        text: 'New text',
+        replace_id: doc.id,
+        ...extra,
+      })
+      expect(result.isError).toBe(true)
+      expect(text(result)).toContain('update_knowledge_document')
+    }
+    expect(state.writes).toEqual([])
+  })
+
+  it('a document service refusal is a client error in the audit, not an internal one', async () => {
+    const result = await call(BOTH, 'update_knowledge_document', {
+      id: createId('assistant_document'),
+      title: 'x',
+    })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain('NOT_FOUND')
+    expect(state.audits).toEqual([{ tool: 'update_knowledge_document', errorCode: 'NOT_FOUND' }])
   })
 
   it('upload needs exactly one of text and contentBase64', async () => {
@@ -451,6 +520,14 @@ describe('documents', () => {
       title: 'Staff handbook',
       availability: { agent: true, copilot: true },
     })
+    // Both halves in one write.
+    expect(state.writes).toEqual([
+      {
+        op: 'update',
+        id: doc.id,
+        input: { title: 'Staff handbook', availability: { agent: true, copilot: true } },
+      },
+    ])
     const del = await call(BOTH, 'delete_knowledge_document', { id: doc.id })
     expect(body(del)).toEqual({ id: doc.id, deleted: true })
     expect(state.docs).toEqual([])

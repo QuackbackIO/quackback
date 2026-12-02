@@ -34,7 +34,7 @@ const updateDocumentSchema = z
 
 async function findDocument(id: AssistantDocumentId) {
   const { listAssistantDocuments } = await import('@/lib/server/domains/assistant/document.service')
-  const document = (await listAssistantDocuments()).find((d) => d.id === id)
+  const [document] = await listAssistantDocuments(new Date(), id)
   if (!document) throw new NotFoundError('NOT_FOUND', 'Document not found')
   return document
 }
@@ -59,8 +59,8 @@ export const Route = createFileRoute('/api/v1/ai/documents/$documentId')({
 
       /**
        * PATCH /api/v1/ai/documents/:documentId
-       * Rename a document and/or set which assistants may use it.
-       * Body: { "title"?: string, "availability"?: { "agent": boolean, "copilot": boolean } }
+       * Rename a document and/or set which assistants may use it, in one
+       * write. Body: { "title"?: string, "availability"?: { "agent": boolean, "copilot": boolean } }
        */
       PATCH: async ({ request, params }) => {
         try {
@@ -73,26 +73,15 @@ export const Route = createFileRoute('/api/v1/ai/documents/$documentId')({
               formErrors: parsed.error.flatten().formErrors,
             })
           }
-          const { title, availability } = parsed.data
-          const next = availability ?? null
+          const next = parsed.data.availability ?? null
           assertCredentialCanChangeAiItem(held, null, next)
           assertTypeId(params.documentId, 'assistant_document')
           const id = params.documentId as AssistantDocumentId
-
-          const { getAssistantDocumentAvailability, setAssistantDocumentAvailability } =
+          const { updateAssistantDocument } =
             await import('@/lib/server/domains/assistant/document-availability')
-          const { renameAssistantDocument } =
-            await import('@/lib/server/domains/assistant/document.service')
-          // Both halves are checked before either is written; each write
-          // checks again under the row lock.
-          const current = await getAssistantDocumentAvailability(id)
-          if (!current) throw new NotFoundError('NOT_FOUND', 'Document not found')
-          assertCredentialCanChangeAiItem(held, current, next)
-
-          const authorize = (locked: { agent: boolean; copilot: boolean }) =>
-            assertCredentialCanChangeAiItem(held, locked, next)
-          if (availability) await setAssistantDocumentAvailability(id, availability, authorize)
-          if (title !== undefined) await renameAssistantDocument(id, title, authorize)
+          await updateAssistantDocument(id, parsed.data, (current) =>
+            assertCredentialCanChangeAiItem(held, current, next)
+          )
           return successResponse(knowledgeDocumentView(await findDocument(id)))
         } catch (error) {
           return (await documentRefusalResponse(error)) ?? handleDomainError(error)

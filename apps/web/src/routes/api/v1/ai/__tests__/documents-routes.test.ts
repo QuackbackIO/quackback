@@ -1,6 +1,6 @@
 /**
  * The /api/v1/ai/documents routes: the gates, the item rule on upload,
- * rename, availability, replace and delete, the multipart upload and its
+ * rename, availability, replace and delete, the raw-body upload and its
  * refusals, and the shapes. The document services are fakes that, like the
  * real ones, hand `authorize` the stored availability before they write, and
  * answer a refusal with their own error (a status, no code).
@@ -46,16 +46,23 @@ vi.mock('@/lib/server/domains/api/auth', async (importOriginal) => ({
 vi.mock('@/lib/server/domains/assistant/document-availability', () => ({
   getAssistantDocumentAvailability: async (id: string) =>
     state.staleRead[id] ?? state.docs.find((d) => d.id === id)?.availability ?? null,
-  setAssistantDocumentAvailability: async (
+  // Like the real one: one transaction, `authorize` under the lock before either half is written.
+  updateAssistantDocument: async (
     id: string,
-    availability: Sides,
+    patch: { title?: string; availability?: Sides },
     authorize?: (current: Sides) => void
   ) => {
     const doc = state.docs.find((d) => d.id === id)
-    if (!doc) throw Object.assign(new Error('Document not found.'), { statusCode: 404 })
+    if (!doc) {
+      // The real one throws the service's not-found refusal from its row lock.
+      const { DocumentIngestError } =
+        await import('@/lib/server/domains/assistant/document.service')
+      throw new DocumentIngestError('Document not found.', 404)
+    }
     authorize?.(doc.availability)
-    state.writes.push({ op: 'availability', id, input: availability })
-    doc.availability = availability
+    state.writes.push({ op: 'update', id, input: patch })
+    if (patch.title !== undefined) doc.title = patch.title
+    if (patch.availability) doc.availability = patch.availability
   },
 }))
 
@@ -76,7 +83,8 @@ vi.mock('@/lib/server/domains/assistant/document.service', () => {
   }
   return {
     DocumentIngestError,
-    listAssistantDocuments: async () => [...state.docs],
+    listAssistantDocuments: async (_now?: Date, only?: string) =>
+      state.docs.filter((d) => !only || d.id === only),
     createAssistantDocumentFromBytes: async (input: {
       title?: string
       fileName: string
@@ -93,6 +101,7 @@ vi.mock('@/lib/server/domains/assistant/document.service', () => {
       if (input.replaceId) {
         const doc = locked(input.replaceId, input.authorize)
         state.writes.push({ op: 'replace', id: doc.id, input })
+        // As the real replace: file fields only; a title given here is never written.
         doc.status = 'processing'
         doc.fileName = input.fileName
         return { id: doc.id, title: doc.title, status: 'processing', fileVersion: 2 }
@@ -114,15 +123,6 @@ vi.mock('@/lib/server/domains/assistant/document.service', () => {
       state.writes.push({ op: 'create', id: doc.id, input })
       state.docs.unshift(doc)
       return { id: doc.id, title: doc.title, status: 'processing', fileVersion: 1 }
-    },
-    renameAssistantDocument: async (
-      id: string,
-      title: string,
-      authorize?: (current: Sides) => void
-    ) => {
-      const doc = locked(id, authorize)
-      state.writes.push({ op: 'rename', id, input: { title } })
-      doc.title = title
     },
     deleteAssistantDocument: async (id: string, authorize?: (current: Sides) => void) => {
       const doc = state.docs.find((d) => d.id === id)
@@ -150,25 +150,27 @@ const PDF_BYTES = new Uint8Array(Buffer.from('%PDF-1.7\nhello\n%%EOF', 'latin1')
 const BOTH = ['ai.customer.manage', 'ai.teammate.manage']
 const TEAMMATE = ['ai.teammate.manage']
 
+/** An upload: the file as the body, the rest in the query. */
 function upload(
-  fields: Record<string, string> = {},
+  params: Record<string, string> = {},
   options: {
     bytes?: Uint8Array<ArrayBuffer>
-    type?: string
-    name?: string
+    type?: string | null
+    fileName?: string | null
     url?: string
     method?: string
   } = {}
 ): Request {
-  const form = new FormData()
-  form.set(
-    'file',
-    new File([options.bytes ?? PDF_BYTES], options.name ?? 'refund-policy.pdf', {
-      type: options.type ?? 'application/pdf',
-    })
-  )
-  for (const [key, value] of Object.entries(fields)) form.set(key, value)
-  return new Request(options.url ?? BASE, { method: options.method ?? 'POST', body: form })
+  const url = new URL(options.url ?? BASE)
+  const fileName = options.fileName === undefined ? 'refund-policy.pdf' : options.fileName
+  if (fileName !== null) url.searchParams.set('fileName', fileName)
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value)
+  const type = options.type === undefined ? 'application/pdf' : options.type
+  return new Request(url, {
+    method: options.method ?? 'POST',
+    headers: type ? { 'content-type': type } : {},
+    body: options.bytes ?? PDF_BYTES,
+  })
 }
 
 const json = (method: string, body: unknown) =>
@@ -297,8 +299,12 @@ describe('GET /ai/documents', () => {
     expect((await collection.GET({ request: new Request(BASE) })).status).toBe(403)
   })
 
-  it('answers 400 for a malformed cursor', async () => {
-    expect((await collection.GET({ request: new Request(`${BASE}?cursor=nope`) })).status).toBe(400)
+  it('answers 400 for a malformed cursor, one of another type, and one that names no document', async () => {
+    seed({ agent: true, copilot: true })
+    for (const cursor of ['nope', createId('assistant_snippet'), createId('assistant_document')]) {
+      const res = await collection.GET({ request: new Request(`${BASE}?cursor=${cursor}`) })
+      expect(res.status).toBe(400)
+    }
   })
 })
 
@@ -355,29 +361,33 @@ describe('POST /ai/documents', () => {
   })
 
   it('refuses a file that is not a PDF or Word document with 415', async () => {
-    const res = await collection.POST({
-      request: upload(
-        {},
-        { bytes: new Uint8Array([1, 2, 3, 4]), type: 'text/plain', name: 'a.txt' }
-      ),
-    })
-    expect(res.status).toBe(415)
-    expect((await res.json()).error.code).toBe('UNSUPPORTED_MEDIA_TYPE')
+    for (const request of [
+      upload({}, { bytes: new Uint8Array([1, 2, 3, 4]), type: 'text/plain' }),
+      upload({}, { bytes: new Uint8Array([1, 2, 3, 4]), type: 'application/octet-stream' }),
+      // Named a PDF, but the bytes are a zip (a .docx).
+      upload({}, { bytes: new Uint8Array([0x50, 0x4b, 0x03, 0x04, 0, 0]) }),
+    ]) {
+      const res = await collection.POST({ request })
+      expect(res.status).toBe(415)
+      expect((await res.json()).error.code).toBe('UNSUPPORTED_MEDIA_TYPE')
+    }
     expect(state.writes).toEqual([])
   })
 
-  it('refuses a body that is not multipart with 415, and a form without a file with 400', async () => {
-    const raw = new Request(BASE, {
-      method: 'POST',
-      headers: { 'content-type': 'application/pdf' },
-      body: PDF_BYTES,
-    })
-    expect((await collection.POST({ request: raw })).status).toBe(415)
-    const form = new FormData()
-    form.set('title', 'No file')
+  it('refuses a missing fileName and an empty body with 400', async () => {
+    expect((await collection.POST({ request: upload({}, { fileName: null }) })).status).toBe(400)
     expect(
-      (await collection.POST({ request: new Request(BASE, { method: 'POST', body: form }) })).status
+      (await collection.POST({ request: upload({}, { bytes: new Uint8Array(0) }) })).status
     ).toBe(400)
+    expect(state.writes).toEqual([])
+  })
+
+  it('hands the service the very buffer it read, not a copy', async () => {
+    const res = await collection.POST({ request: upload() })
+    expect(res.status).toBe(201)
+    const bytes = state.writes[0].input?.bytes as Uint8Array
+    // One buffer the size of the file: read once, at its declared length.
+    expect(bytes.buffer.byteLength).toBe(PDF_BYTES.byteLength)
   })
 
   it('refuses a body over 50 MB with 413, stopping the read', async () => {
@@ -390,9 +400,11 @@ describe('POST /ai/documents', () => {
         else controller.enqueue(chunk)
       },
     })
-    const req = new Request(BASE, {
+    const url = new URL(BASE)
+    url.searchParams.set('fileName', 'big.pdf')
+    const req = new Request(url, {
       method: 'POST',
-      headers: { 'content-type': 'multipart/form-data; boundary=x' },
+      headers: { 'content-type': 'application/pdf' },
       body,
       duplex: 'half',
     } as RequestInit)
@@ -440,6 +452,14 @@ describe('PATCH /ai/documents/:id', () => {
       title: 'Staff handbook',
       availability: { agent: true, copilot: true },
     })
+    // Both halves in one write.
+    expect(state.writes).toEqual([
+      {
+        op: 'update',
+        id: doc.id,
+        input: { title: 'Staff handbook', availability: { agent: true, copilot: true } },
+      },
+    ])
   })
 
   it('refuses a teammate-only key renaming a document the Agent uses, writing nothing', async () => {
@@ -496,7 +516,7 @@ describe('PUT /ai/documents/:id/file', () => {
   it('replaces the file, keeping the document and its availability', async () => {
     const doc = seed({ agent: true, copilot: false })
     const res = await file.PUT({
-      request: upload({}, { method: 'PUT', name: 'handbook-v2.pdf' }),
+      request: upload({}, { method: 'PUT', fileName: 'handbook-v2.pdf' }),
       params: { documentId: doc.id },
     })
     expect(res.status).toBe(200)
@@ -510,6 +530,24 @@ describe('PUT /ai/documents/:id/file', () => {
       op: 'replace',
       input: { replaceId: doc.id, availability: { agent: true, copilot: false } },
     })
+    // Replace is the file only: no title reaches the service.
+    expect(state.writes[0].input?.title).toBeUndefined()
+    expect(doc.title).toBe('Handbook')
+  })
+
+  it('refuses a title, agent or copilot on replace with 400, writing nothing', async () => {
+    const doc = seed({ agent: true, copilot: false })
+    const extras: Record<string, string>[] = [{ title: 'New' }, { agent: 'false', copilot: 'true' }]
+    for (const params of extras) {
+      const res = await file.PUT({
+        request: upload(params, { method: 'PUT' }),
+        params: { documentId: doc.id },
+      })
+      expect(res.status).toBe(400)
+      expect((await res.json()).error.message).toContain('PATCH')
+    }
+    expect(state.writes).toEqual([])
+    expect(doc.title).toBe('Handbook')
   })
 
   it('refuses a teammate-only key replacing a document the Agent uses, before reading the file', async () => {

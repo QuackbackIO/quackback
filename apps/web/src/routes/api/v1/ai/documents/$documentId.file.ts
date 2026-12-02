@@ -11,17 +11,19 @@ import {
   aiKeyPermissions,
   assertTypeId,
   documentRefusalResponse,
-  readDocumentUpload,
+  readUploadFile,
+  readUploadParams,
 } from '../-knowledge'
 
 export const Route = createFileRoute('/api/v1/ai/documents/$documentId/file')({
   server: {
     handlers: {
       /**
-       * PUT /api/v1/ai/documents/:documentId/file
-       * Replace a document's file (multipart/form-data: `file`, optional
-       * `title`). It keeps its id and availability, and is read again in the
-       * background.
+       * PUT /api/v1/ai/documents/:documentId/file?fileName=...
+       * Replace a document's file: the request body is the new file and its
+       * `Content-Type` the file's type. The file only: the document keeps its
+       * id, title and availability (change those with PATCH), and is read
+       * again in the background.
        */
       PUT: async ({ request, params }) => {
         try {
@@ -30,6 +32,8 @@ export const Route = createFileRoute('/api/v1/ai/documents/$documentId/file')({
           assertCredentialCanChangeAiItem(held, null, null)
           assertTypeId(params.documentId, 'assistant_document')
           const id = params.documentId as AssistantDocumentId
+          const upload = readUploadParams(request, 'replace')
+          if (upload instanceof Response) return upload
 
           // The document's own availability decides, before any byte is read
           // and again under its row lock.
@@ -39,22 +43,21 @@ export const Route = createFileRoute('/api/v1/ai/documents/$documentId/file')({
           if (!current) throw new NotFoundError('NOT_FOUND', 'Document not found')
           assertCredentialCanChangeAiItem(held, current, null)
 
-          const upload = await readDocumentUpload(request)
-          if (upload instanceof Response) return upload
+          const file = await readUploadFile(request)
+          if (file instanceof Response) return file
           const { createAssistantDocumentFromBytes, listAssistantDocuments } =
             await import('@/lib/server/domains/assistant/document.service')
           await createAssistantDocumentFromBytes({
-            title: upload.title,
             fileName: upload.fileName,
-            mimeType: upload.mimeType,
-            bytes: upload.bytes,
+            mimeType: file.mimeType,
+            bytes: file.bytes,
             createdById: auth.principalId,
             // Replace file keeps the document's own availability.
             availability: current,
             replaceId: id,
             authorize: (locked) => assertCredentialCanChangeAiItem(held, locked, null),
           })
-          const document = (await listAssistantDocuments()).find((d) => d.id === id)
+          const [document] = await listAssistantDocuments(new Date(), id)
           if (!document) throw new NotFoundError('NOT_FOUND', 'Document not found')
           return successResponse(knowledgeDocumentView(document))
         } catch (error) {

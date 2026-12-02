@@ -11,7 +11,7 @@ import { z } from 'zod'
 import { assertApiReadAccess, type ApiAuthContext } from '@/lib/server/domains/api/auth'
 import { aiCredentialPermissions } from '@/lib/server/domains/api/ai-knowledge'
 import { errorResponse } from '@/lib/server/domains/api/responses'
-import { readUploadBody } from '@/lib/server/utils/read-body'
+import { contentLengthExceeds, readUploadBody } from '@/lib/server/utils/read-body'
 import { AI_ANY_PERMISSIONS } from '@/lib/shared/ai-permissions'
 import { NotFoundError } from '@/lib/shared/errors'
 import type { PermissionKey } from '@/lib/shared/permissions'
@@ -51,9 +51,16 @@ const DOCUMENT_ERROR_CODES: Record<number, string> = {
   400: 'VALIDATION_ERROR',
   403: 'FORBIDDEN',
   404: 'NOT_FOUND',
+  409: 'CONFLICT',
   413: 'PAYLOAD_TOO_LARGE',
   415: 'UNSUPPORTED_MEDIA_TYPE',
 }
+
+/** The service's words for a file that is not a PDF or Word document. */
+const TYPE_REFUSALS = new Set([
+  'Upload a PDF or Word document.',
+  'The file does not look like a PDF or Word document.',
+])
 
 /**
  * A document service refusal (a wrong type, a file too large, a document not
@@ -64,76 +71,50 @@ const DOCUMENT_ERROR_CODES: Record<number, string> = {
 export async function documentRefusalResponse(err: unknown): Promise<Response | null> {
   const { DocumentIngestError } = await import('@/lib/server/domains/assistant/document.service')
   if (!(err instanceof DocumentIngestError)) return null
-  const code = DOCUMENT_ERROR_CODES[err.statusCode] ?? 'BAD_REQUEST'
-  return errorResponse(code, err.message, err.statusCode)
+  // The service refuses a wrong type as a plain 400; the spec says 415.
+  const status = TYPE_REFUSALS.has(err.message) ? 415 : err.statusCode
+  const code = DOCUMENT_ERROR_CODES[status] ?? 'BAD_REQUEST'
+  return errorResponse(code, err.message, status)
 }
 
-/** Room for the multipart envelope around the file: boundaries, part headers, the small fields. */
-const MULTIPART_ENVELOPE_BYTES = 64 * 1024
-
 const TOO_LARGE = 'The file is too large. The limit is 50 MB.'
+const NOT_A_DOCUMENT = 'Upload a PDF or Word document.'
 
-export interface UploadedFile {
-  bytes: Uint8Array
+/** What the query says about an upload, read before any byte of the body. */
+export interface UploadParams {
   fileName: string
-  mimeType: KnowledgeDocumentMimeType
   title: string | undefined
   availability: AssistantAvailability | undefined
 }
 
-function flag(value: FormDataEntryValue | null): boolean | null | undefined {
-  if (value === null) return undefined
-  if (value === 'true') return true
-  if (value === 'false') return false
-  return null
-}
-
 /**
- * Read a multipart/form-data upload: a `file` part (a PDF or Word document),
- * an optional `title`, and optional `agent` and `copilot` ('true' or 'false',
- * given together). The body is read with a bound before it is parsed, so an
- * oversize or endless body is refused without being held. Returns the file, or
- * the v1 error response to send.
+ * The query of an upload: `fileName` (required), and for a new document
+ * `title`, `agent` and `copilot` ('true' or 'false', given together). Replace
+ * file takes the file only: a title or availability there is refused, since
+ * rename and availability are PATCH /ai/documents/{id}. Returns the params,
+ * or the v1 error response to send.
  */
-export async function readDocumentUpload(request: Request): Promise<UploadedFile | Response> {
-  const contentType = request.headers.get('content-type') ?? ''
-  if (!/^multipart\/form-data\s*;/i.test(contentType)) {
+export function readUploadParams(
+  request: Request,
+  kind: 'new' | 'replace'
+): UploadParams | Response {
+  const url = new URL(request.url)
+  const param = (name: string) => url.searchParams.get(name)
+  if (kind === 'replace' && ['title', 'agent', 'copilot'].some((n) => param(n) !== null)) {
     return errorResponse(
-      'UNSUPPORTED_MEDIA_TYPE',
-      'Send the file as multipart/form-data with a "file" field.',
-      415
+      'VALIDATION_ERROR',
+      'Replace takes the file only. Rename it or set its availability with PATCH /ai/documents/{documentId}.',
+      400
     )
   }
-  const body = await readUploadBody(
-    request,
-    KNOWLEDGE_DOCUMENT_MAX_BYTES + MULTIPART_ENVELOPE_BYTES
-  )
-  if (!body) return errorResponse('PAYLOAD_TOO_LARGE', TOO_LARGE, 413)
-
-  let form: FormData
-  try {
-    form = await new Response(body, { headers: { 'content-type': contentType } }).formData()
-  } catch {
-    return errorResponse('BAD_REQUEST', 'The multipart body could not be read.', 400)
+  const fileName = param('fileName')?.trim().slice(0, 255)
+  if (!fileName) {
+    return errorResponse('VALIDATION_ERROR', 'The fileName query parameter is required.', 400)
   }
-  const file = form.get('file')
-  if (!file || typeof file === 'string') {
-    return errorResponse('VALIDATION_ERROR', 'A "file" field with the document is required.', 400)
-  }
-  if (file.size > KNOWLEDGE_DOCUMENT_MAX_BYTES) {
-    return errorResponse('PAYLOAD_TOO_LARGE', TOO_LARGE, 413)
-  }
-  const bytes = new Uint8Array(await file.arrayBuffer())
-  // A client that does not name the type (curl names a .docx
-  // application/octet-stream) is read by its first bytes.
-  const declared = file.type.split(';')[0].trim()
-  const mimeType = isKnowledgeDocumentMimeType(declared) ? declared : sniffDocumentType(bytes)
-  if (!mimeType) {
-    return errorResponse('UNSUPPORTED_MEDIA_TYPE', 'Upload a PDF or Word document.', 415)
-  }
-
-  const agent = flag(form.get('agent'))
-  const copilot = flag(form.get('copilot'))
+  const flag = (value: string | null) =>
+    value === null ? undefined : value === 'true' ? true : value === 'false' ? false : null
+  const agent = flag(param('agent'))
+  const copilot = flag(param('copilot'))
   if (agent === null || copilot === null || (agent === undefined) !== (copilot === undefined)) {
     return errorResponse(
       'VALIDATION_ERROR',
@@ -141,16 +122,44 @@ export async function readDocumentUpload(request: Request): Promise<UploadedFile
       400
     )
   }
-  const rawTitle = form.get('title')
-  const title =
-    typeof rawTitle === 'string' ? rawTitle.trim().slice(0, 200) || undefined : undefined
-  const fileName = (file.name || 'document').trim().slice(0, 255) || 'document'
-
   return {
-    bytes,
     fileName,
-    mimeType,
-    title,
+    title: param('title')?.trim().slice(0, 200) || undefined,
     availability: agent === undefined || copilot === undefined ? undefined : { agent, copilot },
   }
+}
+
+/**
+ * Read an upload's body: the file itself, held once (the buffer is allocated
+ * at its declared length and filled as it arrives). `Content-Type` names the
+ * type; a client that sends application/octet-stream (or none) is read by
+ * the file's first bytes. A declared length over 50 MB is refused before
+ * reading, and the read stops as soon as the body passes it. Returns the file
+ * and its type, or the v1 error response to send.
+ */
+export async function readUploadFile(
+  request: Request
+): Promise<{ bytes: Uint8Array; mimeType: KnowledgeDocumentMimeType } | Response> {
+  const declared = (request.headers.get('content-type') ?? '').split(';')[0].trim().toLowerCase()
+  const named = isKnowledgeDocumentMimeType(declared)
+  if (!named && declared !== '' && declared !== 'application/octet-stream') {
+    return errorResponse('UNSUPPORTED_MEDIA_TYPE', NOT_A_DOCUMENT, 415)
+  }
+  if (contentLengthExceeds(request, KNOWLEDGE_DOCUMENT_MAX_BYTES)) {
+    return errorResponse('PAYLOAD_TOO_LARGE', TOO_LARGE, 413)
+  }
+  const bytes = await readUploadBody(request, KNOWLEDGE_DOCUMENT_MAX_BYTES)
+  if (!bytes) return errorResponse('PAYLOAD_TOO_LARGE', TOO_LARGE, 413)
+  if (bytes.byteLength === 0) {
+    return errorResponse('VALIDATION_ERROR', 'The request body is empty: send the file.', 400)
+  }
+  const sniffed = sniffDocumentType(bytes)
+  if (!sniffed || (named && sniffed !== declared)) {
+    return errorResponse(
+      'UNSUPPORTED_MEDIA_TYPE',
+      'The file does not look like a PDF or Word document.',
+      415
+    )
+  }
+  return { bytes, mimeType: sniffed }
 }

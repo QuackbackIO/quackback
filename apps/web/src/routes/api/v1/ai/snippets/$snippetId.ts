@@ -29,6 +29,9 @@ const updateSnippetSchema = z
     enabled: z.boolean().optional(),
   })
   .strict()
+  .refine((body) => Object.values(body).some((value) => value !== undefined), {
+    message: 'Give at least one of title, content, availability or enabled',
+  })
 
 const notFound = () => new NotFoundError('NOT_FOUND', 'Snippet not found')
 
@@ -43,8 +46,8 @@ export const Route = createFileRoute('/api/v1/ai/snippets/$snippetId')({
           const auth = await withApiKeyAuth(request)
           assertAiKnowledgeRead(auth)
           assertTypeId(params.snippetId, 'assistant_snippet')
-          const { listSnippets } = await import('@/lib/server/domains/assistant/snippet.service')
-          const snippet = (await listSnippets()).find((s) => s.id === params.snippetId)
+          const { getSnippet } = await import('@/lib/server/domains/assistant/snippet.service')
+          const snippet = await getSnippet(params.snippetId as AssistantSnippetId)
           if (!snippet) throw notFound()
           return successResponse(knowledgeSnippetView(snippet))
         } catch (error) {
@@ -64,6 +67,7 @@ export const Route = createFileRoute('/api/v1/ai/snippets/$snippetId')({
           if (!parsed.success) {
             return badRequestResponse('Invalid request body', {
               errors: parsed.error.flatten().fieldErrors,
+              formErrors: parsed.error.flatten().formErrors,
             })
           }
           const next = parsed.data.availability ?? null
@@ -92,9 +96,9 @@ export const Route = createFileRoute('/api/v1/ai/snippets/$snippetId')({
           assertCredentialCanChangeAiItem(held, null, null)
           assertTypeId(params.snippetId, 'assistant_snippet')
           const id = params.snippetId as AssistantSnippetId
-          const { deleteSnippet, listSnippets } =
+          const { deleteSnippet, getSnippet } =
             await import('@/lib/server/domains/assistant/snippet.service')
-          if (!(await listSnippets()).some((s) => s.id === id)) throw notFound()
+          if (!(await getSnippet(id))) throw notFound()
           await deleteSnippet(id, (current) => assertCredentialCanChangeAiItem(held, current, null))
           return noContentResponse()
         } catch (error) {

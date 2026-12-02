@@ -40,6 +40,7 @@ vi.mock('@/lib/server/domains/api/auth', async (importOriginal) => ({
 
 vi.mock('@/lib/server/domains/assistant/snippet.service', () => ({
   listSnippets: async () => [...state.rows],
+  getSnippet: async (id: string) => state.rows.find((r) => r.id === id) ?? null,
   createSnippet: async (input: {
     title: string
     content: string
@@ -150,6 +151,15 @@ describe('GET /ai/snippets', () => {
     const page2 = await next.json()
     expect(page2.data.map((s: { title: string }) => s.title)).toEqual(['B'])
     expect(page2.meta.pagination.hasMore).toBe(false)
+  })
+
+  it('answers 400 for a cursor that names no snippet, or one of another type', async () => {
+    seed({ agent: true, copilot: true })
+    for (const cursor of [createId('assistant_snippet'), createId('assistant_document')]) {
+      expect(
+        (await collection.GET({ request: new Request(`${BASE}?cursor=${cursor}`) })).status
+      ).toBe(400)
+    }
   })
 
   it('lets a read-only key with either AI permission read', async () => {
@@ -305,6 +315,13 @@ describe('PATCH /ai/snippets/:id', () => {
     })
     expect(res.status).toBe(403)
     expect((await res.json()).error.message).toContain('ai.teammate.manage')
+    expect(state.writes).toEqual([])
+  })
+
+  it('refuses an empty update with 400, writing nothing', async () => {
+    const row = seed({ agent: true, copilot: true })
+    const res = await item.PATCH({ request: json('PATCH', {}), params: { snippetId: row.id } })
+    expect(res.status).toBe(400)
     expect(state.writes).toEqual([])
   })
 

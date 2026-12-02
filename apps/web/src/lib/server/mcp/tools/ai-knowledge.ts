@@ -11,18 +11,19 @@
  * under its row lock.
  */
 import { z } from 'zod'
-import type { McpServer } from '@modelcontextprotocol/server'
+import type { CallToolResult, McpServer } from '@modelcontextprotocol/server'
 import type { AssistantDocumentId, AssistantSnippetId } from '@quackback/ids'
 import { isValidTypeId } from '@quackback/ids'
 import type { McpAuthContext } from '../types'
-import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
-import { AI_ANY_PERMISSIONS } from '@/lib/shared/ai-permissions'
+import type { PermissionKey } from '@/lib/shared/permissions'
+import { AI_ANY_PERMISSIONS, holdsAnyAiPermission } from '@/lib/shared/ai-permissions'
 import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
 import { formatBytes } from '@/lib/shared/files/file-types'
-import { NotFoundError, ValidationError } from '@/lib/shared/errors'
+import { ForbiddenError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { DOCX_MIME_TYPE, sniffDocumentType } from '@/lib/shared/assistant/knowledge-documents'
 import {
   aiCredentialPermissions,
+  asKnowledgeDomainError,
   assertCredentialCanChangeAiItem,
   availabilityForNewItem,
   knowledgeDocumentView,
@@ -74,14 +75,14 @@ function snippetId(id: string): AssistantSnippetId {
 
 async function findDocument(id: AssistantDocumentId) {
   const { listAssistantDocuments } = await import('@/lib/server/domains/assistant/document.service')
-  const document = (await listAssistantDocuments()).find((d) => d.id === id)
+  const [document] = await listAssistantDocuments(new Date(), id)
   if (!document) throw new NotFoundError('NOT_FOUND', 'Document not found')
   return document
 }
 
 async function findSnippet(id: AssistantSnippetId) {
-  const { listSnippets } = await import('@/lib/server/domains/assistant/snippet.service')
-  const snippet = (await listSnippets()).find((s) => s.id === id)
+  const { getSnippet } = await import('@/lib/server/domains/assistant/snippet.service')
+  const snippet = await getSnippet(id)
   if (!snippet) throw new NotFoundError('NOT_FOUND', 'Snippet not found')
   return snippet
 }
@@ -94,12 +95,33 @@ export function registerAiKnowledgeTools(server: McpServer, auth: McpAuthContext
     next: AssistantAvailability | null
   ): void => assertCredentialCanChangeAiItem(held(), current, next)
 
-  /** Either AI permission admits the call; the handler applies the item rule. */
-  const anyAi = (_args: unknown, caller: McpAuthContext): readonly PermissionKey[] => {
-    const permissions = heldPermissions(caller)
-    const one = AI_ANY_PERMISSIONS.find((p) => permissions.has(p))
-    return [one ?? PERMISSIONS.AI_CUSTOMER_MANAGE]
-  }
+  /**
+   * No fixed permission: either AI permission admits a call, which a fixed
+   * list cannot say, so `guard` checks it and names both when it refuses.
+   */
+  const anyAi = (): readonly PermissionKey[] => []
+
+  /**
+   * Run a handler behind the either-AI-permission check (a read needs only
+   * the permission, its scope is the tool's; a write needs it within the
+   * write scope), with document service refusals classified as client errors.
+   */
+  const guard =
+    <TArgs>(kind: 'read' | 'write', run: (args: TArgs) => Promise<CallToolResult>) =>
+    async (args: TArgs): Promise<CallToolResult> => {
+      if (kind === 'read' && !holdsAnyAiPermission(heldPermissions(auth))) {
+        throw new ForbiddenError(
+          'FORBIDDEN',
+          `Requires the ${AI_ANY_PERMISSIONS.map((p) => `'${p}'`).join(' or ')} permission`
+        )
+      }
+      if (kind === 'write') change(null, null)
+      try {
+        return await run(args)
+      } catch (err) {
+        throw asKnowledgeDomainError(err)
+      }
+    }
 
   // -------------------------------------------------------------------------
   // Documents
@@ -115,16 +137,16 @@ Examples: {}; {"limit":50}`,
     annotations: READ_ONLY,
     scope: 'read:feedback',
     teamOnly: true,
-    handler: async ({ cursor, limit }) => {
+    handler: guard('read', async ({ cursor, limit }) => {
       const { listAssistantDocuments } =
         await import('@/lib/server/domains/assistant/document.service')
-      const page = pageOf(await listAssistantDocuments(), cursor, limit ?? 20)
+      const page = pageOf(await listAssistantDocuments(), cursor, limit ?? 20, 'assistant_document')
       return compactJsonResult({
         documents: page.items.map(knowledgeDocumentView),
         nextCursor: page.cursor,
         hasMore: page.hasMore,
       })
-    },
+    }),
   })
 
   registerTool<{ id: string }>(server, auth, {
@@ -137,8 +159,9 @@ Example: {"id":"assistant_document_01h455vb4pex5vsknk084sn02q"}`,
     annotations: READ_ONLY,
     scope: 'read:feedback',
     teamOnly: true,
-    handler: async ({ id }) =>
-      jsonResult(knowledgeDocumentView(await findDocument(documentId(id)))),
+    handler: guard('read', async ({ id }) =>
+      jsonResult(knowledgeDocumentView(await findDocument(documentId(id))))
+    ),
   })
 
   registerTool<{
@@ -152,7 +175,7 @@ Example: {"id":"assistant_document_01h455vb4pex5vsknk084sn02q"}`,
     name: 'upload_knowledge_document',
     title: 'Upload an AI knowledge document',
     permissions: anyAi,
-    description: `Add a document for Quackback AI to answer from, or replace one's file. Send either contentBase64 (a PDF or Word file, max ${UPLOAD_LIMIT} decoded) or text (plain text, saved as a Word document). The document is read in the background: it starts as processing; check it with get_knowledge_document. availability defaults to every assistant you manage; putting it on the Agent needs ai.customer.manage. With replace_id the document keeps its id and availability. For a larger file use the REST API (POST /api/v1/ai/documents, up to 50 MB).
+    description: `Add a document for Quackback AI to answer from, or replace one's file. Send either contentBase64 (a PDF or Word file, max ${UPLOAD_LIMIT} decoded) or text (plain text, saved as a Word document). The document is read in the background: it starts as processing; check it with get_knowledge_document. availability defaults to every assistant you manage; putting it on the Agent needs ai.customer.manage. With replace_id only the file is replaced: the document keeps its id, title and availability (title and availability are refused there; use update_knowledge_document). For a larger file use the REST API (POST /api/v1/ai/documents, up to 50 MB).
 Examples:
 {"name":"refund-policy.pdf","contentBase64":"JVBERi0xLjQK..."}
 {"name":"Shipping FAQ","text":"We ship worldwide.\\nOrders leave within 2 days.","availability":{"agent":true,"copilot":true}}`,
@@ -169,64 +192,87 @@ Examples:
         .max(KNOWLEDGE_TEXT_MAX_CHARS)
         .optional()
         .describe('Plain text to save as a Word document, one paragraph per line'),
-      title: z.string().trim().min(1).max(200).optional().describe('Defaults to the name'),
-      availability: availabilitySchema.optional(),
+      title: z
+        .string()
+        .trim()
+        .min(1)
+        .max(200)
+        .optional()
+        .describe('Defaults to the name. Not with replace_id'),
+      availability: availabilitySchema.optional().describe('Not with replace_id'),
       replace_id: z.string().min(1).max(64).optional().describe('Replace this document’s file'),
     },
     annotations: WRITE,
     scope: 'write:feedback',
     teamOnly: true,
-    handler: async ({ name, contentBase64, text, title, availability, replace_id }) => {
-      if ((contentBase64 === undefined) === (text === undefined)) {
-        throw new ValidationError('VALIDATION_ERROR', 'Send either contentBase64 or text.')
-      }
-      const replaceId = replace_id ? documentId(replace_id) : undefined
-      let target: AssistantAvailability
-      if (replaceId) {
-        const { getAssistantDocumentAvailability } =
-          await import('@/lib/server/domains/assistant/document-availability')
-        const current = await getAssistantDocumentAvailability(replaceId)
-        if (!current) throw new NotFoundError('NOT_FOUND', 'Document not found')
-        change(current, null)
-        target = current
-      } else {
-        target = availabilityForNewItem(held(), availability)
-        change(null, target)
-      }
-
-      let bytes: Uint8Array
-      let fileName = name.trim()
-      if (text !== undefined) {
-        bytes = textToDocx(text)
-        if (!/\.docx$/i.test(fileName)) fileName = `${fileName}.docx`
-      } else {
-        bytes = new Uint8Array(Buffer.from(contentBase64 as string, 'base64'))
-        if (bytes.byteLength > MCP_UPLOAD_MAX_BYTES) {
+    handler: guard(
+      'write',
+      async ({ name, contentBase64, text, title, availability, replace_id }) => {
+        if ((contentBase64 === undefined) === (text === undefined)) {
+          throw new ValidationError('VALIDATION_ERROR', 'Send either contentBase64 or text.')
+        }
+        if (replace_id && (title !== undefined || availability !== undefined)) {
           throw new ValidationError(
             'VALIDATION_ERROR',
-            `File is too large: ${formatBytes(bytes.byteLength)} decoded, max ${UPLOAD_LIMIT}. Upload larger files with the REST API (POST /api/v1/ai/documents).`
+            'replace_id replaces the file only. Rename it or set its availability with update_knowledge_document.'
           )
         }
-      }
-      const mimeType = text !== undefined ? DOCX_MIME_TYPE : sniffDocumentType(bytes)
-      if (!mimeType) {
-        throw new ValidationError('VALIDATION_ERROR', 'Upload a PDF or Word document.')
-      }
+        const replaceId = replace_id ? documentId(replace_id) : undefined
+        let target: AssistantAvailability
+        if (replaceId) {
+          const { getAssistantDocumentAvailability } =
+            await import('@/lib/server/domains/assistant/document-availability')
+          const current = await getAssistantDocumentAvailability(replaceId)
+          if (!current) throw new NotFoundError('NOT_FOUND', 'Document not found')
+          change(current, null)
+          target = current
+        } else {
+          target = availabilityForNewItem(held(), availability)
+          change(null, target)
+        }
 
-      const { createAssistantDocumentFromBytes } =
-        await import('@/lib/server/domains/assistant/document.service')
-      const staged = await createAssistantDocumentFromBytes({
-        title: title ?? (text !== undefined ? name.trim().slice(0, 200) : undefined),
-        fileName: fileName.slice(0, 255),
-        mimeType,
-        bytes,
-        createdById: auth.principalId,
-        availability: target,
-        replaceId,
-        authorize: (current) => change(current, null),
-      })
-      return jsonResult(knowledgeDocumentView(await findDocument(staged.id)))
-    },
+        let bytes: Uint8Array
+        let fileName = name.trim()
+        if (text !== undefined) {
+          bytes = textToDocx(text)
+          if (bytes.byteLength > MCP_UPLOAD_MAX_BYTES) {
+            throw new ValidationError(
+              'VALIDATION_ERROR',
+              `The text makes a document of ${formatBytes(bytes.byteLength)}, max ${UPLOAD_LIMIT}. Send less text, or upload a file with the REST API (POST /api/v1/ai/documents).`
+            )
+          }
+          if (!/\.docx$/i.test(fileName)) fileName = `${fileName}.docx`
+        } else {
+          bytes = new Uint8Array(Buffer.from(contentBase64 as string, 'base64'))
+          if (bytes.byteLength > MCP_UPLOAD_MAX_BYTES) {
+            throw new ValidationError(
+              'VALIDATION_ERROR',
+              `File is too large: ${formatBytes(bytes.byteLength)} decoded, max ${UPLOAD_LIMIT}. Upload larger files with the REST API (POST /api/v1/ai/documents).`
+            )
+          }
+        }
+        const mimeType = text !== undefined ? DOCX_MIME_TYPE : sniffDocumentType(bytes)
+        if (!mimeType) {
+          throw new ValidationError('VALIDATION_ERROR', 'Upload a PDF or Word document.')
+        }
+
+        const { createAssistantDocumentFromBytes } =
+          await import('@/lib/server/domains/assistant/document.service')
+        const staged = await createAssistantDocumentFromBytes({
+          title: replaceId
+            ? undefined
+            : (title ?? (text !== undefined ? name.trim().slice(0, 200) : undefined)),
+          fileName: fileName.slice(0, 255),
+          mimeType,
+          bytes,
+          createdById: auth.principalId,
+          availability: target,
+          replaceId,
+          authorize: (current) => change(current, null),
+        })
+        return jsonResult(knowledgeDocumentView(await findDocument(staged.id)))
+      }
+    ),
   })
 
   registerTool<{ id: string; title?: string; availability?: AssistantAvailability }>(server, auth, {
@@ -243,24 +289,21 @@ Examples: {"id":"assistant_document_01h455vb4pex5vsknk084sn02q","title":"Refund 
     annotations: WRITE,
     scope: 'write:feedback',
     teamOnly: true,
-    handler: async ({ id, title, availability }) => {
+    handler: guard('write', async ({ id, title, availability }) => {
       if (title === undefined && availability === undefined) {
         throw new ValidationError('VALIDATION_ERROR', 'Give a title, an availability, or both.')
       }
       const docId = documentId(id)
       const next = availability ?? null
-      const { getAssistantDocumentAvailability, setAssistantDocumentAvailability } =
+      change(null, next)
+      const { updateAssistantDocument } =
         await import('@/lib/server/domains/assistant/document-availability')
-      const { renameAssistantDocument } =
-        await import('@/lib/server/domains/assistant/document.service')
-      const current = await getAssistantDocumentAvailability(docId)
-      if (!current) throw new NotFoundError('NOT_FOUND', 'Document not found')
-      change(current, next)
-      const authorize = (locked: AssistantAvailability) => change(locked, next)
-      if (availability) await setAssistantDocumentAvailability(docId, availability, authorize)
-      if (title !== undefined) await renameAssistantDocument(docId, title, authorize)
+      // Title and availability in one write, checked under the row lock.
+      await updateAssistantDocument(docId, { title, availability }, (current) =>
+        change(current, next)
+      )
       return jsonResult(knowledgeDocumentView(await findDocument(docId)))
-    },
+    }),
   })
 
   registerTool<{ id: string }>(server, auth, {
@@ -273,7 +316,7 @@ Example: {"id":"assistant_document_01h455vb4pex5vsknk084sn02q"}`,
     annotations: DESTRUCTIVE,
     scope: 'write:feedback',
     teamOnly: true,
-    handler: async ({ id }) => {
+    handler: guard('write', async ({ id }) => {
       const docId = documentId(id)
       const { getAssistantDocumentAvailability } =
         await import('@/lib/server/domains/assistant/document-availability')
@@ -284,7 +327,7 @@ Example: {"id":"assistant_document_01h455vb4pex5vsknk084sn02q"}`,
         await import('@/lib/server/domains/assistant/document.service')
       await deleteAssistantDocument(docId, (locked) => change(locked, null))
       return jsonResult({ id: docId, deleted: true })
-    },
+    }),
   })
 
   // -------------------------------------------------------------------------
@@ -301,15 +344,15 @@ Examples: {}; {"limit":50}`,
     annotations: READ_ONLY,
     scope: 'read:feedback',
     teamOnly: true,
-    handler: async ({ cursor, limit }) => {
+    handler: guard('read', async ({ cursor, limit }) => {
       const { listSnippets } = await import('@/lib/server/domains/assistant/snippet.service')
-      const page = pageOf(await listSnippets(), cursor, limit ?? 20)
+      const page = pageOf(await listSnippets(), cursor, limit ?? 20, 'assistant_snippet')
       return compactJsonResult({
         snippets: page.items.map(knowledgeSnippetView),
         nextCursor: page.cursor,
         hasMore: page.hasMore,
       })
-    },
+    }),
   })
 
   registerTool<{ id: string }>(server, auth, {
@@ -322,7 +365,9 @@ Example: {"id":"assistant_snippet_01h455vb4pex5vsknk084sn02q"}`,
     annotations: READ_ONLY,
     scope: 'read:feedback',
     teamOnly: true,
-    handler: async ({ id }) => jsonResult(knowledgeSnippetView(await findSnippet(snippetId(id)))),
+    handler: guard('read', async ({ id }) =>
+      jsonResult(knowledgeSnippetView(await findSnippet(snippetId(id))))
+    ),
   })
 
   registerTool<{
@@ -345,7 +390,7 @@ Examples: {"title":"Refund window","content":"Refunds are accepted within 30 day
     annotations: WRITE,
     scope: 'write:feedback',
     teamOnly: true,
-    handler: async ({ title, content, availability, enabled }) => {
+    handler: guard('write', async ({ title, content, availability, enabled }) => {
       const target = availabilityForNewItem(held(), availability)
       change(null, target)
       const { createSnippet } = await import('@/lib/server/domains/assistant/snippet.service')
@@ -357,7 +402,7 @@ Examples: {"title":"Refund window","content":"Refunds are accepted within 30 day
         createdById: auth.principalId,
       })
       return jsonResult(knowledgeSnippetView(snippet))
-    },
+    }),
   })
 
   registerTool<{
@@ -382,7 +427,13 @@ Examples: {"id":"assistant_snippet_01h455vb4pex5vsknk084sn02q","content":"Refund
     annotations: WRITE,
     scope: 'write:feedback',
     teamOnly: true,
-    handler: async ({ id, title, content, availability, enabled }) => {
+    handler: guard('write', async ({ id, title, content, availability, enabled }) => {
+      if ([title, content, availability, enabled].every((value) => value === undefined)) {
+        throw new ValidationError(
+          'VALIDATION_ERROR',
+          'Give at least one of title, content, availability or enabled.'
+        )
+      }
       const sid = snippetId(id)
       const next = availability ?? null
       change(null, next)
@@ -394,7 +445,7 @@ Examples: {"id":"assistant_snippet_01h455vb4pex5vsknk084sn02q","content":"Refund
       )
       if (!snippet) throw new NotFoundError('NOT_FOUND', 'Snippet not found')
       return jsonResult(knowledgeSnippetView(snippet))
-    },
+    }),
   })
 
   registerTool<{ id: string }>(server, auth, {
@@ -407,13 +458,13 @@ Example: {"id":"assistant_snippet_01h455vb4pex5vsknk084sn02q"}`,
     annotations: DESTRUCTIVE,
     scope: 'write:feedback',
     teamOnly: true,
-    handler: async ({ id }) => {
+    handler: guard('write', async ({ id }) => {
       const sid = snippetId(id)
       change(null, null)
       await findSnippet(sid)
       const { deleteSnippet } = await import('@/lib/server/domains/assistant/snippet.service')
       await deleteSnippet(sid, (current) => change(current, null))
       return jsonResult({ id: sid, deleted: true })
-    },
+    }),
   })
 }

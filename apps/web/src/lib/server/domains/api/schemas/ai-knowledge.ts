@@ -77,28 +77,51 @@ const SnippetSchema = z.object({
   updatedAt: TimestampSchema,
 })
 
-const UploadFormSchema = z
-  .object({
-    file: z
-      .string()
-      .meta({ format: 'binary', description: 'A PDF or Word (.docx) file, up to 50 MB' }),
-    title: z.string().max(200).optional().meta({ description: 'Defaults to the file name' }),
-    agent: z.enum(['true', 'false']).optional().meta({
-      description:
-        'With copilot: which assistants may use it. Omitted: every assistant the key manages.',
-    }),
-    copilot: z.enum(['true', 'false']).optional(),
-  })
-  .meta({ description: 'The document, as multipart/form-data' })
+const fileNameParam = {
+  name: 'fileName',
+  in: 'query' as const,
+  required: true,
+  schema: { type: 'string' as const, maxLength: 255 },
+  description: 'The file name, with its extension',
+}
 
-const ReplaceFormSchema = z
-  .object({
-    file: z
-      .string()
-      .meta({ format: 'binary', description: 'A PDF or Word (.docx) file, up to 50 MB' }),
-    title: z.string().max(200).optional(),
-  })
-  .meta({ description: 'The new file, as multipart/form-data' })
+const uploadParams = [
+  fileNameParam,
+  {
+    name: 'title',
+    in: 'query' as const,
+    required: false,
+    schema: { type: 'string' as const, maxLength: 200 },
+    description: 'Defaults to the file name',
+  },
+  {
+    name: 'agent',
+    in: 'query' as const,
+    required: false,
+    schema: { type: 'string' as const, enum: ['true', 'false'] },
+    description:
+      'With copilot: whether the Agent may use it. Omit both for every assistant the key manages.',
+  },
+  {
+    name: 'copilot',
+    in: 'query' as const,
+    required: false,
+    schema: { type: 'string' as const, enum: ['true', 'false'] },
+    description: 'With agent: whether Copilot may use it',
+  },
+]
+
+/** The request body of an upload: the file itself. */
+const fileBody = {
+  required: true,
+  content: {
+    'application/pdf': { schema: { type: 'string' as const, format: 'binary' } },
+    'application/vnd.openxmlformats-officedocument.wordprocessingml.document': {
+      schema: { type: 'string' as const, format: 'binary' },
+    },
+    'application/octet-stream': { schema: { type: 'string' as const, format: 'binary' } },
+  },
+}
 
 const UpdateDocumentSchema = z
   .object({
@@ -158,7 +181,7 @@ const uploadRefusals = {
     content: { 'application/json': { schema: ValidationErrorSchema } },
   },
   415: {
-    description: 'Not multipart/form-data, or the file is not a PDF or Word document',
+    description: 'The file is not a PDF or Word document',
     content: { 'application/json': { schema: ValidationErrorSchema } },
   },
 }
@@ -186,11 +209,9 @@ registerPath('/ai/documents', {
   post: {
     tags: [TAG],
     summary: 'Upload a knowledge document',
-    description: `Upload a PDF or Word document as multipart/form-data. It is read in the background: the response is the new document with status processing; poll it until it is ready or failed. ${CHANGE_RULE}`,
-    requestBody: {
-      required: true,
-      content: { 'multipart/form-data': { schema: asSchema(UploadFormSchema) } },
-    },
+    description: `Upload a PDF or Word document, up to 50 MB. Send the file itself as the request body, with its type as Content-Type (application/octet-stream is read by the file's first bytes), and the rest as query parameters. It is read in the background: the response is the new document with status processing; poll it until it is ready or failed. ${CHANGE_RULE}`,
+    parameters: uploadParams,
+    requestBody: fileBody,
     responses: {
       201: {
         description: 'Document uploaded and queued to be read',
@@ -255,12 +276,9 @@ registerPath('/ai/documents/{documentId}/file', {
   put: {
     tags: [TAG],
     summary: "Replace a knowledge document's file",
-    description: `Replace the file as multipart/form-data. The document keeps its id and availability and is read again in the background. ${CHANGE_RULE}`,
-    parameters: [idParam('documentId', 'Document ID')],
-    requestBody: {
-      required: true,
-      content: { 'multipart/form-data': { schema: asSchema(ReplaceFormSchema) } },
-    },
+    description: `Replace the file only, sent as the request body like an upload. The document keeps its id, title and availability (a title, agent or copilot parameter is refused: change those with PATCH) and is read again in the background. ${CHANGE_RULE}`,
+    parameters: [idParam('documentId', 'Document ID'), fileNameParam],
+    requestBody: fileBody,
     responses: {
       200: {
         description: 'The document, processing its new file',

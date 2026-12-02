@@ -41,7 +41,7 @@ export const Route = createFileRoute('/api/v1/ai/snippets/')({
           const cursor = parseCursor(url)
           const limit = parseLimit(url)
           const { listSnippets } = await import('@/lib/server/domains/assistant/snippet.service')
-          const page = pageOf(await listSnippets(), cursor, limit)
+          const page = pageOf(await listSnippets(), cursor, limit, 'assistant_snippet')
           return successResponse(page.items.map(knowledgeSnippetView), {
             pagination: { cursor: page.cursor, hasMore: page.hasMore, total: page.total },
           })

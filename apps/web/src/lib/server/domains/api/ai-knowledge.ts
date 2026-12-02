@@ -27,7 +27,14 @@ import {
 import { permissionsWithinScopes, scopeForPermission } from '@/lib/shared/api-key-scopes'
 import type { ApiKeyScope } from '@/lib/shared/api-key-scopes'
 import type { PermissionKey } from '@/lib/shared/permissions'
-import { ForbiddenError } from '@/lib/shared/errors'
+import { isValidTypeId } from '@quackback/ids'
+import {
+  ConflictError,
+  DomainException,
+  ForbiddenError,
+  NotFoundError,
+  ValidationError,
+} from '@/lib/shared/errors'
 import type { AssistantDocumentListItem } from '@/lib/server/domains/assistant/document.service'
 import type { AssistantSnippetWithAvailability } from '@/lib/server/domains/assistant/snippet.service'
 
@@ -141,15 +148,27 @@ export function knowledgeSnippetView(
 
 /**
  * One page of an in-memory list, newest first: the items after `cursor`
- * (the id of the last item on the previous page). A cursor that names no item
- * pages from the start, as the other v1 lists do.
+ * (the id of the last item on the previous page). A cursor of another type,
+ * or one that names no item (deleted since), is refused rather than quietly
+ * restarting from the first page.
  */
 export function pageOf<T extends { id: string }>(
   items: readonly T[],
   cursor: string | undefined,
-  limit: number
+  limit: number,
+  prefix: 'assistant_document' | 'assistant_snippet'
 ): { items: T[]; cursor: string | null; hasMore: boolean; total: number } {
-  const after = cursor ? items.findIndex((item) => item.id === cursor) + 1 : 0
+  let after = 0
+  if (cursor) {
+    const index = isValidTypeId(cursor, prefix) ? items.findIndex((item) => item.id === cursor) : -1
+    if (index < 0) {
+      throw new ValidationError(
+        'VALIDATION_ERROR',
+        'Invalid cursor: it names no item. List again from the first page.'
+      )
+    }
+    after = index + 1
+  }
   const page = items.slice(after, after + limit)
   const hasMore = after + limit < items.length
   return {
@@ -158,4 +177,20 @@ export function pageOf<T extends { id: string }>(
     hasMore,
     total: items.length,
   }
+}
+
+/**
+ * A document service refusal (`DocumentIngestError`: a status, no code) as
+ * the domain error the REST and MCP error paths classify: not found, refused,
+ * a conflict, or a bad request. Anything else is returned as it is.
+ */
+export function asKnowledgeDomainError(err: unknown): unknown {
+  if (!(err instanceof Error) || err instanceof DomainException) return err
+  const status = (err as { statusCode?: unknown }).statusCode
+  if (typeof status !== 'number') return err
+  if (status === 404) return new NotFoundError('NOT_FOUND', err.message)
+  if (status === 403) return new ForbiddenError('FORBIDDEN', err.message)
+  if (status === 409) return new ConflictError('CONFLICT', err.message)
+  if (status >= 400 && status < 500) return new ValidationError('VALIDATION_ERROR', err.message)
+  return err
 }

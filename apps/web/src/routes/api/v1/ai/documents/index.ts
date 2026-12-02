@@ -12,11 +12,13 @@ import {
   knowledgeDocumentView,
   pageOf,
 } from '@/lib/server/domains/api/ai-knowledge'
+import { NotFoundError } from '@/lib/shared/errors'
 import {
   aiKeyPermissions,
   assertAiKnowledgeRead,
   documentRefusalResponse,
-  readDocumentUpload,
+  readUploadFile,
+  readUploadParams,
 } from '../-knowledge'
 
 export const Route = createFileRoute('/api/v1/ai/documents/')({
@@ -36,7 +38,7 @@ export const Route = createFileRoute('/api/v1/ai/documents/')({
           const limit = parseLimit(url)
           const { listAssistantDocuments } =
             await import('@/lib/server/domains/assistant/document.service')
-          const page = pageOf(await listAssistantDocuments(), cursor, limit)
+          const page = pageOf(await listAssistantDocuments(), cursor, limit, 'assistant_document')
           return successResponse(page.items.map(knowledgeDocumentView), {
             pagination: { cursor: page.cursor, hasMore: page.hasMore, total: page.total },
           })
@@ -46,35 +48,37 @@ export const Route = createFileRoute('/api/v1/ai/documents/')({
       },
 
       /**
-       * POST /api/v1/ai/documents
-       * Upload a PDF or Word document (multipart/form-data: `file`, optional
-       * `title`, `agent`, `copilot`). It is read in the background: the
+       * POST /api/v1/ai/documents?fileName=...&title=...&agent=...&copilot=...
+       * Upload a PDF or Word document: the request body is the file and its
+       * `Content-Type` the file's type. It is read in the background: the
        * response is the new document, `processing`.
        */
       POST: async ({ request }) => {
         try {
           const auth = await withApiKeyAuth(request)
           const held = aiKeyPermissions(auth)
-          // Some AI permission before any byte is read; the availability
-          // asked for is checked once the form is read.
+          // Everything but the file is in the query, so the whole check runs
+          // before any byte of the body is read.
           assertCredentialCanChangeAiItem(held, null, null)
-          const upload = await readDocumentUpload(request)
-          if (upload instanceof Response) return upload
-          const availability = availabilityForNewItem(held, upload.availability)
+          const params = readUploadParams(request, 'new')
+          if (params instanceof Response) return params
+          const availability = availabilityForNewItem(held, params.availability)
           assertCredentialCanChangeAiItem(held, null, availability)
+          const file = await readUploadFile(request)
+          if (file instanceof Response) return file
 
           const { createAssistantDocumentFromBytes, listAssistantDocuments } =
             await import('@/lib/server/domains/assistant/document.service')
           const staged = await createAssistantDocumentFromBytes({
-            title: upload.title,
-            fileName: upload.fileName,
-            mimeType: upload.mimeType,
-            bytes: upload.bytes,
+            title: params.title,
+            fileName: params.fileName,
+            mimeType: file.mimeType,
+            bytes: file.bytes,
             createdById: auth.principalId,
             availability,
           })
-          const document = (await listAssistantDocuments()).find((d) => d.id === staged.id)
-          if (!document) throw new Error('uploaded document not listed')
+          const [document] = await listAssistantDocuments(new Date(), staged.id)
+          if (!document) throw new NotFoundError('NOT_FOUND', 'Document not found')
           return createdResponse(knowledgeDocumentView(document))
         } catch (error) {
           return (await documentRefusalResponse(error)) ?? handleDomainError(error)
