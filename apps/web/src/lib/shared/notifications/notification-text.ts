@@ -167,13 +167,21 @@ export function notificationText(
                 },
                 { title: p.incidentTitle }
               )
-            : intl.formatMessage(
-                {
-                  id: 'portal.notifications.text.incidentCreated',
-                  defaultMessage: 'New incident: {title}',
-                },
-                { title: p.incidentTitle }
-              ),
+            : p.newStatus === 'resolved'
+              ? intl.formatMessage(
+                  {
+                    id: 'portal.notifications.text.incidentResolved',
+                    defaultMessage: 'Resolved: {title}',
+                  },
+                  { title: p.incidentTitle }
+                )
+              : intl.formatMessage(
+                  {
+                    id: 'portal.notifications.text.incidentCreated',
+                    defaultMessage: 'New incident: {title}',
+                  },
+                  { title: p.incidentTitle }
+                ),
       }
     case 'chat_message':
       if (!name) return stored
