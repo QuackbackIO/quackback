@@ -10,7 +10,8 @@
  *   monitor has no rollups: its checked time runs from its first Up since it
  *   was set up, last changed or resumed; before that its days have no data.
  *   Posted maintenance windows and the current pause are excluded,
- *   and downtimes dismissed as Not an outage don't count. The colour is the
+ *   and downtimes dismissed as Not an outage don't count, nor does one still
+ *   open and Not posted (the team has not told visitors yet). The colour is the
  *   monitor's "When down, show as" status on a day a downtime touched.
  * - **Manual monitors** are derived from their status events
  *   (`deriveUptimeDays`).
@@ -96,7 +97,12 @@ async function readCheckedHours(ids: StatusComponentId[], from: Date) {
     .groupBy(statusMonitorRollups.componentId, day)
 }
 
-/** Downtimes in the window that count: every one not dismissed as Not an outage. */
+/**
+ * Downtimes in the window that count: every one not dismissed as Not an
+ * outage, and not one still open and Not posted. Public readers never show an
+ * outage the team has not posted; once it ends unposted (it recovered on its
+ * own) it is measured history, and once posted it counts as it runs.
+ */
 async function readDowntimes(ids: StatusComponentId[], from: Date) {
   if (ids.length === 0) return []
   return db
@@ -110,7 +116,15 @@ async function readDowntimes(ids: StatusComponentId[], from: Date) {
       and(
         inArray(statusMonitorDowntimes.componentId, ids),
         ne(statusMonitorDowntimes.state, 'dismissed'),
-        or(isNull(statusMonitorDowntimes.endedAt), gt(statusMonitorDowntimes.endedAt, from))
+        or(
+          // Ended in the window, whatever its state but dismissed.
+          gt(statusMonitorDowntimes.endedAt, from),
+          // Open: only once posted.
+          and(
+            isNull(statusMonitorDowntimes.endedAt),
+            ne(statusMonitorDowntimes.state, 'not_posted')
+          )
+        )
       )
     )
 }

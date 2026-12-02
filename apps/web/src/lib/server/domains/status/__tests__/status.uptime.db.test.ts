@@ -169,4 +169,63 @@ describe.skipIf(!fixture.available)('public uptime bars (execution-level)', () =
     expect(manual.uptime.d7).toBeNull()
     expect(manual.uptime.h24).not.toBeNull()
   })
+
+  describe('an outage today the team has not posted', () => {
+    const TODAY_MONITOR = createId('status_component') as StatusComponentId
+    const TODAY = new Date(todayStart).toISOString().slice(0, 10)
+
+    /** A running monitor, checked every hour today, down for the last 30 minutes. */
+    async function seed(state: 'not_posted' | 'posted', endedAt: Date | null) {
+      const created = new Date(todayStart - 10 * DAY)
+      await testDb.insert(statusComponents).values({
+        id: TODAY_MONITOR,
+        name: 'Search health',
+        checkType: 'http',
+        downStatus: 'major_outage',
+        firstUpAt: created,
+        createdAt: created,
+      })
+      const hours = Math.max(1, Math.floor((now.getTime() - todayStart) / HOUR))
+      await testDb.insert(statusMonitorRollups).values(
+        Array.from({ length: hours }, (_, hour) => ({
+          componentId: TODAY_MONITOR,
+          sourceId: 'builtin',
+          granularity: 'hour' as const,
+          bucketStart: new Date(todayStart + hour * HOUR),
+          checks: 60,
+          failures: 0,
+        }))
+      )
+      await testDb.insert(statusMonitorDowntimes).values({
+        componentId: TODAY_MONITOR,
+        // Inside today, however early the test runs.
+        startedAt: new Date(Math.max(todayStart, now.getTime() - 30 * 60_000)),
+        endedAt,
+        endReason: endedAt ? 'recovered' : null,
+        state,
+      })
+      const [series] = await getUptimeSeries(ANONYMOUS_ACTOR, [TODAY_MONITOR], 7)
+      return { day: series.days.find((d) => d.date === TODAY)!, uptime: series.uptime }
+    }
+
+    it('leaves the bar and uptime untouched while it is open and Not posted', async () => {
+      const { day, uptime } = await seed('not_posted', null)
+      expect(day).toMatchObject({ worstStatus: 'operational', uptimePct: 100 })
+      expect(uptime.h24).toBe(100)
+      expect(uptime.d7).toBe(100)
+    })
+
+    it('turns the day red once posted', async () => {
+      const { day, uptime } = await seed('posted', null)
+      expect(day.worstStatus).toBe('major_outage')
+      expect(day.uptimePct).toBeLessThan(100)
+      expect(uptime.h24).toBeLessThan(100)
+    })
+
+    it('counts it once it has recovered unposted', async () => {
+      const { day } = await seed('not_posted', new Date(now.getTime() - 60_000))
+      expect(day.worstStatus).toBe('major_outage')
+      expect(day.uptimePct).toBeLessThan(100)
+    })
+  })
 })
