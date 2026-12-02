@@ -71,7 +71,9 @@ test(
 
     // A cookie-less request is cacheable by a shared cache.
     const anon = await request.get('/hc', { headers: { cookie: '' } })
-    expect(anon.headers()['cache-control']).toBe('public, s-maxage=60, stale-while-revalidate=600')
+    expect(anon.headers()['cache-control']).toBe(
+      'public, s-maxage=60, stale-while-revalidate=600, stale-if-error=86400'
+    )
   }
 )
 
