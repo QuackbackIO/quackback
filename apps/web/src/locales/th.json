@@ -3050,5 +3050,6 @@
   "admin.status.nav.templates": "เทมเพลต",
   "admin.status.incidents.tabOpen": "เปิดอยู่",
   "admin.status.incidents.tabHistory": "ประวัติ",
-  "admin.status.monitors.failed": "เกิดข้อผิดพลาด โปรดลองอีกครั้ง"
+  "admin.status.monitors.failed": "เกิดข้อผิดพลาด โปรดลองอีกครั้ง",
+  "admin.status.monitors.dragHandle": "ลากเพื่อจัดลำดับ"
 }

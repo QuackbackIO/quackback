@@ -3050,5 +3050,6 @@
   "admin.status.nav.templates": "القوالب",
   "admin.status.incidents.tabOpen": "المفتوحة",
   "admin.status.incidents.tabHistory": "السجل",
-  "admin.status.monitors.failed": "حدث خطأ ما. حاول مرة أخرى."
+  "admin.status.monitors.failed": "حدث خطأ ما. حاول مرة أخرى.",
+  "admin.status.monitors.dragHandle": "اسحب لإعادة الترتيب"
 }

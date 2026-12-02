@@ -7,6 +7,7 @@ import {
   emptyMonitorForm,
   formFromComponent,
   intervalChoices,
+  moveInContainer,
   parseExpectedStatus,
   toSavePayload,
   validateMonitorForm,
@@ -85,10 +86,10 @@ describe('the Monitors list', () => {
     expect(names(buildMonitorList(data, states, '').pinned)).toEqual(['cart'])
   })
 
-  it('puts groups with a problem first and problems first within a group', () => {
+  it('keeps the page order of groups and rows, so they can be dragged', () => {
     const { sections } = buildMonitorList(data, states, '')
-    expect(sections.map((s) => s.group?.name ?? null)).toEqual(['Checkout', 'Core', null])
-    expect(names(sections[0].rows)).toEqual(['cart', 'hooks', 'pay'])
+    expect(sections.map((s) => s.group?.name ?? null)).toEqual(['Core', 'Checkout', null])
+    expect(names(sections[1].rows)).toEqual(['pay', 'cart', 'hooks'])
   })
 
   it('folds a group with every monitor up, and never one with a problem', () => {
@@ -118,7 +119,7 @@ describe('the Monitors list', () => {
       ''
     )
     expect(list.sections[0].foldable).toBe(false)
-    expect(names(list.sections[0].rows)).toEqual(['m', 'a'])
+    expect(names(list.sections[0].rows)).toEqual(['a', 'm'])
   })
 
   it('does not fold while searching, and drops groups with no match', () => {
@@ -131,6 +132,18 @@ describe('the Monitors list', () => {
   it('counts Up, Down, Paused and Manual, and reads a checked monitor with no health as Pending', () => {
     const { counts } = buildMonitorList(data, states.slice(0, 4), '')
     expect(counts).toEqual({ up: 3, down: 1, paused: 1, manual: 1 })
+  })
+})
+
+describe('moving a monitor', () => {
+  const list = [{ id: 'a' }, { id: 'b' }, { id: 'c' }, { id: 'd' }]
+  it('takes the place of the row it is dropped on, up or down', () => {
+    expect(moveInContainer(list, 'a', 'c')).toEqual(['b', 'c', 'a', 'd'])
+    expect(moveInContainer(list, 'd', 'b')).toEqual(['a', 'd', 'b', 'c'])
+  })
+  it('goes to the end when dropped on a header, or from another group', () => {
+    expect(moveInContainer(list, 'b', null)).toEqual(['a', 'c', 'd', 'b'])
+    expect(moveInContainer(list, 'x', 'b')).toEqual(['a', 'x', 'b', 'c', 'd'])
   })
 })
 

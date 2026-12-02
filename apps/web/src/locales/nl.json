@@ -3050,5 +3050,6 @@
   "admin.status.nav.templates": "Sjablonen",
   "admin.status.incidents.tabOpen": "Open",
   "admin.status.incidents.tabHistory": "Geschiedenis",
-  "admin.status.monitors.failed": "Er ging iets mis. Probeer het opnieuw."
+  "admin.status.monitors.failed": "Er ging iets mis. Probeer het opnieuw.",
+  "admin.status.monitors.dragHandle": "Sleep om de volgorde te wijzigen"
 }

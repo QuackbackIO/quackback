@@ -3050,5 +3050,6 @@
   "admin.status.nav.templates": "Templates",
   "admin.status.incidents.tabOpen": "Open",
   "admin.status.incidents.tabHistory": "History",
-  "admin.status.monitors.failed": "Something went wrong. Try again."
+  "admin.status.monitors.failed": "Something went wrong. Try again.",
+  "admin.status.monitors.dragHandle": "Drag to reorder"
 }

@@ -229,6 +229,45 @@ test('STA-A-12 reorder services and groups', { tag: '@nightly' }, async ({ marke
 })
 
 test(
+  'STA-A-12 drag a monitor to reorder it on the Monitors page',
+  { tag: '@nightly' },
+  async ({ asPerson, marker }) => {
+    const group = await must<{ id: string }>(admin, 'createStatusGroupFn', {
+      name: `${marker} Drag`,
+    })
+    const one = await createService(admin, `${marker} One`, { groupId: group.id })
+    const two = await createService(admin, `${marker} Two`, { groupId: group.id })
+    const ui = await asPerson('admin')
+    await openAdmin(ui, '/admin/status/monitors')
+    // Every monitor in the group is healthy, so it starts folded.
+    await ui.getByRole('button', { name: new RegExp(`^${marker} Drag`) }).click()
+    const handle = ui
+      .locator(`[data-monitor-row="${marker} Two"]`)
+      .getByRole('button', { name: 'Drag to reorder' })
+    // The keyboard sensor: pick up, move up one row, drop. Each step waits for
+    // the list to settle, since the sensor measures the rows between keys.
+    await handle.focus()
+    await ui.keyboard.press('Space')
+    await expect(ui.locator(`[data-monitor-row="${marker} Two"]`)).toHaveCSS('opacity', '0.5')
+    await ui.keyboard.press('ArrowUp')
+    await expect(async () => {
+      const two = await ui.locator(`[data-monitor-row="${marker} Two"]`).boundingBox()
+      const one = await ui.locator(`[data-monitor-row="${marker} One"]`).boundingBox()
+      expect(two!.y).toBeLessThan(one!.y)
+    }).toPass({ timeout: 5_000 })
+    await ui.keyboard.press('Space')
+
+    await pollFor('the reorder', async () =>
+      (await serviceRow(two.id)).position < (await serviceRow(one.id)).position ? true : null
+    )
+    const order = (await publicSnapshot(admin)).groups
+      .find((g) => g.id === group.id)!
+      .components.map((c) => c.id)
+    expect(order).toEqual([two.id, one.id])
+  }
+)
+
+test(
   'STA-A-13 groups: create, rename, collapse',
   { tag: '@nightly' },
   async ({ asPerson, marker }) => {

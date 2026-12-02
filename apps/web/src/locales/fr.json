@@ -3050,5 +3050,6 @@
   "admin.status.nav.templates": "Modèles",
   "admin.status.incidents.tabOpen": "Ouverts",
   "admin.status.incidents.tabHistory": "Historique",
-  "admin.status.monitors.failed": "Une erreur est survenue. Réessayez."
+  "admin.status.monitors.failed": "Une erreur est survenue. Réessayez.",
+  "admin.status.monitors.dragHandle": "Faire glisser pour réordonner"
 }

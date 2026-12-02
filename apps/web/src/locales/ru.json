@@ -3050,5 +3050,6 @@
   "admin.status.nav.templates": "Шаблоны",
   "admin.status.incidents.tabOpen": "Открытые",
   "admin.status.incidents.tabHistory": "История",
-  "admin.status.monitors.failed": "Что-то пошло не так. Попробуйте ещё раз."
+  "admin.status.monitors.failed": "Что-то пошло не так. Попробуйте ещё раз.",
+  "admin.status.monitors.dragHandle": "Перетащите, чтобы изменить порядок"
 }

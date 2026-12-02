@@ -3050,5 +3050,6 @@
   "admin.status.nav.templates": "Modelos",
   "admin.status.incidents.tabOpen": "Abertos",
   "admin.status.incidents.tabHistory": "Histórico",
-  "admin.status.monitors.failed": "Algo deu errado. Tente novamente."
+  "admin.status.monitors.failed": "Algo deu errado. Tente novamente.",
+  "admin.status.monitors.dragHandle": "Arraste para reordenar"
 }

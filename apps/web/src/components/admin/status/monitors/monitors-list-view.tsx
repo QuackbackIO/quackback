@@ -5,12 +5,37 @@
  * their incident line. A manual monitor shows its public status with the
  * picker; a paused one offers Resume. Groups are renamed, reordered and
  * deleted from their header row, monitors moved from their row's menu.
+ *
+ * Monitors and groups are reordered by dragging their handle (pointer or
+ * keyboard), with Move up, Move down and Move to group in the menus as the
+ * other way. A monitor dropped on a group's header joins the end of that
+ * group. Dragging is off while a search narrows the list, since a move
+ * rewrites the order of rows that are not shown.
  */
 import { useState } from 'react'
-import { useQuery } from '@tanstack/react-query'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import {
+  DndContext,
+  DragOverlay,
+  KeyboardSensor,
+  PointerSensor,
+  closestCenter,
+  useSensor,
+  useSensors,
+  type DragEndEvent,
+  type DragStartEvent,
+} from '@dnd-kit/core'
+import {
+  SortableContext,
+  sortableKeyboardCoordinates,
+  useSortable,
+  verticalListSortingStrategy,
+} from '@dnd-kit/sortable'
+import { CSS } from '@dnd-kit/utilities'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useIntl, type IntlShape } from 'react-intl'
 import {
+  Bars3Icon,
   ChevronDownIcon,
   ChevronRightIcon,
   EllipsisHorizontalIcon,
@@ -41,6 +66,7 @@ import {
   statusComponentQueries,
   statusMonitorQueries,
   type StatusComponentAdmin,
+  type StatusComponentsAdmin,
   type StatusMonitorHealthList,
 } from '@/lib/client/queries/status'
 import {
@@ -69,12 +95,39 @@ import {
   hiddenLine,
   isChecked,
   meanUptime,
+  moveInContainer,
   rowState,
   type MonitorRow,
   type MonitorSection,
 } from './monitor-model'
 
 type Group = { id: string; name: string }
+
+/** The drop target id of the "Not in a group" header. */
+const UNGROUPED = '__ungrouped__'
+
+/** The list with `componentId` moved into `groupId` (null: no group) in the order `ids`. */
+function withMove(
+  data: StatusComponentsAdmin,
+  componentId: string,
+  groupId: string | null,
+  ids: string[]
+): StatusComponentsAdmin {
+  const all = [...data.ungrouped, ...data.groups.flatMap((g) => g.components)]
+  const moved = all.find((c) => c.id === componentId)
+  if (!moved) return data
+  const byId = new Map<string, StatusComponentAdmin>(all.map((c) => [c.id, c]))
+  byId.set(componentId, { ...moved, groupId: groupId as StatusComponentAdmin['groupId'] })
+  const ordered = ids.map((id) => byId.get(id)).filter((c): c is StatusComponentAdmin => !!c)
+  const strip = (list: StatusComponentAdmin[]) => list.filter((c) => c.id !== componentId)
+  return {
+    ...data,
+    ungrouped: groupId === null ? ordered : strip(data.ungrouped),
+    groups: data.groups.map((g) =>
+      g.id === groupId ? { ...g, components: ordered } : { ...g, components: strip(g.components) }
+    ),
+  }
+}
 
 export function MonitorsListView() {
   const access = useStatusAccess()
@@ -93,6 +146,15 @@ function MonitorsList() {
   const health = useQuery(statusMonitorQueries.health())
   const deleteComponent = useDeleteStatusComponent()
   const deleteGroup = useDeleteStatusGroup()
+  const queryClient = useQueryClient()
+  const update = useUpdateStatusComponent()
+  const reorder = useReorderStatusComponents()
+  const reorderGroups = useReorderStatusGroups()
+  const [dragging, setDragging] = useState<string | null>(null)
+  const sensors = useSensors(
+    useSensor(PointerSensor),
+    useSensor(KeyboardSensor, { coordinateGetter: sortableKeyboardCoordinates })
+  )
 
   if (components.isLoading || !components.data) {
     return (
@@ -110,6 +172,56 @@ function MonitorsList() {
   const groups: Group[] = data.groups.map((g) => ({ id: g.id, name: g.name }))
   const empty = data.groups.length === 0 && data.ungrouped.length === 0
   const now = Date.now()
+  const dragDisabled = search.trim() !== ''
+  const listKey = statusComponentQueries.list().queryKey
+
+  async function onDragEnd({ active, over }: DragEndEvent) {
+    setDragging(null)
+    if (!over || active.id === over.id || dragDisabled) return
+    const activeId = String(active.id)
+    const overId = String(over.id)
+    const groupIds: string[] = data.groups.map((g) => g.id)
+    try {
+      if (groupIds.includes(activeId)) {
+        if (!groupIds.includes(overId)) return
+        const ids = moveInContainer(data.groups, activeId, overId)
+        queryClient.setQueryData(listKey, {
+          ...data,
+          groups: ids.map((id) => data.groups.find((g) => g.id === id)!),
+        })
+        await reorderGroups.mutateAsync(ids)
+        return
+      }
+      const all = [...data.ungrouped, ...data.groups.flatMap((g) => g.components)]
+      const moving = all.find((c) => c.id === activeId)
+      if (!moving) return
+      const overComponent = all.find((c) => c.id === overId)
+      const dest =
+        overId === UNGROUPED
+          ? null
+          : groupIds.includes(overId)
+            ? overId
+            : (overComponent?.groupId ?? null)
+      const container =
+        dest === null ? data.ungrouped : data.groups.find((g) => g.id === dest)!.components
+      const ids = moveInContainer(container, activeId, overComponent ? overId : null)
+      queryClient.setQueryData(listKey, withMove(data, activeId, dest, ids))
+      if (dest !== moving.groupId) await update.mutateAsync({ id: activeId, groupId: dest })
+      await reorder.mutateAsync(ids)
+    } catch (error) {
+      toastError(error, failedLine(intl))
+      void queryClient.invalidateQueries({ queryKey: listKey })
+    }
+  }
+
+  const draggedName =
+    dragging === null
+      ? null
+      : (data.groups.find((g) => g.id === dragging)?.name ??
+        [...data.ungrouped, ...data.groups.flatMap((g) => g.components)].find(
+          (c) => c.id === dragging
+        )?.name ??
+        null)
 
   const toggleFold = (id: string) =>
     setUnfolded((prev) => {
@@ -261,47 +373,76 @@ function MonitorsList() {
                 })}
               </p>
             )}
-            {model.sections.map((section, index) => {
-              const key = section.group?.id ?? '__none__'
-              const folded = section.foldable && !unfolded.has(key)
-              return (
-                <div key={key} className="border-b border-border/50 last:border-b-0">
-                  <SectionHeader
-                    section={section}
-                    folded={folded}
-                    canFold={section.foldable}
-                    onToggle={() => toggleFold(key)}
-                    groups={groups}
-                    first={index === 0}
-                    pinnedCount={section.rows.filter((r) => rowState(r) === 'down').length}
-                    onRename={(g) => setRenaming(g)}
-                    onDelete={(g) => setDeletingGroup(g)}
-                  />
-                  {!folded &&
-                    section.rows
-                      .filter((row) => rowState(row) !== 'down')
-                      .map((row) => (
-                        <MonitorRowView
-                          key={row.component.id}
-                          row={row}
-                          groups={groups}
-                          siblings={
-                            // Moves rewrite the page order, so they use it, and only
-                            // with every monitor of the group in view.
-                            search.trim()
-                              ? undefined
-                              : section.group
-                                ? data.groups.find((g) => g.id === section.group!.id)?.components
-                                : data.ungrouped
-                          }
-                          indent={section.group !== null}
-                          now={now}
-                          onDelete={setDeleting}
-                        />
-                      ))}
-                </div>
-              )
-            })}
+            <DndContext
+              sensors={sensors}
+              collisionDetection={closestCenter}
+              onDragStart={({ active }: DragStartEvent) => setDragging(String(active.id))}
+              onDragEnd={(e) => void onDragEnd(e)}
+              onDragCancel={() => setDragging(null)}
+            >
+              <SortableContext
+                items={[...model.sections.map((s) => s.group?.id ?? UNGROUPED)]}
+                strategy={verticalListSortingStrategy}
+              >
+                {model.sections.map((section, index) => {
+                  const key = section.group?.id ?? '__none__'
+                  const folded = section.foldable && !unfolded.has(key)
+                  const visible = folded
+                    ? []
+                    : section.rows.filter((row) => rowState(row) !== 'down')
+                  return (
+                    <div key={key} className="border-b border-border/50 last:border-b-0">
+                      <SectionHeader
+                        dragDisabled={dragDisabled}
+                        section={section}
+                        folded={folded}
+                        canFold={section.foldable}
+                        onToggle={() => toggleFold(key)}
+                        groups={groups}
+                        first={index === 0}
+                        pinnedCount={section.rows.filter((r) => rowState(r) === 'down').length}
+                        onRename={(g) => setRenaming(g)}
+                        onDelete={(g) => setDeletingGroup(g)}
+                      />
+                      <SortableContext
+                        items={visible.map((row) => row.component.id)}
+                        strategy={verticalListSortingStrategy}
+                      >
+                        {visible.map((row) => (
+                          <MonitorRowView
+                            key={row.component.id}
+                            sortable
+                            dragDisabled={dragDisabled}
+                            row={row}
+                            groups={groups}
+                            siblings={
+                              // Moves rewrite the page order, so they use it, and only
+                              // with every monitor of the group in view.
+                              search.trim()
+                                ? undefined
+                                : section.group
+                                  ? data.groups.find((g) => g.id === section.group!.id)?.components
+                                  : data.ungrouped
+                            }
+                            indent={section.group !== null}
+                            now={now}
+                            onDelete={setDeleting}
+                          />
+                        ))}
+                      </SortableContext>
+                    </div>
+                  )
+                })}
+              </SortableContext>
+              <DragOverlay>
+                {draggedName ? (
+                  <div className="flex items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm font-medium shadow-lg">
+                    <Bars3Icon className="size-3.5 text-muted-foreground" />
+                    {draggedName}
+                  </div>
+                ) : null}
+              </DragOverlay>
+            </DndContext>
           </div>
         )}
       </div>
@@ -453,6 +594,7 @@ export function PlanLine({ health }: { health: StatusMonitorHealthList | undefin
 }
 
 function SectionHeader({
+  dragDisabled,
   section,
   folded,
   canFold,
@@ -463,6 +605,7 @@ function SectionHeader({
   onRename,
   onDelete,
 }: {
+  dragDisabled: boolean
   section: MonitorSection
   folded: boolean
   canFold: boolean
@@ -477,6 +620,10 @@ function SectionHeader({
   const reorderGroups = useReorderStatusGroups()
   const group = section.group
   const index = group ? groups.findIndex((g) => g.id === group.id) : -1
+  const sortable = useSortable({
+    id: group?.id ?? UNGROUPED,
+    disabled: { draggable: dragDisabled || !group, droppable: dragDisabled },
+  })
   const move = async (by: number) => {
     const ids = groups.map((g) => g.id)
     const [moved] = ids.splice(index, 1)
@@ -514,12 +661,27 @@ function SectionHeader({
 
   return (
     <div
+      ref={sortable.setNodeRef}
+      style={{
+        transform: CSS.Transform.toString(sortable.transform),
+        transition: sortable.transition,
+        opacity: sortable.isDragging ? 0.5 : undefined,
+      }}
       data-monitor-group={group?.name ?? ''}
       className={cn(
-        'group/header grid grid-cols-[1fr_9rem_2rem] md:grid-cols-[1fr_9rem_9rem_2rem] items-center gap-3 bg-muted/30 px-4 py-2',
-        !first && 'border-t border-border/50'
+        'group/header relative grid grid-cols-[1fr_9rem_2rem] md:grid-cols-[1fr_9rem_9rem_2rem] items-center gap-3 bg-muted/30 px-4 py-2',
+        !first && 'border-t border-border/50',
+        sortable.isOver && !sortable.isDragging && 'bg-muted'
       )}
     >
+      {group && !dragDisabled && (
+        <DragHandle
+          attributes={sortable.attributes}
+          listeners={sortable.listeners}
+          setActivatorNodeRef={sortable.setActivatorNodeRef}
+          className="group-hover/header:opacity-100"
+        />
+      )}
       <button
         type="button"
         onClick={canFold ? onToggle : undefined}
@@ -626,7 +788,39 @@ function HourStrip({ hours }: { hours: Array<boolean | null> }) {
   )
 }
 
+/** The drag handle at a row's left edge, shown on hover and on keyboard focus. */
+function DragHandle({
+  attributes,
+  listeners,
+  setActivatorNodeRef,
+  className,
+}: Pick<ReturnType<typeof useSortable>, 'attributes' | 'listeners' | 'setActivatorNodeRef'> & {
+  className?: string
+}) {
+  const intl = useIntl()
+  return (
+    <button
+      type="button"
+      ref={setActivatorNodeRef}
+      {...attributes}
+      {...listeners}
+      aria-label={intl.formatMessage({
+        id: 'admin.status.monitors.dragHandle',
+        defaultMessage: 'Drag to reorder',
+      })}
+      className={cn(
+        'absolute left-0.5 top-1/2 -translate-y-1/2 touch-none cursor-grab rounded p-0.5 opacity-0 focus-visible:opacity-100 active:cursor-grabbing',
+        className
+      )}
+    >
+      <Bars3Icon className="size-3.5 text-muted-foreground" />
+    </button>
+  )
+}
+
 function MonitorRowView({
+  sortable: inTable = false,
+  dragDisabled = true,
   row,
   groups,
   siblings,
@@ -634,6 +828,9 @@ function MonitorRowView({
   now,
   onDelete,
 }: {
+  /** A row of the table, which can be dragged; pinned rows cannot. */
+  sortable?: boolean
+  dragDisabled?: boolean
   row: MonitorRow
   groups: Group[]
   /** The monitors it is ordered among; none for a pinned row. */
@@ -650,6 +847,10 @@ function MonitorRowView({
   const update = useUpdateStatusComponent()
   const reorder = useReorderStatusComponents()
   const { component, health } = row
+  const drag = useSortable({
+    id: component.id,
+    disabled: !inTable || dragDisabled,
+  })
   const state = rowState(row)
   const checked = isChecked(component)
   const href = checked
@@ -703,13 +904,31 @@ function MonitorRowView({
 
   return (
     <div
+      ref={inTable ? drag.setNodeRef : undefined}
+      style={
+        inTable
+          ? {
+              transform: CSS.Transform.toString(drag.transform),
+              transition: drag.transition,
+              opacity: drag.isDragging ? 0.5 : undefined,
+            }
+          : undefined
+      }
       data-monitor-row={component.name}
       className={cn(
-        'grid grid-cols-[1fr_9rem_2rem] md:grid-cols-[1fr_9rem_9rem_2rem] items-center gap-3 px-4 py-2.5',
+        'group/row relative grid grid-cols-[1fr_9rem_2rem] md:grid-cols-[1fr_9rem_9rem_2rem] items-center gap-3 bg-card px-4 py-2.5',
         indent && 'md:pl-9',
         'border-t border-border/40 first:border-t-0'
       )}
     >
+      {inTable && !dragDisabled && (
+        <DragHandle
+          attributes={drag.attributes}
+          listeners={drag.listeners}
+          setActivatorNodeRef={drag.setActivatorNodeRef}
+          className={cn('group-hover/row:opacity-100', indent && 'md:left-4')}
+        />
+      )}
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
           <Link {...href} className="truncate text-sm font-medium hover:underline">

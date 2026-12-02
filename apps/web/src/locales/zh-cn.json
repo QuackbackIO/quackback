@@ -3050,5 +3050,6 @@
   "admin.status.nav.templates": "模板",
   "admin.status.incidents.tabOpen": "进行中",
   "admin.status.incidents.tabHistory": "历史",
-  "admin.status.monitors.failed": "出了点问题，请重试。"
+  "admin.status.monitors.failed": "出了点问题，请重试。",
+  "admin.status.monitors.dragHandle": "拖动以排序"
 }

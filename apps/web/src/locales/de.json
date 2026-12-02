@@ -3050,5 +3050,6 @@
   "admin.status.nav.templates": "Vorlagen",
   "admin.status.incidents.tabOpen": "Offen",
   "admin.status.incidents.tabHistory": "Verlauf",
-  "admin.status.monitors.failed": "Etwas ist schiefgelaufen. Versuch es noch einmal."
+  "admin.status.monitors.failed": "Etwas ist schiefgelaufen. Versuch es noch einmal.",
+  "admin.status.monitors.dragHandle": "Zum Sortieren ziehen"
 }

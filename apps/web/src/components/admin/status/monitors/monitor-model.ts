@@ -3,11 +3,13 @@
  * their own: how the list sorts and folds, what a downtime's outcome is, and
  * how the New and Edit monitor form turns into a save.
  *
- * - **Problems first.** Down monitors are pinned above the table. Within the
- *   table, groups holding a problem (Down, Pending or Paused, or a manual
- *   status other than Operational) come first, and problem rows lead their
- *   group. A group with every monitor healthy folds to one row, unless a
- *   search is narrowing the list.
+ * - **Problems first.** Down monitors are pinned above the table. The table
+ *   keeps the status page's order, so it can be reordered by dragging, and a
+ *   group with every monitor healthy (Up, or a manual monitor that is
+ *   Operational) folds to one row, unless a search is narrowing the list.
+ * - **Reorder.** A move takes the monitor's whole container in page order,
+ *   rows hidden by the search or pinned above included, and returns the new
+ *   order of ids for it.
  * - **Form to save.** An edit sends only what the form owns. A check keeps
  *   the stored fields the form does not show (body, redirects, keyword case),
  *   and is left out when nothing in it changed. Secret headers are sent only
@@ -70,11 +72,6 @@ function matches(row: MonitorRow, term: string): boolean {
     .includes(term)
 }
 
-function sortRows(rows: MonitorRow[]): MonitorRow[] {
-  // Array sort is stable, so rows keep their page order within a rank.
-  return [...rows].sort((a, b) => problemRank(a) - problemRank(b))
-}
-
 export function buildMonitorList(
   data: {
     groups: Array<{ id: string; name: string; components: StatusComponentAdmin[] }>
@@ -100,21 +97,38 @@ export function buildMonitorList(
 
   const pinned = all.filter((row) => rowState(row) === 'down' && matches(row, term))
   const section = (group: MonitorSection['group'], components: StatusComponentAdmin[]) => {
-    const rows = sortRows(components.map(toRow).filter((row) => matches(row, term)))
+    const rows = components.map(toRow).filter((row) => matches(row, term))
     return {
       group,
       rows,
       foldable: term === '' && rows.length > 0 && rows.every((row) => problemRank(row) === 2),
     }
   }
-  const grouped = data.groups
+  const sections = data.groups
     .map((g) => section({ id: g.id, name: g.name }, g.components))
     .filter((s) => term === '' || s.rows.length > 0)
-  const worst = (s: MonitorSection) => Math.min(2, ...s.rows.map(problemRank))
-  const sections = [...grouped].sort((a, b) => worst(a) - worst(b))
   const loose = section(null, data.ungrouped)
   if (loose.rows.length > 0) sections.push(loose)
   return { pinned, sections, counts }
+}
+
+/**
+ * The ids of a container after moving `activeId` to `overId`'s place, or to
+ * the end when `overId` is not in it (a drop on the group's header). The
+ * container is the full page-order list, so rows not on screen keep theirs.
+ */
+export function moveInContainer(
+  container: readonly { id: string }[],
+  activeId: string,
+  overId: string | null
+): string[] {
+  const ids = container.map((c) => c.id).filter((id) => id !== activeId)
+  const from = container.findIndex((c) => c.id === activeId)
+  const to = overId === null ? -1 : container.findIndex((c) => c.id === overId)
+  if (to === -1) return [...ids, activeId]
+  // Moving down lands after the target, moving up before it (a sortable list's swap).
+  const at = ids.indexOf(overId!) + (from !== -1 && from < to ? 1 : 0)
+  return [...ids.slice(0, at), activeId, ...ids.slice(at)]
 }
 
 /** The one quiet line over the list when the plan hides some monitors from the page. */

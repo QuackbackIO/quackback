@@ -3050,5 +3050,6 @@
   "admin.status.nav.templates": "Шаблони",
   "admin.status.incidents.tabOpen": "Відкриті",
   "admin.status.incidents.tabHistory": "Історія",
-  "admin.status.monitors.failed": "Щось пішло не так. Спробуйте ще раз."
+  "admin.status.monitors.failed": "Щось пішло не так. Спробуйте ще раз.",
+  "admin.status.monitors.dragHandle": "Перетягніть, щоб змінити порядок"
 }

@@ -3050,5 +3050,6 @@
   "admin.status.nav.templates": "Plantillas",
   "admin.status.incidents.tabOpen": "Abiertos",
   "admin.status.incidents.tabHistory": "Historial",
-  "admin.status.monitors.failed": "Algo salió mal. Inténtalo de nuevo."
+  "admin.status.monitors.failed": "Algo salió mal. Inténtalo de nuevo.",
+  "admin.status.monitors.dragHandle": "Arrastra para reordenar"
 }

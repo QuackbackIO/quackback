@@ -8,6 +8,7 @@ let health: unknown
 let permissions: string[] = []
 
 vi.mock('@tanstack/react-query', () => ({
+  useQueryClient: () => ({ setQueryData: vi.fn(), invalidateQueries: vi.fn() }),
   useQuery: (opts: { queryKey: string[] }) => ({
     data: opts.queryKey[0] === 'components' ? components : health,
     isLoading: false,
@@ -148,12 +149,12 @@ describe('<MonitorsListView>', () => {
     expect(rows.filter((r) => r === 'Checkout API')).toHaveLength(1)
   })
 
-  it('puts the group with a problem first and folds the healthy one', () => {
+  it('keeps the page order and folds the healthy group', () => {
     const { container } = renderList()
     const groups = Array.from(container.querySelectorAll('[data-monitor-group]')).map((g) =>
       g.getAttribute('data-monitor-group')
     )
-    expect(groups).toEqual(['Checkout', 'Core', ''])
+    expect(groups).toEqual(['Core', 'Checkout', ''])
     const rows = () =>
       Array.from(container.querySelectorAll('[data-monitor-row]')).map((r) =>
         r.getAttribute('data-monitor-row')
@@ -180,6 +181,20 @@ describe('<MonitorsListView>', () => {
     fireEvent.change(screen.getByPlaceholderText('Search monitors…'), { target: { value: 'web' } })
     expect(screen.getByText('Website')).toBeTruthy()
     expect(screen.queryByText('Payments')).toBeNull()
+  })
+
+  it('offers a drag handle on table rows and group headers, and none while searching', () => {
+    const { container } = renderList()
+    const handles = () => screen.queryAllByRole('button', { name: 'Drag to reorder' }).length
+    // Payments (Checkout API is pinned and cannot be dragged), Support desk, Staging, and both group headers.
+    expect(handles()).toBe(5)
+    expect(
+      (container.querySelector('[data-pinned-monitor]') as HTMLElement).querySelector(
+        '[aria-label="Drag to reorder"]'
+      )
+    ).toBeNull()
+    fireEvent.change(screen.getByPlaceholderText('Search monitors…'), { target: { value: 'a' } })
+    expect(handles()).toBe(0)
   })
 
   it('shows the monitors left on the plan', () => {

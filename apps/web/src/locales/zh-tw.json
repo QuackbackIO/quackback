@@ -3050,5 +3050,6 @@
   "admin.status.nav.templates": "範本",
   "admin.status.incidents.tabOpen": "進行中",
   "admin.status.incidents.tabHistory": "紀錄",
-  "admin.status.monitors.failed": "發生錯誤，請再試一次。"
+  "admin.status.monitors.failed": "發生錯誤，請再試一次。",
+  "admin.status.monitors.dragHandle": "拖曳以排序"
 }

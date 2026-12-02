@@ -3050,5 +3050,6 @@
   "admin.status.nav.templates": "Szablony",
   "admin.status.incidents.tabOpen": "Otwarte",
   "admin.status.incidents.tabHistory": "Historia",
-  "admin.status.monitors.failed": "Coś poszło nie tak. Spróbuj ponownie."
+  "admin.status.monitors.failed": "Coś poszło nie tak. Spróbuj ponownie.",
+  "admin.status.monitors.dragHandle": "Przeciągnij, aby zmienić kolejność"
 }
