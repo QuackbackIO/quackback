@@ -17,13 +17,17 @@ const CONTENT_TYPES = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 const RELS = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/></Relationships>`
 
-/** Characters XML 1.0 cannot hold (controls other than tab), dropped. */
-// The pattern names control characters on purpose: they are what it removes.
-const XML_INVALID = new RegExp('[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uFFFE\\uFFFF]', 'g')
+/**
+ * Characters XML 1.0 cannot hold (controls other than tab), as a pattern
+ * source. The pattern names control characters on purpose: they are what it
+ * removes. A global RegExp keeps `lastIndex` between uses, so each call makes
+ * its own rather than sharing one at module scope.
+ */
+const XML_INVALID_SOURCE = '[\\u0000-\\u0008\\u000B\\u000C\\u000E-\\u001F\\uFFFE\\uFFFF]'
 
 function escapeXml(text: string): string {
   return text
-    .replace(XML_INVALID, '')
+    .replace(new RegExp(XML_INVALID_SOURCE, 'g'), '')
     .replace(/&/g, '&amp;')
     .replace(/</g, '&lt;')
     .replace(/>/g, '&gt;')

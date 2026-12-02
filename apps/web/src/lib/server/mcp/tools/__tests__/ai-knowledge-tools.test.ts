@@ -377,6 +377,20 @@ describe('documents', () => {
     })
   })
 
+  it('upload from text drops characters XML cannot hold, on every call', async () => {
+    for (const name of ['One', 'Two']) {
+      const result = await call(BOTH, 'upload_knowledge_document', {
+        name,
+        text: 'Bell\u0007 and\u0001 tab\tkept',
+      })
+      expect(result.isError).not.toBe(true)
+    }
+    for (const write of state.writes) {
+      const input = write.input as { bytes: Uint8Array }
+      expect(readDocx(input.bytes).text).toBe('Bell and tab\tkept')
+    }
+  })
+
   it('upload from text keeps very repetitive text over 1 MB readable', async () => {
     // Compressed, this would inflate far past the zip budget's ratio limit.
     const long = 'remboursé '.repeat(99_000).trim()
