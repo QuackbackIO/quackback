@@ -65,7 +65,7 @@ const log = logger.child({ component: 'assistant-documents' })
 export type DocumentAuthorizer = (current: AssistantAvailability) => void
 
 /** A live document's current availability, under a row lock; throws when it is gone. */
-async function lockDocument(
+export async function lockDocument(
   tx: Transaction,
   id: AssistantDocumentId,
   authorize: DocumentAuthorizer | undefined
@@ -85,23 +85,6 @@ async function lockDocument(
   if (!current) throw new DocumentNotFoundError()
   authorize?.({ agent: current.availableToAgent, copilot: current.availableToCopilot })
   return current
-}
-
-/**
- * A live document's availability, for a check made before any byte moves
- * (the decisive check runs again under the row lock); null when it is gone.
- */
-export async function getAssistantDocumentAvailability(
-  id: AssistantDocumentId
-): Promise<AssistantAvailability | null> {
-  const [row] = await db
-    .select({
-      agent: assistantDocuments.availableToAgent,
-      copilot: assistantDocuments.availableToCopilot,
-    })
-    .from(assistantDocuments)
-    .where(and(eq(assistantDocuments.id, id), isNull(assistantDocuments.deletedAt)))
-  return row ?? null
 }
 
 export { DOCX_MIME_TYPE, sniffDocumentType }
@@ -396,27 +379,6 @@ export async function renameAssistantDocument(
       .where(eq(assistantDocuments.id, id))
   })
   log.info({ assistant_document_id: id }, 'assistant document renamed')
-}
-
-/** Set which assistants may use a document. Its file and passages are untouched. */
-export async function setAssistantDocumentAvailability(
-  id: AssistantDocumentId,
-  availability: AssistantAvailability,
-  authorize?: DocumentAuthorizer
-): Promise<void> {
-  assertDocumentId(id)
-  await db.transaction(async (tx) => {
-    await lockDocument(tx, id, authorize)
-    await tx
-      .update(assistantDocuments)
-      .set({
-        availableToAgent: availability.agent,
-        availableToCopilot: availability.copilot,
-        updatedAt: new Date(),
-      })
-      .where(eq(assistantDocuments.id, id))
-  })
-  log.info({ assistant_document_id: id, ...availability }, 'assistant document availability set')
 }
 
 /**

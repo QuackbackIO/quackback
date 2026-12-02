@@ -265,7 +265,7 @@ describe('GuidanceRulesCard', () => {
     fireEvent.change(screen.getByLabelText('Name this guidance'), {
       target: { value: 'Escalations' },
     })
-    fireEvent.change(screen.getByLabelText('What should the AI agent do?'), {
+    fireEvent.change(screen.getByLabelText('What should Quackback AI do?'), {
       target: { value: 'Loop in a human.' },
     })
     await user.click(agentSwitch)
@@ -293,7 +293,7 @@ describe('GuidanceRulesCard', () => {
     renderCard()
     fireEvent.click(await screen.findByRole('button', { name: 'New guidance' }))
     fireEvent.change(screen.getByLabelText('Name this guidance'), { target: { value: 'X' } })
-    fireEvent.change(screen.getByLabelText('What should the AI agent do?'), {
+    fireEvent.change(screen.getByLabelText('What should Quackback AI do?'), {
       target: { value: 'Y.' },
     })
     await user.click(screen.getByRole('switch', { name: 'Agent' }))
@@ -322,7 +322,7 @@ describe('GuidanceRulesCard', () => {
     fireEvent.change(screen.getByLabelText('Name this guidance'), {
       target: { value: 'Shipping' },
     })
-    fireEvent.change(screen.getByLabelText('What should the AI agent do?'), {
+    fireEvent.change(screen.getByLabelText('What should Quackback AI do?'), {
       target: { value: 'Answer.' },
     })
 

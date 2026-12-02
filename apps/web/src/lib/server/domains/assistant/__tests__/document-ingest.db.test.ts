@@ -110,12 +110,12 @@ import {
   deleteAssistantDocument,
   listAssistantDocuments,
   renameAssistantDocument,
-  setAssistantDocumentAvailability,
   DocumentIngestError,
   DOCUMENT_UPLOAD_PART_BYTES,
   stageAssistantDocument,
 } from '../document.service'
 import { ingestAssistantDocumentFile, runDocumentIngestJob } from '../document-ingest'
+import { setAssistantDocumentAvailability } from '../document-availability'
 import {
   STALE_PENDING_UPLOAD_MS,
   STALE_UPLOAD_PARTS_MS,
@@ -802,7 +802,9 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
     })
 
     it('a refused authorize changes nothing: replace, rename, availability, delete', async () => {
-      const id = (await readyDocument('Returns are accepted within thirty days.')) as AssistantDocumentId
+      const id = (await readyDocument(
+        'Returns are accepted within thirty days.'
+      )) as AssistantDocumentId
       await expect(
         createAssistantDocumentFromBytes({
           fileName: 'other.pdf',
@@ -815,9 +817,7 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
         })
       ).rejects.toThrow('refused')
       await expect(renameAssistantDocument(id, 'New', refuse)).rejects.toThrow('refused')
-      await expect(setAssistantDocumentAvailability(id, COPILOT, refuse)).rejects.toThrow(
-        'refused'
-      )
+      await expect(setAssistantDocumentAvailability(id, COPILOT, refuse)).rejects.toThrow('refused')
       await expect(deleteAssistantDocument(id, refuse)).rejects.toThrow('refused')
       expect(await rowOf(id)).toMatchObject({
         title: 'Returns policy',
@@ -831,7 +831,9 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
     })
 
     it('setAssistantDocumentAvailability writes the flags after authorize sees the current ones', async () => {
-      const id = (await readyDocument('Returns are accepted within thirty days.')) as AssistantDocumentId
+      const id = (await readyDocument(
+        'Returns are accepted within thirty days.'
+      )) as AssistantDocumentId
       const seen: unknown[] = []
       await setAssistantDocumentAvailability(id, COPILOT, (current) => {
         seen.push(current)
@@ -958,6 +960,7 @@ describe.skipIf(!fixture.available)('crafted files, signed uploads and leftovers
       fileName: 'manual.pdf',
       mimeType: PDF,
       principalId: uploader,
+      availability: { agent: true, copilot: true },
       replaceId,
     }
   }
@@ -969,6 +972,7 @@ describe.skipIf(!fixture.available)('crafted files, signed uploads and leftovers
       mimeType: PDF,
       bytes: textPdf('Long text. '.repeat(50)),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     pdfRead.deadlineAt = Date.now() - 1
     expect(await ingestAssistantDocumentFile(staged.id, 1)).toEqual({
@@ -1010,6 +1014,7 @@ describe.skipIf(!fixture.available)('crafted files, signed uploads and leftovers
         storageKey: confirm.key,
         bytes: null,
         createdById: null,
+        availability: { agent: true, copilot: true },
         claimPendingKey: confirm.key,
       })
     ).rejects.toThrow(/already added/)
@@ -1048,6 +1053,7 @@ describe.skipIf(!fixture.available)('crafted files, signed uploads and leftovers
       mimeType: PDF,
       bytes: textPdf('Target.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     const confirm = await signedUpload(uploader, target.id)
     await deleteAssistantDocument(target.id)
@@ -1070,6 +1076,7 @@ describe.skipIf(!fixture.available)('crafted files, signed uploads and leftovers
         mimeType: PDF,
         bytes: textPdf('Orphan.'),
         createdById: null,
+        availability: { agent: true, copilot: true },
         replaceId: createId('assistant_document'),
       })
     ).rejects.toThrow(/not found/)
@@ -1083,6 +1090,7 @@ describe.skipIf(!fixture.available)('crafted files, signed uploads and leftovers
         mimeType: PDF,
         bytes: textPdf('x'),
         createdById: null,
+        availability: { agent: true, copilot: true },
         replaceId: 'not-an-id' as AssistantDocumentId,
       })
     ).rejects.toThrow(/not found/)
@@ -1108,12 +1116,14 @@ describe.skipIf(!fixture.available)('crafted files, signed uploads and leftovers
       mimeType: PDF,
       bytes: textPdf('Waiting.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     const read = await createAssistantDocumentFromBytes({
       fileName: 'read.pdf',
       mimeType: PDF,
       bytes: textPdf('Read.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     // A dead worker marked it ready but left its parts.
     await testDb

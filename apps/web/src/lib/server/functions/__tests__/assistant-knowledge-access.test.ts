@@ -60,19 +60,24 @@ vi.mock('@/lib/server/domains/assistant/document.service', () => {
   }
   return {
     DocumentIngestError,
-    getAssistantDocumentAvailability: async (id: string) => hoisted.stored[id] ?? null,
     renameAssistantDocument: async (id: string, _t: string, authorize?: (c: Sides) => void) =>
       locked(id, authorize, 'rename'),
-    setAssistantDocumentAvailability: async (
-      id: string,
-      _a: Sides,
-      authorize?: (c: Sides) => void
-    ) => locked(id, authorize, 'set'),
     deleteAssistantDocument: async (id: string, authorize?: (c: Sides) => void) =>
       locked(id, authorize, 'delete'),
     listAssistantDocuments: async () => [],
   }
 })
+vi.mock('@/lib/server/domains/assistant/document-availability', () => ({
+  getAssistantDocumentAvailability: async (id: string) => hoisted.stored[id] ?? null,
+  setAssistantDocumentAvailability: async (
+    id: string,
+    _a: { agent: boolean; copilot: boolean },
+    authorize?: (c: { agent: boolean; copilot: boolean }) => void
+  ) => {
+    authorize?.(hoisted.stored[id])
+    hoisted.writes.push(`set ${id}`)
+  },
+}))
 vi.mock('@/lib/server/domains/assistant/document-signed-upload', () => ({
   startAssistantDocumentUpload: async () => ({ mode: 'direct', uploadUrl: '/upload' }),
   confirmAssistantDocumentUpload: async (input: {

@@ -225,9 +225,9 @@ export type AssistantDocumentFailureReason = (typeof ASSISTANT_DOCUMENT_FAILURE_
  * (`assistant/document.service.ts`) for the same hybrid retrieval the
  * changelog source uses (`assistant/documents-retrieval.ts`).
  *
- * Documents are admin-curated customer-answerable content, so every non-
- * deleted row is retrievable at every ceiling — there is no draft state and
- * no audience column. `storageKey` keeps the original bytes in object storage
+ * Each document says whether the Agent, Copilot or both may use it
+ * (`available_to_*`); retrieval reads only the flag of the turn's assistant
+ * (`assistant/knowledge-availability.ts`). `storageKey` keeps the original bytes in object storage
  * when S3 is configured; it is null when storage is not configured (the
  * extracted text is the grounding source of truth either way).
  */

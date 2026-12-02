@@ -57,8 +57,7 @@ export async function handleDocumentUpload({ request }: { request: Request }): P
     return Response.json({ ok: false, error: 'Access denied' }, { status: 403 })
   }
   const replaceId = (url.searchParams.get('replaceId') || undefined) as
-    | AssistantDocumentId
-    | undefined
+    AssistantDocumentId | undefined
   if (replaceId && !isValidTypeId(replaceId, 'assistant_document')) {
     return Response.json({ ok: false, error: 'Document not found.' }, { status: 404 })
   }

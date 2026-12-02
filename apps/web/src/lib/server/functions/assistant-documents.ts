@@ -156,7 +156,7 @@ export const setAssistantDocumentAvailabilityFn = createServerFn({ method: 'POST
     const ctx = await requireAuth()
     assertCanChangeAiItem(ctx, null, data.availability)
     const { setAssistantDocumentAvailability } =
-      await import('@/lib/server/domains/assistant/document.service')
+      await import('@/lib/server/domains/assistant/document-availability')
     return asRefusal(async () => {
       await setAssistantDocumentAvailability(
         data.id as AssistantDocumentId,

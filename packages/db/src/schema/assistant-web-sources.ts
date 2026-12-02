@@ -3,8 +3,8 @@
  * answers on, alongside the knowledge base and snippets. The crawled text
  * (extracted at add time by `assistant/web-source.service.ts`, through the
  * SSRF guard) is what retrieval searches; the original URL is what a
- * citation links back to. Content is public by construction (the page was
- * publicly fetchable), so rows carry no audience tier.
+ * citation links back to. Each page says whether the Agent, Copilot or both
+ * may use it (`available_to_*`).
  */
 import { pgTable, text, boolean, timestamp, index, uniqueIndex } from 'drizzle-orm/pg-core'
 import { typeIdWithDefault, typeIdColumnNullable } from '@quackback/ids/drizzle'

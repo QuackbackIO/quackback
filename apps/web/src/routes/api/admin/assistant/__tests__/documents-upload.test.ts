@@ -31,6 +31,9 @@ type Sides = { agent: boolean; copilot: boolean }
 /** Stored documents' availability, read by the route's early check and the service's locked one. */
 const stored: Record<string, Sides> = {}
 const mockCreate = vi.fn()
+vi.mock('@/lib/server/domains/assistant/document-availability', () => ({
+  getAssistantDocumentAvailability: async (id: string) => stored[id] ?? null,
+}))
 vi.mock('@/lib/server/domains/assistant/document.service', () => ({
   // Like the real service: a replaced document's availability goes to `authorize` first.
   createAssistantDocumentFromBytes: (input: {
@@ -40,7 +43,6 @@ vi.mock('@/lib/server/domains/assistant/document.service', () => ({
     if (input.replaceId) input.authorize?.(stored[input.replaceId])
     return mockCreate(input)
   },
-  getAssistantDocumentAvailability: async (id: string) => stored[id] ?? null,
   DocumentIngestError: FakeIngestError,
 }))
 

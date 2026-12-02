@@ -313,7 +313,9 @@ describe.skipIf(!fixture.available)('semantic shortlist over the hnsw index', ()
     await crowd('webpage', 150, 0.3)
 
     // A customer turn may not use the nearest passages: never a full shortlist of them.
-    expect(await fetchShortlist(documentShortlistQuery(literal(QUERY), 100, 'agent'), 100)).toBeNull()
+    expect(
+      await fetchShortlist(documentShortlistQuery(literal(QUERY), 100, 'agent'), 100)
+    ).toBeNull()
     expect(await fetchShortlist(webShortlistQuery(literal(QUERY), 100, 'agent'), 100)).toBeNull()
     // A Copilot turn may, and gets them.
     expect(
@@ -349,7 +351,12 @@ describe.skipIf(!fixture.available)('semantic shortlist over the hnsw index', ()
   })
 
   it('ranking with a shortlist scores only those passages; without one, every passage', async () => {
-    const arms = { side: 'agent' as const, pattern: '%no keyword matches this%', vector: literal(QUERY), minScore: 0.35 }
+    const arms = {
+      side: 'agent' as const,
+      pattern: '%no keyword matches this%',
+      vector: literal(QUERY),
+      minScore: 0.35,
+    }
     const near = await document('Near manual', 0.1)
     const far = await document('Far manual', 0.6)
     const [nearPassage] = await testDb
@@ -378,7 +385,12 @@ describe.skipIf(!fixture.available)('semantic shortlist over the hnsw index', ()
   })
 
   it('keyword hits outside the shortlist are still found', async () => {
-    const arms = { side: 'agent' as const, pattern: '%Zephyrine%', vector: literal(QUERY), minScore: 0.35 }
+    const arms = {
+      side: 'agent' as const,
+      pattern: '%Zephyrine%',
+      vector: literal(QUERY),
+      minScore: 0.35,
+    }
     const near = await document('Near manual', 0.1)
     const keyword = await document('Zephyrine handbook', 0.99)
     const [nearPassage] = await testDb

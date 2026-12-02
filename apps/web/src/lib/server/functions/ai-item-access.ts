@@ -51,7 +51,7 @@ export async function authorizeDocumentUpload(
     return availability
   }
   const { getAssistantDocumentAvailability } =
-    await import('@/lib/server/domains/assistant/document.service')
+    await import('@/lib/server/domains/assistant/document-availability')
   assertCanChangeAiItem(ctx, await getAssistantDocumentAvailability(replaceId), null)
   return availability
 }

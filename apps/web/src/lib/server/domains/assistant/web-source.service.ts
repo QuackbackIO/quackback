@@ -7,8 +7,8 @@
  * crawl enabled the seed's same-origin links are followed too, up to the page
  * cap and within the admin's include/exclude path filters. Each ingested page
  * stores its extracted title + readable text; the original URL is kept for
- * citations. Content is public by construction (the page was publicly
- * fetchable without credentials), so rows carry no audience tier.
+ * citations. Each page says whether the Agent, Copilot or both may use it;
+ * a crawl gives every page it stores the availability asked for.
  */
 import {
   db,

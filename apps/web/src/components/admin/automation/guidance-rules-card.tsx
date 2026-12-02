@@ -315,7 +315,7 @@ export function GuidanceRulesCard() {
         })}
         description={intl.formatMessage({
           id: 'automation.agent.guidance.description',
-          defaultMessage: 'What the agent does when a conversation matches a situation.',
+          defaultMessage: 'What Quackback AI does when a conversation matches a situation.',
         })}
         action={
           <NewButton noun="guidance" onClick={openNew} className="min-h-11 sm:min-h-8">
@@ -465,8 +465,7 @@ export function GuidanceRulesCard() {
         description={intl.formatMessage(
           {
             id: 'automation.agent.guidance.deleteDescription',
-            defaultMessage:
-              '"{name}" will no longer be available to the AI agent. This cannot be undone.',
+            defaultMessage: '"{name}" will no longer be used. This cannot be undone.',
           },
           { name: deletingRule?.name ?? '' }
         )}
@@ -576,7 +575,7 @@ function SortableGuidanceRow({
           rule.appliesWhen ??
           intl.formatMessage({
             id: 'automation.agent.guidance.everyConversation',
-            defaultMessage: 'Applies to every eligible customer conversation.',
+            defaultMessage: 'Every conversation',
           })
         }
         trailing={
@@ -745,7 +744,7 @@ function GuidanceRuleDialog({
     if (!instruction.trim()) {
       nextErrors.instruction = intl.formatMessage({
         id: 'automation.agent.guidance.instructionRequired',
-        defaultMessage: 'Describe what the AI agent should do.',
+        defaultMessage: 'Describe what Quackback AI should do.',
       })
     } else if (instruction.length > ASSISTANT_GUIDANCE_INSTRUCTION_MAX_LENGTH) {
       nextErrors.instruction = intl.formatMessage({
@@ -863,7 +862,7 @@ function GuidanceRuleDialog({
                 <span className="text-sm">
                   {intl.formatMessage({
                     id: 'automation.agent.guidance.alwaysOption',
-                    defaultMessage: 'Apply to every customer conversation',
+                    defaultMessage: 'Apply to every conversation',
                   })}
                 </span>
               </label>
@@ -921,7 +920,7 @@ function GuidanceRuleDialog({
             <Label htmlFor="guidance-instruction">
               {intl.formatMessage({
                 id: 'automation.agent.guidance.instructionLabel',
-                defaultMessage: 'What should the AI agent do?',
+                defaultMessage: 'What should Quackback AI do?',
               })}
             </Label>
             <Textarea
