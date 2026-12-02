@@ -91,6 +91,21 @@ export function guidanceAvailability(row: {
 }
 
 /**
+ * The sides whose permission it takes to change a stored guidance rule: its
+ * availability, plus Copilot's for a legacy Home chat ('workspace') rule,
+ * which teammate AI managers have always owned. The server's check and the
+ * settings page's read-only state both use this.
+ */
+export function guidanceManagedSides(row: {
+  agent: string
+  availableToAgent: boolean | null
+  availableToCopilot: boolean | null
+}): AssistantAvailability {
+  const availability = guidanceAvailability(row)
+  return { ...availability, copilot: availability.copilot || row.agent === 'workspace' }
+}
+
+/**
  * The legacy owner written beside a guidance rule's flags, for a replica
  * still on a build that reads only `agent`: the Agent when the rule is on for
  * it, else Copilot. Never 'workspace', so a new rule never reaches the Home

@@ -27,6 +27,7 @@ import {
 import {
   guidanceAgentFromAvailability,
   guidanceAvailability,
+  guidanceManagedSides,
   type AssistantAvailability,
 } from '@/lib/shared/assistant/availability'
 import { guidanceAvailableTo } from './knowledge-availability'
@@ -53,16 +54,6 @@ function validationError(error: unknown): never {
 
 function withAvailability(row: GuidanceRow): AssistantGuidanceRule {
   return { ...row, availability: guidanceAvailability(row) }
-}
-
-/**
- * The sides whose permission it takes to change a stored rule: its
- * availability, plus Copilot's for a legacy Home chat ('workspace') rule,
- * which teammate AI managers have always owned.
- */
-function authzSides(row: GuidanceRow): AssistantAvailability {
-  const availability = guidanceAvailability(row)
-  return { ...availability, copilot: availability.copilot || row.agent === 'workspace' }
 }
 
 /** The stored columns for an availability: the flags and the legacy owner beside them. */
@@ -166,7 +157,16 @@ export async function updateGuidanceRule(
       .where(eq(assistantGuidanceRules.id, id))
       .for('update')
     if (!current) return null
-    authorize?.(authzSides(current))
+    authorize?.(guidanceManagedSides(current))
+    // A Home chat rule is reached through its owner alone; giving it Agent or
+    // Copilot availability would rewrite that owner and take it off the Home
+    // chat without a word, so it keeps its own.
+    if (current.agent === 'workspace' && parsed.data.availability !== undefined) {
+      throw new ValidationError(
+        'VALIDATION_ERROR',
+        'This guidance belongs to the Home chat; its assistants cannot be changed.'
+      )
+    }
     const [row] = await tx
       .update(assistantGuidanceRules)
       .set(values)
@@ -191,7 +191,7 @@ export async function reorderGuidanceRules(
       .from(assistantGuidanceRules)
       .where(inArray(assistantGuidanceRules.id, ids))
       .for('update')
-    for (const row of current) authorize?.(authzSides(row))
+    for (const row of current) authorize?.(guidanceManagedSides(row))
     await tx
       .update(assistantGuidanceRules)
       .set({ priority: positionCaseSql(assistantGuidanceRules.id, ids), updatedAt: new Date() })
@@ -211,7 +211,7 @@ export async function deleteGuidanceRule(
       .where(eq(assistantGuidanceRules.id, id))
       .for('update')
     if (!current) return
-    authorize?.(authzSides(current))
+    authorize?.(guidanceManagedSides(current))
     await tx.delete(assistantGuidanceRules).where(eq(assistantGuidanceRules.id, id))
   })
 }

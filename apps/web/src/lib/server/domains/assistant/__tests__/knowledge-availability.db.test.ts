@@ -32,6 +32,7 @@ import {
   assistantKnowledgeChunks,
   assistantSnippets,
   assistantWebSources,
+  eq,
 } from '@/lib/server/db'
 import { ASSISTANT_SURFACES, type AssistantSurface } from '@/lib/shared/assistant/surfaces'
 import { resolveContentAudience } from '../audience'
@@ -246,6 +247,60 @@ describe.skipIf(!fixture.available)('retrieval reads only rows available to the 
         expect([item.title, item.citation.internal === true]).toEqual([item.title, !customerSafe])
       }
     }
+  })
+
+  it('a legacy-only edit from an older replica wins over flags the backfill set', async () => {
+    mockGenerateEmbedding.mockResolvedValue(null)
+    const [row] = await testDb
+      .insert(assistantSnippets)
+      .values({
+        title: 'snippet moved by an old replica',
+        content: `About the ${QUERY}.`,
+        audience: 'public',
+        availableToAgent: true,
+        availableToCopilot: true,
+      })
+      .returning({ id: assistantSnippets.id })
+    const widget = async () =>
+      (
+        await snippetsKnowledgeSource.retrieve(QUERY, resolveContentAudience('widget'), {
+          topK: 50,
+        })
+      ).map((item) => item.title)
+    expect(await widget()).toContain('snippet moved by an old replica')
+
+    // The build before the flags writes only the audience.
+    await testDb
+      .update(assistantSnippets)
+      .set({ audience: 'team' })
+      .where(eq(assistantSnippets.id, row.id))
+    expect(await widget()).not.toContain('snippet moved by an old replica')
+    const copilot = await snippetsKnowledgeSource.retrieve(QUERY, 'team', { topK: 50 })
+    expect(copilot.map((item) => item.title)).toContain('snippet moved by an old replica')
+  })
+
+  it('a write from this build (flags and audience together) keeps its flags', async () => {
+    const [row] = await testDb
+      .insert(assistantSnippets)
+      .values({
+        title: 'snippet written by this build',
+        content: 'x',
+        audience: 'public',
+        availableToAgent: true,
+        availableToCopilot: true,
+      })
+      .returning({ id: assistantSnippets.id })
+    await testDb.execute(sql`
+      UPDATE assistant_snippets SET audience = 'internal', available_to_agent = true, available_to_copilot = false
+      WHERE title = 'snippet written by this build'`)
+    const [after] = await testDb
+      .select({
+        agent: assistantSnippets.availableToAgent,
+        copilot: assistantSnippets.availableToCopilot,
+      })
+      .from(assistantSnippets)
+      .where(eq(assistantSnippets.id, row.id))
+    expect(after).toEqual({ agent: true, copilot: false })
   })
 
   it('end to end: a widget turn never grounds on a Copilot-only row, a copilot turn never on an Agent-only one', async () => {

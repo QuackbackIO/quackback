@@ -51,7 +51,10 @@ import {
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { canChangeAiItem } from '@/lib/shared/ai-permissions'
-import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
+import {
+  guidanceManagedSides,
+  type AssistantAvailability,
+} from '@/lib/shared/assistant/availability'
 import {
   ASSISTANT_GUIDANCE_APPLIES_WHEN_MAX_LENGTH,
   ASSISTANT_GUIDANCE_INSTRUCTION_MAX_LENGTH,
@@ -120,7 +123,9 @@ export function GuidanceRulesCard() {
     ...(canAgent ? [PERMISSIONS.AI_CUSTOMER_MANAGE] : []),
     ...(canCopilot ? [PERMISSIONS.AI_TEAMMATE_MANAGE] : []),
   ])
-  const canEdit = (rule: AssistantGuidanceRule) => canChangeAiItem(held, rule.availability, null)
+  // The same sides the server checks, a legacy Home chat rule's included.
+  const canEdit = (rule: AssistantGuidanceRule) =>
+    canChangeAiItem(held, guidanceManagedSides(rule), null)
   const rulesQuery = useQuery(assistantQueries.guidanceRules())
   const statsQuery = useQuery(assistantQueries.guidanceRuleStats())
   const createRule = useCreateGuidanceRule()
@@ -191,7 +196,9 @@ export function GuidanceRulesCard() {
   const charsBySide = guidanceCharsBySide(listedRules)
 
   async function toggleEnabled(rule: AssistantGuidanceRule) {
-    const next = { ...ruleInput(rule), enabled: !rule.enabled }
+    // Only the switch: re-sending the cached row would write back whatever
+    // availability the list last loaded, over a newer change.
+    const next = { enabled: !rule.enabled }
     setRules((current) =>
       current.map((candidate) =>
         candidate.id === rule.id ? { ...candidate, enabled: next.enabled } : candidate
@@ -252,7 +259,17 @@ export function GuidanceRulesCard() {
 
   async function saveRule(input: GuidanceRuleInput) {
     if (editingRule) {
-      const savedRule = await updateRule.mutateAsync({ id: editingRule.id, ...input })
+      // Send the assistants only when they were changed here, so an edit to
+      // the wording never writes back a stale availability.
+      const { availability, ...fields } = input
+      const changed =
+        availability.agent !== editingRule.availability.agent ||
+        availability.copilot !== editingRule.availability.copilot
+      const savedRule = await updateRule.mutateAsync({
+        id: editingRule.id,
+        ...fields,
+        ...(changed ? { availability } : {}),
+      })
       if (savedRule) {
         setRules((current) =>
           current.map((candidate) => (candidate.id === editingRule.id ? savedRule : candidate))

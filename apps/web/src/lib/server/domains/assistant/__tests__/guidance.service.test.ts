@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { assistantGuidanceRules } from '@/lib/server/db'
+import { assistantGuidanceRules, eq } from '@/lib/server/db'
 import {
   applyGuidanceBudget,
   assistantGuidanceRuleInputSchema,
@@ -297,6 +297,43 @@ describe.skipIf(!fixture.available)('guidance.service (real DB, rolled back)', (
         })
       ).rejects.toThrow('refused')
       expect((await listGuidanceRules()).map((r) => r.id)).toContain(rule.id)
+    })
+
+    it('a legacy-only edit from an older replica wins over flags the backfill set', async () => {
+      // Backfilled: on the Agent only. An older replica then moves it to Copilot.
+      const [row] = await testDb
+        .insert(assistantGuidanceRules)
+        .values({
+          name: 'moved',
+          instruction: 'x',
+          agent: 'agent',
+          availableToAgent: true,
+          availableToCopilot: false,
+        })
+        .returning()
+      await testDb
+        .update(assistantGuidanceRules)
+        .set({ agent: 'copilot' })
+        .where(eq(assistantGuidanceRules.id, row.id))
+      expect(await namesFor('agent')).not.toContain('moved')
+      expect(await namesFor('copilot')).toContain('moved')
+      // A write from this build keeps the flags it sets.
+      await updateGuidanceRule(row.id, { availability: BOTH })
+      expect(await namesFor('agent')).toContain('moved')
+      expect(await namesFor('copilot')).toContain('moved')
+    })
+
+    it('a Home chat rule keeps its owner: its assistants cannot be changed, other edits can', async () => {
+      const [row] = await testDb
+        .insert(assistantGuidanceRules)
+        .values({ name: 'home only', instruction: 'x', agent: 'workspace' })
+        .returning()
+      await expect(updateGuidanceRule(row.id, { availability: COPILOT })).rejects.toMatchObject({
+        code: 'VALIDATION_ERROR',
+      })
+      expect(await namesFor('workspace')).toContain('home only')
+      await updateGuidanceRule(row.id, { enabled: false })
+      expect(await namesFor('workspace')).not.toContain('home only')
     })
 
     it('a legacy workspace rule asks for the Copilot side when changed', async () => {

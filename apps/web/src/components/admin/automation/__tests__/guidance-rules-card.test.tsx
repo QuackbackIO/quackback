@@ -68,6 +68,7 @@ vi.mock('@/lib/client/hooks/use-permission', () => ({
 }))
 const BOTH_PERMISSIONS = ['ai.customer.manage', 'ai.teammate.manage']
 const createGuidanceRule = vi.fn()
+const updateGuidanceRule = vi.fn()
 const reorderGuidanceRules = vi.fn()
 const deleteGuidanceRule = vi.fn()
 
@@ -88,7 +89,7 @@ vi.mock('@dnd-kit/core', async (importOriginal) => {
 vi.mock('@/lib/server/functions/assistant-guidance', () => ({
   listGuidanceRulesFn: vi.fn(async () => ({ rules, charBudget: guidanceCharBudget })),
   createGuidanceRuleFn: (input: { data: unknown }) => createGuidanceRule(input),
-  updateGuidanceRuleFn: vi.fn(),
+  updateGuidanceRuleFn: (input: { data: unknown }) => updateGuidanceRule(input),
   deleteGuidanceRuleFn: (input: { data: unknown }) => deleteGuidanceRule(input),
   reorderGuidanceRulesFn: (input: { data: unknown }) => reorderGuidanceRules(input),
   listAssistantToolsFn: vi.fn(),
@@ -106,6 +107,7 @@ afterEach(() => {
   cleanup()
   guidanceCharBudget = 4000
   createGuidanceRule.mockReset()
+  updateGuidanceRule.mockReset()
   reorderGuidanceRules.mockReset()
   deleteGuidanceRule.mockReset()
   dnd.onDragEnd = null
@@ -156,6 +158,45 @@ describe('GuidanceRulesCard', () => {
     expect(screen.queryByText('Home chat rule')).not.toBeInTheDocument()
     expect(screen.getAllByText('Agent only')).toHaveLength(1)
     expect(screen.getAllByText('Copilot only')).toHaveLength(1)
+  })
+
+  it('the enable switch sends only the switch, never the cached availability', async () => {
+    updateGuidanceRule.mockResolvedValue(null)
+    const user = userEvent.setup()
+    renderCard()
+    await screen.findByText('Refund policy')
+    await user.click(screen.getByRole('switch', { name: 'Enable Refund policy' }))
+    await waitFor(() => expect(updateGuidanceRule).toHaveBeenCalledTimes(1))
+    expect(updateGuidanceRule.mock.calls[0][0].data).toEqual({
+      id: 'assistant_guidance_1',
+      enabled: false,
+    })
+  })
+
+  it('editing the wording leaves availability out; changing the assistants sends it', async () => {
+    updateGuidanceRule.mockResolvedValue(null)
+    const user = userEvent.setup()
+    renderCard()
+    await screen.findByText('Refund policy')
+    await user.click(screen.getByRole('button', { name: 'Actions for Refund policy' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+    fireEvent.change(await screen.findByLabelText('Name this guidance'), {
+      target: { value: 'Refunds' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(updateGuidanceRule).toHaveBeenCalledTimes(1))
+    expect(updateGuidanceRule.mock.calls[0][0].data).not.toHaveProperty('availability')
+    expect(updateGuidanceRule.mock.calls[0][0].data.name).toBe('Refunds')
+
+    await user.click(screen.getByRole('button', { name: 'Actions for Refund policy' }))
+    await user.click(await screen.findByRole('menuitem', { name: 'Edit' }))
+    await user.click(await screen.findByRole('switch', { name: 'Agent' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Save changes' }))
+    await waitFor(() => expect(updateGuidanceRule).toHaveBeenCalledTimes(2))
+    expect(updateGuidanceRule.mock.calls[1][0].data.availability).toEqual({
+      agent: false,
+      copilot: true,
+    })
   })
 
   it('a Copilot-only manager sees every rule but can change only Copilot-only ones', async () => {
