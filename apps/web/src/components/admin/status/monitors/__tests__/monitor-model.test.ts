@@ -1,0 +1,305 @@
+import { describe, expect, it } from 'vitest'
+import type { StatusComponentAdmin, StatusMonitorHealth } from '@/lib/client/queries/status'
+import {
+  buildMonitorList,
+  downtimeOutcome,
+  durationParts,
+  emptyMonitorForm,
+  formFromComponent,
+  intervalChoices,
+  parseExpectedStatus,
+  toSavePayload,
+  validateMonitorForm,
+} from '../monitor-model'
+
+function component(id: string, over: Partial<StatusComponentAdmin> = {}): StatusComponentAdmin {
+  return {
+    id,
+    groupId: null,
+    name: id,
+    description: null,
+    status: 'operational',
+    position: 0,
+    showUptime: true,
+    segmentIds: [],
+    checkType: 'http',
+    visibility: 'everyone',
+    publicName: null,
+    pausedAt: null,
+    intervalSeconds: 60,
+    publishMode: 'confirm_first',
+    downStatus: 'major_outage',
+    escalationMinutes: 10,
+    slowThresholdMs: null,
+    slowAsDegraded: false,
+    checkSources: null,
+    downQuorum: null,
+    checkConfig: { url: 'https://example.com', secretHeaderNames: [] },
+    graceSeconds: null,
+    ...over,
+  } as StatusComponentAdmin
+}
+
+function health(id: string, state: StatusMonitorHealth['state']): StatusMonitorHealth {
+  return {
+    componentId: id,
+    state,
+    since: null,
+    lastCheckedAt: null,
+    lastLatencyMs: null,
+    lastError: null,
+    lastPingAt: null,
+    openDowntime: null,
+    uptime24h: 1,
+    hours24h: [],
+  } as unknown as StatusMonitorHealth
+}
+
+const names = (rows: { component: { id: string } }[]) => rows.map((r) => r.component.id)
+
+describe('the Monitors list', () => {
+  const data = {
+    groups: [
+      { id: 'g-core', name: 'Core', components: [component('api'), component('web')] },
+      {
+        id: 'g-checkout',
+        name: 'Checkout',
+        components: [component('pay'), component('cart'), component('hooks')],
+      },
+    ],
+    ungrouped: [
+      component('desk', { checkType: 'manual' }),
+      component('staging', { pausedAt: new Date() }),
+    ],
+  }
+  const states = [
+    health('api', 'up'),
+    health('web', 'up'),
+    health('pay', 'up'),
+    health('cart', 'down'),
+    health('hooks', 'pending'),
+    health('staging', 'paused'),
+  ]
+
+  it('pins Down monitors above the table', () => {
+    expect(names(buildMonitorList(data, states, '').pinned)).toEqual(['cart'])
+  })
+
+  it('puts groups with a problem first and problems first within a group', () => {
+    const { sections } = buildMonitorList(data, states, '')
+    expect(sections.map((s) => s.group?.name ?? null)).toEqual(['Checkout', 'Core', null])
+    expect(names(sections[0].rows)).toEqual(['cart', 'hooks', 'pay'])
+  })
+
+  it('folds a group with every monitor up, and never one with a problem', () => {
+    const { sections } = buildMonitorList(data, states, '')
+    expect(sections.find((s) => s.group?.id === 'g-core')?.foldable).toBe(true)
+    expect(sections.find((s) => s.group?.id === 'g-checkout')?.foldable).toBe(false)
+    // Paused is not healthy.
+    expect(sections.find((s) => s.group === null)?.foldable).toBe(false)
+  })
+
+  it('counts a manual monitor that is not Operational as a problem', () => {
+    const list = buildMonitorList(
+      {
+        groups: [
+          {
+            id: 'g',
+            name: 'G',
+            components: [
+              component('a'),
+              component('m', { checkType: 'manual', status: 'partial_outage' }),
+            ],
+          },
+        ],
+        ungrouped: [],
+      },
+      [health('a', 'up')],
+      ''
+    )
+    expect(list.sections[0].foldable).toBe(false)
+    expect(names(list.sections[0].rows)).toEqual(['m', 'a'])
+  })
+
+  it('does not fold while searching, and drops groups with no match', () => {
+    const { sections } = buildMonitorList(data, states, 'api')
+    expect(sections).toHaveLength(1)
+    expect(sections[0]).toMatchObject({ group: { id: 'g-core' }, foldable: false })
+    expect(names(sections[0].rows)).toEqual(['api'])
+  })
+
+  it('counts Up, Down, Paused and Manual, and reads a checked monitor with no health as Pending', () => {
+    const { counts } = buildMonitorList(data, states.slice(0, 4), '')
+    expect(counts).toEqual({ up: 3, down: 1, paused: 1, manual: 1 })
+  })
+})
+
+describe('downtime outcomes', () => {
+  it.each([
+    [{ endedAt: null, state: 'not_posted', endReason: null }, 'ongoing_not_posted'],
+    [{ endedAt: null, state: 'posted', endReason: null }, 'ongoing_posted'],
+    [{ endedAt: 'x', state: 'posted', endReason: 'recovered' }, 'posted'],
+    [{ endedAt: 'x', state: 'dismissed', endReason: 'recovered' }, 'dismissed'],
+    [{ endedAt: 'x', state: 'not_posted', endReason: 'recovered' }, 'recovered'],
+    [{ endedAt: 'x', state: 'not_posted', endReason: 'paused' }, 'paused'],
+  ] as const)('%o is %s', (d, outcome) => {
+    expect(downtimeOutcome(d)).toBe(outcome)
+  })
+
+  it('names durations in the largest whole unit', () => {
+    expect(durationParts(40_000)).toEqual({ value: 40, unit: 'second' })
+    expect(durationParts(17 * 60_000 + 5_000)).toEqual({ value: 17, unit: 'minute' })
+    expect(durationParts(3 * 3_600_000)).toEqual({ value: 3, unit: 'hour' })
+    expect(durationParts(2 * 86_400_000)).toEqual({ value: 2, unit: 'day' })
+  })
+})
+
+describe('the monitor form', () => {
+  it('offers intervals from the plan floor up, keeping a stored one below it', () => {
+    expect(intervalChoices(60)[0]).toBe(60)
+    expect(intervalChoices(60, 30)[0]).toBe(30)
+  })
+
+  it('parses expected codes', () => {
+    expect(parseExpectedStatus('2xx, 301')).toEqual(['2xx', 301])
+    expect(parseExpectedStatus('ok')).toBeNull()
+  })
+
+  it('asks for a name and a URL, and a keyword on a Keyword monitor', () => {
+    const values = { ...emptyMonitorForm(60), type: 'keyword' as const }
+    expect(validateMonitorForm(values, 60).map((e) => `${e.field}:${e.code}`)).toEqual([
+      'name:required',
+      'url:required',
+      'keywordText:required',
+    ])
+    expect(
+      validateMonitorForm({ ...values, name: 'API', url: 'example.com', keywordText: 'ok' }, 60)
+    ).toEqual([{ field: 'url', code: 'invalid' }])
+  })
+
+  it('needs no URL on a Heartbeat or Manual monitor', () => {
+    for (const type of ['heartbeat', 'manual'] as const) {
+      expect(validateMonitorForm({ ...emptyMonitorForm(60), type, name: 'Job' }, 60)).toEqual([])
+    }
+  })
+
+  it('holds a shown escalation window to two intervals', () => {
+    const values = {
+      ...emptyMonitorForm(60),
+      name: 'API',
+      url: 'https://example.com',
+      intervalSeconds: 600,
+      escalationMinutes: 10,
+    }
+    expect(validateMonitorForm(values, 60)).toEqual([
+      { field: 'escalationMinutes', code: 'too_short', minimum: 20 },
+    ])
+    // Hidden: the window is not shown, so it is raised on save instead.
+    const hidden = { ...values, visibility: 'hidden' as const }
+    expect(validateMonitorForm(hidden, 60)).toEqual([])
+    expect(toSavePayload(hidden, null, 60).monitor.escalationMinutes).toBe(20)
+  })
+
+  it('asks for a segment when shown to segments', () => {
+    const values = { ...emptyMonitorForm(60), type: 'manual' as const, name: 'A' }
+    expect(validateMonitorForm({ ...values, visibility: 'segments' }, 60)).toEqual([
+      { field: 'segmentIds', code: 'required' },
+    ])
+  })
+
+  it('sends no check and no grace for a Manual monitor', () => {
+    const payload = toSavePayload(
+      { ...emptyMonitorForm(60), type: 'manual', name: 'Desk' },
+      null,
+      60
+    )
+    expect(payload.monitor).toEqual({
+      checkType: 'manual',
+      visibility: 'everyone',
+      publicName: null,
+    })
+  })
+
+  it('sends a grace period only for a Heartbeat', () => {
+    const payload = toSavePayload(
+      { ...emptyMonitorForm(60), type: 'heartbeat', name: 'Job', graceMinutes: 5 },
+      null,
+      60
+    )
+    expect(payload.monitor.graceSeconds).toBe(300)
+    expect(payload.monitor.check).toBeUndefined()
+  })
+
+  it('leaves the check out of an edit that does not change it, and keeps fields it does not show', () => {
+    const stored = component('api', {
+      checkConfig: {
+        url: 'https://example.com',
+        method: 'POST',
+        body: '{}',
+        timeoutMs: 10_000,
+        certExpiryWarnDays: [14, 3],
+        secretHeaderNames: ['Authorization'],
+      },
+    })
+    const values = formFromComponent(stored, 60)
+    expect(toSavePayload(values, stored, 60).monitor.check).toBeUndefined()
+    expect(toSavePayload(values, stored, 60).monitor.secretHeaders).toBeUndefined()
+
+    const moved = toSavePayload({ ...values, url: 'https://example.com/health' }, stored, 60)
+    expect(moved.monitor.check).toMatchObject({
+      url: 'https://example.com/health',
+      method: 'POST',
+      body: '{}',
+    })
+  })
+
+  it('leaves an unchanged interval, escalation and grace out of an edit', () => {
+    // A stored interval under a floor that rose since must not refuse a rename.
+    const stored = component('api', { intervalSeconds: 30 })
+    const renamed = toSavePayload({ ...formFromComponent(stored, 60), name: 'New' }, stored, 60)
+    expect(renamed.monitor.intervalSeconds).toBeUndefined()
+    expect(renamed.monitor.escalationMinutes).toBeUndefined()
+
+    const job = component('job', { checkType: 'heartbeat', checkConfig: null, graceSeconds: 90 })
+    const values = formFromComponent(job, 60)
+    expect(toSavePayload(values, job, 60).monitor.graceSeconds).toBeUndefined()
+    expect(toSavePayload({ ...values, graceMinutes: 5 }, job, 60).monitor.graceSeconds).toBe(300)
+    expect(toSavePayload({ ...values, intervalSeconds: 600 }, job, 60).monitor).toMatchObject({
+      intervalSeconds: 600,
+      escalationMinutes: 10,
+    })
+  })
+
+  it('sends a stored secret header by name to keep it, and a new one with its value', () => {
+    const stored = component('api', {
+      checkConfig: { url: 'https://example.com', secretHeaderNames: ['Authorization'] },
+    })
+    const values = formFromComponent(stored, 60)
+    const touched = {
+      ...values,
+      secretHeadersTouched: true,
+      secretHeaders: [...values.secretHeaders, { name: 'X-Key', value: 's3cret', stored: false }],
+    }
+    expect(toSavePayload(touched, stored, 60).monitor.secretHeaders).toEqual([
+      { name: 'Authorization' },
+      { name: 'X-Key', value: 's3cret' },
+    ])
+    expect(
+      validateMonitorForm(
+        { ...touched, secretHeaders: [{ name: 'X-New', value: '', stored: false }] },
+        60
+      )
+    ).toEqual([{ field: 'secretHeaders', code: 'value_required', name: 'X-New' }])
+  })
+
+  it('clears segments when shown to everyone', () => {
+    const values = {
+      ...emptyMonitorForm(60),
+      type: 'manual' as const,
+      name: 'A',
+      segmentIds: ['s'],
+    }
+    expect(toSavePayload(values, null, 60).segmentIds).toEqual([])
+    expect(toSavePayload({ ...values, visibility: 'hidden' }, null, 60).segmentIds).toEqual(['s'])
+  })
+})

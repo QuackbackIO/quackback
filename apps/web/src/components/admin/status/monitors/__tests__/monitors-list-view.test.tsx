@@ -1,0 +1,195 @@
+// @vitest-environment happy-dom
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { IntlProvider } from 'react-intl'
+
+let components: unknown
+let health: unknown
+let permissions: string[] = []
+
+vi.mock('@tanstack/react-query', () => ({
+  useQuery: (opts: { queryKey: string[] }) => ({
+    data: opts.queryKey[0] === 'components' ? components : health,
+    isLoading: false,
+  }),
+}))
+vi.mock('@tanstack/react-router', () => ({
+  useNavigate: () => vi.fn(),
+  useRouteContext: ({ select }: { select: (context: unknown) => unknown }) =>
+    select({ permissions }),
+  Link: ({ children, to }: { children: React.ReactNode; to: string }) => (
+    <a href={to}>{children}</a>
+  ),
+}))
+vi.mock('@/lib/client/queries/status', () => ({
+  statusComponentQueries: { list: () => ({ queryKey: ['components'] }) },
+  statusMonitorQueries: { health: () => ({ queryKey: ['health'] }) },
+}))
+vi.mock('@/lib/client/mutations/status', () => {
+  const m = () => ({ mutateAsync: vi.fn(), mutate: vi.fn(), isPending: false })
+  return {
+    useDeleteStatusComponent: m,
+    useDeleteStatusGroup: m,
+    useReorderStatusComponents: m,
+    useReorderStatusGroups: m,
+    useSetStatusComponentStatus: m,
+    useSetStatusMonitorPaused: m,
+    useUpdateStatusComponent: m,
+    useCreateStatusGroup: m,
+    useUpdateStatusGroup: m,
+  }
+})
+
+import { MonitorsListView } from '../monitors-list-view'
+
+function c(id: string, name: string, over: Record<string, unknown> = {}) {
+  return {
+    id,
+    groupId: null,
+    name,
+    description: null,
+    status: 'operational',
+    position: 0,
+    showUptime: true,
+    segmentIds: [],
+    checkType: 'http',
+    visibility: 'everyone',
+    publicName: null,
+    pausedAt: null,
+    intervalSeconds: 60,
+    publishMode: 'confirm_first',
+    downStatus: 'major_outage',
+    escalationMinutes: 10,
+    checkConfig: { url: 'https://example.com', secretHeaderNames: [] },
+    graceSeconds: null,
+    ...over,
+  }
+}
+
+function h(id: string, state: string, over: Record<string, unknown> = {}) {
+  return {
+    componentId: id,
+    state,
+    since: new Date(Date.now() - 5 * 60_000).toISOString(),
+    lastCheckedAt: null,
+    lastLatencyMs: 120,
+    lastError: null,
+    lastPingAt: null,
+    openDowntime: null,
+    uptime24h: 1,
+    hours24h: Array(24).fill(false),
+    ...over,
+  }
+}
+
+const renderList = () =>
+  render(
+    <IntlProvider locale="en" defaultLocale="en" onError={() => {}}>
+      <MonitorsListView />
+    </IntlProvider>
+  )
+
+beforeEach(() => {
+  permissions = ['status_page.manage']
+  components = {
+    groups: [
+      { id: 'g1', name: 'Core', components: [c('a', 'API'), c('w', 'Website')] },
+      { id: 'g2', name: 'Checkout', components: [c('p', 'Payments'), c('k', 'Checkout API')] },
+    ],
+    ungrouped: [
+      c('d', 'Support desk', { checkType: 'manual' }),
+      c('s', 'Staging', { pausedAt: new Date().toISOString(), visibility: 'hidden' }),
+    ],
+    planHidden: null,
+  }
+  health = {
+    monitors: [
+      h('a', 'up'),
+      h('w', 'up'),
+      h('p', 'up'),
+      h('k', 'down', {
+        openDowntime: {
+          id: 'dt',
+          startedAt: new Date().toISOString(),
+          state: 'not_posted',
+          postAt: new Date(Date.now() + 5 * 60_000).toISOString(),
+          snoozedUntil: null,
+          rootCause: 'HTTP 503',
+          incidentId: null,
+        },
+      }),
+      h('s', 'paused'),
+    ],
+    limits: { maxMonitors: 10, usedMonitors: 5, minIntervalSeconds: 60 },
+    locationLabel: null,
+    upgrade: null,
+  }
+})
+afterEach(cleanup)
+
+describe('<MonitorsListView>', () => {
+  it('counts Up, Down, Paused and Manual', () => {
+    const { container } = renderList()
+    expect(container.querySelector('[data-monitor-counts]')?.textContent).toBe(
+      '3 Up1 Down1 Paused1 Manual'
+    )
+  })
+
+  it('pins the Down monitor above the table with its posting deadline', () => {
+    const { container } = renderList()
+    const pinned = container.querySelector('[data-pinned-monitor]') as HTMLElement
+    expect(within(pinned).getByText('Checkout API')).toBeTruthy()
+    expect(pinned.textContent).toContain('Incident not posted.')
+    expect(pinned.textContent).toMatch(/Posts in \d min, at .+, unless someone acts\./)
+    // Not repeated in the table.
+    const rows = Array.from(container.querySelectorAll('[data-monitor-row]')).map((r) =>
+      r.getAttribute('data-monitor-row')
+    )
+    expect(rows.filter((r) => r === 'Checkout API')).toHaveLength(1)
+  })
+
+  it('puts the group with a problem first and folds the healthy one', () => {
+    const { container } = renderList()
+    const groups = Array.from(container.querySelectorAll('[data-monitor-group]')).map((g) =>
+      g.getAttribute('data-monitor-group')
+    )
+    expect(groups).toEqual(['Checkout', 'Core', ''])
+    const rows = () =>
+      Array.from(container.querySelectorAll('[data-monitor-row]')).map((r) =>
+        r.getAttribute('data-monitor-row')
+      )
+    expect(rows()).not.toContain('API')
+    expect(screen.getByText('2 monitors · all up')).toBeTruthy()
+
+    fireEvent.click(screen.getByText('Core'))
+    expect(rows()).toContain('API')
+  })
+
+  it('shows a manual monitor with its public status, and Resume on a paused one', () => {
+    const { container } = renderList()
+    const desk = container.querySelector('[data-monitor-row="Support desk"]') as HTMLElement
+    expect(desk.textContent).toContain('Operational')
+    expect(desk.textContent).toContain('status set by hand')
+    const staging = container.querySelector('[data-monitor-row="Staging"]') as HTMLElement
+    expect(within(staging).getByRole('button', { name: 'Resume' })).toBeTruthy()
+    expect(staging.textContent).toContain('Hidden')
+  })
+
+  it('unfolds nothing while searching, and shows only matches', () => {
+    renderList()
+    fireEvent.change(screen.getByPlaceholderText('Search monitors…'), { target: { value: 'web' } })
+    expect(screen.getByText('Website')).toBeTruthy()
+    expect(screen.queryByText('Payments')).toBeNull()
+  })
+
+  it('shows the monitors left on the plan', () => {
+    renderList()
+    expect(screen.getByText('5 checked monitors left of 10 on your plan.')).toBeTruthy()
+  })
+
+  it('shows a no-access state to a role that cannot manage the page', () => {
+    permissions = ['status_page.publish']
+    renderList()
+    expect(screen.getByText("You don't have access to this")).toBeTruthy()
+  })
+})

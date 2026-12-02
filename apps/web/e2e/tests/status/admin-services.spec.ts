@@ -1,5 +1,5 @@
 /**
- * Status admin: services and groups.
+ * Status admin: monitors (services) and groups.
  *
  * Journeys: STA-A-06, STA-A-07, STA-A-08, STA-A-09, STA-A-11, STA-A-12,
  * STA-A-13, STA-A-14.
@@ -62,18 +62,18 @@ async function serviceByName(name: string) {
 }
 
 test(
-  'STA-A-06 create a service from the Services view',
+  'STA-A-06 create a manual monitor from the Monitors page',
   { tag: '@core' },
   async ({ asPerson, marker }) => {
     const before = await createService(admin, `${marker} Before`)
     const ui = await asPerson('admin')
-    await openAdmin(ui, '/admin/status?view=components')
-    await ui.getByRole('button', { name: 'New service' }).click()
-    const dialog = ui.getByRole('dialog', { name: 'New service' })
-    await dialog.getByLabel('Name', { exact: true }).fill(`${marker} API`)
-    await dialog.getByLabel('Description').fill('The public API')
-    await dialog.getByRole('button', { name: 'Create service' }).click()
-    await expect(dialog).toBeHidden()
+    await openAdmin(ui, '/admin/status/monitors')
+    await ui.getByRole('link', { name: 'New monitor' }).first().click()
+    await ui.locator('[data-type-tile="manual"]').click()
+    await ui.getByLabel('Friendly name').fill(`${marker} API`)
+    await ui.getByLabel('Description').fill('The public API')
+    await ui.getByRole('button', { name: 'Create monitor' }).click()
+    await expect(ui).toHaveURL(/\/admin\/status\/monitors$/)
 
     const row = await serviceByName(`${marker} API`)
     expect(row).toMatchObject({
@@ -89,8 +89,8 @@ test(
     await searchList(
       ui,
       `${marker} API`,
-      ui.getByText(`${marker} API`, { exact: true }),
-      'Search services…'
+      ui.getByRole('link', { name: `${marker} API`, exact: true }),
+      'Search monitors…'
     )
     const snap = await publicSnapshot(admin)
     expect(snap.ungroupedComponents.map((c) => c.name)).toContain(`${marker} API`)
@@ -118,26 +118,25 @@ test(
   }
 )
 
-test('STA-A-08 edit a service', { tag: '@nightly' }, async ({ asPerson, marker }) => {
+test('STA-A-08 edit a manual monitor', { tag: '@nightly' }, async ({ asPerson, marker }) => {
   const svc = await createService(admin, `${marker} Old`)
   const ui = await asPerson('admin')
-  await openAdmin(ui, '/admin/status?view=components')
+  await openAdmin(ui, '/admin/status/monitors')
   await searchList(
     ui,
     `${marker} Old`,
-    ui.getByText(`${marker} Old`, { exact: true }),
-    'Search services…'
+    ui.getByRole('link', { name: `${marker} Old`, exact: true }),
+    'Search monitors…'
   )
-  const row = ui.locator('div.group', { hasText: `${marker} Old` }).last()
-  await row.hover()
-  await row.getByTitle('Service actions').click()
-  await ui.getByRole('menuitem', { name: 'Edit service' }).click()
-  const dialog = ui.getByRole('dialog', { name: 'Edit service' })
-  await dialog.getByLabel('Name', { exact: true }).fill(`${marker} New`)
-  await dialog.getByLabel('Description').fill('Renamed')
-  await dialog.getByRole('switch').click()
-  await dialog.getByRole('button', { name: 'Save changes' }).click()
-  await expect(dialog).toBeHidden()
+  const row = ui.locator(`[data-monitor-row="${marker} Old"]`)
+  await row.getByTitle('Monitor actions').click()
+  await ui.getByRole('menuitem', { name: 'Edit' }).click()
+  await expect(ui.getByRole('heading', { name: 'Edit monitor' })).toBeVisible()
+  await ui.getByLabel('Friendly name').fill(`${marker} New`)
+  await ui.getByLabel('Description').fill('Renamed')
+  await ui.getByRole('switch').click()
+  await ui.getByRole('button', { name: 'Save changes' }).click()
+  await expect(ui).toHaveURL(/\/admin\/status\/monitors$/)
 
   await pollFor('the edit', async () =>
     (await serviceRow(svc.id)).name === `${marker} New` ? true : null
@@ -234,7 +233,7 @@ test(
   { tag: '@nightly' },
   async ({ asPerson, marker }) => {
     const ui = await asPerson('admin')
-    await openAdmin(ui, '/admin/status?view=components')
+    await openAdmin(ui, '/admin/status/monitors')
     await ui.getByRole('button', { name: 'New group' }).click()
     const dialog = ui.getByRole('dialog', { name: 'New group' })
     await dialog.getByLabel('Name', { exact: true }).fill(`${marker} Infra`)

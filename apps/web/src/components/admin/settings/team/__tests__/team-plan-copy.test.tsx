@@ -29,7 +29,7 @@ vi.mock('@/lib/server/domains/settings/settings.service', () => ({
 import { SEAT_PAUSED_DENIAL } from '@/lib/shared/billing/seat-paused'
 import { DefaultErrorPage } from '@/components/shared/error-page'
 import { sendingPausedDetail } from '@/components/admin/settings/domains-overview'
-import { hiddenLine } from '@/components/admin/status/status-components-view'
+import { hiddenLine } from '@/components/admin/status/monitors/monitor-model'
 import {
   assertCustomRoleAssignable,
   assertCustomRoleEditable,

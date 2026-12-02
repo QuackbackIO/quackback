@@ -66,16 +66,17 @@ test(
     const contributor = await asPerson('contributor')
     await openAdmin(contributor, '/admin/status')
     await expect(contributor.getByText('Visitors currently see')).toBeVisible()
-    await expect(contributor.getByRole('button', { name: /^Services/ })).toHaveCount(0)
+    await expect(contributor.getByRole('button', { name: /^Monitors/ })).toHaveCount(0)
     await expect(contributor.getByRole('link', { name: 'Status' })).toBeVisible()
 
-    // Manage only: lands on Services; the nav still shows Status.
+    // Manage only: lands on Monitors; the nav still shows Status.
     const manager = await teammateWith(playwright, marker, ['status_page.manage'])
     const context = await browser.newContext({ storageState: manager.storageState })
     try {
       const page = await context.newPage()
       await openAdmin(page, '/admin/status')
-      await expect(page.getByPlaceholder('Search services…')).toBeVisible()
+      await expect(page).toHaveURL(/\/admin\/status\/monitors$/)
+      await expect(page.getByPlaceholder('Search monitors…')).toBeVisible()
       await expect(page.getByRole('button', { name: 'Overview', exact: true })).toHaveCount(0)
       await expect(page.getByRole('link', { name: 'Status' })).toBeVisible()
     } finally {
@@ -200,7 +201,7 @@ test(
       await expect(ui.getByText("You don't have access to this")).toBeVisible()
       await expect(
         ui.getByText(
-          'Managing services and subscribers needs the status_page.manage permission. Ask a workspace admin to add it to your role.'
+          'Managing monitors and subscribers needs the status_page.manage permission. Ask a workspace admin to add it to your role.'
         )
       ).toBeVisible()
     }
