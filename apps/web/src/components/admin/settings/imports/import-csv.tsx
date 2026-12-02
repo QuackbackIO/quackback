@@ -256,7 +256,7 @@ export function ImportCsv() {
             <FormattedMessage id="admin.settings.imports.csv.source" defaultMessage="Source" />
           </span>
           <Select value={source} onValueChange={setSource}>
-            <SelectTrigger className="w-[200px]">
+            <SelectTrigger className="min-w-[200px] max-w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
@@ -269,7 +269,7 @@ export function ImportCsv() {
           </Select>
         </label>
         <Select value={boardId} onValueChange={setBoardId}>
-          <SelectTrigger className="w-[240px]">
+          <SelectTrigger className="min-w-[240px] max-w-full">
             <SelectValue
               placeholder={intl.formatMessage({
                 id: 'admin.settings.imports.csv.defaultBoard',

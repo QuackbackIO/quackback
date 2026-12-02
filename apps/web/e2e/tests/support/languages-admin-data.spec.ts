@@ -133,6 +133,16 @@ test.describe('Imports and data fields in the teammate language', () => {
           })
           await expect(back).toBeVisible({ timeout: 20_000 })
           await expectReads(page, locale, allow, 'import preview')
+          // The source and board selects grow with their words instead of
+          // cutting a long German or French label short.
+          const clipped = await page
+            .locator('[data-slot="select-value"]')
+            .evaluateAll((values) =>
+              values
+                .filter((value) => value.scrollWidth > value.clientWidth + 1)
+                .map((value) => value.textContent)
+            )
+          expect(clipped, 'select labels cut short').toEqual([])
           await snap(page, `data-${locale}-import-preview`)
           await back.click()
 
