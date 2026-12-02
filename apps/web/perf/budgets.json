@@ -134,7 +134,7 @@
       "serverRequests": 1,
       "requests": 132,
       "jsRequests": 125,
-      "jsKB": 427,
+      "jsKB": 434.6,
       "htmlTransferKB": 38.1,
       "componentRenders": 487
     },
@@ -360,7 +360,7 @@
       "serverRequests": 3,
       "requests": 107,
       "jsRequests": 100,
-      "jsKB": 395.5,
+      "jsKB": 402.9,
       "htmlTransferKB": 28.8,
       "componentRenders": 464
     },
@@ -373,7 +373,7 @@
       "serverRequests": 1,
       "requests": 132,
       "jsRequests": 125,
-      "jsKB": 427,
+      "jsKB": 434.6,
       "htmlTransferKB": 38.1,
       "componentRenders": 516
     },
@@ -386,7 +386,7 @@
       "serverRequests": 1,
       "requests": 132,
       "jsRequests": 127,
-      "jsKB": 435.1,
+      "jsKB": 443.2,
       "htmlTransferKB": 30.6,
       "componentRenders": 340
     },
@@ -1071,7 +1071,7 @@
       "serverRequests": 1,
       "requests": 104,
       "jsRequests": 99,
-      "jsKB": 403.1,
+      "jsKB": 410.4,
       "htmlTransferKB": 30.5,
       "componentRenders": 321
     }
