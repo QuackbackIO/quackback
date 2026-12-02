@@ -27,6 +27,7 @@ import {
   changelogEntries,
 } from '@/lib/server/db'
 import { retrieveAssistantDocuments } from '../documents-retrieval'
+import { KEYWORD_PASSAGE_SHORTLIST } from '../keyword-search'
 import { retrieveWebSources } from '../web-sources-retrieval'
 import { retrieveSnippets } from '../snippets-retrieval'
 import { retrieveChangelogEntries } from '../changelog-retrieval'
@@ -123,6 +124,22 @@ describe.skipIf(!fixture.available)('word search with no embedding model', () =>
       expect(ids(rows)).toEqual([three, two, one])
       expect(rows[0].score).toBeGreaterThan(rows[1].score)
       expect(rows[1].score).toBeGreaterThan(rows[2].score)
+    })
+
+    it('a long manual whose every passage has more of the words never crowds out another document', async () => {
+      const manual = await document('Zephyrine manual', 'The zephyrine quorbit restart, part 0.')
+      await testDb.insert(assistantKnowledgeChunks).values(
+        Array.from({ length: KEYWORD_PASSAGE_SHORTLIST + 10 }, (_, i) => ({
+          documentId: manual,
+          ordinal: i + 1,
+          content: `The zephyrine quorbit restart, part ${i + 1}.`,
+        }))
+      )
+      const other = await document('Lamp notes', 'The zephyrine quorbit lamp is green.')
+
+      const rows = await retrieveAssistantDocuments('zephyrine quorbit restart', 'public')
+
+      expect(ids(rows)).toEqual([manual, other])
     })
 
     it('matches a word as a prefix: restart finds restarting', async () => {

@@ -163,8 +163,8 @@ export async function rankWebPassages(
         SELECT ${c.id} FROM ${c} INNER JOIN ${w} ON ${w.id} = ${c.webSourceId}
         WHERE ${w.enabled} AND ${webSourceAvailableTo(side)}
           AND ${anyWord} AND ${keywordCoverageMet(search, wordCount)}
-        ORDER BY ${wordCount} DESC,
-          row_number() OVER (PARTITION BY ${c.webSourceId} ORDER BY ${wordCount} DESC, ${c.ordinal})
+        ORDER BY row_number() OVER (PARTITION BY ${c.webSourceId} ORDER BY ${wordCount} DESC, ${c.ordinal}),
+          ${wordCount} DESC
         LIMIT ${KEYWORD_PASSAGE_SHORTLIST}
       )`
     : sql`false`

@@ -244,8 +244,8 @@ export async function rankDocumentPassages(
         SELECT ${c.id} FROM ${c} INNER JOIN ${d} ON ${d.id} = ${c.documentId}
         WHERE ${d.deletedAt} IS NULL AND ${d.status} = 'ready' AND ${documentAvailableTo(arms.side)}
           AND ${anyWord} AND ${keywordCoverageMet(arms.keyword, matched)}
-        ORDER BY ${matched} DESC,
-          row_number() OVER (PARTITION BY ${c.documentId} ORDER BY ${matched} DESC, ${c.ordinal})
+        ORDER BY row_number() OVER (PARTITION BY ${c.documentId} ORDER BY ${matched} DESC, ${c.ordinal}),
+          ${matched} DESC
         LIMIT ${KEYWORD_PASSAGE_SHORTLIST}
       )`
     : sql`false`
