@@ -44,6 +44,7 @@ vi.mock('@/lib/server/functions/assistant-documents', () => ({ listAssistantDocu
 vi.mock('@/lib/server/functions/assistant-snippets', () => ({ listSnippetsFn: vi.fn() }))
 
 import { WebsitesView } from '../websites-view'
+import { WEBSITES_POLL_MS } from '@/lib/client/queries/assistant-knowledge'
 
 function renderView(createRequest = 0) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
@@ -98,7 +99,7 @@ describe('WebsitesView', () => {
     expect(document.querySelector('[data-chip="problem"]')).toBeNull()
   })
 
-  it('says quietly when a website stopped at its page cap, and only then', async () => {
+  it('says quietly when a website reached its page limit, and only then', async () => {
     state.sites = [
       site('w1', 'docs.acme.com', { pageCount: 100, pageLimit: 100 }),
       site('w2', 'acme.com/legal', { pageCount: 12 }),
@@ -107,10 +108,10 @@ describe('WebsitesView', () => {
     renderView()
     await screen.findByText('docs.acme.com')
     expect(
-      within(rowOf('docs.acme.com')).getByText('Stopped at 100 pages · synced 2 days ago')
+      within(rowOf('docs.acme.com')).getByText('Page limit reached (100) · synced 2 days ago')
     ).toBeTruthy()
-    expect(within(rowOf('help.acme.com')).getByText('Stopped at 100 pages')).toBeTruthy()
-    expect(within(rowOf('acme.com/legal')).queryByText(/Stopped/)).toBeNull()
+    expect(within(rowOf('help.acme.com')).getByText('Page limit reached (100)')).toBeTruthy()
+    expect(within(rowOf('acme.com/legal')).queryByText(/limit/)).toBeNull()
     expect(within(rowOf('acme.com/legal')).getByText('12 pages · synced 2 days ago')).toBeTruthy()
     // A note, not a problem.
     expect(document.querySelector('[data-chip="problem"]')).toBeNull()
@@ -155,6 +156,48 @@ describe('WebsitesView', () => {
     expect(
       within(rowOf('acme.com/legal')).getByRole('button', { name: 'Sync now' })
     ).toHaveProperty('disabled', false)
+  })
+
+  it('a new whole site shows Syncing while its crawl runs, then its page count, with no reload', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    try {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      state.sites = [site('w1', 'docs.acme.com')]
+      // The add returns once the address is stored; the crawl is queued.
+      addWebSource.mockImplementation(async () => {
+        state.sites = [
+          site('w1', 'docs.acme.com'),
+          site('w2', 'help.acme.com', { pageCount: 1, lastSyncedAt: null, syncing: true }),
+        ]
+        return { ok: true, source: {} }
+      })
+      const { press } = renderView()
+      await screen.findByText('docs.acme.com')
+      press(1)
+      const dialog = await screen.findByRole('dialog')
+      await user.type(within(dialog).getByLabelText('Address'), 'help.acme.com')
+      await user.click(within(dialog).getByRole('button', { name: 'Add website' }))
+      expect(
+        await within(await waitFor(() => rowOf('help.acme.com'))).findByRole('button', {
+          name: 'Syncing…',
+        })
+      ).toBeTruthy()
+
+      // The crawl finishes on the server; the list is read again while a row syncs.
+      state.sites = [
+        site('w1', 'docs.acme.com'),
+        site('w2', 'help.acme.com', { pageCount: 3, lastSyncedAt: new Date() }),
+      ]
+      await vi.advanceTimersByTimeAsync(WEBSITES_POLL_MS)
+      await waitFor(() =>
+        expect(
+          within(rowOf('help.acme.com')).getByRole('button', { name: 'Sync now' })
+        ).toBeTruthy()
+      )
+      expect(within(rowOf('help.acme.com')).getByText(/^3 pages · synced/)).toBeTruthy()
+    } finally {
+      vi.useRealTimers()
+    }
   })
 
   it('pages from before websites show, but offer nothing to change until they have a website', async () => {

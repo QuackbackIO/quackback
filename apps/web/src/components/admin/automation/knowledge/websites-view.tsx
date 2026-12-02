@@ -108,8 +108,8 @@ function failureLabel(intl: IntlShape, reason: WebsiteFailureReason): string {
 }
 
 /**
- * A website's page count and last sync. A website that reached its page cap
- * says it stopped there, so a missing page is not a mystery.
+ * A website's page count and last sync. A website that holds as many pages
+ * as its cap says so, so a missing page is not a mystery.
  */
 function websiteMeta(intl: IntlShape, site: WebsiteRow): string {
   const ago = site.lastSyncedAt ? getTimeAgo(new Date(site.lastSyncedAt), intl.locale) : null
@@ -118,15 +118,14 @@ function websiteMeta(intl: IntlShape, site: WebsiteRow): string {
       ? intl.formatMessage(
           {
             id: 'automation.knowledge.websites.cappedMeta',
-            defaultMessage:
-              'Stopped at {count, plural, one {# page} other {# pages}} · synced {ago}',
+            defaultMessage: 'Page limit reached ({count}) · synced {ago}',
           },
           { count: site.pageLimit, ago }
         )
       : intl.formatMessage(
           {
             id: 'automation.knowledge.websites.capped',
-            defaultMessage: 'Stopped at {count, plural, one {# page} other {# pages}}',
+            defaultMessage: 'Page limit reached ({count})',
           },
           { count: site.pageLimit }
         )
