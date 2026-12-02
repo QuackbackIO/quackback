@@ -282,7 +282,7 @@ const WidgetPostRow = memo(
             )}
           </div>
           <p
-            className={`font-medium text-foreground line-clamp-1 ${compact ? 'text-xs' : 'text-sm'}`}
+            className={`written font-medium text-foreground line-clamp-1 ${compact ? 'text-xs' : 'text-sm'}`}
           >
             {post.title}
           </p>

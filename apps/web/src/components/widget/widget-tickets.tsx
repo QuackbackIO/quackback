@@ -109,7 +109,7 @@ export function WidgetTickets({
                       <span className="flex items-center justify-between gap-2">
                         <span
                           className={cn(
-                            'truncate text-sm text-foreground',
+                            'written truncate text-sm text-foreground',
                             changed ? 'font-semibold' : 'font-medium'
                           )}
                         >

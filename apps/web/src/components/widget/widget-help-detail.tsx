@@ -141,7 +141,7 @@ export function WidgetHelpDetail({
             </p>
           )}
 
-          <div className="mt-3" lang={untranslated ? article.locale : undefined}>
+          <div className="written mt-3" lang={untranslated ? article.locale : undefined}>
             {article.contentJson && isRichTextContent(article.contentJson) ? (
               <RichTextContent
                 content={article.contentJson as JSONContent}

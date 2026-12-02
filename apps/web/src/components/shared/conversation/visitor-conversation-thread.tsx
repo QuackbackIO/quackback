@@ -1510,7 +1510,7 @@ export function VisitorConversationThread({
                 className="flex items-center gap-1.5 rounded-md border border-border/50 bg-muted/20 px-2 py-1.5 text-start text-xs hover:bg-muted/40 transition-colors"
               >
                 <BookOpenIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                <span className="truncate">{a.title}</span>
+                <span className="written truncate">{a.title}</span>
               </button>
             ))}
           </div>
@@ -1647,6 +1647,7 @@ export function VisitorConversationThread({
                   // re-clicking. First mount focuses only when the surface asks
                   // (a fresh "new conversation" landing).
                   key={composer.resetSignal}
+                  className="written"
                   borderless
                   minHeight="1.5rem"
                   disabled={sending}

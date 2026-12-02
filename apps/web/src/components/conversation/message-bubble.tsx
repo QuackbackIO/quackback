@@ -1120,7 +1120,7 @@ export function VisitorMessageBubble({
     >
       {cited && <AssistantSourcesTrace citations={cited} />}
       {hasBody && (
-        <div className={jumbo ? 'max-w-[85%]' : bubbleClasses(side)}>
+        <div className={cn('written', jumbo ? 'max-w-[85%]' : bubbleClasses(side))}>
           {jumbo ? (
             // A lone-emoji message renders large (no bubble chrome).
             <div className={JUMBO_EMOJI_CLASS}>{content}</div>

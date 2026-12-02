@@ -311,10 +311,10 @@ export function WidgetHelp({
                           {article.category.name}
                         </span>
                       </div>
-                      <h3 className="text-sm font-medium text-foreground line-clamp-2 leading-snug">
+                      <h3 className="written text-sm font-medium text-foreground line-clamp-2 leading-snug">
                         <HighlightedText text={article.title} query={search} />
                       </h3>
-                      <p className="text-xs text-muted-foreground/70 mt-1 line-clamp-2 leading-relaxed">
+                      <p className="written text-xs text-muted-foreground/70 mt-1 line-clamp-2 leading-relaxed">
                         <HighlightedText text={contentPreview(article.content)} query={search} />
                       </p>
                     </button>

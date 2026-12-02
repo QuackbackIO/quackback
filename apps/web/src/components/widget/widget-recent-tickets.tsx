@@ -54,7 +54,9 @@ export function WidgetRecentTicketsCard({
             >
               <span className="min-w-0 flex-1">
                 <span className="flex items-center justify-between gap-2">
-                  <span className="truncate text-sm font-medium text-foreground">{t.title}</span>
+                  <span className="written truncate text-sm font-medium text-foreground">
+                    {t.title}
+                  </span>
                   <TimeAgo
                     date={t.updatedAt}
                     className="shrink-0 text-[11px] text-muted-foreground/60"

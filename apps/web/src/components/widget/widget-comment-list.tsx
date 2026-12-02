@@ -294,7 +294,7 @@ function WidgetCommentItem({
         <CommentContent
           content={comment.content}
           contentJson={comment.contentJson ?? null}
-          className="text-xs text-foreground/90 mt-1 ms-7 leading-relaxed"
+          className="written text-xs text-foreground/90 mt-1 ms-7 leading-relaxed"
         />
 
         {/* Actions row: collapse, reactions, emoji picker, reply */}

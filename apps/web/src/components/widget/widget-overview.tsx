@@ -172,7 +172,7 @@ export function WidgetOverview({
             )}
           >
             <span className="flex-1 min-w-0">
-              <span className="block text-sm font-semibold text-foreground">
+              <span className="written block text-sm font-semibold text-foreground">
                 {card.title ?? (
                   <FormattedMessage
                     id="widget.launcher.action.messages"
@@ -180,7 +180,7 @@ export function WidgetOverview({
                   />
                 )}
               </span>
-              <span className="block text-xs text-muted-foreground mt-0.5">
+              <span className="written block text-xs text-muted-foreground mt-0.5">
                 {card.subtitle ??
                   (assistant ? (
                     <FormattedMessage
@@ -236,7 +236,7 @@ export function WidgetOverview({
               onClick={onOpenHelp}
               className="flex w-full items-center justify-between rounded-xl bg-muted px-3 py-2.5 transition-colors hover:bg-accent"
             >
-              <span className="text-sm font-semibold text-foreground">
+              <span className="written text-sm font-semibold text-foreground">
                 {card.title ?? (
                   <FormattedMessage
                     id="widget.launcher.searchHelp"
@@ -261,7 +261,7 @@ export function WidgetOverview({
                     onClick={() => onOpenHelpArticle(a.slug)}
                     className="flex w-full items-center justify-between gap-2 rounded-lg px-3 py-2 text-start transition-colors hover:bg-accent"
                   >
-                    <span className="truncate text-sm text-foreground/90">{a.title}</span>
+                    <span className="written truncate text-sm text-foreground/90">{a.title}</span>
                     <ChevronRightIcon className="w-4 h-4 shrink-0 text-muted-foreground/50 rtl:rotate-180" />
                   </button>
                 </li>
@@ -289,7 +289,7 @@ export function WidgetOverview({
           <header className={cn('relative space-y-1 px-4', heroActive ? 'pt-6 pb-4' : 'pt-6')}>
             <h1
               className={cn(
-                'font-semibold leading-tight',
+                'written font-semibold leading-tight',
                 heroActive ? 'text-2xl' : 'text-xl',
                 overImage ? 'text-white drop-shadow-sm' : 'text-foreground'
               )}
@@ -308,7 +308,7 @@ export function WidgetOverview({
             </h1>
             <p
               className={cn(
-                'text-sm',
+                'written text-sm',
                 overImage ? 'text-white/85 drop-shadow-sm' : 'text-muted-foreground'
               )}
             >
@@ -397,8 +397,10 @@ function ActionCard({
         <Icon className="w-5 h-5" />
       </span>
       <span className="flex-1 min-w-0">
-        <span className="block text-sm font-semibold text-foreground">{title}</span>
-        {subtitle && <span className="block text-xs text-muted-foreground mt-0.5">{subtitle}</span>}
+        <span className="written block text-sm font-semibold text-foreground">{title}</span>
+        {subtitle && (
+          <span className="written block text-xs text-muted-foreground mt-0.5">{subtitle}</span>
+        )}
       </span>
       <ChevronRightIcon className="w-4 h-4 text-muted-foreground/50 shrink-0 rtl:rotate-180" />
     </button>
@@ -426,8 +428,10 @@ function QuickLinkCard({
       )}
     >
       <span className="flex-1 min-w-0">
-        <span className="block text-sm font-semibold text-foreground">{title || url}</span>
-        {subtitle && <span className="block text-xs text-muted-foreground mt-0.5">{subtitle}</span>}
+        <span className="written block text-sm font-semibold text-foreground">{title || url}</span>
+        {subtitle && (
+          <span className="written block text-xs text-muted-foreground mt-0.5">{subtitle}</span>
+        )}
       </span>
       <ArrowTopRightOnSquareIcon className="w-4 h-4 text-muted-foreground/50 shrink-0" />
     </a>
