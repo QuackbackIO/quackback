@@ -44,6 +44,7 @@ export const ID_PREFIXES = {
   status_downtime: 'status_downtime',
   status_failure: 'status_failure',
   status_window: 'status_window',
+  status_link: 'status_link',
 
   // Conversations (support inbox)
   conversation: 'conversation',

@@ -25,6 +25,7 @@ import {
 import { relations, sql } from 'drizzle-orm'
 import { typeIdWithDefault, typeIdColumn, typeIdColumnNullable } from '@quackback/ids/drizzle'
 import { principal } from './auth'
+import { conversations } from './conversation'
 
 /** Component status values (industry-standard 5-state model). */
 export type StatusComponentStatus =
@@ -248,6 +249,13 @@ export const statusIncidents = pgTable(
     autoResolve: boolean('auto_resolve').default(false).notNull(),
     // When the next public update is promised; set only from the composer.
     nextUpdateAt: timestamp('next_update_at', { withTimezone: true }),
+    // The reply planned for the conversations linked to it, sent when it
+    // resolves, and the teammate it is sent as.
+    conversationReply: text('conversation_reply'),
+    conversationReplyBy: typeIdColumnNullable('principal')('conversation_reply_by').references(
+      () => principal.id,
+      { onDelete: 'set null' }
+    ),
     createdBy: typeIdColumnNullable('principal')('created_by').references(() => principal.id, {
       onDelete: 'set null',
     }),
@@ -615,6 +623,13 @@ export const statusMonitorDowntimes = pgTable(
     reopenIncidentId: typeIdColumnNullable('status_incident')('reopen_incident_id'),
     // Why the unattended post guard last held it back; null when it has not.
     postBlockedReason: text('post_blocked_reason').$type<StatusPostBlockedReason>(),
+    // The reply planned for the conversations linked before Post; Post
+    // copies it to the incident.
+    conversationReply: text('conversation_reply'),
+    conversationReplyBy: typeIdColumnNullable('principal')('conversation_reply_by').references(
+      () => principal.id,
+      { onDelete: 'set null' }
+    ),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -647,6 +662,71 @@ export const statusMonitorDowntimes = pgTable(
  * exactly and percentiles are read from it. Uptime is not stored here: it
  * comes from monitor state transitions.
  */
+/**
+ * Where a linked conversation's planned reply stands: waiting for the
+ * incident to resolve, claimed by a send, sent, failed, or skipped (the
+ * conversation was closed by then).
+ */
+export type StatusLinkReplyState = 'pending' | 'sending' | 'sent' | 'failed' | 'skipped'
+
+/**
+ * A support conversation linked to an incident from the inbox. Before Post
+ * it points at the Not posted incident (`downtime_id`); Post fills in
+ * `incident_id`. One row per conversation and incident; the reply state is
+ * per row, so the bulk reply on resolve sends at most once to each.
+ */
+export const statusIncidentConversations = pgTable(
+  'status_incident_conversations',
+  {
+    id: typeIdWithDefault('status_link')('id').primaryKey(),
+    conversationId: typeIdColumn('conversation')('conversation_id').notNull(),
+    incidentId: typeIdColumnNullable('status_incident')('incident_id'),
+    downtimeId: typeIdColumnNullable('status_downtime')('downtime_id'),
+    linkedBy: typeIdColumnNullable('principal')('linked_by'),
+    replyState: text('reply_state').$type<StatusLinkReplyState>().default('pending').notNull(),
+    // When a send claimed it; a claim older than the lease is taken over.
+    replyClaimedAt: timestamp('reply_claimed_at', { withTimezone: true }),
+    replyMessageId: typeIdColumnNullable('conversation_msg')('reply_message_id'),
+    repliedAt: timestamp('replied_at', { withTimezone: true }),
+    replyError: text('reply_error'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    // Named explicitly: drizzle's generated names are over Postgres's 63 characters.
+    foreignKey({
+      name: 'status_incident_conversations_conversation_id_fk',
+      columns: [table.conversationId],
+      foreignColumns: [conversations.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'status_incident_conversations_incident_id_fk',
+      columns: [table.incidentId],
+      foreignColumns: [statusIncidents.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'status_incident_conversations_downtime_id_fk',
+      columns: [table.downtimeId],
+      foreignColumns: [statusMonitorDowntimes.id],
+    }).onDelete('cascade'),
+    foreignKey({
+      name: 'status_incident_conversations_linked_by_fk',
+      columns: [table.linkedBy],
+      foreignColumns: [principal.id],
+    }).onDelete('set null'),
+    uniqueIndex('status_incident_conversations_incident_idx')
+      .on(table.incidentId, table.conversationId)
+      .where(sql`${table.incidentId} IS NOT NULL`),
+    uniqueIndex('status_incident_conversations_downtime_idx')
+      .on(table.downtimeId, table.conversationId)
+      .where(sql`${table.downtimeId} IS NOT NULL`),
+    index('status_incident_conversations_conversation_idx').on(table.conversationId),
+    index('status_incident_conversations_linked_by_idx')
+      .on(table.linkedBy)
+      .where(sql`${table.linkedBy} IS NOT NULL`),
+  ]
+)
+
 export const statusMonitorRollups = pgTable(
   'status_monitor_rollups',
   {

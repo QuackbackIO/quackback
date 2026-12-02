@@ -35,6 +35,8 @@ import { durationLabel } from '../monitors/monitor-labels'
 import { TIME, activityLabel } from './incident-labels'
 import { reportTimeline, useNow, type ReportEntry } from './incident-model'
 import { IncidentNotFound, IncidentPageSkeleton } from './incident-empty'
+import { LinkedConversations } from './linked-conversations'
+import { statusLinkQueries } from '@/lib/client/queries/status-links'
 
 export function IncidentReport({ incidentId }: { incidentId: string }) {
   const incident = useQuery(statusIncidentQueries.detail(incidentId))
@@ -65,6 +67,7 @@ function ReportBody({
   const access = useStatusAccess()
   const now = useNow(60_000)
   const [tab, setTab] = useState<'report' | 'comments'>('report')
+  const { data: links } = useQuery(statusLinkQueries.incident(incident.id))
 
   const first = downtimes[0] ?? null
   const startMs = Date.parse(incident.startedAt)
@@ -264,8 +267,10 @@ function ReportBody({
               defaultMessage: 'Public updates and internal events',
             })}
           >
-            <Timeline entries={reportTimeline(incident, downtimes, authorNames)} />
+            <Timeline entries={reportTimeline(incident, downtimes, authorNames, links)} />
           </StatusCard>
+
+          <LinkedConversations targetId={incident.id} />
 
           <StatusCard
             title={intl.formatMessage({
