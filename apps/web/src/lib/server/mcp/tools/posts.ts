@@ -63,7 +63,7 @@ const triagePostSchema = {
     .max(5000)
     .optional()
     .describe(
-      'With statusId: a comment (markdown) posted as you with the change. Followers get one email and notification with the new status and this comment. An @name in it is text, not a mention, so it notifies nobody. Needs only the post.set_status permission, as the Change status dialog in the app does'
+      'With statusId: a comment (markdown) posted as you with the change. Followers get one email and notification with the new status and this comment. An @name in it is text, not a mention, so it notifies nobody. The comment needs no permission of its own: the change needs post.set_status, as the Change status dialog in the app does'
     ),
   notifySubscribers: z
     .boolean()
@@ -81,7 +81,7 @@ const setPostsStatusSchema = {
     .describe(`Post TypeIDs to change (1 to ${STATUS_CHANGE_MAX_POSTS})`),
   statusId: z.string().describe('New status TypeID'),
   comment: triagePostSchema.comment.describe(
-    'A comment (markdown) posted as you on each post with the change. Each follower gets one email and notification per post they follow, with the new status and this comment. An @name in it is text, not a mention, so it notifies nobody. Needs only the post.set_status permission, as the Change status dialog in the app does'
+    'A comment (markdown) posted as you on each post with the change. Each follower gets one email and notification per post they follow, with the new status and this comment. An @name in it is text, not a mention, so it notifies nobody. The comment needs no permission of its own: the change needs post.set_status, as the Change status dialog in the app does'
   ),
   notifySubscribers: triagePostSchema.notifySubscribers.describe(
     'False changes the statuses (and posts the comments) without emailing or notifying followers. Webhooks and integrations still receive each change. Default true'

@@ -10,10 +10,10 @@
  * - REST: PATCH /api/v1/posts/:postId, POST /api/v1/posts/bulk-status
  * - MCP: triage_post, set_posts_status
  *
- * With post.set_status (and post.view_private, which REST and MCP need to
- * read the post back) and no comment.* permission, each surface moves the
- * status and posts the comment. Without post.set_status, each refuses and
- * writes nothing.
+ * With post.set_status and no comment permission, each surface moves the
+ * status and posts the comment. PATCH also needs post.view_private, as it does
+ * for any change, because it answers with the post. Without post.set_status,
+ * each refuses and writes nothing.
  *
  * Real Postgres (rolled back per test), real API keys and permission
  * resolution, the real route handlers, MCP tools and domain. Only the app's
@@ -314,11 +314,24 @@ beforeEach(async () => {
 afterEach(() => fixture.rollback())
 afterAll(() => fixture.close())
 
+/**
+ * What a surface needs beside post.set_status, whether or not a comment rides
+ * on the change: PATCH answers with the post, so it also needs to read it.
+ */
+const ALSO_NEEDS: Record<string, PermissionKey[]> = {
+  'REST: PATCH /posts/:postId': [PERMISSIONS.POST_VIEW_PRIVATE],
+}
+
 describe.skipIf(!fixture.available)('a status change with a comment, on every surface', () => {
+  it('lists every surface it means to', () => {
+    expect(Object.keys(SURFACES)).toHaveLength(6)
+    for (const surface of Object.keys(ALSO_NEEDS)) expect(SURFACES).toHaveProperty([surface])
+  })
+
   it.each(Object.keys(SURFACES))(
     '%s: post.set_status is enough, with no comment permission',
     async (surface) => {
-      await seedTeammate([PERMISSIONS.POST_SET_STATUS, PERMISSIONS.POST_VIEW_PRIVATE])
+      await seedTeammate([PERMISSIONS.POST_SET_STATUS, ...(ALSO_NEEDS[surface] ?? [])])
       await SURFACES[surface]()
       expect(await statusOf(postId)).toBe(done)
       expect(await commentsOn(postId)).toEqual([{ content: COMMENT }])
@@ -328,7 +341,7 @@ describe.skipIf(!fixture.available)('a status change with a comment, on every su
   it.each(Object.keys(SURFACES))(
     '%s: without post.set_status it is refused and writes nothing',
     async (surface) => {
-      await seedTeammate([PERMISSIONS.POST_VIEW_PRIVATE])
+      await seedTeammate(ALSO_NEEDS[surface] ?? [])
       await expect(SURFACES[surface]()).rejects.toThrow(/post\.set_status/)
       expect(await statusOf(postId)).toBe(open)
       expect(await commentsOn(postId)).toEqual([])
