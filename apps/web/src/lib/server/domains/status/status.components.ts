@@ -20,6 +20,7 @@ import {
   statusIncidents,
 } from '@/lib/server/db'
 import type { Database, Transaction } from '@/lib/server/db'
+import { componentReadFilter } from '@/lib/server/policy/status'
 import type { StatusComponentId, StatusComponentGroupId, StatusIncidentId } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { assertTrimmedName, nextPosition, positionCaseSql } from '@/lib/server/utils'
@@ -140,7 +141,7 @@ export async function listStatusComponentGroupsWithComponents(): Promise<
     orderBy: [asc(statusComponentGroups.position)],
   })
   const components = await db.query.statusComponents.findMany({
-    where: isNull(statusComponents.deletedAt),
+    where: componentReadFilter('team'),
     orderBy: [asc(statusComponents.position)],
   })
 
@@ -163,7 +164,7 @@ export async function listStatusComponentGroupsWithComponents(): Promise<
 
 export async function listUngroupedStatusComponents(): Promise<StatusComponentRow[]> {
   const components = await db.query.statusComponents.findMany({
-    where: and(isNull(statusComponents.deletedAt), isNull(statusComponents.groupId)),
+    where: and(componentReadFilter('team'), isNull(statusComponents.groupId)),
     orderBy: [asc(statusComponents.position)],
   })
   return components.map(toComponentRow)
@@ -221,7 +222,7 @@ export async function createStatusComponent(
 
 async function getComponentOrThrow(id: StatusComponentId) {
   const existing = await db.query.statusComponents.findFirst({
-    where: and(eq(statusComponents.id, id), isNull(statusComponents.deletedAt)),
+    where: and(eq(statusComponents.id, id), componentReadFilter('team')),
   })
   if (!existing) {
     throw new NotFoundError('STATUS_COMPONENT_NOT_FOUND', `Status component ${id} not found`)
@@ -280,7 +281,12 @@ export async function reorderStatusComponents(ids: StatusComponentId[]): Promise
     await tx
       .select({ id: statusComponents.id })
       .from(statusComponents)
-      .where(inArray(statusComponents.id, ids))
+      .where(
+        and(
+          inArray(statusComponents.id, ids),
+          componentReadFilter('team', { includeDeleted: true })
+        )
+      )
       .orderBy(asc(statusComponents.id))
       .for('no key update')
     await tx
@@ -315,7 +321,7 @@ export async function setComponentStatus(
     const [locked] = await tx
       .select()
       .from(statusComponents)
-      .where(and(eq(statusComponents.id, componentId), isNull(statusComponents.deletedAt)))
+      .where(and(eq(statusComponents.id, componentId), componentReadFilter('team')))
       .for('no key update')
     if (!locked) {
       throw new NotFoundError(
@@ -419,7 +425,7 @@ export async function reconcileComponentStatus(
   const [component] = await executor
     .select()
     .from(statusComponents)
-    .where(and(eq(statusComponents.id, componentId), isNull(statusComponents.deletedAt)))
+    .where(and(eq(statusComponents.id, componentId), componentReadFilter('team')))
     .for('no key update')
   if (!component) return
 

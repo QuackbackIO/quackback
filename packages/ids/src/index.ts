@@ -98,6 +98,8 @@ export type {
   StatusUpdateId,
   StatusSubscriptionId,
   StatusIncidentTemplateId,
+  StatusMonitorDowntimeId,
+  StatusMonitorFailureId,
   ConversationId,
   ConversationMessageId,
   ConversationTagId,

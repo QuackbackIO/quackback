@@ -2,6 +2,7 @@ import { TierLimitError } from '../../errors/tier-limit-error'
 import { getAiBudgetStatus } from '../ai/ai-budget'
 import { aiAllowance, type AiCreditsState } from '@/lib/shared/billing/ai-credits'
 import type { Database, Transaction } from '@/lib/server/db'
+import { componentReadFilter } from '@/lib/server/policy/status'
 import { getTierLimits } from './tier-limits.service'
 import type { TierFeatureFlags } from './tier-limits.types'
 import {
@@ -90,7 +91,7 @@ export async function enforceStatusComponentLimit(): Promise<void> {
       const [row] = await db
         .select({ count: sql<number>`count(*)::int` })
         .from(statusComponents)
-        .where(isNull(statusComponents.deletedAt))
+        .where(componentReadFilter('public'))
       return row?.count ?? 0
     },
   })

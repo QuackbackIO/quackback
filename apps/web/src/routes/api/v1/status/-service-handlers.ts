@@ -52,9 +52,10 @@ const patchComponentSchema = z.object({
 async function findComponentRow(
   componentId: StatusComponentId
 ): Promise<StatusComponentRow | null> {
-  const { db, eq, and, isNull, statusComponents } = await import('@/lib/server/db')
+  const { db, eq, and, statusComponents } = await import('@/lib/server/db')
+  const { componentReadFilter } = await import('@/lib/server/policy/status')
   const row = await db.query.statusComponents.findFirst({
-    where: and(eq(statusComponents.id, componentId), isNull(statusComponents.deletedAt)),
+    where: and(eq(statusComponents.id, componentId), componentReadFilter('team')),
   })
   if (!row) return null
   return {

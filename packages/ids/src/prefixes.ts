@@ -39,6 +39,8 @@ export const ID_PREFIXES = {
   status_update: 'status_update',
   status_sub: 'status_sub',
   status_tmpl: 'status_tmpl',
+  status_downtime: 'status_downtime',
+  status_failure: 'status_failure',
 
   // Conversations (support inbox)
   conversation: 'conversation',
