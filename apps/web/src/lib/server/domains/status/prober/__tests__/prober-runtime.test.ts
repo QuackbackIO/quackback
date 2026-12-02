@@ -16,6 +16,8 @@ import { ProberRuntime } from '../prober-runtime'
 import { checkOffsetMs, nextRunAt } from '../prober-schedule'
 import { flushOffsetMs } from '../prober-flush'
 import type { FlushBatch } from '../prober-rollups'
+import type { FreshCheckRequest } from '../prober-fresh-check'
+import { FreshCheckResponder, verifyNow } from '../prober-verify'
 
 const T0 = 1_800_000_000_000
 const MONITOR = 'status_comp_acme' as StatusComponentId
@@ -71,6 +73,7 @@ interface Harness {
     assignments: ReturnType<typeof vi.fn>
     recordSourceVerdict: ReturnType<typeof vi.fn>
     flush: ReturnType<typeof vi.fn>
+    freshChecks: { pending: ReturnType<typeof vi.fn>; answer: ReturnType<typeof vi.fn> }
   }
   probe: ReturnType<typeof vi.fn>
   lag: LagGuard & { stalledSince: ReturnType<typeof vi.fn> }
@@ -117,6 +120,10 @@ function harness(
       return 'written'
     }),
     breaker: { open: vi.fn(async () => null), openUntil: vi.fn(async () => null) },
+    freshChecks: {
+      pending: vi.fn(async (): Promise<FreshCheckRequest[]> => []),
+      answer: vi.fn(async () => {}),
+    },
   }
   const probe = vi.fn(async () => result('up'))
   const lag = { start: vi.fn(), stop: vi.fn(), stalledSince: vi.fn(() => false) }
@@ -565,6 +572,63 @@ describe('prober runtime', () => {
         rootCause: 'status_code: 503',
       }),
     ])
+  })
+
+  describe('fresh checks for the unattended post guard', () => {
+    it('verifyNow runs one check that counts for nothing, for a monitor it holds', async () => {
+      h = harness()
+      h.probe.mockResolvedValue(result('down'))
+      h.runtime.start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await verifyNow(h.runtime, 'ws_acme', MONITOR, 0)).toBe('down')
+      // With its retries, like any check; no verdict, nothing for the flush.
+      expect(h.probe).toHaveBeenCalledTimes(3)
+      expect(h.backend.recordSourceVerdict).not.toHaveBeenCalled()
+
+      h.probe.mockResolvedValue(result('up'))
+      expect(await verifyNow(h.runtime, 'ws_acme', MONITOR, 0)).toBe('up')
+    })
+
+    it('verifyNow is null for a workspace it does not hold, and not_checked for a stale revision', async () => {
+      h = harness()
+      h.runtime.start()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(await verifyNow(h.runtime, 'ws_other', MONITOR, 0)).toBeNull()
+      expect(await verifyNow(h.runtime, 'ws_acme', MONITOR, 3)).toBe('not_checked')
+      expect(await verifyNow(h.runtime, 'ws_acme', OTHER, 0)).toBe('not_checked')
+      expect(h.probe).not.toHaveBeenCalled()
+    })
+
+    it('verifyNow is null once the lease is gone', async () => {
+      h = harness()
+      h.runtime.start()
+      await vi.advanceTimersByTimeAsync(0)
+      await h.runtime.stop()
+      expect(await verifyNow(h.runtime, 'ws_acme', MONITOR, 0)).toBeNull()
+    })
+
+    it('answers open requests only in workspaces where a monitor is failing or Down', async () => {
+      h = harness()
+      const request: FreshCheckRequest = {
+        componentId: MONITOR,
+        configRevision: 0,
+        requestedAt: new Date(T0),
+      }
+      h.backend.freshChecks.pending.mockResolvedValue([request])
+      const responder = new FreshCheckResponder(h.runtime, h.backend as unknown as ProberBackend)
+      h.runtime.start()
+      await vi.advanceTimersByTimeAsync(0)
+      // All Up: no read at all.
+      await responder.poll()
+      expect(h.backend.freshChecks.pending).not.toHaveBeenCalled()
+
+      h.probe.mockResolvedValue(result('down'))
+      await toNextSlot()
+      await responder.poll()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.backend.freshChecks.pending).toHaveBeenCalledWith('ws_acme')
+      expect(h.backend.freshChecks.answer).toHaveBeenCalledWith('ws_acme', request, 'down')
+    })
   })
 
   describe('shutdown', () => {
