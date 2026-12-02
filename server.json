@@ -210,6 +210,46 @@
       "description": "Set the footer shown at the bottom of every email"
     },
     {
+      "name": "list_knowledge_documents",
+      "description": "List the documents Quackback AI answers from"
+    },
+    {
+      "name": "get_knowledge_document",
+      "description": "Get one Quackback AI knowledge document"
+    },
+    {
+      "name": "upload_knowledge_document",
+      "description": "Add or replace a Quackback AI knowledge document"
+    },
+    {
+      "name": "update_knowledge_document",
+      "description": "Rename a knowledge document or set which assistants use it"
+    },
+    {
+      "name": "delete_knowledge_document",
+      "description": "Delete a Quackback AI knowledge document"
+    },
+    {
+      "name": "list_knowledge_snippets",
+      "description": "List the snippets Quackback AI answers from"
+    },
+    {
+      "name": "get_knowledge_snippet",
+      "description": "Get one Quackback AI knowledge snippet"
+    },
+    {
+      "name": "create_knowledge_snippet",
+      "description": "Add a Quackback AI knowledge snippet"
+    },
+    {
+      "name": "update_knowledge_snippet",
+      "description": "Change a Quackback AI knowledge snippet"
+    },
+    {
+      "name": "delete_knowledge_snippet",
+      "description": "Delete a Quackback AI knowledge snippet"
+    },
+    {
       "name": "navigate_workspace",
       "description": "Get a link to a workspace page"
     }

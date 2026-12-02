@@ -433,7 +433,9 @@ export interface AssistantDocumentListItem {
  * died mid-read) reads as failed, so the page never shows a spinner forever.
  */
 export async function listAssistantDocuments(
-  now = new Date()
+  now = new Date(),
+  /** Only this document (a single-item read); still a list, empty when it is gone. */
+  only?: AssistantDocumentId
 ): Promise<AssistantDocumentListItem[]> {
   const d = assistantDocuments
   const rows = await db
@@ -457,7 +459,7 @@ export async function listAssistantDocuments(
     .from(d)
     .leftJoin(principal, eq(principal.id, d.createdById))
     .leftJoin(user, eq(user.id, principal.userId))
-    .where(isNull(d.deletedAt))
+    .where(only ? and(isNull(d.deletedAt), eq(d.id, only)) : isNull(d.deletedAt))
     .orderBy(sql`${d.createdAt} DESC`)
 
   // A processing row is stuck when its ingest job has failed (out of

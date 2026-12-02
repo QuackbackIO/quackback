@@ -8,7 +8,12 @@ import { db, assistantDocuments, and, eq, isNull } from '@/lib/server/db'
 import type { AssistantDocumentId } from '@quackback/ids'
 import { logger } from '@/lib/server/logger'
 import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
-import { assertDocumentId, lockDocument, type DocumentAuthorizer } from './document.service'
+import {
+  assertDocumentId,
+  DocumentIngestError,
+  lockDocument,
+  type DocumentAuthorizer,
+} from './document.service'
 
 const log = logger.child({ component: 'assistant-documents' })
 
@@ -48,4 +53,36 @@ export async function setAssistantDocumentAvailability(
       .where(eq(assistantDocuments.id, id))
   })
   log.info({ assistant_document_id: id, ...availability }, 'assistant document availability set')
+}
+
+/**
+ * Rename a document and/or set its availability in one transaction, so a
+ * refusal under the row lock leaves both unchanged. `authorize` sees the
+ * current availability under the lock.
+ */
+export async function updateAssistantDocument(
+  id: AssistantDocumentId,
+  patch: { title?: string; availability?: AssistantAvailability },
+  authorize?: DocumentAuthorizer
+): Promise<void> {
+  assertDocumentId(id)
+  const title = patch.title?.trim()
+  if (patch.title !== undefined && !title) throw new DocumentIngestError('A title is required.')
+  await db.transaction(async (tx) => {
+    await lockDocument(tx, id, authorize)
+    await tx
+      .update(assistantDocuments)
+      .set({
+        ...(title ? { title: title.slice(0, 200) } : {}),
+        ...(patch.availability
+          ? {
+              availableToAgent: patch.availability.agent,
+              availableToCopilot: patch.availability.copilot,
+            }
+          : {}),
+        updatedAt: new Date(),
+      })
+      .where(eq(assistantDocuments.id, id))
+  })
+  log.info({ assistant_document_id: id, ...patch.availability }, 'assistant document updated')
 }
