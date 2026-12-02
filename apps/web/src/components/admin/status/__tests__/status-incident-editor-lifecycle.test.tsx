@@ -121,6 +121,18 @@ describe('incident editor, notifying subscribers of an update', () => {
   const sentNotify = () =>
     (mockPost.mock.calls[0][0] as { notifySubscribers?: boolean }).notifySubscribers
 
+  // A Base UI checkbox clicks its hidden input, and happy-dom's <label> then
+  // clicks the checkbox again (a browser skips label activation for a click on
+  // interactive content inside the label), so the box toggles until the stack
+  // overflows and lands on either state. The box is clicked with its label's
+  // activation switched off.
+  function clickInLabel(box: HTMLElement) {
+    const label = box.closest('label')!
+    const plain = Object.getPrototypeOf(Object.getPrototypeOf(label)) as HTMLElement
+    label.dispatchEvent = plain.dispatchEvent.bind(label)
+    fireEvent.click(box)
+  }
+
   beforeEach(() => mockPost.mockResolvedValue(detail))
 
   it('starts off for an update that does not resolve, and sends that', async () => {
@@ -141,7 +153,7 @@ describe('incident editor, notifying subscribers of an update', () => {
   it('sends the choice the poster makes', async () => {
     renderEditor()
     fireEvent.click(screen.getByRole('radio', { name: /Resolved/ }))
-    fireEvent.click(notify())
+    clickInLabel(notify())
     expect(notify()).not.toBeChecked()
     await act(async () => postAs('Resolved', 'Post update & resolve'))
     expect(sentNotify()).toBe(false)
