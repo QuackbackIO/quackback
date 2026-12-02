@@ -125,7 +125,11 @@ function serializeIncident(incident: StatusIncidentWithDetails) {
     notifiedAt: toIsoStringOrNull(incident.notifiedAt),
     createdAt: toIsoString(incident.createdAt),
     updatedAt: toIsoString(incident.updatedAt),
-    updates: incident.updates.map((u) => ({ ...u, createdAt: toIsoString(u.createdAt) })),
+    updates: incident.updates.map((u) => ({
+      ...u,
+      notifiedAt: toIsoStringOrNull(u.notifiedAt),
+      createdAt: toIsoString(u.createdAt),
+    })),
   }
 }
 
@@ -437,6 +441,7 @@ const postStatusIncidentUpdateSchema = z.object({
   body: z.string().min(1),
   skipRestore: z.boolean().optional(),
   templateId: z.string().optional(),
+  notifySubscribers: z.boolean().optional(),
 })
 
 export const postStatusIncidentUpdateFn = createServerFn({ method: 'POST' })
@@ -451,6 +456,7 @@ export const postStatusIncidentUpdateFn = createServerFn({ method: 'POST' })
         body: data.body,
         skipRestore: data.skipRestore,
         templateId: data.templateId as StatusIncidentTemplateId | undefined,
+        notifySubscribers: data.notifySubscribers,
       },
       { principalId: auth.principal.id }
     )

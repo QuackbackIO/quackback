@@ -64,17 +64,20 @@ vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', async (importOri
 }))
 
 import {
+  eq,
   principal,
   segments,
   statusComponents,
   statusIncidents,
   statusIncidentComponents,
+  statusIncidentUpdates,
   statusSubscriptions,
   user,
   userSegments,
 } from '@/lib/server/db'
 import {
   createId,
+  type StatusUpdateId,
   type PrincipalId,
   type SegmentId,
   type StatusComponentId,
@@ -409,5 +412,73 @@ describe.skipIf(!fixture.available)('status incident emails (execution-level)', 
     expect(config.scheduledStartLabel).toMatch(/July 12, 2026.* 02:00 UTC$/)
     expect(config.scheduledEndLabel).toMatch(/July 12, 2026.* 04:00 UTC$/)
     expect(`${config.scheduledStartLabel} ${config.scheduledEndLabel}`).not.toMatch(/AM|PM/)
+  })
+
+  describe('an update posted with "Notify subscribers"', () => {
+    const UPDATE = createId('status_update') as StatusUpdateId
+    const updated = (notifySubscribers: boolean): EventData =>
+      ({
+        type: 'status.incident_updated',
+        actor: { type: 'user', principalId: P_MEMBER, displayName: 'Admin' },
+        data: {
+          incidentId: INCIDENT,
+          updateId: UPDATE,
+          kind: 'incident',
+          status: 'resolved',
+          body: 'All fixed.',
+          notifySubscribers,
+        },
+      }) as EventData
+    const stampUpdate = (notifiedAt: Date | null) =>
+      testDb.insert(statusIncidentUpdates).values({
+        id: UPDATE,
+        incidentId: INCIDENT,
+        status: 'resolved',
+        body: 'All fixed.',
+        notifiedAt,
+      })
+
+    it('emails the subscribers a publish would, with the update and no bell', async () => {
+      await stampUpdate(new Date())
+      const targets = await getStatusSubscriberTargets(updated(true), context)
+      expect(targets.filter((t) => t.type !== 'email')).toEqual([])
+      const member = targets.find((t) => (t.target as { email: string }).email === MEMBER_EMAIL)
+      expect(member?.config).toMatchObject({
+        eventType: 'status.incident_updated',
+        incidentTitle: `status-tgt-${runSuffix}`,
+        incidentStatus: 'resolved',
+        statusLabel: 'Resolved',
+        body: 'All fixed.',
+      })
+      // Each service as it stands now, not as the incident set it.
+      expect(emailedComponents(targets)).toEqual({
+        [MEMBER_EMAIL]: [
+          { name: `API ${runSuffix}`, status: 'Operational', statusKey: 'operational' },
+          { name: `Billing ${runSuffix}`, status: 'Operational', statusKey: 'operational' },
+        ],
+        [OUTSIDER_EMAIL]: [
+          { name: `API ${runSuffix}`, status: 'Operational', statusKey: 'operational' },
+        ],
+      })
+    })
+
+    it('emails no one for an update posted without it', async () => {
+      await stampUpdate(null)
+      expect(await getStatusSubscriberTargets(updated(false), context)).toEqual([])
+    })
+
+    it('emails no one when the update row was never stamped as emailed', async () => {
+      await stampUpdate(null)
+      expect(await getStatusSubscriberTargets(updated(true), context)).toEqual([])
+    })
+
+    it('emails no one about an incident deleted before the email went out', async () => {
+      await stampUpdate(new Date())
+      await testDb
+        .update(statusIncidents)
+        .set({ deletedAt: new Date() })
+        .where(eq(statusIncidents.id, INCIDENT))
+      expect(await getStatusSubscriberTargets(updated(true), context)).toEqual([])
+    })
   })
 })

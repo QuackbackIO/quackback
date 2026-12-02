@@ -242,6 +242,9 @@ export const statusIncidentUpdates = pgTable(
     // Provenance: the template this update was inserted from, if any. Nulled on
     // template delete so the row survives; usage counts derive from count(*).
     templateId: typeIdColumnNullable('status_tmpl')('template_id'),
+    // When subscribers were emailed this update; null when it was not emailed.
+    // Stamped on the transaction that posts the update and writes its event.
+    notifiedAt: timestamp('notified_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
