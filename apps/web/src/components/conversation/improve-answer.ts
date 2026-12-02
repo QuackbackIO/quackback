@@ -45,10 +45,12 @@ export function canImproveAnswer(
   )
 }
 
-/** The reply's text with its source markers removed. */
+/** The reply's text, with its source markers and bold markers removed (a Q&A is plain text). */
 export function answerText(content: string): string {
   return content
     .replace(CITATION_MARKER_RE, '')
+    .replace(/\*\*(\S(?:[^*]*\S)?)\*\*/g, '$1')
+    .replace(/__(\S(?:[^_]*\S)?)__/g, '$1')
     .replace(/[ \t]+([.,;:!?])/g, '$1')
     .replace(/[ \t]{2,}/g, ' ')
     .trim()

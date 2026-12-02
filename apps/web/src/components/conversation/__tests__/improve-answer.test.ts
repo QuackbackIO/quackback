@@ -68,6 +68,13 @@ describe('answerText', () => {
     )
   })
 
+  it('drops bold markers, so the Q&A answer is plain text', () => {
+    expect(answerText('Quote prefix **ZQ-77** for __warranty__ claims.')).toBe(
+      'Quote prefix ZQ-77 for warranty claims.'
+    )
+    expect(answerText('2 ** 3 and snake__case stay')).toBe('2 ** 3 and snake__case stay')
+  })
+
   it('keeps a bracketed number that is part of a word or an index', () => {
     expect(answerText('Use items[0] here')).toBe('Use items[0] here')
   })
