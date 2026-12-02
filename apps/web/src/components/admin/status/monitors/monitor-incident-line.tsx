@@ -1,10 +1,10 @@
 /**
  * The line about a monitor's open incident: Not posted with its deadline
- * ("Posts in 5 min, at 09:51, unless someone acts."), or posted with a way
- * to open it. Nothing when the monitor has no open downtime. Not posted is
+ * ("Posts in 5 min, at 09:51, unless someone acts."), or posted, each with a
+ * way to open it. Nothing when the monitor has no open downtime. Not posted is
  * plain text, never a red pill; the deadline is amber.
  */
-import { useNavigate } from '@tanstack/react-router'
+import { Link, useNavigate } from '@tanstack/react-router'
 import { useIntl } from 'react-intl'
 import { Button } from '@/components/ui/button'
 import { useLocalDateFormatter } from '@/components/ui/local-date'
@@ -57,6 +57,16 @@ export function MonitorIncidentLine({
             }
           )}
         </span>
+      )}
+      {!downtime.incidentId && (
+        <Button variant="outline" size="sm" className="ml-auto h-7" asChild>
+          <Link to="/admin/status/incidents/$incidentId" params={{ incidentId: downtime.id }}>
+            {intl.formatMessage({
+              id: 'admin.status.monitors.incident.open',
+              defaultMessage: 'Open incident',
+            })}
+          </Link>
+        </Button>
       )}
       {downtime.incidentId && (
         <Button
