@@ -326,6 +326,7 @@ describe.skipIf(!fixture.available)('document upload and ingest (real DB)', () =
       mimeType: PDF,
       bytes: new Uint8Array(readFileSync(CHROME_PDF)),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
 
     expect(await ingestAssistantDocumentFile(staged.id, 1)).toMatchObject({ kind: 'ready' })
@@ -341,6 +342,7 @@ describe.skipIf(!fixture.available)('document upload and ingest (real DB)', () =
       mimeType: PDF,
       bytes: new Uint8Array(readFileSync(LIBREOFFICE_PDF)),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
 
     expect(await ingestAssistantDocumentFile(staged.id, 1)).toMatchObject({ kind: 'ready' })
@@ -404,6 +406,7 @@ describe.skipIf(!fixture.available)('document upload and ingest (real DB)', () =
       mimeType: PDF,
       bytes: textPdf('Open to read.', 'encrypt=aes-256,owner-password=own'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     expect(await ingestAssistantDocumentFile(staged.id, 1)).toMatchObject({ kind: 'ready' })
     expect(await rowOf(staged.id)).toMatchObject({ content: 'Open to read.' })
@@ -415,6 +418,7 @@ describe.skipIf(!fixture.available)('document upload and ingest (real DB)', () =
       mimeType: PDF,
       bytes: strToU8('%PDF-1.7\nnothing a reader can use'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     expect(await ingestAssistantDocumentFile(staged.id, 1)).toEqual({
       kind: 'failed',
@@ -987,6 +991,7 @@ describe.skipIf(!fixture.available)('crafted files, signed uploads and leftovers
       mimeType: PDF,
       bytes: textPdf('Read on the next attempt.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     pdfRead.workerUrl = new URL('file:///nonexistent/quackback-preview-worker.mjs')
     await expect(ingestAssistantDocumentFile(staged.id, 1)).rejects.toBeInstanceOf(
