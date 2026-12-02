@@ -150,4 +150,32 @@ describe('settings config mutations cache invalidation', () => {
     })
     expect(result).toBeInstanceOf(Promise)
   })
+
+  it('usePublishPortalCustomisation.onSuccess invalidates the workspace icon when it publishes one', async () => {
+    const { usePublishPortalCustomisation } = await import('../settings')
+    const mutation = usePublishPortalCustomisation() as unknown as {
+      onSuccess?: (data: unknown, variables: Record<string, unknown>) => unknown
+    }
+
+    await mutation.onSuccess?.(undefined, {
+      before: {},
+      logo: { icon: { key: 'logos/icon.png', faviconKey: 'logos/favicon.png' } },
+    })
+
+    // Settings > General reads the icon from this query.
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['settings', 'logo'] })
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['settings', 'headerLogo'] })
+  })
+
+  it('usePublishPortalCustomisation.onSuccess leaves the workspace icon alone when only the header logo changes', async () => {
+    const { usePublishPortalCustomisation } = await import('../settings')
+    const mutation = usePublishPortalCustomisation() as unknown as {
+      onSuccess?: (data: unknown, variables: Record<string, unknown>) => unknown
+    }
+
+    await mutation.onSuccess?.(undefined, { before: {}, logo: { wideKey: 'logos/wide.png' } })
+
+    expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['settings', 'headerLogo'] })
+    expect(invalidateQueries).not.toHaveBeenCalledWith({ queryKey: ['settings', 'logo'] })
+  })
 })

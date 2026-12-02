@@ -447,6 +447,10 @@ export function usePublishPortalCustomisation() {
         ...(input.logo !== undefined
           ? [queryClient.invalidateQueries({ queryKey: settingsQueries.headerLogo().queryKey })]
           : []),
+        // The icon is the workspace's own, which Settings > General shows.
+        ...(input.logo?.icon !== undefined
+          ? [queryClient.invalidateQueries({ queryKey: settingsQueries.logo().queryKey })]
+          : []),
       ]),
   })
 }
