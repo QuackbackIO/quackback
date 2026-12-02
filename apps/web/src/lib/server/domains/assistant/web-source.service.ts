@@ -7,15 +7,58 @@
  * crawl enabled the seed's same-origin links are followed too, up to the page
  * cap and within the admin's include/exclude path filters. Each ingested page
  * stores its extracted title + readable text; the original URL is kept for
- * citations. Content is public by construction (the page was publicly
- * fetchable without credentials), so rows carry no audience tier.
+ * citations. Each page says whether the Agent, Copilot or both may use it;
+ * a crawl gives every page it stores the availability asked for.
  */
-import { db, eq, desc, assistantWebSources, type AssistantWebSource } from '@/lib/server/db'
+import {
+  db,
+  eq,
+  desc,
+  assistantWebSources,
+  type AssistantWebSource,
+  type Transaction,
+} from '@/lib/server/db'
 import type { AssistantWebSourceId, PrincipalId } from '@quackback/ids'
 import { ValidationError, NotFoundError } from '@/lib/shared/errors'
 import { safeFetch } from '@/lib/server/content/ssrf-guard'
 import { logger } from '@/lib/server/logger'
 import { enqueueKnowledgeEmbed, writeKnowledgeChunks } from './knowledge-chunks.service'
+import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
+
+/** Checks the caller may change a page available to `current`; throws to refuse. */
+export type WebSourceAuthorizer = (current: AssistantAvailability) => void
+
+function availabilityOf(row: {
+  availableToAgent: boolean
+  availableToCopilot: boolean
+}): AssistantAvailability {
+  return { agent: row.availableToAgent, copilot: row.availableToCopilot }
+}
+
+/**
+ * Run `work` on a page with its row locked, after `authorize` has seen the
+ * page's current availability, so a concurrent change cannot slip between
+ * the check and the write.
+ */
+async function withLockedWebSource<T>(
+  id: AssistantWebSourceId,
+  authorize: WebSourceAuthorizer | undefined,
+  work: (tx: Transaction) => Promise<T>
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({
+        availableToAgent: assistantWebSources.availableToAgent,
+        availableToCopilot: assistantWebSources.availableToCopilot,
+      })
+      .from(assistantWebSources)
+      .where(eq(assistantWebSources.id, id))
+      .for('update')
+    if (!current) throw new NotFoundError('NOT_FOUND', 'Web source not found')
+    authorize?.(availabilityOf(current))
+    return work(tx)
+  })
+}
 
 const log = logger.child({ component: 'assistant-web-sources' })
 
@@ -99,6 +142,11 @@ export function extractPageBlocks(html: string): string {
 
 export interface AddWebSourceInput {
   url: string
+  /**
+   * Which assistants may use the page, and every page a crawl stores. A page
+   * an earlier add already stored keeps its own.
+   */
+  availability: AssistantAvailability
   createdById?: PrincipalId
   /** Crawl same-origin pages linked from the seed URL instead of the seed alone. */
   crawl?: boolean
@@ -202,7 +250,7 @@ async function storePage(
 async function insertPage(
   page: FetchedPage,
   fallbackTitle: string,
-  createdById: PrincipalId | undefined
+  input: AddWebSourceInput
 ): Promise<AssistantWebSource | undefined> {
   // A page already stored by an earlier source/crawl is left untouched.
   return storePage(
@@ -211,8 +259,10 @@ async function insertPage(
       url: page.url,
       title: page.title || fallbackTitle,
       content: page.content,
+      availableToAgent: input.availability.agent,
+      availableToCopilot: input.availability.copilot,
       fetchedAt: new Date(),
-      createdById: createdById ?? null,
+      createdById: input.createdById ?? null,
     },
     true
   )
@@ -246,6 +296,8 @@ export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<Ass
         url: input.url,
         title: page.title || parsed.hostname,
         content: page.content,
+        availableToAgent: input.availability.agent,
+        availableToCopilot: input.availability.copilot,
         fetchedAt: new Date(),
         createdById: input.createdById ?? null,
       },
@@ -277,7 +329,7 @@ export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<Ass
       continue
     }
 
-    const row = await insertPage(page, parsed.hostname, input.createdById)
+    const row = await insertPage(page, parsed.hostname, input)
     if (row) {
       stored += 1
       if (isSeed) rootRow = row
@@ -326,6 +378,8 @@ export async function listWebSources(): Promise<WebSourceListItem[]> {
       url: w.url,
       title: w.title,
       enabled: w.enabled,
+      availableToAgent: w.availableToAgent,
+      availableToCopilot: w.availableToCopilot,
       fetchedAt: w.fetchedAt,
       createdById: w.createdById,
       createdAt: w.createdAt,
@@ -337,19 +391,55 @@ export async function listWebSources(): Promise<WebSourceListItem[]> {
 
 export async function setWebSourceEnabled(
   id: AssistantWebSourceId,
-  enabled: boolean
+  enabled: boolean,
+  authorize?: WebSourceAuthorizer
 ): Promise<AssistantWebSource> {
-  const [row] = await db
-    .update(assistantWebSources)
-    .set({ enabled, updatedAt: new Date() })
-    .where(eq(assistantWebSources.id, id))
-    .returning()
-  if (!row) throw new NotFoundError('NOT_FOUND', 'Web source not found')
+  const row = await withLockedWebSource(id, authorize, async (tx) => {
+    const [updated] = await tx
+      .update(assistantWebSources)
+      .set({ enabled, updatedAt: new Date() })
+      .where(eq(assistantWebSources.id, id))
+      .returning()
+    return updated
+  })
   log.info({ id, enabled }, 'web source toggled')
   return row
 }
 
-export async function deleteWebSource(id: AssistantWebSourceId): Promise<void> {
-  await db.delete(assistantWebSources).where(eq(assistantWebSources.id, id))
+/** Set which assistants may use a page. */
+export async function setWebSourceAvailability(
+  id: AssistantWebSourceId,
+  availability: AssistantAvailability,
+  authorize?: WebSourceAuthorizer
+): Promise<AssistantWebSource> {
+  const row = await withLockedWebSource(id, authorize, async (tx) => {
+    const [updated] = await tx
+      .update(assistantWebSources)
+      .set({
+        availableToAgent: availability.agent,
+        availableToCopilot: availability.copilot,
+        updatedAt: new Date(),
+      })
+      .where(eq(assistantWebSources.id, id))
+      .returning()
+    return updated
+  })
+  log.info({ id, ...availability }, 'web source availability set')
+  return row
+}
+
+/** Delete a page. A page that is already gone is not an error. */
+export async function deleteWebSource(
+  id: AssistantWebSourceId,
+  authorize?: WebSourceAuthorizer
+): Promise<void> {
+  try {
+    await withLockedWebSource(id, authorize, (tx) =>
+      tx.delete(assistantWebSources).where(eq(assistantWebSources.id, id))
+    )
+  } catch (err) {
+    if (err instanceof NotFoundError) return
+    throw err
+  }
   log.info({ id }, 'web source deleted')
 }

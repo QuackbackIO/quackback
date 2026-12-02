@@ -9,12 +9,15 @@
  * embedding is available; snippets have no tsvector column, so the fallback
  * is a plain keyword ILIKE over title/content rather than a ts_rank blend.
  * The source is registered at every ceiling (it has no per-agent toggle — see
- * `resolveKnowledgeSources`); the ceiling-scoped audience predicate below is
- * what keeps team/internal snippets off customer-facing turns.
+ * `resolveKnowledgeSources`); the availability predicate below (the Agent
+ * flag at the public ceiling, the Copilot flag at the team ceiling, see
+ * `./knowledge-availability`) is what keeps Copilot-only snippets off
+ * customer-facing turns.
  */
-import { db, assistantSnippets, and, desc, eq, ilike, inArray, or, sql } from '@/lib/server/db'
+import { db, assistantSnippets, and, desc, eq, ilike, or, sql } from '@/lib/server/db'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
-import { CONTENT_AUDIENCE_RANK, type ContentAudience } from './audience'
+import type { ContentAudience } from './audience'
+import { sideForCeiling, snippetAvailableTo } from './knowledge-availability'
 import {
   KNOWLEDGE_SNIPPET_CHARS,
   type KnowledgeSource,
@@ -32,9 +35,9 @@ export interface RetrievedSnippet {
   title: string
   content: string
   score: number
-  /** The snippet's own audience tier, for the copilot leak gate: anything but
-   *  'public' is flagged internal by the source adapter below. */
-  audience: ContentAudience
+  /** Whether the Agent may use it, for the copilot leak gate: a snippet the
+   *  Agent may not use is flagged internal by the source adapter below. */
+  availableToAgent: boolean
   /** The row's last-update timestamp, for the copilot citation freshness line
    *  (see RetrievedItem.updatedAt in retrieval-sources.ts). */
   updatedAt: Date
@@ -46,37 +49,26 @@ export interface RetrieveSnippetsOptions {
 }
 
 /**
- * The audiences no more restricted than `ceiling`, in `ContentAudience` rank
- * order. A `public`-ceiling caller (a customer-facing surface) only matches
- * `public` rows; an `internal`-ceiling caller matches everything.
- */
-function audiencesUpTo(ceiling: ContentAudience): ContentAudience[] {
-  const ceilingRank = CONTENT_AUDIENCE_RANK[ceiling]
-  return (Object.keys(CONTENT_AUDIENCE_RANK) as ContentAudience[]).filter(
-    (audience) => CONTENT_AUDIENCE_RANK[audience] <= ceilingRank
-  )
-}
-
-/**
  * THE visibility predicate for snippets retrieved as assistant grounding,
  * parameterized by the turn's retrieval ceiling. Every snippet query in this
  * module builds its predicate from this single owner. Always excludes
- * disabled snippets; the audience allow-list is derived from the ceiling's
- * rank so a snippet can never surface above what the viewer is allowed to see.
+ * disabled snippets; the availability flag for the ceiling's side (Agent at
+ * 'public', Copilot at 'team') decides the rest, falling back to the legacy
+ * audience for a row whose flags are not set yet.
  */
 export function snippetsVisibilityConditions(ceiling: ContentAudience) {
-  return [
-    eq(assistantSnippets.enabled, true),
-    inArray(assistantSnippets.audience, audiencesUpTo(ceiling)),
-  ]
+  return [eq(assistantSnippets.enabled, true), snippetAvailableTo(sideForCeiling(ceiling))]
 }
+
+/** Whether the Agent may use the row, selected beside it for the leak gate. */
+const availableToAgent = sql<boolean>`${snippetAvailableTo('agent')}`
 
 interface SnippetRow {
   id: string
   title: string
   content: string
   score: number
-  audience: ContentAudience
+  availableToAgent: boolean
   updatedAt: Date
 }
 
@@ -96,7 +88,7 @@ async function hybridQuery(
       title: assistantSnippets.title,
       content: assistantSnippets.content,
       score: score.as('score'),
-      audience: assistantSnippets.audience,
+      availableToAgent,
       updatedAt: assistantSnippets.updatedAt,
     })
     .from(assistantSnippets)
@@ -128,7 +120,7 @@ async function keywordQuery(
       title: assistantSnippets.title,
       content: assistantSnippets.content,
       score: score.as('score'),
-      audience: assistantSnippets.audience,
+      availableToAgent,
       updatedAt: assistantSnippets.updatedAt,
     })
     .from(assistantSnippets)
@@ -169,7 +161,7 @@ export async function retrieveSnippets(
     title: r.title,
     content: r.content ?? '',
     score: Number(r.score),
-    audience: r.audience,
+    availableToAgent: r.availableToAgent === true,
     updatedAt: r.updatedAt,
   }))
 }
@@ -197,10 +189,10 @@ export const snippetsKnowledgeSource: KnowledgeSource = {
         id: s.id,
         title: s.title,
         url: '',
-        // A snippet is only ever surfaced to a viewer whose ceiling covers
-        // its audience, but 'team'/'internal' snippets are still not
-        // customer-safe: flag them for the copilot leak gate.
-        ...(s.audience === 'public' ? {} : { internal: true }),
+        // A snippet is only ever surfaced to a viewer whose side it is on,
+        // but one the Agent may not use is still not customer-safe: flag it
+        // for the copilot leak gate.
+        ...(s.availableToAgent ? {} : { internal: true }),
       },
     }))
   },

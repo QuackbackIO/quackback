@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
+import { AgentCopilotSwitches } from '@/components/admin/automation/agent-copilot-switches'
 import { Textarea } from '@/components/ui/textarea'
 import {
   Dialog,
@@ -267,28 +268,13 @@ function SkillsPage() {
                 })}
               </p>
             </div>
-            <div className="flex gap-2.5">
-              <div className="flex flex-1 items-center justify-between rounded-lg border border-border px-3 py-2">
-                <span id="skill-assign-agent" className="text-[13px] font-semibold">
-                  Agent
-                </span>
-                <Switch
-                  aria-labelledby="skill-assign-agent"
-                  checked={agent}
-                  onCheckedChange={setAgent}
-                />
-              </div>
-              <div className="flex flex-1 items-center justify-between rounded-lg border border-border px-3 py-2">
-                <span id="skill-assign-copilot" className="text-[13px] font-semibold">
-                  Copilot
-                </span>
-                <Switch
-                  aria-labelledby="skill-assign-copilot"
-                  checked={copilot}
-                  onCheckedChange={setCopilot}
-                />
-              </div>
-            </div>
+            <AgentCopilotSwitches
+              value={{ agent, copilot }}
+              onChange={(next) => {
+                setAgent(next.agent)
+                setCopilot(next.copilot)
+              }}
+            />
             {error && <p className="text-sm text-destructive">{error}</p>}
           </div>
           <DialogFooter>

@@ -21,6 +21,8 @@ export const ALLOWLIST: Record<RuleName, string[]> = {
   'no-dashes': [],
   'tab-icons': [],
   'toggle-rows': [
+    // The Agent and Copilot switch tiles side by side in the Skills and guidance dialogs.
+    'components/admin/automation/agent-copilot-switches.tsx',
     // The Agent's on switch with its confirm dialog; WhereItWorksCard puts it in a SettingRow.
     'components/admin/automation/assistant-deployment-card.tsx',
     // Copilot's on switch with its confirm dialog; WhereItWorksCard puts it in a SettingRow.

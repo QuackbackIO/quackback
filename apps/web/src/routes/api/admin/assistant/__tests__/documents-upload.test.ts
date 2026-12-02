@@ -12,7 +12,11 @@ vi.mock('@/lib/server/functions/auth-helpers', async () => {
   const actual = await vi.importActual<typeof import('@/lib/server/functions/auth-helpers')>(
     '@/lib/server/functions/auth-helpers'
   )
-  return { requireAuth: () => mockRequireAuth(), assertAnyPermission: actual.assertAnyPermission }
+  return {
+    requireAuth: () => mockRequireAuth(),
+    assertAnyPermission: actual.assertAnyPermission,
+    assertPermission: actual.assertPermission,
+  }
 })
 
 class FakeIngestError extends Error {
@@ -23,9 +27,22 @@ class FakeIngestError extends Error {
     super(message)
   }
 }
+type Sides = { agent: boolean; copilot: boolean }
+/** Stored documents' availability, read by the route's early check and the service's locked one. */
+const stored: Record<string, Sides> = {}
 const mockCreate = vi.fn()
+vi.mock('@/lib/server/domains/assistant/document-availability', () => ({
+  getAssistantDocumentAvailability: async (id: string) => stored[id] ?? null,
+}))
 vi.mock('@/lib/server/domains/assistant/document.service', () => ({
-  createAssistantDocumentFromBytes: (input: unknown) => mockCreate(input),
+  // Like the real service: a replaced document's availability goes to `authorize` first.
+  createAssistantDocumentFromBytes: (input: {
+    replaceId?: string
+    authorize?: (current: Sides) => void
+  }) => {
+    if (input.replaceId) input.authorize?.(stored[input.replaceId])
+    return mockCreate(input)
+  },
   DocumentIngestError: FakeIngestError,
 }))
 
@@ -33,6 +50,9 @@ const { handleDocumentUpload } = await import('../documents.upload')
 
 const PDF = 'application/pdf'
 const REPLACE_ID = createId('assistant_document')
+const AGENT_DOC_ID = createId('assistant_document')
+stored[REPLACE_ID] = { agent: false, copilot: true }
+stored[AGENT_DOC_ID] = { agent: true, copilot: true }
 const LIMIT = 50 * 1024 * 1024
 const PDF_BYTES = new Uint8Array(Buffer.from('%PDF-1.7\n%%EOF', 'latin1'))
 
@@ -137,8 +157,50 @@ describe('POST /api/admin/assistant/documents/upload', () => {
       mimeType: PDF,
       bytes: PDF_BYTES,
       createdById: 'principal_uploader',
+      availability: { agent: false, copilot: true },
       replaceId: REPLACE_ID,
+      authorize: expect.any(Function),
     })
+  })
+
+  it('a teammate AI manager uploads to Copilot only by default', async () => {
+    const res = await handleDocumentUpload({ request: request(PDF_BYTES) })
+    expect(res.status).toBe(201)
+    expect(mockCreate.mock.calls[0][0].availability).toEqual({ agent: false, copilot: true })
+  })
+
+  it('a holder of both uploads to both by default, or to what they ask for', async () => {
+    mockRequireAuth.mockResolvedValue(authed(['ai.customer.manage', 'ai.teammate.manage']))
+    await handleDocumentUpload({ request: request(PDF_BYTES) })
+    expect(mockCreate.mock.calls[0][0].availability).toEqual({ agent: true, copilot: true })
+    await handleDocumentUpload({
+      request: request(PDF_BYTES, { query: 'fileName=a.pdf&agent=true&copilot=false' }),
+    })
+    expect(mockCreate.mock.calls[1][0].availability).toEqual({ agent: true, copilot: false })
+  })
+
+  it('refuses to put a document in front of customers without the customer AI permission', async () => {
+    const res = await handleDocumentUpload({
+      request: request(PDF_BYTES, { query: 'fileName=a.pdf&agent=true&copilot=true' }),
+    })
+    expect(res.status).toBe(403)
+    expect(mockCreate).not.toHaveBeenCalled()
+  })
+
+  it('refuses to replace the file of a document the Agent uses without the customer AI permission', async () => {
+    const res = await handleDocumentUpload({
+      request: request(PDF_BYTES, { query: `fileName=a.pdf&replaceId=${AGENT_DOC_ID}` }),
+    })
+    expect(res.status).toBe(403)
+    expect(mockCreate).not.toHaveBeenCalled()
+  })
+
+  it('refuses a malformed availability', async () => {
+    const res = await handleDocumentUpload({
+      request: request(PDF_BYTES, { query: 'fileName=a.pdf&agent=yes' }),
+    })
+    expect(res.status).toBe(400)
+    expect(mockCreate).not.toHaveBeenCalled()
   })
 
   it('refuses a declared length over 50 MB at once', async () => {

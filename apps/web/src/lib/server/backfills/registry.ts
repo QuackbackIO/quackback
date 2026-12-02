@@ -11,9 +11,15 @@ import {
   assistantDocumentChunksBackfill,
   assistantWebSourceChunksBackfill,
 } from '@/lib/server/domains/assistant/knowledge-chunks.backfill'
+import {
+  assistantGuidanceAvailabilityBackfill,
+  assistantSnippetAvailabilityBackfill,
+} from '@/lib/server/domains/assistant/availability.backfill'
 
 export const BATCHED_BACKFILLS: readonly BatchedBackfill[] = [
   ticketFirstResponseBackfill,
   assistantDocumentChunksBackfill,
   assistantWebSourceChunksBackfill,
+  assistantSnippetAvailabilityBackfill,
+  assistantGuidanceAvailabilityBackfill,
 ]
