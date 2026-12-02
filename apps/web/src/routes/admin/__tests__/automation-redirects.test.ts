@@ -37,27 +37,27 @@ const visit = (path: string, searchStr = '') => ({ ...at(searchStr), params: { _
 
 describe('retired /admin/automation URLs', () => {
   it.each<[string, string]>([
-    ['agent', '/admin/settings/ai/setup'],
-    ['assistant', '/admin/settings/ai/setup'],
-    ['copilot', '/admin/settings/ai/setup'],
-    ['skills', '/admin/settings/ai/skills'],
-    ['connectors', '/admin/settings/ai/actions'],
-  ])('/admin/automation/%s lands on %s and keeps the rest of the query', async (path, target) => {
-    expect((await redirectOf('../automation.$', visit(path, '?oauth=error'))).href).toBe(
-      `${target}?oauth=error`
-    )
-    expect((await redirectOf('../automation.$', visit(path))).href).toBe(target)
-  })
+    ['agent', '/admin/settings/agent'],
+    ['assistant', '/admin/settings/agent'],
+    ['copilot', '/admin/settings/copilot'],
+    ['skills', '/admin/settings/skills'],
+    ['connectors', '/admin/settings/connectors'],
+    ['connectors/conn 1', '/admin/settings/connectors/conn%201'],
+  ])(
+    '/admin/automation/%s goes to its old settings URL, %s, with the query',
+    async (path, target) => {
+      expect((await redirectOf('../automation.$', visit(path, '?tab=guidance'))).href).toBe(
+        `${target}?tab=guidance`
+      )
+    }
+  )
 
-  it('opens the tab an old ?tab= link names', async () => {
-    expect((await redirectOf('../automation.$', visit('agent', '?tab=guidance'))).href).toBe(
+  it('and from there the settings catch-all lands on the tab', async () => {
+    const { href } = await redirectOf('../automation.$', visit('assistant', '?tab=guidance'))
+    const [path, search] = href!.replace('/admin/settings/', '').split('?')
+    expect((await redirectOf('../settings.$', visit(path!, `?${search}`))).href).toBe(
       '/admin/settings/ai/guidance'
     )
-  })
-
-  it('moves a connector detail page and its OAuth result', async () => {
-    const out = await redirectOf('../automation.$', visit('connectors/conn_1', '?oauth=connected'))
-    expect(out.href).toBe('/admin/settings/ai/actions/conn_1?oauth=connected')
   })
 
   it('answers not found for any other path', async () => {
