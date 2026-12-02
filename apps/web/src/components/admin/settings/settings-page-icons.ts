@@ -1,6 +1,5 @@
 import type { ComponentType } from 'react'
 import {
-  AcademicCapIcon,
   ArrowDownTrayIcon,
   BeakerIcon,
   BellIcon,
@@ -86,7 +85,7 @@ export const AUTOMATION_PAGE_ICONS: Record<
   ComponentType<{ className?: string }>
 > = {
   '/admin/settings/ai/setup': SparklesIcon,
-  '/admin/settings/ai/training': AcademicCapIcon,
+  '/admin/settings/ai/training': BookOpenIcon,
   '/admin/settings/ai/skills': BookOpenIcon,
   '/admin/settings/ai/actions': LinkIcon,
   '/admin/settings/workflows': BoltIcon,
