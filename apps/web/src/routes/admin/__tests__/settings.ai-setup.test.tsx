@@ -69,6 +69,7 @@ vi.mock('@/components/admin/automation/assistant-form', () => ({
 vi.mock('@/lib/client/mutations/assistant', () => ({
   useUpdateWidgetAssistantDeployment: () => ({ mutateAsync: vi.fn(), isPending: false }),
   useUpdateAssistantCopilotCapabilities: () => ({ mutateAsync: vi.fn(), isPending: false }),
+  useUpdateAssistantHandoff: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 
 const { Route } = await import('../settings.ai_.setup')
@@ -101,6 +102,16 @@ describe('Setup: where it works', () => {
     expect(screen.getByRole('heading', { name: 'Where it works' })).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Agent in Messenger' })).toBeChecked()
     expect(screen.getByText('Copilot in the inbox')).toBeInTheDocument()
+    // The handoff row sits between the Agent and Copilot rows.
+    const rows = Array.from(document.querySelectorAll('[data-slot="setting-row"]')).map(
+      (row) => row.textContent ?? ''
+    )
+    const at = (label: string) => rows.findIndex((text) => text.includes(label))
+    expect(at('Hand off to a teammate')).toBe(at('Agent in Messenger') + 1)
+    expect(at('Copilot in the inbox')).toBe(at('Hand off to a teammate') + 1)
+    expect(
+      screen.getByText('When a customer asks for a person. Off means the Agent never hands off.')
+    ).toBeInTheDocument()
     expect(screen.getByText('Identity card')).toBeInTheDocument()
     expect(screen.getByText('Response style card')).toBeInTheDocument()
     expect(screen.getByText('Writing guidelines card')).toBeInTheDocument()
@@ -110,6 +121,7 @@ describe('Setup: where it works', () => {
     renderPage({ supportInbox: true }, true, ['ai.teammate.manage'])
     expect(screen.getByText('Copilot in the inbox')).toBeInTheDocument()
     expect(screen.queryByText('Agent in Messenger')).toBeNull()
+    expect(screen.queryByText('Hand off to a teammate')).toBeNull()
     expect(screen.queryByRole('switch', { name: 'Agent in Messenger' })).toBeNull()
     expect(screen.queryByText('Identity card')).toBeNull()
     expect(screen.queryByText('Response style card')).toBeNull()
@@ -119,6 +131,7 @@ describe('Setup: where it works', () => {
   it('shows an Agent-only manager no Copilot row', () => {
     renderPage({ supportInbox: true }, true, ['ai.customer.manage'])
     expect(screen.getByRole('switch', { name: 'Agent in Messenger' })).toBeInTheDocument()
+    expect(screen.getByText('Hand off to a teammate')).toBeInTheDocument()
     expect(screen.queryByText('Copilot in the inbox')).toBeNull()
     expect(screen.getByText('Identity card')).toBeInTheDocument()
   })
