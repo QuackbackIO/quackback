@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   assignedSourceIds,
+  countsUpVote,
   isBreakerClosed,
   isSourceAvailable,
   type MonitorSource,
@@ -33,6 +34,15 @@ describe('isSourceAvailable', () => {
 
   it('treats a source with nothing known as unavailable', () => {
     expect(isSourceAvailable(undefined)).toBe(false)
+  })
+})
+
+describe('countsUpVote', () => {
+  it("counts a probe source's Up while its lease is live, whatever its breaker says", () => {
+    expect(countsUpVote({ kind: 'probe', leaseLive: true, breakerClosed: false })).toBe(true)
+    expect(countsUpVote({ kind: 'probe', leaseLive: false, breakerClosed: true })).toBe(false)
+    expect(countsUpVote({ kind: 'push', ingestAlive: true })).toBe(true)
+    expect(countsUpVote(undefined)).toBe(false)
   })
 })
 

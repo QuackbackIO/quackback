@@ -39,6 +39,7 @@ import { evaluateQuorum } from './status.quorum'
 import { goDown, goUp, type MonitorRow } from './status.monitor-downtime'
 import {
   assignedSourceIds,
+  countsUpVote,
   isSourceAvailable,
   singleDatabaseSourceRegistry,
   type MonitorSourceRegistry,
@@ -203,6 +204,7 @@ export async function recordSourceVerdict(
         sourceId,
         verdict: bySource.get(sourceId)?.verdict ?? null,
         available: isSourceAvailable(input.availability[sourceId]),
+        countsUp: countsUpVote(input.availability[sourceId]),
       })),
       monitor.downQuorum
     )

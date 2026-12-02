@@ -53,6 +53,23 @@ export function applyCheck(
   return { state: next, flip }
 }
 
+/**
+ * One check: the first attempt, then up to `CHECK_RETRIES` immediate retries
+ * while it fails. Null when `keepGoing` turns false before an attempt.
+ */
+export async function probeWithRetries<R extends { outcome: string }>(
+  attempt: () => Promise<R>,
+  keepGoing: () => boolean = () => true
+): Promise<R | null> {
+  let result: R | null = null
+  for (let i = 0; i <= CHECK_RETRIES; i++) {
+    if (!keepGoing()) return null
+    result = await attempt()
+    if (result.outcome !== 'down') break
+  }
+  return result
+}
+
 /** The flip committed: the source's verdict is now `verdict`. */
 export function commitVerdict(
   state: SourceThresholdState,

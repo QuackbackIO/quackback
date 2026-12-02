@@ -113,6 +113,7 @@ function harness(
     flush: vi.fn(async () => {
       order.push('flush')
     }),
+    breaker: { open: vi.fn(async () => null), openUntil: vi.fn(async () => null) },
   }
   const probe = vi.fn(async () => result('up'))
   const lag = { start: vi.fn(), stop: vi.fn(), stalledSince: vi.fn(() => false) }
