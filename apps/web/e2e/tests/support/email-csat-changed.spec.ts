@@ -68,6 +68,8 @@ function ratingPaths(mail: MailpitMessage): string[] {
 
 /** Open a rating link and send the rating it carries. */
 async function rateFrom(page: Page, path: string) {
+  // A fresh load each time, as opening the link from the email again would be.
+  await page.goto('about:blank')
   await page.goto(path)
   await page.getByRole('button', { name: /^(Send|Update) rating$/ }).click()
   await expect(page.getByRole('heading', { name: 'Thanks for your rating' })).toBeVisible()
@@ -126,14 +128,24 @@ test.describe('a changed rating', () => {
         expect(typeof body.data.submittedAt).toBe('string')
         expect(typeof body.data.changedAt).toBe('string')
 
-        // The same rating again: nothing changed, nothing fires.
-        await rateFrom(page, links[0])
+        // The same rating again: nothing changed, nothing fires. The link
+        // for the rating on file opens on the thank-you, so choose it again.
+        await page.goto('about:blank')
+        await page.goto(links[0])
+        await page.getByRole('button', { name: 'Change your rating' }).click()
+        await page.getByRole('radio', { name: WORDS[0], exact: true }).check({ force: true })
+        await page.getByRole('button', { name: 'Update rating' }).click()
+        await expect(page.getByRole('heading', { name: 'Thanks for your rating' })).toBeVisible()
         await new Promise((r) => setTimeout(r, 2_000))
         expect(await csatEvents(thread.id, 'conversation.csat_changed')).toHaveLength(1)
         expect(await csatEvents(thread.id, 'conversation.csat_submitted')).toHaveLength(1)
         const all = await sink.deliveries(marker)
         expect(
-          all.filter((d) => d.headers['x-quackback-event'] === 'conversation.csat_changed')
+          all.filter(
+            (d) =>
+              d.headers['x-quackback-event'] === 'conversation.csat_changed' &&
+              d.body.includes(thread.id)
+          )
         ).toHaveLength(1)
       } finally {
         await rest.delete(`/api/v1/webhooks/${webhook.id}`)
@@ -215,8 +227,18 @@ test.describe('a changed rating', () => {
       const admin = await asPerson('admin')
       // The details panel sits beside the thread from 1680px wide.
       await admin.setViewportSize({ width: 1800, height: 1000 })
+      // The inbox's live stream, to know when it is up.
+      const streams: string[] = []
+      admin.on('response', (res) => {
+        if (res.url().includes('/api/chat/stream') && res.status() === 200) streams.push(res.url())
+      })
       await admin.goto(`/admin/inbox?i=${thread.id}`)
       await expect(admin.getByText('4/5')).toBeVisible()
+      // Change only once the thread's live stream is open, so the change is
+      // seen live rather than raced against the subscription.
+      await expect
+        .poll(() => streams.some((url) => url.includes('scope=inbox')), { timeout: 20_000 })
+        .toBe(true)
 
       await rateFrom(page, links[1])
       await expect(
