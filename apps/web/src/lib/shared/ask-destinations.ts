@@ -84,6 +84,16 @@ const KEYWORDS: Record<string, string[]> = {
   '/admin/settings/general': ['modules', 'workspace', 'name'],
   '/admin/settings/email': ['emails', 'turn off email', 'stop email', 'email switch'],
   '/admin/settings/ai/setup': ['agent', 'copilot', 'messenger'],
+  // Training holds what the Knowledge and Guidance tabs did; Q&A were snippets.
+  '/admin/settings/ai/training': [
+    'knowledge',
+    'sources',
+    'documents',
+    'websites',
+    'q&a',
+    'snippets',
+    'guidance',
+  ],
   '/admin/settings/ai/actions': ['connectors', 'mcp'],
   [EMAIL_SENDER_HREF]: ['sender', 'from address', 'sending domain', 'dkim', 'reply address'],
   [CUSTOM_DOMAINS_HREF]: ['custom domain', 'hostname', 'cname', 'dns'],

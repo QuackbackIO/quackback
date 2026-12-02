@@ -46,7 +46,7 @@ const SAME_AS_ENGLISH_EVERYWHERE = [
 ]
 const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   de: [
-    'Snippets',
+    'Training',
     'Websites',
     'Chat',
     '{name} (Team)',
@@ -226,7 +226,7 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   'zh-cn': [],
   'zh-tw': [],
   nl: [
-    'Snippets',
+    'Training',
     'Websites',
     'Chat',
     'webhooks',

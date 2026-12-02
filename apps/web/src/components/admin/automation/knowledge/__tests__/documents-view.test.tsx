@@ -59,12 +59,12 @@ import {
 
 const BOTH = ['ai.customer.manage', 'ai.teammate.manage']
 
-function renderView(uploadRequest = 0) {
+function renderView() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const utils = render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en">
-        <DocumentsView uploadRequest={uploadRequest} />
+        <DocumentsView />
       </IntlProvider>
     </QueryClientProvider>
   )
@@ -324,21 +324,21 @@ describe('DocumentsView upload', () => {
     await waitFor(() => expect(upload).toHaveBeenCalledWith(expect.objectContaining({ file })))
   })
 
-  it('opens the picker when the header Upload button is pressed, not on mount', async () => {
+  it('opens the picker from the section Upload button, not on mount', async () => {
     state.docs = [doc({})]
     const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
-    const { rerender, queryClient } = renderView(3)
+    renderView()
     await screen.findByText('Admin guide v4.2')
     expect(click).not.toHaveBeenCalled()
-    rerender(
-      <QueryClientProvider client={queryClient}>
-        <IntlProvider locale="en">
-          <DocumentsView uploadRequest={4} />
-        </IntlProvider>
-      </QueryClientProvider>
-    )
+    fireEvent.click(screen.getByRole('button', { name: 'Upload' }))
     expect(click).toHaveBeenCalledTimes(1)
     click.mockRestore()
+  })
+
+  it('is the Documents section of Training, anchored at #documents', async () => {
+    renderView()
+    const heading = await screen.findByRole('heading', { name: 'Documents' })
+    expect(heading.closest('section')?.id).toBe('documents')
   })
 })
 

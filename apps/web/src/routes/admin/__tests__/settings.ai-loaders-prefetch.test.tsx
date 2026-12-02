@@ -94,7 +94,7 @@ async function fetchesAfterLoader(path: string, useReads: () => void, context = 
   return { warmed, afterMount: [...calls] }
 }
 
-/** The settings and the reads of the Guidance tab's cards. */
+/** The settings and the reads of the Training page's Guidance section. */
 function useAgentSettingsReads() {
   useQuery(assistantQueries.settings())
   useQuery(assistantQueries.guidanceRules())
@@ -114,23 +114,11 @@ describe('AI & Automation loaders', () => {
     expect(warmed).toEqual(['settings'])
   })
 
-  it('/admin/settings/ai/knowledge warms the settings', async () => {
+  it('/admin/settings/ai/training warms the settings and the Guidance section reads', async () => {
     const { warmed, afterMount } = await fetchesAfterLoader(
-      '@/routes/admin/settings.ai_.knowledge',
-      () => {
-        useQuery(assistantQueries.settings())
-      },
-      { permissions: ['ai.teammate.manage'] }
-    )
-    expect(afterMount).toEqual([])
-    expect(warmed).toEqual(['settings'])
-  })
-
-  it('/admin/settings/ai/guidance warms the settings and the guidance cards reads', async () => {
-    const { warmed, afterMount } = await fetchesAfterLoader(
-      '@/routes/admin/settings.ai_.guidance',
+      '@/routes/admin/settings.ai_.training',
       useAgentSettingsReads,
-      { permissions: ['ai.customer.manage'] }
+      { permissions: ['ai.teammate.manage'] }
     )
     expect(afterMount).toEqual([])
     expect(warmed).toEqual(['guidanceRules', 'guidanceStats', 'settings'])

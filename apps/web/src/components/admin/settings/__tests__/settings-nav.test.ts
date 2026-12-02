@@ -67,8 +67,7 @@ describe('buildNavSections', () => {
     expect('pages' in ai && ai.id).toBe('/admin/settings/ai')
     expect('pages' in ai && ai.pages.map((page) => [page.label, page.to])).toEqual([
       ['Setup', '/admin/settings/ai/setup'],
-      ['Knowledge', '/admin/settings/ai/knowledge'],
-      ['Guidance', '/admin/settings/ai/guidance'],
+      ['Training', '/admin/settings/ai/training'],
       ['Skills', '/admin/settings/ai/skills'],
       ['Actions', '/admin/settings/ai/actions'],
     ])

@@ -41,17 +41,15 @@ vi.mock('@/lib/server/functions/assistant-web-sources', () => ({ listWebsitesFn:
 
 import { SnippetsView } from '../snippets-view'
 
-function renderView(createRequest = 0) {
+function renderView() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const ui = (n: number) => (
+  return render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en">
-        <SnippetsView createRequest={n} />
+        <SnippetsView />
       </IntlProvider>
     </QueryClientProvider>
   )
-  const utils = render(ui(createRequest))
-  return { ...utils, press: (n: number) => utils.rerender(ui(n)) }
 }
 
 beforeEach(() => {
@@ -82,21 +80,28 @@ describe('SnippetsView', () => {
     expect(within(rows[1]).getByText('Copilot only')).toBeTruthy()
   })
 
-  it('shows an empty state with a way to add one', async () => {
+  it('is the Q&A section of Training, anchored at #qa', async () => {
     renderView()
-    expect(await screen.findByText('No snippets yet')).toBeTruthy()
-    await userEvent.click(screen.getByRole('button', { name: 'New snippet' }))
+    const heading = await screen.findByRole('heading', { name: 'Q&A' })
+    expect(heading.closest('section')?.id).toBe('qa')
+  })
+
+  it('shows an empty state; the section button adds one', async () => {
+    renderView()
+    expect(await screen.findByText('No Q&A yet')).toBeTruthy()
+    await userEvent.click(screen.getByRole('button', { name: 'New Q&A' }))
     expect(await screen.findByRole('dialog')).toBeTruthy()
   })
 
-  it('creates a snippet from the header button with the question, answer and who uses it', async () => {
+  it('creates a Q&A from the section button with the question, answer and who uses it', async () => {
     state.snippets = [snippet({})]
     createSnippet.mockResolvedValue({})
-    const { press } = renderView()
+    renderView()
     await screen.findByText('Can I get a refund after 30 days?')
     expect(screen.queryByRole('dialog')).toBeNull()
-    press(1)
+    await userEvent.click(screen.getByRole('button', { name: 'New Q&A' }))
     const dialog = await screen.findByRole('dialog')
+    expect(within(dialog).getByText('New Q&A')).toBeTruthy()
     await userEvent.type(within(dialog).getByLabelText('Question'), 'Do you offer SSO?')
     await userEvent.type(within(dialog).getByLabelText('Answer'), 'Yes, on the Business plan.')
     await userEvent.click(within(dialog).getByRole('switch', { name: 'Agent' }))
@@ -120,7 +125,7 @@ describe('SnippetsView', () => {
     renderView()
     await userEvent.click(await screen.findByText('Can I get a refund after 30 days?'))
     const dialog = await screen.findByRole('dialog')
-    expect(within(dialog).getByText('Edit snippet')).toBeTruthy()
+    expect(within(dialog).getByText('Edit Q&A')).toBeTruthy()
     const answer = within(dialog).getByLabelText('Answer')
     await userEvent.clear(answer)
     await userEvent.type(answer, 'Within 30 days only.')
@@ -187,7 +192,7 @@ describe('SnippetsView', () => {
   it('starts a Copilot-only manager’s new snippet on Copilot, with the Agent locked off', async () => {
     state.held = new Set(['ai.teammate.manage'])
     renderView()
-    await userEvent.click(await screen.findByRole('button', { name: 'New snippet' }))
+    await userEvent.click(await screen.findByRole('button', { name: 'New Q&A' }))
     const dialog = await screen.findByRole('dialog')
     const agent = within(dialog).getByRole('switch', { name: 'Agent' })
     expect(agent).toHaveProperty('disabled', true)

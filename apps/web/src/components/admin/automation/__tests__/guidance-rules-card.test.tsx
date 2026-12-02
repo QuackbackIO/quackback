@@ -142,7 +142,7 @@ describe('guidanceRuleMatchesQuery', () => {
 describe('GuidanceRulesCard', () => {
   it('shows conditional versus always-on guidance and honest application stats', async () => {
     renderCard()
-    expect(await screen.findByRole('heading', { name: 'Situational guidance' })).toBeInTheDocument()
+    expect(await screen.findByRole('heading', { name: 'Guidance' })).toBeInTheDocument()
     expect(await screen.findByText('Refund policy')).toBeInTheDocument()
     expect(screen.getByText('Conditional')).toBeInTheDocument()
     expect(screen.getAllByText('Always on')).toHaveLength(2)

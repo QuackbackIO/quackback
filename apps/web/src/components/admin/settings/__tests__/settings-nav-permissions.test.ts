@@ -99,8 +99,7 @@ describe('navSectionsFor', () => {
       expect(labels(only(permission), 'AI & Automation')).toEqual(['Quackback AI'])
       expect(tabs(only(permission))).toEqual([
         '/admin/settings/ai/setup',
-        '/admin/settings/ai/knowledge',
-        '/admin/settings/ai/guidance',
+        '/admin/settings/ai/training',
         '/admin/settings/ai/skills',
         '/admin/settings/ai/actions',
       ])

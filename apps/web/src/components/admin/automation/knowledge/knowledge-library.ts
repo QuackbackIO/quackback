@@ -1,5 +1,5 @@
 /**
- * The Knowledge tab's library logic, kept out of the views so it is tested on
+ * The Training page's library logic, kept out of the views so it is tested on
  * its own: which chip a row shows, which Agent/Copilot switches a viewer may
  * flip, the upload pre-checks, and the websites list's helpers.
  */
@@ -13,10 +13,6 @@ import {
   type KnowledgeDocumentMimeType,
 } from '@/lib/shared/assistant/knowledge-documents'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
-
-/** The two Knowledge library views besides Sources, as the `view` search param names them. */
-export const KNOWLEDGE_LIBRARY_VIEWS = ['documents', 'snippets', 'websites'] as const
-export type KnowledgeLibraryView = (typeof KNOWLEDGE_LIBRARY_VIEWS)[number]
 
 /** The AI permissions a viewer holds, as `canChangeAiItem` takes them. */
 export function heldAiPermissions(canAgent: boolean, canCopilot: boolean): Set<PermissionKey> {

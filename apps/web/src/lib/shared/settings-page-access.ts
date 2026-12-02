@@ -59,8 +59,7 @@ export const SETTINGS_PAGE_ACCESS = {
   // Agent's controls need ai.customer.manage and Copilot's ai.teammate.manage;
   // each shows only to a holder.
   '/admin/settings/ai/setup': any(AI_ANY_PERMISSIONS),
-  '/admin/settings/ai/knowledge': any(AI_ANY_PERMISSIONS),
-  '/admin/settings/ai/guidance': any(AI_ANY_PERMISSIONS),
+  '/admin/settings/ai/training': any(AI_ANY_PERMISSIONS),
   '/admin/settings/ai/skills': any(AI_ANY_PERMISSIONS),
   '/admin/settings/ai/actions': any(AI_ANY_PERMISSIONS),
   '/admin/settings/ai/actions/$connectorId': any(AI_ANY_PERMISSIONS),

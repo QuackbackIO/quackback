@@ -227,7 +227,12 @@ describe('SettingsPage', () => {
         '/admin/settings/ai/setup'
       )
       expect(tabs.getByRole('link', { name: 'Skills' }).getAttribute('aria-current')).toBe('page')
-      expect(tabs.getAllByRole('link')).toHaveLength(5)
+      expect(tabs.getAllByRole('link').map((link) => link.textContent)).toEqual([
+        'Einrichtung',
+        'Training',
+        'Skills',
+        'Actions',
+      ])
     })
 
     it('lists only the pages of the module the viewer can open', () => {

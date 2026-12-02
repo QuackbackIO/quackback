@@ -46,17 +46,15 @@ vi.mock('@/lib/server/functions/assistant-snippets', () => ({ listSnippetsFn: vi
 import { WebsitesView } from '../websites-view'
 import { WEBSITES_POLL_MS } from '@/lib/client/queries/assistant-knowledge'
 
-function renderView(createRequest = 0) {
+function renderView() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  const ui = (n: number) => (
+  return render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en">
-        <WebsitesView createRequest={n} />
+        <WebsitesView />
       </IntlProvider>
     </QueryClientProvider>
   )
-  const utils = render(ui(createRequest))
-  return { ...utils, press: (n: number) => utils.rerender(ui(n)) }
 }
 
 function rowOf(label: string): HTMLElement {
@@ -213,12 +211,18 @@ describe('WebsitesView', () => {
     expect(await screen.findByText('No websites yet')).toBeTruthy()
   })
 
+  it('is the Websites section of Training, anchored at #websites', async () => {
+    renderView()
+    const heading = await screen.findByRole('heading', { name: 'Websites' })
+    expect(heading.closest('section')?.id).toBe('websites')
+  })
+
   it('adds a whole site with its path filters as crawl globs', async () => {
     state.sites = [site('w1', 'docs.acme.com')]
     addWebSource.mockResolvedValue({ ok: true, source: {} })
-    const { press } = renderView()
+    renderView()
     await screen.findByText('docs.acme.com')
-    press(1)
+    await userEvent.click(screen.getByRole('button', { name: 'Add website' }))
     const dialog = await screen.findByRole('dialog')
     expect(within(dialog).getByText('Public pages only. Synced every week.')).toBeTruthy()
     await userEvent.type(within(dialog).getByLabelText('Address'), 'help.acme.com')

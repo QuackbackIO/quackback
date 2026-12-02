@@ -18,6 +18,7 @@ import {
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { isAssistantFieldManaged, useUnsavedChanges } from './assistant-form'
 import { useAssistantSave } from './assistant-save-queue'
+import { useTrainingSectionHead } from './training-sections'
 
 /**
  * Every knowledge source's admin label, help text, and readiness live in one
@@ -132,8 +133,9 @@ function LiveLookupBadge() {
 
 function KnowledgeLoading() {
   const intl = useIntl()
+  const head = useTrainingSectionHead('sources')
   return (
-    <SettingsCard>
+    <SettingsCard {...head}>
       <p role="status" className="text-sm text-muted-foreground">
         {intl.formatMessage({
           id: 'automation.agent.loading',
@@ -146,8 +148,9 @@ function KnowledgeLoading() {
 
 function KnowledgeError({ onRetry }: { onRetry: () => void }) {
   const intl = useIntl()
+  const head = useTrainingSectionHead('sources')
   return (
-    <SettingsCard>
+    <SettingsCard {...head}>
       <div className="flex flex-col items-start gap-3">
         <p role="alert" className="text-sm text-destructive">
           {intl.formatMessage({
@@ -236,12 +239,11 @@ function useKnowledgeColumn(kind: KnowledgeColumnKind): KnowledgeColumn {
  * The knowledge sources, as one grid with an Agent and a Copilot column. A
  * team-only source shows a dash for the Agent. A viewer who may not change one
  * assistant sees its column but cannot switch it.
- *
- * The Knowledge tab shows this grid alone for now; a switch between Sources
- * and the content libraries goes above it on the tab.
+ * It is the Sources section, the first on the Training page.
  */
 export function KnowledgeSourcesCard() {
   const intl = useIntl()
+  const head = useTrainingSectionHead('sources')
   const settingsQuery = useQuery(assistantQueries.settings())
   const canAgent = usePermission(PERMISSIONS.AI_CUSTOMER_MANAGE)
   const canCopilot = usePermission(PERMISSIONS.AI_TEAMMATE_MANAGE)
@@ -288,7 +290,7 @@ export function KnowledgeSourcesCard() {
   ]
 
   return (
-    <SettingsCard flush>
+    <SettingsCard {...head} flush>
       <table className="w-full text-sm">
         <thead>
           <tr className="border-b border-border/50 text-start text-[13px] text-muted-foreground">
