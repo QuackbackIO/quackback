@@ -321,7 +321,7 @@ test(
 )
 
 test(
-  'STA-M-28 Port: Test now connects, the form saves host and port, and a refused port reads Down in words',
+  'STA-M-28 Port: Test now connects and reads a TLS certificate, the form saves it, and a refused port reads Down in words',
   { tag: '@core' },
   async ({ asPerson, marker }) => {
     const target = monitorTarget.tcpTarget()
@@ -337,11 +337,22 @@ test(
     await expect(result).toContainText('Connected')
     await expect(result).toContainText(/\d+ ms/)
 
-    await ui.getByLabel('Friendly name').fill(`${marker} Database`)
+    // With TLS on, Test now reads the certificate too (10 days left, or 9).
+    const tlsHost = `days10.${target.host}`
+    const tlsPort = supportEnv().monitorTargetHttpsPort
+    await ui.getByRole('textbox', { name: 'Host' }).fill(tlsHost)
+    await ui.getByRole('textbox', { name: 'Port' }).fill(String(tlsPort))
+    await ui.getByText('Use TLS and check the certificate').click()
+    await expect(ui.getByText('Certificate expiry warning')).toBeVisible()
+    await ui.getByRole('button', { name: 'Test now' }).click()
+    await expect(result).toContainText(/certificate valid (9|10) days/)
+    await expect(result).toContainText('Connected')
+
+    await ui.getByLabel('Friendly name').fill(`${marker} Mail`)
     await ui.getByRole('button', { name: 'Create monitor' }).click()
     await expect(ui).toHaveURL(/\/admin\/status\/monitors\/status_component_/)
     trackMonitor(ui.url().split('/').pop()!.split('?')[0])
-    await expect(ui.getByText(`${target.host}:${target.port}`)).toBeVisible()
+    await expect(ui.getByText(`${tlsHost}:${tlsPort}, TLS`)).toBeVisible()
 
     // A monitor checked every 2 seconds follows the listener down and up.
     const m = await createMonitor(admin, marker, {

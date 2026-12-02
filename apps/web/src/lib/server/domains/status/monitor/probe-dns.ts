@@ -21,9 +21,12 @@
  *
  * Answers are compared as text: an address as written, a name in lower case
  * without its trailing dot, MX as "priority host", and a TXT record's
- * strings joined. `equals` passes when any answer is the expected value,
- * `contains` when any answer contains it; names and addresses are compared
- * without regard to case, TXT exactly.
+ * strings joined. A runtime that returns each of a TXT record's strings as a
+ * record of its own (Bun does) shows them as separate answers, so `equals`
+ * cannot match a TXT record longer than one string (255 bytes) there;
+ * `contains` on a part of it still can. `equals` passes when any answer is
+ * the expected value, `contains` when any answer contains it; names and
+ * addresses are compared without regard to case, TXT exactly.
  */
 import { Resolver } from 'node:dns/promises'
 import { isIP } from 'node:net'
@@ -114,7 +117,8 @@ async function lookupRecords(
       return (await resolver.resolveNs(name)).map(plainName)
     case 'MX':
       return (await resolver.resolveMx(name)).map(
-        (mx) => `${mx.priority} ${plainName(mx.exchange)}`
+        // A null MX ("no mail here") has the root as its host.
+        (mx) => `${mx.priority} ${plainName(mx.exchange) || '.'}`
       )
     case 'TXT':
       return (await resolver.resolveTxt(name)).map((chunks) => chunks.join(''))
@@ -141,10 +145,14 @@ export function answerMatches(
   })
 }
 
+/**
+ * The cause for a lookup error. A name that does not exist and a name with
+ * no records of the type both read "No records found": some runtimes report
+ * both as ENOTFOUND, and the words are true of both.
+ */
 function causeOf(code: string | null): ProbeCause {
   switch (code) {
     case 'ENOTFOUND':
-      return 'dns'
     case 'ENODATA':
       return 'dns_no_records'
     case 'ETIMEOUT':

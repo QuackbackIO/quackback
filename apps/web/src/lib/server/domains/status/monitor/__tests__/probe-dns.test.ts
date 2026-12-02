@@ -119,8 +119,7 @@ describe.each([
     it("joins a TXT record's strings", async () => {
       const result = await probeDns(ask('acme.example.com', { recordType: 'TXT' }), deps())
       expect(result.outcome).toBe('up')
-      // Some runtimes return each string as its own record; either way the text is all there.
-      expect(result.answers!.join('')).toBe('v=spf1 include:_spf.example.com -all')
+      expect(result.answers).toEqual(['v=spf1 include:_spf.example.com -all'])
     })
 
     it('passes when an answer equals or contains the expected value', async () => {
@@ -155,22 +154,19 @@ describe.each([
   })
 
   describe('failures', () => {
-    it('says a name that does not exist is not found', async () => {
+    it('says a name that does not exist has no records', async () => {
       const result = await probeDns(ask('nowhere.example.com'), deps())
       expect(result.outcome).toBe('down')
-      expect(result.cause).toBe('dns')
-      expect(probeRootCause(result)).toBe('Host not found')
+      expect(result.cause).toBe('dns_no_records')
+      expect(probeRootCause(result)).toBe('No records found')
     })
 
     it('says a name with no records of the type has none', async () => {
       stub.set('bare.example.com', { records: { A: ['93.184.216.34'] } })
       const result = await probeDns(ask('bare.example.com', { recordType: 'MX' }), deps())
       expect(result.outcome).toBe('down')
-      // A runtime that cannot tell an empty answer from a missing name says not found.
-      expect(['dns_no_records', 'dns']).toContain(result.cause)
-      if (result.cause === 'dns_no_records') {
-        expect(probeRootCause(result)).toBe('No records found')
-      }
+      expect(result.cause).toBe('dns_no_records')
+      expect(probeRootCause(result)).toBe('No records found')
     })
 
     it.each(['servfail', 'refused'] as const)('says the server failed on %s', async (rcode) => {
