@@ -77,14 +77,48 @@ export function fileMimeType(file: Pick<File, 'name' | 'type'>): KnowledgeDocume
 
 export type FilePrecheck =
   | { ok: true; mimeType: KnowledgeDocumentMimeType }
-  | { ok: false; reason: 'unsupported_type' | 'too_large' }
+  | { ok: false; reason: 'unsupported_type' | 'too_large' | 'empty' }
 
-/** The server's limits, checked before a byte moves: a PDF or Word file, 50 MB at most. */
+/** The server's limits, checked before a byte moves: a non-empty PDF or Word file, 50 MB at most. */
 export function precheckFile(file: Pick<File, 'name' | 'type' | 'size'>): FilePrecheck {
   const mimeType = fileMimeType(file)
   if (!mimeType) return { ok: false, reason: 'unsupported_type' }
+  if (file.size === 0) return { ok: false, reason: 'empty' }
   if (file.size > KNOWLEDGE_DOCUMENT_MAX_BYTES) return { ok: false, reason: 'too_large' }
   return { ok: true, mimeType }
+}
+
+/**
+ * Why an upload stopped, as the pending row says it: the document failure
+ * reasons plus the refusals only an upload meets. `upload_incomplete` is the
+ * one a Retry can fix.
+ */
+export type UploadProblem =
+  | 'unsupported_type'
+  | 'too_large'
+  | 'empty'
+  | 'document_gone'
+  | 'access_denied'
+  | 'upload_incomplete'
+
+/**
+ * Read the server's refusal (the English text of a DocumentIngestError, or
+ * the direct route's JSON error) as a problem, and whether trying the same
+ * file again could work. Anything not known, a dropped connection or an
+ * expired upload, is worth a Retry.
+ */
+export function uploadRefusal(error: string | null): {
+  problem: UploadProblem
+  retryable: boolean
+} {
+  const text = (error ?? '').toLowerCase()
+  const permanent = (problem: UploadProblem) => ({ problem, retryable: false })
+  if (text.includes('pdf or word')) return permanent('unsupported_type')
+  if (text.includes('too large')) return permanent('too_large')
+  if (text.includes('empty')) return permanent('empty')
+  if (text.includes('document not found')) return permanent('document_gone')
+  if (text.includes('access denied')) return permanent('access_denied')
+  return { problem: 'upload_incomplete', retryable: true }
 }
 
 /** The input `accept` list for the file pickers. */

@@ -55,6 +55,11 @@ function AiKnowledgePage() {
   const [pressed, setPressed] = useState({ view, count: 0 })
   const request = pressed.view === view ? pressed.count : 0
   const ask = () => setPressed({ view, count: request + 1 })
+  // The library that has mounted and can take a press. Until the open one has
+  // (its lazy chunk still loading), the header button is disabled, so a press
+  // is never lost.
+  const [readyView, setReadyView] = useState<KnowledgeView | null>(null)
+  const waiting = readyView !== view
   // The counts load beside a library, never blocking it. Sources, the
   // default view, asks for none: it stays as light as the other tabs.
   const libraryOpen = libraryView !== undefined
@@ -67,7 +72,7 @@ function AiKnowledgePage() {
 
   const action =
     view === 'documents' ? (
-      <Button size="sm" onClick={ask}>
+      <Button size="sm" onClick={ask} disabled={waiting}>
         <ArrowUpTrayIcon className="size-4" />
         {intl.formatMessage({
           id: 'automation.knowledge.documents.upload',
@@ -75,7 +80,7 @@ function AiKnowledgePage() {
         })}
       </Button>
     ) : view === 'snippets' ? (
-      <Button size="sm" onClick={ask}>
+      <Button size="sm" onClick={ask} disabled={waiting}>
         <PlusIcon className="size-4" />
         {intl.formatMessage({
           id: 'automation.knowledge.snippets.new',
@@ -83,7 +88,7 @@ function AiKnowledgePage() {
         })}
       </Button>
     ) : view === 'websites' ? (
-      <Button size="sm" onClick={ask}>
+      <Button size="sm" onClick={ask} disabled={waiting}>
         <PlusIcon className="size-4" />
         {intl.formatMessage({
           id: 'automation.knowledge.websites.add',
@@ -118,9 +123,15 @@ function AiKnowledgePage() {
               </div>
             }
           >
-            {view === 'documents' && <DocumentsView uploadRequest={request} />}
-            {view === 'snippets' && <SnippetsView createRequest={request} />}
-            {view === 'websites' && <WebsitesView createRequest={request} />}
+            {view === 'documents' && (
+              <DocumentsView uploadRequest={request} onReady={() => setReadyView('documents')} />
+            )}
+            {view === 'snippets' && (
+              <SnippetsView createRequest={request} onReady={() => setReadyView('snippets')} />
+            )}
+            {view === 'websites' && (
+              <WebsitesView createRequest={request} onReady={() => setReadyView('websites')} />
+            )}
           </Suspense>
         )}
       </div>

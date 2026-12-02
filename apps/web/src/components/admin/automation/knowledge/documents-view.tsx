@@ -37,6 +37,8 @@ import {
   lockedSides,
   matchesQuery,
   precheckFile,
+  uploadRefusal,
+  type UploadProblem,
 } from './knowledge-library'
 import {
   AvailabilityBadge,
@@ -50,7 +52,10 @@ import {
 } from './knowledge-row'
 
 /** The English source of each failure reason is KNOWLEDGE_DOCUMENT_FAILURE_MESSAGES. */
-const FAILURE_MESSAGES: Record<KnowledgeDocumentFailureReason, { id: string; text: string }> = {
+const FAILURE_MESSAGES: Record<
+  KnowledgeDocumentFailureReason | UploadProblem,
+  { id: string; text: string }
+> = {
   no_text: { id: 'automation.knowledge.documents.failure.noText', text: 'No text to read' },
   password_protected: {
     id: 'automation.knowledge.documents.failure.passwordProtected',
@@ -69,9 +74,21 @@ const FAILURE_MESSAGES: Record<KnowledgeDocumentFailureReason, { id: string; tex
     id: 'automation.knowledge.documents.failure.uploadIncomplete',
     text: "Upload didn't finish",
   },
+  empty: { id: 'automation.knowledge.documents.failure.empty', text: 'The file is empty' },
+  document_gone: {
+    id: 'automation.knowledge.documents.failure.documentGone',
+    text: 'This document was deleted',
+  },
+  access_denied: {
+    id: 'automation.knowledge.documents.failure.accessDenied',
+    text: "You can't change this document",
+  },
 }
 
-function failureText(intl: IntlShape, reason: KnowledgeDocumentFailureReason | null): string {
+function failureText(
+  intl: IntlShape,
+  reason: KnowledgeDocumentFailureReason | UploadProblem | null
+): string {
   const message = FAILURE_MESSAGES[reason ?? 'unreadable'] ?? FAILURE_MESSAGES.unreadable
   return intl.formatMessage({ id: message.id, defaultMessage: message.text })
 }
@@ -97,9 +114,15 @@ interface PendingUpload {
   replaceId?: string
   progress: number
   /** Why it stopped; null while it is still going. */
-  problem: KnowledgeDocumentFailureReason | null
-  /** False for a file the server will never take (wrong type, too large). */
+  problem: UploadProblem | null
+  /** False for a file the server will never take (wrong type, too large, empty, refused). */
   retryable: boolean
+  /** The documents listed when the upload began, to tell a new one apart on Retry. */
+  knownIds: string[]
+  /** For Replace file: the document's last change when the upload began. */
+  replacedAt: string | null
+  /** Whether it has been sent at least once (a Retry checks it did not land first). */
+  attempted: boolean
 }
 
 let pendingCounter = 0
@@ -113,7 +136,13 @@ let pendingCounter = 0
  * who uses it and its file. What a viewer cannot change (anything on an
  * assistant they do not manage) is shown, not offered.
  */
-export function DocumentsView({ uploadRequest }: { uploadRequest: number }) {
+export function DocumentsView({
+  uploadRequest,
+  onReady,
+}: {
+  uploadRequest: number
+  onReady?: () => void
+}) {
   const intl = useIntl()
   const queryClient = useQueryClient()
   const canAgent = usePermission(PERMISSIONS.AI_CUSTOMER_MANAGE)
@@ -132,7 +161,7 @@ export function DocumentsView({ uploadRequest }: { uploadRequest: number }) {
   const replaceTarget = useRef<string | null>(null)
 
   // The header's Upload button lives on the route; each press opens the picker.
-  useHeaderPress(uploadRequest, () => fileInput.current?.click())
+  useHeaderPress(uploadRequest, () => fileInput.current?.click(), onReady)
 
   const documents = documentsQuery.data ?? []
   const canEdit = (doc: AssistantDocumentListItem) => canChangeAiItem(held, doc.availability, null)
@@ -143,10 +172,36 @@ export function DocumentsView({ uploadRequest }: { uploadRequest: number }) {
     setPending((current) => current.map((p) => (p.key === key ? { ...p, ...patch } : p)))
   }
 
+  const dropPending = (key: string) => setPending((current) => current.filter((p) => p.key !== key))
+
+  /**
+   * Whether an earlier attempt landed after all: the server took the file but
+   * its answer was lost. A new document is one not listed when the upload
+   * began, with this file's name; a replaced one has changed since then.
+   */
+  async function landedAlready(entry: PendingUpload): Promise<boolean> {
+    const docs = await queryClient.fetchQuery({
+      ...assistantKnowledgeQueries.documents(),
+      staleTime: 0,
+    })
+    const known = new Set(entry.knownIds)
+    return docs.some((doc) =>
+      entry.replaceId
+        ? doc.id === entry.replaceId &&
+          doc.fileName === entry.file.name &&
+          new Date(doc.updatedAt).toISOString() !== entry.replacedAt
+        : !known.has(doc.id) && doc.fileName === entry.file.name
+    )
+  }
+
   async function runUpload(entry: PendingUpload) {
     if (!entry.mimeType) return
-    patchPending(entry.key, { progress: 0, problem: null })
+    patchPending(entry.key, { progress: 0, problem: null, attempted: true })
     try {
+      if (entry.attempted && (await landedAlready(entry))) {
+        dropPending(entry.key)
+        return
+      }
       const result = await uploadKnowledgeDocument({
         file: entry.file,
         mimeType: entry.mimeType,
@@ -155,16 +210,22 @@ export function DocumentsView({ uploadRequest }: { uploadRequest: number }) {
       })
       if (result.ok) {
         await refresh()
-        setPending((current) => current.filter((p) => p.key !== entry.key))
+        dropPending(entry.key)
         return
       }
+      // The server said no: in its words, and only a passing problem offers Retry.
+      patchPending(entry.key, uploadRefusal(result.error))
+      return
     } catch {
-      // A dropped connection: the same as a refusal, the file can be tried again.
+      // A dropped connection: the file can be tried again.
     }
-    patchPending(entry.key, { problem: 'upload_incomplete' })
+    patchPending(entry.key, { problem: 'upload_incomplete', retryable: true })
   }
 
   function addFiles(files: FileList | File[], replaceId?: string) {
+    const knownIds = documents.map((doc) => doc.id)
+    const target = replaceId ? documents.find((doc) => doc.id === replaceId) : undefined
+    const replacedAt = target ? new Date(target.updatedAt).toISOString() : null
     const entries = Array.from(files).map((file): PendingUpload => {
       const check = precheckFile(file)
       return {
@@ -175,6 +236,9 @@ export function DocumentsView({ uploadRequest }: { uploadRequest: number }) {
         progress: 0,
         problem: check.ok ? null : check.reason,
         retryable: check.ok,
+        knownIds,
+        replacedAt,
+        attempted: false,
       }
     })
     if (entries.length === 0) return
@@ -637,6 +701,7 @@ function DocumentSheetBody({
   const intl = useIntl()
   const [title, setTitle] = useState(doc.title)
   const [availability, setAvailability] = useState<AssistantAvailability>(doc.availability)
+  const [savingAvailability, setSavingAvailability] = useState(false)
   const titleRef = useRef<HTMLInputElement>(null)
 
   useEffect(() => {
@@ -667,6 +732,7 @@ function DocumentSheetBody({
   async function changeAvailability(next: AssistantAvailability) {
     const previous = availability
     setAvailability(next)
+    setSavingAvailability(true)
     try {
       const result = await setAssistantDocumentAvailabilityFn({
         data: { id: doc.id, availability: next },
@@ -681,11 +747,17 @@ function DocumentSheetBody({
           defaultMessage: 'Could not change who uses this.',
         })
       )
+    } finally {
+      setSavingAvailability(false)
     }
   }
 
   // Locks follow what is stored: the server checks the change against it.
-  const locked = lockedSides(held, doc.availability, availability)
+  // While one change saves, both switches wait: a second change made on top
+  // of it would be undone if the first failed.
+  const locked = savingAvailability
+    ? { agent: true, copilot: true }
+    : lockedSides(held, doc.availability, availability)
   const titleId = 'knowledge-document-title'
 
   return (

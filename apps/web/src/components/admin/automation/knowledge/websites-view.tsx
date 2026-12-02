@@ -57,7 +57,13 @@ import {
  * deleting it, applies to every one of its pages, so it takes the permission
  * of every assistant any of them is on.
  */
-export function WebsitesView({ createRequest }: { createRequest: number }) {
+export function WebsitesView({
+  createRequest,
+  onReady,
+}: {
+  createRequest: number
+  onReady?: () => void
+}) {
   const intl = useIntl()
   const queryClient = useQueryClient()
   const canAgent = usePermission(PERMISSIONS.AI_CUSTOMER_MANAGE)
@@ -68,7 +74,7 @@ export function WebsitesView({ createRequest }: { createRequest: number }) {
   const [usedByKey, setUsedByKey] = useState<string | null>(null)
   const [deleting, setDeleting] = useState<WebsiteGroup | null>(null)
 
-  useHeaderPress(createRequest, () => setAdding(true))
+  useHeaderPress(createRequest, () => setAdding(true), onReady)
 
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: assistantKnowledgeKeys.webSources() })

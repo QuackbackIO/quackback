@@ -22,7 +22,7 @@ import { availabilityChip } from './knowledge-library'
  * website), which lives on the route and counts its presses. A count already
  * there when the view mounts is an old press, not a new one.
  */
-export function useHeaderPress(count: number, act: () => void) {
+export function useHeaderPress(count: number, act: () => void, onReady?: () => void) {
   const seen = useRef(count)
   const latest = useRef(act)
   latest.current = act
@@ -31,6 +31,12 @@ export function useHeaderPress(count: number, act: () => void) {
     seen.current = count
     latest.current()
   }, [count])
+  // Tell the route the view can take presses now: until then (the lazy
+  // chunk still loading) its header button is disabled, so none is lost.
+  const ready = useRef(onReady)
+  useEffect(() => {
+    ready.current?.()
+  }, [])
 }
 
 const CHIP =

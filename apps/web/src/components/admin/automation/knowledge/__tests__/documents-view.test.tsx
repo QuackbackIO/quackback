@@ -220,6 +220,72 @@ describe('DocumentsView upload', () => {
     expect(upload.mock.calls[1][0]).toEqual(expect.objectContaining({ file }))
   })
 
+  it('shows the server refusal in plain words, with Remove only when a retry cannot help', async () => {
+    upload
+      .mockResolvedValueOnce({ ok: false, error: 'Upload a PDF or Word document.' })
+      .mockResolvedValueOnce({
+        ok: false,
+        error: 'This upload has expired. Upload the file again.',
+      })
+    renderView()
+    await screen.findByText('Drop PDF or Word files here')
+    pick(screen.getByTestId('documents-file-input'), [
+      new File(['x'], 'renamed.pdf', { type: PDF }),
+    ])
+    expect(await screen.findByText('Not a PDF or Word file')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeTruthy()
+
+    pick(screen.getByTestId('documents-file-input'), [new File(['x'], 'late.pdf', { type: PDF })])
+    expect(await screen.findByText("Upload didn't finish")).toBeTruthy()
+    expect(screen.getAllByRole('button', { name: 'Retry' })).toHaveLength(1)
+  })
+
+  it('says when the document being replaced is gone, without Retry', async () => {
+    state.docs = [doc({})]
+    upload.mockResolvedValue({ ok: false, error: 'Document not found.' })
+    renderView()
+    await screen.findByText('Admin guide v4.2')
+    const click = vi.spyOn(HTMLInputElement.prototype, 'click').mockImplementation(() => {})
+    await userEvent.click(screen.getByRole('button', { name: 'Actions for Admin guide v4.2' }))
+    await userEvent.click(within(await screen.findByRole('menu')).getByText('Replace file'))
+    click.mockRestore()
+    pick(screen.getByTestId('documents-replace-input'), [
+      new File(['%PDF-'], 'v5.pdf', { type: PDF }),
+    ])
+    expect(await screen.findByText('This document was deleted')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+  })
+
+  it('refuses an empty file before uploading it', async () => {
+    renderView()
+    await screen.findByText('Drop PDF or Word files here')
+    pick(screen.getByTestId('documents-file-input'), [new File([], 'blank.pdf', { type: PDF })])
+    expect(await screen.findByText('The file is empty')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Retry' })).toBeNull()
+    expect(upload).not.toHaveBeenCalled()
+  })
+
+  it('does not upload again on Retry when the first attempt landed after all', async () => {
+    state.docs = [doc({ id: 'd0', title: 'Older doc' })]
+    upload.mockResolvedValueOnce({ ok: false, error: null })
+    renderView()
+    await screen.findByText('Older doc')
+    const file = new File(['%PDF-'], 'Lost answer.pdf', { type: PDF })
+    pick(screen.getByTestId('documents-file-input'), [file])
+    expect(await screen.findByText("Upload didn't finish")).toBeTruthy()
+
+    // The server stored it; only the answer was lost.
+    state.docs = [
+      doc({ id: 'd9', title: 'Lost answer', fileName: 'Lost answer.pdf', status: 'processing' }),
+      doc({ id: 'd0', title: 'Older doc' }),
+    ]
+    await userEvent.click(screen.getByRole('button', { name: 'Retry' }))
+    expect(await screen.findByText('Reading')).toBeTruthy()
+    expect(screen.queryByText("Upload didn't finish")).toBeNull()
+    expect(upload).toHaveBeenCalledTimes(1)
+  })
+
   it('replaces a file with the document id, and shows the document again if that fails', async () => {
     state.docs = [doc({})]
     let fail: (value: { ok: false; error: null }) => void = () => {}
@@ -295,6 +361,25 @@ describe('DocumentsView sheet and permissions', () => {
         data: { id: 'assistant_document_1', availability: { agent: true, copilot: false } },
       })
     )
+  })
+
+  it('holds both switches while one change saves, so a failure undoes only that change', async () => {
+    state.docs = [doc({})]
+    let finish: (value: { ok: false; error: string }) => void = () => {}
+    setAvailability.mockImplementation(() => new Promise((resolve) => (finish = resolve)))
+    renderView()
+    await userEvent.click(await screen.findByText('Admin guide v4.2'))
+    const sheet = await screen.findByRole('dialog')
+    const agent = within(sheet).getByRole('switch', { name: 'Agent' })
+    const copilot = within(sheet).getByRole('switch', { name: 'Copilot' })
+    await userEvent.click(agent)
+    expect(copilot).toHaveProperty('disabled', true)
+    expect(agent).toHaveProperty('disabled', true)
+    finish({ ok: false, error: 'Access denied' })
+    await waitFor(() => expect(copilot).toHaveProperty('disabled', false))
+    expect(agent.getAttribute('aria-checked')).toBe('true')
+    expect(copilot.getAttribute('aria-checked')).toBe('true')
+    expect(setAvailability).toHaveBeenCalledTimes(1)
   })
 
   it('saves a new title when the field is left', async () => {

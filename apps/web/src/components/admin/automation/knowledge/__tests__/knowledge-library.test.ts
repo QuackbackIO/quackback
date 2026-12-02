@@ -8,6 +8,7 @@ import {
   normalizeWebsiteAddress,
   pathPrefixesToGlobs,
   precheckFile,
+  uploadRefusal,
 } from '../knowledge-library'
 import { matchesPathFilters } from '@/lib/server/domains/assistant/web-source.service'
 
@@ -69,6 +70,42 @@ describe('upload pre-checks', () => {
       ok: false,
       reason: 'unsupported_type',
     })
+  })
+
+  it('refuses an empty file', () => {
+    expect(precheckFile({ name: 'blank.pdf', type: PDF, size: 0 })).toEqual({
+      ok: false,
+      reason: 'empty',
+    })
+  })
+
+  it('reads the server refusals, and offers Retry only for a passing problem', () => {
+    expect(uploadRefusal('Upload a PDF or Word document.')).toEqual({
+      problem: 'unsupported_type',
+      retryable: false,
+    })
+    expect(uploadRefusal('The file does not look like a PDF or Word document.')).toEqual({
+      problem: 'unsupported_type',
+      retryable: false,
+    })
+    expect(uploadRefusal('The file is too large. The limit is 50 MB.')).toEqual({
+      problem: 'too_large',
+      retryable: false,
+    })
+    expect(uploadRefusal('The file is empty.')).toEqual({ problem: 'empty', retryable: false })
+    expect(uploadRefusal('Document not found.')).toEqual({
+      problem: 'document_gone',
+      retryable: false,
+    })
+    expect(uploadRefusal('Access denied')).toEqual({ problem: 'access_denied', retryable: false })
+    for (const passing of [
+      'This upload has expired. Upload the file again.',
+      "The file didn't finish uploading.",
+      'Upload failed.',
+      null,
+    ]) {
+      expect(uploadRefusal(passing)).toEqual({ problem: 'upload_incomplete', retryable: true })
+    }
   })
 
   it('falls back to the extension when the browser gives no type', () => {

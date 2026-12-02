@@ -54,7 +54,13 @@ const ANSWER_MAX = 2000
  * snippet (the header button) and a row both open one dialog; a snippet on an
  * assistant the viewer does not manage opens read-only.
  */
-export function SnippetsView({ createRequest }: { createRequest: number }) {
+export function SnippetsView({
+  createRequest,
+  onReady,
+}: {
+  createRequest: number
+  onReady?: () => void
+}) {
   const intl = useIntl()
   const queryClient = useQueryClient()
   const canAgent = usePermission(PERMISSIONS.AI_CUSTOMER_MANAGE)
@@ -67,7 +73,7 @@ export function SnippetsView({ createRequest }: { createRequest: number }) {
   )
   const [deleting, setDeleting] = useState<AssistantSnippetWithAvailability | null>(null)
 
-  useHeaderPress(createRequest, () => setDialog({ snippet: null }))
+  useHeaderPress(createRequest, () => setDialog({ snippet: null }), onReady)
 
   const refresh = () =>
     queryClient.invalidateQueries({ queryKey: assistantKnowledgeKeys.snippets() })
