@@ -576,6 +576,9 @@ describe.skipIf(!fixture.available)('monitor transitions (real Postgres)', () =>
         downtimeId: downtime.id,
         startedAt: downtime.startedAt.toISOString(),
         endedAt: downtime.endedAt!.toISOString(),
+        // Not posted, so there is no incident to resolve.
+        incidentId: null,
+        incidentResolved: false,
       })
     })
 

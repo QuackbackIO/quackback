@@ -60,6 +60,8 @@ const TABLES = [
   'status_monitor_leases',
   'status_monitor_prober_claims',
   'status_components',
+  // A new downtime reads the incident it may reopen.
+  'status_incidents',
   'status_monitor_state',
   'status_monitor_source_state',
   'status_monitor_downtimes',
