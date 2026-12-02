@@ -2669,6 +2669,8 @@
   "automation.nav.setup": "設定",
   "automation.setup.whereItWorks.title": "在哪裡運作",
   "automation.setup.whereItWorks.agent": "Messenger 中的代理",
+  "automation.setup.whereItWorks.handoff": "轉交給團隊成員",
+  "automation.setup.whereItWorks.handoffDescription": "當客戶要求真人服務時。關閉：代理不會轉交。",
   "automation.setup.whereItWorks.copilot": "收件匣中的 Copilot",
   "automation.knowledge.column.source": "來源",
   "automation.knowledge.toggleAgentAria": "代理使用{source}",

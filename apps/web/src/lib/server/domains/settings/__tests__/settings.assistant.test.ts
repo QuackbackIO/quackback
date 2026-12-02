@@ -68,6 +68,7 @@ import {
   updateAssistantVoice,
   updateAssistantAgentKnowledge,
   updateAssistantCopilotCapabilities,
+  updateAssistantHandoff,
 } from '../settings.assistant'
 
 const CONFIG: AssistantConfig = {
@@ -92,6 +93,7 @@ const CONFIG: AssistantConfig = {
         status: false,
       },
       toolRules: {},
+      handoff: true,
     },
     copilot: {
       capabilities: { qa: true },
@@ -536,5 +538,43 @@ describe('V2 assistant configuration writes', () => {
     }
     expect(auditPayload.event).toBe('assistant.capabilities.changed')
     expect(auditPayload.metadata.changedPaths).toEqual(['agents.copilot.capabilities.qa'])
+  })
+
+  it('turns the Agent handoff off under the capabilities audit event', async () => {
+    const result = await updateAssistantHandoff(7, false, ACTOR)
+
+    expect(result.config.agents.agent.handoff).toBe(false)
+    expect(committedSettingsWrites()[0]?.values.assistantConfig).toMatchObject({
+      agents: { agent: { handoff: false } },
+    })
+    const auditPayload = hoisted.recordAuditEventInTransaction.mock.calls[0]?.[1] as {
+      event: string
+      metadata: { changedPaths: string[] }
+    }
+    expect(auditPayload.event).toBe('assistant.capabilities.changed')
+    expect(auditPayload.metadata.changedPaths).toEqual(['agents.agent.handoff'])
+  })
+
+  it('reads a stored config saved before the handoff setting as on, so saving it on is a no-op', async () => {
+    const legacy = structuredClone(CONFIG) as unknown as {
+      agents: { agent: Record<string, unknown> }
+    }
+    delete legacy.agents.agent.handoff
+    hoisted.txRow = transactionRow({ assistantConfig: legacy })
+
+    const result = await updateAssistantHandoff(7, true, ACTOR)
+
+    expect(result).toEqual({ config: CONFIG, revision: 7 })
+    expect(hoisted.recordAuditEventInTransaction).not.toHaveBeenCalled()
+  })
+
+  it('refuses a handoff change when the deployment config manages it', async () => {
+    hoisted.txRow = transactionRow({ managedFieldPaths: ['assistant.agents.agent.handoff'] })
+
+    await expect(updateAssistantHandoff(7, false, ACTOR)).rejects.toMatchObject({
+      code: 'MANAGED_SETTING',
+      statusCode: 403,
+    })
+    expect(hoisted.txSet).not.toHaveBeenCalled()
   })
 })
