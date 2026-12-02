@@ -45,16 +45,59 @@ function sourceFiles(path: string): string[] {
   )
 }
 
+/**
+ * The code of the call whose opening parenthesis is at `open`, with the text
+ * inside its quoted strings left out (a message naming `${status}` is not a
+ * value).
+ */
+function callCode(source: string, open: number): string {
+  let code = ''
+  let depth = 0
+  let quote: string | null = null
+  for (let i = open; i < source.length; i++) {
+    const char = source[i]!
+    if (quote) {
+      if (char === '\\') i++
+      else if (char === quote) quote = null
+      continue
+    }
+    code += char
+    if (char === "'" || char === '"' || char === '`') quote = char
+    else if (char === '(') depth++
+    else if (char === ')' && --depth === 0) return code
+  }
+  return code
+}
+
+interface ThrowSite {
+  file: string
+  code: string
+  /** The code of the `withRefusalValues(...)` call around the error, when there is one. */
+  valued: string | null
+}
+
 /** Each code a domain error is thrown with, with the file that throws it. */
-function thrownCodes(paths: string[]): Array<{ file: string; code: string }> {
+function thrownCodes(paths: string[]): ThrowSite[] {
   return paths
     .flatMap(sourceFiles)
     .filter((path) => /\.tsx?$/.test(path) && !/\.test\.tsx?$/.test(path))
-    .flatMap((path) =>
-      [...readFileSync(path, 'utf8').matchAll(/new \w+Error\(\s*'([A-Z][A-Z_]+)'/g)].map(
-        (match) => ({ file: relative(SRC, path), code: match[1]! })
-      )
-    )
+    .flatMap((path) => {
+      const source = readFileSync(path, 'utf8')
+      return [...source.matchAll(/new \w+Error\(\s*'([A-Z][A-Z_]+)'/g)].map((match) => {
+        const wrap = /withRefusalValues\(\s*$/.exec(source.slice(0, match.index))
+        return {
+          file: relative(SRC, path),
+          code: match[1]!,
+          valued: wrap ? callCode(source, wrap.index + 'withRefusalValues'.length) : null,
+        }
+      })
+    })
+}
+
+/** The `{name}` values a code's words need. */
+function valueNames(code: string): string[] {
+  const words = (ERROR_CODE_MESSAGES as Record<string, { defaultMessage: string }>)[code]
+  return words ? [...words.defaultMessage.matchAll(/\{(\w+)\}/g)].map((m) => m[1]!) : []
 }
 
 const german = createIntl({ locale: 'de', messages: de as Record<string, string> })
@@ -89,6 +132,21 @@ describe('the settings pages’ refusals', () => {
         ({ code }) => !Object.hasOwn(ERROR_CODE_MESSAGES, code) && !NOT_WORDED[code]
       )
       expect(unworded).toEqual([])
+    })
+
+    // Words that name a value are dropped for the server's English when the
+    // refusal arrives without it. Each name must be a key of the values.
+    it(`carry the values their words name in the ${area} area`, () => {
+      const unvalued = thrownCodes(paths)
+        .map((site) => ({
+          ...site,
+          missing: valueNames(site.code).filter(
+            (name) => !site.valued || !new RegExp(`[{,]\\s*${name}\\s*[:,}]`).test(site.valued)
+          ),
+        }))
+        .filter((site) => site.missing.length > 0)
+        .map(({ file, code, missing }) => ({ file, code, missing }))
+      expect(unvalued).toEqual([])
     })
   }
 
