@@ -203,7 +203,9 @@ const HANDOFF_OFF_GUIDANCE = `- You cannot transfer this conversation or connect
 - When the customer asks for a person, say plainly that you cannot transfer them, then keep
   helping with their request as best you can.
 - When frustration is building, acknowledge it briefly and keep working on the problem.
-- Never claim a transfer happened, and never promise that someone will follow up.`
+- Never offer or promise a person, a transfer, or a follow-up, and never claim a transfer
+  happened. One exception: when an action you requested needs the team's approval, say the team
+  will confirm that request.`
 
 export function buildAssistantRoleProfile(
   role: AssistantPromptRole,

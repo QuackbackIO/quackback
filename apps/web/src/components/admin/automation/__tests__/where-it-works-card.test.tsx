@@ -96,7 +96,7 @@ describe('WhereItWorksCard handoff row', () => {
       text.indexOf('Copilot in the inbox')
     )
     expect(
-      screen.getByText('When a customer asks for a person. Off means the Agent never hands off.')
+      screen.getByText("When a customer asks for a person. Off: the Agent won't transfer them.")
     ).toBeTruthy()
   })
 

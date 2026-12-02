@@ -421,6 +421,32 @@ describe('assembleAssistantToolset', () => {
   })
 })
 
+describe('assembleAssistantToolset: proposal note follows the Agent handoff setting', () => {
+  async function proposalNote(handoffEnabled: boolean) {
+    mockProposePendingAction.mockResolvedValue({ id: 'assistant_action_1' })
+    const c = ctx({
+      conversationId: 'conversation_1' as never,
+      involvementId: 'assistant_involvement_1' as never,
+      writeToolPolicy: 'propose',
+      handoffEnabled,
+    })
+    const tool = await findTool(c, 'close_conversation', [makeFakeWriteSpec()])
+    const out = (await tool.execute({ reason: 'resolved' }, toolCtx(c))) as { note: string }
+    return out.note
+  }
+
+  it('says a teammate will pick the conversation up while handoff is on', async () => {
+    expect(await proposalNote(true)).toContain('a teammate will pick it up')
+  })
+
+  it('promises only that the team will confirm the request when handoff is off', async () => {
+    const note = await proposalNote(false)
+    expect(note).toContain('Tell the customer the team will confirm this request')
+    expect(note).not.toContain('pick it up')
+    expect(note).not.toContain('passed to the team')
+  })
+})
+
 describe('assembleAssistantToolset: write-tool pipeline (propose mode)', () => {
   it('proposes a pending action, returns a pending_approval note, records it on ctx.ledger.proposedActions, and never executes', async () => {
     mockProposePendingAction.mockResolvedValue({ id: 'assistant_action_1' })

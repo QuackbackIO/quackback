@@ -44,7 +44,7 @@ export function LetAssistantAnswerEditor({
           value={step.instructions ?? ''}
           onChange={(e) => onChange({ ...step, instructions: e.target.value || undefined })}
           maxLength={MAX_ASSISTANT_STEP_INSTRUCTIONS}
-          placeholder="e.g. Focus only on billing questions; hand off anything else."
+          placeholder="e.g. Focus only on billing questions."
           className="min-h-20 text-sm"
         />
         <p className="text-[11px] text-muted-foreground">

@@ -2670,7 +2670,7 @@
   "automation.setup.whereItWorks.title": "Where it works",
   "automation.setup.whereItWorks.agent": "Agent in Messenger",
   "automation.setup.whereItWorks.handoff": "Hand off to a teammate",
-  "automation.setup.whereItWorks.handoffDescription": "When a customer asks for a person. Off means the Agent never hands off.",
+  "automation.setup.whereItWorks.handoffDescription": "When a customer asks for a person. Off: the Agent won't transfer them.",
   "automation.setup.whereItWorks.copilot": "Copilot in the inbox",
   "automation.knowledge.column.source": "Source",
   "automation.knowledge.toggleAgentAria": "Agent uses {source}",

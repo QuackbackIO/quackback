@@ -282,7 +282,14 @@ describe('assistant production system prompt', () => {
     expect(off).toContain(
       'When the customer asks for a person, say plainly that you cannot transfer them, then keep\n  helping with their request as best you can.'
     )
-    expect(off).toContain('Never claim a transfer happened')
+    expect(off).toContain(
+      'Never offer or promise a person, a transfer, or a follow-up, and never claim a transfer\n  happened.'
+    )
+    // Ask-first actions still reach the team, so that one promise stays honest.
+    expect(off).toContain(
+      "when an action you requested needs the team's approval, say the team\n  will confirm that request."
+    )
+    expect(off).not.toContain('someone will follow up')
     expect(off).not.toContain('handoff_to_human')
     expect(off).not.toContain('offer the option of a teammate')
     expect(off).not.toContain('OFFER to connect them with someone')

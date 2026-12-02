@@ -2670,7 +2670,7 @@
   "automation.setup.whereItWorks.title": "أين يعمل",
   "automation.setup.whereItWorks.agent": "الوكيل في Messenger",
   "automation.setup.whereItWorks.handoff": "التحويل إلى أحد أعضاء الفريق",
-  "automation.setup.whereItWorks.handoffDescription": "عندما يطلب العميل التحدث إلى شخص. الإيقاف يعني أن الوكيل لن يحوّل المحادثة أبدًا.",
+  "automation.setup.whereItWorks.handoffDescription": "عندما يطلب العميل التحدث إلى شخص. الإيقاف: لن يحوّله الوكيل.",
   "automation.setup.whereItWorks.copilot": "Copilot في صندوق الوارد",
   "automation.knowledge.column.source": "المصدر",
   "automation.knowledge.toggleAgentAria": "يستخدم الوكيل {source}",

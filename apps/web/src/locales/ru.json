@@ -2670,7 +2670,7 @@
   "automation.setup.whereItWorks.title": "Где работает",
   "automation.setup.whereItWorks.agent": "Агент в мессенджере",
   "automation.setup.whereItWorks.handoff": "Передать коллеге",
-  "automation.setup.whereItWorks.handoffDescription": "Когда клиент просит связать его с человеком. Если выключено, Агент никогда не передаёт разговор.",
+  "automation.setup.whereItWorks.handoffDescription": "Когда клиент просит связать его с человеком. Выключено: Агент не передаст разговор.",
   "automation.setup.whereItWorks.copilot": "Copilot во входящих",
   "automation.knowledge.column.source": "Источник",
   "automation.knowledge.toggleAgentAria": "Агент использует {source}",

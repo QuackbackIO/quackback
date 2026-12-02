@@ -2670,7 +2670,7 @@
   "automation.setup.whereItWorks.title": "Où il travaille",
   "automation.setup.whereItWorks.agent": "Agent dans Messenger",
   "automation.setup.whereItWorks.handoff": "Transférer à un coéquipier",
-  "automation.setup.whereItWorks.handoffDescription": "Quand un client demande une personne. Désactivé signifie que l'Agent ne transfère jamais.",
+  "automation.setup.whereItWorks.handoffDescription": "Quand un client demande une personne. Désactivé : l'Agent ne le transférera pas.",
   "automation.setup.whereItWorks.copilot": "Copilot dans la boîte de réception",
   "automation.knowledge.column.source": "Source",
   "automation.knowledge.toggleAgentAria": "L'agent utilise {source}",

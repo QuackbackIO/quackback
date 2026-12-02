@@ -110,7 +110,7 @@ describe('Setup: where it works', () => {
     expect(at('Hand off to a teammate')).toBe(at('Agent in Messenger') + 1)
     expect(at('Copilot in the inbox')).toBe(at('Hand off to a teammate') + 1)
     expect(
-      screen.getByText('When a customer asks for a person. Off means the Agent never hands off.')
+      screen.getByText("When a customer asks for a person. Off: the Agent won't transfer them.")
     ).toBeInTheDocument()
     expect(screen.getByText('Identity card')).toBeInTheDocument()
     expect(screen.getByText('Response style card')).toBeInTheDocument()

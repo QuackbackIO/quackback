@@ -105,7 +105,7 @@ function HandoffRow() {
       })}
       description={intl.formatMessage({
         id: 'automation.setup.whereItWorks.handoffDescription',
-        defaultMessage: 'When a customer asks for a person. Off means the Agent never hands off.',
+        defaultMessage: "When a customer asks for a person. Off: the Agent won't transfer them.",
       })}
       control={
         !settings ? null : managed ? (
