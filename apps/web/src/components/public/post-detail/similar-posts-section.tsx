@@ -21,7 +21,7 @@ function SimilarPostRow({ post }: { post: SimilarPost }) {
         <span className="font-medium">{post.voteCount}</span>
       </div>
 
-      <span className="flex-1 text-muted-foreground line-clamp-1">{post.title}</span>
+      <span className="written flex-1 text-muted-foreground line-clamp-1">{post.title}</span>
 
       {post.status && (
         <span

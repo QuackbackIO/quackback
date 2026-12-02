@@ -696,6 +696,20 @@ a svg,
   @apply relative z-10 flex items-center justify-end gap-2.5;
 }
 
+/* Text people wrote (titles, posts, comments, changelog entries): each
+   paragraph reads in its own direction, so an English sentence keeps its full
+   stop at its end on a right-to-left page, while its lines keep the page's
+   alignment. Chromium and Safari read the prefixed value, Firefox the other. */
+@utility written {
+  unicode-bidi: plaintext;
+  text-align: -webkit-match-parent;
+  text-align: match-parent;
+
+  & :where(p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, td, th) {
+    unicode-bidi: plaintext;
+  }
+}
+
 @utility scrollbar-none {
   scrollbar-width: none;
   -ms-overflow-style: none;
