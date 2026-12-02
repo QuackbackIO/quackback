@@ -127,6 +127,24 @@ describe('LauncherCard', () => {
     await waitFor(() => expect(tile('Dot').getAttribute('aria-checked')).toBe('true'))
   })
 
+  it('still saves Card while a greeting save is pending', async () => {
+    let finishGreeting = () => {}
+    mutateAsync.mockImplementationOnce(
+      () => new Promise((resolve) => (finishGreeting = () => resolve({})))
+    )
+    // The stored greeting differs from the field, so leaving the field saves it.
+    renderCard({ config: { launcherGreeting: 'Need a hand?' } })
+    fireEvent.blur(screen.getByLabelText('Launcher greeting'))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledWith({ launcherGreeting: '' }))
+    expect(tile('Card').hasAttribute('data-disabled')).toBe(false)
+    fireEvent.click(tile('Card'))
+    await waitFor(() =>
+      expect(mutateAsync).toHaveBeenCalledWith({ changelog: { announceOnLauncher: true } })
+    )
+    expect(tile('Card').getAttribute('aria-checked')).toBe('true')
+    finishGreeting()
+  })
+
   it('disables the tiles and says why while the Changelog tab is off', () => {
     renderCard({ changelogTabOn: false })
     const group = screen.getByRole('radiogroup', { name: 'New updates' })

@@ -78,17 +78,22 @@ export function LauncherCard({
   const router = useRouter()
   const updateWidgetConfig = useUpdateWidgetConfig()
   const [isPending, startTransition] = useTransition()
-  const [saving, setSaving] = useState(false)
-  const isBusy = saving || isPending
+  // Saves in flight, counted so one finishing does not free the fields while
+  // another still runs.
+  const [saving, setSaving] = useState(0)
+  const isBusy = saving > 0 || isPending
+  // The New updates tiles wait only for their own save, so a text field saving
+  // on blur never swallows the click that moved focus to them.
+  const [savingUpdates, setSavingUpdates] = useState(false)
   const updatesNoteId = useId()
 
   async function save(updates: Parameters<typeof updateWidgetConfig.mutateAsync>[0]) {
-    setSaving(true)
+    setSaving((n) => n + 1)
     try {
       await updateWidgetConfig.mutateAsync(updates)
       startTransition(() => router.invalidate())
     } finally {
-      setSaving(false)
+      setSaving((n) => n - 1)
     }
   }
 
@@ -97,10 +102,13 @@ export function LauncherCard({
     const previous = updates
     onUpdatesChange(next)
     onFocusMoment('update')
+    setSavingUpdates(true)
     try {
       await save({ changelog: { announceOnLauncher: next === 'card' } })
     } catch {
       onUpdatesChange(previous)
+    } finally {
+      setSavingUpdates(false)
     }
   }
 
@@ -238,7 +246,7 @@ export function LauncherCard({
             aria-describedby={changelogTabOn ? undefined : updatesNoteId}
             value={updates}
             onValueChange={(next) => void chooseUpdates(next as LauncherUpdates)}
-            disabled={isBusy || !changelogTabOn}
+            disabled={savingUpdates || !changelogTabOn}
             className="grid-cols-3 gap-2.5"
           >
             {updateOptions.map((option) => (
