@@ -250,6 +250,34 @@
       "description": "Delete a Quackback AI knowledge snippet"
     },
     {
+      "name": "list_monitors",
+      "description": "List status page monitors and their state now"
+    },
+    {
+      "name": "get_monitor",
+      "description": "Get a monitor with its uptime and recent downtimes"
+    },
+    {
+      "name": "list_status_incidents",
+      "description": "List open, not posted or past status page incidents"
+    },
+    {
+      "name": "post_status_incident",
+      "description": "Post a monitor outage on the status page"
+    },
+    {
+      "name": "snooze_status_incident",
+      "description": "Snooze a monitor outage that is not posted"
+    },
+    {
+      "name": "dismiss_status_incident",
+      "description": "Mark a monitor outage as not an outage"
+    },
+    {
+      "name": "add_status_incident_update",
+      "description": "Add an update to a status page incident"
+    },
+    {
       "name": "navigate_workspace",
       "description": "Get a link to a workspace page"
     }

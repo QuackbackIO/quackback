@@ -63,6 +63,13 @@ export const MCP_TOOL_NAMES = [
   'create_knowledge_snippet',
   'update_knowledge_snippet',
   'delete_knowledge_snippet',
+  'list_monitors',
+  'get_monitor',
+  'list_status_incidents',
+  'post_status_incident',
+  'snooze_status_incident',
+  'dismiss_status_incident',
+  'add_status_incident_update',
   'navigate_workspace',
 ] as const
 
