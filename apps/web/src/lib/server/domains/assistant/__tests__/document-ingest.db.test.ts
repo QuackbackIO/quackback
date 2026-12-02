@@ -24,9 +24,22 @@ vi.mock('@/lib/server/domains/ai/models', () => ({
   getEmbeddingModel: () => 'test-embedding-model',
 }))
 
-/** In-memory object storage, switched on per test. */
+/** In-memory object storage, switched on per test, and the workspace tokens are bound to. */
 const objects = new Map<string, Uint8Array>()
-const storage = { usable: false }
+const storage = { usable: false, workspace: 'one', keys: 0 }
+/** A PDF read budget forced on the ingest job, to make it time out. */
+const pdfBudget = vi.hoisted(() => ({ ms: undefined as number | undefined }))
+vi.mock('../pdf-text', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../pdf-text')>()
+  return {
+    ...actual,
+    readPdf: (bytes: Uint8Array, options: { maxChars?: number; budgetMs?: number } = {}) =>
+      actual.readPdf(
+        bytes,
+        pdfBudget.ms === undefined ? options : { ...options, budgetMs: pdfBudget.ms }
+      ),
+  }
+})
 const mockGetS3Object = vi.fn(async (key: string, range?: string) => {
   const bytes = objects.get(key)
   if (!bytes) throw new Error('NoSuchKey')
@@ -49,7 +62,8 @@ vi.mock('@/lib/server/storage/s3', () => ({
     objects.set(key, body)
     return `https://storage.test/${key}`
   }),
-  generateStorageKey: (prefix: string, name: string) => `${prefix}/test/${objects.size}-${name}`,
+  generateStorageKey: (prefix: string, name: string) => `${prefix}/test/${++storage.keys}-${name}`,
+  workspaceBind: (message: string) => `ws:${storage.workspace}|${message}`,
   generatePresignedUploadUrl: vi.fn(async (key: string) => ({
     uploadUrl: `/api/storage/${key}?sig=x`,
     publicUrl: `https://storage.test/${key}`,
@@ -64,6 +78,7 @@ vi.mock('@/lib/server/storage/s3', () => ({
 
 import {
   assistantDocuments,
+  assistantDocumentPendingUploads,
   assistantDocumentUploadParts,
   assistantKnowledgeChunks,
   principal,
@@ -84,8 +99,15 @@ import {
   renameAssistantDocument,
   DocumentIngestError,
   DOCUMENT_UPLOAD_PART_BYTES,
+  stageAssistantDocument,
 } from '../document.service'
 import { ingestAssistantDocumentFile, runDocumentIngestJob } from '../document-ingest'
+import {
+  STALE_PENDING_UPLOAD_MS,
+  STALE_UPLOAD_PARTS_MS,
+  hasStaleUploads,
+  sweepStaleUploads,
+} from '../document-upload-sweep'
 import { documentsKnowledgeSource } from '../documents-retrieval'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { KNOWLEDGE_DOCUMENT_STALE_PROCESSING_MS } from '@/lib/shared/assistant/knowledge-documents'
@@ -203,6 +225,8 @@ beforeEach(async () => {
   vi.clearAllMocks()
   objects.clear()
   storage.usable = false
+  storage.workspace = 'one'
+  pdfBudget.ms = undefined
 })
 afterEach(fixture.rollback)
 afterAll(fixture.close)
@@ -720,5 +744,181 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
     expect(byId.get(queued.id)).toMatchObject({ status: 'processing', failureReason: null })
     expect(byId.get(orphan.id)).toMatchObject({ status: 'failed', failureReason: 'unreadable' })
     expect(byId.get(fresh.id)).toMatchObject({ status: 'processing', uploadedBy: null })
+  })
+})
+
+describe.skipIf(!fixture.available)('crafted files, signed uploads and leftovers', () => {
+  async function signedUpload(uploader: PrincipalId, replaceId?: AssistantDocumentId) {
+    const start = await startAssistantDocumentUpload({
+      fileName: 'manual.pdf',
+      mimeType: PDF,
+      byteSize: 10,
+      principalId: uploader,
+      replaceId,
+    })
+    if (start.mode !== 'presigned') throw new Error('expected a signed upload')
+    objects.set(start.key, textPdf('Signed upload text.'))
+    return {
+      key: start.key,
+      ticket: start.ticket,
+      fileName: 'manual.pdf',
+      mimeType: PDF,
+      principalId: uploader,
+      replaceId,
+    }
+  }
+
+  it('a PDF that takes longer than the read budget fails as unreadable', async () => {
+    const staged = await createAssistantDocumentFromBytes({
+      fileName: 'slow.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Long text. '.repeat(5_000)),
+      createdById: null,
+    })
+    pdfBudget.ms = -1
+    expect(await ingestAssistantDocumentFile(staged.id, 1)).toEqual({
+      kind: 'failed',
+      reason: 'unreadable',
+    })
+  })
+
+  it('a confirm that passes the early check after another claimed the key makes no document', async () => {
+    storage.usable = true
+    const confirm = await signedUpload(await seedUploader())
+    const first = await confirmAssistantDocumentUpload(confirm)
+
+    // The racing confirm read the pending row before the first one committed;
+    // its own transaction then finds the key claimed.
+    await expect(
+      stageAssistantDocument({
+        fileName: 'manual.pdf',
+        mimeType: PDF,
+        byteSize: 10,
+        storageKey: confirm.key,
+        bytes: null,
+        createdById: null,
+        claimPendingKey: confirm.key,
+      })
+    ).rejects.toThrow(/already added/)
+    expect(
+      await testDb
+        .select({ id: assistantDocuments.id })
+        .from(assistantDocuments)
+        .where(eq(assistantDocuments.storageKey, confirm.key))
+    ).toEqual([{ id: first.id }])
+  })
+
+  it('two documents can never share one stored file', async () => {
+    const row = {
+      title: 'Twin',
+      fileName: 'twin.pdf',
+      mimeType: PDF,
+      content: '',
+      storageKey: 'assistant-documents/test/twin.pdf',
+    }
+    await testDb.insert(assistantDocuments).values(row)
+    await expect(testDb.insert(assistantDocuments).values(row)).rejects.toThrow()
+  })
+
+  it('a ticket signed in one workspace does not confirm in another', async () => {
+    storage.usable = true
+    const confirm = await signedUpload(await seedUploader())
+    storage.workspace = 'two'
+    await expect(confirmAssistantDocumentUpload(confirm)).rejects.toThrow(/expired/)
+  })
+
+  it('a confirm whose replace target is gone removes the uploaded object', async () => {
+    storage.usable = true
+    const uploader = await seedUploader()
+    const target = await createAssistantDocumentFromBytes({
+      fileName: 'target.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Target.'),
+      createdById: null,
+    })
+    const confirm = await signedUpload(uploader, target.id)
+    await deleteAssistantDocument(target.id)
+
+    await expect(confirmAssistantDocumentUpload(confirm)).rejects.toThrow(/not found/)
+    expect(objects.has(confirm.key)).toBe(false)
+    expect(
+      await testDb
+        .select()
+        .from(assistantDocumentPendingUploads)
+        .where(eq(assistantDocumentPendingUploads.storageKey, confirm.key))
+    ).toEqual([])
+  })
+
+  it('a direct upload refused after storing its file removes the object', async () => {
+    storage.usable = true
+    await expect(
+      createAssistantDocumentFromBytes({
+        fileName: 'orphan.pdf',
+        mimeType: PDF,
+        bytes: textPdf('Orphan.'),
+        createdById: null,
+        replaceId: createId('assistant_document'),
+      })
+    ).rejects.toThrow(/not found/)
+    expect(objects.size).toBe(0)
+  })
+
+  it('a malformed document id is not found, not a server error', async () => {
+    await expect(
+      createAssistantDocumentFromBytes({
+        fileName: 'x.pdf',
+        mimeType: PDF,
+        bytes: textPdf('x'),
+        createdById: null,
+        replaceId: 'not-an-id' as AssistantDocumentId,
+      })
+    ).rejects.toThrow(/not found/)
+    await expect(renameAssistantDocument('nope' as AssistantDocumentId, 'x')).rejects.toThrow(
+      /not found/
+    )
+  })
+
+  it('the sweep removes uploads never confirmed and parts no document waits for', async () => {
+    storage.usable = true
+    const uploader = await seedUploader()
+    const abandoned = await signedUpload(uploader)
+    const recent = await signedUpload(uploader)
+    const longAgo = new Date(Date.now() - STALE_PENDING_UPLOAD_MS - 60_000)
+    await testDb
+      .update(assistantDocumentPendingUploads)
+      .set({ createdAt: longAgo })
+      .where(eq(assistantDocumentPendingUploads.storageKey, abandoned.key))
+
+    storage.usable = false
+    const waiting = await createAssistantDocumentFromBytes({
+      fileName: 'waiting.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Waiting.'),
+      createdById: null,
+    })
+    const read = await createAssistantDocumentFromBytes({
+      fileName: 'read.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Read.'),
+      createdById: null,
+    })
+    // A dead worker marked it ready but left its parts.
+    await testDb
+      .update(assistantDocuments)
+      .set({ status: 'ready' })
+      .where(eq(assistantDocuments.id, read.id))
+    await testDb
+      .update(assistantDocumentUploadParts)
+      .set({ createdAt: new Date(Date.now() - STALE_UPLOAD_PARTS_MS - 60_000) })
+      .where(inArray(assistantDocumentUploadParts.documentId, [waiting.id, read.id]))
+
+    expect(await hasStaleUploads()).toBe(true)
+    expect(await sweepStaleUploads()).toEqual({ objects: 1, parts: 1 })
+
+    expect(objects.has(abandoned.key)).toBe(false)
+    expect(objects.has(recent.key)).toBe(true)
+    expect(await partsOf(read.id)).toEqual([])
+    expect(await partsOf(waiting.id)).toEqual([{ part: 0 }])
+    expect(await hasStaleUploads()).toBe(false)
   })
 })

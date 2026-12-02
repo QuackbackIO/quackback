@@ -11,7 +11,7 @@
  *   is iterative), while a disabled page's passages make it fall back;
  * - with a full shortlist only its passages (and keyword hits) are scored.
  */
-import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeAll, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import postgres from 'postgres'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 
@@ -28,6 +28,7 @@ import {
   assistantDocuments,
   assistantKnowledgeChunks,
   assistantWebSources,
+  DEFERRED_INDEX_SPECS,
   eq,
   inArray,
   sql,
@@ -163,6 +164,15 @@ async function planOf(query: ReturnType<typeof sql>): Promise<string> {
 const vacuumClient = process.env.DATABASE_URL
   ? postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} })
   : null
+
+// The per-kind indexes are built in the background after boot
+// (DEFERRED_INDEX_SPECS), so a freshly migrated test database lacks them.
+beforeAll(async () => {
+  if (!fixture.available || !vacuumClient) return
+  for (const spec of DEFERRED_INDEX_SPECS) {
+    if (spec.name.startsWith('assistant_knowledge_chunks_')) await vacuumClient.unsafe(spec.ddl)
+  }
+})
 
 beforeEach(async () => {
   if (fixture.available && vacuumClient) await vacuumClient`VACUUM assistant_knowledge_chunks`

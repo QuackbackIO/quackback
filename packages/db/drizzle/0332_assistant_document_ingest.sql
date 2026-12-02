@@ -30,11 +30,19 @@ CREATE TABLE IF NOT EXISTS "assistant_document_upload_parts" (
   CONSTRAINT "assistant_document_upload_parts_document_fk" FOREIGN KEY ("document_id") REFERENCES "public"."assistant_documents"("id") ON DELETE cascade ON UPDATE no action
 );
 --> statement-breakpoint
--- One nearest-neighbour index per parent kind, so a document search walks
--- only document passages (and a web search only web passages) instead of
--- filtering one shared index's candidates after the fact.
-CREATE INDEX IF NOT EXISTS "assistant_knowledge_chunks_document_embedding_hnsw_idx" ON "assistant_knowledge_chunks" USING hnsw ("embedding" vector_cosine_ops) WHERE "embedding" IS NOT NULL AND "document_id" IS NOT NULL;
+-- A signed upload the browser was handed but has not confirmed. Confirming
+-- deletes the row in the transaction that creates the document, so a key is
+-- confirmed at most once; a sweep removes the object of one never confirmed.
+CREATE TABLE IF NOT EXISTS "assistant_document_pending_uploads" (
+  "storage_key" text PRIMARY KEY NOT NULL,
+  "created_at" timestamp with time zone DEFAULT now() NOT NULL
+);
 --> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "assistant_knowledge_chunks_web_source_embedding_hnsw_idx" ON "assistant_knowledge_chunks" USING hnsw ("embedding" vector_cosine_ops) WHERE "embedding" IS NOT NULL AND "web_source_id" IS NOT NULL;
+-- One stored file belongs to one document: a confirm sent twice cannot make
+-- two documents share an object that a later Replace file would delete.
+CREATE UNIQUE INDEX IF NOT EXISTS "assistant_documents_storage_key_uidx" ON "assistant_documents" ("storage_key") WHERE "storage_key" IS NOT NULL;
 --> statement-breakpoint
+-- One nearest-neighbour index per parent kind replaces the shared one. They
+-- are built in the background after boot (DEFERRED_INDEX_SPECS), and search
+-- scores every passage until they exist.
 DROP INDEX IF EXISTS "assistant_knowledge_chunks_embedding_hnsw_idx";

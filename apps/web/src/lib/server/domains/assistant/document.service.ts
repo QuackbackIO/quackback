@@ -26,6 +26,7 @@ import {
   db,
   assistantDocuments,
   assistantDocumentUploadParts,
+  assistantDocumentPendingUploads,
   assistantKnowledgeChunks,
   principal,
   user,
@@ -35,7 +36,7 @@ import {
   sql,
   type Transaction,
 } from '@/lib/server/db'
-import type { AssistantDocumentId, PrincipalId } from '@quackback/ids'
+import { isValidTypeId, type AssistantDocumentId, type PrincipalId } from '@quackback/ids'
 import { isS3Usable, uploadObject, generateStorageKey, deleteObject } from '@/lib/server/storage/s3'
 import { enqueueJob } from '@/lib/server/jobs/job-queue'
 import { logger } from '@/lib/server/logger'
@@ -83,6 +84,14 @@ export function titleFromFileName(fileName: string): string {
   return (base || fileName.trim() || 'Untitled document').slice(0, 200)
 }
 
+/**
+ * A document id from the browser: a well-formed id, or not found. A
+ * malformed one would otherwise fail inside the query as a server error.
+ */
+export function assertDocumentId(id: string): asserts id is AssistantDocumentId {
+  if (!isValidTypeId(id, 'assistant_document')) throw new DocumentNotFoundError()
+}
+
 /** Refuse a file the job could never read, before anything is stored. */
 export function assertUploadable(input: { mimeType: string; byteSize: number }): void {
   if (!isKnowledgeDocumentMimeType(input.mimeType)) {
@@ -104,6 +113,12 @@ export interface StageInput {
   bytes: Uint8Array | null
   createdById: PrincipalId | null
   replaceId?: AssistantDocumentId
+  /**
+   * A signed upload's key, claimed in the same transaction: the pending row
+   * is deleted, and a key with no pending row (confirmed already, or swept)
+   * is refused.
+   */
+  claimPendingKey?: string
 }
 
 export interface StagedDocument {
@@ -159,9 +174,19 @@ export async function enqueueDocumentIngest(
  * the commit.
  */
 export async function stageAssistantDocument(input: StageInput): Promise<StagedDocument> {
+  if (input.replaceId) assertDocumentId(input.replaceId)
   const { staged, oldStorageKey } = await db.transaction(async (tx) => {
     let staged: StagedDocument
     let oldStorageKey: string | null = null
+    if (input.claimPendingKey) {
+      const claimed = await tx
+        .delete(assistantDocumentPendingUploads)
+        .where(eq(assistantDocumentPendingUploads.storageKey, input.claimPendingKey))
+        .returning({ key: assistantDocumentPendingUploads.storageKey })
+      if (claimed.length === 0) {
+        throw new DocumentIngestError('This upload was already added, or has expired.', 409)
+      }
+    }
     if (input.replaceId) {
       const [current] = await tx
         .select({
@@ -270,21 +295,36 @@ export async function createAssistantDocumentFromBytes(
     throw new DocumentIngestError('The file does not look like a PDF or Word document.')
   }
 
+  if (input.replaceId) assertDocumentId(input.replaceId)
+
   let storageKey: string | null = null
   if (isS3Usable()) {
     storageKey = generateStorageKey(KNOWLEDGE_DOCUMENT_STORAGE_PREFIX, input.fileName)
     await uploadObject(storageKey, input.bytes, mimeType)
   }
-  return stageAssistantDocument({
-    title: input.title,
-    fileName: input.fileName,
-    mimeType,
-    byteSize: input.bytes.byteLength,
-    storageKey,
-    bytes: storageKey ? null : input.bytes,
-    createdById: input.createdById,
-    replaceId: input.replaceId,
-  })
+  try {
+    return await stageAssistantDocument({
+      title: input.title,
+      fileName: input.fileName,
+      mimeType,
+      byteSize: input.bytes.byteLength,
+      storageKey,
+      bytes: storageKey ? null : input.bytes,
+      createdById: input.createdById,
+      replaceId: input.replaceId,
+    })
+  } catch (err) {
+    // Nothing points at the object the refused upload stored.
+    if (storageKey) await removeStoredObject(storageKey)
+    throw err
+  }
+}
+
+/** Remove a stored object nothing points at; a failure is logged, and the sweep retries. */
+export async function removeStoredObject(key: string): Promise<void> {
+  await deleteObject(key).catch((err) =>
+    log.warn({ err, storage_key: key }, 'unused knowledge document object not removed')
+  )
 }
 
 // ---------------------------------------------------------------------------
@@ -296,6 +336,7 @@ export async function renameAssistantDocument(
   id: AssistantDocumentId,
   title: string
 ): Promise<void> {
+  assertDocumentId(id)
   const trimmed = title.trim()
   if (!trimmed) throw new DocumentIngestError('A title is required.')
   const updated = await db
@@ -313,6 +354,7 @@ export async function renameAssistantDocument(
  * space in the nearest-neighbour search.
  */
 export async function deleteAssistantDocument(id: AssistantDocumentId) {
+  assertDocumentId(id)
   await db.transaction(async (tx) => {
     await tx
       .update(assistantDocuments)

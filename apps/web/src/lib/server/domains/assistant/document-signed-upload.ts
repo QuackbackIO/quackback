@@ -10,7 +10,7 @@
  * Without object storage, start sends the browser to the direct upload route.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import { db, assistantDocuments, eq } from '@/lib/server/db'
+import { db, assistantDocumentPendingUploads, eq } from '@/lib/server/db'
 import type { AssistantDocumentId, PrincipalId } from '@quackback/ids'
 import {
   isS3Usable,
@@ -18,7 +18,7 @@ import {
   generatePresignedUploadUrl,
   getStorageSigningSecret,
   getS3Object,
-  deleteObject,
+  workspaceBind,
 } from '@/lib/server/storage/s3'
 import {
   KNOWLEDGE_DOCUMENT_DIRECT_UPLOAD_PATH,
@@ -28,7 +28,10 @@ import {
 } from '@/lib/shared/assistant/knowledge-documents'
 import {
   DocumentIngestError,
+  DocumentNotFoundError,
+  assertDocumentId,
   assertUploadable,
+  removeStoredObject,
   stageAssistantDocument,
   type StagedDocument,
 } from './document.service'
@@ -45,16 +48,20 @@ interface TicketFields {
 }
 
 function ticketSignature(fields: TicketFields): string {
+  // Workspace-bound like the storage tokens: the signing secret can be shared
+  // across workspaces, and a key names a different object in each.
   return createHmac('sha256', getStorageSigningSecret())
     .update(
-      [
-        'assistant-document-upload',
-        fields.key,
-        fields.mimeType,
-        fields.principalId,
-        fields.replaceId ?? '',
-        fields.exp,
-      ].join('|')
+      workspaceBind(
+        [
+          'assistant-document-upload',
+          fields.key,
+          fields.mimeType,
+          fields.principalId,
+          fields.replaceId ?? '',
+          fields.exp,
+        ].join('|')
+      )
     )
     .digest('hex')
 }
@@ -94,9 +101,13 @@ export async function startAssistantDocumentUpload(input: {
   replaceId?: AssistantDocumentId
 }): Promise<StartUploadResult> {
   assertUploadable(input)
+  if (input.replaceId) assertDocumentId(input.replaceId)
   if (!isS3Usable()) return { mode: 'direct', uploadUrl: KNOWLEDGE_DOCUMENT_DIRECT_UPLOAD_PATH }
   const key = generateStorageKey(KNOWLEDGE_DOCUMENT_STORAGE_PREFIX, input.fileName)
   const { uploadUrl } = await generatePresignedUploadUrl(key, input.mimeType, UPLOAD_TICKET_SECONDS)
+  // Until confirmed, the key is pending: confirm claims it, and the sweep
+  // removes the object of one never confirmed.
+  await db.insert(assistantDocumentPendingUploads).values({ storageKey: key })
   const ticket = signUploadTicket({
     key,
     mimeType: input.mimeType,
@@ -143,30 +154,47 @@ export async function confirmAssistantDocumentUpload(input: {
     principalId: input.principalId,
     replaceId: input.replaceId ?? null,
   })
+  // Nothing is removed for a ticket that does not verify: the key is not
+  // proven to be this session's.
   if (!signed) throw new DocumentIngestError('This upload has expired. Upload the file again.', 403)
 
-  const [taken] = await db
-    .select({ id: assistantDocuments.id })
-    .from(assistantDocuments)
-    .where(eq(assistantDocuments.storageKey, input.key))
-    .limit(1)
-  if (taken) throw new DocumentIngestError('This upload was already added.', 409)
+  const [pending] = await db
+    .select({ key: assistantDocumentPendingUploads.storageKey })
+    .from(assistantDocumentPendingUploads)
+    .where(eq(assistantDocumentPendingUploads.storageKey, input.key))
+  if (!pending) throw new DocumentIngestError('This upload was already added, or has expired.', 409)
 
   const byteSize = await storedObjectSize(input.key)
   if (byteSize === null) throw new DocumentIngestError("The file didn't finish uploading.")
   if (byteSize > KNOWLEDGE_DOCUMENT_MAX_BYTES) {
-    await deleteObject(input.key).catch(() => {})
+    await abandonUpload(input.key)
     throw new DocumentIngestError('The file is too large. The limit is 50 MB.', 413)
   }
 
-  return stageAssistantDocument({
-    title: input.title,
-    fileName: input.fileName,
-    mimeType: input.mimeType,
-    byteSize,
-    storageKey: input.key,
-    bytes: null,
-    createdById: input.principalId,
-    replaceId: input.replaceId,
-  })
+  try {
+    return await stageAssistantDocument({
+      title: input.title,
+      fileName: input.fileName,
+      mimeType: input.mimeType,
+      byteSize,
+      storageKey: input.key,
+      bytes: null,
+      createdById: input.principalId,
+      replaceId: input.replaceId,
+      claimPendingKey: input.key,
+    })
+  } catch (err) {
+    // The target document is gone: nothing will ever point at this object.
+    // (A key already claimed belongs to the document that claimed it.)
+    if (err instanceof DocumentNotFoundError) await abandonUpload(input.key)
+    throw err
+  }
+}
+
+/** Drop a signed upload that will never become a document: its object and its pending row. */
+async function abandonUpload(key: string): Promise<void> {
+  await removeStoredObject(key)
+  await db
+    .delete(assistantDocumentPendingUploads)
+    .where(eq(assistantDocumentPendingUploads.storageKey, key))
 }

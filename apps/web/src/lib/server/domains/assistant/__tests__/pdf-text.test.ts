@@ -128,7 +128,9 @@ describe('readPdf on crafted input', () => {
   const MB = 1024 * 1024
   const latin1 = (text: string) => new Uint8Array(Buffer.from(text, 'latin1'))
   const uncompressed = (ops: string) =>
-    latin1(`%PDF-1.4\n4 0 obj\n<< /Length ${ops.length} >>\nstream\n${ops}\nendstream\nendobj\n%%EOF`)
+    latin1(
+      `%PDF-1.4\n4 0 obj\n<< /Length ${ops.length} >>\nstream\n${ops}\nendstream\nendobj\n%%EOF`
+    )
 
   function timed(bytes: Uint8Array): { ms: number; text: string } {
     const started = performance.now()

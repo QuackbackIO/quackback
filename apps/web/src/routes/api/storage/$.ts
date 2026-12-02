@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { readBodyWithLimit } from '@/lib/server/utils/read-body'
+import { readBodyWithLimit, readUploadBody } from '@/lib/server/utils/read-body'
 import { logger } from '@/lib/server/logger'
 import { currentWorkspaceNamespace } from '@/lib/server/workspaces/workspace-keyed'
 import {
@@ -230,10 +230,10 @@ export async function handleProxyUpload({ request }: { request: Request }): Prom
   // what the signed type says.
   const knowledgeDocument =
     key.startsWith(`${KNOWLEDGE_DOCUMENT_STORAGE_PREFIX}/`) && isKnowledgeDocumentMimeType(ct)
-  const body = await readBodyWithLimit(
-    request,
-    knowledgeDocument ? KNOWLEDGE_DOCUMENT_MAX_BYTES : MAX_FILE_SIZE
-  )
+  // A document is held once, at its declared size; it can be 50 MB.
+  const body = knowledgeDocument
+    ? await readUploadBody(request, KNOWLEDGE_DOCUMENT_MAX_BYTES)
+    : await readBodyWithLimit(request, MAX_FILE_SIZE)
   if (!body) return Response.json({ error: 'File too large' }, { status: 413 })
   if (knowledgeDocument) {
     if (sniffDocumentType(body) !== ct) {

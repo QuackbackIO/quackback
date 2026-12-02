@@ -7,14 +7,16 @@
  * replace that document's file). `Content-Type` is the file's type.
  *
  * Authenticates and checks the AI permission before reading a byte, refuses
- * a declared length over the limit at once, and stops reading the stream as
- * soon as it passes the limit. The row is written `processing` and read in
- * the background, so the response returns as soon as the file is stored.
+ * a declared length over the limit at once, and stops reading as soon as the
+ * body passes the limit. The body is read into one buffer allocated at its
+ * declared length (the file is held once, not collected and then copied),
+ * because storage takes the whole file. The row is written `processing` and
+ * read in the background, so the response returns as soon as it is stored.
  */
 import { createFileRoute } from '@tanstack/react-router'
-import type { AssistantDocumentId } from '@quackback/ids'
+import { isValidTypeId, type AssistantDocumentId } from '@quackback/ids'
 import { logger } from '@/lib/server/logger'
-import { contentLengthExceeds, readBodyWithLimit } from '@/lib/server/utils/read-body'
+import { contentLengthExceeds, readUploadBody } from '@/lib/server/utils/read-body'
 import {
   KNOWLEDGE_DOCUMENT_MAX_BYTES,
   isKnowledgeDocumentMimeType,
@@ -41,6 +43,9 @@ export async function handleDocumentUpload({ request }: { request: Request }): P
   const title = url.searchParams.get('title')?.trim().slice(0, 200) || undefined
   const replaceId = url.searchParams.get('replaceId') || undefined
   const mimeType = (request.headers.get('content-type') ?? '').split(';')[0].trim()
+  if (replaceId && !isValidTypeId(replaceId, 'assistant_document')) {
+    return Response.json({ ok: false, error: 'Document not found.' }, { status: 404 })
+  }
   if (!fileName) {
     return Response.json({ ok: false, error: 'A file name is required.' }, { status: 400 })
   }
@@ -51,7 +56,7 @@ export async function handleDocumentUpload({ request }: { request: Request }): P
     return Response.json({ ok: false, error: TOO_LARGE }, { status: 413 })
   }
 
-  const bytes = await readBodyWithLimit(request, KNOWLEDGE_DOCUMENT_MAX_BYTES)
+  const bytes = await readUploadBody(request, KNOWLEDGE_DOCUMENT_MAX_BYTES)
   if (!bytes) return Response.json({ ok: false, error: TOO_LARGE }, { status: 413 })
 
   const { createAssistantDocumentFromBytes, DocumentIngestError } =

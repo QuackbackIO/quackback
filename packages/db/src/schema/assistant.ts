@@ -10,6 +10,7 @@ import {
   customType,
   primaryKey,
   foreignKey,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core'
 import { relations, sql } from 'drizzle-orm'
 import { typeIdWithDefault, typeIdColumn, typeIdColumnNullable } from '@quackback/ids/drizzle'
@@ -261,10 +262,25 @@ export const assistantDocuments = pgTable(
       .using('hnsw', sql`${table.embedding} vector_cosine_ops`)
       .where(sql`${table.embedding} IS NOT NULL`),
     check('assistant_documents_title_length_check', sql`char_length(${table.title}) <= 200`),
+    // One stored file belongs to one document.
+    uniqueIndex('assistant_documents_storage_key_uidx')
+      .on(table.storageKey)
+      .where(sql`${table.storageKey} IS NOT NULL`),
   ]
 )
 
 export type AssistantDocument = typeof assistantDocuments.$inferSelect
+
+/**
+ * A signed upload handed to a browser and not yet confirmed. Confirming
+ * deletes the row in the transaction that creates the document, so a key is
+ * confirmed at most once; a sweep removes the stored object of one that never
+ * was.
+ */
+export const assistantDocumentPendingUploads = pgTable('assistant_document_pending_uploads', {
+  storageKey: text('storage_key').primaryKey(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+})
 
 /**
  * An upload's bytes, in parts of a few megabytes, waiting for the ingest job

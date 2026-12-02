@@ -716,6 +716,24 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       import('@/lib/server/domains/assistant/document-ingest').then((m) => m.runDocumentIngestJob),
   },
   {
+    // Hourly: removes the stored object of a signed knowledge-document upload
+    // never confirmed, and upload parts no document waits for
+    // (assistant/document-upload-sweep.ts). Inert while there is none.
+    name: 'assistant-document-upload-sweep',
+    cron: '35 * * * *',
+    maxAttempts: 1,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    cronEnabled: () =>
+      import('@/lib/server/domains/assistant/document-upload-sweep').then((m) =>
+        m.hasStaleUploads()
+      ),
+    handler: () =>
+      import('@/lib/server/domains/assistant/document-upload-sweep').then(
+        (m) => m.runDocumentUploadSweep
+      ),
+  },
+  {
     // Embeds the passages of one uploaded document or crawled web page
     // (assistant/knowledge-chunks.service.ts). Enqueued by the transaction that
     // writes the passages, at ingest and by the startup backfill that chunks

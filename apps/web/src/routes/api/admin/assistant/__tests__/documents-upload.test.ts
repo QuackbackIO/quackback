@@ -5,6 +5,7 @@
  * service with the caller as uploader.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { createId } from '@quackback/ids'
 
 const mockRequireAuth = vi.fn()
 vi.mock('@/lib/server/functions/auth-helpers', async () => {
@@ -31,6 +32,7 @@ vi.mock('@/lib/server/domains/assistant/document.service', () => ({
 const { handleDocumentUpload } = await import('../documents.upload')
 
 const PDF = 'application/pdf'
+const REPLACE_ID = createId('assistant_document')
 const LIMIT = 50 * 1024 * 1024
 const PDF_BYTES = new Uint8Array(Buffer.from('%PDF-1.7\n%%EOF', 'latin1'))
 
@@ -87,8 +89,28 @@ beforeEach(() => {
 describe('POST /api/admin/assistant/documents/upload', () => {
   it('refuses a caller without an AI permission, without reading the body', async () => {
     mockRequireAuth.mockResolvedValue(authed(['post.view']))
-    const res = await handleDocumentUpload({ request: request(PDF_BYTES) })
+    let pulled = 0
+    const body = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++
+        controller.enqueue(PDF_BYTES)
+        controller.close()
+      },
+    })
+    const req = request(body)
+    const res = await handleDocumentUpload({ request: req })
     expect(res.status).toBe(403)
+    expect(req.bodyUsed).toBe(false)
+    // The stream pulls once on its own to fill its queue; reading would pull again.
+    expect(pulled).toBeLessThanOrEqual(1)
+    expect(mockCreate).not.toHaveBeenCalled()
+  })
+
+  it('refuses a malformed replace target as not found, before reading the body', async () => {
+    const req = request(PDF_BYTES, { query: 'fileName=manual.pdf&replaceId=not-an-id' })
+    const res = await handleDocumentUpload({ request: req })
+    expect(res.status).toBe(404)
+    expect(req.bodyUsed).toBe(false)
     expect(mockCreate).not.toHaveBeenCalled()
   })
 
@@ -101,7 +123,7 @@ describe('POST /api/admin/assistant/documents/upload', () => {
   it('stores a file and answers with the processing document', async () => {
     const res = await handleDocumentUpload({
       request: request(PDF_BYTES, {
-        query: 'fileName=manual.pdf&title=Product%20manual&replaceId=assistant_document_9',
+        query: `fileName=manual.pdf&title=Product%20manual&replaceId=${REPLACE_ID}`,
       }),
     })
     expect(res.status).toBe(201)
@@ -115,7 +137,7 @@ describe('POST /api/admin/assistant/documents/upload', () => {
       mimeType: PDF,
       bytes: PDF_BYTES,
       createdById: 'principal_uploader',
-      replaceId: 'assistant_document_9',
+      replaceId: REPLACE_ID,
     })
   })
 

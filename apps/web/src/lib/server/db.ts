@@ -516,6 +516,7 @@ export {
   assistantDocuments,
   assistantDocumentsRelations,
   assistantDocumentUploadParts,
+  assistantDocumentPendingUploads,
   ASSISTANT_DOCUMENT_STATUSES,
   ASSISTANT_DOCUMENT_FAILURE_REASONS,
   files,
