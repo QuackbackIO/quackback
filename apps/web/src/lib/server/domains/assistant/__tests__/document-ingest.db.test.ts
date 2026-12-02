@@ -110,6 +110,7 @@ import {
   deleteAssistantDocument,
   listAssistantDocuments,
   renameAssistantDocument,
+  setAssistantDocumentAvailability,
   DocumentIngestError,
   DOCUMENT_UPLOAD_PART_BYTES,
   stageAssistantDocument,
@@ -747,6 +748,97 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
     await deleteAssistantDocument(staged.id)
     expect(await ingestAssistantDocumentFile(staged.id, 1)).toEqual({ kind: 'skipped' })
     expect(await partsOf(staged.id)).toEqual([])
+  })
+
+  describe('availability', () => {
+    const COPILOT = { agent: false, copilot: true }
+    const BOTH = { agent: true, copilot: true }
+    const refuse = () => {
+      throw new Error('refused')
+    }
+
+    it('a new document stores the availability asked for, not the column default', async () => {
+      const staged = await createAssistantDocumentFromBytes({
+        fileName: 'team.pdf',
+        mimeType: PDF,
+        bytes: textPdf('Team only.'),
+        createdById: null,
+        availability: COPILOT,
+      })
+      expect(await rowOf(staged.id)).toMatchObject({
+        availableToAgent: false,
+        availableToCopilot: true,
+      })
+      const listed = (await listAssistantDocuments()).find((d) => d.id === staged.id)
+      expect(listed?.availability).toEqual(COPILOT)
+    })
+
+    it('Replace file keeps the document’s own availability whatever the upload asks', async () => {
+      const staged = await createAssistantDocumentFromBytes({
+        fileName: 'team.pdf',
+        mimeType: PDF,
+        bytes: textPdf('Team only.'),
+        createdById: null,
+        availability: COPILOT,
+      })
+      const seen: unknown[] = []
+      await createAssistantDocumentFromBytes({
+        fileName: 'team-2.pdf',
+        mimeType: PDF,
+        bytes: textPdf('Team only, again.'),
+        createdById: null,
+        availability: BOTH,
+        replaceId: staged.id,
+        authorize: (current) => {
+          seen.push(current)
+        },
+      })
+      expect(seen).toEqual([COPILOT])
+      expect(await rowOf(staged.id)).toMatchObject({
+        fileVersion: 2,
+        availableToAgent: false,
+        availableToCopilot: true,
+      })
+    })
+
+    it('a refused authorize changes nothing: replace, rename, availability, delete', async () => {
+      const id = (await readyDocument('Returns are accepted within thirty days.')) as AssistantDocumentId
+      await expect(
+        createAssistantDocumentFromBytes({
+          fileName: 'other.pdf',
+          mimeType: PDF,
+          bytes: textPdf('Other.'),
+          createdById: null,
+          availability: BOTH,
+          replaceId: id,
+          authorize: refuse,
+        })
+      ).rejects.toThrow('refused')
+      await expect(renameAssistantDocument(id, 'New', refuse)).rejects.toThrow('refused')
+      await expect(setAssistantDocumentAvailability(id, COPILOT, refuse)).rejects.toThrow(
+        'refused'
+      )
+      await expect(deleteAssistantDocument(id, refuse)).rejects.toThrow('refused')
+      expect(await rowOf(id)).toMatchObject({
+        title: 'Returns policy',
+        fileVersion: 1,
+        status: 'ready',
+        availableToAgent: true,
+        availableToCopilot: true,
+        deletedAt: null,
+      })
+      expect((await chunksOf(id)).length).toBeGreaterThan(0)
+    })
+
+    it('setAssistantDocumentAvailability writes the flags after authorize sees the current ones', async () => {
+      const id = (await readyDocument('Returns are accepted within thirty days.')) as AssistantDocumentId
+      const seen: unknown[] = []
+      await setAssistantDocumentAvailability(id, COPILOT, (current) => {
+        seen.push(current)
+      })
+      expect(seen).toEqual([BOTH])
+      expect(await rowOf(id)).toMatchObject({ availableToAgent: false, availableToCopilot: true })
+    })
   })
 
   it('replace and rename refuse a deleted document', async () => {

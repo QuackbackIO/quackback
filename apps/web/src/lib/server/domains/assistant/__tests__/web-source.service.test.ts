@@ -440,6 +440,14 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
       mockSafeFetch.mockResolvedValue(htmlResponse(BILLING_PAGE))
     })
 
+    it('a single page stores the availability asked for, not the column default', async () => {
+      const source = await addWebSourceFromUrl({
+        availability: { agent: false, copilot: true },
+        url: PAGE_URL,
+      })
+      expect(source).toMatchObject({ availableToAgent: false, availableToCopilot: true })
+    })
+
     it('setWebSourceAvailability writes the flags after authorize sees the current ones', async () => {
       const source = await addWebSourceFromUrl({ availability: BOTH, url: PAGE_URL })
       const seen: unknown[] = []
