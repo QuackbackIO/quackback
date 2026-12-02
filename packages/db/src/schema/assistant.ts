@@ -181,6 +181,11 @@ export const assistantSnippets = pgTable(
     index('assistant_snippets_embedding_hnsw_idx')
       .using('hnsw', sql`${table.embedding} vector_cosine_ops`)
       .where(sql`${table.embedding} IS NOT NULL`),
+    // Word search for the assistant (assistant/keyword-search.ts, 0336).
+    index('assistant_snippets_fts_idx').using(
+      'gin',
+      sql`to_tsvector('simple', ${table.title} || ' ' || ${table.content})`
+    ),
     check('assistant_snippets_title_length_check', sql`char_length(${table.title}) <= 120`),
     check('assistant_snippets_content_length_check', sql`char_length(${table.content}) <= 2000`),
     check(

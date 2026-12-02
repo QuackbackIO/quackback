@@ -2192,6 +2192,13 @@
       "when": 1791007500000,
       "tag": "0335_assistant_websites",
       "breakpoints": true
+    },
+    {
+      "idx": 313,
+      "version": "7",
+      "when": 1791007600000,
+      "tag": "0336_assistant_keyword_search",
+      "breakpoints": true
     }
   ]
 }

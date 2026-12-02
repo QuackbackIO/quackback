@@ -41,6 +41,7 @@ import {
 } from '../documents-retrieval'
 import { rankWebPassages, retrieveWebSources, webShortlistQuery } from '../web-sources-retrieval'
 import { fetchShortlist, withVectorScan } from '../vector-search'
+import { keywordSearch } from '../keyword-search'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -353,7 +354,7 @@ describe.skipIf(!fixture.available)('semantic shortlist over the hnsw index', ()
   it('ranking with a shortlist scores only those passages; without one, every passage', async () => {
     const arms = {
       side: 'agent' as const,
-      pattern: '%no keyword matches this%',
+      keyword: keywordSearch('no keyword matches this'),
       vector: literal(QUERY),
       minScore: 0.35,
     }
@@ -375,7 +376,7 @@ describe.skipIf(!fixture.available)('semantic shortlist over the hnsw index', ()
       .select({ id: assistantKnowledgeChunks.id })
       .from(assistantKnowledgeChunks)
       .where(eq(assistantKnowledgeChunks.webSourceId, nearPage))
-    const terms = ['nothing']
+    const terms = keywordSearch('nothing')
     const allPages = await rankWebPassages('agent', terms, literal(QUERY), 0.35, null)
     expect(new Set(allPages.map((p) => p.id))).toEqual(new Set([nearPage, farPage]))
     const shortPages = await rankWebPassages('agent', terms, literal(QUERY), 0.35, [
@@ -387,7 +388,7 @@ describe.skipIf(!fixture.available)('semantic shortlist over the hnsw index', ()
   it('keyword hits outside the shortlist are still found', async () => {
     const arms = {
       side: 'agent' as const,
-      pattern: '%Zephyrine%',
+      keyword: keywordSearch('Zephyrine'),
       vector: literal(QUERY),
       minScore: 0.35,
     }
