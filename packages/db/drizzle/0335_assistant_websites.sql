@@ -23,6 +23,7 @@ CREATE TABLE IF NOT EXISTS "assistant_websites" (
   "status" text DEFAULT 'idle' NOT NULL CHECK ("status" IN ('idle', 'syncing')),
   "sync_requested_at" timestamp with time zone,
   "last_synced_at" timestamp with time zone,
+  "page_limit_reached" boolean DEFAULT false NOT NULL,
   "backfill_key" text,
   "created_by_id" uuid,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,

@@ -66,6 +66,8 @@ export const assistantWebsites = pgTable(
     /** When the current sync was asked for; a stale one no longer blocks the next. */
     syncRequestedAt: timestamp('sync_requested_at', { withTimezone: true }),
     lastSyncedAt: timestamp('last_synced_at', { withTimezone: true }),
+    /** The last crawl stopped at `maxPages` with links it had not read. */
+    pageLimitReached: boolean('page_limit_reached').notNull().default(false),
     /** The host a website made from older pages groups (the startup backfill's key). */
     backfillKey: text('backfill_key'),
     // Nulled on the author's deletion — the website outlives them.

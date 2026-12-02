@@ -108,8 +108,8 @@ function failureLabel(intl: IntlShape, reason: WebsiteFailureReason): string {
 }
 
 /**
- * A website's page count and last sync. A website that holds as many pages
- * as its cap says so, so a missing page is not a mystery.
+ * A website's page count and last sync. A website whose last crawl stopped
+ * at its cap says so, so a missing page is not a mystery.
  */
 function websiteMeta(intl: IntlShape, site: WebsiteRow): string {
   const ago = site.lastSyncedAt ? getTimeAgo(new Date(site.lastSyncedAt), intl.locale) : null

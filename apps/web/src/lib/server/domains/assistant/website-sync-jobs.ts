@@ -28,7 +28,7 @@ import { enqueueJob } from '@/lib/server/jobs/job-queue'
 import type { JobHandler } from '@/lib/server/jobs/definitions'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 import { logger } from '@/lib/server/logger'
-import { finishWebsiteSync, syncWebsite } from './website-sync'
+import { syncWebsite } from './website-sync'
 
 const log = logger.child({ component: 'assistant-website-sync' })
 
@@ -126,6 +126,31 @@ export async function dropEmptyNewWebsite(
   return removed.length > 0
 }
 
+/**
+ * A run of a website is over: it is idle again, synced now. Only the run that
+ * is current finishes it. `pageLimitReached` is the crawl's own finding, given
+ * only by a run that followed links.
+ */
+export async function finishWebsiteSync(
+  websiteId: AssistantWebsiteId,
+  requestedAt: Date,
+  synced: boolean,
+  pageLimitReached?: boolean
+): Promise<void> {
+  const now = new Date()
+  await db
+    .update(assistantWebsites)
+    .set({
+      status: 'idle',
+      ...(synced ? { lastSyncedAt: now } : {}),
+      ...(pageLimitReached === undefined ? {} : { pageLimitReached }),
+      updatedAt: now,
+    })
+    .where(
+      and(eq(assistantWebsites.id, websiteId), eq(assistantWebsites.syncRequestedAt, requestedAt))
+    )
+}
+
 /** The `assistant-website-sync` job: one run of one website. */
 export const runWebsiteSyncJob: JobHandler = async (job) => {
   const parsed = parsePayload(job)
@@ -139,7 +164,7 @@ export const runWebsiteSyncJob: JobHandler = async (job) => {
   if (!result || result.superseded) return
   // A new website whose address another website holds, and whose crawl found nothing of its own.
   if (await dropEmptyNewWebsite(websiteId, requestedAt)) return
-  await finishWebsiteSync(websiteId, requestedAt, true)
+  await finishWebsiteSync(websiteId, requestedAt, true, result.pageLimitReached)
 }
 
 /**

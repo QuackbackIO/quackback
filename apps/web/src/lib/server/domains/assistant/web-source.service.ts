@@ -29,8 +29,13 @@ import type { AssistantWebSourceId, AssistantWebsiteId, PrincipalId } from '@qua
 import { ValidationError, NotFoundError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
 import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
-import { CRAWL_DEFAULT_MAX_PAGES, finishWebsiteSync, syncWebsite } from './website-sync'
-import { claimWebsiteSync, syncInProgress, websitesWithActiveSync } from './website-sync-jobs'
+import { CRAWL_DEFAULT_MAX_PAGES, syncWebsite } from './website-sync'
+import {
+  claimWebsiteSync,
+  finishWebsiteSync,
+  syncInProgress,
+  websitesWithActiveSync,
+} from './website-sync-jobs'
 import { WebsiteReadError, canonicalPageUrl, readPage } from './web-page-fetch'
 
 export { extractPage, extractPageBlocks, extractLinks, matchesPathFilters } from './web-page-fetch'
@@ -268,8 +273,8 @@ export interface WebsiteListItem {
   mode: AssistantWebsiteMode
   pageCount: number
   /**
-   * The page cap, when a whole-site website holds as many pages as it: its
-   * syncs add no more. Null otherwise, and for a refresh-only website, which
+   * The page cap, when a whole-site website's last crawl stopped at it with
+   * links left unread. Null otherwise, and for a refresh-only website, which
    * never adds pages.
    */
   pageLimit: number | null
@@ -350,9 +355,7 @@ export async function listWebsites(): Promise<WebsiteListItem[]> {
       mode: site.mode,
       pageCount,
       pageLimit:
-        site.mode === 'site' && !site.refreshOnly && pageCount >= site.maxPages
-          ? site.maxPages
-          : null,
+        site.mode === 'site' && !site.refreshOnly && site.pageLimitReached ? site.maxPages : null,
       failedPages: failed
         .filter((page) => page.websiteId === site.id)
         .map((page) => ({

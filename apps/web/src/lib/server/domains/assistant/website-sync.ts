@@ -86,6 +86,8 @@ export interface WebsiteSyncResult {
   seedFailure: Extract<PageFetchResult, { ok: false }> | null
   /** A newer run replaced this one, which stopped writing. */
   superseded: boolean
+  /** The crawl skipped a link it had not read because the website was full. */
+  pageLimitReached: boolean
 }
 
 interface StoredPage {
@@ -370,6 +372,7 @@ export async function syncWebsite(
     removed: 0,
     seedFailure: null,
     superseded: false,
+    pageLimitReached: false,
   }
   try {
     await runSync(site, runId, result, seedPage, followLinks)
@@ -437,6 +440,7 @@ async function runSync(
       visited.add(existing.id)
       read = await refreshPage(site.id, existing, runId, result)
     } else {
+      if (full) result.pageLimitReached = true
       if (full || newReadsLeft <= 0) continue
       newReadsLeft -= 1
       const fetched =
@@ -483,23 +487,4 @@ async function runSync(
   for (const page of stored) {
     if (!visited.has(page.id)) await refreshPage(site.id, page, runId, result)
   }
-}
-
-/** A run of a website is over: it is idle again, synced now. Only the run that is current finishes it. */
-export async function finishWebsiteSync(
-  websiteId: AssistantWebsiteId,
-  requestedAt: Date,
-  synced: boolean
-): Promise<void> {
-  const now = new Date()
-  await db
-    .update(assistantWebsites)
-    .set({
-      status: 'idle',
-      ...(synced ? { lastSyncedAt: now } : {}),
-      updatedAt: now,
-    })
-    .where(
-      and(eq(assistantWebsites.id, websiteId), eq(assistantWebsites.syncRequestedAt, requestedAt))
-    )
 }

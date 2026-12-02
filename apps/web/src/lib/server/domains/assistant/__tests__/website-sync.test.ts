@@ -805,7 +805,7 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
         pageCount: 1,
       })
     })
-    it('the list gives the page cap of a whole-site website that reached it, and only then', async () => {
+    it('the list gives the page cap of a whole-site website whose crawl stopped at it, and only then', async () => {
       serve({
         [`${HOST}/`]: page('Home', 'Welcome home.', ['/a', '/b']),
         [`${HOST}/a`]: page('A', 'Alpha text.'),
@@ -813,6 +813,7 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
       })
       await addWebSourceFromUrl({ url: `${HOST}/`, crawl: true, availability: BOTH, maxPages: 2 })
       const full = await websiteOf('/')
+      // Exactly as many pages as the cap, and no link left unread: not cut off.
       serve({
         'https://roomy.example.com/': page('Roomy', 'Room to grow.', ['/a']),
         'https://roomy.example.com/a': page('A', 'Alpha text.'),
@@ -821,7 +822,7 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
         url: 'https://roomy.example.com/',
         crawl: true,
         availability: BOTH,
-        maxPages: 5,
+        maxPages: 2,
       })
 
       let items = await listWebsites()
