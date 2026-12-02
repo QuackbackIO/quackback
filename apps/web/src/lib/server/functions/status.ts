@@ -81,6 +81,7 @@ import {
   isStatusPagePublished,
   type StatusSettings,
 } from '@/lib/shared/status-settings'
+import { monitorProbeInputSchema } from '@/lib/shared/status-monitor-probe'
 import type { Actor } from '@/lib/server/policy/types'
 import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
@@ -547,6 +548,23 @@ export const getStatusUptimeAdminFn = createServerFn({ method: 'GET' })
     return await getUptimeSeries(actor, data.componentIds as StatusComponentId[], data.windowDays, {
       admin: true,
     })
+  })
+
+// ============================================================================
+// Admin: Monitors (gate: STATUS_PAGE_MANAGE)
+// ============================================================================
+
+/**
+ * Test now on the monitor form: probes the URL once, inline, and returns the
+ * result for display. Writes nothing. Refusals (plan, rate limit) come back
+ * as values; see `domains/status/monitor/test-now.ts`.
+ */
+export const testStatusMonitorNowFn = createServerFn({ method: 'POST' })
+  .validator(monitorProbeInputSchema)
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    const { runTestNow } = await import('@/lib/server/domains/status/monitor/test-now')
+    return await runTestNow(data, auth.principal.id)
   })
 
 // ============================================================================

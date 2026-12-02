@@ -240,6 +240,36 @@ registerPath('/status/summary', {
   },
 })
 
+const MonitorIpsSchema = z
+  .object({
+    ips: z.array(z.string()).meta({
+      description: 'IPv4 and IPv6 addresses or CIDR ranges. Empty when none are published.',
+      example: ['203.0.113.7', '2001:db8::7'],
+    }),
+  })
+  .meta({ description: 'Addresses uptime checks leave from' })
+
+// Register GET /status/monitor-ips
+registerPath('/status/monitor-ips', {
+  get: {
+    tags: ['Status'],
+    summary: 'List the addresses uptime checks come from',
+    description:
+      'The addresses uptime checks leave from, so a target can allow them through its firewall. Public: no API key needed. Responses may be cached for an hour.',
+    security: [],
+    responses: {
+      200: {
+        description: 'Published addresses',
+        content: {
+          'application/json': {
+            schema: createItemResponseSchema(MonitorIpsSchema, 'Monitor addresses'),
+          },
+        },
+      },
+    },
+  },
+})
+
 // Component/service shared response + param building blocks. `/status/services*`
 // is the current public naming (D4: the workspace's public wording is
 // "service"); `/status/components*` is the deprecated original path. Both
