@@ -1219,6 +1219,8 @@
   "settings.widget.visitorTracking.pageViews.description": "Показывает просмотры страниц вашего сайта в разделе «Аналитика».",
   "settings.widget.visitorTracking.deviceId.label": "Узнавать постоянных посетителей",
   "settings.widget.visitorTracking.deviceId.description": "Сохраняет идентификатор устройства в браузере посетителя. Баннер согласия может приостановить отслеживание с помощью параметра <code>tracking: false</code> в SDK.",
+  "settings.widget.preview.lightOnly": "Ваша тема только светлая",
+  "settings.widget.preview.darkOnly": "Ваша тема только тёмная",
   "automation.builtinTools.title": "Встроенные действия",
   "automation.builtinTools.reset": "Сбросить к значениям по умолчанию",
   "automation.builtinTools.loadError": "Не удалось загрузить каталог инструментов.",

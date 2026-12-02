@@ -1219,6 +1219,8 @@
   "settings.widget.visitorTracking.pageViews.description": "Pokazuje odsłony stron Twojej witryny w Analityce.",
   "settings.widget.visitorTracking.deviceId.label": "Rozpoznawaj powracających odwiedzających",
   "settings.widget.visitorTracking.deviceId.description": "Zapisuje identyfikator urządzenia w przeglądarce odwiedzającego. Baner zgody może wstrzymać śledzenie opcją <code>tracking: false</code> w SDK.",
+  "settings.widget.preview.lightOnly": "Twój motyw jest tylko jasny",
+  "settings.widget.preview.darkOnly": "Twój motyw jest tylko ciemny",
   "automation.builtinTools.title": "Wbudowane akcje",
   "automation.builtinTools.reset": "Przywróć domyślne",
   "automation.builtinTools.loadError": "Nie udało się wczytać katalogu narzędzi.",

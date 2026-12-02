@@ -1219,6 +1219,8 @@
   "settings.widget.visitorTracking.pageViews.description": "在分析中顯示網站的頁面瀏覽量。",
   "settings.widget.visitorTracking.deviceId.label": "辨識回訪訪客",
   "settings.widget.visitorTracking.deviceId.description": "在訪客的瀏覽器中儲存一個裝置 ID。同意橫幅可以透過 SDK 的 <code>tracking: false</code> 選項暫停追蹤。",
+  "settings.widget.preview.lightOnly": "你的主題僅支援淺色",
+  "settings.widget.preview.darkOnly": "你的主題僅支援深色",
   "automation.builtinTools.title": "內建操作",
   "automation.builtinTools.reset": "恢復預設設定",
   "automation.builtinTools.loadError": "無法載入工具目錄。",

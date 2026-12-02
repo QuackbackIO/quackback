@@ -1586,6 +1586,8 @@
   "settings.widget.visitorTracking.pageViews.description": "แสดงการดูหน้าเว็บจากเว็บไซต์ของคุณในการวิเคราะห์",
   "settings.widget.visitorTracking.deviceId.label": "จดจำผู้เข้าชมที่กลับมาอีก",
   "settings.widget.visitorTracking.deviceId.description": "เก็บรหัสอุปกรณ์ไว้ในเบราว์เซอร์ของผู้เข้าชม แบนเนอร์ขอความยินยอมสามารถระงับการติดตามด้วยตัวเลือก <code>tracking: false</code> ของ SDK",
+  "settings.widget.preview.lightOnly": "ธีมของคุณมีแค่โหมดสว่าง",
+  "settings.widget.preview.darkOnly": "ธีมของคุณมีแค่โหมดมืด",
   "automation.builtinTools.title": "การกระทำในตัว",
   "automation.builtinTools.reset": "คืนค่าเริ่มต้น",
   "automation.builtinTools.loadError": "โหลดรายการเครื่องมือไม่ได้",

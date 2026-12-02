@@ -1219,6 +1219,8 @@
   "settings.widget.visitorTracking.pageViews.description": "Zeigt Seitenaufrufe deiner Website in Analysen an.",
   "settings.widget.visitorTracking.deviceId.label": "Wiederkehrende Besucher erkennen",
   "settings.widget.visitorTracking.deviceId.description": "Speichert eine Geräte-ID im Browser des Besuchers. Ein Consent-Banner kann das Tracking mit der Option <code>tracking: false</code> des SDK zurückhalten.",
+  "settings.widget.preview.lightOnly": "Dein Design ist nur hell",
+  "settings.widget.preview.darkOnly": "Dein Design ist nur dunkel",
   "automation.builtinTools.title": "Integrierte Aktionen",
   "automation.builtinTools.reset": "Auf Standard zurücksetzen",
   "automation.builtinTools.loadError": "Der Werkzeugkatalog konnte nicht geladen werden.",

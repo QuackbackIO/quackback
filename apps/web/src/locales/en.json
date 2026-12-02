@@ -1219,6 +1219,8 @@
   "settings.widget.visitorTracking.pageViews.description": "Shows page views from your site in Analytics.",
   "settings.widget.visitorTracking.deviceId.label": "Remember returning visitors",
   "settings.widget.visitorTracking.deviceId.description": "Stores a device id in the visitor's browser. A consent banner can hold tracking with the SDK's <code>tracking: false</code> option.",
+  "settings.widget.preview.lightOnly": "Your theme is light only",
+  "settings.widget.preview.darkOnly": "Your theme is dark only",
   "automation.builtinTools.title": "Built-in actions",
   "automation.builtinTools.reset": "Reset to defaults",
   "automation.builtinTools.loadError": "Could not load the tool catalogue.",

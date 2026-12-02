@@ -1219,6 +1219,8 @@
   "settings.widget.visitorTracking.pageViews.description": "يعرض مشاهدات الصفحات في موقعك ضمن التحليلات.",
   "settings.widget.visitorTracking.deviceId.label": "تذكّر الزوار العائدين",
   "settings.widget.visitorTracking.deviceId.description": "يحفظ معرّف جهاز في متصفح الزائر. ويمكن لشريط الموافقة إيقاف التتبع مؤقتاً بالخيار <code>tracking: false</code> في SDK.",
+  "settings.widget.preview.lightOnly": "مظهرك فاتح فقط",
+  "settings.widget.preview.darkOnly": "مظهرك داكن فقط",
   "automation.builtinTools.title": "الإجراءات المدمجة",
   "automation.builtinTools.reset": "إعادة التعيين إلى الافتراضي",
   "automation.builtinTools.loadError": "تعذّر تحميل قائمة الأدوات.",
