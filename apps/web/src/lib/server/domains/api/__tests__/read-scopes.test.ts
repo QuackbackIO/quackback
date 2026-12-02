@@ -445,5 +445,7 @@ describe('REST reads require the matching view permission', () => {
     const res = await get(SummaryRoute)({ request: request('status/summary'), params: {} })
 
     expect(res.status).toBe(200)
+    // A key sees every service, so its answer never reaches a shared cache.
+    expect(res.headers.get('Cache-Control') ?? '').not.toContain('public')
   })
 })
