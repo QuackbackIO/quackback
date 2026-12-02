@@ -7,7 +7,7 @@ import { buildHookContext } from '@/lib/server/events/hook-context'
 import { hookOrigins } from '@/lib/server/events/hook-origins'
 import { logger } from '@/lib/server/logger'
 import { ensureEmailLogSink } from '@/lib/server/email/email-log.sink'
-import { isCsatRatedOrEmailed } from './csat-request.service'
+import { claimCloseEmailRatingAsk, releaseRatingAsk } from './csat-request.service'
 import { getsAutomatedEmail } from '@/lib/server/domains/principals/blocking'
 
 const log = logger.child({ component: 'conversation-notify-closed' })
@@ -64,17 +64,22 @@ export async function notifyConversationClosed(opts: {
       await isPortalSupportEnabled()
     )
 
+    // A switched-off closing message never goes out, so it never asks: leave
+    // the ask to a workflow's rating step.
+    const { isEmailPurposeOn } =
+      await import('@/lib/server/domains/settings/settings.email-switches')
+    if (!(await isEmailPurposeOn('support.closing_message'))) return
+
     // Automated mail goes under the address's sender name, else the workspace's.
-    // Rating links ride the close email unless the conversation is already
-    // rated or a rating email went out. An unanswered csat block in the thread
-    // does not count: the visitor may have left the widget (csat-request.service).
-    const [envelope, ratedOrEmailed] = await Promise.all([
+    // Rating links ride the close email when it claims this close's one rating
+    // ask: not when the conversation is rated, a rating email went out, or a
+    // workflow's rating step already asked during this close (csat-request.service).
+    const [envelope, ratingAsk] = await Promise.all([
       conversationEnvelope(opts.conversationId, ctx.workspaceName),
-      isCsatRatedOrEmailed(opts.conversationId),
+      claimCloseEmailRatingAsk(opts.conversationId),
     ])
-    const includeCsat = !ratedOrEmailed
     let ratingUrls: [string, string, string, string, string] | undefined
-    if (includeCsat) {
+    if (ratingAsk) {
       const { mintCsatEmailToken } = await import('./csat-email-token')
       const token = mintCsatEmailToken(opts.conversationId, conv.visitorPrincipalId)
       const base = `${ctx.portalBaseUrl.replace(/\/$/, '')}/csat?token=${encodeURIComponent(token)}`
@@ -99,7 +104,12 @@ export async function notifyConversationClosed(opts: {
       ratingUrls,
       ...envelope,
       conversationId: opts.conversationId,
+    }).catch(async (err: unknown) => {
+      if (ratingAsk) await releaseRatingAsk(ratingAsk)
+      throw err
     })
+    // An email that did not go out asked nobody: give the ask back.
+    if (ratingAsk && !result.sent) await releaseRatingAsk(ratingAsk)
     await recordSent(opts.conversationId, envelope.messageId, result)
   } catch (err) {
     log.warn({ err, conversationId: opts.conversationId }, 'notify conversation closed failed')
