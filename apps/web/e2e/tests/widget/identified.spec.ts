@@ -36,7 +36,7 @@ test.describe('Identified widget harness', { tag: '@smoke' }, () => {
     const widget = await openIdentified(page, 'customer')
     await tabButton(widget, 'Messages').click()
     await widget.getByText('How did we do?').click()
-    await widget.getByRole('button', { name: '5 of 5' }).click()
+    await widget.getByRole('button', { name: 'Great', exact: true }).click()
     await expect(widget.getByText(/thanks/i).first()).toBeVisible({ timeout: 10000 })
   })
 

@@ -223,6 +223,13 @@ describe('BlockCollectField — collectReply', () => {
   })
 })
 
+/** A face in the rating row, named by its word as on the rating page and in the email. */
+const csatFace = (rating: number) =>
+  screen.getByRole('button', {
+    name: ['Very bad', 'Bad', 'Okay', 'Good', 'Great'][rating - 1],
+    exact: true,
+  })
+
 describe('BlockCsatRow', () => {
   const recorded = () => vi.fn().mockResolvedValue('recorded')
   const NOT_CLOSED = 'You can rate once this conversation is closed.'
@@ -239,7 +246,7 @@ describe('BlockCsatRow', () => {
         onComment={recorded()}
       />
     )
-    fireEvent.click(screen.getByLabelText('4 of 5'))
+    fireEvent.click(csatFace(4))
     expect(onRate).toHaveBeenCalledWith(4)
     expect(await screen.findByText('Thanks! Anything we could improve?')).toBeInTheDocument()
   })
@@ -256,7 +263,7 @@ describe('BlockCsatRow', () => {
         onComment={onComment}
       />
     )
-    fireEvent.click(screen.getByLabelText('5 of 5'))
+    fireEvent.click(csatFace(5))
     fireEvent.change(await screen.findByPlaceholderText('Add a comment (optional)'), {
       target: { value: 'Great experience!' },
     })
@@ -277,15 +284,15 @@ describe('BlockCsatRow', () => {
         onComment={recorded()}
       />
     )
-    fireEvent.click(screen.getByLabelText('4 of 5'))
+    fireEvent.click(csatFace(4))
     expect(await screen.findByText(NOT_CLOSED)).toBeInTheDocument()
     expect(screen.queryByText('Thanks for your feedback!')).not.toBeInTheDocument()
     expect(screen.queryByText('Thanks! Anything we could improve?')).not.toBeInTheDocument()
-    expect(screen.getByLabelText('4 of 5')).toBeEnabled()
+    expect(csatFace(4)).toBeEnabled()
 
     // Closed now: the next tap is taken.
     onRate.mockResolvedValue('recorded')
-    fireEvent.click(screen.getByLabelText('5 of 5'))
+    fireEvent.click(csatFace(5))
     expect(await screen.findByText('Thanks! Anything we could improve?')).toBeInTheDocument()
     expect(screen.queryByText(NOT_CLOSED)).not.toBeInTheDocument()
     expect(onRate).toHaveBeenLastCalledWith(5)
@@ -306,11 +313,11 @@ describe('BlockCsatRow', () => {
       </IntlProvider>
     )
     const { rerender } = render(row(false))
-    fireEvent.click(screen.getByLabelText('4 of 5'))
+    fireEvent.click(csatFace(4))
     expect(await screen.findByText(NOT_CLOSED)).toBeInTheDocument()
     rerender(row(true))
     expect(screen.queryByText(NOT_CLOSED)).not.toBeInTheDocument()
-    expect(screen.getByLabelText('4 of 5')).toBeEnabled()
+    expect(csatFace(4)).toBeEnabled()
   })
 
   it('a failed rating puts the faces back for a retry, with no thanks', async () => {
@@ -324,8 +331,8 @@ describe('BlockCsatRow', () => {
         onComment={recorded()}
       />
     )
-    fireEvent.click(screen.getByLabelText('2 of 5'))
-    await waitFor(() => expect(screen.getByLabelText('2 of 5')).toBeEnabled())
+    fireEvent.click(csatFace(2))
+    await waitFor(() => expect(csatFace(2)).toBeEnabled())
     expect(screen.queryByText('Thanks! Anything we could improve?')).not.toBeInTheDocument()
     expect(screen.queryByText(NOT_CLOSED)).not.toBeInTheDocument()
   })
@@ -341,7 +348,7 @@ describe('BlockCsatRow', () => {
         onComment={vi.fn().mockResolvedValue('refused')}
       />
     )
-    fireEvent.click(screen.getByLabelText('5 of 5'))
+    fireEvent.click(csatFace(5))
     fireEvent.click(await screen.findByText('Send feedback'))
     expect(await screen.findByText(NOT_CLOSED)).toBeInTheDocument()
     expect(screen.queryByText('Thanks for your feedback!')).not.toBeInTheDocument()
@@ -360,7 +367,7 @@ describe('BlockCsatRow', () => {
         onComment={recorded()}
       />
     )
-    fireEvent.click(screen.getByLabelText('3 of 5'))
+    fireEvent.click(csatFace(3))
 
     // The rating's own SSE echo lands, flipping the derived state — the row
     // must not collapse to nothing while the send is still out.
@@ -376,7 +383,7 @@ describe('BlockCsatRow', () => {
         />
       </IntlProvider>
     )
-    expect(screen.getByLabelText('3 of 5')).toBeDisabled()
+    expect(csatFace(3)).toBeDisabled()
     answer('recorded')
     expect(await screen.findByText('Thanks! Anything we could improve?')).toBeInTheDocument()
   })

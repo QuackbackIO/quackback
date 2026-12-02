@@ -10,10 +10,11 @@
  * so when it opens on a rated conversation.
  */
 import { useState, type ReactNode } from 'react'
-import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { CheckCircleIcon, ClockIcon, LinkIcon, ArrowPathIcon } from '@heroicons/react/24/outline'
 import { recordCsatViaTokenFn } from '@/lib/server/functions/csat-email'
 import { CSAT_FACES } from '@/lib/shared/db-types'
+import { CSAT_RATING_MESSAGES } from '@/lib/shared/csat-words'
 import { cn } from '@/lib/shared/utils'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
@@ -24,18 +25,10 @@ export type CsatPageView =
   | { kind: 'open' }
   | { kind: 'ready'; rating: number | null; comment: string | null }
 
-const RATING_WORDS: MessageDescriptor[] = [
-  { id: 'ratingPage.rating.veryBad', defaultMessage: 'Very bad' },
-  { id: 'ratingPage.rating.bad', defaultMessage: 'Bad' },
-  { id: 'ratingPage.rating.okay', defaultMessage: 'Okay' },
-  { id: 'ratingPage.rating.good', defaultMessage: 'Good' },
-  { id: 'ratingPage.rating.great', defaultMessage: 'Great' },
-]
-
 function useRatingName() {
   const intl = useIntl()
   return (rating: number) =>
-    `${CSAT_FACES[rating - 1]} ${intl.formatMessage(RATING_WORDS[rating - 1]!)}`
+    `${CSAT_FACES[rating - 1]} ${intl.formatMessage(CSAT_RATING_MESSAGES[rating - 1]!)}`
 }
 
 export function CsatRatingPage({
@@ -328,7 +321,7 @@ function Pick({
                   {face}
                 </span>
                 <span className="text-sm leading-tight sm:text-xs">
-                  {intl.formatMessage(RATING_WORDS[i]!)}
+                  {intl.formatMessage(CSAT_RATING_MESSAGES[i]!)}
                 </span>
               </label>
             )
