@@ -2172,6 +2172,8 @@
   "email.planLimits.sendingDomainsEffect": "{count, plural, one {# domena wysyłki jest wstrzymana} few {# domeny wysyłki są wstrzymane} many {# domen wysyłki jest wstrzymanych} other {# domeny wysyłki jest wstrzymane}}",
   "email.planLimits.helpCenterLanguages": "Języki centrum pomocy",
   "email.planLimits.helpCenterLanguagesEffect": "{count, plural, one {# język centrum pomocy jest zablokowany} few {# języki centrum pomocy są zablokowane} many {# języków centrum pomocy jest zablokowanych} other {# języka centrum pomocy jest zablokowane}}",
+  "email.planLimits.statusMonitors": "Monitory z kontrolą",
+  "email.planLimits.statusMonitorsEffect": "{count, plural, one {# monitor z kontrolą jest wstrzymany} few {# monitory z kontrolą są wstrzymane} many {# monitorów z kontrolą jest wstrzymanych} other {# monitora z kontrolą jest wstrzymane}}",
   "email.planLimits.customDomain": "Twoja własna domena",
   "email.planLimits.sso": "logowanie jednokrotne",
   "email.planLimits.webhooks": "webhooki",

@@ -2172,6 +2172,8 @@
   "email.planLimits.sendingDomainsEffect": "{count, plural, one {# domínio de envio fica pausado} other {# domínios de envio ficam pausados}}",
   "email.planLimits.helpCenterLanguages": "Idiomas da central de ajuda",
   "email.planLimits.helpCenterLanguagesEffect": "{count, plural, one {# idioma da central de ajuda fica bloqueado} other {# idiomas da central de ajuda ficam bloqueados}}",
+  "email.planLimits.statusMonitors": "Monitores com verificação",
+  "email.planLimits.statusMonitorsEffect": "{count, plural, one {# monitor com verificação fica pausado} other {# monitores com verificação ficam pausados}}",
   "email.planLimits.customDomain": "seu domínio personalizado",
   "email.planLimits.sso": "o login único",
   "email.planLimits.webhooks": "os webhooks",

@@ -2172,6 +2172,8 @@
   "email.planLimits.sendingDomainsEffect": "{count, plural, other {# 個寄件網域已暫停}}",
   "email.planLimits.helpCenterLanguages": "說明中心語言",
   "email.planLimits.helpCenterLanguagesEffect": "{count, plural, other {# 種說明中心語言已鎖定}}",
+  "email.planLimits.statusMonitors": "自動檢查的監控",
+  "email.planLimits.statusMonitorsEffect": "{count, plural, other {# 個自動檢查的監控已暫停}}",
   "email.planLimits.customDomain": "你的自訂網域",
   "email.planLimits.sso": "單一登入",
   "email.planLimits.webhooks": "Webhook",

@@ -5,6 +5,11 @@ import type { Database, Transaction } from '@/lib/server/db'
 import { getTierLimits } from './tier-limits.service'
 import type { TierFeatureFlags } from './tier-limits.types'
 import {
+  checkedMonitorsAllowed,
+  monitorIntervalWithinPlan,
+  statusMonitorLimitError,
+} from './status-monitor-limits'
+import {
   and,
   channelAccounts,
   db,
@@ -89,6 +94,27 @@ export async function enforceStatusComponentLimit(): Promise<void> {
       return row?.count ?? 0
     },
   })
+}
+
+/**
+ * Refuses to add another checked status monitor when `count` already exist
+ * and the plan's `maxStatusMonitors` is reached. The caller counts (checked
+ * monitors, hidden ones included) so it can do so under its own lock. Inside
+ * a transaction, read the limits first and use `statusMonitorLimitError`.
+ */
+export async function enforceStatusMonitorLimit(count: number): Promise<void> {
+  const error = statusMonitorLimitError(count, await getTierLimits())
+  if (error) throw error
+}
+
+/** False when the plan has no checked monitors (Free): only manual monitors. */
+export async function canUseCheckedMonitors(): Promise<boolean> {
+  return checkedMonitorsAllowed(await getTierLimits())
+}
+
+/** A monitor interval raised to the plan's floor, never below 30 seconds. */
+export async function clampMonitorInterval(seconds: number): Promise<number> {
+  return monitorIntervalWithinPlan(seconds, await getTierLimits())
 }
 
 /**

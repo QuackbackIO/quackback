@@ -396,6 +396,8 @@ function usageMeterDescription(key: string): string | undefined {
       return 'REST API calls this month.'
     case 'maxStatusComponents':
       return 'Active components on the status page.'
+    case 'maxStatusMonitors':
+      return 'Monitors checked automatically, hidden ones included.'
     case 'maxCustomRoles':
       return 'Roles beyond Owner, Admin, and Member.'
     case 'maxSendingDomains':

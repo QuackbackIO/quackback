@@ -2172,6 +2172,8 @@
   "email.planLimits.sendingDomainsEffect": "{count, plural, one {# домен надсилання призупинено} few {# домени надсилання призупинено} many {# доменів надсилання призупинено} other {# домену надсилання призупинено}}",
   "email.planLimits.helpCenterLanguages": "Мови центру довідки",
   "email.planLimits.helpCenterLanguagesEffect": "{count, plural, one {# мову центру довідки заблоковано} few {# мови центру довідки заблоковано} many {# мов центру довідки заблоковано} other {# мови центру довідки заблоковано}}",
+  "email.planLimits.statusMonitors": "Монітори з перевірками",
+  "email.planLimits.statusMonitorsEffect": "{count, plural, one {# монітор з перевірками призупинено} few {# монітори з перевірками призупинено} many {# моніторів з перевірками призупинено} other {# монітора з перевірками призупинено}}",
   "email.planLimits.customDomain": "ваш власний домен",
   "email.planLimits.sso": "єдиний вхід",
   "email.planLimits.webhooks": "вебхуки",

@@ -107,6 +107,12 @@ export const PLAN_LIMITS_MESSAGES = defineEmailMessages({
     defaultMessage:
       '{count, plural, one {# help center language is locked} other {# help center languages are locked}}',
   },
+  statusMonitors: { id: 'email.planLimits.statusMonitors', defaultMessage: 'Checked monitors' },
+  statusMonitorsEffect: {
+    id: 'email.planLimits.statusMonitorsEffect',
+    defaultMessage:
+      '{count, plural, one {# checked monitor is paused} other {# checked monitors are paused}}',
+  },
   customDomain: { id: 'email.planLimits.customDomain', defaultMessage: 'your custom domain' },
   sso: { id: 'email.planLimits.sso', defaultMessage: 'single sign-on' },
   webhooks: { id: 'email.planLimits.webhooks', defaultMessage: 'webhooks' },
@@ -161,6 +167,7 @@ const ISSUES = {
   maxCustomRoles: { label: M.customRoles, effect: M.customRolesEffect },
   maxSendingDomains: { label: M.sendingDomains, effect: M.sendingDomainsEffect },
   maxHelpCenterLocales: { label: M.helpCenterLanguages, effect: M.helpCenterLanguagesEffect },
+  maxStatusMonitors: { label: M.statusMonitors, effect: M.statusMonitorsEffect },
 } as const
 
 /** Each paid feature an email can name as pausing, as it reads inside a sentence. */
