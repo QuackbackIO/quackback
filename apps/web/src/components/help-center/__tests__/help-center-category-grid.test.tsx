@@ -43,3 +43,26 @@ it('counts articles with the plural rules of the language', () => {
   expect(screen.getByText('1 article')).toBeInTheDocument()
   expect(screen.getByText('3 articles')).toBeInTheDocument()
 })
+
+it('marks main-language collections with their language on the home in another visitor language', () => {
+  render(
+    <IntlProvider locale="ar" messages={{}} onError={() => {}}>
+      <HelpCenterCategoryGrid categories={[{ ...category(1), description: 'Getting started.' }]} />
+    </IntlProvider>
+  )
+  const name = screen.getByRole('heading', { name: 'General' })
+  expect(name).toHaveAttribute('lang', 'en')
+  expect(name).toHaveAttribute('dir', 'ltr')
+  expect(screen.getByText('Getting started.')).toHaveAttribute('dir', 'ltr')
+})
+
+it('leaves collections unmarked when the visitor reads the main language', () => {
+  render(
+    <IntlProvider locale="en">
+      <HelpCenterCategoryGrid categories={[category(1)]} />
+    </IntlProvider>
+  )
+  const name = screen.getByRole('heading', { name: 'General' })
+  expect(name).not.toHaveAttribute('lang')
+  expect(name).not.toHaveAttribute('dir')
+})

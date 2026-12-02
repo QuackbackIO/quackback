@@ -4,6 +4,11 @@
  * right, and Next at the end (the left) pointing left; in French, the other
  * way round.
  *
+ * LANG-RTL-6: on an English help center's home, an Arabic visitor's page is
+ * right to left (its headings and collection cards start on the right), while
+ * each collection name and popular article is marked English and reads left
+ * to right.
+ *
  * LANG-RTL-2: on an Arabic portal, an English sentence the workspace wrote
  * (a post's title, text and tag on its card, its title, text and a comment on
  * its page, a changelog entry's title, text and linked post on the list and
@@ -19,7 +24,9 @@ import { test, expect } from '../../support/fixtures'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
 import { expectReadsInOrder, runWord, seedEnglishSentences } from '../../support/written-text'
 import { withSettings } from '../../support/isolated-settings'
+import { supportDb } from '../../support/db'
 import {
+  asVisitor,
   expectDocIn,
   hcLanguages,
   seedArticle,
@@ -111,6 +118,85 @@ test.describe('help center pages mirror right to left', { tag: '@isolated' }, ()
           } finally {
             await context.close()
           }
+        }
+      })
+    }
+  )
+})
+
+test.describe('the help center home reads in the visitor language', { tag: '@isolated' }, () => {
+  test.beforeEach(() => {
+    test.skip(!ISOLATED, ISOLATED_SKIP)
+  })
+
+  test(
+    'LANG-RTL-6 on an English help center an Arabic visitor gets a right-to-left home, with each collection and article marked English',
+    { tag: '@core' },
+    async ({ browser, marker }) => {
+      await withSettings(hcLanguages({ main: 'en' }), async () => {
+        const word = runWord(marker)
+        const collection = await seedCollection({ name: `Guides ${word}.` })
+        const article = await seedArticle(collection, {
+          title: `Getting started ${word}.`,
+          body: `Step one of the guide ${word}.`,
+        })
+        // First in the popular list.
+        await supportDb()`UPDATE kb_articles SET view_count = 1000000 WHERE id = ${article.uuid}`
+        try {
+          for (const [locale, browserTag] of [
+            ['ar', 'ar-SA'],
+            ['en', 'en-US'],
+          ] as const) {
+            const rtl = locale === 'ar'
+            await asVisitor(browser, browserTag, async (page) => {
+              await page.goto('/hc')
+              await expectDocIn(page, locale)
+              const width = page.viewportSize()!.width
+              // The page's own headings sit at the start: the right in Arabic.
+              for (const key of [
+                'portal.hc.home.browseByTopic',
+                'portal.hc.popularArticles.title',
+              ]) {
+                const heading = page.getByRole('heading', { name: words(locale, key) })
+                await expect(heading).toBeVisible({ timeout: 20_000 })
+                // Where its words are drawn: a heading's own box can span the page.
+                const centre = await heading.evaluate((el) => {
+                  const range = document.createRange()
+                  range.selectNodeContents(el)
+                  const box = range.getBoundingClientRect()
+                  return box.x + box.width / 2
+                })
+                if (rtl) expect(centre, `${locale} ${key}`).toBeGreaterThan(width / 2)
+                else expect(centre, `${locale} ${key}`).toBeLessThan(width / 2)
+              }
+              const name = page.getByRole('heading', { name: collection.name })
+              const title = page.getByText(article.title, { exact: true })
+              if (rtl) {
+                for (const text of [name, title]) {
+                  await expect(text).toHaveAttribute('lang', 'en')
+                  await expect(text).toHaveAttribute('dir', 'ltr')
+                }
+                // The card follows the page: its icon at the start, right of the name.
+                const card = page.getByRole('link').filter({ has: name })
+                expect(await centreX(card.locator('svg').first())).toBeGreaterThan(
+                  await centreX(name)
+                )
+              } else {
+                await expect(name).not.toHaveAttribute('lang')
+              }
+              await expectReadsInOrder(`${locale} collection name`, name, collection.name, {
+                rtl,
+                orderOnly: true,
+              })
+              await expectReadsInOrder(`${locale} popular article`, title, article.title, {
+                rtl,
+                orderOnly: true,
+              })
+              if (rtl) await snap(page, 'rtl-ar-help-center-home-english')
+            })
+          }
+        } finally {
+          await supportDb()`UPDATE kb_articles SET view_count = 0 WHERE id = ${article.uuid}`
         }
       })
     }

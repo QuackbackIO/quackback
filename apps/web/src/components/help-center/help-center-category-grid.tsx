@@ -4,7 +4,7 @@ import { getTopLevelCategories } from './help-center-utils'
 import { CategoryIcon } from './category-icon'
 import { useHelpCenterMainLanguage } from '@/lib/client/hooks/use-help-center-main-language'
 import { hcCollectionPath } from '@/lib/shared/help-center-url'
-import { isRtlLocale } from '@/lib/shared/i18n'
+import { DEFAULT_LOCALE, isRtlLocale, normalizeLocale } from '@/lib/shared/i18n'
 
 interface SerializedCategory {
   id: string
@@ -28,6 +28,7 @@ interface HelpCenterCategoryGridProps {
 export function HelpCenterCategoryGrid({ categories, locale }: HelpCenterCategoryGridProps) {
   const mainLanguage = useHelpCenterMainLanguage()
   const pageLocale = locale ?? mainLanguage
+  const interfaceLocale = useInterfaceLocale()
   const topLevel = getTopLevelCategories(categories)
 
   if (topLevel.length === 0) {
@@ -62,7 +63,7 @@ export function HelpCenterCategoryGrid({ categories, locale }: HelpCenterCategor
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <h3
-                {...contentLangProps(cat.locale, pageLocale)}
+                {...contentLangProps(cat.locale ?? pageLocale, interfaceLocale)}
                 className="text-base font-semibold text-foreground"
               >
                 {cat.name}
@@ -71,7 +72,7 @@ export function HelpCenterCategoryGrid({ categories, locale }: HelpCenterCategor
             </div>
             {cat.description && (
               <p
-                {...contentLangProps(cat.locale, pageLocale)}
+                {...contentLangProps(cat.locale ?? pageLocale, interfaceLocale)}
                 className="mt-1 line-clamp-2 text-sm leading-relaxed text-muted-foreground"
               >
                 {cat.description}
@@ -101,6 +102,15 @@ export function HelpCenterCategoryGrid({ categories, locale }: HelpCenterCategor
 // and right-to-left layout follow the text rather than the page. These live
 // with the grid so the help center home, which shows the grid, loads no
 // further file for them.
+
+/**
+ * The language of the page's own words: the visitor's on the help center home
+ * (whose address names no language), the address's language elsewhere. Text
+ * the help center holds in another language is marked against it.
+ */
+export function useInterfaceLocale(): string {
+  return normalizeLocale(useIntl().locale) ?? DEFAULT_LOCALE
+}
 
 /**
  * `lang` and `dir` for text in `contentLocale` on a page in `pageLocale`, or
