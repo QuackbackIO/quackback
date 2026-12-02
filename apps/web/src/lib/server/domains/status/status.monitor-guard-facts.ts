@@ -128,6 +128,7 @@ export async function runFreshCheck(
             componentId: monitor.id,
             configRevision: monitor.configRevision,
             sourceId,
+            checkTimeoutMs: checkTimeoutOf(monitor),
           },
           { inProcess: verifyInProcess, ...deps.prober }
         )
@@ -145,4 +146,10 @@ export async function runFreshCheck(
     )
     return 'not_checked'
   }
+}
+
+/** The monitor's own check timeout, when its stored config sets one. */
+function checkTimeoutOf(monitor: ComponentRow): number | undefined {
+  const timeoutMs = (monitor.checkConfig as { timeoutMs?: unknown } | null)?.timeoutMs
+  return typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : undefined
 }

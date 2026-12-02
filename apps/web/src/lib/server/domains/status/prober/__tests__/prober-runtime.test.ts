@@ -607,7 +607,7 @@ describe('prober runtime', () => {
       expect(await verifyNow(h.runtime, 'ws_acme', MONITOR, 0)).toBeNull()
     })
 
-    it('answers open requests only in workspaces where a monitor is failing or Down', async () => {
+    it('answers open requests where a monitor is not known to be Up, and reads nothing once all are Up', async () => {
       h = harness()
       const request: FreshCheckRequest = {
         componentId: MONITOR,
@@ -618,16 +618,25 @@ describe('prober runtime', () => {
       const responder = new FreshCheckResponder(h.runtime, h.backend as unknown as ProberBackend)
       h.runtime.start()
       await vi.advanceTimersByTimeAsync(0)
-      // All Up: no read at all.
+      // Just claimed, nothing confirmed yet: a request may be waiting.
+      h.probe.mockResolvedValue(result('down'))
+      await responder.poll()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.backend.freshChecks.answer).toHaveBeenCalledWith('ws_acme', request, 'down')
+
+      // Confirmed Up: no read at all.
+      h.probe.mockResolvedValue(result('up'))
+      await toNextSlot()
+      await toNextSlot()
+      h.backend.freshChecks.pending.mockClear()
       await responder.poll()
       expect(h.backend.freshChecks.pending).not.toHaveBeenCalled()
 
+      // Failing again: read and answered.
       h.probe.mockResolvedValue(result('down'))
       await toNextSlot()
       await responder.poll()
-      await vi.advanceTimersByTimeAsync(0)
       expect(h.backend.freshChecks.pending).toHaveBeenCalledWith('ws_acme')
-      expect(h.backend.freshChecks.answer).toHaveBeenCalledWith('ws_acme', request, 'down')
     })
   })
 

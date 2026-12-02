@@ -11,7 +11,7 @@ import { testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { and, eq, statusMonitorSourceState } from '@/lib/server/db'
 import { runEscalationSweep, type EscalationDeps } from '../status.monitor-escalation'
 import {
-  FRESH_CHECK_TIMEOUT_MS,
+  freshCheckWaitMs,
   answerFreshCheck,
   pendingFreshChecks,
   type FreshCheckAnswer,
@@ -155,12 +155,15 @@ describe.skipIf(!fixture.available)('the fresh check asked of the prober (real P
     expect((await downtime(first.id)).postBlockedReason).toBe('not_checked')
     expect((await downtime(second.id)).postBlockedReason).toBe('not_checked')
     // One row waited out the timeout; the other read the source as timed out.
-    expect(sleeps.count).toBe(FRESH_CHECK_TIMEOUT_MS / 1_000)
+    expect(sleeps.count).toBe(freshCheckWaitMs() / 1_000)
     const blocked = (await eventsOfType('status.monitor_post_blocked')).map((e) => e.payload)
     expect(blocked).toHaveLength(2)
     expect(blocked.every((p) => (p as { reason: string }).reason === 'not_checked')).toBe(true)
 
     // The next tick asks again, and a prober that answers now lets it post.
+    // The wait follows the monitor's own check timeout: a 30 s timeout waits longer.
+    expect(freshCheckWaitMs(30_000)).toBeGreaterThan(3 * 30_000)
+
     const next = proberDeps({ prober: answering('down') })
     expect(await runEscalationSweep(new Date(at.getTime() + 60_000), next.deps)).toMatchObject({
       posted: 2,

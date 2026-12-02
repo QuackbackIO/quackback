@@ -79,7 +79,7 @@ export const EMAIL_CAP_WINDOW_MS = 24 * 60 * MINUTE_MS
 const SWEEP_BATCH = 50
 /**
  * Due rows worked on at once. Each may wait on the prober's fresh check for
- * up to `FRESH_CHECK_TIMEOUT_MS`, so an outage that takes several monitors down together is posted
+ * up to `freshCheckWaitMs`, so an outage that takes several monitors down together is posted
  * in a few rounds, not one after another.
  */
 const SWEEP_CONCURRENCY = 5
@@ -196,7 +196,7 @@ export async function runEscalationSweep(
  * 2. If checks 1 to 3 allow it, run one fresh check. A probe is asked of
  *    the confirming source's prober, so it leaves from the prober's
  *    addresses, and runs before any lock is taken: holding the monitor's rows
- *    through a wait of up to `FRESH_CHECK_TIMEOUT_MS` would hold back the Up
+ *    through a wait of up to `freshCheckWaitMs` would hold back the Up
  *    verdict that should cancel the post. A heartbeat's is a read of its last
  *    ping, under the lock in step 3.
  * 3. Lock the monitor's state row and the downtime row, re-read both, and

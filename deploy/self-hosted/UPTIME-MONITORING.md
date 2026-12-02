@@ -47,7 +47,7 @@ A monitor on Confirm first posts its incident at its posting time if nobody acte
 
 - When the sweep runs in the process that holds the prober's lease, it checks at once.
 - Otherwise it writes a request on the monitor's source row in the database. The prober reads open requests every 3 seconds, runs the check and writes the answer.
-- With no answer within 45 seconds (the prober is stopped, or cannot reach the database), nothing is posted, the team gets "Could not verify, not posted", and the sweep tries again the next minute.
+- With no answer in time (the check, its retries at the monitor's timeout and a little slack: about 45 seconds at the default 10 second timeout), nothing is posted, the team gets "Could not verify, not posted", and the sweep tries again the next minute. This also happens when the prober is stopped or cannot reach the database.
 
 If the fresh check passes, nothing is posted.
 

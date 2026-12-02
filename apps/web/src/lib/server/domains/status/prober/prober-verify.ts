@@ -7,10 +7,12 @@
  *   runtime's own check path (host caps, retries, the lag guard). It counts
  *   for nothing: no verdict, no rollup. Null when the runtime does not hold
  *   the workspace's shard live, so the caller asks the prober that does.
- * - `answerFreshChecks`: read this source's open requests in each workspace
- *   where a monitor is failing or Down (a request is only made for a Down,
- *   so the rest are not read) and answer them. `prober/index.ts` runs it
- *   every `FRESH_CHECK_POLL_MS`.
+ * - `FreshCheckResponder.poll`: read this source's open requests in each
+ *   workspace where a monitor is not known to be Up (failing, Down, or not
+ *   confirmed either way since this prober claimed it) and answer them. A
+ *   request is only made for a Down, so a workspace where every monitor is
+ *   Up is not read. `prober/index.ts` runs it every `FRESH_CHECK_POLL_MS`,
+ *   one pass at a time.
  */
 import { logger } from '@/lib/server/logger'
 import type { ProberBackend } from './prober-backend'
@@ -53,20 +55,28 @@ export async function verifyNow(
 export class FreshCheckResponder {
   /** Requests being answered, so a slow one is not run twice. */
   private readonly answering = new Set<string>()
+  private polling: Promise<void> | null = null
 
   constructor(
     private readonly runtime: ProberRuntime,
     private readonly backend: Pick<ProberBackend, 'freshChecks'>
   ) {}
 
-  /** One pass over the workspaces; the answers run on in the background. */
-  async poll(): Promise<void> {
+  /** One pass over the workspaces, never two at once; the answers run on in the background. */
+  poll(): Promise<void> {
+    this.polling ??= this.pass().finally(() => {
+      this.polling = null
+    })
+    return this.polling
+  }
+
+  private async pass(): Promise<void> {
     for (const ws of [...this.runtime.workspaces.values()]) {
       if (!this.runtime.isLive(ws.shard)) continue
-      const failing = [...ws.monitors.values()].some(
-        (e) => e.threshold.verdict === 'down' || e.threshold.failures > 0
+      const maybeDown = [...ws.monitors.values()].some(
+        (e) => e.threshold.verdict !== 'up' || e.threshold.failures > 0
       )
-      if (!failing) continue
+      if (!maybeDown) continue
       let requests
       try {
         requests = await this.backend.freshChecks.pending(ws.key)

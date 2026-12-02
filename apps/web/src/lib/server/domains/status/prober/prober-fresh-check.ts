@@ -33,7 +33,8 @@
  *
  * ## When nobody answers
  *
- * No answer within `FRESH_CHECK_TIMEOUT_MS` reads `not_checked`: the post is
+ * No answer within `freshCheckWaitMs` of the monitor's own check timeout
+ * (about 45 s at the 10 s default) reads `not_checked`: the post is
  * held back and the team is told ("Could not verify, not posted"); the sweep
  * asks again the next minute. After one source times out, the rest of that
  * sweep tick reads `not_checked` for it at once, so a stopped prober never
@@ -54,13 +55,29 @@ import {
   statusMonitorSourceState,
 } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
+import { DEFAULT_PROBE_TIMEOUT_MS } from '../monitor/probe-request'
+import { CHECK_RETRIES } from './prober-thresholds'
 
 const log = logger.child({ component: 'status-fresh-check' })
 
-/** How long the sweep waits for the prober's answer before holding the post. */
-export const FRESH_CHECK_TIMEOUT_MS = 45_000
 /** How often a prober reads its open requests. */
 export const FRESH_CHECK_POLL_MS = 3_000
+/** Room for the database round trips on both sides. */
+const FRESH_CHECK_SLACK_MS = 10_000
+/** The longest check timeout a monitor may set (`status-monitor-probe.ts`). */
+const MAX_CHECK_TIMEOUT_MS = 30_000
+
+/**
+ * How long the sweep waits for the prober's answer before holding the post:
+ * the prober's poll, the check with its retries at the monitor's timeout,
+ * and some slack. 43 s at the 10 s default.
+ */
+export function freshCheckWaitMs(checkTimeoutMs: number = DEFAULT_PROBE_TIMEOUT_MS): number {
+  return FRESH_CHECK_POLL_MS + (CHECK_RETRIES + 1) * checkTimeoutMs + FRESH_CHECK_SLACK_MS
+}
+
+/** The longest any sweep waits; older requests are not answered. */
+const LONGEST_WAIT_MS = freshCheckWaitMs(MAX_CHECK_TIMEOUT_MS)
 /** How often the sweep reads the row for the answer. */
 const ANSWER_POLL_MS = 1_000
 
@@ -89,10 +106,7 @@ export async function pendingFreshChecks(sourceId: string): Promise<FreshCheckRe
         eq(s.sourceId, sourceId),
         isNotNull(s.freshCheckRequestedAt),
         or(isNull(s.freshCheckAnsweredAt), lt(s.freshCheckAnsweredAt, s.freshCheckRequestedAt)),
-        gt(
-          s.freshCheckRequestedAt,
-          sql`now() - make_interval(secs => ${FRESH_CHECK_TIMEOUT_MS / 1000})`
-        )
+        gt(s.freshCheckRequestedAt, sql`now() - make_interval(secs => ${LONGEST_WAIT_MS / 1000})`)
       )
     )
   return rows.flatMap((r) =>
@@ -211,13 +225,15 @@ export async function askProber(
     componentId: StatusComponentId
     configRevision: number
     sourceId: string
+    /** The monitor's check timeout; the default when it sets none. */
+    checkTimeoutMs?: number
   },
   deps: FreshCheckDeps = {}
 ): Promise<FreshCheckAnswer | 'timed_out'> {
   const local = await deps.inProcess?.(input.workspaceKey, input.componentId, input.configRevision)
   if (local) return local
 
-  const timeoutMs = deps.timeoutMs ?? FRESH_CHECK_TIMEOUT_MS
+  const timeoutMs = deps.timeoutMs ?? freshCheckWaitMs(input.checkTimeoutMs)
   const pollMs = deps.pollMs ?? ANSWER_POLL_MS
   const sleep = deps.sleep ?? sleepFor
   const now = deps.now ?? Date.now
