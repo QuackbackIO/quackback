@@ -47,7 +47,7 @@ export type StatusComponentEventSource = 'incident' | 'maintenance' | 'manual' |
  * What a monitor checks. 'manual' has no check: a person sets its status.
  * Stored as text with no CHECK, so a new type or a rollback needs no DDL.
  */
-export type StatusCheckType = 'manual' | 'http' | 'keyword' | 'heartbeat'
+export type StatusCheckType = 'manual' | 'http' | 'keyword' | 'heartbeat' | 'port' | 'dns'
 /** What a confirmed Down does: hold the incident for a person, or post it. */
 export type StatusPublishMode = 'confirm_first' | 'post_automatically'
 /** Who sees a component on the public page. */

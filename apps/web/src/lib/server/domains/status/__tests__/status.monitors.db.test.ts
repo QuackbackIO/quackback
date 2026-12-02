@@ -200,7 +200,7 @@ describe.skipIf(!fixture.available)('monitor writes (real Postgres)', () => {
         limits: async () => OSS_TIER_LIMITS,
       })
       const mine = loaded.find((m) => m.componentId === row.id)
-      expect(mine?.request).toMatchObject({
+      expect(mine?.probe.request).toMatchObject({
         url: 'https://example.com/health',
         headers: [{ name: 'Authorization', value: 'Bearer s3cret-token', secret: true }],
       })

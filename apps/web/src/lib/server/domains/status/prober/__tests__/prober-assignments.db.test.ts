@@ -81,7 +81,7 @@ describe.skipIf(!fixture.available)('prober discovery on a single database', () 
   afterEach(() => fixture.rollback())
   afterAll(() => fixture.close())
 
-  it('lists live, unpaused HTTP and Keyword monitors checked from this source', async () => {
+  it('lists live, unpaused HTTP, Keyword, Port and DNS monitors checked from this source', async () => {
     const http = await addMonitor()
     const keyword = await addMonitor({
       checkType: 'keyword',
@@ -95,12 +95,37 @@ describe.skipIf(!fixture.available)('prober discovery on a single database', () 
     await addMonitor({ pausedAt: new Date() })
     await addMonitor({ deletedAt: new Date() })
     await addMonitor({ checkSources: ['somewhere-else'] })
+    const port = await addMonitor({
+      checkType: 'port',
+      checkConfig: { host: 'db.example.com', port: 5432, tls: true, certExpiryWarnDays: [14] },
+    })
+    const dns = await addMonitor({
+      checkType: 'dns',
+      checkConfig: {
+        host: 'example.com',
+        recordType: 'MX',
+        resolver: '203.0.113.53',
+        expectedAnswer: { mode: 'contains', value: 'mail.example.com' },
+      },
+    })
 
     const monitors = await loadCheckedMonitors(SOURCE, { limits: limits() })
-    expect(monitors.map((m) => m.componentId).sort()).toEqual([http, keyword].sort())
-    expect(monitors.find((m) => m.componentId === keyword)?.request.keyword).toEqual({
-      text: 'All good',
-      mode: 'present',
+    expect(monitors.map((m) => m.componentId).sort()).toEqual([http, keyword, port, dns].sort())
+    expect(monitors.find((m) => m.componentId === port)?.probe).toEqual({
+      type: 'port',
+      request: { host: 'db.example.com', port: 5432, tls: true },
+    })
+    expect(monitors.find((m) => m.componentId === dns)?.probe).toEqual({
+      type: 'dns',
+      request: {
+        host: 'example.com',
+        recordType: 'MX',
+        resolver: '203.0.113.53',
+        expectedAnswer: { mode: 'contains', value: 'mail.example.com' },
+      },
+    })
+    expect(monitors.find((m) => m.componentId === keyword)?.probe.request).toMatchObject({
+      keyword: { text: 'All good', mode: 'present' },
     })
     expect(await hasProbedMonitors()).toBe(true)
   })
@@ -150,16 +175,19 @@ describe.skipIf(!fixture.available)('prober discovery on a single database', () 
     })
     const [monitor] = await loadCheckedMonitors(SOURCE, { limits: limits() })
     expect(monitor.componentId).toBe(id)
-    expect(monitor.request).toEqual({
-      url: 'https://example.com/health',
-      method: 'POST',
-      body: '{}',
-      expectedStatus: ['2xx', 301],
-      timeoutMs: 5_000,
-      headers: [
-        { name: 'Accept', value: 'application/json' },
-        { name: 'Authorization', value: 'Bearer acme-token', secret: true },
-      ],
+    expect(monitor.probe).toEqual({
+      type: 'http',
+      request: {
+        url: 'https://example.com/health',
+        method: 'POST',
+        body: '{}',
+        expectedStatus: ['2xx', 301],
+        timeoutMs: 5_000,
+        headers: [
+          { name: 'Accept', value: 'application/json' },
+          { name: 'Authorization', value: 'Bearer acme-token', secret: true },
+        ],
+      },
     })
     expect(monitor.fingerprint).not.toContain('acme-token')
   })
@@ -169,6 +197,9 @@ describe.skipIf(!fixture.available)('prober discovery on a single database', () 
     await addMonitor({ checkConfig: { url: 42 } })
     await addMonitor({ checkConfig: null })
     await addMonitor({ checkType: 'keyword' })
+    // A Port or DNS monitor whose config is still an HTTP check is not guessed at.
+    await addMonitor({ checkType: 'port' })
+    await addMonitor({ checkType: 'dns', checkConfig: { host: 'example.com' } })
     await addMonitor({ checkSecretsEnc: 'not.a.ciphertext' })
     const monitors = await loadCheckedMonitors(SOURCE, { limits: limits() })
     expect(monitors.map((m) => m.componentId)).toEqual([good])

@@ -3,10 +3,13 @@
  * and what the edit changed out. Pure, so every rule is checked against the
  * merged state (what is stored plus what is sent), never the edit alone.
  *
- * - **What is checked** is the probe request built from the type, the check
- *   config and the secret headers. A change to it (URL, method, expected
- *   codes, keyword, headers, body, redirects, timeout, or the type) resets
- *   the monitor (`checkChanged`). Names, visibility, publish settings, the
+ * - **What is checked** is the probe built from the type, the check config
+ *   and the secret headers. A change to it (URL, method, expected codes,
+ *   keyword, headers, body, redirects, timeout; a Port check's host, port or
+ *   TLS; a DNS check's name, record type, resolver or expected answer; or
+ *   the type) resets the monitor (`checkChanged`).
+ * - **The check config** keeps only the type's fields. Port and DNS checks
+ *   send no headers, so a monitor that becomes one drops its secret headers. Names, visibility, publish settings, the
  *   interval, the locations, the alert recipients and the certificate
  *   warning do not.
  * - **Interval**: refused below the plan's floor when it is set, or when a
@@ -47,16 +50,13 @@ import {
   MIN_HEARTBEAT_GRACE_SECONDS,
   type MonitorSettingsInput,
 } from '@/lib/shared/status-monitor-config'
-import {
-  CREDENTIAL_HEADERS,
-  checkHopUrl,
-  validateRequest,
-  type ProbeRequest,
-} from './monitor/probe-request'
+import { CREDENTIAL_HEADERS, checkHopUrl, validateRequest } from './monitor/probe-request'
+import { validateDnsRequest } from './monitor/probe-dns'
+import { validatePortRequest } from './monitor/probe-port'
 import {
   DEFAULT_INTERVAL_SECONDS,
   PROBED_CHECK_TYPES,
-  buildProbeRequest,
+  buildMonitorProbe,
   type CheckSecrets,
 } from './prober/prober-assignments'
 import type { MonitorSource } from './status.monitor-sources'
@@ -150,9 +150,40 @@ function invalid(message: string): ValidationError {
   return new ValidationError('VALIDATION_ERROR', message)
 }
 
-/** The check as stored: keyword matching is case-insensitive unless told otherwise. */
-function normalizeCheck(check: NonNullable<MonitorSettingsInput['check']>) {
-  const { keyword, certExpiryWarnDays, ...rest } = check
+/** Whether a type's check is an HTTP request, which alone sends headers and secrets. */
+function isHttpType(type: StatusCheckType): boolean {
+  return type === 'http' || type === 'keyword'
+}
+
+type CheckEdit = NonNullable<MonitorSettingsInput['check']>
+
+/** The fields a type's check stores; the rest of what was sent is dropped. */
+function storedFields(type: StatusCheckType, check: CheckEdit): CheckEdit {
+  const {
+    host,
+    port,
+    tls,
+    recordType,
+    resolver,
+    expectedAnswer,
+    timeoutMs,
+    certExpiryWarnDays,
+    ...http
+  } = check
+  if (type === 'port') return { host, port, tls: tls || undefined, timeoutMs, certExpiryWarnDays }
+  if (type === 'dns') {
+    return { host, recordType, resolver: resolver || undefined, expectedAnswer, timeoutMs }
+  }
+  return { ...http, timeoutMs, certExpiryWarnDays }
+}
+
+/**
+ * The check as stored: only the type's fields, keyword matching
+ * case-insensitive unless told otherwise, and the certificate warning kept
+ * only where there is a certificate to read.
+ */
+function normalizeCheck(type: StatusCheckType, check: CheckEdit) {
+  const { keyword, certExpiryWarnDays, ...rest } = storedFields(type, check)
   // Plain headers are stored and shown, so credentials belong in secret headers.
   const credential = rest.headers?.find((h) => CREDENTIAL_HEADERS.has(h.name.toLowerCase()))
   if (credential) {
@@ -160,10 +191,11 @@ function normalizeCheck(check: NonNullable<MonitorSettingsInput['check']>) {
   }
   const out: Record<string, unknown> = { ...rest }
   if (keyword) out.keyword = { ...keyword, caseInsensitive: keyword.caseInsensitive ?? true }
-  if (certExpiryWarnDays && certExpiryWarnDays.length > 0) {
+  const hasCertificate = type !== 'dns' && (type !== 'port' || rest.tls === true)
+  if (hasCertificate && certExpiryWarnDays && certExpiryWarnDays.length > 0) {
     out.certExpiryWarnDays = [...new Set(certExpiryWarnDays)].sort((a, b) => b - a)
   }
-  for (const key of Object.keys(out)) if (out[key] === undefined) delete out[key]
+  for (const key of Object.keys(out)) if (out[key] == null) delete out[key]
   return out
 }
 
@@ -200,22 +232,24 @@ function resolveSecrets(
   return { headers }
 }
 
-/** The probe request a checked monitor runs, or a refusal saying what is wrong. */
-function checkedRequest(
+/** Check what a probed monitor runs, or refuse in words saying what is wrong. */
+function validateCheck(
   type: StatusCheckType,
   config: Record<string, unknown> | null,
   secrets: CheckSecrets | null
-): ProbeRequest {
+): void {
+  if (type === 'port') return validatePortCheck(config)
+  if (type === 'dns') return validateDnsCheck(config)
   if (!config || typeof config.url !== 'string') throw invalid('Enter the URL to check.')
   if (type === 'keyword' && !config.keyword) throw invalid('A Keyword monitor needs a keyword.')
-  const request = buildProbeRequest(type, config, secrets)
-  if (!request) throw invalid('The check settings are not valid.')
+  const probe = buildMonitorProbe(type, config, secrets)
+  if (probe?.type !== 'http') throw invalid('The check settings are not valid.')
   try {
-    checkHopUrl(request.url, undefined, 'invalid_url')
+    checkHopUrl(probe.request.url, undefined, 'invalid_url')
   } catch {
     throw invalid('Enter a full http:// or https:// URL on an allowed port.')
   }
-  const failure = validateRequest(request)
+  const failure = validateRequest(probe.request)
   if (failure) {
     const what: Record<string, string> = {
       method: 'Choose GET, HEAD or POST.',
@@ -226,7 +260,26 @@ function checkedRequest(
     }
     throw invalid(what[failure.detail ?? ''] ?? 'The check settings are not valid.')
   }
-  return request
+}
+
+function validatePortCheck(config: Record<string, unknown> | null): void {
+  const probe = buildMonitorProbe('port', config, null)
+  if (probe?.type !== 'port') throw invalid('Enter the host and port to check.')
+  const failure = validatePortRequest(probe.request)
+  if (failure?.cause === 'blocked_port') throw invalid('This port cannot be checked.')
+  if (failure) throw invalid('Enter a host name or IP address, without http://.')
+}
+
+function validateDnsCheck(config: Record<string, unknown> | null): void {
+  const probe = buildMonitorProbe('dns', config, null)
+  if (probe?.type !== 'dns') throw invalid('Enter the name to resolve and the record type.')
+  const failure = validateDnsRequest(probe.request)
+  if (!failure) return
+  if (failure.detail === 'resolver') throw invalid('Enter the DNS server as an IP address.')
+  if (failure.cause === 'blocked_address') {
+    throw invalid('This name only resolves inside a network, so it cannot be checked.')
+  }
+  throw invalid('Enter a domain name, without http://.')
 }
 
 /** What a monitor checks, for comparing before and after an edit. */
@@ -236,10 +289,11 @@ function checkIdentity(
   secrets: CheckSecrets | null
 ): string {
   if (!isProbedType(type)) return JSON.stringify([type])
-  const request = buildProbeRequest(type, config, secrets)
+  const probe = buildMonitorProbe(type, config, secrets)
+  if (probe?.type !== 'http') return JSON.stringify([type, probe?.request ?? null])
   // Header names are case-insensitive on the wire.
-  const headers = request?.headers?.map((h) => ({ ...h, name: h.name.toLowerCase() }))
-  return JSON.stringify([type, request && { ...request, headers }])
+  const headers = probe.request.headers?.map((h) => ({ ...h, name: h.name.toLowerCase() }))
+  return JSON.stringify([type, { ...probe.request, headers }])
 }
 
 function resolveVisibility(
@@ -326,12 +380,22 @@ export function resolveMonitorSettings(
         ? (current.checkConfig?.graceSeconds as number | undefined)
         : null
   const checkConfig = withGrace(
-    edit.check ? normalizeCheck(edit.check) : current.checkConfig,
+    edit.check ? normalizeCheck(checkType, edit.check) : current.checkConfig,
     grace
   )
 
+  // Only an HTTP(S) or Keyword check sends headers: a Port or DNS monitor
+  // takes no secrets and drops any stored ones.
+  const sendsHeaders = !isProbedType(checkType) || isHttpType(checkType)
+  if (!sendsHeaders && (edit.secretHeaders?.length ?? 0) > 0) {
+    throw invalid('Only an HTTP(S) or Keyword check sends headers.')
+  }
   const sameOrigin = originOf(checkConfig) === originOf(current.checkConfig)
-  const resolvedSecrets = resolveSecrets(edit, ctx.storedSecrets, sameOrigin)
+  const resolvedSecrets = sendsHeaders
+    ? resolveSecrets(edit, ctx.storedSecrets, sameOrigin)
+    : ctx.storedSecrets
+      ? null
+      : undefined
   // Sealing uses a fresh IV, so re-sealing the same secrets would look like a
   // new check to the prober: keep the stored ones when nothing differs.
   const secrets =
@@ -341,7 +405,7 @@ export function resolveMonitorSettings(
       ? undefined
       : resolvedSecrets
   const nextSecrets = secrets === undefined ? ctx.storedSecrets : secrets
-  if (isProbedType(checkType)) checkedRequest(checkType, checkConfig, nextSecrets)
+  if (isProbedType(checkType)) validateCheck(checkType, checkConfig, nextSecrets)
 
   const checkChanged =
     (wasChecked || checked) &&
