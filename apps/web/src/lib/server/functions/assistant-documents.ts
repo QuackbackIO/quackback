@@ -171,7 +171,7 @@ export const setAssistantDocumentAvailabilityFn = createServerFn({ method: 'POST
 export const listAssistantDocumentsFn = createServerFn({ method: 'GET' }).handler(async () => {
   log.debug('list assistant documents')
   assertAnyPermission(await requireAuth(), AI_ANY_PERMISSIONS)
-  const { listAssistantDocuments } = await import('@/lib/server/domains/assistant/document.service')
+  const { listAssistantDocuments } = await import('@/lib/server/domains/assistant/document-list')
   return listAssistantDocuments()
 })
 
@@ -187,4 +187,21 @@ export const deleteAssistantDocumentFn = createServerFn({ method: 'POST' })
       assertCanChangeAiItem(ctx, current, null)
     )
     return { ok: true }
+  })
+
+/** Clear a failed Replace file from a document; its current file is untouched. */
+export const dismissAssistantDocumentReplacementFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: documentId }))
+  .handler(async ({ data }) => {
+    log.info({ assistant_document_id: data.id }, 'dismiss assistant document replacement')
+    const ctx = await requireAuth()
+    assertCanChangeAiItem(ctx, null, null)
+    const { dismissAssistantDocumentReplacement } =
+      await import('@/lib/server/domains/assistant/document.service')
+    return asRefusal(async () => {
+      await dismissAssistantDocumentReplacement(data.id as AssistantDocumentId, (current) =>
+        assertCanChangeAiItem(ctx, current, null)
+      )
+      return { ok: true as const }
+    })
   })

@@ -16,10 +16,11 @@ import {
 } from '@/lib/client/queries/assistant-knowledge'
 import {
   deleteAssistantDocumentFn,
+  dismissAssistantDocumentReplacementFn,
   renameAssistantDocumentFn,
   setAssistantDocumentAvailabilityFn,
 } from '@/lib/server/functions/assistant-documents'
-import type { AssistantDocumentListItem } from '@/lib/server/domains/assistant/document.service'
+import type { AssistantDocumentListItem } from '@/lib/server/domains/assistant/document-list'
 import { canChangeAiItem } from '@/lib/shared/ai-permissions'
 import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
 import type {
@@ -91,6 +92,17 @@ function failureText(
 ): string {
   const message = FAILURE_MESSAGES[reason ?? 'unreadable'] ?? FAILURE_MESSAGES.unreadable
   return intl.formatMessage({ id: message.id, defaultMessage: message.text })
+}
+
+/** A failed Replace file, in words: the document still works on its current file. */
+function replacementFailedText(intl: IntlShape, reason: KnowledgeDocumentFailureReason): string {
+  return intl.formatMessage(
+    {
+      id: 'automation.knowledge.documents.replacementFailed',
+      defaultMessage: 'Replacement failed: {reason}',
+    },
+    { reason: failureText(intl, reason) }
+  )
 }
 
 function kindLabel(intl: IntlShape, mimeType: string): string {
@@ -193,7 +205,7 @@ export function DocumentsView() {
     return docs.some((doc) =>
       entry.replaceId
         ? doc.id === entry.replaceId &&
-          doc.fileName === entry.file.name &&
+          (doc.fileName === entry.file.name || doc.replacementFileName === entry.file.name) &&
           new Date(doc.updatedAt).toISOString() !== entry.replacedAt
         : !known.has(doc.id) && doc.fileName === entry.file.name
     )
@@ -263,6 +275,21 @@ export function DocumentsView() {
         intl.formatMessage({
           id: 'automation.knowledge.library.deleteError',
           defaultMessage: 'This could not be deleted.',
+        })
+      )
+    }
+  }
+
+  async function dismissReplacement(doc: AssistantDocumentListItem) {
+    try {
+      const result = await dismissAssistantDocumentReplacementFn({ data: { id: doc.id } })
+      if (!result.ok) throw new Error(result.error)
+      await refresh()
+    } catch {
+      toast.error(
+        intl.formatMessage({
+          id: 'automation.knowledge.documents.dismissError',
+          defaultMessage: 'This could not be dismissed.',
         })
       )
     }
@@ -447,6 +474,7 @@ export function DocumentsView() {
                   setOpenId(doc.id)
                 }}
                 onReplace={() => startReplace(doc.id)}
+                onDismiss={() => void dismissReplacement(doc)}
                 onDelete={() => setDeleting(doc)}
               />
             ))}
@@ -478,6 +506,7 @@ export function DocumentsView() {
         onClose={() => setOpenId(null)}
         onChanged={refresh}
         onReplace={() => openDoc && startReplace(openDoc.id)}
+        onDismiss={() => openDoc && void dismissReplacement(openDoc)}
         onDelete={() => openDoc && setDeleting(openDoc)}
       />
 
@@ -577,6 +606,7 @@ function DocumentRow({
   onOpen,
   onRename,
   onReplace,
+  onDismiss,
   onDelete,
 }: {
   doc: AssistantDocumentListItem
@@ -585,6 +615,7 @@ function DocumentRow({
   onOpen: () => void
   onRename: () => void
   onReplace: () => void
+  onDismiss: () => void
   onDelete: () => void
 }) {
   const intl = useIntl()
@@ -637,7 +668,7 @@ function DocumentRow({
       selected={selected}
       onOpen={onOpen}
       trailing={
-        doc.status === 'processing' ? (
+        doc.status === 'processing' || doc.replacementFileName !== null ? (
           <BusyBadge>
             {intl.formatMessage({
               id: 'automation.knowledge.documents.reading',
@@ -656,6 +687,11 @@ function DocumentRow({
               </Button>
             )}
           </>
+        ) : doc.replacementFailure ? (
+          <>
+            <ProblemBadge>{replacementFailedText(intl, doc.replacementFailure)}</ProblemBadge>
+            {editable && <DismissButton onClick={onDismiss} />}
+          </>
         ) : (
           <AvailabilityBadge availability={doc.availability} />
         )
@@ -673,7 +709,21 @@ interface DocumentSheetProps {
   onClose: () => void
   onChanged: () => Promise<unknown>
   onReplace: () => void
+  onDismiss: () => void
   onDelete: () => void
+}
+
+/** Clears a failed Replace file from a document. */
+function DismissButton({ onClick }: { onClick: () => void }) {
+  const intl = useIntl()
+  return (
+    <Button variant="ghost" size="sm" className="h-[26px] px-2" onClick={onClick}>
+      {intl.formatMessage({
+        id: 'automation.knowledge.documents.dismiss',
+        defaultMessage: 'Dismiss',
+      })}
+    </Button>
+  )
 }
 
 /** The side sheet a document row opens. */
@@ -701,6 +751,7 @@ function DocumentSheetBody({
   editable,
   onChanged,
   onReplace,
+  onDismiss,
   onDelete,
 }: DocumentSheetProps & { doc: AssistantDocumentListItem }) {
   const intl = useIntl()
@@ -772,6 +823,12 @@ function DocumentSheetBody({
         <SheetTitle className="truncate text-base">{doc.title}</SheetTitle>
       </div>
       <div className="flex-1 space-y-5 overflow-auto px-6 py-5">
+        {doc.replacementFailure && (
+          <div className="flex flex-wrap items-center gap-2">
+            <ProblemBadge>{replacementFailedText(intl, doc.replacementFailure)}</ProblemBadge>
+            {editable && <DismissButton onClick={onDismiss} />}
+          </div>
+        )}
         <div className="space-y-1.5">
           <Label htmlFor={titleId}>
             {intl.formatMessage({

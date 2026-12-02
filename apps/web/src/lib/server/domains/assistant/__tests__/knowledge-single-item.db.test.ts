@@ -14,7 +14,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 
 import { assistantDocuments, assistantSnippets, eq } from '@/lib/server/db'
 import { createId, type AssistantDocumentId, type AssistantSnippetId } from '@quackback/ids'
-import { listAssistantDocuments } from '../document.service'
+import { listAssistantDocuments } from '../document-list'
 import { updateAssistantDocument } from '../document-availability'
 import { getSnippet } from '../snippet.service'
 

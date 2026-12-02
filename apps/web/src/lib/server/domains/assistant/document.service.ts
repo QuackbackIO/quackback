@@ -20,7 +20,10 @@
  * Replace file keeps the row (id, title, and anything later attached to it)
  * and bumps `file_version`; the ingest job only writes for the version it
  * was queued for, so a slow job for the old file can never land over the
- * new one.
+ * new one. A working (`ready`) document keeps serving its current file while
+ * the new one waits in the `pending_*` columns: the job swaps it in when it
+ * reads, or keeps the current file and records `replacement_failure_reason`.
+ * A document that never worked takes the new file in place at once.
  *
  * Availability: each document says whether the Agent, Copilot, both or
  * neither may use it. A new document gets the availability its uploader
@@ -34,12 +37,9 @@ import {
   assistantDocumentUploadParts,
   assistantDocumentPendingUploads,
   assistantKnowledgeChunks,
-  principal,
-  user,
   and,
   eq,
   isNull,
-  sql,
   type Transaction,
 } from '@/lib/server/db'
 import { isValidTypeId, type AssistantDocumentId, type PrincipalId } from '@quackback/ids'
@@ -49,11 +49,9 @@ import { logger } from '@/lib/server/logger'
 import {
   DOCX_MIME_TYPE,
   KNOWLEDGE_DOCUMENT_MAX_BYTES,
-  KNOWLEDGE_DOCUMENT_STALE_PROCESSING_MS,
   KNOWLEDGE_DOCUMENT_STORAGE_PREFIX,
   isKnowledgeDocumentMimeType,
   sniffDocumentType,
-  type KnowledgeDocumentFailureReason,
   type KnowledgeDocumentMimeType,
   type KnowledgeDocumentStatus,
 } from '@/lib/shared/assistant/knowledge-documents'
@@ -74,7 +72,10 @@ export async function lockDocument(
     .select({
       id: assistantDocuments.id,
       title: assistantDocuments.title,
+      status: assistantDocuments.status,
       storageKey: assistantDocuments.storageKey,
+      pendingFileName: assistantDocuments.pendingFileName,
+      pendingStorageKey: assistantDocuments.pendingStorageKey,
       fileVersion: assistantDocuments.fileVersion,
       availableToAgent: assistantDocuments.availableToAgent,
       availableToCopilot: assistantDocuments.availableToCopilot,
@@ -92,6 +93,14 @@ export { DOCX_MIME_TYPE, sniffDocumentType }
 /** The queue that reads an uploaded file into text and passages. */
 export const DOCUMENT_INGEST_QUEUE = 'assistant-document-ingest'
 export const DOCUMENT_INGEST_MAX_ATTEMPTS = 3
+
+/** The columns of a replacement file waiting to be read, cleared. */
+export const NO_PENDING_REPLACEMENT = {
+  pendingFileName: null,
+  pendingMimeType: null,
+  pendingStorageKey: null,
+  pendingByteSize: null,
+} as const
 
 /** Bytes per upload part when object storage is not configured. */
 export const DOCUMENT_UPLOAD_PART_BYTES = 4 * 1024 * 1024
@@ -185,7 +194,7 @@ async function writeUploadParts(
 }
 
 /** The ingest job's dedupe key: one job per version of a document's file. */
-function ingestDedupeKey(documentId: AssistantDocumentId, fileVersion: number): string {
+export function ingestDedupeKey(documentId: AssistantDocumentId, fileVersion: number): string {
   return `${documentId}:v${fileVersion}`
 }
 
@@ -227,34 +236,56 @@ export async function stageAssistantDocument(input: StageInput): Promise<StagedD
     if (input.replaceId) {
       const current = await lockDocument(tx, input.replaceId, input.authorize)
       const fileVersion = current.fileVersion + 1
-      await tx
-        .update(assistantDocuments)
-        .set({
-          fileName: input.fileName,
-          mimeType: input.mimeType,
-          storageKey: input.storageKey,
-          byteSize: input.byteSize,
-          status: 'processing',
-          failureReason: null,
-          pageCount: null,
-          content: '',
-          embedding: null,
-          embeddingModel: null,
-          embeddingUpdatedAt: null,
-          fileVersion,
-          updatedAt: new Date(),
-        })
-        .where(eq(assistantDocuments.id, current.id))
-      // The old file's passages go now: until the new one is read the
-      // document answers nothing, rather than answering from the old file.
-      await tx
-        .delete(assistantKnowledgeChunks)
-        .where(eq(assistantKnowledgeChunks.documentId, current.id))
+      // Any earlier file still waiting is superseded; its parts go now.
       await tx
         .delete(assistantDocumentUploadParts)
         .where(eq(assistantDocumentUploadParts.documentId, current.id))
-      oldStorageKey = current.storageKey
-      staged = { id: current.id, title: current.title, status: 'processing', fileVersion }
+      if (current.status === 'ready') {
+        // A working document keeps serving its current file, passages and
+        // all, until the new one is read (`./document-ingest` swaps it in).
+        await tx
+          .update(assistantDocuments)
+          .set({
+            pendingFileName: input.fileName,
+            pendingMimeType: input.mimeType,
+            pendingStorageKey: input.storageKey,
+            pendingByteSize: input.byteSize,
+            replacementFailureReason: null,
+            fileVersion,
+            updatedAt: new Date(),
+          })
+          .where(eq(assistantDocuments.id, current.id))
+        oldStorageKey = current.pendingStorageKey
+        staged = { id: current.id, title: current.title, status: 'ready', fileVersion }
+      } else {
+        // Nothing works yet (still reading, or never read): the new file
+        // takes the old one's place at once.
+        await tx
+          .update(assistantDocuments)
+          .set({
+            fileName: input.fileName,
+            mimeType: input.mimeType,
+            storageKey: input.storageKey,
+            byteSize: input.byteSize,
+            status: 'processing',
+            failureReason: null,
+            pageCount: null,
+            content: '',
+            embedding: null,
+            embeddingModel: null,
+            embeddingUpdatedAt: null,
+            ...NO_PENDING_REPLACEMENT,
+            replacementFailureReason: null,
+            fileVersion,
+            updatedAt: new Date(),
+          })
+          .where(eq(assistantDocuments.id, current.id))
+        await tx
+          .delete(assistantKnowledgeChunks)
+          .where(eq(assistantKnowledgeChunks.documentId, current.id))
+        oldStorageKey = current.storageKey
+        staged = { id: current.id, title: current.title, status: 'processing', fileVersion }
+      }
     } else {
       const [row] = await tx
         .insert(assistantDocuments)
@@ -282,10 +313,10 @@ export async function stageAssistantDocument(input: StageInput): Promise<StagedD
     return { staged, oldStorageKey }
   })
 
+  // The file this one supersedes: the old file of a document that never
+  // worked, or an earlier replacement still waiting to be read.
   if (oldStorageKey && oldStorageKey !== input.storageKey) {
-    await deleteObject(oldStorageKey).catch((err) =>
-      log.warn({ err, assistant_document_id: staged.id }, 'replaced document object not removed')
-    )
+    await removeStoredObject(oldStorageKey)
   }
   log.info(
     {
@@ -359,7 +390,7 @@ export async function removeStoredObject(key: string): Promise<void> {
 }
 
 // ---------------------------------------------------------------------------
-// Rename, delete, list
+// Rename, delete (the list is in ./document-list)
 // ---------------------------------------------------------------------------
 
 /** Rename a document. Its file and passages are untouched. */
@@ -384,19 +415,22 @@ export async function renameAssistantDocument(
 /**
  * Soft-delete a document: it leaves every retrieval index at once. Its
  * passages and any waiting upload parts go too, so they no longer take
- * space in the nearest-neighbour search.
+ * space in the nearest-neighbour search, and after the commit its stored
+ * files (the current one and a replacement still waiting) are removed. An
+ * ingest job still running for it writes nothing: the document is deleted.
  */
 export async function deleteAssistantDocument(
   id: AssistantDocumentId,
   authorize?: DocumentAuthorizer
 ) {
   assertDocumentId(id)
-  await db.transaction(async (tx) => {
+  const storedKeys = await db.transaction(async (tx) => {
+    let current: Awaited<ReturnType<typeof lockDocument>>
     try {
-      await lockDocument(tx, id, authorize)
+      current = await lockDocument(tx, id, authorize)
     } catch (err) {
       // Already gone: deleting it again is not an error.
-      if (err instanceof DocumentNotFoundError) return
+      if (err instanceof DocumentNotFoundError) return []
       throw err
     }
     await tx
@@ -407,98 +441,43 @@ export async function deleteAssistantDocument(
     await tx
       .delete(assistantDocumentUploadParts)
       .where(eq(assistantDocumentUploadParts.documentId, id))
+    return [current.storageKey, current.pendingStorageKey].filter((k): k is string => k !== null)
   })
+  for (const key of storedKeys) await removeStoredObject(key)
   log.info({ assistant_document_id: id }, 'assistant document deleted')
 }
 
-export interface AssistantDocumentListItem {
-  id: AssistantDocumentId
-  title: string
-  fileName: string
-  mimeType: string
-  status: KnowledgeDocumentStatus
-  failureReason: KnowledgeDocumentFailureReason | null
-  byteSize: number | null
-  pageCount: number | null
-  /** Which assistants may use it. */
-  availability: AssistantAvailability
-  createdAt: Date
-  updatedAt: Date
-  uploadedBy: { id: PrincipalId; name: string | null } | null
-}
-
 /**
- * List live documents for the admin surface, newest first. A document whose
- * ingest job has failed while the row still says `processing` (the worker
- * died mid-read) reads as failed, so the page never shows a spinner forever.
+ * Clear a failed replacement from a document's row. A replacement still
+ * recorded as waiting (its job gave up without a word, so the list reports
+ * it failed) is discarded too: the version moves on, so a late job for it
+ * writes nothing, and its stored file is removed after the commit. The
+ * document's current file is untouched.
  */
-export async function listAssistantDocuments(
-  now = new Date(),
-  /** Only this document (a single-item read); still a list, empty when it is gone. */
-  only?: AssistantDocumentId
-): Promise<AssistantDocumentListItem[]> {
-  const d = assistantDocuments
-  const rows = await db
-    .select({
-      id: d.id,
-      title: d.title,
-      fileName: d.fileName,
-      mimeType: d.mimeType,
-      status: d.status,
-      failureReason: d.failureReason,
-      byteSize: d.byteSize,
-      pageCount: d.pageCount,
-      availableToAgent: d.availableToAgent,
-      availableToCopilot: d.availableToCopilot,
-      createdAt: d.createdAt,
-      updatedAt: d.updatedAt,
-      fileVersion: d.fileVersion,
-      uploaderId: d.createdById,
-      uploaderName: sql<string | null>`coalesce(${principal.displayName}, ${user.name})`,
-    })
-    .from(d)
-    .leftJoin(principal, eq(principal.id, d.createdById))
-    .leftJoin(user, eq(user.id, principal.userId))
-    .where(only ? and(isNull(d.deletedAt), eq(d.id, only)) : isNull(d.deletedAt))
-    .orderBy(sql`${d.createdAt} DESC`)
-
-  // A processing row is stuck when its ingest job has failed (out of
-  // attempts, or reaped after its worker died). A job still queued or
-  // running is not stuck however long the queue is; a row whose job row is
-  // gone (pruned) falls back to its age.
-  const ingestKeys = rows
-    .filter((r) => r.status === 'processing')
-    .map((r) => ingestDedupeKey(r.id, r.fileVersion))
-  const jobStatus = new Map<string, string>()
-  if (ingestKeys.length > 0) {
-    const jobs = await db.execute<{ dedupe_key: string; status: string }>(sql`
-      SELECT dedupe_key, status FROM job_queue
-      WHERE queue = ${DOCUMENT_INGEST_QUEUE}
-        AND dedupe_key IN (${sql.join(
-          ingestKeys.map((k) => sql`${k}`),
-          sql`, `
-        )})`)
-    for (const job of jobs) jobStatus.set(job.dedupe_key, job.status)
-  }
-  const staleBefore = now.getTime() - KNOWLEDGE_DOCUMENT_STALE_PROCESSING_MS
-  return rows.map((r) => {
-    const job = jobStatus.get(ingestDedupeKey(r.id, r.fileVersion))
-    const stale =
-      r.status === 'processing' &&
-      (job === 'failed' || (job === undefined && r.updatedAt.getTime() < staleBefore))
-    return {
-      id: r.id,
-      title: r.title,
-      fileName: r.fileName,
-      mimeType: r.mimeType,
-      status: stale ? 'failed' : r.status,
-      failureReason: stale ? 'unreadable' : (r.failureReason ?? null),
-      byteSize: r.byteSize,
-      pageCount: r.pageCount,
-      availability: { agent: r.availableToAgent, copilot: r.availableToCopilot },
-      createdAt: r.createdAt,
-      updatedAt: r.updatedAt,
-      uploadedBy: r.uploaderId ? { id: r.uploaderId, name: r.uploaderName } : null,
+export async function dismissAssistantDocumentReplacement(
+  id: AssistantDocumentId,
+  authorize?: DocumentAuthorizer
+): Promise<void> {
+  assertDocumentId(id)
+  const discardedKey = await db.transaction(async (tx) => {
+    const current = await lockDocument(tx, id, authorize)
+    // A document still being read for the first time has no replacement.
+    if (current.status !== 'ready') return null
+    const waiting = current.pendingFileName !== null
+    await tx
+      .update(assistantDocuments)
+      .set({
+        replacementFailureReason: null,
+        ...(waiting ? { ...NO_PENDING_REPLACEMENT, fileVersion: current.fileVersion + 1 } : {}),
+      })
+      .where(eq(assistantDocuments.id, id))
+    if (waiting) {
+      await tx
+        .delete(assistantDocumentUploadParts)
+        .where(eq(assistantDocumentUploadParts.documentId, id))
     }
+    return current.pendingStorageKey
   })
+  if (discardedKey) await removeStoredObject(discardedKey)
+  log.info({ assistant_document_id: id }, 'assistant document replacement dismissed')
 }

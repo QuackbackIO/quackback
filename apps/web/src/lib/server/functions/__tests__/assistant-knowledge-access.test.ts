@@ -64,9 +64,11 @@ vi.mock('@/lib/server/domains/assistant/document.service', () => {
       locked(id, authorize, 'rename'),
     deleteAssistantDocument: async (id: string, authorize?: (c: Sides) => void) =>
       locked(id, authorize, 'delete'),
-    listAssistantDocuments: async () => [],
   }
 })
+vi.mock('@/lib/server/domains/assistant/document-list', () => ({
+  listAssistantDocuments: async () => [],
+}))
 vi.mock('@/lib/server/domains/assistant/document-availability', () => ({
   getAssistantDocumentAvailability: async (id: string) => hoisted.stored[id] ?? null,
   setAssistantDocumentAvailability: async (

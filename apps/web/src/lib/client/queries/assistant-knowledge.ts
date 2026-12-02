@@ -17,14 +17,18 @@ export const assistantKnowledgeKeys = {
 
 /** The Knowledge tab's libraries: uploaded documents, snippets and websites. */
 export const assistantKnowledgeQueries = {
-  /** Rereads every few seconds while any document is still being read. */
+  /** Rereads every few seconds while any document, or replacement file, is still being read. */
   documents: () =>
     queryOptions({
       queryKey: assistantKnowledgeKeys.documents(),
       queryFn: () => listAssistantDocumentsFn(),
       staleTime: STALE_TIME,
       refetchInterval: (query) =>
-        query.state.data?.some((doc) => doc.status === 'processing') ? DOCUMENTS_POLL_MS : false,
+        query.state.data?.some(
+          (doc) => doc.status === 'processing' || doc.replacementFileName !== null
+        )
+          ? DOCUMENTS_POLL_MS
+          : false,
     }),
 
   snippets: () =>

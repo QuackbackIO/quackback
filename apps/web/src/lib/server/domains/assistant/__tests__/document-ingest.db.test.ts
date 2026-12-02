@@ -108,13 +108,14 @@ import {
 import {
   createAssistantDocumentFromBytes,
   deleteAssistantDocument,
-  listAssistantDocuments,
+  dismissAssistantDocumentReplacement,
   renameAssistantDocument,
   DocumentIngestError,
   DOCUMENT_UPLOAD_PART_BYTES,
   stageAssistantDocument,
 } from '../document.service'
 import { ingestAssistantDocumentFile, runDocumentIngestJob } from '../document-ingest'
+import { listAssistantDocuments } from '../document-list'
 import { setAssistantDocumentAvailability } from '../document-availability'
 import {
   STALE_PENDING_UPLOAD_MS,
@@ -678,7 +679,7 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
     return staged.id
   }
 
-  it('replace keeps the id and title, drops the old passages at once, and re-reads the new file', async () => {
+  it('replace keeps the id and title, keeps the old file serving, and swaps when the new one reads', async () => {
     const id = await readyDocument('Returns are accepted within thirty days.')
     await renameAssistantDocument(id, 'Returns and refunds policy')
 
@@ -690,21 +691,32 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
       availability: { agent: true, copilot: true },
       replaceId: id,
     })
-    expect(replaced).toMatchObject({ id, fileVersion: 2, status: 'processing' })
+    expect(replaced).toMatchObject({ id, fileVersion: 2, status: 'ready' })
     expect(await rowOf(id)).toMatchObject({
       title: 'Returns and refunds policy',
-      fileName: 'returns-2027.pdf',
-      status: 'processing',
-      content: '',
+      fileName: 'returns.pdf',
+      pendingFileName: 'returns-2027.pdf',
+      status: 'ready',
+      content: 'Returns are accepted within thirty days.',
     })
-    // The old file answers nothing while the new one is read.
-    expect(await chunksOf(id)).toEqual([])
+    // The old file answers while the new one is read.
+    expect(await chunksOf(id)).toEqual([{ content: 'Returns are accepted within thirty days.' }])
+    expect(
+      (await documentsKnowledgeSource.retrieve('thirty days', 'public', { topK: 5 })).map(
+        (r) => r.id
+      )
+    ).toEqual([id])
+
+    await ingestAssistantDocumentFile(id, 2)
+    expect(await rowOf(id)).toMatchObject({
+      fileName: 'returns-2027.pdf',
+      pendingFileName: null,
+      content: 'Returns are accepted within sixty days.',
+    })
+    expect(await chunksOf(id)).toEqual([{ content: 'Returns are accepted within sixty days.' }])
     expect(await documentsKnowledgeSource.retrieve('thirty days', 'public', { topK: 5 })).toEqual(
       []
     )
-
-    await ingestAssistantDocumentFile(id, 2)
-    expect(await chunksOf(id)).toEqual([{ content: 'Returns are accepted within sixty days.' }])
     // Each file version queues its own embed job; the first one's key is spent.
     expect(await jobKeys('assistant-knowledge-embed', id)).toEqual([
       `document:${id}:v1`,
@@ -946,6 +958,313 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
     expect(byId.get(fresh.id)).toMatchObject({ status: 'processing', uploadedBy: null })
   })
 })
+
+describe.skipIf(!fixture.available)(
+  'Replace file keeps the working version until the new one reads',
+  () => {
+    const TEAM = { agent: false, copilot: true }
+    const OLD_TEXT = 'Warranty claims are handled within ten days.'
+
+    /** A ready document on a team-only file, its stored key (with storage on), and its id. */
+    async function workingDocument(withStorage: boolean) {
+      storage.usable = withStorage
+      const staged = await createAssistantDocumentFromBytes({
+        title: 'Warranty',
+        fileName: 'warranty.pdf',
+        mimeType: PDF,
+        bytes: textPdf(OLD_TEXT),
+        createdById: null,
+        availability: TEAM,
+      })
+      expect(await ingestAssistantDocumentFile(staged.id, 1)).toMatchObject({ kind: 'ready' })
+      return { id: staged.id, key: (await rowOf(staged.id)).storageKey }
+    }
+
+    function replaceWith(id: AssistantDocumentId, bytes: Uint8Array, fileName = 'warranty-v2.pdf') {
+      return createAssistantDocumentFromBytes({
+        fileName,
+        mimeType: PDF,
+        bytes,
+        createdById: null,
+        availability: { agent: true, copilot: true },
+        replaceId: id,
+      })
+    }
+
+    async function teamHits(query: string) {
+      return (await documentsKnowledgeSource.retrieve(query, 'team', { topK: 5 })).map((r) => r.id)
+    }
+
+    async function listed(id: AssistantDocumentId) {
+      return (await listAssistantDocuments()).find((d) => d.id === id)
+    }
+
+    it('a readable replacement swaps in: new text and passages, old object removed after', async () => {
+      const { id, key: oldKey } = await workingDocument(true)
+      const staged = await replaceWith(id, textPdf('Warranty claims are handled within five days.'))
+      expect(staged).toMatchObject({ id, fileVersion: 2, status: 'ready' })
+      const pendingKey = (await rowOf(id)).pendingStorageKey
+      expect(pendingKey).not.toBeNull()
+      expect(pendingKey).not.toBe(oldKey)
+      // Nothing is removed until the new file has been read.
+      expect(objects.has(oldKey!)).toBe(true)
+      expect(objects.has(pendingKey!)).toBe(true)
+      expect(await listed(id)).toMatchObject({
+        status: 'ready',
+        fileName: 'warranty.pdf',
+        replacementFileName: 'warranty-v2.pdf',
+        replacementFailure: null,
+      })
+      expect(await teamHits('ten days')).toEqual([id])
+
+      expect(await ingestAssistantDocumentFile(id, 2)).toMatchObject({ kind: 'ready' })
+      expect(await rowOf(id)).toMatchObject({
+        status: 'ready',
+        fileName: 'warranty-v2.pdf',
+        storageKey: pendingKey,
+        pendingStorageKey: null,
+        pendingFileName: null,
+        content: 'Warranty claims are handled within five days.',
+        availableToAgent: false,
+        availableToCopilot: true,
+      })
+      expect(objects.has(oldKey!)).toBe(false)
+      expect(objects.has(pendingKey!)).toBe(true)
+      expect(await teamHits('ten days')).toEqual([])
+      expect(await teamHits('five days')).toEqual([id])
+      expect(await listed(id)).toMatchObject({
+        replacementFileName: null,
+        replacementFailure: null,
+      })
+    })
+
+    it('an unreadable replacement keeps the old file searchable and shows why', async () => {
+      const { id, key: oldKey } = await workingDocument(true)
+      await replaceWith(id, scannedPdf(), 'warranty-scan.pdf')
+      const pendingKey = (await rowOf(id)).pendingStorageKey
+
+      expect(await ingestAssistantDocumentFile(id, 2)).toEqual({
+        kind: 'failed',
+        reason: 'no_text',
+      })
+      expect(await rowOf(id)).toMatchObject({
+        status: 'ready',
+        failureReason: null,
+        replacementFailureReason: 'no_text',
+        fileName: 'warranty.pdf',
+        storageKey: oldKey,
+        pendingStorageKey: null,
+        pendingFileName: null,
+        content: OLD_TEXT,
+        availableToAgent: false,
+        availableToCopilot: true,
+      })
+      expect(await chunksOf(id)).toEqual([{ content: OLD_TEXT }])
+      expect(await teamHits('ten days')).toEqual([id])
+      // Still off the Agent, as before the replace.
+      expect(
+        (await documentsKnowledgeSource.retrieve('ten days', 'public', { topK: 5 })).map(
+          (r) => r.id
+        )
+      ).toEqual([])
+      // The new file is discarded, the old one kept.
+      expect(objects.has(pendingKey!)).toBe(false)
+      expect(objects.has(oldKey!)).toBe(true)
+      expect(await listed(id)).toMatchObject({
+        status: 'ready',
+        failureReason: null,
+        replacementFileName: null,
+        replacementFailure: 'no_text',
+      })
+    })
+
+    it('a password-protected replacement without storage fails the same way and drops its parts', async () => {
+      const { id } = await workingDocument(false)
+      await replaceWith(
+        id,
+        textPdf('Secret.', 'encrypt=aes-256,user-password=open,owner-password=own')
+      )
+      expect(await partsOf(id)).toEqual([{ part: 0 }])
+      expect(await ingestAssistantDocumentFile(id, 2)).toEqual({
+        kind: 'failed',
+        reason: 'password_protected',
+      })
+      expect(await partsOf(id)).toEqual([])
+      expect(await chunksOf(id)).toEqual([{ content: OLD_TEXT }])
+      expect(await listed(id)).toMatchObject({
+        status: 'ready',
+        replacementFailure: 'password_protected',
+      })
+    })
+
+    it('replacing again after a failure clears it and swaps in, without storage too', async () => {
+      const { id } = await workingDocument(false)
+      await replaceWith(id, scannedPdf())
+      await ingestAssistantDocumentFile(id, 2)
+      expect((await listed(id))?.replacementFailure).toBe('no_text')
+
+      const retry = await replaceWith(id, textPdf('Claims within seven days.'), 'warranty-v3.pdf')
+      expect(retry.fileVersion).toBe(3)
+      expect(await listed(id)).toMatchObject({
+        replacementFailure: null,
+        replacementFileName: 'warranty-v3.pdf',
+      })
+      expect(await ingestAssistantDocumentFile(id, 3)).toMatchObject({ kind: 'ready' })
+      expect(await chunksOf(id)).toEqual([{ content: 'Claims within seven days.' }])
+      expect(await partsOf(id)).toEqual([])
+      expect(await listed(id)).toMatchObject({
+        fileName: 'warranty-v3.pdf',
+        replacementFailure: null,
+        replacementFileName: null,
+      })
+    })
+
+    it('dismissing a failure clears it and changes nothing else', async () => {
+      const { id } = await workingDocument(false)
+      await replaceWith(id, scannedPdf())
+      await ingestAssistantDocumentFile(id, 2)
+      const seen: unknown[] = []
+      await dismissAssistantDocumentReplacement(id, (current) => {
+        seen.push(current)
+      })
+      expect(seen).toEqual([TEAM])
+      expect(await rowOf(id)).toMatchObject({
+        replacementFailureReason: null,
+        content: OLD_TEXT,
+        status: 'ready',
+      })
+      await expect(
+        dismissAssistantDocumentReplacement(id, () => {
+          throw new Error('refused')
+        })
+      ).rejects.toThrow('refused')
+    })
+
+    it('a replacement whose job gave up reads as failed; dismissing it discards the waiting file', async () => {
+      const { id, key: oldKey } = await workingDocument(true)
+      await replaceWith(id, textPdf('Never read.'))
+      const pendingKey = (await rowOf(id)).pendingStorageKey
+      await testDb.execute(
+        sql`UPDATE job_queue SET status = 'failed', locked_until = NULL, lease_token = NULL
+          WHERE queue = 'assistant-document-ingest' AND dedupe_key = ${`${id}:v2`}`
+      )
+      expect(await listed(id)).toMatchObject({
+        status: 'ready',
+        replacementFileName: null,
+        replacementFailure: 'unreadable',
+      })
+
+      await dismissAssistantDocumentReplacement(id)
+      expect(await rowOf(id)).toMatchObject({
+        pendingFileName: null,
+        pendingStorageKey: null,
+        replacementFailureReason: null,
+        storageKey: oldKey,
+      })
+      expect(objects.has(pendingKey!)).toBe(false)
+      expect(objects.has(oldKey!)).toBe(true)
+      // A late job for the dismissed file writes nothing.
+      expect(await ingestAssistantDocumentFile(id, 2)).toEqual({ kind: 'skipped' })
+      expect(await listed(id)).toMatchObject({
+        replacementFailure: null,
+        replacementFileName: null,
+      })
+    })
+
+    it('a replacement job that ran out of attempts records the failure, not a failed document', async () => {
+      const { id } = await workingDocument(true)
+      await replaceWith(id, textPdf('Storage fails.'))
+      mockGetS3Object.mockRejectedValueOnce(new Error('storage down'))
+      await runDocumentIngestJob(claimed({ documentId: id, fileVersion: 2 }, 3))
+      expect(await rowOf(id)).toMatchObject({
+        status: 'ready',
+        replacementFailureReason: 'unreadable',
+        content: OLD_TEXT,
+      })
+    })
+
+    it('replacing over a waiting replacement discards only the earlier waiting file', async () => {
+      const { id, key: oldKey } = await workingDocument(true)
+      await replaceWith(id, textPdf('First replacement.'), 'first.pdf')
+      const firstKey = (await rowOf(id)).pendingStorageKey
+      await replaceWith(id, textPdf('Second replacement.'), 'second.pdf')
+      const secondKey = (await rowOf(id)).pendingStorageKey
+
+      expect(objects.has(firstKey!)).toBe(false)
+      expect(objects.has(secondKey!)).toBe(true)
+      expect(objects.has(oldKey!)).toBe(true)
+      expect(await teamHits('ten days')).toEqual([id])
+
+      expect(await ingestAssistantDocumentFile(id, 2)).toEqual({ kind: 'skipped' })
+      expect(await ingestAssistantDocumentFile(id, 3)).toMatchObject({ kind: 'ready' })
+      expect(await rowOf(id)).toMatchObject({ fileName: 'second.pdf', storageKey: secondKey })
+      expect(objects.has(oldKey!)).toBe(false)
+    })
+
+    it('a delete while a replacement waits removes both files, the passages and the parts', async () => {
+      const { id, key: oldKey } = await workingDocument(true)
+      await replaceWith(id, textPdf('Never swapped in.'))
+      const pendingKey = (await rowOf(id)).pendingStorageKey
+      expect(pendingKey).not.toBeNull()
+      expect(objects.has(oldKey!)).toBe(true)
+      expect(objects.has(pendingKey!)).toBe(true)
+
+      await deleteAssistantDocument(id)
+      expect(objects.has(oldKey!)).toBe(false)
+      expect(objects.has(pendingKey!)).toBe(false)
+      expect(await chunksOf(id)).toEqual([])
+      expect(await teamHits('ten days')).toEqual([])
+      // The late job neither resurrects the document nor writes passages.
+      expect(await ingestAssistantDocumentFile(id, 2)).toEqual({ kind: 'skipped' })
+      expect(await chunksOf(id)).toEqual([])
+      expect((await rowOf(id)).deletedAt).not.toBeNull()
+
+      // Without storage, the waiting parts go too.
+      const local = await workingDocument(false)
+      await replaceWith(local.id, textPdf('Parts only.'))
+      expect(await partsOf(local.id)).toEqual([{ part: 0 }])
+      await deleteAssistantDocument(local.id)
+      expect(await partsOf(local.id)).toEqual([])
+    })
+
+    it('the sweep keeps the parts of a replacement still waiting, however old', async () => {
+      const { id } = await workingDocument(false)
+      await replaceWith(id, textPdf('Waiting a while.'))
+      expect(await rowOf(id)).toMatchObject({ status: 'ready', pendingFileName: 'warranty-v2.pdf' })
+      await testDb
+        .update(assistantDocumentUploadParts)
+        .set({ createdAt: new Date(Date.now() - STALE_UPLOAD_PARTS_MS - 60_000) })
+        .where(eq(assistantDocumentUploadParts.documentId, id))
+      expect(await hasStaleUploads()).toBe(false)
+      expect(await sweepStaleUploads()).toEqual({ objects: 0, parts: 0 })
+      expect(await partsOf(id)).toEqual([{ part: 0 }])
+    })
+
+    it('a document that never read replaces in place, as before', async () => {
+      storage.usable = true
+      const scan = await createAssistantDocumentFromBytes({
+        fileName: 'scan.pdf',
+        mimeType: PDF,
+        bytes: scannedPdf(),
+        createdById: null,
+        availability: TEAM,
+      })
+      await ingestAssistantDocumentFile(scan.id, 1)
+      const oldKey = (await rowOf(scan.id)).storageKey
+      expect(await replaceWith(scan.id, textPdf('Readable now.'))).toMatchObject({
+        status: 'processing',
+      })
+      expect(await rowOf(scan.id)).toMatchObject({
+        status: 'processing',
+        failureReason: null,
+        pendingFileName: null,
+        fileName: 'warranty-v2.pdf',
+      })
+      expect(objects.has(oldKey!)).toBe(false)
+      expect(await ingestAssistantDocumentFile(scan.id, 2)).toMatchObject({ kind: 'ready' })
+    })
+  }
+)
 
 describe.skipIf(!fixture.available)('crafted files, signed uploads and leftovers', () => {
   async function signedUpload(uploader: PrincipalId, replaceId?: AssistantDocumentId) {

@@ -33,7 +33,7 @@ const updateDocumentSchema = z
   })
 
 async function findDocument(id: AssistantDocumentId) {
-  const { listAssistantDocuments } = await import('@/lib/server/domains/assistant/document.service')
+  const { listAssistantDocuments } = await import('@/lib/server/domains/assistant/document-list')
   const [document] = await listAssistantDocuments(new Date(), id)
   if (!document) throw new NotFoundError('NOT_FOUND', 'Document not found')
   return document

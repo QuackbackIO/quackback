@@ -12,6 +12,13 @@
  * no text layer (a scan), a password, too large, not really a PDF or Word
  * file. Those are answers, not errors, so they are not retried.
  *
+ * Replace file on a working document leaves its current file serving and
+ * queues the new one as a waiting replacement (`pending_*` columns). The job
+ * reads that file; when it reads, one transaction swaps it in (file, text,
+ * passages) and the old stored file is removed after the commit. When it
+ * cannot be read, the document keeps its current file and passages, records
+ * why in `replacement_failure_reason`, and the new file is discarded.
+ *
  * Every write is fenced on the document's `file_version`: a job queued for a
  * file that has since been replaced, or a document deleted meanwhile, writes
  * nothing.
@@ -28,7 +35,9 @@ import {
   and,
   asc,
   eq,
+  isNotNull,
   isNull,
+  or,
   sql,
   type Transaction,
 } from '@/lib/server/db'
@@ -49,6 +58,7 @@ import { readPdfTextInWorker } from '@/lib/server/domains/files/preview/sandbox'
 import type { PdfText } from '@/lib/server/domains/files/preview/pdf'
 import { PreviewDependencyError } from '@/lib/server/domains/files/preview/result'
 import { enqueueKnowledgeEmbed, writeKnowledgeChunks } from './knowledge-chunks.service'
+import { NO_PENDING_REPLACEMENT, removeStoredObject } from './document.service'
 
 const log = logger.child({ component: 'assistant-document-ingest' })
 
@@ -70,6 +80,7 @@ export type IngestOutcome =
   | { kind: 'failed'; reason: KnowledgeDocumentFailureReason }
   | { kind: 'skipped' }
 
+/** The file one job reads: the document's own, or the replacement waiting. */
 interface IngestRow {
   id: AssistantDocumentId
   title: string
@@ -77,6 +88,16 @@ interface IngestRow {
   storageKey: string | null
   byteSize: number | null
   fileVersion: number
+}
+
+/** Whether a document's row waits on this file version: its first read, or a replacement. */
+function readingThisVersion(fileVersion: number) {
+  const d = assistantDocuments
+  return and(
+    eq(d.fileVersion, fileVersion),
+    isNull(d.deletedAt),
+    or(eq(d.status, 'processing'), and(eq(d.status, 'ready'), isNotNull(d.pendingFileName)))
+  )
 }
 
 /** Read a stream into one buffer, or null once it passes `maxBytes`. */
@@ -197,42 +218,62 @@ async function extractText(mimeType: string, bytes: Uint8Array): Promise<Extract
   return { text: docx.text, pageCount: null }
 }
 
-/** The row of the document at this file version, locked; null when it moved on or was deleted. */
+/**
+ * The row of the document waiting on this file version, locked, with its
+ * stored keys as they are now; null when it moved on or was deleted.
+ */
 async function lockCurrent(tx: Transaction, id: AssistantDocumentId, fileVersion: number) {
   const [row] = await tx
-    .select({ id: assistantDocuments.id })
+    .select({
+      status: assistantDocuments.status,
+      storageKey: assistantDocuments.storageKey,
+      pendingFileName: assistantDocuments.pendingFileName,
+      pendingMimeType: assistantDocuments.pendingMimeType,
+      pendingStorageKey: assistantDocuments.pendingStorageKey,
+      pendingByteSize: assistantDocuments.pendingByteSize,
+    })
     .from(assistantDocuments)
-    .where(
-      and(
-        eq(assistantDocuments.id, id),
-        eq(assistantDocuments.fileVersion, fileVersion),
-        eq(assistantDocuments.status, 'processing'),
-        isNull(assistantDocuments.deletedAt)
-      )
-    )
+    .where(and(eq(assistantDocuments.id, id), readingThisVersion(fileVersion)))
     .for('update')
-  return row ?? null
+  if (!row) return null
+  return { ...row, replacing: row.status === 'ready' && row.pendingFileName !== null }
 }
 
-/** Mark this file version failed and drop its waiting parts. */
+/**
+ * Record that this file version could not be read and drop its waiting
+ * parts. A first read marks the document failed. A replacement leaves the
+ * document on its current file and passages, records the reason beside it,
+ * and its own stored file is removed after the commit.
+ */
 export async function failDocumentIngest(
   id: AssistantDocumentId,
   fileVersion: number,
   reason: KnowledgeDocumentFailureReason
 ): Promise<IngestOutcome> {
-  const written = await db.transaction(async (tx) => {
-    if (!(await lockCurrent(tx, id, fileVersion))) return false
+  const result = await db.transaction(async (tx) => {
+    const current = await lockCurrent(tx, id, fileVersion)
+    if (!current) return null
     await tx
       .update(assistantDocuments)
-      .set({ status: 'failed', failureReason: reason, updatedAt: new Date() })
+      .set(
+        current.replacing
+          ? { ...NO_PENDING_REPLACEMENT, replacementFailureReason: reason, updatedAt: new Date() }
+          : { status: 'failed', failureReason: reason, updatedAt: new Date() }
+      )
       .where(eq(assistantDocuments.id, id))
     await tx
       .delete(assistantDocumentUploadParts)
       .where(eq(assistantDocumentUploadParts.documentId, id))
-    return true
+    return current
   })
-  if (!written) return { kind: 'skipped' }
-  log.info({ assistant_document_id: id, file_version: fileVersion, reason }, 'document not read')
+  if (!result) return { kind: 'skipped' }
+  if (result.replacing && result.pendingStorageKey) {
+    await removeStoredObject(result.pendingStorageKey)
+  }
+  log.info(
+    { assistant_document_id: id, file_version: fileVersion, reason },
+    result.replacing ? 'replacement file not read' : 'document not read'
+  )
   return { kind: 'failed', reason }
 }
 
@@ -274,21 +315,35 @@ export async function ingestAssistantDocumentFile(
   id: AssistantDocumentId,
   fileVersion: number
 ): Promise<IngestOutcome> {
-  const [row] = await db
+  const d = assistantDocuments
+  const [found] = await db
     .select({
-      id: assistantDocuments.id,
-      title: assistantDocuments.title,
-      mimeType: assistantDocuments.mimeType,
-      storageKey: assistantDocuments.storageKey,
-      byteSize: assistantDocuments.byteSize,
-      fileVersion: assistantDocuments.fileVersion,
-      status: assistantDocuments.status,
+      id: d.id,
+      title: d.title,
+      status: d.status,
+      mimeType: d.mimeType,
+      storageKey: d.storageKey,
+      byteSize: d.byteSize,
+      fileVersion: d.fileVersion,
+      pendingMimeType: d.pendingMimeType,
+      pendingStorageKey: d.pendingStorageKey,
+      pendingByteSize: d.pendingByteSize,
     })
-    .from(assistantDocuments)
-    .where(and(eq(assistantDocuments.id, id), isNull(assistantDocuments.deletedAt)))
-  if (!row || row.fileVersion !== fileVersion || row.status !== 'processing') {
-    return { kind: 'skipped' }
-  }
+    .from(d)
+    .where(and(eq(d.id, id), readingThisVersion(fileVersion)))
+  if (!found) return { kind: 'skipped' }
+  // A working document's job reads the replacement waiting beside it.
+  const replacing = found.status === 'ready'
+  const row: IngestRow = replacing
+    ? {
+        id: found.id,
+        title: found.title,
+        mimeType: found.pendingMimeType ?? '',
+        storageKey: found.pendingStorageKey,
+        byteSize: found.pendingByteSize,
+        fileVersion: found.fileVersion,
+      }
+    : found
 
   const file = await loadFile(row)
   if (file === null) return failDocumentIngest(id, fileVersion, 'upload_incomplete')
@@ -300,11 +355,27 @@ export async function ingestAssistantDocumentFile(
   if ('failed' in extracted) return failDocumentIngest(id, fileVersion, extracted.failed)
   const content = extracted.text.slice(0, ASSISTANT_DOCUMENT_MAX_CONTENT_CHARS)
 
-  const chunks = await db.transaction(async (tx) => {
-    if (!(await lockCurrent(tx, id, fileVersion))) return null
+  const written = await db.transaction(async (tx) => {
+    const current = await lockCurrent(tx, id, fileVersion)
+    if (!current) return null
     await tx
       .update(assistantDocuments)
       .set({
+        // A replacement becomes the document's file in the same write as its
+        // text and passages; until now the old file served.
+        ...(current.replacing
+          ? {
+              fileName: current.pendingFileName ?? undefined,
+              mimeType: current.pendingMimeType ?? undefined,
+              storageKey: current.pendingStorageKey,
+              byteSize: current.pendingByteSize,
+              embedding: null,
+              embeddingModel: null,
+              embeddingUpdatedAt: null,
+              replacementFailureReason: null,
+            }
+          : {}),
+        ...NO_PENDING_REPLACEMENT,
         content,
         status: 'ready',
         failureReason: null,
@@ -313,14 +384,21 @@ export async function ingestAssistantDocumentFile(
       })
       .where(eq(assistantDocuments.id, id))
     const parent = { kind: 'document', id } as const
-    const written = await writeKnowledgeChunks(tx, parent, content)
+    const chunks = await writeKnowledgeChunks(tx, parent, content)
     await enqueueKnowledgeEmbed(tx, parent, `v${fileVersion}`)
     await tx
       .delete(assistantDocumentUploadParts)
       .where(eq(assistantDocumentUploadParts.documentId, id))
-    return written
+    // The swapped-out file, read under the lock: removed once this commits.
+    const supersededKey =
+      current.replacing && current.storageKey !== current.pendingStorageKey
+        ? current.storageKey
+        : null
+    return { chunks, supersededKey }
   })
-  if (chunks === null) return { kind: 'skipped' }
+  if (written === null) return { kind: 'skipped' }
+  const { chunks, supersededKey } = written
+  if (supersededKey) await removeStoredObject(supersededKey)
 
   await embedWholeDocument(id, fileVersion, row.title, content)
   log.info(
@@ -331,6 +409,7 @@ export async function ingestAssistantDocumentFile(
       chars: content.length,
       truncated: extracted.text.length > content.length,
       chunks,
+      replaced: replacing,
     },
     'assistant document read'
   )

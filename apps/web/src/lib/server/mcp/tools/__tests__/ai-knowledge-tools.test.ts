@@ -56,9 +56,12 @@ vi.mock('@/lib/server/domains/assistant/document-availability', () => ({
   },
 }))
 
-vi.mock('@/lib/server/domains/assistant/document.service', () => ({
+vi.mock('@/lib/server/domains/assistant/document-list', () => ({
   listAssistantDocuments: async (_now?: Date, only?: string) =>
     state.docs.filter((d) => !only || d.id === only),
+}))
+
+vi.mock('@/lib/server/domains/assistant/document.service', () => ({
   createAssistantDocumentFromBytes: async (input: {
     title?: string
     fileName: string

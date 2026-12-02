@@ -37,7 +37,7 @@ export const Route = createFileRoute('/api/v1/ai/documents/')({
           const cursor = parseCursor(url)
           const limit = parseLimit(url)
           const { listAssistantDocuments } =
-            await import('@/lib/server/domains/assistant/document.service')
+            await import('@/lib/server/domains/assistant/document-list')
           const page = pageOf(await listAssistantDocuments(), cursor, limit, 'assistant_document')
           return successResponse(page.items.map(knowledgeDocumentView), {
             pagination: { cursor: page.cursor, hasMore: page.hasMore, total: page.total },
@@ -67,8 +67,10 @@ export const Route = createFileRoute('/api/v1/ai/documents/')({
           const file = await readUploadFile(request)
           if (file instanceof Response) return file
 
-          const { createAssistantDocumentFromBytes, listAssistantDocuments } =
+          const { createAssistantDocumentFromBytes } =
             await import('@/lib/server/domains/assistant/document.service')
+          const { listAssistantDocuments } =
+            await import('@/lib/server/domains/assistant/document-list')
           const staged = await createAssistantDocumentFromBytes({
             title: params.title,
             fileName: params.fileName,
