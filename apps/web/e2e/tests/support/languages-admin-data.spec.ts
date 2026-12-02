@@ -211,6 +211,51 @@ test.describe('Imports and data fields in the teammate language', () => {
     )
   }
 
+  for (const locale of ['de', 'ar'] as const) {
+    test(
+      `LANG-ADMIN-DATA-3-${locale} a refused attribute key reads in ${locale}`,
+      { tag: '@core' },
+      async ({ browser, newTeammate }) => {
+        const words = catalogue(locale)
+        const w = (key: string) => {
+          const value = words[key]
+          if (!value) throw new Error(`no ${locale} message ${key}`)
+          return value
+        }
+        const key = `lang_dup_${locale}_${Date.now()}`
+        const { context, page } = await adminPage(browser, newTeammate, { chosen: locale })
+        const sql = supportDb()
+        try {
+          await openAdminIn(page, '/admin/settings/conversation-data', locale)
+          // The same key twice: the second is refused, the first being taken.
+          for (const attempt of [1, 2]) {
+            await page
+              .getByRole('button', {
+                name: w('admin.settings.dataFields.attributeList.newAttribute'),
+              })
+              .first()
+              .click()
+            const dialog = page.getByRole('dialog')
+            await dialog.locator('#conv-attr-key').fill(key)
+            await dialog.locator('#conv-attr-label').fill(`Lang ${attempt}`)
+            await dialog
+              .getByRole('button', { name: w('admin.settings.dataFields.scalar.create') })
+              .click()
+            if (attempt === 1) await expect(page.getByRole('dialog')).toHaveCount(0)
+          }
+          await expect(
+            page.getByText(w('admin.shell.errorNotice.code.duplicateKey'), { exact: true })
+          ).toBeVisible({ timeout: 20_000 })
+          await expect(page.getByText('An attribute with that key already exists')).toHaveCount(0)
+          await snap(page, `data-${locale}-attribute-key-refused`)
+        } finally {
+          await sql`DELETE FROM conversation_attribute_definitions WHERE key = ${key}`
+          await context.close()
+        }
+      }
+    )
+  }
+
   test(
     'LANG-ADMIN-DATA-2 an English teammate sees the import and data pages as before',
     { tag: '@core' },
