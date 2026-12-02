@@ -2689,7 +2689,7 @@
   "admin.integrations.statusEvents.maintenanceCompleted.description": "Коли планові роботи закінчуються",
   "admin.integrations.statusEvents.componentChanged.label": "Статус сервісу змінено",
   "admin.integrations.statusEvents.componentChanged.short": "Сервіс",
-  "admin.integrations.statusEvents.componentChanged.description": "Коли хтось змінює статус сервісу вручну або через API",
+  "admin.integrations.statusEvents.componentChanged.description": "Коли змінюється статус сервісу: вручну, через API або його монітором",
   "portal.feedback.readOnly": "Ця дошка зараз не приймає новий відгук.",
   "portal.postCard.vote.ariaClosed": "{count, plural, one {# голос} few {# голоси} many {# голосів} other {# голоса}}, голосування закрито",
   "widget.voteButton.ariaClosed": "{count, plural, one {# голос} few {# голоси} many {# голосів} other {# голоса}}, голосування закрито",

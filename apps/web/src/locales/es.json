@@ -2689,7 +2689,7 @@
   "admin.integrations.statusEvents.maintenanceCompleted.description": "Cuando termina un mantenimiento programado",
   "admin.integrations.statusEvents.componentChanged.label": "Estado de un servicio cambiado",
   "admin.integrations.statusEvents.componentChanged.short": "Servicio",
-  "admin.integrations.statusEvents.componentChanged.description": "Cuando alguien cambia el estado de un servicio a mano o mediante la API",
+  "admin.integrations.statusEvents.componentChanged.description": "Cuando cambia el estado de un servicio: a mano, mediante la API o por su monitor",
   "portal.feedback.readOnly": "Esta categoría no admite comentarios nuevos por ahora.",
   "portal.postCard.vote.ariaClosed": "{count, plural, one {# voto} other {# votos}}, votación cerrada",
   "widget.voteButton.ariaClosed": "{count, plural, one {# voto} other {# votos}}, votación cerrada",

@@ -249,6 +249,7 @@ export async function goDown(
 
   await emit(tx, statusMonitorDown, {
     payload: {
+      version: 1,
       componentId,
       componentName: monitor.name,
       downtimeId: downtime.id,
@@ -364,6 +365,7 @@ export async function goUp(
 
   await emit(tx, statusMonitorUp, {
     payload: {
+      version: 1,
       componentId,
       componentName: monitor.name,
       previousState,
@@ -442,5 +444,5 @@ export async function settlePublishedUp(
       and(eq(statusComponents.id, componentId), eq(statusComponents.publishedCheckState, 'down'))
     )
     .returning({ id: statusComponents.id })
-  if (moved.length > 0) await recompute(componentId, tx, { source: 'incident', incidentId })
+  if (moved.length > 0) await recompute(componentId, tx, { source: 'monitor', incidentId })
 }

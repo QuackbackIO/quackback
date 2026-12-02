@@ -2689,7 +2689,7 @@
   "admin.integrations.statusEvents.maintenanceCompleted.description": "Когда плановые работы заканчиваются",
   "admin.integrations.statusEvents.componentChanged.label": "Статус сервиса изменён",
   "admin.integrations.statusEvents.componentChanged.short": "Сервис",
-  "admin.integrations.statusEvents.componentChanged.description": "Когда кто-то меняет статус сервиса вручную или через API",
+  "admin.integrations.statusEvents.componentChanged.description": "Когда меняется статус сервиса: вручную, через API или его монитором",
   "portal.feedback.readOnly": "В этой категории сейчас не принимаются новые предложения.",
   "portal.postCard.vote.ariaClosed": "{count, plural, one {# голос} few {# голоса} many {# голосов} other {# голоса}}, голосование закрыто",
   "widget.voteButton.ariaClosed": "{count, plural, one {# голос} few {# голоса} many {# голосов} other {# голоса}}, голосование закрыто",
