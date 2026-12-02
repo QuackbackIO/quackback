@@ -7603,6 +7603,7 @@
   "admin.shell.errorNotice.code.webhookEventNotAllowed": "Subskrypcja {event} wymaga dostępu, którego nie masz",
   "admin.shell.errorNotice.code.duplicateKey": "Atrybut z tym kluczem już istnieje",
   "admin.shell.errorNotice.code.attributeNotFound": "Nie znaleziono atrybutu",
+  "admin.shell.errorNotice.code.optionsCannotBeRemoved": "Zapisanych opcji nie można usunąć, bo rozmowy mogą ich używać: {names}. Zamiast tego zmień ich nazwy.",
   "admin.shell.errorNotice.code.tagInUse": "Ten tag jest używany przez te automatyzacje: {names}. Najpierw je zaktualizuj.",
   "admin.shell.errorNotice.code.tagNameTaken": "Tag o tej nazwie już istnieje",
   "admin.shell.errorNotice.code.tagNotFound": "Nie znaleziono tagu",

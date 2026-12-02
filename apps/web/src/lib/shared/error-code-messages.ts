@@ -250,6 +250,11 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.attributeNotFound',
     defaultMessage: 'Attribute not found',
   },
+  OPTIONS_CANNOT_BE_REMOVED: {
+    id: 'admin.shell.errorNotice.code.optionsCannotBeRemoved',
+    defaultMessage:
+      'Saved options cannot be removed because conversations may use them: {names}. Rename them instead.',
+  },
   TAG_IN_USE: {
     id: 'admin.shell.errorNotice.code.tagInUse',
     defaultMessage:

@@ -7603,6 +7603,7 @@
   "admin.shell.errorNotice.code.webhookEventNotAllowed": "訂閱 {event} 需要你沒有的存取權限",
   "admin.shell.errorNotice.code.duplicateKey": "已有使用這個鍵的屬性",
   "admin.shell.errorNotice.code.attributeNotFound": "找不到屬性",
+  "admin.shell.errorNotice.code.optionsCannotBeRemoved": "已儲存的選項無法移除，因為對話可能正在使用它們：{names}。請改為重新命名。",
   "admin.shell.errorNotice.code.tagInUse": "以下自動化正在使用這個標籤：{names}。請先更新它們。",
   "admin.shell.errorNotice.code.tagNameTaken": "已有同名標籤",
   "admin.shell.errorNotice.code.tagNotFound": "找不到標籤",

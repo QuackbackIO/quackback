@@ -7603,6 +7603,7 @@
   "admin.shell.errorNotice.code.webhookEventNotAllowed": "S'abonner à {event} demande un accès que vous n'avez pas",
   "admin.shell.errorNotice.code.duplicateKey": "Un attribut avec cette clé existe déjà",
   "admin.shell.errorNotice.code.attributeNotFound": "Attribut introuvable",
+  "admin.shell.errorNotice.code.optionsCannotBeRemoved": "Les options enregistrées ne peuvent pas être supprimées, car des conversations peuvent les utiliser : {names}. Renommez-les plutôt.",
   "admin.shell.errorNotice.code.tagInUse": "Ce tag est utilisé par ces automatisations : {names}. Modifiez-les d'abord.",
   "admin.shell.errorNotice.code.tagNameTaken": "Un tag portant ce nom existe déjà",
   "admin.shell.errorNotice.code.tagNotFound": "Tag introuvable",

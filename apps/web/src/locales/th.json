@@ -7603,6 +7603,7 @@
   "admin.shell.errorNotice.code.webhookEventNotAllowed": "การสมัครรับ {event} ต้องใช้สิทธิ์เข้าถึงที่คุณไม่มี",
   "admin.shell.errorNotice.code.duplicateKey": "มีแอตทริบิวต์ที่ใช้คีย์นี้อยู่แล้ว",
   "admin.shell.errorNotice.code.attributeNotFound": "ไม่พบแอตทริบิวต์",
+  "admin.shell.errorNotice.code.optionsCannotBeRemoved": "ไม่สามารถลบตัวเลือกที่บันทึกไว้ได้ เพราะการสนทนาอาจใช้ตัวเลือกเหล่านี้อยู่: {names} โปรดเปลี่ยนชื่อแทน",
   "admin.shell.errorNotice.code.tagInUse": "แท็กนี้ถูกใช้โดยระบบอัตโนมัติต่อไปนี้: {names} โปรดอัปเดตระบบอัตโนมัติเหล่านั้นก่อน",
   "admin.shell.errorNotice.code.tagNameTaken": "มีแท็กชื่อนี้อยู่แล้ว",
   "admin.shell.errorNotice.code.tagNotFound": "ไม่พบแท็ก",

@@ -7603,6 +7603,7 @@
   "admin.shell.errorNotice.code.webhookEventNotAllowed": "يتطلب الاشتراك في {event} صلاحية وصول لا تملكها",
   "admin.shell.errorNotice.code.duplicateKey": "توجد سمة بهذا المفتاح بالفعل",
   "admin.shell.errorNotice.code.attributeNotFound": "لم يُعثر على السمة",
+  "admin.shell.errorNotice.code.optionsCannotBeRemoved": "لا يمكن إزالة الخيارات المحفوظة لأن المحادثات قد تستخدمها: {names}. أعد تسميتها بدلًا من ذلك.",
   "admin.shell.errorNotice.code.tagInUse": "هذا الوسم مستخدم في عمليات الأتمتة التالية: {names}. حدّثها أولًا.",
   "admin.shell.errorNotice.code.tagNameTaken": "يوجد وسم بهذا الاسم بالفعل",
   "admin.shell.errorNotice.code.tagNotFound": "لم يُعثر على الوسم",

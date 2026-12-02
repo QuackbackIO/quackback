@@ -7603,6 +7603,7 @@
   "admin.shell.errorNotice.code.webhookEventNotAllowed": "Suscribirte a {event} requiere un acceso que no tienes",
   "admin.shell.errorNotice.code.duplicateKey": "Ya existe un atributo con esa clave",
   "admin.shell.errorNotice.code.attributeNotFound": "No se encontró el atributo",
+  "admin.shell.errorNotice.code.optionsCannotBeRemoved": "Las opciones guardadas no se pueden quitar porque las conversaciones pueden usarlas: {names}. Cámbiales el nombre en su lugar.",
   "admin.shell.errorNotice.code.tagInUse": "Estas automatizaciones usan la etiqueta: {names}. Actualízalas primero.",
   "admin.shell.errorNotice.code.tagNameTaken": "Ya existe una etiqueta con ese nombre",
   "admin.shell.errorNotice.code.tagNotFound": "No se encontró la etiqueta",

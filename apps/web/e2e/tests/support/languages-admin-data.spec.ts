@@ -15,6 +15,7 @@
  *
  * Set E2E_GALLERY_DIR to save a screenshot of each page and dialog.
  */
+import { generateId, toUuid } from '@quackback/ids'
 import { test, expect, type Page } from '../../support/fixtures'
 import { catalogue, snap } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
@@ -254,6 +255,63 @@ test.describe('Imports and data fields in the teammate language', () => {
         }
       }
     )
+  }
+
+  for (const locale of ['de', 'ar'] as const) {
+    test(`LANG-ADMIN-DATA-4-${locale} a saved option cleared from a select reads its refusal in ${locale}`, async ({
+      browser,
+      newTeammate,
+    }) => {
+      const words = catalogue(locale)
+      const w = (key: string) => {
+        const value = words[key]
+        if (!value) throw new Error(`no ${locale} message ${key}`)
+        return value
+      }
+      const key = `lang_opts_${locale}_${Date.now()}`
+      const label = `Lang options ${locale}`
+      const sql = supportDb()
+      await sql`
+          INSERT INTO conversation_attribute_definitions (id, key, label, field_type, options)
+          VALUES (${toUuid(generateId('conv_attr'))}, ${key}, ${label}, 'select', ${sql.json([
+            { id: `opt_${key}_a`, label: 'Alpha', description: null },
+            { id: `opt_${key}_b`, label: 'Beta', description: null },
+          ])})`
+      const { context, page } = await adminPage(browser, newTeammate, { chosen: locale })
+      try {
+        await openAdminIn(page, '/admin/settings/conversation-data', locale)
+        await page
+          .getByRole('button', {
+            name: w('admin.shell.settingsList.actionsFor').replace('{name}', label),
+          })
+          .click()
+        await page
+          .getByRole('menuitem', { name: w('admin.settings.dataFields.scalar.edit') })
+          .click()
+        const dialog = page.getByRole('dialog')
+        // A saved option has no remove button, so clearing its label is the way to try.
+        const optionLabels = dialog.getByPlaceholder(
+          w('admin.settings.dataFields.conversation.optionLabel'),
+          { exact: true }
+        )
+        await expect(optionLabels.nth(1)).toHaveValue('Beta', { timeout: 20_000 })
+        await optionLabels.nth(1).fill('')
+        await dialog
+          .getByRole('button', { name: w('admin.settings.dataFields.scalar.saveChanges') })
+          .click()
+        await expect(
+          page.getByText(
+            w('admin.shell.errorNotice.code.optionsCannotBeRemoved').replace('{names}', 'Beta'),
+            { exact: true }
+          )
+        ).toBeVisible({ timeout: 20_000 })
+        await expect(page.getByText(/cannot be removed/)).toHaveCount(0)
+        await snap(page, `data-${locale}-option-removal-refused`)
+      } finally {
+        await sql`DELETE FROM conversation_attribute_definitions WHERE key = ${key}`
+        await context.close()
+      }
+    })
   }
 
   test(

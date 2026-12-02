@@ -7603,6 +7603,7 @@
   "admin.shell.errorNotice.code.webhookEventNotAllowed": "Для подписки на {event} нужен доступ, которого у вас нет",
   "admin.shell.errorNotice.code.duplicateKey": "Атрибут с таким ключом уже существует",
   "admin.shell.errorNotice.code.attributeNotFound": "Атрибут не найден",
+  "admin.shell.errorNotice.code.optionsCannotBeRemoved": "Сохранённые варианты нельзя удалить, потому что они могут использоваться в разговорах: {names}. Вместо этого переименуйте их.",
   "admin.shell.errorNotice.code.tagInUse": "Этот тег используется в автоматизациях: {names}. Сначала измените их.",
   "admin.shell.errorNotice.code.tagNameTaken": "Тег с таким названием уже существует",
   "admin.shell.errorNotice.code.tagNotFound": "Тег не найден",

@@ -7603,6 +7603,7 @@
   "admin.shell.errorNotice.code.webhookEventNotAllowed": "Subscribing to {event} needs access you don't have",
   "admin.shell.errorNotice.code.duplicateKey": "An attribute with that key already exists",
   "admin.shell.errorNotice.code.attributeNotFound": "Attribute not found",
+  "admin.shell.errorNotice.code.optionsCannotBeRemoved": "Saved options cannot be removed because conversations may use them: {names}. Rename them instead.",
   "admin.shell.errorNotice.code.tagInUse": "This tag is used by these automations: {names}. Update those automations first.",
   "admin.shell.errorNotice.code.tagNameTaken": "A tag with that name already exists",
   "admin.shell.errorNotice.code.tagNotFound": "Tag not found",

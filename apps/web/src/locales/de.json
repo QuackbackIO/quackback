@@ -7603,6 +7603,7 @@
   "admin.shell.errorNotice.code.webhookEventNotAllowed": "Um {event} zu abonnieren, brauchst du Zugriff, den du nicht hast",
   "admin.shell.errorNotice.code.duplicateKey": "Ein Attribut mit diesem Schlüssel gibt es bereits",
   "admin.shell.errorNotice.code.attributeNotFound": "Attribut nicht gefunden",
+  "admin.shell.errorNotice.code.optionsCannotBeRemoved": "Gespeicherte Optionen können nicht entfernt werden, weil Unterhaltungen sie verwenden können: {names}. Benenne sie stattdessen um.",
   "admin.shell.errorNotice.code.tagInUse": "Dieser Tag wird von diesen Automatisierungen verwendet: {names}. Passe sie zuerst an.",
   "admin.shell.errorNotice.code.tagNameTaken": "Einen Tag mit diesem Namen gibt es bereits",
   "admin.shell.errorNotice.code.tagNotFound": "Tag nicht gefunden",

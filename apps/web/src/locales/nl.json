@@ -7603,6 +7603,7 @@
   "admin.shell.errorNotice.code.webhookEventNotAllowed": "Voor een abonnement op {event} heb je toegang nodig die je niet hebt",
   "admin.shell.errorNotice.code.duplicateKey": "Er bestaat al een kenmerk met die sleutel",
   "admin.shell.errorNotice.code.attributeNotFound": "Kenmerk niet gevonden",
+  "admin.shell.errorNotice.code.optionsCannotBeRemoved": "Opgeslagen opties kunnen niet worden verwijderd, omdat gesprekken ze kunnen gebruiken: {names}. Geef ze in plaats daarvan een andere naam.",
   "admin.shell.errorNotice.code.tagInUse": "Deze tag wordt gebruikt door deze automatiseringen: {names}. Pas die eerst aan.",
   "admin.shell.errorNotice.code.tagNameTaken": "Er bestaat al een tag met die naam",
   "admin.shell.errorNotice.code.tagNotFound": "Tag niet gevonden",
