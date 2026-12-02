@@ -714,9 +714,8 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
       content: 'Returns are accepted within sixty days.',
     })
     expect(await chunksOf(id)).toEqual([{ content: 'Returns are accepted within sixty days.' }])
-    expect(await documentsKnowledgeSource.retrieve('thirty days', 'public', { topK: 5 })).toEqual(
-      []
-    )
+    // Searched by the word only the old text has: keyword search matches word by word.
+    expect(await documentsKnowledgeSource.retrieve('thirty', 'public', { topK: 5 })).toEqual([])
     // Each file version queues its own embed job; the first one's key is spent.
     expect(await jobKeys('assistant-knowledge-embed', id)).toEqual([
       `document:${id}:v1`,
@@ -1030,7 +1029,8 @@ describe.skipIf(!fixture.available)(
       })
       expect(objects.has(oldKey!)).toBe(false)
       expect(objects.has(pendingKey!)).toBe(true)
-      expect(await teamHits('ten days')).toEqual([])
+      // The word only the old text has; "days" is in both versions.
+      expect(await teamHits('ten')).toEqual([])
       expect(await teamHits('five days')).toEqual([id])
       expect(await listed(id)).toMatchObject({
         replacementFileName: null,
