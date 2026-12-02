@@ -204,6 +204,35 @@ export const P = {
     status: z.string(),
     source: z.string(),
   }),
+  // A monitor's quorum confirmed it Down. Times are ISO strings; `startedAt` is
+  // the first failed check, `confirmedAt` when the quorum was reached.
+  'status.monitor_down': z.looseObject({
+    componentId: id,
+    componentName: z.string(),
+    downtimeId: id,
+    startedAt: z.string(),
+    confirmedAt: z.string(),
+    postAt: z.string().nullable(),
+    rootCause: z.string().nullable(),
+    confirmingSourceIds: z.array(z.string()),
+    uncountedSourceIds: z.array(z.string()),
+    quorumRequired: z.number().int(),
+    quorumTotal: z.number().int(),
+    configRevision: z.number().int(),
+    // Not Up once since it was created or its check last changed.
+    neverUp: z.boolean(),
+    // An outage that recovered minutes ago and returned: the same downtime.
+    resumed: z.boolean(),
+  }),
+  // A monitor's quorum saw it come back Up (or Up for the first time).
+  'status.monitor_up': z.looseObject({
+    componentId: id,
+    componentName: z.string(),
+    previousState: z.string(),
+    downtimeId: id.nullable(),
+    startedAt: z.string().nullable(),
+    endedAt: z.string(),
+  }),
   // conversation
   'conversation.created': z.looseObject({ conversation: conversationRef.loose() }),
   'conversation.status_changed': z.looseObject({

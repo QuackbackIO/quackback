@@ -53,6 +53,8 @@ export type StatusMonitorState = 'up' | 'down' | 'unknown' | 'pending'
 /** One source's verdict on one monitor. */
 export type StatusSourceVerdict = 'up' | 'down' | 'unknown'
 export type StatusDowntimeState = 'not_posted' | 'posted' | 'dismissed'
+/** Why a downtime ended: the monitor came back Up, or its check was edited. */
+export type StatusDowntimeEndReason = 'recovered' | 'check_changed'
 export type StatusRollupGranularity = 'hour' | 'day'
 /** 'probe' checks targets on a schedule; 'push' receives pings or alerts. */
 export type StatusMonitorSourceKind = 'probe' | 'push'
@@ -449,6 +451,8 @@ export const statusMonitorDowntimes = pgTable(
     startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
     confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
     endedAt: timestamp('ended_at', { withTimezone: true }),
+    // Why it ended; null while open.
+    endReason: text('end_reason').$type<StatusDowntimeEndReason>(),
     rootCause: text('root_cause'),
     sample: jsonb('sample').$type<StatusCheckSample>(),
     state: text('state').$type<StatusDowntimeState>().default('not_posted').notNull(),
