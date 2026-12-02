@@ -30,6 +30,7 @@
  * sources) happen before the transaction opens. Each write ends with
  * `onMonitorConfigChanged` on its transaction.
  */
+import { enqueueMonitorRegistrySync } from './status-monitor-registry-sync-queue'
 import type { StatusComponentId } from '@quackback/ids'
 import { and, db, eq, isNull, ne, sql, statusComponents, type Transaction } from '@/lib/server/db'
 import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
@@ -82,9 +83,11 @@ export interface MonitorWriteDeps {
  * written, so the prober can be told to read the workspace again.
  */
 export async function onMonitorConfigChanged(
-  _tx: Transaction,
+  tx: Transaction,
   _componentId: StatusComponentId
-): Promise<void> {}
+): Promise<void> {
+  await enqueueMonitorRegistrySync(tx)
+}
 
 function openSecrets(row: Pick<ComponentRecord, 'id' | 'checkSecretsEnc'>): CheckSecrets | null {
   if (!row.checkSecretsEnc) return null
