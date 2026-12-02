@@ -16,6 +16,7 @@ import type {
   WorkspaceAssignments,
 } from '../prober-backend'
 import { BREAKER_HOLD_MS } from '../prober-breaker'
+import type { FlushBatch } from '../prober-rollups'
 import type { LeaseGrant } from '../prober-lease'
 import { ProberRuntime } from '../prober-runtime'
 
@@ -92,7 +93,7 @@ function harness(count: number, options: { canaries?: boolean } = {}) {
         stored.until && stored.until.getTime() > Date.now() ? stored.until : null
       ),
     },
-    flush: vi.fn(async () => {}),
+    flush: vi.fn(async () => 'written'),
   }
   const probe = vi.fn(async (request: ProbeRequest) =>
     result(failing.has(request.url) ? 'down' : 'up')
@@ -103,7 +104,7 @@ function harness(count: number, options: { canaries?: boolean } = {}) {
     probe,
     lag: { start: vi.fn(), stop: vi.fn(), stalledSince: vi.fn(() => false) },
     reloadMs: 3_600_000,
-    canaries: options.canaries ? { urls: CANARIES, intervalMs: 30_000 } : null,
+    breaker: { canaries: options.canaries ? { urls: CANARIES, intervalMs: 30_000 } : null },
   })
   const verdicts = () =>
     (backend.recordSourceVerdict.mock.calls as unknown as Array<[string, ProberVerdict]>).map(
@@ -155,6 +156,19 @@ describe('prober circuit breaker', () => {
     expect(h.stored.until!.getTime()).toBeGreaterThan(Date.now())
     expect(h.stored.until!.getTime()).toBeLessThanOrEqual(Date.now() + BREAKER_HOLD_MS)
 
+    // Failed checks while it was open may be our own: none are counted.
+    await h.runtime.stop()
+    const batches = h.backend.flush.mock.calls.map((c) => (c as unknown as [string, FlushBatch])[1])
+    const failures = batches.flatMap((b) => b.rollups).reduce((n, r) => n + r.counts.failures, 0)
+    expect(failures).toBeLessThan(30)
+    expect(batches.flatMap((b) => b.failures).length).toBe(failures)
+  })
+
+  it('closes when the network comes back, and the held monitors write nothing', async () => {
+    await startUp(30)
+    for (let i = 0; i < 30; i++) h.failing.add(url(i))
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(h.runtime.breaker.isOpen()).toBe(true)
     // The network comes back: it closes, the held monitors pass their fresh
     // check, and nothing is written.
     h.failing.clear()

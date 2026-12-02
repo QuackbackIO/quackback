@@ -9,8 +9,10 @@
  * - **Stored**: read back on every lease tick (`refresh`), so a breaker
  *   another process opened holds this one too.
  * - **Close** once neither leg holds and both the memory and the stored hold
- *   have run out. The held monitors go back to the runtime (`onClose`) for
- *   one fresh check each.
+ *   have run out. Each held monitor gets one fresh check (`recheck`). All of
+ *   them run first and feed the hosts leg as new failures, then the breaker
+ *   is evaluated, and only then is each counted, so a network that is still
+ *   broken opens the breaker again before anything is written.
  *
  * Opening logs at error level, once per opening. Customers see nothing: an
  * open breaker only holds Down confirmations.
@@ -46,6 +48,13 @@ export interface BreakerStore {
   openUntil(): Promise<Date | null>
 }
 
+/** A held monitor's fresh check: what the hosts leg needs, and how to count it afterwards. */
+export interface Recheck {
+  host: string | null
+  failed: boolean
+  count: () => Promise<void>
+}
+
 export interface BreakerControlOptions<T> {
   sourceId: string
   clock: ProberClock
@@ -57,8 +66,10 @@ export interface BreakerControlOptions<T> {
   active: () => boolean
   /** The hosts of the monitors loaded now. */
   hosts: () => Iterable<string>
-  /** The breaker closed: re-check these held monitors. */
-  onClose: (held: T[]) => void
+  /** One fresh check of a held monitor; null when it cannot run now. */
+  recheck: (item: T) => Promise<Recheck | null>
+  /** Keep a background run, so shutdown waits for it. */
+  track: (run: Promise<void>) => void
   holdMs?: number
   renewMs?: number
 }
@@ -221,7 +232,18 @@ export class BreakerControl<T> {
       { sourceId: this.o.sourceId, held: held.length },
       'monitor circuit breaker closed; re-checking the monitors it held'
     )
-    if (held.length > 0) this.o.onClose(held)
+    if (held.length > 0) this.o.track(this.recheckAll(held))
+  }
+
+  private async recheckAll(held: T[]): Promise<void> {
+    try {
+      const checks = await Promise.all(held.map((item) => this.o.recheck(item)))
+      for (const check of checks) if (check) this.noteCheck(check.host, check.failed, true)
+      this.evaluate()
+      await Promise.all(checks.map((check) => check?.count()))
+    } catch (err) {
+      log.error({ err }, 'could not re-check the held monitors')
+    }
   }
 
   /** One canary round, with retries like a check. A round that overlapped a stall counts for nothing. */

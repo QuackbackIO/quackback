@@ -275,6 +275,21 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // Hourly, but gated on the workspace's oldest rollup ageing out, so it
+    // runs about once a day and never for a workspace without monitors.
+    name: 'status-monitor-retention',
+    cron: '25 * * * *',
+    maxAttempts: 3,
+    handler: () =>
+      import('@/lib/server/domains/status/status-monitor-retention-queue').then(
+        (m) => m.runMonitorRetentionJob
+      ),
+    cronEnabled: () =>
+      import('@/lib/server/domains/status/status-monitor-retention-queue').then((m) =>
+        m.isMonitorRetentionDue()
+      ),
+  },
+  {
     name: 'workflow-sweep',
     cron: '*/5 * * * *',
     maxAttempts: 3,

@@ -415,6 +415,7 @@ describe('replayGateVerdict', () => {
       '0338_status_monitoring_schema',
       '0339_status_update_notified_at',
       '0340_status_downtime_end_reason',
+      '0341_status_rollups_bucket_idx',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)

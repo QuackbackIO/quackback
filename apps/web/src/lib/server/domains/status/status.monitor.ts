@@ -15,6 +15,11 @@
  * then the incident, then components in id order. Two verdicts for one
  * monitor therefore serialise on the monitor row, and a deadlock between
  * paths can only come from a path that breaks the order.
+ *
+ * The prober's flush (status.monitor-rollups.ts) locks the source's claim
+ * row FOR UPDATE before anything else, and every verdict takes it FOR SHARE
+ * first, so a flush and a verdict for one source never interleave. Its key
+ * share on components only waits for a component's hard delete.
  */
 import type { StatusComponentId, StatusMonitorDowntimeId } from '@quackback/ids'
 import {

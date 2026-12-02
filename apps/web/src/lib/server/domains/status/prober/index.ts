@@ -69,7 +69,7 @@ export function startProber(): void {
       discovery: singleDatabaseDiscovery,
       scoped: (_key, fn) => fn(),
     }),
-    canaries: canaryConfig(),
+    breaker: { canaries: canaryConfig() },
   })
   runtime.start()
 }
