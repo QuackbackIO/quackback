@@ -81,6 +81,35 @@ describe('<MonitorForm>', () => {
     expect(screen.getByLabelText('Grace period')).toBeTruthy()
   })
 
+  it('swaps the URL for a host and port on Port, with the certificate warning only for TLS', () => {
+    const { container } = renderForm()
+    fireEvent.click(tile(container, 'port'))
+    expect(screen.queryByLabelText('URL')).toBeNull()
+    expect(screen.queryByText('Advanced')).toBeNull()
+    expect(screen.getByLabelText('Host')).toBeTruthy()
+    expect(screen.getByLabelText('Port')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Test now' })).toBeTruthy()
+    expect(screen.queryByText('Certificate expiry warning')).toBeNull()
+    const tls = screen.getByText('Use TLS and check the certificate').closest('label')!
+    fireEvent.click(tls.querySelector('[role="checkbox"]')!)
+    expect(screen.getByText('Certificate expiry warning')).toBeTruthy()
+    fireEvent.submit(container.querySelector('form')!)
+    expect(screen.getByText('Enter the host to check.')).toBeTruthy()
+    expect(screen.getByText('Enter a port from 1 to 65535.')).toBeTruthy()
+    expect(createMutate).not.toHaveBeenCalled()
+  })
+
+  it('asks for a domain name, record type and DNS server on DNS', () => {
+    const { container } = renderForm()
+    fireEvent.click(tile(container, 'dns'))
+    expect(screen.queryByLabelText('URL')).toBeNull()
+    expect(screen.getByLabelText('Domain name')).toBeTruthy()
+    expect(screen.getByLabelText('Record type')).toBeTruthy()
+    expect(screen.getByLabelText('DNS server')).toBeTruthy()
+    expect(screen.queryByText('Certificate expiry warning')).toBeNull()
+    expect(screen.getByText('Checked every 1 min from this server.')).toBeTruthy()
+  })
+
   it('collapses to the names, group and visibility on Manual', () => {
     const { container } = renderForm()
     fireEvent.click(tile(container, 'manual'))
