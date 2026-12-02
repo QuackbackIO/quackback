@@ -3273,5 +3273,13 @@
   "admin.integrations.statusEvents.monitorDown.description": "للفريق: أداة مراقبة متوقفة، ووقت نشر حادثتها. تشمل أدوات مراقبة وحوادث لا يراها الزوار",
   "admin.integrations.statusEvents.monitorUp.label": "تنبيهات العودة",
   "admin.integrations.statusEvents.monitorUp.short": "يعمل",
-  "admin.integrations.statusEvents.monitorUp.description": "للفريق: أداة مراقبة كانت متوقفة عادت للعمل"
+  "admin.integrations.statusEvents.monitorUp.description": "للفريق: أداة مراقبة كانت متوقفة عادت للعمل",
+  "admin.status.monitors.form.downAlerts": "تنبيهات التوقف",
+  "admin.status.monitors.form.upAlerts": "تنبيهات العودة",
+  "admin.status.monitors.alerts.off": "معطّل",
+  "admin.status.monitors.alerts.everyone": "كل من يدير صفحة الحالة",
+  "admin.status.monitors.alerts.chosen": "أعضاء فريق محددون",
+  "admin.status.monitors.alerts.teammates": "{count, plural, zero {لا أحد من الفريق} one {عضو واحد من الفريق} two {عضوان من الفريق} few {# أعضاء من الفريق} many {# عضوًا من الفريق} other {# عضو من الفريق}}",
+  "admin.status.monitors.alerts.namesAndMore": "{names} و{count, plural, zero {لا أحد آخر} one {شخص آخر} two {شخصان آخران} few {# آخرين} many {# آخرًا} other {# آخر}}",
+  "admin.status.monitors.error.alertRecipients": "اختر عضوًا واحدًا على الأقل من الفريق، أو أوقف هذه التنبيهات."
 }

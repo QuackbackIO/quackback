@@ -3273,5 +3273,13 @@
   "admin.integrations.statusEvents.monitorDown.description": "Für das Team: Ein Monitor ist ausgefallen, und wann seine Störung veröffentlicht wird. Auch Monitore und Störungen, die Besucher nicht sehen",
   "admin.integrations.statusEvents.monitorUp.label": "Wieder-erreichbar-Warnungen",
   "admin.integrations.statusEvents.monitorUp.short": "Erreichbar",
-  "admin.integrations.statusEvents.monitorUp.description": "Für das Team: Ein ausgefallener Monitor ist wieder erreichbar"
+  "admin.integrations.statusEvents.monitorUp.description": "Für das Team: Ein ausgefallener Monitor ist wieder erreichbar",
+  "admin.status.monitors.form.downAlerts": "Ausfallwarnungen",
+  "admin.status.monitors.form.upAlerts": "Wieder-erreichbar-Warnungen",
+  "admin.status.monitors.alerts.off": "Aus",
+  "admin.status.monitors.alerts.everyone": "Alle, die die Statusseite verwalten",
+  "admin.status.monitors.alerts.chosen": "Ausgewählte Teammitglieder",
+  "admin.status.monitors.alerts.teammates": "{count, plural, one {# Teammitglied} other {# Teammitglieder}}",
+  "admin.status.monitors.alerts.namesAndMore": "{names} und {count, plural, one {# weitere Person} other {# weitere Personen}}",
+  "admin.status.monitors.error.alertRecipients": "Wähle mindestens ein Teammitglied aus oder schalte diese Warnungen aus."
 }

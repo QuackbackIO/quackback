@@ -3273,5 +3273,13 @@
   "admin.integrations.statusEvents.monitorDown.description": "For the team: a monitor is down, and when its incident is posted. Includes monitors and incidents visitors do not see",
   "admin.integrations.statusEvents.monitorUp.label": "Up alerts",
   "admin.integrations.statusEvents.monitorUp.short": "Up",
-  "admin.integrations.statusEvents.monitorUp.description": "For the team: a monitor that was down is up again"
+  "admin.integrations.statusEvents.monitorUp.description": "For the team: a monitor that was down is up again",
+  "admin.status.monitors.form.downAlerts": "Down alerts",
+  "admin.status.monitors.form.upAlerts": "Up alerts",
+  "admin.status.monitors.alerts.off": "Off",
+  "admin.status.monitors.alerts.everyone": "Everyone who manages the status page",
+  "admin.status.monitors.alerts.chosen": "Chosen teammates",
+  "admin.status.monitors.alerts.teammates": "{count, plural, one {# teammate} other {# teammates}}",
+  "admin.status.monitors.alerts.namesAndMore": "{names} and {count, plural, one {# other} other {# others}}",
+  "admin.status.monitors.error.alertRecipients": "Choose at least one teammate, or turn these alerts off."
 }

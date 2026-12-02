@@ -3273,5 +3273,13 @@
   "admin.integrations.statusEvents.monitorDown.description": "仅限团队：监控宕机，以及其事件发布时。包括访客看不到的监控和事件",
   "admin.integrations.statusEvents.monitorUp.label": "恢复告警",
   "admin.integrations.statusEvents.monitorUp.short": "恢复",
-  "admin.integrations.statusEvents.monitorUp.description": "仅限团队：宕机的监控已恢复"
+  "admin.integrations.statusEvents.monitorUp.description": "仅限团队：宕机的监控已恢复",
+  "admin.status.monitors.form.downAlerts": "宕机告警",
+  "admin.status.monitors.form.upAlerts": "恢复告警",
+  "admin.status.monitors.alerts.off": "关闭",
+  "admin.status.monitors.alerts.everyone": "所有管理状态页的人",
+  "admin.status.monitors.alerts.chosen": "指定的团队成员",
+  "admin.status.monitors.alerts.teammates": "{count, plural, other {# 位团队成员}}",
+  "admin.status.monitors.alerts.namesAndMore": "{names} 等另外 {count, plural, other {# 人}}",
+  "admin.status.monitors.error.alertRecipients": "请至少选择一位团队成员，或关闭这些告警。"
 }

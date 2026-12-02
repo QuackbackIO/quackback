@@ -3273,5 +3273,13 @@
   "admin.integrations.statusEvents.monitorDown.description": "Pour l’équipe : un moniteur est en panne, et quand son incident est publié. Inclut des moniteurs et incidents que les visiteurs ne voient pas",
   "admin.integrations.statusEvents.monitorUp.label": "Alertes de rétablissement",
   "admin.integrations.statusEvents.monitorUp.short": "Rétabli",
-  "admin.integrations.statusEvents.monitorUp.description": "Pour l’équipe : un moniteur en panne est de nouveau en ligne"
+  "admin.integrations.statusEvents.monitorUp.description": "Pour l’équipe : un moniteur en panne est de nouveau en ligne",
+  "admin.status.monitors.form.downAlerts": "Alertes de panne",
+  "admin.status.monitors.form.upAlerts": "Alertes de rétablissement",
+  "admin.status.monitors.alerts.off": "Désactivé",
+  "admin.status.monitors.alerts.everyone": "Toutes les personnes qui gèrent la page de statut",
+  "admin.status.monitors.alerts.chosen": "Coéquipiers choisis",
+  "admin.status.monitors.alerts.teammates": "{count, plural, one {# coéquipier} other {# coéquipiers}}",
+  "admin.status.monitors.alerts.namesAndMore": "{names} et {count, plural, one {# autre} other {# autres}}",
+  "admin.status.monitors.error.alertRecipients": "Choisissez au moins un coéquipier, ou désactivez ces alertes."
 }

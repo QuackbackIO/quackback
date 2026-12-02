@@ -3273,5 +3273,13 @@
   "admin.integrations.statusEvents.monitorDown.description": "Для команды: монитор недоступен, и когда его инцидент опубликован. Включая мониторы и инциденты, которых посетители не видят",
   "admin.integrations.statusEvents.monitorUp.label": "Оповещения о восстановлении",
   "admin.integrations.statusEvents.monitorUp.short": "Работает",
-  "admin.integrations.statusEvents.monitorUp.description": "Для команды: недоступный монитор снова работает"
+  "admin.integrations.statusEvents.monitorUp.description": "Для команды: недоступный монитор снова работает",
+  "admin.status.monitors.form.downAlerts": "Оповещения о сбоях",
+  "admin.status.monitors.form.upAlerts": "Оповещения о восстановлении",
+  "admin.status.monitors.alerts.off": "Выкл.",
+  "admin.status.monitors.alerts.everyone": "Все, кто управляет страницей статуса",
+  "admin.status.monitors.alerts.chosen": "Выбранные участники команды",
+  "admin.status.monitors.alerts.teammates": "{count, plural, one {# участник команды} few {# участника команды} many {# участников команды} other {# участника команды}}",
+  "admin.status.monitors.alerts.namesAndMore": "{names} и ещё {count, plural, one {# человек} few {# человека} many {# человек} other {# человека}}",
+  "admin.status.monitors.error.alertRecipients": "Выберите хотя бы одного участника команды или отключите эти оповещения."
 }

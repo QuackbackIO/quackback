@@ -3273,5 +3273,13 @@
   "admin.integrations.statusEvents.monitorDown.description": "สำหรับทีม: ตัวตรวจสอบล่ม และเมื่อโพสต์เหตุขัดข้อง รวมถึงตัวตรวจสอบและเหตุขัดข้องที่ผู้เยี่ยมชมมองไม่เห็น",
   "admin.integrations.statusEvents.monitorUp.label": "การแจ้งเตือนเมื่อกลับมา",
   "admin.integrations.statusEvents.monitorUp.short": "ใช้งานได้",
-  "admin.integrations.statusEvents.monitorUp.description": "สำหรับทีม: ตัวตรวจสอบที่ล่มกลับมาใช้งานได้แล้ว"
+  "admin.integrations.statusEvents.monitorUp.description": "สำหรับทีม: ตัวตรวจสอบที่ล่มกลับมาใช้งานได้แล้ว",
+  "admin.status.monitors.form.downAlerts": "การแจ้งเตือนเมื่อล่ม",
+  "admin.status.monitors.form.upAlerts": "การแจ้งเตือนเมื่อกลับมา",
+  "admin.status.monitors.alerts.off": "ปิด",
+  "admin.status.monitors.alerts.everyone": "ทุกคนที่จัดการหน้าสถานะ",
+  "admin.status.monitors.alerts.chosen": "เพื่อนร่วมทีมที่เลือก",
+  "admin.status.monitors.alerts.teammates": "{count, plural, other {เพื่อนร่วมทีม # คน}}",
+  "admin.status.monitors.alerts.namesAndMore": "{names} และอีก {count, plural, other {# คน}}",
+  "admin.status.monitors.error.alertRecipients": "เลือกเพื่อนร่วมทีมอย่างน้อยหนึ่งคน หรือปิดการแจ้งเตือนเหล่านี้"
 }

@@ -3273,5 +3273,13 @@
   "admin.integrations.statusEvents.monitorDown.description": "Voor het team: een monitor is uitgevallen, en wanneer de storing wordt geplaatst. Ook monitors en storingen die bezoekers niet zien",
   "admin.integrations.statusEvents.monitorUp.label": "Herstelmeldingen",
   "admin.integrations.statusEvents.monitorUp.short": "Hersteld",
-  "admin.integrations.statusEvents.monitorUp.description": "Voor het team: een monitor die uitgevallen was, is weer bereikbaar"
+  "admin.integrations.statusEvents.monitorUp.description": "Voor het team: een monitor die uitgevallen was, is weer bereikbaar",
+  "admin.status.monitors.form.downAlerts": "Uitvalmeldingen",
+  "admin.status.monitors.form.upAlerts": "Herstelmeldingen",
+  "admin.status.monitors.alerts.off": "Uit",
+  "admin.status.monitors.alerts.everyone": "Iedereen die de statuspagina beheert",
+  "admin.status.monitors.alerts.chosen": "Gekozen teamgenoten",
+  "admin.status.monitors.alerts.teammates": "{count, plural, one {# teamgenoot} other {# teamgenoten}}",
+  "admin.status.monitors.alerts.namesAndMore": "{names} en {count, plural, one {# ander} other {# anderen}}",
+  "admin.status.monitors.error.alertRecipients": "Kies minstens één teamgenoot, of zet deze meldingen uit."
 }

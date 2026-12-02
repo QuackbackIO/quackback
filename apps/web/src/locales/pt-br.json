@@ -3273,5 +3273,13 @@
   "admin.integrations.statusEvents.monitorDown.description": "Para a equipe: um monitor está fora do ar, e quando o incidente é publicado. Inclui monitores e incidentes que os visitantes não veem",
   "admin.integrations.statusEvents.monitorUp.label": "Alertas de retorno",
   "admin.integrations.statusEvents.monitorUp.short": "No ar",
-  "admin.integrations.statusEvents.monitorUp.description": "Para a equipe: um monitor que estava fora do ar voltou"
+  "admin.integrations.statusEvents.monitorUp.description": "Para a equipe: um monitor que estava fora do ar voltou",
+  "admin.status.monitors.form.downAlerts": "Alertas de queda",
+  "admin.status.monitors.form.upAlerts": "Alertas de retorno",
+  "admin.status.monitors.alerts.off": "Desativado",
+  "admin.status.monitors.alerts.everyone": "Todos que gerenciam a página de status",
+  "admin.status.monitors.alerts.chosen": "Colegas escolhidos",
+  "admin.status.monitors.alerts.teammates": "{count, plural, one {# colega} other {# colegas}}",
+  "admin.status.monitors.alerts.namesAndMore": "{names} e {count, plural, one {mais # pessoa} other {mais # pessoas}}",
+  "admin.status.monitors.error.alertRecipients": "Escolha pelo menos um colega ou desative esses alertas."
 }

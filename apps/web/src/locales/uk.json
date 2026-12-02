@@ -3273,5 +3273,13 @@
   "admin.integrations.statusEvents.monitorDown.description": "Для команди: монітор недоступний, і коли його інцидент опубліковано. Зокрема монітори та інциденти, яких відвідувачі не бачать",
   "admin.integrations.statusEvents.monitorUp.label": "Сповіщення про відновлення",
   "admin.integrations.statusEvents.monitorUp.short": "Працює",
-  "admin.integrations.statusEvents.monitorUp.description": "Для команди: недоступний монітор знову працює"
+  "admin.integrations.statusEvents.monitorUp.description": "Для команди: недоступний монітор знову працює",
+  "admin.status.monitors.form.downAlerts": "Сповіщення про збої",
+  "admin.status.monitors.form.upAlerts": "Сповіщення про відновлення",
+  "admin.status.monitors.alerts.off": "Вимк.",
+  "admin.status.monitors.alerts.everyone": "Усі, хто керує сторінкою статусу",
+  "admin.status.monitors.alerts.chosen": "Вибрані учасники команди",
+  "admin.status.monitors.alerts.teammates": "{count, plural, one {# учасник команди} few {# учасники команди} many {# учасників команди} other {# учасника команди}}",
+  "admin.status.monitors.alerts.namesAndMore": "{names} та ще {count, plural, one {# людина} few {# людини} many {# людей} other {# людини}}",
+  "admin.status.monitors.error.alertRecipients": "Виберіть принаймні одного учасника команди або вимкніть ці сповіщення."
 }

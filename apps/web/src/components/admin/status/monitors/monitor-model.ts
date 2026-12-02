@@ -208,6 +208,8 @@ export interface MonitorFormValues {
   keywordText: string
   keywordMode: 'present' | 'absent'
   certWarn: boolean
+  downAlerts: AlertRecipients
+  upAlerts: AlertRecipients
   graceMinutes: number | null
   visibility: MonitorVisibility
   segmentIds: string[]
@@ -218,6 +220,26 @@ export interface MonitorFormValues {
   downStatus: 'major_outage' | 'partial_outage' | 'degraded_performance'
   publishMode: 'confirm_first' | 'post_automatically'
   escalationMinutes: number
+}
+
+/**
+ * Who gets a monitor's Down alerts or Up alerts, as the form edits it:
+ * everyone who manages the status page (stored as null), chosen teammates
+ * (a list), or nobody (an empty list).
+ */
+export interface AlertRecipients {
+  mode: 'everyone' | 'chosen' | 'off'
+  ids: string[]
+}
+
+export function alertRecipientsFromStored(stored: string[] | null | undefined): AlertRecipients {
+  if (stored == null) return { mode: 'everyone', ids: [] }
+  return stored.length === 0 ? { mode: 'off', ids: [] } : { mode: 'chosen', ids: [...stored] }
+}
+
+export function alertRecipientsToStored(value: AlertRecipients): string[] | null {
+  if (value.mode === 'everyone') return null
+  return value.mode === 'off' ? [] : value.ids
 }
 
 export const DEFAULT_CERT_WARN_DAYS = [14, 3]
@@ -251,6 +273,8 @@ export function emptyMonitorForm(
     keywordText: '',
     keywordMode: 'present',
     certWarn: true,
+    downAlerts: { mode: 'everyone', ids: [] },
+    upAlerts: { mode: 'everyone', ids: [] },
     graceMinutes: null,
     visibility: 'everyone',
     segmentIds: [],
@@ -292,6 +316,8 @@ export function formFromComponent(
     keywordText: check?.keyword?.text ?? '',
     keywordMode: check?.keyword?.mode ?? 'present',
     certWarn: check ? (check.certExpiryWarnDays?.length ?? 0) > 0 : true,
+    downAlerts: alertRecipientsFromStored(c.downAlertRecipients),
+    upAlerts: alertRecipientsFromStored(c.upAlertRecipients),
     graceMinutes: c.graceSeconds ? Math.round(c.graceSeconds / 60) : null,
     visibility: c.visibility,
     segmentIds: c.segmentIds,
@@ -333,6 +359,7 @@ export type MonitorFormError =
   | { field: 'escalationMinutes'; code: 'too_short'; minimum: number }
   | { field: 'segmentIds'; code: 'required' }
   | { field: 'secretHeaders'; code: 'value_required'; name: string }
+  | { field: 'downAlerts' | 'upAlerts'; code: 'required' }
 
 /** Probed types: checked from locations with an HTTP request. */
 export function isProbed(type: MonitorType): boolean {
@@ -383,6 +410,13 @@ export function validateMonitorForm(
   }
   if (values.visibility === 'segments' && values.segmentIds.length === 0) {
     errors.push({ field: 'segmentIds', code: 'required' })
+  }
+  if (values.type !== 'manual') {
+    for (const field of ['downAlerts', 'upAlerts'] as const) {
+      if (values[field].mode === 'chosen' && values[field].ids.length === 0) {
+        errors.push({ field, code: 'required' })
+      }
+    }
   }
   return errors
 }
@@ -481,6 +515,11 @@ export function toSavePayload(
     if (!same || monitor.intervalSeconds !== undefined || escalation !== same.escalationMinutes) {
       monitor.escalationMinutes = escalation
     }
+    // Sent only when it differs from what is stored (null, the default, on create).
+    const down = alertRecipientsToStored(values.downAlerts)
+    if (!sameJson(down, original?.downAlertRecipients ?? null)) monitor.downAlertRecipients = down
+    const up = alertRecipientsToStored(values.upAlerts)
+    if (!sameJson(up, original?.upAlertRecipients ?? null)) monitor.upAlertRecipients = up
   }
   if (isProbed(values.type)) {
     const stored = original?.checkConfig ?? null

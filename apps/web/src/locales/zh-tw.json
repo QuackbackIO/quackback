@@ -3273,5 +3273,13 @@
   "admin.integrations.statusEvents.monitorDown.description": "僅限團隊：監控停機，以及其事件發布時。包括訪客看不到的監控與事件",
   "admin.integrations.statusEvents.monitorUp.label": "恢復警示",
   "admin.integrations.statusEvents.monitorUp.short": "恢復",
-  "admin.integrations.statusEvents.monitorUp.description": "僅限團隊：停機的監控已恢復"
+  "admin.integrations.statusEvents.monitorUp.description": "僅限團隊：停機的監控已恢復",
+  "admin.status.monitors.form.downAlerts": "停機警示",
+  "admin.status.monitors.form.upAlerts": "恢復警示",
+  "admin.status.monitors.alerts.off": "關閉",
+  "admin.status.monitors.alerts.everyone": "所有管理狀態頁的人",
+  "admin.status.monitors.alerts.chosen": "指定的團隊成員",
+  "admin.status.monitors.alerts.teammates": "{count, plural, other {# 位團隊成員}}",
+  "admin.status.monitors.alerts.namesAndMore": "{names} 等另外 {count, plural, other {# 人}}",
+  "admin.status.monitors.error.alertRecipients": "請至少選擇一位團隊成員，或關閉這些警示。"
 }
