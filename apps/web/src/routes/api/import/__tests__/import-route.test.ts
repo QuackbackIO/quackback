@@ -273,6 +273,7 @@ describe('POST /api/import — the admin page words each refusal as the API does
       await refusalOf({ file: csvFile(VALID_CSV), fields: { boardId: 'not-a-board-id' } }),
       await refusalOf({ file: csvFile('title,content\n"unclosed,quote\n') }),
       await refusalOf({ file: csvFile('title,author_name\nOnly a title,Ada\n') }),
+      await refusalOf({ file: csvFile('name,body\nA name,A body\n') }),
       await refusalOf({ file: csvFile('title,content\n') }),
     ]
 
@@ -283,6 +284,7 @@ describe('POST /api/import — the admin page words each refusal as the API does
       'NOT_CSV',
       'BOARD_ID_INVALID',
       'UNREADABLE',
+      'MISSING_COLUMNS',
       'MISSING_COLUMNS',
       'EMPTY',
     ])
