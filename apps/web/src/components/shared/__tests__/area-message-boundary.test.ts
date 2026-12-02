@@ -207,7 +207,7 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
   },
   adminIntegrationCatalog: {
     users:
-      /^(integrations\/|routes\/admin\/settings(\.integrations\.index|\/integrations\/\$type)\.tsx$)/,
+      /^(integrations\/|components\/admin\/settings\/integrations\/catalogue-words\.ts$|routes\/admin\/settings(\.integrations\.index|\/integrations\/\$type)\.tsx$)/,
     importers:
       /^(integrations\/|components\/admin\/settings\/integrations\/|routes\/admin\/settings(\.integrations\.index|\/integrations\/\$type)\.tsx$)/,
   },

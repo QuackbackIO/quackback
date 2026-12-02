@@ -98,6 +98,10 @@ const LOCALIZED_ROUTE_IDS = new Set([
   '/admin/settings/people',
   '/admin/settings/companies',
   '/admin/settings/conversation-data',
+  // The integrations list: category chips and provider names (product names,
+  // as written). A provider's own page follows once its setup copy and
+  // settings panels are translated.
+  '/admin/settings/integrations/',
   // The AI & Automation pages under settings. The other settings pages stay
   // English.
   '/admin/settings/agent',

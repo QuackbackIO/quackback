@@ -136,6 +136,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Workspace × {price}/{unit}',
     'Workflow',
     'Download',
+    'Support & CRM',
   ],
   fr: [
     // The preview's size line: a number of pixels and a percent.
@@ -249,6 +250,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{name} (tag)',
     '{count, plural, one {# tag} other {# tags}}',
     'Notification',
+    'Secret',
   ],
   es: [
     // The preview's size line: a number of pixels and a percent.
@@ -506,6 +508,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{name} (status)',
     '{name} (tag)',
     '{count, plural, one {# tag} other {# tags}}',
+    'Support & CRM',
   ],
   pl: [
     // The preview's size line: a number of pixels and a percent.

@@ -1,10 +1,10 @@
+import { categoryWord } from './catalogue-words'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { lazy, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { StateBadge } from '@/components/shared/state-badge'
 import { INTEGRATION_ICON_MAP } from '@/components/icons/integration-icons'
 import {
-  INTEGRATION_CATEGORIES,
   type IntegrationCatalogEntry,
   type IntegrationCategory,
   type PlatformCredentialField,
@@ -94,7 +94,7 @@ export function IntegrationList({ catalog, integrations }: IntegrationListProps)
           },
           ...populatedCategories.map((cat) => ({
             id: cat,
-            label: INTEGRATION_CATEGORIES[cat].label,
+            label: categoryWord(intl, cat),
             count: categoryCounts.get(cat) ?? 0,
           })),
         ].map((chip) => (

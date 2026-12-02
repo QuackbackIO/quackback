@@ -169,12 +169,10 @@ test.describe('the teammate language in admin', () => {
         await expectAdminIn(page, 'ar', true)
         await expect.poll(railRight).toBe(true)
 
-        // Integrations are not translated yet: back to left to right.
-        const integrations = page
-          .getByRole('link', { name: ar['admin.shell.settingsNav.integrations'] })
-          .first()
-        await clickUntil(integrations, () =>
-          expect(page).toHaveURL(/\/admin\/settings\/integrations/, { timeout: 3_000 })
+        // Settings > Email is not translated yet: back to left to right.
+        const email = page.getByRole('link', { name: ar['admin.shell.settingsNav.email'] }).first()
+        await clickUntil(email, () =>
+          expect(page).toHaveURL(/\/admin\/settings\/email/, { timeout: 3_000 })
         )
         await expectAdminIn(page, 'ar', false)
         await expect.poll(railRight).toBe(false)

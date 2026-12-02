@@ -147,12 +147,20 @@ describe('documentLocale', () => {
       expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'ar'), id).toBe('ar')
     }
   })
+  it('localizes the integrations list but not a provider page', () => {
+    expect(
+      documentLocale(
+        ['__root__', '/admin', '/admin/settings', '/admin/settings/integrations/'],
+        'ar'
+      )
+    ).toBe('ar')
+  })
   it('keeps the other settings pages on the default', () => {
     for (const id of [
       '/admin/settings',
       '/admin/settings/email',
       '/admin/settings/agents',
-      '/admin/settings/integrations',
+      '/admin/settings/integrations/$type',
     ]) {
       expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'zh-cn'), id).toBe('en')
     }
