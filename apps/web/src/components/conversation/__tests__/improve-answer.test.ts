@@ -74,7 +74,7 @@ describe('answerText', () => {
 })
 
 describe('improveAnswerSeed', () => {
-  it('asks the customer last message before the reply, not a greeting before it, and answers with its text', () => {
+  it('asks what the customer sent before the reply, not a greeting before it, and answers with its text', () => {
     const thread = [
       msg({ id: 'v0', content: 'Old question' }),
       msg({ id: 'a0', senderType: 'agent', isAssistant: true, content: 'Old answer' }),
@@ -88,6 +88,37 @@ describe('improveAnswerSeed', () => {
       answer: 'Refunds take 5 days.',
       snippetId: null,
     })
+  })
+
+  it('joins a question the customer split across messages since the reply before', () => {
+    const thread = [
+      msg({ id: 'v0', content: 'Old question' }),
+      msg({ id: 'a0', senderType: 'agent', content: 'A teammate answered.' }),
+      msg({ id: 'v1', content: 'Hello' }),
+      msg({ id: 'v2', content: 'My order from last week' }),
+      msg({ id: 's1', senderType: 'system', content: 'Assigned to Sam' }),
+      msg({ id: 'v3', content: 'still has not arrived, where is it?' }),
+      aiReply(),
+    ]
+    expect(improveAnswerSeed(thread, 'r1')?.question).toBe(
+      'My order from last week still has not arrived, where is it?'
+    )
+  })
+
+  it('keeps a short message that is the whole question, or is itself a question', () => {
+    expect(
+      improveAnswerSeed([msg({ id: 'v1', content: 'Refunds?' }), aiReply()], 'r1')?.question
+    ).toBe('Refunds?')
+    expect(
+      improveAnswerSeed(
+        [
+          msg({ id: 'v1', content: 'Refunds?' }),
+          msg({ id: 'v2', content: 'For annual plans' }),
+          aiReply(),
+        ],
+        'r1'
+      )?.question
+    ).toBe('Refunds? For annual plans')
   })
 
   it('offers the first Q&A the reply cited', () => {

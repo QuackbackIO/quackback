@@ -14,7 +14,7 @@ type ThreadMessage = Pick<
 
 /** What the Q&A dialog opens with for one AI reply. */
 export interface ImproveAnswerSeed {
-  /** The customer's message the reply answered; empty when it is not loaded. */
+  /** What the customer asked before the reply; empty when it is not loaded. */
   question: string
   /** The reply's words, without its [n] source markers. */
   answer: string
@@ -54,10 +54,16 @@ export function answerText(content: string): string {
     .trim()
 }
 
+/** A short opener ("Hi", "Quick question"): two words or fewer, not itself a question. */
+function isOpener(text: string): boolean {
+  return text.length <= 20 && text.split(/\s+/).length <= 2 && !/[?？]$/.test(text)
+}
+
 /**
  * The seed for the reply `replyId` in `messages` (oldest first). The question
- * is the customer's last message before the reply (a greeting sent before it
- * is left out); notes, system events and other replies between are skipped.
+ * is what the customer sent since the reply before (a question split across
+ * messages is joined), less a short opener at its start; notes, system events
+ * and empty messages are skipped.
  */
 export function improveAnswerSeed(
   messages: readonly ThreadMessage[],
@@ -66,11 +72,19 @@ export function improveAnswerSeed(
   const index = messages.findIndex((m) => m.id === replyId)
   if (index < 0) return null
   const reply = messages[index]
-  const asked = messages
-    .slice(0, index)
-    .findLast((m) => m.senderType === 'visitor' && !m.isInternal && m.content.trim())
+  const asked: string[] = []
+  for (const m of messages.slice(0, index).reverse()) {
+    if (m.isInternal || m.senderType === 'system') continue
+    if (m.senderType !== 'visitor') {
+      if (asked.length > 0) break // the reply before: what came earlier was answered
+      continue
+    }
+    const text = m.content.trim().replace(/\s+/g, ' ')
+    if (text) asked.unshift(text)
+  }
+  while (asked.length > 1 && isOpener(asked[0])) asked.shift()
   return {
-    question: (asked?.content ?? '').trim().replace(/\s+/g, ' '),
+    question: asked.join(' '),
     answer: answerText(reply.content),
     snippetId: reply.citations.find((c) => c.type === 'snippet')?.id ?? null,
   }
