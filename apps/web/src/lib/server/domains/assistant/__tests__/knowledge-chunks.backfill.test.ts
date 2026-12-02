@@ -209,6 +209,39 @@ describe('assistant document chunks backfill', () => {
 
     expect((await passages()).map((r) => r.id).sort()).toEqual(first.map((r) => r.id).sort())
   })
+
+  it('never writes an old file over a Replace file that lands while it runs', async () => {
+    const m = marker('replace')
+    const [doc] = await testDb()
+      .insert(assistantDocuments)
+      .values({
+        title: `${m}-x`,
+        fileName: 'old.pdf',
+        mimeType: 'application/pdf',
+        content: longManual(m),
+      })
+      .returning({ id: assistantDocuments.id })
+
+    const { x: rawId } = await rawIds('assistant_documents', m)
+    // Another connection replaces the file and writes the new file's one
+    // passage, holding the row lock the way Replace and the ingest job do,
+    // while the walk starts.
+    let walk: Promise<unknown> | undefined
+    await testSql().begin(async (other) => {
+      await other`SELECT id FROM assistant_documents WHERE id = ${rawId}::uuid FOR UPDATE`
+      await other`UPDATE assistant_documents SET content = 'New file.', file_version = 2 WHERE id = ${rawId}::uuid`
+      await other`INSERT INTO assistant_knowledge_chunks (document_id, ordinal, content) VALUES (${rawId}::uuid, 0, 'New file.')`
+      walk = walkBackfill(named(assistantDocumentChunksBackfill, 'doc-replace'))
+      await new Promise((resolve) => setTimeout(resolve, 300))
+    })
+    await walk
+
+    const passages = await testDb()
+      .select({ content: assistantKnowledgeChunks.content })
+      .from(assistantKnowledgeChunks)
+      .where(eq(assistantKnowledgeChunks.documentId, doc.id))
+    expect(passages).toEqual([{ content: 'New file.' }])
+  })
 })
 
 describe('assistant web source chunks backfill', () => {

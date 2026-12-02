@@ -23,6 +23,8 @@ import {
   assistantDocuments,
   assistantKnowledgeChunks,
   assistantWebSources,
+  and,
+  eq,
   type Transaction,
 } from '@/lib/server/db'
 import type { AssistantDocumentId, AssistantWebSourceId } from '@quackback/ids'
@@ -56,19 +58,31 @@ async function chunkAll(
 
 async function stepDocuments(tx: Transaction, range: BackfillRange): Promise<void> {
   const d = assistantDocuments
-  const rows = await tx
-    .select({ id: d.id, content: d.content })
+  const unchunked = sql`NOT EXISTS (
+    SELECT 1 FROM ${assistantKnowledgeChunks} WHERE ${assistantKnowledgeChunks.documentId} = ${d.id}
+  )`
+  // A processing document is chunked by its ingest job, not here.
+  const eligible = sql`${d.deletedAt} IS NULL AND ${d.status} = 'ready' AND ${unchunked}`
+  // Lock the rows first: Replace file and the ingest job take the same row
+  // lock, so once it is held nothing can change a document's file or write
+  // its passages underneath this step.
+  const candidates = await tx
+    .select({ id: d.id })
     .from(d)
-    .where(
-      // A processing document is chunked by its ingest job, not here.
-      sql`${inRange(d.id, range)} AND ${d.deletedAt} IS NULL AND ${d.status} = 'ready' AND NOT EXISTS (
-        SELECT 1 FROM ${assistantKnowledgeChunks} WHERE ${assistantKnowledgeChunks.documentId} = ${d.id}
-      )`
-    )
-  await chunkAll(
-    tx,
-    rows.map((r) => ({ parent: { kind: 'document', id: r.id }, content: r.content }))
-  )
+    .where(sql`${inRange(d.id, range)} AND ${eligible}`)
+    .orderBy(d.id)
+    .for('update')
+  for (const { id } of candidates) {
+    // Read again under the lock (a new statement sees what committed while
+    // this step waited): a document replaced meanwhile is processing, or
+    // already has its new file's passages, and is left alone.
+    const [row] = await tx
+      .select({ content: d.content })
+      .from(d)
+      .where(and(eq(d.id, id), eligible))
+    if (!row) continue
+    await chunkAll(tx, [{ parent: { kind: 'document', id }, content: row.content }])
+  }
 }
 
 async function stepWebSources(tx: Transaction, range: BackfillRange): Promise<void> {
