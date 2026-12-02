@@ -29,6 +29,7 @@ import type { StatusComponentGroupId, StatusGroupDraftId, StatusIncidentId } fro
 import {
   and,
   asc,
+  db,
   desc,
   eq,
   gt,
@@ -45,6 +46,8 @@ import {
   type Transaction,
 } from '@/lib/server/db'
 import { componentReadFilter } from '@/lib/server/policy/status'
+import { publicNameOf } from './status.monitor-draft'
+import { monitorPublicWords, type MonitorPublicWords } from './status.monitor-words'
 import { groupPostAt, REOPEN_WINDOW_MS, RESUME_WINDOW_MS } from './status.monitor-timing'
 
 export type GroupDraftRow = typeof statusGroupDrafts.$inferSelect
@@ -293,4 +296,98 @@ export async function settleDraftOnAttach(
     .set({ postAt, postBlockedReason: null, updatedAt: now })
     .where(eq(statusGroupDrafts.id, draft.id))
   return postAt
+}
+
+// ============================================================================
+// Words
+// ============================================================================
+
+/** The names a group incident's words use: each monitor's Name on status page. */
+export function namesOf(members: readonly GroupMember[]): string[] {
+  return [...new Set(members.map((m) => publicNameOf(m.monitor)))]
+}
+
+/**
+ * The words a group draft posts with: its edited title and message, or
+ * "<name> is down" (the group's name when several monitors are down) and a
+ * holding line naming every monitor still down, plus the ones that already
+ * recovered.
+ */
+export function groupPostWords(
+  draft: Pick<GroupDraftRow, 'draftTitle' | 'draftBody'>,
+  down: readonly GroupMember[],
+  recovered: readonly GroupMember[],
+  groupName: string | null,
+  words: MonitorPublicWords
+): { title: string; body: string } {
+  const downNames = namesOf(down)
+  const recoveredNames = namesOf(recovered).filter((n) => !downNames.includes(n))
+  const headline = downNames.length === 1 ? downNames[0] : (groupName ?? downNames[0] ?? '')
+  const lines = [words.investigating(words.list(downNames))]
+  if (recoveredNames.length > 0) lines.push(words.alreadyRecovered(recoveredNames))
+  return {
+    title: draft.draftTitle?.trim() || words.isDown(headline),
+    body: draft.draftBody?.trim() || lines.join('\n\n'),
+  }
+}
+
+/** The default words of a draft as a Post would publish them now. */
+export async function draftPostWords(
+  draft: GroupDraftRow,
+  members: readonly GroupMember[],
+  words?: MonitorPublicWords
+): Promise<{ title: string; body: string }> {
+  const down = members.filter(isPending)
+  const recovered = members.filter(isRecoveredUnposted)
+  return groupPostWords(
+    draft,
+    down.length > 0 ? down : recovered,
+    down.length > 0 ? recovered : [],
+    await groupNameOf(db, draft),
+    words ?? (await monitorPublicWords())
+  )
+}
+
+// ============================================================================
+// Reads
+// ============================================================================
+
+/**
+ * Join a downtime to its group draft: `.leftJoin(statusGroupDrafts,
+ * withGroupDraft())`, then select `decisionColumns()`.
+ */
+export function withGroupDraft() {
+  return eq(statusGroupDrafts.id, statusMonitorDowntimes.groupDraftId)
+}
+
+/**
+ * A downtime's decisions as the team sees them: its group draft's, when it
+ * is in one (the draft holds them for the whole group), else its own.
+ */
+export function decisionColumns() {
+  return {
+    postAt: sql`coalesce(${statusGroupDrafts.postAt}, ${statusMonitorDowntimes.postAt})`.mapWith(
+      statusMonitorDowntimes.postAt
+    ),
+    snoozedUntil:
+      sql`coalesce(${statusGroupDrafts.snoozedUntil}, ${statusMonitorDowntimes.snoozedUntil})`.mapWith(
+        statusMonitorDowntimes.snoozedUntil
+      ),
+    snoozedBy:
+      sql`coalesce(${statusGroupDrafts.snoozedBy}, ${statusMonitorDowntimes.snoozedBy})`.mapWith(
+        statusMonitorDowntimes.snoozedBy
+      ),
+    postBlockedReason:
+      sql`coalesce(${statusGroupDrafts.postBlockedReason}, ${statusMonitorDowntimes.postBlockedReason})`.mapWith(
+        statusMonitorDowntimes.postBlockedReason
+      ),
+    draftTitle:
+      sql`coalesce(${statusGroupDrafts.draftTitle}, ${statusMonitorDowntimes.draftTitle})`.mapWith(
+        statusMonitorDowntimes.draftTitle
+      ),
+    draftBody:
+      sql`coalesce(${statusGroupDrafts.draftBody}, ${statusMonitorDowntimes.draftBody})`.mapWith(
+        statusMonitorDowntimes.draftBody
+      ),
+  }
 }

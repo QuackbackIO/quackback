@@ -55,6 +55,7 @@ export async function createStatusComponentGroup(
     .values({
       name,
       collapsed: input.collapsed ?? false,
+      shareIncident: input.shareIncident ?? true,
       position: await nextPosition(statusComponentGroups, statusComponentGroups.position),
     })
     .returning()
@@ -64,6 +65,7 @@ export async function createStatusComponentGroup(
     name: group.name,
     position: group.position,
     collapsed: group.collapsed,
+    shareIncident: group.shareIncident,
     components: [],
   }
 }
@@ -75,6 +77,7 @@ export async function updateStatusComponentGroup(
   const updateData: Record<string, unknown> = { updatedAt: new Date() }
   if (input.name !== undefined) updateData.name = validateName(input.name, 'Group')
   if (input.collapsed !== undefined) updateData.collapsed = input.collapsed
+  if (input.shareIncident !== undefined) updateData.shareIncident = input.shareIncident
 
   const result = await db
     .update(statusComponentGroups)
@@ -142,6 +145,7 @@ export async function listStatusComponentGroupsWithComponents(): Promise<
     name: g.name,
     position: g.position,
     collapsed: g.collapsed,
+    shareIncident: g.shareIncident,
     components: byGroup.get(g.id) ?? [],
   }))
 }

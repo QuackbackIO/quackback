@@ -8,7 +8,6 @@
 import type { PrincipalId, StatusComponentGroupId, StatusIncidentId } from '@quackback/ids'
 import {
   and,
-  db,
   eq,
   inArray,
   isNull,
@@ -25,67 +24,21 @@ import { deriveImpact } from './status.calc'
 import { publicNameOf } from './status.monitor-draft'
 import {
   groupNameOf,
+  groupPostWords,
+  namesOf,
   incidentStillOpen,
-  isPending,
-  isRecoveredUnposted,
   liveDraftFor,
   settleDraftOnAttach,
   type GroupDraftRow,
   type GroupMember,
 } from './status.monitor-group'
-import { monitorPublicWords, type MonitorPublicWords } from './status.monitor-words'
+import { monitorPublicWords } from './status.monitor-words'
 import { recompute } from './status.recompute'
 import { applyIncidentUpdate, insertMonitorIncident } from './status.service'
 
 const MINUTE_MS = 60_000
 
 type ComponentRow = typeof statusComponents.$inferSelect
-
-/** The names a group incident's words use: each monitor's Name on status page. */
-function namesOf(members: readonly GroupMember[]): string[] {
-  return [...new Set(members.map((m) => publicNameOf(m.monitor)))]
-}
-
-/**
- * The words a group draft posts with: its edited title and message, or
- * "<name> is down" (the group's name when several monitors are down) and a
- * holding line naming every monitor still down, plus the ones that already
- * recovered.
- */
-export function groupPostWords(
-  draft: Pick<GroupDraftRow, 'draftTitle' | 'draftBody'>,
-  down: readonly GroupMember[],
-  recovered: readonly GroupMember[],
-  groupName: string | null,
-  words: MonitorPublicWords
-): { title: string; body: string } {
-  const downNames = namesOf(down)
-  const recoveredNames = namesOf(recovered).filter((n) => !downNames.includes(n))
-  const headline = downNames.length === 1 ? downNames[0] : (groupName ?? downNames[0] ?? '')
-  const lines = [words.investigating(words.list(downNames))]
-  if (recoveredNames.length > 0) lines.push(words.alreadyRecovered(recoveredNames))
-  return {
-    title: draft.draftTitle?.trim() || words.isDown(headline),
-    body: draft.draftBody?.trim() || lines.join('\n\n'),
-  }
-}
-
-/** The default words of a draft as a Post would publish them now. */
-export async function draftPostWords(
-  draft: GroupDraftRow,
-  members: readonly GroupMember[],
-  words?: MonitorPublicWords
-): Promise<{ title: string; body: string }> {
-  const down = members.filter(isPending)
-  const recovered = members.filter(isRecoveredUnposted)
-  return groupPostWords(
-    draft,
-    down.length > 0 ? down : recovered,
-    down.length > 0 ? recovered : [],
-    await groupNameOf(db, draft),
-    words ?? (await monitorPublicWords())
-  )
-}
 
 /** The status page shows each of these monitors Down; services come last, in id order. */
 async function showDown(
@@ -412,8 +365,11 @@ export async function postGroupDraft(
   args: GroupPublishArgs
 ): Promise<{ incidentId: StatusIncidentId; reopened: boolean; emailed: boolean }> {
   let draft = args.draft
+  let recovered = args.recovered
   if (draft.incidentId && !(await incidentStillOpen(tx, draft.incidentId))) {
     draft = await moveToNewDraft(tx, draft, args.down, args.now)
+    // Those stay with the closed incident's draft.
+    recovered = []
   }
   if (draft.incidentId) {
     const incidentId = await joinPostedIncident(tx, {
@@ -425,5 +381,5 @@ export async function postGroupDraft(
     })
     return { incidentId, reopened: false, emailed: false }
   }
-  return publishGroupDraft(tx, { ...args, draft })
+  return publishGroupDraft(tx, { ...args, draft, recovered })
 }

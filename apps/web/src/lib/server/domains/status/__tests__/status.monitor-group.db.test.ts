@@ -28,6 +28,15 @@ import {
   updateDowntimeDraft,
 } from '../status.monitor-post'
 import { nextEscalationAt } from '../status.monitor-escalation'
+import {
+  countIncidentsNeedingAttention,
+  getDowntimeIncident,
+  listOpenNotPosted,
+} from '../status.incident-admin'
+import { getOverviewMonitors } from '../status.overview'
+import { listStatusComponentGroupsWithComponents } from '../status.components'
+import { loadMonitorAlert } from '../status.monitor-alert'
+import { monitorAlertHeadline } from '@/lib/shared/status-monitor-alert'
 import { MIN_HOLD_MS } from '../status.monitor-timing'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -37,6 +46,15 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 vi.mock('@/lib/server/events/scheduler', () => ({
   scheduleDispatch: vi.fn().mockResolvedValue(undefined),
   cancelScheduledDispatch: vi.fn().mockResolvedValue(undefined),
+}))
+vi.mock('@/lib/server/domains/settings/settings.status', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.status')>()),
+  getStatusSettings: async () => ({ emailsDisabled: false, autoPostEmailsPerDay: 10 }),
+}))
+// One subscriber per monitor asked about, so a count over the group shows.
+vi.mock('../status.subscription', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../status.subscription')>()),
+  countActiveSubscribersForComponents: async (ids: string[]) => ids.length,
 }))
 
 import {
@@ -434,6 +452,61 @@ describe.skipIf(!fixture.available)("a group's shared incident (real Postgres)",
       await sweepAt(draft.postAt)
       expect(await incidents()).toHaveLength(1)
       expect((await incidents())[0].status).toBe('investigating')
+    })
+  })
+
+  describe('what the team sees', () => {
+    it('Open, the menu badge, the incident page and the Overview show the group as one item', async () => {
+      const first = await goDown(a)
+      const second = await goDown(b)
+      const draft = await draftOf(first.id)
+
+      const { items } = await listOpenNotPosted()
+      expect(items).toHaveLength(1)
+      expect(items[0]).toMatchObject({
+        id: first.id,
+        postAt: draft.postAt!.toISOString(),
+        // A Post emails subscribers of either monitor.
+        subscriberCount: 2,
+      })
+      expect(items[0].group).toMatchObject({ draftId: draft.id, name: 'Payments' })
+      expect(items[0].group!.monitors.map((m) => m.monitorName)).toEqual([
+        'Checkout health',
+        'Cards health',
+      ])
+      expect(await countIncidentsNeedingAttention()).toBe(1)
+
+      const page = await getDowntimeIncident(second.id, { canManage: true })
+      expect(page).toMatchObject({
+        draftTitle: 'Payments is down',
+        postAt: draft.postAt!.toISOString(),
+      })
+      expect(page!.draftBody).toContain('Checkout and Cards')
+
+      const [payments] = await listStatusComponentGroupsWithComponents()
+      const { decisions } = await getOverviewMonitors(payments.components)
+      expect(decisions).toHaveLength(1)
+      expect(decisions[0]).toMatchObject({
+        downtimeId: first.id,
+        monitors: ['Checkout health', 'Cards health'],
+        postAt: draft.postAt!.toISOString(),
+      })
+      expect(decisions[0].preview).toMatchObject({ title: 'Payments is down', reopens: false })
+    })
+
+    it("the second monitor's Down alert is a follow-up with the group's post time", async () => {
+      await goDown(a)
+      const second = await goDown(b)
+      const [, event] = await eventsOfType('status.monitor_down')
+      const alert = await loadMonitorAlert({ type: 'status.monitor_down', data: event.payload })
+      expect(alert).toMatchObject({
+        alsoDown: true,
+        group: 'Payments',
+        downtimeId: second.id,
+        postAt: (await draftOf(second.id)).postAt!.toISOString(),
+        ifPosted: { title: 'Payments is down' },
+      })
+      expect(monitorAlertHeadline(alert!)).toBe('Also down: Cards health')
     })
   })
 })
