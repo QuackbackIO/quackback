@@ -1,5 +1,5 @@
 import { lazy, Suspense } from 'react'
-import { FormattedMessage } from 'react-intl'
+import { useIntl } from 'react-intl'
 import { ClientOnly, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
@@ -84,6 +84,7 @@ export const Route = createFileRoute('/admin/settings/developers')({
 })
 
 function ApiPage() {
+  const intl = useIntl()
   const search = Route.useSearch()
   const navigate = useNavigate()
   const canViewWebhooks = usePermission(PERMISSIONS.WEBHOOK_VIEW)
@@ -127,19 +128,25 @@ function ApiPage() {
       >
         <TabsList>
           <TabsTrigger value="keys">
-            <FormattedMessage id="admin.settings.developers.page.tabKeys" defaultMessage="Keys" />
+            {intl.formatMessage({
+              id: 'admin.settings.developers.page.tabKeys',
+              defaultMessage: 'Keys',
+            })}
           </TabsTrigger>
           {canViewWebhooks && (
             <TabsTrigger value="webhooks">
-              <FormattedMessage
-                id="admin.settings.developers.page.tabWebhooks"
-                defaultMessage="Webhooks"
-              />
+              {intl.formatMessage({
+                id: 'admin.settings.developers.page.tabWebhooks',
+                defaultMessage: 'Webhooks',
+              })}
             </TabsTrigger>
           )}
           {canManageMcp && (
             <TabsTrigger value="mcp">
-              <FormattedMessage id="admin.settings.developers.page.tabMcp" defaultMessage="MCP" />
+              {intl.formatMessage({
+                id: 'admin.settings.developers.page.tabMcp',
+                defaultMessage: 'MCP',
+              })}
             </TabsTrigger>
           )}
         </TabsList>
