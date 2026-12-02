@@ -122,8 +122,12 @@ test.describe('portal settings in the teammate language', () => {
 
           // The Custom domains tab, with the domain settings' own words.
           await openAdminIn(page, '/admin/settings/portal?tab=custom-domains', locale)
+          // The card heading, not the tab trigger that carries the same words.
           await expect(
-            page.getByText(w('admin.settings.domains.sectionDomainsCard.title'), { exact: true })
+            page.getByRole('heading', {
+              name: w('admin.settings.domains.sectionDomainsCard.title'),
+              exact: true,
+            })
           ).toBeVisible({ timeout: 20_000 })
           await expectReads(page, locale, allow, 'portal custom domains tab')
           await snap(page, `portal-settings-${locale}-custom-domains`)

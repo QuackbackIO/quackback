@@ -611,7 +611,7 @@ export function CustomiseEditor({
                     className="size-2.5 rounded-full border border-border/70"
                     style={{ backgroundColor: primaryHex ?? undefined }}
                   />
-                  {primaryHex} ·{' '}
+                  <bdi dir="ltr">{primaryHex}</bdi> ·{' '}
                   <FormattedMessage
                     id="admin.settings.portal.customiseEditor.modeName"
                     defaultMessage="{mode, select, light {Light} dark {Dark} other {Both}}"

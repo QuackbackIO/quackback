@@ -6,11 +6,14 @@ import { portalPreviewSrc } from '@/lib/shared/portal-preview-src'
 import type { SummaryRow } from './summary'
 import { cornersWord } from './corners-word'
 
-/** A summary row as the card shows it: its name, its value and a swatch. */
+/**
+ * A summary row as the card shows it: its name, its value and a swatch. A
+ * colour code reads left to right in every language.
+ */
 export function summaryRowWords(
   intl: IntlShape,
   row: SummaryRow
-): { label: string; value: string; swatch?: string } {
+): { label: string; value: string; swatch?: string; ltr?: boolean } {
   const label = intl.formatMessage(
     {
       id: 'admin.settings.portal.summary.label',
@@ -43,7 +46,7 @@ export function summaryRowWords(
         ),
       }
     case 'primary':
-      return { label, value: row.value, swatch: row.swatch }
+      return { label, value: row.value, swatch: row.swatch, ltr: true }
     case 'background':
       return {
         label,
@@ -51,6 +54,7 @@ export function summaryRowWords(
           ? intl.formatMessage({ id: 'admin.settings.portal.summary.auto', defaultMessage: 'Auto' })
           : row.value,
         swatch: row.swatch,
+        ltr: !row.auto,
       }
     case 'font':
       return { label, value: row.value }
@@ -173,7 +177,9 @@ export function PortalSummaryCard({ summary }: { summary: SummaryRow[] }) {
                       style={{ backgroundColor: row.swatch }}
                     />
                   ) : null}
-                  <span className="truncate">{row.value}</span>
+                  <span className="truncate" dir={row.ltr ? 'ltr' : undefined}>
+                    {row.value}
+                  </span>
                 </dd>
               </div>
             )

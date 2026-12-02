@@ -136,4 +136,11 @@ describe('PortalSummaryCard', () => {
     expect(screen.getByText('Look and navigation')).toBeInTheDocument()
     expect(screen.getByText('Sharp, matching buttons')).toBeInTheDocument()
   })
+
+  it('keeps colour codes left to right, so a right-to-left page shows #1a73e8 and not 1a73e8#', () => {
+    renderInEnglish(<PortalSummaryCard summary={portalSummary(live)} />)
+    expect(screen.getByText('#1a73e8')).toHaveAttribute('dir', 'ltr')
+    expect(screen.getByText('#f8f6f1')).toHaveAttribute('dir', 'ltr')
+    expect(screen.getByText('Lora')).not.toHaveAttribute('dir')
+  })
 })
