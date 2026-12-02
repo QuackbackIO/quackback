@@ -9,6 +9,7 @@
 import type { APIRequestContext, Page } from '@playwright/test'
 import { generateId, toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
+import { waitForEventHandled } from '../../support/bells'
 import { pollFor, supportDb } from '../../support/db'
 import { supportEnv } from '../../support/env'
 import { conversationReplyAddress } from '../../support/inbound-email'
@@ -235,6 +236,9 @@ test.describe('rating request emails', () => {
       test.setTimeout(90_000)
       await seedCustomer(customerEmail, 'Oren Open')
       const thread = await coldThread(request, customerEmail, marker)
+      // The first email's message.created is dispatched by a job. Let it finish
+      // before the workflow goes live, or a late dispatch starts a second run.
+      await waitForEventHandled(thread.id, { type: 'message.created' })
       const prompt = `How was your help today ${marker}?`
       const reached = `Reached the rating step ${marker}`
       const admin = await sessionApiAs(playwright, 'admin')
