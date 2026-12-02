@@ -239,7 +239,7 @@ describe.skipIf(!fixture.available)('workspace email switches', () => {
       await setEmailPurposeOn(admin, { purposeId: 'tickets.resolved', on: false })
       const rows = await listEmailSwitches(caller(PERMISSIONS.CHANGELOG_MANAGE))
       const byId = Object.fromEntries(rows.map((r) => [r.id, r]))
-      expect(rows).toHaveLength(34)
+      expect(rows).toHaveLength(35)
       expect(byId['changelog.new_entry']).toMatchObject({ on: true, canChange: true })
       expect(byId['tickets.resolved']).toMatchObject({
         module: 'tickets',
