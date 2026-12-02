@@ -1,0 +1,569 @@
+import { useEffect, useState } from 'react'
+import { useQuery, useQueryClient } from '@tanstack/react-query'
+import { useIntl } from 'react-intl'
+import { toast } from 'sonner'
+import { GlobeAltIcon } from '@heroicons/react/24/outline'
+import { SettingsCard } from '@/components/admin/settings/settings-card'
+import { ConfirmDialog } from '@/components/shared/confirm-dialog'
+import { Button } from '@/components/ui/button'
+import {
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { RADIO_TILE_DOT, RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
+import { getTimeAgo } from '@/components/ui/time-ago'
+import { usePermission } from '@/lib/client/hooks/use-permission'
+import {
+  assistantKnowledgeKeys,
+  assistantKnowledgeQueries,
+} from '@/lib/client/queries/assistant-knowledge'
+import {
+  addWebSourceFn,
+  deleteWebSourceFn,
+  setWebSourceAvailabilityFn,
+} from '@/lib/server/functions/assistant-web-sources'
+import { canChangeAiItem } from '@/lib/shared/ai-permissions'
+import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
+import { PERMISSIONS } from '@/lib/shared/permissions'
+import { cn } from '@/lib/shared/utils'
+import { AgentCopilotSwitches } from '../agent-copilot-switches'
+import {
+  defaultAvailability,
+  flipWebsiteSide,
+  groupWebSources,
+  inBatches,
+  heldAiPermissions,
+  lockedSides,
+  normalizeWebsiteAddress,
+  pathPrefixesToGlobs,
+  type WebsiteGroup,
+} from './knowledge-library'
+import {
+  AvailabilityBadge,
+  KnowledgeRow,
+  RowMenu,
+  type RowMenuItem,
+  useHeaderPress,
+} from './knowledge-row'
+
+/**
+ * Websites: the public pages Quackback AI answers from, one row per site
+ * (the pages stored from one host). A change to a website, who uses it or
+ * deleting it, applies to every one of its pages, so it takes the permission
+ * of every assistant any of them is on.
+ */
+export function WebsitesView({
+  createRequest,
+  onReady,
+}: {
+  createRequest: number
+  onReady?: () => void
+}) {
+  const intl = useIntl()
+  const queryClient = useQueryClient()
+  const canAgent = usePermission(PERMISSIONS.AI_CUSTOMER_MANAGE)
+  const canCopilot = usePermission(PERMISSIONS.AI_TEAMMATE_MANAGE)
+  const held = heldAiPermissions(canAgent, canCopilot)
+  const pagesQuery = useQuery(assistantKnowledgeQueries.webSources())
+  const [adding, setAdding] = useState(false)
+  const [usedByKey, setUsedByKey] = useState<string | null>(null)
+  const [deleting, setDeleting] = useState<WebsiteGroup | null>(null)
+
+  useHeaderPress(createRequest, () => setAdding(true), onReady)
+
+  const refresh = () =>
+    queryClient.invalidateQueries({ queryKey: assistantKnowledgeKeys.webSources() })
+  const websites = groupWebSources(pagesQuery.data ?? [])
+  const canEdit = (site: WebsiteGroup) => canChangeAiItem(held, site.availability, null)
+
+  /** Run one call per page, a few at a time; true when every page took it. */
+  async function eachPage<T>(items: readonly T[], call: (item: T) => Promise<unknown>) {
+    const ok = await inBatches(items, call)
+    await refresh()
+    return ok
+  }
+
+  async function confirmDelete() {
+    if (!deleting) return
+    const ok = await eachPage(deleting.pageIds, (id) => deleteWebSourceFn({ data: { id } }))
+    if (ok) setDeleting(null)
+    else
+      toast.error(
+        intl.formatMessage({
+          id: 'automation.knowledge.library.deleteError',
+          defaultMessage: 'This could not be deleted.',
+        })
+      )
+  }
+
+  let body
+  if (pagesQuery.isError) {
+    body = (
+      <SettingsCard>
+        <div className="flex flex-col items-start gap-3">
+          <p role="alert" className="text-sm text-destructive">
+            {intl.formatMessage({
+              id: 'automation.knowledge.library.loadError',
+              defaultMessage: 'This list could not be loaded.',
+            })}
+          </p>
+          <Button variant="outline" size="sm" onClick={() => void pagesQuery.refetch()}>
+            {intl.formatMessage({ id: 'automation.agent.retry', defaultMessage: 'Try again' })}
+          </Button>
+        </div>
+      </SettingsCard>
+    )
+  } else if (pagesQuery.isPending) {
+    body = (
+      <SettingsCard>
+        <p role="status" className="text-sm text-muted-foreground">
+          {intl.formatMessage({
+            id: 'automation.knowledge.library.loading',
+            defaultMessage: 'Loading…',
+          })}
+        </p>
+      </SettingsCard>
+    )
+  } else if (websites.length === 0) {
+    body = (
+      <SettingsCard>
+        <div
+          data-testid="websites-empty"
+          className="flex flex-col items-center justify-center rounded-xl border-[1.5px] border-dashed border-border px-4 py-11 text-center"
+        >
+          <h3 className="text-[15px] font-semibold">
+            {intl.formatMessage({
+              id: 'automation.knowledge.websites.emptyTitle',
+              defaultMessage: 'No websites yet',
+            })}
+          </h3>
+          <Button variant="outline" size="sm" className="mt-4" onClick={() => setAdding(true)}>
+            {intl.formatMessage({
+              id: 'automation.knowledge.websites.add',
+              defaultMessage: 'Add website',
+            })}
+          </Button>
+        </div>
+      </SettingsCard>
+    )
+  } else {
+    body = (
+      <SettingsCard flush>
+        <div className="divide-y divide-border/50">
+          {websites.map((site) => {
+            const editable = canEdit(site)
+            const items: RowMenuItem[] = [
+              {
+                label: intl.formatMessage({
+                  id: 'automation.knowledge.library.usedBy',
+                  defaultMessage: 'Used by',
+                }),
+                onSelect: () => setUsedByKey(site.key),
+              },
+              ...(editable
+                ? [
+                    {
+                      label: intl.formatMessage({
+                        id: 'automation.agent.guidance.delete',
+                        defaultMessage: 'Delete',
+                      }),
+                      onSelect: () => setDeleting(site),
+                      destructive: true,
+                    },
+                  ]
+                : []),
+            ]
+            return (
+              <KnowledgeRow
+                key={site.key}
+                icon={GlobeAltIcon}
+                title={site.label}
+                meta={intl.formatMessage(
+                  {
+                    id: 'automation.knowledge.websites.meta',
+                    defaultMessage: '{count, plural, one {# page} other {# pages}} · synced {ago}',
+                  },
+                  { count: site.pageCount, ago: getTimeAgo(site.lastSyncedAt, intl.locale) }
+                )}
+                // The website's own actions (Sync now) go before the chips' menu here.
+                trailing={<AvailabilityBadge availability={site.availability} />}
+                menu={<RowMenu label={site.label} items={items} />}
+              />
+            )
+          })}
+        </div>
+      </SettingsCard>
+    )
+  }
+
+  return (
+    <div data-testid="websites-view">
+      {body}
+      <AddWebsiteDialog
+        open={adding}
+        held={held}
+        newAvailability={defaultAvailability(canAgent, canCopilot)}
+        onOpenChange={setAdding}
+        onAdded={async () => {
+          setAdding(false)
+          await refresh()
+        }}
+      />
+      <WebsiteUsedByDialog
+        site={websites.find((site) => site.key === usedByKey) ?? null}
+        held={held}
+        onClose={() => setUsedByKey(null)}
+        onChange={async (site, side, checked) => {
+          const ok = await eachPage(flipWebsiteSide(site, side, checked), (page) =>
+            setWebSourceAvailabilityFn({ data: page })
+          )
+          if (!ok)
+            toast.error(
+              intl.formatMessage({
+                id: 'automation.knowledge.library.usedByError',
+                defaultMessage: 'Could not change who uses this.',
+              })
+            )
+          return ok
+        }}
+      />
+      <ConfirmDialog
+        open={Boolean(deleting)}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null)
+        }}
+        title={intl.formatMessage({
+          id: 'automation.knowledge.websites.deleteTitle',
+          defaultMessage: 'Delete website?',
+        })}
+        description={intl.formatMessage(
+          {
+            id: 'automation.knowledge.websites.deleteDescription',
+            defaultMessage:
+              '{count, plural, one {# page} other {# pages}} from {name} will no longer be used.',
+          },
+          { count: deleting?.pageCount ?? 0, name: deleting?.label ?? '' }
+        )}
+        confirmLabel={intl.formatMessage({
+          id: 'automation.agent.guidance.delete',
+          defaultMessage: 'Delete',
+        })}
+        cancelLabel={intl.formatMessage({
+          id: 'automation.common.cancel',
+          defaultMessage: 'Cancel',
+        })}
+        variant="destructive"
+        onConfirm={confirmDelete}
+      />
+    </div>
+  )
+}
+
+function WebsiteUsedByDialog({
+  site,
+  held,
+  onClose,
+  onChange,
+}: {
+  site: WebsiteGroup | null
+  held: ReturnType<typeof heldAiPermissions>
+  onClose: () => void
+  onChange: (site: WebsiteGroup, side: 'agent' | 'copilot', checked: boolean) => Promise<boolean>
+}) {
+  const intl = useIntl()
+  const [value, setValue] = useState<AssistantAvailability>({ agent: false, copilot: false })
+  const [busy, setBusy] = useState(false)
+  const siteKey = site?.key
+  const siteAgent = site?.availability.agent
+  const siteCopilot = site?.availability.copilot
+
+  useEffect(() => {
+    if (siteKey !== undefined) {
+      setValue({ agent: Boolean(siteAgent), copilot: Boolean(siteCopilot) })
+    }
+  }, [siteKey, siteAgent, siteCopilot])
+
+  const locked =
+    site && !busy ? lockedSides(held, site.availability, value) : { agent: true, copilot: true }
+
+  return (
+    <Dialog
+      open={site !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <DialogContent className="sm:max-w-md">
+        <DialogHeader>
+          <DialogTitle className="truncate">{site?.label}</DialogTitle>
+        </DialogHeader>
+        <div className="space-y-1.5">
+          <p className="text-sm font-medium">
+            {intl.formatMessage({
+              id: 'automation.knowledge.library.usedBy',
+              defaultMessage: 'Used by',
+            })}
+          </p>
+          <AgentCopilotSwitches
+            value={value}
+            disabled={locked}
+            onChange={async (next) => {
+              if (!site) return
+              const previous = value
+              const side = next.agent !== value.agent ? 'agent' : 'copilot'
+              setValue(next)
+              setBusy(true)
+              const ok = await onChange(site, side, next[side])
+              setBusy(false)
+              if (!ok) setValue(previous)
+            }}
+          />
+        </div>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function AddWebsiteDialog({
+  open,
+  held,
+  newAvailability,
+  onOpenChange,
+  onAdded,
+}: {
+  open: boolean
+  held: ReturnType<typeof heldAiPermissions>
+  newAvailability: AssistantAvailability
+  onOpenChange: (open: boolean) => void
+  onAdded: () => Promise<void>
+}) {
+  const intl = useIntl()
+  const [address, setAddress] = useState('')
+  const [scope, setScope] = useState<'site' | 'page'>('site')
+  const [only, setOnly] = useState('')
+  const [skip, setSkip] = useState('')
+  const [availability, setAvailability] = useState<AssistantAvailability>(newAvailability)
+  const [saving, setSaving] = useState(false)
+  const [error, setError] = useState<'address' | 'failed' | null>(null)
+
+  useEffect(() => {
+    if (!open) return
+    setAddress('')
+    setScope('site')
+    setOnly('')
+    setSkip('')
+    setAvailability({ agent: newAvailability.agent, copilot: newAvailability.copilot })
+    setError(null)
+  }, [open, newAvailability.agent, newAvailability.copilot])
+
+  const locked = lockedSides(held, null, availability)
+
+  async function submit() {
+    const url = normalizeWebsiteAddress(address)
+    if (!url) {
+      setError('address')
+      return
+    }
+    setSaving(true)
+    setError(null)
+    try {
+      const crawl = scope === 'site'
+      const includePaths = crawl ? pathPrefixesToGlobs(only) : []
+      const excludePaths = crawl ? pathPrefixesToGlobs(skip) : []
+      await addWebSourceFn({
+        data: {
+          url,
+          crawl,
+          ...(includePaths.length > 0 ? { includePaths } : {}),
+          ...(excludePaths.length > 0 ? { excludePaths } : {}),
+          availability,
+        },
+      })
+      await onAdded()
+    } catch {
+      setError('failed')
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  const tile = (value: 'site' | 'page', title: string, description: string) => (
+    <label
+      className={cn(
+        'flex flex-1 cursor-pointer items-start gap-2 rounded-lg border border-border px-3 py-2.5',
+        'has-[[data-checked]]:border-foreground has-[[data-checked]]:shadow-[0_0_0_0.5px_var(--foreground)]'
+      )}
+    >
+      <RadioGroupItem value={value} className={cn('mt-0.5', RADIO_TILE_DOT)} />
+      <span>
+        <span className="block text-[13px] font-semibold">{title}</span>
+        <span className="mt-0.5 block text-[12px] text-muted-foreground">{description}</span>
+      </span>
+    </label>
+  )
+
+  return (
+    <Dialog open={open} onOpenChange={(next) => !saving && onOpenChange(next)}>
+      <DialogContent className="sm:max-w-lg">
+        <DialogHeader>
+          <DialogTitle>
+            {intl.formatMessage({
+              id: 'automation.knowledge.websites.add',
+              defaultMessage: 'Add website',
+            })}
+          </DialogTitle>
+        </DialogHeader>
+        <form
+          className="space-y-4"
+          onSubmit={(e) => {
+            e.preventDefault()
+            void submit()
+          }}
+        >
+          <div className="space-y-1.5">
+            <Label htmlFor="website-address">
+              {intl.formatMessage({
+                id: 'automation.knowledge.websites.address',
+                defaultMessage: 'Address',
+              })}
+            </Label>
+            <Input
+              id="website-address"
+              value={address}
+              placeholder="https://help.example.com"
+              aria-invalid={error === 'address' || undefined}
+              onChange={(e) => setAddress(e.target.value)}
+            />
+            {error === 'address' && (
+              <p role="alert" className="text-xs text-destructive">
+                {intl.formatMessage({
+                  id: 'automation.knowledge.websites.addressInvalid',
+                  defaultMessage: 'Enter a web address.',
+                })}
+              </p>
+            )}
+          </div>
+          <div className="rounded-lg border border-border p-2.5">
+            <RadioGroup
+              value={scope}
+              onValueChange={(value) => setScope(value as 'site' | 'page')}
+              className="flex gap-2.5"
+              aria-label={intl.formatMessage({
+                id: 'automation.knowledge.websites.scope',
+                defaultMessage: 'What to read',
+              })}
+            >
+              {tile(
+                'site',
+                intl.formatMessage({
+                  id: 'automation.knowledge.websites.wholeSite',
+                  defaultMessage: 'Whole site',
+                }),
+                intl.formatMessage({
+                  id: 'automation.knowledge.websites.wholeSiteDescription',
+                  defaultMessage: 'Follows links on this site',
+                })
+              )}
+              {tile(
+                'page',
+                intl.formatMessage({
+                  id: 'automation.knowledge.websites.justThisPage',
+                  defaultMessage: 'Just this page',
+                }),
+                intl.formatMessage({
+                  id: 'automation.knowledge.websites.justThisPageDescription',
+                  defaultMessage: 'One page, no links',
+                })
+              )}
+            </RadioGroup>
+            {scope === 'site' && (
+              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+                <div className="space-y-1.5">
+                  <Label htmlFor="website-only">
+                    {intl.formatMessage({
+                      id: 'automation.knowledge.websites.onlyPaths',
+                      defaultMessage: 'Only paths starting with',
+                    })}
+                  </Label>
+                  <Input
+                    id="website-only"
+                    value={only}
+                    placeholder="/docs/"
+                    onChange={(e) => setOnly(e.target.value)}
+                  />
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor="website-skip">
+                    {intl.formatMessage({
+                      id: 'automation.knowledge.websites.skipPaths',
+                      defaultMessage: 'Skip paths starting with',
+                    })}
+                  </Label>
+                  <Input
+                    id="website-skip"
+                    value={skip}
+                    placeholder="/blog/"
+                    onChange={(e) => setSkip(e.target.value)}
+                  />
+                </div>
+              </div>
+            )}
+          </div>
+          <div className="space-y-1.5">
+            <p className="text-sm font-medium">
+              {intl.formatMessage({
+                id: 'automation.knowledge.library.usedBy',
+                defaultMessage: 'Used by',
+              })}
+            </p>
+            <AgentCopilotSwitches
+              value={availability}
+              onChange={setAvailability}
+              disabled={locked}
+            />
+          </div>
+          <p className="text-[11.5px] text-muted-foreground">
+            {intl.formatMessage({
+              id: 'automation.knowledge.websites.hint',
+              defaultMessage: 'Public pages only.',
+            })}
+          </p>
+          {error === 'failed' && (
+            <p role="alert" className="text-sm text-destructive">
+              {intl.formatMessage({
+                id: 'automation.knowledge.websites.addError',
+                defaultMessage: "Couldn't read this address.",
+              })}
+            </p>
+          )}
+          <DialogFooter>
+            <Button
+              type="button"
+              variant="outline"
+              disabled={saving}
+              onClick={() => onOpenChange(false)}
+            >
+              {intl.formatMessage({ id: 'automation.common.cancel', defaultMessage: 'Cancel' })}
+            </Button>
+            <Button type="submit" disabled={saving || !address.trim()}>
+              {saving
+                ? intl.formatMessage({
+                    id: 'automation.knowledge.websites.adding',
+                    defaultMessage: 'Reading pages…',
+                  })
+                : intl.formatMessage({
+                    id: 'automation.knowledge.websites.add',
+                    defaultMessage: 'Add website',
+                  })}
+            </Button>
+          </DialogFooter>
+        </form>
+      </DialogContent>
+    </Dialog>
+  )
+}

@@ -1,0 +1,41 @@
+import { queryOptions } from '@tanstack/react-query'
+import { listAssistantDocumentsFn } from '@/lib/server/functions/assistant-documents'
+import { listSnippetsFn } from '@/lib/server/functions/assistant-snippets'
+import { listWebSourcesFn } from '@/lib/server/functions/assistant-web-sources'
+
+const STALE_TIME = 30 * 1000
+/** How often the documents list is reread while a file is still being read. */
+export const DOCUMENTS_POLL_MS = 3000
+
+export const assistantKnowledgeKeys = {
+  documents: () => ['assistant', 'knowledge', 'documents'] as const,
+  snippets: () => ['assistant', 'knowledge', 'snippets'] as const,
+  webSources: () => ['assistant', 'knowledge', 'webSources'] as const,
+}
+
+/** The Knowledge tab's libraries: uploaded documents, snippets and website pages. */
+export const assistantKnowledgeQueries = {
+  /** Rereads every few seconds while any document is still being read. */
+  documents: () =>
+    queryOptions({
+      queryKey: assistantKnowledgeKeys.documents(),
+      queryFn: () => listAssistantDocumentsFn(),
+      staleTime: STALE_TIME,
+      refetchInterval: (query) =>
+        query.state.data?.some((doc) => doc.status === 'processing') ? DOCUMENTS_POLL_MS : false,
+    }),
+
+  snippets: () =>
+    queryOptions({
+      queryKey: assistantKnowledgeKeys.snippets(),
+      queryFn: () => listSnippetsFn(),
+      staleTime: STALE_TIME,
+    }),
+
+  webSources: () =>
+    queryOptions({
+      queryKey: assistantKnowledgeKeys.webSources(),
+      queryFn: () => listWebSourcesFn(),
+      staleTime: STALE_TIME,
+    }),
+}
