@@ -74,6 +74,12 @@ describe('mapInboundAlert', () => {
     expect(mapInboundAlert('down', mapping)).toBeNull()
   })
 
+  it('keeps the message to one line of plain text', () => {
+    expect(
+      mapInboundAlert({ status: 'down', message: 'Disk\n\tfull\u0007 now' }, mapping)?.message
+    ).toBe('Disk full now')
+  })
+
   it('caps the message', () => {
     const long = 'x'.repeat(1000)
     expect(mapInboundAlert({ status: 'down', message: long }, mapping)?.message).toHaveLength(

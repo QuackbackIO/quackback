@@ -17,6 +17,7 @@ import {
   isNull,
   statusComponents,
   statusMonitorDowntimes,
+  statusMonitorProberClaims,
   statusMonitorState,
 } from '@/lib/server/db'
 
@@ -333,6 +334,16 @@ describe.skipIf(!fixture.available)('inbound alert monitors (real Postgres)', ()
         .where(eq(statusComponents.id, id))
       expect(component.enc).toBeNull()
     })
+  })
+
+  it('throws (answered 503, so the sender retries) when the verdict is not recorded', async () => {
+    const { id, token } = await inboundMonitor()
+    await testDb
+      .update(statusMonitorProberClaims)
+      .set({ proberEpoch: 7 })
+      .where(eq(statusMonitorProberClaims.sourceId, INBOUND_SOURCE_ID))
+    await expect(send(token, { status: 'down' })).rejects.toThrow('not recorded')
+    expect((await state(id)).state).toBe('pending')
   })
 
   it('rotating the webhook URL retires the old one at once', async () => {

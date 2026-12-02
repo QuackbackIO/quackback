@@ -210,7 +210,9 @@ export async function acceptInboundAlert(
   const alert = mapInboundAlert(body, mapping)
   if (!alert) return { kind: 'ignored' }
 
-  return oneAtATime(parsed.componentId, () => record(parsed.componentId, alert, body, now()))
+  return oneAtATime(`${workspaceKey() ?? ''}:${parsed.componentId}`, () =>
+    record(parsed.componentId, alert, body, now())
+  )
 }
 
 async function record(
@@ -261,7 +263,7 @@ async function record(
         bodyExcerpt: inboundAlertExcerpt(body),
       }
     : null
-  await recordSourceVerdict({
+  const result = await recordSourceVerdict({
     workspace: workspaceKey(),
     componentId,
     sourceId: INBOUND_SOURCE_ID,
@@ -274,6 +276,12 @@ async function record(
     sample,
     availability: PUSH_ALIVE,
   })
+  if (!result.written) {
+    // The monitor changed under the alert (an edit, a delete): answered 503,
+    // so the sender sends it again and it is judged against the new revision.
+    log.warn({ componentId, reason: result.reason }, 'inbound alert verdict not recorded')
+    throw new Error(`inbound alert verdict not recorded: ${result.reason}`)
+  }
   return { kind: 'accepted', verdict: alert.verdict, duplicate: false }
 }
 

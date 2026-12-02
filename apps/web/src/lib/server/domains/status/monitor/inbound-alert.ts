@@ -96,7 +96,10 @@ export function mapInboundAlert(
   if (!verdict) return null
   const text = (path: string | null | undefined, max: number) => {
     if (!path) return null
+    // One line of plain text: control characters and runs of space collapse.
     const value = scalarText(readPath(body, path))
+      ?.replace(/[\u0000-\u001f\u007f\s]+/g, ' ')
+      .trim()
     return value ? value.slice(0, max) : null
   }
   return {
