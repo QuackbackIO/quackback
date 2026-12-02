@@ -344,6 +344,15 @@ describe('documents', () => {
     })
   })
 
+  it('upload from text keeps very repetitive text over 1 MB readable', async () => {
+    // Compressed, this would inflate far past the zip budget's ratio limit.
+    const long = 'remboursé '.repeat(99_000).trim()
+    const result = await call(BOTH, 'upload_knowledge_document', { name: 'Long', text: long })
+    expect(result.isError).not.toBe(true)
+    const input = state.writes[0].input as { bytes: Uint8Array }
+    expect(readDocx(input.bytes)).toEqual({ text: long, readable: true })
+  })
+
   it('upload from base64 takes a PDF by its bytes and refuses one over the cap', async () => {
     const pdf = Buffer.from('%PDF-1.7\nhello\n%%EOF', 'latin1').toString('base64')
     const ok = await call(BOTH, 'upload_knowledge_document', {
