@@ -844,8 +844,7 @@ function GuidanceRuleDialog({
                   <p id="guidance-condition-help" className="text-xs text-muted-foreground">
                     {intl.formatMessage({
                       id: 'automation.agent.guidance.conditionHelp',
-                      defaultMessage:
-                        'Conditions are interpreted from the conversation. Use Test agent to verify realistic examples.',
+                      defaultMessage: 'Conditions are interpreted from the conversation.',
                     })}
                   </p>
                   <span

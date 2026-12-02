@@ -12,6 +12,7 @@ import {
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { SettingsPage } from '@/components/admin/settings/settings-page'
+import { moduleCrumb } from '@/components/admin/settings/settings-nav-sections'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { DefaultErrorPage } from '@/components/shared/error-page'
 import { Badge } from '@/components/ui/badge'
@@ -27,11 +28,11 @@ import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import type { ConnectorToolDTO, ConnectorToolPolicy } from '@/lib/shared/assistant/connectors'
 import { useState } from 'react'
 
-// Trailing underscore on "connectors_" escapes nesting under the list route,
-// which has no Outlet. URL stays /admin/settings/connectors/:connectorId.
-export const Route = createFileRoute('/admin/settings/connectors_/$connectorId')({
+// Trailing underscores escape nesting under the hub and the Actions tab, which
+// have no Outlet. The URL is /admin/settings/ai/actions/:connectorId.
+export const Route = createFileRoute('/admin/settings/ai_/actions_/$connectorId')({
   beforeLoad: ({ context }) => {
-    assertSettingsPageAccess(context.permissions, '/admin/settings/connectors/$connectorId')
+    assertSettingsPageAccess(context.permissions, '/admin/settings/ai/actions/$connectorId')
   },
   loader: async ({ context, params }) => {
     await context.queryClient.ensureQueryData(connectorQueries.detail(params.connectorId))
@@ -104,12 +105,13 @@ function ToolGroup({
 function ConnectorDetailPage() {
   const intl = useIntl()
   const connectorCrumbs = [
+    moduleCrumb('/admin/settings/ai'),
     {
       label: intl.formatMessage({
-        id: 'automation.connectors.title',
-        defaultMessage: 'Connectors',
+        id: 'automation.agent.tabs.actions',
+        defaultMessage: 'Actions',
       }),
-      to: '/admin/settings/connectors',
+      to: '/admin/settings/ai/actions',
     },
   ]
   const { connectorId } = Route.useParams()
@@ -127,7 +129,7 @@ function ConnectorDetailPage() {
     return <p className="text-sm text-muted-foreground">Loading…</p>
   }
   if (builtin || connectorId === 'quackback') {
-    return <Navigate to="/admin/settings/connectors" />
+    return <Navigate to="/admin/settings/ai/actions" />
   }
   if (!connector) {
     return (
@@ -244,7 +246,7 @@ function ConnectorDetailPage() {
         onConfirm={() => {
           remove.mutate(connector.id, {
             onSuccess: () => {
-              void navigate({ to: '/admin/settings/connectors' })
+              void navigate({ to: '/admin/settings/ai/actions' })
             },
             onError: () => toast.error('Could not disconnect'),
           })

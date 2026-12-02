@@ -1173,13 +1173,13 @@ export function AssistantLinkCard({
   assistant?: { enabled?: boolean; respond?: boolean; name?: string } | undefined
 }) {
   const off = assistant?.enabled === false
-  // Paused: switched on but not replying (the Agent page's Pause control).
+  // Paused: switched on but not replying (the Agent switch on Quackback AI Setup).
   const paused = !off && assistant?.respond === false
   return (
     <SettingsCard flush>
       <SettingsList>
         <SettingsListRow
-          to="/admin/settings/agent"
+          to="/admin/settings/ai/setup"
           leading={<RowIcon icon={SparklesIcon} />}
           title="AI agent"
           badges={
