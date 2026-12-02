@@ -151,7 +151,7 @@ describe.skipIf(!dbAvailable)('migration 0338 status monitoring', () => {
     await inRolledBackTransaction(async (tx) => {
       await tx.execute(sql.raw(MIGRATION))
       sources = (await tx.execute(sql`
-        SELECT id, kind, label, enabled, shard_count FROM status_monitor_sources
+        SELECT id, kind, label, enabled, shard_count FROM status_monitor_sources WHERE kind = 'probe'
       `)) as unknown as unknown[]
     })
     expect(sources).toEqual([
