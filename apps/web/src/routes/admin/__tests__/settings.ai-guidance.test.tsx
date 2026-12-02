@@ -22,7 +22,7 @@ vi.mock('@/components/admin/settings/settings-page', () => ({
   SettingsPage: ({ children }: { children?: ReactNode }) => <div>{children}</div>,
 }))
 vi.mock('@/components/admin/automation/guidance-rules-card', () => ({
-  GuidanceRulesCard: ({ agent }: { agent: string }) => <p>{`${agent} guidance card`}</p>,
+  GuidanceRulesCard: () => <p>shared guidance card</p>,
 }))
 
 const { Route } = await import('../settings.ai_.guidance')
@@ -41,23 +41,12 @@ function renderPage(permissions: string[]) {
 afterEach(cleanup)
 
 describe('Guidance tab', () => {
-  it('shows each assistant its own guidance, under its name', () => {
-    renderPage(['ai.customer.manage', 'ai.teammate.manage'])
-    expect(screen.getByRole('region', { name: 'Agent' })).toHaveTextContent('agent guidance card')
-    expect(screen.getByRole('region', { name: 'Copilot' })).toHaveTextContent(
-      'copilot guidance card'
-    )
-  })
-
-  it("shows a Copilot-only manager only Copilot's guidance", () => {
-    renderPage(['ai.teammate.manage'])
-    expect(screen.getByText('copilot guidance card')).toBeInTheDocument()
-    expect(screen.queryByText('agent guidance card')).toBeNull()
-  })
-
-  it("shows an Agent-only manager only the Agent's guidance", () => {
-    renderPage(['ai.customer.manage'])
-    expect(screen.getByText('agent guidance card')).toBeInTheDocument()
-    expect(screen.queryByText('copilot guidance card')).toBeNull()
+  it.each([
+    [['ai.customer.manage', 'ai.teammate.manage']],
+    [['ai.teammate.manage']],
+    [['ai.customer.manage']],
+  ])('shows one shared list to any AI manager (%o)', (permissions) => {
+    renderPage(permissions)
+    expect(screen.getAllByText('shared guidance card')).toHaveLength(1)
   })
 })

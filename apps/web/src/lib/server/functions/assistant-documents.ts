@@ -1,8 +1,11 @@
 /**
- * Knowledge-document server fns: start and confirm an upload, rename, list
- * and delete the PDFs and Word documents Quinn grounds answers on. Gate on
- * either AI permission, same as snippets (assistant-snippets.ts) and
- * assistant-settings.ts; per-item Agent/Copilot gating comes later.
+ * Knowledge-document server fns: start and confirm an upload, rename, set
+ * availability, list and delete the PDFs and Word documents Quinn grounds
+ * answers on. Listing opens to either AI permission. Everything else takes
+ * the AI permission of every assistant the document is on now and every
+ * assistant it is put on (`assertCanChangeAiItem`): a new upload is checked
+ * against the availability asked for, Replace file, rename and delete
+ * against the document's own (again under the row lock, in the write).
  *
  * File bytes never ride a server fn. `startAssistantDocumentUploadFn` says
  * where the browser sends one file: a signed PUT to object storage (then
@@ -20,6 +23,8 @@ import type { AssistantDocumentId } from '@quackback/ids'
 import { logger } from '@/lib/server/logger'
 import { requireAuth, assertAnyPermission } from './auth-helpers'
 import { AI_ANY_PERMISSIONS } from '@/lib/shared/ai-permissions'
+import { assistantAvailabilitySchema } from '@/lib/shared/assistant/availability'
+import { assertCanChangeAiItem, authorizeDocumentUpload } from './ai-item-access'
 import {
   KNOWLEDGE_DOCUMENT_MAX_BYTES,
   KNOWLEDGE_DOCUMENT_MIME_TYPES,
@@ -35,6 +40,8 @@ const startUploadSchema = z.object({
   byteSize: z.number().int().positive(),
   /** Replace this document's file instead of adding a new document. */
   replaceId: documentId.optional(),
+  /** Which assistants may use a new document. Omitted: every assistant the caller manages. Ignored on replace. */
+  availability: assistantAvailabilitySchema.optional(),
 })
 
 const confirmUploadSchema = z.object({
@@ -44,6 +51,12 @@ const confirmUploadSchema = z.object({
   mimeType: z.enum(KNOWLEDGE_DOCUMENT_MIME_TYPES),
   title: z.string().trim().min(1).max(200).optional(),
   replaceId: documentId.optional(),
+  availability: assistantAvailabilitySchema.optional(),
+})
+
+const setAvailabilitySchema = z.object({
+  id: documentId,
+  availability: assistantAvailabilitySchema,
 })
 
 const renameDocumentSchema = z.object({
@@ -71,7 +84,11 @@ export const startAssistantDocumentUploadFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     log.info({ file_name: data.fileName, bytes: data.byteSize }, 'start assistant document upload')
     const ctx = await requireAuth()
-    assertAnyPermission(ctx, AI_ANY_PERMISSIONS)
+    await authorizeDocumentUpload(
+      ctx,
+      data.replaceId as AssistantDocumentId | undefined,
+      data.availability
+    )
     if (data.byteSize > KNOWLEDGE_DOCUMENT_MAX_BYTES) {
       return { ok: false, error: 'The file is too large. The limit is 50 MB.' } as const
     }
@@ -95,7 +112,8 @@ export const confirmAssistantDocumentUploadFn = createServerFn({ method: 'POST' 
   .handler(async ({ data }) => {
     log.info({ file_name: data.fileName }, 'confirm assistant document upload')
     const ctx = await requireAuth()
-    assertAnyPermission(ctx, AI_ANY_PERMISSIONS)
+    const replaceId = data.replaceId as AssistantDocumentId | undefined
+    const availability = await authorizeDocumentUpload(ctx, replaceId, data.availability)
     const { confirmAssistantDocumentUpload } =
       await import('@/lib/server/domains/assistant/document-signed-upload')
     return asRefusal(async () => ({
@@ -107,7 +125,9 @@ export const confirmAssistantDocumentUploadFn = createServerFn({ method: 'POST' 
         mimeType: data.mimeType,
         title: data.title,
         principalId: ctx.principal.id,
-        replaceId: data.replaceId as AssistantDocumentId | undefined,
+        availability,
+        replaceId,
+        authorize: (current) => assertCanChangeAiItem(ctx, current, null),
       }),
     }))
   })
@@ -116,11 +136,33 @@ export const renameAssistantDocumentFn = createServerFn({ method: 'POST' })
   .validator(renameDocumentSchema)
   .handler(async ({ data }) => {
     log.info({ assistant_document_id: data.id }, 'rename assistant document')
-    assertAnyPermission(await requireAuth(), AI_ANY_PERMISSIONS)
+    const ctx = await requireAuth()
+    assertCanChangeAiItem(ctx, null, null)
     const { renameAssistantDocument } =
       await import('@/lib/server/domains/assistant/document.service')
     return asRefusal(async () => {
-      await renameAssistantDocument(data.id as AssistantDocumentId, data.title)
+      await renameAssistantDocument(data.id as AssistantDocumentId, data.title, (current) =>
+        assertCanChangeAiItem(ctx, current, null)
+      )
+      return { ok: true as const }
+    })
+  })
+
+/** Which assistants may use a document: the Agent, Copilot, both or neither. */
+export const setAssistantDocumentAvailabilityFn = createServerFn({ method: 'POST' })
+  .validator(setAvailabilitySchema)
+  .handler(async ({ data }) => {
+    log.info({ assistant_document_id: data.id }, 'set assistant document availability')
+    const ctx = await requireAuth()
+    assertCanChangeAiItem(ctx, null, data.availability)
+    const { setAssistantDocumentAvailability } =
+      await import('@/lib/server/domains/assistant/document.service')
+    return asRefusal(async () => {
+      await setAssistantDocumentAvailability(
+        data.id as AssistantDocumentId,
+        data.availability,
+        (current) => assertCanChangeAiItem(ctx, current, data.availability)
+      )
       return { ok: true as const }
     })
   })
@@ -137,9 +179,12 @@ export const deleteAssistantDocumentFn = createServerFn({ method: 'POST' })
   .validator(deleteDocumentSchema)
   .handler(async ({ data }) => {
     log.info({ assistant_document_id: data.id }, 'delete assistant document')
-    assertAnyPermission(await requireAuth(), AI_ANY_PERMISSIONS)
+    const ctx = await requireAuth()
+    assertCanChangeAiItem(ctx, null, null)
     const { deleteAssistantDocument } =
       await import('@/lib/server/domains/assistant/document.service')
-    await deleteAssistantDocument(data.id as AssistantDocumentId)
+    await deleteAssistantDocument(data.id as AssistantDocumentId, (current) =>
+      assertCanChangeAiItem(ctx, current, null)
+    )
     return { ok: true }
   })

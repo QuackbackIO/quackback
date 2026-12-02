@@ -155,7 +155,16 @@ export const assistantSnippets = pgTable(
     id: typeIdWithDefault('assistant_snippet')('id').primaryKey(),
     title: text('title').notNull(),
     content: text('content').notNull(),
+    /**
+     * Legacy visibility tier. Read only for a row whose availability flags
+     * are still NULL (from before the flags, until the startup backfill
+     * reaches it); every write sets the flags and a never-wider audience.
+     */
     audience: text('audience', { enum: ASSISTANT_SNIPPET_AUDIENCES }).notNull().default('team'),
+    /** Whether the customer-facing Agent may use it. NULL: derived from `audience`. */
+    availableToAgent: boolean('available_to_agent'),
+    /** Whether Copilot (and the other teammate surfaces) may use it. NULL: derived from `audience`. */
+    availableToCopilot: boolean('available_to_copilot'),
     enabled: boolean('enabled').notNull().default(true),
     embedding: vector('embedding'),
     embeddingModel: text('embedding_model'),
@@ -246,6 +255,10 @@ export const assistantDocuments = pgTable(
     pageCount: integer('page_count'),
     /** Bumped by Replace file; the ingest job writes only for the version it was queued for. */
     fileVersion: integer('file_version').notNull().default(1),
+    /** Whether the customer-facing Agent may use it. Rows from before the flag serve both. */
+    availableToAgent: boolean('available_to_agent').notNull().default(true),
+    /** Whether Copilot (and the other teammate surfaces) may use it. */
+    availableToCopilot: boolean('available_to_copilot').notNull().default(true),
     embedding: vector('embedding'),
     embeddingModel: text('embedding_model'),
     embeddingUpdatedAt: timestamp('embedding_updated_at', { withTimezone: true }),

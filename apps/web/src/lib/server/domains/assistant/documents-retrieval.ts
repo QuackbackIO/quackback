@@ -23,11 +23,13 @@
  * startup backfill chunks it) is searched whole-row as before, and both kinds
  * are merged on the same score.
  *
- * VISIBILITY: documents are admin-curated, customer-answerable content with
- * no draft or audience state, so every non-deleted row is retrievable at
- * every ceiling — the Agent (public) and the copilot (team) ground on the
- * same corpus. A document has no public page, so its citation carries the
- * title with an empty URL and is never flagged internal.
+ * VISIBILITY: each document says which assistants may use it. The public
+ * ceiling (the Agent) reads only documents with the Agent flag, the team
+ * ceiling (Copilot, Slack, the Home chat) only those with the Copilot flag
+ * (`./knowledge-availability`), in every query below, the shortlist's
+ * eligibility included. A document has no public page, so its citation
+ * carries the title with an empty URL; one the Agent may not use is flagged
+ * internal for the copilot leak gate.
  */
 import {
   db,
@@ -42,6 +44,7 @@ import {
 import type { SQL } from 'drizzle-orm'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
 import type { ContentAudience } from './audience'
+import { documentAvailableTo, sideForCeiling, type AssistantSide } from './knowledge-availability'
 import { fetchShortlist } from './vector-search'
 import {
   KNOWLEDGE_SEMANTIC_SHORTLIST,
@@ -70,6 +73,8 @@ export interface RetrievedDocument {
   /** The best passage (heading first), or the start of the document when it has none. */
   excerpt: string
   score: number
+  /** Whether the Agent may use it; a document it may not is flagged internal. */
+  availableToAgent: boolean
   /** The row's last-update timestamp, for the copilot citation freshness line. */
   updatedAt: Date
 }
@@ -82,6 +87,8 @@ export interface RetrieveDocumentsOptions {
 }
 
 interface Arms {
+  /** The assistant the search is for; only documents available to it are read. */
+  side: AssistantSide
   pattern: string
   vector: string | null
   minScore: number
@@ -106,17 +113,18 @@ function matches(arms: Pick<Arms, 'vector' | 'minScore'>, keywordHit: SQL, embed
 
 /**
  * The nearest embedded document passages, walked off the document-passage
- * hnsw index, each with whether its document may be searched. Rows of `id`,
- * `eligible`, for `fetchShortlist`.
+ * hnsw index, each with whether its document may be searched by `side`
+ * (live, ready and available to it). Rows of `id`, `eligible`, for
+ * `fetchShortlist`.
  *
  * The `ORDER BY embedding <=> query LIMIT n` is written bare, with the
  * index's own predicate, so the planner can answer it from the index.
  */
-export function documentShortlistQuery(vector: string, size: number): SQL {
+export function documentShortlistQuery(vector: string, size: number, side: AssistantSide): SQL {
   const c = assistantKnowledgeChunks
   const d = assistantDocuments
   return sql`
-    SELECT nearest.id, (${d.id} IS NOT NULL AND ${d.deletedAt} IS NULL AND ${d.status} = 'ready') AS eligible
+    SELECT nearest.id, COALESCE(${d.id} IS NOT NULL AND ${d.deletedAt} IS NULL AND ${d.status} = 'ready' AND ${documentAvailableTo(side)}, false) AS eligible
     FROM (
       SELECT ${c.id} AS id, ${c.documentId} AS document_id FROM ${c}
       WHERE ${c.embedding} IS NOT NULL AND ${c.documentId} IS NOT NULL
@@ -131,7 +139,12 @@ export function documentShortlistQuery(vector: string, size: number): SQL {
  * the passages not embedded yet of the documents nearest by their whole
  * embedding (those rank on it until the embed job reaches them).
  */
-function shortlistCandidates(vector: string, ids: string[], keywordHit: SQL): SQL {
+function shortlistCandidates(
+  vector: string,
+  ids: string[],
+  keywordHit: SQL,
+  side: AssistantSide
+): SQL {
   const c = assistantKnowledgeChunks
   const d = assistantDocuments
   return sql`(
@@ -139,7 +152,7 @@ function shortlistCandidates(vector: string, ids: string[], keywordHit: SQL): SQ
     OR ${inArray(c.id, ids)}
     OR (${c.embedding} IS NULL AND ${c.documentId} IN (
       SELECT ${d.id} FROM ${d}
-      WHERE ${d.embedding} IS NOT NULL AND ${d.deletedAt} IS NULL
+      WHERE ${d.embedding} IS NOT NULL AND ${d.deletedAt} IS NULL AND ${documentAvailableTo(side)}
       ORDER BY ${d.embedding} <=> ${vector}::vector
       LIMIT ${DOCUMENTS_TOP_K}
     ))
@@ -155,7 +168,7 @@ function shortlistCandidates(vector: string, ids: string[], keywordHit: SQL): SQ
  * contains the query words, then to the earliest passage.
  */
 export async function rankDocumentPassages(
-  arms: Pick<Arms, 'pattern' | 'vector' | 'minScore'>,
+  arms: Pick<Arms, 'side' | 'pattern' | 'vector' | 'minScore'>,
   ids: string[] | null
 ): Promise<RetrievedDocument[]> {
   const c = assistantKnowledgeChunks
@@ -165,7 +178,7 @@ export async function rankDocumentPassages(
   const embedding = sql`COALESCE(${c.embedding}, ${d.embedding})`
   const rowScore = score(arms, keywordHit, embedding)
   const candidate =
-    arms.vector && ids ? shortlistCandidates(arms.vector, ids, keywordHit) : undefined
+    arms.vector && ids ? shortlistCandidates(arms.vector, ids, keywordHit, arms.side) : undefined
 
   const rows = await db
     .selectDistinctOn([c.documentId], {
@@ -174,6 +187,7 @@ export async function rankDocumentPassages(
       heading: c.heading,
       content: c.content,
       score: rowScore,
+      availableToAgent: d.availableToAgent,
       updatedAt: d.updatedAt,
     })
     .from(c)
@@ -182,6 +196,7 @@ export async function rankDocumentPassages(
       and(
         isNull(d.deletedAt),
         eq(d.status, 'ready'),
+        documentAvailableTo(arms.side),
         candidate,
         matches(arms, keywordHit, embedding)
       )
@@ -193,6 +208,7 @@ export async function rankDocumentPassages(
     title: r.title,
     excerpt: passageExcerpt(r.heading, r.content),
     score: Number(r.score),
+    availableToAgent: r.availableToAgent,
     updatedAt: r.updatedAt,
   }))
 }
@@ -200,7 +216,10 @@ export async function rankDocumentPassages(
 /** Passage search: the shortlist when the index fills it, else every passage. */
 async function passageQuery(arms: Arms): Promise<RetrievedDocument[]> {
   const ids = arms.vector
-    ? await fetchShortlist(documentShortlistQuery(arms.vector, arms.shortlist), arms.shortlist)
+    ? await fetchShortlist(
+        documentShortlistQuery(arms.vector, arms.shortlist, arms.side),
+        arms.shortlist
+      )
     : null
   return rankDocumentPassages(arms, ids)
 }
@@ -218,6 +237,7 @@ async function wholeRowQuery(arms: Arms, topK: number): Promise<RetrievedDocumen
       title: d.title,
       content: sql<string>`left(${d.content}, ${DOCUMENTS_CONTEXT_CHARS})`,
       score: rowScore,
+      availableToAgent: d.availableToAgent,
       updatedAt: d.updatedAt,
     })
     .from(d)
@@ -226,6 +246,7 @@ async function wholeRowQuery(arms: Arms, topK: number): Promise<RetrievedDocumen
         isNull(d.deletedAt),
         // A document being read (or that could not be read) has no text to give.
         eq(d.status, 'ready'),
+        documentAvailableTo(arms.side),
         sql`NOT EXISTS (SELECT 1 FROM ${assistantKnowledgeChunks} WHERE ${assistantKnowledgeChunks.documentId} = ${d.id})`,
         matches(arms, keywordHit, embedding)
       )
@@ -238,6 +259,7 @@ async function wholeRowQuery(arms: Arms, topK: number): Promise<RetrievedDocumen
     title: r.title,
     excerpt: (r.content ?? '').slice(0, KNOWLEDGE_SNIPPET_CHARS),
     score: Number(r.score),
+    availableToAgent: r.availableToAgent,
     updatedAt: r.updatedAt,
   }))
 }
@@ -245,13 +267,12 @@ async function wholeRowQuery(arms: Arms, topK: number): Promise<RetrievedDocumen
 /**
  * Retrieve the top-k most relevant knowledge documents for a query, each
  * with its best passage. Semantic when a query embedding is available,
- * keyword (ILIKE) otherwise. The ceiling parameter is accepted for the
- * `KnowledgeSource` contract but does not narrow anything: the corpus is the
- * same at every ceiling.
+ * keyword (ILIKE) otherwise. Only documents available to the ceiling's
+ * assistant are read (`sideForCeiling`).
  */
 export async function retrieveAssistantDocuments(
   query: string,
-  _ceiling: ContentAudience,
+  ceiling: ContentAudience,
   options: RetrieveDocumentsOptions = {}
 ): Promise<RetrievedDocument[]> {
   const topK = options.topK ?? DOCUMENTS_TOP_K
@@ -259,6 +280,7 @@ export async function retrieveAssistantDocuments(
     pipelineStep: 'assistant_document_query',
   })
   const arms: Arms = {
+    side: sideForCeiling(ceiling),
     pattern: `%${query}%`,
     vector: embedding ? `[${embedding.join(',')}]` : null,
     minScore: options.minScore ?? DOCUMENTS_SEMANTIC_SIMILARITY_FLOOR,
@@ -294,8 +316,10 @@ export const documentsKnowledgeSource: KnowledgeSource = {
         id: d.id,
         title: d.title,
         // No public page exists for an uploaded document: the citation
-        // carries its title with an empty URL and never trips the leak gate.
+        // carries its title with an empty URL. One the Agent may not use is
+        // not customer-safe: flag it for the copilot leak gate.
         url: '',
+        ...(d.availableToAgent ? {} : { internal: true }),
       },
     }))
   },

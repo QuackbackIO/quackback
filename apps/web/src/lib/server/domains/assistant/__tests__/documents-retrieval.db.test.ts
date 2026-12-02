@@ -111,6 +111,7 @@ async function ingestManual(title = 'Device manual') {
     mimeType: DOCX_MIME_TYPE,
     bytes: manualDocx(),
     createdById: null,
+    availability: { agent: true, copilot: true },
   })
 }
 

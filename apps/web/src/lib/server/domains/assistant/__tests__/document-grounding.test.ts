@@ -139,6 +139,7 @@ async function ingestPdf() {
     mimeType: 'application/pdf',
     bytes: buildPolicyPdf(),
     createdById: null,
+    availability: { agent: true, copilot: true },
   })
 }
 
@@ -149,6 +150,7 @@ async function ingestDocx() {
     mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     bytes: buildPolicyDocx(),
     createdById: null,
+    availability: { agent: true, copilot: true },
   })
 }
 
@@ -210,6 +212,7 @@ describe.skipIf(!fixture.available)('knowledge file upload: PDF in, grounded ans
       mimeType: 'application/pdf',
       bytes: pdf,
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     expect(row).toMatchObject({ status: 'failed', failureReason: 'no_text', content: '' })
     expect(await chunksOf(row.id)).toEqual([])
@@ -272,6 +275,7 @@ describe.skipIf(!fixture.available)(
         mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
         bytes,
         createdById: null,
+        availability: { agent: true, copilot: true },
       })
       expect(row).toMatchObject({ status: 'failed', failureReason: 'no_text' })
     })

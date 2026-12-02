@@ -18,6 +18,10 @@ export const assistantWebSources = pgTable(
     title: text('title').notNull(),
     content: text('content').notNull(),
     enabled: boolean('enabled').notNull().default(true),
+    /** Whether the customer-facing Agent may use it. Rows from before the flag serve both. */
+    availableToAgent: boolean('available_to_agent').notNull().default(true),
+    /** Whether Copilot (and the other teammate surfaces) may use it. */
+    availableToCopilot: boolean('available_to_copilot').notNull().default(true),
     fetchedAt: timestamp('fetched_at', { withTimezone: true }).notNull(),
     // Nulled on the author's deletion — the source outlives them.
     createdById: typeIdColumnNullable('principal')('created_by_id').references(() => principal.id, {

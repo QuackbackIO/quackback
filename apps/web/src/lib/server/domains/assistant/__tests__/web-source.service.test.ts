@@ -51,8 +51,12 @@ import {
   matchesPathFilters,
   listWebSources,
   setWebSourceEnabled,
+  setWebSourceAvailability,
   deleteWebSource,
 } from '../web-source.service'
+
+const BOTH = { agent: true, copilot: true }
+const NEITHER_SIDE = { agent: false, copilot: false }
 import { webpageKnowledgeSource } from '../web-sources-retrieval'
 import { retrieveKnowledge } from '../retrieval-sources'
 import { embedKnowledgeChunks } from '../knowledge-chunks.service'
@@ -118,7 +122,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
   it('crawls an admin-added URL and stores the extracted title + text', async () => {
     mockSafeFetch.mockResolvedValue(htmlResponse(BILLING_PAGE))
 
-    const source = await addWebSourceFromUrl({ url: PAGE_URL })
+    const source = await addWebSourceFromUrl({ availability: BOTH, url: PAGE_URL })
 
     expect(mockSafeFetch).toHaveBeenCalledWith(PAGE_URL, expect.objectContaining({ method: 'GET' }))
     expect(source.url).toBe(PAGE_URL)
@@ -136,7 +140,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
 
   it('grounds a customer question on the crawled content and cites the page URL', async () => {
     mockSafeFetch.mockResolvedValue(htmlResponse(BILLING_PAGE))
-    await addWebSourceFromUrl({ url: PAGE_URL })
+    await addWebSourceFromUrl({ availability: BOTH, url: PAGE_URL })
 
     const items = await retrieveKnowledge('when are invoices issued', 'public', {
       enabledSources: new Set(['webpage']),
@@ -154,7 +158,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
 
   it('stores the page in passages that carry their headings', async () => {
     mockSafeFetch.mockResolvedValue(htmlResponse(longPage()))
-    const source = await addWebSourceFromUrl({ url: PAGE_URL })
+    const source = await addWebSourceFromUrl({ availability: BOTH, url: PAGE_URL })
     expect(source.content.indexOf(DEEP_FACT)).toBeGreaterThan(5_000)
 
     const chunks = await testDb
@@ -167,7 +171,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
 
   it('keyword search returns the passage deep in a long page as the excerpt', async () => {
     mockSafeFetch.mockResolvedValue(htmlResponse(longPage()))
-    const source = await addWebSourceFromUrl({ url: PAGE_URL })
+    const source = await addWebSourceFromUrl({ availability: BOTH, url: PAGE_URL })
 
     const items = await webpageKnowledgeSource.retrieve('cancel glimmerstone', 'public', {
       topK: 5,
@@ -189,7 +193,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
     mockSafeFetch.mockResolvedValue(
       htmlResponse(longPage().replace(DEEP_FACT, `${DEEP_FACT} Your subscription ends at once.`))
     )
-    const source = await addWebSourceFromUrl({ url: PAGE_URL })
+    const source = await addWebSourceFromUrl({ availability: BOTH, url: PAGE_URL })
     await embedKnowledgeChunks({ kind: 'webpage', id: source.id })
 
     // No query word appears on the page; only the embedding connects them.
@@ -223,7 +227,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
 
   it('excludes disabled sources from retrieval', async () => {
     mockSafeFetch.mockResolvedValue(htmlResponse(BILLING_PAGE))
-    const source = await addWebSourceFromUrl({ url: PAGE_URL })
+    const source = await addWebSourceFromUrl({ availability: BOTH, url: PAGE_URL })
     await setWebSourceEnabled(source.id, false)
 
     const items = await webpageKnowledgeSource.retrieve('invoices', 'public', { topK: 5 })
@@ -232,7 +236,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
 
   it('deleteWebSource removes the row', async () => {
     mockSafeFetch.mockResolvedValue(htmlResponse(BILLING_PAGE))
-    const source = await addWebSourceFromUrl({ url: PAGE_URL })
+    const source = await addWebSourceFromUrl({ availability: BOTH, url: PAGE_URL })
     await deleteWebSource(source.id)
     expect(await ownSources()).toEqual([])
   })
@@ -241,7 +245,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
     mockSafeFetch.mockRejectedValue(new SsrfError('ssrf-rejected'))
 
     await expect(
-      addWebSourceFromUrl({ url: 'http://169.254.169.254/latest/meta-data' })
+      addWebSourceFromUrl({ availability: BOTH, url: 'http://169.254.169.254/latest/meta-data' })
     ).rejects.toThrow(SsrfError)
     expect(await ownSources()).toEqual([])
   })
@@ -251,16 +255,18 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
       new Response('{"ok":true}', { status: 200, headers: { 'content-type': 'application/json' } })
     )
 
-    await expect(addWebSourceFromUrl({ url: 'https://example.com/api.json' })).rejects.toThrow(
-      /HTML/i
-    )
+    await expect(
+      addWebSourceFromUrl({ availability: BOTH, url: 'https://example.com/api.json' })
+    ).rejects.toThrow(/HTML/i)
     expect(await ownSources()).toEqual([])
   })
 
   it('edge case: an error status is rejected', async () => {
     mockSafeFetch.mockResolvedValue(htmlResponse('not found', { status: 404 }))
 
-    await expect(addWebSourceFromUrl({ url: 'https://example.com/missing' })).rejects.toThrow(/404/)
+    await expect(
+      addWebSourceFromUrl({ availability: BOTH, url: 'https://example.com/missing' })
+    ).rejects.toThrow(/404/)
     expect(await ownSources()).toEqual([])
   })
 
@@ -295,7 +301,11 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
         'https://docs.example.com/refunds': page('Refunds', 'Refunds take five days.'),
       })
 
-      const root = await addWebSourceFromUrl({ url: 'https://docs.example.com/', crawl: true })
+      const root = await addWebSourceFromUrl({
+        availability: BOTH,
+        url: 'https://docs.example.com/',
+        crawl: true,
+      })
 
       expect(root.url).toBe('https://docs.example.com/')
       const urls = (await ownSources()).map((r) => r.url)
@@ -320,7 +330,12 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
       }
       fakeSite(pages)
 
-      await addWebSourceFromUrl({ url: 'https://docs.example.com/', crawl: true, maxPages: 2 })
+      await addWebSourceFromUrl({
+        availability: BOTH,
+        url: 'https://docs.example.com/',
+        crawl: true,
+        maxPages: 2,
+      })
 
       expect(await ownSources()).toHaveLength(2)
       expect(mockSafeFetch).toHaveBeenCalledTimes(2)
@@ -339,6 +354,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
       })
 
       await addWebSourceFromUrl({
+        availability: BOTH,
         url: 'https://docs.example.com/',
         crawl: true,
         includePaths: ['/docs/*'],
@@ -361,7 +377,11 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
         'https://docs.example.com/fine': page('Fine', 'this page works'),
       })
 
-      const root = await addWebSourceFromUrl({ url: 'https://docs.example.com/', crawl: true })
+      const root = await addWebSourceFromUrl({
+        availability: BOTH,
+        url: 'https://docs.example.com/',
+        crawl: true,
+      })
 
       expect(root.url).toBe('https://docs.example.com/')
       const urls = (await ownSources()).map((r) => r.url)
@@ -377,10 +397,82 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
         'https://docs.example.com/a': page('A', 'page a', ['/']),
       })
 
-      await addWebSourceFromUrl({ url: 'https://docs.example.com/', crawl: true })
-      await addWebSourceFromUrl({ url: 'https://docs.example.com/', crawl: true })
+      await addWebSourceFromUrl({
+        availability: BOTH,
+        url: 'https://docs.example.com/',
+        crawl: true,
+      })
+      await addWebSourceFromUrl({
+        availability: BOTH,
+        url: 'https://docs.example.com/',
+        crawl: true,
+      })
 
       expect(await ownSources()).toHaveLength(2)
+    })
+
+    it('every page a crawl stores gets the availability asked for; a stored page keeps its own', async () => {
+      fakeSite({
+        'https://docs.example.com/': page('Home', 'root', ['/a']),
+        'https://docs.example.com/a': page('A', 'page a', ['/b']),
+        'https://docs.example.com/b': page('B', 'page b'),
+      })
+      // An earlier add put /a in front of the Agent too.
+      await addWebSourceFromUrl({ availability: BOTH, url: 'https://docs.example.com/a' })
+
+      await addWebSourceFromUrl({
+        availability: { agent: false, copilot: true },
+        url: 'https://docs.example.com/',
+        crawl: true,
+      })
+
+      const flags = new Map(
+        (await ownSources()).map((r) => [r.url, [r.availableToAgent, r.availableToCopilot]])
+      )
+      expect(flags.get('https://docs.example.com/')).toEqual([false, true])
+      expect(flags.get('https://docs.example.com/b')).toEqual([false, true])
+      expect(flags.get('https://docs.example.com/a')).toEqual([true, true])
+    })
+  })
+
+  describe('availability', () => {
+    beforeEach(() => {
+      mockSafeFetch.mockResolvedValue(htmlResponse(BILLING_PAGE))
+    })
+
+    it('setWebSourceAvailability writes the flags after authorize sees the current ones', async () => {
+      const source = await addWebSourceFromUrl({ availability: BOTH, url: PAGE_URL })
+      const seen: unknown[] = []
+      const row = await setWebSourceAvailability(
+        source.id,
+        { agent: false, copilot: true },
+        (current) => {
+          seen.push(current)
+        }
+      )
+      expect(seen).toEqual([BOTH])
+      expect(row).toMatchObject({ availableToAgent: false, availableToCopilot: true })
+      expect((await listWebSources()).find((r) => r.id === source.id)).toMatchObject({
+        availableToAgent: false,
+        availableToCopilot: true,
+      })
+    })
+
+    it('a refused authorize leaves the page as it was, for toggle, availability and delete', async () => {
+      const source = await addWebSourceFromUrl({ availability: BOTH, url: PAGE_URL })
+      const refuse = () => {
+        throw new Error('refused')
+      }
+      await expect(setWebSourceEnabled(source.id, false, refuse)).rejects.toThrow('refused')
+      await expect(setWebSourceAvailability(source.id, NEITHER_SIDE, refuse)).rejects.toThrow(
+        'refused'
+      )
+      await expect(deleteWebSource(source.id, refuse)).rejects.toThrow('refused')
+      expect((await listWebSources()).find((r) => r.id === source.id)).toMatchObject({
+        enabled: true,
+        availableToAgent: true,
+        availableToCopilot: true,
+      })
     })
   })
 

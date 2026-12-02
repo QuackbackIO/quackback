@@ -15,10 +15,12 @@
  * and every passage otherwise (see `./vector-search`). A page with no passages (a row from before passages existed,
  * until the startup backfill chunks it) is searched whole-row by keyword.
  *
- * Every row is public by construction (the page was publicly fetchable), so
- * the source serves every retrieval ceiling and the turn's ceiling is not
- * consulted; the citation links back to the original external URL and is
- * never flagged internal.
+ * Each page says which assistants may use it: the public ceiling (the Agent)
+ * reads only pages with the Agent flag, the team ceiling (Copilot, Slack, the
+ * Home chat) only those with the Copilot flag (`./knowledge-availability`),
+ * in every query below, the shortlist's eligibility included. The citation
+ * links back to the original external URL; a page the Agent may not use is
+ * flagged internal for the copilot leak gate.
  */
 import {
   db,
@@ -32,6 +34,8 @@ import {
 import type { SQL } from 'drizzle-orm'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
 import { fetchShortlist } from './vector-search'
+import type { ContentAudience } from './audience'
+import { sideForCeiling, webSourceAvailableTo, type AssistantSide } from './knowledge-availability'
 import {
   KNOWLEDGE_SEMANTIC_SHORTLIST,
   KNOWLEDGE_SNIPPET_CHARS,
@@ -57,6 +61,8 @@ export interface RetrievedWebSource {
   /** The best passage (heading first), or the start of the page when it has none. */
   excerpt: string
   score: number
+  /** Whether the Agent may use it; a page it may not is flagged internal. */
+  availableToAgent: boolean
   updatedAt: Date
 }
 
@@ -85,15 +91,16 @@ function termHits(terms: string[], columns: SQL[]): SQL<number> {
 
 /**
  * The nearest embedded web passages, walked off the web-passage hnsw index,
- * each with whether its page is enabled. Rows of `id`, `eligible`, for
+ * each with whether its page is enabled and available to `side`. Rows of
+ * `id`, `eligible`, for
  * `fetchShortlist`. Written bare, with the index's own predicate, so the
  * planner can answer it from the index.
  */
-export function webShortlistQuery(vector: string, size: number): SQL {
+export function webShortlistQuery(vector: string, size: number, side: AssistantSide): SQL {
   const c = assistantKnowledgeChunks
   const w = assistantWebSources
   return sql`
-    SELECT nearest.id, COALESCE(${w.enabled}, false) AS eligible
+    SELECT nearest.id, COALESCE(${w.enabled} AND ${webSourceAvailableTo(side)}, false) AS eligible
     FROM (
       SELECT ${c.id} AS id, ${c.webSourceId} AS web_source_id FROM ${c}
       WHERE ${c.embedding} IS NOT NULL AND ${c.webSourceId} IS NOT NULL
@@ -111,6 +118,7 @@ export function webShortlistQuery(vector: string, size: number): SQL {
  * scores every passage, as before the shortlist existed.
  */
 export async function rankWebPassages(
+  side: AssistantSide,
   terms: string[],
   vector: string | null,
   minScore: number,
@@ -137,11 +145,12 @@ export async function rankWebPassages(
       heading: c.heading,
       content: c.content,
       score,
+      availableToAgent: w.availableToAgent,
       updatedAt: w.updatedAt,
     })
     .from(c)
     .innerJoin(w, eq(w.id, c.webSourceId))
-    .where(and(eq(w.enabled, true), matched))
+    .where(and(eq(w.enabled, true), webSourceAvailableTo(side), matched))
     .orderBy(c.webSourceId, sql`${score} DESC`, sql`${contentHits} DESC`, c.ordinal)
 
   return rows.map((r) => ({
@@ -150,23 +159,28 @@ export async function rankWebPassages(
     title: r.title,
     excerpt: passageExcerpt(r.heading, r.content),
     score: Number(r.score),
+    availableToAgent: r.availableToAgent,
     updatedAt: r.updatedAt,
   }))
 }
 
 /** Passage search: the shortlist when the index fills it, else every passage. */
 async function passageQuery(
+  side: AssistantSide,
   terms: string[],
   vector: string | null,
   minScore: number,
   shortlist: number
 ): Promise<RetrievedWebSource[]> {
-  const ids = vector ? await fetchShortlist(webShortlistQuery(vector, shortlist), shortlist) : null
-  return rankWebPassages(terms, vector, minScore, ids)
+  const ids = vector
+    ? await fetchShortlist(webShortlistQuery(vector, shortlist, side), shortlist)
+    : null
+  return rankWebPassages(side, terms, vector, minScore, ids)
 }
 
 /** Enabled pages with no passages yet, searched whole-row by keyword as before. */
 async function wholeRowQuery(
+  side: AssistantSide,
   terms: string[],
   hybrid: boolean,
   topK: number
@@ -186,12 +200,14 @@ async function wholeRowQuery(
       title: w.title,
       content: sql<string>`left(${w.content}, ${KNOWLEDGE_SNIPPET_CHARS})`,
       score,
+      availableToAgent: w.availableToAgent,
       updatedAt: w.updatedAt,
     })
     .from(w)
     .where(
       and(
         eq(w.enabled, true),
+        webSourceAvailableTo(side),
         sql`NOT EXISTS (SELECT 1 FROM ${assistantKnowledgeChunks} WHERE ${assistantKnowledgeChunks.webSourceId} = ${w.id})`,
         sql`${keyword} > 0`
       )
@@ -205,32 +221,37 @@ async function wholeRowQuery(
     title: r.title,
     excerpt: r.content ?? '',
     score: Number(r.score),
+    availableToAgent: r.availableToAgent,
     updatedAt: r.updatedAt,
   }))
 }
 
 /**
  * Retrieve the top-k most relevant enabled web sources for a query, each
- * with its best passage. Always returns an array; empty means nothing
+ * with its best passage, reading only pages available to the ceiling's
+ * assistant (`sideForCeiling`). Always returns an array; empty means nothing
  * relevant (or nothing enabled) was found.
  */
 export async function retrieveWebSources(
   query: string,
+  ceiling: ContentAudience,
   options: { topK?: number; minScore?: number; shortlist?: number } = {}
 ): Promise<RetrievedWebSource[]> {
   const topK = options.topK ?? WEB_SOURCES_TOP_K
   const terms = queryTerms(query)
   const embedding = await generateEmbedding(query, { pipelineStep: 'assistant_web_source_query' })
   const vector = embedding ? `[${embedding.join(',')}]` : null
+  const side = sideForCeiling(ceiling)
 
   const [passages, wholeRows] = await Promise.all([
     passageQuery(
+      side,
       terms,
       vector,
       options.minScore ?? WEB_SOURCES_SEMANTIC_SIMILARITY_FLOOR,
       options.shortlist ?? KNOWLEDGE_SEMANTIC_SHORTLIST
     ),
-    wholeRowQuery(terms, vector !== null, topK),
+    wholeRowQuery(side, terms, vector !== null, topK),
   ])
   return [...passages, ...wholeRows]
     .sort((a, b) => b.score - a.score || b.updatedAt.getTime() - a.updatedAt.getTime())
@@ -242,13 +263,13 @@ export async function retrieveWebSources(
  * rows onto `RetrievedItem`. Dynamically imported by `resolveKnowledgeSources`
  * only when 'webpage' is in the turn's enabled-source set. The citation URL
  * is the original external page URL — that is the whole point of the source
- * (the customer can open the page the answer came from) — so it is never
- * flagged internal.
+ * (the customer can open the page the answer came from). A page the Agent may
+ * not use is flagged internal for the copilot leak gate.
  */
 export const webpageKnowledgeSource: KnowledgeSource = {
   sourceType: 'webpage',
-  async retrieve(query, _ceiling, opts) {
-    const rows = await retrieveWebSources(query, { topK: opts.topK })
+  async retrieve(query, ceiling, opts) {
+    const rows = await retrieveWebSources(query, ceiling, { topK: opts.topK })
     return rows.map((w): RetrievedItem => ({
       id: w.id,
       sourceType: 'webpage' as const,
@@ -261,6 +282,7 @@ export const webpageKnowledgeSource: KnowledgeSource = {
         id: w.id,
         title: w.title,
         url: w.url,
+        ...(w.availableToAgent ? {} : { internal: true }),
       },
     }))
   },

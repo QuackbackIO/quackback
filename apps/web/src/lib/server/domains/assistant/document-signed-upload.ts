@@ -33,8 +33,10 @@ import {
   assertUploadable,
   removeStoredObject,
   stageAssistantDocument,
+  type DocumentAuthorizer,
   type StagedDocument,
 } from './document.service'
+import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
 
 /** How long a signed upload stays valid. */
 const UPLOAD_TICKET_SECONDS = 15 * 60
@@ -143,7 +145,11 @@ export async function confirmAssistantDocumentUpload(input: {
   mimeType: string
   title?: string
   principalId: PrincipalId
+  /** Which assistants may use a new document (authorized by the caller). */
+  availability: AssistantAvailability
   replaceId?: AssistantDocumentId
+  /** For Replace file: sees the document's current availability, under the row lock. */
+  authorize?: DocumentAuthorizer
 }): Promise<StagedDocument> {
   if (!isKnowledgeDocumentMimeType(input.mimeType)) {
     throw new DocumentIngestError('Upload a PDF or Word document.')
@@ -180,12 +186,15 @@ export async function confirmAssistantDocumentUpload(input: {
       storageKey: input.key,
       bytes: null,
       createdById: input.principalId,
+      availability: input.availability,
       replaceId: input.replaceId,
+      authorize: input.authorize,
       claimPendingKey: input.key,
     })
   } catch (err) {
     // The target document is gone: nothing will ever point at this object.
-    // (A key already claimed belongs to the document that claimed it.)
+    // (A key already claimed belongs to the document that claimed it; a
+    // refused authorize leaves the pending row for the sweep.)
     if (err instanceof DocumentNotFoundError) await abandonUpload(input.key)
     throw err
   }

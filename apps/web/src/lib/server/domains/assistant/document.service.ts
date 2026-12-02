@@ -21,6 +21,12 @@
  * and bumps `file_version`; the ingest job only writes for the version it
  * was queued for, so a slow job for the old file can never land over the
  * new one.
+ *
+ * Availability: each document says whether the Agent, Copilot, both or
+ * neither may use it. A new document gets the availability its uploader
+ * chose; Replace file keeps the document's own. Every change to an existing
+ * document takes an `authorize` check that sees its current availability
+ * under a row lock, in the same transaction as the write.
  */
 import {
   db,
@@ -51,8 +57,52 @@ import {
   type KnowledgeDocumentMimeType,
   type KnowledgeDocumentStatus,
 } from '@/lib/shared/assistant/knowledge-documents'
+import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
 
 const log = logger.child({ component: 'assistant-documents' })
+
+/** Checks the caller may change a document available to `current`; throws to refuse. */
+export type DocumentAuthorizer = (current: AssistantAvailability) => void
+
+/** A live document's current availability, under a row lock; throws when it is gone. */
+async function lockDocument(
+  tx: Transaction,
+  id: AssistantDocumentId,
+  authorize: DocumentAuthorizer | undefined
+) {
+  const [current] = await tx
+    .select({
+      id: assistantDocuments.id,
+      title: assistantDocuments.title,
+      storageKey: assistantDocuments.storageKey,
+      fileVersion: assistantDocuments.fileVersion,
+      availableToAgent: assistantDocuments.availableToAgent,
+      availableToCopilot: assistantDocuments.availableToCopilot,
+    })
+    .from(assistantDocuments)
+    .where(and(eq(assistantDocuments.id, id), isNull(assistantDocuments.deletedAt)))
+    .for('update')
+  if (!current) throw new DocumentNotFoundError()
+  authorize?.({ agent: current.availableToAgent, copilot: current.availableToCopilot })
+  return current
+}
+
+/**
+ * A live document's availability, for a check made before any byte moves
+ * (the decisive check runs again under the row lock); null when it is gone.
+ */
+export async function getAssistantDocumentAvailability(
+  id: AssistantDocumentId
+): Promise<AssistantAvailability | null> {
+  const [row] = await db
+    .select({
+      agent: assistantDocuments.availableToAgent,
+      copilot: assistantDocuments.availableToCopilot,
+    })
+    .from(assistantDocuments)
+    .where(and(eq(assistantDocuments.id, id), isNull(assistantDocuments.deletedAt)))
+  return row ?? null
+}
 
 export { DOCX_MIME_TYPE, sniffDocumentType }
 
@@ -112,6 +162,8 @@ export interface StageInput {
   /** The file itself, when object storage is not configured. */
   bytes: Uint8Array | null
   createdById: PrincipalId | null
+  /** Which assistants may use a new document. Replace file keeps the document's own. */
+  availability: AssistantAvailability
   replaceId?: AssistantDocumentId
   /**
    * A signed upload's key, claimed in the same transaction: the pending row
@@ -119,6 +171,8 @@ export interface StageInput {
    * is refused.
    */
   claimPendingKey?: string
+  /** For Replace file: sees the document's current availability, under the row lock. */
+  authorize?: DocumentAuthorizer
 }
 
 export interface StagedDocument {
@@ -188,19 +242,7 @@ export async function stageAssistantDocument(input: StageInput): Promise<StagedD
       }
     }
     if (input.replaceId) {
-      const [current] = await tx
-        .select({
-          id: assistantDocuments.id,
-          title: assistantDocuments.title,
-          storageKey: assistantDocuments.storageKey,
-          fileVersion: assistantDocuments.fileVersion,
-        })
-        .from(assistantDocuments)
-        .where(
-          and(eq(assistantDocuments.id, input.replaceId), isNull(assistantDocuments.deletedAt))
-        )
-        .for('update')
-      if (!current) throw new DocumentNotFoundError()
+      const current = await lockDocument(tx, input.replaceId, input.authorize)
       const fileVersion = current.fileVersion + 1
       await tx
         .update(assistantDocuments)
@@ -241,6 +283,8 @@ export async function stageAssistantDocument(input: StageInput): Promise<StagedD
           byteSize: input.byteSize,
           content: '',
           status: 'processing',
+          availableToAgent: input.availability.agent,
+          availableToCopilot: input.availability.copilot,
           createdById: input.createdById,
         })
         .returning({
@@ -278,7 +322,9 @@ export interface CreateFromBytesInput {
   mimeType: string
   bytes: Uint8Array
   createdById: PrincipalId | null
+  availability: AssistantAvailability
   replaceId?: AssistantDocumentId
+  authorize?: DocumentAuthorizer
 }
 
 /**
@@ -311,7 +357,9 @@ export async function createAssistantDocumentFromBytes(
       storageKey,
       bytes: storageKey ? null : input.bytes,
       createdById: input.createdById,
+      availability: input.availability,
       replaceId: input.replaceId,
+      authorize: input.authorize,
     })
   } catch (err) {
     // Nothing points at the object the refused upload stored.
@@ -334,18 +382,41 @@ export async function removeStoredObject(key: string): Promise<void> {
 /** Rename a document. Its file and passages are untouched. */
 export async function renameAssistantDocument(
   id: AssistantDocumentId,
-  title: string
+  title: string,
+  authorize?: DocumentAuthorizer
 ): Promise<void> {
   assertDocumentId(id)
   const trimmed = title.trim()
   if (!trimmed) throw new DocumentIngestError('A title is required.')
-  const updated = await db
-    .update(assistantDocuments)
-    .set({ title: trimmed.slice(0, 200), updatedAt: new Date() })
-    .where(and(eq(assistantDocuments.id, id), isNull(assistantDocuments.deletedAt)))
-    .returning({ id: assistantDocuments.id })
-  if (updated.length === 0) throw new DocumentNotFoundError()
+  await db.transaction(async (tx) => {
+    await lockDocument(tx, id, authorize)
+    await tx
+      .update(assistantDocuments)
+      .set({ title: trimmed.slice(0, 200), updatedAt: new Date() })
+      .where(eq(assistantDocuments.id, id))
+  })
   log.info({ assistant_document_id: id }, 'assistant document renamed')
+}
+
+/** Set which assistants may use a document. Its file and passages are untouched. */
+export async function setAssistantDocumentAvailability(
+  id: AssistantDocumentId,
+  availability: AssistantAvailability,
+  authorize?: DocumentAuthorizer
+): Promise<void> {
+  assertDocumentId(id)
+  await db.transaction(async (tx) => {
+    await lockDocument(tx, id, authorize)
+    await tx
+      .update(assistantDocuments)
+      .set({
+        availableToAgent: availability.agent,
+        availableToCopilot: availability.copilot,
+        updatedAt: new Date(),
+      })
+      .where(eq(assistantDocuments.id, id))
+  })
+  log.info({ assistant_document_id: id, ...availability }, 'assistant document availability set')
 }
 
 /**
@@ -353,9 +424,19 @@ export async function renameAssistantDocument(
  * passages and any waiting upload parts go too, so they no longer take
  * space in the nearest-neighbour search.
  */
-export async function deleteAssistantDocument(id: AssistantDocumentId) {
+export async function deleteAssistantDocument(
+  id: AssistantDocumentId,
+  authorize?: DocumentAuthorizer
+) {
   assertDocumentId(id)
   await db.transaction(async (tx) => {
+    try {
+      await lockDocument(tx, id, authorize)
+    } catch (err) {
+      // Already gone: deleting it again is not an error.
+      if (err instanceof DocumentNotFoundError) return
+      throw err
+    }
     await tx
       .update(assistantDocuments)
       .set({ deletedAt: new Date() })
@@ -377,6 +458,8 @@ export interface AssistantDocumentListItem {
   failureReason: KnowledgeDocumentFailureReason | null
   byteSize: number | null
   pageCount: number | null
+  /** Which assistants may use it. */
+  availability: AssistantAvailability
   createdAt: Date
   updatedAt: Date
   uploadedBy: { id: PrincipalId; name: string | null } | null
@@ -401,6 +484,8 @@ export async function listAssistantDocuments(
       failureReason: d.failureReason,
       byteSize: d.byteSize,
       pageCount: d.pageCount,
+      availableToAgent: d.availableToAgent,
+      availableToCopilot: d.availableToCopilot,
       createdAt: d.createdAt,
       updatedAt: d.updatedAt,
       fileVersion: d.fileVersion,
@@ -446,6 +531,7 @@ export async function listAssistantDocuments(
       failureReason: stale ? 'unreadable' : (r.failureReason ?? null),
       byteSize: r.byteSize,
       pageCount: r.pageCount,
+      availability: { agent: r.availableToAgent, copilot: r.availableToCopilot },
       createdAt: r.createdAt,
       updatedAt: r.updatedAt,
       uploadedBy: r.uploaderId ? { id: r.uploaderId, name: r.uploaderName } : null,

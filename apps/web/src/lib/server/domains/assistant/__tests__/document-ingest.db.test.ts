@@ -251,6 +251,7 @@ describe.skipIf(!fixture.available)('document upload and ingest (real DB)', () =
       mimeType: PDF,
       bytes: textPdf('Warranty covers two years.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
 
     expect(await rowOf(staged.id)).toMatchObject({
@@ -278,6 +279,7 @@ describe.skipIf(!fixture.available)('document upload and ingest (real DB)', () =
       mimeType: PDF,
       bytes: padded,
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     expect((await partsOf(staged.id)).length).toBe(2)
 
@@ -293,6 +295,7 @@ describe.skipIf(!fixture.available)('document upload and ingest (real DB)', () =
       mimeType: PDF,
       bytes: textPdf('Warranty covers two years of parts and labour.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
 
     await runDocumentIngestJob(claimed({ documentId: staged.id, fileVersion: 1 }, 1))
@@ -351,6 +354,7 @@ describe.skipIf(!fixture.available)('document upload and ingest (real DB)', () =
       mimeType: DOCX,
       bytes: textDocx('Uptime is 99.9 percent.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     expect(await ingestAssistantDocumentFile(staged.id, 1)).toMatchObject({ kind: 'ready' })
     expect(await rowOf(staged.id)).toMatchObject({ content: 'Uptime is 99.9 percent.' })
@@ -362,6 +366,7 @@ describe.skipIf(!fixture.available)('document upload and ingest (real DB)', () =
       mimeType: PDF,
       bytes: scannedPdf(),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
 
     expect(await ingestAssistantDocumentFile(staged.id, 1)).toEqual({
@@ -379,6 +384,7 @@ describe.skipIf(!fixture.available)('document upload and ingest (real DB)', () =
       mimeType: PDF,
       bytes: textPdf('Secret terms.', 'encrypt=aes-256,user-password=open,owner-password=own'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     expect(await ingestAssistantDocumentFile(staged.id, 1)).toEqual({
       kind: 'failed',
@@ -423,6 +429,7 @@ describe.skipIf(!fixture.available)('document upload and ingest (real DB)', () =
       mimeType: DOCX,
       bytes,
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     expect(await ingestAssistantDocumentFile(staged.id, 1)).toEqual({
       kind: 'failed',
@@ -436,6 +443,7 @@ describe.skipIf(!fixture.available)('document upload and ingest (real DB)', () =
       mimeType: PDF,
       bytes: textPdf('Anything.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     await testDb
       .delete(assistantDocumentUploadParts)
@@ -452,6 +460,7 @@ describe.skipIf(!fixture.available)('document upload and ingest (real DB)', () =
       mimeType: PDF,
       bytes: textPdf('Anything.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     await testDb
       .update(assistantDocumentUploadParts)
@@ -474,6 +483,7 @@ describe.skipIf(!fixture.available)('document upload and ingest (real DB)', () =
       mimeType: PDF,
       bytes: textPdf('Stored in the bucket.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     expect(await partsOf(staged.id)).toEqual([])
     mockGetS3Object
@@ -495,6 +505,7 @@ describe.skipIf(!fixture.available)('document upload and ingest (real DB)', () =
       mimeType: PDF,
       bytes: textPdf('Stored in the bucket.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     expect((await rowOf(staged.id)).storageKey).toMatch(/^assistant-documents\//)
     expect(await ingestAssistantDocumentFile(staged.id, 1)).toMatchObject({ kind: 'ready' })
@@ -512,6 +523,7 @@ describe.skipIf(!fixture.available)('upload limits', () => {
         mimeType: PDF,
         bytes,
         createdById: null,
+        availability: { agent: true, copilot: true },
       })
     ).rejects.toThrow(/too large/)
     await expect(
@@ -538,6 +550,7 @@ describe.skipIf(!fixture.available)('upload limits', () => {
       mimeType: PDF,
       bytes,
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     expect((await rowOf(staged.id)).byteSize).toBe(50 * 1024 * 1024)
   })
@@ -549,6 +562,7 @@ describe.skipIf(!fixture.available)('upload limits', () => {
         mimeType: 'text/plain',
         bytes: new Uint8Array(Buffer.from('hello')),
         createdById: null,
+        availability: { agent: true, copilot: true },
       })
     ).rejects.toThrow(/PDF or Word/)
     await expect(
@@ -557,6 +571,7 @@ describe.skipIf(!fixture.available)('upload limits', () => {
         mimeType: PDF,
         bytes: new Uint8Array(Buffer.from('GIF89a')),
         createdById: null,
+        availability: { agent: true, copilot: true },
       })
     ).rejects.toThrow(DocumentIngestError)
   })
@@ -589,6 +604,7 @@ describe.skipIf(!fixture.available)('upload limits', () => {
       ticket: start.ticket,
       fileName: 'manual.pdf',
       mimeType: PDF,
+      availability: { agent: true, copilot: true },
     }
 
     // Someone else, or another key, cannot use the ticket.
@@ -636,6 +652,7 @@ describe.skipIf(!fixture.available)('upload limits', () => {
         fileName: 'big.pdf',
         mimeType: PDF,
         principalId: uploader,
+        availability: { agent: true, copilot: true },
       })
     ).rejects.toThrow(/too large/)
     expect(objects.has(start.key)).toBe(false)
@@ -650,6 +667,7 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
       mimeType: PDF,
       bytes: textPdf(text),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     await ingestAssistantDocumentFile(staged.id, staged.fileVersion)
     return staged.id
@@ -664,6 +682,7 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
       mimeType: PDF,
       bytes: textPdf('Returns are accepted within sixty days.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
       replaceId: id,
     })
     expect(replaced).toMatchObject({ id, fileVersion: 2, status: 'processing' })
@@ -695,12 +714,14 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
       mimeType: PDF,
       bytes: textPdf('Old wording.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     await createAssistantDocumentFromBytes({
       fileName: 'new.pdf',
       mimeType: PDF,
       bytes: textPdf('New wording.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
       replaceId: staged.id,
     })
 
@@ -721,6 +742,7 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
       mimeType: PDF,
       bytes: textPdf('Never read.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     await deleteAssistantDocument(staged.id)
     expect(await ingestAssistantDocumentFile(staged.id, 1)).toEqual({ kind: 'skipped' })
@@ -739,6 +761,7 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
         mimeType: PDF,
         bytes: textPdf('x'),
         createdById: null,
+        availability: { agent: true, copilot: true },
         replaceId: id as AssistantDocumentId,
       })
     ).rejects.toThrow(/not found/)
@@ -751,6 +774,7 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
       mimeType: PDF,
       bytes: textPdf('Ready text.'),
       createdById: uploader,
+      availability: { agent: true, copilot: true },
     })
     await ingestAssistantDocumentFile(ready.id, 1)
     const scan = await createAssistantDocumentFromBytes({
@@ -758,6 +782,7 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
       mimeType: PDF,
       bytes: scannedPdf(),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     await ingestAssistantDocumentFile(scan.id, 1)
     const stuck = await createAssistantDocumentFromBytes({
@@ -765,6 +790,7 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
       mimeType: DOCX,
       bytes: textDocx('Never reached.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     // Its job gave up (the worker died on the last attempt).
     await testDb.execute(
@@ -777,6 +803,7 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
       mimeType: PDF,
       bytes: textPdf('Still in the queue.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     // Old, and its job row long since pruned.
     const orphan = await createAssistantDocumentFromBytes({
@@ -784,6 +811,7 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
       mimeType: PDF,
       bytes: textPdf('Job row gone.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
     const longAgo = new Date(Date.now() - KNOWLEDGE_DOCUMENT_STALE_PROCESSING_MS - 1000)
     await testDb
@@ -798,6 +826,7 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
       mimeType: PDF,
       bytes: textPdf('Just uploaded.'),
       createdById: null,
+      availability: { agent: true, copilot: true },
     })
 
     const list = await listAssistantDocuments()

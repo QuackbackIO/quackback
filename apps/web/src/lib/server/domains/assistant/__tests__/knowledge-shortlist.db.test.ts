@@ -34,8 +34,12 @@ import {
   sql,
 } from '@/lib/server/db'
 import type { AssistantDocumentId, AssistantWebSourceId } from '@quackback/ids'
-import { documentShortlistQuery, rankDocumentPassages } from '../documents-retrieval'
-import { rankWebPassages, webShortlistQuery } from '../web-sources-retrieval'
+import {
+  documentShortlistQuery,
+  rankDocumentPassages,
+  retrieveAssistantDocuments,
+} from '../documents-retrieval'
+import { rankWebPassages, retrieveWebSources, webShortlistQuery } from '../web-sources-retrieval'
 import { fetchShortlist, withVectorScan } from '../vector-search'
 
 const fixture = await createDbTestFixture({
@@ -64,10 +68,27 @@ function vector(off: number, jitter = 0): number[] {
 const literal = (v: number[]) => `[${v.join(',')}]`
 let QUERY = vector(0)
 
-async function document(title: string, off: number, jitter = 0): Promise<AssistantDocumentId> {
+type Sides = { agent: boolean; copilot: boolean }
+const BOTH: Sides = { agent: true, copilot: true }
+const AGENT_ONLY: Sides = { agent: true, copilot: false }
+const COPILOT_ONLY: Sides = { agent: false, copilot: true }
+
+async function document(
+  title: string,
+  off: number,
+  jitter = 0,
+  availability: Sides = BOTH
+): Promise<AssistantDocumentId> {
   const [row] = await testDb
     .insert(assistantDocuments)
-    .values({ title, fileName: `${title}.pdf`, mimeType: 'application/pdf', content: title })
+    .values({
+      title,
+      fileName: `${title}.pdf`,
+      mimeType: 'application/pdf',
+      content: title,
+      availableToAgent: availability.agent,
+      availableToCopilot: availability.copilot,
+    })
     .returning({ id: assistantDocuments.id })
   await testDb.insert(assistantKnowledgeChunks).values({
     documentId: row.id,
@@ -78,13 +99,20 @@ async function document(title: string, off: number, jitter = 0): Promise<Assista
   return row.id
 }
 
-async function webPage(title: string, off: number, jitter = 0): Promise<AssistantWebSourceId> {
+async function webPage(
+  title: string,
+  off: number,
+  jitter = 0,
+  availability: Sides = BOTH
+): Promise<AssistantWebSourceId> {
   const [row] = await testDb
     .insert(assistantWebSources)
     .values({
       url: `https://example.com/${encodeURIComponent(title)}`,
       title,
       content: title,
+      availableToAgent: availability.agent,
+      availableToCopilot: availability.copilot,
       fetchedAt: new Date(),
     })
     .returning({ id: assistantWebSources.id })
@@ -110,13 +138,21 @@ async function forceIndexScans(): Promise<void> {
 async function crowd(
   kind: 'document' | 'webpage',
   count: number,
-  off: number
+  off: number,
+  availability: Sides = BOTH
 ): Promise<Set<string>> {
   let parent: { documentId?: AssistantDocumentId; webSourceId?: AssistantWebSourceId }
   if (kind === 'document') {
     const [row] = await testDb
       .insert(assistantDocuments)
-      .values({ title: 'Crowd', fileName: 'crowd.pdf', mimeType: 'application/pdf', content: 'x' })
+      .values({
+        title: 'Crowd',
+        fileName: 'crowd.pdf',
+        mimeType: 'application/pdf',
+        content: 'x',
+        availableToAgent: availability.agent,
+        availableToCopilot: availability.copilot,
+      })
       .returning({ id: assistantDocuments.id })
     parent = { documentId: row.id }
   } else {
@@ -126,6 +162,8 @@ async function crowd(
         url: `https://example.com/crowd-${Math.random()}`,
         title: 'Crowd',
         content: 'x',
+        availableToAgent: availability.agent,
+        availableToCopilot: availability.copilot,
         fetchedAt: new Date(),
       })
       .returning({ id: assistantWebSources.id })
@@ -191,13 +229,13 @@ afterAll(async () => {
 describe.skipIf(!fixture.available)('semantic shortlist over the hnsw index', () => {
   it('the document shortlist is answered from the document-passage hnsw index', async () => {
     await document('Router manual', 0.5)
-    const plan = await planOf(documentShortlistQuery(literal(QUERY), 40))
+    const plan = await planOf(documentShortlistQuery(literal(QUERY), 40, 'agent'))
     expect(plan).toContain('assistant_knowledge_chunks_document_embedding_hnsw_idx')
   })
 
   it('the web shortlist is answered from the web-passage hnsw index', async () => {
     await webPage('Router FAQ', 0.5)
-    const plan = await planOf(webShortlistQuery(literal(QUERY), 40))
+    const plan = await planOf(webShortlistQuery(literal(QUERY), 40, 'agent'))
     expect(plan).toContain('assistant_knowledge_chunks_web_source_embedding_hnsw_idx')
   })
 
@@ -221,7 +259,7 @@ describe.skipIf(!fixture.available)('semantic shortlist over the hnsw index', ()
     await crowd('webpage', 200, 0.01)
     const docPassages = await crowd('document', 150, 0.3)
 
-    const ids = await fetchShortlist(documentShortlistQuery(literal(QUERY), 100), 100)
+    const ids = await fetchShortlist(documentShortlistQuery(literal(QUERY), 100, 'agent'), 100)
     expect(ids).toHaveLength(100)
     expect(ids!.every((id) => docPassages.has(id))).toBe(true)
   })
@@ -231,7 +269,7 @@ describe.skipIf(!fixture.available)('semantic shortlist over the hnsw index', ()
     await crowd('document', 200, 0.01)
     const webPassages = await crowd('webpage', 150, 0.3)
 
-    const ids = await fetchShortlist(webShortlistQuery(literal(QUERY), 100), 100)
+    const ids = await fetchShortlist(webShortlistQuery(literal(QUERY), 100, 'agent'), 100)
     expect(ids).toHaveLength(100)
     expect(ids!.every((id) => webPassages.has(id))).toBe(true)
   })
@@ -246,7 +284,7 @@ describe.skipIf(!fixture.available)('semantic shortlist over the hnsw index', ()
       .where(inArray(assistantKnowledgeChunks.id, [...dead]))
     const live = await crowd('document', 150, 0.3)
 
-    const ids = await fetchShortlist(documentShortlistQuery(literal(QUERY), 100), 100)
+    const ids = await fetchShortlist(documentShortlistQuery(literal(QUERY), 100, 'agent'), 100)
     expect(ids).toHaveLength(100)
     expect(ids!.every((id) => live.has(id))).toBe(true)
   })
@@ -264,7 +302,39 @@ describe.skipIf(!fixture.available)('semantic shortlist over the hnsw index', ()
       .set({ enabled: false })
       .where(eq(assistantWebSources.id, webSourceId!))
 
-    expect(await fetchShortlist(webShortlistQuery(literal(QUERY), 100), 100)).toBeNull()
+    expect(await fetchShortlist(webShortlistQuery(literal(QUERY), 100, 'agent'), 100)).toBeNull()
+  })
+
+  it('passages the turn may not use make the shortlist fall back, for that side only', async () => {
+    await forceIndexScans()
+    await crowd('document', 150, 0.01, COPILOT_ONLY)
+    await crowd('document', 150, 0.3)
+    await crowd('webpage', 150, 0.01, COPILOT_ONLY)
+    await crowd('webpage', 150, 0.3)
+
+    // A customer turn may not use the nearest passages: never a full shortlist of them.
+    expect(await fetchShortlist(documentShortlistQuery(literal(QUERY), 100, 'agent'), 100)).toBeNull()
+    expect(await fetchShortlist(webShortlistQuery(literal(QUERY), 100, 'agent'), 100)).toBeNull()
+    // A Copilot turn may, and gets them.
+    expect(
+      await fetchShortlist(documentShortlistQuery(literal(QUERY), 100, 'copilot'), 100)
+    ).toHaveLength(100)
+    expect(
+      await fetchShortlist(webShortlistQuery(literal(QUERY), 100, 'copilot'), 100)
+    ).toHaveLength(100)
+  })
+
+  it('a crowd of nearer passages the turn may not use never starves retrieval', async () => {
+    await forceIndexScans()
+    await crowd('document', 150, 0.01, COPILOT_ONLY)
+    await crowd('webpage', 150, 0.01, COPILOT_ONLY)
+    const doc = await document('Customer manual', 0.6, 0, AGENT_ONLY)
+    const page = await webPage('Customer page', 0.6, 0, AGENT_ONLY)
+
+    const docs = await retrieveAssistantDocuments('no keyword matches this', 'public')
+    expect(docs.map((d) => d.id)).toEqual([doc])
+    const pages = await retrieveWebSources('no keyword matches this', 'public')
+    expect(pages.map((p) => p.id)).toEqual([page])
   })
 
   it('the scan is widened to the shortlist and iterative inside its transaction', async () => {
@@ -279,7 +349,7 @@ describe.skipIf(!fixture.available)('semantic shortlist over the hnsw index', ()
   })
 
   it('ranking with a shortlist scores only those passages; without one, every passage', async () => {
-    const arms = { pattern: '%no keyword matches this%', vector: literal(QUERY), minScore: 0.35 }
+    const arms = { side: 'agent' as const, pattern: '%no keyword matches this%', vector: literal(QUERY), minScore: 0.35 }
     const near = await document('Near manual', 0.1)
     const far = await document('Far manual', 0.6)
     const [nearPassage] = await testDb
@@ -299,14 +369,16 @@ describe.skipIf(!fixture.available)('semantic shortlist over the hnsw index', ()
       .from(assistantKnowledgeChunks)
       .where(eq(assistantKnowledgeChunks.webSourceId, nearPage))
     const terms = ['nothing']
-    const allPages = await rankWebPassages(terms, literal(QUERY), 0.35, null)
+    const allPages = await rankWebPassages('agent', terms, literal(QUERY), 0.35, null)
     expect(new Set(allPages.map((p) => p.id))).toEqual(new Set([nearPage, farPage]))
-    const shortPages = await rankWebPassages(terms, literal(QUERY), 0.35, [nearPagePassage.id])
+    const shortPages = await rankWebPassages('agent', terms, literal(QUERY), 0.35, [
+      nearPagePassage.id,
+    ])
     expect(shortPages.map((p) => p.id)).toEqual([nearPage])
   })
 
   it('keyword hits outside the shortlist are still found', async () => {
-    const arms = { pattern: '%Zephyrine%', vector: literal(QUERY), minScore: 0.35 }
+    const arms = { side: 'agent' as const, pattern: '%Zephyrine%', vector: literal(QUERY), minScore: 0.35 }
     const near = await document('Near manual', 0.1)
     const keyword = await document('Zephyrine handbook', 0.99)
     const [nearPassage] = await testDb

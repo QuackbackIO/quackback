@@ -209,7 +209,7 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
   ),
   'lib/server/functions/assistant-documents.ts::deleteAssistantDocumentFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
-    'shared AI settings: a holder of either AI permission may use them'
+    'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the item is on now or is put on'
   ),
   'lib/server/functions/assistant-documents.ts::listAssistantDocumentsFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
@@ -217,20 +217,25 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
   ),
   'lib/server/functions/assistant-documents.ts::startAssistantDocumentUploadFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
-    'shared AI settings: a holder of either AI permission may use them'
+    'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the item is on now or is put on'
   ),
   'lib/server/functions/assistant-documents.ts::confirmAssistantDocumentUploadFn':
     DYNAMIC_PERMISSION(
       [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
-      'shared AI settings: a holder of either AI permission may use them'
+      'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the item is on now or is put on'
     ),
   'lib/server/functions/assistant-documents.ts::renameAssistantDocumentFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
-    'shared AI settings: a holder of either AI permission may use them'
+    'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the item is on now or is put on'
   ),
+  'lib/server/functions/assistant-documents.ts::setAssistantDocumentAvailabilityFn':
+    DYNAMIC_PERMISSION(
+      [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+      'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the item is on now or is put on'
+    ),
   'routes/api/admin/assistant/documents.upload.ts::handleDocumentUpload': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
-    'shared AI settings: a holder of either AI permission may use them'
+    'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the item is on now or is put on'
   ),
   // Settings pages owned by a narrower permission read what they show with it.
   'lib/server/functions/settings.ts::fetchPortalPageConfigFn': DYNAMIC_PERMISSION(
@@ -251,11 +256,11 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
   ),
   'lib/server/functions/assistant-guidance.ts::createGuidanceRuleFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
-    'the check requires the AI permission of the agent the rule or tool rules belong to'
+    'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the item is on now or is put on'
   ),
   'lib/server/functions/assistant-guidance.ts::deleteGuidanceRuleFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
-    'the check requires the AI permission of the agent the rule or tool rules belong to'
+    'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the item is on now or is put on'
   ),
   'lib/server/functions/assistant-guidance.ts::listAssistantToolsFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
@@ -267,11 +272,11 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
   ),
   'lib/server/functions/assistant-guidance.ts::reorderGuidanceRulesFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
-    'the check requires the AI permission of the agent the rule or tool rules belong to'
+    'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the item is on now or is put on'
   ),
   'lib/server/functions/assistant-guidance.ts::updateGuidanceRuleFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
-    'the check requires the AI permission of the agent the rule or tool rules belong to'
+    'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the item is on now or is put on'
   ),
   'lib/server/functions/assistant-settings.ts::getAssistantSettingsFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
@@ -299,11 +304,11 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
   ),
   'lib/server/functions/assistant-snippets.ts::createSnippetFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
-    'shared AI settings: a holder of either AI permission may use them'
+    'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the item is on now or is put on'
   ),
   'lib/server/functions/assistant-snippets.ts::deleteSnippetFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
-    'shared AI settings: a holder of either AI permission may use them'
+    'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the item is on now or is put on'
   ),
   'lib/server/functions/assistant-snippets.ts::listSnippetsFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
@@ -311,15 +316,15 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
   ),
   'lib/server/functions/assistant-snippets.ts::updateSnippetFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
-    'shared AI settings: a holder of either AI permission may use them'
+    'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the item is on now or is put on'
   ),
   'lib/server/functions/assistant-web-sources.ts::addWebSourceFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
-    'shared AI settings: a holder of either AI permission may use them'
+    'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the item is on now or is put on'
   ),
   'lib/server/functions/assistant-web-sources.ts::deleteWebSourceFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
-    'shared AI settings: a holder of either AI permission may use them'
+    'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the item is on now or is put on'
   ),
   'lib/server/functions/assistant-web-sources.ts::listWebSourcesFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
@@ -327,7 +332,11 @@ export const BARE_GATE_CLASSIFICATIONS: Record<string, Classification> = {
   ),
   'lib/server/functions/assistant-web-sources.ts::setWebSourceEnabledFn': DYNAMIC_PERMISSION(
     [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
-    'shared AI settings: a holder of either AI permission may use them'
+    'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the item is on now or is put on'
+  ),
+  'lib/server/functions/assistant-web-sources.ts::setWebSourceAvailabilityFn': DYNAMIC_PERMISSION(
+    [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE],
+    'the check requires the AI permission of every assistant (Agent: ai.customer.manage, Copilot: ai.teammate.manage) the item is on now or is put on'
   ),
   // Workspace email switches: each switch is changed by its module's permission
   // or settings.manage, checked per email in settings.email-switches.ts.
