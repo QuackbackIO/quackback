@@ -45,6 +45,8 @@ const FIX: Record<Rule, string> = {
 
 const ALLOWLIST: Record<Rule, Record<string, string>> = {
   'default-locale-date': {
+    'components/admin/status/maintenance/maintenance-window-editor.tsx':
+      'Reads the zone for a new window, whose editor mounts only after hydration.',
     'components/admin/status/status-lifecycle-stepper.tsx':
       'Renders only in the incident editor, which opens in a dialog that mounts after hydration.',
     'components/conversation/snooze-natural-input.tsx':

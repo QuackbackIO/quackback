@@ -24,7 +24,7 @@ import { statusIncidentQueries, type StatusIncidentAdmin } from '@/lib/client/qu
 import { useDeleteStatusIncident } from '@/lib/client/mutations/status'
 import { LifecycleBadge } from './status-incident-fields'
 import { ReportIncidentDialog } from './status-report-incident-dialog'
-import { ScheduleMaintenanceDialog } from './status-schedule-maintenance-dialog'
+import { ScheduleMaintenanceButton } from './maintenance/schedule-maintenance-button'
 import { IMPACT_COLORS, IMPACT_LABELS, LIFECYCLE_LABELS } from './status-admin-colors'
 
 type SortMode = 'newest' | 'impact'
@@ -126,10 +126,10 @@ export function StatusIncidentList({
             // schedule button takes the primary slot.
             <div className="flex items-center gap-2 ml-auto">
               {kind === 'maintenance' ? (
-                <ScheduleMaintenanceDialog variant="default" />
+                <ScheduleMaintenanceButton variant="default" />
               ) : (
                 <>
-                  <ScheduleMaintenanceDialog />
+                  <ScheduleMaintenanceButton />
                   <ReportIncidentDialog />
                 </>
               )}
