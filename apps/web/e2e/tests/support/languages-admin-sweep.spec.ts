@@ -104,8 +104,10 @@ const LEFT_TO_AREA_SPECS = new Set([
 
 /** Brand, format and code words the admin keeps as written in every language. */
 const KEPT = [
-  // Addresses, web addresses and host names whole, before a word below
+  // A sender as a mail program writes it ("Acme Support <support@acme.test>"),
+  // then addresses, web addresses and host names whole, before a word below
   // cuts one up ("acme.localhost").
+  /\b[A-Z][\w&.' -]{0,40} <[\w.+-]+@[\w-]+(?:\.[\w-]+)+>/g,
   /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,
   /https?:\/\/\S+/g,
   /\b[\w-]+(\.[\w-]+)+\b/g,
@@ -127,6 +129,16 @@ const KEPT = [
   /[（(](English|Deutsch|Français|Español|Nederlands|Polski|Português \(Brasil\)|Português)[)）]/g,
 ]
 
+/**
+ * Role names, the built-in ones included, are the workspace's records and show
+ * as written. They are matched only as a whole text (a role picker's label), so
+ * a built-in name such as "Admin" cannot hide inside a translated sentence.
+ */
+async function roleNames(): Promise<string[]> {
+  const rows = await supportDb()<{ name: string }[]>`SELECT name FROM roles`
+  return rows.map((row) => row.name)
+}
+
 /** Text the workspace and the other suites wrote that these pages list. */
 async function writtenTexts(): Promise<string[]> {
   const sql = supportDb()
@@ -136,7 +148,6 @@ async function writtenTexts(): Promise<string[]> {
     UNION ALL SELECT name FROM post_statuses
     UNION ALL SELECT name FROM post_tags
     UNION ALL SELECT name FROM segments
-    UNION ALL SELECT name FROM roles
     UNION ALL SELECT name FROM conversation_tags
     UNION ALL SELECT label FROM conversation_attribute_definitions
     UNION ALL SELECT description FROM conversation_attribute_definitions
@@ -200,10 +211,11 @@ test.describe('the admin sweep list', () => {
     'LANG-SWEEP-ADMIN-0 every localized admin route with no record in its URL is swept',
     { tag: '@core' },
     () => {
+      const routes = localizedAdminRoutes()
+      // The server's list was read at all (an unreadable file must not pass).
+      expect(routes.length).toBeGreaterThan(30)
       const swept = new Set(SWEEP.map((path) => path.split('?')[0]))
-      const missing = localizedAdminRoutes().filter(
-        (route) => !swept.has(route) && !LEFT_TO_AREA_SPECS.has(route)
-      )
+      const missing = routes.filter((route) => !swept.has(route) && !LEFT_TO_AREA_SPECS.has(route))
       expect(missing).toEqual([])
     }
   )
@@ -287,7 +299,9 @@ test.describe('the admin pages in the teammate language', { tag: '@isolated' }, 
           // a word out of it ("a-board-with"); then product and protocol
           // names, before a written word can cut one up ("OpenID Connect");
           // then written names inside sentences.
-          ...written.map((text) => new RegExp(`^${escapeRegExp(text)}$`)),
+          ...[...written, ...(await roleNames())].map(
+            (text) => new RegExp(`^${escapeRegExp(text)}$`)
+          ),
           ...KEPT_AS_WRITTEN,
           ...written,
           // Portuguese "Use" (as in "Use o código") starts a sentence split
