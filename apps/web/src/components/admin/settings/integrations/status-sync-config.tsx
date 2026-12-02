@@ -22,6 +22,7 @@ import {
   useDisableStatusSync,
   useUpdateStatusMappings,
 } from '@/lib/client/mutations'
+import { errorText } from '@/lib/client/error-text'
 
 /** External statuses that can be mapped (provided by the integration config component) */
 export interface ExternalStatus {
@@ -216,13 +217,13 @@ export function StatusSyncConfig({
 
       {(enableSync.isError || disableSync.isError || updateMappings.isError) && (
         <div className="text-sm text-destructive">
-          {enableSync.error?.message ||
-            disableSync.error?.message ||
-            updateMappings.error?.message ||
+          {errorText(
+            enableSync.error ?? disableSync.error ?? updateMappings.error,
             intl.formatMessage({
               id: 'admin.settings.integrations.statusSyncConfig.saveFailed',
               defaultMessage: 'Failed to save changes',
-            })}
+            })
+          )}
         </div>
       )}
     </div>

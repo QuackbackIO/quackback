@@ -11,6 +11,7 @@ import { Label } from '@/components/ui/label'
 import { CopyButton } from '@/components/shared/copy-button'
 import type { PlatformCredentialField } from '@/lib/shared/integration-types'
 import { INLINE_LINK } from '@/components/admin/settings/inline-link'
+import { errorText } from '@/lib/client/error-text'
 
 interface PlatformCredentialsFormProps {
   integrationType: string
@@ -242,11 +243,13 @@ export function PlatformCredentialsForm({
       </div>
       {saveMutation.isError && (
         <p className="text-sm text-destructive">
-          {saveMutation.error?.message ??
+          {errorText(
+            saveMutation.error,
             intl.formatMessage({
               id: 'admin.settings.integrations.credentialsForm.saveFailed',
               defaultMessage: 'Failed to save credentials',
-            })}
+            })
+          )}
         </p>
       )}
     </div>

@@ -1,0 +1,81 @@
+/**
+ * A failed save on the integrations pages reads in the teammate's language.
+ * The pages word the failure through `errorText`, never the error's own
+ * message: a dropped request, a refusal or a validation list would otherwise
+ * show its English. The refusals these pages can meet are worded by code.
+ */
+import { readdirSync, readFileSync, statSync } from 'node:fs'
+import { join, relative } from 'node:path'
+import { describe, expect, it } from 'vitest'
+import { createIntl } from 'react-intl'
+import de from '@/locales/de.json'
+import { describeError, ENGLISH_NOTICE_WORDS } from '@/lib/shared/describe-error'
+import { ERROR_CODE_MESSAGES, type ErrorCode } from '@/lib/shared/error-code-messages'
+
+const SRC = join(__dirname, '../../../../..')
+const german = createIntl({ locale: 'de', messages: de as Record<string, string> })
+const team = { team: true, online: true }
+
+/** Folders whose components show a failed save. */
+const AREAS = ['components/admin/settings/integrations']
+
+/**
+ * Text from outside the workspace's own calls, shown as written: a sync
+ * attempt's or a link request's error comes from the provider.
+ */
+const SHOWN_AS_WRITTEN = ['components/admin/settings/integrations/integration-sync-history.tsx']
+
+function components(dir: string): string[] {
+  return readdirSync(dir).flatMap((name) => {
+    const path = join(dir, name)
+    if (statSync(path).isDirectory()) return name === '__tests__' ? [] : components(path)
+    return name.endsWith('.tsx') ? [path] : []
+  })
+}
+
+/** Codes the integrations pages' calls refuse with. */
+const INTEGRATION_CODES: ErrorCode[] = [
+  'INTEGRATION_NOT_FOUND',
+  'INTEGRATION_NOT_ACTIVE',
+  'INTEGRATION_RECONNECTED',
+  'INTEGRATION_RECONNECT_REQUIRED',
+  'INTEGRATION_UNAVAILABLE',
+  'INVALID_DESTINATION',
+  'STATUS_SYNC_WEBHOOK_EXISTS',
+  'CREDENTIAL_URL_NOT_PUBLIC',
+]
+
+function germanWords() {
+  const codes = Object.fromEntries(
+    Object.entries(ERROR_CODE_MESSAGES).map(([code, message]) => [
+      code,
+      german.formatMessage(message),
+    ])
+  )
+  return { ...ENGLISH_NOTICE_WORDS, codes }
+}
+
+describe('a failed save on the integrations pages', () => {
+  it("never shows the error's own message", () => {
+    const raw = AREAS.flatMap((area) => components(join(SRC, area)))
+      .filter((path) => !SHOWN_AS_WRITTEN.includes(relative(SRC, path)))
+      .flatMap((path) =>
+        readFileSync(path, 'utf8')
+          .split('\n')
+          .map((line, i) => ({ line, at: `${relative(SRC, path)}:${i + 1}` }))
+          .filter(({ line }) => /\b(error|err)\??\.message\b/.test(line))
+          .map(({ at }) => at)
+      )
+    expect(raw).toEqual([])
+  })
+
+  it('reads a refusal in German whatever English the server sent', () => {
+    const words = germanWords()
+    for (const code of INTEGRATION_CODES) {
+      const refused = Object.assign(new Error('Some other English'), { code, statusCode: 400 })
+      expect(describeError(refused, 'x', team, words).title, code).toBe(
+        de[ERROR_CODE_MESSAGES[code].id as keyof typeof de]
+      )
+    }
+  })
+})

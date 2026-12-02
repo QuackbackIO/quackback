@@ -48,6 +48,7 @@ import {
   useRemoveNotificationChannel,
 } from '@/lib/client/mutations'
 import type { EventType } from '@/lib/server/events/types'
+import { errorText } from '@/lib/client/error-text'
 
 // ============================================
 // Public types
@@ -675,11 +676,13 @@ function ChannelRow<TChannel extends Channel>({
 
         {updateMutation.isError && (
           <p className="px-4 pb-3 ps-11 text-sm text-destructive">
-            {updateMutation.error.message ||
+            {errorText(
+              updateMutation.error,
               intl.formatMessage({
                 id: 'admin.settings.integrations.channelRouter.saveFailed',
                 defaultMessage: "Couldn't save the change. Try again.",
-              })}
+              })
+            )}
           </p>
         )}
 
@@ -741,11 +744,13 @@ function ChannelRow<TChannel extends Channel>({
           </DialogHeader>
           {removeMutation.isError && (
             <p className="text-sm text-destructive">
-              {removeMutation.error.message ||
+              {errorText(
+                removeMutation.error,
                 intl.formatMessage({
                   id: 'admin.settings.integrations.channelRouter.removeFailed',
                   defaultMessage: "Couldn't remove the channel. Try again.",
-                })}
+                })
+              )}
             </p>
           )}
           <DialogFooter>
@@ -1123,11 +1128,13 @@ function AddChannelDialog<TChannel extends Channel>({
 
           {addMutation.isError && (
             <p className="text-sm text-destructive">
-              {addMutation.error.message ||
+              {errorText(
+                addMutation.error,
                 intl.formatMessage({
                   id: 'admin.settings.integrations.channelRouter.addFailed',
                   defaultMessage: "Couldn't add the channel. Try again.",
-                })}
+                })
+              )}
             </p>
           )}
         </div>

@@ -15,6 +15,7 @@ import {
 import { ticketQueries } from '@/lib/client/queries/inbox'
 import { useUpdateTicketStatusMappings } from '@/lib/client/mutations'
 import type { ExternalStatus } from './status-sync-config'
+import { errorText } from '@/lib/client/error-text'
 
 interface TicketStatusSyncConfigProps {
   integrationId: string
@@ -125,11 +126,13 @@ export function TicketStatusSyncConfig({
 
       {updateMappings.isError && (
         <div className="text-sm text-destructive">
-          {updateMappings.error?.message ||
+          {errorText(
+            updateMappings.error,
             intl.formatMessage({
               id: 'admin.settings.integrations.ticketStatusSync.saveFailed',
               defaultMessage: 'Failed to save changes',
-            })}
+            })
+          )}
         </div>
       )}
     </div>

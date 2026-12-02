@@ -2,6 +2,7 @@ import { useIntl } from 'react-intl'
 import { SettingRow } from '@/components/admin/settings/setting-row'
 import { Switch } from '@/components/ui/switch'
 import { useUpdateIntegration } from '@/lib/client/mutations'
+import { errorText } from '@/lib/client/error-text'
 
 export function CustomerContextConfig({
   integrationId,
@@ -35,11 +36,13 @@ export function CustomerContextConfig({
       />
       {update.isError && (
         <p role="alert" className="text-sm text-destructive">
-          {update.error.message ||
+          {errorText(
+            update.error,
             intl.formatMessage({
               id: 'admin.settings.integrations.customerContext.saveFailed',
               defaultMessage: 'Failed to save changes',
-            })}
+            })
+          )}
         </p>
       )}
     </div>
