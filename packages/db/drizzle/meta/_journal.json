@@ -2157,6 +2157,13 @@
       "when": 1791007000000,
       "tag": "0330_email_log_purpose",
       "breakpoints": true
+    },
+    {
+      "idx": 308,
+      "version": "7",
+      "when": 1791007100000,
+      "tag": "0331_assistant_knowledge_chunks",
+      "breakpoints": true
     }
   ]
 }

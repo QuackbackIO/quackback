@@ -2,10 +2,12 @@
  * Knowledge-document ingest service: admin-uploaded files (PDFs and Word
  * documents) whose extracted text grounds Quinn's answers.
  *
- * Ingest is synchronous and small: extract the text layer (`./pdf-text`,
- * `lib/server/content/docx-text`), store the row, then embed best-effort — mirroring the
- * changelog embedding pattern (embedding failure is logged, never thrown,
- * and only costs semantic ranking: the keyword arm of
+ * Ingest is synchronous: extract the text layer (`./pdf-text`,
+ * `lib/server/content/docx-text`), then store the row and its passages
+ * (`./knowledge-chunks.service`) in one transaction, which also queues the
+ * passages' embedding job. The whole document is then embedded best-effort —
+ * mirroring the changelog embedding pattern (embedding failure is logged,
+ * never thrown, and only costs semantic ranking: the keyword arm of
  * `documents-retrieval.ts` still finds the row).
  * When S3 is configured the original bytes are kept under the
  * `assistant-documents/` prefix; the extracted `content` column is the
@@ -20,6 +22,7 @@ import { isS3Usable, uploadObject, generateStorageKey } from '@/lib/server/stora
 import { extractPdfText } from './pdf-text'
 import { extractDocxText } from '@/lib/server/content/docx-text'
 import { logger } from '@/lib/server/logger'
+import { enqueueKnowledgeEmbed, writeKnowledgeChunks } from './knowledge-chunks.service'
 
 const log = logger.child({ component: 'assistant-documents' })
 
@@ -27,8 +30,11 @@ export const DOCX_MIME_TYPE =
   'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 export const ASSISTANT_DOCUMENT_MIME_TYPES = ['application/pdf', DOCX_MIME_TYPE] as const
 export const ASSISTANT_DOCUMENT_MAX_BYTES = 5 * 1024 * 1024
-/** Stored-text ceiling; retrieval trims per row, this caps the whole document. */
-export const ASSISTANT_DOCUMENT_MAX_CONTENT_CHARS = 100_000
+/**
+ * Stored-text ceiling. Retrieval reads passages, not the whole row, so this
+ * only guards against a pathological file; a long manual fits.
+ */
+export const ASSISTANT_DOCUMENT_MAX_CONTENT_CHARS = 2_000_000
 
 export class DocumentIngestError extends Error {
   readonly statusCode = 400
@@ -103,22 +109,30 @@ export async function ingestAssistantDocument(input: IngestAssistantDocumentInpu
     await uploadObject(storageKey, Buffer.from(input.bytes), input.mimeType)
   }
 
-  const [row] = await db
-    .insert(assistantDocuments)
-    .values({
-      title,
-      fileName: input.fileName,
-      mimeType: input.mimeType,
-      storageKey,
-      content,
-      createdById: input.createdById,
-    })
-    .returning()
+  // The row and its passages land together: retrieval reads a document with
+  // no passages as not chunked yet, so it must never see half of them.
+  const { row, chunks } = await db.transaction(async (tx) => {
+    const [row] = await tx
+      .insert(assistantDocuments)
+      .values({
+        title,
+        fileName: input.fileName,
+        mimeType: input.mimeType,
+        storageKey,
+        content,
+        createdById: input.createdById,
+      })
+      .returning()
+    const parent = { kind: 'document', id: row.id } as const
+    const chunks = await writeKnowledgeChunks(tx, parent, row.content)
+    await enqueueKnowledgeEmbed(tx, parent)
+    return { row, chunks }
+  })
 
   await embedAssistantDocument(row.id, row.title, row.content)
 
   log.info(
-    { assistant_document_id: row.id, chars: content.length, stored: storageKey !== null },
+    { assistant_document_id: row.id, chars: content.length, chunks, stored: storageKey !== null },
     'assistant document ingested'
   )
   return row

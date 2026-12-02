@@ -38,6 +38,19 @@ const log = logger.child({ component: 'assistant-retrieval-sources' })
 /** Per-item snippet budget handed to the model (full content stays server-side). */
 export const KNOWLEDGE_SNIPPET_CHARS = 1200
 
+/**
+ * Excerpt budget for a document or web-page passage. A passage is already
+ * sized for the model (about 1,500 characters, `./knowledge-chunker`), so it
+ * is handed over whole, with its heading.
+ */
+export const KNOWLEDGE_PASSAGE_CHARS = 2000
+
+/** A passage as the model sees it: its heading (unless the text opens with it), then the text. */
+export function passageExcerpt(heading: string | null, content: string): string {
+  const text = heading && !content.startsWith(heading) ? `${heading}\n\n${content}` : content
+  return text.slice(0, KNOWLEDGE_PASSAGE_CHARS)
+}
+
 /** Default number of merged items handed to the model per search call. */
 export const KNOWLEDGE_TOP_K = 5
 

@@ -519,6 +519,8 @@ export {
   filesRelations,
   // Schema tables - assistant web sources
   assistantWebSources,
+  // Schema tables - assistant knowledge chunks (document and web page passages)
+  assistantKnowledgeChunks,
   // Schema tables - assistant pending actions
   assistantPendingActions,
   ASSISTANT_PENDING_ACTION_STATUSES,

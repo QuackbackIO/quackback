@@ -15,13 +15,17 @@ import type { AssistantWebSourceId, PrincipalId } from '@quackback/ids'
 import { ValidationError, NotFoundError } from '@/lib/shared/errors'
 import { safeFetch } from '@/lib/server/content/ssrf-guard'
 import { logger } from '@/lib/server/logger'
+import { enqueueKnowledgeEmbed, writeKnowledgeChunks } from './knowledge-chunks.service'
 
 const log = logger.child({ component: 'assistant-web-sources' })
 
 /** Hard cap on the fetched page body — a page is grounding context, not a dump. */
 const FETCH_MAX_RESPONSE_BYTES = 1024 * 1024
-/** Cap on the stored extracted text; retrieval snippets slice within this. */
-const CONTENT_MAX_LENGTH = 20000
+/**
+ * Cap on the stored extracted text. Retrieval reads passages, not the whole
+ * row, so a long page is kept whole; the fetch cap above bounds it anyway.
+ */
+const CONTENT_MAX_LENGTH = 200_000
 const TITLE_MAX_LENGTH = 200
 /** Default and hard ceiling for pages ingested by one crawl-enabled source. */
 const CRAWL_DEFAULT_MAX_PAGES = 25
@@ -29,16 +33,18 @@ const CRAWL_MAX_PAGES_CEILING = 100
 
 /** Decode the handful of named/numeric entities readable page text contains. */
 function decodeEntities(text: string): string {
-  return text
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-    // Last, so `&amp;lt;` decodes to the literal `&lt;` instead of `<`.
-    .replace(/&amp;/g, '&')
+  return (
+    text
+      .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
+      .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
+      .replace(/&lt;/g, '<')
+      .replace(/&gt;/g, '>')
+      .replace(/&quot;/g, '"')
+      .replace(/&#39;|&apos;/g, "'")
+      .replace(/&nbsp;/g, ' ')
+      // Last, so `&amp;lt;` decodes to the literal `&lt;` instead of `<`.
+      .replace(/&amp;/g, '&')
+  )
 }
 
 /**
@@ -59,6 +65,36 @@ export function extractPage(html: string): { title: string; content: string } {
     .trim()
     .slice(0, CONTENT_MAX_LENGTH)
   return { title, content }
+}
+
+const BLOCK_TAGS =
+  /<\/?(p|div|li|ul|ol|tr|table|section|article|header|footer|main|nav|aside|blockquote|pre|dd|dt|figcaption)\b[^>]*>/gi
+
+/**
+ * The page's readable text with its block structure kept, for splitting into
+ * passages: one line per block, and each `<h1>`-`<h6>` as a markdown heading
+ * line so the passages under it carry it. `extractPage` flattens all of this
+ * to one line, which is what the stored row keeps.
+ */
+export function extractPageBlocks(html: string): string {
+  const body = html.replace(/<(script|style|noscript|head)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
+  const marked = body
+    .replace(/<h([1-6])\b[^>]*>([\s\S]*?)<\/h\1>/gi, (_, level: string, inner: string) => {
+      const text = inner
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim()
+      return text ? `\n\n${'#'.repeat(Number(level))} ${text}\n\n` : '\n'
+    })
+    .replace(/<(br|hr)\b[^>]*>/gi, '\n')
+    .replace(BLOCK_TAGS, '\n')
+  return decodeEntities(marked.replace(/<[^>]+>/g, ' '))
+    .split('\n')
+    .map((line) => line.replace(/\s+/g, ' ').trim())
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, CONTENT_MAX_LENGTH)
 }
 
 export interface AddWebSourceInput {
@@ -139,24 +175,47 @@ async function fetchPage(url: string): Promise<FetchedPage> {
   return { url, title, content, html }
 }
 
+/**
+ * Store one page and its passages in one transaction (retrieval reads a page
+ * with no passages as not chunked yet, so it must never see half of them),
+ * and queue the passages' embedding. With `skipExisting`, a URL already
+ * stored is left untouched and nothing is returned.
+ */
+async function storePage(
+  page: FetchedPage,
+  values: typeof assistantWebSources.$inferInsert,
+  skipExisting: boolean
+): Promise<AssistantWebSource | undefined> {
+  return db.transaction(async (tx) => {
+    const insert = tx.insert(assistantWebSources).values(values)
+    const [row] = skipExisting
+      ? await insert.onConflictDoNothing({ target: assistantWebSources.url }).returning()
+      : await insert.returning()
+    if (!row) return undefined
+    const parent = { kind: 'webpage', id: row.id } as const
+    await writeKnowledgeChunks(tx, parent, extractPageBlocks(page.html) || row.content)
+    await enqueueKnowledgeEmbed(tx, parent)
+    return row
+  })
+}
+
 async function insertPage(
   page: FetchedPage,
   fallbackTitle: string,
   createdById: PrincipalId | undefined
 ): Promise<AssistantWebSource | undefined> {
-  const [row] = await db
-    .insert(assistantWebSources)
-    .values({
+  // A page already stored by an earlier source/crawl is left untouched.
+  return storePage(
+    page,
+    {
       url: page.url,
       title: page.title || fallbackTitle,
       content: page.content,
       fetchedAt: new Date(),
       createdById: createdById ?? null,
-    })
-    // A page already stored by an earlier source/crawl is left untouched.
-    .onConflictDoNothing({ target: assistantWebSources.url })
-    .returning()
-  return row
+    },
+    true
+  )
 }
 
 /**
@@ -181,16 +240,17 @@ export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<Ass
 
   if (!input.crawl) {
     const page = await fetchPage(input.url)
-    const [row] = await db
-      .insert(assistantWebSources)
-      .values({
+    const row = (await storePage(
+      page,
+      {
         url: input.url,
         title: page.title || parsed.hostname,
         content: page.content,
         fetchedAt: new Date(),
         createdById: input.createdById ?? null,
-      })
-      .returning()
+      },
+      false
+    ))!
     log.info({ id: row.id, url: input.url }, 'web source added')
     return row
   }
@@ -251,9 +311,28 @@ export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<Ass
   return rootRow
 }
 
-/** All web sources, enabled or not, newest first. */
-export async function listWebSources(): Promise<AssistantWebSource[]> {
-  return db.select().from(assistantWebSources).orderBy(desc(assistantWebSources.createdAt))
+/** A web source as the admin list shows it: everything but the stored page text. */
+export type WebSourceListItem = Omit<AssistantWebSource, 'content'>
+
+/**
+ * All web sources, enabled or not, newest first. The page text stays out:
+ * the list never shows it, and a crawl of long pages would make it large.
+ */
+export async function listWebSources(): Promise<WebSourceListItem[]> {
+  const w = assistantWebSources
+  return db
+    .select({
+      id: w.id,
+      url: w.url,
+      title: w.title,
+      enabled: w.enabled,
+      fetchedAt: w.fetchedAt,
+      createdById: w.createdById,
+      createdAt: w.createdAt,
+      updatedAt: w.updatedAt,
+    })
+    .from(w)
+    .orderBy(desc(w.createdAt))
 }
 
 export async function setWebSourceEnabled(

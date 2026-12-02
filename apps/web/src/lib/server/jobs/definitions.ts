@@ -698,6 +698,26 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // Embeds the passages of one uploaded document or crawled web page
+    // (assistant/knowledge-chunks.service.ts). Enqueued by the transaction that
+    // writes the passages, at ingest and by the startup backfill that chunks
+    // rows from before passages existed, so every workspace runs a few after
+    // an upgrade. Best-effort: a passage left unembedded is still found by
+    // keyword.
+    name: 'assistant-knowledge-embed',
+    concurrency: 1,
+    fleetConcurrency: 2,
+    maxAttempts: 3,
+    retryBackoffMs: 30_000,
+    leaseMs: 120_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/assistant/knowledge-chunks.service').then(
+        (m) => m.runKnowledgeEmbedJob
+      ),
+  },
+  {
     // Was `{email-imap}`, a 60s repeatable poll. `cronEnabled` keeps the
     // schedule inert unless an IMAP mailbox is actually configured, which is
     // what the reference achieved by never constructing the worker.
