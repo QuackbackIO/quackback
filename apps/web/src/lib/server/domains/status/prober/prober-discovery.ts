@@ -3,32 +3,33 @@
  *
  * - **Single database**: the one workspace there is. Its checked monitors are
  *   read straight from the app database when the prober loads them.
- * - **Pooled**: every active workspace in the registry, each asked whether it
- *   has any checked monitor at a low rate, with the answers cached. Most
- *   workspaces have none, so a workspace is asked at most once per
- *   `recheckMs` and at most `checksPerPass` are asked per pass, oldest answer
- *   first. A workspace the prober loads (because it has monitors) refreshes
- *   its own answer, and `invalidate` asks again on the next pass, which is
- *   how a monitor added in a workspace with none is picked up sooner.
+ * - **Pooled**: the registry database's monitoring index
+ *   (`cp_workspace_monitoring`, `prober-registry.ts`), read at most once per
+ *   `refreshMs`. No workspace database is opened to find out whether it has
+ *   monitors. Each row carries a `config_revision` that every monitor change
+ *   bumps; a refresh that sees a workspace's revision move, or the workspace
+ *   join or leave the index, reports it through `onChanged` so the prober
+ *   reloads that one workspace. A workspace that could not be loaded is
+ *   reported again on the next refresh, so it is retried within 15 s rather
+ *   than at the next full re-read.
  *
  * Dormant workspaces are not skipped: an admin who stopped visiting still
  * expects their monitors checked.
  */
-import { logger } from '@/lib/server/logger'
 import { SINGLE_WORKSPACE_KEY } from '@/lib/server/workspaces/after-commit'
 import { hasProbedMonitors } from './prober-assignments'
+import type { WorkspaceMonitoringRow } from './prober-registry'
 
-const log = logger.child({ component: 'status-prober' })
+/** How often a pooled prober reads the monitoring index. */
+export const INDEX_REFRESH_MS = 15_000
 
 export interface ProberDiscovery {
   /** Workspaces that may have checked monitors. */
   workspaces(): Promise<string[]>
   /** Whether any workspace has a checked monitor, so a lease is worth holding. */
   hasMonitors(): Promise<boolean>
-  /** What a load found, so the cached answer stays current. */
-  noteLoaded(workspaceKey: string, monitorCount: number): void
-  /** Ask this workspace again on the next pass. */
-  invalidate(workspaceKey: string): void
+  /** A workspace could not be loaded; ask for it again soon. */
+  noteLoadFailed?(workspaceKey: string): void
 }
 
 export const singleDatabaseDiscovery: ProberDiscovery = {
@@ -36,92 +37,62 @@ export const singleDatabaseDiscovery: ProberDiscovery = {
     return [SINGLE_WORKSPACE_KEY]
   },
   hasMonitors: () => hasProbedMonitors(),
-  noteLoaded() {},
-  invalidate() {},
 }
 
-export interface RegistryDiscoveryDeps {
-  /** Every active workspace key in the registry. */
-  listWorkspaces: () => Promise<string[]>
-  /** Whether a workspace has at least one checked monitor; opens that workspace's scope. */
-  hasCheckedMonitors: (workspaceKey: string) => Promise<boolean>
+export interface IndexDiscoveryDeps {
+  /** The monitoring index: active workspaces with a checked monitor. */
+  list: () => Promise<WorkspaceMonitoringRow[]>
+  /** A workspace whose revision moved, or that joined or left the index. */
+  onChanged: (workspaceKey: string) => void
   now?: () => number
-  /** How long one answer is trusted. */
-  recheckMs?: number
-  /** Most workspaces asked in one pass. */
-  checksPerPass?: number
-  /** How long the registry listing is reused. */
-  listTtlMs?: number
+  refreshMs?: number
 }
 
-interface CachedAnswer {
-  hasMonitors: boolean
-  checkedAt: number
-  /** Ask again on the next pass, whatever its age. */
-  stale: boolean
+export interface IndexDiscovery extends ProberDiscovery {
+  /** Read the index now (at most one read at a time). */
+  refresh(): Promise<void>
 }
 
-export function createRegistryDiscovery(deps: RegistryDiscoveryDeps): ProberDiscovery {
+export function createIndexDiscovery(deps: IndexDiscoveryDeps): IndexDiscovery {
   const now = deps.now ?? Date.now
-  const recheckMs = deps.recheckMs ?? 10 * 60_000
-  const checksPerPass = deps.checksPerPass ?? 20
-  const listTtlMs = deps.listTtlMs ?? 60_000
-  const answers = new Map<string, CachedAnswer>()
-  let listed: string[] = []
-  let listedAt = -Infinity
+  const refreshMs = deps.refreshMs ?? INDEX_REFRESH_MS
+  let revisions: Map<string, number> | null = null
+  let readAt = -Infinity
+  let reading: Promise<void> | null = null
+  const failed = new Set<string>()
 
-  const discovery: ProberDiscovery = {
-    async hasMonitors() {
-      return (await discovery.workspaces()).length > 0
-    },
-    async workspaces() {
-      const at = now()
-      if (at - listedAt >= listTtlMs) {
-        listed = await deps.listWorkspaces()
-        listedAt = at
-        const present = new Set(listed)
-        for (const key of answers.keys()) if (!present.has(key)) answers.delete(key)
-      }
-      const age = (key: string) => {
-        const answer = answers.get(key)
-        return !answer || answer.stale ? Infinity : at - answer.checkedAt
-      }
-      const due = listed
-        .filter((key) => {
-          const answer = answers.get(key)
-          return !answer || answer.stale || at - answer.checkedAt >= recheckMs
-        })
-        .sort((a, b) => age(b) - age(a))
-        .slice(0, checksPerPass)
-      for (const key of due) {
-        const previous = answers.get(key)
-        try {
-          answers.set(key, {
-            hasMonitors: await deps.hasCheckedMonitors(key),
-            checkedAt: now(),
-            stale: false,
-          })
-        } catch (err) {
-          // Keep the last answer and try again after the usual wait, so one
-          // unreachable workspace is not asked on every pass.
-          log.warn({ err, workspaceKey: key }, 'could not ask a workspace for checked monitors')
-          answers.set(key, {
-            hasMonitors: previous?.hasMonitors ?? false,
-            checkedAt: now(),
-            stale: false,
-          })
-        }
-      }
-      return listed.filter((key) => answers.get(key)?.hasMonitors)
-    },
-    noteLoaded(workspaceKey, monitorCount) {
-      answers.set(workspaceKey, { hasMonitors: monitorCount > 0, checkedAt: now(), stale: false })
-    },
-    invalidate(workspaceKey) {
-      const answer = answers.get(workspaceKey)
-      if (answer) answer.stale = true
-      listedAt = -Infinity
-    },
+  async function read(): Promise<void> {
+    const next = new Map((await deps.list()).map((r) => [r.workspaceKey, r.configRevision]))
+    const previous = revisions
+    revisions = next
+    readAt = now()
+    const retry = [...failed]
+    failed.clear()
+    const changed = new Set(retry.filter((key) => next.has(key)))
+    // The first read is what the prober loads in full once it holds a shard.
+    if (previous) {
+      for (const [key, revision] of next) if (previous.get(key) !== revision) changed.add(key)
+      for (const key of previous.keys()) if (!next.has(key)) changed.add(key)
+    }
+    for (const key of changed) deps.onChanged(key)
   }
-  return discovery
+
+  function refresh(): Promise<void> {
+    reading ??= read().finally(() => {
+      reading = null
+    })
+    return reading
+  }
+
+  async function current(): Promise<string[]> {
+    if (!revisions || now() - readAt >= refreshMs) await refresh()
+    return [...(revisions ?? new Map()).keys()]
+  }
+
+  return {
+    refresh,
+    workspaces: current,
+    hasMonitors: async () => (await current()).length > 0,
+    noteLoadFailed: (key) => void failed.add(key),
+  }
 }

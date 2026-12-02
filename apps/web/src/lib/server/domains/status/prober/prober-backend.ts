@@ -32,7 +32,7 @@ import {
 } from '../status.monitor'
 import {
   isBreakerClosed,
-  singleDatabaseSourceRegistry,
+  monitorSourceRegistry,
   type MonitorSource,
   type MonitorSourceRegistry,
   type SourceAvailability,
@@ -151,7 +151,7 @@ export interface InProcessBackendDeps {
 
 export function createInProcessBackend(deps: InProcessBackendDeps): ProberBackend {
   const { sourceId, owner, leaseStore, discovery, scoped } = deps
-  const registry = deps.registry ?? singleDatabaseSourceRegistry
+  const registry = deps.registry ?? monitorSourceRegistry()
   const loadMonitors = deps.loadMonitors ?? ((id: string) => loadCheckedMonitors(id, { registry }))
 
   return {
@@ -190,10 +190,10 @@ export function createInProcessBackend(deps: InProcessBackendDeps): ProberBacken
             })
             continue
           }
-          discovery.noteLoaded(key, loaded.length)
           out.push({ workspaceKey: key, shard, epoch: grant.epoch, status: 'ok', monitors: loaded })
         } catch (err) {
           log.error({ err, workspaceKey: key }, 'could not load a workspace for checks')
+          discovery.noteLoadFailed?.(key)
           out.push({ workspaceKey: key, shard, epoch: grant.epoch, status: 'error', monitors: [] })
         }
       }

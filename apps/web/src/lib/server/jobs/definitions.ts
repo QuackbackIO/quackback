@@ -290,6 +290,19 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // Enqueued on the transaction of every monitor change in a pooled
+    // deployment; writes the workspace's line in the registry database's
+    // monitoring index. One at a time per process; the handler counts at run
+    // time, so a later run corrects an earlier one.
+    name: 'monitor-registry-sync',
+    maxAttempts: 5,
+    concurrency: 1,
+    handler: () =>
+      import('@/lib/server/domains/status/status-monitor-registry-sync-queue').then(
+        (m) => m.runMonitorRegistrySync
+      ),
+  },
+  {
     name: 'workflow-sweep',
     cron: '*/5 * * * *',
     maxAttempts: 3,
