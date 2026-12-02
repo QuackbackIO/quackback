@@ -358,7 +358,7 @@ export async function postDowntimeUnattended(
     .select({ visibility: statusComponents.visibility })
     .from(statusMonitorDowntimes)
     .innerJoin(statusComponents, eq(statusComponents.id, statusMonitorDowntimes.componentId))
-    .where(eq(statusMonitorDowntimes.id, id))
+    .where(and(eq(statusMonitorDowntimes.id, id), componentReadFilter('team')))
   if (!monitor || monitor.visibility === 'hidden') return 'skipped'
   const now = new Date()
   await db
