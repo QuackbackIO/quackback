@@ -46,18 +46,14 @@ function due(now: Date) {
 /** The websites due and not in a sync, oldest sync first. */
 async function dueWebsites(now: Date, limit: number) {
   const candidates = await db
-    .select({
-      id: assistantWebsites.id,
-      status: assistantWebsites.status,
-      syncRequestedAt: assistantWebsites.syncRequestedAt,
-    })
+    .select({ id: assistantWebsites.id })
     .from(assistantWebsites)
     .where(due(now))
     .orderBy(sql`${assistantWebsites.lastSyncedAt} ASC NULLS FIRST`, asc(assistantWebsites.id))
     .limit(limit * 4)
   if (candidates.length === 0) return []
   const active = await websitesWithActiveSync()
-  return candidates.filter((site) => !syncInProgress(site, active, now)).slice(0, limit)
+  return candidates.filter((site) => !syncInProgress(site, active)).slice(0, limit)
 }
 
 /** Whether any website is due; false before this workspace has websites at all. */

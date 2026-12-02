@@ -349,12 +349,13 @@ async function storeNewPage(
  * for, as the website stores it (`sync_requested_at`). A retry of the same
  * run passes the same one. `seed` is the seed page already read, when adding
  * the website read it to find where its address leads, so it is not read
- * twice. Returns null when the website is gone.
+ * twice. `followLinks: false` stores the seed alone (adding a website, whose
+ * crawl is queued). Returns null when the website is gone.
  */
 export async function syncWebsite(
   websiteId: AssistantWebsiteId,
   runId: string,
-  { seed: seedPage }: { seed?: FetchedPage } = {}
+  { seed: seedPage, followLinks = true }: { seed?: FetchedPage; followLinks?: boolean } = {}
 ): Promise<WebsiteSyncResult | null> {
   const [site] = await db
     .select()
@@ -371,7 +372,7 @@ export async function syncWebsite(
     superseded: false,
   }
   try {
-    await runSync(site, runId, result, seedPage)
+    await runSync(site, runId, result, seedPage, followLinks)
   } catch (err) {
     if (!(err instanceof SyncSupersededError)) throw err
     result.superseded = true
@@ -395,7 +396,8 @@ async function runSync(
   site: AssistantWebsite,
   runId: string,
   result: WebsiteSyncResult,
-  seedPage: FetchedPage | undefined
+  seedPage: FetchedPage | undefined,
+  followLinks: boolean
 ): Promise<void> {
   const stored = await db
     .select({ id: assistantWebSources.id, url: assistantWebSources.url })
@@ -419,7 +421,7 @@ async function runSync(
   } catch {
     seedUrl = null
   }
-  const follow = site.mode === 'site' && !site.refreshOnly && seed !== null
+  const follow = followLinks && site.mode === 'site' && !site.refreshOnly && seed !== null
   // Bounds the reads spent on addresses that turn out unreadable.
   let newReadsLeft = site.maxPages * 2
   let full = stored.length >= site.maxPages

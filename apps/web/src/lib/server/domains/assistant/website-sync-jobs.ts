@@ -9,11 +9,20 @@
  * - **A sync is in progress while its job is waiting or running**, however
  *   long the queue takes: a backlog never lets a second request replace the
  *   first, which would then do nothing and send the new one to the back of
- *   the queue. Adding a website reads it inline, with no job, so that claim
- *   holds for `INLINE_SYNC_HOLD_MS`.
+ *   the queue. Adding a website reads its address inline, then queues the
+ *   crawl like any other run.
  * - The weekly sweep that asks for websites due is `./website-sync-sweep.ts`.
  */
-import { db, eq, sql, assistantWebsites, type Transaction } from '@/lib/server/db'
+import {
+  db,
+  and,
+  eq,
+  isNull,
+  sql,
+  assistantWebSources,
+  assistantWebsites,
+  type Transaction,
+} from '@/lib/server/db'
 import { isValidTypeId, type AssistantWebsiteId } from '@quackback/ids'
 import { enqueueJob } from '@/lib/server/jobs/job-queue'
 import type { JobHandler } from '@/lib/server/jobs/definitions'
@@ -27,9 +36,6 @@ export const WEBSITE_SYNC_QUEUE = 'assistant-website-sync'
 export const WEBSITE_SYNC_MAX_ATTEMPTS = 2
 export const WEBSITES_REQUIRE_MIGRATION = '0335_assistant_websites'
 
-/** How long an add's inline read holds its website against another sync. */
-export const INLINE_SYNC_HOLD_MS = 15 * 60 * 1000
-
 type Executor = typeof db | Transaction
 
 /** The websites with a sync job waiting or running. */
@@ -41,18 +47,9 @@ export async function websitesWithActiveSync(executor: Executor = db): Promise<S
   return new Set(rows.flatMap((row) => (row.id ? [row.id] : [])))
 }
 
-/** Whether a website is in a sync: its job is waiting or running, or an add is reading it. */
-export function syncInProgress(
-  site: { id: string; status: string; syncRequestedAt: Date | null },
-  active: ReadonlySet<string>,
-  now = new Date()
-): boolean {
-  if (active.has(site.id)) return true
-  return (
-    site.status === 'syncing' &&
-    site.syncRequestedAt !== null &&
-    site.syncRequestedAt.getTime() > now.getTime() - INLINE_SYNC_HOLD_MS
-  )
+/** Whether a website is in a sync: its job is waiting or running. */
+export function syncInProgress(site: { id: string }, active: ReadonlySet<string>): boolean {
+  return active.has(site.id)
 }
 
 /**
@@ -66,11 +63,7 @@ export async function claimWebsiteSync(
   now = new Date()
 ): Promise<Date | null> {
   const [site] = await tx
-    .select({
-      id: assistantWebsites.id,
-      status: assistantWebsites.status,
-      syncRequestedAt: assistantWebsites.syncRequestedAt,
-    })
+    .select({ id: assistantWebsites.id })
     .from(assistantWebsites)
     .where(eq(assistantWebsites.id, websiteId))
     .for('update')
@@ -81,7 +74,7 @@ export async function claimWebsiteSync(
       AND payload->>'websiteId' = ${websiteId}
     LIMIT 1
   `)) as unknown as Array<{ hit: number }>
-  if (syncInProgress(site, new Set(active ? [websiteId] : []), now)) return null
+  if (syncInProgress(site, new Set(active ? [websiteId] : []))) return null
   await tx
     .update(assistantWebsites)
     .set({ status: 'syncing', syncRequestedAt: now })
@@ -107,6 +100,32 @@ function parsePayload(
   return { websiteId: websiteId as AssistantWebsiteId, requestedAt }
 }
 
+/**
+ * Remove a website its first run left with no page of its own: its address
+ * belongs to another website and the crawl found nothing else. Only the run
+ * that is current, and only before the website was ever synced. Returns true
+ * when it was removed.
+ */
+export async function dropEmptyNewWebsite(
+  websiteId: AssistantWebsiteId,
+  requestedAt: Date
+): Promise<boolean> {
+  const removed = await db
+    .delete(assistantWebsites)
+    .where(
+      and(
+        eq(assistantWebsites.id, websiteId),
+        eq(assistantWebsites.syncRequestedAt, requestedAt),
+        isNull(assistantWebsites.lastSyncedAt),
+        sql`NOT EXISTS (SELECT 1 FROM ${assistantWebSources}
+          WHERE ${assistantWebSources.websiteId} = ${assistantWebsites.id})`
+      )
+    )
+    .returning({ id: assistantWebsites.id })
+  if (removed.length > 0) log.info({ website_id: websiteId }, 'empty new website removed')
+  return removed.length > 0
+}
+
 /** The `assistant-website-sync` job: one run of one website. */
 export const runWebsiteSyncJob: JobHandler = async (job) => {
   const parsed = parsePayload(job)
@@ -117,7 +136,10 @@ export const runWebsiteSyncJob: JobHandler = async (job) => {
   const { websiteId, requestedAt } = parsed
   // A newer request owns the website: this run writes nothing.
   const result = await syncWebsite(websiteId, requestedAt.toISOString())
-  if (result && !result.superseded) await finishWebsiteSync(websiteId, requestedAt, true)
+  if (!result || result.superseded) return
+  // A new website whose address another website holds, and whose crawl found nothing of its own.
+  if (await dropEmptyNewWebsite(websiteId, requestedAt)) return
+  await finishWebsiteSync(websiteId, requestedAt, true)
 }
 
 /**

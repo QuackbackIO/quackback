@@ -57,23 +57,26 @@ vi.mock('../knowledge-chunks.service', async (importOriginal) => {
 })
 
 import {
-  addWebSourceFromUrl,
+  addWebSourceFromUrl as addWebsite,
   deleteWebsite,
   listWebsites,
   requestWebsiteSync,
   setWebsiteAvailability,
 } from '../web-source.service'
 import { syncWebsite } from '../website-sync'
-import {
-  INLINE_SYNC_HOLD_MS,
-  WEBSITE_SYNC_QUEUE,
-  onWebsiteSyncFailure,
-  runWebsiteSyncJob,
-} from '../website-sync-jobs'
+import { WEBSITE_SYNC_QUEUE, onWebsiteSyncFailure, runWebsiteSyncJob } from '../website-sync-jobs'
 import { WEBSITE_SYNC_INTERVAL_MS, hasWebsitesDue, sweepWebsitesDue } from '../website-sync-sweep'
 import { FAILING_SPAN_BEFORE_REMOVAL_MS } from '../website-sync'
 import { stepWebsites } from '../websites.backfill'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
+import { runQueuedWebsiteSyncs } from './run-website-syncs'
+
+/** Add a website and run the crawl it queued, as the job runner would. */
+async function addWebSourceFromUrl(input: Parameters<typeof addWebsite>[0]) {
+  const page = await addWebsite(input)
+  await runQueuedWebsiteSyncs(testDb)
+  return page
+}
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -553,7 +556,7 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
 
       const jobs = (await testDb.execute(sql`
         SELECT payload FROM job_queue WHERE queue = ${WEBSITE_SYNC_QUEUE}
-          AND payload->>'websiteId' = ${id}
+          AND payload->>'websiteId' = ${id} AND status = 'pending'
       `)) as unknown as Array<{ payload: { runId: string } }>
       expect(jobs).toHaveLength(1)
       const [listed] = (await listWebsites()).filter((w) => w.id === id)
@@ -636,14 +639,11 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
       expect(site.status).toBe('idle')
     })
 
-    it('a syncing mark with no job behind it and past the inline hold does not block', async () => {
+    it('a syncing mark with no job behind it does not block', async () => {
       const id = await addSite()
       await testDb
         .update(assistantWebsites)
-        .set({
-          status: 'syncing',
-          syncRequestedAt: new Date(Date.now() - INLINE_SYNC_HOLD_MS - 1000),
-        })
+        .set({ status: 'syncing', syncRequestedAt: new Date() })
         .where(eq(assistantWebsites.id, id))
       expect(await requestWebsiteSync(id)).toEqual({ queued: true })
     })

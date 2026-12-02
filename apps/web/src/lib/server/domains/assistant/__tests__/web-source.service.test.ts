@@ -38,6 +38,11 @@ vi.mock('@/lib/server/domains/embeddings/embedding.service', () => ({
 vi.mock('@/lib/server/domains/ai/models', () => ({
   getEmbeddingModel: () => 'test-embedding-model',
 }))
+// The queued crawl reads the seed page again: no AI provider is set up here.
+vi.mock('@/lib/server/domains/ai/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/ai/config')>()),
+  getOpenAI: () => null,
+}))
 
 /** A stand-in embedding model: one dimension per topic word. */
 const TOPICS = ['subscription', 'invoice']
@@ -51,7 +56,7 @@ function topicVector(text: string): number[] {
 }
 
 import {
-  addWebSourceFromUrl,
+  addWebSourceFromUrl as addWebsite,
   extractLinks,
   extractPageBlocks,
   matchesPathFilters,
@@ -67,6 +72,14 @@ const NEITHER_SIDE = { agent: false, copilot: false }
 import { webpageKnowledgeSource } from '../web-sources-retrieval'
 import { retrieveKnowledge } from '../retrieval-sources'
 import { embedKnowledgeChunks } from '../knowledge-chunks.service'
+import { runQueuedWebsiteSyncs } from './run-website-syncs'
+
+/** Add a website and run the crawl it queued, as the job runner would. */
+async function addWebSourceFromUrl(input: Parameters<typeof addWebsite>[0]) {
+  const page = await addWebsite(input)
+  await runQueuedWebsiteSyncs(testDb)
+  return page
+}
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -541,7 +554,8 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
       })
 
       expect(await ownSources()).toHaveLength(2)
-      expect(mockSafeFetch).toHaveBeenCalledTimes(2)
+      // The seed at add time, the seed again in the queued run, then one page: no read past the cap.
+      expect(mockSafeFetch).toHaveBeenCalledTimes(3)
     })
 
     it('honors admin include/exclude path filters on discovered links', async () => {

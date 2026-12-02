@@ -97,7 +97,7 @@ export interface AddWebSourceInput {
 }
 
 /**
- * Add a website and read it now. The address is read first, following up to
+ * Add a website: read its address now and queue the rest. The address is read first, following up to
  * `MAX_REDIRECTS` redirects (each hop through the SSRF guard), and the
  * address it lands on is the website's seed: the crawl's host and path
  * filters apply where the content lives, and the list shows that address.
@@ -105,12 +105,14 @@ export interface AddWebSourceInput {
  * read (the SSRF guard refuses a hop, an error status, not an HTML page with
  * extractable text); nothing is stored then.
  *
- * With `crawl` enabled the seed's same-origin links are followed breadth-first
- * up to the page cap, honoring the admin's include/exclude path filters. A
- * page that fails to fetch or extract mid-crawl is skipped, not fatal; only
- * the seed URL's failure rejects the whole add. An address another website
- * already holds stays with it, and a website that would hold no page of its
- * own is not kept. Returns the seed's page.
+ * The seed page is stored before this returns. With `crawl` enabled the
+ * rest of the site is read by a queued sync run (`assistant-website-sync`),
+ * which follows the seed's same-origin links breadth-first up to the page
+ * cap within the path filters; the website shows as syncing until it is done.
+ * A crawl can take minutes, longer than a request may. An address another
+ * website already holds stays with it, and a website that would hold no
+ * page of its own is not kept (a crawl's run removes it if it finds none).
+ * Returns the seed's page.
  */
 export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<AssistantWebSource> {
   let requested: string
@@ -147,19 +149,24 @@ export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<Ass
     })
     .returning({ id: assistantWebsites.id })
 
-  let added = 0
+  const drop = () => db.delete(assistantWebsites).where(eq(assistantWebsites.id, site.id))
+  let result: Awaited<ReturnType<typeof syncWebsite>>
   try {
-    const result = await syncWebsite(site.id, requestedAt.toISOString(), { seed })
-    added = result?.added ?? 0
-    if (added > 0) await finishWebsiteSync(site.id, requestedAt, true)
-    else if (result?.seedFailure) throw result.seedFailure.error
+    // The seed alone, inline; a whole site's crawl is queued below.
+    result = await syncWebsite(site.id, requestedAt.toISOString(), { seed, followLinks: false })
   } catch (err) {
-    if (added > 0) await finishWebsiteSync(site.id, requestedAt, false)
-    else await db.delete(assistantWebsites).where(eq(assistantWebsites.id, site.id))
+    await drop()
     throw err
   }
-  if (added === 0) {
-    await db.delete(assistantWebsites).where(eq(assistantWebsites.id, site.id))
+  if (result?.seedFailure) {
+    await drop()
+    throw result.seedFailure.error
+  }
+  const added = result?.added ?? 0
+  if (result && !result.superseded) {
+    if (input.crawl) await db.transaction((tx) => claimWebsiteSync(tx, site.id))
+    else if (added > 0) await finishWebsiteSync(site.id, requestedAt, true)
+    else await drop()
   }
 
   const [seedPage] = await db
@@ -292,7 +299,7 @@ function hostAndPath(url: string): string {
 }
 
 /** All websites, newest first, with their page counts and failed pages. */
-export async function listWebsites(now = new Date()): Promise<WebsiteListItem[]> {
+export async function listWebsites(): Promise<WebsiteListItem[]> {
   const w = assistantWebsites
   const p = assistantWebSources
   const [sites, counts, failed, loose, active] = await Promise.all([
@@ -355,7 +362,7 @@ export async function listWebsites(now = new Date()): Promise<WebsiteListItem[]>
           failedAt: page.failedAt,
         })),
       lastSyncedAt: site.lastSyncedAt,
-      syncing: syncInProgress(site, active, now),
+      syncing: syncInProgress(site, active),
       availability: {
         agent: site.availableToAgent || Boolean(c?.agent),
         copilot: site.availableToCopilot || Boolean(c?.copilot),
