@@ -69,6 +69,7 @@ import {
   principal,
   user,
   eq,
+  inArray,
   sql,
 } from '@/lib/server/db'
 import { createId, type AssistantDocumentId, type PrincipalId } from '@quackback/ids'
@@ -668,10 +669,33 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
       bytes: textDocx('Never reached.'),
       createdById: null,
     })
+    // Its job gave up (the worker died on the last attempt).
+    await testDb.execute(
+      sql`UPDATE job_queue SET status = 'failed', locked_until = NULL, lease_token = NULL
+          WHERE queue = 'assistant-document-ingest' AND dedupe_key = ${`${stuck.id}:v1`}`
+    )
+    // Waiting long behind a busy queue is not stuck.
+    const queued = await createAssistantDocumentFromBytes({
+      fileName: 'queued.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Still in the queue.'),
+      createdById: null,
+    })
+    // Old, and its job row long since pruned.
+    const orphan = await createAssistantDocumentFromBytes({
+      fileName: 'orphan.pdf',
+      mimeType: PDF,
+      bytes: textPdf('Job row gone.'),
+      createdById: null,
+    })
+    const longAgo = new Date(Date.now() - KNOWLEDGE_DOCUMENT_STALE_PROCESSING_MS - 1000)
     await testDb
       .update(assistantDocuments)
-      .set({ updatedAt: new Date(Date.now() - KNOWLEDGE_DOCUMENT_STALE_PROCESSING_MS - 1000) })
-      .where(eq(assistantDocuments.id, stuck.id))
+      .set({ updatedAt: longAgo })
+      .where(inArray(assistantDocuments.id, [queued.id, orphan.id]))
+    await testDb.execute(
+      sql`DELETE FROM job_queue WHERE queue = 'assistant-document-ingest' AND dedupe_key = ${`${orphan.id}:v1`}`
+    )
     const fresh = await createAssistantDocumentFromBytes({
       fileName: 'fresh.pdf',
       mimeType: PDF,
@@ -693,6 +717,8 @@ describe.skipIf(!fixture.available)('rename, replace, delete, list', () => {
     expect(byId.get(ready.id)?.updatedAt).toBeInstanceOf(Date)
     expect(byId.get(scan.id)).toMatchObject({ status: 'failed', failureReason: 'no_text' })
     expect(byId.get(stuck.id)).toMatchObject({ status: 'failed', failureReason: 'unreadable' })
+    expect(byId.get(queued.id)).toMatchObject({ status: 'processing', failureReason: null })
+    expect(byId.get(orphan.id)).toMatchObject({ status: 'failed', failureReason: 'unreadable' })
     expect(byId.get(fresh.id)).toMatchObject({ status: 'processing', uploadedBy: null })
   })
 })

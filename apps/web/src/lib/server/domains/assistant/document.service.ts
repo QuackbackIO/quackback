@@ -132,6 +132,11 @@ async function writeUploadParts(
   }
 }
 
+/** The ingest job's dedupe key: one job per version of a document's file. */
+function ingestDedupeKey(documentId: AssistantDocumentId, fileVersion: number): string {
+  return `${documentId}:v${fileVersion}`
+}
+
 /** Queue the ingest of one version of a document's file, in the caller's transaction. */
 export async function enqueueDocumentIngest(
   tx: Transaction,
@@ -140,7 +145,7 @@ export async function enqueueDocumentIngest(
 ): Promise<void> {
   await enqueueJob({
     queue: DOCUMENT_INGEST_QUEUE,
-    dedupeKey: `${documentId}:v${fileVersion}`,
+    dedupeKey: ingestDedupeKey(documentId, fileVersion),
     payload: { documentId, fileVersion },
     maxAttempts: DOCUMENT_INGEST_MAX_ATTEMPTS,
     executor: tx,
@@ -336,9 +341,9 @@ export interface AssistantDocumentListItem {
 }
 
 /**
- * List live documents for the admin surface, newest first. A document left
- * `processing` long after its upload (its job died with the worker) reads as
- * failed, so the page never shows a spinner forever.
+ * List live documents for the admin surface, newest first. A document whose
+ * ingest job has failed while the row still says `processing` (the worker
+ * died mid-read) reads as failed, so the page never shows a spinner forever.
  */
 export async function listAssistantDocuments(
   now = new Date()
@@ -356,6 +361,7 @@ export async function listAssistantDocuments(
       pageCount: d.pageCount,
       createdAt: d.createdAt,
       updatedAt: d.updatedAt,
+      fileVersion: d.fileVersion,
       uploaderId: d.createdById,
       uploaderName: sql<string | null>`coalesce(${principal.displayName}, ${user.name})`,
     })
@@ -365,9 +371,30 @@ export async function listAssistantDocuments(
     .where(isNull(d.deletedAt))
     .orderBy(sql`${d.createdAt} DESC`)
 
+  // A processing row is stuck when its ingest job has failed (out of
+  // attempts, or reaped after its worker died). A job still queued or
+  // running is not stuck however long the queue is; a row whose job row is
+  // gone (pruned) falls back to its age.
+  const ingestKeys = rows
+    .filter((r) => r.status === 'processing')
+    .map((r) => ingestDedupeKey(r.id, r.fileVersion))
+  const jobStatus = new Map<string, string>()
+  if (ingestKeys.length > 0) {
+    const jobs = await db.execute<{ dedupe_key: string; status: string }>(sql`
+      SELECT dedupe_key, status FROM job_queue
+      WHERE queue = ${DOCUMENT_INGEST_QUEUE}
+        AND dedupe_key IN (${sql.join(
+          ingestKeys.map((k) => sql`${k}`),
+          sql`, `
+        )})`)
+    for (const job of jobs) jobStatus.set(job.dedupe_key, job.status)
+  }
   const staleBefore = now.getTime() - KNOWLEDGE_DOCUMENT_STALE_PROCESSING_MS
   return rows.map((r) => {
-    const stale = r.status === 'processing' && r.updatedAt.getTime() < staleBefore
+    const job = jobStatus.get(ingestDedupeKey(r.id, r.fileVersion))
+    const stale =
+      r.status === 'processing' &&
+      (job === 'failed' || (job === undefined && r.updatedAt.getTime() < staleBefore))
     return {
       id: r.id,
       title: r.title,

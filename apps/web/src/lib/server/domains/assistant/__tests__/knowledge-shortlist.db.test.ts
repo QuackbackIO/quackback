@@ -39,7 +39,7 @@ import {
   retrieveAssistantDocuments,
 } from '../documents-retrieval'
 import { rankWebPassages, retrieveWebSources, webShortlistQuery } from '../web-sources-retrieval'
-import { withIterativeVectorScan } from '../vector-search'
+import { withVectorScan } from '../vector-search'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -173,14 +173,15 @@ describe.skipIf(!fixture.available)('semantic shortlist over the hnsw index', ()
     expect(docs.map((d) => d.id)).toEqual([live])
   })
 
-  it('the iterative scan setting is on inside the shortlist transaction', async () => {
-    const setting = await withIterativeVectorScan(async (tx) => {
-      const rows = await tx.execute<{ s: string }>(
-        sql`SELECT current_setting('hnsw.iterative_scan', true) AS s`
+  it('the scan is widened to the shortlist and iterative inside its transaction', async () => {
+    const settings = await withVectorScan(100, async (tx) => {
+      const rows = await tx.execute<{ ef: string; iterative: string }>(
+        sql`SELECT current_setting('hnsw.ef_search', true) AS ef,
+                   current_setting('hnsw.iterative_scan', true) AS iterative`
       )
-      return [...rows][0].s
+      return [...rows][0]
     })
-    expect(setting).toBe('relaxed_order')
+    expect(settings).toEqual({ ef: '100', iterative: 'relaxed_order' })
   })
 
   it('ranking with a shortlist scores only those passages; without one, every passage', async () => {

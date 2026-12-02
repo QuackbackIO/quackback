@@ -207,7 +207,12 @@ export async function failDocumentIngest(
  * Embed the whole document. Best-effort: a failure is logged and only costs
  * the fallback a passage with no embedding yet ranks on.
  */
-async function embedWholeDocument(id: AssistantDocumentId, title: string, content: string) {
+async function embedWholeDocument(
+  id: AssistantDocumentId,
+  fileVersion: number,
+  title: string,
+  content: string
+) {
   try {
     const embedding = await generateEmbedding(`${title}\n\n${content}`, {
       pipelineStep: 'assistant_document_embedding',
@@ -220,7 +225,8 @@ async function embedWholeDocument(id: AssistantDocumentId, title: string, conten
         embeddingModel: getEmbeddingModel() ?? 'unknown',
         embeddingUpdatedAt: new Date(),
       })
-      .where(eq(assistantDocuments.id, id))
+      // A file replaced meanwhile keeps its own (empty) embedding.
+      .where(and(eq(assistantDocuments.id, id), eq(assistantDocuments.fileVersion, fileVersion)))
   } catch (err) {
     log.error({ err, assistant_document_id: id }, 'assistant document embedding failed')
   }
@@ -281,7 +287,7 @@ export async function ingestAssistantDocumentFile(
   })
   if (chunks === null) return { kind: 'skipped' }
 
-  await embedWholeDocument(id, row.title, content)
+  await embedWholeDocument(id, fileVersion, row.title, content)
   log.info(
     {
       assistant_document_id: id,
