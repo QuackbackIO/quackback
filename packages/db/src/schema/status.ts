@@ -53,8 +53,11 @@ export type StatusMonitorState = 'up' | 'down' | 'unknown' | 'pending'
 /** One source's verdict on one monitor. */
 export type StatusSourceVerdict = 'up' | 'down' | 'unknown'
 export type StatusDowntimeState = 'not_posted' | 'posted' | 'dismissed'
-/** Why a downtime ended: the monitor came back Up, or its check was edited. */
-export type StatusDowntimeEndReason = 'recovered' | 'check_changed'
+/**
+ * Why a downtime ended: the monitor came back Up, its check was edited, or it
+ * was paused or deleted.
+ */
+export type StatusDowntimeEndReason = 'recovered' | 'check_changed' | 'paused' | 'deleted'
 export type StatusRollupGranularity = 'hour' | 'day'
 /** 'probe' checks targets on a schedule; 'push' receives pings or alerts. */
 export type StatusMonitorSourceKind = 'probe' | 'push'

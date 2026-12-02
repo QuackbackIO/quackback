@@ -1,6 +1,7 @@
 /**
- * Status component + group CRUD. A service's status is decided in
- * status.recompute.ts.
+ * Status component groups, component lists and ordering. Creating, editing
+ * and deleting a component (a monitor) is in status.monitors.ts; a service's
+ * status is decided in status.recompute.ts.
  */
 import { invalidatePlanLimits } from '@/lib/server/domains/plan-limits/plan-limits.cache'
 import {
@@ -22,12 +23,10 @@ import {
   positionCaseSql,
   retryOnDeadlock,
 } from '@/lib/server/utils'
-import { recompute } from './status.recompute'
+import { toComponentRow } from './status.monitors'
 import type {
   CreateStatusComponentGroupInput,
   UpdateStatusComponentGroupInput,
-  CreateStatusComponentInput,
-  UpdateStatusComponentInput,
   StatusComponentGroupWithComponents,
   StatusComponentRow,
 } from './status.types'
@@ -41,19 +40,6 @@ function validateName(name: string, label: string): string {
     },
     200
   )
-}
-
-function toComponentRow(row: typeof statusComponents.$inferSelect): StatusComponentRow {
-  return {
-    id: row.id,
-    groupId: row.groupId,
-    name: row.name,
-    description: row.description,
-    status: row.status,
-    position: row.position,
-    showUptime: row.showUptime,
-    segmentIds: row.segmentIds,
-  }
 }
 
 // ============================================================================
@@ -172,94 +158,6 @@ export async function listUngroupedStatusComponents(): Promise<StatusComponentRo
 // Components
 // ============================================================================
 
-export async function createStatusComponent(
-  input: CreateStatusComponentInput
-): Promise<StatusComponentRow> {
-  const name = validateName(input.name, 'Component')
-  const position = await nextPosition(statusComponents, statusComponents.position)
-  // The status it is created at is the one a person set (manual_status), and
-  // the page shows it through recompute. A service created at operational has
-  // nothing to record: uptime starts from operational. Created at any other
-  // status, it records that status as a change from operational, like the
-  // same status set a moment later, so its uptime bar and webhooks see it.
-  // One transaction, so the service never exists without them.
-  const component = await retryOnDeadlock(() =>
-    db.transaction(async (tx) => {
-      const [created] = await tx
-        .insert(statusComponents)
-        .values({
-          name,
-          description: input.description ?? null,
-          groupId: input.groupId ?? null,
-          status: 'operational',
-          manualStatus: input.status ?? 'operational',
-          showUptime: input.showUptime ?? true,
-          segmentIds: input.segmentIds ?? [],
-          position,
-        })
-        .returning()
-      await recompute(created.id, tx, { source: input.source ?? 'manual' })
-      const [row] = await tx
-        .select()
-        .from(statusComponents)
-        .where(and(eq(statusComponents.id, created.id), componentReadFilter('team')))
-      return row
-    })
-  )
-
-  await invalidatePlanLimits()
-  return toComponentRow(component)
-}
-
-async function getComponentOrThrow(id: StatusComponentId) {
-  const existing = await db.query.statusComponents.findFirst({
-    where: and(eq(statusComponents.id, id), componentReadFilter('team')),
-  })
-  if (!existing) {
-    throw new NotFoundError('STATUS_COMPONENT_NOT_FOUND', `Status component ${id} not found`)
-  }
-  return existing
-}
-
-export async function updateStatusComponent(
-  id: StatusComponentId,
-  input: UpdateStatusComponentInput
-): Promise<StatusComponentRow> {
-  await getComponentOrThrow(id)
-
-  const updateData: Record<string, unknown> = { updatedAt: new Date() }
-  if (input.name !== undefined) updateData.name = validateName(input.name, 'Component')
-  if (input.description !== undefined) updateData.description = input.description
-  if (input.groupId !== undefined) updateData.groupId = input.groupId
-  if (input.showUptime !== undefined) updateData.showUptime = input.showUptime
-  if (input.segmentIds !== undefined) updateData.segmentIds = input.segmentIds
-
-  const [updated] = await db
-    .update(statusComponents)
-    .set(updateData)
-    .where(eq(statusComponents.id, id))
-    .returning()
-
-  return toComponentRow(updated)
-}
-
-/** Soft delete — keeps incident history (affected-component links) readable.
- *  Lifecycle writes skip a deleted component (recompute), and
- *  the admin incident detail and templates leave it out, so an open incident
- *  that used it still resolves, and the editor stops resubmitting it. */
-export async function deleteStatusComponent(id: StatusComponentId): Promise<void> {
-  const result = await db
-    .update(statusComponents)
-    .set({ deletedAt: new Date() })
-    .where(and(eq(statusComponents.id, id), isNull(statusComponents.deletedAt)))
-    .returning({ id: statusComponents.id })
-
-  if (result.length === 0) {
-    throw new NotFoundError('STATUS_COMPONENT_NOT_FOUND', `Status component ${id} not found`)
-  }
-  await invalidatePlanLimits()
-}
-
 export async function reorderStatusComponents(ids: StatusComponentId[]): Promise<void> {
   if (!ids || ids.length === 0) {
     throw new ValidationError('VALIDATION_ERROR', 'Component IDs are required')
@@ -294,3 +192,10 @@ export async function reorderStatusComponents(ids: StatusComponentId[]): Promise
 // The event helpers live in status.events.ts; re-exported for the modules and
 // tests that reach them here.
 export { buildStatusEvent, writeStatusEvent, type StatusEventType } from './status.events'
+
+export {
+  createStatusComponent,
+  updateStatusComponent,
+  deleteStatusComponent,
+  setStatusMonitorPaused,
+} from './status.monitors'

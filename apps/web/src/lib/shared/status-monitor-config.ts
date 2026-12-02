@@ -1,0 +1,72 @@
+/**
+ * Input for a monitor's settings, shared by the admin form, the server
+ * functions and the REST API. Every field is optional: on create a missing
+ * field takes its default, on edit it keeps the stored value.
+ *
+ * - `check` is what an HTTP(S) or Keyword monitor checks, stored as
+ *   `check_config`. It never holds a secret.
+ * - `secretHeaders` are request headers sent with each check, sealed apart
+ *   from the config and never returned. On edit, leaving it out keeps the
+ *   stored ones; a header sent without a value keeps the stored value of the
+ *   header with that name; an empty list removes them all.
+ *
+ * The bounds here keep a request small. The status domain checks the rest
+ * against the stored monitor and the plan: the interval floor, the
+ * escalation window, the locations and the probe request itself.
+ */
+import { z } from 'zod'
+import { monitorProbeInputSchema } from './status-monitor-probe'
+
+/** The monitor types a person can choose here. Heartbeat has its own setup. */
+export const MONITOR_CHECK_TYPES = ['manual', 'http', 'keyword'] as const
+export const MONITOR_VISIBILITIES = ['everyone', 'segments', 'hidden'] as const
+export const MONITOR_PUBLISH_MODES = ['confirm_first', 'post_automatically'] as const
+/** What a confirmed Down shows as on the status page. */
+export const MONITOR_DOWN_STATUSES = [
+  'major_outage',
+  'partial_outage',
+  'degraded_performance',
+] as const
+
+/** The longest monitoring interval: one day. */
+export const MAX_MONITOR_INTERVAL_SECONDS = 86_400
+/** The longest escalation window: two of the longest intervals. */
+export const MAX_ESCALATION_MINUTES = 2_880
+
+export const monitorCheckSchema = monitorProbeInputSchema.omit({ headers: true }).extend({
+  /** Plain request headers, stored and shown. Secrets go in `secretHeaders`. */
+  headers: z
+    .array(z.object({ name: z.string().min(1).max(128), value: z.string().max(4096) }))
+    .max(20)
+    .optional(),
+  /** Days before the certificate expires to warn the team; null or empty turns it off. */
+  certExpiryWarnDays: z.array(z.number().int().min(1).max(365)).max(5).nullable().optional(),
+})
+
+export type MonitorCheckInput = z.infer<typeof monitorCheckSchema>
+
+export const monitorSecretHeaderSchema = z.object({
+  name: z.string().min(1).max(128),
+  /** Left out on edit to keep the stored value of the header with this name. */
+  value: z.string().min(1).max(4096).optional(),
+})
+
+export const monitorSettingsSchema = z.object({
+  checkType: z.enum(MONITOR_CHECK_TYPES).optional(),
+  check: monitorCheckSchema.optional(),
+  secretHeaders: z.array(monitorSecretHeaderSchema).max(20).optional(),
+  intervalSeconds: z.number().int().min(1).max(MAX_MONITOR_INTERVAL_SECONDS).optional(),
+  publicName: z.string().trim().max(200).nullable().optional(),
+  visibility: z.enum(MONITOR_VISIBILITIES).optional(),
+  publishMode: z.enum(MONITOR_PUBLISH_MODES).optional(),
+  escalationMinutes: z.number().int().min(1).max(MAX_ESCALATION_MINUTES).optional(),
+  downStatus: z.enum(MONITOR_DOWN_STATUSES).optional(),
+  slowThresholdMs: z.number().int().min(1).max(60_000).nullable().optional(),
+  slowAsDegraded: z.boolean().optional(),
+  /** Location ids; null checks from every location. */
+  checkSources: z.array(z.string().min(1).max(64)).max(20).nullable().optional(),
+  /** Down when this many locations fail; null is a majority. */
+  downQuorum: z.number().int().min(1).max(20).nullable().optional(),
+})
+
+export type MonitorSettingsInput = z.infer<typeof monitorSettingsSchema>

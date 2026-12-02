@@ -7,6 +7,11 @@
  * The counter store failing refuses the test rather than letting it run
  * unmetered: a refused test costs nothing, an unmetered one is a load source.
  *
+ * On the edit form of a saved monitor, the monitor's stored secret headers
+ * are sent too (marked secret), when the URL is still on the same site, so a
+ * person can test without entering them again. A header the form sends
+ * itself wins over a stored one with the same name.
+ *
  * Refusals are returned as values so the form can branch on the code.
  */
 import {
@@ -14,8 +19,10 @@ import {
   incrementBuckets,
   type RateBucketSpec,
 } from '@/lib/server/utils/rate-bucket'
+import type { StatusComponentId } from '@quackback/ids'
+import { canUseCheckedMonitors } from '@/lib/server/domains/settings/tier-enforce'
+import { findStatusMonitorSecrets } from '../status.monitors'
 import { probeHttp, type ProbeRequest, type ProbeResult } from './probe-client'
-import { planAllowsCheckedMonitors } from './monitor-plan'
 
 const LIMITS = [
   { name: 'minute', windowSeconds: 60, max: 10 },
@@ -29,9 +36,10 @@ export type TestNowResponse =
 
 export async function runTestNow(
   request: ProbeRequest,
-  principalId: string
+  principalId: string,
+  monitorId?: StatusComponentId
 ): Promise<TestNowResponse> {
-  if (!(await planAllowsCheckedMonitors())) return { ok: false, code: 'NOT_AVAILABLE' }
+  if (!(await canUseCheckedMonitors())) return { ok: false, code: 'NOT_AVAILABLE' }
 
   // Bucket keys are scoped to the workspace by the store, so a constant key
   // is the per-workspace budget.
@@ -55,5 +63,17 @@ export async function runTestNow(
     }
   }
 
-  return { ok: true, result: await probeHttp(request) }
+  return { ok: true, result: await probeHttp(await withStoredSecrets(request, monitorId)) }
+}
+
+async function withStoredSecrets(
+  request: ProbeRequest,
+  monitorId: StatusComponentId | undefined
+): Promise<ProbeRequest> {
+  if (!monitorId) return request
+  const sent = new Set((request.headers ?? []).map((h) => h.name.toLowerCase()))
+  const stored = (await findStatusMonitorSecrets(monitorId, request.url))
+    .filter((h) => !sent.has(h.name.toLowerCase()))
+    .map((h) => ({ ...h, secret: true }))
+  return { ...request, headers: [...(request.headers ?? []), ...stored] }
 }

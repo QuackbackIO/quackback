@@ -31,6 +31,7 @@ import {
   createStatusComponent,
   updateStatusComponent,
   deleteStatusComponent,
+  setStatusMonitorPaused,
   reorderStatusComponents,
   setManualStatus,
   createIncident,
@@ -82,6 +83,7 @@ import {
   type StatusSettings,
 } from '@/lib/shared/status-settings'
 import { monitorProbeInputSchema } from '@/lib/shared/status-monitor-probe'
+import { monitorSettingsSchema } from '@/lib/shared/status-monitor-config'
 import type { Actor } from '@/lib/server/policy/types'
 import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
@@ -214,6 +216,8 @@ export const listStatusComponentChoicesFn = createServerFn({ method: 'GET' }).ha
   }
 })
 
+// A component is a monitor: Manual, or checked (HTTP(S), Keyword). Its
+// settings (`monitor`) are optional: left out, it is a manual service.
 const createStatusComponentSchema = z.object({
   name: z.string().min(1).max(200),
   description: z.string().nullable().optional(),
@@ -221,14 +225,16 @@ const createStatusComponentSchema = z.object({
   status: componentStatusEnum.optional(),
   showUptime: z.boolean().optional(),
   segmentIds: z.array(z.string()).optional(),
+  monitor: monitorSettingsSchema.optional(),
 })
 
 export const createStatusComponentFn = createServerFn({ method: 'POST' })
   .validator(createStatusComponentSchema)
   .handler(async ({ data }) => {
-    log.debug({ name: data.name }, 'create status component')
+    log.debug({ name: data.name, check_type: data.monitor?.checkType }, 'create status component')
     await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
-    await enforceStatusComponentLimit()
+    // A hidden monitor is not a public line.
+    if (data.monitor?.visibility !== 'hidden') await enforceStatusComponentLimit()
     return await createStatusComponent({
       name: data.name,
       description: data.description ?? null,
@@ -236,6 +242,7 @@ export const createStatusComponentFn = createServerFn({ method: 'POST' })
       status: data.status,
       showUptime: data.showUptime,
       segmentIds: data.segmentIds as SegmentId[] | undefined,
+      monitor: data.monitor,
     })
   })
 
@@ -246,6 +253,7 @@ const updateStatusComponentSchema = z.object({
   groupId: z.string().nullable().optional(),
   showUptime: z.boolean().optional(),
   segmentIds: z.array(z.string()).optional(),
+  monitor: monitorSettingsSchema.optional(),
 })
 
 export const updateStatusComponentFn = createServerFn({ method: 'POST' })
@@ -260,7 +268,19 @@ export const updateStatusComponentFn = createServerFn({ method: 'POST' })
         data.groupId === undefined ? undefined : (data.groupId as StatusComponentGroupId | null),
       showUptime: data.showUptime,
       segmentIds: data.segmentIds as SegmentId[] | undefined,
+      monitor: data.monitor,
     })
+  })
+
+const setStatusMonitorPausedSchema = z.object({ id: z.string(), paused: z.boolean() })
+
+/** Pause or resume a checked monitor's checks. */
+export const setStatusMonitorPausedFn = createServerFn({ method: 'POST' })
+  .validator(setStatusMonitorPausedSchema)
+  .handler(async ({ data }) => {
+    log.debug({ component_id: data.id, paused: data.paused }, 'pause status monitor')
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    return await setStatusMonitorPaused(data.id as StatusComponentId, data.paused)
   })
 
 const idSchema = EntityIdSchema
@@ -556,15 +576,17 @@ export const getStatusUptimeAdminFn = createServerFn({ method: 'GET' })
 
 /**
  * Test now on the monitor form: probes the URL once, inline, and returns the
- * result for display. Writes nothing. Refusals (plan, rate limit) come back
- * as values; see `domains/status/monitor/test-now.ts`.
+ * result for display. Writes nothing. On a saved monitor's form, `monitorId`
+ * adds its stored secret headers (same site only). Refusals (plan, rate
+ * limit) come back as values; see `domains/status/monitor/test-now.ts`.
  */
 export const testStatusMonitorNowFn = createServerFn({ method: 'POST' })
-  .validator(monitorProbeInputSchema)
+  .validator(monitorProbeInputSchema.extend({ monitorId: z.string().optional() }))
   .handler(async ({ data }) => {
     const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
     const { runTestNow } = await import('@/lib/server/domains/status/monitor/test-now')
-    return await runTestNow(data, auth.principal.id)
+    const { monitorId, ...request } = data
+    return await runTestNow(request, auth.principal.id, monitorId as StatusComponentId | undefined)
   })
 
 // ============================================================================
