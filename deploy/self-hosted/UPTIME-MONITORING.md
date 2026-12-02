@@ -1,6 +1,6 @@
 # Uptime monitoring
 
-Status page monitors check your URLs on a schedule (HTTP(S) and Keyword monitors) or wait for pings from your jobs (Heartbeat monitors). This guide covers what a self-hosted install needs for them. The roles and lease behaviour are also summarised in [Uptime checks](README.md#uptime-checks).
+Status page monitors check your URLs on a schedule (HTTP(S) and Keyword monitors), wait for pings from your jobs (Heartbeat monitors), or take alerts from another monitoring tool (Inbound alert monitors). This guide covers what a self-hosted install needs for them. The roles and lease behaviour are also summarised in [Uptime checks](README.md#uptime-checks).
 
 ## Which process checks
 
@@ -63,6 +63,31 @@ A small install never reaches 20 hosts, so set `QUACKBACK_MONITOR_CANARY_URLS` t
 ## Heartbeat monitors
 
 Your job calls the monitor's ping URL (`BASE_URL/api/v1/status/heartbeat/<token>`), so the `web` (or `all`) service must be reachable from the job at the address in `BASE_URL`. While no `web` or `all` process is accepting pings, a missed heartbeat is not marked Down.
+
+## Inbound alert monitors
+
+An Inbound alert monitor takes its Up and Down from another monitoring tool. The tool sends a `POST` with a JSON body to the monitor's webhook URL (`BASE_URL/api/v1/status/inbound/<token>`), so, as for heartbeats, the `web` (or `all`) service must be reachable from it at the address in `BASE_URL`. The URL is shown once, when the monitor is created; New webhook URL on the monitor page issues another and retires the old one at once.
+
+The monitor's field mapping says how to read an alert:
+
+- **State field**: where the state is, as a dotted path (`status`, `data.state`, `checks.0.state`) or a JSON Pointer (`/data/state`).
+- **Down when it is** and **Up when it is**: the values meaning Down and Up, compared without regard to case. JSON `true`, `false` and numbers match their text, so a boolean field maps with `false` and `true`. An alert whose state is in neither list is answered `202` and ignored.
+- **Message field** (optional): its text becomes the incident's root cause, capped at 300 characters.
+- **Alert id field** (optional): a delivery with the same alert id and state as the last one is a repeat. It refreshes when the alert was last seen and changes nothing else.
+
+Three payload shapes are built in (`{"status": "down" | "up"}`, `{"state": "alerting" | "ok"}` and `{"is_up": false | true}`); pick one and edit the fields if your tool's payload differs.
+
+**Signing** is optional. With **Require a signature** on, every alert must carry an HMAC-SHA256 of the raw request body under the shared secret, as hex (optionally prefixed `sha256=`), in the header you name; anything else is answered `401`.
+
+What the endpoint answers: `200` recorded (with `state` and `duplicate`), `202` ignored, `400` not JSON, `401` signature missing or wrong, `404` no monitor has this token, `413` body over 64 KiB, `429` too many alerts for this token (send it again after `Retry-After` seconds), `503` could not be stored (send it again). Each token may send a burst of 10 alerts, then one every 3 seconds, counted in each `web` process. Only the mapped message and a redacted excerpt of the body (at most 1 KiB, values under keys such as `token`, `secret` or `password` removed) are stored with a Down; the token never appears in logs.
+
+A Down opens a Not posted incident like any other monitor. Since there is nothing to check again, the unattended post guard (above) posts it only while the tool is still alerting: no Up has arrived since the Down, and the last Down alert is no older than the monitor's **Post only within** window (30 minutes by default, 5 minutes to a day). Tools that repeat an alert while it is open keep it fresh; past the window, nothing posts by itself, the team is told, and the sweep tries again each minute, so the next Down alert lets it post. As for heartbeats, nothing posts while no `web` process is accepting alerts, and a monitor that has never been Up since it was set up waits for a person.
+
+## Importing monitors
+
+**Import** on the Monitors page (or `POST /api/v1/status/monitors/import`) takes a CSV or JSON file with these columns: `name` (required), `type` (`manual`, `http`, `keyword`, `port` or `dns`; empty is `http` with a URL and `manual` without), `url` (the URL, `host:port` for a port check, or the name for DNS), `interval` (seconds), `keyword`, `group` (created when missing), `public_name` and `visibility` (`everyone` or `hidden`). JSON is a list of objects, or `{"monitors": [...]}`. Download template gives a CSV with one row of each type.
+
+Choosing a file checks every row as New monitor would and shows what is wrong by row, along with the plan's limits for the whole file. Nothing is created until every row is right. A name already in use is refused, so importing the same file twice creates nothing the second time. Heartbeat and Inbound alert monitors are made from New monitor, which shows their URL. At most 200 monitors go in one file.
 
 ## Pooled deployments
 
