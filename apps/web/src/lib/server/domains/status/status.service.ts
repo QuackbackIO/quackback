@@ -442,11 +442,13 @@ export async function createIncident(
 
 /** What a monitor's Post writes as its incident. */
 export interface MonitorIncidentInput {
-  componentId: StatusComponentId
+  /**
+   * The monitors it lists, each with the status it shows while the incident
+   * is open: its When down, show as. Several for a group's shared incident.
+   */
+  components: Array<{ componentId: StatusComponentId; componentStatus: StatusComponentStatus }>
   title: string
   body: string
-  /** The status the monitor shows while the incident is open: its When down, show as. */
-  componentStatus: StatusComponentStatus
   /** When the monitor went Down: every post is dated at detection. */
   startedAt: Date
   /** The person who posted it; null for an unattended post. */
@@ -487,7 +489,7 @@ export async function insertMonitorIncident(
       kind: 'incident',
       title: input.title.trim().slice(0, 200) || 'Service disruption',
       status: past ? 'resolved' : 'investigating',
-      impact: deriveImpact([input.componentStatus]),
+      impact: deriveImpact(input.components.map((c) => c.componentStatus)),
       startedAt: input.startedAt,
       resolvedAt: input.resolvedAt ?? null,
       backfilled,
@@ -498,11 +500,9 @@ export async function insertMonitorIncident(
       createdBy: input.createdBy,
     })
     .returning()
-  await tx.insert(statusIncidentComponents).values({
-    incidentId: created.id,
-    componentId: input.componentId,
-    componentStatus: input.componentStatus,
-  })
+  await tx
+    .insert(statusIncidentComponents)
+    .values(input.components.map((c) => ({ incidentId: created.id, ...c })))
   const [update] = await tx
     .insert(statusIncidentUpdates)
     .values({
@@ -519,7 +519,14 @@ export async function insertMonitorIncident(
       ? buildEventActor({ principalId: input.createdBy })
       : { type: 'service', displayName: 'monitor' }
     const { writeEventToOutbox } = await import('@/lib/server/events/outbox-dispatch')
-    await writeEventToOutbox(statusPublishEvent(created, [input.componentId], actor), tx)
+    await writeEventToOutbox(
+      statusPublishEvent(
+        created,
+        input.components.map((c) => c.componentId),
+        actor
+      ),
+      tx
+    )
     if (emailsResolution) {
       await writeStatusEvent(
         'status.incident_updated',

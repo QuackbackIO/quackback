@@ -11,7 +11,7 @@ import { isPooledTenancy } from '@/lib/server/workspaces/mode'
 import { SINGLE_WORKSPACE_KEY } from '@/lib/server/workspaces/after-commit'
 import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import type { FreshCheckOutcome } from './status.monitor-guard'
-import type { ComponentRow } from './status.monitor-post'
+import type { ComponentRow } from './status.monitor-locks'
 import { ingestLiveness, type IngestLivenessStore } from './status.ingest-liveness'
 import {
   isBreakerClosed,

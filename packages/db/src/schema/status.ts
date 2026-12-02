@@ -129,6 +129,8 @@ export const statusComponentGroups = pgTable('status_component_groups', {
   position: integer('position').default(0).notNull(),
   // Render the group collapsed by default on the public page.
   collapsed: boolean('collapsed').default(false).notNull(),
+  // Monitors in the group that go Down together share one incident.
+  shareIncident: boolean('share_incident').default(true).notNull(),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 })
@@ -581,6 +583,60 @@ export const statusMonitorSourceState = pgTable(
 )
 
 /**
+ * The shared Not posted incident of a group's monitors that went Down
+ * together. The first Down in a group opens it; later Downs attach to it
+ * while it is live. It holds what is decided for all of them: when it posts,
+ * a Snooze, the draft words, why the guard held it back, and the incident
+ * once posted. Its downtimes carry their own outcome (`state`,
+ * `incident_id`) and no `post_at`, so nothing posts one of them alone.
+ * At most one is open (no `closed_at`) per group.
+ */
+export const statusGroupDrafts = pgTable(
+  'status_group_drafts',
+  {
+    id: typeIdWithDefault('status_group_draft')('id').primaryKey(),
+    groupId: typeIdColumnNullable('status_group')('group_id').references(
+      () => statusComponentGroups.id,
+      { onDelete: 'set null' }
+    ),
+    // When it posts with no person.
+    postAt: timestamp('post_at', { withTimezone: true }),
+    snoozedUntil: timestamp('snoozed_until', { withTimezone: true }),
+    snoozedBy: typeIdColumnNullable('principal')('snoozed_by').references(() => principal.id, {
+      onDelete: 'set null',
+    }),
+    // Null until a person edits them, so the default words follow the monitors attached.
+    draftTitle: text('draft_title'),
+    draftBody: text('draft_body'),
+    postBlockedReason: text('post_blocked_reason').$type<StatusPostBlockedReason>(),
+    // The resolved incident a Post reopens instead of opening another.
+    reopenIncidentId: typeIdColumnNullable('status_incident')('reopen_incident_id'),
+    // The incident it posted; null until Post.
+    incidentId: typeIdColumnNullable('status_incident')('incident_id').references(
+      () => statusIncidents.id,
+      { onDelete: 'set null' }
+    ),
+    // No longer the group's live draft; a new Down in the group opens another.
+    closedAt: timestamp('closed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('status_group_drafts_open_idx')
+      .on(table.groupId)
+      .where(sql`${table.closedAt} IS NULL`),
+    index('status_group_drafts_post_at_idx')
+      .on(table.postAt)
+      .where(sql`${table.closedAt} IS NULL`),
+    foreignKey({
+      name: 'status_group_drafts_reopen_incident_id_fk',
+      columns: [table.reopenIncidentId],
+      foreignColumns: [statusIncidents.id],
+    }).onDelete('set null'),
+  ]
+)
+
+/**
  * A confirmed Down: an incident that is not posted yet, posted, or dismissed.
  * At most one is open (no `ended_at`) per monitor.
  */
@@ -641,6 +697,8 @@ export const statusMonitorDowntimes = pgTable(
       () => principal.id,
       { onDelete: 'set null' }
     ),
+    // The group draft it is attached to; its decisions live there.
+    groupDraftId: typeIdColumnNullable('status_group_draft')('group_draft_id'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -661,6 +719,15 @@ export const statusMonitorDowntimes = pgTable(
     index('status_monitor_downtimes_post_at_idx')
       .on(table.postAt)
       .where(sql`${table.state} = 'not_posted' AND ${table.endedAt} IS NULL`),
+    // Named explicitly: drizzle's generated name is over Postgres's 63 characters.
+    foreignKey({
+      name: 'status_monitor_downtimes_group_draft_id_fk',
+      columns: [table.groupDraftId],
+      foreignColumns: [statusGroupDrafts.id],
+    }).onDelete('set null'),
+    index('status_monitor_downtimes_group_draft_idx')
+      .on(table.groupDraftId)
+      .where(sql`${table.groupDraftId} IS NOT NULL`),
     index('status_monitor_downtimes_auto_posted_idx')
       .on(table.postedAt)
       .where(sql`${table.postedAt} IS NOT NULL AND ${table.postedBy} IS NULL`),

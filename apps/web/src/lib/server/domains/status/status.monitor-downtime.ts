@@ -16,6 +16,7 @@ import {
   isNotNull,
   isNull,
   statusComponents,
+  statusGroupDrafts,
   statusIncidents,
   statusMonitorDowntimes,
   statusMonitorState,
@@ -26,56 +27,26 @@ import {
 import { emit } from '@/lib/server/events/emit'
 import { statusMonitorDown, statusMonitorUp } from '@/lib/server/events/catalogue'
 import type { QuorumResult } from './status.quorum'
-import { recompute } from './status.recompute'
-import { applyIncidentUpdate } from './status.service'
-import { initialDraft } from './status.monitor-draft'
+import { initialDraft, publicNameOf } from './status.monitor-draft'
 import { monitorPublicWords } from './status.monitor-words'
 import { scheduleLinkedReplies } from './status.linked-replies'
+import { liveDraftFor, settleDraftOnAttach, sharedGroupOf } from './status.monitor-group'
+import { settleGroupRecovery, settlePostedRecovery } from './status.monitor-settle'
 
-const MINUTE_MS = 60_000
-/** The least time the team gets between a confirmed Down and an unattended post. */
-export const MIN_HOLD_MS = 5 * MINUTE_MS
-/**
- * A Not posted downtime that recovered less than this long ago resumes when
- * the monitor goes Down again, so a service down 4 minutes in every 6 still
- * posts.
- */
-export const RESUME_WINDOW_MS = 10 * MINUTE_MS
-/**
- * A new Down this soon after the monitor's incident resolved on its own
- * reopens that incident when it posts, instead of opening another.
- */
-export const REOPEN_WINDOW_MS = 30 * MINUTE_MS
+import {
+  MIN_HOLD_MS,
+  REOPEN_WINDOW_MS,
+  RESUME_WINDOW_MS,
+  initialPostAt,
+} from './status.monitor-timing'
 
-/**
- * When an unattended Not posted downtime posts: the later of `started_at` plus
- * the escalation window and `confirmed_at` plus the minimum hold. Customers
- * usually hear within the window, and the team always gets the hold, even
- * after a slow confirmation.
- */
-export function computePostAt(startedAt: Date, confirmedAt: Date, escalationMinutes: number): Date {
-  return new Date(
-    Math.max(
-      startedAt.getTime() + escalationMinutes * MINUTE_MS,
-      confirmedAt.getTime() + MIN_HOLD_MS
-    )
-  )
-}
-
-/**
- * When a new downtime posts with no person: at confirmation for Post
- * automatically (the sweep's next tick, through the unattended post guard),
- * after the escalation window and minimum hold for Confirm first.
- */
-export function initialPostAt(
-  monitor: Pick<MonitorRow, 'publishMode' | 'escalationMinutes'>,
-  startedAt: Date,
-  confirmedAt: Date
-): Date {
-  return monitor.publishMode === 'post_automatically'
-    ? confirmedAt
-    : computePostAt(startedAt, confirmedAt, monitor.escalationMinutes)
-}
+export {
+  MIN_HOLD_MS,
+  RESUME_WINDOW_MS,
+  REOPEN_WINDOW_MS,
+  computePostAt,
+  initialPostAt,
+} from './status.monitor-timing'
 
 /** The monitor settings that decide when a Not posted incident posts. */
 type PostTiming = Pick<
@@ -97,11 +68,14 @@ export async function reschedulePost(
   tx: Transaction,
   open: Pick<
     typeof statusMonitorDowntimes.$inferSelect,
-    'id' | 'postAt' | 'snoozedUntil' | 'startedAt' | 'confirmedAt'
+    'id' | 'postAt' | 'snoozedUntil' | 'startedAt' | 'confirmedAt' | 'groupDraftId'
   >,
   before: PostTiming,
   after: PostTiming
 ): Promise<void> {
+  // A downtime in a group draft has no posting time of its own: the draft's
+  // stays, set from every monitor in it when one attaches.
+  if (open.groupDraftId) return
   const now = new Date()
   let postAt = open.postAt
   const timingChanged =
@@ -133,6 +107,8 @@ export type MonitorRow = Pick<
   | 'configRevision'
   | 'firstUpAt'
   | 'pausedAt'
+  | 'groupId'
+  | 'visibility'
 >
 
 /** The monitor went Down: open, resume or carry on with its downtime. */
@@ -155,6 +131,7 @@ export async function goDown(
     startedAt: statusMonitorDowntimes.startedAt,
     confirmedAt: statusMonitorDowntimes.confirmedAt,
     postAt: statusMonitorDowntimes.postAt,
+    groupDraftId: statusMonitorDowntimes.groupDraftId,
   }
 
   // One downtime per outage: one still open (a posted one survives a check
@@ -172,6 +149,16 @@ export async function goDown(
 
   let downtime = open
   let resumed = false
+  // When it posts: the downtime's own time, or its group draft's.
+  let postAt = open?.postAt ?? null
+  let joinedGroup = false
+  if (open?.groupDraftId) {
+    const [draft] = await tx
+      .select({ postAt: statusGroupDrafts.postAt })
+      .from(statusGroupDrafts)
+      .where(eq(statusGroupDrafts.id, open.groupDraftId))
+    postAt = draft?.postAt ?? null
+  }
   if (!downtime) {
     const [latest] = await tx
       .select({
@@ -191,12 +178,24 @@ export async function goDown(
       .orderBy(desc(statusMonitorDowntimes.endedAt))
       .limit(1)
       .for('update')
+    // A downtime in a group draft resumes only while the draft is open; a
+    // closed one's group has moved on, and the Down attaches afresh.
+    const [latestDraft] = latest?.groupDraftId
+      ? await tx
+          .select()
+          .from(statusGroupDrafts)
+          .where(
+            and(eq(statusGroupDrafts.id, latest.groupDraftId), isNull(statusGroupDrafts.closedAt))
+          )
+          .for('update')
+      : []
     if (
       latest?.endedAt &&
       latest.state === 'not_posted' &&
       latest.endReason === 'recovered' &&
       latest.configRevision === monitor.configRevision &&
-      now.getTime() - latest.endedAt.getTime() < RESUME_WINDOW_MS
+      now.getTime() - latest.endedAt.getTime() < RESUME_WINDOW_MS &&
+      (!latest.groupDraftId || latestDraft)
     ) {
       await tx
         .update(statusMonitorDowntimes)
@@ -206,7 +205,30 @@ export async function goDown(
         .where(eq(statusMonitorDowntimes.id, latest.id))
       downtime = latest
       resumed = true
+      postAt = latestDraft ? await settleDraftOnAttach(tx, latestDraft, now) : latest.postAt
     }
+  }
+  const groupId = downtime ? null : await sharedGroupOf(tx, monitor)
+  if (!downtime && groupId) {
+    // The group's shared incident: its decisions live on the draft.
+    const { draft, created: opened } = await liveDraftFor(tx, groupId, now)
+    const [created] = await tx
+      .insert(statusMonitorDowntimes)
+      .values({
+        componentId,
+        startedAt,
+        confirmedAt: now,
+        groupDraftId: draft.id,
+        state: 'not_posted',
+        rootCause,
+        sample,
+        configRevision: monitor.configRevision,
+        confirmingSources: quorum.downSourceIds,
+      })
+      .returning(downtimeColumns)
+    downtime = created
+    joinedGroup = !opened
+    postAt = await settleDraftOnAttach(tx, draft, now)
   }
   if (!downtime) {
     const [created] = await tx
@@ -227,6 +249,7 @@ export async function goDown(
       })
       .returning(downtimeColumns)
     downtime = created
+    postAt = created.postAt
   }
 
   await tx
@@ -251,7 +274,7 @@ export async function goDown(
       downtimeId: downtime.id,
       startedAt: downtime.startedAt.toISOString(),
       confirmedAt: (downtime.confirmedAt ?? now).toISOString(),
-      postAt: downtime.postAt?.toISOString() ?? null,
+      postAt: postAt?.toISOString() ?? null,
       rootCause,
       confirmingSourceIds: quorum.downSourceIds,
       uncountedSourceIds: quorum.uncountedSourceIds,
@@ -260,6 +283,9 @@ export async function goDown(
       configRevision: monitor.configRevision,
       neverUp: monitor.firstUpAt === null,
       resumed,
+      // In a group's shared incident: its draft, and whether another
+      // monitor of the group went Down first.
+      ...(downtime.groupDraftId ? { groupDraftId: downtime.groupDraftId, joinedGroup } : {}),
     },
     actor: { type: 'system' },
     entityId: componentId,
@@ -328,6 +354,7 @@ export async function goUp(
       startedAt: statusMonitorDowntimes.startedAt,
       state: statusMonitorDowntimes.state,
       incidentId: statusMonitorDowntimes.incidentId,
+      groupDraftId: statusMonitorDowntimes.groupDraftId,
     })
 
   await tx
@@ -346,11 +373,14 @@ export async function goUp(
   // The incident row, then the component: the lock order.
   const posted = closed?.state === 'posted'
   const incidentId = posted ? closed.incidentId : null
-  const incidentResolved = await settlePostedRecovery(tx, {
-    componentId,
-    incidentId,
-    name: monitor.publicName?.trim() || monitor.name,
-  })
+  const incidentResolved =
+    posted && closed.groupDraftId
+      ? await settleGroupRecovery(tx, { draftId: closed.groupDraftId, componentId, incidentId })
+      : await settlePostedRecovery(tx, {
+          componentId,
+          incidentId,
+          names: [publicNameOf(monitor)],
+        })
 
   // A Not posted incident that recovered on its own answers its linked
   // conversations once the resume window has passed without a new Down.
@@ -387,64 +417,4 @@ export async function goUp(
     context: { source: 'monitor' },
   })
   return closed?.id ?? null
-}
-
-/**
- * A posted downtime's monitor came back Up. Called by the Up transition with
- * the monitor's state and downtime rows locked; takes the incident row, then
- * the service.
- *
- * - An incident that still resolves itself (`auto_resolve`, no person has
- *   updated or edited it) resolves, with the recovery update. Its Resolved
- *   email follows the usual rules: on when the post emailed, held for an
- *   incident shorter than five minutes.
- * - Otherwise it stays as the team left it, and the Up event says so.
- *
- * Either way the check's published state returns to Up, and the page is
- * recomputed. Returns whether the incident resolved here.
- */
-export async function settlePostedRecovery(
-  tx: Transaction,
-  args: { componentId: StatusComponentId; incidentId: StatusIncidentId | null; name: string }
-): Promise<boolean> {
-  let resolved = false
-  if (args.incidentId) {
-    const [incident] = await tx
-      .select({
-        id: statusIncidents.id,
-        status: statusIncidents.status,
-        autoResolve: statusIncidents.autoResolve,
-      })
-      .from(statusIncidents)
-      .where(and(eq(statusIncidents.id, args.incidentId), isNull(statusIncidents.deletedAt)))
-      .for('no key update')
-    if (incident && incident.autoResolve && incident.status !== 'resolved') {
-      await applyIncidentUpdate(
-        tx,
-        incident.id,
-        { status: 'resolved', body: (await monitorPublicWords(tx)).recovered(args.name) },
-        { principalId: null },
-        { type: 'service', displayName: 'monitor' }
-      )
-      resolved = true
-    }
-  }
-  await settlePublishedUp(tx, args.componentId, args.incidentId)
-  return resolved
-}
-
-/** What the check published returns to Up, and the page follows. Components come last. */
-export async function settlePublishedUp(
-  tx: Transaction,
-  componentId: StatusComponentId,
-  incidentId: StatusIncidentId | null
-): Promise<void> {
-  const moved = await tx
-    .update(statusComponents)
-    .set({ publishedCheckState: 'up' })
-    .where(
-      and(eq(statusComponents.id, componentId), eq(statusComponents.publishedCheckState, 'down'))
-    )
-    .returning({ id: statusComponents.id })
-  if (moved.length > 0) await recompute(componentId, tx, { source: 'monitor', incidentId })
 }
