@@ -9,13 +9,13 @@ import type { MouseEvent as ReactMouseEvent } from 'react'
 import {
   BookOpenIcon,
   ChatBubbleLeftRightIcon,
-  DocumentIcon,
   DocumentTextIcon,
-  GlobeAltIcon,
   LifebuoyIcon,
+  LinkIcon,
   LockClosedIcon,
   MapIcon,
   MegaphoneIcon,
+  PaperClipIcon,
 } from '@heroicons/react/24/outline'
 import { cn } from '@/lib/shared/utils'
 import { CitationFreshness } from '@/components/shared/conversation/assistant-turn'
@@ -38,12 +38,13 @@ export interface SourceOption {
 // filter list and the citation-row hovercard both read off this one table
 // instead of keeping their own icon/label maps in sync by hand. Keyed by type,
 // so a citation type without a row is a type error rather than a crash when
-// the Copilot cites it.
+// the Copilot cites it. Icons are ones the inbox already loads, so this table
+// adds no chunk to the inbox page.
 const SOURCE_META: Record<SourceType, Omit<SourceOption, 'type'>> = {
   article: { label: 'Help center articles', rowLabel: 'Help center article', icon: BookOpenIcon },
   snippet: { label: 'Snippets', rowLabel: 'Snippet', icon: DocumentTextIcon },
-  document: { label: 'Documents', rowLabel: 'Document', icon: DocumentIcon },
-  webpage: { label: 'Websites', rowLabel: 'Web page', icon: GlobeAltIcon },
+  document: { label: 'Documents', rowLabel: 'Document', icon: PaperClipIcon },
+  webpage: { label: 'Websites', rowLabel: 'Web page', icon: LinkIcon },
   post: { label: 'Roadmap posts', rowLabel: 'Roadmap post', icon: MapIcon },
   summary: {
     label: 'Past conversations',
