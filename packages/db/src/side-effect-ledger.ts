@@ -176,6 +176,12 @@ export const SIDE_EFFECT_LEDGER: readonly LedgerRegistration[] = [
       'Publication state of the entry, not a record of anything sent. Settling it would fabricate publications; the announcement receipt on the same row is notified_at.',
   },
   {
+    column: schema.statusIncidentUpdates.notifiedAt,
+    policy: 'preserve',
+    reason:
+      'The record of which incident updates were emailed, shown in the editor timeline and the REST notifiedAt. Nothing drains updates on IS NULL: the email goes out from the event written with the update, and events.published_at is the receipt a restore settles. The subscriber resolver reads it only to confirm an event it is already delivering. Stamping it would mark updates that were never emailed as emailed. Reclassify to settle if a sweep ever announces unstamped updates.',
+  },
+  {
     column: schema.helpCenterArticles.publishedAt,
     policy: 'preserve',
     reason:

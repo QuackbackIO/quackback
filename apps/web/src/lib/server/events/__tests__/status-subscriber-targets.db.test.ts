@@ -462,6 +462,22 @@ describe.skipIf(!fixture.available)('status incident emails (execution-level)', 
       })
     })
 
+    it('tells a maintenance update as maintenance, not as an incident impact', async () => {
+      await testDb
+        .update(statusIncidents)
+        .set({ kind: 'maintenance', impact: 'maintenance', status: 'completed' })
+        .where(eq(statusIncidents.id, INCIDENT))
+      await stampUpdate(new Date())
+      const maintenance = updated(true) as unknown as { data: Record<string, unknown> }
+      const event = {
+        ...maintenance,
+        data: { ...maintenance.data, kind: 'maintenance', status: 'completed' },
+      } as unknown as EventData
+      const targets = await getStatusSubscriberTargets(event, context)
+      const member = targets.find((t) => (t.target as { email: string }).email === MEMBER_EMAIL)
+      expect(member?.config).toMatchObject({ impact: 'maintenance', incidentStatus: 'resolved' })
+    })
+
     it('emails no one for an update posted without it', async () => {
       await stampUpdate(null)
       expect(await getStatusSubscriberTargets(updated(false), context)).toEqual([])

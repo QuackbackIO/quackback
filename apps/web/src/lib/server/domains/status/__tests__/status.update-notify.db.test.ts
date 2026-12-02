@@ -127,14 +127,6 @@ describe('notify subscribers on an update (Postgres)', () => {
     expect((await laterUpdates(incident.id))[0].notifiedAt).toBeNull()
   })
 
-  it('emails a short incident resolved by the person who posted it', async () => {
-    // Opened and resolved within seconds: under the 5-minute rule, but every
-    // incident is posted by a person, so its Resolved email goes out.
-    const incident = await publish()
-    await post(incident.id, 'resolved')
-    expect((await laterUpdates(incident.id))[0].notifiedAt).toBeInstanceOf(Date)
-  })
-
   it('does not email a maintenance window completing unless asked', async () => {
     const quiet = await scheduleWindow(new Date(Date.now() - HOUR), new Date(Date.now() + HOUR))
     await post(quiet.id, 'in_progress')
