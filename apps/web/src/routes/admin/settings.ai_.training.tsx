@@ -1,4 +1,4 @@
-import { lazy, Suspense } from 'react'
+import { lazy, Suspense, useRef } from 'react'
 import { createFileRoute } from '@tanstack/react-router'
 import { useIntl } from 'react-intl'
 import { AiSettingsTab } from '@/components/admin/automation/ai-settings-tab'
@@ -56,10 +56,11 @@ export const Route = createFileRoute('/admin/settings/ai_/training')({
  * (the server enforces it).
  */
 function AiTrainingPage() {
-  useScrollToTrainingSection()
+  const sections = useRef<HTMLDivElement>(null)
+  useScrollToTrainingSection(sections)
   return (
     <AiSettingsTab page="/admin/settings/ai/training">
-      <div className="space-y-6">
+      <div ref={sections} className="space-y-6">
         <KnowledgeSourcesCard />
         <Suspense
           fallback={
