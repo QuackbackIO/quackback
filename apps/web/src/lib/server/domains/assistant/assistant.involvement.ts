@@ -319,9 +319,10 @@ export async function confirmResolutionFromCsat(
  * active involvement the agent answered confirms it (confirmResolutionFromCsat),
  * and a change below that takes back a confirmation the earlier rating gave.
  * Only a rating confirms an involvement, so a confirmed one was confirmed by
- * the rating now changed: it goes back to active, as it stood before, and the
- * inactivity sweep settles it as assumed like any unrated conversation. A
- * later change back up confirms it again. The involvement is the one open
+ * the rating now changed: it stays resolved, but only assumed. It stays
+ * assumed if the rating is later changed back up: confirming again would
+ * raise assistant.resolved a second time, and an assumed involvement is
+ * never confirmed by a first rating either. The involvement is the one open
  * when the rating was first submitted. Best-effort.
  */
 export async function reconcileResolutionAfterCsatChange(
@@ -348,7 +349,7 @@ export async function reconcileResolutionAfterCsatChange(
     if (involvement?.status !== 'resolved_confirmed') return
     await db
       .update(assistantInvolvements)
-      .set({ status: 'active', endedAt: null })
+      .set({ status: 'resolved_assumed' })
       .where(
         and(
           eq(assistantInvolvements.id, involvement.id),

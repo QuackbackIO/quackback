@@ -67,11 +67,7 @@ async function setRating(conversationId: ConversationId, csatRating: number) {
 
 async function involvement(id: AssistantInvolvementId) {
   const [row] = await testDb
-    .select({
-      status: assistantInvolvements.status,
-      rating: assistantInvolvements.rating,
-      endedAt: assistantInvolvements.endedAt,
-    })
+    .select({ status: assistantInvolvements.status, rating: assistantInvolvements.rating })
     .from(assistantInvolvements)
     .where(eq(assistantInvolvements.id, id))
   return row!
@@ -87,14 +83,10 @@ describe('a changed rating and the AI outcome', () => {
 
     await setRating(conversationId, 1)
     await reconcileResolutionAfterCsatChange(conversationId, 1, submittedAt)
-    // Back to where it stood before the rating confirmed it: the agent's
-    // answer may still settle it as assumed, as for any unrated conversation.
-    const row = await involvement(inv.id)
-    expect(row.status).toBe('active')
-    expect(row.endedAt).toBeNull()
+    expect((await involvement(inv.id)).status).toBe('resolved_assumed')
   })
 
-  it('a change back up confirms again', async () => {
+  it('a change back up leaves a taken-back resolution assumed', async () => {
     const conversationId = await seedConversation()
     const inv = await seedInvolvement(conversationId)
     const submittedAt = new Date()
@@ -103,7 +95,8 @@ describe('a changed rating and the AI outcome', () => {
     await reconcileResolutionAfterCsatChange(conversationId, 1, submittedAt)
     await setRating(conversationId, 5)
     await reconcileResolutionAfterCsatChange(conversationId, 5, submittedAt)
-    expect((await involvement(inv.id)).status).toBe('resolved_confirmed')
+    // Confirming again would raise assistant.resolved a second time.
+    expect((await involvement(inv.id)).status).toBe('resolved_assumed')
   })
 
   it('an assumed resolution the rating never confirmed stays assumed on a low change', async () => {
