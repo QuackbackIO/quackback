@@ -12,6 +12,7 @@
  * - with a full shortlist only its passages (and keyword hits) are scored.
  */
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
+import postgres from 'postgres'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -43,22 +44,24 @@ const fixture = await createDbTestFixture({
 })
 
 /**
- * The query points along one dimension; `off` tilts a vector away from it.
- * Dimensions no other suite's fake embeddings use, so passages written by a
- * suite running alongside (uncommitted, but still in the index) are far
- * from this query and cannot crowd its shortlist, nor these crowd theirs.
+ * The query points along one axis; `off` tilts a vector away from it.
+ * Each test draws its own axis from dimensions no other suite's fake
+ * embeddings use. Rolled-back rows stay in the hnsw index until vacuum, and
+ * this file's own earlier runs (or a suite running alongside) must not leave
+ * entries where this test searches.
  */
+let axis = 1000
 function vector(off: number, jitter = 0): number[] {
   const v = new Array<number>(1536).fill(0)
-  v[1000] = 1
-  v[1001] = off
+  v[axis] = 1
+  v[axis + 1] = off
   // pgvector stores identical vectors as one index element; a crowd must
   // be distinct vectors to take distinct places in a scan.
-  v[1002] = jitter
+  v[axis + 2] = jitter
   return v
 }
 const literal = (v: number[]) => `[${v.join(',')}]`
-const QUERY = vector(0)
+let QUERY = vector(0)
 
 async function document(title: string, off: number, jitter = 0): Promise<AssistantDocumentId> {
   const [row] = await testDb
@@ -149,13 +152,31 @@ async function planOf(query: ReturnType<typeof sql>): Promise<string> {
   return [...rows].map((r) => r['QUERY PLAN']).join('\n')
 }
 
+/**
+ * Rolled-back inserts stay in the hnsw graph until vacuum, and pgvector's
+ * scans degrade badly around thousands of them: this file and its
+ * neighbours roll back hundreds of near passages every run. Each test
+ * starts from a vacuumed index (its own connection: VACUUM cannot run in a
+ * transaction), so what it asserts is the shortlist logic, not the shared
+ * test database's history.
+ */
+const vacuumClient = process.env.DATABASE_URL
+  ? postgres(process.env.DATABASE_URL, { max: 1, onnotice: () => {} })
+  : null
+
 beforeEach(async () => {
+  if (fixture.available && vacuumClient) await vacuumClient`VACUUM assistant_knowledge_chunks`
   await fixture.begin()
   vi.clearAllMocks()
+  axis = 1000 + 3 * Math.floor(Math.random() * 170)
+  QUERY = vector(0)
   mockGenerateEmbedding.mockResolvedValue(QUERY)
 })
 afterEach(fixture.rollback)
-afterAll(fixture.close)
+afterAll(async () => {
+  await fixture.close()
+  await vacuumClient?.end()
+})
 
 describe.skipIf(!fixture.available)('semantic shortlist over the hnsw index', () => {
   it('the document shortlist is answered from the document-passage hnsw index', async () => {
