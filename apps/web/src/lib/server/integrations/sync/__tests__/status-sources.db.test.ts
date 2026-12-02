@@ -42,7 +42,8 @@ function statusEvent(type: string, data: Record<string, unknown>): EventData {
 }
 
 const componentId = createId('status_component')
-const downtimeId = createId('status_downtime')
+// The ledger keeps a source id as plain text.
+const downtimeId = 'status_downtime_01h455vb4pex5vsknk084sn02q'
 const incidentId = createId('status_incident')
 
 const EVENTS: [string, Record<string, unknown>, { sourceType: string; sourceId: string }][] = [
