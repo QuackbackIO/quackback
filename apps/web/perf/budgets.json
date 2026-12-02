@@ -290,20 +290,7 @@
       "dbQueries": 8,
       "htmlKB": 76.3
     },
-    "sweep:doc:admin:/admin/settings/ai/guidance": {
-      "dbQueries": 8,
-      "htmlKB": 76.3
-    },
     "sweep:ui:admin:/admin/settings/ai/setup": {
-      "dbQueries": 16,
-      "serverRequests": 3,
-      "requests": 132,
-      "jsRequests": 126,
-      "jsKB": 469.8,
-      "htmlTransferKB": 31.1,
-      "componentRenders": 548
-    },
-    "sweep:ui:admin:/admin/settings/ai/guidance": {
       "dbQueries": 16,
       "serverRequests": 3,
       "requests": 132,
@@ -325,18 +312,18 @@
       "htmlTransferKB": 31.4,
       "componentRenders": 405
     },
-    "sweep:doc:admin:/admin/settings/ai/knowledge": {
-      "dbQueries": 6,
-      "htmlKB": 68.6
+    "sweep:doc:admin:/admin/settings/ai/training": {
+      "dbQueries": 15,
+      "htmlKB": 80.7
     },
-    "sweep:ui:admin:/admin/settings/ai/knowledge": {
-      "dbQueries": 16,
-      "serverRequests": 3,
+    "sweep:ui:admin:/admin/settings/ai/training": {
+      "dbQueries": 15,
+      "serverRequests": 1,
       "requests": 129,
-      "jsRequests": 121,
-      "jsKB": 451.0,
-      "htmlTransferKB": 30.4,
-      "componentRenders": 467
+      "jsRequests": 122,
+      "jsKB": 457.4,
+      "htmlTransferKB": 31.1,
+      "componentRenders": 460
     },
     "sweep:doc:admin:/admin/settings/ai/skills": {
       "dbQueries": 7,

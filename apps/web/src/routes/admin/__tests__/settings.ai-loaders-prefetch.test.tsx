@@ -51,11 +51,24 @@ vi.mock('@/lib/server/functions/settings', async (importOriginal) => ({
   fetchWorkflowCloseSpamFn: stub('closeSpam', {}),
   fetchConversationRoutingFn: stub('routing', {}),
 }))
+vi.mock('@/lib/server/functions/assistant-documents', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/functions/assistant-documents')>()),
+  listAssistantDocumentsFn: stub('documents', []),
+}))
+vi.mock('@/lib/server/functions/assistant-snippets', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/functions/assistant-snippets')>()),
+  listSnippetsFn: stub('snippets', []),
+}))
+vi.mock('@/lib/server/functions/assistant-web-sources', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/functions/assistant-web-sources')>()),
+  listWebsitesFn: stub('websites', []),
+}))
 vi.mock('@/lib/server/functions/entitlement-status', () => ({
   hasEntitlementFn: () => Promise.resolve(true),
 }))
 
 const { assistantQueries } = await import('@/lib/client/queries/assistant')
+const { assistantKnowledgeQueries } = await import('@/lib/client/queries/assistant-knowledge')
 const { connectorQueries } = await import('@/lib/client/queries/assistant-connectors')
 const { settingsQueries } = await import('@/lib/client/queries/settings')
 const { workflowsQuery } = await import('@/lib/client/queries/workflows')
@@ -114,14 +127,26 @@ describe('AI & Automation loaders', () => {
     expect(warmed).toEqual(['settings'])
   })
 
-  it('/admin/settings/ai/training warms the settings and the Guidance section reads', async () => {
+  it('/admin/settings/ai/training warms the settings, the guidance and every library list', async () => {
     const { warmed, afterMount } = await fetchesAfterLoader(
       '@/routes/admin/settings.ai_.training',
-      useAgentSettingsReads,
+      () => {
+        useAgentSettingsReads()
+        useQuery(assistantKnowledgeQueries.documents())
+        useQuery(assistantKnowledgeQueries.websites())
+        useQuery(assistantKnowledgeQueries.snippets())
+      },
       { permissions: ['ai.teammate.manage'] }
     )
     expect(afterMount).toEqual([])
-    expect(warmed).toEqual(['guidanceRules', 'guidanceStats', 'settings'])
+    expect(warmed).toEqual([
+      'documents',
+      'guidanceRules',
+      'guidanceStats',
+      'settings',
+      'snippets',
+      'websites',
+    ])
   })
 
   it('/admin/settings/ai/actions warms the built-in tools card', async () => {

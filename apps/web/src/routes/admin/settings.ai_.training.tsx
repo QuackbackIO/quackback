@@ -10,6 +10,7 @@ import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { DefaultErrorPage } from '@/components/shared/error-page'
 import type { TrainingSection } from '@/lib/shared/ai-training-sections'
 import { assistantQueries } from '@/lib/client/queries/assistant'
+import { assistantKnowledgeQueries } from '@/lib/client/queries/assistant-knowledge'
 import { warmQuery } from '@/lib/client/queries/warm-query'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { adminPageHead } from '@/lib/client/admin-head'
@@ -26,15 +27,19 @@ export const Route = createFileRoute('/admin/settings/ai_/training')({
   beforeLoad: ({ context }) => {
     assertSettingsPageAccess(context.permissions, '/admin/settings/ai/training')
   },
-  // The page reads its settings, and the Guidance section reads the rules
-  // and their stats. Warming them means the page finds all three loaded; a
-  // failed warm is left to the section. The libraries read their own lists.
+  // The page reads its settings, the Guidance section the rules and their
+  // stats, and each library its list. Warming them all means the page finds
+  // them loaded, with one request instead of one per section; a failed warm
+  // is left to the section that reads it.
   loader: async ({ context }) => {
     const { queryClient } = context
     await Promise.all([
       queryClient.ensureQueryData(assistantQueries.settings()),
       warmQuery(queryClient, assistantQueries.guidanceRules()),
       warmQuery(queryClient, assistantQueries.guidanceRuleStats()),
+      warmQuery(queryClient, assistantKnowledgeQueries.documents()),
+      warmQuery(queryClient, assistantKnowledgeQueries.websites()),
+      warmQuery(queryClient, assistantKnowledgeQueries.snippets()),
     ])
   },
   errorComponent: ({ error, reset }) => (
