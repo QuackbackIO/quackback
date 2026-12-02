@@ -17,6 +17,7 @@ import {
   events,
   isNull,
   statusComponentEvents,
+  statusComponents,
   statusIncidentComponents,
   statusIncidents,
 } from '@/lib/server/db'
@@ -911,6 +912,17 @@ describe('status lifecycle (Postgres)', () => {
         },
       ])
       expect(mockProcessEvent).not.toHaveBeenCalled()
+    })
+
+    it('a status set by hand or over the API is kept as the manual status', async () => {
+      const api = await service('API')
+      await setComponentStatus(api, 'degraded_performance', 'manual')
+      const manualOf = async () =>
+        (await testDb.query.statusComponents.findFirst({ where: eq(statusComponents.id, api) }))
+          ?.manualStatus
+      expect(await manualOf()).toBe('degraded_performance')
+      await setComponentStatus(api, 'partial_outage', 'api')
+      expect(await manualOf()).toBe('partial_outage')
     })
 
     it('a component status change whose event cannot be written does not change the status', async () => {

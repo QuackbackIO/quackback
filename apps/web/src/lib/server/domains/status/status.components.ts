@@ -357,6 +357,15 @@ async function writeComponentStatus(
   incidentId: StatusIncidentId | null | undefined,
   executor: Executor
 ): Promise<void> {
+  // A status set by hand or over the API is also the service's manual status, the base it
+  // returns to once no incident or maintenance window holds it.
+  const setByHand = source === 'manual' || source === 'api'
+  if (setByHand && existing.manualStatus !== status) {
+    await executor
+      .update(statusComponents)
+      .set({ manualStatus: status })
+      .where(eq(statusComponents.id, existing.id))
+  }
   if (existing.status === status) return
 
   await executor
