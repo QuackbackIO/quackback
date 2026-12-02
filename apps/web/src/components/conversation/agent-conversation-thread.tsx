@@ -278,9 +278,12 @@ import { CsatBadge } from '@/components/admin/inbox/csat-summary'
 // chasing a deep-linked message before giving up. Conversation-only
 // (`capabilities.deepLinkJump`) — a ticket selection never carries a `?m=`.
 const FLASH_MS = 2200
-// Improve answer's Q&A dialog loads only when a teammate uses the action.
-const ImproveAnswerDialog = lazy(
-  () => import('@/components/admin/automation/knowledge/improve-answer-dialog')
+// Improve answer's Q&A dialog loads only when a teammate uses the action, from
+// Training's libraries chunk, which holds the same dialog.
+const ImproveAnswerDialog = lazy(() =>
+  import('@/components/admin/automation/knowledge/knowledge-libraries').then((m) => ({
+    default: m.ImproveAnswerDialog,
+  }))
 )
 const MAX_JUMP_PAGES = 20
 

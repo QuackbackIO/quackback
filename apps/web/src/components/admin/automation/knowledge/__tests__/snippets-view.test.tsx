@@ -40,13 +40,18 @@ vi.mock('@/lib/server/functions/assistant-documents', () => ({ listAssistantDocu
 vi.mock('@/lib/server/functions/assistant-web-sources', () => ({ listWebsitesFn: vi.fn() }))
 
 import { SnippetsView } from '../snippets-view'
+import { useTrainingSectionHead } from '../../training-sections'
+
+function SnippetsViewInPage() {
+  return <SnippetsView head={useTrainingSectionHead('qa')} />
+}
 
 function renderView() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en">
-        <SnippetsView />
+        <SnippetsViewInPage />
       </IntlProvider>
     </QueryClientProvider>
   )

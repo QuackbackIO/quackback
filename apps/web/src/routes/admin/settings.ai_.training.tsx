@@ -58,6 +58,9 @@ export const Route = createFileRoute('/admin/settings/ai_/training')({
 function AiTrainingPage() {
   const sections = useRef<HTMLDivElement>(null)
   useScrollToTrainingSection(sections)
+  const documentsHead = useTrainingSectionHead('documents')
+  const websitesHead = useTrainingSectionHead('websites')
+  const qaHead = useTrainingSectionHead('qa')
   return (
     <AiSettingsTab page="/admin/settings/ai/training">
       <div ref={sections} className="space-y-6">
@@ -71,9 +74,9 @@ function AiTrainingPage() {
             </>
           }
         >
-          <DocumentsView />
-          <WebsitesView />
-          <SnippetsView />
+          <DocumentsView head={documentsHead} />
+          <WebsitesView head={websitesHead} />
+          <SnippetsView head={qaHead} />
         </Suspense>
         <GuidanceRulesCard />
       </div>

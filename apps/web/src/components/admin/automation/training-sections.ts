@@ -47,11 +47,18 @@ export const TRAINING_SECTION_MESSAGES = {
 >
 
 /** A section's anchor, heading and line, as `SettingsCard` takes them. */
-export function useTrainingSectionHead(section: TrainingSection): {
+export interface TrainingSectionHead {
   id: TrainingSection
   title: string
   description: string
-} {
+}
+
+/**
+ * The head of one section. The page hands the libraries theirs as a prop, so
+ * their lazy chunk (which the inbox's Improve answer also loads) does not
+ * share this module with the page's chunk.
+ */
+export function useTrainingSectionHead(section: TrainingSection): TrainingSectionHead {
   const intl = useIntl()
   const messages = TRAINING_SECTION_MESSAGES[section]
   return {

@@ -16,7 +16,7 @@ import { deleteSnippetFn } from '@/lib/server/functions/assistant-snippets'
 import type { AssistantSnippetWithAvailability } from '@/lib/server/domains/assistant/snippet.service'
 import { canChangeAiItem } from '@/lib/shared/ai-permissions'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import { useTrainingSectionHead } from '../training-sections'
+import type { TrainingSectionHead } from '../training-sections'
 import { defaultAvailability, heldAiPermissions, matchesQuery } from './knowledge-library'
 import {
   AvailabilityBadge,
@@ -33,7 +33,7 @@ import { SnippetDialog } from './snippet-dialog'
  * both open one dialog; one on an assistant the viewer does not manage opens
  * read-only.
  */
-export function SnippetsView() {
+export function SnippetsView({ head: sectionHead }: { head: TrainingSectionHead }) {
   const intl = useIntl()
   const queryClient = useQueryClient()
   const canAgent = usePermission(PERMISSIONS.AI_CUSTOMER_MANAGE)
@@ -47,7 +47,7 @@ export function SnippetsView() {
   const [deleting, setDeleting] = useState<AssistantSnippetWithAvailability | null>(null)
 
   const head = {
-    ...useTrainingSectionHead('qa'),
+    ...sectionHead,
     action: (
       <NewButton noun="Q&A" onClick={() => setDialog({ snippet: null })}>
         {intl.formatMessage({

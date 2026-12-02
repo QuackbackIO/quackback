@@ -45,13 +45,18 @@ vi.mock('@/lib/server/functions/assistant-snippets', () => ({ listSnippetsFn: vi
 
 import { WebsitesView } from '../websites-view'
 import { WEBSITES_POLL_MS } from '@/lib/client/queries/assistant-knowledge'
+import { useTrainingSectionHead } from '../../training-sections'
+
+function WebsitesViewInPage() {
+  return <WebsitesView head={useTrainingSectionHead('websites')} />
+}
 
 function renderView() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en">
-        <WebsitesView />
+        <WebsitesViewInPage />
       </IntlProvider>
     </QueryClientProvider>
   )
