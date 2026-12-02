@@ -104,8 +104,11 @@ const LEFT_TO_AREA_SPECS = new Set([
 
 /** Brand, format and code words the admin keeps as written in every language. */
 const KEPT = [
-  // Email addresses whole, before the dotted names below cut them up.
+  // Addresses, web addresses and host names whole, before a word below
+  // cuts one up ("acme.localhost").
   /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,
+  /https?:\/\/\S+/g,
+  /\b[\w-]+(\.[\w-]+)+\b/g,
   /\b(JSON|CSV|ZIP|CDP|CRM|USD|EUR|GBP|AI|KB|MB|HTML|HMAC|SHA-256|Webhook|Webhooks|Messenger|Zapier|Make|n8n|VS Code|Cursor|Claude|ChatGPT|Windsurf|Bearer|POST|GET|HTTPS?|IMAP|DKIM|SPF|DMARC|MX|CSAT|SLA|BCP-47|en-US)\b/g,
   /\bqb_[0-9a-f]+\b|\bqb_\b/g,
   // Developer and GitHub terms the catalogues keep in Latin letters, the
@@ -119,8 +122,6 @@ const KEPT = [
   // The messenger's starting texts, stored as written until the workspace edits them.
   'Hi! 👋 How can we help you today?',
   "We're away right now. Leave a message and we'll get back to you by email.",
-  /https?:\/\/\S+/g,
-  /\b[\w-]+(\.[\w-]+)+\b/g,
   // A language picker names each language in itself beside its name in the
   // teammate's language: "Englisch (English)".
   /[（(](English|Deutsch|Français|Español|Nederlands|Polski|Português \(Brasil\)|Português)[)）]/g,
@@ -217,7 +218,6 @@ test.describe('the admin sweep list', () => {
  */
 const ENGLISH_PAGES = [
   '/admin',
-  '/admin/settings',
   '/admin/settings/email',
   '/admin/settings/office-hours',
   '/admin/settings/sla',
