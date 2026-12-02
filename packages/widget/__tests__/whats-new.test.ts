@@ -164,7 +164,7 @@ describe("launcher What's new card", () => {
   })
 
   it('takes the place of the greeting bubble, which returns once the card goes', () => {
-    const l = createLauncher({ placement: 'right', onClick: () => {} })
+    const l = createLauncher({ placement: 'right', onClick: () => {}, greetingDelayMs: 0 })
     l.setGreeting('Need a hand?')
     const bubble = document.querySelector('body > div') as HTMLElement
     expect(bubble.style.display).toBe('flex')
@@ -293,7 +293,7 @@ describe("launcher What's new card", () => {
   })
 
   it('keeps the greeting back for the page load after a dismiss', () => {
-    const l = createLauncher({ placement: 'right', onClick: () => {} })
+    const l = createLauncher({ placement: 'right', onClick: () => {}, greetingDelayMs: 0 })
     l.setGreeting('Need a hand?')
     l.setWhatsNew(sample())
     dismissBtn().click()
@@ -685,8 +685,8 @@ describe("sdk What's new card: first visit and page choice", () => {
     announce(sample())
     expect(shown()).toBe(false)
     expect(handler).not.toHaveBeenCalled()
-    // The badge is unchanged.
-    expect(badge().getAttribute('aria-label')).toBe('Open help, 2 unread')
+    // The badge still shows the unread updates, as a dot.
+    expect(badge().getAttribute('aria-label')).toBe('Open help, new updates')
     expect(JSON.parse(localStorage.getItem(memoryKey('anon'))!)).toMatchObject({
       through: '2026-11-20T10:00:00.000Z',
       announced: ['changelog_1'],
@@ -766,7 +766,7 @@ describe("sdk What's new card: first visit and page choice", () => {
     sdk.dispatch('destroy')
   })
 
-  it('init({ whatsNew: false }) keeps the card off on this page, badge unchanged', () => {
+  it('init({ whatsNew: false }) keeps the card off on this page, badge still a dot', () => {
     returning('anon')
     const sdk = createSDK()
     sdk.dispatch('init', { instanceUrl: ORIGIN, whatsNew: false })
@@ -776,7 +776,7 @@ describe("sdk What's new card: first visit and page choice", () => {
     announce(sample())
     expect(shown()).toBe(false)
     expect(handler).not.toHaveBeenCalled()
-    expect(badge().getAttribute('aria-label')).toBe('Open help, 2 unread')
+    expect(badge().getAttribute('aria-label')).toBe('Open help, new updates')
     // Turned on while the page is open, the card shows.
     sdk.dispatch('whatsNew', true)
     expect(shown()).toBe(true)
