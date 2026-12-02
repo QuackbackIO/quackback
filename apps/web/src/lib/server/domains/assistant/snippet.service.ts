@@ -141,6 +141,14 @@ export async function listSnippets(): Promise<AssistantSnippetWithAvailability[]
   return rows.map(withAvailability)
 }
 
+/** One snippet, or null. */
+export async function getSnippet(
+  id: AssistantSnippetId
+): Promise<AssistantSnippetWithAvailability | null> {
+  const [row] = await db.select().from(assistantSnippets).where(eq(assistantSnippets.id, id))
+  return row ? withAvailability(row) : null
+}
+
 /**
  * Update a snippet. `authorize` sees its current availability, read under a
  * row lock in the same transaction as the write.
