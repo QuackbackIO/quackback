@@ -472,6 +472,8 @@ went stale the moment a queue moved.
 | `assistant-document-ingest`       | —              | 1           | 3        | 300s  |
 | `assistant-document-upload-sweep` | `35 * * * *`   | 1           | 1        | 60s   |
 | `assistant-knowledge-embed`       | —              | 1           | 3        | 120s  |
+| `assistant-website-sync`          | —              | 1           | 2        | 120s  |
+| `assistant-website-sync-sweep`    | `5 * * * *`    | 1           | 1        | 60s   |
 | `email-imap`                      | `* * * * *`    | 1           | 1        | 60s   |
 | `workflow-dispatch`               | —              | 1           | 3        | 60s   |
 | `workflow-wait`                   | —              | 4           | 3        | 60s   |

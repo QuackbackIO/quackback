@@ -226,6 +226,9 @@ export type FileId = TypeId<'file'>
 /** Assistant web source ID - e.g., assistant_web_source_01h455vb4pex5vsknk084sn02q */
 export type AssistantWebSourceId = TypeId<'assistant_web_source'>
 
+/** Assistant website ID (the site a set of web pages was read from) - e.g., assistant_website_01h455vb4pex5vsknk084sn02q */
+export type AssistantWebsiteId = TypeId<'assistant_website'>
+
 /** Assistant usage-event ID - e.g., assistant_event_01h455vb4pex5vsknk084sn02q */
 export type AssistantEventId = TypeId<'assistant_event'>
 
@@ -461,6 +464,7 @@ export interface EntityIdMap {
   assistant_document: AssistantDocumentId
   file: FileId
   assistant_web_source: AssistantWebSourceId
+  assistant_website: AssistantWebsiteId
   assistant_event: AssistantEventId
   ticket: TicketId
   ticket_status: TicketStatusId

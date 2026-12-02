@@ -90,6 +90,7 @@ export const ID_PREFIXES = {
   assistant_snippet: 'assistant_snippet',
   assistant_document: 'assistant_document',
   assistant_web_source: 'assistant_web_source',
+  assistant_website: 'assistant_website',
   assistant_event: 'assistant_event',
 
   // Tickets (support platform §4.2)

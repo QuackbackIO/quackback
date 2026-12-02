@@ -526,6 +526,8 @@ export const REPOINT_EXEMPTIONS: Record<string, string> = {
     'knowledge documents are ingested by team members with ai.customer.manage or ai.teammate.manage; ON DELETE SET NULL, so teardown detaches the uploader (same reasoning as assistant_snippets.created_by_id)',
   'assistant_web_sources.created_by_id':
     'web sources are added by team members with ai.customer.manage or ai.teammate.manage; ON DELETE SET NULL, so teardown detaches the author (same reasoning as assistant_snippets.created_by_id)',
+  'assistant_websites.created_by_id':
+    'websites are added by team members with ai.customer.manage or ai.teammate.manage; ON DELETE SET NULL, so teardown detaches the author (same reasoning as assistant_web_sources.created_by_id)',
   'post_merge_suggestions.resolved_by_principal_id': 'suggestion resolution is a team action',
   'principal_role_assignments.principal_id':
     'role assignments are team-only; anonymous principals hold none',

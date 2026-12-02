@@ -142,6 +142,7 @@ export type {
   AssistantDocumentId,
   FileId,
   AssistantWebSourceId,
+  AssistantWebsiteId,
   TicketId,
   TicketStatusId,
   TicketTypeId,

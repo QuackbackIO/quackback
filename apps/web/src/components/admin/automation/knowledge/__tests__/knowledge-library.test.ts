@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import {
   availabilityChip,
   fileMimeType,
-  groupWebSources,
+  pagePath,
   heldAiPermissions,
   lockedSides,
   normalizeWebsiteAddress,
@@ -10,7 +10,7 @@ import {
   precheckFile,
   uploadRefusal,
 } from '../knowledge-library'
-import { matchesPathFilters } from '@/lib/server/domains/assistant/web-source.service'
+import { matchesPathFilters } from '@/lib/server/domains/assistant/web-page-fetch'
 
 const PDF = 'application/pdf'
 const DOCX = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
@@ -115,29 +115,11 @@ describe('upload pre-checks', () => {
   })
 })
 
-describe('groupWebSources', () => {
-  const page = (id: string, url: string, fetchedAt: string, agent = true, copilot = true) => ({
-    id,
-    url,
-    title: id,
-    availableToAgent: agent,
-    availableToCopilot: copilot,
-    fetchedAt: new Date(fetchedAt),
-  })
-
-  it('groups pages by host, labels a one-page site with its path, newest first', () => {
-    const groups = groupWebSources([
-      page('a', 'https://docs.acme.com/', '2026-11-01'),
-      page('b', 'https://docs.acme.com/start', '2026-11-03', false, true),
-      page('c', 'https://acme.com/legal/', '2026-11-05'),
-    ])
-    expect(groups.map((g) => [g.label, g.pageCount, g.pageIds])).toEqual([
-      ['acme.com/legal', 1, ['c']],
-      ['docs.acme.com', 2, ['a', 'b']],
-    ])
-    expect(groups[1].lastSyncedAt.toISOString()).toBe(new Date('2026-11-03').toISOString())
-    // Any page on the Agent puts the website on the Agent.
-    expect(groups[1].availability).toEqual({ agent: true, copilot: true })
+describe('pagePath', () => {
+  it('shows the path and query of a failed page, or the address as given', () => {
+    expect(pagePath('https://acme.com/legal/terms?v=2')).toBe('/legal/terms?v=2')
+    expect(pagePath('https://acme.com')).toBe('/')
+    expect(pagePath('not a url')).toBe('not a url')
   })
 })
 

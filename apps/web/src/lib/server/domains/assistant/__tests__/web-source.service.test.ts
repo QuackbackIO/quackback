@@ -10,7 +10,13 @@
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { assistantKnowledgeChunks, assistantWebSources, eq } from '@/lib/server/db'
+import {
+  assistantKnowledgeChunks,
+  assistantWebSources,
+  assistantWebsites,
+  eq,
+  like,
+} from '@/lib/server/db'
 import { SsrfError } from '@/lib/server/content/ssrf-guard'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -32,6 +38,11 @@ vi.mock('@/lib/server/domains/embeddings/embedding.service', () => ({
 vi.mock('@/lib/server/domains/ai/models', () => ({
   getEmbeddingModel: () => 'test-embedding-model',
 }))
+// The queued crawl reads the seed page again: no AI provider is set up here.
+vi.mock('@/lib/server/domains/ai/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/ai/config')>()),
+  getOpenAI: () => null,
+}))
 
 /** A stand-in embedding model: one dimension per topic word. */
 const TOPICS = ['subscription', 'invoice']
@@ -45,7 +56,7 @@ function topicVector(text: string): number[] {
 }
 
 import {
-  addWebSourceFromUrl,
+  addWebSourceFromUrl as addWebsite,
   extractLinks,
   extractPageBlocks,
   matchesPathFilters,
@@ -53,6 +64,7 @@ import {
   setWebSourceEnabled,
   setWebSourceAvailability,
   deleteWebSource,
+  listWebsites,
 } from '../web-source.service'
 
 const BOTH = { agent: true, copilot: true }
@@ -60,6 +72,14 @@ const NEITHER_SIDE = { agent: false, copilot: false }
 import { webpageKnowledgeSource } from '../web-sources-retrieval'
 import { retrieveKnowledge } from '../retrieval-sources'
 import { embedKnowledgeChunks } from '../knowledge-chunks.service'
+import { runQueuedWebsiteSyncs } from './run-website-syncs'
+
+/** Add a website and run the crawl it queued, as the job runner would. */
+async function addWebSourceFromUrl(input: Parameters<typeof addWebsite>[0]) {
+  const page = await addWebsite(input)
+  await runQueuedWebsiteSyncs(testDb)
+  return page
+}
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -246,7 +266,7 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
 
     await expect(
       addWebSourceFromUrl({ availability: BOTH, url: 'http://169.254.169.254/latest/meta-data' })
-    ).rejects.toThrow(SsrfError)
+    ).rejects.toMatchObject({ reason: 'blocked', cause: expect.any(SsrfError) })
     expect(await ownSources()).toEqual([])
   })
 
@@ -268,6 +288,202 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
       addWebSourceFromUrl({ availability: BOTH, url: 'https://example.com/missing' })
     ).rejects.toThrow(/404/)
     expect(await ownSources()).toEqual([])
+  })
+
+  it('a failed add says why: the reason rides the error', async () => {
+    mockSafeFetch.mockResolvedValue(htmlResponse('not found', { status: 404 }))
+    await expect(
+      addWebSourceFromUrl({ availability: BOTH, url: 'https://docs.example.com/missing' })
+    ).rejects.toMatchObject({ name: 'WebsiteReadError', reason: 'not_found' })
+
+    mockSafeFetch.mockResolvedValue(htmlResponse('sign in', { status: 401 }))
+    await expect(
+      addWebSourceFromUrl({ availability: BOTH, url: 'https://docs.example.com/private' })
+    ).rejects.toMatchObject({ reason: 'forbidden' })
+  })
+
+  describe('addresses that redirect', () => {
+    /**
+     * A fake web: url -> html, a status, or a redirect. An address it does not
+     * know goes to the real SSRF-guarded fetch, so a private or metadata
+     * address is refused by the real guard, never by this fake.
+     */
+    type Route = string | number | { redirect: string; status?: number }
+    function fakeWeb(routes: Record<string, Route>) {
+      mockSafeFetch.mockImplementation(async (url: string, init: unknown) => {
+        const route = routes[url]
+        if (route === undefined) {
+          const real = await vi.importActual<typeof import('@/lib/server/content/ssrf-guard')>(
+            '@/lib/server/content/ssrf-guard'
+          )
+          return real.safeFetch(url, init as Parameters<typeof real.safeFetch>[1])
+        }
+        if (typeof route === 'number') return htmlResponse('error', { status: route })
+        if (typeof route === 'object') {
+          return new Response(null, {
+            status: route.status ?? 301,
+            headers: { location: route.redirect },
+          })
+        }
+        return htmlResponse(route)
+      })
+    }
+    const fetched = () => mockSafeFetch.mock.calls.map((call) => call[0] as string)
+    const linkPage = (title: string, links: string[]) =>
+      `<html><head><title>${title}</title></head><body><p>${title} text.</p>${links
+        .map((href) => `<a href="${href}">link</a>`)
+        .join('')}</body></html>`
+
+    async function ownWebsites() {
+      return testDb
+        .select()
+        .from(assistantWebsites)
+        .where(like(assistantWebsites.seedUrl, '%docs.example.com%'))
+    }
+
+    it('follows a redirect chain and keeps the address the content lives at', async () => {
+      fakeWeb({
+        // A moved docs path, then a relative hop that adds the trailing slash.
+        'https://example.com/docs': { redirect: 'https://docs.example.com/hc', status: 301 },
+        'https://docs.example.com/hc': { redirect: '/hc/', status: 302 },
+        'https://docs.example.com/hc/': BILLING_PAGE,
+      })
+
+      const source = await addWebSourceFromUrl({
+        availability: BOTH,
+        url: 'https://example.com/docs',
+      })
+
+      expect(fetched()).toEqual([
+        'https://example.com/docs',
+        'https://docs.example.com/hc',
+        'https://docs.example.com/hc/',
+      ])
+      expect(source.url).toBe('https://docs.example.com/hc')
+      expect(source.title).toBe('Billing & Invoices')
+      const sites = await ownWebsites()
+      expect(sites.map((s) => s.seedUrl)).toEqual(['https://docs.example.com/hc'])
+      expect((await listWebsites()).find((w) => w.id === sites[0].id)?.label).toBe(
+        'docs.example.com/hc'
+      )
+    })
+
+    it('crawls from where the content lives: scope and relative links follow the final address', async () => {
+      fakeWeb({
+        'http://example.com/docs': { redirect: 'https://docs.example.com/hc/' },
+        'https://docs.example.com/hc': { redirect: '/hc/' },
+        // `setup` is relative to /hc/, so it is /hc/setup, not /setup.
+        'https://docs.example.com/hc/': linkPage('Help', ['setup', '/blog/news']),
+        'https://docs.example.com/hc/setup': linkPage('Setup', []),
+      })
+
+      await addWebSourceFromUrl({
+        availability: BOTH,
+        url: 'http://example.com/docs',
+        crawl: true,
+        includePaths: ['/hc*'],
+      })
+
+      expect((await ownSources()).map((r) => r.url).sort()).toEqual([
+        'https://docs.example.com/hc',
+        'https://docs.example.com/hc/setup',
+      ])
+      expect(fetched()).not.toContain('https://docs.example.com/setup')
+      expect(fetched()).not.toContain('https://docs.example.com/blog/news')
+    })
+
+    it('every hop passes the SSRF guard: a redirect to a private address is refused', async () => {
+      fakeWeb({
+        'https://docs.example.com/go': {
+          redirect: 'http://169.254.169.254/latest/meta-data',
+          status: 302,
+        },
+      })
+
+      await expect(
+        addWebSourceFromUrl({ availability: BOTH, url: 'https://docs.example.com/go' })
+      ).rejects.toMatchObject({ name: 'WebsiteReadError', reason: 'blocked' })
+
+      // The hop went to the guarded fetch, which refused it.
+      expect(fetched()).toEqual([
+        'https://docs.example.com/go',
+        'http://169.254.169.254/latest/meta-data',
+      ])
+      expect(await ownSources()).toEqual([])
+      expect(await ownWebsites()).toEqual([])
+    })
+
+    it('a redirect to a scheme other than http(s) is refused without a fetch', async () => {
+      fakeWeb({ 'https://docs.example.com/go': { redirect: 'file:///etc/passwd' } })
+
+      await expect(
+        addWebSourceFromUrl({ availability: BOTH, url: 'https://docs.example.com/go' })
+      ).rejects.toMatchObject({ reason: 'blocked' })
+      expect(fetched()).toEqual(['https://docs.example.com/go'])
+      expect(await ownWebsites()).toEqual([])
+    })
+
+    const chain = (hops: number) => {
+      const routes: Record<string, Route> = {}
+      for (let i = 0; i < hops; i++) {
+        routes[`https://docs.example.com/r${i}`] = { redirect: `/r${i + 1}`, status: 302 }
+      }
+      routes[`https://docs.example.com/r${hops}`] = BILLING_PAGE
+      return routes
+    }
+
+    it('follows five redirects', async () => {
+      fakeWeb(chain(5))
+      const source = await addWebSourceFromUrl({
+        availability: BOTH,
+        url: 'https://docs.example.com/r0',
+      })
+      expect(source.url).toBe('https://docs.example.com/r5')
+      expect(mockSafeFetch).toHaveBeenCalledTimes(6)
+    })
+
+    it('refuses a sixth redirect and stores nothing', async () => {
+      fakeWeb(chain(6))
+      await expect(
+        addWebSourceFromUrl({ availability: BOTH, url: 'https://docs.example.com/r0' })
+      ).rejects.toMatchObject({ name: 'WebsiteReadError', reason: 'http_error' })
+      expect(mockSafeFetch).toHaveBeenCalledTimes(6)
+      expect(fetched()).not.toContain('https://docs.example.com/r6')
+      expect(await ownWebsites()).toEqual([])
+    })
+
+    it('a redirect loop ends at the hop limit', async () => {
+      fakeWeb({
+        'https://docs.example.com/a': { redirect: '/b' },
+        'https://docs.example.com/b': { redirect: '/a' },
+      })
+      await expect(
+        addWebSourceFromUrl({ availability: BOTH, url: 'https://docs.example.com/a' })
+      ).rejects.toMatchObject({ reason: 'http_error' })
+      expect(mockSafeFetch).toHaveBeenCalledTimes(6)
+    })
+
+    it('within a crawl, a link that only gains a trailing slash is read; one that moves elsewhere is not', async () => {
+      fakeWeb({
+        'https://docs.example.com/hc': linkPage('Help', ['/hc/guide', '/hc/old']),
+        'https://docs.example.com/hc/guide': { redirect: '/hc/guide/' },
+        'https://docs.example.com/hc/guide/': linkPage('Guide', []),
+        'https://docs.example.com/hc/old': { redirect: '/hc/new' },
+        'https://docs.example.com/hc/new': linkPage('New', []),
+      })
+
+      await addWebSourceFromUrl({
+        availability: BOTH,
+        url: 'https://docs.example.com/hc',
+        crawl: true,
+      })
+
+      expect((await ownSources()).map((r) => r.url).sort()).toEqual([
+        'https://docs.example.com/hc',
+        'https://docs.example.com/hc/guide',
+      ])
+      expect(fetched()).not.toContain('https://docs.example.com/hc/new')
+    })
   })
 
   describe('crawl mode', () => {
@@ -338,7 +554,8 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
       })
 
       expect(await ownSources()).toHaveLength(2)
-      expect(mockSafeFetch).toHaveBeenCalledTimes(2)
+      // The seed at add time, the seed again in the queued run, then one page: no read past the cap.
+      expect(mockSafeFetch).toHaveBeenCalledTimes(3)
     })
 
     it('honors admin include/exclude path filters on discovered links', async () => {
@@ -501,8 +718,8 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
       expect(links).toContain('https://docs.example.com/a')
       expect(links).toContain('https://docs.example.com/dir/b')
       expect(links).not.toContain('mailto:x@y.z')
-      // Same-page fragment resolves to the page itself, hash stripped.
-      expect(links).toContain('https://docs.example.com/dir/')
+      // Same-page fragment resolves to the page itself: hash and trailing slash stripped.
+      expect(links).toContain('https://docs.example.com/dir')
     })
 
     it('matchesPathFilters applies include-then-exclude glob semantics', () => {
@@ -511,6 +728,15 @@ describe.skipIf(!fixture.available)('web-source service + retrieval (real DB, ro
       expect(matchesPathFilters('/docs/internal/x', ['/docs/*'], ['/docs/internal/*'])).toBe(false)
       expect(matchesPathFilters('/anything', [], [])).toBe(true)
       expect(matchesPathFilters('/exact', ['/exact'], [])).toBe(true)
+    })
+
+    it('matchesPathFilters compares decoded, single-slashed, case-insensitive paths', () => {
+      expect(matchesPathFilters('/Docs/Setup', ['/docs/*'], [])).toBe(true)
+      expect(matchesPathFilters('/docs//internal/x', ['/docs/*'], ['/docs/internal/*'])).toBe(false)
+      expect(matchesPathFilters('/docs/%69nternal/x', [], ['/docs/internal/*'])).toBe(false)
+      expect(matchesPathFilters('/DOCS/a', [], ['/docs/*'])).toBe(false)
+      // A malformed escape is compared as written, not thrown on.
+      expect(matchesPathFilters('/docs/%zz', ['/docs/*'], [])).toBe(true)
     })
   })
 })

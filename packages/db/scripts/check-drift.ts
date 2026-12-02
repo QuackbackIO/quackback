@@ -255,6 +255,12 @@ const EXEMPTIONS: { reason: string; pattern: RegExp; optional?: boolean }[] = [
       /^ALTER TABLE "oauth_client" ALTER COLUMN "client_credentials_scopes" SET DEFAULT '\{\}';?$/,
   },
   {
+    // Same empty text[] default false positive (0335 assistant_websites path filters).
+    reason: 'drizzle-kit false positive: empty text[] default reads back as \'{""}\'',
+    pattern:
+      /^ALTER TABLE "assistant_websites" ALTER COLUMN "(include_paths|exclude_paths)" SET DEFAULT '\{\}';?$/,
+  },
+  {
     // The settings.assistant_config jsonb default (0204) is byte-identical in TS,
     // but postgres normalizes the stored jsonb literal (spacing/formatting) so
     // drizzle-kit's introspected default never string-matches the TS default.

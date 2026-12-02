@@ -1,8 +1,8 @@
 import { useEffect, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
-import { useIntl } from 'react-intl'
+import { useIntl, type IntlShape } from 'react-intl'
 import { toast } from 'sonner'
-import { GlobeAltIcon } from '@heroicons/react/24/outline'
+import { ArrowPathIcon, GlobeAltIcon } from '@heroicons/react/24/outline'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { Button } from '@/components/ui/button'
@@ -13,6 +13,11 @@ import {
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
+import {
+  DropdownMenuGroup,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { RADIO_TILE_DOT, RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
@@ -24,8 +29,9 @@ import {
 } from '@/lib/client/queries/assistant-knowledge'
 import {
   addWebSourceFn,
-  deleteWebSourceFn,
-  setWebSourceAvailabilityFn,
+  deleteWebsiteFn,
+  setWebsiteAvailabilityFn,
+  syncWebsiteFn,
 } from '@/lib/server/functions/assistant-web-sources'
 import { canChangeAiItem } from '@/lib/shared/ai-permissions'
 import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
@@ -34,28 +40,118 @@ import { cn } from '@/lib/shared/utils'
 import { AgentCopilotSwitches } from '../agent-copilot-switches'
 import {
   defaultAvailability,
-  flipWebsiteSide,
-  groupWebSources,
-  inBatches,
   heldAiPermissions,
   lockedSides,
   normalizeWebsiteAddress,
+  pagePath,
   pathPrefixesToGlobs,
-  type WebsiteGroup,
+  type WebsiteFailureReason,
+  type WebsiteRow,
 } from './knowledge-library'
 import {
   AvailabilityBadge,
   KnowledgeRow,
+  ProblemBadge,
   RowMenu,
   type RowMenuItem,
   useHeaderPress,
 } from './knowledge-row'
 
+function failureLabel(intl: IntlShape, reason: WebsiteFailureReason): string {
+  switch (reason) {
+    case 'not_found':
+      return intl.formatMessage({
+        id: 'automation.knowledge.websites.failure.notFound',
+        defaultMessage: 'Page not found',
+      })
+    case 'moved':
+      return intl.formatMessage({
+        id: 'automation.knowledge.websites.failure.moved',
+        defaultMessage: 'Page moved',
+      })
+    case 'forbidden':
+      return intl.formatMessage({
+        id: 'automation.knowledge.websites.failure.forbidden',
+        defaultMessage: 'Needs a sign-in',
+      })
+    case 'error':
+      return intl.formatMessage({
+        id: 'automation.knowledge.websites.failure.error',
+        defaultMessage: 'Could not be read',
+      })
+    case 'http_error':
+      return intl.formatMessage({
+        id: 'automation.knowledge.websites.failure.httpError',
+        defaultMessage: 'The site returned an error',
+      })
+    case 'not_html':
+      return intl.formatMessage({
+        id: 'automation.knowledge.websites.failure.notHtml',
+        defaultMessage: 'Not a web page',
+      })
+    case 'no_text':
+      return intl.formatMessage({
+        id: 'automation.knowledge.websites.failure.noText',
+        defaultMessage: 'No readable text',
+      })
+    case 'blocked':
+      return intl.formatMessage({
+        id: 'automation.knowledge.websites.failure.blocked',
+        defaultMessage: 'Address not allowed',
+      })
+    default:
+      return intl.formatMessage({
+        id: 'automation.knowledge.websites.failure.unreachable',
+        defaultMessage: 'Could not connect',
+      })
+  }
+}
+
 /**
- * Websites: the public pages Quackback AI answers from, one row per site
- * (the pages stored from one host). A change to a website, who uses it or
- * deleting it, applies to every one of its pages, so it takes the permission
- * of every assistant any of them is on.
+ * A website's page count and last sync. A website whose last crawl stopped
+ * at its cap says so, so a missing page is not a mystery.
+ */
+function websiteMeta(intl: IntlShape, site: WebsiteRow): string {
+  const ago = site.lastSyncedAt ? getTimeAgo(new Date(site.lastSyncedAt), intl.locale) : null
+  if (site.pageLimit !== null) {
+    return ago
+      ? intl.formatMessage(
+          {
+            id: 'automation.knowledge.websites.cappedMeta',
+            defaultMessage: 'Page limit reached ({count}) · synced {ago}',
+          },
+          { count: site.pageLimit, ago }
+        )
+      : intl.formatMessage(
+          {
+            id: 'automation.knowledge.websites.capped',
+            defaultMessage: 'Page limit reached ({count})',
+          },
+          { count: site.pageLimit }
+        )
+  }
+  return ago
+    ? intl.formatMessage(
+        {
+          id: 'automation.knowledge.websites.meta',
+          defaultMessage: '{count, plural, one {# page} other {# pages}} · synced {ago}',
+        },
+        { count: site.pageCount, ago }
+      )
+    : intl.formatMessage(
+        {
+          id: 'automation.knowledge.websites.pages',
+          defaultMessage: '{count, plural, one {# page} other {# pages}}',
+        },
+        { count: site.pageCount }
+      )
+}
+
+/**
+ * Websites: the public pages Quackback AI answers from, one row per website.
+ * A change to a website (who uses it, Sync now, deleting it) applies to every
+ * one of its pages, so it takes the permission of every assistant the
+ * website or any of its pages is on.
  */
 export function WebsitesView({
   createRequest,
@@ -69,40 +165,59 @@ export function WebsitesView({
   const canAgent = usePermission(PERMISSIONS.AI_CUSTOMER_MANAGE)
   const canCopilot = usePermission(PERMISSIONS.AI_TEAMMATE_MANAGE)
   const held = heldAiPermissions(canAgent, canCopilot)
-  const pagesQuery = useQuery(assistantKnowledgeQueries.webSources())
+  const websitesQuery = useQuery(assistantKnowledgeQueries.websites())
   const [adding, setAdding] = useState(false)
   const [usedByKey, setUsedByKey] = useState<string | null>(null)
-  const [deleting, setDeleting] = useState<WebsiteGroup | null>(null)
+  const [deleting, setDeleting] = useState<WebsiteRow | null>(null)
+  const [asking, setAsking] = useState<ReadonlySet<string>>(new Set())
 
   useHeaderPress(createRequest, () => setAdding(true), onReady)
 
   const refresh = () =>
-    queryClient.invalidateQueries({ queryKey: assistantKnowledgeKeys.webSources() })
-  const websites = groupWebSources(pagesQuery.data ?? [])
-  const canEdit = (site: WebsiteGroup) => canChangeAiItem(held, site.availability, null)
+    queryClient.invalidateQueries({ queryKey: assistantKnowledgeKeys.websites() })
+  const websites = websitesQuery.data ?? []
+  const canEdit = (site: WebsiteRow) =>
+    site.id !== null && canChangeAiItem(held, site.availability, null)
 
-  /** Run one call per page, a few at a time; true when every page took it. */
-  async function eachPage<T>(items: readonly T[], call: (item: T) => Promise<unknown>) {
-    const ok = await inBatches(items, call)
-    await refresh()
-    return ok
+  async function syncNow(id: string) {
+    setAsking((prev) => new Set(prev).add(id))
+    try {
+      await syncWebsiteFn({ data: { id } })
+      await refresh()
+    } catch {
+      toast.error(
+        intl.formatMessage({
+          id: 'automation.knowledge.websites.syncError',
+          defaultMessage: "Couldn't start a sync.",
+        })
+      )
+    } finally {
+      setAsking((prev) => {
+        const next = new Set(prev)
+        next.delete(id)
+        return next
+      })
+    }
   }
 
   async function confirmDelete() {
-    if (!deleting) return
-    const ok = await eachPage(deleting.pageIds, (id) => deleteWebSourceFn({ data: { id } }))
-    if (ok) setDeleting(null)
-    else
+    if (!deleting?.id) return
+    try {
+      await deleteWebsiteFn({ data: { id: deleting.id } })
+      setDeleting(null)
+    } catch {
       toast.error(
         intl.formatMessage({
           id: 'automation.knowledge.library.deleteError',
           defaultMessage: 'This could not be deleted.',
         })
       )
+    }
+    await refresh()
   }
 
   let body
-  if (pagesQuery.isError) {
+  if (websitesQuery.isError) {
     body = (
       <SettingsCard>
         <div className="flex flex-col items-start gap-3">
@@ -112,13 +227,13 @@ export function WebsitesView({
               defaultMessage: 'This list could not be loaded.',
             })}
           </p>
-          <Button variant="outline" size="sm" onClick={() => void pagesQuery.refetch()}>
+          <Button variant="outline" size="sm" onClick={() => void websitesQuery.refetch()}>
             {intl.formatMessage({ id: 'automation.agent.retry', defaultMessage: 'Try again' })}
           </Button>
         </div>
       </SettingsCard>
     )
-  } else if (pagesQuery.isPending) {
+  } else if (websitesQuery.isPending) {
     body = (
       <SettingsCard>
         <p role="status" className="text-sm text-muted-foreground">
@@ -157,42 +272,102 @@ export function WebsitesView({
         <div className="divide-y divide-border/50">
           {websites.map((site) => {
             const editable = canEdit(site)
-            const items: RowMenuItem[] = [
-              {
-                label: intl.formatMessage({
-                  id: 'automation.knowledge.library.usedBy',
-                  defaultMessage: 'Used by',
-                }),
-                onSelect: () => setUsedByKey(site.key),
-              },
-              ...(editable
-                ? [
+            const items: RowMenuItem[] =
+              site.id === null
+                ? []
+                : [
                     {
                       label: intl.formatMessage({
-                        id: 'automation.agent.guidance.delete',
-                        defaultMessage: 'Delete',
+                        id: 'automation.knowledge.library.usedBy',
+                        defaultMessage: 'Used by',
                       }),
-                      onSelect: () => setDeleting(site),
-                      destructive: true,
+                      onSelect: () => setUsedByKey(site.key),
                     },
+                    ...(editable
+                      ? [
+                          {
+                            label: intl.formatMessage({
+                              id: 'automation.agent.guidance.delete',
+                              defaultMessage: 'Delete',
+                            }),
+                            onSelect: () => setDeleting(site),
+                            destructive: true,
+                          },
+                        ]
+                      : []),
                   ]
-                : []),
-            ]
+            const failed = site.failedPages
+            const header =
+              failed.length > 0 ? (
+                <>
+                  <DropdownMenuGroup>
+                    <DropdownMenuLabel>
+                      {intl.formatMessage({
+                        id: 'automation.knowledge.websites.failedPages',
+                        defaultMessage: 'Failed pages',
+                      })}
+                    </DropdownMenuLabel>
+                    <ul className="max-h-56 max-w-72 overflow-y-auto">
+                      {failed.map((page) => (
+                        <li key={page.id} className="flex min-w-0 flex-col px-2 py-1.5">
+                          <span className="truncate text-[13px]">{pagePath(page.url)}</span>
+                          <span className="text-[12px] text-muted-foreground">
+                            {failureLabel(intl, page.reason)}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </DropdownMenuGroup>
+                  {items.length > 0 && <DropdownMenuSeparator />}
+                </>
+              ) : undefined
+            const syncing = site.syncing || (site.id !== null && asking.has(site.id))
             return (
               <KnowledgeRow
                 key={site.key}
                 icon={GlobeAltIcon}
                 title={site.label}
-                meta={intl.formatMessage(
-                  {
-                    id: 'automation.knowledge.websites.meta',
-                    defaultMessage: '{count, plural, one {# page} other {# pages}} · synced {ago}',
-                  },
-                  { count: site.pageCount, ago: getTimeAgo(site.lastSyncedAt, intl.locale) }
-                )}
-                // The website's own actions (Sync now) go before the chips' menu here.
-                trailing={<AvailabilityBadge availability={site.availability} />}
-                menu={<RowMenu label={site.label} items={items} />}
+                meta={websiteMeta(intl, site)}
+                trailing={
+                  <>
+                    <AvailabilityBadge availability={site.availability} />
+                    {failed.length > 0 && (
+                      <ProblemBadge>
+                        {intl.formatMessage(
+                          {
+                            id: 'automation.knowledge.websites.failedChip',
+                            defaultMessage:
+                              '{count, plural, one {# page failed} other {# pages failed}}',
+                          },
+                          { count: failed.length }
+                        )}
+                      </ProblemBadge>
+                    )}
+                    {site.id !== null && editable && (
+                      <Button
+                        variant="ghost"
+                        size="sm"
+                        disabled={syncing}
+                        onClick={() => site.id && void syncNow(site.id)}
+                      >
+                        <ArrowPathIcon
+                          className={cn('size-4', syncing && 'animate-spin')}
+                          aria-hidden="true"
+                        />
+                        {syncing
+                          ? intl.formatMessage({
+                              id: 'automation.knowledge.websites.syncing',
+                              defaultMessage: 'Syncing…',
+                            })
+                          : intl.formatMessage({
+                              id: 'automation.knowledge.websites.syncNow',
+                              defaultMessage: 'Sync now',
+                            })}
+                      </Button>
+                    )}
+                  </>
+                }
+                menu={<RowMenu label={site.label} items={items} header={header} />}
               />
             )
           })}
@@ -218,18 +393,22 @@ export function WebsitesView({
         site={websites.find((site) => site.key === usedByKey) ?? null}
         held={held}
         onClose={() => setUsedByKey(null)}
-        onChange={async (site, side, checked) => {
-          const ok = await eachPage(flipWebsiteSide(site, side, checked), (page) =>
-            setWebSourceAvailabilityFn({ data: page })
-          )
-          if (!ok)
+        onChange={async (site, availability) => {
+          if (!site.id) return false
+          try {
+            await setWebsiteAvailabilityFn({ data: { id: site.id, availability } })
+            return true
+          } catch {
             toast.error(
               intl.formatMessage({
                 id: 'automation.knowledge.library.usedByError',
                 defaultMessage: 'Could not change who uses this.',
               })
             )
-          return ok
+            return false
+          } finally {
+            await refresh()
+          }
         }}
       />
       <ConfirmDialog
@@ -270,10 +449,10 @@ function WebsiteUsedByDialog({
   onClose,
   onChange,
 }: {
-  site: WebsiteGroup | null
+  site: WebsiteRow | null
   held: ReturnType<typeof heldAiPermissions>
   onClose: () => void
-  onChange: (site: WebsiteGroup, side: 'agent' | 'copilot', checked: boolean) => Promise<boolean>
+  onChange: (site: WebsiteRow, availability: AssistantAvailability) => Promise<boolean>
 }) {
   const intl = useIntl()
   const [value, setValue] = useState<AssistantAvailability>({ agent: false, copilot: false })
@@ -315,10 +494,9 @@ function WebsiteUsedByDialog({
             onChange={async (next) => {
               if (!site) return
               const previous = value
-              const side = next.agent !== value.agent ? 'agent' : 'copilot'
               setValue(next)
               setBusy(true)
-              const ok = await onChange(site, side, next[side])
+              const ok = await onChange(site, next)
               setBusy(false)
               if (!ok) setValue(previous)
             }}
@@ -350,6 +528,8 @@ function AddWebsiteDialog({
   const [availability, setAvailability] = useState<AssistantAvailability>(newAvailability)
   const [saving, setSaving] = useState(false)
   const [error, setError] = useState<'address' | 'failed' | null>(null)
+  /** Why the address could not be read, when the server could say. */
+  const [failure, setFailure] = useState<WebsiteFailureReason | null>(null)
 
   useEffect(() => {
     if (!open) return
@@ -359,6 +539,7 @@ function AddWebsiteDialog({
     setSkip('')
     setAvailability({ agent: newAvailability.agent, copilot: newAvailability.copilot })
     setError(null)
+    setFailure(null)
   }, [open, newAvailability.agent, newAvailability.copilot])
 
   const locked = lockedSides(held, null, availability)
@@ -371,11 +552,12 @@ function AddWebsiteDialog({
     }
     setSaving(true)
     setError(null)
+    setFailure(null)
     try {
       const crawl = scope === 'site'
       const includePaths = crawl ? pathPrefixesToGlobs(only) : []
       const excludePaths = crawl ? pathPrefixesToGlobs(skip) : []
-      await addWebSourceFn({
+      const result = await addWebSourceFn({
         data: {
           url,
           crawl,
@@ -384,6 +566,11 @@ function AddWebsiteDialog({
           availability,
         },
       })
+      if (!result.ok) {
+        setError('failed')
+        setFailure(result.reason)
+        return
+      }
       await onAdded()
     } catch {
       setError('failed')
@@ -530,15 +717,17 @@ function AddWebsiteDialog({
           <p className="text-[11.5px] text-muted-foreground">
             {intl.formatMessage({
               id: 'automation.knowledge.websites.hint',
-              defaultMessage: 'Public pages only.',
+              defaultMessage: 'Public pages only. Synced every week.',
             })}
           </p>
           {error === 'failed' && (
             <p role="alert" className="text-sm text-destructive">
-              {intl.formatMessage({
-                id: 'automation.knowledge.websites.addError',
-                defaultMessage: "Couldn't read this address.",
-              })}
+              {failure && failure !== 'error'
+                ? failureLabel(intl, failure)
+                : intl.formatMessage({
+                    id: 'automation.knowledge.websites.addError',
+                    defaultMessage: "Couldn't read this address.",
+                  })}
             </p>
           )}
           <DialogFooter>

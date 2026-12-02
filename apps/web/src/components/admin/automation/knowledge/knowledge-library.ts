@@ -1,7 +1,7 @@
 /**
  * The Knowledge tab's library logic, kept out of the views so it is tested on
  * its own: which chip a row shows, which Agent/Copilot switches a viewer may
- * flip, the upload pre-checks, and how website pages group into sites.
+ * flip, the upload pre-checks, and the websites list's helpers.
  */
 import { canChangeAiItem } from '@/lib/shared/ai-permissions'
 import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
@@ -138,106 +138,45 @@ export function matchesQuery(query: string, ...fields: (string | null | undefine
 
 // ---------------------------------------------------------------- websites
 
-export interface WebPageRow {
-  id: string
-  url: string
-  title: string
-  availableToAgent: boolean
-  availableToCopilot: boolean
-  fetchedAt: Date | string
-}
+/** Why a website's page failed its last read. */
+export type WebsiteFailureReason =
+  | 'not_found'
+  | 'moved'
+  | 'forbidden'
+  | 'http_error'
+  | 'not_html'
+  | 'no_text'
+  | 'blocked'
+  | 'unreachable'
+  | 'error'
 
 /**
- * One website as the list shows it: the pages stored from one host. The
- * server keeps a row per page, so a crawl of a site and a single page added
- * later from the same host read as one website.
+ * One website as the list shows it (the server's `listWebsites`). `id` is
+ * null for pages stored before websites, until the upgrade's backfill gives
+ * them one: shown, not yet changeable.
  */
-export interface WebsiteGroup {
+export interface WebsiteRow {
+  id: string | null
   key: string
-  /** The host, or host and path for a website of one page. */
   label: string
-  pageIds: string[]
-  /** Each page with its own availability: a change flips one side on each, keeping the other. */
-  pages: { id: string; availability: AssistantAvailability }[]
   pageCount: number
-  lastSyncedAt: Date
-  /** Every assistant any of its pages is on: what a change to the website touches. */
+  /** The page cap, when a whole-site website holds that many pages and adds no more. */
+  pageLimit: number | null
+  failedPages: { id: string; url: string; reason: WebsiteFailureReason }[]
+  lastSyncedAt: Date | string | null
+  syncing: boolean
+  /** Every assistant the website or any of its pages is on: what a change to it touches. */
   availability: AssistantAvailability
 }
 
-function pageLabel(url: URL): string {
-  const path = url.pathname.replace(/\/+$/, '')
-  return `${url.host}${path}`
-}
-
-/** Group page rows into websites by host, newest sync first. */
-export function groupWebSources(rows: readonly WebPageRow[]): WebsiteGroup[] {
-  const groups = new Map<string, { pages: WebPageRow[]; parsed: URL | null }>()
-  for (const row of rows) {
-    let parsed: URL | null = null
-    try {
-      parsed = new URL(row.url)
-    } catch {
-      parsed = null
-    }
-    const key = parsed ? parsed.host : row.url
-    const group = groups.get(key)
-    if (group) group.pages.push(row)
-    else groups.set(key, { pages: [row], parsed })
+/** A page's path for the failed-pages list: `/docs/start`, or the address as given. */
+export function pagePath(url: string): string {
+  try {
+    const parsed = new URL(url)
+    return `${parsed.pathname}${parsed.search}`
+  } catch {
+    return url
   }
-  return [...groups.entries()]
-    .map(([key, { pages, parsed }]) => {
-      const single = pages.length === 1
-      const firstUrl = single && parsed ? new URL(pages[0].url) : null
-      return {
-        key,
-        label: firstUrl ? pageLabel(firstUrl) : key,
-        pageIds: pages.map((page) => page.id),
-        pages: pages.map((page) => ({
-          id: page.id,
-          availability: { agent: page.availableToAgent, copilot: page.availableToCopilot },
-        })),
-        pageCount: pages.length,
-        lastSyncedAt: new Date(
-          Math.max(...pages.map((page) => new Date(page.fetchedAt).getTime()))
-        ),
-        availability: {
-          agent: pages.some((page) => page.availableToAgent),
-          copilot: pages.some((page) => page.availableToCopilot),
-        },
-      }
-    })
-    .sort((a, b) => b.lastSyncedAt.getTime() - a.lastSyncedAt.getTime())
-}
-
-/**
- * Each page's availability after one side of its website is switched: that
- * side set on every page, the other side left as each page has it, so a
- * Copilot-only page never lands on the Agent because a sibling is on it.
- */
-export function flipWebsiteSide(
-  site: Pick<WebsiteGroup, 'pages'>,
-  side: 'agent' | 'copilot',
-  checked: boolean
-): { id: string; availability: AssistantAvailability }[] {
-  return site.pages.map((page) => ({
-    id: page.id,
-    availability: { ...page.availability, [side]: checked },
-  }))
-}
-
-/** Run `call` over `items` a few at a time; resolves to whether every call succeeded. */
-export async function inBatches<T>(
-  items: readonly T[],
-  call: (item: T) => Promise<unknown>,
-  size = 8
-): Promise<boolean> {
-  let ok = true
-  for (let i = 0; i < items.length; i += size) {
-    const results = await Promise.allSettled(items.slice(i, i + size).map(call))
-    if (results.some((result) => result.status === 'rejected')) ok = false
-  }
-  return ok
 }
 
 /**

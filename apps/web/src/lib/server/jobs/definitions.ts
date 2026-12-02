@@ -754,6 +754,43 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // Reads one Quackback AI website again (assistant/website-sync.ts):
+    // queued by Sync now and by the weekly sweep below, under a key unique to
+    // each run. Up to a few hundred page reads, so one at a time per
+    // workspace loop and at most two at once across all the workspace loops
+    // this process runs (fleetConcurrency is per process, not global). A final
+    // failure leaves the website idle.
+    name: 'assistant-website-sync',
+    concurrency: 1,
+    fleetConcurrency: 2,
+    maxAttempts: 2,
+    retryBackoffMs: 60_000,
+    leaseMs: 120_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/assistant/website-sync-jobs').then((m) => m.runWebsiteSyncJob),
+    onFailure: (job, error, permanent) =>
+      import('@/lib/server/domains/assistant/website-sync-jobs').then((m) =>
+        m.onWebsiteSyncFailure(job, error, permanent)
+      ),
+  },
+  {
+    // Hourly: queues the sync of the websites last read a week ago or more, a
+    // few per pass (assistant/website-sync-sweep.ts). Inert while none is due.
+    name: 'assistant-website-sync-sweep',
+    cron: '5 * * * *',
+    maxAttempts: 1,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    cronEnabled: () =>
+      import('@/lib/server/domains/assistant/website-sync-sweep').then((m) => m.hasWebsitesDue()),
+    handler: () =>
+      import('@/lib/server/domains/assistant/website-sync-sweep').then(
+        (m) => m.runWebsiteSyncSweep
+      ),
+  },
+  {
     // Was `{email-imap}`, a 60s repeatable poll. `cronEnabled` keeps the
     // schedule inert unless an IMAP mailbox is actually configured, which is
     // what the reference achieved by never constructing the worker.

@@ -90,7 +90,8 @@ vi.mock('@/lib/server/domains/assistant/document-signed-upload', () => ({
     return { id: 'assistant_document_new' }
   },
 }))
-vi.mock('@/lib/server/domains/assistant/web-source.service', () => {
+vi.mock('@/lib/server/domains/assistant/web-source.service', async () => {
+  const { WebsiteReadError } = await import('@/lib/server/domains/assistant/web-page-fetch')
   const locked = (id: string, authorize: ((c: Sides) => void) | undefined, what: string) => {
     authorize?.(hoisted.stored[id])
     hoisted.writes.push(`${what} ${id}`)
@@ -98,7 +99,11 @@ vi.mock('@/lib/server/domains/assistant/web-source.service', () => {
   }
   return {
     listWebSources: async () => [],
-    addWebSourceFromUrl: async (input: { availability: Sides }) => {
+    addWebSourceFromUrl: async (input: { url: string; availability: Sides }) => {
+      if (input.url.endsWith('/missing')) {
+        throw new WebsiteReadError('not_found', new Error('URL returned status 404'))
+      }
+      if (input.url.endsWith('/broken')) throw new Error('database is down')
       hoisted.writes.push(`add ${JSON.stringify(input.availability)}`)
       return { id: 'assistant_web_source_new' }
     },
@@ -108,6 +113,13 @@ vi.mock('@/lib/server/domains/assistant/web-source.service', () => {
       locked(id, authorize, 'set'),
     deleteWebSource: async (id: string, authorize?: (c: Sides) => void) =>
       locked(id, authorize, 'delete'),
+    listWebsites: async () => [],
+    requestWebsiteSync: async (id: string, authorize?: (c: Sides) => void) =>
+      locked(id, authorize, 'sync'),
+    setWebsiteAvailability: async (id: string, _a: Sides, authorize?: (c: Sides) => void) =>
+      locked(id, authorize, 'set site'),
+    deleteWebsite: async (id: string, authorize?: (c: Sides) => void) =>
+      locked(id, authorize, 'delete site'),
   }
 })
 
@@ -122,7 +134,11 @@ import {
 import {
   addWebSourceFn,
   deleteWebSourceFn,
+  deleteWebsiteFn,
   listWebSourcesFn,
+  listWebsitesFn,
+  setWebsiteAvailabilityFn,
+  syncWebsiteFn,
   setWebSourceAvailabilityFn,
   setWebSourceEnabledFn,
 } from '../assistant-web-sources'
@@ -144,6 +160,9 @@ beforeEach(() => {
     web_agent: AGENT,
     web_copilot: COPILOT,
     web_both: BOTH,
+    site_agent: AGENT,
+    site_copilot: COPILOT,
+    site_both: BOTH,
   })
   as(CUSTOMER, TEAMMATE)
 })
@@ -285,6 +304,21 @@ describe('web pages', () => {
     expect(writes).toEqual([`add ${JSON.stringify(COPILOT)}`, `add ${JSON.stringify(BOTH)}`])
   })
 
+  it('adding returns the page, or why the address could not be read, as a value', async () => {
+    as(CUSTOMER, TEAMMATE)
+    await expect(addWebSourceFn({ data: { url: 'https://example.com/' } })).resolves.toEqual({
+      ok: true,
+      source: { id: 'assistant_web_source_new' },
+    })
+    await expect(addWebSourceFn({ data: { url: 'https://example.com/missing' } })).resolves.toEqual(
+      { ok: false, reason: 'not_found' }
+    )
+    // Anything but an unreadable address is still a failure, not a refusal.
+    await expect(addWebSourceFn({ data: { url: 'https://example.com/broken' } })).rejects.toThrow(
+      'database is down'
+    )
+  })
+
   it('toggling, setting availability and deleting need every side the page is on', async () => {
     as(TEAMMATE)
     for (const id of ['web_agent', 'web_both']) {
@@ -304,5 +338,41 @@ describe('web pages', () => {
     await setWebSourceEnabledFn({ data: { id: 'web_copilot', enabled: false } })
     await deleteWebSourceFn({ data: { id: 'web_copilot' } })
     expect(writes).toEqual(['toggle web_copilot', 'delete web_copilot'])
+  })
+})
+
+describe('websites', () => {
+  it('lists for either AI permission', async () => {
+    for (const held of [CUSTOMER, TEAMMATE]) {
+      as(held)
+      await expect(listWebsitesFn()).resolves.toBeDefined()
+    }
+  })
+
+  it('Sync now takes what changing the website takes: every side it or a page is on', async () => {
+    as(TEAMMATE)
+    for (const id of ['site_agent', 'site_both']) {
+      await expect(syncWebsiteFn({ data: { id } })).rejects.toThrow('Access denied')
+    }
+    await syncWebsiteFn({ data: { id: 'site_copilot' } })
+    as(CUSTOMER)
+    await expect(syncWebsiteFn({ data: { id: 'site_both' } })).rejects.toThrow('Access denied')
+    await syncWebsiteFn({ data: { id: 'site_agent' } })
+    expect(writes).toEqual(['sync site_copilot', 'sync site_agent'])
+  })
+
+  it('Used by and delete need every side the website is on, and every side it goes to', async () => {
+    as(TEAMMATE)
+    await expect(
+      setWebsiteAvailabilityFn({ data: { id: 'site_both', availability: COPILOT } })
+    ).rejects.toThrow('Access denied')
+    await expect(
+      setWebsiteAvailabilityFn({ data: { id: 'site_copilot', availability: BOTH } })
+    ).rejects.toThrow('Access denied')
+    await expect(deleteWebsiteFn({ data: { id: 'site_agent' } })).rejects.toThrow('Access denied')
+    expect(writes).toEqual([])
+    await setWebsiteAvailabilityFn({ data: { id: 'site_copilot', availability: NEITHER } })
+    await deleteWebsiteFn({ data: { id: 'site_copilot' } })
+    expect(writes).toEqual(['set site site_copilot', 'delete site site_copilot'])
   })
 })

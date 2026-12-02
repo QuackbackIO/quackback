@@ -102,10 +102,18 @@ export interface RowMenuItem {
   destructive?: boolean
 }
 
-/** The row's "…" menu. */
-export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] }) {
+/** The row's "…" menu; `header` goes above its actions (a list of what failed). */
+export function RowMenu({
+  label,
+  items,
+  header,
+}: {
+  label: string
+  items: RowMenuItem[]
+  header?: ReactNode
+}) {
   const intl = useIntl()
-  if (items.length === 0) return <span className="size-7 shrink-0" aria-hidden="true" />
+  if (items.length === 0 && !header) return <span className="size-7 shrink-0" aria-hidden="true" />
   return (
     <DropdownMenu>
       <DropdownMenuTrigger
@@ -127,6 +135,7 @@ export function RowMenu({ label, items }: { label: string; items: RowMenuItem[] 
         <EllipsisHorizontalIcon className="size-4" />
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
+        {header}
         {items.map((item) => (
           <DropdownMenuItem
             key={item.label}

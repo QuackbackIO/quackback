@@ -5,12 +5,16 @@
  * every assistant it is put on (`assertCanChangeAiItem`). Adding a source fetches the URL at write
  * time through the SSRF-guarded fetch (web-source.service.ts); with `crawl`
  * set, same-origin links are followed up to the page cap within the admin's
- * include/exclude path filters. The admin UI card that calls these is
- * deferred — this is the server-side CRUD foundation only.
+ * include/exclude path filters, and stores a website the weekly sync reads
+ * again. Website-level changes (who uses it, Sync now, delete) take the same
+ * rule against every assistant the website or any of its pages is on.
+ *
+ * An address that cannot be read is returned as `{ ok: false, reason }`, so
+ * the page can say why: a thrown error reaches the client without its details.
  */
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
-import type { AssistantWebSourceId } from '@quackback/ids'
+import type { AssistantWebSourceId, AssistantWebsiteId } from '@quackback/ids'
 import { logger } from '@/lib/server/logger'
 import { requireAuth, assertAnyPermission } from './auth-helpers'
 import { AI_ANY_PERMISSIONS } from '@/lib/shared/ai-permissions'
@@ -61,15 +65,22 @@ export const addWebSourceFn = createServerFn({ method: 'POST' })
     assertCanChangeAiItem(ctx, null, availability)
     const { addWebSourceFromUrl } =
       await import('@/lib/server/domains/assistant/web-source.service')
-    return addWebSourceFromUrl({
-      url: data.url,
-      availability,
-      createdById: ctx.principal.id,
-      crawl: data.crawl,
-      includePaths: data.includePaths,
-      excludePaths: data.excludePaths,
-      maxPages: data.maxPages,
-    })
+    const { WebsiteReadError } = await import('@/lib/server/domains/assistant/web-page-fetch')
+    try {
+      const source = await addWebSourceFromUrl({
+        url: data.url,
+        availability,
+        createdById: ctx.principal.id,
+        crawl: data.crawl,
+        includePaths: data.includePaths,
+        excludePaths: data.excludePaths,
+        maxPages: data.maxPages,
+      })
+      return { ok: true as const, source }
+    } catch (err) {
+      if (err instanceof WebsiteReadError) return { ok: false as const, reason: err.reason }
+      throw err
+    }
   })
 
 export const setWebSourceEnabledFn = createServerFn({ method: 'POST' })
@@ -107,6 +118,65 @@ export const deleteWebSourceFn = createServerFn({ method: 'POST' })
     assertCanChangeAiItem(ctx, null, null)
     const { deleteWebSource } = await import('@/lib/server/domains/assistant/web-source.service')
     await deleteWebSource(data.id as AssistantWebSourceId, (current) =>
+      assertCanChangeAiItem(ctx, current, null)
+    )
+    return { id: data.id }
+  })
+
+// ---------------------------------------------------------------- websites
+
+const websiteIdSchema = z.object({ id: z.string() })
+
+const setWebsiteAvailabilitySchema = z.object({
+  id: z.string(),
+  availability: assistantAvailabilitySchema,
+})
+
+/** The websites, each with its page count, failed pages and last sync. */
+export const listWebsitesFn = createServerFn({ method: 'GET' }).handler(async () => {
+  log.debug('list websites')
+  assertAnyPermission(await requireAuth(), AI_ANY_PERMISSIONS)
+  const { listWebsites } = await import('@/lib/server/domains/assistant/web-source.service')
+  return listWebsites()
+})
+
+/** Sync now. Takes what changing the website takes: every assistant it or a page is on. */
+export const syncWebsiteFn = createServerFn({ method: 'POST' })
+  .validator(websiteIdSchema)
+  .handler(async ({ data }) => {
+    log.info('sync website')
+    const ctx = await requireAuth()
+    assertCanChangeAiItem(ctx, null, null)
+    const { requestWebsiteSync } = await import('@/lib/server/domains/assistant/web-source.service')
+    return requestWebsiteSync(data.id as AssistantWebsiteId, (current) =>
+      assertCanChangeAiItem(ctx, current, null)
+    )
+  })
+
+/** Who uses a website: set on the website and each of its pages. */
+export const setWebsiteAvailabilityFn = createServerFn({ method: 'POST' })
+  .validator(setWebsiteAvailabilitySchema)
+  .handler(async ({ data }) => {
+    log.info('set website availability')
+    const ctx = await requireAuth()
+    assertCanChangeAiItem(ctx, null, data.availability)
+    const { setWebsiteAvailability } =
+      await import('@/lib/server/domains/assistant/web-source.service')
+    await setWebsiteAvailability(data.id as AssistantWebsiteId, data.availability, (current) =>
+      assertCanChangeAiItem(ctx, current, data.availability)
+    )
+    return { id: data.id }
+  })
+
+/** Delete a website and every one of its pages. */
+export const deleteWebsiteFn = createServerFn({ method: 'POST' })
+  .validator(websiteIdSchema)
+  .handler(async ({ data }) => {
+    log.info('delete website')
+    const ctx = await requireAuth()
+    assertCanChangeAiItem(ctx, null, null)
+    const { deleteWebsite } = await import('@/lib/server/domains/assistant/web-source.service')
+    await deleteWebsite(data.id as AssistantWebsiteId, (current) =>
       assertCanChangeAiItem(ctx, current, null)
     )
     return { id: data.id }
