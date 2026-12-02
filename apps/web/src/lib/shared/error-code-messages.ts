@@ -390,6 +390,56 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.syncRequestFailed',
     defaultMessage: 'Could not complete this sync request. Refresh and try again.',
   },
+  SYNC_ITEM_UNAVAILABLE: {
+    id: 'admin.shell.errorNotice.code.syncItemUnavailable',
+    defaultMessage: 'Sync item unavailable',
+  },
+  SYNC_NOT_PERMITTED: {
+    id: 'admin.shell.errorNotice.code.syncNotPermitted',
+    defaultMessage: 'Not permitted',
+  },
+  SYNC_ACTION_UNAVAILABLE: {
+    id: 'admin.shell.errorNotice.code.syncActionUnavailable',
+    defaultMessage: 'This action is no longer available',
+  },
+  SYNC_CONNECTION_UNAVAILABLE: {
+    id: 'admin.shell.errorNotice.code.syncConnectionUnavailable',
+    defaultMessage:
+      'The original connection is unavailable. Review the remote item directly; this request cannot run on a replacement connection.',
+  },
+  SYNC_REMOTE_UNCONFIRMED: {
+    id: 'admin.shell.errorNotice.code.syncRemoteUnconfirmed',
+    defaultMessage: 'Inspect and confirm the remote item first',
+  },
+  SYNC_INVALID_REQUEST: {
+    id: 'admin.shell.errorNotice.code.syncInvalidRequest',
+    defaultMessage: 'Invalid recovery request',
+  },
+  SYNC_CHANGED: {
+    id: 'admin.shell.errorNotice.code.syncChanged',
+    defaultMessage: 'This sync changed. Refresh and try again.',
+  },
+  SYNC_ORIGINAL_DATA_UNAVAILABLE: {
+    id: 'admin.shell.errorNotice.code.syncOriginalDataUnavailable',
+    defaultMessage: 'The original data is no longer available',
+  },
+  SYNC_REMOTE_CHECK_UNAVAILABLE: {
+    id: 'admin.shell.errorNotice.code.syncRemoteCheckUnavailable',
+    defaultMessage: 'Remote verification is unavailable for this connection',
+  },
+  SYNC_CONNECTION_CHANGED: {
+    id: 'admin.shell.errorNotice.code.syncConnectionChanged',
+    defaultMessage: 'The connection changed. This sync cannot use the new connection.',
+  },
+  SYNC_DESTINATION_CHANGED: {
+    id: 'admin.shell.errorNotice.code.syncDestinationChanged',
+    defaultMessage: 'The destination changed. This sync cannot use the new destination.',
+  },
+  SYNC_REMOTE_CHECK_FAILED: {
+    id: 'admin.shell.errorNotice.code.syncRemoteCheckFailed',
+    defaultMessage:
+      'Could not verify that item in the original destination. Check its reference and connection.',
+  },
 } as const
 
 /** The refusal values a code's words may name; each is kept as `{name}` until filled. */

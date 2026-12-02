@@ -35,6 +35,7 @@ import {
   type SyncHistoryItem,
 } from '@/lib/shared/integration-sync'
 import { toastError } from '@/lib/client/error-notice'
+import { errorText } from '@/lib/client/error-text'
 import { ACTIONS, FILTERS, attemptWord, syncKindWord, syncStateWord } from './sync-words'
 
 type Cursor = { at: string; id: string }
@@ -633,7 +634,13 @@ function LinkExistingSyncItem({ item }: { item: SyncHistoryItem }) {
             )}
             {link.isError && (
               <p role="alert" className="text-sm text-destructive">
-                <span dir="auto">{link.error.message}</span>
+                {errorText(
+                  link.error,
+                  intl.formatMessage({
+                    id: 'admin.settings.integrations.integrationSyncHistory.linkFailed',
+                    defaultMessage: "Couldn't link the remote item",
+                  })
+                )}
               </p>
             )}
           </div>

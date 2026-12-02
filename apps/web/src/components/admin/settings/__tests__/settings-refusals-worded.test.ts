@@ -11,6 +11,7 @@ import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createIntl } from 'react-intl'
 import de from '@/locales/de.json'
+import ar from '@/locales/ar.json'
 import { describeError, ENGLISH_NOTICE_WORDS } from '@/lib/shared/describe-error'
 import { ERROR_CODE_MESSAGES, ERROR_CODE_VALUE_NAMES } from '@/lib/shared/error-code-messages'
 import {
@@ -20,6 +21,7 @@ import {
   withRefusalValues,
 } from '@/lib/shared/errors'
 import { typedErrorSerializationAdapter } from '@/lib/shared/typed-error-serialization'
+import { publicSyncResult, SyncRequestError } from '@/lib/server/integrations/sync/errors'
 
 const SRC = join(__dirname, '../../../..')
 
@@ -61,7 +63,7 @@ const SOURCES: Record<string, string[]> = {
     'lib/server/functions/platform-credentials.ts',
     'lib/server/functions/external-statuses.ts',
     'lib/server/integrations/destination.ts',
-    'lib/server/integrations/sync/errors.ts',
+    'lib/server/integrations/sync',
     'lib/server/integrations/webhook-registration.ts',
   ],
 }
@@ -77,8 +79,6 @@ const NOT_WORDED: Record<string, string> = {
   NOT_SUPPORTED:
     'Status sync shows only for providers that support it; the code carries other sentences elsewhere.',
   UNKNOWN_INTEGRATION_TYPE: "A provider's page exists only for a known provider type.",
-  SYNC_REQUEST_REJECTED:
-    "The sync history dialog's own refusals: eight sentences, one per action state, that need a code each before they can be worded.",
 }
 
 function sourceFiles(path: string): string[] {
@@ -145,18 +145,21 @@ function valueNames(code: string): string[] {
 }
 
 const german = createIntl({ locale: 'de', messages: de as Record<string, string> })
+const arabic = createIntl({ locale: 'ar', messages: ar as Record<string, string> })
 const team = { team: true, online: true }
 
-function germanWords() {
+function wordsIn(intl: typeof german) {
   const placeholders = Object.fromEntries(ERROR_CODE_VALUE_NAMES.map((n) => [n, `{${n}}`]))
   const codes = Object.fromEntries(
     Object.entries(ERROR_CODE_MESSAGES).map(([code, message]) => [
       code,
-      german.formatMessage(message, placeholders),
+      intl.formatMessage(message, placeholders),
     ])
   )
   return { ...ENGLISH_NOTICE_WORDS, codes }
 }
+
+const germanWords = () => wordsIn(german)
 
 /** The error as the browser receives it, after the wire. */
 function overTheWire(error: Error): unknown {
@@ -266,6 +269,34 @@ describe('the settings pages’ refusals', () => {
     expect(describeError(overTheWire(failed), 'x', team, germanWords()).title).toBe(
       'Die Anfrage an den Anbieter ist fehlgeschlagen (HTTP 502). Versuch es erneut.'
     )
+  })
+
+  it('read in German and Arabic in the sync history, each by its own code', async () => {
+    // Every refusal the history's own checks raise; SYNC_REQUEST_FAILED is a
+    // failure on our side, worded with the other shared codes.
+    const codes = thrownCodes(['lib/server/integrations/sync'])
+      .map((site) => site.code)
+      .filter((code) => code !== 'SYNC_REQUEST_FAILED')
+    expect(new Set(codes).size).toBe(12)
+    for (const code of new Set(codes)) {
+      const english = (ERROR_CODE_MESSAGES as Record<string, { defaultMessage: string }>)[code]!
+        .defaultMessage
+      const refused: Error = await publicSyncResult<never>(() => {
+        throw new SyncRequestError(code as SyncRequestError['code'], english)
+      }).catch((error: Error) => error)
+      for (const [intl, locale] of [
+        [german, 'de'],
+        [arabic, 'ar'],
+      ] as const) {
+        const title = describeError(overTheWire(refused), 'x', team, wordsIn(intl)).title
+        expect(title, `${locale} ${code}`).toBe(
+          intl.formatMessage(
+            (ERROR_CODE_MESSAGES as Record<string, { id: string; defaultMessage: string }>)[code]!
+          )
+        )
+        expect(title, `${locale} ${code}`).not.toBe(english)
+      }
+    }
   })
 
   it('stay off the chunk every page loads', () => {
