@@ -152,6 +152,8 @@ function serializePublicIncident(incident: PublicStatusIncident) {
     scheduledEndAt: toIsoStringOrNull(incident.scheduledEndAt),
     startedAt: toIsoString(incident.startedAt),
     resolvedAt: toIsoStringOrNull(incident.resolvedAt),
+    postedAt: toIsoString(incident.postedAt),
+    nextUpdateAt: toIsoStringOrNull(incident.nextUpdateAt),
     updates: incident.updates.map((u) => ({ ...u, createdAt: toIsoString(u.createdAt) })),
   }
 }
@@ -768,9 +770,11 @@ export const getStatusOverviewAdminFn = createServerFn({ method: 'GET' }).handle
     getVisitorTopLevelStatus(),
   ])
 
-  // Each day's uptime is the mean over every service, oldest day first.
+  // Each day's uptime is the mean over every service measured that day,
+  // oldest day first.
   const byDay = new Map<string, number[]>()
   for (const day of uptime.flatMap((s) => s.days)) {
+    if (day.uptimePct === null) continue
     byDay.set(day.date, [...(byDay.get(day.date) ?? []), day.uptimePct])
   }
   const uptimeDays = [...byDay.entries()]

@@ -2788,7 +2788,7 @@ export async function getStatusSubscriberTargets(
     eq: eqOp,
     asc: ascOp,
   } = await import('@/lib/server/db')
-  const { componentReadFilter } = await import('@/lib/server/policy/status')
+  const { componentPublicName, componentReadFilter } = await import('@/lib/server/policy/status')
   const { STATUS_COMPONENT_STATUS_LABELS, statusLifecycleLabel } =
     await import('@/lib/server/domains/status/status.labels')
   const { deriveViewerImpact } = await import('@/lib/server/domains/status/status.calc')
@@ -2816,7 +2816,7 @@ export async function getStatusSubscriberTargets(
     ? await db
         .select({
           id: statusComponents.id,
-          name: statusComponents.name,
+          name: componentPublicName(),
           segmentIds: statusComponents.segmentIds,
           liveStatus: statusComponents.status,
           linkedStatus: statusIncidentComponents.componentStatus,
