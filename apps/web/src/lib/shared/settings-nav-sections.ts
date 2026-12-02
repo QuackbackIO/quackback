@@ -195,14 +195,6 @@ export function buildAiModule(): NavModule {
   }
 }
 
-/** The tab the Quackback AI hub opens for a viewer, or the settings root when they have none. */
-export function aiModuleLandingPath(permissions: ReadonlySet<PermissionKey>): string {
-  const first = buildAiModule().pages.find(
-    (page) => !page.gate || holdsPageGate(permissions, page.gate)
-  )
-  return first?.to ?? '/admin/settings'
-}
-
 export function isNavModule(entry: NavEntry): entry is NavModule {
   return 'pages' in entry
 }

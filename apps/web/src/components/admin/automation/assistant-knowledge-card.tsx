@@ -259,7 +259,7 @@ export function KnowledgeSourcesCard() {
       column: agent,
       allowed: canAgent,
       header: intl.formatMessage({
-        id: 'automation.knowledge.column.agent',
+        id: 'automation.agent.guidance.agent.agent',
         defaultMessage: 'Agent',
       }),
       toggleLabel: (source: string) =>
@@ -273,7 +273,7 @@ export function KnowledgeSourcesCard() {
       column: copilot,
       allowed: canCopilot,
       header: intl.formatMessage({
-        id: 'automation.knowledge.column.copilot',
+        id: 'automation.agent.guidance.agent.copilot',
         defaultMessage: 'Copilot',
       }),
       toggleLabel: (source: string) =>

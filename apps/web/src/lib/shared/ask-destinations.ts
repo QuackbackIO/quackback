@@ -83,10 +83,8 @@ const KEYWORDS: Record<string, string[]> = {
   '/admin/settings/portal': ['branding', 'logo', 'color', 'theme', 'header', 'customise', 'font'],
   '/admin/settings/general': ['modules', 'workspace', 'name'],
   '/admin/settings/email': ['emails', 'turn off email', 'stop email', 'email switch'],
-  '/admin/settings/ai/setup': ['agent', 'copilot', 'messenger', 'pause', 'name', 'tone'],
-  '/admin/settings/ai/knowledge': ['sources', 'agent', 'copilot'],
-  '/admin/settings/ai/guidance': ['rules', 'agent', 'copilot'],
-  '/admin/settings/ai/actions': ['connectors', 'mcp', 'tools'],
+  '/admin/settings/ai/setup': ['agent', 'copilot', 'messenger'],
+  '/admin/settings/ai/actions': ['connectors', 'mcp'],
   [EMAIL_SENDER_HREF]: ['sender', 'from address', 'sending domain', 'dkim', 'reply address'],
   [CUSTOM_DOMAINS_HREF]: ['custom domain', 'hostname', 'cname', 'dns'],
 }
@@ -104,11 +102,6 @@ const DESTINATION_IDS: Record<string, string> = {
  */
 const PALETTE_LABELS: Record<string, string> = {
   '/admin/settings/channels/email': 'Support email',
-  // The Quackback AI tabs, named with the module so "Setup" is not a page of its own.
-  '/admin/settings/ai/setup': 'Quackback AI setup',
-  '/admin/settings/ai/knowledge': 'Quackback AI knowledge',
-  '/admin/settings/ai/guidance': 'Quackback AI guidance',
-  '/admin/settings/ai/actions': 'Quackback AI actions',
 }
 
 function destination(href: string, navLabel: string): AskDestination {
@@ -139,7 +132,10 @@ export function buildAskDestinations(options: AskDestinationOptions): AskDestina
     for (const entry of section.items) {
       if (isNavModule(entry)) {
         result.push(destination(entry.id, entry.label))
-        result.push(...entry.pages.map((page) => destination(page.to, page.label)))
+        // A Quackback AI tab is named with the module, so "Setup" is not a page of its own.
+        const named = (label: string) =>
+          entry.id === '/admin/settings/ai' ? `${entry.label} ${label.toLowerCase()}` : label
+        result.push(...entry.pages.map((page) => destination(page.to, named(page.label))))
       } else result.push(destination(entry.to, entry.label))
     }
   }
