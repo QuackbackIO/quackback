@@ -15,6 +15,7 @@ import { randomInt } from 'node:crypto'
 import { test, expect } from '../../support/fixtures'
 import { ISOLATED } from '../../support/automation'
 import { withSettings } from '../../support/isolated-settings'
+import { expectReadsInOrder } from '../../support/written-text'
 import {
   asVisitor,
   catalogue,
@@ -222,7 +223,11 @@ test.describe('the help center in each language it offers', () => {
             await expectDocIn(page, L)
             const h1 = page.getByRole('heading', { level: 1, name: seeded.a2.title })
             await expect(h1).toHaveAttribute('lang', 'en')
-            if (L === 'ar') await expect(h1).toHaveAttribute('dir', 'ltr')
+            // Read in its own order on the page's side, with no fixed direction.
+            await expect(h1).not.toHaveAttribute('dir')
+            if (L === 'ar') {
+              await expectReadsInOrder('ar fallback title', h1, seeded.a2.title, { rtl: true })
+            }
             await expect(page.getByTestId('hc-fallback-notice')).toHaveText(notice('article'))
             await expect(page.locator('link[rel="canonical"]')).toHaveAttribute(
               'href',
