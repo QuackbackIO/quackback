@@ -7608,6 +7608,8 @@
   "admin.shell.errorNotice.code.slackReconnectRequired": "Переподключите Slack, прежде чем включать ассистента.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Зарегистрируйте маршрутизацию Slack, прежде чем включать ассистента.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Настройки ИИ-агента изменены в другом сеансе. Загрузите последние настройки и попробуйте ещё раз.",
+  "admin.shell.errorNotice.code.integrationTargetRequired": "Сначала выберите проект или репозиторий в настройках интеграции.",
+  "admin.shell.errorNotice.code.linearAdminRequired": "Подключённому аккаунту Linear нужны права администратора, чтобы создавать вебхуки. Переподключитесь с аккаунтом администратора рабочего пространства.",
   "admin.shell.errorNotice.code.webhookLimitReached": "В рабочем пространстве разрешено не более {max} вебхуков",
   "admin.shell.errorNotice.code.webhookUrlNotAllowed": "Недопустимый URL вебхука: нужен HTTPS, и он не может указывать на частную сеть",
   "admin.shell.errorNotice.code.webhookNotFound": "Вебхук не найден",

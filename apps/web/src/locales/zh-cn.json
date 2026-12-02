@@ -7608,6 +7608,8 @@
   "admin.shell.errorNotice.code.slackReconnectRequired": "请先重新连接 Slack，再启用助手。",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "请先注册 Slack 路由，再启用助手。",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "AI 智能体设置已在另一个会话中被修改。请重新加载最新设置后重试。",
+  "admin.shell.errorNotice.code.integrationTargetRequired": "请先在集成设置中选择一个项目或仓库。",
+  "admin.shell.errorNotice.code.linearAdminRequired": "已连接的 Linear 账户需要管理员权限才能创建 Webhook。请使用工作区管理员账户重新连接。",
   "admin.shell.errorNotice.code.webhookLimitReached": "每个工作区最多允许 {max} 个 Webhook",
   "admin.shell.errorNotice.code.webhookUrlNotAllowed": "Webhook URL 无效：必须使用 HTTPS，且不能指向私有网络",
   "admin.shell.errorNotice.code.webhookNotFound": "未找到 Webhook",

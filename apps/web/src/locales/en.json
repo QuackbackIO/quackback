@@ -7608,6 +7608,8 @@
   "admin.shell.errorNotice.code.slackReconnectRequired": "Reconnect Slack before enabling the assistant.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Register Slack routing before enabling the assistant.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "AI agent settings changed in another session. Reload the latest settings and try again.",
+  "admin.shell.errorNotice.code.integrationTargetRequired": "Choose a project or repository in the integration settings first.",
+  "admin.shell.errorNotice.code.linearAdminRequired": "The connected Linear account must have admin permissions to create webhooks. Please reconnect with a workspace admin account.",
   "admin.shell.errorNotice.code.webhookLimitReached": "Maximum of {max} webhooks allowed per workspace",
   "admin.shell.errorNotice.code.webhookUrlNotAllowed": "Invalid webhook URL: must be HTTPS and cannot target private networks",
   "admin.shell.errorNotice.code.webhookNotFound": "Webhook not found",

@@ -7608,6 +7608,8 @@
   "admin.shell.errorNotice.code.slackReconnectRequired": "Reconecte o Slack antes de ativar o assistente.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Registre o roteamento do Slack antes de ativar o assistente.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "As configurações do agente de IA foram alteradas em outra sessão. Recarregue as configurações mais recentes e tente de novo.",
+  "admin.shell.errorNotice.code.integrationTargetRequired": "Escolha primeiro um projeto ou repositório nas configurações da integração.",
+  "admin.shell.errorNotice.code.linearAdminRequired": "A conta do Linear conectada precisa de permissões de administrador para criar webhooks. Reconecte com uma conta de administrador do workspace.",
   "admin.shell.errorNotice.code.webhookLimitReached": "São permitidos no máximo {max} webhooks por workspace",
   "admin.shell.errorNotice.code.webhookUrlNotAllowed": "URL de webhook inválida: precisa usar HTTPS e não pode apontar para redes privadas",
   "admin.shell.errorNotice.code.webhookNotFound": "Webhook não encontrado",

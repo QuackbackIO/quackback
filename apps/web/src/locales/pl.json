@@ -7608,6 +7608,8 @@
   "admin.shell.errorNotice.code.slackReconnectRequired": "Połącz Slacka ponownie, zanim włączysz asystenta.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Zarejestruj kierowanie Slacka, zanim włączysz asystenta.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Ustawienia agenta AI zostały zmienione w innej sesji. Wczytaj najnowsze ustawienia i spróbuj ponownie.",
+  "admin.shell.errorNotice.code.integrationTargetRequired": "Najpierw wybierz projekt lub repozytorium w ustawieniach integracji.",
+  "admin.shell.errorNotice.code.linearAdminRequired": "Połączone konto Linear musi mieć uprawnienia administratora, aby tworzyć webhooki. Połącz ponownie, używając konta administratora obszaru roboczego.",
   "admin.shell.errorNotice.code.webhookLimitReached": "Obszar roboczy może mieć najwyżej {max} webhooków",
   "admin.shell.errorNotice.code.webhookUrlNotAllowed": "Nieprawidłowy adres URL webhooka: musi używać HTTPS i nie może wskazywać sieci prywatnej",
   "admin.shell.errorNotice.code.webhookNotFound": "Nie znaleziono webhooka",

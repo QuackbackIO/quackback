@@ -322,6 +322,15 @@ export const ERROR_CODE_MESSAGES = {
     defaultMessage:
       'AI agent settings changed in another session. Reload the latest settings and try again.',
   },
+  INTEGRATION_TARGET_REQUIRED: {
+    id: 'admin.shell.errorNotice.code.integrationTargetRequired',
+    defaultMessage: 'Choose a project or repository in the integration settings first.',
+  },
+  LINEAR_ADMIN_REQUIRED: {
+    id: 'admin.shell.errorNotice.code.linearAdminRequired',
+    defaultMessage:
+      'The connected Linear account must have admin permissions to create webhooks. Please reconnect with a workspace admin account.',
+  },
 } as const
 
 /** The refusal values a code's words may name; each is kept as `{name}` until filled. */

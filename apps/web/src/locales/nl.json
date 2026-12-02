@@ -7608,6 +7608,8 @@
   "admin.shell.errorNotice.code.slackReconnectRequired": "Verbind Slack opnieuw voordat je de assistent inschakelt.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Registreer de Slack-routering voordat je de assistent inschakelt.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "De instellingen van de AI-agent zijn in een andere sessie gewijzigd. Laad de nieuwste instellingen en probeer het opnieuw.",
+  "admin.shell.errorNotice.code.integrationTargetRequired": "Kies eerst een project of repository in de instellingen van de integratie.",
+  "admin.shell.errorNotice.code.linearAdminRequired": "Het verbonden Linear-account heeft beheerdersrechten nodig om webhooks aan te maken. Verbind opnieuw met een beheerdersaccount van de werkruimte.",
   "admin.shell.errorNotice.code.webhookLimitReached": "Er zijn maximaal {max} webhooks per werkruimte toegestaan",
   "admin.shell.errorNotice.code.webhookUrlNotAllowed": "Ongeldige webhook-URL: deze moet HTTPS gebruiken en mag niet naar een privénetwerk wijzen",
   "admin.shell.errorNotice.code.webhookNotFound": "Webhook niet gevonden",

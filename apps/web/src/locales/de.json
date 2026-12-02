@@ -7608,6 +7608,8 @@
   "admin.shell.errorNotice.code.slackReconnectRequired": "Verbinde Slack neu, bevor du den Assistenten aktivierst.",
   "admin.shell.errorNotice.code.slackRoutingNotRegistered": "Registriere die Slack-Weiterleitung, bevor du den Assistenten aktivierst.",
   "admin.shell.errorNotice.code.assistantConfigRevisionConflict": "Die Einstellungen des KI-Agenten wurden in einer anderen Sitzung geändert. Lade die neuesten Einstellungen und versuch es erneut.",
+  "admin.shell.errorNotice.code.integrationTargetRequired": "Wähle zuerst ein Projekt oder Repository in den Einstellungen der Integration.",
+  "admin.shell.errorNotice.code.linearAdminRequired": "Das verbundene Linear-Konto braucht Adminrechte, um Webhooks zu erstellen. Verbinde es bitte mit einem Admin-Konto des Workspace neu.",
   "admin.shell.errorNotice.code.webhookLimitReached": "Pro Workspace sind höchstens {max} Webhooks erlaubt",
   "admin.shell.errorNotice.code.webhookUrlNotAllowed": "Ungültige Webhook-URL: Sie muss HTTPS verwenden und darf nicht auf ein privates Netzwerk zeigen",
   "admin.shell.errorNotice.code.webhookNotFound": "Webhook nicht gefunden",
