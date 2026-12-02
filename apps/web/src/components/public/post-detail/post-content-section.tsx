@@ -196,11 +196,12 @@ export function PostContentSection({
             maxLength={200}
             autoFocus
             disabled={isSaving}
+            dir="auto"
             aria-label={intl.formatMessage({
               id: 'portal.postDetail.edit.titleLabel',
               defaultMessage: 'Post title',
             })}
-            className="w-full bg-transparent border-0 outline-none text-xl sm:text-2xl font-semibold text-foreground placeholder:text-muted-foreground placeholder:font-normal caret-primary-ink mb-4"
+            className="typed-field w-full bg-transparent border-0 outline-none text-xl sm:text-2xl font-semibold text-foreground placeholder:text-muted-foreground placeholder:font-normal caret-primary-ink mb-4"
           />
 
           {/* Rich text editor — lazy-loaded so its chunk never lands in the
@@ -220,6 +221,7 @@ export function PostContentSection({
               features={editorFeatures}
               onImageUpload={onImageUpload}
               onVideoUpload={onImageUpload}
+              className="typed-field"
             />
           </Suspense>
         </div>

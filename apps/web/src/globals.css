@@ -734,6 +734,25 @@ a svg,
   }
 }
 
+/*
+ * A field a person types into. On an input (with dir="auto") what is typed
+ * reads in its own direction, and while it is empty its placeholder, in the
+ * page's language, keeps the page's direction (dir="auto" alone draws an
+ * empty field left to right). Around a rich text editor, each paragraph reads
+ * in its own direction and starts on its own side, as dir="auto" would per
+ * paragraph; an empty one holds the placeholder, so it keeps the page's.
+ */
+@utility typed-field {
+  &:placeholder-shown {
+    direction: inherit;
+  }
+
+  & :where(p, li, h1, h2, h3, h4, h5, h6, blockquote) {
+    unicode-bidi: plaintext;
+    text-align: start;
+  }
+}
+
 @utility scrollbar-none {
   scrollbar-width: none;
   -ms-overflow-style: none;

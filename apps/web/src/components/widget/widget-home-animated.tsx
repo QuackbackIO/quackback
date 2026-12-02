@@ -399,7 +399,8 @@ function TitleInput({
         onType(e.target.value)
       }}
       onFocus={onFocus}
-      className="flex-1 bg-transparent border-0 outline-none text-foreground placeholder:text-muted-foreground/50 placeholder:font-normal caret-primary-ink transition-[font-size,font-weight] duration-200 ease-[cubic-bezier(0.42,0,0.58,1)]"
+      dir="auto"
+      className="typed-field flex-1 bg-transparent border-0 outline-none text-foreground placeholder:text-muted-foreground/50 placeholder:font-normal caret-primary-ink transition-[font-size,font-weight] duration-200 ease-[cubic-bezier(0.42,0,0.58,1)]"
       style={{
         fontSize: expanded ? '1rem' : '0.875rem',
         fontWeight: expanded ? 600 : 400,
@@ -1070,7 +1071,8 @@ export function WidgetHomeAnimated({
                     }}
                     onImageUpload={uploadMedia}
                     onVideoUpload={uploadMedia}
-                    className="text-sm"
+                    // Each paragraph reads in its own direction, like the title.
+                    className="typed-field text-sm"
                   />
                 </Suspense>
               </FadeInOnMount>

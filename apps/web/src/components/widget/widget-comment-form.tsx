@@ -97,6 +97,7 @@ export function WidgetCommentForm({
         <RichTextEditor
           key={editorResetKey}
           value={commentText}
+          className="typed-field"
           borderless
           minHeight="52px"
           features={COMMENT_EDITOR_FEATURES}

@@ -781,6 +781,7 @@ function CommentItem({
                   <Suspense fallback={<RichTextEditorPlaceholder minHeight="64px" />}>
                     <LazyRichTextEditor
                       value={editInitialJson}
+                      className="typed-field"
                       borderless
                       minHeight="64px"
                       autofocus="end"
