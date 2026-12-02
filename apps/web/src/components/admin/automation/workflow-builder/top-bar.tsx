@@ -59,7 +59,7 @@ function NameField({ value, onChange }: { value: string; onChange: (v: string) =
         defaultMessage: 'Workflow name',
       })}
       dir="auto"
-      className="min-w-32 max-w-64 shrink truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-semibold hover:border-border focus:border-border focus:bg-muted/40 focus-visible:outline-none"
+      className="min-w-20 max-w-64 shrink truncate rounded-md border border-transparent bg-transparent px-2 py-1 text-sm font-semibold hover:border-border focus:border-border focus:bg-muted/40 focus-visible:outline-none"
     />
   )
 }
@@ -142,7 +142,9 @@ export function WorkflowBuilderTopBar({
       </Button>
       <div className="h-5 w-px bg-border" />
 
-      <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
+      {/* Below 1536px the back button stands for the breadcrumb, so the bar
+          keeps room for every pill's whole text in long languages. */}
+      <span className="hidden shrink-0 whitespace-nowrap text-xs text-muted-foreground 2xl:inline">
         {intl.formatMessage({ id: 'automation.workflows.title', defaultMessage: 'Workflows' })} /
       </span>
       <NameField value={name} onChange={onChangeName} />
@@ -169,10 +171,11 @@ export function WorkflowBuilderTopBar({
       {classMessages && (
         <span
           title={`${intl.formatMessage(classMessages.label)} · ${intl.formatMessage(classMessages.mode)}`}
-          className="hidden h-5.5 min-w-0 items-center whitespace-nowrap rounded-full bg-primary/10 px-2.5 text-[11px] font-medium text-primary sm:inline-flex"
+          className="hidden h-5.5 shrink-0 items-center whitespace-nowrap rounded-full bg-primary/10 px-2.5 text-[11px] font-medium text-primary sm:inline-flex"
         >
-          <span className="truncate">
-            {intl.formatMessage(classMessages.label)} · {intl.formatMessage(classMessages.mode)}
+          {intl.formatMessage(classMessages.label)}
+          <span className="hidden 2xl:inline">
+            &nbsp;· {intl.formatMessage(classMessages.mode)}
           </span>
         </span>
       )}
@@ -196,12 +199,12 @@ export function WorkflowBuilderTopBar({
         </button>
       )}
 
-      <div className="flex items-center gap-0.5 rounded-lg bg-muted/60 p-0.5">
+      <div className="flex shrink-0 items-center gap-0.5 rounded-lg bg-muted/60 p-0.5">
         <button
           type="button"
           onClick={() => onSetMode('visual')}
           className={cn(
-            'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+            'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
             mode === 'visual'
               ? 'bg-background text-foreground shadow-xs'
               : 'text-muted-foreground hover:text-foreground'
@@ -217,7 +220,7 @@ export function WorkflowBuilderTopBar({
           type="button"
           onClick={() => onSetMode('json')}
           className={cn(
-            'inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
+            'inline-flex items-center gap-1.5 whitespace-nowrap rounded-md px-2.5 py-1 text-xs font-medium transition-colors',
             mode === 'json'
               ? 'bg-background text-foreground shadow-xs'
               : 'text-muted-foreground hover:text-foreground'
@@ -227,7 +230,7 @@ export function WorkflowBuilderTopBar({
         </button>
       </div>
 
-      <Button size="sm" variant="outline" onClick={onOpenHistory}>
+      <Button size="sm" variant="outline" className="shrink-0" onClick={onOpenHistory}>
         <ClockIcon className="size-3.5" />
         {intl.formatMessage({ id: 'automation.agent.tabs.history', defaultMessage: 'History' })}
       </Button>
