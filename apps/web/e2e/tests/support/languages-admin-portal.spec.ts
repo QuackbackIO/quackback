@@ -1,11 +1,12 @@
 /**
  * Settings > Portal in the teammate's language (area LANG-ADMIN-PORTAL),
- * Languages plan phase 4, area A8: the design summary and the Customise
- * editor (Import your brand, colours, font and shape, header and tabs,
- * Advanced CSS and the page's own section) read in German, Arabic (right to
- * left) and French with the checks of the workspace settings specs: no
- * English, no raw ids or placeholders, no Latin leftovers in Arabic, no
- * sideways scroll, labels within two lines, and the teammate's lang and dir.
+ * Languages plan phase 4, area A8: the design summary, the Custom domains
+ * tab and the Customise editor (Import your brand, colours, font and shape,
+ * header and tabs, Advanced CSS and the page's own section) read in German,
+ * Arabic (right to left) and French with the checks of the workspace
+ * settings specs: no English, no raw ids or placeholders, no Latin leftovers
+ * in Arabic, no sideways scroll, labels within two lines, and the teammate's
+ * lang and dir.
  *
  * Key actions still work in the language: a request to the chat changes the
  * draft and the reply says what changed in that language, the change counter
@@ -82,7 +83,10 @@ test.describe('portal settings in the teammate language', () => {
         // Kopfzeile"), which is not English on this page.
         const ownWords = Object.entries(words)
           .filter(
-            ([key, value]) => key.startsWith('admin.settings.portal.') && !value.includes('{')
+            ([key, value]) =>
+              (key.startsWith('admin.settings.portal.') ||
+                key.startsWith('admin.settings.domains.')) &&
+              !value.includes('{')
           )
           .map(([, value]) => value)
           .sort((a, b) => b.length - a.length)
@@ -115,6 +119,14 @@ test.describe('portal settings in the teammate language', () => {
           ).toBeVisible()
           await expectReads(page, locale, allow, 'portal design summary')
           await snap(page, `portal-settings-${locale}`)
+
+          // The Custom domains tab, with the domain settings' own words.
+          await openAdminIn(page, '/admin/settings/portal?tab=custom-domains', locale)
+          await expect(
+            page.getByText(w('admin.settings.domains.sectionDomainsCard.title'), { exact: true })
+          ).toBeVisible({ timeout: 20_000 })
+          await expectReads(page, locale, allow, 'portal custom domains tab')
+          await snap(page, `portal-settings-${locale}-custom-domains`)
 
           // Customise is a full-page editor with no admin rail: its own lang and dir.
           await page.goto('/admin/settings/portal/customise')

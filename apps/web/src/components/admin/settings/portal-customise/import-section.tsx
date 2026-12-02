@@ -831,7 +831,6 @@ function QuietUndo({ label, onClick }: { label: string; onClick: () => void }) {
   )
 }
 
-/** An address as a person types it: no scheme, no `www.`, no trailing slash. */
 /**
  * Why Import read nothing, in the page's language. A site that showed
  * something in its own page's place has a notice of its own (NotReadNotice).
@@ -880,6 +879,7 @@ export function importRefusalText(
 /** The letters a font is shown with: a specimen of its shapes, not words. */
 const TYPE_SPECIMEN = 'Aa'
 
+/** An address as a person types it: no scheme, no `www.`, no trailing slash. */
 const shortAddress = (address: string) =>
   address
     .replace(/^https?:\/\//i, '')

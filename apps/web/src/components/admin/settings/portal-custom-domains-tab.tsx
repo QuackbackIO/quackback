@@ -1,4 +1,3 @@
-import { useIntl } from 'react-intl'
 /**
  * The Custom domains tab of Settings > Portal: the Custom domains card (the
  * primary domain, then each section with a domain of its own), and on Cloud
@@ -7,6 +6,7 @@ import { useIntl } from 'react-intl'
  * save bar. Loaded only when the tab opens, with its data.
  */
 import { useCallback, useState } from 'react'
+import { useIntl } from 'react-intl'
 import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import { useRouter } from '@tanstack/react-router'
 import { toast } from 'sonner'
