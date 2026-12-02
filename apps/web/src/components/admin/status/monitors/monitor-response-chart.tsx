@@ -3,7 +3,7 @@
  * periods shaded and a strip of hours under it that matches the Downtimes
  * table (red with downtime, green with checks, grey with none).
  */
-import { CartesianGrid, Line, LineChart, ReferenceArea, XAxis, YAxis } from 'recharts'
+import { Area, AreaChart, CartesianGrid, ReferenceArea, XAxis, YAxis } from 'recharts'
 import { useIntl } from 'react-intl'
 import {
   ChartContainer,
@@ -51,7 +51,7 @@ export function MonitorResponseChart({
     <div className="space-y-2">
       {measured ? (
         <ChartContainer config={config} className="aspect-auto h-48 w-full">
-          <LineChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+          <AreaChart data={data} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
             <CartesianGrid vertical={false} stroke="var(--border)" strokeOpacity={0.4} />
             <XAxis
               dataKey="t"
@@ -91,16 +91,20 @@ export function MonitorResponseChart({
                 <ChartTooltipContent labelFormatter={(_, p) => time(Number(p?.[0]?.payload?.t))} />
               }
             />
-            <Line
+            {/* An Area with no fill draws the line. AreaChart keeps this chart in
+                the chunk the analytics charts load, where a LineChart would split
+                AreaChart into a chunk of its own on every analytics page. */}
+            <Area
               type="monotone"
               dataKey="ms"
               stroke="var(--color-ms)"
               strokeWidth={1.5}
+              fill="none"
               dot={false}
               connectNulls={false}
               isAnimationActive={false}
             />
-          </LineChart>
+          </AreaChart>
         </ChartContainer>
       ) : (
         <p className="flex h-24 items-center justify-center text-sm text-muted-foreground">
