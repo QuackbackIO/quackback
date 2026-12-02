@@ -2248,6 +2248,13 @@
       "when": 1791008300000,
       "tag": "0343_status_downtime_posting",
       "breakpoints": true
+    },
+    {
+      "idx": 321,
+      "version": "7",
+      "when": 1791008400000,
+      "tag": "0344_status_alert_recipients",
+      "breakpoints": true
     }
   ]
 }

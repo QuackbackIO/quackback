@@ -1,6 +1,7 @@
 import type { IntlShape } from 'react-intl'
 import type { NotificationType } from '@/lib/shared/types'
 import type { NotificationTextParams } from './text-params'
+import { monitorAlertText } from './monitor-alert-text'
 
 /** The parts of a notification row its wording depends on. */
 export interface NotificationTextSource {
@@ -143,6 +144,8 @@ export function notificationText(n: NotificationTextSource, intl: IntlShape): No
           { title: p.changelogTitle }
         ),
       }
+    case 'status_monitor_alert':
+      return p.monitorAlert ? monitorAlertText(p.monitorAlert, intl) : stored
     case 'status_incident':
       if (!p.incidentTitle || !p.kind) return stored
       return {

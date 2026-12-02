@@ -505,3 +505,33 @@ describe('resolveMonitorSettings: heartbeat', () => {
     expect(out.values.checkConfig).toEqual({ url: 'https://example.com/health' })
   })
 })
+
+describe('resolveMonitorSettings: alert recipients', () => {
+  const avery = 'principal_01kbqf00000000000000000001'
+  const sam = 'principal_01kbqf00000000000000000002'
+
+  it('defaults to every teammate who manages the status page (null)', () => {
+    const out = resolveMonitorSettings(NEW_MONITOR_SETTINGS, {}, ctx())
+    expect(out.values.downAlertRecipients).toBeNull()
+    expect(out.values.upAlertRecipients).toBeNull()
+  })
+
+  it('sets, keeps, clears and turns off each alert, naming each person once', () => {
+    const set = resolveMonitorSettings(
+      HTTP,
+      { downAlertRecipients: [avery, sam, avery], upAlertRecipients: [] },
+      ctx()
+    )
+    expect(set.values.downAlertRecipients).toEqual([avery, sam])
+    expect(set.values.upAlertRecipients).toEqual([])
+    const kept = resolveMonitorSettings(set.values, { publicName: 'Checkout' }, ctx())
+    expect(kept.values.downAlertRecipients).toEqual([avery, sam])
+    const reset = resolveMonitorSettings(set.values, { downAlertRecipients: null }, ctx())
+    expect(reset.values.downAlertRecipients).toBeNull()
+  })
+
+  it('does not reset the monitor', () => {
+    const out = resolveMonitorSettings(HTTP, { downAlertRecipients: [avery] }, ctx())
+    expect(out.checkChanged).toBe(false)
+  })
+})
