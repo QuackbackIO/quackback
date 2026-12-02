@@ -29,6 +29,8 @@ export const SAME_AS_ENGLISH_EVERYWHERE = [
   'groups',
   // The audit log's record type for a webhook, a technical name kept as is.
   'Webhook',
+  'MCP',
+  'OAuth',
 ]
 export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   de: [
@@ -288,6 +290,9 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Scopes',
     'Webhooks',
     'claim',
+    'Endpoint',
+    '<b>Endpoint:</b> {url}',
+    'Error: {error}',
   ],
   // Keycloak's own name for a tenant, shown only for that provider.
   ar: ['help@yourcompany.com', 'Realm', 'support@yourcompany.com'],
@@ -350,6 +355,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Realm',
     'Webhooks',
     'claim',
+    'Endpoint',
+    '<b>Endpoint:</b> {url}',
   ],
   'zh-cn': ['help', 'help@yourcompany.com', 'support@yourcompany.com'],
   'zh-tw': ['help', 'help@yourcompany.com', 'support@yourcompany.com'],
@@ -475,6 +482,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Single sign-on (OIDC)',
     'Teams',
     'claim',
+    'Endpoint',
+    '<b>Endpoint:</b> {url}',
   ],
   pl: [
     // The preview's size line: a number of pixels and a percent.
@@ -513,6 +522,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Claim',
     'Realm',
     'claim',
+    'Endpoint',
+    '<b>Endpoint:</b> {url}',
   ],
   // Messenger is the product's name for the chat surface; the catalog keeps it
   // in Latin script in running text too.

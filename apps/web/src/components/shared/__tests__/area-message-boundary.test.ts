@@ -171,6 +171,13 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
     importers:
       /^(components\/admin\/settings\/(boards|branding|changelog|help-center|portal-customise|status|statuses|tags|tickets|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal|moderation|macros|sla)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|changelog|statuses|status|moderation|macros|tags|ticket-statuses|ticket-types|sla|office-hours)[.a-zA-Z_$-]*\.tsx$)/,
   },
+  // The Developers page: API keys, webhooks and the MCP server.
+  adminDeveloperSettings: {
+    users:
+      /^(components\/admin\/settings\/(api-keys|webhooks|mcp)\/|routes\/admin\/settings\.developers[a-z._-]*\.tsx$)/,
+    importers:
+      /^(components\/admin\/settings\/(api-keys|webhooks|mcp)\/|routes\/admin\/settings\.developers[a-z._-]*\.tsx$)/,
+  },
   adminIntegrationSettings: {
     users:
       /^(components\/admin\/settings\/(api-keys|integrations|webhooks|mcp|imports|conversation-data|user-attributes|company-attributes)\/|routes\/admin\/settings(\.(integrations\.index|developers[a-z._-]*|imports|conversation-data|people|companies)|\/integrations\/\$type)\.tsx$)/,
