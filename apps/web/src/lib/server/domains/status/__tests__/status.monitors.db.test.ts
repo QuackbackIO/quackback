@@ -36,9 +36,11 @@ vi.mock('@/lib/server/encryption', () => ({
 }))
 
 const prober = vi.hoisted(() => ({ reloads: [] as string[] }))
+// The prober in this process: what a monitor write asks it to reload, once committed.
 vi.mock('../prober', () => ({
-  reloadProberWorkspace: async (key: string) => {
-    prober.reloads.push(key)
+  reloadProberAfterCommit: async () => {
+    const { afterCommit } = await import('@/lib/server/workspaces/after-commit')
+    await afterCommit(() => prober.reloads.push('__single__'))
   },
 }))
 

@@ -23,7 +23,8 @@ import { hostname } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { config } from '@/lib/server/config'
 import { logger } from '@/lib/server/logger'
-import { SINGLE_WORKSPACE_KEY } from '@/lib/server/workspaces/after-commit'
+import { SINGLE_WORKSPACE_KEY, afterCommit } from '@/lib/server/workspaces/after-commit'
+import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import { withWorkspaceScopeById } from '@/lib/server/workspaces/fleet'
 import { createInProcessBackend, type ProberBackend } from './prober-backend'
 import { canaryConfig } from './prober-breaker'
@@ -182,4 +183,19 @@ export async function verifyInProcess(
   configRevision: number
 ): Promise<FreshCheckAnswer | null> {
   return runtime ? verifyNow(runtime, workspaceKey, componentId, configRevision) : null
+}
+
+/**
+ * Once the current transaction commits, re-read the current workspace's
+ * monitors in this process's prober (no-op without one), so an edit, pause
+ * or delete stops the old check at once. A prober elsewhere reads it on its
+ * next reload.
+ */
+export async function reloadProberAfterCommit(): Promise<void> {
+  const workspaceKey = getCurrentWorkspace()?.workspaceKey ?? SINGLE_WORKSPACE_KEY
+  await afterCommit(() => {
+    reloadProberWorkspace(workspaceKey).catch((err) =>
+      log.warn({ err }, 'could not reload the prober after a monitor change')
+    )
+  })
 }
