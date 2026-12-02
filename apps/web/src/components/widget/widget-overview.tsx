@@ -20,6 +20,7 @@ import { firstNameOf } from '@/lib/shared/conversation/personalize'
 import { WidgetResumeCard } from './widget-resume-card'
 import { WidgetRecentTicketsCard } from './widget-recent-tickets'
 import { WidgetChangelogTeaser } from './widget-changelog-teaser'
+import { WidgetStatusBanner } from './widget-status-banner'
 import type { ConversationId } from '@quackback/ids'
 import { type EnabledTabs } from './widget-nav'
 
@@ -45,6 +46,9 @@ interface WidgetOverviewProps {
   team: { name: string; avatarUrl: string | null }[]
   /** Top help articles for the search card (SSR'd by the loader). */
   topArticles: { slug: string; title: string }[]
+  /** Whether the workspace publishes a status page; the status banner is
+   *  only asked for when it does. */
+  statusPagePublished?: boolean
   /** Open the feedback feed (Suggest a feature). */
   onLeaveFeedback: () => void
   /** Open the help articles surface. */
@@ -92,6 +96,7 @@ export function WidgetOverview({
   assistant,
   team,
   topArticles,
+  statusPagePublished = false,
   onLeaveFeedback,
   onOpenHelp,
   onOpenHelpArticle,
@@ -323,6 +328,14 @@ export function WidgetOverview({
           <div className="flex flex-col gap-4 px-4">
             {/* Cards stagger in gently under the view's own entrance. */}
             <div className="flex flex-col gap-2.5">
+              {/* Fetched after mount (the visitor's Bearer decides what they
+                  can see); fades in, and renders nothing while all is well. */}
+              {statusPagePublished && (
+                <div className={cn('empty:hidden', CARD_FADE_IN)}>
+                  <WidgetStatusBanner />
+                </div>
+              )}
+
               {conversation && (
                 // For Bearer-token visitors this can arrive after mount (SSR
                 // can't see their token); fade it in rather than popping.

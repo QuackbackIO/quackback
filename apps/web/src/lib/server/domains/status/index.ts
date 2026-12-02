@@ -7,6 +7,7 @@
  *   - './status.maintenance' for scheduled-window automation
  *   - './status.audience' for the Layer-1 page gate
  *   - './status.public' for viewer-scoped reads
+ *   - './status.banner' for the messenger's status banner
  *   - './status.subscription' for the subscriber pipeline
  *   - './status.calc' for pure derivations (unit-testable, no DB)
  */
@@ -117,7 +118,10 @@ export {
   listStatusFeedItems,
   statusIncidentLastActivityAt,
   getVisitorTopLevelStatus,
+  listActiveStatusIncidents,
 } from './status.public'
+
+export { pickStatusBanner, type StatusBanner, type StatusBannerItem } from './status.banner'
 
 export {
   subscribe,
