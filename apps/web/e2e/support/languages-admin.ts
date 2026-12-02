@@ -266,8 +266,11 @@ export async function adminLeftovers(
       : { source: item.source, flags: item.flags.replace('g', '') }
   )
   const found = await page.evaluate(
-    ({ exact, patterns, ids, scope, allow, latin, latinAllowed, includeWritten }) => {
+    ({ exact, patterns, own, ids, scope, allow, latin, latinAllowed, includeWritten }) => {
       const english = new Set(exact)
+      // A text that is one of the language's own entries is never English,
+      // even where an English pattern ("{count} active") would match it.
+      const ownWords = new Set(own)
       const englishPatterns = patterns.map((source) => new RegExp(source))
       const idSet = new Set(ids)
       // Data inside a sentence ("Assigned <name>") is cut out of the text
@@ -306,7 +309,8 @@ export async function adminLeftovers(
       const check = (raw: string, el: Element, attribute = false) => {
         const text = raw.replace(/\s+/g, ' ').trim()
         if (!text || isAllowed(text)) return
-        if (english.has(text) || englishPatterns.some((re) => re.test(text))) {
+        const englishPattern = !ownWords.has(text) && englishPatterns.some((re) => re.test(text))
+        if (english.has(text) || englishPattern) {
           out.push({ kind: 'english', text, where: where(el) })
           return
         }
@@ -357,6 +361,7 @@ export async function adminLeftovers(
     {
       exact,
       patterns,
+      own: Object.values(catalogue(locale)),
       ids,
       scope: opts.scope ?? null,
       allow,

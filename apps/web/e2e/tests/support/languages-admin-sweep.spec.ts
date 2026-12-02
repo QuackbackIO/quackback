@@ -1,0 +1,308 @@
+/**
+ * The admin sweep (area LANG-SWEEP-ADMIN), Languages plan final end-to-end
+ * step: every translated admin page, as each area opens it with no record
+ * chosen, in all thirteen languages. Each page carries the teammate's `lang`
+ * and `dir`, shows no English from the catalogue, no raw message ids, no
+ * unfilled placeholders and (in a non-Latin script) no stray Latin words, never
+ * scrolls sideways, and keeps its tabs, menu items and table headers within
+ * two lines. In Arabic the rail sits on the right of every page.
+ *
+ * The list of pages is checked against the localized routes the server knows
+ * (src/lib/shared/document-locale.ts), so a newly translated page with no
+ * sweep entry fails LANG-SWEEP-ADMIN-0. Pages that need a record in the URL
+ * (a role, a domain, an identity provider, a workflow, a provider) are
+ * covered by their area specs.
+ *
+ * Text the workspace or other tests wrote (names, descriptions, attribute
+ * keys) is data, not a leftover. The help center and the status page are
+ * modules, so the sweep turns them on and runs in the isolated job.
+ *
+ * Set E2E_GALLERY_DIR to save a screenshot of each page.
+ */
+import { readFileSync } from 'node:fs'
+import { fileURLToPath } from 'node:url'
+import type { Page } from '@playwright/test'
+import { test, expect } from '../../support/fixtures'
+import { supportDb } from '../../support/db'
+import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
+import { isolatedSettingsBaseline, patchSettings } from '../../support/isolated-settings'
+import { RTL_LOCALES, catalogue, snap } from '../../support/languages'
+import { workspaceName } from '../../support/languages-people'
+import { PROVIDER_NAMES, PROVIDER_TERMS } from '../../support/languages-admin-integrations'
+import {
+  KEPT_AS_WRITTEN,
+  MADE_NAMES,
+  WORKSPACE_DATA,
+} from '../../support/languages-admin-workspace'
+import {
+  OTHER_LOCALES,
+  adminLeftovers,
+  adminPage,
+  lineCounts,
+  openAdminIn,
+} from '../../support/languages-admin'
+
+/** Every translated admin page reachable with no record in its URL. */
+const SWEEP = [
+  '/admin/notifications',
+  '/admin/search?q=86753090',
+  '/admin/settings/notifications',
+  '/admin/inbox',
+  '/admin/feedback',
+  '/admin/feedback/moderation',
+  '/admin/roadmap',
+  '/admin/changelog',
+  '/admin/analytics',
+  '/admin/users',
+  '/admin/help-center',
+  '/admin/status',
+  '/admin/settings/agent',
+  '/admin/settings/copilot',
+  '/admin/settings/skills',
+  '/admin/settings/connectors',
+  '/admin/settings/workflows',
+  '/admin/settings/general',
+  '/admin/settings/domains',
+  '/admin/settings/members',
+  '/admin/settings/members/roles/new',
+  '/admin/settings/security/authentication',
+  '/admin/settings/security/sso/new',
+  '/admin/settings/labs',
+  '/admin/settings/boards',
+  '/admin/settings/statuses',
+  '/admin/settings/tags',
+  '/admin/settings/help-center',
+  '/admin/settings/widget',
+  '/admin/settings/widget/install',
+  '/admin/settings/channels',
+  '/admin/settings/channels/email',
+  '/admin/settings/channels/messenger',
+  '/admin/settings/channels/github',
+  '/admin/settings/portal',
+  '/admin/settings/developers',
+  '/admin/settings/developers/workspace-keys/new',
+  '/admin/settings/imports',
+  '/admin/settings/people',
+  '/admin/settings/companies',
+  '/admin/settings/conversation-data',
+  '/admin/settings/integrations',
+] as const
+
+/**
+ * Localized routes the sweep leaves to an area spec: a full-page editor with
+ * no rail (Customise, LANG-ADMIN-PORTAL-1), Plan & billing, which a workspace
+ * shows only with plan billing switched on (LANG-ADMIN-WORKSPACE-6), and the
+ * SSO list, which leads straight to its detail pages (LANG-ADMIN-WORKSPACE-3).
+ */
+const LEFT_TO_AREA_SPECS = new Set([
+  '/admin/settings/portal/customise',
+  '/admin/settings/billing',
+  '/admin/settings/billing/checkout',
+  '/admin/settings/billing/limits',
+  '/admin/settings/security/sso',
+])
+
+/** Brand, format and code words the admin keeps as written in every language. */
+const KEPT = [
+  // Email addresses whole, before the dotted names below cut them up.
+  /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,
+  /\b(JSON|CSV|ZIP|CDP|CRM|USD|EUR|GBP|AI|KB|MB|HTML|HMAC|SHA-256|Webhook|Webhooks|Messenger|Zapier|Make|n8n|VS Code|Cursor|Claude|ChatGPT|Windsurf|Bearer|POST|GET|HTTPS?|IMAP|DKIM|SPF|DMARC|MX|CSAT|SLA|BCP-47|en-US)\b/g,
+  /\bqb_[0-9a-f]+\b|\bqb_\b/g,
+  // Developer and GitHub terms the catalogues keep in Latin letters, the
+  // example teammate in the widget's tab title hint, a font name, hex codes
+  // and the CSV columns an import reads.
+  /\b(SDK|npm|Issues?|Alex|Inter)\b/g,
+  /#[0-9a-f]{6}\b/gi,
+  /(?<![\w-])(title|content|author_email|author_name|source_id|board|status)(?![\w-])/g,
+  // The kind of email as the activity log records it (VerifyAddressEmail).
+  /\b(?:[A-Z][a-z]+){2,}Email\b/g,
+  // The messenger's starting texts, stored as written until the workspace edits them.
+  'Hi! 👋 How can we help you today?',
+  "We're away right now. Leave a message and we'll get back to you by email.",
+  /https?:\/\/\S+/g,
+  /\b[\w-]+(\.[\w-]+)+\b/g,
+  // A language picker names each language in itself beside its name in the
+  // teammate's language: "Englisch (English)".
+  /[（(](English|Deutsch|Français|Español|Nederlands|Polski|Português \(Brasil\)|Português)[)）]/g,
+]
+
+/** Text the workspace and the other suites wrote that these pages list. */
+async function writtenTexts(): Promise<string[]> {
+  const sql = supportDb()
+  const rows = await sql<{ text: string | null }[]>`
+    SELECT name AS text FROM boards WHERE deleted_at IS NULL
+    UNION ALL SELECT description FROM boards WHERE deleted_at IS NULL
+    UNION ALL SELECT name FROM post_statuses
+    UNION ALL SELECT name FROM post_tags
+    UNION ALL SELECT name FROM segments
+    UNION ALL SELECT name FROM roles
+    UNION ALL SELECT name FROM conversation_tags
+    UNION ALL SELECT label FROM conversation_attribute_definitions
+    UNION ALL SELECT description FROM conversation_attribute_definitions
+    UNION ALL SELECT key FROM conversation_attribute_definitions
+    UNION ALL SELECT label FROM user_attribute_definitions
+    UNION ALL SELECT description FROM user_attribute_definitions
+    UNION ALL SELECT key FROM user_attribute_definitions
+    UNION ALL SELECT label FROM company_attribute_definitions
+    UNION ALL SELECT description FROM company_attribute_definitions
+    UNION ALL SELECT key FROM company_attribute_definitions`
+  return [...new Set(rows.map((row) => row.text ?? '').filter((text) => text.trim()))]
+}
+
+/** Labels that must not wrap past two lines (tabs, menu items, table headers). */
+const LABELS = '[role="tab"], [role="menuitem"], th, [role="columnheader"]'
+
+/** The static admin route ids the server reads in the teammate's language. */
+function localizedAdminRoutes(): string[] {
+  const file = fileURLToPath(new URL('../../../src/lib/shared/document-locale.ts', import.meta.url))
+  const source = readFileSync(file, 'utf8')
+  const block = source.slice(source.indexOf('LOCALIZED_ROUTE_IDS'), source.indexOf('])'))
+  return [...block.matchAll(/'(\/admin[^']*)'/g)]
+    .map(([, id]) => id!)
+    .filter((id) => !id.includes('$'))
+    .map((id) => id.replace(/_(?=\/|$)/g, '').replace(/\/$/, ''))
+}
+
+async function sweepPage(
+  page: Page,
+  locale: string,
+  path: string,
+  allow: (string | RegExp)[]
+): Promise<void> {
+  await openAdminIn(page, path, locale)
+  // Lists and counts fill in after the first paint.
+  await page.waitForLoadState('networkidle')
+  // Soft checks: one run reports every page's findings, not only the first.
+  const found = await adminLeftovers(page, locale, { allow })
+  expect.soft(found, `${locale} ${path}`).toEqual([])
+  const overflow = await page.evaluate(
+    () => document.documentElement.scrollWidth - document.documentElement.clientWidth
+  )
+  expect.soft(overflow, `${locale} ${path}: sideways scroll`).toBeLessThanOrEqual(0)
+  for (const { text, lines } of await lineCounts(page, LABELS)) {
+    expect.soft(lines, `${locale} ${path}: "${text}" wraps`).toBeLessThanOrEqual(2)
+  }
+  if (RTL_LOCALES.has(locale)) {
+    // The rail sits on the reader's start side: the right.
+    const rail = (await page.locator('[data-admin-rail]').first().boundingBox())!
+    const width = page.viewportSize()!.width
+    expect.soft(rail.x + rail.width / 2, `${locale} ${path}: rail side`).toBeGreaterThan(width / 2)
+  }
+}
+
+test.describe('the admin sweep list', () => {
+  test(
+    'LANG-SWEEP-ADMIN-0 every localized admin route with no record in its URL is swept',
+    { tag: '@core' },
+    () => {
+      const swept = new Set(SWEEP.map((path) => path.split('?')[0]))
+      const missing = localizedAdminRoutes().filter(
+        (route) => !swept.has(route) && !LEFT_TO_AREA_SPECS.has(route)
+      )
+      expect(missing).toEqual([])
+    }
+  )
+})
+
+/**
+ * Admin pages not marked translated: the document stays English and left to
+ * right under a rail in the teammate's language, so English text is never
+ * mirrored right to left. Home words its headings and cards from the
+ * catalogue, but its rows' badges and meta lines are built in English, so it
+ * stays here until they are worded too.
+ */
+const ENGLISH_PAGES = [
+  '/admin',
+  '/admin/settings',
+  '/admin/settings/email',
+  '/admin/settings/office-hours',
+  '/admin/settings/sla',
+  '/admin/settings/macros',
+  '/admin/settings/moderation',
+  '/admin/settings/status',
+  '/admin/settings/changelog',
+  '/admin/settings/ticket-statuses',
+  '/admin/settings/ticket-types',
+] as const
+
+test.describe('admin pages not translated yet', () => {
+  test(
+    'LANG-SWEEP-ADMIN-2 an Arabic teammate reads the pages not marked translated as English documents, left to right, under an Arabic rail',
+    { tag: '@core' },
+    async ({ browser, newTeammate }) => {
+      test.setTimeout(180_000)
+      const { context, page } = await adminPage(browser, newTeammate, { chosen: 'ar' })
+      try {
+        for (const path of ENGLISH_PAGES) {
+          await test.step(path, async () => {
+            // openAdminIn checks the Arabic rail and the English document.
+            await openAdminIn(page, path, 'ar')
+            await snap(
+              page,
+              `sweep-ar-english-${path.replace(/^\/admin\/?/, '').replace(/\//g, '-') || 'home'}`
+            )
+          })
+        }
+      } finally {
+        await context.close()
+      }
+    }
+  )
+})
+
+test.describe('every translated admin page in every language', { tag: '@isolated' }, () => {
+  const baseline = isolatedSettingsBaseline()
+  test.beforeEach(async () => {
+    test.skip(!ISOLATED, ISOLATED_SKIP)
+    await baseline.apply()
+    await patchSettings({ feature_flags: { helpCenter: true, statusPage: true } })
+  })
+  test.afterEach(() => baseline.restore())
+
+  for (const locale of ['en', ...OTHER_LOCALES] as const) {
+    test(
+      `LANG-SWEEP-ADMIN-1-${locale} every translated admin page reads in ${locale}`,
+      { tag: locale === 'ar' ? '@core' : '@nightly' },
+      async ({ browser, newTeammate }) => {
+        test.setTimeout(420_000)
+        const workspace = await workspaceName()
+        const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
+        const words = catalogue(locale)
+        const allow = [
+          // The widget greeting's placeholder shows the {name} token the
+          // widget fills in.
+          words['admin.settings.widget.settingsPage.greetingPlaceholder']!.replace(
+            '{token}',
+            '{name}'
+          ),
+          workspace,
+          mate.name,
+          mate.email,
+          // Whole written texts first: a pattern below could cut a word out
+          // of a name ("a-board-with") and leave the rest unmatched.
+          ...(await writtenTexts()),
+          // Portuguese "Use" (as in "Use o código") starts a sentence split
+          // around code, and reads the same as the English button.
+          ...(locale === 'pt-br' ? ['Use'] : []),
+          MADE_NAMES,
+          PROVIDER_NAMES,
+          ...PROVIDER_TERMS,
+          ...WORKSPACE_DATA,
+          ...KEPT_AS_WRITTEN,
+          ...KEPT,
+        ]
+        try {
+          for (const path of SWEEP) {
+            await test.step(path, async () => {
+              await sweepPage(page, locale, path, allow)
+              const name = path.replace(/^\/admin\/?/, '').replace(/[/?=]+/g, '-')
+              await snap(page, `sweep-${locale}-${name}`)
+            })
+          }
+        } finally {
+          await context.close()
+        }
+      }
+    )
+  }
+})
