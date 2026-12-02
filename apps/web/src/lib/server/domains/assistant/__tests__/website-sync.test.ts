@@ -833,8 +833,8 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
       const pages = await pagesOf(sites[0].id)
       expect(pages).toHaveLength(2)
       // Each page keeps its own availability.
-      expect(pages.find((p) => p.url.endsWith('/one'))?.availableToAgent).toBe(true)
-      expect(pages.find((p) => p.url.endsWith('/two'))?.availableToAgent).toBe(false)
+      expect(pages.find((p) => new URL(p.url).pathname === '/one')?.availableToAgent).toBe(true)
+      expect(pages.find((p) => new URL(p.url).pathname === '/two')?.availableToAgent).toBe(false)
 
       // A second walk changes nothing.
       await step(null, second.uuid)
@@ -852,7 +852,10 @@ describe.skipIf(!fixture.available)('website sync (real DB, rolled back)', () =>
       await testDb.transaction((tx) => stepWebsites(tx, { fromId: null, toId: two.uuid }))
       void one
       const items = await listWebsites()
-      const legacy = items.filter((w) => w.label.startsWith('legacy.example.com'))
+      // A label is a host with an optional path: compare its parsed host exactly.
+      const legacy = items.filter(
+        (w) => new URL(`https://${w.label}`).hostname === 'legacy.example.com'
+      )
       expect(legacy).toHaveLength(1)
       expect(legacy[0]).toMatchObject({ label: 'legacy.example.com', pageCount: 2 })
       expect(legacy[0].id).not.toBeNull()
