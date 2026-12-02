@@ -677,6 +677,63 @@ describe('launcher live region for the badge', () => {
     expect(live().textContent).toBe('')
   })
 
+  it('says nothing for the dot while the launcher is hidden, then says it once when shown', () => {
+    const l = make()
+    l.setVisible(false)
+    l.setUnread(1, 1)
+    flush()
+    expect(live().textContent).toBe('')
+    l.setVisible(true)
+    flush()
+    expect(live().textContent).toBe('Open help, new updates')
+    // Hidden and shown again: not said a second time.
+    live().textContent = ''
+    l.setVisible(false)
+    l.setVisible(true)
+    l.setUnread(2, 2)
+    flush()
+    expect(live().textContent).toBe('')
+  })
+
+  it('waits for the launcher to be revealed before saying the dot', () => {
+    const l = createLauncher({ placement: 'right', onClick: () => {}, greetingDelayMs: 0 })
+    l.setUnread(1, 1)
+    flush()
+    expect(live().textContent).toBe('')
+    l.reveal()
+    flush()
+    expect(live().textContent).toBe('Open help, new updates')
+  })
+
+  it('clears the dot announcement when the launcher is hidden', () => {
+    const l = make()
+    l.setUnread(1, 1)
+    flush()
+    l.setVisible(false)
+    expect(live().textContent).toBe('')
+  })
+
+  it('does not say a dot that arrived while hidden once the widget has been opened', () => {
+    const l = make()
+    l.setVisible(false)
+    l.setUnread(1, 1)
+    l.setOpen(true)
+    l.setVisible(true)
+    l.setOpen(false)
+    flush()
+    expect(live().textContent).toBe('')
+  })
+
+  it('does not say a hidden dot that went away before the launcher showed', () => {
+    const l = make()
+    l.setVisible(false)
+    l.setUnread(1, 1)
+    l.setUnread(0, 0)
+    l.setVisible(true)
+    flush()
+    expect(live().textContent).toBe('')
+  })
+
   it('leaves the What’s new card to speak when it shows', () => {
     const l = make()
     l.setWhatsNew({

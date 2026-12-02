@@ -353,10 +353,17 @@ export function createLauncher(opts: LauncherOptions): LauncherHandle {
   }
   // Which card (or the updates dot) the live region last spoke for.
   let spokenFor: 'reply' | 'whats-new' | 'updates' | null = null
-  // The dot speaks for itself while the button is closed, shows the dot, and
-  // no speaking card is above it.
+  // The dot speaks for itself while the button is showing, closed, shows the
+  // dot, and no speaking card is above it.
   const dotMaySpeak = (card: ReturnType<typeof pickCard>) =>
-    !isOpen && replyCount === 0 && hasUpdates && (card === null || card === 'greeting')
+    revealed &&
+    visible &&
+    !isOpen &&
+    replyCount === 0 &&
+    hasUpdates &&
+    (card === null || card === 'greeting')
+  // A dot that arrives while the button is not showing is said once it shows.
+  let dotUnsaid = false
   const renderGreeting = () => {
     const card = pickCard()
     bubble.style.display = card === 'greeting' ? 'flex' : 'none'
@@ -364,6 +371,10 @@ export function createLauncher(opts: LauncherOptions): LauncherHandle {
     whatsNewCard?.render(card === 'whats-new' ? whatsNew : null)
     // A hidden card leaves nothing behind for a screen reader to find.
     if (card !== spokenFor && !(spokenFor === 'updates' && dotMaySpeak(card))) clearAnnouncement()
+    if (dotUnsaid && revealed && visible) {
+      dotUnsaid = false
+      if (dotMaySpeak(card)) announce(openLabel(), 'updates')
+    }
   }
   phoneQuery?.addEventListener?.('change', renderGreeting)
   bubbleClose.addEventListener('click', () => {
@@ -501,6 +512,8 @@ export function createLauncher(opts: LauncherOptions): LauncherHandle {
     el: btn,
     setOpen(open) {
       isOpen = open
+      // Opening shows the updates themselves: the dot has nothing left to say.
+      if (open) dotUnsaid = false
       btn.setAttribute('aria-expanded', open ? 'true' : 'false')
       btn.setAttribute('aria-label', open ? labels.close : openLabel())
       iconMessenger.style.opacity = open ? '0' : '1'
@@ -535,6 +548,8 @@ export function createLauncher(opts: LauncherOptions): LauncherHandle {
       const wasDot = replyCount === 0 && hasUpdates
       replyCount = total - updateCount
       hasUpdates = updateCount > 0
+      const isDot = replyCount === 0 && hasUpdates
+      if (!isDot) dotUnsaid = false
       renderBadge()
       if (isOpen) return
       // A screen reader hears what the badge shows: the count in the name, and
@@ -543,6 +558,7 @@ export function createLauncher(opts: LauncherOptions): LauncherHandle {
       const card = pickCard()
       if (!dotMaySpeak(card)) {
         if (spokenFor === 'updates') clearAnnouncement()
+        if (isDot && !wasDot && !(revealed && visible)) dotUnsaid = true
       } else if (!wasDot) {
         announce(openLabel(), 'updates')
       }
