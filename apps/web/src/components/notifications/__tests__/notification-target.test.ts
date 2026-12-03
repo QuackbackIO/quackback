@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest'
 import type { NotificationId } from '@quackback/ids'
 import { getNotificationTarget } from '../notification-target'
 import type { SerializedNotification } from '@/lib/client/hooks/use-notifications-queries'
+import { downAlert } from '@/lib/shared/__tests__/monitor-alert-fixtures'
 
 function buildNotification(overrides: Partial<SerializedNotification>): SerializedNotification {
   return {
@@ -241,6 +242,18 @@ describe('getNotificationTarget', () => {
         to: '/admin/settings/email',
         search: { tab: 'sender' },
       })
+  })
+
+  it("routes a monitor alert to its incident's admin page", () => {
+    const alert = downAlert()
+    expect(
+      getNotificationTarget(
+        buildNotification({ type: 'status_monitor_alert', params: { monitorAlert: alert } })
+      )
+    ).toEqual({ to: alert.path })
+    expect(getNotificationTarget(buildNotification({ type: 'status_monitor_alert' }))).toEqual({
+      to: '/admin/status',
+    })
   })
 
   it('routes a domain bell to the domains settings', () => {
