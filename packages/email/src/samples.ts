@@ -38,6 +38,7 @@ import {
   sendPostMentionEmail,
   sendRecoveryCodeUsedEmail,
   sendSendingDomainAttentionEmail,
+  sendStatusDownAlertEmail,
   sendSignupNotAllowedEmail,
   sendStatusChangeEmail,
   sendStatusIncidentPublishedEmail,
@@ -429,6 +430,24 @@ const SAMPLES: Record<string, Sample> = {
       ...common(ctx),
     }),
 
+  StatusDownAlertEmail: (ctx) =>
+    sendStatusDownAlertEmail({
+      to: recipient(ctx),
+      name: 'Checkout API health',
+      monitorName: 'Checkout API health',
+      posted: false,
+      hidden: false,
+      neverUp: false,
+      startedAt: '2026-11-30T09:41:00Z',
+      postAt: '2026-11-30T09:51:00Z',
+      now: '2026-11-30T09:46:00Z',
+      postedAt: null,
+      rootCause: 'HTTP 503 Service Unavailable',
+      statusPageShows: 'operational',
+      ifPosted: { status: 'major_outage', title: 'Checkout API is unavailable' },
+      incidentUrl: `${ctx.baseUrl}/admin/status`,
+      ...common(ctx),
+    }),
   SendingDomainAttentionEmail: (ctx) =>
     sendSendingDomainAttentionEmail({
       to: recipient(ctx),
