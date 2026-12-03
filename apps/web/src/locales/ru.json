@@ -8645,5 +8645,6 @@
   "admin.settings.workspace.auditLogPage.event.statusSubscriberConfirmed": "Подписчик статуса подтверждён по почте",
   "admin.settings.workspace.auditLogPage.event.statusSubscriberRemoved": "Подписчик статуса удалён",
   "admin.settings.workspace.billing.cap.statusMonitors": "Проверяемые мониторы",
-  "admin.planLimits.paused.statusMonitors": "{count, plural, one {# проверяемый монитор приостановлен} few {# проверяемых монитора приостановлены} many {# проверяемых мониторов приостановлены} other {# проверяемого монитора приостановлены}}."
+  "admin.planLimits.paused.statusMonitors": "{count, plural, one {# проверяемый монитор приостановлен} few {# проверяемых монитора приостановлены} many {# проверяемых мониторов приостановлены} other {# проверяемого монитора приостановлены}}.",
+  "admin.status.admin.headerTitle": "Статус"
 }

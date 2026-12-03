@@ -8645,5 +8645,6 @@
   "admin.settings.workspace.auditLogPage.event.statusSubscriberConfirmed": "Status-Abonnent per E-Mail bestätigt",
   "admin.settings.workspace.auditLogPage.event.statusSubscriberRemoved": "Status-Abonnent entfernt",
   "admin.settings.workspace.billing.cap.statusMonitors": "Geprüfte Monitore",
-  "admin.planLimits.paused.statusMonitors": "{count, plural, one {# geprüfter Monitor ist pausiert} other {# geprüfte Monitore sind pausiert}}."
+  "admin.planLimits.paused.statusMonitors": "{count, plural, one {# geprüfter Monitor ist pausiert} other {# geprüfte Monitore sind pausiert}}.",
+  "admin.status.admin.headerTitle": "Status"
 }

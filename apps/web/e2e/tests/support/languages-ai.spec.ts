@@ -46,6 +46,9 @@ test.describe(
           ['th', 'Thai'],
         ] as const) {
           const ask = `${marker}-${main}`
+          // A new visitor each time: the first conversation's unread reply
+          // would otherwise rename the Messages tab ("1 unread Messages").
+          await page.context().clearCookies()
           await fakeAi.script({ marker: ask, reply: `Olá ${ask}` })
           try {
             await withSettings(hcLanguages({ main }), async () => {
