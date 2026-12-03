@@ -102,7 +102,7 @@ function StatusPage() {
   useRefreshStatusForViewer()
   const feedOffered = useStatusFeedOffered()
   const { data } = useSuspenseQuery(publicStatusPageQueries.get())
-  const { snapshot, settings, uptime } = data
+  const { snapshot, settings, uptime, responseTime } = data
 
   const uptimeByComponentId = useMemo(() => {
     const map = new Map<string, StatusComponentUptime>()
@@ -112,6 +112,10 @@ function StatusPage() {
     return map
   }, [uptime])
   const uptimeDays = Math.max(0, ...(uptime ?? []).map((s) => s.days.length))
+  const responseTimeByComponentId = useMemo(
+    () => new Map((responseTime ?? []).map((series) => [series.componentId, series.points])),
+    [responseTime]
+  )
 
   const lastUpdatedAt = useMemo(() => {
     const timestamps = [...snapshot.activeIncidents, ...snapshot.upcomingMaintenance].flatMap(
@@ -269,6 +273,7 @@ function StatusPage() {
           groups={snapshot.groups}
           ungroupedComponents={snapshot.ungroupedComponents}
           uptimeByComponentId={uptimeByComponentId}
+          responseTimeByComponentId={responseTimeByComponentId}
         />
       </section>
 

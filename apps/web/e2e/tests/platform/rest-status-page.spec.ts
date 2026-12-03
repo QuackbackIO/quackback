@@ -59,6 +59,7 @@ const SERVICE_KEYS = [
   'publicName',
   'publishMode',
   'segmentIds',
+  'showResponseTime',
   'showUptime',
   'slowAsDegraded',
   'slowThresholdMs',

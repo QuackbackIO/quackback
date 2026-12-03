@@ -100,7 +100,9 @@ async function proberAnswers() {
     const monitor = loaded.find(
       (m) => m.componentId === request.componentId && m.configRevision === request.configRevision
     )
-    const result = monitor ? await probeWithRetries(() => probeHttp(monitor.request)) : null
+    const probe = monitor?.probe
+    const result =
+      probe?.type === 'http' ? await probeWithRetries(() => probeHttp(probe.request)) : null
     const outcome = !result ? 'not_checked' : result.outcome === 'down' ? 'down' : 'up'
     await backend.freshChecks.answer(SINGLE_WORKSPACE_KEY, request, outcome)
   }

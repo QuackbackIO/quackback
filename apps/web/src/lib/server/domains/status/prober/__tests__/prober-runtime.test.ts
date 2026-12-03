@@ -33,7 +33,7 @@ function assignment(
     componentId: id,
     configRevision: 0,
     intervalMs: 60_000,
-    request: { url: `https://example.com/${id}` },
+    probe: { type: 'http', request: { url: `https://example.com/${id}` } },
     fingerprint: `${id}:v1`,
     ...overrides,
   }
@@ -181,7 +181,7 @@ describe('prober runtime', () => {
     expect(h.runtime.snapshot().workspaces).toEqual({ ws_acme: [OTHER, MONITOR].sort() })
 
     const seen: Array<[string, number]> = []
-    h.probe.mockImplementation(async (request: { url: string }) => {
+    h.probe.mockImplementation(async ({ request }: { request: { url: string } }) => {
       seen.push([request.url, Date.now()])
       return result('up')
     })

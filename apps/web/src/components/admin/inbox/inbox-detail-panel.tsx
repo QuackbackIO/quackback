@@ -76,6 +76,7 @@ import { useFeatureFlags } from '@/lib/client/hooks/use-root-context'
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { CsatSummary } from './csat-summary'
+import { StatusIncidentLinkSection } from './status-incident-link'
 
 const RESOLVED_META = {
   label: 'Resolved',
@@ -815,6 +816,9 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
               <ArrowTopRightOnSquareIcon className="h-4 w-4" /> Track as feedback
             </Button>
           </div>
+        )}
+        {!isTicketItem && conversation && (
+          <StatusIncidentLinkSection conversationId={conversation.id} visible={isVisible} />
         )}
 
         {/* 6. Activity — the ticket's durable state-change timeline (created,

@@ -30,6 +30,7 @@ import { recompute } from './status.recompute'
 import { applyIncidentUpdate } from './status.service'
 import { initialDraft } from './status.monitor-draft'
 import { monitorPublicWords } from './status.monitor-words'
+import { scheduleLinkedReplies } from './status.linked-replies'
 
 const MINUTE_MS = 60_000
 /** The least time the team gets between a confirmed Down and an unattended post. */
@@ -350,6 +351,16 @@ export async function goUp(
     incidentId,
     name: monitor.publicName?.trim() || monitor.name,
   })
+
+  // A Not posted incident that recovered on its own answers its linked
+  // conversations once the resume window has passed without a new Down.
+  if (closed && closed.state === 'not_posted') {
+    await scheduleLinkedReplies(
+      tx,
+      { downtimeId: closed.id },
+      { key: `${closed.id}:${now.getTime()}`, runAt: new Date(now.getTime() + RESUME_WINDOW_MS) }
+    )
+  }
 
   // The first Up arms the First Up guard; later ones keep the stamp.
   if (monitor.firstUpAt === null) {
