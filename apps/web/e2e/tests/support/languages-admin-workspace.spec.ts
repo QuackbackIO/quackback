@@ -20,7 +20,12 @@ import { test, expect } from '../../support/fixtures'
 import { catalogue, snap } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, expectAdminIn, openAdminIn } from '../../support/languages-admin'
-import { AUDIT_RECORDS, MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
+import {
+  AUDIT_ONE_WORD_CODES,
+  AUDIT_RECORDS,
+  MADE_NAMES,
+  expectReads,
+} from '../../support/languages-admin-workspace'
 
 const LOCALES = ['de', 'ar', 'fr'] as const
 
@@ -226,13 +231,13 @@ test.describe('workspace settings in the teammate language', () => {
           await expect(
             page.getByText(words['admin.settings.workspace.auditLogPage.event.all']).first()
           ).toBeVisible({ timeout: 20_000 })
-          await expectReads(page, locale, allow, 'audit log')
+          await expectReads(page, locale, [...allow, ...AUDIT_ONE_WORD_CODES], 'audit log')
           // The event filter lists its groups and events in the language.
           await page.getByRole('combobox').first().click()
           await expect(
             page.getByText(words['admin.settings.workspace.auditLogPage.group.portal']).first()
           ).toBeVisible()
-          await expectReads(page, locale, allow, 'audit event filter')
+          await expectReads(page, locale, [...allow, ...AUDIT_ONE_WORD_CODES], 'audit event filter')
           await snap(page, `workspace-${locale}-security-audit`)
           await page.keyboard.press('Escape')
 

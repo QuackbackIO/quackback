@@ -193,13 +193,19 @@ test.describe("a provider's page in the teammate language", () => {
         try {
           await openAdminIn(page, '/admin/settings/integrations/zapier', locale)
           // A URL that is not the provider's own: the server refuses it before any request.
-          await page.locator('#webhook-url').fill('https://example.com/hook')
-          await page
-            .getByRole('button', {
-              name: w('admin.settings.integrations.webhookConnectionActions.save'),
-              exact: true,
-            })
-            .click()
+          const save = page.getByRole('button', {
+            name: w('admin.settings.integrations.webhookConnectionActions.save'),
+            exact: true,
+          })
+          // The form is server rendered and Save stays disabled until the
+          // field's state holds a URL: what is typed before hydration is lost,
+          // so type again until Save can be pressed.
+          await expect(async () => {
+            await page.locator('#webhook-url').fill('')
+            await page.locator('#webhook-url').fill('https://example.com/hook')
+            await expect(save).toBeEnabled({ timeout: 2_000 })
+          }).toPass({ timeout: 30_000 })
+          await save.click()
           await expect(
             page.getByText(
               w('admin.shell.errorNotice.code.invalidWebhookUrl').replace(
