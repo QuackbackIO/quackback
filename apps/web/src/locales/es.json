@@ -10117,5 +10117,7 @@
   "admin.settings.workspace.emailPage.emailsTab": "Correos",
   "admin.settings.workspace.emailPage.senderTab": "Remitente",
   "admin.settings.workspace.emailPage.senderDescription": "Las direcciones desde las que salen tus correos y cuál usa cada tipo de correo.",
-  "admin.shell.errorNotice.code.slaPolicyNotFound": "No se encontró la política de SLA"
+  "admin.shell.errorNotice.code.slaPolicyNotFound": "No se encontró la política de SLA",
+  "admin.shell.saveStatus.saving": "Guardando…",
+  "admin.shell.saveStatus.saved": "Guardado"
 }

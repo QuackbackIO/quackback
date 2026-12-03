@@ -27,7 +27,6 @@
   "components/admin/settings/plan-feature-notice-body.tsx": 21,
   "components/admin/settings/portal-customise/brand-apply.ts": 1,
   "components/admin/settings/portal-customise/use-portal-editor.ts": 1,
-  "components/admin/settings/save-status.tsx": 2,
   "components/admin/settings/section-domain-dialog.tsx": 1,
   "components/admin/settings/security/identity-providers/sso-upgrade-notice.tsx": 1,
   "components/admin/settings/status/status-danger-card.tsx": 9,

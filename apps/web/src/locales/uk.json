@@ -10117,5 +10117,7 @@
   "admin.settings.workspace.emailPage.emailsTab": "Листи",
   "admin.settings.workspace.emailPage.senderTab": "Відправник",
   "admin.settings.workspace.emailPage.senderDescription": "Адреси, з яких надходять ваші листи, і яку з них використовує кожен тип листів.",
-  "admin.shell.errorNotice.code.slaPolicyNotFound": "Політику SLA не знайдено"
+  "admin.shell.errorNotice.code.slaPolicyNotFound": "Політику SLA не знайдено",
+  "admin.shell.saveStatus.saving": "Збереження…",
+  "admin.shell.saveStatus.saved": "Збережено"
 }

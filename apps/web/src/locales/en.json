@@ -10117,5 +10117,7 @@
   "admin.settings.workspace.emailPage.emailsTab": "Emails",
   "admin.settings.workspace.emailPage.senderTab": "Sender",
   "admin.settings.workspace.emailPage.senderDescription": "The addresses your email comes from, and which one each kind of email uses.",
-  "admin.shell.errorNotice.code.slaPolicyNotFound": "SLA policy not found"
+  "admin.shell.errorNotice.code.slaPolicyNotFound": "SLA policy not found",
+  "admin.shell.saveStatus.saving": "Saving…",
+  "admin.shell.saveStatus.saved": "Saved"
 }

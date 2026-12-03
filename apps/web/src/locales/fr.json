@@ -10117,5 +10117,7 @@
   "admin.settings.workspace.emailPage.emailsTab": "E-mails",
   "admin.settings.workspace.emailPage.senderTab": "Expéditeur",
   "admin.settings.workspace.emailPage.senderDescription": "Les adresses d'où partent vos e-mails, et celle qu'utilise chaque type d'e-mail.",
-  "admin.shell.errorNotice.code.slaPolicyNotFound": "Politique SLA introuvable"
+  "admin.shell.errorNotice.code.slaPolicyNotFound": "Politique SLA introuvable",
+  "admin.shell.saveStatus.saving": "Enregistrement…",
+  "admin.shell.saveStatus.saved": "Enregistré"
 }

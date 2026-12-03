@@ -29,6 +29,9 @@ const LOCALES = ['de', 'ar', 'fr'] as const
 
 /** Code and names kept as they are: timezone ids, addresses, hosts, protocols. */
 const KEPT = [
+  // A sender as a mail program writes it ("Acme Support <support@acme.test>"),
+  // whole, before the address pattern cuts it up.
+  /\b[A-Z][\w&.' -]{0,40} <[\w.+-]+@[\w-]+(?:\.[\w-]+)+>/g,
   /\b(UTC|SLA|DNS|SMTP|SES|DKIM|SPF|DMARC|MX|SSL|TLS|HTML)\b/g,
   /\b[A-Z][A-Za-z_]+\/[A-Za-z_ /-]+\b/g,
   /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,
@@ -127,9 +130,9 @@ test.describe('Settings > SLA in the teammate language', () => {
         ]
         try {
           await openAdminIn(page, '/admin/settings/sla', locale)
-          await expect(page.getByText(w('admin.settings.sla.page.policies'))).toBeVisible({
-            timeout: 20_000,
-          })
+          await expect(
+            page.getByText(w('admin.settings.sla.page.policies'), { exact: true }).first()
+          ).toBeVisible({ timeout: 20_000 })
           await expectReads(page, locale, allow, 'sla page')
           await snap(page, `sla-${locale}`)
 
@@ -149,7 +152,7 @@ test.describe('Settings > SLA in the teammate language', () => {
             page.getByRole('button', { name: w('admin.settings.sla.page.newPolicy') }),
             dialog
           )
-          await dialog.getByLabel(w('admin.settings.sla.editor.name')).fill(name)
+          await dialog.getByLabel(w('admin.settings.sla.editor.name'), { exact: true }).fill(name)
           await expectReads(page, locale, allow, 'new policy dialog')
           await snap(page, `sla-${locale}-new-policy`)
           const create = dialog.getByRole('button', { name: w('admin.settings.sla.editor.create') })
