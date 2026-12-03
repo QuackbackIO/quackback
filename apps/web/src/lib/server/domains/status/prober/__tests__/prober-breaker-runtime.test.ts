@@ -231,16 +231,26 @@ describe('prober circuit breaker', () => {
     expect(h.downs()).toHaveLength(19)
   })
 
-  it('stays closed when the failures are not our network: refused targets and wrong answers', async () => {
+  it('stays closed when the failures are not our network: refused targets', async () => {
     await startUp(40)
     for (let i = 0; i < 40; i++) {
       h.failing.add(url(i))
-      h.causes.set(url(i), i % 2 === 0 ? 'blocked_address' : 'status_code')
+      h.causes.set(url(i), i % 2 === 0 ? 'blocked_address' : 'invalid_request')
     }
     await vi.advanceTimersByTimeAsync(300_000)
     expect(h.runtime.breaker.isOpen()).toBe(false)
     expect(h.backend.breaker.open).not.toHaveBeenCalled()
     expect(h.downs()).toHaveLength(40)
+  })
+
+  it('opens when every target answers wrong at once, as a proxy in our egress would', async () => {
+    await startUp(40)
+    for (let i = 0; i < 40; i++) {
+      h.failing.add(url(i))
+      h.causes.set(url(i), 'status_code')
+    }
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(h.runtime.breaker.isOpen()).toBe(true)
   })
 
   describe('pooled', () => {

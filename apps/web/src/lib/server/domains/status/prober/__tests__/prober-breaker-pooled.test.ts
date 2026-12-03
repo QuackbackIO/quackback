@@ -104,13 +104,22 @@ describe('breakerReading', () => {
   const result = (outcome: ProbeResult['outcome'], cause: ProbeCause | null) =>
     ({ outcome, cause }) as ProbeResult
 
-  it('counts transport failures as failures', () => {
+  it('counts transport failures, and wrong answers, as failures', () => {
+    // A wrong answer from every target at once (a proxy or portal in our own
+    // egress answering 503) is our network too.
     for (const cause of [
       'timeout',
       'connection',
       'connection_refused',
       'tls',
       'tls_handshake',
+      'status_code',
+      'keyword_missing',
+      'keyword_present',
+      'dns_mismatch',
+      'bad_redirect',
+      'redirect_loop',
+      'too_many_redirects',
     ] as const) {
       expect(breakerReading(result('down', cause)), cause).toBe('fail')
     }
@@ -122,19 +131,8 @@ describe('breakerReading', () => {
     }
   })
 
-  it('reads a target that answered as reachable', () => {
+  it('reads a passing check as a pass', () => {
     expect(breakerReading(result('up', null))).toBe('pass')
-    for (const cause of [
-      'status_code',
-      'keyword_missing',
-      'keyword_present',
-      'dns_mismatch',
-      'bad_redirect',
-      'redirect_loop',
-      'too_many_redirects',
-    ] as const) {
-      expect(breakerReading(result('down', cause)), cause).toBe('pass')
-    }
   })
 
   it('ignores what says nothing about the network', () => {

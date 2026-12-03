@@ -21,10 +21,11 @@
  * stays open for as long as it is not, however long that is.
  *
  * Only checks that say something about our own network feed the hosts leg
- * (`breakerReading`): a transport or lookup failure is a failure, a target
- * that answered (even with the wrong status or body) is reachable, and a
- * check refused before any network (a blocked address, an invalid request)
- * or not run at all is left out.
+ * (`breakerReading`): a transport or lookup failure is a failure, and so is
+ * a wrong answer (every target answering 503 at once is likelier a proxy or
+ * portal in our own egress than every site failing); a check refused before
+ * any network (a blocked address, an invalid request) or not run at all is
+ * left out.
  *
  * **Pooled mode.** One source checks many workspaces' targets, and any of
  * them can add monitors on hosts that fail on purpose. So that no workspace
@@ -85,16 +86,16 @@ interface HostRecord {
 /** What one check says about our own network (`breakerReading`). */
 export type BreakerReading = 'pass' | 'fail' | 'fail_dns'
 
-const TRANSPORT_CAUSES: ReadonlySet<ProbeCause> = new Set([
+/**
+ * A transport failure, or the target answered wrong: from every target at
+ * once, either is likelier our own egress.
+ */
+const FAILURE_CAUSES: ReadonlySet<ProbeCause> = new Set([
   'timeout',
   'connection',
   'connection_refused',
   'tls',
   'tls_handshake',
-])
-const LOOKUP_CAUSES: ReadonlySet<ProbeCause> = new Set(['dns', 'dns_no_records', 'dns_server'])
-/** The target answered: whatever it said, our network reached it. */
-const ANSWERED_CAUSES: ReadonlySet<ProbeCause> = new Set([
   'status_code',
   'keyword_missing',
   'keyword_present',
@@ -103,20 +104,20 @@ const ANSWERED_CAUSES: ReadonlySet<ProbeCause> = new Set([
   'redirect_loop',
   'too_many_redirects',
 ])
+const LOOKUP_CAUSES: ReadonlySet<ProbeCause> = new Set(['dns', 'dns_no_records', 'dns_server'])
 
 /**
- * What a check says about our own network: `fail` for a transport failure,
- * `fail_dns` for a lookup failure, `pass` when the target answered, and null
- * when it says nothing (not checked, refused before any network).
+ * What a check says about our own network: `fail` for a transport failure or
+ * a wrong answer, `fail_dns` for a lookup failure, `pass` when it passed, and
+ * null when it says nothing (not checked, refused before any network).
  */
 export function breakerReading(
   result: Pick<ProbeResult, 'outcome' | 'cause'>
 ): BreakerReading | null {
   if (result.outcome === 'up') return 'pass'
   if (result.outcome !== 'down' || !result.cause) return null
-  if (TRANSPORT_CAUSES.has(result.cause)) return 'fail'
+  if (FAILURE_CAUSES.has(result.cause)) return 'fail'
   if (LOOKUP_CAUSES.has(result.cause)) return 'fail_dns'
-  if (ANSWERED_CAUSES.has(result.cause)) return 'pass'
   return null
 }
 
