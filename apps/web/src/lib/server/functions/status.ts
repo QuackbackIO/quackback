@@ -220,7 +220,14 @@ export const listStatusComponentChoicesFn = createServerFn({ method: 'GET' }).ha
     listStatusComponentGroupsWithComponents(),
     listUngroupedStatusComponents(),
   ])
-  const choice = (c: { id: StatusComponentId; name: string }) => ({ id: c.id, name: c.name })
+  // The Name on status page and checked URL let the maintenance editor find
+  // a monitor by either and show what visitors read.
+  const choice = (c: {
+    id: StatusComponentId
+    name: string
+    publicName: string | null
+    checkConfig: { url?: string } | null
+  }) => ({ id: c.id, name: c.name, publicName: c.publicName, url: c.checkConfig?.url ?? null })
   return {
     groups: groups.map((g) => ({ id: g.id, name: g.name, components: g.components.map(choice) })),
     ungrouped: ungrouped.map(choice),
