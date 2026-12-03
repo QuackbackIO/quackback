@@ -1015,7 +1015,7 @@ export function isPublicStorageKey(key: string): boolean {
  * these tokens are embedded in absolute URLs stored in contentJson, so a
  * changed message invalidates every private asset link already written.
  */
-function workspaceBind(message: string): string {
+export function workspaceBind(message: string): string {
   const namespace = currentWorkspaceNamespace()
   if (namespace === SINGLE_WORKSPACE_NAMESPACE) return message
   return `t:${namespace}|${message}`

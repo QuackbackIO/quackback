@@ -13,9 +13,11 @@ import {
   ChatBubbleLeftRightIcon,
   DocumentTextIcon,
   LifebuoyIcon,
+  LinkIcon,
   LockClosedIcon,
   MapIcon,
   MegaphoneIcon,
+  PaperClipIcon,
 } from '@heroicons/react/24/outline'
 import { cn } from '@/lib/shared/utils'
 import { CitationFreshness } from '@/components/shared/conversation/assistant-turn'
@@ -36,10 +38,12 @@ export interface SourceOption {
 
 // Single source of truth for each source type's icon + labels: the popover
 // filter list and the citation-row hovercard both read off this one table
-// instead of keeping their own icon/label maps in sync by hand.
-export const SOURCE_OPTIONS: SourceOption[] = [
-  {
-    type: 'article',
+// instead of keeping their own icon/label maps in sync by hand. Keyed by type,
+// so a citation type without a row is a type error rather than a crash when
+// the Copilot cites it. Icons are ones the inbox already loads, so this table
+// adds no chunk to the inbox page.
+const SOURCE_META: Record<SourceType, Omit<SourceOption, 'type'>> = {
+  article: {
     label: {
       id: 'admin.inbox.copilotSources.helpCenterArticles',
       defaultMessage: 'Help center articles',
@@ -50,20 +54,27 @@ export const SOURCE_OPTIONS: SourceOption[] = [
     },
     icon: BookOpenIcon,
   },
-  {
-    type: 'snippet',
+  snippet: {
     label: { id: 'admin.inbox.copilotSources.snippets', defaultMessage: 'Snippets' },
     rowLabel: { id: 'admin.inbox.copilotSources.row.snippet', defaultMessage: 'Snippet' },
     icon: DocumentTextIcon,
   },
-  {
-    type: 'post',
+  document: {
+    label: { id: 'admin.inbox.copilotSources.documents', defaultMessage: 'Documents' },
+    rowLabel: { id: 'admin.inbox.copilotSources.row.document', defaultMessage: 'Document' },
+    icon: PaperClipIcon,
+  },
+  webpage: {
+    label: { id: 'admin.inbox.copilotSources.websites', defaultMessage: 'Websites' },
+    rowLabel: { id: 'admin.inbox.copilotSources.row.webPage', defaultMessage: 'Web page' },
+    icon: LinkIcon,
+  },
+  post: {
     label: { id: 'admin.inbox.copilotSources.roadmapPosts', defaultMessage: 'Roadmap posts' },
     rowLabel: { id: 'admin.inbox.copilotSources.row.roadmapPost', defaultMessage: 'Roadmap post' },
     icon: MapIcon,
   },
-  {
-    type: 'summary',
+  summary: {
     label: {
       id: 'admin.inbox.copilotSources.pastConversations',
       defaultMessage: 'Past conversations',
@@ -78,8 +89,7 @@ export const SOURCE_OPTIONS: SourceOption[] = [
     },
     icon: ChatBubbleLeftRightIcon,
   },
-  {
-    type: 'ticket',
+  ticket: {
     label: { id: 'admin.inbox.copilotSources.tickets', defaultMessage: 'Tickets' },
     rowLabel: { id: 'admin.inbox.copilotSources.row.ticket', defaultMessage: 'Ticket' },
     subtitle: {
@@ -88,8 +98,7 @@ export const SOURCE_OPTIONS: SourceOption[] = [
     },
     icon: LifebuoyIcon,
   },
-  {
-    type: 'changelog',
+  changelog: {
     label: { id: 'admin.inbox.copilotSources.changelog', defaultMessage: 'Changelog' },
     rowLabel: {
       id: 'admin.inbox.copilotSources.row.changelogEntry',
@@ -97,14 +106,11 @@ export const SOURCE_OPTIONS: SourceOption[] = [
     },
     icon: MegaphoneIcon,
   },
-]
+}
 
-const SOURCE_TYPE_META: Record<
-  SourceType,
-  { icon: typeof BookOpenIcon; label: MessageDescriptor }
-> = Object.fromEntries(
-  SOURCE_OPTIONS.map((opt) => [opt.type, { icon: opt.icon, label: opt.rowLabel }])
-) as Record<SourceType, { icon: typeof BookOpenIcon; label: MessageDescriptor }>
+export const SOURCE_OPTIONS: SourceOption[] = (
+  Object.entries(SOURCE_META) as [SourceType, Omit<SourceOption, 'type'>][]
+).map(([type, meta]) => ({ type, ...meta }))
 
 /**
  * The Answer-sources the Copilot picker offers — every citation source type.
@@ -144,7 +150,7 @@ export function CopilotSourcesList({ citations }: { citations: CopilotCitation[]
 
 function CopilotSourceRow({ citation }: { citation: CopilotCitation }) {
   const intl = useOptionalIntl()
-  const meta = SOURCE_TYPE_META[citation.type]
+  const meta = SOURCE_META[citation.type]
   const Icon = meta.icon
   const isInternal = citation.internal === true
   const hasUrl = !!citation.url
@@ -173,9 +179,9 @@ function CopilotSourceRow({ citation }: { citation: CopilotCitation }) {
                   id: 'admin.inbox.copilotSources.internalSource',
                   defaultMessage: '{source} · Internal',
                 },
-                { source: intl.formatMessage(meta.label) }
+                { source: intl.formatMessage(meta.rowLabel) }
               )
-            : intl.formatMessage(meta.label)}
+            : intl.formatMessage(meta.rowLabel)}
         </span>
         <CitationFreshness updatedAt={citation.updatedAt} className="mb-1" />
         {hasUrl ? (

@@ -20,6 +20,7 @@ import {
   inArray,
   sql,
   workflowRuns,
+  conversations,
   type Workflow,
   type WorkflowRun,
   type WorkflowRunState,
@@ -47,7 +48,11 @@ import {
   type InputWaitCursor,
   type WaitKind,
 } from './workflow-wait-queue'
-import { hasFrequencyCap, claimFrequencyCapSlot } from './dispatcher.guards'
+import {
+  hasFrequencyCap,
+  claimFrequencyCapSlot,
+  findWaitingCustomerFacingRun,
+} from './dispatcher.guards'
 import { getWorkflowAbandonedAutoCloseSettings } from '@/lib/server/domains/settings/settings.workflows'
 
 const log = logger.child({ component: 'workflow-engine' })
@@ -384,16 +389,29 @@ async function runPlanAndSettle(
     })
   }
 
-  // A skipped ask ends its step without an answer. Its outgoing paths all
-  // hang off an answer (a request_csat branches on the rating), so the run
-  // ends here rather than parking: a park would hold the conversation's
-  // customer-facing lock until it expired, waiting on a question nobody saw.
+  // A skipped ask posted nothing. A csat step on a closed conversation was
+  // skipped because this close was already asked (by the closing message, one
+  // ask per close) or is already rated: it still branches on the rating,
+  // taking the one on file now, or waiting for this close's rating however it
+  // arrives (watchesRating). Any other skipped ask (an open conversation, a
+  // non-csat block) ends the run: its paths hang off an answer nobody was
+  // asked for, and a park would hold the customer-facing lock until it expired.
+  let watchesRating = false
   if (parkedBlockSkipped) {
     await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'block_skipped')
-    const done = await settleRunning(run.id, { state: 'done', endedAt: new Date() })
-    if (!done) return currentRun(run.id)
-    await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'completed')
-    return done
+    const rating = plan.blockKind === 'csat' ? await readRatingOnFile(conversationId) : null
+    if (rating?.closed && rating.answer) {
+      return continueWithRating(run, workflow, plan, conversationId, subjectPrincipalId, ctx, {
+        ...rating.answer,
+      })
+    }
+    if (!rating?.closed) {
+      const done = await settleRunning(run.id, { state: 'done', endedAt: new Date() })
+      if (!done) return currentRun(run.id)
+      await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'completed')
+      return done
+    }
+    watchesRating = true
   }
 
   if (plan.status === 'waiting' && (plan.waitKind === 'input' || plan.waitKind === 'assistant')) {
@@ -436,6 +454,7 @@ async function runPlanAndSettle(
             waitSeconds: 0,
             waitSeq,
             waitStartedAt: new Date().toISOString(),
+            ...(watchesRating ? { watchesRating: true } : {}),
           }
         : {
             waitKind: 'assistant',
@@ -451,6 +470,18 @@ async function runPlanAndSettle(
     })
     if (!waiting) return currentRun(run.id)
     await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'waiting')
+    if (watchesRating) {
+      // A rating that committed while this step decided raised its event
+      // before the park existed: read it again now the park is visible.
+      const late = await readRatingOnFile(conversationId)
+      if (late?.answer) {
+        const resumed = await resumeWorkflowRun(waiting.id, {
+          blockAnswer: late.answer,
+          expectedWaitSeq: waitSeq,
+        })
+        return resumed ?? (await currentRun(run.id))
+      }
+    }
     return waiting
   }
 
@@ -480,6 +511,78 @@ async function runPlanAndSettle(
   if (!done) return currentRun(run.id)
   await logRunEvent(run.id, workflow.id, subjectPrincipalId, 'completed')
   return done
+}
+
+/** The conversation's status and the rating on file, as a csat answer. */
+async function readRatingOnFile(
+  conversationId: ConversationId
+): Promise<{ closed: boolean; answer: Extract<BlockAnswer, { kind: 'csat' }> | null } | null> {
+  const [row] = await db
+    .select({
+      status: conversations.status,
+      rating: conversations.csatRating,
+      comment: conversations.csatComment,
+    })
+    .from(conversations)
+    .where(eq(conversations.id, conversationId))
+    .limit(1)
+  if (!row) return null
+  return {
+    closed: row.status === 'closed',
+    answer:
+      row.rating == null
+        ? null
+        : { kind: 'csat', rating: row.rating, ...(row.comment ? { comment: row.comment } : {}) },
+  }
+}
+
+/** Walk on from a csat step that did not ask, down the branch of `answer`. */
+function continueWithRating(
+  run: WorkflowRun,
+  workflow: Workflow,
+  plan: WalkResult,
+  conversationId: ConversationId,
+  subjectPrincipalId: PrincipalId | null,
+  ctx: ConditionContext,
+  answer: Extract<BlockAnswer, { kind: 'csat' }>
+): Promise<WorkflowRun | null> {
+  const answered: ConditionContext = { ...ctx, blockAnswer: answer }
+  const next = walkWorkflow(readGraph(run.graph ?? workflow.graph), answered, plan.resumeNodeId!)
+  return runPlanAndSettle(run, workflow, next, conversationId, subjectPrincipalId, answered)
+}
+
+/**
+ * A rating was recorded on the conversation, however it arrived (the closing
+ * message's links, the rating page, the Messenger): resume the run whose csat
+ * step is waiting for it, down the branch the rating picks. Called from the
+ * conversation.csat_submitted event (event-trigger.ts).
+ *
+ * A step that did not ask (watchesRating, the closing message asked this close)
+ * takes any rating. A step that asked takes a rating given after it asked, so a
+ * rating from its own rating email's link answers it; an in-thread answer to
+ * its block resumes it from the reply too, and the claim lets only one win.
+ * Returns the resumed run, or null when nothing was waiting for a rating.
+ */
+export async function resumeRunWaitingOnRating(
+  conversationId: ConversationId,
+  rating: { rating: number; comment?: string | null; submittedAt: Date }
+): Promise<WorkflowRun | null> {
+  const run = await findWaitingCustomerFacingRun(conversationId)
+  if (!run) return null
+  const cursor = readCursor(run)
+  if (cursor.waitKind !== 'input' || cursor.blockKind !== 'csat') return null
+  if (!cursor.watchesRating) {
+    const askedAt = cursor.waitStartedAt ? new Date(cursor.waitStartedAt).getTime() : NaN
+    if (!(rating.submittedAt.getTime() >= askedAt)) return null
+  }
+  return resumeWorkflowRun(run.id, {
+    blockAnswer: {
+      kind: 'csat',
+      rating: rating.rating,
+      ...(rating.comment ? { comment: rating.comment } : {}),
+    },
+    expectedWaitSeq: cursor.waitSeq,
+  })
 }
 
 /** Settle a claimed run straight to a terminal state with no further actions

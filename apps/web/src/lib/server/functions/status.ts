@@ -7,6 +7,7 @@
  * status audience ladder (§4) + the `statusPage` feature flag.
  */
 import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
+import { getRequestHeaders } from '@tanstack/react-start/server'
 import { z } from 'zod'
 import type {
   PrincipalId,
@@ -14,10 +15,14 @@ import type {
   StatusComponentGroupId,
   StatusIncidentId,
   StatusIncidentTemplateId,
+  StatusMonitorDowntimeId,
+  StatusSubscriptionRequestId,
   SegmentId,
 } from '@quackback/ids'
+import { isTypeId } from '@quackback/ids'
 import { NotFoundError } from '@/lib/shared/errors'
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { monitorImportSchema } from '@/lib/shared/status-monitor-import'
 import { EntityIdSchema, PageLimitSchema, ReorderIdsSchema } from '@/lib/shared/schemas/taxonomy'
 import { requireAuth, getOptionalAuth, policyActorFromAuth } from './auth-helpers'
 import { resolvePortalAccessForRequest } from './portal-access'
@@ -31,8 +36,12 @@ import {
   createStatusComponent,
   updateStatusComponent,
   deleteStatusComponent,
+  setStatusMonitorPaused,
+  rotateHeartbeatPingUrl,
+  rotateInboundWebhookUrl,
+  importStatusMonitors,
   reorderStatusComponents,
-  setComponentStatus,
+  setManualStatus,
   createIncident,
   updateIncident,
   postIncidentUpdate,
@@ -41,8 +50,6 @@ import {
   getStatusIncidentById,
   findStatusIncidentById,
   listStatusIncidents,
-  countStatusIncidentsSince,
-  countStatusSubscriptionsSince,
   startMaintenanceNow,
   getVisitorTopLevelStatus,
   listStatusIncidentTemplates,
@@ -55,13 +62,28 @@ import {
   importStatusSubscribersFromEmails,
   removeStatusSubscriberByAdmin,
   listAllStatusSubscribersForExport,
+  listOpenIncidentFollows,
+  listPendingSubscriptionRequests,
+  countPendingSubscriptionRequests,
+  deletePendingSubscriptionRequest,
   countActiveSubscribersForComponents,
   isStatusAudienceGranted,
   getStatusPageSnapshot,
   getPublicStatusIncident,
   getUptimeSeries,
+  getOverviewMonitors,
   listIncidentHistory,
   listStatusFeedItems,
+  listActiveStatusIncidents,
+  rankStatusBannerItems,
+  postDowntime,
+  postDowntimeAsPastIncident,
+  snoozeDowntime,
+  dismissDowntime,
+  undoDismissDowntime,
+  updateDowntimeDraft,
+  type DowntimePostResult,
+  type DowntimeActionResult,
 } from '@/lib/server/domains/status'
 import type {
   StatusIncidentWithDetails,
@@ -79,10 +101,14 @@ import {
   isStatusPagePublished,
   type StatusSettings,
 } from '@/lib/shared/status-settings'
+import { monitorTestInputSchema } from '@/lib/shared/status-monitor-probe'
+import { monitorSettingsSchema } from '@/lib/shared/status-monitor-config'
+import { readResponseTimeSeries } from '@/lib/server/domains/status/status.response-time'
+import { redactUrl } from '@/lib/server/domains/status/monitor/probe-sample'
 import type { Actor } from '@/lib/server/policy/types'
 import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
-import { actorFromAuth } from '@/lib/server/audit/log'
+import { actorFromAuth, recordAuditEvent } from '@/lib/server/audit/log'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'status' })
@@ -123,7 +149,11 @@ function serializeIncident(incident: StatusIncidentWithDetails) {
     notifiedAt: toIsoStringOrNull(incident.notifiedAt),
     createdAt: toIsoString(incident.createdAt),
     updatedAt: toIsoString(incident.updatedAt),
-    updates: incident.updates.map((u) => ({ ...u, createdAt: toIsoString(u.createdAt) })),
+    updates: incident.updates.map((u) => ({
+      ...u,
+      notifiedAt: toIsoStringOrNull(u.notifiedAt),
+      createdAt: toIsoString(u.createdAt),
+    })),
   }
 }
 
@@ -134,6 +164,8 @@ function serializePublicIncident(incident: PublicStatusIncident) {
     scheduledEndAt: toIsoStringOrNull(incident.scheduledEndAt),
     startedAt: toIsoString(incident.startedAt),
     resolvedAt: toIsoStringOrNull(incident.resolvedAt),
+    postedAt: toIsoString(incident.postedAt),
+    nextUpdateAt: toIsoStringOrNull(incident.nextUpdateAt),
     updates: incident.updates.map((u) => ({ ...u, createdAt: toIsoString(u.createdAt) })),
   }
 }
@@ -200,13 +232,29 @@ export const listStatusComponentChoicesFn = createServerFn({ method: 'GET' }).ha
     listStatusComponentGroupsWithComponents(),
     listUngroupedStatusComponents(),
   ])
-  const choice = (c: { id: StatusComponentId; name: string }) => ({ id: c.id, name: c.name })
+  // The Name on status page and checked URL let the maintenance editor find
+  // a monitor by either and show what visitors read. A publisher may not
+  // manage monitors, so the URL comes without credentials or query values.
+  const choice = (c: {
+    id: StatusComponentId
+    name: string
+    publicName: string | null
+    checkConfig: { url?: string } | null
+  }) => ({
+    id: c.id,
+    name: c.name,
+    publicName: c.publicName,
+    url: c.checkConfig?.url ? redactUrl(c.checkConfig.url) || null : null,
+  })
   return {
     groups: groups.map((g) => ({ id: g.id, name: g.name, components: g.components.map(choice) })),
     ungrouped: ungrouped.map(choice),
   }
 })
 
+// A component is a monitor: Manual, or checked (HTTP(S), Keyword, Port, DNS,
+// Heartbeat, Inbound alert). Its
+// settings (`monitor`) are optional: left out, it is a manual service.
 const createStatusComponentSchema = z.object({
   name: z.string().min(1).max(200),
   description: z.string().nullable().optional(),
@@ -214,14 +262,16 @@ const createStatusComponentSchema = z.object({
   status: componentStatusEnum.optional(),
   showUptime: z.boolean().optional(),
   segmentIds: z.array(z.string()).optional(),
+  monitor: monitorSettingsSchema.optional(),
 })
 
 export const createStatusComponentFn = createServerFn({ method: 'POST' })
   .validator(createStatusComponentSchema)
   .handler(async ({ data }) => {
-    log.debug({ name: data.name }, 'create status component')
+    log.debug({ name: data.name, check_type: data.monitor?.checkType }, 'create status component')
     await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
-    await enforceStatusComponentLimit()
+    // A hidden monitor is not a public line.
+    if (data.monitor?.visibility !== 'hidden') await enforceStatusComponentLimit()
     return await createStatusComponent({
       name: data.name,
       description: data.description ?? null,
@@ -229,6 +279,7 @@ export const createStatusComponentFn = createServerFn({ method: 'POST' })
       status: data.status,
       showUptime: data.showUptime,
       segmentIds: data.segmentIds as SegmentId[] | undefined,
+      monitor: data.monitor,
     })
   })
 
@@ -239,6 +290,7 @@ const updateStatusComponentSchema = z.object({
   groupId: z.string().nullable().optional(),
   showUptime: z.boolean().optional(),
   segmentIds: z.array(z.string()).optional(),
+  monitor: monitorSettingsSchema.optional(),
 })
 
 export const updateStatusComponentFn = createServerFn({ method: 'POST' })
@@ -253,7 +305,56 @@ export const updateStatusComponentFn = createServerFn({ method: 'POST' })
         data.groupId === undefined ? undefined : (data.groupId as StatusComponentGroupId | null),
       showUptime: data.showUptime,
       segmentIds: data.segmentIds as SegmentId[] | undefined,
+      monitor: data.monitor,
     })
+  })
+
+const setStatusMonitorPausedSchema = z.object({ id: z.string(), paused: z.boolean() })
+
+/** Pause or resume a checked monitor's checks. */
+export const setStatusMonitorPausedFn = createServerFn({ method: 'POST' })
+  .validator(setStatusMonitorPausedSchema)
+  .handler(async ({ data }) => {
+    log.debug({ component_id: data.id, paused: data.paused }, 'pause status monitor')
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    return await setStatusMonitorPaused(data.id as StatusComponentId, data.paused)
+  })
+
+/**
+ * Issue a new ping URL for a Heartbeat monitor; the old one stops working at
+ * once. The new URL is returned this once.
+ */
+export const rotateStatusHeartbeatPingUrlFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: z.string() }))
+  .handler(async ({ data }) => {
+    log.debug({ component_id: data.id }, 'rotate heartbeat ping url')
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    return await rotateHeartbeatPingUrl(data.id as StatusComponentId)
+  })
+
+/**
+ * Issue a new webhook URL for an Inbound alert monitor; the old one stops
+ * working at once. The new URL is returned this once.
+ */
+export const rotateStatusInboundWebhookUrlFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: z.string() }))
+  .handler(async ({ data }) => {
+    log.debug({ component_id: data.id }, 'rotate inbound alert webhook url')
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    return await rotateInboundWebhookUrl(data.id as StatusComponentId)
+  })
+
+/**
+ * Import monitors from a CSV or JSON file: every row checked, then created
+ * unless it is a dry run or anything is wrong. What is wrong comes back in
+ * the result, by row.
+ */
+export const importStatusMonitorsFn = createServerFn({ method: 'POST' })
+  .validator(monitorImportSchema)
+  .handler(async ({ data }) => {
+    log.debug({ format: data.format, dry_run: data.dryRun ?? false }, 'import status monitors')
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    return await importStatusMonitors(data)
   })
 
 const idSchema = EntityIdSchema
@@ -287,13 +388,14 @@ export const setStatusComponentStatusFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     log.debug({ component_id: data.id, status: data.status }, 'set status component status')
     await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
-    await setComponentStatus(data.id as StatusComponentId, data.status, 'manual')
+    await setManualStatus(data.id as StatusComponentId, data.status, 'manual')
     return { success: true }
   })
 
 const createStatusGroupSchema = z.object({
   name: z.string().min(1).max(200),
   collapsed: z.boolean().optional(),
+  shareIncident: z.boolean().optional(),
 })
 
 export const createStatusGroupFn = createServerFn({ method: 'POST' })
@@ -301,13 +403,18 @@ export const createStatusGroupFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     log.debug({ name: data.name }, 'create status group')
     await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
-    return await createStatusComponentGroup({ name: data.name, collapsed: data.collapsed })
+    return await createStatusComponentGroup({
+      name: data.name,
+      collapsed: data.collapsed,
+      shareIncident: data.shareIncident,
+    })
   })
 
 const updateStatusGroupSchema = z.object({
   id: z.string(),
   name: z.string().min(1).max(200).optional(),
   collapsed: z.boolean().optional(),
+  shareIncident: z.boolean().optional(),
 })
 
 export const updateStatusGroupFn = createServerFn({ method: 'POST' })
@@ -318,6 +425,7 @@ export const updateStatusGroupFn = createServerFn({ method: 'POST' })
     await updateStatusComponentGroup(data.id as StatusComponentGroupId, {
       name: data.name,
       collapsed: data.collapsed,
+      shareIncident: data.shareIncident,
     })
     return { success: true }
   })
@@ -435,6 +543,7 @@ const postStatusIncidentUpdateSchema = z.object({
   body: z.string().min(1),
   skipRestore: z.boolean().optional(),
   templateId: z.string().optional(),
+  notifySubscribers: z.boolean().optional(),
 })
 
 export const postStatusIncidentUpdateFn = createServerFn({ method: 'POST' })
@@ -449,6 +558,7 @@ export const postStatusIncidentUpdateFn = createServerFn({ method: 'POST' })
         body: data.body,
         skipRestore: data.skipRestore,
         templateId: data.templateId as StatusIncidentTemplateId | undefined,
+        notifySubscribers: data.notifySubscribers,
       },
       { principalId: auth.principal.id }
     )
@@ -473,6 +583,100 @@ export const clearStatusHistoryFn = createServerFn({ method: 'POST' }).handler(a
   return await clearStatusHistory()
 })
 
+// ============================================================================
+// Admin: a monitor's Not posted incident (gate: STATUS_PAGE_PUBLISH).
+// Refusals come back as values: Post twice, Snooze after it posted, and the
+// like are answers the caller shows, not errors.
+// ============================================================================
+
+const downtimeIdSchema = z.object({ id: z.string() })
+const postDowntimeSchema = downtimeIdSchema.extend({ notifySubscribers: z.boolean().optional() })
+const snoozeDowntimeSchema = downtimeIdSchema.extend({ until: z.coerce.date() })
+
+/** A result for the wire: a refusal's time as an ISO string. */
+function serializeDowntimeResult(result: DowntimePostResult | DowntimeActionResult) {
+  if (!result.ok && result.code === 'ALREADY_POSTED') {
+    return { ...result, postedAt: toIsoStringOrNull(result.postedAt) }
+  }
+  return result
+}
+
+/** Post: publish a monitor's ongoing Not posted incident now (one click, no confirm). */
+export const postStatusDowntimeFn = createServerFn({ method: 'POST' })
+  .validator(postDowntimeSchema)
+  .handler(async ({ data }) => {
+    log.debug({ downtime_id: data.id }, 'post status downtime')
+    const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
+    return serializeDowntimeResult(
+      await postDowntime(data.id as StatusMonitorDowntimeId, auth.principal.id, {
+        notifySubscribers: data.notifySubscribers,
+      })
+    )
+  })
+
+/** Post as past incident: a Not posted incident that already recovered, resolved. */
+export const postStatusDowntimeAsPastIncidentFn = createServerFn({ method: 'POST' })
+  .validator(postDowntimeSchema)
+  .handler(async ({ data }) => {
+    log.debug({ downtime_id: data.id }, 'post status downtime as past incident')
+    const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
+    return serializeDowntimeResult(
+      await postDowntimeAsPastIncident(data.id as StatusMonitorDowntimeId, auth.principal.id, {
+        notifySubscribers: data.notifySubscribers,
+      })
+    )
+  })
+
+/** Snooze until a time: it posts then if the monitor is still down. */
+export const snoozeStatusDowntimeFn = createServerFn({ method: 'POST' })
+  .validator(snoozeDowntimeSchema)
+  .handler(async ({ data }) => {
+    log.debug({ downtime_id: data.id }, 'snooze status downtime')
+    const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
+    return serializeDowntimeResult(
+      await snoozeDowntime(data.id as StatusMonitorDowntimeId, auth.principal.id, data.until)
+    )
+  })
+
+/** Not an outage: dismiss a Not posted incident. */
+export const dismissStatusDowntimeFn = createServerFn({ method: 'POST' })
+  .validator(downtimeIdSchema)
+  .handler(async ({ data }) => {
+    log.debug({ downtime_id: data.id }, 'dismiss status downtime')
+    const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
+    return serializeDowntimeResult(
+      await dismissDowntime(data.id as StatusMonitorDowntimeId, auth.principal.id)
+    )
+  })
+
+/** Undo Not an outage. */
+export const undoDismissStatusDowntimeFn = createServerFn({ method: 'POST' })
+  .validator(downtimeIdSchema)
+  .handler(async ({ data }) => {
+    log.debug({ downtime_id: data.id }, 'undo dismiss status downtime')
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
+    return serializeDowntimeResult(await undoDismissDowntime(data.id as StatusMonitorDowntimeId))
+  })
+
+/** Edit a Not posted incident's draft. Editing does not stop the clock. */
+export const updateStatusDowntimeDraftFn = createServerFn({ method: 'POST' })
+  .validator(
+    downtimeIdSchema.extend({
+      title: z.string().trim().min(1).max(200),
+      body: z.string().trim().min(1).max(5000),
+    })
+  )
+  .handler(async ({ data }) => {
+    log.debug({ downtime_id: data.id }, 'update status downtime draft')
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
+    return serializeDowntimeResult(
+      await updateDowntimeDraft(data.id as StatusMonitorDowntimeId, {
+        title: data.title,
+        body: data.body,
+      })
+    )
+  })
+
 export const getStatusIncidentAdminFn = createServerFn({ method: 'GET' })
   .validator(idSchema)
   .handler(async ({ data }) => {
@@ -493,7 +697,8 @@ export const getStatusIncidentAdminFn = createServerFn({ method: 'GET' })
     let notifiedSubscriberCount: number | null = null
     if (incident.notifySubscribers && incident.notifiedAt && !incident.backfilled) {
       notifiedSubscriberCount = await countActiveSubscribersForComponents(
-        incident.affectedComponents.map((c) => c.componentId)
+        incident.affectedComponents.map((c) => c.componentId),
+        incident.id
       )
     }
 
@@ -542,101 +747,120 @@ export const getStatusUptimeAdminFn = createServerFn({ method: 'GET' })
   })
 
 // ============================================================================
+// Admin: Monitors (gate: STATUS_PAGE_MANAGE)
+// ============================================================================
+
+/**
+ * Test now on the monitor form: runs the check once (a URL, a host and port,
+ * or a DNS name), inline, and returns the result for display. Writes
+ * nothing. On a saved HTTP(S) monitor's form, `monitorId` adds its stored
+ * secret headers (same site only). Refusals (plan, rate
+ * limit) come back as values; see `domains/status/monitor/test-now.ts`.
+ */
+export const testStatusMonitorNowFn = createServerFn({ method: 'POST' })
+  .validator(monitorTestInputSchema.and(z.object({ monitorId: z.string().optional() })))
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    const { runTestNow } = await import('@/lib/server/domains/status/monitor/test-now')
+    const { monitorId, ...request } = data
+    return await runTestNow(request, auth.principal.id, monitorId as StatusComponentId | undefined)
+  })
+
+// ============================================================================
 // Admin: Overview + maintenance start-now (gate: STATUS_PAGE_PUBLISH — the
 // on-call landing surfaces; the floor permission of anyone running incidents)
 // ============================================================================
 
-const DAY_MS = 24 * 60 * 60 * 1000
+const UPTIME_DAYS = 30
 
 /**
- * Everything the admin Overview needs in one round trip: the derived
- * public-banner state, service health, active incidents, maintenance in
- * progress, upcoming maintenance, and the stat tiles. Deliberately NOT the viewer-scoped
- * `getStatusPageSnapshot`/`getStatusUptimeFn` path — those 404/empty when
- * `statusSettings.enabled` is false, and admins need the overview precisely
- * to see and fix a disabled page.
+ * Everything the admin Overview needs in one round trip: what visitors see
+ * now, every monitor's state, the Not posted incidents waiting on a decision
+ * (with what Post would publish), active incidents, maintenance in progress
+ * and ahead, recent incidents and uptime over 30 days. Deliberately NOT the
+ * viewer-scoped `getStatusPageSnapshot`/`getStatusUptimeFn` path: those
+ * 404/empty when `statusSettings.enabled` is false, and admins need the
+ * overview precisely to see and fix a disabled page.
  */
 export const getStatusOverviewAdminFn = createServerFn({ method: 'GET' }).handler(async () => {
   const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
-  const now = new Date()
 
   // An open window is either running now (live, like an open incident) or
   // still ahead; only the latter is upcoming. Each is its own capped list,
   // so windows still ahead can never push a running one off the overview,
   // and the upcoming list is the soonest windows, soonest first.
-  const [
-    groups,
-    ungrouped,
-    incidents,
-    runningMaintenance,
-    scheduledMaintenance,
-    counts,
-    newLast7d,
-    incidentsLast30d,
-    settings,
-  ] = await Promise.all([
-    listStatusComponentGroupsWithComponents(),
-    listUngroupedStatusComponents(),
-    listStatusIncidents({ kind: 'incident', state: 'active', limit: 20 }),
-    listStatusIncidents({
-      kind: 'maintenance',
-      state: 'active',
-      statuses: ['in_progress', 'verifying'],
-      limit: 20,
-    }),
-    listStatusIncidents({
-      kind: 'maintenance',
-      state: 'active',
-      statuses: ['scheduled'],
-      order: 'soonest',
-      limit: 20,
-    }),
-    getStatusSubscriptionCounts(),
-    countStatusSubscriptionsSince(new Date(now.getTime() - 7 * DAY_MS)),
-    countStatusIncidentsSince(new Date(now.getTime() - 30 * DAY_MS)),
-    getStatusSettings(),
-  ])
-
-  const leanComponent = (c: { id: string; name: string; status: string }) => ({
-    id: c.id,
-    name: c.name,
-    status: c.status,
-  })
+  const [groups, ungrouped, incidents, runningMaintenance, scheduledMaintenance, recent, settings] =
+    await Promise.all([
+      listStatusComponentGroupsWithComponents(),
+      listUngroupedStatusComponents(),
+      listStatusIncidents({ kind: 'incident', state: 'active', limit: 20 }),
+      listStatusIncidents({
+        kind: 'maintenance',
+        state: 'active',
+        statuses: ['in_progress', 'verifying'],
+        limit: 20,
+      }),
+      listStatusIncidents({
+        kind: 'maintenance',
+        state: 'active',
+        statuses: ['scheduled'],
+        order: 'soonest',
+        limit: 20,
+      }),
+      listStatusIncidents({ kind: 'incident', state: 'resolved', limit: 3 }),
+      getStatusSettings(),
+    ])
   const allComponents = [...ungrouped, ...groups.flatMap((g) => g.components)]
 
   // Uptime via a policy actor for the authed admin (team actors bypass
   // segment gates, so this sees every component).
   const actor = await policyActorFromAuth(auth)
-  const uptime =
+  const [{ monitors, decisions }, uptime, topLevelStatus] = await Promise.all([
+    getOverviewMonitors(allComponents),
     allComponents.length > 0
-      ? await getUptimeSeries(
+      ? getUptimeSeries(
           actor,
           allComponents.map((c) => c.id),
-          90,
+          UPTIME_DAYS,
           { admin: true }
         )
-      : []
-  const allDays = uptime.flatMap((s) => s.days)
-  const uptime90d =
-    allDays.length > 0 ? allDays.reduce((sum, d) => sum + d.uptimePct, 0) / allDays.length : null
+      : Promise.resolve([]),
+    // What an anonymous visitor sees: gated services and those the plan
+    // hides don't count.
+    getVisitorTopLevelStatus(),
+  ])
+
+  // Each day's uptime is the mean over every service measured that day,
+  // oldest day first.
+  const byDay = new Map<string, number[]>()
+  for (const day of uptime.flatMap((s) => s.days)) {
+    if (day.uptimePct === null) continue
+    byDay.set(day.date, [...(byDay.get(day.date) ?? []), day.uptimePct])
+  }
+  const uptimeDays = [...byDay.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : 1))
+    .map(([date, pcts]) => ({ date, uptimePct: pcts.reduce((a, b) => a + b, 0) / pcts.length }))
+  const uptime30d =
+    uptimeDays.length > 0
+      ? uptimeDays.reduce((sum, d) => sum + d.uptimePct, 0) / uptimeDays.length
+      : null
 
   return {
     enabled: settings.enabled,
-    // What an anonymous visitor sees, as the banner says: gated services and
-    // those the plan hides don't count.
-    topLevelStatus: await getVisitorTopLevelStatus(),
-    ungroupedComponents: ungrouped.map(leanComponent),
-    groups: groups.map((g) => ({
-      id: g.id,
-      name: g.name,
-      components: g.components.map(leanComponent),
-    })),
+    topLevelStatus,
+    monitors,
+    decisions,
     activeIncidents: incidents.items.map(serializeIncident),
     liveMaintenance: runningMaintenance.items.map(serializeIncident),
     upcomingMaintenance: scheduledMaintenance.items.map(serializeIncident),
-    uptime90d,
-    subscribers: { ...counts, newLast7d },
-    incidentsLast30d,
+    recentIncidents: recent.items.map((i) => ({
+      id: i.id,
+      title: i.title,
+      startedAt: toIsoString(i.startedAt),
+      resolvedAt: toIsoStringOrNull(i.resolvedAt),
+    })),
+    uptime30d,
+    uptimeDays,
   }
 })
 
@@ -748,7 +972,11 @@ export const listStatusSubscriptionsAdminFn = createServerFn({ method: 'GET' })
 
 export const getStatusSubscriptionCountsFn = createServerFn({ method: 'GET' }).handler(async () => {
   await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
-  return await getStatusSubscriptionCounts()
+  const [counts, pending] = await Promise.all([
+    getStatusSubscriptionCounts(),
+    countPendingSubscriptionRequests(),
+  ])
+  return { ...counts, pending }
 })
 
 const addStatusSubscriberSchema = z.object({ email: z.string().trim().email() })
@@ -783,15 +1011,60 @@ export const importStatusSubscribersFn = createServerFn({ method: 'POST' })
 
 const removeStatusSubscriberSchema = z.object({ principalId: z.string().min(1) })
 
-/** Admin Remove on one subscriber (the list row action). Keeps the row and sets
- *  the opt-out, so `removed: false` means the person had already opted out. */
+/** Admin Remove on one subscriber (the list row action). Keeps the rows and
+ *  sets the opt-out on the person's subscription and incident follows, so
+ *  `removed: false` means the person had already opted out. */
 export const removeStatusSubscriberFn = createServerFn({ method: 'POST' })
   .validator(removeStatusSubscriberSchema)
   .handler(async ({ data }) => {
     log.debug({ principal_id: data.principalId }, 'remove status subscriber')
-    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
     const { removed } = await removeStatusSubscriberByAdmin(data.principalId as PrincipalId)
+    if (removed) {
+      await recordAuditEvent({
+        event: 'status.subscriber.removed',
+        actor: actorFromAuth(auth),
+        headers: getRequestHeaders(),
+        target: { type: 'principal', id: data.principalId },
+      })
+    }
     return { success: true, removed }
+  })
+
+/** The people following an incident that is still open, for the admin. */
+export const listStatusIncidentFollowsAdminFn = createServerFn({ method: 'GET' }).handler(
+  async () => {
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    const rows = await listOpenIncidentFollows()
+    return rows.map((r) => ({ ...r, createdAt: toIsoString(r.createdAt) }))
+  }
+)
+
+/** Email subscriptions still waiting for their owner to confirm them. */
+export const listStatusSubscriptionRequestsAdminFn = createServerFn({ method: 'GET' }).handler(
+  async () => {
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    const rows = await listPendingSubscriptionRequests()
+    return rows.map((r) => ({
+      ...r,
+      createdAt: toIsoString(r.createdAt),
+      expiresAt: toIsoString(r.expiresAt),
+    }))
+  }
+)
+
+const removeStatusSubscriptionRequestSchema = z.object({ id: z.string().min(1) })
+
+/** Withdraw an email subscription that is waiting to be confirmed: its link stops working. */
+export const removeStatusSubscriptionRequestFn = createServerFn({ method: 'POST' })
+  .validator(removeStatusSubscriptionRequestSchema)
+  .handler(async ({ data }) => {
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    if (!isTypeId(data.id, 'status_sub_req')) return { success: true, removed: false }
+    return {
+      success: true,
+      ...(await deletePendingSubscriptionRequest(data.id as StatusSubscriptionRequestId)),
+    }
   })
 
 /** Full unpaginated subscriber set for the client-side CSV export. The
@@ -857,29 +1130,80 @@ export interface StatusPageGateResult {
  * Subscribing asks it too (`status-subscriptions.ts`), so nobody the page
  * turns away can follow it.
  */
-export const resolveStatusPageGate = createServerOnlyFn(
-  async function resolveStatusPageGate(): Promise<StatusPageGateResult> {
-    const access = await resolvePortalAccessForRequest()
-    if (!access.granted) {
-      return { available: false, actor: ANONYMOUS_ACTOR, settings: DEFAULT_STATUS_SETTINGS }
+export const resolveStatusPageGate = createServerOnlyFn(async function resolveStatusPageGate(
+  /** The caller, when it isn't the cookie session (the widget's Bearer
+   *  caller, from `getOptionalWidgetAuth`). Read from the cookie when omitted. */
+  authCtx?: Awaited<ReturnType<typeof getOptionalAuth>>
+): Promise<StatusPageGateResult> {
+  const access = await resolvePortalAccessForRequest()
+  if (!access.granted) {
+    return { available: false, actor: ANONYMOUS_ACTOR, settings: DEFAULT_STATUS_SETTINGS }
+  }
+
+  const settings = await getStatusSettings()
+  const actor = await policyActorFromAuth(authCtx === undefined ? await getOptionalAuth() : authCtx)
+
+  const { isFeatureEnabled } = await import('@/lib/server/domains/settings/settings.service')
+  if (!isStatusPagePublished({ statusPage: await isFeatureEnabled('statusPage') }, settings)) {
+    return { available: false, actor, settings }
+  }
+
+  if (!isStatusAudienceGranted(actor, settings)) {
+    return { available: false, actor, settings }
+  }
+
+  return { available: true, actor, settings }
+})
+
+/**
+ * `resolveStatusPageGate` for a visitor with no session, whoever the request
+ * is from: what an embedded status badge may show. A private portal turns
+ * every anonymous visitor away; a portal whose settings cannot be read
+ * fails closed, except on a fresh install with no settings row, which the
+ * portal treats as public. Never throws.
+ */
+export const resolveAnonymousStatusPageGate = createServerOnlyFn(
+  async function resolveAnonymousStatusPageGate(): Promise<boolean> {
+    try {
+      const { getPortalConfig, isFeatureEnabled } =
+        await import('@/lib/server/domains/settings/settings.service')
+      const portal = await getPortalConfig().catch((err: unknown) => {
+        if (err instanceof NotFoundError) return null
+        throw err
+      })
+      if (portal?.access?.visibility === 'private') return false
+      const settings = await getStatusSettings()
+      return (
+        isStatusPagePublished({ statusPage: await isFeatureEnabled('statusPage') }, settings) &&
+        isStatusAudienceGranted(ANONYMOUS_ACTOR, settings)
+      )
+    } catch (err) {
+      log.error({ err }, 'anonymous status page gate failed, failing closed')
+      return false
     }
-
-    const settings = await getStatusSettings()
-    const authCtx = await getOptionalAuth()
-    const actor = await policyActorFromAuth(authCtx)
-
-    const { isFeatureEnabled } = await import('@/lib/server/domains/settings/settings.service')
-    if (!isStatusPagePublished({ statusPage: await isFeatureEnabled('statusPage') }, settings)) {
-      return { available: false, actor, settings }
-    }
-
-    if (!isStatusAudienceGranted(actor, settings)) {
-      return { available: false, actor, settings }
-    }
-
-    return { available: true, actor, settings }
   }
 )
+
+/**
+ * The messenger's status banner for the widget's caller: the active incidents
+ * and in-progress maintenance they can see on the status page that the
+ * workspace's banner setting shows, most severe first (the widget leads with
+ * the first one the visitor has not dismissed). Null whenever the page would
+ * turn them away, the banner is off, or nothing is wrong, so the widget shows
+ * nothing.
+ */
+export const runGetWidgetStatusBanner = createServerOnlyFn(async function runGetWidgetStatusBanner(
+  authCtx: Awaited<ReturnType<typeof getOptionalAuth>>
+) {
+  const gate = await resolveStatusPageGate(authCtx)
+  if (!gate.available || gate.settings.messengerBanner === 'off') return null
+  const items = rankStatusBannerItems(
+    await listActiveStatusIncidents(gate.actor),
+    gate.settings.messengerBanner
+  )
+  if (items.length === 0) return null
+  return { items: items.map((item) => ({ ...item, updatedAt: toIsoString(item.updatedAt) })) }
+})
 
 /** Full public status page: component tree, active incidents/maintenance,
  *  and recent history — gated per `resolveStatusPageGate`. */
@@ -894,15 +1218,18 @@ export const getStatusPageFn = createServerFn({ method: 'GET' }).handler(async (
   // Uptime bars ship in the page payload (not a separate client fetch): the
   // series is small (90 days × visible components), so folding it in here
   // SSRs the bars with no request waterfall and no client-side flash.
-  const uptimeComponentIds = [
+  const components = [
     ...snapshot.ungroupedComponents,
     ...snapshot.groups.flatMap((g) => g.components),
   ]
-    .filter((c) => c.showUptime)
-    .map((c) => c.id)
-  const uptime = uptimeComponentIds.length
-    ? await getUptimeSeries(gate.actor, uptimeComponentIds)
-    : []
+  const uptimeComponentIds = components.filter((c) => c.showUptime).map((c) => c.id)
+  // Response time only for the monitors whose chart is turned on (off by
+  // default), so a page without one carries nothing extra.
+  const chartedIds = components.filter((c) => c.showResponseTime).map((c) => c.id)
+  const [uptime, responseTime] = await Promise.all([
+    uptimeComponentIds.length ? getUptimeSeries(gate.actor, uptimeComponentIds) : [],
+    chartedIds.length ? readResponseTimeSeries(chartedIds) : [],
+  ])
 
   return {
     snapshot: serializeSnapshot(snapshot),
@@ -911,6 +1238,7 @@ export const getStatusPageFn = createServerFn({ method: 'GET' }).handler(async (
       audience: gate.settings.audience,
     },
     uptime,
+    responseTime,
   }
 })
 
