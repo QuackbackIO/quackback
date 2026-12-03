@@ -91,6 +91,7 @@ const ALERT_COLORS: Record<MonitorAlertKind, number> = {
   auto_posted: COLORS.orange,
   post_blocked: COLORS.yellow,
   flap_damped: COLORS.grey,
+  cert_expiring: COLORS.yellow,
 }
 
 /**

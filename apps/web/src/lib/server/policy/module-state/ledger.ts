@@ -159,6 +159,20 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
   },
   {
     file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'freshCheckTimer',
+    category: 'process-lifetime',
+    reason:
+      "The timer that answers fresh check requests for this process's prober. It belongs to the process, not a workspace; each workspace's requests are read and answered inside that workspace's own scope. A cross-workspace hit returns the timer handle, which names no workspace.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.monitor-words.ts',
+    name: 'byLocale',
+    category: 'process-lifetime',
+    reason:
+      "The words a monitor posts, built once per language from the app's own catalogues. Keyed by language, never by workspace, and holding no workspace data; a cross-workspace hit returns the same translated phrases any workspace with that main language gets.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
     name: 'preflightTimer',
     category: 'process-lifetime',
     reason:

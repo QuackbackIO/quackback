@@ -244,6 +244,28 @@ describe.skipIf(!fixture.available)('monitor rollups (real Postgres)', () => {
       expect(await testDb.select().from(statusMonitorFailures)).toEqual([])
     })
 
+    it('leaves out checks of a paused monitor from after its pause', async () => {
+      // Paused 30 minutes into the second hour.
+      await testDb
+        .update(statusComponents)
+        .set({ pausedAt: new Date(H0 + HOUR_MS + 30 * 60_000) })
+        .where(eq(statusComponents.id, monitor))
+      const result = await writeFlushBatch(
+        SOURCE,
+        batch(
+          [check(H0, true), check(H0 + HOUR_MS + 31 * 60_000, true), check(H0 + 2 * HOUR_MS, true)],
+          H0 + 3 * HOUR_MS
+        )
+      )
+      expect(result).toBe('written')
+      // The hour that started before the pause is kept; the one after is not.
+      expect((await rollups()).map((r) => r.bucketStart.getTime())).toEqual([H0, H0 + HOUR_MS])
+      const failures = await testDb.select().from(statusMonitorFailures)
+      expect(failures.map((f) => f.checkedAt.getTime())).toEqual([H0])
+      // The batch's last check came after the pause, so the last check shown stays as it was.
+      expect(await testDb.select().from(statusMonitorSourceState)).toEqual([])
+    })
+
     it(`keeps each monitor's last ${FAILURES_KEPT} failed checks`, async () => {
       const checks = Array.from({ length: 300 }, (_, i) => check(H0 + i * 1_000, true))
       expect(await writeFlushBatch(SOURCE, batch(checks, H0 + HOUR_MS))).toBe('written')

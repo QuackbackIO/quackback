@@ -329,5 +329,49 @@ export function activityLabel(
         id: 'admin.status.incidents.activity.willPost',
         defaultMessage: 'Posts itself if nobody acts',
       })
+    case 'alert':
+      return alertSentLabel(intl, entry)
   }
+}
+
+const CHAT_NAMES: Record<string, string> = {
+  slack: 'Slack',
+  discord: 'Discord',
+  teams: 'Microsoft Teams',
+  ntfy: 'ntfy',
+}
+
+/** "Down alert sent to 3 teammates", "Down alert posted to Slack". */
+function alertSentLabel(intl: IntlShape, entry: Extract<ActivityEntry, { kind: 'alert' }>): string {
+  const alert =
+    entry.alert === 'down'
+      ? intl.formatMessage({
+          id: 'admin.status.incidents.activity.alertDown',
+          defaultMessage: 'Down alert',
+        })
+      : entry.alert === 'up'
+        ? intl.formatMessage({
+            id: 'admin.status.incidents.activity.alertUp',
+            defaultMessage: 'Up alert',
+          })
+        : intl.formatMessage({
+            id: 'admin.status.incidents.activity.alertOther',
+            defaultMessage: 'Alert',
+          })
+  if (entry.via === 'team') {
+    return intl.formatMessage(
+      {
+        id: 'admin.status.incidents.activity.alertTeam',
+        defaultMessage: '{alert} sent to {count, plural, one {# teammate} other {# teammates}}',
+      },
+      { alert, count: entry.count }
+    )
+  }
+  return intl.formatMessage(
+    {
+      id: 'admin.status.incidents.activity.alertChat',
+      defaultMessage: '{alert} posted to {channel}',
+    },
+    { alert, channel: CHAT_NAMES[entry.via] ?? entry.via }
+  )
 }
