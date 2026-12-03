@@ -87,6 +87,17 @@ describe('status monitor permissions', () => {
   ])('%s (monitor setup, edit, pause and ping URL) gates on status_page.manage', (fn) => {
     expect(fnPermissionFor(fn)).toBe('STATUS_PAGE_MANAGE')
   })
+
+  it.each([['listStatusMonitorHealthFn'], ['getStatusMonitorDetailFn']])(
+    '%s (the Monitors list and monitor page reads) gates on status_page.manage',
+    (fn) => {
+      const source = readFileSync(join(here, '..', 'status-monitors.ts'), 'utf-8')
+      const re = new RegExp(
+        `export const ${fn}\\s*=\\s*createServerFn[\\s\\S]*?requireAuth\\(\\{\\s*permission:\\s*PERMISSIONS\\.(\\w+)`
+      )
+      expect(source.match(re)?.[1]).toBe('STATUS_PAGE_MANAGE')
+    }
+  )
 })
 
 describe("a monitor's Not posted incident", () => {

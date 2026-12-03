@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 827 surfaces
+### Server functions (`requireAuth`) — 829 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -728,6 +728,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/sso.ts`::getSsoLiveFn | auth.manage |
 | `lib/server/functions/sso.ts`::getProviderAccountCountFn | auth.manage |
 | `lib/server/functions/sso.ts`::listProviderAdminsFn | auth.manage |
+| `lib/server/functions/status-monitors.ts`::listStatusMonitorHealthFn | status_page.manage |
+| `lib/server/functions/status-monitors.ts`::getStatusMonitorDetailFn | status_page.manage |
 | `lib/server/functions/status-subscriptions.ts`::getMyStatusSubscriptionFn | END_USER (any authenticated) |
 | `lib/server/functions/status-subscriptions.ts`::subscribeStatusFn | END_USER (any authenticated) |
 | `lib/server/functions/status-subscriptions.ts`::unsubscribeStatusFn | END_USER (any authenticated) |
@@ -1218,7 +1220,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-252 of 1221 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+252 of 1223 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
