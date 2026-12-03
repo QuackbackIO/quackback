@@ -99,6 +99,22 @@ async function readCheckedHours(ids: StatusComponentId[], from: Date) {
 }
 
 /**
+ * A downtime visitors may see in the page's history: posted, or Not posted
+ * and ended because the monitor came back Up (measured, though nobody posted
+ * it). Never one dismissed as Not an outage, still open and Not posted, or
+ * closed unposted because its check was edited or it was paused or deleted.
+ */
+export function countsPublicly() {
+  return or(
+    eq(statusMonitorDowntimes.state, 'posted'),
+    and(
+      eq(statusMonitorDowntimes.state, 'not_posted'),
+      eq(statusMonitorDowntimes.endReason, 'recovered')
+    )
+  )!
+}
+
+/**
  * Downtimes in the window that count. On the public page, only what visitors
  * were told or what was measured: a posted one (as it runs), or one that
  * ended because the monitor came back Up. Never one dismissed as Not an
@@ -122,13 +138,7 @@ async function readDowntimes(ids: StatusComponentId[], from: Date, audience: 'pu
         inArray(statusMonitorDowntimes.componentId, ids),
         or(isNull(statusMonitorDowntimes.endedAt), gt(statusMonitorDowntimes.endedAt, from)),
         audience === 'public'
-          ? or(
-              eq(statusMonitorDowntimes.state, 'posted'),
-              and(
-                eq(statusMonitorDowntimes.state, 'not_posted'),
-                eq(statusMonitorDowntimes.endReason, 'recovered')
-              )
-            )
+          ? countsPublicly()
           : and(
               ne(statusMonitorDowntimes.state, 'dismissed'),
               or(
