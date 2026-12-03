@@ -10,8 +10,10 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StatusComponentId } from '@quackback/ids'
 import { testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { eq, statusIncidents, statusMonitorDowntimes } from '@/lib/server/db'
-import { ISSUE_RETURNED_BODY, postDowntime } from '../status.monitor-post'
+import { createId } from '@quackback/ids'
+import { eq, settings, statusIncidents, statusMonitorDowntimes } from '@/lib/server/db'
+import { postDowntime } from '../status.monitor-post'
+import { ENGLISH_MONITOR_WORDS } from '../status.monitor-words'
 import { FLAP_AUTO_POSTS } from '../status.monitor-escalation'
 import { postIncidentUpdate, updateIncident } from '../status.service'
 
@@ -51,6 +53,28 @@ describe.skipIf(!fixture.available)('after a monitor incident posts (real Postgr
   })
   afterEach(() => fixture.rollback())
   afterAll(() => fixture.close())
+
+  describe("the workspace's main language", () => {
+    it('drafts, posts and resolves in the main language, not in English', async () => {
+      await testDb.insert(settings).values({
+        id: createId('workspace'),
+        name: 'Acme',
+        slug: 'acme-words',
+        createdAt: new Date(),
+        languageConfig: JSON.stringify({ mainLanguage: 'de' }),
+      })
+      const dt = await goDown(monitor)
+      expect((await downtime(dt.id)).draftTitle).toBe('Acme API ist ausgefallen')
+      await sweepAt(dt.postAt)
+      const [incident] = await incidents()
+      expect(incident.title).toBe('Acme API ist ausgefallen')
+      expect((await updatesOf(incident.id))[0].body).toContain('Wir untersuchen ein Problem')
+      await goUp(monitor)
+      expect((await updatesOf(incident.id)).at(-1)!.body).toBe(
+        'Acme API funktioniert wieder normal. Diese Störung ist behoben.'
+      )
+    })
+  })
 
   describe('auto-resolve', () => {
     it('resolves an unattended post on recovery and puts the line back', async () => {
@@ -151,7 +175,10 @@ describe.skipIf(!fixture.available)('after a monitor incident posts (real Postgr
       expect(rows).toHaveLength(1)
       expect(rows[0]).toMatchObject({ id: incident.id, status: 'investigating', resolvedAt: null })
       const updates = await updatesOf(incident.id)
-      expect(updates.at(-1)).toMatchObject({ status: 'investigating', body: ISSUE_RETURNED_BODY })
+      expect(updates.at(-1)).toMatchObject({
+        status: 'investigating',
+        body: ENGLISH_MONITOR_WORDS.returned(),
+      })
       expect(updates.at(-1)!.notifiedAt).toBeInstanceOf(Date)
       expect(await downtime(second.id)).toMatchObject({
         state: 'posted',
@@ -178,7 +205,10 @@ describe.skipIf(!fixture.available)('after a monitor incident posts (real Postgr
       const second = await goDown(monitor)
       expect(await sweepAt(second.postAt)).toMatchObject({ posted: 1 })
       const updates = await updatesOf(incident.id)
-      expect(updates.at(-1)).toMatchObject({ body: ISSUE_RETURNED_BODY, notifiedAt: null })
+      expect(updates.at(-1)).toMatchObject({
+        body: ENGLISH_MONITOR_WORDS.returned(),
+        notifiedAt: null,
+      })
       expect((await downtime(second.id)).autoEmailed).toBe(false)
       const auto = await eventsOfType('status.monitor_auto_posted')
       expect(auto.at(-1)!.payload).toMatchObject({ reopened: true, emailed: false })

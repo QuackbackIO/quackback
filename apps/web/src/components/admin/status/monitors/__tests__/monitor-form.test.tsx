@@ -19,13 +19,21 @@ vi.mock('@/lib/client/mutations/status', () => ({
 vi.mock('@/lib/client/hooks/use-segments-queries', () => ({
   useSegments: () => ({ data: [], isLoading: false }),
 }))
+vi.mock('@/lib/client/hooks/use-team-members', () => ({
+  useAdminTeamMembers: () => ({
+    data: [
+      { id: 'principal_ada', name: 'Ada', email: 'ada@example.com' },
+      { id: 'principal_bo', name: 'Bo', email: 'bo@example.com' },
+    ],
+  }),
+}))
 vi.mock('@/lib/client/queries/status', () => ({
   statusComponentQueries: { list: () => ({ queryKey: ['components'] }) },
   statusMonitorQueries: { health: () => ({ queryKey: ['health'] }) },
 }))
 
 import { MonitorForm } from '../monitor-form'
-import type { StatusMonitorHealthList } from '@/lib/client/queries/status'
+import type { StatusComponentAdmin, StatusMonitorHealthList } from '@/lib/client/queries/status'
 
 function health(
   limits: Partial<StatusMonitorHealthList['limits']> = {},
@@ -39,10 +47,13 @@ function health(
   } as StatusMonitorHealthList
 }
 
-function renderForm(h: StatusMonitorHealthList = health()) {
+function renderForm(
+  h: StatusMonitorHealthList = health(),
+  original: StatusComponentAdmin | null = null
+) {
   return render(
     <IntlProvider locale="en" defaultLocale="en" onError={() => {}}>
-      <MonitorForm original={null} groups={[]} health={h} defaultGroupId={null} />
+      <MonitorForm original={original} groups={[]} health={h} defaultGroupId={null} />
     </IntlProvider>
   )
 }
@@ -121,5 +132,50 @@ describe('<MonitorForm>', () => {
   it('shows no count on a plan without a limit', () => {
     const { container } = renderForm()
     expect(container.querySelector('[data-plan-line]')).toBeNull()
+  })
+
+  it('offers Down and Up alert recipients for a Heartbeat, without the certificate warning', () => {
+    const { container } = renderForm()
+    expect(container.querySelector('[data-alert-recipients="down-alerts"]')).toBeTruthy()
+    expect(screen.getByText('Certificate expiry warning')).toBeTruthy()
+    fireEvent.click(tile(container, 'heartbeat'))
+    expect(screen.getByText('Down alerts')).toBeTruthy()
+    expect(screen.getByText('Up alerts')).toBeTruthy()
+    expect(screen.queryByText('Certificate expiry warning')).toBeNull()
+  })
+
+  it('lists teammates for chosen recipients, and asks for one before saving', () => {
+    const original = {
+      id: 'status_comp_api',
+      groupId: null,
+      name: 'Acme API',
+      description: null,
+      status: 'operational',
+      position: 0,
+      showUptime: true,
+      segmentIds: [],
+      checkType: 'heartbeat',
+      visibility: 'everyone',
+      publicName: null,
+      pausedAt: null,
+      intervalSeconds: 300,
+      publishMode: 'confirm_first',
+      downStatus: 'major_outage',
+      escalationMinutes: 10,
+      checkConfig: null,
+      graceSeconds: null,
+      downAlertRecipients: ['principal_ada'],
+      upAlertRecipients: null,
+    } as unknown as StatusComponentAdmin
+    const { container } = renderForm(health(), original)
+    const down = container.querySelector('[data-alert-recipients="down-alerts"]') as HTMLElement
+    const ada = down.querySelector('[data-teammate="principal_ada"]') as HTMLElement
+    expect(ada.textContent).toBe('Ada')
+    expect(ada.querySelector('[role="checkbox"]')!.getAttribute('aria-checked')).toBe('true')
+    expect(down.textContent).toContain('Bo')
+
+    fireEvent.click(ada.querySelector('[role="checkbox"]')!)
+    fireEvent.submit(container.querySelector('form')!)
+    expect(screen.getByText('Choose at least one teammate, or turn these alerts off.')).toBeTruthy()
   })
 })
