@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 792 surfaces
+### Server functions (`requireAuth`) — 837 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -225,9 +225,13 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/assistant-connectors.ts`::startConnectorOAuthFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-connectors.ts`::deleteConnectorFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-copilot-analytics.ts`::getCopilotUsageMetricsFn | analytics.view |
-| `lib/server/functions/assistant-documents.ts`::uploadAssistantDocumentFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-documents.ts`::startAssistantDocumentUploadFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-documents.ts`::confirmAssistantDocumentUploadFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-documents.ts`::renameAssistantDocumentFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-documents.ts`::setAssistantDocumentAvailabilityFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-documents.ts`::listAssistantDocumentsFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-documents.ts`::deleteAssistantDocumentFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-documents.ts`::dismissAssistantDocumentReplacementFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-guidance-stats.ts`::getGuidanceRuleStatsFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-guidance.ts`::listGuidanceRulesFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-guidance.ts`::createGuidanceRuleFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
@@ -242,6 +246,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/assistant-settings.ts`::updateAssistantAgentKnowledgeFn | ai.customer.manage |
 | `lib/server/functions/assistant-settings.ts`::updateAssistantCopilotKnowledgeFn | ai.teammate.manage |
 | `lib/server/functions/assistant-settings.ts`::updateAssistantCopilotCapabilitiesFn | ai.teammate.manage |
+| `lib/server/functions/assistant-settings.ts`::updateAssistantHandoffFn | ai.customer.manage |
 | `lib/server/functions/assistant-settings.ts`::updateAssistantToolRulesFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-settings.ts`::updateWidgetAssistantDeploymentFn | ai.customer.manage |
 | `lib/server/functions/assistant-skills.ts`::listSkillsFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
@@ -256,7 +261,12 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/assistant-web-sources.ts`::listWebSourcesFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-web-sources.ts`::addWebSourceFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-web-sources.ts`::setWebSourceEnabledFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-web-sources.ts`::setWebSourceAvailabilityFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-web-sources.ts`::deleteWebSourceFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-web-sources.ts`::listWebsitesFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-web-sources.ts`::syncWebsiteFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-web-sources.ts`::setWebsiteAvailabilityFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-web-sources.ts`::deleteWebsiteFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/audit-log.ts`::listAuditEventsFn | audit.view |
 | `lib/server/functions/auth-provider-credentials.ts`::saveAuthProviderCredentialsFn | auth.manage |
 | `lib/server/functions/auth-provider-credentials.ts`::deleteAuthProviderCredentialsFn | auth.manage |
@@ -714,6 +724,26 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/sso.ts`::getSsoLiveFn | auth.manage |
 | `lib/server/functions/sso.ts`::getProviderAccountCountFn | auth.manage |
 | `lib/server/functions/sso.ts`::listProviderAdminsFn | auth.manage |
+| `lib/server/functions/status-conversation-links.ts`::getConversationIncidentLinkFn | conversation.view |
+| `lib/server/functions/status-conversation-links.ts`::searchLinkableIncidentsFn | status_page.publish |
+| `lib/server/functions/status-conversation-links.ts`::linkConversationToIncidentFn | conversation.reply |
+| `lib/server/functions/status-conversation-links.ts`::unlinkConversationFromIncidentFn | conversation.reply |
+| `lib/server/functions/status-conversation-links.ts`::setLinkedReplyFn | status_page.publish |
+| `lib/server/functions/status-conversation-links.ts`::listIncidentLinksFn | status_page.publish |
+| `lib/server/functions/status-conversation-links.ts`::retryLinkedRepliesFn | status_page.publish |
+| `lib/server/functions/status-incidents.ts`::listStatusNotPostedFn | status_page.publish |
+| `lib/server/functions/status-incidents.ts`::countStatusIncidentsBadgeFn | status_page.publish |
+| `lib/server/functions/status-incidents.ts`::listStatusIncidentHistoryFn | status_page.publish |
+| `lib/server/functions/status-incidents.ts`::getStatusDowntimeIncidentFn | status_page.publish |
+| `lib/server/functions/status-incidents.ts`::getStatusIncidentReportFn | status_page.publish |
+| `lib/server/functions/status-maintenance-windows.ts`::listStatusMaintenanceWindowsFn | status_page.publish |
+| `lib/server/functions/status-maintenance-windows.ts`::getStatusMaintenanceWindowFn | status_page.publish |
+| `lib/server/functions/status-maintenance-windows.ts`::createStatusMaintenanceWindowFn | status_page.publish |
+| `lib/server/functions/status-maintenance-windows.ts`::updateStatusMaintenanceWindowFn | status_page.publish |
+| `lib/server/functions/status-maintenance-windows.ts`::setStatusMaintenanceWindowPausedFn | status_page.publish |
+| `lib/server/functions/status-maintenance-windows.ts`::deleteStatusMaintenanceWindowFn | status_page.publish |
+| `lib/server/functions/status-monitors.ts`::listStatusMonitorHealthFn | status_page.manage |
+| `lib/server/functions/status-monitors.ts`::getStatusMonitorDetailFn | status_page.manage |
 | `lib/server/functions/status-subscriptions.ts`::getMyStatusSubscriptionFn | END_USER (any authenticated) |
 | `lib/server/functions/status-subscriptions.ts`::subscribeStatusFn | END_USER (any authenticated) |
 | `lib/server/functions/status-subscriptions.ts`::unsubscribeStatusFn | END_USER (any authenticated) |
@@ -726,6 +756,10 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/status.ts`::listStatusComponentChoicesFn | status_page.publish |
 | `lib/server/functions/status.ts`::createStatusComponentFn | status_page.manage |
 | `lib/server/functions/status.ts`::updateStatusComponentFn | status_page.manage |
+| `lib/server/functions/status.ts`::setStatusMonitorPausedFn | status_page.manage |
+| `lib/server/functions/status.ts`::rotateStatusHeartbeatPingUrlFn | status_page.manage |
+| `lib/server/functions/status.ts`::rotateStatusInboundWebhookUrlFn | status_page.manage |
+| `lib/server/functions/status.ts`::importStatusMonitorsFn | status_page.manage |
 | `lib/server/functions/status.ts`::deleteStatusComponentFn | status_page.manage |
 | `lib/server/functions/status.ts`::reorderStatusComponentsFn | status_page.manage |
 | `lib/server/functions/status.ts`::setStatusComponentStatusFn | status_page.manage |
@@ -738,9 +772,16 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/status.ts`::postStatusIncidentUpdateFn | status_page.publish |
 | `lib/server/functions/status.ts`::deleteStatusIncidentFn | status_page.publish |
 | `lib/server/functions/status.ts`::clearStatusHistoryFn | status_page.manage |
+| `lib/server/functions/status.ts`::postStatusDowntimeFn | status_page.publish |
+| `lib/server/functions/status.ts`::postStatusDowntimeAsPastIncidentFn | status_page.publish |
+| `lib/server/functions/status.ts`::snoozeStatusDowntimeFn | status_page.publish |
+| `lib/server/functions/status.ts`::dismissStatusDowntimeFn | status_page.publish |
+| `lib/server/functions/status.ts`::undoDismissStatusDowntimeFn | status_page.publish |
+| `lib/server/functions/status.ts`::updateStatusDowntimeDraftFn | status_page.publish |
 | `lib/server/functions/status.ts`::getStatusIncidentAdminFn | status_page.publish |
 | `lib/server/functions/status.ts`::listStatusIncidentsAdminFn | status_page.publish |
 | `lib/server/functions/status.ts`::getStatusUptimeAdminFn | status_page.manage |
+| `lib/server/functions/status.ts`::testStatusMonitorNowFn | status_page.manage |
 | `lib/server/functions/status.ts`::getStatusOverviewAdminFn | status_page.publish |
 | `lib/server/functions/status.ts`::startStatusMaintenanceNowFn | status_page.publish |
 | `lib/server/functions/status.ts`::listStatusIncidentTemplatesFn | status_page.publish |
@@ -752,6 +793,9 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/status.ts`::addStatusSubscriberFn | status_page.manage |
 | `lib/server/functions/status.ts`::importStatusSubscribersFn | status_page.manage |
 | `lib/server/functions/status.ts`::removeStatusSubscriberFn | status_page.manage |
+| `lib/server/functions/status.ts`::listStatusIncidentFollowsAdminFn | status_page.manage |
+| `lib/server/functions/status.ts`::listStatusSubscriptionRequestsAdminFn | status_page.manage |
+| `lib/server/functions/status.ts`::removeStatusSubscriptionRequestFn | status_page.manage |
 | `lib/server/functions/status.ts`::exportStatusSubscribersAdminFn | status_page.manage |
 | `lib/server/functions/status.ts`::getStatusSettingsFn | status_page.manage |
 | `lib/server/functions/status.ts`::updateStatusSettingsFn | status_page.manage |
@@ -883,6 +927,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/widget/tickets.ts`::widgetWatchMyTicketFn | END_USER (any authenticated) |
 | `lib/server/functions/widget/tickets.ts`::widgetUnwatchMyTicketFn | END_USER (any authenticated) |
 | `lib/server/functions/widget/user.ts`::widgetGetUserStatsFn | END_USER (any authenticated) |
+| `lib/server/functions/workflow-chat-apps.ts`::listWorkflowChatAppsFn | integration.manage |
 | `lib/server/functions/workflow-reporting.ts`::workflowEffectivenessFn | routing.manage |
 | `lib/server/functions/workflow-reporting.ts`::workflowRunsFn | routing.manage |
 | `lib/server/functions/workflow-reporting.ts`::workflowRunTimelineFn | routing.manage |
@@ -902,15 +947,27 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 144 surfaces
+### Public REST API (`withApiKeyAuth`) — 167 surfaces
 
 | Surface | Enforces |
 | --- | --- |
+| `routes/api/admin/assistant/documents.upload.ts`::handleDocumentUpload | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/billing/session.ts`::POST | billing.manage |
 | `routes/api/billing/trial.ts`::POST | billing.manage |
 | `routes/api/export.companies.ts`::GET | company.view |
 | `routes/api/export.ts`::GET | post.export |
 | `routes/api/export.users.ts`::handleExportUsers | people.view |
+| `routes/api/v1/ai/documents/$documentId.file.ts`::PUT | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/documents/$documentId.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/documents/$documentId.ts`::PATCH | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/documents/$documentId.ts`::DELETE | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/documents/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/documents/index.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/snippets/$snippetId.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/snippets/$snippetId.ts`::PATCH | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/snippets/$snippetId.ts`::DELETE | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/snippets/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/snippets/index.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/apps/boards.ts`::GET | post.view_private |
 | `routes/api/v1/apps/link.ts`::POST | post.vote_on_behalf |
 | `routes/api/v1/apps/linked.ts`::GET | integration.view |
@@ -1007,10 +1064,21 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/settings/email/switches.ts`::GET | DYNAMIC (settings.manage | board.manage | settings.moderation | channel_account.manage | changelog.manage | status_page.manage) |
 | `routes/api/v1/settings/index.ts`::GET | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage) |
 | `routes/api/v1/settings/receipts.$receiptId.undo.ts`::POST | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage) |
+| `routes/api/v1/status/-downtime-handlers.ts`::listDowntimesHandler | status_page.publish |
+| `routes/api/v1/status/-downtime-handlers.ts`::downtimeActionHandler | status_page.publish |
+| `routes/api/v1/status/-maintenance-window-handlers.ts`::listMaintenanceWindowsHandler | status_page.publish |
+| `routes/api/v1/status/-maintenance-window-handlers.ts`::createMaintenanceWindowHandler | status_page.publish |
+| `routes/api/v1/status/-maintenance-window-handlers.ts`::getMaintenanceWindowHandler | status_page.publish |
+| `routes/api/v1/status/-maintenance-window-handlers.ts`::updateMaintenanceWindowHandler | status_page.publish |
+| `routes/api/v1/status/-maintenance-window-handlers.ts`::deleteMaintenanceWindowHandler | status_page.publish |
 | `routes/api/v1/status/-service-handlers.ts`::listStatusComponentsHandler | SCOPED READ (read:feedback; status_page.publish | status_page.manage) |
 | `routes/api/v1/status/-service-handlers.ts`::createStatusComponentHandler | status_page.manage |
 | `routes/api/v1/status/-service-handlers.ts`::getStatusComponentHandler | SCOPED READ (read:feedback; status_page.publish | status_page.manage) |
 | `routes/api/v1/status/-service-handlers.ts`::patchStatusComponentHandler | status_page.manage |
+| `routes/api/v1/status/-service-handlers.ts`::rotatePingUrlHandler | status_page.manage |
+| `routes/api/v1/status/-service-handlers.ts`::rotateWebhookUrlHandler | status_page.manage |
+| `routes/api/v1/status/-service-handlers.ts`::importMonitorsHandler | status_page.manage |
+| `routes/api/v1/status/-service-handlers.ts`::deleteStatusComponentHandler | status_page.manage |
 | `routes/api/v1/status/incidents/$incidentId.ts`::GET | SCOPED READ (read:feedback; status_page.publish | status_page.manage) |
 | `routes/api/v1/status/incidents/$incidentId.updates.ts`::POST | status_page.publish |
 | `routes/api/v1/status/incidents/index.ts`::GET | SCOPED READ (read:feedback; status_page.publish | status_page.manage) |
@@ -1072,35 +1140,49 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 3. MCP tools
 
-49 tools. "Team" = requires an admin/member role in addition to the scope.
+67 tools. "Team" = requires an admin/member role in addition to the scope.
 
 | Tool | Scope(s) | Team |
 | --- | --- | :---: |
 | accept_suggestion | write:feedback | ✓ |
 | add_comment | write:feedback | · |
+| add_status_incident_update | write:feedback | ✓ |
 | add_ticket_note | write:chat | ✓ |
 | create_article | write:article | ✓ |
 | create_changelog | write:changelog | ✓ |
+| create_knowledge_snippet | write:feedback | ✓ |
+| create_maintenance_window | write:feedback | ✓ |
 | create_post | write:feedback | · |
 | create_ticket | write:chat | ✓ |
 | delete_article | write:article | ✓ |
 | delete_changelog | write:changelog | ✓ |
 | delete_comment | write:feedback | · |
+| delete_knowledge_document | write:feedback | ✓ |
+| delete_knowledge_snippet | write:feedback | ✓ |
 | delete_post | write:feedback | ✓ |
+| dismiss_status_incident | write:feedback | ✓ |
 | dismiss_suggestion | write:feedback | ✓ |
 | get_conversation | read:chat | ✓ |
 | get_details | read:article, read:feedback | ✓ |
 | get_email_footer | read:settings | ✓ |
 | get_email_switches | read:settings | ✓ |
+| get_knowledge_document | read:feedback | ✓ |
+| get_knowledge_snippet | read:feedback | ✓ |
+| get_monitor | read:feedback | ✓ |
 | get_post_activity | read:feedback | ✓ |
 | get_settings | read:settings | ✓ |
 | get_ticket | read:chat | ✓ |
 | link_ticket | write:chat | ✓ |
 | list_conversations | read:chat | ✓ |
+| list_knowledge_documents | read:feedback | ✓ |
+| list_knowledge_snippets | read:feedback | ✓ |
+| list_monitors | read:feedback | ✓ |
+| list_status_incidents | read:feedback | ✓ |
 | list_tickets | read:chat | ✓ |
 | manage_category | write:article | ✓ |
 | merge_post | write:feedback | ✓ |
 | navigate_workspace | read:article, read:chat, read:feedback, read:settings | ✓ |
+| post_status_incident | write:feedback | ✓ |
 | proxy_vote | write:feedback | ✓ |
 | react_to_comment | write:feedback | · |
 | reply_to_conversation | write:chat | ✓ |
@@ -1113,6 +1195,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | set_email_switch | write:settings | ✓ |
 | set_posts_status | write:feedback | ✓ |
 | share_post | write:chat | ✓ |
+| snooze_status_incident | write:feedback | ✓ |
 | suggest_post | write:chat | ✓ |
 | translate_article | write:article | ✓ |
 | triage_post | write:feedback | ✓ |
@@ -1121,8 +1204,11 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | update_article | write:article | ✓ |
 | update_changelog | write:changelog | ✓ |
 | update_comment | write:feedback | · |
+| update_knowledge_document | write:feedback | ✓ |
+| update_knowledge_snippet | write:feedback | ✓ |
 | update_settings | write:settings | ✓ |
 | upload_file | write:chat | ✓ |
+| upload_knowledge_document | write:feedback | ✓ |
 | vote_post | write:feedback | · |
 | widget_install_status | read:feedback | ✓ |
 
@@ -1138,7 +1224,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-241 of 1153 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+273 of 1242 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
@@ -1235,6 +1321,9 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `lib/server/functions/settings.ts`::fetchPublicAuthConfig | server-fn |
 | `lib/server/functions/settings.ts`::fetchPublicPortalConfig | server-fn |
 | `lib/server/functions/settings.ts`::fetchUserProfile | server-fn |
+| `lib/server/functions/status-subscriptions.ts`::confirmStatusSubscriptionFn | server-fn |
+| `lib/server/functions/status-subscriptions.ts`::previewStatusSubscriptionConfirmFn | server-fn |
+| `lib/server/functions/status-subscriptions.ts`::requestStatusEmailSubscriptionFn | server-fn |
 | `lib/server/functions/status.ts`::getStatusIncidentPublicFn | server-fn |
 | `lib/server/functions/status.ts`::getStatusPageFn | server-fn |
 | `lib/server/functions/status.ts`::getStatusUptimeFn | server-fn |
@@ -1274,6 +1363,7 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `lib/server/functions/widget/posts.ts`::widgetFetchPublicPostDetailFn | server-fn |
 | `lib/server/functions/widget/posts.ts`::widgetGetVotedPostsFn | server-fn |
 | `lib/server/functions/widget/posts.ts`::widgetListPublicPostsFn | server-fn |
+| `lib/server/functions/widget/status.ts`::widgetGetStatusBannerFn | server-fn |
 | `lib/server/functions/workspace-utils.ts`::requireWorkspaceRole | server-fn |
 | `routes/_portal.tsx`::setPortalFrameHeaders | server-fn |
 | `routes/[.]well-known.oauth-authorization-server.api.auth.ts`::GET | route |
@@ -1295,6 +1385,7 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `routes/api/devices.ts`::POST | route |
 | `routes/api/e2e/integrations.connect.ts`::POST | route |
 | `routes/api/e2e/presence.ts`::GET | route |
+| `routes/api/e2e/prober.ts`::POST | route |
 | `routes/api/e2e/sweep.ts`::POST | route |
 | `routes/api/export.conversations.ts`::GET | route |
 | `routes/api/export/runs.$runId.download.ts`::GET | route |
@@ -1314,6 +1405,7 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `routes/api/internal/billing-projection.ts`::POST | route |
 | `routes/api/internal/identity-projection.ts`::POST | route |
 | `routes/api/internal/job-wake.ts`::POST | route |
+| `routes/api/internal/prober.$method.ts`::POST | route |
 | `routes/api/mcp.ts`::DELETE | route |
 | `routes/api/mcp.ts`::GET | route |
 | `routes/api/mcp.ts`::POST | route |
@@ -1342,14 +1434,40 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `routes/api/v1/mentions/suggest.ts`::GET | route |
 | `routes/api/v1/openapi.json.ts`::GET | route |
 | `routes/api/v1/setup.ts`::POST | route |
+| `routes/api/v1/status/badge[.]svg.ts`::GET | route |
 | `routes/api/v1/status/components/$componentId.ts`::GET | route |
 | `routes/api/v1/status/components/$componentId.ts`::PATCH | route |
 | `routes/api/v1/status/components/index.ts`::GET | route |
 | `routes/api/v1/status/components/index.ts`::POST | route |
+| `routes/api/v1/status/downtimes/$downtimeId.dismiss.ts`::DELETE | route |
+| `routes/api/v1/status/downtimes/$downtimeId.dismiss.ts`::POST | route |
+| `routes/api/v1/status/downtimes/$downtimeId.past-incident.ts`::POST | route |
+| `routes/api/v1/status/downtimes/$downtimeId.post.ts`::POST | route |
+| `routes/api/v1/status/downtimes/$downtimeId.snooze.ts`::POST | route |
+| `routes/api/v1/status/heartbeat/$token.ts`::GET | route |
+| `routes/api/v1/status/heartbeat/$token.ts`::HEAD | route |
+| `routes/api/v1/status/heartbeat/$token.ts`::POST | route |
+| `routes/api/v1/status/inbound/$token.ts`::POST | route |
+| `routes/api/v1/status/maintenance-windows/$windowId.ts`::DELETE | route |
+| `routes/api/v1/status/maintenance-windows/$windowId.ts`::GET | route |
+| `routes/api/v1/status/maintenance-windows/$windowId.ts`::PATCH | route |
+| `routes/api/v1/status/maintenance-windows/index.ts`::GET | route |
+| `routes/api/v1/status/maintenance-windows/index.ts`::POST | route |
+| `routes/api/v1/status/monitor-ips.ts`::GET | route |
+| `routes/api/v1/status/monitors/$monitorId.downtimes.ts`::GET | route |
+| `routes/api/v1/status/monitors/$monitorId.ping-url.ts`::POST | route |
+| `routes/api/v1/status/monitors/$monitorId.ts`::DELETE | route |
+| `routes/api/v1/status/monitors/$monitorId.ts`::GET | route |
+| `routes/api/v1/status/monitors/$monitorId.ts`::PATCH | route |
+| `routes/api/v1/status/monitors/$monitorId.webhook-url.ts`::POST | route |
+| `routes/api/v1/status/monitors/import.ts`::POST | route |
+| `routes/api/v1/status/monitors/index.ts`::GET | route |
+| `routes/api/v1/status/monitors/index.ts`::POST | route |
 | `routes/api/v1/status/services/$serviceId.ts`::GET | route |
 | `routes/api/v1/status/services/$serviceId.ts`::PATCH | route |
 | `routes/api/v1/status/services/index.ts`::GET | route |
 | `routes/api/v1/status/services/index.ts`::POST | route |
+| `routes/api/v1/status/summary[.]json.ts`::GET | route |
 | `routes/api/v1/users/$principalId.card.ts`::GET | route |
 | `routes/api/widget-sso.ts`::GET | route |
 | `routes/api/widget/config[.]json.ts`::GET | route |

@@ -9,6 +9,11 @@
  * KEY SHARE, or each waits on the other and Postgres aborts one as a
  * deadlock.
  *
+ * Reordering services takes them in id order, as a recompute does, so the two
+ * never deadlock. Deleting a group can't be ordered (its ON DELETE SET NULL
+ * updates services in scan order): there, a real deadlock forms, and the side
+ * Postgres aborts runs again, so both commit.
+ *
  * The writes run on their own connections, so their rows have to be
  * committed. They go into copies of the status tables in a schema of this
  * suite's own (with the foreign keys the copy doesn't carry over added back),
@@ -41,15 +46,19 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 import {
   eq,
   sql,
+  statusComponentGroups,
   statusComponents,
   statusIncidentComponents,
   statusIncidents,
   type Transaction,
 } from '@/lib/server/db'
-import { reconcileComponentStatus, reorderStatusComponents } from '../status.components'
+import { deleteStatusComponentGroup, reorderStatusComponents } from '../status.components'
+import { recompute } from '../status.recompute'
+import { retryOnDeadlock } from '@/lib/server/utils'
 
 const schema = `status_locks_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`
 const TABLES = [
+  'status_component_groups',
   'status_components',
   'status_incidents',
   'status_incident_components',
@@ -74,6 +83,9 @@ try {
       add foreign key (incident_id) references ${schema}.status_incidents (id);
     alter table ${schema}.status_component_events
       add foreign key (component_id) references ${schema}.status_components (id);
+    alter table ${schema}.status_components
+      add foreign key (group_id) references ${schema}.status_component_groups (id)
+        on delete set null;
   `)
   pool = postgres(url, {
     max: 4,
@@ -187,7 +199,7 @@ describe.skipIf(!available)('two writes linking one service at once', () => {
       })
       firstLinked.resolve(await backendPid(tx))
       await secondLinked.promise
-      await reconcileComponentStatus(service, 'incident', first, tx)
+      await recompute(service, tx, { source: 'incident', incidentId: first })
       firstRecomputed.resolve()
       await blockedOnLock(await secondLinked.promise, secondSettled.promise)
     })
@@ -204,7 +216,7 @@ describe.skipIf(!available)('two writes linking one service at once', () => {
       })
       secondLinked.resolve(await backendPid(tx))
       await blockedOnLock(firstPid, firstRecomputed.promise)
-      await reconcileComponentStatus(service, 'incident', second, tx)
+      await recompute(service, tx, { source: 'incident', incidentId: second })
     })
     void secondWrite.then(secondSettled.resolve, secondSettled.resolve)
 
@@ -248,12 +260,12 @@ describe.skipIf(!available)('reordering services while a lifecycle write recompu
 
     // A recompute takes its services in id order: the lower one, then (once
     // the reorder is waiting) the higher one.
-    const recompute = db!.transaction(async (raw) => {
+    const lifecycleWrite = db!.transaction(async (raw) => {
       const tx = raw as unknown as Transaction
-      await reconcileComponentStatus(low, 'incident', null, tx)
+      await recompute(low, tx, { source: 'incident' })
       lowLocked.resolve()
       await globalDbBlocked(reorderSettled.promise)
-      await reconcileComponentStatus(high, 'incident', null, tx)
+      await recompute(high, tx, { source: 'incident' })
     })
 
     await lowLocked.promise
@@ -262,7 +274,7 @@ describe.skipIf(!available)('reordering services while a lifecycle write recompu
 
     // A deadlock surfaces as SQLSTATE 40P01 on whichever write Postgres aborts.
     type QueryError = { code?: string; cause?: { code?: string; message?: string } }
-    const results = await Promise.allSettled([recompute, reorder])
+    const results = await Promise.allSettled([lifecycleWrite, reorder])
     const failures = results.flatMap((r) => {
       if (r.status === 'fulfilled') return []
       const err = r.reason as QueryError
@@ -276,3 +288,93 @@ describe.skipIf(!available)('reordering services while a lifecycle write recompu
     expect(Object.fromEntries(rows.map((r) => [r.id, r.position]))).toEqual({ [high]: 0, [low]: 1 })
   })
 })
+
+describe.skipIf(!available)(
+  'deleting a group while a lifecycle write recomputes its services',
+  () => {
+    beforeEach(async () => {
+      for (const table of [...TABLES].reverse()) {
+        await admin!.unsafe(`delete from ${schema}."${table}"`)
+      }
+    })
+
+    it('both commit: Postgres aborts one side of the deadlock and it runs again', async () => {
+      const [low, high] = [
+        createId('status_component') as StatusComponentId,
+        createId('status_component') as StatusComponentId,
+      ].sort()
+      const [group] = await db!.insert(statusComponentGroups).values({ name: 'Acme' }).returning()
+      const incident = createId('status_incident') as StatusIncidentId
+      // Stored highest id first, so the group delete's ON DELETE SET NULL
+      // (a sequential scan on the global `db`) takes the higher one first.
+      await db!.insert(statusComponents).values({ id: high, name: 'Website', groupId: group.id })
+      await db!.insert(statusComponents).values({ id: low, name: 'API', groupId: group.id })
+      await db!.insert(statusIncidents).values({
+        id: incident,
+        kind: 'incident',
+        title: 'Errors',
+        status: 'investigating',
+      })
+      await db!.insert(statusIncidentComponents).values([
+        { incidentId: incident, componentId: low, componentStatus: 'major_outage' },
+        { incidentId: incident, componentId: high, componentStatus: 'partial_outage' },
+      ])
+      const [{ deadlocks: before }] = await admin!<{ deadlocks: number }[]>`
+      select deadlocks::int from pg_stat_database where datname = current_database()`
+
+      const lowLocked = signal()
+      const deleteSettled = signal()
+      let attempts = 0
+
+      // The recompute takes the lower service, then (once the delete holds the
+      // higher one and waits for the lower) asks for the higher: a cycle.
+      // Only its first attempt waits; a retry runs straight through.
+      const write = retryOnDeadlock(() =>
+        db!.transaction(async (raw) => {
+          const tx = raw as unknown as Transaction
+          attempts++
+          await recompute(low, tx, { source: 'incident', incidentId: incident })
+          if (attempts === 1) {
+            lowLocked.resolve()
+            await globalDbBlocked(deleteSettled.promise)
+          }
+          await recompute(high, tx, { source: 'incident', incidentId: incident })
+        })
+      )
+
+      await lowLocked.promise
+      const remove = deleteStatusComponentGroup(group.id)
+      void remove.then(deleteSettled.resolve, deleteSettled.resolve)
+
+      type QueryError = { code?: string; cause?: { code?: string; message?: string } }
+      const results = await Promise.allSettled([write, remove])
+      const failures = results.flatMap((r) => {
+        if (r.status === 'fulfilled') return []
+        const err = r.reason as QueryError
+        return [`${err.cause?.code ?? err.code}: ${err.cause?.message ?? String(r.reason)}`]
+      })
+      expect(failures).toEqual([])
+
+      // The cycle really formed, and one side was retried past it.
+      let after = before
+      for (let i = 0; i < 50 && after === before; i++) {
+        await new Promise((resolve) => setTimeout(resolve, 100))
+        ;[{ deadlocks: after }] = await admin!<{ deadlocks: number }[]>`
+        select deadlocks::int from pg_stat_database where datname = current_database()`
+      }
+      expect(after).toBeGreaterThan(before)
+
+      const rows = await db!
+        .select({
+          id: statusComponents.id,
+          status: statusComponents.status,
+          groupId: statusComponents.groupId,
+        })
+        .from(statusComponents)
+      expect(Object.fromEntries(rows.map((r) => [r.id, [r.status, r.groupId]]))).toEqual({
+        [low]: ['major_outage', null],
+        [high]: ['partial_outage', null],
+      })
+    })
+  }
+)

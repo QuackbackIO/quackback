@@ -55,7 +55,12 @@ import type {
 export type { FrequencyCap } from '@/lib/server/domains/workflows/workflow.schemas'
 export type { SendWindow } from '@/lib/server/domains/workflows/workflow.schemas'
 import type { SendWindow } from '@/lib/server/domains/workflows/workflow.schemas'
-import { DISPATCHABLE_TRIGGER_TYPES } from '@/lib/shared/workflow-trigger-types'
+import {
+  DISPATCHABLE_TRIGGER_TYPES,
+  STATUS_TRIGGER_TYPES,
+  actionFitsTrigger,
+  type StatusTriggerType,
+} from '@/lib/shared/workflow-trigger-types'
 
 export type { ConditionOperator } from '@/lib/server/domains/workflows/condition.evaluator'
 import type { ConditionOperator } from '@/lib/server/domains/workflows/condition.evaluator'
@@ -731,8 +736,20 @@ export const ACTION_LABELS: Record<ActionType, string> = {
   // Outbound POST of the event payload to a URL — see action.executor.ts's
   // `send_webhook` doc for the delivery + SSRF-guard policy.
   send_webhook: 'Send webhook',
+  // The status subject's actions (action.executor.ts's StatusWorkflowAction).
+  notify_team: 'Notify teammates',
+  post_to_chat: 'Post to a chat channel',
+  post_status_incident: 'Post the incident',
+  snooze_status_incident: 'Snooze the incident',
+  add_status_incident_update: 'Add an incident update',
 }
 export const ACTION_TYPES = Object.keys(ACTION_LABELS) as ActionType[]
+
+/** The actions a workflow on `triggerType` can hold: its subject's, and Post and
+ *  Snooze only on "Monitor went down" (lib/shared/workflow-trigger-types.ts). */
+export function actionTypesForTrigger(triggerType: string): ActionType[] {
+  return ACTION_TYPES.filter((type) => actionFitsTrigger(triggerType, type))
+}
 
 /** Labels for the ticket status CATEGORY axis — shared by
  *  trigger-editor.tsx's ticketStatusCategory picker (a trigger setting, not a
@@ -768,6 +785,7 @@ export const TRIGGER_LABELS: Record<TriggerType, string> = {
   'conversation.priority_changed': 'Priority changed',
   'conversation.attribute_changed': 'Attribute changed',
   'conversation.csat_submitted': 'CSAT rating submitted',
+  'conversation.csat_changed': 'CSAT rating changed',
   'message.note_created': 'Internal note added',
   'conversation.customer_unresponsive': 'Customer stopped responding',
   'conversation.teammate_unresponsive': 'Teammate hasn’t responded',
@@ -807,9 +825,23 @@ export const TRIGGER_DESCRIPTIONS: Partial<Record<TriggerType, string>> = {
     'Only fires for a ticket that has a linked conversation. Optionally restrict it to when the ticket enters a specific status category below.',
 }
 
+/** The status subject's triggers, in English (the trigger editor words them
+ *  in the reader's language). */
+export const STATUS_TRIGGER_LABELS: Record<StatusTriggerType, string> = {
+  'status.monitor_down': 'Monitor went down',
+  'status.monitor_up': 'Monitor recovered',
+  'status.incident_posted': 'Incident posted',
+  'status.incident_resolved': 'Incident resolved',
+}
+export { STATUS_TRIGGER_TYPES }
+
 /** Trigger label for a stored triggerType, tolerant of an unknown/legacy value. */
 export function triggerLabel(triggerType: string): string {
-  return (TRIGGER_LABELS as Record<string, string | undefined>)[triggerType] ?? triggerType
+  return (
+    (TRIGGER_LABELS as Record<string, string | undefined>)[triggerType] ??
+    (STATUS_TRIGGER_LABELS as Record<string, string | undefined>)[triggerType] ??
+    triggerType
+  )
 }
 
 /**
@@ -1045,6 +1077,16 @@ export function defaultAction(type: ActionType): GraphAction {
       return { type }
     case 'send_webhook':
       return { type, url: '' }
+    case 'notify_team':
+      return { type, principalIds: [] }
+    case 'post_to_chat':
+      return { type, integrationId: '', channelId: '' }
+    case 'post_status_incident':
+      return { type }
+    case 'snooze_status_incident':
+      return { type, minutes: 30 }
+    case 'add_status_incident_update':
+      return { type, body: '', status: 'identified', notifySubscribers: true }
   }
 }
 
@@ -1428,6 +1470,22 @@ function validateAction(v: unknown, where: string): string | null {
       return null
     case 'send_webhook':
       return isLikelyUrl(v.url) ? null : `${where}: enter ${WEBHOOK_URL_HINT}`
+    case 'notify_team':
+      return Array.isArray(v.principalIds) && v.principalIds.length > 0
+        ? null
+        : `${where}: choose who to notify`
+    case 'post_to_chat':
+      return nonEmptyString(v.integrationId) && nonEmptyString(v.channelId)
+        ? null
+        : `${where}: choose a chat channel`
+    case 'post_status_incident':
+      return null
+    case 'snooze_status_incident':
+      return typeof v.minutes === 'number' && Number.isInteger(v.minutes) && v.minutes >= 5
+        ? null
+        : `${where}: snooze for at least 5 minutes`
+    case 'add_status_incident_update':
+      return nonEmptyString(v.body) ? null : `${where}: write the update`
   }
 }
 
@@ -2487,6 +2545,20 @@ export function actionSummary(action: GraphAction, labels: EntityLabels = {}): s
         : 'Convert to a ticket'
     case 'send_webhook':
       return action.url ? `Send webhook to ${truncate(action.url, 40)}` : 'Send a webhook…'
+    case 'notify_team':
+      return action.principalIds.length > 0
+        ? `Notify ${action.principalIds.map((id) => named(id, labels.members, '…')).join(', ')}`
+        : 'Notify teammates…'
+    case 'post_to_chat':
+      return action.channelId ? `Post to ${action.channelId}` : 'Post to a chat channel…'
+    case 'post_status_incident':
+      return 'Post the incident'
+    case 'snooze_status_incident':
+      return `Snooze the incident for ${durationPhrase(action.minutes * 60)}`
+    case 'add_status_incident_update':
+      return action.body.trim()
+        ? `Update: ${truncate(action.body.trim(), 60)}`
+        : 'Add an incident update…'
   }
 }
 
@@ -2902,10 +2974,18 @@ export function actionIssue(action: GraphAction): string | null {
       return isSetRef(action.statusId) ? null : 'Choose a ticket status'
     case 'send_webhook':
       return isLikelyUrl(action.url) ? null : `Enter ${WEBHOOK_URL_HINT}`
+    case 'notify_team':
+      return action.principalIds.length > 0 ? null : 'Choose who to notify'
+    case 'post_to_chat':
+      return action.integrationId && action.channelId ? null : 'Choose a chat channel'
+    case 'add_status_incident_update':
+      return action.body.trim() ? null : 'Write the update'
     case 'set_priority':
     case 'close':
     case 'reopen':
     case 'convert_to_ticket':
+    case 'post_status_incident':
+    case 'snooze_status_incident':
       return null
   }
 }

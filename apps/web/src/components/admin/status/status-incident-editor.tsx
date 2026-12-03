@@ -39,6 +39,7 @@ import {
   type StatusIncidentAdminDetail,
 } from '@/lib/client/queries/status'
 import { useUpdateStatusIncident, usePostStatusIncidentUpdate } from '@/lib/client/mutations/status'
+import { defaultNotifyOnUpdate } from '@/lib/shared/status-update-notify'
 import {
   AffectedComponentsField,
   TemplatePickerButton,
@@ -203,6 +204,9 @@ function StatusIncidentEditorContent({
   const [target, setTarget] = useState<StatusIncidentLifecycle | null>(null)
   const [body, setBody] = useState('')
   const [restore, setRestore] = useState(true)
+  // "Notify subscribers" as the poster set it; null follows the default for
+  // the stage being posted, and picking another stage goes back to it.
+  const [notifyChoice, setNotifyChoice] = useState<boolean | null>(null)
   // Provenance: the template the composer inserted, if any. Rides along with
   // the posted update even if the operator rewrites the inserted text.
   const [templateId, setTemplateId] = useState<string | null>(null)
@@ -332,6 +336,16 @@ function StatusIncidentEditorContent({
   const currentStatus = incident?.status as StatusIncidentLifecycle | undefined
   const effectiveTarget = target ?? currentStatus ?? 'investigating'
   const terminal = isTerminalLifecycle(effectiveTarget)
+  const notify =
+    notifyChoice ??
+    (!!incident &&
+      defaultNotifyOnUpdate({
+        kind: incident.kind,
+        fromStatus: incident.status,
+        toStatus: effectiveTarget,
+        backfilled: incident.backfilled,
+        publishEmailed: incident.notifySubscribers,
+      }))
 
   // The sidebar as last rendered, for handlePost to read after its awaits.
   const detailsRef = useRef(details)
@@ -358,6 +372,8 @@ function StatusIncidentEditorContent({
         status: effectiveTarget,
         body: body.trim(),
         skipRestore: terminal ? !restore : undefined,
+        // A logged past incident never emails, so it has no choice to send.
+        ...(incident.backfilled ? {} : { notifySubscribers: notify }),
         ...(templateId ? { templateId } : {}),
       })
       // Reopening or moving a window back can switch its automation off
@@ -382,6 +398,7 @@ function StatusIncidentEditorContent({
       }
       setBody('')
       setRestore(true)
+      setNotifyChoice(null)
       setTemplateId(null)
       setTarget(nextStage(incident.kind, effectiveTarget))
       toast.success('Update posted')
@@ -465,7 +482,10 @@ function StatusIncidentEditorContent({
             current={incident.status as StatusIncidentLifecycle}
             target={effectiveTarget}
             reachedAt={reachedAt}
-            onSelect={setTarget}
+            onSelect={(stage) => {
+              if (stage !== effectiveTarget) setNotifyChoice(null)
+              setTarget(stage)
+            }}
             disabled={postMutation.isPending}
             // A logged past incident stays history; the server refuses a reopen.
             canReopen={!incident.backfilled}
@@ -494,7 +514,7 @@ function StatusIncidentEditorContent({
                     setTemplateId(t.id)
                   }}
                 />
-                <div className="ms-auto">
+                <div className="ms-auto flex flex-wrap items-center justify-end gap-x-4 gap-y-1">
                   {terminal && (
                     <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
                       <Checkbox
@@ -503,6 +523,16 @@ function StatusIncidentEditorContent({
                         data-in-label
                       />
                       Restore affected services to operational
+                    </label>
+                  )}
+                  {!incident.backfilled && (
+                    <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer">
+                      <Checkbox
+                        checked={notify}
+                        onCheckedChange={(c) => setNotifyChoice(c === true)}
+                        data-in-label
+                      />
+                      Notify subscribers
                     </label>
                   )}
                 </div>
@@ -515,8 +545,8 @@ function StatusIncidentEditorContent({
                 : !incident.notifySubscribers
                   ? 'Subscribers were not emailed: "Email subscribers" was off when this was published. Updates appear on the status page and in-app.'
                   : incident.notifiedAt
-                    ? 'Subscribers were emailed once, when this was published. Updates appear on the status page and in-app.'
-                    : 'Subscribers are emailed once at publish. Updates appear on the status page and in-app.'}
+                    ? 'Subscribers were emailed when this was published. An update is emailed when "Notify subscribers" is on.'
+                    : 'Subscribers are emailed when this is published. An update is emailed when "Notify subscribers" is on.'}
             </p>
           </div>
 
@@ -833,6 +863,12 @@ function IncidentTimeline({ incident }: { incident: StatusIncidentAdminDetail })
               {isPublishRow && !incident.notifySubscribers && !incident.backfilled && (
                 <span className="inline-flex items-center gap-1.5 mt-2 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                   Published · subscribers not emailed
+                </span>
+              )}
+              {!isPublishRow && u.notifiedAt && (
+                <span className="inline-flex items-center gap-1.5 mt-2 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
+                  <EnvelopeIcon className="h-3 w-3" />
+                  Emailed subscribers
                 </span>
               )}
               {isPublishRow && incident.backfilled && (

@@ -62,11 +62,17 @@ import type { TicketStatusCategory } from '@/lib/shared/db-types'
 import type { BlockAnswer, AssistantOutcome } from './condition.evaluator'
 import { resolvePairConversationId } from '@/lib/server/domains/tickets/pair-thread.service'
 import { dispatchWorkflowTrigger, type WorkflowTrigger } from './dispatcher'
-import { interruptWaitingRuns, resumeWorkflowRun } from './workflow.engine'
+import {
+  interruptWaitingRuns,
+  resumeRunWaitingOnRating,
+  resumeWorkflowRun,
+} from './workflow.engine'
 import { logRunEvent } from './workflow-run-events'
 import { findWaitingCustomerFacingRun, readMessageBlockReply } from './dispatcher.guards'
 import { readCursor } from './workflow-wait-queue'
 import { keyActsAsPerson } from '@/lib/server/messages/reply-rule'
+import { statusEventToWorkflowTrigger } from './status-trigger'
+import { dispatchStatusWorkflows } from './status-dispatcher'
 
 /**
  * Placeholder conversationId returned ONLY when eventToWorkflowTrigger is
@@ -170,7 +176,8 @@ export function eventToWorkflowTrigger(
     case 'conversation.status_changed':
     case 'conversation.assigned':
     case 'conversation.priority_changed':
-    case 'conversation.csat_submitted': {
+    case 'conversation.csat_submitted':
+    case 'conversation.csat_changed': {
       return {
         triggerType: event.type,
         conversationId: event.data.conversation.id as ConversationId,
@@ -469,6 +476,24 @@ async function tryResumeAssistantWait(
   return { runId: run.id, resumed }
 }
 
+/** Resume the csat step waiting on this conversation's rating, if any. */
+async function tryResumeRatingWait(
+  conversationId: ConversationId,
+  data: { rating: number; comment: string | null; submittedAt: string }
+): Promise<WorkflowRun | null> {
+  const submittedAt = new Date(data.submittedAt)
+  if (Number.isNaN(submittedAt.getTime())) return null
+  const resumed = await resumeRunWaitingOnRating(conversationId, {
+    rating: data.rating,
+    comment: data.comment,
+    submittedAt,
+  })
+  if (resumed) {
+    await logRunEvent(resumed.id, resumed.workflowId, resumed.subjectPrincipalId, 'block_engaged')
+  }
+  return resumed
+}
+
 /** True only when a resumed run is still occupying the customer-facing slot
  *  (running mid-actions, or re-parked at a new wait) — the two states in
  *  which dispatchWorkflowTrigger's own exclusive-lock probe would find it.
@@ -537,6 +562,13 @@ async function asTeammateWhenPersonalKey(event: EventData): Promise<EventData> {
  * other triggers for this same event still dispatch afterward.
  */
 export async function dispatchWorkflowsForEvent(received: EventData): Promise<void> {
+  // The status subject: keyed to a monitor or an incident, never a
+  // conversation, so it never reaches the conversation dispatch below.
+  const statusTrigger = statusEventToWorkflowTrigger(received)
+  if (statusTrigger) {
+    await dispatchStatusWorkflows(statusTrigger)
+    return
+  }
   const event = await asTeammateWhenPersonalKey(received)
   // The unresponsive pair routes to a single pre-selected workflow — see
   // dispatchWorkflowTrigger's `targetWorkflowId` doc — instead of the generic
@@ -601,6 +633,13 @@ export async function dispatchWorkflowsForEvent(received: EventData): Promise<vo
     !inputResume && assistantOutcome
       ? await tryResumeAssistantWait(trigger.conversationId, assistantOutcome)
       : null
+  // A rating, however it arrived, answers a csat step waiting for it: one
+  // that left this close's ask to the closing message, or one whose own
+  // rating email's link was used instead of its in-thread block.
+  const ratingResume =
+    event.type === 'conversation.csat_submitted'
+      ? await tryResumeRatingWait(trigger.conversationId, event.data)
+      : null
 
   // Advisory hint for dispatchWorkflowTrigger's own active-customer-facing-run
   // probe (see DispatchWorkflowTriggerOpts): this same call already learned
@@ -627,6 +666,8 @@ export async function dispatchWorkflowsForEvent(received: EventData): Promise<vo
     if (isRunStillActive(inputResume.resumed)) activeCustomerFacingRunHint = true
   } else if (assistantResume) {
     if (isRunStillActive(assistantResume.resumed)) activeCustomerFacingRunHint = true
+  } else if (ratingResume) {
+    if (isRunStillActive(ratingResume)) activeCustomerFacingRunHint = true
   }
   // Only pass opts when there's an actual hint to give — an event that hit
   // none of the branches above (e.g. assistant.handed_off with nothing

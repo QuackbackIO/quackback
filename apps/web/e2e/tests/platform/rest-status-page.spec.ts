@@ -20,7 +20,7 @@ import { generateId } from '@quackback/ids'
 import type { APIRequestContext } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { apiFor, createKey, expectJson, newTeammate, type Wire } from '../../support/api-client'
-import { supportDb } from '../../support/db'
+import { pollFor, supportDb } from '../../support/db'
 import { mailTo, waitForMail } from '../../support/mailpit'
 import { bellsFor, waitForEventHandled } from '../../support/bells'
 import {
@@ -38,15 +38,35 @@ import {
 
 test.describe.configure({ timeout: 60_000 })
 
+// An admin key holds status_page.manage, so it is shown `checkConfig` (null
+// on a manual service) and the Down and Up alert recipients.
 const SERVICE_KEYS = [
+  'checkConfig',
+  'checkSources',
+  'checkType',
   'description',
+  'downAlertRecipients',
+  'downQuorum',
+  'downStatus',
+  'escalationMinutes',
+  'graceSeconds',
   'groupId',
   'id',
+  'inboundAlert',
+  'intervalSeconds',
   'name',
+  'paused',
   'position',
+  'publicName',
+  'publishMode',
   'segmentIds',
+  'showResponseTime',
   'showUptime',
+  'slowAsDegraded',
+  'slowThresholdMs',
   'status',
+  'upAlertRecipients',
+  'visibility',
 ]
 const INCIDENT_KEYS = [
   'affectedComponents',
@@ -684,12 +704,17 @@ test.describe('REST status: incidents', () => {
         expect(
           updated.map((e) => (e.payload as Wire).incident?.status ?? (e.payload as Wire).status)
         ).toEqual(['monitoring', 'resolved', 'investigating', 'resolved'])
-        // Updates send no email: only the incident's own announcement arrived.
+        // An update is not emailed unless it resolves the incident: the
+        // announcement and one Resolved email for each resolve arrived.
         await waitForMail({ to: subscriber.email, subject: `Incident: ${title}` })
         await waitForEventHandled(incident.id, { type: 'status.incident_updated' })
-        expect(
-          (await mailTo(subscriber.email)).filter((m) => m.Subject.includes(marker))
-        ).toHaveLength(1)
+        const subjects = await pollFor('both Resolved emails', async () => {
+          const mine = (await mailTo(subscriber.email))
+            .map((m) => m.Subject)
+            .filter((s) => s.includes(marker))
+          return mine.length >= 3 ? mine.sort() : null
+        })
+        expect(subjects).toEqual([`Incident: ${title}`, `Resolved: ${title}`, `Resolved: ${title}`])
 
         // A scheduled window moved to in_progress starts.
         const window = (

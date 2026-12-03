@@ -194,6 +194,11 @@ export function mockDbModule(): Record<string, unknown> {
       principalId: 'statusSubscriptions.principalId',
       __name: 'status_subscriptions',
     },
+    statusIncidentSubscriptions: {
+      principalId: 'statusIncidentSubscriptions.principalId',
+      incidentId: 'statusIncidentSubscriptions.incidentId',
+      __name: 'status_incident_subscriptions',
+    },
     principal: {
       id: 'principal.id',
       userId: 'principal.userId',
