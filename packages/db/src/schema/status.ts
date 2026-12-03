@@ -58,6 +58,30 @@ export type StatusDowntimeState = 'not_posted' | 'posted' | 'dismissed'
  * was paused or deleted.
  */
 export type StatusDowntimeEndReason = 'recovered' | 'check_changed' | 'paused' | 'deleted'
+/**
+ * Why the unattended post guard held a Not posted incident back:
+ * - `paused`, `deleted`, `not_monitored`: the monitor is paused, deleted or
+ *   no longer checked;
+ * - `config_changed`: what it checks changed since the Down was confirmed;
+ * - `hidden`: a hidden monitor has nobody to tell;
+ * - `never_up`: the First Up guard (not Up once since it was set up or its
+ *   check changed);
+ * - `source_unavailable`: a confirming source's lease lapsed or its breaker
+ *   is open;
+ * - `check_passed`, `not_checked`: the fresh check passed, or could not run;
+ * - `not_verifiable`: no fresh check exists for this check type.
+ */
+export type StatusPostBlockedReason =
+  | 'paused'
+  | 'deleted'
+  | 'not_monitored'
+  | 'config_changed'
+  | 'hidden'
+  | 'never_up'
+  | 'source_unavailable'
+  | 'check_passed'
+  | 'not_checked'
+  | 'not_verifiable'
 export type StatusRollupGranularity = 'hour' | 'day'
 /** 'probe' checks targets on a schedule; 'push' receives pings or alerts. */
 export type StatusMonitorSourceKind = 'probe' | 'push'
@@ -481,6 +505,21 @@ export const statusMonitorDowntimes = pgTable(
       () => statusIncidents.id,
       { onDelete: 'set null' }
     ),
+    // When it was posted, and by whom; null `posted_by` on a posted row is
+    // an unattended post (the escalation sweep, with no person).
+    postedAt: timestamp('posted_at', { withTimezone: true }),
+    postedBy: typeIdColumnNullable('principal')('posted_by').references(() => principal.id, {
+      onDelete: 'set null',
+    }),
+    // An unattended post that emailed subscribers; counted against the
+    // workspace's daily auto-post email cap.
+    autoEmailed: boolean('auto_emailed').default(false).notNull(),
+    dismissedAt: timestamp('dismissed_at', { withTimezone: true }),
+    // The incident an automatic resolve closed minutes before this Down; Post
+    // reopens it instead of opening another.
+    reopenIncidentId: typeIdColumnNullable('status_incident')('reopen_incident_id'),
+    // Why the unattended post guard last held it back; null when it has not.
+    postBlockedReason: text('post_blocked_reason').$type<StatusPostBlockedReason>(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -492,6 +531,18 @@ export const statusMonitorDowntimes = pgTable(
       table.componentId,
       table.startedAt.desc().nullsFirst()
     ),
+    // Named explicitly: drizzle's generated name is over Postgres's 63 characters.
+    foreignKey({
+      name: 'status_monitor_downtimes_reopen_incident_id_fk',
+      columns: [table.reopenIncidentId],
+      foreignColumns: [statusIncidents.id],
+    }).onDelete('set null'),
+    index('status_monitor_downtimes_post_at_idx')
+      .on(table.postAt)
+      .where(sql`${table.state} = 'not_posted' AND ${table.endedAt} IS NULL`),
+    index('status_monitor_downtimes_auto_posted_idx')
+      .on(table.postedAt)
+      .where(sql`${table.postedAt} IS NOT NULL AND ${table.postedBy} IS NULL`),
   ]
 )
 

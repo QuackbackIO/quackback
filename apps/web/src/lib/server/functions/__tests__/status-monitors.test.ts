@@ -16,8 +16,9 @@ vi.mock('@tanstack/react-start', () => ({
   },
 }))
 
+const requireAuth = vi.fn()
 vi.mock('../auth-helpers', () => ({
-  requireAuth: vi.fn().mockResolvedValue({ principal: { id: 'principal_1' } }),
+  requireAuth: (...a: unknown[]) => requireAuth(...a),
   getOptionalAuth: vi.fn(),
   policyActorFromAuth: vi.fn(),
 }))
@@ -36,11 +37,21 @@ const createStatusComponent = vi.fn()
 const updateStatusComponent = vi.fn()
 const setStatusMonitorPaused = vi.fn()
 const rotateHeartbeatPingUrl = vi.fn()
+const postDowntime = vi.fn()
+const postDowntimeAsPastIncident = vi.fn()
+const snoozeDowntime = vi.fn()
+const dismissDowntime = vi.fn()
+const undoDismissDowntime = vi.fn()
 vi.mock('@/lib/server/domains/status', () => ({
   rotateHeartbeatPingUrl: (...a: unknown[]) => rotateHeartbeatPingUrl(...a),
   createStatusComponent: (...a: unknown[]) => createStatusComponent(...a),
   updateStatusComponent: (...a: unknown[]) => updateStatusComponent(...a),
   setStatusMonitorPaused: (...a: unknown[]) => setStatusMonitorPaused(...a),
+  postDowntime: (...a: unknown[]) => postDowntime(...a),
+  postDowntimeAsPastIncident: (...a: unknown[]) => postDowntimeAsPastIncident(...a),
+  snoozeDowntime: (...a: unknown[]) => snoozeDowntime(...a),
+  dismissDowntime: (...a: unknown[]) => dismissDowntime(...a),
+  undoDismissDowntime: (...a: unknown[]) => undoDismissDowntime(...a),
 }))
 
 const runTestNow = vi.fn()
@@ -50,9 +61,14 @@ vi.mock('@/lib/server/domains/status/monitor/test-now', () => ({
 
 import {
   createStatusComponentFn,
+  dismissStatusDowntimeFn,
+  postStatusDowntimeAsPastIncidentFn,
+  postStatusDowntimeFn,
   rotateStatusHeartbeatPingUrlFn,
   setStatusMonitorPausedFn,
+  snoozeStatusDowntimeFn,
   testStatusMonitorNowFn,
+  undoDismissStatusDowntimeFn,
   updateStatusComponentFn,
 } from '../status'
 
@@ -64,6 +80,7 @@ const HTTP = { checkType: 'http', check: { url: 'https://example.com/health' } }
 
 beforeEach(() => {
   vi.clearAllMocks()
+  requireAuth.mockResolvedValue({ principal: { id: 'principal_1' } })
 })
 
 describe('monitor server functions', () => {
@@ -118,5 +135,68 @@ describe('monitor server functions', () => {
       'principal_1',
       ID
     )
+  })
+})
+
+describe("a monitor's Not posted incident", () => {
+  const DOWNTIME = 'status_downtime_01h455vb4pex5vsknk084sn02q'
+  const PUBLISH = { permission: 'status_page.publish' }
+
+  it('Post passes the poster and the email choice', async () => {
+    postDowntime.mockResolvedValue({ ok: true, incidentId: 'status_incident_1', emailed: false })
+    const result = await call(postStatusDowntimeFn, { id: DOWNTIME, notifySubscribers: false })
+    expect(requireAuth).toHaveBeenCalledWith(PUBLISH)
+    expect(postDowntime).toHaveBeenCalledWith(DOWNTIME, 'principal_1', { notifySubscribers: false })
+    expect(result).toEqual({ ok: true, incidentId: 'status_incident_1', emailed: false })
+  })
+
+  it('a refusal comes back as a value, its time as an ISO string', async () => {
+    const postedAt = new Date('2026-12-01T09:51:00Z')
+    postDowntime.mockResolvedValue({
+      ok: false,
+      code: 'ALREADY_POSTED',
+      postedAt,
+      message: 'This incident was already posted.',
+    })
+    expect(await call(postStatusDowntimeFn, { id: DOWNTIME })).toEqual({
+      ok: false,
+      code: 'ALREADY_POSTED',
+      postedAt: '2026-12-01T09:51:00.000Z',
+      message: 'This incident was already posted.',
+    })
+  })
+
+  it('Post as past incident passes the poster and the email choice', async () => {
+    postDowntimeAsPastIncident.mockResolvedValue({ ok: true })
+    await call(postStatusDowntimeAsPastIncidentFn, { id: DOWNTIME, notifySubscribers: true })
+    expect(requireAuth).toHaveBeenCalledWith(PUBLISH)
+    expect(postDowntimeAsPastIncident).toHaveBeenCalledWith(DOWNTIME, 'principal_1', {
+      notifySubscribers: true,
+    })
+  })
+
+  it('Snooze passes the time it was given', async () => {
+    snoozeDowntime.mockResolvedValue({ ok: true })
+    await call(snoozeStatusDowntimeFn, { id: DOWNTIME, until: '2026-12-01T10:15:00Z' })
+    expect(requireAuth).toHaveBeenCalledWith(PUBLISH)
+    expect(snoozeDowntime).toHaveBeenCalledWith(DOWNTIME, 'principal_1', '2026-12-01T10:15:00Z')
+  })
+
+  it('Not an outage and its undo pass through', async () => {
+    dismissDowntime.mockResolvedValue({ ok: true })
+    undoDismissDowntime.mockResolvedValue({ ok: true })
+    await call(dismissStatusDowntimeFn, { id: DOWNTIME })
+    await call(undoDismissStatusDowntimeFn, { id: DOWNTIME })
+    expect(dismissDowntime).toHaveBeenCalledWith(DOWNTIME, 'principal_1')
+    expect(undoDismissDowntime).toHaveBeenCalledWith(DOWNTIME)
+    expect(requireAuth).toHaveBeenCalledTimes(2)
+    expect(requireAuth).toHaveBeenNthCalledWith(1, PUBLISH)
+    expect(requireAuth).toHaveBeenNthCalledWith(2, PUBLISH)
+  })
+
+  it('nothing runs when the caller lacks the permission', async () => {
+    requireAuth.mockRejectedValue(new Error('forbidden'))
+    await expect(call(postStatusDowntimeFn, { id: DOWNTIME })).rejects.toThrow('forbidden')
+    expect(postDowntime).not.toHaveBeenCalled()
   })
 })

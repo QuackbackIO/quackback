@@ -14,6 +14,7 @@ import type {
   StatusComponentGroupId,
   StatusIncidentId,
   StatusIncidentTemplateId,
+  StatusMonitorDowntimeId,
   SegmentId,
 } from '@quackback/ids'
 import { NotFoundError } from '@/lib/shared/errors'
@@ -66,6 +67,13 @@ import {
   listStatusFeedItems,
   listActiveStatusIncidents,
   rankStatusBannerItems,
+  postDowntime,
+  postDowntimeAsPastIncident,
+  snoozeDowntime,
+  dismissDowntime,
+  undoDismissDowntime,
+  type DowntimePostResult,
+  type DowntimeActionResult,
 } from '@/lib/server/domains/status'
 import type {
   StatusIncidentWithDetails,
@@ -514,6 +522,81 @@ export const clearStatusHistoryFn = createServerFn({ method: 'POST' }).handler(a
   await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
   return await clearStatusHistory()
 })
+
+// ============================================================================
+// Admin: a monitor's Not posted incident (gate: STATUS_PAGE_PUBLISH).
+// Refusals come back as values: Post twice, Snooze after it posted, and the
+// like are answers the caller shows, not errors.
+// ============================================================================
+
+const downtimeIdSchema = z.object({ id: z.string() })
+const postDowntimeSchema = downtimeIdSchema.extend({ notifySubscribers: z.boolean().optional() })
+const snoozeDowntimeSchema = downtimeIdSchema.extend({ until: z.coerce.date() })
+
+/** A result for the wire: a refusal's time as an ISO string. */
+function serializeDowntimeResult(result: DowntimePostResult | DowntimeActionResult) {
+  if (!result.ok && result.code === 'ALREADY_POSTED') {
+    return { ...result, postedAt: toIsoStringOrNull(result.postedAt) }
+  }
+  return result
+}
+
+/** Post: publish a monitor's ongoing Not posted incident now (one click, no confirm). */
+export const postStatusDowntimeFn = createServerFn({ method: 'POST' })
+  .validator(postDowntimeSchema)
+  .handler(async ({ data }) => {
+    log.debug({ downtime_id: data.id }, 'post status downtime')
+    const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
+    return serializeDowntimeResult(
+      await postDowntime(data.id as StatusMonitorDowntimeId, auth.principal.id, {
+        notifySubscribers: data.notifySubscribers,
+      })
+    )
+  })
+
+/** Post as past incident: a Not posted incident that already recovered, resolved. */
+export const postStatusDowntimeAsPastIncidentFn = createServerFn({ method: 'POST' })
+  .validator(postDowntimeSchema)
+  .handler(async ({ data }) => {
+    log.debug({ downtime_id: data.id }, 'post status downtime as past incident')
+    const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
+    return serializeDowntimeResult(
+      await postDowntimeAsPastIncident(data.id as StatusMonitorDowntimeId, auth.principal.id, {
+        notifySubscribers: data.notifySubscribers,
+      })
+    )
+  })
+
+/** Snooze until a time: it posts then if the monitor is still down. */
+export const snoozeStatusDowntimeFn = createServerFn({ method: 'POST' })
+  .validator(snoozeDowntimeSchema)
+  .handler(async ({ data }) => {
+    log.debug({ downtime_id: data.id }, 'snooze status downtime')
+    const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
+    return serializeDowntimeResult(
+      await snoozeDowntime(data.id as StatusMonitorDowntimeId, auth.principal.id, data.until)
+    )
+  })
+
+/** Not an outage: dismiss a Not posted incident. */
+export const dismissStatusDowntimeFn = createServerFn({ method: 'POST' })
+  .validator(downtimeIdSchema)
+  .handler(async ({ data }) => {
+    log.debug({ downtime_id: data.id }, 'dismiss status downtime')
+    const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
+    return serializeDowntimeResult(
+      await dismissDowntime(data.id as StatusMonitorDowntimeId, auth.principal.id)
+    )
+  })
+
+/** Undo Not an outage. */
+export const undoDismissStatusDowntimeFn = createServerFn({ method: 'POST' })
+  .validator(downtimeIdSchema)
+  .handler(async ({ data }) => {
+    log.debug({ downtime_id: data.id }, 'undo dismiss status downtime')
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
+    return serializeDowntimeResult(await undoDismissDowntime(data.id as StatusMonitorDowntimeId))
+  })
 
 export const getStatusIncidentAdminFn = createServerFn({ method: 'GET' })
   .validator(idSchema)

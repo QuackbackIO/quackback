@@ -54,3 +54,25 @@ export const statusComponentChanged = decl(
  */
 export const statusMonitorDown = decl('status.monitor_down', 'status_component', {}, S)
 export const statusMonitorUp = decl('status.monitor_up', 'status_component', {}, S)
+
+/**
+ * A monitor's Not posted incident was posted: by a person (Post, or Post as
+ * past incident), or unattended by the escalation sweep once the unattended
+ * post guard passed. Team only, like the two above. An unattended post over
+ * the daily auto-post email cap says so (`emailCapReached`), and the team is
+ * told it went out without the email.
+ */
+export const statusMonitorPosted = decl('status.monitor_posted', 'status_component', {}, S)
+export const statusMonitorAutoPosted = decl('status.monitor_auto_posted', 'status_component', {}, S)
+/**
+ * "Could not verify, not posted": the unattended post guard held a Not posted
+ * incident back. Written once per reason, not on every retry.
+ */
+export const statusMonitorPostBlocked = decl(
+  'status.monitor_post_blocked',
+  'status_component',
+  {},
+  S
+)
+/** Flap damping switched a monitor that kept posting itself to Confirm first. */
+export const statusMonitorFlapDamped = decl('status.monitor_flap_damped', 'status_component', {}, S)
