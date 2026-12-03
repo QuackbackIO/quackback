@@ -75,6 +75,8 @@ When many sites fail at once, the likelier cause is the network the checks leave
 | `QUACKBACK_MONITOR_CANARY_URLS`     | none    | At least 3 http(s) URLs, separated by commas or spaces. Leave unset (or `off`) on an install with no outbound internet access. |
 | `QUACKBACK_MONITOR_CANARY_INTERVAL` | `30`    | Seconds between canary checks, at least 10.                                                                                    |
 
+Heartbeat monitors are pinged at `BASE_URL/api/v1/status/heartbeat/<token>`, so the `web` (or `all`) service must be reachable at `BASE_URL` from wherever the pinging job runs. A missed heartbeat is only marked Down when the server was accepting pings for the whole window; after an outage or a slow deploy, the window starts again.
+
 Check counts and response times are kept in memory and written to the database every `QUACKBACK_MONITOR_FLUSH_MINUTES` minutes (default 15, between 10 and 60), and when the checking process stops. A process that crashes loses at most that interval of counts; outages are recorded as they happen, not at a flush. Hourly counts are kept for 90 days, then as daily counts for a year.
 
 For optional email, storage, AI, authentication, and integration settings, see [`.env.example`](../.env.example).
