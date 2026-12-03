@@ -9623,5 +9623,12 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "عندما يشترك شخص ما بعنوان بريد إلكتروني فقط",
   "admin.settings.workspace.email.choice.update": "تحديث",
   "admin.settings.workspace.email.choice.downAlert": "تنبيه التوقف",
-  "admin.settings.workspace.email.choice.certificateExpiring": "الشهادة على وشك الانتهاء"
+  "admin.settings.workspace.email.choice.certificateExpiring": "الشهادة على وشك الانتهاء",
+  "admin.settings.widget.settingsPage.buttonPosition": "موضع الزر",
+  "admin.settings.widget.settingsPage.bottomRight": "أسفل اليمين",
+  "admin.settings.widget.settingsPage.bottomLeft": "أسفل اليسار",
+  "admin.settings.widget.settingsPage.buttonLabel": "نص الزر",
+  "admin.settings.widget.settingsPage.eGChatWith": "مثال: تحدّث معنا",
+  "admin.settings.widget.settingsPage.launcherGreeting": "ترحيب زر التشغيل",
+  "admin.settings.widget.settingsPage.eGNeedA": "مثال: تحتاج إلى مساعدة؟"
 }

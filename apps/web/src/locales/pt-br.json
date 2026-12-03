@@ -9623,5 +9623,12 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "Quando alguém se inscreve só com um endereço de e-mail",
   "admin.settings.workspace.email.choice.update": "Atualização",
   "admin.settings.workspace.email.choice.downAlert": "Alerta de queda",
-  "admin.settings.workspace.email.choice.certificateExpiring": "Certificado expirando"
+  "admin.settings.workspace.email.choice.certificateExpiring": "Certificado expirando",
+  "admin.settings.widget.settingsPage.buttonPosition": "Posição do botão",
+  "admin.settings.widget.settingsPage.bottomRight": "Inferior direito",
+  "admin.settings.widget.settingsPage.bottomLeft": "Inferior esquerdo",
+  "admin.settings.widget.settingsPage.buttonLabel": "Texto do botão",
+  "admin.settings.widget.settingsPage.eGChatWith": "ex.: Fale com a gente",
+  "admin.settings.widget.settingsPage.launcherGreeting": "Saudação do botão do widget",
+  "admin.settings.widget.settingsPage.eGNeedA": "ex.: Precisa de ajuda?"
 }
