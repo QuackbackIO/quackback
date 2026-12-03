@@ -22,6 +22,7 @@
 import { hostname } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { config } from '@/lib/server/config'
+import { e2eMonitorClock } from '@/lib/server/e2e-harness/monitors'
 import { logger } from '@/lib/server/logger'
 import { SINGLE_WORKSPACE_KEY, afterCommit } from '@/lib/server/workspaces/after-commit'
 import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
@@ -59,6 +60,12 @@ export const POOLED_FULL_RELOAD_MS = 10 * 60_000
 /** How long a pooled prober waits to check the registry again when it could not reach it. */
 const PREFLIGHT_RETRY_MS = 60_000
 
+/** The e2e harness's shorter re-read of monitors, when its gate is open. */
+function reloadOverride(): { reloadMs?: number } {
+  const ms = e2eMonitorClock('proberReloadMs')
+  return ms === null ? {} : { reloadMs: ms }
+}
+
 export function proberSourceId(env: NodeJS.ProcessEnv = process.env): string {
   return env.QUACKBACK_PROBER_SOURCE?.trim() || DEFAULT_PROBER_SOURCE
 }
@@ -90,7 +97,11 @@ export function startProber(): void {
     discovery: singleDatabaseDiscovery,
     scoped: (_key, fn) => fn(),
   })
-  runtime = new ProberRuntime({ backend, breaker: { canaries: canaryConfig() } })
+  runtime = new ProberRuntime({
+    backend,
+    breaker: { canaries: canaryConfig() },
+    ...reloadOverride(),
+  })
   runtime.start()
   answerFreshChecks(runtime, backend)
 }
