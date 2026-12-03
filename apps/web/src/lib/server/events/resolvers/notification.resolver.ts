@@ -43,6 +43,8 @@ import {
   getModerationDecisionTargets,
 } from '../targets'
 import { dropSwitchedOffEmail } from '../email-switch-filter'
+import { getMonitorAlertTargets } from '../monitor-alert-targets'
+import { isMonitorAlertEvent } from '@/lib/shared/status-monitor-alert'
 import type { SinkResolver } from './registry'
 import type { DomainEvent } from '../envelope'
 import type { EventData } from '../types'
@@ -119,7 +121,8 @@ export const notificationResolver: SinkResolver = {
       MENTION_SET.has(type) ||
       STATUS_NOTIFY_SET.has(type) ||
       type in BELL_BUILDERS ||
-      type in EMAIL_BUILDERS
+      type in EMAIL_BUILDERS ||
+      isMonitorAlertEvent(type)
     )
   },
   async resolve(event: DomainEvent): Promise<HookTarget[]> {
@@ -134,6 +137,7 @@ export const notificationResolver: SinkResolver = {
       SUBSCRIBER_SET.has(event.type) ||
       MENTION_SET.has(event.type) ||
       STATUS_NOTIFY_SET.has(event.type) ||
+      isMonitorAlertEvent(event.type) ||
       Boolean(emailBuilder)
 
     if (needsContext) {
@@ -154,6 +158,10 @@ export const notificationResolver: SinkResolver = {
       }
       if (emailBuilder) {
         out.push(...(await emailBuilder(legacy, context)))
+      }
+      // A monitor's Down and Up alerts: the bell, and the Down alert email.
+      if (isMonitorAlertEvent(event.type)) {
+        out.push(...(await getMonitorAlertTargets(legacy, context)))
       }
     }
 
