@@ -82,8 +82,13 @@ describe('monitorUserAgent', () => {
 })
 
 describe('monitorConcurrency', () => {
-  it('defaults to 100 in flight and 2 per host and per address', () => {
-    expect(monitorConcurrency({})).toEqual({ perProcess: 100, perHost: 2, perAddress: 2 })
+  it('defaults to 100 in flight, 2 per host and per address, and 2 lookups', () => {
+    expect(monitorConcurrency({})).toEqual({
+      perProcess: 100,
+      perHost: 2,
+      perAddress: 2,
+      lookups: 2,
+    })
   })
 
   it('reads positive integers and ignores anything else', () => {
@@ -91,13 +96,15 @@ describe('monitorConcurrency', () => {
       monitorConcurrency({
         QUACKBACK_MONITOR_MAX_IN_FLIGHT: '40',
         QUACKBACK_MONITOR_MAX_PER_TARGET: '3',
+        QUACKBACK_MONITOR_MAX_LOOKUPS: '4',
       })
-    ).toEqual({ perProcess: 40, perHost: 3, perAddress: 3 })
+    ).toEqual({ perProcess: 40, perHost: 3, perAddress: 3, lookups: 4 })
     expect(
       monitorConcurrency({
         QUACKBACK_MONITOR_MAX_IN_FLIGHT: '0',
         QUACKBACK_MONITOR_MAX_PER_TARGET: 'lots',
+        QUACKBACK_MONITOR_MAX_LOOKUPS: '-1',
       })
-    ).toEqual({ perProcess: 100, perHost: 2, perAddress: 2 })
+    ).toEqual({ perProcess: 100, perHost: 2, perAddress: 2, lookups: 2 })
   })
 })

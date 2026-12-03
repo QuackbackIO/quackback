@@ -13,7 +13,14 @@ import {
   tickets,
   ticketExternalLinks,
 } from '@/lib/server/db'
-import type { IntegrationId, PostId, TicketId, PostCommentId, ChangelogId } from '@quackback/ids'
+import type {
+  IntegrationId,
+  PostId,
+  TicketId,
+  PostCommentId,
+  ChangelogId,
+  WorkflowId,
+} from '@quackback/ids'
 import type { HookJobData } from '@/lib/server/events/hook-job'
 import { getIntegration } from '../index'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
@@ -66,9 +73,19 @@ export function hookSource(data: HookJobData) {
   return { sourceType: 'event', sourceId: data.event.id }
 }
 
+/**
+ * A workflow's chat step names its own workflow and step as the authority to
+ * send, in place of an event mapping. At delivery the workflow must still be
+ * live and still hold that step for the same integration and channel.
+ */
+export interface WorkflowChatAuthority {
+  workflowId: string
+  nodeId: string
+}
+
 /** Producers queue durable intent with a connection reference, never credentials. */
 export async function queueHookSync(
-  data: HookJobData,
+  data: HookJobData & { authority?: WorkflowChatAuthority },
   executor?: JobSqlExecutor,
   requestedBy?: string
 ): Promise<{ id: string; state: string } | null> {
@@ -131,11 +148,35 @@ export async function queueHookSync(
           hookType: data.hookType,
           event: source.sourceType === 'event' ? { ...data.event, data: {} } : data.event,
           target: data.target,
+          ...(data.authority ? { authority: data.authority } : {}),
         },
       },
     },
     executor
   )
+}
+
+/** Whether a live workflow still holds the chat step that queued this delivery. */
+export async function workflowChatStepAllows(
+  authority: WorkflowChatAuthority,
+  integrationId: string,
+  channel: unknown
+): Promise<boolean> {
+  const { getWorkflow } = await import('@/lib/server/domains/workflows/workflow.service')
+  const workflow = await getWorkflow(authority.workflowId as WorkflowId)
+  if (!workflow || workflow.status !== 'live') return false
+  const nodes = (workflow.graph as { nodes?: unknown }).nodes
+  if (!Array.isArray(nodes)) return false
+  return nodes.some((node: { id?: unknown; type?: unknown; action?: Record<string, unknown> }) => {
+    const action = node.action
+    return (
+      node.id === authority.nodeId &&
+      node.type === 'action' &&
+      action?.type === 'post_to_chat' &&
+      action.integrationId === integrationId &&
+      action.channelId === channel
+    )
+  })
 }
 
 export async function executeHookSync(
@@ -154,6 +195,7 @@ export async function executeHookSync(
     claim.operation.destinationKey
   )
     return { state: 'cancelled', errorCode: 'installation_changed' }
+  const authority = payload.authority as WorkflowChatAuthority | undefined
   // Resolve mappings afresh: cached routing or revoked board permission is not authority to send.
   const mappings = await db.query.integrationEventMappings.findMany({
     where: and(
@@ -174,7 +216,10 @@ export async function executeHookSync(
       })
     : null
   const channel = (target as { channelId?: unknown } | null)?.channelId
+  // A workflow's chat step, or a channel mapping (the two share one delivery
+  // when both name this channel), is the authority to send.
   if (
+    !(authority && (await workflowChatStepAllows(authority, integration.id, channel))) &&
     !mappings.some((m) => {
       const action = m.actionConfig as Record<string, unknown> | null
       const filters = m.filters as { boardIds?: string[] } | null

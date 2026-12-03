@@ -46,6 +46,7 @@ const NEVER_V4 = [
 const NEVER_V6 = [
   '::/96', // unspecified, loopback, IPv4-compatible
   '::ffff:0:0/96', // mapped (judged after unwrapping; kept as a backstop)
+  '::ffff:0:0:0/96', // IPv4-translated (SIIT), embeds an IPv4 address
   'fe80::/10', // link-local
   'fec0::/10', // site-local
   'ff00::/8', // multicast

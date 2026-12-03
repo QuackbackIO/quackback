@@ -534,6 +534,8 @@ export const REPOINT_EXEMPTIONS: Record<string, string> = {
     'a Not posted incident is dismissed by a team member with status_page.publish (same reasoning as status_incidents.created_by)',
   'status_monitor_downtimes.posted_by':
     'a Not posted incident is posted by a team member with status_page.publish, or by no one (null) when posted unattended (same reasoning as status_incidents.created_by)',
+  'status_group_drafts.snoozed_by':
+    'a group draft (a Not posted shared incident) is snoozed by a team member with status_page.publish (same reasoning as status_monitor_downtimes.snoozed_by)',
   'status_incident_conversations.linked_by':
     'a conversation is linked to an incident by a team member (same reasoning as status_incidents.created_by)',
   'status_incidents.conversation_reply_by':

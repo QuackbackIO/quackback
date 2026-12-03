@@ -107,6 +107,11 @@ export const ACTION_TONE: Record<ActionType, Tone> = {
   convert_to_ticket: 'blue',
   add_ticket_watcher: 'green',
   send_webhook: 'green',
+  notify_team: 'green',
+  post_to_chat: 'green',
+  post_status_incident: 'blue',
+  snooze_status_incident: 'amber',
+  add_status_incident_update: 'green',
 }
 
 export function assistantEscalatePhrase(minutes: number): string {
@@ -173,9 +178,20 @@ function actionChips(action: GraphAction, labels: EntityLabels): ChipData[] {
       return [{ label: named(action.principalId, labels.members, 'Choose a teammate…') }]
     case 'send_webhook':
       return [{ label: action.url ? truncate(action.url, 40) : 'Set a URL…' }]
+    case 'notify_team':
+      return action.principalIds.length > 0
+        ? action.principalIds.map((id) => ({ label: named(id, labels.members, '…') }))
+        : [{ label: 'Choose teammates…' }]
+    case 'post_to_chat':
+      return [{ label: action.channelId || 'Choose a channel…' }]
+    case 'snooze_status_incident':
+      return [{ label: `For ${durationPhrase(action.minutes * 60)}` }]
+    case 'add_status_incident_update':
+      return [{ label: action.body.trim() ? truncate(action.body.trim(), 40) : 'Write an update…' }]
     case 'close':
     case 'reopen':
     case 'convert_to_ticket':
+    case 'post_status_incident':
       return []
   }
 }

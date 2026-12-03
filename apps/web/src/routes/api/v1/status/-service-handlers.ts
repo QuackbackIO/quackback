@@ -12,8 +12,9 @@
  * - `checkConfig` (what a checked monitor checks, with the names of its
  *   secret headers) is returned only to keys that hold
  *   `status_page.manage`. Secret header values are never returned.
- * - A Heartbeat monitor's `pingUrl` is returned once, on the write that
- *   issued it (create, a switch to Heartbeat, or the rotate route).
+ * - A Heartbeat monitor's `pingUrl` and an Inbound alert monitor's
+ *   `webhookUrl` are returned once, on the write that issued them (create, a
+ *   switch to that type, or the rotate route).
  *
  * Not a route itself (the `-` prefix opts it out of file-based routing).
  */
@@ -40,6 +41,7 @@ import {
   monitorSettingsSchema,
   type MonitorSettingsInput,
 } from '@/lib/shared/status-monitor-config'
+import { monitorImportSchema } from '@/lib/shared/status-monitor-import'
 import { serializeStatusComponent, STATUS_PAGE_READ_PERMISSIONS } from './-serialize'
 import { STATUS_COMPONENT_STATUSES, parseNullableTypeId } from './-validation'
 import type { StatusComponentId, StatusComponentGroupId, SegmentId } from '@quackback/ids'
@@ -284,7 +286,10 @@ export async function patchStatusComponentHandler({ request, id, noun }: Service
     if (!row) return serviceNotFound(noun)
 
     return successResponse(
-      serializeStatusComponent({ ...row, pingUrl: updated?.pingUrl }, { manage: holdsManage(auth) })
+      serializeStatusComponent(
+        { ...row, pingUrl: updated?.pingUrl, webhookUrl: updated?.webhookUrl },
+        { manage: holdsManage(auth) }
+      )
     )
   } catch (error) {
     return serviceError(error, noun)
@@ -304,6 +309,44 @@ export async function rotatePingUrlHandler({ request, id, noun }: ServiceRequest
     return successResponse(await rotateHeartbeatPingUrl(componentId))
   } catch (error) {
     return serviceError(error, noun)
+  }
+}
+
+/**
+ * POST /api/v1/status/monitors/:monitorId/webhook-url
+ * Issue a new webhook URL for an Inbound alert monitor. The old one stops
+ * working at once; the new one is returned this once.
+ */
+export async function rotateWebhookUrlHandler({ request, id, noun }: ServiceRequest) {
+  try {
+    await withApiKeyAuth(request, { permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    const componentId = parseServiceId(id, noun)
+    const { rotateInboundWebhookUrl } = await import('@/lib/server/domains/status')
+    return successResponse(await rotateInboundWebhookUrl(componentId))
+  } catch (error) {
+    return serviceError(error, noun)
+  }
+}
+
+/**
+ * POST /api/v1/status/monitors/import
+ * Check a CSV or JSON file of monitors and, unless `dryRun`, create them.
+ * Answers 200 with every row and what is wrong with it; nothing is created
+ * unless every row and the plan limits pass.
+ */
+export async function importMonitorsHandler({ request }: { request: Request }) {
+  try {
+    await withApiKeyAuth(request, { permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    const parsed = monitorImportSchema.safeParse(await readJsonBody(request))
+    if (!parsed.success) {
+      return badRequestResponse('Invalid request body', {
+        errors: parsed.error.flatten().fieldErrors,
+      })
+    }
+    const { importStatusMonitors } = await import('@/lib/server/domains/status')
+    return successResponse(await importStatusMonitors(parsed.data))
+  } catch (error) {
+    return handleDomainError(error)
   }
 }
 

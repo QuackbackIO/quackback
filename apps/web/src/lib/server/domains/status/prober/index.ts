@@ -12,12 +12,20 @@
  * (`prober-verify.ts`): in process through `verifyInProcess`, and through
  * the source's row every `FRESH_CHECK_POLL_MS`.
  *
+ * - `QUACKBACK_PROBER_API_URL`, `QUACKBACK_PROBER_KEY`: a prober in another
+ *   place (with `QUACKBACK_ROLE=prober`). It has no database and talks to the
+ *   app over HTTP (`prober-http-backend.ts`) with the source's key; see
+ *   `prober-api.ts` for what the app checks. A client certificate for mutual
+ *   TLS comes from `QUACKBACK_PROBER_TLS_CERT`, `_KEY` and `_CA`.
+ *
  * A single-database deployment keeps its sources, leases and epochs in the
  * app database and starts at once. A pooled deployment keeps them in the
  * registry database (`prober-registry.ts`) and finds its workspaces in the
  * monitoring index there. It checks first that the registry tables exist;
  * when they do not, it logs that once and checks nothing until the registry
- * migration has run and the process restarts.
+ * migration has run and the process restarts. A prober in another place
+ * first asks the app who it is; while the app refuses its key or cannot be
+ * reached, it logs that and asks again every minute.
  */
 import { hostname } from 'node:os'
 import { randomUUID } from 'node:crypto'
@@ -26,8 +34,9 @@ import { e2eMonitorClock } from '@/lib/server/e2e-harness/monitors'
 import { logger } from '@/lib/server/logger'
 import { SINGLE_WORKSPACE_KEY, afterCommit } from '@/lib/server/workspaces/after-commit'
 import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
-import { withWorkspaceScopeById } from '@/lib/server/workspaces/fleet'
 import { createInProcessBackend, type ProberBackend } from './prober-backend'
+import { createHttpBackend, ProberApiError, proberClientTls } from './prober-http-backend'
+import { localProberState } from './prober-local'
 import { canaryConfig } from './prober-breaker'
 import {
   createIndexDiscovery,
@@ -35,16 +44,10 @@ import {
   singleDatabaseDiscovery,
   type IndexDiscovery,
 } from './prober-discovery'
-import { createDatabaseLeaseStore } from './prober-lease'
 import { FRESH_CHECK_POLL_MS, type FreshCheckAnswer } from './prober-fresh-check'
 import { FreshCheckResponder, verifyNow } from './prober-verify'
-import {
-  createRegistryLeaseStore,
-  createRegistrySourceRegistry,
-  listMonitoredWorkspaces,
-  missingProberRegistryTables,
-} from './prober-registry'
-import { ProberRuntime } from './prober-runtime'
+import { listMonitoredWorkspaces, missingProberRegistryTables } from './prober-registry'
+import { ProberRuntime, RELOAD_MS } from './prober-runtime'
 
 const log = logger.child({ component: 'status-prober' })
 
@@ -57,7 +60,7 @@ export const DEFAULT_PROBER_SOURCE = 'builtin'
  */
 export const POOLED_FULL_RELOAD_MS = 10 * 60_000
 
-/** How long a pooled prober waits to check the registry again when it could not reach it. */
+/** How long a prober waits to check the registry (or the app) again when it could not. */
 const PREFLIGHT_RETRY_MS = 60_000
 
 /** The e2e harness's shorter re-read of monitors, when its gate is open. */
@@ -75,6 +78,8 @@ function proberOwner(): string {
 }
 
 let runtime: ProberRuntime | null = null
+/** The source the running prober checks for. */
+let runtimeSourceId: string | null = null
 let indexTimer: ReturnType<typeof setInterval> | null = null
 let freshCheckTimer: ReturnType<typeof setInterval> | null = null
 let preflightTimer: ReturnType<typeof setTimeout> | null = null
@@ -82,21 +87,38 @@ let preflightTimer: ReturnType<typeof setTimeout> | null = null
 let generation = 0
 let started = false
 
+/** The app's URL and this source's key, for a prober in another place; null otherwise. */
+export function remoteProberSettings(
+  env: NodeJS.ProcessEnv = process.env
+): { apiUrl: string; key: string } | null {
+  const apiUrl = env.QUACKBACK_PROBER_API_URL?.trim()
+  const key = env.QUACKBACK_PROBER_KEY?.trim()
+  return apiUrl && key ? { apiUrl, key } : null
+}
+
 export function startProber(): void {
   if (started) return
   started = true
   generation++
+  const remote = remoteProberSettings()
+  if (remote) {
+    void startRemote(generation, remote)
+    return
+  }
   if (config.isPooledTenancy) {
     void startPooled(generation)
     return
   }
+  const state = localProberState()
   const backend = createInProcessBackend({
     sourceId: proberSourceId(),
     owner: proberOwner(),
-    leaseStore: createDatabaseLeaseStore({ stampWorkspaceKey: SINGLE_WORKSPACE_KEY }),
+    leaseStore: state.leaseStore,
+    registry: state.registry,
     discovery: singleDatabaseDiscovery,
-    scoped: (_key, fn) => fn(),
+    scoped: state.scoped,
   })
+  runtimeSourceId = backend.sourceId
   runtime = new ProberRuntime({
     backend,
     breaker: { canaries: canaryConfig() },
@@ -141,14 +163,16 @@ async function startPooled(attempt: number): Promise<void> {
     list: () => listMonitoredWorkspaces(),
     onChanged: (key) => void runtime?.reloadWorkspace(key),
   })
+  const state = localProberState()
   const backend = createInProcessBackend({
     sourceId: proberSourceId(),
     owner: proberOwner(),
-    leaseStore: createRegistryLeaseStore(),
-    registry: createRegistrySourceRegistry(),
+    leaseStore: state.leaseStore,
+    registry: state.registry,
     discovery,
-    scoped: (key, fn) => withWorkspaceScopeById(key, 'sweep', fn),
+    scoped: state.scoped,
   })
+  runtimeSourceId = backend.sourceId
   runtime = new ProberRuntime({
     backend,
     breaker: { canaries: canaryConfig() },
@@ -160,6 +184,69 @@ async function startPooled(attempt: number): Promise<void> {
     discovery.refresh().catch((err) => log.warn({ err }, 'could not read the monitoring index'))
   }, INDEX_REFRESH_MS)
   indexTimer.unref?.()
+}
+
+/**
+ * A prober in another place: ask the app who this source is (which also
+ * proves the key), then run the same runtime over the HTTP backend. On a
+ * pooled app it reloads a workspace when the app's monitoring index says it
+ * changed, and re-reads everything every `POOLED_FULL_RELOAD_MS`; on a
+ * single-database app it re-reads every `RELOAD_MS`, as a local prober does.
+ */
+async function startRemote(attempt: number, remote: { apiUrl: string; key: string }) {
+  preflightTimer = null
+  let backend
+  try {
+    backend = createHttpBackend({
+      apiUrl: remote.apiUrl,
+      key: remote.key,
+      sourceId: proberSourceId(),
+      owner: proberOwner(),
+      tls: proberClientTls(),
+    })
+  } catch (err) {
+    log.error({ err }, 'monitor checks are not started: the prober API settings are not usable')
+    return
+  }
+  let pooled: boolean
+  try {
+    pooled = (await backend.workspaces()).pooled
+  } catch (err) {
+    if (attempt !== generation) return
+    const refused = err instanceof ProberApiError && (err.status === 401 || err.status === 403)
+    log[refused ? 'error' : 'warn'](
+      { err, sourceId: backend.sourceId },
+      refused
+        ? 'the app refused this prober: check QUACKBACK_PROBER_SOURCE, QUACKBACK_PROBER_KEY ' +
+            "and the source row's key_hash"
+        : 'could not reach the app; monitor checks start once it answers'
+    )
+    preflightTimer = setTimeout(() => void startRemote(attempt, remote), PREFLIGHT_RETRY_MS)
+    preflightTimer.unref?.()
+    return
+  }
+  if (attempt !== generation) return
+
+  runtime = new ProberRuntime({
+    backend,
+    breaker: { canaries: canaryConfig() },
+    reloadMs: pooled ? POOLED_FULL_RELOAD_MS : RELOAD_MS,
+    ...reloadOverride(),
+  })
+  runtime.start()
+  answerFreshChecks(runtime, backend)
+  if (pooled) {
+    const http = backend
+    const discovery = createIndexDiscovery({
+      list: async () => (await http.workspaces()).workspaces,
+      onChanged: (key) => void runtime?.reloadWorkspace(key),
+    })
+    indexTimer = setInterval(() => {
+      discovery.refresh().catch((err) => log.warn({ err }, 'could not read the monitoring index'))
+    }, INDEX_REFRESH_MS)
+    indexTimer.unref?.()
+  }
+  log.info({ sourceId: backend.sourceId, pooled }, 'prober started against the app over HTTP')
 }
 
 /** Release the leases, then stop. Safe to call when the prober never started. */
@@ -174,6 +261,7 @@ export async function stopProber(): Promise<void> {
   freshCheckTimer = null
   const current = runtime
   runtime = null
+  runtimeSourceId = null
   await current?.stop()
 }
 
@@ -184,16 +272,19 @@ export async function reloadProberWorkspace(workspaceKey: string): Promise<void>
 
 /**
  * One fresh check by this process's prober, for the unattended post guard
- * (`prober-fresh-check.ts`). Null when no prober runs here, or it does not
- * hold the workspace's shard live: the sweep then asks through the source's
- * row.
+ * (`prober-fresh-check.ts`). Null when no prober runs here, it checks for
+ * another source than the one asked (each source's check leaves from its own
+ * prober's addresses), or it does not hold the workspace's shard live: the
+ * sweep then asks through the source's row.
  */
 export async function verifyInProcess(
   workspaceKey: string,
   componentId: string,
-  configRevision: number
+  configRevision: number,
+  sourceId: string
 ): Promise<FreshCheckAnswer | null> {
-  return runtime ? verifyNow(runtime, workspaceKey, componentId, configRevision) : null
+  if (!runtime || sourceId !== runtimeSourceId) return null
+  return verifyNow(runtime, workspaceKey, componentId, configRevision)
 }
 
 /**
