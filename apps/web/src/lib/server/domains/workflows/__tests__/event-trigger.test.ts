@@ -340,6 +340,7 @@ describe('DISPATCHABLE_TRIGGER_TYPES stays in sync with the switch', () => {
       case 'conversation.assigned':
       case 'conversation.priority_changed':
       case 'conversation.csat_submitted':
+      case 'conversation.csat_changed':
         return withData(type, { conversation: { id: 'conversation_1' } })
       case 'message.created':
       case 'message.note_created':

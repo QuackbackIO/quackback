@@ -44,18 +44,19 @@ describe('settings page registry', () => {
       expect(SETTINGS_PAGE_ICONS[path as SettingsPagePath], path).toBeTruthy()
   })
 
-  it('maps the five AI & Automation paths to message descriptors', () => {
-    expect(Object.keys(AUTOMATION_PAGES).sort()).toEqual([
-      '/admin/settings/agent',
-      '/admin/settings/connectors',
-      '/admin/settings/copilot',
-      '/admin/settings/skills',
+  it('maps the Quackback AI tabs and Workflows to message descriptors', () => {
+    expect(Object.keys(AUTOMATION_PAGES)).toEqual([
+      '/admin/settings/ai/setup',
+      '/admin/settings/ai/training',
+      '/admin/settings/ai/skills',
+      '/admin/settings/ai/actions',
       '/admin/settings/workflows',
     ])
-    expect(AUTOMATION_PAGES['/admin/settings/agent']).toMatchObject({
-      id: 'automation.nav.agent',
-      defaultMessage: 'Agent',
+    expect(AUTOMATION_PAGES['/admin/settings/ai/setup']).toMatchObject({
+      id: 'automation.nav.setup',
+      defaultMessage: 'Setup',
     })
+    expect(SETTINGS_PAGES['/admin/settings/ai'].label).toBe('Quackback AI')
   })
 
   it('throws for a path that is not registered', () => {
@@ -85,8 +86,10 @@ describe('settings page registry', () => {
     const section = buildNavSections(ALL_FLAGS, true).find(
       (candidate) => candidate.label === 'AI & Automation'
     )!
-    expect(section.items).toHaveLength(5)
-    for (const item of section.items as Array<{ label: string; to: string }>) {
+    expect(section.items).toHaveLength(2)
+    const rows = section.items.flatMap((item) => ('pages' in item ? item.pages : [item]))
+    expect(rows).toHaveLength(5)
+    for (const item of rows) {
       const path = item.to as keyof typeof AUTOMATION_PAGES
       expect(item.label).toBe(AUTOMATION_PAGES[path].defaultMessage)
       expect(AUTOMATION_PAGE_ICONS[path]).toBeTruthy()
