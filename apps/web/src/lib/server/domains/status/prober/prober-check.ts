@@ -67,7 +67,7 @@ export function flipVerdict(input: {
     configRevision: input.configRevision,
     observedAt: new Date(input.observedAt),
     firstFailedAt: down ? new Date(input.firstFailedAt) : null,
-    rootCause: down ? rootCause(result) : null,
+    rootCause: down ? probeRootCause(result) : null,
     sample: down ? result.sample : null,
     leaseLive: true,
   }
@@ -84,12 +84,49 @@ export function checkRecord(
     failed,
     latencyMs: result.latencyMs,
     statusCode: result.statusCode,
-    rootCause: failed ? rootCause(result) : null,
+    rootCause: failed ? probeRootCause(result) : null,
     sample: failed ? result.sample : null,
     certExpiresAt: result.certExpiresAt ?? null,
   }
 }
 
-function rootCause(result: ProbeResult): string | null {
-  return result.cause && result.detail ? `${result.cause}: ${result.detail}` : result.cause
+/**
+ * A failed check's root cause as the team reads it, in the alert email, the
+ * chat alert, the incident page and the monitor page: "HTTP 503", "Timed
+ * out", "Keyword not found". Stored as written, like a heartbeat's missed
+ * ping, in the words Test now uses for the same cause.
+ */
+export function probeRootCause(result: ProbeResult): string | null {
+  switch (result.cause) {
+    case null:
+      return null
+    case 'status_code':
+      return `HTTP ${result.statusCode ?? result.detail ?? ''}`.trimEnd()
+    case 'timeout':
+      return 'Timed out'
+    case 'dns':
+      return 'Host not found'
+    case 'connection_refused':
+      return 'Connection refused'
+    case 'connection':
+      return 'Connection failed'
+    case 'tls':
+      return result.detail ? `Certificate problem (${result.detail})` : 'Certificate problem'
+    case 'keyword_missing':
+      return 'Keyword not found'
+    case 'keyword_present':
+      return 'Keyword found'
+    case 'blocked_address':
+    case 'blocked_port':
+      return 'This address cannot be checked'
+    case 'bad_redirect':
+    case 'redirect_loop':
+    case 'too_many_redirects':
+      return 'Redirect problem'
+    case 'busy':
+      return 'Not checked, try again'
+    case 'invalid_url':
+    case 'invalid_request':
+      return 'The check settings are not valid'
+  }
 }
