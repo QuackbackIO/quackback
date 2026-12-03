@@ -1,0 +1,600 @@
+/**
+ * The prober runtime on a fake clock with a fake backend: lease liveness on
+ * the monotonic clock, check slots, retries, thresholds, writing only on a
+ * flip and advancing only after the write commits, the lag guard, reloads,
+ * and the shutdown order.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { StatusComponentId } from '@quackback/ids'
+import type { ProbeResult } from '../../monitor/probe-client'
+import type { RecordSourceVerdictResult } from '../../status.monitor'
+import type { MonitorAssignment } from '../prober-assignments'
+import type { ProberBackend, ProberVerdict, WorkspaceAssignments } from '../prober-backend'
+import type { LeaseGrant } from '../prober-lease'
+import type { LagGuard } from '../prober-lag'
+import { ProberRuntime } from '../prober-runtime'
+import { checkOffsetMs, nextRunAt } from '../prober-schedule'
+
+const T0 = 1_800_000_000_000
+const MONITOR = 'status_comp_acme' as StatusComponentId
+const OTHER = 'status_comp_other' as StatusComponentId
+const GRANT: LeaseGrant = { shard: 0, epoch: 4, token: 'tok' }
+const WRITTEN: RecordSourceVerdictResult = { written: true, transition: null, downtimeId: null }
+
+function assignment(
+  id: StatusComponentId,
+  overrides: Partial<MonitorAssignment> = {}
+): MonitorAssignment {
+  return {
+    componentId: id,
+    configRevision: 0,
+    intervalMs: 60_000,
+    request: { url: `https://example.com/${id}` },
+    fingerprint: `${id}:v1`,
+    ...overrides,
+  }
+}
+
+function result(outcome: ProbeResult['outcome']): ProbeResult {
+  return {
+    outcome,
+    cause: outcome === 'down' ? 'status_code' : outcome === 'not_checked' ? 'busy' : null,
+    detail: outcome === 'down' ? '503' : null,
+    statusCode: outcome === 'down' ? 503 : 200,
+    statusLine: null,
+    latencyMs: 12,
+    certDaysLeft: null,
+    redirects: 0,
+    bodyTruncated: false,
+    timings: { dnsMs: null, connectMs: null, tlsMs: null, firstByteMs: null, totalMs: 12 },
+    sample: {
+      method: 'GET',
+      url: 'https://example.com/',
+      statusLine: null,
+      headers: {},
+      bodyExcerpt: '',
+    },
+  }
+}
+
+interface Harness {
+  runtime: ProberRuntime
+  backend: {
+    sourceId: string
+    lease: {
+      claim: ReturnType<typeof vi.fn>
+      renew: ReturnType<typeof vi.fn>
+      release: ReturnType<typeof vi.fn>
+    }
+    assignments: ReturnType<typeof vi.fn>
+    recordSourceVerdict: ReturnType<typeof vi.fn>
+    flush: ReturnType<typeof vi.fn>
+  }
+  probe: ReturnType<typeof vi.fn>
+  lag: LagGuard & { stalledSince: ReturnType<typeof vi.fn> }
+  order: string[]
+  monitors: { list: MonitorAssignment[] }
+  verdicts: () => ProberVerdict[]
+}
+
+function harness(
+  initial: MonitorAssignment[] = [assignment(MONITOR)],
+  reloadMs = 3_600_000
+): Harness {
+  const order: string[] = []
+  const monitors = { list: initial }
+  const backend = {
+    sourceId: 'builtin',
+    lease: {
+      claim: vi.fn(async () => ({ shardCount: 1, grants: [GRANT] })),
+      renew: vi.fn(async (grants: LeaseGrant[]) => grants),
+      release: vi.fn(async () => {
+        order.push('release')
+      }),
+    },
+    assignments: vi.fn(
+      async ({ grants }: { grants: LeaseGrant[] }): Promise<WorkspaceAssignments[]> =>
+        grants.length
+          ? [
+              {
+                workspaceKey: 'ws_acme',
+                shard: 0,
+                epoch: grants[0].epoch,
+                status: 'ok',
+                monitors: monitors.list,
+              },
+            ]
+          : []
+    ),
+    recordSourceVerdict: vi.fn(async (): Promise<RecordSourceVerdictResult> => {
+      order.push('verdict')
+      return WRITTEN
+    }),
+    flush: vi.fn(async () => {
+      order.push('flush')
+    }),
+  }
+  const probe = vi.fn(async () => result('up'))
+  const lag = { start: vi.fn(), stop: vi.fn(), stalledSince: vi.fn(() => false) }
+  const runtime = new ProberRuntime({
+    backend: backend as unknown as ProberBackend,
+    clock: { now: () => Date.now(), monotonic: () => Date.now() - T0 },
+    probe,
+    lag,
+    reloadMs,
+  })
+  return {
+    runtime,
+    backend,
+    probe,
+    lag,
+    order,
+    monitors,
+    verdicts: () =>
+      (backend.recordSourceVerdict.mock.calls as unknown as Array<[string, ProberVerdict]>).map(
+        (c) => c[1]
+      ),
+  }
+}
+
+/** Advance to just after the monitor's next slot, letting the check finish. */
+async function toNextSlot(id: StatusComponentId = MONITOR, intervalMs = 60_000) {
+  const now = Date.now()
+  const at = nextRunAt(now, intervalMs, checkOffsetMs('builtin', id, intervalMs))
+  await vi.advanceTimersByTimeAsync(at - now + 1)
+}
+
+describe('prober runtime', () => {
+  let h: Harness
+
+  beforeEach(() => {
+    vi.useFakeTimers()
+    vi.setSystemTime(T0)
+  })
+
+  afterEach(async () => {
+    await h?.runtime.stop()
+    vi.useRealTimers()
+  })
+
+  it('claims, loads the leased workspace and checks each monitor at its slot', async () => {
+    h = harness([assignment(MONITOR), assignment(OTHER, { intervalMs: 30_000 })])
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.backend.lease.claim).toHaveBeenCalledTimes(1)
+    expect(h.backend.assignments).toHaveBeenCalledWith({
+      shardCount: 1,
+      grants: [GRANT],
+      workspaceKey: undefined,
+    })
+    expect(h.runtime.snapshot().workspaces).toEqual({ ws_acme: [OTHER, MONITOR].sort() })
+
+    const seen: Array<[string, number]> = []
+    h.probe.mockImplementation(async (request: { url: string }) => {
+      seen.push([request.url, Date.now()])
+      return result('up')
+    })
+    await vi.advanceTimersByTimeAsync(120_000)
+    for (const [url, at] of seen) {
+      const id = url.endsWith(MONITOR) ? MONITOR : OTHER
+      const interval = id === MONITOR ? 60_000 : 30_000
+      expect((at - checkOffsetMs('builtin', id, interval)) % interval).toBe(0)
+    }
+    expect(seen.filter(([u]) => u.endsWith(MONITOR))).toHaveLength(2)
+    expect(seen.filter(([u]) => u.endsWith(OTHER))).toHaveLength(4)
+  })
+
+  it('writes Up once after 2 passes, then nothing while it stays Up', async () => {
+    h = harness()
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    await toNextSlot()
+    expect(h.backend.recordSourceVerdict).not.toHaveBeenCalled()
+    await toNextSlot()
+    expect(h.verdicts()).toEqual([
+      expect.objectContaining({
+        componentId: MONITOR,
+        sourceId: 'builtin',
+        verdict: 'up',
+        epoch: 4,
+        configRevision: 0,
+        firstFailedAt: null,
+        rootCause: null,
+        sample: null,
+        leaseLive: true,
+      }),
+    ])
+    await toNextSlot()
+    await toNextSlot()
+    expect(h.backend.recordSourceVerdict).toHaveBeenCalledTimes(1)
+  })
+
+  it('retries a failure twice, then confirms Down on the second failed check with its first failure time', async () => {
+    h = harness()
+    h.probe.mockResolvedValue(result('down'))
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    await toNextSlot()
+    const firstCheckAt = Date.now() - 1
+    expect(h.probe).toHaveBeenCalledTimes(3)
+    expect(h.backend.recordSourceVerdict).not.toHaveBeenCalled()
+    await toNextSlot()
+    expect(h.probe).toHaveBeenCalledTimes(6)
+    expect(h.verdicts()).toEqual([
+      expect.objectContaining({
+        verdict: 'down',
+        firstFailedAt: new Date(firstCheckAt),
+        rootCause: 'status_code: 503',
+        sample: expect.objectContaining({ method: 'GET' }),
+      }),
+    ])
+  })
+
+  it('counts a check that passes on a retry as a pass', async () => {
+    h = harness()
+    h.probe
+      .mockResolvedValueOnce(result('down'))
+      .mockResolvedValueOnce(result('up'))
+      .mockResolvedValueOnce(result('down'))
+      .mockResolvedValueOnce(result('down'))
+      .mockResolvedValueOnce(result('up'))
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    await toNextSlot()
+    await toNextSlot()
+    expect(h.probe).toHaveBeenCalledTimes(5)
+    expect(h.verdicts().map((v) => v.verdict)).toEqual(['up'])
+  })
+
+  it('ignores a check the probe client could not run', async () => {
+    h = harness()
+    h.probe.mockResolvedValue(result('not_checked'))
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    for (let i = 0; i < 4; i++) await toNextSlot()
+    // Not retried, not counted.
+    expect(h.probe).toHaveBeenCalledTimes(4)
+    expect(h.backend.recordSourceVerdict).not.toHaveBeenCalled()
+  })
+
+  it('advances the verdict only after the write commits, and asks again after a failed write', async () => {
+    h = harness()
+    h.probe.mockResolvedValue(result('down'))
+    h.backend.recordSourceVerdict.mockRejectedValueOnce(new Error('connection reset'))
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    await toNextSlot()
+    const firstCheckAt = Date.now() - 1
+    await toNextSlot()
+    expect(h.backend.recordSourceVerdict).toHaveBeenCalledTimes(1)
+    await toNextSlot()
+    expect(h.backend.recordSourceVerdict).toHaveBeenCalledTimes(2)
+    expect(h.verdicts()[1]).toMatchObject({
+      verdict: 'down',
+      firstFailedAt: new Date(firstCheckAt),
+    })
+    await toNextSlot()
+    expect(h.backend.recordSourceVerdict).toHaveBeenCalledTimes(2)
+  })
+
+  it('discards a check that overlapped a stall and skips the confirmation while stalled', async () => {
+    h = harness()
+    h.probe.mockResolvedValue(result('down'))
+    h.lag.stalledSince.mockReturnValue(true)
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    for (let i = 0; i < 3; i++) await toNextSlot()
+    expect(h.backend.recordSourceVerdict).not.toHaveBeenCalled()
+
+    // Stalls end: the discarded checks counted for nothing, so two more
+    // failures are needed.
+    h.lag.stalledSince.mockReturnValue(false)
+    await toNextSlot()
+    expect(h.backend.recordSourceVerdict).not.toHaveBeenCalled()
+    await toNextSlot()
+    expect(h.verdicts().map((v) => v.verdict)).toEqual(['down'])
+  })
+
+  it('skips the confirmation when the loop stalls after the check counted', async () => {
+    h = harness()
+    h.probe.mockResolvedValue(result('down'))
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    await toNextSlot()
+    // The second check counts (first lag read), then the stall is seen at
+    // confirmation (second read).
+    h.lag.stalledSince.mockReturnValueOnce(false).mockReturnValueOnce(true)
+    await toNextSlot()
+    expect(h.backend.recordSourceVerdict).not.toHaveBeenCalled()
+    await toNextSlot()
+    expect(h.verdicts().map((v) => v.verdict)).toEqual(['down'])
+  })
+
+  it('renews every 10 s and keeps probing while renewals succeed', async () => {
+    h = harness()
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(h.backend.lease.renew).toHaveBeenCalledTimes(6)
+    expect(h.backend.lease.claim).toHaveBeenCalledTimes(1)
+    expect(h.runtime.isLive(0)).toBe(true)
+  })
+
+  it('writes nothing from a check that outlasted the safe window', async () => {
+    h = harness()
+    h.probe.mockResolvedValue(result('down'))
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    await toNextSlot()
+    // The confirming check hangs while every renew fails and the window ends.
+    let finish!: (r: ProbeResult) => void
+    h.probe.mockImplementationOnce(
+      () =>
+        new Promise<ProbeResult>((resolve) => {
+          finish = resolve
+        })
+    )
+    await toNextSlot()
+    expect(finish).toBeTypeOf('function')
+    h.backend.lease.renew.mockRejectedValue(new Error('database unreachable'))
+    await vi.advanceTimersByTimeAsync(40_000)
+    expect(h.runtime.isLive(0)).toBe(false)
+    finish(result('down'))
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.backend.recordSourceVerdict).not.toHaveBeenCalled()
+  })
+
+  it('stops probing at TTL minus 5 s after the last renew that was sent and succeeded', async () => {
+    h = harness()
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    // Claim sent at 0. Renew at 10 s succeeds: live until 10 + 30 - 5 = 35 s.
+    await vi.advanceTimersByTimeAsync(10_000)
+    h.backend.lease.renew.mockRejectedValue(new Error('database unreachable'))
+    await vi.advanceTimersByTimeAsync(24_999)
+    expect(h.runtime.isLive(0)).toBe(true)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(h.runtime.isLive(0)).toBe(false)
+
+    const before = h.probe.mock.calls.length
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(h.probe.mock.calls.length).toBe(before)
+  })
+
+  it('times the safe window from before the renew is sent, not from its reply', async () => {
+    h = harness()
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    // A renew that takes 20 s to come back: the window still starts at 10 s.
+    h.backend.lease.renew.mockImplementationOnce(
+      (grants: LeaseGrant[]) => new Promise((resolve) => setTimeout(() => resolve(grants), 20_000))
+    )
+    h.backend.lease.renew.mockRejectedValue(new Error('database unreachable'))
+    await vi.advanceTimersByTimeAsync(10_000 + 20_000)
+    expect(h.runtime.isLive(0)).toBe(true)
+    await vi.advanceTimersByTimeAsync(5_000)
+    expect(h.runtime.isLive(0)).toBe(false)
+  })
+
+  it('drops a shard the renew did not return, at once, and claims again', async () => {
+    h = harness()
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    h.backend.lease.renew.mockResolvedValueOnce([])
+    h.backend.lease.claim.mockResolvedValue({ shardCount: 1, grants: [] })
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(h.runtime.isLive(0)).toBe(false)
+    expect(h.runtime.snapshot()).toEqual({ shards: [], workspaces: {} })
+    expect(h.backend.lease.claim).toHaveBeenCalledTimes(2)
+    const before = h.probe.mock.calls.length
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(h.probe.mock.calls.length).toBe(before)
+  })
+
+  it('stops a shard when a write says a later owner fenced it', async () => {
+    h = harness()
+    h.probe.mockResolvedValue(result('down'))
+    h.backend.recordSourceVerdict.mockResolvedValue({ written: false, reason: 'stale_epoch' })
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    await toNextSlot()
+    await toNextSlot()
+    expect(h.backend.recordSourceVerdict).toHaveBeenCalledTimes(1)
+    expect(h.runtime.snapshot().shards).toEqual([])
+    const before = h.probe.mock.calls.length
+    h.backend.lease.claim.mockResolvedValue({ shardCount: 1, grants: [] })
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(h.probe.mock.calls.length).toBe(before)
+  })
+
+  it('does not probe a workspace whose fence names a later owner', async () => {
+    h = harness()
+    h.backend.assignments.mockResolvedValue([
+      { workspaceKey: 'ws_acme', shard: 0, epoch: 4, status: 'fenced', monitors: [] },
+    ])
+    h.backend.lease.claim
+      .mockResolvedValueOnce({ shardCount: 1, grants: [GRANT] })
+      .mockResolvedValue({ shardCount: 1, grants: [] })
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(120_000)
+    expect(h.probe).not.toHaveBeenCalled()
+    expect(h.runtime.snapshot().shards).toEqual([])
+  })
+
+  it('reloads one workspace: a changed check starts over, a removed monitor stops', async () => {
+    h = harness([assignment(MONITOR), assignment(OTHER)])
+    h.probe.mockResolvedValue(result('down'))
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    await toNextSlot()
+    h.monitors.list = [assignment(MONITOR, { configRevision: 1, fingerprint: 'changed' })]
+    await h.runtime.reloadWorkspace('ws_acme')
+    expect(h.runtime.snapshot().workspaces).toEqual({ ws_acme: [MONITOR] })
+    // The failure counted before the edit is forgotten: one more is not enough.
+    await toNextSlot()
+    expect(h.verdicts().filter((v) => v.componentId === MONITOR)).toEqual([])
+    await toNextSlot()
+    expect(h.verdicts()).toEqual([
+      expect.objectContaining({ componentId: MONITOR, verdict: 'down', configRevision: 1 }),
+    ])
+    expect(h.backend.assignments).toHaveBeenLastCalledWith(
+      expect.objectContaining({ workspaceKey: 'ws_acme' })
+    )
+  })
+
+  it('picks up edits on the periodic reload', async () => {
+    h = harness([assignment(MONITOR)], 15_000)
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    h.monitors.list = [assignment(MONITOR), assignment(OTHER)]
+    await vi.advanceTimersByTimeAsync(15_000)
+    expect(h.runtime.snapshot().workspaces).toEqual({ ws_acme: [OTHER, MONITOR].sort() })
+  })
+
+  it('re-reads the workspace when a write says the check changed', async () => {
+    h = harness()
+    h.probe.mockResolvedValue(result('down'))
+    h.backend.recordSourceVerdict.mockResolvedValueOnce({ written: false, reason: 'stale_config' })
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    const loads = h.backend.assignments.mock.calls.length
+    await toNextSlot()
+    await toNextSlot()
+    expect(h.backend.assignments.mock.calls.length).toBe(loads + 1)
+    expect(h.backend.assignments).toHaveBeenLastCalledWith(
+      expect.objectContaining({ workspaceKey: 'ws_acme' })
+    )
+  })
+
+  it('gives the lease up when there is nothing to check, and does not renew it', async () => {
+    h = harness([])
+    h.backend.lease.claim
+      .mockResolvedValueOnce({ shardCount: 1, grants: [GRANT] })
+      .mockResolvedValue({ shardCount: 0, grants: [] })
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.backend.lease.release).toHaveBeenCalledWith([GRANT])
+    expect(h.runtime.snapshot().shards).toEqual([])
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(h.backend.lease.renew).not.toHaveBeenCalled()
+    // It keeps asking, so a first monitor is picked up.
+    expect(h.backend.lease.claim).toHaveBeenCalledTimes(7)
+  })
+
+  it('a check-changed answer that lands after a reload leaves exactly one check for the monitor', async () => {
+    h = harness()
+    h.probe.mockResolvedValue(result('down'))
+    let answer!: (r: RecordSourceVerdictResult) => void
+    h.backend.recordSourceVerdict.mockImplementationOnce(
+      () => new Promise<RecordSourceVerdictResult>((resolve) => (answer = resolve))
+    )
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    await toNextSlot()
+    await toNextSlot()
+    expect(answer).toBeTypeOf('function')
+    // The edit is picked up while the write is still out.
+    h.monitors.list = [assignment(MONITOR, { configRevision: 1, fingerprint: 'edited' })]
+    await h.runtime.reloadWorkspace('ws_acme')
+    answer({ written: false, reason: 'stale_config' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.runtime.snapshot().workspaces).toEqual({ ws_acme: [MONITOR] })
+
+    h.probe.mockClear()
+    h.probe.mockResolvedValue(result('up'))
+    await toNextSlot()
+    expect(h.probe).toHaveBeenCalledTimes(1)
+  })
+
+  it('a fenced answer for an old epoch does not drop the shard claimed again since', async () => {
+    h = harness()
+    h.probe.mockResolvedValue(result('down'))
+    let answer!: (r: RecordSourceVerdictResult) => void
+    h.backend.recordSourceVerdict.mockImplementationOnce(
+      () => new Promise<RecordSourceVerdictResult>((resolve) => (answer = resolve))
+    )
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    await toNextSlot()
+    await toNextSlot()
+    expect(answer).toBeTypeOf('function')
+    // The lease is lost and claimed again with a new epoch while the write is out.
+    const again: LeaseGrant = { shard: 0, epoch: 5, token: 'tok-2' }
+    h.backend.lease.renew.mockResolvedValueOnce([])
+    h.backend.lease.claim.mockResolvedValueOnce({ shardCount: 1, grants: [again] })
+    await h.runtime.tickLease()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.runtime.snapshot().shards).toEqual([again])
+    answer({ written: false, reason: 'stale_epoch' })
+    await vi.advanceTimersByTimeAsync(0)
+    expect(h.runtime.snapshot().shards).toEqual([again])
+    expect(h.runtime.isLive(0)).toBe(true)
+  })
+
+  describe('shutdown', () => {
+    it('releases the leases first, lets in-flight checks settle without writing, then flushes', async () => {
+      h = harness()
+      h.probe.mockResolvedValue(result('down'))
+      h.runtime.start()
+      await vi.advanceTimersByTimeAsync(0)
+      await toNextSlot()
+
+      // The second failing check is in flight when the stop begins.
+      let finish!: (r: ProbeResult) => void
+      h.probe.mockImplementationOnce(
+        () =>
+          new Promise<ProbeResult>((resolve) => {
+            finish = resolve
+          })
+      )
+      await toNextSlot()
+      expect(finish).toBeTypeOf('function')
+      h.order.push('stop')
+      const renewals = h.backend.lease.renew.mock.calls.length
+      const stopped = h.runtime.stop()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.order).toEqual(['stop', 'release'])
+      expect(h.backend.lease.release).toHaveBeenCalledWith([GRANT])
+      expect(h.backend.flush).not.toHaveBeenCalled()
+
+      finish(result('down'))
+      await stopped
+      // The late failure would have confirmed Down: it writes nothing.
+      expect(h.order).toEqual(['stop', 'release', 'flush'])
+      expect(h.backend.flush).toHaveBeenCalledWith('ws_acme', 4)
+      expect(h.backend.recordSourceVerdict).not.toHaveBeenCalled()
+      expect(h.lag.stop).toHaveBeenCalled()
+
+      // Nothing runs afterwards.
+      const before = h.probe.mock.calls.length
+      await vi.advanceTimersByTimeAsync(300_000)
+      expect(h.probe.mock.calls.length).toBe(before)
+      expect(h.backend.lease.renew).toHaveBeenCalledTimes(renewals)
+    })
+
+    it('still stops and flushes when the release fails', async () => {
+      h = harness()
+      h.backend.lease.release.mockRejectedValue(new Error('database unreachable'))
+      h.runtime.start()
+      await vi.advanceTimersByTimeAsync(0)
+      await h.runtime.stop()
+      expect(h.backend.flush).toHaveBeenCalledTimes(1)
+    })
+
+    it('hands back a claim that lands after the stop began', async () => {
+      h = harness()
+      let grant!: (r: { shardCount: number; grants: LeaseGrant[] }) => void
+      h.backend.lease.claim.mockImplementationOnce(
+        () => new Promise((resolve) => (grant = resolve))
+      )
+      h.runtime.start()
+      await vi.advanceTimersByTimeAsync(0)
+      const stopped = h.runtime.stop()
+      grant({ shardCount: 1, grants: [GRANT] })
+      await stopped
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.backend.lease.release).toHaveBeenCalledWith([GRANT])
+      expect(h.backend.assignments).not.toHaveBeenCalled()
+    })
+  })
+})

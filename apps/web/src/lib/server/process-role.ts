@@ -16,6 +16,14 @@
  *                        a process with the serving tier, because holding a
  *                        connection open is exactly what stops a workspace database
  *                        suspending.
+ * QUACKBACK_ROLE=prober  Run uptime checks (the prober) and nothing else: no
+ *                        job loops and no sweepers, so a prober placed far
+ *                        from the databases never runs their jobs. Still
+ *                        serves HTTP for health probes.
+ *
+ * Whether a process runs the prober is `shouldRunProber`: `prober` and `all`
+ * run it, `worker` runs it only with `QUACKBACK_PROBER=on`, and
+ * `QUACKBACK_PROBER=off` stops it everywhere.
  *
  * Read directly from process.env (not the zod config) so the check works in
  * any context without a full config load, mirroring `helpCenterDev`.
@@ -26,7 +34,7 @@ import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'process-role' })
 
-export const PROCESS_ROLES = ['web', 'worker', 'all', 'migrator'] as const
+export const PROCESS_ROLES = ['web', 'worker', 'all', 'migrator', 'prober'] as const
 export type ProcessRole = (typeof PROCESS_ROLES)[number]
 
 /**
@@ -127,4 +135,50 @@ export function shouldRunWorkers(): boolean {
 /** Whether this process is the fleet migrator. Serves nothing, queues nothing. */
 export function isMigratorRole(): boolean {
   return getProcessRole() === 'migrator'
+}
+
+/**
+ * `QUACKBACK_PROBER`: `auto` (unset), `on` or `off`.
+ *
+ * - `auto`: the `prober` and `all` roles run the prober; nothing else does.
+ * - `on`: a `worker` runs it as well, so a deployment with one worker replica
+ *   and web replicas can check monitors without a separate prober process.
+ * - `off`: no process runs it, whatever its role.
+ *
+ * `web` and `migrator` never run it. An unrecognised value is logged and read
+ * as `auto`, so a typo neither stops monitoring on a single-container install
+ * nor starts a second prober inside a worker.
+ */
+export type ProberSetting = 'auto' | 'on' | 'off'
+
+const PROBER_SETTINGS: readonly ProberSetting[] = ['auto', 'on', 'off']
+
+let warnedInvalidProber = false
+
+export function getProberSetting(env: NodeJS.ProcessEnv = process.env): ProberSetting {
+  const raw = env.QUACKBACK_PROBER?.trim()
+  if (!raw) return 'auto'
+  if ((PROBER_SETTINGS as readonly string[]).includes(raw)) return raw as ProberSetting
+  if (!warnedInvalidProber) {
+    warnedInvalidProber = true
+    log.error(
+      { value: env.QUACKBACK_PROBER },
+      `unrecognised QUACKBACK_PROBER (expected one of ${PROBER_SETTINGS.join(' | ')}); reading it as 'auto'`
+    )
+  }
+  return 'auto'
+}
+
+/** Whether this process runs the prober (uptime checks). An allowlist, like `shouldRunWorkers`. */
+export function shouldRunProber(env: NodeJS.ProcessEnv = process.env): boolean {
+  const setting = getProberSetting(env)
+  if (setting === 'off') return false
+  const role = getProcessRole()
+  if (role === 'prober' || role === 'all') return true
+  return role === 'worker' && setting === 'on'
+}
+
+/** Test seam for the QUACKBACK_PROBER warn-once latch. */
+export function __resetProberWarningForTests(): void {
+  warnedInvalidProber = false
 }

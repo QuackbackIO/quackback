@@ -1,0 +1,208 @@
+/**
+ * How the prober talks to the rest of the app: four methods.
+ *
+ * - `lease`: claim, renew and release this source's shards.
+ * - `assignments`: the checked monitors, with decrypted check config, for the
+ *   workspaces on the shards this prober holds. Stamps the shard's epoch into
+ *   each workspace's fence before returning its monitors.
+ * - `recordSourceVerdict`: write a flip of this source's verdict on one
+ *   monitor (status.monitor.ts), fenced by epoch.
+ * - `flush`: write a workspace's buffered check counters. A hook here; the
+ *   rollups fill it in.
+ *
+ * This file holds the in-process implementation, which runs everything
+ * against the app's own databases. A prober in another place implements the
+ * same interface over HTTP, so the runtime (`prober-runtime.ts`) does not
+ * change.
+ *
+ * Every write goes through `db.transaction`, so a transition's outbox event
+ * leaves through the after-commit wake path, which reaches the worker even
+ * from a process that runs no job loop.
+ */
+import { logger } from '@/lib/server/logger'
+import { SINGLE_WORKSPACE_KEY } from '@/lib/server/workspaces/after-commit'
+import { db } from '@/lib/server/db'
+import {
+  recordSourceVerdict,
+  type RecordSourceVerdictInput,
+  type RecordSourceVerdictResult,
+} from '../status.monitor'
+import {
+  singleDatabaseSourceRegistry,
+  type MonitorSource,
+  type MonitorSourceRegistry,
+  type SourceAvailability,
+} from '../status.monitor-sources'
+import { loadCheckedMonitors, type MonitorAssignment } from './prober-assignments'
+import type { ProberDiscovery } from './prober-discovery'
+import {
+  stampProberClaim,
+  type ClaimResult,
+  type LeaseGrant,
+  type ProberLeaseStore,
+} from './prober-lease'
+import { shardForWorkspace } from './prober-schedule'
+
+const log = logger.child({ component: 'status-prober' })
+
+export interface WorkspaceAssignments {
+  workspaceKey: string
+  shard: number
+  /** The epoch stamped into this workspace's fence. */
+  epoch: number
+  /**
+   * - `ok`: stamped and loaded.
+   * - `fenced`: a later owner has stamped this workspace; this prober must not probe it.
+   * - `error`: could not be loaded this time; keep what was loaded before.
+   */
+  status: 'ok' | 'fenced' | 'error'
+  monitors: MonitorAssignment[]
+}
+
+/** A verdict flip, as the runtime hands it over. */
+export type ProberVerdict = Omit<RecordSourceVerdictInput, 'workspace' | 'availability'> & {
+  /** Whether this prober's lease was live when it decided to write. */
+  leaseLive: boolean
+}
+
+export interface ProberBackend {
+  readonly sourceId: string
+  lease: {
+    claim(): Promise<ClaimResult>
+    renew(grants: readonly LeaseGrant[]): Promise<LeaseGrant[]>
+    release(grants: readonly LeaseGrant[]): Promise<void>
+  }
+  /** The leased workspaces' monitors, or just `workspaceKey`'s when given. */
+  assignments(input: {
+    shardCount: number
+    grants: readonly LeaseGrant[]
+    workspaceKey?: string
+  }): Promise<WorkspaceAssignments[]>
+  recordSourceVerdict(
+    workspaceKey: string,
+    verdict: ProberVerdict
+  ): Promise<RecordSourceVerdictResult>
+  /** Write the workspace's buffered counters, fenced by `epoch`. */
+  flush(workspaceKey: string, epoch: number): Promise<void>
+}
+
+/**
+ * Whether a probe source's circuit breaker is closed: always, as nothing
+ * opens one. This is the one place that decides it.
+ */
+export function proberBreakerClosed(_source: MonitorSource): boolean {
+  return true
+}
+
+/**
+ * Every source's availability for a verdict this prober writes. This source
+ * is available while its lease is live and its breaker closed; another probe
+ * source while it holds a live lease. Push sources are left out, which reads
+ * as unavailable: a probe verdict never speaks for a heartbeat.
+ */
+export async function probeAvailability(input: {
+  sourceId: string
+  leaseLive: boolean
+  sources: readonly MonitorSource[]
+  liveSourceIds: () => Promise<Set<string>>
+}): Promise<Record<string, SourceAvailability>> {
+  const probes = input.sources.filter((s) => s.enabled && s.kind === 'probe')
+  const others = probes.filter((s) => s.id !== input.sourceId)
+  const live = others.length > 0 ? await input.liveSourceIds() : new Set<string>()
+  const out: Record<string, SourceAvailability> = {}
+  for (const source of probes) {
+    out[source.id] = {
+      kind: 'probe',
+      leaseLive: source.id === input.sourceId ? input.leaseLive : live.has(source.id),
+      breakerClosed: proberBreakerClosed(source),
+    }
+  }
+  return out
+}
+
+export interface InProcessBackendDeps {
+  sourceId: string
+  owner: string
+  leaseStore: ProberLeaseStore
+  discovery: ProberDiscovery
+  /** Run `fn` inside the workspace's scope. */
+  scoped: <T>(workspaceKey: string, fn: () => Promise<T>) => Promise<T>
+  registry?: MonitorSourceRegistry
+  loadMonitors?: (sourceId: string) => Promise<MonitorAssignment[]>
+}
+
+export function createInProcessBackend(deps: InProcessBackendDeps): ProberBackend {
+  const { sourceId, owner, leaseStore, discovery, scoped } = deps
+  const registry = deps.registry ?? singleDatabaseSourceRegistry
+  const loadMonitors = deps.loadMonitors ?? ((id: string) => loadCheckedMonitors(id, { registry }))
+
+  return {
+    sourceId,
+    lease: {
+      // Holding a lease costs a write every 10 s, so an install with no
+      // checked monitor claims nothing; a read answers whether there is one.
+      claim: async () =>
+        (await discovery.hasMonitors())
+          ? leaseStore.claim(sourceId, owner)
+          : { shardCount: 0, grants: [] },
+      renew: (grants) => leaseStore.renew(sourceId, owner, grants),
+      release: (grants) => leaseStore.release(sourceId, owner, grants),
+    },
+
+    async assignments({ shardCount, grants, workspaceKey }) {
+      const keys = workspaceKey !== undefined ? [workspaceKey] : await discovery.workspaces()
+      const out: WorkspaceAssignments[] = []
+      for (const key of keys) {
+        const shard = shardForWorkspace(key, shardCount)
+        const grant = grants.find((g) => g.shard === shard)
+        if (!grant) continue
+        try {
+          const loaded = await scoped(key, async () => {
+            const stamp = await db.transaction((tx) => stampProberClaim(tx, sourceId, grant.epoch))
+            if (stamp === 'newer_owner') return null
+            return loadMonitors(sourceId)
+          })
+          if (!loaded) {
+            out.push({
+              workspaceKey: key,
+              shard,
+              epoch: grant.epoch,
+              status: 'fenced',
+              monitors: [],
+            })
+            continue
+          }
+          discovery.noteLoaded(key, loaded.length)
+          out.push({ workspaceKey: key, shard, epoch: grant.epoch, status: 'ok', monitors: loaded })
+        } catch (err) {
+          log.error({ err, workspaceKey: key }, 'could not load a workspace for checks')
+          out.push({ workspaceKey: key, shard, epoch: grant.epoch, status: 'error', monitors: [] })
+        }
+      }
+      return out
+    },
+
+    async recordSourceVerdict(workspaceKey, { leaseLive, ...verdict }) {
+      return scoped(workspaceKey, async () => {
+        const availability = await probeAvailability({
+          sourceId,
+          leaseLive,
+          sources: await registry.listSources(),
+          liveSourceIds: () => leaseStore.liveSourceIds(),
+        })
+        return recordSourceVerdict(
+          {
+            ...verdict,
+            workspace: workspaceKey === SINGLE_WORKSPACE_KEY ? null : workspaceKey,
+            availability,
+          },
+          registry
+        )
+      })
+    },
+
+    async flush() {
+      // The runtime buffers no counters, so a flush has nothing to write.
+    },
+  }
+}
