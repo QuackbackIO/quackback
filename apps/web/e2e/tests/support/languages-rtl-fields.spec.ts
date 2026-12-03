@@ -7,15 +7,35 @@
  * left to right once an English title is typed; an English sentence typed
  * into its details keeps its end mark at its end and starts on the left.
  *
+ * LANG-RTL-9: a signed-in customer on an Arabic portal types English into
+ * the post page's comment form, edits that comment, and edits their own post
+ * (its title field and details), then replies in English from the Arabic
+ * widget's post page. Each sentence keeps its end mark at its end and starts
+ * on the left; the post title field is right to left while empty and left to
+ * right once an English title is typed.
+ *
  * Languages plan, P4.2 (right to left): the portal and widget mirror like admin.
  */
 import type { FrameLocator, Locator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { expectDocIn, openWidgetAt, snap, visitorContext, words } from '../../support/languages'
-import { clickUntilVisible } from '../../support/tickets'
+import { toUuid } from '@quackback/ids'
+import { supportDb } from '../../support/db'
+import { clickUntilVisible, signedInAs, ticketApi } from '../../support/tickets'
+import { mintCustomer } from '../../support/widget-portal'
 import { expectReadsInOrder, runWord } from '../../support/written-text'
 
 const direction = (field: Locator) => field.evaluate((node) => getComputedStyle(node).direction)
+
+/** Type `sentence` at the end of `editor` and check it reads in order from the left. */
+async function typeSentence(where: string, editor: Locator, sentence: string): Promise<void> {
+  await expect(editor, `${where} editor`).toBeVisible({ timeout: 20_000 })
+  await editor.click()
+  await editor.press('End')
+  await editor.press('Enter')
+  await editor.pressSequentially(sentence)
+  await expectReadsInOrder(where, editor.getByText(sentence), sentence, { rtl: false })
+}
 
 /**
  * The title field reads with the page while empty and in its own direction
@@ -73,6 +93,104 @@ test.describe('what a visitor types reads in its own direction', () => {
         await snap(page, 'rtl-ar-widget-compose-english')
       } finally {
         await context.close()
+      }
+    }
+  )
+})
+
+test.describe('what a visitor types into comments and edits reads in its own direction', () => {
+  test(
+    'LANG-RTL-9 in Arabic, English typed into a comment, a comment edit, a post edit and a widget reply reads left to right',
+    { tag: '@core' },
+    async ({ browser, playwright, baseURL, marker }) => {
+      test.setTimeout(120_000)
+      const word = runWord(marker)
+      const api = await ticketApi(playwright, baseURL)
+      const created = async (path: string, data: Record<string, unknown>) => {
+        const res = await api.post(path, { data })
+        const text = await res.text()
+        expect(res.ok(), `${path}: ${text}`).toBe(true)
+        return (JSON.parse(text) as { data: { id: string } }).data.id
+      }
+      const slug = `fields-${word}`
+      const boardId = await created('/api/v1/boards', { name: `Fields ${word}`, slug })
+      const postId = await created('/api/v1/posts', {
+        boardId,
+        title: `Typed ${word}`,
+        content: `Typed ${word}`,
+      })
+      const author = await mintCustomer({ email: `typist-${word}@customers.example` })
+      await supportDb()`UPDATE posts SET principal_id = ${author.principalUuid}
+        WHERE id = ${toUuid(postId as `post_${string}`)}`
+      const page = await signedInAs(browser, author.userId, {
+        locale: 'ar-SA',
+        extraHTTPHeaders: { 'Accept-Language': 'ar-SA,ar;q=0.9' },
+      })
+      const editor = page.locator('.tiptap[contenteditable="true"]')
+      try {
+        await page.goto(`/b/${slug}/posts/${postId}`)
+        await expectDocIn(page, 'ar')
+
+        // The comment form, then the comment it posts, edited.
+        const standIn = page.getByRole('textbox', {
+          name: words('ar', 'portal.commentForm.placeholder'),
+        })
+        await clickUntilVisible(standIn, editor.first())
+        const comment = `Works for me ${word}.`
+        await typeSentence('portal comment form', editor.first(), comment)
+        await snap(page, 'rtl-ar-portal-comment-english')
+        await page.getByRole('button', { name: words('ar', 'portal.commentForm.submit') }).click()
+        await expect(page.locator('.tiptap').getByText(comment)).toHaveCount(0, { timeout: 20_000 })
+        await page
+          .getByRole('button', { name: words('ar', 'portal.commentThread.edit'), exact: true })
+          .first()
+          .click()
+        await typeSentence('portal comment edit', editor.first(), `Edited ${word}.`)
+        await snap(page, 'rtl-ar-portal-comment-edit-english')
+        await page.keyboard.press('Escape')
+
+        // The author's own post, edited: its title field and its details.
+        await page.reload()
+        await expectDocIn(page, 'ar')
+        await clickUntilVisible(
+          page.getByRole('button', {
+            name: words('ar', 'portal.postDetail.postActions.ariaLabel'),
+          }),
+          page.getByRole('menuitem', { name: words('ar', 'portal.postDetail.postActions.edit') })
+        )
+        await page
+          .getByRole('menuitem', { name: words('ar', 'portal.postDetail.postActions.edit') })
+          .click()
+        const title = page.getByRole('textbox', {
+          name: words('ar', 'portal.postDetail.edit.titleLabel'),
+        })
+        await expect(title).toBeVisible({ timeout: 20_000 })
+        await title.fill('')
+        expect(await direction(title), 'post edit: an empty title').toBe('rtl')
+        await title.fill(`Dark mode ${word}?`)
+        expect(await direction(title), 'post edit: an English title').toBe('ltr')
+        await typeSentence('portal post edit details', editor.first(), `Would pay extra ${word}.`)
+        await snap(page, 'rtl-ar-portal-post-edit-english')
+
+        // The widget's reply form under that comment, as the same customer.
+        const widget = await openWidgetAt(page, { postId })
+        await expect(widget.locator('html')).toHaveAttribute('dir', 'rtl', { timeout: 20_000 })
+        const reply = widget
+          .getByTestId('widget-reply-editor')
+          .locator('.tiptap[contenteditable="true"]')
+        await clickUntilVisible(
+          widget
+            .getByRole('button', { name: words('ar', 'widget.commentList.reply'), exact: true })
+            .first(),
+          reply
+        )
+        await typeSentence('widget reply form', reply, `Same here ${word}.`)
+        await snap(page, 'rtl-ar-widget-comment-english')
+      } finally {
+        await page.context().close()
+        await api.delete(`/api/v1/posts/${postId}`)
+        await api.delete(`/api/v1/boards/${boardId}`)
+        await api.dispose()
       }
     }
   )

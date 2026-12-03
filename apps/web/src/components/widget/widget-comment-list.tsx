@@ -389,6 +389,7 @@ function WidgetCommentItem({
                 <RichTextEditor
                   key={replyResetKey}
                   value={replyText}
+                  className="typed-field"
                   borderless
                   minHeight="44px"
                   features={COMMENT_EDITOR_FEATURES}
