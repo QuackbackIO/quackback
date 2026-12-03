@@ -17,8 +17,7 @@ import { useUpdateWidgetConfig } from '@/lib/client/mutations/settings'
 import { TILE_CLASS, TilePicture } from './launcher-tile'
 import type { LauncherUpdates, PreviewMoment, ReplyAlerts } from './preview-scene'
 
-// Its own chunk: the install page renders inside the settings module's gate
-// and never shows it.
+// Its own chunk: only workspaces with the support inbox on show it.
 const ReplyAlertsSection = lazy(() =>
   import('./reply-alerts-section').then((m) => ({ default: m.ReplyAlertsSection }))
 )

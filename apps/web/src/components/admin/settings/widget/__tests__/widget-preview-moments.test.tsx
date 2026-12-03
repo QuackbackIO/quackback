@@ -50,8 +50,6 @@ vi.mock('@tanstack/react-router', async () => {
     useRouter: () => ({ invalidate: vi.fn() }),
     useRouteContext: (opts?: { select?: (context: never) => unknown }) =>
       opts?.select ? opts.select(routeContext as never) : routeContext,
-    useChildMatches: () => [],
-    Outlet: () => null,
     Link: ({ children }: { children: ReactNode }) => <a>{children}</a>,
   }
 })
@@ -64,7 +62,7 @@ vi.mock('@/lib/client/mutations/settings', () => ({
   useDeleteWidgetHeroImage: () => ({ mutateAsync: vi.fn(), isPending: false }),
 }))
 
-const { WidgetSettingsGate } =
+const { WidgetSettingsPage } =
   await import('@/components/admin/settings/widget/widget-settings-page')
 
 function renderPage(config: Record<string, unknown> = {}) {
@@ -82,7 +80,7 @@ function renderPage(config: Record<string, unknown> = {}) {
   return render(
     <IntlProvider locale="en" defaultLocale="en">
       <QueryClientProvider client={client}>
-        <WidgetSettingsGate />
+        <WidgetSettingsPage />
       </QueryClientProvider>
     </IntlProvider>
   )

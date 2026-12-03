@@ -1,4 +1,4 @@
-import { useRouter, useHydrated, Link, Outlet, useChildMatches } from '@tanstack/react-router'
+import { useRouter, useHydrated, Link } from '@tanstack/react-router'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useId, useState, useTransition, useMemo } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
@@ -59,13 +59,7 @@ import { useAdminBoards } from '@/lib/client/hooks/use-admin-catalogues'
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 
-export function WidgetSettingsGate() {
-  const childMatches = useChildMatches()
-  if (childMatches.length > 0) return <Outlet />
-  return <WidgetSettingsPage />
-}
-
-function WidgetSettingsPage() {
+export function WidgetSettingsPage() {
   const widgetConfigQuery = useSuspenseQuery(settingsQueries.widgetConfig())
   const boardsQuery = useAdminBoards()
   // The install status the page was delivered with stays fresh for a few

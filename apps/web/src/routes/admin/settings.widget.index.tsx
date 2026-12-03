@@ -3,11 +3,11 @@ import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { settingsQueries } from '@/lib/client/queries/settings'
 import { adminQueries } from '@/lib/client/queries/admin'
-import { WidgetSettingsGate } from '@/components/admin/settings/widget/widget-settings-page'
+import { WidgetSettingsPage } from '@/components/admin/settings/widget/widget-settings-page'
 import { readBatch } from '@/lib/client/queries/read-batch'
 import { adminPageHead } from '@/lib/client/admin-head'
 
-export const Route = createFileRoute('/admin/settings/widget')({
+export const Route = createFileRoute('/admin/settings/widget/')({
   head: adminPageHead('Widget settings'),
   loader: async ({ context }) => {
     assertSettingsPageAccess(context.permissions, '/admin/settings/widget')
@@ -25,5 +25,5 @@ export const Route = createFileRoute('/admin/settings/widget')({
 
     return {}
   },
-  component: WidgetSettingsGate,
+  component: WidgetSettingsPage,
 })
