@@ -5,8 +5,10 @@
  * with a column, a help center collection and article (its body with a table
  * and a list), a status page component with an incident, and a customer
  * ticket with a type and an answer the customer sees, a changelog entry with
- * a category, the AI agent's name, and (through `writtenSettings`) the
- * settings fields the workspace writes for visitors.
+ * a category, the AI agent's name, a board's custom field, a customer's
+ * comment and a pinned team reply under a team member's name, a status
+ * component's description, and (through `writtenSettings`) the settings
+ * fields the workspace writes for visitors.
  *
  * Every record is removed again by `remove`, so the isolated job's later specs
  * see the workspace as it was.
@@ -19,6 +21,7 @@ import { seedArticle, seedCollection, type SeededArticle, type SeededCollection 
 import { bustSettingsCache } from './isolated-settings'
 import { createTicketTypeRow, pairedConversationId, ticketApi } from './tickets'
 import { mintCustomer } from './widget-portal'
+import { SUPPORT_PEOPLE } from './people'
 
 export interface WrittenEverywhere {
   board: { id: string; slug: string; name: string }
@@ -30,7 +33,7 @@ export interface WrittenEverywhere {
   roadmap: { id: string; name: string; description: string; column: string }
   collection: SeededCollection & { description: string }
   article: SeededArticle
-  component: { id: string; name: string }
+  component: { id: string; name: string; description: string }
   incident: { id: string; title: string; body: string }
   /** The workspace's name while the records live. */
   workspace: string
@@ -50,6 +53,13 @@ export interface WrittenEverywhere {
   changelog: { id: string; title: string; body: string; category: string }
   /** The AI agent's name, shown to visitors in the widget. */
   assistant: string
+  /** The board's custom field, asked on the new-post form. */
+  boardField: string
+  /** A customer's comment on the post, and a team reply pinned to it. */
+  comment: string
+  teamReply: string
+  /** The replying team member's name. */
+  teamMember: string
   remove: () => Promise<void>
 }
 
@@ -126,6 +136,32 @@ export async function seedWrittenEverywhere(
     })
     undo.push(() => api.delete(`/api/v1/roadmaps/${roadmap.id}`))
 
+    // A board field the new-post form asks for.
+    const boardField = `Which plan are you on ${word}?`
+    await supportDb()`UPDATE boards SET settings = settings || ${supportDb().json({
+      customFields: [{ key: 'plan', label: boardField, type: 'text', required: false }],
+    })} WHERE id = ${toUuid(board.id as `board_${string}`)}`
+
+    // A team member's reply, pinned, under the comment the author left.
+    const comment = `Same here, every evening ${word}.`
+    const teamReply = `On our list for spring ${word}.`
+    const teamMember = `Morgan ${word}.`
+    const [{ name: oldMember }] = await supportDb()<{ name: string }[]>`
+      SELECT name FROM "user" WHERE email = ${SUPPORT_PEOPLE.admin.email}`
+    await supportDb()`UPDATE "user" SET name = ${teamMember}
+      WHERE email = ${SUPPORT_PEOPLE.admin.email}`
+    undo.push(
+      () => supportDb()`UPDATE "user" SET name = ${oldMember}
+        WHERE email = ${SUPPORT_PEOPLE.admin.email}`
+    )
+    await created(api, `/api/v1/posts/${postId}/comments`, {
+      content: comment,
+      authorPrincipalId: author.principalId,
+    })
+    const replyId = await created(api, `/api/v1/posts/${postId}/comments`, { content: teamReply })
+    await supportDb()`UPDATE posts SET pinned_comment_id = ${toUuid(replyId as `post_comment_${string}`)}
+      WHERE id = ${toUuid(postId)}`
+
     const sql = supportDb()
     const description = `Payments and invoices ${word}.`
     const collection = { ...(await seedCollection({ name: `Billing ${word}.` })), description }
@@ -166,8 +202,14 @@ export async function seedWrittenEverywhere(
     // Written by the post's author, whose name the article and collection show.
     await sql`UPDATE kb_articles SET principal_id = ${author.principalUuid} WHERE id = ${article.uuid}`
 
-    const component = { name: `Checkout API ${word}.`, id: '' }
+    const component = {
+      name: `Checkout API ${word}.`,
+      description: `Card payments at checkout ${word}.`,
+      id: '',
+    }
     component.id = await created(api, '/api/v1/status/services', { name: component.name })
+    await sql`UPDATE status_components SET description = ${component.description}
+      WHERE id = ${toUuid(component.id)}`
     // The REST API has no delete; later status specs expect no open records.
     undo.push(
       () => sql`UPDATE status_components SET deleted_at = NOW() WHERE id = ${toUuid(component.id)}`
@@ -283,6 +325,10 @@ export async function seedWrittenEverywhere(
       authorUserId: author.userId,
       changelog,
       assistant,
+      boardField,
+      comment,
+      teamReply,
+      teamMember,
       board,
       status,
       tag,

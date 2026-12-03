@@ -26,7 +26,7 @@ import type { FrameLocator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
 import { withSettings } from '../../support/isolated-settings'
-import { signedInAs } from '../../support/tickets'
+import { clickUntilVisible, signedInAs } from '../../support/tickets'
 import {
   catalogue,
   expectDocIn,
@@ -136,6 +136,11 @@ async function walk(
     'changelog body': s.changelog.body,
     'changelog category': s.changelog.category,
     assistant: s.assistant,
+    'board field': s.boardField,
+    comment: s.comment,
+    'team reply': s.teamReply,
+    'team member': s.teamMember,
+    'component description': s.component.description,
     ...Object.fromEntries(Object.entries(t)),
   }
   const context = await visitorContext(browser, 'ar-SA')
@@ -174,9 +179,23 @@ async function walk(
     await expectDocIn(page, 'ar')
     await scan('feedback home', page, [s.post.title, s.tag.name, t.welcomeCard])
     await snap(page, 'rtl-walk-ar-feedback-home')
+    // The new-post form asks the board's own field.
+    const title = page.getByRole('textbox', {
+      name: catalogue('ar')['portal.feedback.header.titleLabel'],
+    })
+    await clickUntilVisible(title, page.locator('.tiptap[contenteditable="true"]').first())
+    await scan('new post form', page, [s.boardField])
+    await snap(page, 'rtl-walk-ar-new-post')
 
     await page.goto(`/b/${s.board.slug}/posts/${s.post.id}`)
-    await scan('post page', page, [s.post.title, s.post.text, s.author.name])
+    await scan('post page', page, [
+      s.post.title,
+      s.post.text,
+      s.author.name,
+      s.comment,
+      s.teamReply,
+      s.teamMember,
+    ])
     await snap(page, 'rtl-walk-ar-post-page')
 
     await page.goto(`/roadmap?roadmap=${s.roadmap.id}`)
@@ -198,6 +217,9 @@ async function walk(
     await expectDocIn(page, 'ar')
     await scan('status page', page, [s.incident.title, s.component.name, t.statusDescription])
     await snap(page, 'rtl-walk-ar-status')
+    // A component's description shows in its tooltip.
+    await page.getByRole('button', { name: s.component.description }).hover()
+    await scan('status component tooltip', page, [s.component.description])
     await page.goto(`/status/${s.incident.id}`)
     await scan('incident page', page, [s.incident.title, s.incident.body])
     await snap(page, 'rtl-walk-ar-incident')
