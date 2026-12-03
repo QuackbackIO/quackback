@@ -447,6 +447,11 @@ export function usePublishPortalCustomisation() {
         ...(input.logo !== undefined
           ? [queryClient.invalidateQueries({ queryKey: settingsQueries.headerLogo().queryKey })]
           : []),
+        // The icon is the workspace's own, which Settings > General shows. It
+        // reads it with a disabled query, so refetch rather than invalidate.
+        ...(input.logo?.icon !== undefined
+          ? [queryClient.refetchQueries({ queryKey: settingsQueries.logo().queryKey })]
+          : []),
       ]),
   })
 }

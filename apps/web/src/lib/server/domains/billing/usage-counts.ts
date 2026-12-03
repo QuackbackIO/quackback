@@ -16,6 +16,7 @@ import {
   and,
   eq,
   isNull,
+  ne,
   sql,
   posts,
   boards,
@@ -25,6 +26,7 @@ import {
   channelAccounts,
   statusSubscriptions,
 } from '@/lib/server/db'
+import { componentReadFilter } from '@/lib/server/policy/status'
 import { getHelpCenterConfig } from '@/lib/server/domains/settings/settings.service'
 import { DEFAULT_HELP_CENTER_CONFIG } from '@/lib/server/domains/settings/settings.types'
 import { ConflictError, NotFoundError } from '@/lib/shared/errors'
@@ -46,6 +48,7 @@ export async function loadUsageCounts(): Promise<Record<string, number>> {
     postRow,
     seats,
     statusRow,
+    monitorRow,
     roleRow,
     domainRow,
     aiTokens,
@@ -67,7 +70,12 @@ export async function loadUsageCounts(): Promise<Record<string, number>> {
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(statusComponents)
-      .where(isNull(statusComponents.deletedAt)),
+      .where(componentReadFilter('public')),
+    // Checked monitors, hidden and paused ones included; manual ones never count.
+    db
+      .select({ count: sql<number>`count(*)::int` })
+      .from(statusComponents)
+      .where(and(ne(statusComponents.checkType, 'manual'), componentReadFilter('team'))),
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(roles)
@@ -103,6 +111,7 @@ export async function loadUsageCounts(): Promise<Record<string, number>> {
     maxPosts: postRow[0]?.count ?? 0,
     maxTeamSeats: seats.used,
     maxStatusComponents: statusRow[0]?.count ?? 0,
+    maxStatusMonitors: monitorRow[0]?.count ?? 0,
     maxCustomRoles: roleRow[0]?.count ?? 0,
     maxSendingDomains: domainRow[0]?.count ?? 0,
     aiTokensPerMonth: aiTokens,

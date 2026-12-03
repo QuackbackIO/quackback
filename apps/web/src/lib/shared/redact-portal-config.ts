@@ -25,14 +25,18 @@ function redactPortalConfig(portalConfig: PortalConfig): RedactedPortalConfig {
   }
 }
 
-/** Public status-page fields. Segment ids and email kill-switch stay server-side. */
-type PublicStatusConfig = Pick<StatusSettings, 'enabled' | 'audience' | 'pageDescription'>
+/** Public status-page fields. Segment ids and the email switches stay server-side. */
+type PublicStatusConfig = Pick<
+  StatusSettings,
+  'enabled' | 'audience' | 'pageDescription' | 'messengerBanner'
+>
 
 function redactStatusConfig(statusConfig: StatusSettings): PublicStatusConfig {
   return {
     enabled: statusConfig.enabled,
     audience: statusConfig.audience,
     pageDescription: statusConfig.pageDescription,
+    messengerBanner: statusConfig.messengerBanner,
   }
 }
 
@@ -40,7 +44,8 @@ function statusConfigNeedsRedaction(statusConfig: StatusSettings): boolean {
   return (
     'allowedSegmentIds' in statusConfig ||
     'emailsDisabled' in statusConfig ||
-    'portalTabEnabled' in statusConfig
+    'portalTabEnabled' in statusConfig ||
+    'autoPostEmailsPerDay' in statusConfig
   )
 }
 

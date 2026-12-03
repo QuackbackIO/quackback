@@ -448,6 +448,8 @@ test.describe('widget on a host page: workspace switches', () => {
           await expect(card).toContainText(announced)
           await expect(card).not.toContainText(quiet)
           await expect(card).toContainText('1 new update')
+          // Updates alone put a dot on the launcher, not a number.
+          await expect(page.getByRole('button', { name: /^Open help, new updates$/ })).toBeVisible()
           await snap(page, '07-whats-new-card')
         }
       )

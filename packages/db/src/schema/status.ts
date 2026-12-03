@@ -19,8 +19,9 @@ import {
   jsonb,
   primaryKey,
   foreignKey,
+  bigint,
 } from 'drizzle-orm/pg-core'
-import { relations } from 'drizzle-orm'
+import { relations, sql } from 'drizzle-orm'
 import { typeIdWithDefault, typeIdColumn, typeIdColumnNullable } from '@quackback/ids/drizzle'
 import { principal } from './auth'
 
@@ -37,6 +38,69 @@ export type StatusIncidentImpact = 'none' | 'minor' | 'major' | 'critical' | 'ma
 
 /** How a component status event was produced. */
 export type StatusComponentEventSource = 'incident' | 'maintenance' | 'manual' | 'api'
+
+/**
+ * What a monitor checks. 'manual' has no check: a person sets its status.
+ * Stored as text with no CHECK, so a new type or a rollback needs no DDL.
+ */
+export type StatusCheckType = 'manual' | 'http' | 'keyword' | 'heartbeat'
+/** What a confirmed Down does: hold the incident for a person, or post it. */
+export type StatusPublishMode = 'confirm_first' | 'post_automatically'
+/** Who sees a component on the public page. */
+export type StatusComponentVisibility = 'everyone' | 'segments' | 'hidden'
+/** A monitor's state: the quorum over its sources. */
+export type StatusMonitorState = 'up' | 'down' | 'unknown' | 'pending'
+/** One source's verdict on one monitor. */
+export type StatusSourceVerdict = 'up' | 'down' | 'unknown'
+export type StatusDowntimeState = 'not_posted' | 'posted' | 'dismissed'
+/**
+ * Why a downtime ended: the monitor came back Up, its check was edited, or it
+ * was paused or deleted.
+ */
+export type StatusDowntimeEndReason = 'recovered' | 'check_changed' | 'paused' | 'deleted'
+/**
+ * Why the unattended post guard held a Not posted incident back:
+ * - `paused`, `deleted`, `not_monitored`: the monitor is paused, deleted or
+ *   no longer checked;
+ * - `config_changed`: what it checks changed since the Down was confirmed;
+ * - `hidden`: a hidden monitor has nobody to tell;
+ * - `never_up`: the First Up guard (not Up once since it was set up or its
+ *   check changed);
+ * - `source_unavailable`: a confirming source's lease lapsed or its breaker
+ *   is open;
+ * - `check_passed`, `not_checked`: the fresh check passed, or could not run;
+ * - `not_verifiable`: no fresh check exists for this check type.
+ */
+export type StatusPostBlockedReason =
+  | 'paused'
+  | 'deleted'
+  | 'not_monitored'
+  | 'config_changed'
+  | 'hidden'
+  | 'never_up'
+  | 'source_unavailable'
+  | 'check_passed'
+  | 'not_checked'
+  | 'not_verifiable'
+export type StatusRollupGranularity = 'hour' | 'day'
+/** 'probe' checks targets on a schedule; 'push' receives pings or alerts. */
+export type StatusMonitorSourceKind = 'probe' | 'push'
+/** Who opened an incident: a person, or a monitor going Down. */
+export type StatusIncidentSource = 'manual' | 'monitor'
+
+/**
+ * The stored request and response of a failed check: method, URL with
+ * userinfo removed and the query string redacted, status line, allowlisted
+ * response headers, and a body excerpt of at most 1 KiB. Request headers are
+ * never stored.
+ */
+export interface StatusCheckSample {
+  method: string
+  url: string
+  statusLine?: string | null
+  headers?: Record<string, string>
+  bodyExcerpt?: string | null
+}
 
 export type StatusSubscriptionScope = 'page' | 'components'
 export type StatusSubscriptionSource = 'self_serve' | 'auto' | 'admin' | 'csv_import'
@@ -68,6 +132,40 @@ export const statusComponents = pgTable(
     segmentIds: jsonb('segment_ids').$type<string[]>().notNull().default([]),
     // Soft delete keeps incident history readable.
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
+    // ---- Monitoring. A component is a monitor; 'manual' monitors have no check.
+    checkType: text('check_type').$type<StatusCheckType>().default('manual').notNull(),
+    // URL, method, keyword, expected codes, certificate check. Never secrets.
+    checkConfig: jsonb('check_config').$type<Record<string, unknown>>(),
+    // Request secrets (headers, credentials), encrypted at rest; never
+    // plaintext and never returned to a reader.
+    checkSecretsEnc: text('check_secrets_enc'),
+    intervalSeconds: integer('interval_seconds'),
+    publishMode: text('publish_mode').$type<StatusPublishMode>().default('confirm_first').notNull(),
+    // The public status a confirmed Down shows as.
+    downStatus: text('down_status')
+      .$type<StatusComponentStatus>()
+      .default('major_outage')
+      .notNull(),
+    slowThresholdMs: integer('slow_threshold_ms'),
+    slowAsDegraded: boolean('slow_as_degraded').default(false).notNull(),
+    // The name visitors read; null shows `name`.
+    publicName: text('public_name'),
+    // Who sees the component. 'segments' narrows it to `segmentIds`.
+    visibility: text('visibility').$type<StatusComponentVisibility>().default('everyone').notNull(),
+    // The status a person set on a manual monitor; null reads operational.
+    manualStatus: text('manual_status').$type<StatusComponentStatus>(),
+    // The monitor state the public status last reflected.
+    publishedCheckState: text('published_check_state').$type<StatusMonitorState>(),
+    escalationMinutes: integer('escalation_minutes').default(10).notNull(),
+    pausedAt: timestamp('paused_at', { withTimezone: true }),
+    // Source ids the monitor is checked from; null = every enabled source.
+    checkSources: jsonb('check_sources').$type<string[]>(),
+    // Down when this many sources say Down; null = a majority of them.
+    downQuorum: integer('down_quorum'),
+    // Bumped whenever what the monitor checks changes.
+    configRevision: integer('config_revision').default(0).notNull(),
+    // First Up since the monitor was created or its check last changed.
+    firstUpAt: timestamp('first_up_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -125,6 +223,12 @@ export const statusIncidents = pgTable(
     // through an edit that posts no update; null until such an edit. The
     // status feed announces an edit made after the latest update.
     detailsEditedAt: timestamp('details_edited_at', { withTimezone: true }),
+    // Who opened the incident: a person, or a monitor going Down.
+    source: text('source').$type<StatusIncidentSource>().default('manual').notNull(),
+    // Resolve the incident when its monitors recover.
+    autoResolve: boolean('auto_resolve').default(false).notNull(),
+    // When the next public update is promised; set only from the composer.
+    nextUpdateAt: timestamp('next_update_at', { withTimezone: true }),
     createdBy: typeIdColumnNullable('principal')('created_by').references(() => principal.id, {
       onDelete: 'set null',
     }),
@@ -167,6 +271,9 @@ export const statusIncidentUpdates = pgTable(
     // Provenance: the template this update was inserted from, if any. Nulled on
     // template delete so the row survives; usage counts derive from count(*).
     templateId: typeIdColumnNullable('status_tmpl')('template_id'),
+    // When subscribers were emailed this update; null when it was not emailed.
+    // Stamped on the transaction that posts the update and writes its event.
+    notifiedAt: timestamp('notified_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [
@@ -223,6 +330,279 @@ export const statusSubscriptions = pgTable(
   (table) => [uniqueIndex('status_subscriptions_principal_idx').on(table.principalId)]
 )
 
+// ============================================================================
+// Monitoring
+// ============================================================================
+
+/**
+ * Where checks come from. A probe source is a pool of probers in one place; a
+ * push source receives pings or alerts. Seeded with one probe source,
+ * 'builtin', and the push source 'heartbeat'. Pooled deployments keep the
+ * probe sources in the registry database; this table serves a
+ * single-database deployment.
+ */
+export const statusMonitorSources = pgTable('status_monitor_sources', {
+  id: text('id').primaryKey(),
+  kind: text('kind').$type<StatusMonitorSourceKind>().notNull(),
+  // What the admin calls this location; set by the operator.
+  label: text('label'),
+  region: text('region'),
+  enabled: boolean('enabled').default(true).notNull(),
+  shardCount: integer('shard_count').default(1).notNull(),
+  // While in the future, the source confirms no new Down.
+  breakerOpenUntil: timestamp('breaker_open_until', { withTimezone: true }),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+})
+
+/**
+ * Shard ownership for a single-database deployment: one row per source and
+ * shard, claimed with a lease. `epoch` grows with every claim.
+ */
+export const statusMonitorLeases = pgTable(
+  'status_monitor_leases',
+  {
+    sourceId: text('source_id')
+      .notNull()
+      .references(() => statusMonitorSources.id, { onDelete: 'cascade' }),
+    shard: integer('shard').notNull(),
+    owner: text('owner'),
+    leaseToken: text('lease_token'),
+    epoch: bigint('epoch', { mode: 'number' }).default(0).notNull(),
+    lockedUntil: timestamp('locked_until', { withTimezone: true }),
+  },
+  (table) => [
+    // (source_id, shard) in the migration. drizzle-kit introspects composite
+    // keys alphabetically, so the columns are listed that way here.
+    primaryKey({ name: 'status_monitor_leases_pkey', columns: [table.shard, table.sourceId] }),
+  ]
+)
+
+/**
+ * The fence for each source in this workspace: the owner stamps its epoch when
+ * it claims the source, and every verdict and flush transaction compares it,
+ * so a stale owner writes nothing. `flushed_through` is the end of the last
+ * rollup bucket flushed, so a retried flush never counts twice.
+ */
+export const statusMonitorProberClaims = pgTable('status_monitor_prober_claims', {
+  sourceId: text('source_id').primaryKey(),
+  proberEpoch: bigint('prober_epoch', { mode: 'number' }).default(0).notNull(),
+  flushedThrough: timestamp('flushed_through', { withTimezone: true }),
+  updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+})
+
+/**
+ * One row per process role that accepts heartbeat pings, stamped while it
+ * accepts them. A heartbeat confirms no Down unless ingest was alive across
+ * the whole window: `alive_since` is when the current unbroken run of stamps
+ * began.
+ */
+export const statusIngestLiveness = pgTable('status_ingest_liveness', {
+  role: text('role').primaryKey(),
+  aliveAt: timestamp('alive_at', { withTimezone: true }).notNull(),
+  aliveSince: timestamp('alive_since', { withTimezone: true }),
+})
+
+/**
+ * A monitor's state (1:1 with a checked component): the quorum over its
+ * sources. The prober and heartbeat ingest write here, never to the
+ * component row.
+ */
+export const statusMonitorState = pgTable(
+  'status_monitor_state',
+  {
+    componentId: typeIdColumn('status_component')('component_id')
+      .primaryKey()
+      .references(() => statusComponents.id, { onDelete: 'cascade' }),
+    state: text('state').$type<StatusMonitorState>().default('pending').notNull(),
+    stateChangedAt: timestamp('state_changed_at', { withTimezone: true }),
+    // When the quorum was last reached.
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+    // The quorum used: Down when `quorum_required` of `quorum_total` say so.
+    quorumRequired: integer('quorum_required'),
+    quorumTotal: integer('quorum_total'),
+    quorumSourceIds: jsonb('quorum_source_ids').$type<string[]>().notNull().default([]),
+    lastPingAt: timestamp('last_ping_at', { withTimezone: true }),
+    // SHA-256 of the heartbeat ping token; the token itself is never stored.
+    heartbeatTokenHash: text('heartbeat_token_hash'),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('status_monitor_state_heartbeat_token_hash_idx').on(table.heartbeatTokenHash),
+  ]
+)
+
+/**
+ * One source's verdict on one monitor. Verdict columns change only when the
+ * verdict flips; `last_*` columns are written by the periodic flush.
+ */
+export const statusMonitorSourceState = pgTable(
+  'status_monitor_source_state',
+  {
+    componentId: typeIdColumn('status_component')('component_id').notNull(),
+    sourceId: text('source_id').notNull(),
+    verdict: text('verdict').$type<StatusSourceVerdict>().default('unknown').notNull(),
+    verdictChangedAt: timestamp('verdict_changed_at', { withTimezone: true }),
+    // First failed check of the current failing run.
+    firstFailedAt: timestamp('first_failed_at', { withTimezone: true }),
+    consecutiveFailures: integer('consecutive_failures').default(0).notNull(),
+    consecutivePasses: integer('consecutive_passes').default(0).notNull(),
+    lastLatencyMs: integer('last_latency_ms'),
+    lastError: text('last_error'),
+    lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+  },
+  (table) => [
+    primaryKey({
+      name: 'status_monitor_source_state_pkey',
+      columns: [table.componentId, table.sourceId],
+    }),
+    // Named explicitly: drizzle's generated name is over Postgres's 63 characters.
+    foreignKey({
+      name: 'status_monitor_source_state_component_id_fk',
+      columns: [table.componentId],
+      foreignColumns: [statusComponents.id],
+    }).onDelete('cascade'),
+  ]
+)
+
+/**
+ * A confirmed Down: an incident that is not posted yet, posted, or dismissed.
+ * At most one is open (no `ended_at`) per monitor.
+ */
+export const statusMonitorDowntimes = pgTable(
+  'status_monitor_downtimes',
+  {
+    id: typeIdWithDefault('status_downtime')('id').primaryKey(),
+    componentId: typeIdColumn('status_component')('component_id')
+      .notNull()
+      .references(() => statusComponents.id, { onDelete: 'cascade' }),
+    // First failed check among the sources that made the quorum.
+    startedAt: timestamp('started_at', { withTimezone: true }).notNull(),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+    endedAt: timestamp('ended_at', { withTimezone: true }),
+    // Why it ended; null while open.
+    endReason: text('end_reason').$type<StatusDowntimeEndReason>(),
+    rootCause: text('root_cause'),
+    sample: jsonb('sample').$type<StatusCheckSample>(),
+    state: text('state').$type<StatusDowntimeState>().default('not_posted').notNull(),
+    // When an unattended Not posted incident posts.
+    postAt: timestamp('post_at', { withTimezone: true }),
+    snoozedUntil: timestamp('snoozed_until', { withTimezone: true }),
+    snoozedBy: typeIdColumnNullable('principal')('snoozed_by').references(() => principal.id, {
+      onDelete: 'set null',
+    }),
+    dismissedBy: typeIdColumnNullable('principal')('dismissed_by').references(() => principal.id, {
+      onDelete: 'set null',
+    }),
+    draftTitle: text('draft_title'),
+    draftBody: text('draft_body'),
+    // The component's config_revision when the Down was confirmed.
+    configRevision: integer('config_revision').default(0).notNull(),
+    confirmingSources: jsonb('confirming_sources').$type<string[]>().notNull().default([]),
+    // The posted incident; null until Post.
+    incidentId: typeIdColumnNullable('status_incident')('incident_id').references(
+      () => statusIncidents.id,
+      { onDelete: 'set null' }
+    ),
+    // When it was posted, and by whom; null `posted_by` on a posted row is
+    // an unattended post (the escalation sweep, with no person).
+    postedAt: timestamp('posted_at', { withTimezone: true }),
+    postedBy: typeIdColumnNullable('principal')('posted_by').references(() => principal.id, {
+      onDelete: 'set null',
+    }),
+    // An unattended post that emailed subscribers; counted against the
+    // workspace's daily auto-post email cap.
+    autoEmailed: boolean('auto_emailed').default(false).notNull(),
+    dismissedAt: timestamp('dismissed_at', { withTimezone: true }),
+    // The incident an automatic resolve closed minutes before this Down; Post
+    // reopens it instead of opening another.
+    reopenIncidentId: typeIdColumnNullable('status_incident')('reopen_incident_id'),
+    // Why the unattended post guard last held it back; null when it has not.
+    postBlockedReason: text('post_blocked_reason').$type<StatusPostBlockedReason>(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('status_monitor_downtimes_open_idx')
+      .on(table.componentId)
+      .where(sql`${table.endedAt} IS NULL`),
+    index('status_monitor_downtimes_component_started_idx').on(
+      table.componentId,
+      table.startedAt.desc().nullsFirst()
+    ),
+    // Named explicitly: drizzle's generated name is over Postgres's 63 characters.
+    foreignKey({
+      name: 'status_monitor_downtimes_reopen_incident_id_fk',
+      columns: [table.reopenIncidentId],
+      foreignColumns: [statusIncidents.id],
+    }).onDelete('set null'),
+    index('status_monitor_downtimes_post_at_idx')
+      .on(table.postAt)
+      .where(sql`${table.state} = 'not_posted' AND ${table.endedAt} IS NULL`),
+    index('status_monitor_downtimes_auto_posted_idx')
+      .on(table.postedAt)
+      .where(sql`${table.postedAt} IS NOT NULL AND ${table.postedBy} IS NULL`),
+  ]
+)
+
+/**
+ * Check counts and latency per monitor, source and bucket, merged additively.
+ * `latency_buckets` is a fixed latency histogram, so hours merge into days
+ * exactly and percentiles are read from it. Uptime is not stored here: it
+ * comes from monitor state transitions.
+ */
+export const statusMonitorRollups = pgTable(
+  'status_monitor_rollups',
+  {
+    componentId: typeIdColumn('status_component')('component_id')
+      .notNull()
+      .references(() => statusComponents.id, { onDelete: 'cascade' }),
+    sourceId: text('source_id').notNull(),
+    granularity: text('granularity').$type<StatusRollupGranularity>().notNull(),
+    bucketStart: timestamp('bucket_start', { withTimezone: true }).notNull(),
+    checks: integer('checks').default(0).notNull(),
+    failures: integer('failures').default(0).notNull(),
+    latencyCount: integer('latency_count').default(0).notNull(),
+    latencySumMs: bigint('latency_sum_ms', { mode: 'number' }).default(0).notNull(),
+    latencyMaxMs: integer('latency_max_ms').default(0).notNull(),
+    latencyBuckets: integer('latency_buckets').array().notNull().default([]),
+  },
+  (table) => [
+    // (component_id, source_id, granularity, bucket_start) in the migration;
+    // alphabetical here, as for leases.
+    primaryKey({
+      name: 'status_monitor_rollups_pkey',
+      columns: [table.bucketStart, table.componentId, table.granularity, table.sourceId],
+    }),
+    // Retention reads the oldest row of each granularity.
+    index('status_monitor_rollups_granularity_bucket_idx').on(table.granularity, table.bucketStart),
+  ]
+)
+
+/** Recent failed checks per monitor, each from one source. */
+export const statusMonitorFailures = pgTable(
+  'status_monitor_failures',
+  {
+    id: typeIdWithDefault('status_failure')('id').primaryKey(),
+    componentId: typeIdColumn('status_component')('component_id')
+      .notNull()
+      .references(() => statusComponents.id, { onDelete: 'cascade' }),
+    sourceId: text('source_id').notNull(),
+    checkedAt: timestamp('checked_at', { withTimezone: true }).notNull(),
+    rootCause: text('root_cause'),
+    statusCode: integer('status_code'),
+    latencyMs: integer('latency_ms'),
+    sample: jsonb('sample').$type<StatusCheckSample>(),
+  },
+  (table) => [
+    index('status_monitor_failures_component_checked_idx').on(
+      table.componentId,
+      table.checkedAt.desc().nullsFirst()
+    ),
+  ]
+)
+
 export const statusComponentGroupsRelations = relations(statusComponentGroups, ({ many }) => ({
   components: many(statusComponents),
 }))
@@ -234,6 +614,9 @@ export const statusComponentsRelations = relations(statusComponents, ({ one, man
   }),
   incidentLinks: many(statusIncidentComponents),
   events: many(statusComponentEvents),
+  monitorState: one(statusMonitorState),
+  sourceStates: many(statusMonitorSourceState),
+  downtimes: many(statusMonitorDowntimes),
 }))
 
 export const statusComponentEventsRelations = relations(statusComponentEvents, ({ one }) => ({
@@ -278,5 +661,37 @@ export const statusSubscriptionsRelations = relations(statusSubscriptions, ({ on
   principal: one(principal, {
     fields: [statusSubscriptions.principalId],
     references: [principal.id],
+  }),
+}))
+
+export const statusMonitorStateRelations = relations(statusMonitorState, ({ one }) => ({
+  component: one(statusComponents, {
+    fields: [statusMonitorState.componentId],
+    references: [statusComponents.id],
+  }),
+}))
+
+export const statusMonitorSourceStateRelations = relations(statusMonitorSourceState, ({ one }) => ({
+  component: one(statusComponents, {
+    fields: [statusMonitorSourceState.componentId],
+    references: [statusComponents.id],
+  }),
+}))
+
+export const statusMonitorDowntimesRelations = relations(statusMonitorDowntimes, ({ one }) => ({
+  component: one(statusComponents, {
+    fields: [statusMonitorDowntimes.componentId],
+    references: [statusComponents.id],
+  }),
+  incident: one(statusIncidents, {
+    fields: [statusMonitorDowntimes.incidentId],
+    references: [statusIncidents.id],
+  }),
+}))
+
+export const statusMonitorLeasesRelations = relations(statusMonitorLeases, ({ one }) => ({
+  source: one(statusMonitorSources, {
+    fields: [statusMonitorLeases.sourceId],
+    references: [statusMonitorSources.id],
   }),
 }))
