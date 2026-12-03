@@ -7,7 +7,7 @@
  * Slack and Discord answer from the provider fake (support/fake-provider-client.ts).
  * The integration rows are shared by the workspace, and a channel mapped to
  * status events hears every test's incidents, so each test has its own
- * channel and reads only messages that name its own incident.
+ * channel and reads only that channel's messages that name its own incident.
  */
 import { test, expect } from '../../support/fixtures'
 import { callServerFn, personApi } from '../../support/server-fns'
@@ -52,10 +52,14 @@ test(
       const title = `${marker} checkout is slow`
       await createIncident(admin, { title, services: [[svc.id, 'major_outage']] })
 
-      const [slackCall] = await fakeProvider.waitForRequests({
-        contains: marker,
-        host: 'slack.com',
-      })
+      // Only this channel's copy of this test's incident: the channel hears
+      // other tests' incidents while it is mapped, and other channels this one.
+      const slackPosts = () =>
+        fakeProvider
+          .requests({ contains: slackChannel, host: 'slack.com' })
+          .then((calls) => calls.filter((c) => c.text.includes(title)))
+      await expect.poll(async () => (await slackPosts()).length).toBe(1)
+      const [slackCall] = await slackPosts()
       expect(slackCall.path).toBe('/api/chat.postMessage')
       expect((slackCall.json as { channel: string; text: string }).channel).toBe(slackChannel)
       expect((slackCall.json as { text: string }).text).toBe(`New incident: ${title}`)
@@ -70,7 +74,7 @@ test(
 
       // One message each, not one per service or per retry.
       await new Promise((resolve) => setTimeout(resolve, 2_000))
-      expect(await fakeProvider.requests({ contains: marker, host: 'slack.com' })).toHaveLength(1)
+      expect(await slackPosts()).toHaveLength(1)
       expect(await posts()).toHaveLength(1)
     } finally {
       for (const channel of channels) {

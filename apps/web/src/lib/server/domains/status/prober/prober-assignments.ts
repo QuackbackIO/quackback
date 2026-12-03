@@ -13,7 +13,9 @@
  *   `PortProbeInput`, for DNS a `DnsProbeInput`.
  * - `check_secrets_enc` is `encodeCheckSecrets({ headers })`, sealed under
  *   `CHECK_SECRETS_PURPOSE`. Its headers are sent marked secret, so they are
- *   dropped on a cross-origin redirect and scrubbed from samples.
+ *   dropped on a cross-origin redirect and scrubbed from samples. An Inbound
+ *   alert monitor keeps its shared signing secret there instead
+ *   (`signingSecret`).
  */
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
@@ -37,6 +39,7 @@ import type { ProbeRequest } from '../monitor/probe-client'
 import type { MonitorProbe } from '../monitor/probe-monitor'
 import {
   assignedSourceIds,
+  monitorLocationCap,
   monitorSourceRegistry,
   type MonitorSourceRegistry,
 } from '../status.monitor-sources'
@@ -62,6 +65,8 @@ const checkSecretsSchema = z.object({
     .array(z.object({ name: z.string().min(1).max(128), value: z.string().max(4096) }))
     .max(20)
     .optional(),
+  /** An Inbound alert monitor's shared secret for signed deliveries. */
+  signingSecret: z.string().min(1).max(256).optional(),
 })
 
 export type CheckSecrets = z.infer<typeof checkSecretsSchema>
@@ -171,6 +176,7 @@ export async function loadCheckedMonitors(
   const limits = await (deps.limits ?? (() => getTierLimits()))()
   if (!checkedMonitorsAllowed(limits)) return []
   const sources = await (deps.registry ?? monitorSourceRegistry()).listSources()
+  const maxLocations = await monitorLocationCap(sources, async () => limits)
 
   const rows = await db
     .select({
@@ -187,7 +193,8 @@ export async function loadCheckedMonitors(
 
   const out: MonitorAssignment[] = []
   for (const row of rows) {
-    if (!assignedSourceIds(row.checkSources, sources).includes(sourceId)) continue
+    const assigned = assignedSourceIds(row.checkSources, sources, maxLocations)
+    if (!assigned.includes(sourceId)) continue
     let secrets: CheckSecrets | null = null
     if (row.checkSecretsEnc) {
       try {

@@ -51,7 +51,7 @@ const SAME_AS_ENGLISH_EVERYWHERE = [
   'Markdown',
 ]
 const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
-  th: ['Heartbeat', 'Ping URL'],
+  th: ['Heartbeat', 'Ping URL', 'Webhook URL'],
   de: [
     'Training',
     'Websites',

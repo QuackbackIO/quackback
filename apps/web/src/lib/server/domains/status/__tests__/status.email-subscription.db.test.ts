@@ -39,9 +39,12 @@ vi.mock('@/lib/server/domains/settings/tier-limits.service', () => ({
 
 // Fixed-window counters, in memory: the real ones are rows in another table.
 const buckets = vi.hoisted(() => new Map<string, number>())
+// When the counters' store is unreachable, every count reads null.
+const store = vi.hoisted(() => ({ down: false }))
 vi.mock('@/lib/server/utils/rate-bucket', () => ({
   incrementBuckets: async (specs: Array<{ key: string }>) =>
     specs.map((s) => {
+      if (store.down) return null
       const next = (buckets.get(s.key) ?? 0) + 1
       buckets.set(s.key, next)
       return next
@@ -80,7 +83,10 @@ import {
   previewConfirmLink,
   requestEmailSubscription,
   REQUESTS_PER_EMAIL_PER_HOUR,
+  MAX_PENDING_REQUESTS,
   REQUESTS_PER_IP_PER_HOUR,
+  REQUESTS_PER_WORKSPACE_PER_DAY,
+  REQUESTS_PER_WORKSPACE_PER_HOUR,
   listPendingSubscriptionRequests,
   countPendingSubscriptionRequests,
   deletePendingSubscriptionRequest,
@@ -272,6 +278,79 @@ describe('email-only status subscriptions (Postgres)', () => {
       requestEmailSubscription({ email: 'one-more@example.com', target: { scope: 'page' }, ip: IP })
     ).rejects.toBeInstanceOf(RateLimitError)
     expect(sent).toHaveLength(REQUESTS_PER_IP_PER_HOUR)
+  })
+
+  describe('the whole page', () => {
+    const fromEveryone = (i: number) =>
+      requestEmailSubscription({
+        email: `visitor${i}@example.com`,
+        target: { scope: 'page' },
+        ip: `198.51.${Math.floor(i / 256)}.${i % 256}`,
+      })
+
+    it('caps confirmation emails per hour from every visitor together', async () => {
+      for (let i = 0; i < REQUESTS_PER_WORKSPACE_PER_HOUR; i++) await fromEveryone(i)
+      await expect(fromEveryone(REQUESTS_PER_WORKSPACE_PER_HOUR)).rejects.toBeInstanceOf(
+        RateLimitError
+      )
+      expect(sent).toHaveLength(REQUESTS_PER_WORKSPACE_PER_HOUR)
+    })
+
+    it("one visitor's refused or skipped requests never use up the page's caps", async () => {
+      for (let i = 0; i <= REQUESTS_PER_WORKSPACE_PER_DAY; i++) {
+        await requestEmailSubscription({
+          email: `flood${i % 2}@example.com`,
+          target: { scope: 'page' },
+          ip: IP,
+        }).catch(() => undefined)
+      }
+      await expect(fromEveryone(1)).resolves.toBeUndefined()
+      expect(sent.at(-1)?.to).toBe('visitor1@example.com')
+    })
+
+    it('caps them per day too', async () => {
+      // A day's worth already asked for, spread over earlier hours.
+      buckets.set('status-subscribe:page:day', REQUESTS_PER_WORKSPACE_PER_DAY)
+      await expect(fromEveryone(0)).rejects.toBeInstanceOf(RateLimitError)
+      expect(sent).toHaveLength(0)
+    })
+
+    it('refuses while too many requests wait to be confirmed', async () => {
+      const expiresAt = new Date(Date.now() + 60 * 60_000)
+      await testDb.insert(statusSubscriptionRequests).values(
+        Array.from({ length: MAX_PENDING_REQUESTS }, (_, i) => ({
+          email: `waiting${i}@example.com`,
+          tokenHash: `hash-${i}`,
+          scope: 'page' as const,
+          componentIds: [],
+          expiresAt,
+        }))
+      )
+      await expect(fromEveryone(0)).rejects.toBeInstanceOf(RateLimitError)
+      expect(sent).toHaveLength(0)
+    })
+
+    it('refuses when the counters cannot be read, rather than sending unlimited email', async () => {
+      store.down = true
+      try {
+        await expect(fromEveryone(0)).rejects.toBeInstanceOf(RateLimitError)
+      } finally {
+        store.down = false
+      }
+      expect(sent).toHaveLength(0)
+    })
+
+    it('forgets an address whose link expired unconfirmed', async () => {
+      await ask('late@example.com', { scope: 'page' })
+      await testDb
+        .update(statusSubscriptionRequests)
+        .set({ expiresAt: new Date(Date.now() - 1_000) })
+      await ask('next@example.com', { scope: 'page' })
+      const rows = await testDb
+        .select({ email: statusSubscriptionRequests.email })
+        .from(statusSubscriptionRequests)
+      expect(rows.map((r) => r.email)).toEqual(['next@example.com'])
+    })
   })
 
   it('confirms a subscription to the services chosen', async () => {

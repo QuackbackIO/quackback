@@ -315,6 +315,33 @@ describe.skipIf(!fixture.available)('maintenance windows (real Postgres)', () =>
       expect((await windowRow(w.id)).occurrenceEndAt).toBeNull()
     })
 
+    it("an Inbound alert monitor's held Down opens from its stored alert when the window ends", async () => {
+      await testDb
+        .update(statusComponents)
+        .set({ checkType: 'inbound', checkConfig: null, checkSources: null })
+        .where(eq(statusComponents.id, monitor))
+      const w = await createMaintenanceWindow(windowInput(-5), { principalId: null })
+      const alert = down({
+        sourceId: 'inbound',
+        epoch: 0,
+        rootCause: 'Disk full',
+        availability: { inbound: { kind: 'push', ingestAlive: true } },
+      })
+      expect(await recordSourceVerdict(alert)).toEqual({
+        written: true,
+        transition: null,
+        downtimeId: null,
+      })
+      expect((await monitorState()).maintenanceHeldAt).toBeInstanceOf(Date)
+
+      await endOccurrence(w.id)
+      expect(await runMaintenanceWindowSweep(new Date())).toEqual({ moved: 1, opened: 1 })
+      const [opened] = await downtimes()
+      expect(opened.state).toBe('not_posted')
+      expect(opened.rootCause).toBe('Disk full')
+      expect(opened.confirmingSources).toEqual(['inbound'])
+    })
+
     it('a monitor that recovers during the window opens nothing when it ends', async () => {
       const w = await createMaintenanceWindow(windowInput(-5), { principalId: null })
       await recordSourceVerdict(down())

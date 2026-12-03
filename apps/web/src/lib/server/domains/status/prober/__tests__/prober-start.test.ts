@@ -67,7 +67,15 @@ vi.mock('../prober-lease', () => ({
   },
 }))
 
-import { POOLED_FULL_RELOAD_MS, proberSourceId, startProber, stopProber } from '..'
+const verifyNow = vi.hoisted(() => vi.fn(async () => 'down' as const))
+vi.mock('../prober-verify', () => ({
+  verifyNow,
+  FreshCheckResponder: class {
+    poll = async () => {}
+  },
+}))
+
+import { POOLED_FULL_RELOAD_MS, proberSourceId, startProber, stopProber, verifyInProcess } from '..'
 
 describe('starting the prober', () => {
   afterEach(async () => {
@@ -136,6 +144,16 @@ describe('starting the prober', () => {
 
   it('stops cleanly when it never started', async () => {
     await expect(stopProber()).resolves.toBeUndefined()
+  })
+
+  it('runs a fresh check in process only for the source this prober checks for', async () => {
+    expect(await verifyInProcess('__single__', 'status_component_x', 0, 'builtin')).toBeNull()
+    startProber()
+    expect(await verifyInProcess('__single__', 'status_component_x', 0, 'builtin')).toBe('down')
+    expect(verifyNow).toHaveBeenCalledTimes(1)
+    // Another source's check must leave from its own prober's addresses.
+    expect(await verifyInProcess('__single__', 'status_component_x', 0, 'loc-b')).toBeNull()
+    expect(verifyNow).toHaveBeenCalledTimes(1)
   })
 
   it('checks for the built-in source unless told otherwise', () => {

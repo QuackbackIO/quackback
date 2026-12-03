@@ -15,6 +15,7 @@ import {
   type StatusNoticeTone,
 } from '@/lib/server/integrations/chat-status-notice'
 import {
+  escapeDiscordMarkdown,
   isMonitorAlertEvent,
   monitorAlertEmoji,
   monitorAlertFields,
@@ -113,7 +114,10 @@ export function buildDiscordMonitorAlert(
         color: ALERT_COLORS[alert.kind],
         fields: monitorAlertFields(alert).map((f) => ({
           name: f.label,
-          value: truncate(f.value, 1024),
+          value: truncate(
+            f.label === 'Root cause' ? escapeDiscordMarkdown(f.value) : f.value,
+            1024
+          ),
           inline: f.label !== 'If posted',
         })),
       },

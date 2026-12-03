@@ -1,8 +1,10 @@
 /**
- * The REST surface of a monitor's Not posted incident: each person action
- * gated on status_page.publish and passed to the domain with the key's
- * creator, refusals as their own codes, and a monitor's downtimes listed with
- * their drafts.
+ * The REST surface of a monitor's Not posted incident: each action gated on
+ * status_page.publish. Post and Post as past incident go through the
+ * unattended post guard (no person is looking), a hold answered as a BLOCKED
+ * refusal with its reason; the other actions are passed to the domain with
+ * the key's creator. Refusals carry their own codes, and a monitor's
+ * downtimes are listed with their drafts.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
@@ -18,8 +20,8 @@ const domain = vi.hoisted(() => ({
 
 vi.mock('@/lib/server/domains/api/auth', () => ({ withApiKeyAuth }))
 vi.mock('@/lib/server/domains/status', () => ({
-  postDowntime: (...a: unknown[]) => domain.post(...a),
-  postDowntimeAsPastIncident: (...a: unknown[]) => domain.past(...a),
+  postDowntimeGuarded: (...a: unknown[]) => domain.post(...a),
+  postDowntimeAsPastIncidentGuarded: (...a: unknown[]) => domain.past(...a),
   snoozeDowntime: (...a: unknown[]) => domain.snooze(...a),
   dismissDowntime: (...a: unknown[]) => domain.dismiss(...a),
   undoDismissDowntime: (...a: unknown[]) => domain.undo(...a),
@@ -49,7 +51,7 @@ beforeEach(() => {
 })
 
 describe('person actions on a downtime', () => {
-  it('posts as the key creator, with status_page.publish', async () => {
+  it('posts through the unattended post guard, with status_page.publish', async () => {
     const res = await downtimeActionHandler(
       req('POST', { notifySubscribers: false }),
       DOWNTIME,
@@ -60,15 +62,13 @@ describe('person actions on a downtime', () => {
     expect(withApiKeyAuth).toHaveBeenCalledWith(expect.anything(), {
       permission: PERMISSIONS.STATUS_PAGE_PUBLISH,
     })
-    expect(domain.post).toHaveBeenCalledWith(DOWNTIME, 'principal_1', {
-      notifySubscribers: false,
-    })
+    expect(domain.post).toHaveBeenCalledWith(DOWNTIME, { notifySubscribers: false })
   })
 
   it('posts a recovered one as a past incident, with no body at all', async () => {
     const res = await downtimeActionHandler(req('POST'), DOWNTIME, 'past-incident')
     expect(res.status).toBe(200)
-    expect(domain.past).toHaveBeenCalledWith(DOWNTIME, 'principal_1', {})
+    expect(domain.past).toHaveBeenCalledWith(DOWNTIME, {})
   })
 
   it('snoozes until a time', async () => {
@@ -130,6 +130,25 @@ describe('person actions on a downtime', () => {
     expect(late.status).toBe(400)
     domain.dismiss.mockResolvedValue({ ok: false, code: 'NOT_FOUND', message: 'Gone' })
     expect((await downtimeActionHandler(req('POST'), DOWNTIME, 'dismiss')).status).toBe(404)
+  })
+
+  it('answers a post the guard held back as a 409 BLOCKED naming the reason', async () => {
+    domain.post.mockResolvedValue({
+      ok: false,
+      code: 'BLOCKED',
+      reason: 'never_up',
+      postAt: new Date('2026-12-01T10:00:00Z'),
+      message: 'Not posted: the monitor has not been up once.',
+    })
+    const res = await downtimeActionHandler(req('POST'), DOWNTIME, 'post')
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({
+      error: {
+        code: 'BLOCKED',
+        message: 'Not posted: the monitor has not been up once.',
+        details: { reason: 'never_up', postAt: '2026-12-01T10:00:00.000Z' },
+      },
+    })
   })
 
   it('refuses an id that is not a downtime', async () => {

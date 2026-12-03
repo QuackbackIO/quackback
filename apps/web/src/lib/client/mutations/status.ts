@@ -32,6 +32,8 @@ import {
   updateStatusSettingsFn,
   setStatusMonitorPausedFn,
   rotateStatusHeartbeatPingUrlFn,
+  rotateStatusInboundWebhookUrlFn,
+  importStatusMonitorsFn,
   testStatusMonitorNowFn,
   postStatusDowntimeFn,
   postStatusDowntimeAsPastIncidentFn,
@@ -123,6 +125,29 @@ export function useSetStatusMonitorPaused() {
 export function useRotateHeartbeatPingUrl() {
   return useMutation({
     mutationFn: (id: string) => rotateStatusHeartbeatPingUrlFn({ data: { id } }),
+  })
+}
+
+/** Issue a new webhook URL for an Inbound alert monitor; the response carries it this once. */
+export function useRotateInboundWebhookUrl() {
+  return useMutation({
+    mutationFn: (id: string) => rotateStatusInboundWebhookUrlFn({ data: { id } }),
+  })
+}
+
+/**
+ * Check a file of monitors and, unless it is a dry run, create them. What is
+ * wrong comes back in the result, by row; the list is read again once
+ * anything was created.
+ */
+export function useImportStatusMonitors() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: Parameters<typeof importStatusMonitorsFn>[0]['data']) =>
+      importStatusMonitorsFn({ data: input }),
+    onSuccess: (result) => {
+      if (result.created > 0) void queryClient.invalidateQueries({ queryKey: statusKeys.all })
+    },
   })
 }
 

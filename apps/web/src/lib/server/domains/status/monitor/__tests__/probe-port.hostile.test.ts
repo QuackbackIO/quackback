@@ -346,6 +346,26 @@ describe.each([
       expect(second.cause).toBe('busy')
       expect((await first).outcome).toBe('up')
     })
+
+    it('takes the process slot only to connect, so a slow lookup never holds one', async () => {
+      const target = await tcpServer()
+      const limiter = new ProbeLimiter({ perProcess: 1, perHost: 1, perAddress: 1 })
+      const { deps } = makeDeps({}, { [PUBLIC_A]: target.port }, { limiter })
+      deps.resolve = vi.fn(
+        (host: string) =>
+          new Promise<Array<{ address: string; family: number }>>((resolve) =>
+            setTimeout(
+              () => resolve([{ address: PUBLIC_A, family: 4 }]),
+              host === 'slow.example.com' ? 300 : 0
+            )
+          )
+      )
+      const first = probePort(req('slow.example.com', { timeoutMs: 2000 }), deps)
+      const other = await probePort(req('db.example.com', { timeoutMs: 100 }), deps)
+      expect(other.outcome).toBe('up')
+      expect((await first).outcome).toBe('up')
+      expect(limiter.inFlight('process', '')).toBe(0)
+    })
   })
 })
 

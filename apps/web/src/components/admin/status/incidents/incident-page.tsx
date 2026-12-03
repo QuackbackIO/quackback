@@ -41,6 +41,7 @@ import { IncidentReport } from './incident-report'
 import { NotPostedActions, PastIncidentAction } from './not-posted-actions'
 import { LinkedConversations } from './linked-conversations'
 import { statusLinkQueries } from '@/lib/client/queries/status-links'
+import { GroupAffectedMonitors, groupMonitorsLine } from './group-monitors'
 
 export function IncidentPage({ incidentId }: { incidentId: string }) {
   const access = useStatusAccess()
@@ -160,7 +161,9 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
             {notPostedLabel(intl)}
           </span>
         }
-        description={description}
+        description={[description, groupMonitorsLine(intl, d.group, d.id)]
+          .filter(Boolean)
+          .join(' · ')}
         actions={
           deadline ? (
             <span
@@ -228,9 +231,15 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
                 })}
               </dt>
               <dd>
-                {d.publicName}
-                {d.publicName !== d.monitorName && (
-                  <span className="block text-xs text-muted-foreground">{d.monitorName}</span>
+                {d.group ? (
+                  <GroupAffectedMonitors group={d.group} />
+                ) : (
+                  <>
+                    {d.publicName}
+                    {d.publicName !== d.monitorName && (
+                      <span className="block text-xs text-muted-foreground">{d.monitorName}</span>
+                    )}
+                  </>
                 )}
               </dd>
             </dl>
