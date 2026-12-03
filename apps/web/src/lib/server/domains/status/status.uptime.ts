@@ -9,10 +9,10 @@
  *   the rollups don't hold yet, counts while the monitor runs. A Heartbeat
  *   monitor has no rollups: its checked time runs from its first Up since it
  *   was set up, last changed or resumed; before that its days have no data.
- *   Posted maintenance windows and the current pause are excluded,
- *   and downtimes dismissed as Not an outage don't count, nor does one still
- *   open and Not posted (the team has not told visitors yet). The colour is the
- *   monitor's "When down, show as" status on a day a downtime touched.
+ *   Posted maintenance windows and the current pause are excluded.
+ *   Publicly only a posted downtime or one that ended in a recovery counts
+ *   (`readDowntimes`). The colour is the monitor's "When down, show as"
+ *   status on a day a downtime touched.
  * - **Manual monitors** are derived from their status events
  *   (`deriveUptimeDays`).
  *
@@ -29,6 +29,7 @@ import {
   gt,
   gte,
   inArray,
+  isNotNull,
   isNull,
   lte,
   ne,
@@ -98,12 +99,16 @@ async function readCheckedHours(ids: StatusComponentId[], from: Date) {
 }
 
 /**
- * Downtimes in the window that count: every one not dismissed as Not an
- * outage, and not one still open and Not posted. Public readers never show an
- * outage the team has not posted; once it ends unposted (it recovered on its
- * own) it is measured history, and once posted it counts as it runs.
+ * Downtimes in the window that count. On the public page, only what visitors
+ * were told or what was measured: a posted one (as it runs), or one that
+ * ended because the monitor came back Up. Never one dismissed as Not an
+ * outage, one still open and Not posted (the team has not told visitors
+ * yet), or one closed unposted because its check was edited or it was
+ * paused or deleted (never shown to be an outage). The admin's own strips
+ * (`team`) count every one not dismissed that ended, and open ones once
+ * posted.
  */
-async function readDowntimes(ids: StatusComponentId[], from: Date) {
+async function readDowntimes(ids: StatusComponentId[], from: Date, audience: 'public' | 'team') {
   if (ids.length === 0) return []
   return db
     .select({
@@ -115,16 +120,22 @@ async function readDowntimes(ids: StatusComponentId[], from: Date) {
     .where(
       and(
         inArray(statusMonitorDowntimes.componentId, ids),
-        ne(statusMonitorDowntimes.state, 'dismissed'),
-        or(
-          // Ended in the window, whatever its state but dismissed.
-          gt(statusMonitorDowntimes.endedAt, from),
-          // Open: only once posted.
-          and(
-            isNull(statusMonitorDowntimes.endedAt),
-            ne(statusMonitorDowntimes.state, 'not_posted')
-          )
-        )
+        or(isNull(statusMonitorDowntimes.endedAt), gt(statusMonitorDowntimes.endedAt, from)),
+        audience === 'public'
+          ? or(
+              eq(statusMonitorDowntimes.state, 'posted'),
+              and(
+                eq(statusMonitorDowntimes.state, 'not_posted'),
+                eq(statusMonitorDowntimes.endReason, 'recovered')
+              )
+            )
+          : and(
+              ne(statusMonitorDowntimes.state, 'dismissed'),
+              or(
+                isNotNull(statusMonitorDowntimes.endedAt),
+                eq(statusMonitorDowntimes.state, 'posted')
+              )
+            )
       )
     )
 }
@@ -267,7 +278,8 @@ function countIncidents(days: UptimeDay[], incidents: Span[]): UptimeDay[] {
 export async function readUptimeSeries(
   components: UptimeComponent[],
   windowDays: number,
-  now: Date
+  now: Date,
+  audience: 'public' | 'team' = 'public'
 ): Promise<UptimeSeries[]> {
   if (components.length === 0) return []
   const nowMs = now.getTime()
@@ -278,7 +290,7 @@ export async function readUptimeSeries(
 
   const [hourMasks, downtimes, incidentRows, events] = await Promise.all([
     readCheckedHours(checkedIds, fromDate),
-    readDowntimes(checkedIds, fromDate),
+    readDowntimes(checkedIds, fromDate, audience),
     readIncidentSpans(
       components.map((c) => c.id),
       fromDate,
