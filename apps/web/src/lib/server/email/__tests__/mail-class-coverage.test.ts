@@ -44,7 +44,14 @@ const MAIL_CLASS: Record<string, 'account' | 'sealed' | 'contact' | 'unused'> = 
   sendChangelogPublishedEmail: 'contact',
   sendStatusIncidentPublishedEmail: 'contact',
   sendStatusMaintenanceScheduledEmail: 'contact',
+  sendStatusIncidentUpdateEmail: 'contact',
   sendTicketEventEmail: 'contact',
+  // A monitor's Down alert, to the teammates picked as its recipients. Its one
+  // link opens the incident page, which asks for sign-in; it grants nothing.
+  sendStatusDownAlertEmail: 'contact',
+  // A monitor's certificate expiry warning, to its Down alert recipients. Its
+  // one link opens the monitor page, which asks for sign-in.
+  sendStatusCertExpiringEmail: 'contact',
   // Proves control of an address someone is claiming. The code confirms the
   // address; it grants nothing on its own, so it is not a capability.
   sendVerifyAddressEmail: 'contact',

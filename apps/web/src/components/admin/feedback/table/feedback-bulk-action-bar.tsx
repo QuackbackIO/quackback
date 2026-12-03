@@ -7,6 +7,9 @@
  * inboxes read as one product.
  */
 import { XMarkIcon, ChevronUpIcon } from '@heroicons/react/24/solid'
+import { useIsMutating } from '@tanstack/react-query'
+import { BULK_POST_STATUS_MUTATION_KEY } from '@/lib/client/mutations/posts'
+import { STATUS_CHANGE_MAX_POSTS, STATUS_CHANGE_TOO_MANY } from '@/lib/shared/status-change-limit'
 import type { PostStatusEntity } from '@/lib/shared/db-types'
 import {
   DropdownMenu,
@@ -16,16 +19,28 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 
+/** The words the bar shows. */
+const messages = {
+  toolbar: 'Bulk actions',
+  clear: 'Clear selection',
+  selected: (count: number) => `${count} selected`,
+  status: 'Status',
+  setStatus: 'Set status',
+} as const
+
 export interface FeedbackBulkActionBarProps {
   /** Number of posts the action targets. */
   count: number
   /** Available statuses for the value menu. */
   statuses: PostStatusEntity[]
-  pending: boolean
+  /** Extra reason to hold the status control (a bulk change in flight always does). */
+  pending?: boolean
   /** Clear the selection (dismisses the bar). */
   onClear: () => void
   /** Apply a status to the whole selection. */
   onChangeStatus: (statusId: string) => void
+  /** Hover or focus on the status control (start loading what it opens). */
+  onStatusIntent?: () => void
 }
 
 const triggerClass =
@@ -34,38 +49,59 @@ const triggerClass =
 export function FeedbackBulkActionBar({
   count,
   statuses,
-  pending,
+  pending = false,
   onClear,
   onChangeStatus,
+  onStatusIntent,
 }: FeedbackBulkActionBarProps) {
+  // A batch in flight keeps the status control off, so a second cannot start.
+  const running = useIsMutating({ mutationKey: BULK_POST_STATUS_MUTATION_KEY }) > 0
+  // One change covers at most STATUS_CHANGE_MAX_POSTS posts.
+  const tooMany = count > STATUS_CHANGE_MAX_POSTS
+  const busy = pending || running || tooMany
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-4">
       <div
         role="toolbar"
-        aria-label="Bulk actions"
+        aria-label={messages.toolbar}
         className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-border bg-background/95 px-2 py-1.5 shadow-lg backdrop-blur"
       >
         <button
           type="button"
           onClick={onClear}
-          aria-label="Clear selection"
+          aria-label={messages.clear}
           className="flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
           <XMarkIcon className="size-4" />
         </button>
-        <span className="px-1.5 text-xs font-semibold whitespace-nowrap">{count} selected</span>
+        <span className="px-1.5 text-xs font-semibold whitespace-nowrap">
+          {messages.selected(count)}
+        </span>
+        {tooMany && (
+          <span className="px-1.5 text-xs whitespace-nowrap text-muted-foreground">
+            {STATUS_CHANGE_TOO_MANY}
+          </span>
+        )}
         <span className="mx-1 h-5 w-px bg-border" />
 
         {/* Set status on every selected post */}
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button type="button" disabled={pending} className={triggerClass}>
-              Status
+            <button
+              type="button"
+              disabled={busy}
+              className={triggerClass}
+              onPointerEnter={onStatusIntent}
+              onFocus={onStatusIntent}
+            >
+              {messages.status}
               <ChevronUpIcon className="size-3" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="center" side="top" className="max-h-72 overflow-y-auto">
-            <DropdownMenuLabel className="text-muted-foreground">Set status</DropdownMenuLabel>
+            <DropdownMenuLabel className="text-muted-foreground">
+              {messages.setStatus}
+            </DropdownMenuLabel>
             {statuses.map((s) => (
               <DropdownMenuItem
                 key={s.id}

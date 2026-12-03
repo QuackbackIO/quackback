@@ -99,6 +99,12 @@ export const helpCenterCategories = pgTable(
     position: integer('position').default(0).notNull(),
     /** Public numeric id used in `/hc/{locale}/collections/{urlId}-{slug}`. */
     urlId: integer('url_id').generatedByDefaultAsIdentity().notNull(),
+    /**
+     * The language of the collection's own name and description: the main
+     * language, unless the main language changed and the collection had no
+     * version in the new one.
+     */
+    locale: text('locale').notNull().default('en'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
     deletedAt: timestamp('deleted_at', { withTimezone: true }),
@@ -141,8 +147,20 @@ export const helpCenterArticles = pgTable(
     notHelpfulCount: integer('not_helpful_count').default(0).notNull(),
     /** Public numeric id used in `/hc/{locale}/articles/{urlId}-{slug}`. */
     urlId: integer('url_id').generatedByDefaultAsIdentity().notNull(),
+    /**
+     * The language of the article's own text: the main language, unless the
+     * main language changed and the article had no version in the new one.
+     * Search stems the article by it.
+     */
+    locale: text('locale').notNull().default('en'),
+    /**
+     * Counts changes to the text translations are made from (title,
+     * description, body). Other edits leave it alone, so translations stay
+     * current when the article moves or its audience changes.
+     */
+    textRevision: integer('text_revision').notNull().default(1),
     searchVector: tsvector('search_vector').generatedAlwaysAs(
-      sql`setweight(to_tsvector('english', coalesce(title, '')), 'A') || setweight(to_tsvector('english', coalesce(content, '')), 'B')`
+      sql`setweight(to_tsvector(${sql.raw(localeRegconfigCaseSql('locale'))}, coalesce(title, '')), 'A') || setweight(to_tsvector(${sql.raw(localeRegconfigCaseSql('locale'))}, coalesce(content, '')), 'B')`
     ),
     embedding: vector('embedding'),
     embeddingModel: text('embedding_model'),
@@ -205,6 +223,9 @@ export const helpCenterArticleFeedback = pgTable(
 // ============================================
 
 /**
+ * @deprecated Help center redirect rules are hidden from the admin UI and
+ * will be removed (table dropped in a later migration).
+ *
  * Admin-defined path -> published article|category 301s for the /hc site.
  * `targetType`/`targetId` is a polymorphic reference with no FK constraint
  * (a single FK can't span kb_articles and kb_categories) -- the owning
@@ -257,6 +278,34 @@ export const helpCenterSearchQueries = pgTable(
 // Translations (domains/languages §2)
 // ============================================
 
+/** The main text a translation was made from (see kb_article_translations.source_text). */
+export interface TranslationSourceText {
+  title: string
+  description: string | null
+  /** Markdown. */
+  content: string
+}
+
+/** A problem the translation checks found, with what it concerns. */
+export interface TranslationCheckProblem {
+  code:
+    | 'empty'
+    | 'code_block_changed'
+    | 'link_missing'
+    | 'image_missing'
+    | 'embed_missing'
+    | 'headings_changed'
+    | 'term_changed'
+  /** The code, link or image target, or heading outline, the problem is about. */
+  detail?: string
+}
+
+/** The outcome of the checks on an AI translation (see kb_article_translations.check_result). */
+export interface TranslationCheckResult {
+  ok: boolean
+  problems: TranslationCheckProblem[]
+}
+
 /**
  * Per-article translation variants (not chrome-only): default locale content
  * lives on kb_articles itself; every additional locale is a row here.
@@ -277,6 +326,24 @@ export const helpCenterArticleTranslations = pgTable(
     content: text('content').notNull().default(''),
     contentJson: jsonb('content_json').$type<TiptapContent>(),
     status: text('status').$type<'draft' | 'published'>().notNull().default('draft'),
+    /** The article's text_revision this translation was made from. Lower means it needs an update. */
+    sourceRevision: integer('source_revision').notNull().default(1),
+    /** The article's text at sourceRevision, for showing what changed since. */
+    sourceText: jsonb('source_text').$type<TranslationSourceText>(),
+    /**
+     * An AI update waiting for review. The live columns above are what
+     * readers see until a person publishes it. After a discard only
+     * pendingSourceRevision stays, so the automatic upkeep skips that version.
+     */
+    pendingTitle: text('pending_title'),
+    pendingDescription: text('pending_description'),
+    pendingContent: text('pending_content'),
+    pendingContentJson: jsonb('pending_content_json').$type<TiptapContent>(),
+    pendingSourceRevision: integer('pending_source_revision'),
+    pendingSourceText: jsonb('pending_source_text').$type<TranslationSourceText>(),
+    pendingAt: timestamp('pending_at', { withTimezone: true }),
+    /** Checks on the latest AI text of this row: the pending update, else the AI draft. */
+    checkResult: jsonb('check_result').$type<TranslationCheckResult>(),
     searchVector: tsvector('search_vector').generatedAlwaysAs(
       sql`setweight(to_tsvector(${sql.raw(localeRegconfigCaseSql('locale'))}, coalesce(title, '')), 'A') || setweight(to_tsvector(${sql.raw(localeRegconfigCaseSql('locale'))}, coalesce(content, '')), 'B')`
     ),

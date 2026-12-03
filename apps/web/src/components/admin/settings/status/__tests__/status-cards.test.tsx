@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { StatusVisibilityCard } from '../status-visibility-card'
 import { StatusDangerCard } from '../status-danger-card'
 import { StatusNotificationsCard } from '../status-notifications-card'
+import { StatusMessengerCard } from '../status-messenger-card'
+import { IntlProvider } from 'react-intl'
 import { DEFAULT_STATUS_SETTINGS } from '@/lib/shared/status-settings'
 
 const { clearMutateAsync } = vi.hoisted(() => ({
@@ -22,10 +24,33 @@ vi.mock('@/lib/client/mutations/status', () => ({
 vi.mock('@/components/admin/channels/surface-sender-row', () => ({
   SurfaceSenderRow: ({ surface }: { surface: string }) => <p>sender for {surface}</p>,
 }))
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({
+    to,
+    search,
+    hash,
+    children,
+  }: {
+    to: string
+    search?: Record<string, string>
+    hash?: string
+    children: React.ReactNode
+  }) => (
+    <a href={`${to}${search ? `?${new URLSearchParams(search)}` : ''}${hash ? `#${hash}` : ''}`}>
+      {children}
+    </a>
+  ),
+}))
+let permissions: string[] = ['settings.manage']
+vi.mock('@/lib/client/hooks/use-root-context', () => ({
+  usePermissions: () => new Set(permissions),
+  useHasPermission: () => true,
+}))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 
 afterEach(() => {
   cleanup()
+  permissions = ['settings.manage']
   clearMutateAsync.mockClear()
 })
 
@@ -79,5 +104,53 @@ describe('StatusNotificationsCard', () => {
   it('shows the address status email comes from', () => {
     render(<StatusNotificationsCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />)
     expect(screen.getByText('sender for status')).toBeTruthy()
+  })
+})
+
+describe('StatusNotificationsCard emails link', () => {
+  it('is titled Emails and keeps its switch', () => {
+    render(<StatusNotificationsCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />)
+    expect(screen.getByRole('heading', { name: 'Emails' })).toBeTruthy()
+    expect(screen.queryByRole('heading', { name: 'Notifications' })).toBeNull()
+    expect(screen.getByRole('switch', { name: 'Email notifications' })).toBeTruthy()
+  })
+
+  it('links to the Status group of Settings > Email', () => {
+    render(<StatusNotificationsCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />)
+    expect(screen.getByRole('link', { name: /All emails/ }).getAttribute('href')).toBe(
+      '/admin/settings/email?tab=emails#group-status'
+    )
+  })
+
+  it('hides the link from a viewer who cannot open the Email page', () => {
+    permissions = ['feedback.view']
+    render(<StatusNotificationsCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />)
+    expect(screen.queryByRole('link', { name: /All emails/ })).toBeNull()
+  })
+})
+
+describe('StatusMessengerCard', () => {
+  const renderCard = (onChange = vi.fn()) =>
+    render(
+      <IntlProvider locale="en">
+        <StatusMessengerCard settings={DEFAULT_STATUS_SETTINGS} onChange={onChange} />
+      </IntlProvider>
+    )
+
+  it('defaults to showing every incident', () => {
+    renderCard()
+    expect(screen.getByRole('heading', { name: 'Messenger banner' })).toBeTruthy()
+    expect(screen.getByRole('radio', { name: /All incidents/ }).getAttribute('aria-checked')).toBe(
+      'true'
+    )
+  })
+
+  it('maps tiles to the stored setting', () => {
+    const onChange = vi.fn()
+    renderCard(onChange)
+    fireEvent.click(screen.getByRole('radio', { name: /Major and critical only/ }))
+    expect(onChange).toHaveBeenLastCalledWith({ messengerBanner: 'major_critical' })
+    fireEvent.click(screen.getByRole('radio', { name: /^Off/ }))
+    expect(onChange).toHaveBeenLastCalledWith({ messengerBanner: 'off' })
   })
 })

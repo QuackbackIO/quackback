@@ -84,9 +84,17 @@ export function resolveLocale(
     if (normalized !== null) return normalized
   }
 
-  // Parse Accept-Language header
-  if (!acceptLanguage) return DEFAULT_LOCALE
+  return matchAcceptLanguage(acceptLanguage) ?? DEFAULT_LOCALE
+}
 
+/**
+ * The first language in an Accept-Language header that the product has, or
+ * null when it has none of them.
+ */
+export function matchAcceptLanguage(
+  acceptLanguage: string | null | undefined
+): SupportedLocale | null {
+  if (!acceptLanguage) return null
   const entries = acceptLanguage
     .split(',')
     .map((entry) => {
@@ -97,12 +105,47 @@ export function resolveLocale(
     // q=0 means "not acceptable" (RFC 7231), so drop those entries entirely.
     .filter((entry) => entry.q > 0)
     .sort((a, b) => b.q - a.q)
-
   for (const { tag } of entries) {
     const normalized = normalizeLocale(tag)
     if (normalized !== null) return normalized
   }
+  return null
+}
 
+/**
+ * The language for one person, page or email: the first step that names one
+ * of the product's languages wins, and a step with no value or with a
+ * language the product does not have falls through to the next.
+ *
+ * 1. `chosen`: the language the person chose in Preferences
+ * 2. `hostLocale`: the host page's widget `locale` (widget only)
+ * 3. `acceptLanguage`: the browser language of the request (pages, and
+ *    emails that answer a request)
+ * 4. `detected`, then `accountLocale`: the language recorded at the latest
+ *    sign-in, then the sign-in provider's (emails only)
+ * 5. `mainLanguage`, then English
+ *
+ * The main language is only a default: it never comes before a language the
+ * person chose or their browser's.
+ */
+export function resolvePersonLocale(input: {
+  hostLocale?: string | null
+  chosen?: string | null
+  acceptLanguage?: string | null
+  detected?: string | null
+  accountLocale?: string | null
+  mainLanguage?: string | null
+}): SupportedLocale {
+  for (const candidate of [input.chosen, input.hostLocale]) {
+    const locale = candidate ? normalizeLocale(candidate) : null
+    if (locale) return locale
+  }
+  const fromBrowser = matchAcceptLanguage(input.acceptLanguage)
+  if (fromBrowser) return fromBrowser
+  for (const candidate of [input.detected, input.accountLocale, input.mainLanguage]) {
+    const locale = candidate ? normalizeLocale(candidate) : null
+    if (locale) return locale
+  }
   return DEFAULT_LOCALE
 }
 
@@ -232,12 +275,17 @@ export const AREA_MESSAGE_PREFIXES = {
   personalApiKeys: ['portal.settings.apiKeys.'],
   settings: ['portal.settings.'],
   helpCenter: ['portal.hc.'],
+  // The workspace's language settings: the Language card on Settings >
+  // General and the main-language row on the help center's languages.
+  languageSettings: ['admin.settings.language.'],
   twoFactor: ['portal.auth.twoFactor.'],
   notificationText: ['portal.notifications.text.'],
   accessGate: ['portal.accessGate.'],
   errorPage: ['common.errorPage.'],
   // The /device page where a person approves a headless client's sign-in code.
   deviceSignIn: ['oauthDevice.'],
+  // The /csat page a rating link in an email opens.
+  ratingPage: ['ratingPage.'],
   // The public status page's own strings. The status labels it shares with
   // the admin status pages (componentStatus, hero, impact, lifecycle) stay
   // in the seed.
@@ -494,10 +542,18 @@ export async function loadAdminMessages(locale: SupportedLocale): Promise<Record
 
 /**
  * Key prefixes the widget surface renders (widget views plus the shared
- * Ask-AI / ui / common / files strings they embed). Everything else in the
- * catalog is portal/admin copy the iframe never shows.
+ * Ask-AI / ui / common / files strings they embed, and the status impact
+ * labels the Home's status banner shares with the status page). Everything
+ * else in the catalog is portal/admin copy the iframe never shows.
  */
-const WIDGET_MESSAGE_PREFIXES = ['widget.', 'helpAskAi.', 'ui.', 'common.', 'files.']
+const WIDGET_MESSAGE_PREFIXES = [
+  'widget.',
+  'helpAskAi.',
+  'ui.',
+  'common.',
+  'files.',
+  'portal.status.impact.',
+]
 
 /**
  * The widget's slice of the message catalog. Loaded in the widget layout

@@ -39,6 +39,8 @@ import { Route as postsList } from '../posts/index'
 import { Route as incidentsList } from '../status/incidents/index'
 import { Route as servicesList } from '../status/services/index'
 import { Route as serviceOne } from '../status/services/$serviceId'
+import { Route as monitorsList } from '../status/monitors/index'
+import { Route as monitorOne } from '../status/monitors/$monitorId'
 import { Route as categoriesList } from '../help-center/categories/index'
 import { Route as categoryOne } from '../help-center/categories/$categoryId'
 import { Route as articlesList } from '../help-center/articles/index'
@@ -118,6 +120,13 @@ describe('a body that is not JSON is a 400', () => {
     ['POST changelog', changelogList, 'changelog', {}],
     ['PATCH changelog entry', changelogEntry, 'changelog/x', { entryId: generateId('changelog') }],
     ['POST status services', servicesList, 'status/services', {}],
+    ['POST status monitors', monitorsList, 'status/monitors', {}],
+    [
+      'PATCH status monitor',
+      monitorOne,
+      'status/monitors/x',
+      { monitorId: generateId('status_component') },
+    ],
     ['POST status incidents', incidentsList, 'status/incidents', {}],
     ['POST help center categories', categoriesList, 'help-center/categories', {}],
     [

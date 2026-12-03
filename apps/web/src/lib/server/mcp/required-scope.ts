@@ -8,6 +8,7 @@ import type { McpScope } from './types'
 
 export const TOOL_SCOPES: Readonly<Record<string, McpScope>> = {
   triage_post: 'write:feedback',
+  set_posts_status: 'write:feedback',
   vote_post: 'write:feedback',
   proxy_vote: 'write:feedback',
   create_post: 'write:feedback',
@@ -30,6 +31,7 @@ export const TOOL_SCOPES: Readonly<Record<string, McpScope>> = {
   update_article: 'write:article',
   delete_article: 'write:article',
   manage_category: 'write:article',
+  translate_article: 'write:article',
   list_conversations: 'read:chat',
   get_conversation: 'read:chat',
   reply_to_conversation: 'write:chat',
@@ -47,6 +49,20 @@ export const TOOL_SCOPES: Readonly<Record<string, McpScope>> = {
   widget_install_status: 'read:feedback',
   get_settings: 'read:settings',
   update_settings: 'write:settings',
+  get_email_switches: 'read:settings',
+  set_email_switch: 'write:settings',
+  get_email_footer: 'read:settings',
+  set_email_footer: 'write:settings',
+  list_knowledge_documents: 'read:feedback',
+  get_knowledge_document: 'read:feedback',
+  upload_knowledge_document: 'write:feedback',
+  update_knowledge_document: 'write:feedback',
+  delete_knowledge_document: 'write:feedback',
+  list_knowledge_snippets: 'read:feedback',
+  get_knowledge_snippet: 'read:feedback',
+  create_knowledge_snippet: 'write:feedback',
+  update_knowledge_snippet: 'write:feedback',
+  delete_knowledge_snippet: 'write:feedback',
 }
 
 export const RESOURCE_SCOPES: Readonly<Record<string, McpScope>> = {

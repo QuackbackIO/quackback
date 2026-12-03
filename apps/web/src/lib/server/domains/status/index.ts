@@ -3,10 +3,12 @@
  *
  * Import service functions directly:
  *   - './status.service' for incident/maintenance lifecycle + templates
- *   - './status.components' for component/group CRUD + manual status writes
+ *   - './status.components' for component/group CRUD
+ *   - './status.recompute' for a service's public status and manual status writes
  *   - './status.maintenance' for scheduled-window automation
  *   - './status.audience' for the Layer-1 page gate
  *   - './status.public' for viewer-scoped reads
+ *   - './status.banner' for the messenger's status banner
  *   - './status.subscription' for the subscriber pipeline
  *   - './status.calc' for pure derivations (unit-testable, no DB)
  */
@@ -74,11 +76,47 @@ export {
   createStatusComponent,
   updateStatusComponent,
   deleteStatusComponent,
+  setStatusMonitorPaused,
   reorderStatusComponents,
-  setComponentStatus,
   writeStatusEvent,
   type StatusEventType,
 } from './status.components'
+
+export { onMonitorConfigChanged, findStatusComponentRow } from './status.monitors'
+export { rotateHeartbeatPingUrl } from './status.heartbeat'
+
+// A monitor's Not posted incident: Post, Post as past incident, Snooze and
+// Not an outage. Unattended posting runs in the escalation sweep.
+export {
+  postDowntime,
+  postDowntimeAsPastIncident,
+  snoozeDowntime,
+  dismissDowntime,
+  undoDismissDowntime,
+  updateDowntimeDraft,
+  type DowntimePostResult,
+  type DowntimeActionResult,
+  type DowntimeRefusal,
+} from './status.monitor-post'
+export { listMonitorDowntimes, type MonitorDowntimeRow } from './status.monitor-downtimes'
+
+// The Overview's monitors and the decisions waiting on the team.
+export {
+  getOverviewMonitors,
+  type OverviewMonitor,
+  type OverviewDecision,
+  type OverviewMonitorState,
+} from './status.overview'
+
+// The one recompute of a service's public status, for every write that
+// changes what decides it (Post and auto-resolve included).
+export {
+  setManualStatus,
+  assertStatusSettableByHand,
+  recompute,
+  recomputeComponents,
+  type RecomputeCause,
+} from './status.recompute'
 
 export {
   createIncident,
@@ -89,7 +127,6 @@ export {
   getStatusIncidentById,
   findStatusIncidentById,
   listStatusIncidents,
-  countStatusIncidentsSince,
   notifyStatusIncidentPublished,
   reconcileStatusNotifications,
   listStatusIncidentTemplates,
@@ -117,7 +154,10 @@ export {
   listStatusFeedItems,
   statusIncidentLastActivityAt,
   getVisitorTopLevelStatus,
+  listActiveStatusIncidents,
 } from './status.public'
+
+export { rankStatusBannerItems, type StatusBannerItem } from './status.banner'
 
 export {
   subscribe,
@@ -126,7 +166,6 @@ export {
   getMySubscription,
   listStatusSubscriptions,
   getStatusSubscriptionCounts,
-  countStatusSubscriptionsSince,
   getActiveSubscribersForComponents,
   getActiveSubscriptionsForComponents,
   countActiveSubscribersForComponents,

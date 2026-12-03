@@ -471,6 +471,7 @@ export {
   helpCenterSearchQueries,
   LOCALE_TO_REGCONFIG,
   regconfigForLocale,
+  localeRegconfigCaseSql,
   // Schema tables - status page
   statusComponentGroups,
   statusComponentGroupsRelations,
@@ -487,6 +488,20 @@ export {
   statusSubscriptions,
   statusSubscriptionsRelations,
   statusIncidentTemplates,
+  // Schema tables - uptime monitoring
+  statusMonitorSources,
+  statusMonitorLeases,
+  statusMonitorLeasesRelations,
+  statusMonitorProberClaims,
+  statusIngestLiveness,
+  statusMonitorState,
+  statusMonitorStateRelations,
+  statusMonitorSourceState,
+  statusMonitorSourceStateRelations,
+  statusMonitorDowntimes,
+  statusMonitorDowntimesRelations,
+  statusMonitorRollups,
+  statusMonitorFailures,
   // Schema tables - push devices
   pushDevices,
   // Schema tables - assistant (Quinn) involvement record
@@ -514,10 +529,17 @@ export {
   // Schema tables - assistant knowledge documents
   assistantDocuments,
   assistantDocumentsRelations,
+  assistantDocumentUploadParts,
+  assistantDocumentPendingUploads,
+  ASSISTANT_DOCUMENT_STATUSES,
+  ASSISTANT_DOCUMENT_FAILURE_REASONS,
   files,
   filesRelations,
   // Schema tables - assistant web sources
   assistantWebSources,
+  assistantWebsites,
+  // Schema tables - assistant knowledge chunks (document and web page passages)
+  assistantKnowledgeChunks,
   // Schema tables - assistant pending actions
   assistantPendingActions,
   ASSISTANT_PENDING_ACTION_STATUSES,
@@ -588,6 +610,9 @@ export type {
   AssistantToolCallStatus,
   AssistantSnippet,
   AssistantWebSource,
+  AssistantWebsite,
+  AssistantWebsiteMode,
+  WebPageFailureReason,
   ConversationSummary,
   MacroScope,
   MacroPriority,
@@ -595,6 +620,11 @@ export type {
   MacroAction,
 } from '@quackback/db'
 export type { ServiceMetadata } from '@quackback/db'
+export type {
+  TranslationCheckProblem,
+  TranslationCheckResult,
+  TranslationSourceText,
+} from '@quackback/db'
 export type { Domain, DomainStatus } from '@quackback/db'
 export type { FileRecord, NewFileRecord } from '@quackback/db'
 export type { IdentityProviderClaimMapping, ClaimRoleMapping } from '@quackback/db'
@@ -625,8 +655,18 @@ export type {
   StatusIncidentKind,
   StatusIncidentImpact,
   StatusComponentEventSource,
+  StatusMonitorState,
   StatusSubscriptionScope,
   StatusSubscriptionSource,
+  StatusSourceVerdict,
+  StatusMonitorSourceKind,
+  StatusDowntimeEndReason,
+  StatusPostBlockedReason,
+  StatusDowntimeState,
+  StatusCheckSample,
+  StatusCheckType,
+  StatusComponentVisibility,
+  StatusPublishMode,
 } from '@quackback/db'
 export type { SlaPolicy, SlaEvent } from '@quackback/db'
 export type {

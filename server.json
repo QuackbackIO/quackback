@@ -98,6 +98,10 @@
       "description": "Update a post: set status, tags, and/or owner"
     },
     {
+      "name": "set_posts_status",
+      "description": "Change the status of many posts at once"
+    },
+    {
       "name": "vote_post",
       "description": "Toggle vote on a feedback post"
     },
@@ -188,6 +192,62 @@
     {
       "name": "update_settings",
       "description": "Change a workspace settings area"
+    },
+    {
+      "name": "get_email_switches",
+      "description": "List workspace emails and whether each is on"
+    },
+    {
+      "name": "set_email_switch",
+      "description": "Turn a workspace email on or off"
+    },
+    {
+      "name": "get_email_footer",
+      "description": "Read the footer shown at the bottom of every email"
+    },
+    {
+      "name": "set_email_footer",
+      "description": "Set the footer shown at the bottom of every email"
+    },
+    {
+      "name": "list_knowledge_documents",
+      "description": "List the documents Quackback AI answers from"
+    },
+    {
+      "name": "get_knowledge_document",
+      "description": "Get one Quackback AI knowledge document"
+    },
+    {
+      "name": "upload_knowledge_document",
+      "description": "Add or replace a Quackback AI knowledge document"
+    },
+    {
+      "name": "update_knowledge_document",
+      "description": "Rename a knowledge document or set which assistants use it"
+    },
+    {
+      "name": "delete_knowledge_document",
+      "description": "Delete a Quackback AI knowledge document"
+    },
+    {
+      "name": "list_knowledge_snippets",
+      "description": "List the snippets Quackback AI answers from"
+    },
+    {
+      "name": "get_knowledge_snippet",
+      "description": "Get one Quackback AI knowledge snippet"
+    },
+    {
+      "name": "create_knowledge_snippet",
+      "description": "Add a Quackback AI knowledge snippet"
+    },
+    {
+      "name": "update_knowledge_snippet",
+      "description": "Change a Quackback AI knowledge snippet"
+    },
+    {
+      "name": "delete_knowledge_snippet",
+      "description": "Delete a Quackback AI knowledge snippet"
     },
     {
       "name": "navigate_workspace",

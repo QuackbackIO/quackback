@@ -19,6 +19,7 @@ import { contentJsonToMarkdown } from '@/lib/server/markdown-tiptap'
 import type { PostId, PostStatusId, PostTagId, PrincipalId } from '@quackback/ids'
 import type { MergedPostSummary } from '@/lib/server/domains/posts/post.types'
 import { readJsonBody } from '@/lib/server/domains/api/request'
+import { apiCommentAuthor } from '@/lib/server/domains/api/comment-author'
 
 // Input validation schema
 const updatePostSchema = z.object({
@@ -27,6 +28,8 @@ const updatePostSchema = z.object({
   statusId: z.string().optional(),
   tagIds: z.array(z.string()).optional(),
   ownerPrincipalId: z.string().nullable().optional(),
+  comment: z.string().trim().min(1).max(5000).optional(),
+  notifySubscribers: z.boolean().optional(),
 })
 
 /** Every granular permission a posts PATCH body implies; the caller must hold all of them. */
@@ -139,6 +142,10 @@ export const Route = createFileRoute('/api/v1/posts/$postId')({
             return badRequestResponse('The request body has no field to update')
           }
 
+          if (parsed.data.comment !== undefined && parsed.data.statusId === undefined) {
+            return badRequestResponse('A comment is posted with a status change: send statusId')
+          }
+
           const statusId = parseOptionalTypeId<PostStatusId>(
             parsed.data.statusId,
             'post_status',
@@ -149,22 +156,46 @@ export const Route = createFileRoute('/api/v1/posts/$postId')({
               ? parseTypeIdArray<PostTagId>(parsed.data.tagIds, 'post_tag', 'tag IDs')
               : undefined
 
-          const { updatePost } = await import('@/lib/server/domains/posts/post.service')
+          const { updatePost, assertPostUpdateValid } =
+            await import('@/lib/server/domains/posts/post.service')
+          const actor = { principalId: auth.principalId, displayName: auth.apiKey.name }
+          const update = {
+            title: parsed.data.title,
+            content: parsed.data.content,
+            statusId,
+            tagIds,
+            ownerPrincipalId: parsed.data.ownerPrincipalId as PrincipalId | null | undefined,
+          }
 
-          const result = await updatePost(
-            postId,
-            {
-              title: parsed.data.title,
-              content: parsed.data.content,
-              statusId,
-              tagIds,
-              ownerPrincipalId: parsed.data.ownerPrincipalId as PrincipalId | null | undefined,
-            },
-            {
-              principalId: auth.principalId,
-              displayName: auth.apiKey.name,
-            }
-          )
+          // A status change with a comment posts the comment as the caller and
+          // moves the status with it (one email to followers, carrying both);
+          // the other fields then update as usual. Every field is checked
+          // first, so a refused request writes and sends nothing.
+          const comment = parsed.data.comment
+          if (statusId && comment) await assertPostUpdateValid(postId, update)
+          const statusChange =
+            statusId && comment
+              ? await (
+                  await import('@/lib/server/domains/posts/post.status')
+                ).changeStatus(postId, statusId, actor, {
+                  notifySubscribers: parsed.data.notifySubscribers,
+                  comment: { content: comment, ...(await apiCommentAuthor(auth)) },
+                })
+              : null
+          const otherFields =
+            parsed.data.title !== undefined ||
+            parsed.data.content !== undefined ||
+            tagIds !== undefined ||
+            parsed.data.ownerPrincipalId !== undefined
+          const result =
+            statusChange && !otherFields
+              ? statusChange
+              : await updatePost(
+                  postId,
+                  { ...update, statusId: statusChange ? undefined : statusId },
+                  actor,
+                  { notifySubscribers: parsed.data.notifySubscribers }
+                )
 
           return successResponse({
             id: result.id,

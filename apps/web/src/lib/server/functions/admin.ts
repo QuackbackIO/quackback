@@ -1097,8 +1097,6 @@ export const resendInvitationFn = createServerFn({ method: 'POST' })
       )
     }
 
-    const { getEmailSafeUrl } = await import('@/lib/server/storage/s3')
-    const logoUrl = getEmailSafeUrl(auth.settings.logoKey) ?? undefined
     let result: Awaited<ReturnType<typeof sendInvitationEmail>>
     try {
       const { sealedRecipient } = await import('@/lib/server/email/recipient')
@@ -1108,7 +1106,6 @@ export const resendInvitationFn = createServerFn({ method: 'POST' })
         inviteeName: invitationRecord.name || undefined,
         workspaceName: auth.settings.name,
         inviteLink,
-        logoUrl,
         copy: await (
           await import('@/lib/server/domains/onboarding/onboarding-email-copy')
         ).invitationCopyForRequest(auth.user.name, invitationRecord.name, auth.settings.name),

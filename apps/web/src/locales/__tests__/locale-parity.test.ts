@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { SUPPORTED_LOCALES, DEFAULT_LOCALE } from '@/lib/shared/i18n'
+import { icuArgumentNames } from './icu-arguments'
 
 // Derive the catalog registry from the JSON files on disk rather than a
 // hand-maintained import list — adding a locale is then just dropping its
@@ -20,16 +21,9 @@ const enKeys = Object.keys(en)
 const enKeySet = new Set(enKeys)
 const localesToCheck = SUPPORTED_LOCALES.filter((l) => l !== DEFAULT_LOCALE)
 
-// Collect the top-level ICU argument names in a message: `{name}` -> "name",
-// `{count, plural, ...}` -> "count". Branch keywords (plural/one/other) and the
-// `#` inside a branch are not arguments, so they are intentionally excluded.
-function icuArgNames(message: string): Set<string> {
-  const names = new Set<string>()
-  const re = /\{\s*([a-zA-Z_][\w]*)\b/g
-  let match: RegExpExecArray | null
-  while ((match = re.exec(message)) !== null) names.add(match[1])
-  return names
-}
+// The ICU argument names in a message, including those inside a plural's
+// branches; branch keywords, a branch's own words and `#` are not arguments.
+const icuArgNames = (message: string) => icuArgumentNames(message)
 
 // English strings a locale legitimately keeps as-is: cognates ("Status" in
 // German), loanwords the catalog uses on purpose ("Roadmap" in pt-br) and
@@ -41,6 +35,7 @@ const SAME_AS_ENGLISH_EVERYWHERE = [
   'AI',
   'Copilot',
   'PDF',
+  'Word',
   'Quackback AI',
   'jane@example.com',
   'you@example.com',
@@ -48,10 +43,17 @@ const SAME_AS_ENGLISH_EVERYWHERE = [
   'GitHub',
   'Copilot.',
   'Quackback AI.',
+  'URL',
+  'HTTP(S)',
+  '{ms} ms',
 ]
 const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
+  th: ['Heartbeat', 'Ping URL'],
   de: [
+    'Training',
+    'Websites',
     'Chat',
+    '{name} (Team)',
     '(optional)',
     'Optional',
     'Admin',
@@ -110,8 +112,13 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Workflows',
     'Workspace',
     'Zoom',
+    'Heartbeat',
+    'Monitor',
+    'Timeout',
+    '{count} s',
   ],
   fr: [
+    'Question',
     'Accent',
     'Actions',
     'Admin',
@@ -166,6 +173,14 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{count, plural, one {# page} other {# pages}}',
     '{count, plural, one {# vote} other {# votes}}',
     '{count}+ votes',
+    'Description',
+    'Heartbeat',
+    'Incidents',
+    'Segments',
+    'minutes',
+    '{count} h',
+    '{count} min',
+    '{count} s',
   ],
   es: [
     'Chat',
@@ -189,9 +204,15 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Video',
     'Widget',
     'Zoom',
+    'Heartbeat',
+    'Monitor',
+    '{count} d',
+    '{count} h',
+    '{count} min',
+    '{count} s',
   ],
   ar: [],
-  ru: [],
+  ru: ['Heartbeat'],
   'pt-br': [
     'Chat',
     'Admin',
@@ -223,11 +244,23 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Zoom',
     'via {workflowName}',
     '{count, plural, one {# post} other {# posts}}',
+    'Heartbeat',
+    'Monitor',
+    '{count} d',
+    '{count} h',
+    '{count} min',
+    '{count} s',
   ],
-  'zh-cn': [],
-  'zh-tw': [],
+  'zh-cn': ['Ping URL'],
+  'zh-tw': ['Ping URL'],
   nl: [
+    'Training',
+    'Websites',
     'Chat',
+    'webhooks',
+    'workflows',
+    '{name} (Team)',
+    'Incident: {title}',
     'Accent',
     'Account',
     'Agent',
@@ -288,6 +321,17 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'via {workflowName}',
     '{count, plural, one {# post} other {# posts}}',
     '{pct}% uptime',
+    // The language's own name in Dutch.
+    'Thai',
+    'Headers',
+    'Heartbeat',
+    'Monitor',
+    'Monitors',
+    '{count, plural, one {# header} other {# headers}}',
+    '{count, plural, one {# monitor} other {# monitors}}',
+    '{count} d',
+    '{count} min',
+    '{count} s',
   ],
   pl: [
     'Agent',
@@ -308,10 +352,15 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Tag:',
     'Test',
     'Widget',
+    'Heartbeat',
+    'Monitor',
+    '{count} d',
+    '{count} min',
+    '{count} s',
   ],
   // Messenger is the product's name for the chat surface; the catalog keeps it
   // in Latin script in running text too.
-  uk: ['Messenger'],
+  uk: ['Messenger', 'Heartbeat'],
 }
 
 // A message with nothing to translate once its placeholders are removed, such

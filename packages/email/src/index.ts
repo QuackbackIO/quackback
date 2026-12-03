@@ -16,6 +16,7 @@ import nodemailer from 'nodemailer'
 import type { Transporter } from 'nodemailer'
 import { Resend } from 'resend'
 import { createLogger } from '@quackback/logger'
+import { ENGLISH_EMAIL, defineEmailMessages, type EmailLocale } from './i18n'
 import { isSyntheticAnonEmail } from './anon'
 import { namedAddress } from './named-address'
 import {
@@ -29,6 +30,7 @@ import { reportSesTenantPaused, resolveSesTenant } from './tenant-hooks'
 import { sendViaResend } from './resend'
 import { listUnsubscribeHeaders } from './list-unsubscribe'
 import { currentEmailIdempotencyKey } from './idempotency'
+import { TEMPLATE_TEST_EMAIL_TYPE, currentEmailScope, type RenderedEmail } from './preview'
 import { EmailConfigError, resendApiKey, resolveEmailProvider } from './provider'
 import type { EmailProvider } from './provider'
 export {
@@ -52,20 +54,60 @@ export type { AccountEmail, SealedEmail, ContactEmail, SecureRecipient } from '.
 // which workspace is speaking, and the compiler is what checks it was earned.
 import type { SendingIdentity } from './sender'
 export type { SendingIdentity } from './sender'
-import { MagicLinkEmail } from './templates/magic-link'
-import { SignupNotAllowedEmail } from './templates/signup-not-allowed'
+import { MagicLinkEmail, MAGIC_LINK_MESSAGES } from './templates/magic-link'
+import { SignupNotAllowedEmail, SIGNUP_NOT_ALLOWED_MESSAGES } from './templates/signup-not-allowed'
 import { InvitationEmail, type InvitationEmailCopy } from './templates/invitation'
-import { PortalInviteEmail } from './templates/portal-invite'
-import { MessengerInstallEmail } from './templates/messenger-install'
+import { PortalInviteEmail, PORTAL_INVITE_MESSAGES } from './templates/portal-invite'
+import { MessengerInstallEmail, MESSENGER_INSTALL_MESSAGES } from './templates/messenger-install'
 import { OnboardingEmail, type OnboardingEmailContent } from './templates/onboarding-email'
-import { StatusChangeEmail } from './templates/status-change'
-import { NewCommentEmail } from './templates/new-comment'
+import {
+  StatusChangeEmail,
+  statusChangeHeadline,
+  type StatusChangeComment,
+} from './templates/status-change'
+import { NewCommentEmail, NEW_COMMENT_MESSAGES } from './templates/new-comment'
 import { ConversationMessageEmail } from './templates/conversation-message'
 import { ConversationReplyEmail } from './templates/conversation-reply'
-import { conversationMessageCopy, conversationReplySubject } from './conversation-copy'
+import {
+  CONVERSATION_MESSAGES,
+  conversationMessageCopy,
+  conversationReplySubject,
+} from './conversation-copy'
 import { singleLineSubject } from './subject'
 import { ConversationClosedEmail } from './templates/conversation-closed'
 import { isEmailBillable } from './mail-class'
+import {
+  emailPurposeFor,
+  getEmailPurpose,
+  isEmailPurposeId,
+  onUnreadableEmailSwitch,
+  type ConversationMessagePurpose,
+  type EmailPurposeId,
+  type TicketEmailKind,
+  type TicketEmailPurpose,
+} from './purposes'
+export {
+  EMAIL_PURPOSES,
+  EmailSwitchUnreadableError,
+  TICKET_EMAIL_KINDS,
+  emailPurposeDefaultOn,
+  emailPurposeFor,
+  getEmailPurpose,
+  onUnreadableEmailSwitch,
+  isEmailPurposeId,
+  ticketEmailPurpose,
+} from './purposes'
+export type {
+  ConversationMessagePurpose,
+  EmailPurpose,
+  EmailPurposeAudience,
+  EmailPurposeId,
+  EmailPurposeMode,
+  EmailPurposeModule,
+  TicketEmailAudience,
+  TicketEmailKind,
+  TicketEmailPurpose,
+} from './purposes'
 import { PostMentionEmail } from './templates/post-mention'
 import {
   ModerationDecisionEmail,
@@ -74,11 +116,14 @@ import {
   type ModeratedItem,
 } from './templates/moderation-decision'
 export type { ModerationDecision, ModeratedItem } from './templates/moderation-decision'
-import { NoteMentionEmail } from './templates/note-mention'
+import { NoteMentionEmail, MENTION_MESSAGES } from './templates/note-mention'
 import { TicketEventEmail } from './templates/ticket-event'
-import { ChangelogPublishedEmail } from './templates/changelog-published'
-import { PasswordResetEmail } from './templates/password-reset'
-import { RecoveryCodeUsedEmail } from './templates/recovery-code-used'
+import {
+  ChangelogPublishedEmail,
+  CHANGELOG_PUBLISHED_MESSAGES,
+} from './templates/changelog-published'
+import { PasswordResetEmail, PASSWORD_RESET_MESSAGES } from './templates/password-reset'
+import { RecoveryCodeUsedEmail, SECURITY_EMAIL_MESSAGES } from './templates/recovery-code-used'
 import {
   PlanLimitsEmail,
   planLimitsSubject,
@@ -86,16 +131,37 @@ import {
 } from './templates/plan-limits'
 import {
   SendingDomainAttentionEmail,
+  sendingDomainAttentionTitle,
   type SendingDomainAttentionProblem,
 } from './templates/sending-domain-attention'
 import { DomainAttentionEmail, domainAttentionTitle } from './templates/domain-attention'
+import {
+  StatusDownAlertEmail,
+  statusDownAlertSubject,
+  type StatusDownAlert,
+} from './templates/status-down-alert'
+import {
+  StatusCertExpiringEmail,
+  statusCertExpiringSubject,
+  type StatusCertExpiring,
+} from './templates/status-cert-expiring'
 import { NewSignInEmail } from './templates/new-sign-in'
-import { StatusIncidentPublishedEmail } from './templates/status-incident-published'
+import {
+  StatusIncidentPublishedEmail,
+  STATUS_EMAIL_MESSAGES,
+} from './templates/status-incident-published'
 import type { IncidentImpact } from './templates/status-incident-published'
 import { StatusMaintenanceScheduledEmail } from './templates/status-maintenance-scheduled'
+import {
+  StatusIncidentUpdateEmail,
+  statusUpdateEmailSubject,
+  type StatusUpdateEmailKind,
+  type StatusUpdateImpact,
+} from './templates/status-incident-update'
 import { CsatRequestEmail } from './templates/csat-request'
-import { VerifyAddressEmail } from './templates/verify-address'
+import { VerifyAddressEmail, VERIFY_ADDRESS_MESSAGES } from './templates/verify-address'
 export { setEmailPoweredByResolver } from './powered-by'
+export { setEmailBrandingResolver, type EmailBranding, type EmailPalette } from './branding'
 export { setSesTenantHooks } from './tenant-hooks'
 export type { SesTenantHooks, SesTenantSendContext } from './tenant-hooks'
 export { SesTenantPausedError } from './ses'
@@ -106,6 +172,7 @@ export {
 } from './default-from'
 import { createElement } from 'react'
 import { EmailPoweredByProvider, resolveEmailPoweredBy } from './powered-by'
+import { EmailBrandingProvider, resolveEmailBranding } from './branding'
 import { defaultFromIsShared, resolvedDefaultFrom } from './default-from'
 import { platformDisplayName, QUACKBACK_DISPLAY_NAME } from './platform-name'
 export { platformDisplayName, QUACKBACK_DISPLAY_NAME } from './platform-name'
@@ -181,6 +248,10 @@ export type EmailNotSentReason =
   /** The recipient was the synthetic anonymous placeholder address, which is
    *  never deliverable. Refusing it is the guard doing its job. */
   | 'anon_recipient'
+  /** The workspace turned this email off (its purpose's switch). */
+  | 'workspace_off'
+  /** Rendered for a preview (./preview), which never sends. */
+  | 'preview'
 
 export type EmailResult = {
   sent: boolean
@@ -297,6 +368,8 @@ export interface EmailLogSinkEntry {
   conversationId?: string | null
   ticketId?: string | null
   postId?: string | null
+  /** Why it was sent (./purposes). Null for a raw email, which has no template. */
+  purpose?: EmailPurposeId | null
 }
 
 export type EmailLogSink = (entry: EmailLogSinkEntry) => void | Promise<void>
@@ -308,20 +381,60 @@ export function setEmailLogSink(sink: EmailLogSink | null): void {
   emailLogSink = sink
 }
 
-function entityIds(options: {
+/**
+ * Whether the workspace sends email for a purpose: its switch, read again at
+ * delivery so a send queued before the workspace turned it off does not go
+ * out. Registered by apps/web; with none installed everything is on.
+ */
+export type EmailPurposeGate = (purpose: EmailPurposeId) => Promise<boolean>
+
+let emailPurposeGate: EmailPurposeGate | null = null
+
+/** Registered by apps/web. */
+export function setEmailPurposeGate(gate: EmailPurposeGate | null): void {
+  emailPurposeGate = gate
+}
+
+/**
+ * Whether a send for this purpose is off. Only a switchable purpose asks the
+ * gate: a locked one (sign-in, a reply a person wrote), a raw email and an id
+ * this version does not know (a job queued by another) never do. When the gate
+ * fails, the purpose's default decides, and a subscriber broadcast throws a
+ * retryable error so its job waits for the switch instead of guessing.
+ */
+async function purposeSwitchedOff(purpose: EmailPurposeId | null | undefined): Promise<boolean> {
+  if (!purpose || !emailPurposeGate) return false
+  if (!isEmailPurposeId(purpose) || getEmailPurpose(purpose).mode !== 'switch') return false
+  try {
+    return !(await emailPurposeGate(purpose))
+  } catch (err) {
+    log.warn({ err, purpose }, 'email switch check failed; using its default')
+    return !onUnreadableEmailSwitch(purpose, err)
+  }
+}
+
+/** What every ledger row of one send carries, whatever became of it. */
+function ledgerFields(options: {
   conversationId?: string | null
   ticketId?: string | null
   postId?: string | null
-}): Pick<EmailLogSinkEntry, 'conversationId' | 'ticketId' | 'postId'> {
+  purpose?: EmailPurposeId | null
+}): Pick<EmailLogSinkEntry, 'conversationId' | 'ticketId' | 'postId' | 'purpose'> {
   return {
     conversationId: options.conversationId,
     ticketId: options.ticketId,
     postId: options.postId,
+    purpose: options.purpose ?? null,
   }
 }
 
 function recordOutboundLog(entry: EmailLogSinkEntry): void {
   if (!emailLogSink) return
+  // A test send is logged as a test, never billable and with no purpose, so it
+  // never counts as the email it tests. A preview never reaches here.
+  if (currentEmailScope()?.mode === 'test') {
+    entry = { ...entry, emailType: TEMPLATE_TEST_EMAIL_TYPE, billable: false, purpose: null }
+  }
   try {
     void Promise.resolve(emailLogSink(entry)).catch(() => undefined)
   } catch {
@@ -394,6 +507,8 @@ async function dispatch(
     conversationId?: string | null
     ticketId?: string | null
     postId?: string | null
+    /** Why it was sent, for the ledger. Absent on a raw email. */
+    purpose?: EmailPurposeId | null
     /** Real files to carry as MIME attachments, on every rung. */
     attachments?: EmailAttachment[]
   } & ThreadingOptions
@@ -401,6 +516,17 @@ async function dispatch(
   // One line, whatever the template built: a provider may reject a subject with
   // a line break outright. Rebound so every rung and ledger row sees the same.
   options = { ...options, subject: singleLineSubject(options.subject) }
+
+  // A preview stops here, rendered, before the guards, the switch and any
+  // provider: nothing is sent and nothing is logged. A test send goes to the
+  // scope's address instead of the one the sender was given.
+  const emailScope = currentEmailScope()
+  if (emailScope?.mode === 'preview') {
+    emailScope.rendered = await renderForScope(options)
+    return { sent: false, reason: 'preview' }
+  }
+  if (emailScope?.mode === 'test') options = { ...options, to: emailScope.to }
+
   const threadingHeaders = buildThreadingHeaders(options)
 
   // Defense in depth: the synthetic anonymous placeholder domain
@@ -416,9 +542,27 @@ async function dispatch(
       subject: options.subject,
       status: 'skipped',
       billable: false,
-      ...entityIds(options),
+      ...ledgerFields(options),
     })
     return { sent: false, reason: 'anon_recipient' }
+  }
+
+  // The workspace's switch for this email, read again at delivery. A test of
+  // an email that is off still goes: the person asked to see it.
+  if (!emailScope && (await purposeSwitchedOff(options.purpose))) {
+    log.info({ purpose: options.purpose }, 'email off for this workspace; not sent')
+    recordOutboundLog({
+      direction: 'outbound',
+      emailType: options.emailType ?? 'RawEmail',
+      provider: getProvider(),
+      to: options.to,
+      subject: options.subject,
+      status: 'skipped',
+      error: 'workspace_off',
+      billable: false,
+      ...ledgerFields(options),
+    })
+    return { sent: false, reason: 'workspace_off' }
   }
 
   const provider = getProvider()
@@ -461,26 +605,25 @@ async function dispatch(
       subject: options.subject,
       status: 'skipped',
       billable: false,
-      ...entityIds(options),
+      ...ledgerFields(options),
     })
     return { sent: false, reason: 'no_provider' }
   }
 
-  const resolvedFrom = options.from ?? getEmailFrom()
-  // On the platform address the registry's display name names the platform, so
-  // the name is decided here for every sender rather than trusted to each one.
-  // An install's own EMAIL_FROM (no registry From) keeps a name it already has.
-  const operatorNamed = !options.from && isOperatorNamed(resolvedFrom)
-  const displayName = options.from
-    ? options.fromDisplayName
-    : platformDisplayName(emailType, options.workspaceName, {
-        operatorNamed,
-        callerName: options.fromDisplayName,
-      })
-  const from = displayName ? applyDisplayName(resolvedFrom, displayName) : resolvedFrom
+  const from = fromHeader(options, emailType)
   const html = options.html ?? (options.react ? await render(options.react) : undefined)
   const text =
     options.text ?? (options.react ? await render(options.react, { plainText: true }) : undefined)
+  if (emailScope?.mode === 'test') {
+    emailScope.rendered = {
+      subject: options.subject,
+      html: html ?? '',
+      text: text ?? '',
+      from,
+      emailType,
+      purpose: options.purpose ?? null,
+    }
+  }
 
   if (provider === 'ses') {
     // Message-ID is platform-controlled: the transport drops ours on the way
@@ -525,7 +668,7 @@ async function dispatch(
       messageId: result.messageId,
       providerMessageId: result.messageId,
       billable,
-      ...entityIds(options),
+      ...ledgerFields(options),
     })
     return { sent: true, messageId: result.messageId }
   }
@@ -565,7 +708,7 @@ async function dispatch(
         messageId: null,
         providerMessageId: result.id,
         billable,
-        ...entityIds(options),
+        ...ledgerFields(options),
       })
     } catch (error) {
       log.error({ err: error, provider: 'resend' }, 'email send failed')
@@ -578,7 +721,7 @@ async function dispatch(
         status: 'failed',
         error: error instanceof Error ? error.message : 'send failed',
         billable,
-        ...entityIds(options),
+        ...ledgerFields(options),
       })
       throw error
     }
@@ -617,7 +760,7 @@ async function dispatch(
       messageId: result.messageId,
       providerMessageId: result.messageId,
       billable,
-      ...entityIds(options),
+      ...ledgerFields(options),
     })
   } catch (error) {
     // Reset transporter on connection errors so next attempt creates a fresh connection
@@ -638,11 +781,56 @@ async function dispatch(
       status: 'failed',
       error: error instanceof Error ? error.message : 'send failed',
       billable,
-      ...entityIds(options),
+      ...ledgerFields(options),
     })
     throw error
   }
   return { sent: true }
+}
+
+/** The From header a send goes out with: its address under the right name. */
+function fromHeader(
+  options: { from?: SendingIdentity; fromDisplayName?: string; workspaceName?: string },
+  emailType: string
+): string {
+  const resolvedFrom = options.from ?? getEmailFrom()
+  // On the platform address the registry's display name names the platform, so
+  // the name is decided here for every sender rather than trusted to each one.
+  // An install's own EMAIL_FROM (no registry From) keeps a name it already has.
+  const operatorNamed = !options.from && isOperatorNamed(resolvedFrom)
+  const displayName = options.from
+    ? options.fromDisplayName
+    : platformDisplayName(emailType, options.workspaceName, {
+        operatorNamed,
+        callerName: options.fromDisplayName,
+      })
+  return displayName ? applyDisplayName(resolvedFrom, displayName) : resolvedFrom
+}
+
+/** A send as a preview shows it: rendered, with the From a real send would use. */
+async function renderForScope(options: {
+  subject: string
+  html?: string
+  react?: React.ReactElement
+  text?: string
+  emailType?: string
+  purpose?: EmailPurposeId | null
+  from?: SendingIdentity
+  fromDisplayName?: string
+  workspaceName?: string
+}): Promise<RenderedEmail> {
+  const emailType = options.emailType ?? 'RawEmail'
+  let from: string | null
+  try {
+    from = fromHeader(options, emailType)
+  } catch {
+    // No From configured (the normal development case): the preview still shows.
+    from = null
+  }
+  const html = options.html ?? (options.react ? await render(options.react) : '')
+  const text =
+    options.text ?? (options.react ? await render(options.react, { plainText: true }) : '')
+  return { subject: options.subject, html, text, from, emailType, purpose: options.purpose ?? null }
 }
 
 /**
@@ -669,16 +857,43 @@ async function sendEmail(
     ticketId?: string | null
     postId?: string | null
     attachments?: EmailAttachment[]
+    /** Why it was sent. Required where one template serves several purposes;
+     *  otherwise it follows from `emailType`. */
+    purpose?: EmailPurposeId
   } & ThreadingOptions
 ): Promise<EmailResult> {
-  const showPoweredBy = await resolveEmailPoweredBy()
+  const [showPoweredBy, branding] = await Promise.all([
+    resolveEmailPoweredBy(),
+    resolveEmailBranding(),
+  ])
   return dispatch({
     ...options,
-    react: createElement(EmailPoweredByProvider, {
-      value: showPoweredBy,
-      children: options.react,
+    purpose: options.purpose ?? purposeOfTemplate(options.emailType),
+    react: createElement(EmailBrandingProvider, {
+      value: branding,
+      children: createElement(EmailPoweredByProvider, {
+        value: showPoweredBy,
+        children: options.react,
+      }),
     }),
   })
+}
+
+/**
+ * The purpose a single-purpose template is sent for. A template the registry
+ * cannot place on its own logs and records none: the coverage test keeps that
+ * from shipping, and a ledger column is never a reason to drop a send.
+ */
+function purposeOfTemplate(emailType: string | undefined): EmailPurposeId | null {
+  try {
+    return emailPurposeFor({ emailType: emailType ?? 'RawEmail' })
+  } catch (err) {
+    // Loud under test, so a template nobody placed fails its suite; quiet in
+    // production, where the email still goes out.
+    if (process.env.NODE_ENV === 'test') throw err
+    log.error({ err, email_type: emailType }, 'email sent without a purpose')
+    return null
+  }
 }
 
 /** A prerendered, custom-From email (no template). */
@@ -750,15 +965,17 @@ interface SendPortalInviteParams {
   inviteLink: string
   logoUrl?: string
   personalMessage?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 export async function sendPortalInviteEmail(params: SendPortalInviteParams): Promise<EmailResult> {
-  const { to, workspaceName, inviteLink, logoUrl, personalMessage } = params
+  const { to, workspaceName, inviteLink, logoUrl, personalMessage, i18n = ENGLISH_EMAIL } = params
 
   return sendEmail({
     to,
-    subject: `You've been invited to ${workspaceName}`,
-    react: PortalInviteEmail({ workspaceName, inviteLink, logoUrl, personalMessage }),
+    subject: i18n.t(PORTAL_INVITE_MESSAGES.subject, { workspace: workspaceName }),
+    react: PortalInviteEmail({ workspaceName, inviteLink, logoUrl, personalMessage, i18n }),
     emailType: 'PortalInviteEmail',
     workspaceName,
     preview: { inviteLink },
@@ -775,12 +992,13 @@ export async function sendMessengerInstallEmail(params: {
   workspaceName: string
   snippet: string
   logoUrl?: string
+  i18n?: EmailLocale
 }): Promise<EmailResult> {
-  const { to, senderName, workspaceName, snippet, logoUrl } = params
+  const { to, senderName, workspaceName, snippet, logoUrl, i18n = ENGLISH_EMAIL } = params
   return sendEmail({
     to,
-    subject: `Add ${workspaceName} Messenger to the website`,
-    react: MessengerInstallEmail({ senderName, workspaceName, snippet, logoUrl }),
+    subject: i18n.t(MESSENGER_INSTALL_MESSAGES.subject, { workspace: workspaceName }),
+    react: MessengerInstallEmail({ senderName, workspaceName, snippet, logoUrl, i18n }),
     emailType: 'MessengerInstallEmail',
     workspaceName,
     preview: { workspaceName },
@@ -837,22 +1055,30 @@ interface SendMagicLinkParams {
   logoUrl?: string
   /** The workspace being signed in to, named in the subject beside the code. */
   workspaceName?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 /** The code first, so the inbox list alone is enough to sign in. */
-export function magicLinkSubject(code: string, workspaceName?: string): string {
+export function magicLinkSubject(
+  code: string,
+  workspaceName?: string,
+  i18n: EmailLocale = ENGLISH_EMAIL
+): string {
   const name = workspaceName?.trim()
-  return name ? `${code} is your code for ${name}` : `${code} is your sign-in code`
+  return name
+    ? i18n.t(MAGIC_LINK_MESSAGES.subjectNamed, { code, workspace: name })
+    : i18n.t(MAGIC_LINK_MESSAGES.subject, { code })
 }
 
 export async function sendMagicLinkEmail(params: SendMagicLinkParams): Promise<EmailResult> {
-  const { to, signInUrl, code, logoUrl, workspaceName } = params
+  const { to, signInUrl, code, logoUrl, workspaceName, i18n = ENGLISH_EMAIL } = params
 
   log.debug('sending sign-in email')
   return sendEmail({
     to,
-    subject: magicLinkSubject(code, workspaceName),
-    react: MagicLinkEmail({ signInUrl, code, logoUrl, workspaceName }),
+    subject: magicLinkSubject(code, workspaceName, i18n),
+    react: MagicLinkEmail({ signInUrl, code, logoUrl, workspaceName, i18n }),
     emailType: 'MagicLinkEmail',
     workspaceName,
     preview: { signInUrl, code },
@@ -873,6 +1099,8 @@ interface SendSignupNotAllowedParams {
   to: ContactEmail
   workspaceName?: string
   logoUrl?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 /**
@@ -883,13 +1111,15 @@ interface SendSignupNotAllowedParams {
 export async function sendSignupNotAllowedEmail(
   params: SendSignupNotAllowedParams
 ): Promise<EmailResult> {
-  const { to, workspaceName, logoUrl } = params
+  const { to, workspaceName, logoUrl, i18n = ENGLISH_EMAIL } = params
 
   log.debug('sending sign-in refusal email')
   return sendEmail({
     to,
-    subject: `About your ${workspaceName?.trim() || QUACKBACK_DISPLAY_NAME} sign-in request`,
-    react: SignupNotAllowedEmail({ workspaceName, logoUrl }),
+    subject: i18n.t(SIGNUP_NOT_ALLOWED_MESSAGES.subject, {
+      workspace: workspaceName?.trim() || QUACKBACK_DISPLAY_NAME,
+    }),
+    react: SignupNotAllowedEmail({ workspaceName, logoUrl, i18n }),
     emailType: 'SignupNotAllowedEmail',
     workspaceName,
   })
@@ -905,18 +1135,22 @@ interface SendPasswordResetParams {
   logoUrl?: string
   /** The workspace the account belongs to; names the platform From. */
   workspaceName?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 export async function sendPasswordResetEmail(
   params: SendPasswordResetParams
 ): Promise<EmailResult> {
-  const { to, resetLink, logoUrl, workspaceName } = params
+  const { to, resetLink, logoUrl, workspaceName, i18n = ENGLISH_EMAIL } = params
 
   log.debug('sending password reset email')
   return sendEmail({
     to,
-    subject: `Reset your ${workspaceName?.trim() || QUACKBACK_DISPLAY_NAME} password`,
-    react: PasswordResetEmail({ resetLink, logoUrl, workspaceName }),
+    subject: i18n.t(PASSWORD_RESET_MESSAGES.subjectNamed, {
+      workspace: workspaceName?.trim() || QUACKBACK_DISPLAY_NAME,
+    }),
+    react: PasswordResetEmail({ resetLink, logoUrl, workspaceName, i18n }),
     emailType: 'PasswordResetEmail',
     workspaceName,
     preview: { resetLink },
@@ -934,6 +1168,8 @@ interface SendRecoveryCodeUsedParams {
   userAgent?: string | null
   occurredAt: string
   logoUrl?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 /**
@@ -944,13 +1180,28 @@ interface SendRecoveryCodeUsedParams {
 export async function sendRecoveryCodeUsedEmail(
   params: SendRecoveryCodeUsedParams
 ): Promise<EmailResult> {
-  const { to, workspaceName, ipAddress, userAgent, occurredAt, logoUrl } = params
+  const {
+    to,
+    workspaceName,
+    ipAddress,
+    userAgent,
+    occurredAt,
+    logoUrl,
+    i18n = ENGLISH_EMAIL,
+  } = params
 
   log.debug('sending recovery-code-used alert')
   return sendEmail({
     to,
-    subject: 'A recovery code on your account was just used',
-    react: RecoveryCodeUsedEmail({ workspaceName, ipAddress, userAgent, occurredAt, logoUrl }),
+    subject: i18n.t(SECURITY_EMAIL_MESSAGES.recoveryEmailSubject),
+    react: RecoveryCodeUsedEmail({
+      workspaceName,
+      ipAddress,
+      userAgent,
+      occurredAt,
+      logoUrl,
+      i18n,
+    }),
     emailType: 'RecoveryCodeUsedEmail',
     workspaceName,
     preview: { occurredAt },
@@ -971,6 +1222,8 @@ interface SendNewSignInParams {
   settingsUrl?: string | null
   ssoEnforced?: boolean
   logoUrl?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 /** Additional-device sign-in alert. Triggered by
@@ -988,13 +1241,15 @@ export async function sendNewSignInEmail(params: SendNewSignInParams): Promise<E
     settingsUrl,
     ssoEnforced,
     logoUrl,
+    i18n = ENGLISH_EMAIL,
   } = params
 
   log.debug('sending new-sign-in alert')
   return sendEmail({
     to,
-    subject: 'New sign-in to your account',
+    subject: i18n.t(SECURITY_EMAIL_MESSAGES.signInSubject),
     react: NewSignInEmail({
+      i18n,
       workspaceName,
       occurredAt,
       ipAddress,
@@ -1023,6 +1278,8 @@ interface SendSendingDomainAttentionParams {
   settingsUrl?: string | null
   workspaceName?: string
   logoUrl?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 /**
@@ -1033,11 +1290,20 @@ interface SendSendingDomainAttentionParams {
 export async function sendSendingDomainAttentionEmail(
   params: SendSendingDomainAttentionParams
 ): Promise<EmailResult> {
-  const { to, domain, record, deadline, settingsUrl, workspaceName, logoUrl } = params
+  const {
+    to,
+    domain,
+    record,
+    deadline,
+    settingsUrl,
+    workspaceName,
+    logoUrl,
+    i18n = ENGLISH_EMAIL,
+  } = params
   log.debug('sending sending-domain attention alert')
   return sendEmail({
     to,
-    subject: `Sending from ${domain} needs attention`,
+    subject: sendingDomainAttentionTitle(domain, i18n),
     react: SendingDomainAttentionEmail({
       domain,
       record,
@@ -1045,9 +1311,80 @@ export async function sendSendingDomainAttentionEmail(
       settingsUrl,
       workspaceName,
       logoUrl,
+      i18n,
     }),
     emailType: 'SendingDomainAttentionEmail',
     preview: { domain },
+  })
+}
+
+// ============================================================================
+// Monitor Down alert
+// ============================================================================
+
+interface SendStatusDownAlertParams extends StatusDownAlert {
+  /** Carries no capability: its link opens a page that asks for sign-in. */
+  to: string
+  /** The incident page in the admin. */
+  incidentUrl: string | null
+  /** The moment "posts in N min" counts from, ISO; now without one. */
+  now?: string
+  workspaceName?: string
+  logoUrl?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
+}
+
+/**
+ * To a monitor's Down alert recipients when it is confirmed Down: the
+ * subject carries the story, and the one action opens the incident page.
+ */
+export async function sendStatusDownAlertEmail(
+  params: SendStatusDownAlertParams
+): Promise<EmailResult> {
+  const { to, incidentUrl, now, workspaceName, logoUrl, i18n = ENGLISH_EMAIL, ...alert } = params
+  log.debug('sending monitor down alert')
+  return sendEmail({
+    to,
+    workspaceName,
+    subject: statusDownAlertSubject(alert, i18n, now ? new Date(now) : new Date()),
+    react: StatusDownAlertEmail({ ...alert, incidentUrl, now, workspaceName, logoUrl, i18n }),
+    emailType: 'StatusDownAlertEmail',
+    preview: { monitor: alert.monitorName },
+  })
+}
+
+// ============================================================================
+// Monitor certificate expiry warning
+// ============================================================================
+
+interface SendStatusCertExpiringParams extends StatusCertExpiring {
+  /** Carries no capability: its link opens a page that asks for sign-in. */
+  to: string
+  /** The monitor page in the admin. */
+  monitorUrl: string | null
+  workspaceName?: string
+  logoUrl?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
+}
+
+/**
+ * To a monitor's Down alert recipients when its certificate crosses a
+ * warning threshold.
+ */
+export async function sendStatusCertExpiringEmail(
+  params: SendStatusCertExpiringParams
+): Promise<EmailResult> {
+  const { to, monitorUrl, workspaceName, logoUrl, i18n = ENGLISH_EMAIL, ...alert } = params
+  log.debug('sending monitor certificate expiry warning')
+  return sendEmail({
+    to,
+    workspaceName,
+    subject: statusCertExpiringSubject(alert, i18n),
+    react: StatusCertExpiringEmail({ ...alert, monitorUrl, workspaceName, logoUrl, i18n }),
+    emailType: 'StatusCertExpiringEmail',
+    preview: { monitor: alert.name },
   })
 }
 
@@ -1075,7 +1412,8 @@ export async function sendPlanLimitsEmail(params: SendPlanLimitsParams): Promise
       props.kind,
       props.workspaceName,
       props.planName,
-      props.rows.length === 0 ? props.deadline : undefined
+      props.rows.length === 0 ? props.deadline : undefined,
+      props.i18n
     ),
     react: PlanLimitsEmail(props),
     emailType: 'PlanLimitsEmail',
@@ -1088,6 +1426,8 @@ export type {
   PlanLimitsEmailKind,
   PlanLimitsEmailProps,
   PlanLimitsEmailRow,
+  PlanLimitsEmailIssueKey,
+  PlanLimitsEmailFeatureKey,
 } from './templates/plan-limits'
 
 // ============================================================================
@@ -1106,6 +1446,8 @@ interface SendDomainAttentionParams {
   settingsUrl?: string | null
   workspaceName?: string
   logoUrl?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 /**
@@ -1116,12 +1458,21 @@ interface SendDomainAttentionParams {
 export async function sendDomainAttentionEmail(
   params: SendDomainAttentionParams
 ): Promise<EmailResult> {
-  const { to, domain, record, deadline, signInDomains, settingsUrl, workspaceName, logoUrl } =
-    params
+  const {
+    to,
+    domain,
+    record,
+    deadline,
+    signInDomains,
+    settingsUrl,
+    workspaceName,
+    logoUrl,
+    i18n = ENGLISH_EMAIL,
+  } = params
   log.debug('sending domain attention alert')
   return sendEmail({
     to,
-    subject: domainAttentionTitle(domain, !!signInDomains),
+    subject: domainAttentionTitle(domain, !!signInDomains, i18n),
     react: DomainAttentionEmail({
       domain,
       record,
@@ -1130,6 +1481,7 @@ export async function sendDomainAttentionEmail(
       settingsUrl,
       workspaceName,
       logoUrl,
+      i18n,
     }),
     emailType: 'DomainAttentionEmail',
     preview: { domain },
@@ -1152,11 +1504,15 @@ interface SendStatusChangeParams {
   logoUrl?: string
   /** The reader wrote the post. Absent or false: they follow it, and are not told "your feedback". */
   isPostAuthor?: boolean
+  /** The comment the teammate posted with the change, as plain text. */
+  comment?: StatusChangeComment
   /** Send from the workspace's address for this kind of email, once verified.
    *  Absent = the platform default (EMAIL_FROM). */
   from?: SendingIdentity
   /** Display name for the From header, on `from` or on the platform default. */
   fromDisplayName?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 export async function sendStatusChangeEmail(params: SendStatusChangeParams): Promise<EmailResult> {
@@ -1171,18 +1527,19 @@ export async function sendStatusChangeEmail(params: SendStatusChangeParams): Pro
     preferencesUrl,
     logoUrl,
     isPostAuthor = false,
+    comment,
     from,
     fromDisplayName,
+    i18n = ENGLISH_EMAIL,
   } = params
 
   const formattedNewStatus = newStatus.replace(/_/g, ' ')
 
   return sendEmail({
     to,
-    subject: isPostAuthor
-      ? `Your feedback is now ${formattedNewStatus}!`
-      : `A post you follow is now ${formattedNewStatus}`,
+    subject: statusChangeHeadline(formattedNewStatus, isPostAuthor, i18n),
     react: StatusChangeEmail({
+      i18n,
       postTitle,
       postUrl,
       previousStatus,
@@ -1192,6 +1549,7 @@ export async function sendStatusChangeEmail(params: SendStatusChangeParams): Pro
       preferencesUrl,
       logoUrl,
       isPostAuthor,
+      comment,
     }),
     extraHeaders: listUnsubscribeHeaders(unsubscribeUrl),
     from,
@@ -1224,6 +1582,8 @@ interface SendNewCommentParams {
   from?: SendingIdentity
   /** Display name for the From header, on `from` or on the platform default. */
   fromDisplayName?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 export async function sendNewCommentEmail(params: SendNewCommentParams): Promise<EmailResult> {
@@ -1241,12 +1601,14 @@ export async function sendNewCommentEmail(params: SendNewCommentParams): Promise
     isPostAuthor = false,
     from,
     fromDisplayName,
+    i18n = ENGLISH_EMAIL,
   } = params
 
   return sendEmail({
     to,
-    subject: `New comment on "${postTitle}"`,
+    subject: i18n.t(NEW_COMMENT_MESSAGES.subject, { post: postTitle }),
     react: NewCommentEmail({
+      i18n,
       postTitle,
       postUrl,
       commenterName,
@@ -1320,6 +1682,12 @@ interface SendConversationMessageEmailParams {
   conversationId?: string | null
   /** Real files to carry as MIME attachments. */
   attachments?: EmailAttachment[]
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
+  /** Why it is sent: a teammate told of a customer's message, a teammate's
+   *  reply to a customer who writes by email, or a chat reply mailed to a
+   *  customer who is not on the page. */
+  purpose: ConversationMessagePurpose
 }
 
 /**
@@ -1352,9 +1720,12 @@ export async function sendConversationMessageEmail(
     fromDisplayName,
     conversationId,
     attachments,
+    i18n,
+    purpose,
   } = params
 
   const copy = conversationMessageCopy({
+    i18n,
     direction,
     senderName,
     senderIsTeam,
@@ -1375,8 +1746,10 @@ export async function sendConversationMessageEmail(
         teamName: senderIsTeam && senderName === workspaceName ? undefined : workspaceName,
         viewUrl: ctaUrl,
         quotedPrevious,
+        i18n,
       })
     : ConversationMessageEmail({
+        i18n,
         heading: copy.heading,
         intro: copy.intro,
         senderName,
@@ -1402,6 +1775,7 @@ export async function sendConversationMessageEmail(
     conversationId,
     attachments,
     emailType: copy.useHumanTemplate ? 'ConversationReplyEmail' : 'ConversationMessageEmail',
+    purpose,
     workspaceName,
     preview: { ctaUrl },
   })
@@ -1422,14 +1796,17 @@ export async function sendConversationClosedEmail(params: {
   inReplyTo?: string
   references?: string[]
   conversationId?: string | null
+  i18n?: EmailLocale
 }): Promise<EmailResult> {
+  const i18n = params.i18n ?? ENGLISH_EMAIL
   const subject =
     conversationReplySubject(params.conversationSubject) ??
-    `Re: your conversation with ${params.workspaceName}`
+    i18n.t(CONVERSATION_MESSAGES.closedSubject, { workspace: params.workspaceName })
   return sendEmail({
     to: params.to,
     subject,
     react: ConversationClosedEmail({
+      i18n,
       workspaceName: params.workspaceName,
       variant: params.variant,
       viewUrl: params.viewUrl,
@@ -1461,16 +1838,20 @@ export async function sendConversationAutoAckEmail(params: {
   /** Display name for the From header (the workspace's name). */
   fromDisplayName?: string
   conversationId?: string | null
+  i18n?: EmailLocale
 }): Promise<EmailResult> {
+  const i18n = params.i18n ?? ENGLISH_EMAIL
   const subject =
     conversationReplySubject(params.conversationSubject) ??
-    `Re: your message to ${params.workspaceName}`
+    i18n.t(CONVERSATION_MESSAGES.ackSubject, { workspace: params.workspaceName })
+  const ack = i18n.t(CONVERSATION_MESSAGES.ackBody)
   return sendEmail({
     to: params.to,
     subject,
     react: ConversationReplyEmail({
-      bodyHtml: `<p>We received your email and will get back to you shortly.</p>`,
-      messagePreview: 'We received your email and will get back to you shortly.',
+      i18n,
+      bodyHtml: `<p>${escapeHtml(ack)}</p>`,
+      messagePreview: ack,
       agentName: params.workspaceName,
       teamName: params.workspaceName,
     }),
@@ -1494,18 +1875,12 @@ export async function sendConversationAutoAckEmail(params: {
 // Ticket Event Email (support platform: watcher/lifecycle notifications)
 // ============================================================================
 
-export type TicketEmailKind =
-  | 'created'
-  | 'reply'
-  | 'status_resolved'
-  | 'assigned'
-  | 'assigned_team'
-  | 'sla_warning'
-  | 'sla_breach'
-
 export interface SendTicketEventEmailParams {
   to: string
   kind: TicketEmailKind
+  /** Why it is sent. A reply is a reply from the team to the customer and a
+   *  ticket reply to a watching teammate, so the caller says which. */
+  purpose: TicketEmailPurpose
   /** Formatted ticket reference, e.g. "#142". */
   ticketLabel: string
   /** Ticket title (or, for SLA kinds, the counterpart identifier). */
@@ -1536,6 +1911,8 @@ export interface SendTicketEventEmailParams {
   messageId?: string
   inReplyTo?: string
   references?: string[]
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 interface TicketEmailCopy {
@@ -1548,28 +1925,159 @@ interface TicketEmailCopy {
   factLine?: string
 }
 
+const TICKET_MESSAGES = defineEmailMessages({
+  requesterReason: {
+    id: 'email.ticket.requesterReason',
+    defaultMessage: "You're receiving this because you opened ticket {ticket} at {workspace}.",
+  },
+  viewTicket: { id: 'email.ticket.viewTicket', defaultMessage: 'View your ticket' },
+  openInbox: { id: 'email.conversation.openInbox', defaultMessage: 'Open inbox' },
+  createdSubject: {
+    id: 'email.ticket.createdSubject',
+    defaultMessage: 'We received your ticket {ticket}: {title}',
+  },
+  createdHeading: { id: 'email.ticket.createdHeading', defaultMessage: "We've got your ticket" },
+  createdIntro: {
+    id: 'email.ticket.createdIntro',
+    defaultMessage:
+      'Your ticket {ticket} "{title}" is with the {workspace} team. We\'ll email you as soon as there\'s a reply.',
+  },
+  replySubject: {
+    id: 'email.ticket.replySubject',
+    defaultMessage: 'New reply on {ticket}: {title}',
+  },
+  replyHeading: { id: 'email.ticket.replyHeading', defaultMessage: 'New reply on your ticket' },
+  replyIntro: {
+    id: 'email.ticket.replyIntro',
+    defaultMessage: '{name} replied to {ticket} "{title}":',
+  },
+  theTeam: { id: 'email.ticket.theTeam', defaultMessage: 'The team' },
+  closedSubject: {
+    id: 'email.ticket.closedSubject',
+    defaultMessage: 'Your ticket {ticket} was closed',
+  },
+  closedHeading: { id: 'email.ticket.closedHeading', defaultMessage: 'Your ticket was closed' },
+  closedIntro: {
+    id: 'email.ticket.closedIntro',
+    defaultMessage: '{ticket} "{title}" has been closed by the {workspace} team.',
+  },
+  closedNote: {
+    id: 'email.ticket.closedNote',
+    defaultMessage: 'If you have a follow-up, reply on the ticket thread. Replying reopens it.',
+  },
+  resolvedSubject: {
+    id: 'email.ticket.resolvedSubject',
+    defaultMessage: 'Your ticket {ticket} was resolved',
+  },
+  resolvedHeading: {
+    id: 'email.ticket.resolvedHeading',
+    defaultMessage: 'Your ticket was resolved',
+  },
+  resolvedIntro: {
+    id: 'email.ticket.resolvedIntro',
+    defaultMessage: '{ticket} "{title}" has been marked resolved by the {workspace} team.',
+  },
+  resolvedNote: {
+    id: 'email.ticket.resolvedNote',
+    defaultMessage: "Reply on the ticket thread if this isn't fixed for you; replying reopens it.",
+  },
+  assignedSubject: {
+    id: 'email.ticket.assignedSubject',
+    defaultMessage: 'Ticket {ticket} assigned to you',
+  },
+  assignedHeading: {
+    id: 'email.ticket.assignedHeading',
+    defaultMessage: 'You were assigned a ticket',
+  },
+  assignedIntro: {
+    id: 'email.ticket.assignedIntro',
+    defaultMessage: '{ticket} "{title}" was assigned to you.',
+  },
+  assignedReason: {
+    id: 'email.ticket.assignedReason',
+    defaultMessage: "You're receiving this because the ticket was assigned to you.",
+  },
+  teamSubject: {
+    id: 'email.ticket.teamSubject',
+    defaultMessage: 'Ticket {ticket} assigned to your team',
+  },
+  teamHeading: {
+    id: 'email.ticket.teamHeading',
+    defaultMessage: 'A ticket was assigned to your team',
+  },
+  teamIntro: {
+    id: 'email.ticket.teamIntro',
+    defaultMessage: '{ticket} "{title}" was assigned to your team.',
+  },
+  teamReason: {
+    id: 'email.ticket.teamReason',
+    defaultMessage: "You're receiving this because the ticket was assigned to your team.",
+  },
+  slaReason: {
+    id: 'email.ticket.slaReason',
+    defaultMessage: "You're receiving this because you're responsible for this conversation.",
+  },
+  clockResponse: { id: 'email.ticket.clockResponse', defaultMessage: 'response' },
+  clockFirstResponse: { id: 'email.ticket.clockFirstResponse', defaultMessage: 'first response' },
+  clockNextResponse: { id: 'email.ticket.clockNextResponse', defaultMessage: 'next response' },
+  clockTimeToResolve: { id: 'email.ticket.clockTimeToResolve', defaultMessage: 'time to resolve' },
+  clockResolution: { id: 'email.ticket.clockResolution', defaultMessage: 'resolution' },
+  dueSoon: { id: 'email.ticket.dueSoon', defaultMessage: 'soon' },
+  dueEarlier: { id: 'email.ticket.dueEarlier', defaultMessage: 'earlier' },
+  warningSubject: {
+    id: 'email.ticket.warningSubject',
+    defaultMessage: 'SLA at risk: {clock} due {due}',
+  },
+  warningHeading: {
+    id: 'email.ticket.warningHeading',
+    defaultMessage: '{Clock} SLA approaching breach',
+  },
+  warningIntro: {
+    id: 'email.ticket.warningIntro',
+    defaultMessage: 'The conversation with {title} needs a {clock} soon.',
+  },
+  warningFact: { id: 'email.ticket.warningFact', defaultMessage: '{Clock} due {due}' },
+  breachSubject: {
+    id: 'email.ticket.breachSubject',
+    defaultMessage: 'SLA breached: {clock} for {title}',
+  },
+  breachHeading: { id: 'email.ticket.breachHeading', defaultMessage: '{Clock} SLA breached' },
+  breachIntro: {
+    id: 'email.ticket.breachIntro',
+    defaultMessage: 'The conversation with {title} has passed its {clock} target.',
+  },
+  breachFact: { id: 'email.ticket.breachFact', defaultMessage: '{Clock} was due {due}' },
+})
+
 /**
  * Per-kind copy, derived from structured facts — the sendConversationMessageEmail
  * `direction` pattern generalized to the seven ticket kinds. The app passes
- * facts (labels, names, times), never prose.
+ * facts (labels, names, times), never prose; `clockLabel` and `dueLabel`
+ * arrive already in the reader's language.
  */
 function ticketEventCopy(p: SendTicketEventEmailParams): TicketEmailCopy {
-  const requesterReason = `You're receiving this because you opened ticket ${p.ticketLabel} at ${p.workspaceName}.`
+  const M = TICKET_MESSAGES
+  const { t } = p.i18n ?? ENGLISH_EMAIL
+  const words = { ticket: p.ticketLabel, title: p.title, workspace: p.workspaceName }
+  const requesterReason = t(M.requesterReason, words)
+  const viewTicket = t(M.viewTicket)
+  const clock = p.clockLabel ?? t(M.clockResponse)
+  const sla = { ...words, clock, Clock: capitalize(clock) }
   switch (p.kind) {
     case 'created':
       return {
-        subject: `We received your ticket ${p.ticketLabel}: ${p.title}`,
-        heading: "We've got your ticket",
-        intro: `Your ticket ${p.ticketLabel} "${p.title}" is with the ${p.workspaceName} team. We'll email you as soon as there's a reply.`,
-        ctaLabel: 'View your ticket',
+        subject: t(M.createdSubject, words),
+        heading: t(M.createdHeading),
+        intro: t(M.createdIntro, words),
+        ctaLabel: viewTicket,
         reason: requesterReason,
       }
     case 'reply':
       return {
-        subject: `New reply on ${p.ticketLabel}: ${p.title}`,
-        heading: 'New reply on your ticket',
-        intro: `${p.authorName ?? 'The team'} replied to ${p.ticketLabel} "${p.title}":`,
-        ctaLabel: 'View your ticket',
+        subject: t(M.replySubject, words),
+        heading: t(M.replyHeading),
+        intro: t(M.replyIntro, { ...words, name: p.authorName ?? t(M.theTeam) }),
+        ctaLabel: viewTicket,
         reason: requesterReason,
       }
     case 'status_resolved':
@@ -1578,57 +2086,83 @@ function ticketEventCopy(p: SendTicketEventEmailParams): TicketEmailCopy {
       // customer story for a won't-do close is a plain close.
       if (p.closedGeneric) {
         return {
-          subject: `Your ticket ${p.ticketLabel} was closed`,
-          heading: 'Your ticket was closed',
-          intro: `${p.ticketLabel} "${p.title}" has been closed by the ${p.workspaceName} team.`,
-          note: 'If you have a follow-up, reply on the ticket thread. Replying reopens it.',
-          ctaLabel: 'View your ticket',
+          subject: t(M.closedSubject, words),
+          heading: t(M.closedHeading),
+          intro: t(M.closedIntro, words),
+          note: t(M.closedNote),
+          ctaLabel: viewTicket,
           reason: requesterReason,
         }
       }
       return {
-        subject: `Your ticket ${p.ticketLabel} was resolved`,
-        heading: 'Your ticket was resolved',
-        intro: `${p.ticketLabel} "${p.title}" has been marked resolved by the ${p.workspaceName} team.`,
-        note: "Reply on the ticket thread if this isn't fixed for you; replying reopens it.",
-        ctaLabel: 'View your ticket',
+        subject: t(M.resolvedSubject, words),
+        heading: t(M.resolvedHeading),
+        intro: t(M.resolvedIntro, words),
+        note: t(M.resolvedNote),
+        ctaLabel: viewTicket,
         reason: requesterReason,
       }
     case 'assigned':
       return {
-        subject: `Ticket ${p.ticketLabel} assigned to you`,
-        heading: 'You were assigned a ticket',
-        intro: `${p.ticketLabel} "${p.title}" was assigned to you.`,
-        ctaLabel: 'Open in inbox',
-        reason: "You're receiving this because the ticket was assigned to you.",
+        subject: t(M.assignedSubject, words),
+        heading: t(M.assignedHeading),
+        intro: t(M.assignedIntro, words),
+        ctaLabel: t(M.openInbox),
+        reason: t(M.assignedReason),
       }
     case 'assigned_team':
       return {
-        subject: `Ticket ${p.ticketLabel} assigned to your team`,
-        heading: 'A ticket was assigned to your team',
-        intro: `${p.ticketLabel} "${p.title}" was assigned to your team.`,
-        ctaLabel: 'Open in inbox',
-        reason: "You're receiving this because the ticket was assigned to your team.",
+        subject: t(M.teamSubject, words),
+        heading: t(M.teamHeading),
+        intro: t(M.teamIntro, words),
+        ctaLabel: t(M.openInbox),
+        reason: t(M.teamReason),
       }
-    case 'sla_warning':
+    case 'sla_warning': {
+      const due = p.dueLabel ?? t(M.dueSoon)
       return {
-        subject: `SLA at risk: ${p.clockLabel ?? 'response'} due ${p.dueLabel ?? 'soon'}`,
-        heading: `${capitalize(p.clockLabel ?? 'Response')} SLA approaching breach`,
-        intro: `The conversation with ${p.title} needs a ${p.clockLabel ?? 'response'} soon.`,
-        factLine: `${capitalize(p.clockLabel ?? 'Response')} due ${p.dueLabel ?? 'soon'}`,
-        ctaLabel: 'Open in inbox',
-        reason: "You're receiving this because you're responsible for this conversation.",
+        subject: t(M.warningSubject, { ...sla, due }),
+        heading: t(M.warningHeading, sla),
+        intro: t(M.warningIntro, sla),
+        factLine: t(M.warningFact, { ...sla, due }),
+        ctaLabel: t(M.openInbox),
+        reason: t(M.slaReason),
       }
-    case 'sla_breach':
+    }
+    case 'sla_breach': {
+      const due = p.dueLabel ?? t(M.dueEarlier)
       return {
-        subject: `SLA breached: ${p.clockLabel ?? 'response'} for ${p.title}`,
-        heading: `${capitalize(p.clockLabel ?? 'Response')} SLA breached`,
-        intro: `The conversation with ${p.title} has passed its ${p.clockLabel ?? 'response'} target.`,
-        factLine: `${capitalize(p.clockLabel ?? 'Response')} was due ${p.dueLabel ?? 'earlier'}`,
-        ctaLabel: 'Open in inbox',
-        reason: "You're receiving this because you're responsible for this conversation.",
+        subject: t(M.breachSubject, sla),
+        heading: t(M.breachHeading, sla),
+        intro: t(M.breachIntro, sla),
+        factLine: t(M.breachFact, { ...sla, due }),
+        ctaLabel: t(M.openInbox),
+        reason: t(M.slaReason),
       }
+    }
   }
+}
+
+/** An SLA clock named in the reader's language, for `clockLabel`. */
+export function slaClockLabel(clock: string, i18n: EmailLocale = ENGLISH_EMAIL): string {
+  const M = TICKET_MESSAGES
+  const message =
+    clock === 'first_response'
+      ? M.clockFirstResponse
+      : clock === 'next_response'
+        ? M.clockNextResponse
+        : clock === 'time_to_resolve'
+          ? M.clockTimeToResolve
+          : M.clockResolution
+  return i18n.t(message)
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
 }
 
 function capitalize(s: string): string {
@@ -1645,6 +2179,7 @@ export async function sendTicketEventEmail(
     to: params.to,
     subject: copy.subject,
     react: TicketEventEmail({
+      i18n: params.i18n,
       heading: copy.heading,
       intro: copy.intro,
       messageBody: params.messageBody,
@@ -1666,6 +2201,7 @@ export async function sendTicketEventEmail(
     inReplyTo: params.inReplyTo,
     references: params.references,
     emailType: 'TicketEventEmail',
+    purpose: params.purpose,
     workspaceName: params.workspaceName,
     preview: {
       kind: params.kind,
@@ -1694,6 +2230,8 @@ export interface SendPostMentionEmailArgs {
   from?: SendingIdentity
   /** Display name for the From header, on `from` or on the platform default. */
   fromDisplayName?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 export async function sendPostMentionEmail(args: SendPostMentionEmailArgs): Promise<EmailResult> {
@@ -1709,15 +2247,17 @@ export async function sendPostMentionEmail(args: SendPostMentionEmailArgs): Prom
     logoUrl,
     from,
     fromDisplayName,
+    i18n = ENGLISH_EMAIL,
   } = args
 
-  const displayName = mentionerName || 'Anonymous user'
-  const subject = `${displayName} mentioned you in "${postTitle}"`
+  const displayName = mentionerName || i18n.t(MENTION_MESSAGES.anonymous)
+  const subject = i18n.t(MENTION_MESSAGES.postSubject, { name: displayName, post: postTitle })
 
   return sendEmail({
     to,
     subject,
     react: PostMentionEmail({
+      i18n,
       mentionerName,
       postTitle,
       excerpt,
@@ -1756,6 +2296,8 @@ export interface SendModerationDecisionEmailArgs {
   from?: SendingIdentity
   /** Display name for the From header, on `from` or on the platform default. */
   fromDisplayName?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 /** Tell the author of a held post or comment what the team decided. */
@@ -1763,10 +2305,12 @@ export async function sendModerationDecisionEmail(
   args: SendModerationDecisionEmailArgs
 ): Promise<EmailResult> {
   const { to, item, decision, postTitle, postUrl, workspaceName, unsubscribeUrl } = args
+  const i18n = args.i18n ?? ENGLISH_EMAIL
   return sendEmail({
     to,
-    subject: moderationDecisionHeadline(item, decision),
+    subject: moderationDecisionHeadline(item, decision, i18n),
     react: ModerationDecisionEmail({
+      i18n,
       item,
       decision,
       postTitle,
@@ -1806,6 +2350,8 @@ export interface SendNoteMentionEmailArgs {
   inReplyTo?: string
   /** RFC 5322 threading: the full References chain (oldest first). */
   references?: string[]
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 /** Alert a teammate @-mentioned in an internal note on a conversation. */
@@ -1821,14 +2367,16 @@ export async function sendNoteMentionEmail(args: SendNoteMentionEmailArgs): Prom
     messageId,
     inReplyTo,
     references,
+    i18n = ENGLISH_EMAIL,
   } = args
 
-  const displayName = authorName || 'A teammate'
+  const displayName = authorName || i18n.t(MENTION_MESSAGES.someone)
 
   return sendEmail({
     to,
-    subject: `${displayName} mentioned you in an internal note`,
+    subject: i18n.t(MENTION_MESSAGES.preview, { name: displayName }),
     react: NoteMentionEmail({
+      i18n,
       authorName,
       preview,
       conversationUrl,
@@ -1867,6 +2415,8 @@ interface SendChangelogPublishedParams {
   from?: SendingIdentity
   /** Display name for the From header, on `from` or on the platform default. */
   fromDisplayName?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 export async function sendChangelogPublishedEmail(
@@ -1884,12 +2434,14 @@ export async function sendChangelogPublishedEmail(
     logoUrl,
     from,
     fromDisplayName,
+    i18n = ENGLISH_EMAIL,
   } = params
 
   return sendEmail({
     to,
-    subject: `New update: ${changelogTitle}`,
+    subject: i18n.t(CHANGELOG_PUBLISHED_MESSAGES.subject, { title: changelogTitle }),
     react: ChangelogPublishedEmail({
+      i18n,
       changelogTitle,
       changelogUrl,
       contentPreview,
@@ -1929,6 +2481,8 @@ interface SendStatusIncidentPublishedParams {
   from?: SendingIdentity
   /** Display name for the From header, on `from` or on the platform default. */
   fromDisplayName?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 /** Sent once when a new incident is published on the workspace's status page. */
@@ -1949,12 +2503,14 @@ export async function sendStatusIncidentPublishedEmail(
     logoUrl,
     from,
     fromDisplayName,
+    i18n = ENGLISH_EMAIL,
   } = params
 
   return sendEmail({
     to,
-    subject: `Incident: ${incidentTitle}`,
+    subject: i18n.t(STATUS_EMAIL_MESSAGES.incidentSubject, { title: incidentTitle }),
     react: StatusIncidentPublishedEmail({
+      i18n,
       workspaceName,
       incidentTitle,
       impact,
@@ -1998,6 +2554,8 @@ interface SendStatusMaintenanceScheduledParams {
   from?: SendingIdentity
   /** Display name for the From header, on `from` or on the platform default. */
   fromDisplayName?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 /** Sent once when maintenance is scheduled on the workspace's status page. */
@@ -2018,12 +2576,14 @@ export async function sendStatusMaintenanceScheduledEmail(
     logoUrl,
     from,
     fromDisplayName,
+    i18n = ENGLISH_EMAIL,
   } = params
 
   return sendEmail({
     to,
-    subject: `Scheduled maintenance: ${maintenanceTitle}`,
+    subject: i18n.t(STATUS_EMAIL_MESSAGES.maintenanceSubject, { title: maintenanceTitle }),
     react: StatusMaintenanceScheduledEmail({
+      i18n,
       workspaceName,
       maintenanceTitle,
       body,
@@ -2039,6 +2599,66 @@ export async function sendStatusMaintenanceScheduledEmail(
     from,
     fromDisplayName,
     emailType: 'StatusMaintenanceScheduledEmail',
+    workspaceName,
+    preview: { incidentUrl },
+  })
+}
+
+// ============================================================================
+// Status Incident Update Email
+// ============================================================================
+
+interface SendStatusIncidentUpdateParams {
+  to: string
+  /** `resolved` for the update that resolves an incident, `update` for any other. */
+  kind: StatusUpdateEmailKind
+  workspaceName: string
+  incidentTitle: string
+  impact: StatusUpdateImpact
+  statusLabel: string
+  body: string
+  affectedComponents: Array<{ name: string; status: string }>
+  incidentUrl: string
+  unsubscribeUrl: string
+  preferencesUrl?: string
+  logoUrl?: string
+  /** Send from the workspace's address for this kind of email, once verified.
+   *  Absent = the platform default (EMAIL_FROM). */
+  from?: SendingIdentity
+  /** Display name for the From header, on `from` or on the platform default. */
+  fromDisplayName?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
+}
+
+/** Sent for an incident update posted with "Notify subscribers". */
+export async function sendStatusIncidentUpdateEmail(
+  params: SendStatusIncidentUpdateParams
+): Promise<EmailResult> {
+  const { to, kind, incidentUrl, unsubscribeUrl, from, fromDisplayName, workspaceName } = params
+  const i18n = params.i18n ?? ENGLISH_EMAIL
+
+  return sendEmail({
+    to,
+    subject: statusUpdateEmailSubject(kind, params.incidentTitle, i18n),
+    react: StatusIncidentUpdateEmail({
+      i18n,
+      kind,
+      workspaceName,
+      incidentTitle: params.incidentTitle,
+      impact: params.impact,
+      statusLabel: params.statusLabel,
+      body: params.body,
+      affectedComponents: params.affectedComponents,
+      incidentUrl,
+      unsubscribeUrl,
+      preferencesUrl: params.preferencesUrl,
+      logoUrl: params.logoUrl,
+    }),
+    extraHeaders: listUnsubscribeHeaders(unsubscribeUrl),
+    from,
+    fromDisplayName,
+    emailType: 'StatusIncidentUpdateEmail',
     workspaceName,
     preview: { incidentUrl },
   })
@@ -2079,6 +2699,8 @@ interface SendCsatRequestEmailParams {
   inReplyTo?: string
   references?: string[]
   conversationId?: string | null
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 /** Sent by the workflow engine's send_block csat path (action.executor.ts)
@@ -2088,17 +2710,17 @@ interface SendCsatRequestEmailParams {
 export async function sendCsatRequestEmail(
   params: SendCsatRequestEmailParams
 ): Promise<EmailResult> {
-  const { to, promptText, ratingUrls, workspaceName, logoUrl } = params
+  const { to, promptText, ratingUrls, workspaceName, logoUrl, i18n = ENGLISH_EMAIL } = params
   // A reply on the thread rather than a fresh subject, so the request lands in
   // the conversation the customer is rating instead of starting a new one.
   const subject =
     conversationReplySubject(params.conversationSubject) ??
-    `Re: your conversation with ${workspaceName}`
+    i18n.t(CONVERSATION_MESSAGES.closedSubject, { workspace: workspaceName })
 
   return sendEmail({
     to,
     subject,
-    react: CsatRequestEmail({ promptText, ratingUrls, workspaceName, logoUrl }),
+    react: CsatRequestEmail({ promptText, ratingUrls, workspaceName, logoUrl, i18n }),
     from: params.from,
     fromDisplayName: params.fromDisplayName,
     replyTo: params.replyTo,
@@ -2129,6 +2751,7 @@ export { PasswordResetEmail } from './templates/password-reset'
 export { RecoveryCodeUsedEmail } from './templates/recovery-code-used'
 export {
   SendingDomainAttentionEmail,
+  sendingDomainAttentionTitle,
   sendingDomainDeadline,
   sendingDomainProblem,
 } from './templates/sending-domain-attention'
@@ -2142,12 +2765,33 @@ export {
   domainAttentionTitle,
 } from './templates/domain-attention'
 export { NewSignInEmail } from './templates/new-sign-in'
+export {
+  StatusDownAlertEmail,
+  statusDownAlertState,
+  statusDownAlertSubject,
+} from './templates/status-down-alert'
+export type { StatusDownAlert, StatusDownAlertComponentStatus } from './templates/status-down-alert'
+export {
+  StatusCertExpiringEmail,
+  statusCertExpiringSubject,
+} from './templates/status-cert-expiring'
+export type { StatusCertExpiring } from './templates/status-cert-expiring'
 export { StatusIncidentPublishedEmail } from './templates/status-incident-published'
 export type { IncidentImpact } from './templates/status-incident-published'
 export { StatusMaintenanceScheduledEmail } from './templates/status-maintenance-scheduled'
+export { StatusIncidentUpdateEmail } from './templates/status-incident-update'
+export type { StatusUpdateEmailKind, StatusUpdateImpact } from './templates/status-incident-update'
 export { CsatRequestEmail, CSAT_FACES as CSAT_REQUEST_EMAIL_FACES } from './templates/csat-request'
 export { ConversationReplyEmail } from './templates/conversation-reply'
 export { ConversationMessageEmail } from './templates/conversation-message'
+export {
+  ENGLISH_EMAIL,
+  emailMessages,
+  formatEnglish,
+  type EmailLocale,
+  type EmailMessage,
+  type EmailValues,
+} from './i18n'
 export {
   conversationReplySubject,
   conversationMessageCopy,
@@ -2168,6 +2812,8 @@ export interface SendVerifyAddressEmailParams {
   code: string
   workspaceName?: string
   logoUrl?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
 }
 
 /**
@@ -2178,12 +2824,12 @@ export interface SendVerifyAddressEmailParams {
 export async function sendVerifyAddressEmail(
   params: SendVerifyAddressEmailParams
 ): Promise<EmailResult> {
-  const { to, code, workspaceName, logoUrl } = params
+  const { to, code, workspaceName, logoUrl, i18n = ENGLISH_EMAIL } = params
   log.debug('sending address verification code')
   return sendEmail({
     to,
-    subject: 'Confirm your email address',
-    react: VerifyAddressEmail({ code, workspaceName, logoUrl }),
+    subject: i18n.t(VERIFY_ADDRESS_MESSAGES.subject),
+    react: VerifyAddressEmail({ code, workspaceName, logoUrl, i18n }),
     emailType: 'VerifyAddressEmail',
     workspaceName,
   })

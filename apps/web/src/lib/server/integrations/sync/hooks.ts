@@ -30,6 +30,7 @@ import { refreshSyncActor } from './sources'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { isBoardScopedEvent } from '@/lib/shared/board-scoped-events'
 import { getSectionOrigins } from '@/lib/server/domains/settings/section-links'
+import { monitorAlertRoutingType } from '@/lib/shared/status-monitor-alert'
 
 export function hookSource(data: HookJobData) {
   const content = data.event.data as {
@@ -40,6 +41,19 @@ export function hookSource(data: HookJobData) {
     changelog?: { id: string }
     conversation?: { id: string }
     message?: { id: string }
+    incident?: { id: string }
+    incidentId?: string
+    downtimeId?: string | null
+    componentId?: string
+  }
+  // Status events name what they are about: a monitor's downtime (so its
+  // alerts can find each other), an incident, or a service.
+  if (data.event.type.startsWith('status.')) {
+    if (content.downtimeId) return { sourceType: 'status_downtime', sourceId: content.downtimeId }
+    const incidentId = content.incident?.id ?? content.incidentId
+    if (incidentId) return { sourceType: 'status_incident', sourceId: incidentId }
+    if (content.componentId)
+      return { sourceType: 'status_component', sourceId: content.componentId }
   }
   if (content.message?.id) return { sourceType: 'message', sourceId: content.message.id }
   if (content.conversation?.id)
@@ -144,7 +158,7 @@ export async function executeHookSync(
   const mappings = await db.query.integrationEventMappings.findMany({
     where: and(
       eq(integrationEventMappings.integrationId, integration.id),
-      eq(integrationEventMappings.eventType, event.type),
+      eq(integrationEventMappings.eventType, monitorAlertRoutingType(event.type)),
       eq(integrationEventMappings.enabled, true)
     ),
   })

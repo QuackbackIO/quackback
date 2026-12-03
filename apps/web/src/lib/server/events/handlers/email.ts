@@ -10,11 +10,25 @@ import {
   sendPostMentionEmail,
   sendStatusIncidentPublishedEmail,
   sendStatusMaintenanceScheduledEmail,
+  sendStatusIncidentUpdateEmail,
   sendTicketEventEmail,
   sendNoteMentionEmail,
   sendModerationDecisionEmail,
+  sendStatusDownAlertEmail,
+  sendStatusCertExpiringEmail,
+  slaClockLabel,
 } from '@quackback/email'
-import type { EmailResult, IncidentImpact, SendingIdentity } from '@quackback/email'
+import type {
+  EmailResult,
+  IncidentImpact,
+  SendingIdentity,
+  StatusUpdateImpact,
+} from '@quackback/email'
+import {
+  ticketEmailPurpose,
+  type EmailPurposeId,
+  type TicketEmailPurpose,
+} from '@quackback/email/purposes'
 import type { TicketId } from '@quackback/ids'
 import type {
   HookHandler,
@@ -43,6 +57,13 @@ import { withEmailIdempotencyKey } from '@quackback/email/idempotency'
 import { permittedSendingIdentity } from '@/lib/server/domains/channel-accounts/outbound-identity'
 import { getsAutomatedEmail } from '@/lib/server/domains/principals/blocking'
 import { logger } from '@/lib/server/logger'
+import type { MonitorAlert } from '@/lib/shared/status-monitor-alert'
+import { recipientEmailLocale } from '@/lib/server/email/email-locale'
+import {
+  formatSlaDueFor,
+  localizeStatusEmail,
+  maintenanceWindow,
+} from '@/lib/server/email/email-labels'
 
 /** The event types whose email is one of the seven ticket-lifecycle kinds. */
 const TICKET_EMAIL_EVENT_TYPES = new Set<string>([
@@ -90,6 +111,18 @@ function ticketThreading(cfg: TicketEmailConfig): {
     inReplyTo: root ?? undefined,
     references: root ? [root] : undefined,
   }
+}
+
+/**
+ * Why a ticket email is sent. The target builder names it, since only it knows
+ * whether the recipient is the customer or a teammate. A job queued before it
+ * did carries none; only a reply goes to both audiences, and of the two configs
+ * only the customer's names its sender (`fromDisplayName`), so that tells them
+ * apart.
+ */
+function ticketPurpose(cfg: TicketEmailConfig): TicketEmailPurpose {
+  if (cfg.purpose) return cfg.purpose
+  return ticketEmailPurpose(cfg.kind, cfg.fromDisplayName ? 'customers' : 'team')
 }
 
 /**
@@ -153,7 +186,25 @@ const BROADCAST_EMAIL_EVENTS = new Set([
   'changelog.published',
   'status.incident_created',
   'status.maintenance_scheduled',
+  'status.incident_updated',
 ])
+
+/** Each broadcast's purpose and template, for its switch and its log row. */
+const BROADCAST_EMAIL: Record<string, { purpose: EmailPurposeId; emailType: string }> = {
+  'changelog.published': { purpose: 'changelog.new_entry', emailType: 'ChangelogPublishedEmail' },
+  'status.incident_created': {
+    purpose: 'status.incident_or_maintenance',
+    emailType: 'StatusIncidentPublishedEmail',
+  },
+  'status.maintenance_scheduled': {
+    purpose: 'status.incident_or_maintenance',
+    emailType: 'StatusMaintenanceScheduledEmail',
+  },
+  'status.incident_updated': {
+    purpose: 'status.incident_or_maintenance',
+    emailType: 'StatusIncidentUpdateEmail',
+  },
+}
 
 export const emailHook: HookHandler = {
   async run(
@@ -194,6 +245,23 @@ async function deliverEmail(
     }
 
     if (BROADCAST_EMAIL_EVENTS.has(event.type)) {
+      // The workspace's switch first: a broadcast it turned off is not one the
+      // budget skipped, so the Plan limits page never counts it. A switch that
+      // cannot be read throws a retryable error, and the job waits.
+      const broadcast = BROADCAST_EMAIL[event.type]
+      const { isEmailPurposeOn } =
+        await import('@/lib/server/domains/settings/settings.email-switches')
+      if (!(await isEmailPurposeOn(broadcast.purpose))) {
+        const { recordSwitchedOffEmail } = await import('@/lib/server/email/email-log.sink')
+        await recordSwitchedOffEmail({
+          emailType: broadcast.emailType,
+          to: email,
+          purpose: broadcast.purpose,
+        })
+        log.info({ event_type: event.type }, 'email off for this workspace; not sent')
+        return { success: true }
+      }
+
       const { emailBudgetAvailable } = await import('@/lib/server/domains/settings/tier-enforce')
       if (!(await emailBudgetAvailable())) {
         // With plan limits on, one line per broadcast (not per recipient) that
@@ -214,15 +282,66 @@ async function deliverEmail(
     // The From the config asks for, once the send guard permits it; nothing
     // when it asks for none.
     const sender = await checkedSender(cfg)
+    // The reader's language; the words people wrote stay as written.
+    const i18n = await recipientEmailLocale({ principalId, email })
     let result: EmailResult
 
-    if (event.type === 'post.status_changed') {
+    if ((event.type as string) === 'status.monitor_down') {
+      const c = config as {
+        monitorAlert: MonitorAlert
+        incidentUrl: string | null
+        workspaceName?: string
+        logoUrl?: string
+      }
+      const a = c.monitorAlert
+      result = await sendStatusDownAlertEmail({
+        to: email,
+        i18n,
+        name: a.name,
+        monitorName: a.friendlyName,
+        posted: a.posted,
+        hidden: a.hidden,
+        neverUp: a.neverUp,
+        startedAt: a.startedAt,
+        postAt: a.postAt,
+        postedAt: a.postedAt,
+        rootCause: a.rootCause,
+        statusPageShows: a.statusPageShows,
+        ifPosted: a.ifPosted,
+        incidentUrl: c.incidentUrl,
+        workspaceName: c.workspaceName,
+        logoUrl: c.logoUrl,
+      })
+    } else if ((event.type as string) === 'status.monitor_cert_expiring') {
+      const c = config as {
+        monitorAlert: MonitorAlert
+        incidentUrl: string | null
+        workspaceName?: string
+        logoUrl?: string
+      }
+      const a = c.monitorAlert
+      result = await sendStatusCertExpiringEmail({
+        to: email,
+        i18n,
+        name: a.friendlyName,
+        expiresAt: a.certExpiresAt ?? new Date().toISOString(),
+        daysLeft: a.certDaysLeft ?? 0,
+        monitorUrl: c.incidentUrl,
+        workspaceName: c.workspaceName,
+        logoUrl: c.logoUrl,
+      })
+    } else if (event.type === 'post.status_changed') {
       result = await sendStatusChangeEmail({
         to: email,
+        i18n,
         postTitle: cfg.postTitle,
         postUrl: cfg.postUrl,
         previousStatus: cfg.previousStatus!,
         newStatus: cfg.newStatus!,
+        // The comment the teammate posted with the change, when there is one.
+        ...(cfg.commentPreview
+          ? { comment: { authorName: cfg.commenterName ?? '', text: cfg.commentPreview } }
+          : {}),
         isPostAuthor: cfg.isPostAuthor === true,
         workspaceName: cfg.workspaceName,
         unsubscribeUrl,
@@ -233,6 +352,7 @@ async function deliverEmail(
     } else if (event.type === 'comment.created') {
       result = await sendNewCommentEmail({
         to: email,
+        i18n,
         postTitle: cfg.postTitle,
         postUrl: cfg.postUrl,
         commenterName: cfg.commenterName!,
@@ -249,6 +369,7 @@ async function deliverEmail(
       const data = event.data as EventPostMentionedData
       result = await sendPostMentionEmail({
         to: email,
+        i18n,
         mentionerName:
           cfg.mentionerName?.trim() ||
           (event.actor.type === 'user' ? event.actor.displayName?.trim() : undefined) ||
@@ -267,6 +388,7 @@ async function deliverEmail(
       // the comment itself.
       result = await sendPostMentionEmail({
         to: email,
+        i18n,
         mentionerName:
           cfg.mentionerName?.trim() ||
           (event.actor.type === 'user' ? event.actor.displayName?.trim() : undefined) ||
@@ -284,6 +406,7 @@ async function deliverEmail(
       const c = config as unknown as ModerationDecisionEmailConfig
       result = await sendModerationDecisionEmail({
         to: email,
+        i18n,
         item: c.item,
         decision: c.decision,
         postTitle: c.postTitle,
@@ -298,6 +421,7 @@ async function deliverEmail(
       const c = config as unknown as NoteMentionEmailConfig
       result = await sendNoteMentionEmail({
         to: email,
+        i18n,
         authorName: c.authorName,
         preview: c.preview,
         conversationUrl: c.ctaUrl,
@@ -310,6 +434,7 @@ async function deliverEmail(
       const changelogCfg = config as Record<string, unknown>
       result = await sendChangelogPublishedEmail({
         to: email,
+        i18n,
         changelogTitle: changelogCfg.changelogTitle as string,
         changelogUrl: changelogCfg.changelogUrl as string,
         contentPreview: (changelogCfg.contentPreview as string) ?? '',
@@ -324,11 +449,30 @@ async function deliverEmail(
       const c = config as Record<string, unknown>
       result = await sendStatusIncidentPublishedEmail({
         to: email,
+        i18n,
         incidentTitle: c.incidentTitle as string,
         impact: (c.impact as IncidentImpact) ?? 'none',
-        statusLabel: c.statusLabel as string,
+        ...localizeStatusEmail(c, i18n),
         body: (c.body as string) ?? '',
-        affectedComponents: (c.affectedComponents as Array<{ name: string; status: string }>) ?? [],
+        incidentUrl: c.incidentUrl as string,
+        workspaceName: cfg.workspaceName,
+        unsubscribeUrl: unsubscribeUrl ?? '',
+        preferencesUrl: cfg.preferencesUrl,
+        logoUrl: cfg.logoUrl,
+        ...sender,
+      })
+    } else if (event.type === 'status.incident_updated') {
+      // Only an update posted with "Notify subscribers" has email targets.
+      const c = config as Record<string, unknown>
+      const resolves = event.data.kind === 'incident' && event.data.status === 'resolved'
+      result = await sendStatusIncidentUpdateEmail({
+        to: email,
+        i18n,
+        kind: resolves ? 'resolved' : 'update',
+        incidentTitle: c.incidentTitle as string,
+        impact: (c.impact as StatusUpdateImpact) ?? 'none',
+        ...localizeStatusEmail(c, i18n),
+        body: (c.body as string) ?? '',
         incidentUrl: c.incidentUrl as string,
         workspaceName: cfg.workspaceName,
         unsubscribeUrl: unsubscribeUrl ?? '',
@@ -340,10 +484,10 @@ async function deliverEmail(
       const c = config as Record<string, unknown>
       result = await sendStatusMaintenanceScheduledEmail({
         to: email,
+        i18n,
         maintenanceTitle: c.incidentTitle as string,
         body: (c.body as string) ?? '',
-        startLabel: (c.scheduledStartLabel as string) ?? '',
-        endLabel: (c.scheduledEndLabel as string) ?? '',
+        ...maintenanceWindow(c, i18n),
         affectedComponents: ((c.affectedComponents as Array<{ name: string }>) ?? []).map(
           (a) => a.name
         ),
@@ -365,6 +509,10 @@ async function deliverEmail(
       result = await sendTicketEventEmail({
         to: email,
         ...t,
+        ...(t.clock ? { clockLabel: slaClockLabel(t.clock, i18n) } : {}),
+        ...(t.dueAt ? { dueLabel: formatSlaDueFor(t.dueAt, i18n.lang) } : {}),
+        purpose: ticketPurpose(t),
+        i18n,
         // Agent-facing ticket mail carries no From, so no name either: it goes
         // from the platform address, which the email package names for
         // `workspaceName`.

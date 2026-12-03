@@ -2,6 +2,7 @@ import { eq, posts, postStatuses, boards, postActivity, type Transaction } from 
 import type { PostId, PostStatusId, PrincipalId } from '@quackback/ids'
 import { emit } from '@/lib/server/events/emit'
 import { postStatusChanged } from '@/lib/server/events/catalogue/post'
+import { takeOverHeldStatusNotice } from './post.status-hold'
 
 /** The inbound receipt owns this transaction, including activity and the domain outbox. */
 export async function applySyncedPostStatus(
@@ -11,7 +12,7 @@ export async function applySyncedPostStatus(
   principalId: PrincipalId,
   external: Record<string, unknown>
 ) {
-  const [post] = await tx.select().from(posts).where(eq(posts.id, postId)).for('update')
+  const [post] = await tx.select().from(posts).where(eq(posts.id, postId)).for('no key update')
   if (!post || post.deletedAt) throw new Error('Post unavailable')
   await tx
     .insert(postActivity)
@@ -26,6 +27,10 @@ export async function applySyncedPostStatus(
   ])
   if (!target || !board) throw new Error('Status mapping unavailable')
   await tx.update(posts).set({ statusId, updatedAt: new Date() }).where(eq(posts.id, postId))
+  // A sync inside a held notice's window (a roadmap drag moments ago) takes it
+  // over, in this transaction: followers are told once, from where they last
+  // heard. Outside a hold the sync notifies as before.
+  const tookOver = await takeOverHeldStatusNotice(postId, statusId, true, tx)
   await tx.insert(postActivity).values({
     postId,
     principalId,
@@ -45,6 +50,7 @@ export async function applySyncedPostStatus(
       post: { id: postId, title: post.title, boardId: board.id, boardSlug: board.slug },
       previousStatus: previous?.name ?? 'Open',
       newStatus: target.name,
+      ...(tookOver ? { followersToldSeparately: true } : {}),
     },
     context: { source: 'integration-sync' },
   })

@@ -10,15 +10,16 @@
  * and the coverage test without it.
  *
  * - search.ts        search, get_details
- * - posts.ts         triage_post, vote_post, proxy_vote, create_post,
- *                    merge_post, unmerge_post, delete_post, restore_post,
- *                    get_post_activity
+ * - posts.ts         triage_post, set_posts_status, vote_post, proxy_vote,
+ *                    create_post, merge_post, unmerge_post, delete_post,
+ *                    restore_post, get_post_activity
  * - comments.ts      add_comment, update_comment, delete_comment,
  *                    react_to_comment
  * - changelog.ts     create_changelog, update_changelog, delete_changelog
  * - suggestions.ts   accept_suggestion, dismiss_suggestion, restore_suggestion
  * - help-center.ts   create_article, update_article, delete_article,
  *                    manage_category
+ * - help-center-translations.ts translate_article
  * - conversations.ts list_conversations, get_conversation,
  *                    reply_to_conversation, suggest_post, share_post,
  *                    set_conversation_status
@@ -27,7 +28,14 @@
  *                    unlink_ticket
  * - files.ts         upload_file
  * - widget.ts        widget_install_status
- * - settings.ts      get_settings, update_settings
+ * - settings.ts      get_settings, update_settings, get_email_switches,
+ *                    set_email_switch, get_email_footer,
+ *                    set_email_footer
+ * - ai-knowledge.ts  list_knowledge_documents, get_knowledge_document,
+ *                    upload_knowledge_document, update_knowledge_document,
+ *                    delete_knowledge_document, list_knowledge_snippets,
+ *                    get_knowledge_snippet, create_knowledge_snippet,
+ *                    update_knowledge_snippet, delete_knowledge_snippet
  * - navigation.ts    navigate_workspace
  */
 
@@ -39,11 +47,13 @@ import { registerCommentTools } from './comments'
 import { registerChangelogTools } from './changelog'
 import { registerSuggestionTools } from './suggestions'
 import { registerHelpCenterTools } from './help-center'
+import { registerHelpCenterTranslationTools } from './help-center-translations'
 import { registerConversationTools } from './conversations'
 import { registerTicketTools } from './tickets'
 import { registerFileTools } from './files'
 import { registerWidgetTools } from './widget'
 import { registerSettingsTools } from './settings'
+import { registerAiKnowledgeTools } from './ai-knowledge'
 import { registerNavigationTools } from './navigation'
 
 export function registerTools(server: McpServer, auth: McpAuthContext) {
@@ -53,10 +63,12 @@ export function registerTools(server: McpServer, auth: McpAuthContext) {
   registerChangelogTools(server, auth)
   registerSuggestionTools(server, auth)
   registerHelpCenterTools(server, auth)
+  registerHelpCenterTranslationTools(server, auth)
   registerConversationTools(server, auth)
   registerTicketTools(server, auth)
   registerFileTools(server, auth)
   registerWidgetTools(server, auth)
   registerSettingsTools(server, auth)
+  registerAiKnowledgeTools(server, auth)
   registerNavigationTools(server, auth)
 }

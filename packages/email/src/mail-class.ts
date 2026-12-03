@@ -10,6 +10,7 @@ export const METERED_EMAIL_TYPES = [
   'ChangelogPublishedEmail',
   'StatusIncidentPublishedEmail',
   'StatusMaintenanceScheduledEmail',
+  'StatusIncidentUpdateEmail',
 ] as const
 
 export type MeteredEmailType = (typeof METERED_EMAIL_TYPES)[number]
@@ -18,6 +19,7 @@ export const EMAIL_BILLABLE: Record<string, boolean> = {
   ChangelogPublishedEmail: true,
   StatusIncidentPublishedEmail: true,
   StatusMaintenanceScheduledEmail: true,
+  StatusIncidentUpdateEmail: true,
 
   ConversationMessageEmail: false,
   ConversationReplyEmail: false,
@@ -39,6 +41,8 @@ export const EMAIL_BILLABLE: Record<string, boolean> = {
   RecoveryCodeUsedEmail: false,
   NewSignInEmail: false,
   SendingDomainAttentionEmail: false,
+  StatusDownAlertEmail: false,
+  StatusCertExpiringEmail: false,
   DomainAttentionEmail: false,
   PlanLimitsEmail: false,
   InvitationEmail: false,
@@ -74,6 +78,7 @@ export const EMAIL_TENANTED: Record<string, boolean> = {
   ChangelogPublishedEmail: true,
   StatusIncidentPublishedEmail: true,
   StatusMaintenanceScheduledEmail: true,
+  StatusIncidentUpdateEmail: true,
   ConversationMessageEmail: true,
   ConversationReplyEmail: true,
   ConversationClosedEmail: true,
@@ -89,6 +94,8 @@ export const EMAIL_TENANTED: Record<string, boolean> = {
   OnboardingNudgeEmail: true,
   MessengerInstallEmail: true,
   SendingDomainAttentionEmail: true,
+  StatusDownAlertEmail: true,
+  StatusCertExpiringEmail: true,
   DomainAttentionEmail: true,
   PlanLimitsEmail: true,
   RawEmail: true,
@@ -136,6 +143,9 @@ export const EMAIL_VOICE: Record<string, EmailVoice> = {
   ChangelogPublishedEmail: 'workspace',
   StatusIncidentPublishedEmail: 'workspace',
   StatusMaintenanceScheduledEmail: 'workspace',
+  StatusIncidentUpdateEmail: 'workspace',
+  StatusDownAlertEmail: 'workspace',
+  StatusCertExpiringEmail: 'workspace',
   ConversationClosedEmail: 'workspace',
   ConversationAutoAckEmail: 'workspace',
   CsatRequestEmail: 'workspace',

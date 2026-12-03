@@ -34,10 +34,6 @@ import {
   updateHelpCenterAutoTranslateFn,
 } from '@/lib/server/functions/help-center-settings'
 import {
-  createRedirectRuleFn,
-  deleteRedirectRuleFn,
-} from '@/lib/server/functions/help-center-redirect-rules'
-import {
   getLogoUploadUrlFn,
   getWidgetHeroUploadUrlFn,
   getFaviconUploadUrlFn,
@@ -208,7 +204,10 @@ export function useUpdateModerationDefault() {
     mutationFn: (data: NonNullable<Parameters<typeof updateModerationDefaultFn>[0]>['data']) =>
       updateModerationDefaultFn({ data }),
     onSuccess: () =>
-      queryClient.invalidateQueries({ queryKey: settingsQueries.portalConfig().queryKey }),
+      Promise.all([
+        queryClient.invalidateQueries({ queryKey: settingsQueries.portalConfig().queryKey }),
+        queryClient.invalidateQueries({ queryKey: settingsQueries.emailSwitchesKey }),
+      ]),
   })
 }
 
@@ -350,31 +349,6 @@ export function useUpdateHelpCenterAutoTranslate() {
   })
 }
 
-export function useCreateHelpCenterRedirectRule() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (data: Parameters<typeof createRedirectRuleFn>[0]['data']) =>
-      createRedirectRuleFn({ data }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: settingsQueries.helpCenterRedirectRules().queryKey,
-      }),
-  })
-}
-
-export function useDeleteHelpCenterRedirectRule() {
-  const queryClient = useQueryClient()
-
-  return useMutation({
-    mutationFn: (id: string) => deleteRedirectRuleFn({ data: { id } }),
-    onSuccess: () =>
-      queryClient.invalidateQueries({
-        queryKey: settingsQueries.helpCenterRedirectRules().queryKey,
-      }),
-  })
-}
-
 export function useUpdateWorkflowAbandonedAutoClose() {
   const queryClient = useQueryClient()
 
@@ -472,6 +446,11 @@ export function usePublishPortalCustomisation() {
           : []),
         ...(input.logo !== undefined
           ? [queryClient.invalidateQueries({ queryKey: settingsQueries.headerLogo().queryKey })]
+          : []),
+        // The icon is the workspace's own, which Settings > General shows. It
+        // reads it with a disabled query, so refetch rather than invalidate.
+        ...(input.logo?.icon !== undefined
+          ? [queryClient.refetchQueries({ queryKey: settingsQueries.logo().queryKey })]
           : []),
       ]),
   })

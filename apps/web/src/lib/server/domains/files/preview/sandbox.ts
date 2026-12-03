@@ -1,5 +1,6 @@
 /**
- * Run a file's deriver on a worker thread that is terminated at the deadline.
+ * Run a file's deriver, or a PDF's text read, on a worker thread that is
+ * terminated at the deadline.
  *
  * Parsers run synchronously, and some calls cannot be interrupted between
  * phases (a page render, a photo decode, a workbook parse), so a deadline
@@ -14,7 +15,15 @@
  */
 import { Worker } from 'node:worker_threads'
 import previewWorkerUrl from './preview-worker?server-worker'
-import { fromWire, ownedBuffers, type DeriveRequest, type WorkerMessage } from './protocol'
+import {
+  fromWire,
+  ownedBuffers,
+  type DeriveRequest,
+  type PdfTextRequest,
+  type WorkerMessage,
+  type WorkerRequest,
+} from './protocol'
+import type { PdfText } from './pdf'
 import { PreviewDependencyError, PreviewTimeoutError, type PreviewResult } from './result'
 
 /** Heap for one file's parse; a capped workbook read stays well inside it. */
@@ -31,10 +40,34 @@ export class PreviewCrashError extends Error {
   }
 }
 
+export interface WorkerOptions {
+  /** A stand-in worker script, for tests. */
+  workerUrl?: URL
+}
+
 export function deriveInWorker(
   request: DeriveRequest,
-  options: { workerUrl?: URL } = {}
+  options: WorkerOptions = {}
 ): Promise<PreviewResult> {
+  return runInWorker({ task: 'derive', ...request }, options) as Promise<PreviewResult>
+}
+
+/**
+ * A PDF's whole text layer, read on the preview worker under the same
+ * deadline, heap cap and termination as a preview. The bytes move to the
+ * worker, so the caller's array is empty afterwards.
+ */
+export function readPdfTextInWorker(
+  request: PdfTextRequest,
+  options: WorkerOptions = {}
+): Promise<PdfText> {
+  return runInWorker({ task: 'pdf-text', ...request }, options) as Promise<PdfText>
+}
+
+function runInWorker(
+  request: WorkerRequest,
+  options: WorkerOptions
+): Promise<PreviewResult | PdfText> {
   return new Promise((resolve, reject) => {
     let worker: Worker
     try {

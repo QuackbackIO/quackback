@@ -55,6 +55,11 @@ export const EVENT_TYPES = [
   'status.maintenance_started',
   'status.maintenance_completed',
   'status.component_changed',
+  // For the team: a monitor went Down or came back Up, or its certificate
+  // nears expiry. They name hidden monitors and unposted outages.
+  'status.monitor_down',
+  'status.monitor_up',
+  'status.monitor_cert_expiring',
   'conversation.created',
   'conversation.status_changed',
   'conversation.assigned',
@@ -62,6 +67,7 @@ export const EVENT_TYPES = [
   'conversation.attribute_changed',
   'conversation.csat_submitted',
   'conversation.csat_comment_added',
+  'conversation.csat_changed',
   // Notification-only (WO-3 slice 3): an internal note @-mentions a teammate.
   // Never a workflow trigger — see lib/shared/workflow-trigger-types.ts's own
   // doc for why this event is deliberately absent from
@@ -81,6 +87,11 @@ export const EVENT_TYPES = [
   'ticket.external_status_changed',
   'assistant.handed_off',
   'assistant.resolved',
+  // Help center translations: one language of an article.
+  'article.translation_published',
+  'article.translation_updated',
+  'article.translation_needs_update',
+  'article.translation_update_ready',
   // Timer-driven triggers (see TIMER_DRIVEN_EVENT_TYPES above for the rationale).
   ...TIMER_DRIVEN_EVENT_TYPES,
 ] as const
@@ -165,15 +176,45 @@ export interface PostCreatedPayload {
   post: EventPostData
 }
 
+/** The comment a teammate posted with a status change, as its email and bell show it. */
+export interface EventStatusChangeComment {
+  id: string
+  /** The name the post page shows for the comment's author. */
+  authorName: string
+  /** The comment as plain text, shortened. */
+  excerpt: string
+}
+
 export interface PostStatusChangedPayload {
   post: EventPostRef
   previousStatus: string
   newStatus: string
+  /** False: tell no follower (no email, no in-app notice). Absent means true. */
+  notifySubscribers?: boolean
+  /** The comment posted with the change; its email and bell carry it. */
+  comment?: EventStatusChangeComment
+  /**
+   * True: followers are told by their own notice, not by this event (the
+   * notice is held for a short window so the teammate can undo, add a comment
+   * or choose quiet, or it takes over an earlier held move). This event still
+   * reaches webhooks and integrations at once.
+   */
+  followersToldSeparately?: boolean
 }
 
 export interface CommentCreatedPayload {
   comment: EventCommentData
   post: EventPostRef
+  /**
+   * False: no follower is told about this comment. A comment posted with a
+   * status change with notify off is one. Absent means true.
+   */
+  notifySubscribers?: boolean
+  /**
+   * The comment was posted with a status change whose email and bell carry
+   * it: only followers that status event does not reach are told of it here.
+   */
+  postedWithStatusChange?: boolean
 }
 
 /**
@@ -334,9 +375,13 @@ export interface StatusIncidentPublishedPayload {
 
 export interface StatusIncidentUpdatedPayload {
   incidentId: string
+  /** The posted update. Absent on events written before updates carried it. */
+  updateId?: string
   kind: 'incident' | 'maintenance'
   status: string
   body: string
+  /** True when this update is emailed to the incident's subscribers. */
+  notifySubscribers?: boolean
 }
 
 /** status.maintenance_started + status.maintenance_completed. */
@@ -448,6 +493,18 @@ export interface ConversationCsatCommentAddedPayload {
   rating: number
   comment: string
   submittedAt: string
+}
+/**
+ * Payload for conversation.csat_changed: the customer changed a rating already
+ * on file (the emailed rating link allows it). `submittedAt` stays the first
+ * submission's time; `changedAt` is when this change landed.
+ */
+export interface ConversationCsatChangedPayload {
+  conversation: EventConversationRef
+  rating: number
+  previousRating: number
+  submittedAt: string
+  changedAt: string
 }
 /**
  * Payload for conversation.note_mentioned — fired once per internal note that
@@ -801,6 +858,9 @@ export interface ConversationCsatSubmittedEvent extends EventBase<'conversation.
 export interface ConversationCsatCommentAddedEvent extends EventBase<'conversation.csat_comment_added'> {
   data: ConversationCsatCommentAddedPayload
 }
+export interface ConversationCsatChangedEvent extends EventBase<'conversation.csat_changed'> {
+  data: ConversationCsatChangedPayload
+}
 export interface ConversationNoteMentionedEvent extends EventBase<'conversation.note_mentioned'> {
   data: ConversationNoteMentionedPayload
 }
@@ -894,6 +954,7 @@ export type EventData =
   | ConversationAttributeChangedEvent
   | ConversationCsatSubmittedEvent
   | ConversationCsatCommentAddedEvent
+  | ConversationCsatChangedEvent
   | ConversationNoteMentionedEvent
   | MessageCreatedEvent
   | MessageNoteCreatedEvent

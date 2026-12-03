@@ -6,7 +6,7 @@ import { useUpdateModerationDefault } from '@/lib/client/mutations/settings'
 import { ArrowTopRightOnSquareIcon } from '@heroicons/react/16/solid'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
-import { SettingsCard } from '@/components/admin/settings/settings-card'
+import { SettingsCard, AllEmailsLink } from '@/components/admin/settings/settings-card'
 import { SettingsPage } from '@/components/admin/settings/settings-page'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { Switch } from '@/components/ui/switch'
@@ -129,12 +129,15 @@ export function ModerationPage() {
             htmlFor="moderation-email-decisions"
             disabled={disabled}
             control={
-              <Switch
-                id="moderation-email-decisions"
-                checked={emailDecisions}
-                onCheckedChange={updateEmailDecisions}
-                disabled={disabled}
-              />
+              <>
+                <AllEmailsLink group="feedback" />
+                <Switch
+                  id="moderation-email-decisions"
+                  checked={emailDecisions}
+                  onCheckedChange={updateEmailDecisions}
+                  disabled={disabled}
+                />
+              </>
             }
           />
         </SettingRows>

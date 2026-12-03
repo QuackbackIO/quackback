@@ -14,11 +14,21 @@ export const ALLOWLIST: Record<RuleName, string[]> = {
     '/admin/settings/feedback',
     // A module label with no page of its own: its URL redirects to the first page of the module.
     '/admin/settings/support',
+    // A module label with no page of its own: its URL redirects to the first tab of the module.
+    '/admin/settings/ai',
   ],
   'create-labels': [],
   'no-dashes': [],
   'tab-icons': [],
   'toggle-rows': [
+    // The Agent and Copilot switch tiles side by side in the Skills and guidance dialogs.
+    'components/admin/automation/agent-copilot-switches.tsx',
+    // The Agent's on switch with its confirm dialog; WhereItWorksCard puts it in a SettingRow.
+    'components/admin/automation/assistant-deployment-card.tsx',
+    // Copilot's on switch with its confirm dialog; WhereItWorksCard puts it in a SettingRow.
+    'components/admin/automation/copilot-deployment-card.tsx',
+    // Two switches per knowledge source, in the Agent and Copilot columns of a grid.
+    'components/admin/automation/assistant-knowledge-card.tsx',
     // A switch on a provider tile in a card grid, not a setting row.
     'components/admin/settings/auth-shared/oauth-provider-grid.tsx',
     // A switch inside a dense draggable row of the portal tab list.
@@ -27,6 +37,8 @@ export const ALLOWLIST: Record<RuleName, string[]> = {
     'components/admin/settings/security/identity-providers/provider-detail-page.tsx',
     // A switch inside a provider list row, not a setting row.
     'components/admin/settings/security/identity-providers/provider-list.tsx',
+    // One switch per email in the dense list of Settings > Email, and in its sheet.
+    'components/admin/settings/email/email-row-control.tsx',
     // A switch inside a dense draggable row.
     'components/admin/settings/statuses/status-list.tsx',
     // A per-field Visible switch inside a dense draggable row.
