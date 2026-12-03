@@ -16,7 +16,7 @@
  * Set E2E_GALLERY_DIR to save a screenshot of each page and dialog.
  */
 import { test, expect } from '../../support/fixtures'
-import { IntlMessageFormat } from 'intl-messageformat'
+import { createIntl } from 'react-intl'
 import { catalogue, htmlLang, snap } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, openAdminIn } from '../../support/languages-admin'
@@ -125,10 +125,10 @@ test.describe('Settings > Macros in the teammate language', () => {
           const row = page.locator('[data-slot="settings-list-row"]').filter({ hasText: name })
           await expect(row).toBeVisible()
           await expect(row).toContainText(
-            new IntlMessageFormat(
-              catalogue(locale)['admin.settings.macros.list.actionCount']!,
-              locale
-            ).format({ count: 1 }) as string
+            createIntl({ locale, messages: catalogue(locale) }).formatMessage(
+              { id: 'admin.settings.macros.list.actionCount' },
+              { count: 1 }
+            )
           )
           await expectReads(page, locale, allow, 'macro list')
 
