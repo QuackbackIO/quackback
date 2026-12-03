@@ -2276,6 +2276,13 @@
       "when": 1791008700000,
       "tag": "0347_status_maintenance_windows",
       "breakpoints": true
+    },
+    {
+      "idx": 325,
+      "version": "7",
+      "when": 1791008800000,
+      "tag": "0348_status_email_subscribers",
+      "breakpoints": true
     }
   ]
 }

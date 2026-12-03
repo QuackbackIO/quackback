@@ -7,6 +7,7 @@
  * status audience ladder (§4) + the `statusPage` feature flag.
  */
 import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
+import { getRequestHeaders } from '@tanstack/react-start/server'
 import { z } from 'zod'
 import type {
   PrincipalId,
@@ -15,8 +16,10 @@ import type {
   StatusIncidentId,
   StatusIncidentTemplateId,
   StatusMonitorDowntimeId,
+  StatusSubscriptionRequestId,
   SegmentId,
 } from '@quackback/ids'
+import { isTypeId } from '@quackback/ids'
 import { NotFoundError } from '@/lib/shared/errors'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { EntityIdSchema, PageLimitSchema, ReorderIdsSchema } from '@/lib/shared/schemas/taxonomy'
@@ -56,6 +59,10 @@ import {
   importStatusSubscribersFromEmails,
   removeStatusSubscriberByAdmin,
   listAllStatusSubscribersForExport,
+  listOpenIncidentFollows,
+  listPendingSubscriptionRequests,
+  countPendingSubscriptionRequests,
+  deletePendingSubscriptionRequest,
   countActiveSubscribersForComponents,
   isStatusAudienceGranted,
   getStatusPageSnapshot,
@@ -96,7 +103,7 @@ import { monitorSettingsSchema } from '@/lib/shared/status-monitor-config'
 import type { Actor } from '@/lib/server/policy/types'
 import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
-import { actorFromAuth } from '@/lib/server/audit/log'
+import { actorFromAuth, recordAuditEvent } from '@/lib/server/audit/log'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'status' })
@@ -646,7 +653,8 @@ export const getStatusIncidentAdminFn = createServerFn({ method: 'GET' })
     let notifiedSubscriberCount: number | null = null
     if (incident.notifySubscribers && incident.notifiedAt && !incident.backfilled) {
       notifiedSubscriberCount = await countActiveSubscribersForComponents(
-        incident.affectedComponents.map((c) => c.componentId)
+        incident.affectedComponents.map((c) => c.componentId),
+        incident.id
       )
     }
 
@@ -919,7 +927,11 @@ export const listStatusSubscriptionsAdminFn = createServerFn({ method: 'GET' })
 
 export const getStatusSubscriptionCountsFn = createServerFn({ method: 'GET' }).handler(async () => {
   await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
-  return await getStatusSubscriptionCounts()
+  const [counts, pending] = await Promise.all([
+    getStatusSubscriptionCounts(),
+    countPendingSubscriptionRequests(),
+  ])
+  return { ...counts, pending }
 })
 
 const addStatusSubscriberSchema = z.object({ email: z.string().trim().email() })
@@ -954,15 +966,60 @@ export const importStatusSubscribersFn = createServerFn({ method: 'POST' })
 
 const removeStatusSubscriberSchema = z.object({ principalId: z.string().min(1) })
 
-/** Admin Remove on one subscriber (the list row action). Keeps the row and sets
- *  the opt-out, so `removed: false` means the person had already opted out. */
+/** Admin Remove on one subscriber (the list row action). Keeps the rows and
+ *  sets the opt-out on the person's subscription and incident follows, so
+ *  `removed: false` means the person had already opted out. */
 export const removeStatusSubscriberFn = createServerFn({ method: 'POST' })
   .validator(removeStatusSubscriberSchema)
   .handler(async ({ data }) => {
     log.debug({ principal_id: data.principalId }, 'remove status subscriber')
-    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
     const { removed } = await removeStatusSubscriberByAdmin(data.principalId as PrincipalId)
+    if (removed) {
+      await recordAuditEvent({
+        event: 'status.subscriber.removed',
+        actor: actorFromAuth(auth),
+        headers: getRequestHeaders(),
+        target: { type: 'principal', id: data.principalId },
+      })
+    }
     return { success: true, removed }
+  })
+
+/** The people following an incident that is still open, for the admin. */
+export const listStatusIncidentFollowsAdminFn = createServerFn({ method: 'GET' }).handler(
+  async () => {
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    const rows = await listOpenIncidentFollows()
+    return rows.map((r) => ({ ...r, createdAt: toIsoString(r.createdAt) }))
+  }
+)
+
+/** Email subscriptions still waiting for their owner to confirm them. */
+export const listStatusSubscriptionRequestsAdminFn = createServerFn({ method: 'GET' }).handler(
+  async () => {
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    const rows = await listPendingSubscriptionRequests()
+    return rows.map((r) => ({
+      ...r,
+      createdAt: toIsoString(r.createdAt),
+      expiresAt: toIsoString(r.expiresAt),
+    }))
+  }
+)
+
+const removeStatusSubscriptionRequestSchema = z.object({ id: z.string().min(1) })
+
+/** Withdraw an email subscription that is waiting to be confirmed: its link stops working. */
+export const removeStatusSubscriptionRequestFn = createServerFn({ method: 'POST' })
+  .validator(removeStatusSubscriptionRequestSchema)
+  .handler(async ({ data }) => {
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    if (!isTypeId(data.id, 'status_sub_req')) return { success: true, removed: false }
+    return {
+      success: true,
+      ...(await deletePendingSubscriptionRequest(data.id as StatusSubscriptionRequestId)),
+    }
   })
 
 /** Full unpaginated subscriber set for the client-side CSV export. The
