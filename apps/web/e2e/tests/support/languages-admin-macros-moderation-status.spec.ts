@@ -69,14 +69,15 @@ test.describe('Settings > Macros in the teammate language', () => {
         const name = `Lang macro ${locale} ${Date.now().toString(36)}.`
         const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
         const allow = [
+          // The body's hint shows a variable as the composer writes it; whole,
+          // before the variable pattern below cuts it out of the hint.
+          w('admin.settings.macros.editor.bodyPlaceholder', { variable: '{firstName}' }),
           await workspaceName(),
           mate.name,
           mate.email,
           MADE_NAMES,
           ...KEPT,
           name,
-          // The body's hint shows a variable as the composer writes it.
-          w('admin.settings.macros.editor.bodyPlaceholder', { variable: '{firstName}' }),
           ...(await writtenTexts()),
         ]
         try {
