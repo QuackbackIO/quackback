@@ -64,6 +64,9 @@ const MAIL_FROM_CLASS: Record<string, 'platform' | 'workspace-identity'> = {
   sendOnboardingWelcomeEmail: 'platform',
   sendOnboardingNudgeEmail: 'platform',
   sendMessengerInstallEmail: 'platform',
+  // A monitor's Down alert, to a teammate: about the workspace's own service,
+  // never part of a customer thread.
+  sendStatusDownAlertEmail: 'platform',
 
   // May leave as an address the workspace proved it owns, so the From is
   // guard-minted or absent. These are the mails that sit inside a thread a

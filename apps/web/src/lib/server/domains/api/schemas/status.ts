@@ -107,6 +107,14 @@ const StatusComponentSchema = z.object({
       "A heartbeat monitor's grace period in seconds, the default filled in; null for other types",
   }),
   checkConfig: MonitorCheckResponseSchema.nullable().optional(),
+  downAlertRecipients: z.array(z.string()).nullable().optional().meta({
+    description:
+      "Principal ids of the teammates who get the monitor's Down alerts; null is every teammate who manages the status page, [] turns them off. Returned to keys whose creator holds status_page.manage.",
+  }),
+  upAlertRecipients: z.array(z.string()).nullable().optional().meta({
+    description:
+      "Principal ids of the teammates who get the monitor's Up alerts; null is every teammate who manages the status page, [] turns them off. Returned to keys whose creator holds status_page.manage.",
+  }),
   pingUrl: z.string().optional().meta({
     description:
       "A heartbeat monitor's ping URL. Returned only by the request that issued it (a create, a switch to heartbeat, or a rotate), to keys whose creator holds status_page.manage. It is never shown again.",
@@ -146,6 +154,14 @@ const monitorSettingsFields = {
   downQuorum: monitorSettingsSchema.shape.downQuorum.meta({
     description:
       'Down when this many locations fail; null is a majority. Fixed while only one location is available.',
+  }),
+  downAlertRecipients: monitorSettingsSchema.shape.downAlertRecipients.meta({
+    description:
+      "Principal ids of the teammates who get the monitor's Down alerts. Null (the default) is every teammate who manages the status page; [] turns them off.",
+  }),
+  upAlertRecipients: monitorSettingsSchema.shape.upAlertRecipients.meta({
+    description:
+      "Principal ids of the teammates who get the monitor's Up alerts. Null (the default) is every teammate who manages the status page; [] turns them off.",
   }),
 }
 

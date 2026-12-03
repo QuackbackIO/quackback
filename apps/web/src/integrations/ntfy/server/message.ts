@@ -11,6 +11,15 @@ import {
   statusNoticeTag,
   type StatusNotice,
 } from '@/lib/server/integrations/chat-status-notice'
+import {
+  isMonitorAlertEvent,
+  monitorAlertFields,
+  monitorAlertHeadline,
+  monitorAlertLine,
+  monitorAlertLinks,
+  monitorAlertTag,
+} from '@/lib/server/integrations/chat-monitor-alert'
+import type { MonitorAlert } from '@/lib/shared/status-monitor-alert'
 
 export interface NtfyPayload {
   topic: string
@@ -18,6 +27,38 @@ export interface NtfyPayload {
   message: string
   click?: string
   tags?: string[]
+  /** 1 (min) to 5 (max); 3 is the default. */
+  priority?: number
+  actions?: { action: 'view'; label: string; url: string }[]
+}
+
+/**
+ * A monitor alert as a push: a Down alert at high priority. Tapping it, or an
+ * action, opens the incident page; nothing acts from the push.
+ */
+export function buildNtfyMonitorAlert(
+  alert: MonitorAlert,
+  topic: string,
+  rootUrl: string,
+  now: Date = new Date()
+): NtfyPayload {
+  const links = monitorAlertLinks(alert, rootUrl)
+  const lines = [
+    monitorAlertLine(alert, now),
+    ...monitorAlertFields(alert).map((f) => `${f.label}: ${truncate(f.value, 300)}`),
+  ]
+  return {
+    topic,
+    title: monitorAlertHeadline(alert),
+    message: lines.join('\n'),
+    click: links[links.length - 1]!.url,
+    tags: [monitorAlertTag(alert)],
+    ...(alert.kind === 'down' ? { priority: 4 } : {}),
+    // ntfy shows at most three actions.
+    actions: links
+      .slice(0, 3)
+      .map((link) => ({ action: 'view', label: link.label, url: link.url })),
+  }
 }
 
 /** A status page event as a push that opens the public incident page. */
@@ -45,9 +86,13 @@ export function buildNtfyPayload(
   event: EventData,
   topic: string,
   links: SectionOrigins,
-  status?: StatusNotice | null
+  status?: StatusNotice | null,
+  /** A monitor event's alert (see monitorAlertFor); without one it sends nothing. */
+  alert?: MonitorAlert | null
 ): NtfyPayload | null {
   if (isStatusNoticeEvent(event.type)) return status ? statusPayload(status, topic, links) : null
+  if (isMonitorAlertEvent(event.type))
+    return alert ? buildNtfyMonitorAlert(alert, topic, links.primary) : null
 
   switch (event.type) {
     case 'post.created': {

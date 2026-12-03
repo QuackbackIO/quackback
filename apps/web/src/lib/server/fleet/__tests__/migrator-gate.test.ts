@@ -418,11 +418,12 @@ describe('replayGateVerdict', () => {
       '0341_status_rollups_bucket_idx',
       '0342_status_heartbeat',
       '0343_status_downtime_posting',
-      '0344_ticket_due_dates',
-      '0345_ticket_sharing',
-      '0346_integration_destinations',
-      '0347_integration_user_mappings',
-      '0348_message_external_links',
+      '0344_status_alert_recipients',
+      '0345_ticket_due_dates',
+      '0346_ticket_sharing',
+      '0347_integration_destinations',
+      '0348_integration_user_mappings',
+      '0349_message_external_links',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)

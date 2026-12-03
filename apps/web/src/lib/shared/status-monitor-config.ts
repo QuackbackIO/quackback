@@ -8,6 +8,9 @@
  * - `graceSeconds` is how long a Heartbeat monitor waits past its period
  *   (`intervalSeconds`) for a ping before it is Down. Null takes the
  *   default: 10% of the period, at least a minute.
+ * - `downAlertRecipients` and `upAlertRecipients` are the teammates who get
+ *   the monitor's Down alerts and Up alerts. Null is the default, every
+ *   teammate who manages the status page; an empty list turns that alert off.
  * - `secretHeaders` are request headers sent with each check, sealed apart
  *   from the config and never returned. On edit, leaving it out keeps the
  *   stored ones; a header sent without a value keeps the stored value of the
@@ -18,6 +21,7 @@
  * escalation window, the locations and the probe request itself.
  */
 import { z } from 'zod'
+import { isValidTypeId } from '@quackback/ids'
 import { monitorProbeInputSchema } from './status-monitor-probe'
 
 /** The monitor types a person can choose. */
@@ -52,6 +56,17 @@ export const monitorCheckSchema = monitorProbeInputSchema.omit({ headers: true }
 
 export type MonitorCheckInput = z.infer<typeof monitorCheckSchema>
 
+/** The most teammates one alert names. */
+export const MAX_ALERT_RECIPIENTS = 100
+
+const alertRecipientsSchema = z
+  .array(
+    z.string().refine((id) => isValidTypeId(id, 'principal'), { message: 'Choose a teammate.' })
+  )
+  .max(MAX_ALERT_RECIPIENTS)
+  .nullable()
+  .optional()
+
 export const monitorSecretHeaderSchema = z.object({
   name: z.string().min(1).max(128),
   /** Left out on edit to keep the stored value of the header with this name. */
@@ -81,6 +96,8 @@ export const monitorSettingsSchema = z.object({
   checkSources: z.array(z.string().min(1).max(64)).max(20).nullable().optional(),
   /** Down when this many locations fail; null is a majority. */
   downQuorum: z.number().int().min(1).max(20).nullable().optional(),
+  downAlertRecipients: alertRecipientsSchema,
+  upAlertRecipients: alertRecipientsSchema,
 })
 
 export type MonitorSettingsInput = z.infer<typeof monitorSettingsSchema>
