@@ -4,7 +4,7 @@ import { getTopLevelCategories } from './help-center-utils'
 import { CategoryIcon } from './category-icon'
 import { useHelpCenterMainLanguage } from '@/lib/client/hooks/use-help-center-main-language'
 import { hcCollectionPath } from '@/lib/shared/help-center-url'
-import { DEFAULT_LOCALE, isRtlLocale, normalizeLocale } from '@/lib/shared/i18n'
+import { contentLangProps } from '@/lib/shared/i18n'
 
 interface SerializedCategory {
   id: string
@@ -28,7 +28,6 @@ interface HelpCenterCategoryGridProps {
 export function HelpCenterCategoryGrid({ categories, locale }: HelpCenterCategoryGridProps) {
   const mainLanguage = useHelpCenterMainLanguage()
   const pageLocale = locale ?? mainLanguage
-  const interfaceLocale = useInterfaceLocale()
   const topLevel = getTopLevelCategories(categories)
 
   if (topLevel.length === 0) {
@@ -63,7 +62,7 @@ export function HelpCenterCategoryGrid({ categories, locale }: HelpCenterCategor
           <div className="min-w-0 flex-1">
             <div className="flex items-center gap-2">
               <h3
-                {...contentLangProps(cat.locale ?? pageLocale, interfaceLocale)}
+                {...contentLangProps(cat.locale ?? pageLocale)}
                 className="text-base font-semibold text-foreground"
               >
                 {cat.name}
@@ -72,7 +71,7 @@ export function HelpCenterCategoryGrid({ categories, locale }: HelpCenterCategor
             </div>
             {cat.description && (
               <p
-                {...contentLangProps(cat.locale ?? pageLocale, interfaceLocale)}
+                {...contentLangProps(cat.locale ?? pageLocale)}
                 className="mt-1 line-clamp-2 text-sm leading-relaxed text-muted-foreground"
               >
                 {cat.description}
@@ -98,51 +97,9 @@ export function HelpCenterCategoryGrid({ categories, locale }: HelpCenterCategor
 //
 // An article or collection with no version in the page's language reads in
 // the language it is written in (see help-center-locale.query). The page
-// names that language, and marks the text with it so screen readers, spelling
-// and right-to-left layout follow the text rather than the page. These live
-// with the grid so the help center home, which shows the grid, loads no
-// further file for them.
-
-/**
- * The language of the page's own words: the visitor's on the help center home
- * (whose address names no language), the address's language elsewhere. Text
- * the help center holds in another language is marked against it.
- */
-export function useInterfaceLocale(): string {
-  return normalizeLocale(useIntl().locale) ?? DEFAULT_LOCALE
-}
-
-/**
- * `lang` for text in `contentLocale` on a page in `pageLocale`, or nothing
- * when they match. The element also takes the `written` utility, which reads
- * the text in its own direction while it keeps the page's alignment, so an
- * English title on an Arabic page still sits beside its icon.
- */
-export function contentLangProps(
-  contentLocale: string | undefined,
-  pageLocale: string
-): { lang?: string } {
-  if (!contentLocale || contentLocale === pageLocale) return {}
-  const [language, region] = contentLocale.split('-')
-  return { lang: region ? `${language}-${region.toUpperCase()}` : language }
-}
-
-/**
- * `lang` and `dir` for a whole article body in `contentLocale` on a page in
- * `pageLocale`, or nothing when they match. A body lays out tables, lists and
- * blocks, not only lines: an English table on an Arabic page keeps its first
- * column on the left, and its lines and list items start on the left with
- * their bullets beside them. Such a body takes no `written`, whose alignment
- * follows the page around it.
- */
-export function contentBodyProps(
-  contentLocale: string | undefined,
-  pageLocale: string
-): { lang?: string; dir?: 'ltr' | 'rtl' } {
-  const props = contentLangProps(contentLocale, pageLocale)
-  if (!props.lang || !contentLocale) return props
-  return { ...props, dir: isRtlLocale(contentLocale) ? 'rtl' : 'ltr' }
-}
+// names that language (below), and marks the text with it and its direction
+// (contentLangProps in lib/shared/i18n) so screen readers, spelling and
+// right-to-left layout follow the text rather than the page.
 
 const LANGUAGE_NAMES: Record<string, { id: string; defaultMessage: string }> = {
   en: { id: 'portal.hc.language.en', defaultMessage: 'English' },

@@ -159,6 +159,31 @@ export function isRtlLocale(locale: string): boolean {
 }
 
 /**
+ * `lang` and `dir` for help center text in `contentLocale` (a title, a
+ * description, a collection's name or a whole article body), or nothing when
+ * its language is not known. Text whose language is known reads in that
+ * language's direction, even when it matches the page's: an Arabic title that
+ * opens with a Latin word ("API") still reads right to left, and an English
+ * title on an Arabic page keeps its end mark at its end. The visitor pages'
+ * own-direction rule (globals.css) skips such text, and its lines keep the
+ * page's alignment. A body lays out tables, lists and blocks too: an English
+ * table on an Arabic page keeps its first column on the left, and its lines
+ * and list items start on the left with their bullets beside them. Such text
+ * takes no `written`, which would read it by its first letter instead.
+ */
+export function contentLangProps(contentLocale: string | undefined): {
+  lang?: string
+  dir?: 'ltr' | 'rtl'
+} {
+  if (!contentLocale) return {}
+  const [language, region] = contentLocale.split('-')
+  return {
+    lang: region ? `${language}-${region.toUpperCase()}` : language,
+    dir: isRtlLocale(contentLocale) ? 'rtl' : 'ltr',
+  }
+}
+
+/**
  * Returns true if the `?rtl=1` debug query param is set.
  * Safe to call during SSR (returns false when `window` is unavailable).
  * Result is computed once and cached for the lifetime of the page.

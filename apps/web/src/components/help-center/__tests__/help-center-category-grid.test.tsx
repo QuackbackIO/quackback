@@ -11,7 +11,8 @@ vi.mock('@tanstack/react-router', () => ({
   useRouter: () => undefined,
 }))
 
-import { HelpCenterCategoryGrid, contentBodyProps } from '../help-center-category-grid'
+import { HelpCenterCategoryGrid } from '../help-center-category-grid'
+import { contentLangProps } from '@/lib/shared/i18n'
 
 afterEach(cleanup)
 
@@ -52,29 +53,27 @@ it('marks main-language collections with their language on the home in another v
   )
   const name = screen.getByRole('heading', { name: 'General' })
   expect(name).toHaveAttribute('lang', 'en')
-  // Read in its own order, aligned with the page (the visitor pages' rule in
-  // globals.css): no fixed direction.
-  expect(name).not.toHaveAttribute('dir')
+  // Its language is known, so it reads in that language's direction.
+  expect(name).toHaveAttribute('dir', 'ltr')
   const description = screen.getByText('Getting started.')
   expect(description).toHaveAttribute('lang', 'en')
-  expect(description).not.toHaveAttribute('dir')
+  expect(description).toHaveAttribute('dir', 'ltr')
 })
 
-it('leaves collections unmarked when the visitor reads the main language', () => {
+it('marks collections with their language when the visitor reads the main language too', () => {
   render(
     <IntlProvider locale="en">
       <HelpCenterCategoryGrid categories={[category(1)]} />
     </IntlProvider>
   )
   const name = screen.getByRole('heading', { name: 'General' })
-  expect(name).not.toHaveAttribute('lang')
-  expect(name).not.toHaveAttribute('dir')
+  expect(name).toHaveAttribute('lang', 'en')
+  expect(name).toHaveAttribute('dir', 'ltr')
 })
 
-it('gives an article body in another language its own direction, so its tables and lists keep their order', () => {
-  expect(contentBodyProps('en', 'ar')).toEqual({ lang: 'en', dir: 'ltr' })
-  expect(contentBodyProps('ar', 'en')).toEqual({ lang: 'ar', dir: 'rtl' })
-  expect(contentBodyProps('pt-br', 'ar')).toEqual({ lang: 'pt-BR', dir: 'ltr' })
-  expect(contentBodyProps('ar', 'ar')).toEqual({})
-  expect(contentBodyProps(undefined, 'ar')).toEqual({})
+it('gives text in a known language that language and its direction, whatever the page is in', () => {
+  expect(contentLangProps('en')).toEqual({ lang: 'en', dir: 'ltr' })
+  expect(contentLangProps('ar')).toEqual({ lang: 'ar', dir: 'rtl' })
+  expect(contentLangProps('pt-br')).toEqual({ lang: 'pt-BR', dir: 'ltr' })
+  expect(contentLangProps(undefined)).toEqual({})
 })

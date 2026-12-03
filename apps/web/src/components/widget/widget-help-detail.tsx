@@ -10,7 +10,7 @@ import {
 import { generateOneTimeToken, getWidgetAuthHeaders } from '@/lib/client/widget-auth'
 import { appendWidgetOtt } from './build-portal-url'
 import { hcArticlePath } from '@/lib/shared/help-center-url'
-import { isRtlLocale } from '@/lib/shared/i18n'
+import { contentLangProps } from '@/lib/shared/i18n'
 import { cn } from '@/lib/shared/utils'
 import { widgetQueryKeys, widgetQueryKeyPrefixEquals } from '@/lib/client/hooks/use-widget-vote'
 import { RichTextContent, isRichTextContent } from '@/components/ui/rich-text-content'
@@ -102,10 +102,12 @@ export function WidgetHelpDetail({
   }
 
   const eyebrowClass = 'text-[11px] text-muted-foreground/60 uppercase tracking-wide'
-  // An article with no version in the visitor's language reads in its own:
-  // its body lays out tables and lists in that language's direction, while
-  // `written` keeps each line in its own.
+  // An article with no version in the visitor's language reads in its own.
   const untranslated = article.locale !== article.resolvedLocale
+  // The title and body read in the article's language and its direction
+  // (its tables and lists too), whatever the widget's language is: an Arabic
+  // title that opens with a Latin word still reads right to left.
+  const textLang = contentLangProps(article.locale)
 
   return (
     <div className="flex flex-col h-full">
@@ -130,7 +132,12 @@ export function WidgetHelpDetail({
           ) : (
             <span className={eyebrowClass}>{article.category.name}</span>
           )}
-          <WidgetPortalTitle title={article.title} onClick={handleViewOnPortal} />
+          <WidgetPortalTitle
+            title={article.title}
+            onClick={handleViewOnPortal}
+            lang={textLang.lang}
+            dir={textLang.dir}
+          />
 
           {untranslated && (
             <p
@@ -145,17 +152,7 @@ export function WidgetHelpDetail({
             </p>
           )}
 
-          <div
-            className={cn(!untranslated && 'written', 'mt-3')}
-            lang={untranslated ? article.locale : undefined}
-            dir={
-              untranslated && article.locale
-                ? isRtlLocale(article.locale)
-                  ? 'rtl'
-                  : 'ltr'
-                : undefined
-            }
-          >
+          <div {...textLang} className={cn(!textLang.dir && 'written', 'mt-3')}>
             {article.contentJson && isRichTextContent(article.contentJson) ? (
               <RichTextContent
                 content={article.contentJson as JSONContent}

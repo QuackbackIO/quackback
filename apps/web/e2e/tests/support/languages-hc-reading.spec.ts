@@ -223,8 +223,8 @@ test.describe('the help center in each language it offers', () => {
             await expectDocIn(page, L)
             const h1 = page.getByRole('heading', { level: 1, name: seeded.a2.title })
             await expect(h1).toHaveAttribute('lang', 'en')
-            // Read in its own order on the page's side, with no fixed direction.
-            await expect(h1).not.toHaveAttribute('dir')
+            // Read in its own language's direction, on the page's side.
+            await expect(h1).toHaveAttribute('dir', 'ltr')
             if (L === 'ar') {
               await expectReadsInOrder('ar fallback title', h1, seeded.a2.title, { rtl: true })
             }

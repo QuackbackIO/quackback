@@ -3,13 +3,16 @@
 import { useEffect, useState } from 'react'
 import { FormattedMessage } from 'react-intl'
 import { cn } from '@/lib/shared/utils'
+import { contentLangProps } from '@/lib/shared/i18n'
 import type { TocHeading } from './help-center-article-utils'
 
 interface HelpCenterTocProps {
   headings: TocHeading[]
+  /** The language the article, and so its headings, is in. */
+  locale?: string
 }
 
-export function HelpCenterToc({ headings }: HelpCenterTocProps) {
+export function HelpCenterToc({ headings, locale }: HelpCenterTocProps) {
   const [activeId, setActiveId] = useState<string>('')
 
   useEffect(() => {
@@ -58,7 +61,9 @@ export function HelpCenterToc({ headings }: HelpCenterTocProps) {
                     : 'border-transparent text-muted-foreground hover:text-foreground hover:border-border'
                 )}
               >
-                {heading.text}
+                {/* The heading's own language marks its text, not the link,
+                    whose rule and indent follow the page. */}
+                <span {...contentLangProps(locale)}>{heading.text}</span>
               </a>
             </li>
           ))}
