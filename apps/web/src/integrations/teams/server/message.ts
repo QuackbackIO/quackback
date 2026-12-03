@@ -14,7 +14,12 @@ import type { EventData } from '@/lib/server/events/types'
 import { stripHtml, truncate, formatStatus, getStatusEmoji } from '@/lib/server/events/hook-utils'
 import { commentPlainText } from '@/lib/server/markdown-tiptap'
 import { getAuthorName, buildPostUrl } from '@/lib/server/integrations/message-utils'
-import type { SectionOrigins } from '@/lib/shared/section-links'
+import { sectionUrl, type SectionOrigins } from '@/lib/shared/section-links'
+import {
+  isStatusNoticeEvent,
+  statusNoticeEmoji,
+  type StatusNotice,
+} from '@/lib/server/integrations/chat-status-notice'
 
 interface TeamsMessage {
   body: { contentType: 'html'; content: string }
@@ -56,10 +61,49 @@ function buildCard(body: unknown[], actions?: unknown[]): TeamsMessage {
   }
 }
 
+/** A status page event as a card linking the public incident page. */
+function statusMessage(notice: StatusNotice, links: SectionOrigins): TeamsMessage {
+  const state = [notice.state, notice.impact].filter(Boolean).join(' · ')
+  return buildCard(
+    [
+      textBlock(`${statusNoticeEmoji(notice)} ${notice.headline}`, {
+        weight: 'Bolder',
+        size: 'Small',
+      }),
+      textBlock(notice.title, { weight: 'Bolder', size: 'Medium' }),
+      textBlock(state),
+      ...(notice.update ? [textBlock(truncate(notice.update, 500))] : []),
+      ...(notice.window ? [textBlock(`Window: ${notice.window}`, { size: 'Small' })] : []),
+      ...(notice.services.length > 0
+        ? [
+            textBlock(`Affected: ${notice.services.join(', ')}`, {
+              size: 'Small',
+              color: 'Accent',
+            }),
+          ]
+        : []),
+    ],
+    [
+      {
+        type: 'Action.OpenUrl',
+        title: 'View status page',
+        url: sectionUrl('status', notice.path, links),
+      },
+    ]
+  )
+}
+
 /**
- * Build a Teams Adaptive Card message for an event.
+ * Build a Teams Adaptive Card message for an event, or null when it posts
+ * nothing (a status event without a notice: see loadStatusNotice).
  */
-export function buildTeamsMessage(event: EventData, links: SectionOrigins): TeamsMessage {
+export function buildTeamsMessage(
+  event: EventData,
+  links: SectionOrigins,
+  status?: StatusNotice | null
+): TeamsMessage | null {
+  if (isStatusNoticeEvent(event.type)) return status ? statusMessage(status, links) : null
+
   switch (event.type) {
     case 'post.created': {
       const { post } = event.data

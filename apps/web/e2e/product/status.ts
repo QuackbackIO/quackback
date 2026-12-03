@@ -195,7 +195,7 @@ export async function postUpdate(
   id: string,
   status: Lifecycle,
   body: string,
-  extra: { skipRestore?: boolean; templateId?: string } = {}
+  extra: { skipRestore?: boolean; templateId?: string; notifySubscribers?: boolean } = {}
 ): Promise<AdminIncident> {
   return must<AdminIncident>(api, 'postStatusIncidentUpdateFn', { id, status, body, ...extra })
 }
@@ -267,8 +267,14 @@ export async function incidentRow(id: string): Promise<IncidentRowDb> {
 /** The incident's timeline, oldest first. */
 export async function incidentUpdates(id: string) {
   return supportDb()<
-    { status: Lifecycle; body: string; created_at: Date; template_id: string | null }[]
-  >`SELECT status, body, created_at, template_id FROM status_incident_updates
+    {
+      status: Lifecycle
+      body: string
+      created_at: Date
+      template_id: string | null
+      notified_at: Date | null
+    }[]
+  >`SELECT status, body, created_at, template_id, notified_at FROM status_incident_updates
     WHERE incident_id = ${uuid(id)} ORDER BY created_at, id`
 }
 

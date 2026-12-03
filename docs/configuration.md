@@ -12,7 +12,7 @@ Production Compose supplies `DATABASE_URL` from its bundled service. You must se
 
 | Operational variable       |                Default | Description                                                                                                     |
 | -------------------------- | ---------------------: | --------------------------------------------------------------------------------------------------------------- |
-| `QUACKBACK_ROLE`           |                  `all` | `web`, `worker`, or `all`; split roles when scaling replicas.                                                   |
+| `QUACKBACK_ROLE`           |                  `all` | `web`, `worker`, `prober`, or `all`; split roles when scaling replicas.                                         |
 | `DB_POOL_MAX`              | `10` web / `20` worker | Maximum PostgreSQL connections per process. Keep the replica total below the server budget.                     |
 | `DB_IDLE_TIMEOUT`          |                   `20` | Seconds before an idle database connection is closed.                                                           |
 | `TRUSTED_PROXY_HOPS`       |                    `0` | Proxy hops permitted to supply client-IP headers. Keep `0` when directly exposed.                               |
@@ -46,6 +46,38 @@ Both must be set for Import to use the sidecar. With production Compose, set `QU
 ### Portal logos and fonts
 
 Portal > Customise uploads a wide logo (SVG, PNG or WebP) and font files (WOFF2, WOFF, TTF or OTF) to the configured file storage, so both need S3-compatible storage. An SVG logo is rebuilt from an allowlist on upload, and only the rebuilt file is stored. Wide logos and fonts are always served through the app's own `/api/storage` route rather than by a redirect to the bucket, so the bucket needs no CORS rules for them. An upload waits in the editor's draft until Publish; the `staged-upload-sweep` job deletes uploads that were never published a day later, and never a file the settings still name.
+
+### Uptime checks
+
+Uptime checks fetch a URL that a workspace admin enters, so the app refuses any address it should not reach. Loopback, link-local, instance metadata addresses and the server's own addresses are always refused. Other private ranges are refused unless you list them.
+
+| Variable                           |                      Default | Description                                                                                                                                            |
+| ---------------------------------- | ---------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `QUACKBACK_MONITOR_PRIVATE_CIDRS`  | RFC 1918 and `fc00::/7` (\*) | Comma list of private ranges checks may reach, such as `10.20.0.0/16`. Set it empty to allow none.                                                     |
+| `QUACKBACK_MONITOR_EGRESS_IPS`     |                        unset | Comma list of the addresses checks leave from. Published at `GET /api/v1/status/monitor-ips` so the sites you check can allow them through a firewall. |
+| `QUACKBACK_MONITOR_ABUSE_CONTACT`  |                   `BASE_URL` | Contact named in the checks' User-Agent, such as `mailto:abuse@example.com`.                                                                           |
+| `QUACKBACK_MONITOR_MAX_IN_FLIGHT`  |                        `100` | Most checks one process runs at once.                                                                                                                  |
+| `QUACKBACK_MONITOR_MAX_PER_TARGET` |                          `2` | Most checks one process runs at once against one host name or one address.                                                                             |
+
+(\*) With `QUACKBACK_TENANCY=pooled` the default is none.
+
+One process runs the checks at a time. While there is at least one checked monitor, it holds a lease in the database, renews it every 10 seconds and stops checking if it cannot renew, so two processes never check the same monitor. When it stops, it gives the lease up and another process takes over within about 10 seconds; if it crashes, within about 30 seconds.
+
+| Variable                  | Default   | Description                                                                                                                          |
+| ------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `QUACKBACK_PROBER`        | `auto`    | Which processes run checks. `auto`: `QUACKBACK_ROLE=prober` and `all`. `on`: a `worker` as well. `off`: none. `web` never runs them. |
+| `QUACKBACK_PROBER_SOURCE` | `builtin` | The check location this process checks from, a row in `status_monitor_sources`.                                                      |
+
+When many sites fail at once, the likelier cause is the network the checks leave from, so a circuit breaker stops confirming new outages until it recovers. It opens when more than 30% of the sites checked in the last minute, and at least 20, start failing within that minute, or when most canaries fail. Checks go on while it is open and recoveries are still recorded; when it closes, every monitor it held back is checked once more and only those still failing are marked Down. Installs with fewer than 20 monitored sites rely on canaries: a few URLs on unrelated providers that should always be up.
+
+| Variable                            | Default | Description                                                                                                                    |
+| ----------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `QUACKBACK_MONITOR_CANARY_URLS`     | none    | At least 3 http(s) URLs, separated by commas or spaces. Leave unset (or `off`) on an install with no outbound internet access. |
+| `QUACKBACK_MONITOR_CANARY_INTERVAL` | `30`    | Seconds between canary checks, at least 10.                                                                                    |
+
+Heartbeat monitors are pinged at `BASE_URL/api/v1/status/heartbeat/<token>`, so the `web` (or `all`) service must be reachable at `BASE_URL` from wherever the pinging job runs. A missed heartbeat is only marked Down when the server was accepting pings for the whole window; after an outage or a slow deploy, the window starts again.
+
+Check counts and response times are kept in memory and written to the database every `QUACKBACK_MONITOR_FLUSH_MINUTES` minutes (default 15, between 10 and 60), and when the checking process stops. A process that crashes loses at most that interval of counts; outages are recorded as they happen, not at a flush. Hourly counts are kept for 90 days, then as daily counts for a year.
 
 For optional email, storage, AI, authentication, and integration settings, see [`.env.example`](../.env.example).
 

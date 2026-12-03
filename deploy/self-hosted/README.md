@@ -96,7 +96,9 @@ With `docker-compose.prod.yml`, pin the release with `QUACKBACK_TAG` in `.env`.
 | ---------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------ |
 | `PORT`                             | Server port                                                                                                                                                                                                                                                                                             | `3000`       |
 | `NODE_ENV`                         | Environment                                                                                                                                                                                                                                                                                             | `production` |
-| `QUACKBACK_ROLE`                   | Process role: `all`, `web`, or `worker` (see [Scaling Out](#scaling-out))                                                                                                                                                                                                                               | `all`        |
+| `QUACKBACK_ROLE`                   | Process role: `all`, `web`, `worker`, or `prober` (see [Scaling Out](#scaling-out))                                                                                                                                                                                                                     | `all`        |
+| `QUACKBACK_PROBER`                 | Which processes run uptime checks: `auto` (the `prober` and `all` roles), `on` (a `worker` too) or `off` (none). See [Uptime checks](#uptime-checks)                                                                                                                                                    | `auto`       |
+| `QUACKBACK_MONITOR_CANARY_URLS`    | 3 or more URLs on unrelated providers; when most fail, uptime checks stop marking monitors Down. See [Uptime checks](#uptime-checks)                                                                                                                                                                    | none         |
 | `SKIP_MIGRATIONS`                  | Skip the startup migration step (run migrations out-of-band instead)                                                                                                                                                                                                                                    | `false`      |
 | `QUACKBACK_DISABLED_JOBS`          | Comma list of job names to pause, such as `spam-retention,file-retention`. A paused job writes and runs nothing and its queued jobs wait; each start logs one `job paused` line per name. Remove the name and restart to resume                                                                         | unset        |
 | `SETUP_OWNER_EMAIL`                | Hands an unfinished setup to this address. Use it when the first account created is not yours or you can't sign in to it, then restart; that address can create its account and finish setup. No effect once setup is finished                                                                          | -            |
@@ -283,17 +285,30 @@ services:
       - 'traefik.http.routers.quackback.tls.certresolver=letsencrypt'
 ```
 
+### Caching the status page
+
+Your status page matters most when Quackback itself is down. For anonymous visitors, the status page (`/status`), its incident pages (`/status/<id>`) and its RSS feed (`/status/feed`) send:
+
+```
+Cache-Control: public, s-maxage=60, stale-while-revalidate=600, stale-if-error=86400
+```
+
+Put a caching CDN or proxy in front and turn caching on for these paths. It then serves the last good copy for up to a day while the app is unreachable or returning errors. Requests with a `Cookie` or `Authorization` header get no shared-cache header; if your CDN ignores `Vary: Cookie`, set it to bypass the cache for requests that carry either header.
+
+If you can, serve the status page from its own domain (for example `status.yourcompany.com`, added under Settings > Domains) and keep that domain's DNS and CDN separate from the infrastructure the app runs on, so an outage of the app does not also take down the page that reports it.
+
 ---
 
 ## Scaling Out
 
 For deployments with higher load or stricter uptime requirements, run multiple instances:
 
-| Role     | Purpose                                  | Replicas | Notes                                    |
-| -------- | ---------------------------------------- | -------- | ---------------------------------------- |
-| `all`    | HTTP, background workers, and sweepers   | 1        | Default; suitable for single-node setups |
-| `web`    | HTTP only, enqueues but does not consume | 1+       | Safe to scale horizontally               |
-| `worker` | Background workers and sweepers          | 1+       | Required for background jobs to run      |
+| Role     | Purpose                                              | Replicas | Notes                                    |
+| -------- | ---------------------------------------------------- | -------- | ---------------------------------------- |
+| `all`    | HTTP, background workers, sweepers and uptime checks | 1        | Default; suitable for single-node setups |
+| `web`    | HTTP only, enqueues but does not consume             | 1+       | Safe to scale horizontally               |
+| `worker` | Background workers and sweepers                      | 1+       | Required for background jobs to run      |
+| `prober` | Uptime checks only                                   | 0+       | See [Uptime checks](#uptime-checks)      |
 
 All replicas must share the same PostgreSQL and S3-compatible storage.
 
@@ -345,6 +360,26 @@ services:
 
 # volumes: same as docker-compose.prod.yml
 ```
+
+### Uptime checks
+
+Uptime checks for status page monitors run in one process at a time. While there is at least one checked monitor, that process holds a lease in the database and renews it every 10 seconds; if it cannot renew, it stops checking before any other process could take over, so two processes never check the same monitor. On shutdown it gives the lease up first, and another process takes over within about 10 seconds. If it crashes, the lease lapses and another process takes over within about 30 seconds.
+
+Which processes run checks:
+
+- `QUACKBACK_ROLE=all` runs them, so a single container needs nothing more.
+- `QUACKBACK_ROLE=prober` runs only checks: no background workers or sweepers. A check that finds an outage still sends its alerts through a `worker` (or `all`) replica, so keep one running.
+- `QUACKBACK_ROLE=worker` does not run them unless you set `QUACKBACK_PROBER=on`. Use that when you run one worker and web replicas and want no separate prober.
+- `QUACKBACK_ROLE=web` never runs them.
+- `QUACKBACK_PROBER=off` stops checks in every process.
+
+If many sites fail at once, Quackback suspects its own network rather than every site: a circuit breaker stops marking monitors Down until most of them pass again (recoveries are still recorded), then checks each held monitor once more. It needs at least 20 monitored sites to trip on its own. To cover a smaller install, set `QUACKBACK_MONITOR_CANARY_URLS` to 3 or more URLs on unrelated providers that should always be up; when most of them fail, the breaker opens. Leave it unset if the server has no outbound internet access. When the breaker opens, the process logs an error.
+
+Running checks in more than one process is safe: the others wait and take over if the one holding the lease stops. A busy process makes healthy sites look slow, so checks that ran while the process was stalled are discarded rather than counted. If your workers are often busy, a small `prober` replica keeps checks accurate.
+
+With a separate `prober` replica, set `QUACKBACK_JOB_WORKER_URL` to the worker's private origin on the prober, and the same `QUACKBACK_FLEET_INTERNAL_TOKEN` on the prober and the worker, so the alerts for an outage it finds start at once. Without them the worker picks them up on its next poll.
+
+Heartbeat monitors work the other way round: your job calls the monitor's ping URL (`BASE_URL/api/v1/status/heartbeat/<token>`, GET, POST or HEAD), so the `web` (or `all`) service must be reachable from wherever the job runs, at the same address as `BASE_URL`. A job on a private network that cannot reach that address will look Down. While the `web` and `all` processes are up they record that they are accepting pings; if none of them is up for a while (an outage or a slow deploy), a heartbeat that misses its window in that time is not marked Down, and gets a full period from when pings could reach the server again. The `worker` (or `all`) process checks for missed heartbeats once a minute.
 
 ### Database Migrations at Scale
 
