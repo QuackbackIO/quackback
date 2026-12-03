@@ -45,6 +45,7 @@ import { isIdentityFailureCode, isKeyCustodyFailureCode } from './fingerprint'
 import { acquireScopeForHost } from './resolver'
 import { requestWorkspaceHost } from './saas-edge-host'
 import { runWithWorkspaceScope } from './workspace-context'
+import { PROBER_API_PATHS } from '@/lib/server/domains/status/prober/prober-api-paths'
 
 /**
  * Suspension reasons a visitor reads as "gone", not "paused".
@@ -93,6 +94,10 @@ const FLEET_PATHS = [
   '/api/health/live',
   '/api/health/ready',
   '/api/internal/job-wake',
+  // A prober in another place calls these for every workspace it checks
+  // (`domains/status/prober/prober-api.ts`); each request opens the scope of
+  // the workspace it names, never the host's.
+  ...PROBER_API_PATHS,
 ]
 
 export { requestWorkspaceHost } from './saas-edge-host'

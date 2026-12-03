@@ -196,6 +196,17 @@ describe('plan limits copy: the glossary lines', () => {
   })
 })
 
+describe('plan limits copy: checked monitors', () => {
+  it('summarises paused monitors on the banner', () => {
+    expect(
+      pausedSummaryText(ENGLISH_INTL, {
+        issues: [{ key: 'maxStatusMonitors', used: 13, cap: 10 }],
+        featureIssues: [],
+      })
+    ).toBe('3 checked monitors are paused.')
+  })
+})
+
 describe('plan limits copy: the day shown', () => {
   it('is the last full day to fix during grace, and the day things paused after it', () => {
     const grace = page({})

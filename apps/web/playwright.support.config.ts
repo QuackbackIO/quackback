@@ -1,6 +1,6 @@
 import { defineConfig, devices } from '@playwright/test'
 import { SUPPORT_ENV_FILE, supportEnv } from './e2e/support/env'
-import { ensureSinkCertificate } from './e2e/support/stand-ins/tls'
+import { ensureStandInCertificates } from './e2e/support/stand-ins/tls'
 
 /**
  * The support module suite: tests under e2e/tests/support, run against a
@@ -13,9 +13,9 @@ import { ensureSinkCertificate } from './e2e/support/stand-ins/tls'
  */
 const env = supportEnv()
 
-// The sink certificate must exist before the app starts, since the app reads
-// NODE_EXTRA_CA_CERTS once at boot. Idempotent.
-ensureSinkCertificate(env.sinkCertPath, env.sinkKeyPath)
+// The stand-ins' CA and certificates must exist before the app starts, since
+// the app reads NODE_EXTRA_CA_CERTS once at boot. Idempotent.
+ensureStandInCertificates(env)
 
 // What the e2e scripts (db-helpers) and test workers read: the suite's env
 // file instead of the repo-root .env, with the derived and overridden values
