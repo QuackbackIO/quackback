@@ -1,14 +1,15 @@
 /**
  * Test now: run one probe inline for the monitor form and return the result
- * for display. Writes nothing.
+ * for display. Writes nothing. It runs any checked type the prober runs:
+ * HTTP(S) and Keyword, Port and DNS.
  *
  * Metered per workspace and per principal, each at 10 a minute and 100 a day,
  * so the form cannot be used to point this server at a target in a loop.
  * The counter store failing refuses the test rather than letting it run
  * unmetered: a refused test costs nothing, an unmetered one is a load source.
  *
- * On the edit form of a saved monitor, the monitor's stored secret headers
- * are sent too (marked secret), when the URL is still on the same site, so a
+ * On the edit form of a saved HTTP(S) or Keyword monitor, the monitor's
+ * stored secret headers are sent too (marked secret), when the URL is still on the same site, so a
  * person can test without entering them again. A header the form sends
  * itself wins over a stored one with the same name.
  *
@@ -22,7 +23,9 @@ import {
 import type { StatusComponentId } from '@quackback/ids'
 import { canUseCheckedMonitors } from '@/lib/server/domains/settings/tier-enforce'
 import { findStatusMonitorSecrets } from '../status.monitors'
-import { probeHttp, type ProbeRequest, type ProbeResult } from './probe-client'
+import type { MonitorTestInput } from '@/lib/shared/status-monitor-probe'
+import type { ProbeRequest, ProbeResult } from './probe-client'
+import { runMonitorProbe, type MonitorProbe } from './probe-monitor'
 
 const LIMITS = [
   { name: 'minute', windowSeconds: 60, max: 10 },
@@ -35,7 +38,7 @@ export type TestNowResponse =
   | { ok: false; code: 'RATE_LIMITED'; retryAfterSeconds: number }
 
 export async function runTestNow(
-  request: ProbeRequest,
+  input: MonitorTestInput,
   principalId: string,
   monitorId?: StatusComponentId
 ): Promise<TestNowResponse> {
@@ -63,7 +66,27 @@ export async function runTestNow(
     }
   }
 
-  return { ok: true, result: await probeHttp(await withStoredSecrets(request, monitorId)) }
+  return { ok: true, result: await runMonitorProbe(await probeFor(input, monitorId)) }
+}
+
+async function probeFor(
+  input: MonitorTestInput,
+  monitorId: StatusComponentId | undefined
+): Promise<MonitorProbe> {
+  switch (input.type) {
+    case 'port': {
+      const { type: _type, ...request } = input
+      return { type: 'port', request }
+    }
+    case 'dns': {
+      const { type: _type, ...request } = input
+      return { type: 'dns', request }
+    }
+    default: {
+      const { type: _type, ...request } = input
+      return { type: 'http', request: await withStoredSecrets(request, monitorId) }
+    }
+  }
 }
 
 async function withStoredSecrets(

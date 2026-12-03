@@ -23,6 +23,11 @@ const BAD_PORTS = new Set([
   6669, 6679, 6697, 10080,
 ])
 
+/** Whether a port is refused for every probe: outside 1 to 65535, or on the bad-port list. */
+export function isBadPort(port: number): boolean {
+  return !Number.isInteger(port) || port < 1 || port > 65_535 || BAD_PORTS.has(port)
+}
+
 export const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
 
 /** Dropped once a redirect changes origin, along with headers marked secret. */
@@ -92,6 +97,14 @@ export type ProbeCause =
   | 'connection_refused'
   | 'connection'
   | 'tls'
+  /** A Port check's TLS handshake failed, the certificate check included. */
+  | 'tls_handshake'
+  /** A DNS check's name has no records of the asked type. */
+  | 'dns_no_records'
+  /** A DNS check's resolver failed or refused to answer. */
+  | 'dns_server'
+  /** A DNS check's answers do not match the expected value. */
+  | 'dns_mismatch'
   | 'status_code'
   | 'keyword_missing'
   | 'keyword_present'
@@ -169,6 +182,6 @@ export function checkHopUrl(raw: string, base: URL | undefined, onFail: ProbeCau
   if (url.username || url.password) throw new ProbeFailure(onFail, 'userinfo')
   url.hash = ''
   const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80))
-  if (BAD_PORTS.has(port)) throw new ProbeFailure('blocked_port', String(port))
+  if (isBadPort(port)) throw new ProbeFailure('blocked_port', String(port))
   return url
 }
