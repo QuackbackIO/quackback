@@ -71,6 +71,7 @@ import {
   snoozeDowntime,
   dismissDowntime,
   undoDismissDowntime,
+  updateDowntimeDraft,
   type DowntimePostResult,
   type DowntimeActionResult,
 } from '@/lib/server/domains/status'
@@ -595,6 +596,25 @@ export const undoDismissStatusDowntimeFn = createServerFn({ method: 'POST' })
     log.debug({ downtime_id: data.id }, 'undo dismiss status downtime')
     await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
     return serializeDowntimeResult(await undoDismissDowntime(data.id as StatusMonitorDowntimeId))
+  })
+
+/** Edit a Not posted incident's draft. Editing does not stop the clock. */
+export const updateStatusDowntimeDraftFn = createServerFn({ method: 'POST' })
+  .validator(
+    downtimeIdSchema.extend({
+      title: z.string().trim().min(1).max(200),
+      body: z.string().trim().min(1).max(5000),
+    })
+  )
+  .handler(async ({ data }) => {
+    log.debug({ downtime_id: data.id }, 'update status downtime draft')
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_PUBLISH })
+    return serializeDowntimeResult(
+      await updateDowntimeDraft(data.id as StatusMonitorDowntimeId, {
+        title: data.title,
+        body: data.body,
+      })
+    )
   })
 
 export const getStatusIncidentAdminFn = createServerFn({ method: 'GET' })
