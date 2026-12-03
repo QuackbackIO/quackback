@@ -119,7 +119,7 @@ const KEPT = [
   /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,
   /https?:\/\/\S+/g,
   /\b[\w-]+(\.[\w-]+)+\b/g,
-  /\b(JSON|CSV|ZIP|CDP|CRM|USD|EUR|GBP|AI|KB|MB|HTML|HMAC|SHA-256|Webhook|Webhooks|Messenger|Zapier|Make|n8n|VS Code|Cursor|Claude|ChatGPT|Windsurf|Bearer|POST|GET|HTTPS?|IMAP|DKIM|SPF|DMARC|MX|CSAT|SLA|BCP-47|en-US)\b/g,
+  /\b(JSON|CSV|ZIP|CDP|CRM|USD|EUR|GBP|AI|KB|MB|HTML|HMAC|SHA-256|RSS|Webhook|Webhooks|Messenger|Zapier|Make|n8n|VS Code|Cursor|Claude|ChatGPT|Windsurf|Bearer|POST|GET|HTTPS?|IMAP|DKIM|SPF|DMARC|MX|CSAT|SLA|BCP-47|en-US)\b/g,
   /\bqb_[0-9a-f]+\b|\bqb_\b/g,
   // Developer and GitHub terms the catalogues keep in Latin letters, the
   // example teammate in the widget's tab title hint, a font name, hex codes

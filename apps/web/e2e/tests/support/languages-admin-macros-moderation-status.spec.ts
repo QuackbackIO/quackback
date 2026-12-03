@@ -75,6 +75,8 @@ test.describe('Settings > Macros in the teammate language', () => {
           MADE_NAMES,
           ...KEPT,
           name,
+          // The body's hint shows a variable as the composer writes it.
+          w('admin.settings.macros.editor.bodyPlaceholder', { variable: '{firstName}' }),
           ...(await writtenTexts()),
         ]
         try {
