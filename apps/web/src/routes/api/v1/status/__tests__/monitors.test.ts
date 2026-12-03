@@ -15,6 +15,7 @@ const domain = vi.hoisted(() => ({
   pause: vi.fn(),
   remove: vi.fn(),
   find: vi.fn(),
+  rotate: vi.fn(),
 }))
 const enforceStatusComponentLimit = vi.hoisted(() => vi.fn())
 
@@ -34,6 +35,7 @@ vi.mock('@/lib/server/domains/status', () => ({
   setStatusMonitorPaused: (...a: unknown[]) => domain.pause(...a),
   deleteStatusComponent: (...a: unknown[]) => domain.remove(...a),
   findStatusComponentRow: (...a: unknown[]) => domain.find(...a),
+  rotateHeartbeatPingUrl: (...a: unknown[]) => domain.rotate(...a),
   assertStatusSettableByHand: vi.fn(),
   setManualStatus: vi.fn(),
 }))
@@ -43,6 +45,7 @@ import {
   deleteStatusComponentHandler,
   listStatusComponentsHandler,
   patchStatusComponentHandler,
+  rotatePingUrlHandler,
 } from '../-service-handlers'
 
 const ID = 'status_component_01h455vb4pex5vsknk084sn02q'
@@ -71,6 +74,7 @@ function monitor(overrides: Record<string, unknown> = {}) {
     checkSources: null,
     downQuorum: null,
     checkConfig: { url: 'https://example.com/health', secretHeaderNames: ['Authorization'] },
+    graceSeconds: null,
     ...overrides,
   }
 }
@@ -201,6 +205,76 @@ describe('PATCH /status/monitors/:id', () => {
     })
     expect(res.status).toBe(404)
     expect((await res.json()).error.message).toMatch(/Status monitor not found/)
+  })
+})
+
+describe('Heartbeat monitors', () => {
+  const PING_URL = `https://acme.example.com/api/v1/status/heartbeat/${'a'.repeat(64)}`
+  const HEARTBEAT = { checkType: 'heartbeat', checkConfig: null, graceSeconds: 360 }
+
+  it('create returns the ping URL once, with the grace period', async () => {
+    domain.create.mockResolvedValue(monitor({ ...HEARTBEAT, pingUrl: PING_URL }))
+    const res = await createStatusComponentHandler({
+      request: req('status/monitors', 'POST', {
+        name: 'Nightly backup',
+        checkType: 'heartbeat',
+        intervalSeconds: 3600,
+        graceSeconds: 600,
+      }),
+    })
+    expect(res.status).toBe(201)
+    expect(domain.create.mock.calls[0][0].monitor).toEqual({
+      checkType: 'heartbeat',
+      intervalSeconds: 3600,
+      graceSeconds: 600,
+    })
+    expect((await res.json()).data).toMatchObject({ graceSeconds: 360, pingUrl: PING_URL })
+  })
+
+  it('a read never returns the ping URL', async () => {
+    domain.find.mockResolvedValue(monitor(HEARTBEAT))
+    const res = await patchStatusComponentHandler({
+      request: req(`status/monitors/${ID}`, 'PATCH', { paused: true }),
+      id: ID,
+      noun: 'monitor',
+    })
+    expect((await res.json()).data).not.toHaveProperty('pingUrl')
+  })
+
+  it('a switch to Heartbeat returns the URL the edit issued', async () => {
+    domain.update.mockResolvedValue(monitor({ ...HEARTBEAT, pingUrl: PING_URL }))
+    domain.find.mockResolvedValue(monitor(HEARTBEAT))
+    const res = await patchStatusComponentHandler({
+      request: req(`status/monitors/${ID}`, 'PATCH', { checkType: 'heartbeat' }),
+      id: ID,
+      noun: 'monitor',
+    })
+    expect((await res.json()).data.pingUrl).toBe(PING_URL)
+  })
+
+  it('rotate returns the new ping URL', async () => {
+    domain.rotate.mockResolvedValue({ pingUrl: PING_URL })
+    const res = await rotatePingUrlHandler({
+      request: req(`status/monitors/${ID}/ping-url`, 'POST'),
+      id: ID,
+      noun: 'monitor',
+    })
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ data: { pingUrl: PING_URL } })
+    expect(domain.rotate).toHaveBeenCalledWith(ID)
+  })
+
+  it('rotate on a monitor that is not a heartbeat is not found', async () => {
+    const { NotFoundError } = await import('@/lib/shared/errors')
+    domain.rotate.mockRejectedValue(
+      new NotFoundError('STATUS_COMPONENT_NOT_FOUND', 'Heartbeat monitor not found')
+    )
+    const res = await rotatePingUrlHandler({
+      request: req(`status/monitors/${ID}/ping-url`, 'POST'),
+      id: ID,
+      noun: 'monitor',
+    })
+    expect(res.status).toBe(404)
   })
 })
 

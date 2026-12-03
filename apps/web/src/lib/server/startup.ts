@@ -17,7 +17,8 @@ let _shutdownWired = false
  * leases up before anything else so a successor can claim them at once
  * (`stopJobWorker` waits for running jobs, and releasing after it could miss
  * the force-exit window); its in-flight checks settle and its final flush is
- * best effort. The job-wake publisher stops after it, so a transition the
+ * best effort. Ingest liveness stops stamping next, so a process on its way
+ * out stops vouching for heartbeat pings. The job-wake publisher stops after it, so a transition the
  * prober commits while settling still wakes the worker. Then the job worker
  * drains: a job left mid-flight is not lost (its lease lapses and the reaper
  * adjudicates it, which for a no-retry job means terminal rather than a
@@ -30,6 +31,13 @@ export function shutdownSteps(): Array<{ name: string; run: () => Promise<void> 
     {
       name: 'prober',
       run: () => import('./domains/status/prober').then(({ stopProber }) => stopProber()),
+    },
+    {
+      name: 'ingest-liveness',
+      run: () =>
+        import('./domains/status/status.ingest-liveness').then(({ stopIngestLivenessStamps }) =>
+          stopIngestLivenessStamps()
+        ),
     },
     {
       name: 'job-wake-publisher',
@@ -299,6 +307,15 @@ export function logStartupBanner(): void {
   import('./jobs/wake')
     .then(({ startJobWakePublisher }) => startJobWakePublisher())
     .catch((err) => log.error({ err }, 'failed to start job-wake publisher'))
+
+  // Processes that serve user traffic accept heartbeat pings, and stamp that
+  // they do, so a miss during our own outage is held rather than confirmed.
+  const role = getProcessRole()
+  if (role === 'web' || role === 'all') {
+    import('./domains/status/status.ingest-liveness')
+      .then(({ startIngestLivenessStamps }) => startIngestLivenessStamps())
+      .catch((err) => log.error({ err }, 'failed to start ingest liveness stamps'))
+  }
 
   // Uptime checks run in their own role, in `all`, and in a worker that opts in.
   if (shouldRunProber()) {

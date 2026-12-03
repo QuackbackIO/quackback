@@ -12,6 +12,8 @@
  * - `checkConfig` (what a checked monitor checks, with the names of its
  *   secret headers) is returned only to keys that hold
  *   `status_page.manage`. Secret header values are never returned.
+ * - A Heartbeat monitor's `pingUrl` is returned once, on the write that
+ *   issued it (create, a switch to Heartbeat, or the rotate route).
  *
  * Not a route itself (the `-` prefix opts it out of file-based routing).
  */
@@ -260,17 +262,17 @@ export async function patchStatusComponentHandler({ request, id, noun }: Service
     // A checked monitor refuses a status before its details are touched.
     if (status !== undefined) await assertStatusSettableByHand(componentId)
 
-    if (hasDetailsUpdate) {
-      await updateStatusComponent(componentId, {
-        name,
-        description,
-        groupId: parseNullableTypeId<StatusComponentGroupId>(groupId, 'status_group', 'groupId'),
-        showUptime,
-        segmentIds: parseTypeIdArray<SegmentId>(segmentIds, 'segment', 'segmentIds'),
-        monitor,
-        source: 'api',
-      })
-    }
+    const updated = hasDetailsUpdate
+      ? await updateStatusComponent(componentId, {
+          name,
+          description,
+          groupId: parseNullableTypeId<StatusComponentGroupId>(groupId, 'status_group', 'groupId'),
+          showUptime,
+          segmentIds: parseTypeIdArray<SegmentId>(segmentIds, 'segment', 'segmentIds'),
+          monitor,
+          source: 'api',
+        })
+      : null
 
     if (paused !== undefined) await setStatusMonitorPaused(componentId, paused, 'api')
 
@@ -281,7 +283,25 @@ export async function patchStatusComponentHandler({ request, id, noun }: Service
     const row = await findStatusComponentRow(componentId)
     if (!row) return serviceNotFound(noun)
 
-    return successResponse(serializeStatusComponent(row, { manage: holdsManage(auth) }))
+    return successResponse(
+      serializeStatusComponent({ ...row, pingUrl: updated?.pingUrl }, { manage: holdsManage(auth) })
+    )
+  } catch (error) {
+    return serviceError(error, noun)
+  }
+}
+
+/**
+ * POST /api/v1/status/monitors/:monitorId/ping-url
+ * Issue a new ping URL for a Heartbeat monitor. The old one stops working at
+ * once; the new one is returned this once.
+ */
+export async function rotatePingUrlHandler({ request, id, noun }: ServiceRequest) {
+  try {
+    await withApiKeyAuth(request, { permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    const componentId = parseServiceId(id, noun)
+    const { rotateHeartbeatPingUrl } = await import('@/lib/server/domains/status')
+    return successResponse(await rotateHeartbeatPingUrl(componentId))
   } catch (error) {
     return serviceError(error, noun)
   }

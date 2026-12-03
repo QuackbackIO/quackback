@@ -313,8 +313,9 @@ export const statusSubscriptions = pgTable(
 /**
  * Where checks come from. A probe source is a pool of probers in one place; a
  * push source receives pings or alerts. Seeded with one probe source,
- * 'builtin'. Pooled deployments keep this registry in the registry database;
- * this table serves a single-database deployment.
+ * 'builtin', and the push source 'heartbeat'. Pooled deployments keep the
+ * probe sources in the registry database; this table serves a
+ * single-database deployment.
  */
 export const statusMonitorSources = pgTable('status_monitor_sources', {
   id: text('id').primaryKey(),
@@ -369,11 +370,13 @@ export const statusMonitorProberClaims = pgTable('status_monitor_prober_claims',
 /**
  * One row per process role that accepts heartbeat pings, stamped while it
  * accepts them. A heartbeat confirms no Down unless ingest was alive across
- * the whole window.
+ * the whole window: `alive_since` is when the current unbroken run of stamps
+ * began.
  */
 export const statusIngestLiveness = pgTable('status_ingest_liveness', {
   role: text('role').primaryKey(),
   aliveAt: timestamp('alive_at', { withTimezone: true }).notNull(),
+  aliveSince: timestamp('alive_since', { withTimezone: true }),
 })
 
 /**

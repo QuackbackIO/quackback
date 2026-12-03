@@ -19,6 +19,13 @@
  *   Segments needs at least one, and Hidden keeps them for when it is shown
  *   again. A caller that sends only segments (the older form and API) moves
  *   between Everyone and Segments, and never unhides a hidden monitor.
+ * - **Heartbeat** monitors are checked by their pings, not from locations.
+ *   The interval is the period a ping is due in, held to the plan's floor;
+ *   the grace period (`graceSeconds` in the check config) defaults to 10% of
+ *   the period, at least a minute. Neither resets the monitor, and the
+ *   two-interval escalation rule does not apply: Down already waits the
+ *   period and the grace. Switching to Heartbeat keeps a stored HTTP check,
+ *   so switching back restores it.
  * - **Secrets** stay tied to the site they were entered for: when the URL
  *   moves to another origin, stored secret headers are not carried over and
  *   have to be entered again.
@@ -35,7 +42,10 @@ import type {
   StatusPublishMode,
 } from '@/lib/server/db'
 import { ValidationError } from '@/lib/shared/errors'
-import type { MonitorSettingsInput } from '@/lib/shared/status-monitor-config'
+import {
+  MIN_HEARTBEAT_GRACE_SECONDS,
+  type MonitorSettingsInput,
+} from '@/lib/shared/status-monitor-config'
 import {
   CREDENTIAL_HEADERS,
   checkHopUrl,
@@ -101,6 +111,25 @@ export interface ResolvedMonitorSettings {
   checked: boolean
   /** What the monitor checks changed: reset it and bump its revision. */
   checkChanged: boolean
+}
+
+/** How long a Heartbeat monitor waits past its period: chosen, or 10% of it, at least a minute. */
+export function heartbeatGraceSeconds(
+  settings: Pick<StoredMonitorSettings, 'checkConfig' | 'intervalSeconds'>
+): number {
+  const chosen = settings.checkConfig?.graceSeconds
+  if (typeof chosen === 'number' && chosen > 0) return chosen
+  return Math.max(MIN_HEARTBEAT_GRACE_SECONDS, Math.ceil((settings.intervalSeconds ?? 0) / 10))
+}
+
+/** The stored check config with the grace period set (a heartbeat) or dropped. */
+function withGrace(
+  config: Record<string, unknown> | null,
+  grace: number | null | undefined
+): Record<string, unknown> | null {
+  const { graceSeconds: _dropped, ...rest } = config ?? {}
+  const out = grace == null ? rest : { ...rest, graceSeconds: grace }
+  return Object.keys(out).length > 0 ? out : null
 }
 
 export function isCheckedType(type: StatusCheckType): boolean {
@@ -273,7 +302,21 @@ export function resolveMonitorSettings(
   const wasChecked = isCheckedType(current.checkType)
   const checked = isCheckedType(checkType)
   const becameChecked = checked && !wasChecked
-  const checkConfig = edit.check ? normalizeCheck(edit.check) : current.checkConfig
+  const heartbeat = checkType === 'heartbeat'
+  if (edit.graceSeconds !== undefined && !heartbeat) {
+    throw invalid('Only a Heartbeat monitor has a grace period.')
+  }
+  const grace = !heartbeat
+    ? null
+    : edit.graceSeconds !== undefined
+      ? edit.graceSeconds
+      : current.checkType === 'heartbeat'
+        ? (current.checkConfig?.graceSeconds as number | undefined)
+        : null
+  const checkConfig = withGrace(
+    edit.check ? normalizeCheck(edit.check) : current.checkConfig,
+    grace
+  )
 
   const sameOrigin = originOf(checkConfig) === originOf(current.checkConfig)
   const resolvedSecrets = resolveSecrets(edit, ctx.storedSecrets, sameOrigin)
@@ -305,6 +348,7 @@ export function resolveMonitorSettings(
   const escalationMinutes = edit.escalationMinutes ?? current.escalationMinutes
   if (
     checked &&
+    !heartbeat &&
     (edit.escalationMinutes !== undefined || edit.intervalSeconds !== undefined || becameChecked)
   ) {
     const minimum = Math.ceil((2 * monitorIntervalWithinPlan(intervalSeconds!, ctx.limits)) / 60)
@@ -315,9 +359,15 @@ export function resolveMonitorSettings(
     }
   }
 
-  const checkSources = edit.checkSources === undefined ? current.checkSources : edit.checkSources
-  const downQuorum = edit.downQuorum === undefined ? current.downQuorum : edit.downQuorum
-  if (
+  let checkSources = edit.checkSources === undefined ? current.checkSources : edit.checkSources
+  let downQuorum = edit.downQuorum === undefined ? current.downQuorum : edit.downQuorum
+  if (heartbeat) {
+    if ((edit.checkSources ?? null) !== null || (edit.downQuorum ?? 1) !== 1) {
+      throw invalid('A Heartbeat monitor is checked by its pings, so locations cannot be chosen.')
+    }
+    checkSources = null
+    downQuorum = null
+  } else if (
     checked &&
     (edit.checkSources !== undefined || edit.downQuorum !== undefined || becameChecked)
   ) {

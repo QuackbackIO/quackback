@@ -5,6 +5,9 @@
  *
  * - `check` is what an HTTP(S) or Keyword monitor checks, stored as
  *   `check_config`. It never holds a secret.
+ * - `graceSeconds` is how long a Heartbeat monitor waits past its period
+ *   (`intervalSeconds`) for a ping before it is Down. Null takes the
+ *   default: 10% of the period, at least a minute.
  * - `secretHeaders` are request headers sent with each check, sealed apart
  *   from the config and never returned. On edit, leaving it out keeps the
  *   stored ones; a header sent without a value keeps the stored value of the
@@ -17,8 +20,8 @@
 import { z } from 'zod'
 import { monitorProbeInputSchema } from './status-monitor-probe'
 
-/** The monitor types a person can choose here. Heartbeat has its own setup. */
-export const MONITOR_CHECK_TYPES = ['manual', 'http', 'keyword'] as const
+/** The monitor types a person can choose. */
+export const MONITOR_CHECK_TYPES = ['manual', 'http', 'keyword', 'heartbeat'] as const
 export const MONITOR_VISIBILITIES = ['everyone', 'segments', 'hidden'] as const
 export const MONITOR_PUBLISH_MODES = ['confirm_first', 'post_automatically'] as const
 /** What a confirmed Down shows as on the status page. */
@@ -30,6 +33,10 @@ export const MONITOR_DOWN_STATUSES = [
 
 /** The longest monitoring interval: one day. */
 export const MAX_MONITOR_INTERVAL_SECONDS = 86_400
+/** The shortest and longest grace period a Heartbeat monitor waits past its period. */
+export const MIN_HEARTBEAT_GRACE_SECONDS = 60
+export const MAX_HEARTBEAT_GRACE_SECONDS = 86_400
+
 /** The longest escalation window: two of the longest intervals. */
 export const MAX_ESCALATION_MINUTES = 2_880
 
@@ -56,6 +63,13 @@ export const monitorSettingsSchema = z.object({
   check: monitorCheckSchema.optional(),
   secretHeaders: z.array(monitorSecretHeaderSchema).max(20).optional(),
   intervalSeconds: z.number().int().min(1).max(MAX_MONITOR_INTERVAL_SECONDS).optional(),
+  graceSeconds: z
+    .number()
+    .int()
+    .min(MIN_HEARTBEAT_GRACE_SECONDS)
+    .max(MAX_HEARTBEAT_GRACE_SECONDS)
+    .nullable()
+    .optional(),
   publicName: z.string().trim().max(200).nullable().optional(),
   visibility: z.enum(MONITOR_VISIBILITIES).optional(),
   publishMode: z.enum(MONITOR_PUBLISH_MODES).optional(),

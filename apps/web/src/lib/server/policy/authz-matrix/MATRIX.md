@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 805 surfaces
+### Server functions (`requireAuth`) — 806 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -737,6 +737,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/status.ts`::createStatusComponentFn | status_page.manage |
 | `lib/server/functions/status.ts`::updateStatusComponentFn | status_page.manage |
 | `lib/server/functions/status.ts`::setStatusMonitorPausedFn | status_page.manage |
+| `lib/server/functions/status.ts`::rotateStatusHeartbeatPingUrlFn | status_page.manage |
 | `lib/server/functions/status.ts`::deleteStatusComponentFn | status_page.manage |
 | `lib/server/functions/status.ts`::reorderStatusComponentsFn | status_page.manage |
 | `lib/server/functions/status.ts`::setStatusComponentStatusFn | status_page.manage |
@@ -915,7 +916,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 158 surfaces
+### Public REST API (`withApiKeyAuth`) — 159 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1036,6 +1037,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/status/-service-handlers.ts`::createStatusComponentHandler | status_page.manage |
 | `routes/api/v1/status/-service-handlers.ts`::getStatusComponentHandler | SCOPED READ (read:feedback; status_page.publish | status_page.manage) |
 | `routes/api/v1/status/-service-handlers.ts`::patchStatusComponentHandler | status_page.manage |
+| `routes/api/v1/status/-service-handlers.ts`::rotatePingUrlHandler | status_page.manage |
 | `routes/api/v1/status/-service-handlers.ts`::deleteStatusComponentHandler | status_page.manage |
 | `routes/api/v1/status/incidents/$incidentId.ts`::GET | SCOPED READ (read:feedback; status_page.publish | status_page.manage) |
 | `routes/api/v1/status/incidents/$incidentId.updates.ts`::POST | status_page.publish |
@@ -1176,7 +1178,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-248 of 1186 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+252 of 1191 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
@@ -1385,7 +1387,11 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `routes/api/v1/status/components/$componentId.ts`::PATCH | route |
 | `routes/api/v1/status/components/index.ts`::GET | route |
 | `routes/api/v1/status/components/index.ts`::POST | route |
+| `routes/api/v1/status/heartbeat/$token.ts`::GET | route |
+| `routes/api/v1/status/heartbeat/$token.ts`::HEAD | route |
+| `routes/api/v1/status/heartbeat/$token.ts`::POST | route |
 | `routes/api/v1/status/monitor-ips.ts`::GET | route |
+| `routes/api/v1/status/monitors/$monitorId.ping-url.ts`::POST | route |
 | `routes/api/v1/status/monitors/$monitorId.ts`::DELETE | route |
 | `routes/api/v1/status/monitors/$monitorId.ts`::GET | route |
 | `routes/api/v1/status/monitors/$monitorId.ts`::PATCH | route |
