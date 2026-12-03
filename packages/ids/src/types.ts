@@ -76,6 +76,12 @@ export type StatusSubscriptionId = TypeId<'status_sub'>
 /** Status incident template ID - e.g., status_tmpl_01h455vb4pex5vsknk084sn02q */
 export type StatusIncidentTemplateId = TypeId<'status_tmpl'>
 
+/** Monitor downtime ID - e.g., status_downtime_01h455vb4pex5vsknk084sn02q */
+export type StatusMonitorDowntimeId = TypeId<'status_downtime'>
+
+/** Monitor failed-check ID - e.g., status_failure_01h455vb4pex5vsknk084sn02q */
+export type StatusMonitorFailureId = TypeId<'status_failure'>
+
 /** Support-inbox conversation ID - e.g., conversation_01h455vb4pex5vsknk084sn02q */
 export type ConversationId = TypeId<'conversation'>
 
@@ -234,6 +240,9 @@ export type FileId = TypeId<'file'>
 
 /** Assistant web source ID - e.g., assistant_web_source_01h455vb4pex5vsknk084sn02q */
 export type AssistantWebSourceId = TypeId<'assistant_web_source'>
+
+/** Assistant website ID (the site a set of web pages was read from) - e.g., assistant_website_01h455vb4pex5vsknk084sn02q */
+export type AssistantWebsiteId = TypeId<'assistant_website'>
 
 /** Assistant usage-event ID - e.g., assistant_event_01h455vb4pex5vsknk084sn02q */
 export type AssistantEventId = TypeId<'assistant_event'>
@@ -470,6 +479,7 @@ export interface EntityIdMap {
   assistant_document: AssistantDocumentId
   file: FileId
   assistant_web_source: AssistantWebSourceId
+  assistant_website: AssistantWebsiteId
   assistant_event: AssistantEventId
   ticket: TicketId
   ticket_status: TicketStatusId
@@ -512,6 +522,8 @@ export interface EntityIdMap {
   status_update: StatusUpdateId
   status_sub: StatusSubscriptionId
   status_tmpl: StatusIncidentTemplateId
+  status_downtime: StatusMonitorDowntimeId
+  status_failure: StatusMonitorFailureId
   conversation: ConversationId
   conversation_message: ConversationMessageId
   conversation_tag: ConversationTagId

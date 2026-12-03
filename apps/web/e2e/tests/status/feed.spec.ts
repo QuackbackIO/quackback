@@ -90,7 +90,9 @@ test('STA-P-20 the RSS feed lists every update', { tag: '@core' }, async ({ mark
 
   const { xml, items, headers } = await readFeed()
   expect(headers['content-type']).toBe('application/rss+xml; charset=utf-8')
-  expect(headers['cache-control']).toBe('private, max-age=300')
+  expect(headers['cache-control']).toBe(
+    'public, s-maxage=60, stale-while-revalidate=600, stale-if-error=86400'
+  )
   expect(headers['vary']).toMatch(/Cookie/)
   expect(xml).toMatch(/<channel>\s*<title>.+ Status<\/title>/)
   expect(xml).toMatch(/<description>Incidents and maintenance for .+<\/description>/)

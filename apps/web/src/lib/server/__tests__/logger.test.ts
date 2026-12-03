@@ -28,6 +28,7 @@ describe('serviceNameForProcess', () => {
 
   it('maps the process role onto the service identity', () => {
     expect(serviceNameForProcess({ QUACKBACK_ROLE: 'worker' })).toBe('quackback-worker')
+    expect(serviceNameForProcess({ QUACKBACK_ROLE: 'prober' })).toBe('quackback-prober')
     expect(serviceNameForProcess({ QUACKBACK_ROLE: 'migrator' })).toBe('quackback-migrator')
     expect(serviceNameForProcess({ QUACKBACK_ROLE: 'web' })).toBe('quackback-web')
     expect(serviceNameForProcess({ QUACKBACK_ROLE: 'all' })).toBe('quackback-web')

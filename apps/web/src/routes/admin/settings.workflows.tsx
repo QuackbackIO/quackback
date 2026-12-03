@@ -57,7 +57,7 @@ function WorkflowsPageRoute() {
   const settings = useWorkspaceSettings()
   const flags = settings?.featureFlags as FeatureFlags | undefined
   if (!flags?.supportInbox) {
-    return <Navigate to="/admin/settings/agent" />
+    return <Navigate to="/admin/settings/ai/setup" />
   }
   return <WorkflowsPage />
 }

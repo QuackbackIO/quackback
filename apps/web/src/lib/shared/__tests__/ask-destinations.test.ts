@@ -59,6 +59,23 @@ describe('Ask destinations', () => {
     expect(paths).toContain('/admin/settings/domains')
     expect(paths).toContain('/admin/settings/widget/install')
   })
+  it.each(['training', 'knowledge', 'guidance', 'snippets', 'q&a', 'documents', 'websites'])(
+    'finds Quackback AI training by %s, the words of the tabs it replaced included',
+    (word) => {
+      expect(searchAskDestinations(word, options).map((item) => item.href)).toContain(
+        '/admin/settings/ai/training'
+      )
+    }
+  )
+  it('names the Training tab with the module', () => {
+    const training = buildAskDestinations(options).find(
+      (item) => item.href === '/admin/settings/ai/training'
+    )
+    expect(training).toMatchObject({
+      defaultMessage: 'Quackback AI training',
+      messageId: 'ask.destination.settings_ai_training',
+    })
+  })
   it('finds custom domains on the Custom domains tab of Settings > Portal', () => {
     const [first] = searchAskDestinations('custom domain', options)
     expect(first).toMatchObject({

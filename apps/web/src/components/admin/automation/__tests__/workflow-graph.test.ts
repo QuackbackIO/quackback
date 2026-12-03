@@ -2231,6 +2231,7 @@ describe('audienceUnreachableFieldWarning', () => {
       'conversation.priority_changed',
       'conversation.attribute_changed',
       'conversation.csat_submitted',
+      'conversation.csat_changed',
       'assistant.handed_off',
       'conversation.customer_unresponsive',
       'conversation.teammate_unresponsive',

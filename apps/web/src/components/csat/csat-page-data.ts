@@ -7,9 +7,11 @@
 import type { ThemeConfig } from '@/lib/shared/theme/types'
 import { getCsatEmailStateFn } from '@/lib/server/functions/csat-email'
 import { getPortalLocaleFn } from '@/lib/server/functions/locale'
-import { seedAreaMessages } from '@/lib/shared/i18n'
+import { loadWidgetMessages, seedAreaMessages } from '@/lib/shared/i18n'
 import { generateWorkspaceThemeCSS } from '@/lib/shared/theme/generator'
 import type { CsatPageView } from './csat-rating-page'
+
+const RATING_WORD_PREFIX = 'widget.csat.rating.'
 
 async function readView(token: string | undefined): Promise<CsatPageView> {
   if (!token) return { kind: 'missing' }
@@ -22,9 +24,16 @@ async function readView(token: string | undefined): Promise<CsatPageView> {
 
 export async function loadCsatPage(token: string | undefined, brandingConfig: ThemeConfig) {
   const locale = await getPortalLocaleFn()
-  const [messages, view] = await Promise.all([
+  const [pageMessages, widgetMessages, view] = await Promise.all([
     seedAreaMessages(locale, 'ratingPage'),
+    loadWidgetMessages(locale),
     readView(token),
   ])
+  // The rating words are the Messenger's own (CSAT_RATING_MESSAGES), so the
+  // page and the widget can never name a face differently.
+  const messages = { ...pageMessages }
+  for (const [key, value] of Object.entries(widgetMessages)) {
+    if (key.startsWith(RATING_WORD_PREFIX)) messages[key] = value
+  }
   return { locale, messages, view, themeStyles: generateWorkspaceThemeCSS(brandingConfig) }
 }

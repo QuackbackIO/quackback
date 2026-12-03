@@ -1,0 +1,152 @@
+/**
+ * Starting and stopping the prober in this process. `startup.ts` calls these
+ * when `shouldRunProber()` says this process runs it.
+ *
+ * - `QUACKBACK_PROBER_SOURCE`: the source this prober checks for, a row in
+ *   `status_monitor_sources` (single database) or `cp_monitor_sources`
+ *   (pooled). Default `builtin`.
+ * - `QUACKBACK_MONITOR_CANARY_URLS`, `QUACKBACK_MONITOR_CANARY_INTERVAL`: the
+ *   circuit breaker's canaries (`prober-breaker.ts`). None by default.
+ *
+ * A single-database deployment keeps its sources, leases and epochs in the
+ * app database and starts at once. A pooled deployment keeps them in the
+ * registry database (`prober-registry.ts`) and finds its workspaces in the
+ * monitoring index there. It checks first that the registry tables exist;
+ * when they do not, it logs that once and checks nothing until the registry
+ * migration has run and the process restarts.
+ */
+import { hostname } from 'node:os'
+import { randomUUID } from 'node:crypto'
+import { config } from '@/lib/server/config'
+import { logger } from '@/lib/server/logger'
+import { SINGLE_WORKSPACE_KEY } from '@/lib/server/workspaces/after-commit'
+import { withWorkspaceScopeById } from '@/lib/server/workspaces/fleet'
+import { createInProcessBackend } from './prober-backend'
+import { canaryConfig } from './prober-breaker'
+import {
+  createIndexDiscovery,
+  INDEX_REFRESH_MS,
+  singleDatabaseDiscovery,
+  type IndexDiscovery,
+} from './prober-discovery'
+import { createDatabaseLeaseStore } from './prober-lease'
+import {
+  createRegistryLeaseStore,
+  createRegistrySourceRegistry,
+  listMonitoredWorkspaces,
+  missingProberRegistryTables,
+} from './prober-registry'
+import { ProberRuntime } from './prober-runtime'
+
+const log = logger.child({ component: 'status-prober' })
+
+export const DEFAULT_PROBER_SOURCE = 'builtin'
+
+/**
+ * How often a pooled prober re-reads every leased workspace in full. Edits
+ * reach it through the monitoring index within `INDEX_REFRESH_MS`; this is the
+ * backstop for anything the index cannot see, such as a plan change.
+ */
+export const POOLED_FULL_RELOAD_MS = 10 * 60_000
+
+/** How long a pooled prober waits to check the registry again when it could not reach it. */
+const PREFLIGHT_RETRY_MS = 60_000
+
+export function proberSourceId(env: NodeJS.ProcessEnv = process.env): string {
+  return env.QUACKBACK_PROBER_SOURCE?.trim() || DEFAULT_PROBER_SOURCE
+}
+
+function proberOwner(): string {
+  return `${hostname()}:${process.pid}:${randomUUID().slice(0, 8)}`
+}
+
+let runtime: ProberRuntime | null = null
+let indexTimer: ReturnType<typeof setInterval> | null = null
+let preflightTimer: ReturnType<typeof setTimeout> | null = null
+/** Bumped by every start and stop, so a preflight that lands after a stop starts nothing. */
+let generation = 0
+let started = false
+
+export function startProber(): void {
+  if (started) return
+  started = true
+  generation++
+  if (config.isPooledTenancy) {
+    void startPooled(generation)
+    return
+  }
+  runtime = new ProberRuntime({
+    backend: createInProcessBackend({
+      sourceId: proberSourceId(),
+      owner: proberOwner(),
+      leaseStore: createDatabaseLeaseStore({ stampWorkspaceKey: SINGLE_WORKSPACE_KEY }),
+      discovery: singleDatabaseDiscovery,
+      scoped: (_key, fn) => fn(),
+    }),
+    breaker: { canaries: canaryConfig() },
+  })
+  runtime.start()
+}
+
+async function startPooled(attempt: number): Promise<void> {
+  preflightTimer = null
+  let missing: string[]
+  try {
+    missing = await missingProberRegistryTables()
+  } catch (err) {
+    if (attempt !== generation) return
+    log.warn({ err }, 'could not reach the registry database; monitor checks start once it answers')
+    preflightTimer = setTimeout(() => void startPooled(attempt), PREFLIGHT_RETRY_MS)
+    preflightTimer.unref?.()
+    return
+  }
+  if (attempt !== generation) return
+  if (missing.length > 0) {
+    log.error(
+      { missing },
+      'monitor checks are not started: the registry database lacks the prober tables; ' +
+        'run the registry database migration, then restart this process'
+    )
+    return
+  }
+
+  const discovery: IndexDiscovery = createIndexDiscovery({
+    list: () => listMonitoredWorkspaces(),
+    onChanged: (key) => void runtime?.reloadWorkspace(key),
+  })
+  runtime = new ProberRuntime({
+    backend: createInProcessBackend({
+      sourceId: proberSourceId(),
+      owner: proberOwner(),
+      leaseStore: createRegistryLeaseStore(),
+      registry: createRegistrySourceRegistry(),
+      discovery,
+      scoped: (key, fn) => withWorkspaceScopeById(key, 'sweep', fn),
+    }),
+    breaker: { canaries: canaryConfig() },
+    reloadMs: POOLED_FULL_RELOAD_MS,
+  })
+  runtime.start()
+  indexTimer = setInterval(() => {
+    discovery.refresh().catch((err) => log.warn({ err }, 'could not read the monitoring index'))
+  }, INDEX_REFRESH_MS)
+  indexTimer.unref?.()
+}
+
+/** Release the leases, then stop. Safe to call when the prober never started. */
+export async function stopProber(): Promise<void> {
+  started = false
+  generation++
+  if (preflightTimer) clearTimeout(preflightTimer)
+  if (indexTimer) clearInterval(indexTimer)
+  preflightTimer = null
+  indexTimer = null
+  const current = runtime
+  runtime = null
+  await current?.stop()
+}
+
+/** Re-read one workspace's monitors now. No-op when the prober is not running here. */
+export async function reloadProberWorkspace(workspaceKey: string): Promise<void> {
+  await runtime?.reloadWorkspace(workspaceKey)
+}

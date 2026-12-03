@@ -9,7 +9,9 @@ const buildHookContext = vi.fn(async () => ({
   logoUrl: null,
 }))
 const isCsatAlreadyRequested = vi.fn(async (_id: unknown) => false)
-const isCsatRatedOrEmailed = vi.fn(async (_id: unknown) => false)
+const claimCloseEmailRatingAsk = vi.fn(async (_id: unknown): Promise<string | null> => 'claim-1')
+const releaseRatingAsk = vi.fn(async (_claim: unknown) => undefined)
+const isEmailPurposeOn = vi.fn(async (_id: unknown) => true)
 let limitQueue: Array<Array<Record<string, unknown>>> = []
 
 // Nobody here is blocked. Holding mail back from a blocked person runs over
@@ -64,7 +66,12 @@ vi.mock('@/lib/server/email/email-log.sink', () => ({
 
 vi.mock('../csat-request.service', () => ({
   isCsatAlreadyRequested: (id: unknown) => isCsatAlreadyRequested(id),
-  isCsatRatedOrEmailed: (id: unknown) => isCsatRatedOrEmailed(id),
+  claimCloseEmailRatingAsk: (id: unknown) => claimCloseEmailRatingAsk(id),
+  releaseRatingAsk: (claim: unknown) => releaseRatingAsk(claim),
+}))
+
+vi.mock('@/lib/server/domains/settings/settings.email-switches', () => ({
+  isEmailPurposeOn: (id: unknown) => isEmailPurposeOn(id),
 }))
 
 // Nobody here paused all email. Holding automated email back for someone who
@@ -96,7 +103,8 @@ import { notifyConversationClosed } from '../conversation.notify-closed'
 beforeEach(() => {
   vi.clearAllMocks()
   isCsatAlreadyRequested.mockResolvedValue(false)
-  isCsatRatedOrEmailed.mockResolvedValue(false)
+  claimCloseEmailRatingAsk.mockResolvedValue('claim-1')
+  isEmailPurposeOn.mockResolvedValue(true)
   limitQueue = []
   sendConversationClosedEmail.mockResolvedValue({ sent: true })
   enforceEmailBudget.mockResolvedValue(undefined)
@@ -131,7 +139,8 @@ describe('notifyConversationClosed', () => {
       conversationSubject: 'Billing',
       conversationId: 'conversation_1',
     })
-    expect(isCsatRatedOrEmailed).toHaveBeenCalledWith('conversation_1')
+    expect(claimCloseEmailRatingAsk).toHaveBeenCalledWith('conversation_1')
+    expect(releaseRatingAsk).not.toHaveBeenCalled()
     const ratingUrls = (sendConversationClosedEmail.mock.calls[0][0] as { ratingUrls?: string[] })
       .ratingUrls
     expect(ratingUrls).toHaveLength(5)
@@ -240,7 +249,7 @@ describe('notifyConversationClosed', () => {
     expect(sendConversationClosedEmail).not.toHaveBeenCalled()
   })
 
-  it('omits CSAT when the conversation was already asked or rated', async () => {
+  it('omits CSAT when this close was already asked, or the conversation rated', async () => {
     limitQueue = [
       [
         {
@@ -254,7 +263,7 @@ describe('notifyConversationClosed', () => {
       ],
       [{ type: 'user', email: 'priya@x.com', contactEmail: null }],
     ]
-    isCsatRatedOrEmailed.mockResolvedValue(true)
+    claimCloseEmailRatingAsk.mockResolvedValue(null)
 
     await notifyConversationClosed({
       conversationId: 'conversation_1' as ConversationId,
@@ -271,7 +280,7 @@ describe('notifyConversationClosed', () => {
     ).toBeUndefined()
   })
 
-  it('carries rating links when only an unanswered csat block sits in the thread', async () => {
+  it('carries rating links when only an unanswered csat block from an earlier close sits in the thread', async () => {
     limitQueue = [
       [
         {
@@ -285,10 +294,10 @@ describe('notifyConversationClosed', () => {
       ],
       [{ type: 'user', email: 'priya@x.com', contactEmail: null }],
     ]
-    // The thread holds a csat block (a workflow ask), but no rating and no
-    // rating email: the workflow asks are already blocked, the close email is not.
+    // The thread holds a csat block from an earlier close, but no rating and
+    // no rating email: the workflow asks are already blocked, the close email
+    // still claims this close's ask.
     isCsatAlreadyRequested.mockResolvedValue(true)
-    isCsatRatedOrEmailed.mockResolvedValue(false)
 
     await notifyConversationClosed({
       conversationId: 'conversation_1' as ConversationId,
@@ -301,6 +310,86 @@ describe('notifyConversationClosed', () => {
     }
     expect(ratingUrls).toHaveLength(5)
     expect(ratingUrls?.[4]).toContain('rating=5')
+  })
+
+  it('a switched-off closing message does not take the rating ask', async () => {
+    limitQueue = [
+      [
+        {
+          id: 'conversation_1',
+          channel: 'email',
+          subject: 'Billing',
+          visitorPrincipalId: 'principal_v' as PrincipalId,
+          visitorEmail: 'priya@x.com',
+          endReason: null,
+        },
+      ],
+      [{ type: 'user', email: 'priya@x.com', contactEmail: null }],
+    ]
+    isEmailPurposeOn.mockResolvedValue(false)
+
+    await notifyConversationClosed({
+      conversationId: 'conversation_1' as ConversationId,
+      variant: 'closed',
+      closerPrincipalId: 'principal_agent' as PrincipalId,
+    })
+
+    expect(isEmailPurposeOn).toHaveBeenCalledWith('support.closing_message')
+    expect(claimCloseEmailRatingAsk).not.toHaveBeenCalled()
+    // The send still runs, so it can log the email as skipped; it carries no links.
+    expect(
+      (sendConversationClosedEmail.mock.calls[0][0] as { ratingUrls?: unknown }).ratingUrls
+    ).toBeUndefined()
+  })
+
+  it('gives the rating ask back when the close email does not go out', async () => {
+    limitQueue = [
+      [
+        {
+          id: 'conversation_1',
+          channel: 'email',
+          subject: 'Billing',
+          visitorPrincipalId: 'principal_v' as PrincipalId,
+          visitorEmail: 'priya@x.com',
+          endReason: null,
+        },
+      ],
+      [{ type: 'user', email: 'priya@x.com', contactEmail: null }],
+    ]
+    sendConversationClosedEmail.mockResolvedValue({ sent: false })
+
+    await notifyConversationClosed({
+      conversationId: 'conversation_1' as ConversationId,
+      variant: 'closed',
+      closerPrincipalId: 'principal_agent' as PrincipalId,
+    })
+
+    expect(releaseRatingAsk).toHaveBeenCalledWith('claim-1')
+  })
+
+  it('gives the rating ask back when sending the close email fails', async () => {
+    limitQueue = [
+      [
+        {
+          id: 'conversation_1',
+          channel: 'email',
+          subject: 'Billing',
+          visitorPrincipalId: 'principal_v' as PrincipalId,
+          visitorEmail: 'priya@x.com',
+          endReason: null,
+        },
+      ],
+      [{ type: 'user', email: 'priya@x.com', contactEmail: null }],
+    ]
+    sendConversationClosedEmail.mockRejectedValue(new Error('smtp down'))
+
+    await notifyConversationClosed({
+      conversationId: 'conversation_1' as ConversationId,
+      variant: 'closed',
+      closerPrincipalId: 'principal_agent' as PrincipalId,
+    })
+
+    expect(releaseRatingAsk).toHaveBeenCalledWith('claim-1')
   })
 
   it('still sends close mail when the monthly broadcast budget is exhausted', async () => {
