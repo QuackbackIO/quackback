@@ -158,7 +158,7 @@ test.describe('the workflow builder new steps in the teammate language', () => {
 
           // The top bar, with unsaved changes and the new steps' issues.
           await expect(
-            page.getByText(words['automation.agent.tabs.unsaved'], { exact: true })
+            page.getByText(words['admin.automation.builder.topBar.unsaved'], { exact: true })
           ).toBeVisible()
           expect(await unreadableTopBarText(page), `${locale} top bar text off one line`).toEqual(
             []
@@ -232,7 +232,7 @@ test.describe('the builder top bar in every language', () => {
               .click()
             await expect(searchBox).toBeHidden()
             await expect(
-              page.getByText(words['automation.agent.tabs.unsaved'], { exact: true })
+              page.getByText(words['admin.automation.builder.topBar.unsaved'], { exact: true })
             ).toBeVisible()
             const header = page.locator('header').filter({ has: page.locator('input[aria-label]') })
             // The issues pill.
