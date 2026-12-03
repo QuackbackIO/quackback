@@ -179,3 +179,32 @@ describe('FlushBuffer', () => {
     expect(batch.rollups[0].counts.failures).toBe(FAILURES_KEPT + 20)
   })
 })
+
+describe('the certificate a check saw', () => {
+  it('travels from the probe to the last check of the sealed batch', async () => {
+    const { checkRecord } = await import('../prober-check')
+    const expires = Date.UTC(2026, 11, 20)
+    const record = checkRecord('status_component_acme' as never, {
+      result: {
+        outcome: 'up',
+        cause: null,
+        detail: null,
+        statusCode: 200,
+        statusLine: 'HTTP/1.1 200 OK',
+        latencyMs: 80,
+        certDaysLeft: 18,
+        certExpiresAt: expires,
+        redirects: 0,
+        bodyTruncated: false,
+        timings: { dnsMs: null, connectMs: null, tlsMs: null, firstByteMs: null, totalMs: 80 },
+        sample: null as never,
+      },
+      startedMono: 0,
+      startedAt: Date.UTC(2026, 11, 2),
+    })
+    const buffer = new FlushBuffer()
+    buffer.record(record)
+    const batch = buffer.seal(1, new Date(Date.UTC(2026, 11, 2, 1)))!
+    expect(batch.lastChecks[0].certExpiresAt).toEqual(new Date(expires))
+  })
+})
