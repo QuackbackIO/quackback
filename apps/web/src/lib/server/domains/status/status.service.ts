@@ -41,7 +41,9 @@ import type { EventData } from '@/lib/server/events/types'
 import { deriveImpact } from './status.calc'
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { defaultNotifyOnUpdate, updateEmailAllowed } from '@/lib/shared/status-update-notify'
-import { reconcileComponentStatuses, writeStatusEvent, holdsComponents } from './status.components'
+import { holdsComponents, keepAppliedStatus, recomputeComponents } from './status.recompute'
+import { writeStatusEvent } from './status.components'
+import { retryOnDeadlock } from '@/lib/server/utils'
 import {
   enqueueMaintenanceJobs,
   cancelMaintenanceJobs,
@@ -222,7 +224,7 @@ async function liveComponentIds(
  * KEY SHARE on this row through its foreign key, which NO KEY UPDATE doesn't
  * conflict with. Taken before anything else in the transaction, so locks are
  * always taken incident row first, then services in id order
- * (reconcileComponentStatuses).
+ * (recomputeComponents). See recompute for the order every status write takes.
  */
 async function lockIncident(id: StatusIncidentId, tx: Transaction) {
   const [row] = await tx
@@ -314,109 +316,112 @@ export async function createIncident(
   // One transaction: the row, its links, the first update and the component
   // statuses it applies land together or not at all, so a failure part-way
   // can't leave a published incident with no timeline or no services.
-  const incident = await db.transaction(async (tx) => {
-    const requested = input.affectedComponents.map((c) => c.componentId)
-    const live = await liveComponentIds(requested, tx)
-    const notLive = requested.filter((id) => !live.has(id))
-    if (notLive.length > 0) {
-      await assertKnownComponents(notLive, tx)
-      throw new ValidationError('VALIDATION_ERROR', DELETED_SERVICE_MESSAGE)
-    }
+  const incident = await retryOnDeadlock(() =>
+    db.transaction(async (tx) => {
+      const requested = input.affectedComponents.map((c) => c.componentId)
+      const live = await liveComponentIds(requested, tx)
+      const notLive = requested.filter((id) => !live.has(id))
+      if (notLive.length > 0) {
+        await assertKnownComponents(notLive, tx)
+        throw new ValidationError('VALIDATION_ERROR', DELETED_SERVICE_MESSAGE)
+      }
 
-    const [created] = await tx
-      .insert(statusIncidents)
-      .values({
-        kind: input.kind,
-        title,
-        status: input.status,
-        impact,
-        impactOverride: input.kind === 'incident' && !!input.impactOverride,
-        scheduledStartAt: input.scheduledStartAt ?? null,
-        scheduledEndAt: input.scheduledEndAt ?? null,
-        autoStart: input.autoStart ?? true,
-        autoComplete: input.autoComplete ?? true,
-        startedAt,
-        resolvedAt,
-        backfilled,
-        notifySubscribers,
-        notifiedAt,
-        createdBy: author.principalId,
-      })
-      .returning()
+      const [created] = await tx
+        .insert(statusIncidents)
+        .values({
+          kind: input.kind,
+          title,
+          status: input.status,
+          impact,
+          impactOverride: input.kind === 'incident' && !!input.impactOverride,
+          scheduledStartAt: input.scheduledStartAt ?? null,
+          scheduledEndAt: input.scheduledEndAt ?? null,
+          autoStart: input.autoStart ?? true,
+          autoComplete: input.autoComplete ?? true,
+          startedAt,
+          resolvedAt,
+          backfilled,
+          notifySubscribers,
+          notifiedAt,
+          createdBy: author.principalId,
+        })
+        .returning()
 
-    await tx.insert(statusIncidentComponents).values(
-      input.affectedComponents.map((c) => ({
-        incidentId: created.id,
-        componentId: c.componentId,
-        componentStatus: c.componentStatus,
-      }))
-    )
-
-    await tx.insert(statusIncidentUpdates).values({
-      incidentId: created.id,
-      status: input.status,
-      body,
-      createdBy: author.principalId,
-      templateId: input.templateId ?? null,
-      // A logged past incident's summary belongs to its resolution, not to
-      // the moment it was logged, or the timeline dates it days late. A
-      // window created already under way is dated at the start it records,
-      // so started_at and its start update agree to the millisecond.
-      ...(input.backfill
-        ? { createdAt: input.backfill.resolvedAt }
-        : input.kind === 'maintenance' && holdsComponents(input.kind, input.status)
-          ? { createdAt: startedAt }
-          : {}),
-    })
-
-    if (created.kind === 'maintenance') await settleMaintenanceStart(created.id, tx)
-
-    // Only a row that holds its services applies them: not a backfill, a
-    // window still scheduled, or one created already resolved or completed.
-    if (!backfilled && holdsComponents(created.kind, created.status)) {
-      const source = created.kind === 'incident' ? 'incident' : 'maintenance'
-      await reconcileComponentStatuses(
-        input.affectedComponents.map((c) => c.componentId),
-        source,
-        created.id,
-        tx
-      )
-    }
-
-    // The publish event commits with the row, or not at all; the row is
-    // already stamped notified, so no sweep sends it a second time.
-    if (!backfilled) {
-      const { writeEventToOutbox } = await import('@/lib/server/events/outbox-dispatch')
-      await writeEventToOutbox(
-        statusPublishEvent(
-          created,
-          input.affectedComponents.map((c) => c.componentId),
-          buildEventActor({ principalId: author.principalId })
-        ),
-        tx
-      )
-    }
-
-    // A window created already under way, or already finished, has made its
-    // transition at create: announce it here, in the same transaction, so the
-    // scheduler (which only moves a window still scheduled or still running)
-    // has nothing left to add for it. A backfill is history and says nothing.
-    if (!backfilled && created.kind === 'maintenance' && created.status !== 'scheduled') {
-      await writeStatusEvent(
-        created.status === 'completed'
-          ? 'status.maintenance_completed'
-          : 'status.maintenance_started',
-        buildEventActor({ principalId: author.principalId }),
-        {
+      await tx.insert(statusIncidentComponents).values(
+        input.affectedComponents.map((c) => ({
           incidentId: created.id,
-          title: created.title,
-          componentIds: input.affectedComponents.map((c) => c.componentId),
-        },
-        tx
+          componentId: c.componentId,
+          componentStatus: c.componentStatus,
+        }))
       )
-    }
-    return created
-  })
+
+      await tx.insert(statusIncidentUpdates).values({
+        incidentId: created.id,
+        status: input.status,
+        body,
+        createdBy: author.principalId,
+        templateId: input.templateId ?? null,
+        // A logged past incident's summary belongs to its resolution, not to
+        // the moment it was logged, or the timeline dates it days late. A
+        // window created already under way is dated at the start it records,
+        // so started_at and its start update agree to the millisecond.
+        ...(input.backfill
+          ? { createdAt: input.backfill.resolvedAt }
+          : input.kind === 'maintenance' && holdsComponents(input.kind, input.status)
+            ? { createdAt: startedAt }
+            : {}),
+      })
+
+      if (created.kind === 'maintenance') await settleMaintenanceStart(created.id, tx)
+
+      // Only a row that holds its services applies them: not a backfill, a
+      // window still scheduled, or one created already resolved or completed.
+      if (!backfilled && holdsComponents(created.kind, created.status)) {
+        await recomputeComponents(
+          input.affectedComponents.map((c) => c.componentId),
+          tx,
+          {
+            source: created.kind === 'incident' ? 'incident' : 'maintenance',
+            incidentId: created.id,
+          }
+        )
+      }
+
+      // The publish event commits with the row, or not at all; the row is
+      // already stamped notified, so no sweep sends it a second time.
+      if (!backfilled) {
+        const { writeEventToOutbox } = await import('@/lib/server/events/outbox-dispatch')
+        await writeEventToOutbox(
+          statusPublishEvent(
+            created,
+            input.affectedComponents.map((c) => c.componentId),
+            buildEventActor({ principalId: author.principalId })
+          ),
+          tx
+        )
+      }
+
+      // A window created already under way, or already finished, has made its
+      // transition at create: announce it here, in the same transaction, so the
+      // scheduler (which only moves a window still scheduled or still running)
+      // has nothing left to add for it. A backfill is history and says nothing.
+      if (!backfilled && created.kind === 'maintenance' && created.status !== 'scheduled') {
+        await writeStatusEvent(
+          created.status === 'completed'
+            ? 'status.maintenance_completed'
+            : 'status.maintenance_started',
+          buildEventActor({ principalId: author.principalId }),
+          {
+            incidentId: created.id,
+            title: created.title,
+            componentIds: input.affectedComponents.map((c) => c.componentId),
+          },
+          tx
+        )
+      }
+      return created
+    })
+  )
 
   // Jobs reach outside this database, so they run only once the rows above
   // (the publish event included) are committed.
@@ -442,166 +447,170 @@ export async function updateIncident(
     throw new ValidationError('VALIDATION_ERROR', 'At least one affected component is required')
   }
 
-  const existing = await db.transaction(async (tx) => {
-    const existing = await lockIncident(id, tx)
+  const existing = await retryOnDeadlock(() =>
+    db.transaction(async (tx) => {
+      const existing = await lockIncident(id, tx)
 
-    const updateData: Record<string, unknown> = { updatedAt: new Date() }
-    if (title !== undefined) updateData.title = title
-    if (input.scheduledStartAt !== undefined) updateData.scheduledStartAt = input.scheduledStartAt
-    if (input.scheduledEndAt !== undefined) updateData.scheduledEndAt = input.scheduledEndAt
-    if (input.autoStart !== undefined) updateData.autoStart = input.autoStart
-    if (input.autoComplete !== undefined) updateData.autoComplete = input.autoComplete
+      const updateData: Record<string, unknown> = { updatedAt: new Date() }
+      if (title !== undefined) updateData.title = title
+      if (input.scheduledStartAt !== undefined) updateData.scheduledStartAt = input.scheduledStartAt
+      if (input.scheduledEndAt !== undefined) updateData.scheduledEndAt = input.scheduledEndAt
+      if (input.autoStart !== undefined) updateData.autoStart = input.autoStart
+      if (input.autoComplete !== undefined) updateData.autoComplete = input.autoComplete
 
-    // details_edited_at records a change a status feed item shows: the
-    // title, the window or the services, compared with the locked row so a
-    // stale save that reverts a change still counts. The editor autosaves its
-    // whole sidebar, so a value sent back unchanged, or a change to
-    // automation or impact alone, is not an edit a reader needs to hear about.
-    const sameInstant = (a: Date | null, b: Date | null) =>
-      (a?.getTime() ?? null) === (b?.getTime() ?? null)
-    let detailsChanged =
-      (title !== undefined && title !== existing.title) ||
-      (input.scheduledStartAt !== undefined &&
-        !sameInstant(input.scheduledStartAt, existing.scheduledStartAt)) ||
-      (input.scheduledEndAt !== undefined &&
-        !sameInstant(input.scheduledEndAt, existing.scheduledEndAt))
+      // details_edited_at records a change a status feed item shows: the
+      // title, the window or the services, compared with the locked row so a
+      // stale save that reverts a change still counts. The editor autosaves its
+      // whole sidebar, so a value sent back unchanged, or a change to
+      // automation or impact alone, is not an edit a reader needs to hear about.
+      const sameInstant = (a: Date | null, b: Date | null) =>
+        (a?.getTime() ?? null) === (b?.getTime() ?? null)
+      let detailsChanged =
+        (title !== undefined && title !== existing.title) ||
+        (input.scheduledStartAt !== undefined &&
+          !sameInstant(input.scheduledStartAt, existing.scheduledStartAt)) ||
+        (input.scheduledEndAt !== undefined &&
+          !sameInstant(input.scheduledEndAt, existing.scheduledEndAt))
 
-    if (input.scheduledStartAt !== undefined || input.scheduledEndAt !== undefined) {
-      const nextStart =
-        input.scheduledStartAt !== undefined ? input.scheduledStartAt : existing.scheduledStartAt
-      const nextEnd =
-        input.scheduledEndAt !== undefined ? input.scheduledEndAt : existing.scheduledEndAt
-      // Clearing a bound of a window still scheduled would strand it, as at create.
-      if (existing.kind === 'maintenance' && existing.status === 'scheduled') {
-        assertWindowDated('scheduled', nextStart, nextEnd)
+      if (input.scheduledStartAt !== undefined || input.scheduledEndAt !== undefined) {
+        const nextStart =
+          input.scheduledStartAt !== undefined ? input.scheduledStartAt : existing.scheduledStartAt
+        const nextEnd =
+          input.scheduledEndAt !== undefined ? input.scheduledEndAt : existing.scheduledEndAt
+        // Clearing a bound of a window still scheduled would strand it, as at create.
+        if (existing.kind === 'maintenance' && existing.status === 'scheduled') {
+          assertWindowDated('scheduled', nextStart, nextEnd)
+        }
+        assertWindowOrder(nextStart, nextEnd)
       }
-      assertWindowOrder(nextStart, nextEnd)
-    }
-    // A window that hasn't started keeps its planned start in started_at, so a
-    // reschedule moves it along.
-    if (
-      existing.kind === 'maintenance' &&
-      existing.status === 'scheduled' &&
-      input.scheduledStartAt
-    ) {
-      updateData.startedAt = input.scheduledStartAt
-    }
-    if (input.impactOverride !== undefined) {
-      updateData.impactOverride = existing.kind === 'incident' && input.impactOverride
-    }
-    const impactOverride =
-      (updateData.impactOverride as boolean | undefined) ?? existing.impactOverride
-
-    // A link to a service deleted since is history: it stays as it is, and a
-    // stale editor that sends the deleted service back doesn't relink it.
-    let previousLinks: { componentId: StatusComponentId; componentStatus: string }[] = []
-    let nextComponents = input.affectedComponents
-    let live = new Set<StatusComponentId>()
-    if (input.affectedComponents !== undefined) {
-      previousLinks = await tx.query.statusIncidentComponents.findMany({
-        where: eq(statusIncidentComponents.incidentId, id),
-      })
-      live = await liveComponentIds(
-        [
-          ...new Set([
-            ...previousLinks.map((link) => link.componentId),
-            ...input.affectedComponents.map((c) => c.componentId),
-          ]),
-        ],
-        tx
-      )
-      await assertKnownComponents(
-        input.affectedComponents.map((c) => c.componentId).filter((id) => !live.has(id)),
-        tx
-      )
-      nextComponents = input.affectedComponents.filter((c) => live.has(c.componentId))
-      // Every service sent has been deleted since the editor loaded: say so,
-      // rather than that none was chosen.
-      if (nextComponents.length === 0) {
-        throw new ValidationError('VALIDATION_ERROR', DELETED_SERVICE_MESSAGE)
+      // A window that hasn't started keeps its planned start in started_at, so a
+      // reschedule moves it along.
+      if (
+        existing.kind === 'maintenance' &&
+        existing.status === 'scheduled' &&
+        input.scheduledStartAt
+      ) {
+        updateData.startedAt = input.scheduledStartAt
       }
-      // Links to deleted services are kept either way, so only the live ones
-      // can change: which services, and the status set on each. Of those,
-      // only services every viewer of the page can see count: the stamp is
-      // shared by every reader, so a change to a service gated to some
-      // segments would tell everyone else that something they can't see
-      // changed, and when.
-      const seenByEveryone = new Set(
-        (
-          await tx
-            .select({ id: statusComponents.id, segmentIds: statusComponents.segmentIds })
-            .from(statusComponents)
-            .where(
-              and(
-                inArray(statusComponents.id, [...live]),
-                componentReadFilter('public', { includeDeleted: true })
+      if (input.impactOverride !== undefined) {
+        updateData.impactOverride = existing.kind === 'incident' && input.impactOverride
+      }
+      const impactOverride =
+        (updateData.impactOverride as boolean | undefined) ?? existing.impactOverride
+
+      // A link to a service deleted since is history: it stays as it is, and a
+      // stale editor that sends the deleted service back doesn't relink it.
+      let previousLinks: { componentId: StatusComponentId; componentStatus: string }[] = []
+      let nextComponents = input.affectedComponents
+      let live = new Set<StatusComponentId>()
+      if (input.affectedComponents !== undefined) {
+        previousLinks = await tx.query.statusIncidentComponents.findMany({
+          where: eq(statusIncidentComponents.incidentId, id),
+        })
+        live = await liveComponentIds(
+          [
+            ...new Set([
+              ...previousLinks.map((link) => link.componentId),
+              ...input.affectedComponents.map((c) => c.componentId),
+            ]),
+          ],
+          tx
+        )
+        await assertKnownComponents(
+          input.affectedComponents.map((c) => c.componentId).filter((id) => !live.has(id)),
+          tx
+        )
+        nextComponents = input.affectedComponents.filter((c) => live.has(c.componentId))
+        // Every service sent has been deleted since the editor loaded: say so,
+        // rather than that none was chosen.
+        if (nextComponents.length === 0) {
+          throw new ValidationError('VALIDATION_ERROR', DELETED_SERVICE_MESSAGE)
+        }
+        // Links to deleted services are kept either way, so only the live ones
+        // can change: which services, and the status set on each. Of those,
+        // only services every viewer of the page can see count: the stamp is
+        // shared by every reader, so a change to a service gated to some
+        // segments would tell everyone else that something they can't see
+        // changed, and when.
+        const seenByEveryone = new Set(
+          (
+            await tx
+              .select({ id: statusComponents.id, segmentIds: statusComponents.segmentIds })
+              .from(statusComponents)
+              .where(
+                and(
+                  inArray(statusComponents.id, [...live]),
+                  componentReadFilter('public', { includeDeleted: true })
+                )
               )
-            )
-        )
-          .filter((component) => component.segmentIds.length === 0)
-          .map((component) => component.id)
-      )
-      const before = new Map(
-        previousLinks
-          .filter((link) => seenByEveryone.has(link.componentId))
-          .map((link) => [link.componentId, link.componentStatus])
-      )
-      const after = nextComponents.filter((c) => seenByEveryone.has(c.componentId))
-      detailsChanged ||=
-        after.length !== before.size ||
-        after.some((c) => before.get(c.componentId) !== c.componentStatus)
-    }
-    // Stamped by the database's clock, the one that dates most updates, so
-    // the feed's "edited after the latest update" never turns on clock skew.
-    if (detailsChanged) updateData.detailsEditedAt = sql`now()`
-
-    if (existing.kind === 'incident') {
-      if (impactOverride) assertIncidentImpact(input.impact)
-      if (impactOverride && input.impact !== undefined) {
-        updateData.impact = input.impact
-      } else if (!impactOverride && nextComponents) {
-        updateData.impact = deriveImpact(nextComponents.map((c) => c.componentStatus))
-      }
-    }
-
-    await tx.update(statusIncidents).set(updateData).where(eq(statusIncidents.id, id))
-    if (existing.kind === 'maintenance') await settleMaintenanceStart(id, tx)
-
-    if (nextComponents === undefined) return existing
-    const replaced = previousLinks
-      .map((link) => link.componentId)
-      .filter((componentId) => live.has(componentId))
-    if (replaced.length > 0) {
-      await tx
-        .delete(statusIncidentComponents)
-        .where(
-          and(
-            eq(statusIncidentComponents.incidentId, id),
-            inArray(statusIncidentComponents.componentId, replaced)
           )
+            .filter((component) => component.segmentIds.length === 0)
+            .map((component) => component.id)
         )
-    }
-    await tx.insert(statusIncidentComponents).values(
-      nextComponents.map((c) => ({
-        incidentId: id,
-        componentId: c.componentId,
-        componentStatus: c.componentStatus,
-      }))
-    )
+        const before = new Map(
+          previousLinks
+            .filter((link) => seenByEveryone.has(link.componentId))
+            .map((link) => [link.componentId, link.componentStatus])
+        )
+        const after = nextComponents.filter((c) => seenByEveryone.has(c.componentId))
+        detailsChanged ||=
+          after.length !== before.size ||
+          after.some((c) => before.get(c.componentId) !== c.componentStatus)
+      }
+      // Stamped by the database's clock, the one that dates most updates, so
+      // the feed's "edited after the latest update" never turns on clock skew.
+      if (detailsChanged) updateData.detailsEditedAt = sql`now()`
 
-    // Apply the new/changed target statuses live, if this row is holding
-    // its services: not a window still scheduled, a resolved incident or a
-    // completed window, whose services may have been set by hand since.
-    if (holdsComponents(existing.kind, existing.status)) {
-      const source = existing.kind === 'incident' ? 'incident' : 'maintenance'
-      const affected = new Set([
-        ...replaced,
-        ...nextComponents.map((component) => component.componentId),
-      ])
-      await reconcileComponentStatuses(affected, source, id, tx)
-    }
-    return existing
-  })
+      if (existing.kind === 'incident') {
+        if (impactOverride) assertIncidentImpact(input.impact)
+        if (impactOverride && input.impact !== undefined) {
+          updateData.impact = input.impact
+        } else if (!impactOverride && nextComponents) {
+          updateData.impact = deriveImpact(nextComponents.map((c) => c.componentStatus))
+        }
+      }
+
+      await tx.update(statusIncidents).set(updateData).where(eq(statusIncidents.id, id))
+      if (existing.kind === 'maintenance') await settleMaintenanceStart(id, tx)
+
+      if (nextComponents === undefined) return existing
+      const replaced = previousLinks
+        .map((link) => link.componentId)
+        .filter((componentId) => live.has(componentId))
+      if (replaced.length > 0) {
+        await tx
+          .delete(statusIncidentComponents)
+          .where(
+            and(
+              eq(statusIncidentComponents.incidentId, id),
+              inArray(statusIncidentComponents.componentId, replaced)
+            )
+          )
+      }
+      await tx.insert(statusIncidentComponents).values(
+        nextComponents.map((c) => ({
+          incidentId: id,
+          componentId: c.componentId,
+          componentStatus: c.componentStatus,
+        }))
+      )
+
+      // Apply the new/changed target statuses live, if this row is holding
+      // its services: not a window still scheduled, a resolved incident or a
+      // completed window, whose services may have been set by hand since.
+      if (holdsComponents(existing.kind, existing.status)) {
+        const affected = new Set([
+          ...replaced,
+          ...nextComponents.map((component) => component.componentId),
+        ])
+        await recomputeComponents(affected, tx, {
+          source: existing.kind === 'incident' ? 'incident' : 'maintenance',
+          incidentId: id,
+        })
+      }
+      return existing
+    })
+  )
 
   if (
     existing.kind === 'maintenance' &&
@@ -657,8 +666,8 @@ export async function postIncidentUpdate(
   // the events announcing it commit together, so a failure part-way can't
   // leave an incident marked resolved while some of its services were never
   // restored, or a status that moved with no event to say so.
-  const { existing, startsMaintenance, rearmsMaintenance, updateData } = await db.transaction(
-    async (tx) => {
+  const { existing, startsMaintenance, rearmsMaintenance, updateData } = await retryOnDeadlock(() =>
+    db.transaction(async (tx) => {
       const existing = await lockIncident(id, tx)
 
       const wasTerminal = existing.status === TERMINAL_STATUS[existing.kind]
@@ -685,15 +694,16 @@ export async function postIncidentUpdate(
         existing.kind === 'maintenance' &&
         existing.status !== 'scheduled' &&
         input.status === 'scheduled'
-      // A terminal update restores the services the row was holding, unless
-      // the partial-recovery box was ticked; one that wasn't holding them (a
-      // window completed before it started, a note on a resolved incident)
-      // leaves them as they are. Any other move recomputes them only when it
+      // A terminal update releases the services the row was holding; one
+      // that wasn't holding them (a window completed before it started, a
+      // note on a resolved incident) leaves them as they are. With the
+      // partial-recovery box ticked, the services keep the status this row
+      // applied (keepAppliedStatus). Any other move recomputes them only when it
       // changes whether the row holds them (a start, a reopen, a window moved
       // back to scheduled).
       const heldBefore = holdsComponents(existing.kind, existing.status)
       const recomputesComponents = becomesTerminal
-        ? heldBefore && !input.skipRestore
+        ? heldBefore
         : heldBefore !== holdsComponents(existing.kind, input.status)
 
       const now = new Date()
@@ -784,12 +794,14 @@ export async function postIncidentUpdate(
         const links = await tx.query.statusIncidentComponents.findMany({
           where: eq(statusIncidentComponents.incidentId, id),
         })
-        const source = existing.kind === 'incident' ? 'incident' : 'maintenance'
-        await reconcileComponentStatuses(
+        if (becomesTerminal && input.skipRestore) await keepAppliedStatus(id, tx)
+        await recomputeComponents(
           links.map((link) => link.componentId),
-          source,
-          id,
-          tx
+          tx,
+          {
+            source: existing.kind === 'incident' ? 'incident' : 'maintenance',
+            incidentId: id,
+          }
         )
       }
 
@@ -838,7 +850,7 @@ export async function postIncidentUpdate(
         rearmsMaintenance: existing.kind === 'maintenance' && (reopens || unschedulesMaintenance),
         updateData,
       }
-    }
+    })
   )
 
   if (startsMaintenance) {
@@ -873,37 +885,37 @@ export async function deleteIncident(id: StatusIncidentId): Promise<void> {
     )
   }
 
-  await db.transaction(async (tx) => {
-    const result = await tx
-      .update(statusIncidents)
-      .set({ deletedAt: new Date() })
-      .where(and(eq(statusIncidents.id, id), isNull(statusIncidents.deletedAt)))
-      .returning()
+  await retryOnDeadlock(() =>
+    db.transaction(async (tx) => {
+      const result = await tx
+        .update(statusIncidents)
+        .set({ deletedAt: new Date() })
+        .where(and(eq(statusIncidents.id, id), isNull(statusIncidents.deletedAt)))
+        .returning()
 
-    const [deleted] = result
-    if (!deleted) {
-      throw new NotFoundError('STATUS_INCIDENT_NOT_FOUND', `Status incident ${id} not found`)
-    }
+      const [deleted] = result
+      if (!deleted) {
+        throw new NotFoundError('STATUS_INCIDENT_NOT_FOUND', `Status incident ${id} not found`)
+      }
 
-    // A deleted incident no longer holds its services down: recompute each
-    // one from whatever is still open (reconcile's active set skips deleted
-    // rows), or an active incident's services would stay degraded forever.
-    // A row that wasn't holding them (a window still scheduled, a resolved
-    // incident, a completed window) leaves them as they are, so a status set
-    // by hand or through the API since is kept. The delete locked the row,
-    // so the status it returns is current (see lockIncident).
-    if (!holdsComponents(deleted.kind, deleted.status)) return
-    const links = await tx.query.statusIncidentComponents.findMany({
-      where: eq(statusIncidentComponents.incidentId, id),
+      // A deleted incident no longer holds its services down: recompute each
+      // one from whatever is still open (recompute's active set skips deleted
+      // rows), or an active incident's services would stay degraded forever.
+      // A row that wasn't holding them (a window still scheduled, a resolved
+      // incident, a completed window) leaves them as they are, so a status set
+      // by hand or through the API since is kept. The delete locked the row,
+      // so the status it returns is current (see lockIncident).
+      if (!holdsComponents(deleted.kind, deleted.status)) return
+      const links = await tx.query.statusIncidentComponents.findMany({
+        where: eq(statusIncidentComponents.incidentId, id),
+      })
+      await recomputeComponents(
+        links.map((link) => link.componentId),
+        tx,
+        { source: deleted.kind === 'incident' ? 'incident' : 'maintenance', incidentId: id }
+      )
     })
-    const source = deleted.kind === 'incident' ? 'incident' : 'maintenance'
-    await reconcileComponentStatuses(
-      links.map((link) => link.componentId),
-      source,
-      id,
-      tx
-    )
-  })
+  )
 }
 
 /**

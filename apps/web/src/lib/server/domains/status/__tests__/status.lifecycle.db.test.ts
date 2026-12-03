@@ -55,7 +55,8 @@ vi.mock('@/lib/server/events/scheduler', () => ({
   cancelScheduledDispatch: vi.fn().mockResolvedValue(undefined),
 }))
 
-import { deleteStatusComponent, setComponentStatus } from '../status.components'
+import { deleteStatusComponent } from '../status.components'
+import { setManualStatus } from '../status.recompute'
 import {
   createIncident,
   createStatusIncidentTemplate,
@@ -290,7 +291,7 @@ describe('status lifecycle (Postgres)', () => {
 
     it('created already resolved, it is stamped resolved and leaves its services alone', async () => {
       const api = await service('API')
-      await setComponentStatus(api, 'degraded_performance', 'manual')
+      await setManualStatus(api, 'degraded_performance', 'manual')
 
       const resolved = await createIncident(
         {
@@ -400,7 +401,7 @@ describe('status lifecycle (Postgres)', () => {
       const start = new Date(Date.now() + 24 * HOUR)
       const window = await scheduleWindow(start, new Date(start.getTime() + HOUR))
       const [link] = window.affectedComponents
-      await setComponentStatus(link.componentId, 'degraded_performance', 'manual')
+      await setManualStatus(link.componentId, 'degraded_performance', 'manual')
 
       await deleteIncident(window.id)
       expect(await statusOf(link.componentId)).toBe('degraded_performance')
@@ -412,7 +413,7 @@ describe('status lifecycle (Postgres)', () => {
         { status: 'resolved', body: 'Fixed.' },
         { principalId: author }
       )
-      await setComponentStatus(api, 'partial_outage', 'api')
+      await setManualStatus(api, 'partial_outage', 'api')
 
       await deleteIncident(resolved.id)
       expect(await statusOf(api)).toBe('partial_outage')
@@ -438,7 +439,7 @@ describe('status lifecycle (Postgres)', () => {
         { status: 'resolved', body: 'Fixed.' },
         { principalId: author }
       )
-      await setComponentStatus(api, 'degraded_performance', 'manual')
+      await setManualStatus(api, 'degraded_performance', 'manual')
 
       // The editor's autosave always sends the services back.
       await updateIncident(incident.id, {
@@ -452,7 +453,7 @@ describe('status lifecycle (Postgres)', () => {
       const start = new Date(Date.now() + 24 * HOUR)
       const window = await scheduleWindow(start, new Date(start.getTime() + HOUR))
       const [link] = window.affectedComponents
-      await setComponentStatus(link.componentId, 'degraded_performance', 'api')
+      await setManualStatus(link.componentId, 'degraded_performance', 'api')
 
       // Called off before it ever started.
       await postIncidentUpdate(
@@ -470,7 +471,7 @@ describe('status lifecycle (Postgres)', () => {
         { status: 'resolved', body: 'Fixed.' },
         { principalId: author }
       )
-      await setComponentStatus(api, 'partial_outage', 'manual')
+      await setManualStatus(api, 'partial_outage', 'manual')
       await postIncidentUpdate(
         incident.id,
         { status: 'resolved', body: 'Root cause: a bad deploy.' },
@@ -486,7 +487,7 @@ describe('status lifecycle (Postgres)', () => {
       )
       await updateIncident(window.id, { autoStart: false })
       const [link] = window.affectedComponents
-      await setComponentStatus(link.componentId, 'degraded_performance', 'api')
+      await setManualStatus(link.componentId, 'degraded_performance', 'api')
 
       await handleMaintenanceComplete(window.id)
       expect((await getStatusIncidentById(window.id)).status).toBe('completed')
@@ -897,8 +898,8 @@ describe('status lifecycle (Postgres)', () => {
 
     it('a manual component status change writes its event with the change, and none for a repeat', async () => {
       const api = await service('API')
-      await setComponentStatus(api, 'major_outage', 'manual')
-      await setComponentStatus(api, 'major_outage', 'manual')
+      await setManualStatus(api, 'major_outage', 'manual')
+      await setManualStatus(api, 'major_outage', 'manual')
       const rows = await testDb
         .select({ payload: events.payload })
         .from(events)
@@ -916,19 +917,19 @@ describe('status lifecycle (Postgres)', () => {
 
     it('a status set by hand or over the API is kept as the manual status', async () => {
       const api = await service('API')
-      await setComponentStatus(api, 'degraded_performance', 'manual')
+      await setManualStatus(api, 'degraded_performance', 'manual')
       const manualOf = async () =>
         (await testDb.query.statusComponents.findFirst({ where: eq(statusComponents.id, api) }))
           ?.manualStatus
       expect(await manualOf()).toBe('degraded_performance')
-      await setComponentStatus(api, 'partial_outage', 'api')
+      await setManualStatus(api, 'partial_outage', 'api')
       expect(await manualOf()).toBe('partial_outage')
     })
 
     it('a component status change whose event cannot be written does not change the status', async () => {
       const api = await service('API')
       outbox.fail = true
-      await expect(setComponentStatus(api, 'major_outage', 'api')).rejects.toThrow(
+      await expect(setManualStatus(api, 'major_outage', 'api')).rejects.toThrow(
         'outbox unavailable'
       )
       expect(await statusOf(api)).toBe('operational')

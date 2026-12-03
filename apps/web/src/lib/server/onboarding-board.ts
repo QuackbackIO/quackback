@@ -214,7 +214,9 @@ async function seedGoalPages(
       where: componentReadFilter('team'),
       columns: { id: true },
     })
-    if (!anyService) await tx.insert(statusComponents).values({ name: workspaceName })
+    if (!anyService) {
+      await tx.insert(statusComponents).values({ name: workspaceName, manualStatus: 'operational' })
+    }
   }
 }
 

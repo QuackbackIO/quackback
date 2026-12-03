@@ -237,7 +237,7 @@ test.describe('report and lifecycle', () => {
   )
 
   test(
-    'STA-A-10 a hand-set status on a held service stays until the resolve recomputes it',
+    'STA-A-10 a hand-set status on a held service shows once no open incident is worse',
     { tag: '@core' },
     async ({ marker }) => {
       const svc = await createService(admin, `${marker} Held`)
@@ -247,15 +247,19 @@ test.describe('report and lifecycle', () => {
       })
       await setServiceStatus(admin, svc.id, 'operational')
       await postUpdate(admin, inc.id, 'identified', 'still open')
-      expect(await statusOf(svc.id)).toBe('operational')
+      expect(await statusOf(svc.id)).toBe('major_outage')
 
       // Another open incident holds it at degraded; the resolve takes that.
       const other = await createIncident(admin, {
         title: `${marker} other`,
         services: [[svc.id, 'degraded_performance']],
       })
-      await setServiceStatus(admin, svc.id, 'operational')
       await postUpdate(admin, inc.id, 'resolved', 'done')
+      expect(await statusOf(svc.id)).toBe('degraded_performance')
+      // A hand-set status worse than the open incident shows at once.
+      await setServiceStatus(admin, svc.id, 'partial_outage')
+      expect(await statusOf(svc.id)).toBe('partial_outage')
+      await setServiceStatus(admin, svc.id, 'operational')
       expect(await statusOf(svc.id)).toBe('degraded_performance')
       await postUpdate(admin, other.id, 'resolved', 'done too')
       expect(await statusOf(svc.id)).toBe('operational')
@@ -276,12 +280,15 @@ test.describe('report and lifecycle', () => {
       expect(await statusOf(svc.id)).toBe('partial_outage')
       expect(await serviceEvents(svc.id)).toHaveLength(1)
 
-      // A later recompute on the service sets it from the open incidents.
+      // The service keeps that status as its own: a later incident resolving
+      // does not restore it, and setting it by hand does.
       const next = await createIncident(admin, {
         title: `${marker} next`,
         services: [[svc.id, 'degraded_performance']],
       })
       await postUpdate(admin, next.id, 'resolved', 'all good')
+      expect(await statusOf(svc.id)).toBe('partial_outage')
+      await setServiceStatus(admin, svc.id, 'operational')
       expect(await statusOf(svc.id)).toBe('operational')
     }
   )

@@ -90,7 +90,7 @@ const UpdateStatusComponentSchema = z
     segmentIds: z.array(z.string()).optional(),
     status: ComponentStatusSchema.optional().meta({
       description:
-        'Sets the live component status — the monitoring-tool automation hook (a Datadog/Pingdom/etc. webhook flips this directly).',
+        'Sets the status of a manual monitor, which the page shows unless an open incident or running maintenance is worse. It stays when they end. A checked monitor takes its status from its check and refuses this with 409 MONITOR_CONTROLLED.',
     }),
   })
   .meta({ description: 'Update status component request body (all fields optional)' })
@@ -177,7 +177,7 @@ const PostIncidentUpdateSchema = z
     body: z.string().min(1),
     skipRestore: z.boolean().optional().meta({
       description:
-        'When the new status is terminal, skip restoring affected components to operational',
+        'When the new status is terminal, keep affected components at the status they show instead of releasing them',
     }),
     notifySubscribers: z.boolean().optional().meta({
       description:
@@ -295,6 +295,15 @@ const componentValidationErrorResponse = {
   content: { 'application/json': { schema: ValidationErrorSchema } },
 } as const
 
+const MonitorControlledErrorSchema = z
+  .object({
+    error: z.object({
+      code: z.literal('MONITOR_CONTROLLED'),
+      message: z.string(),
+    }),
+  })
+  .meta({ description: "A checked monitor's status comes from its check" })
+
 function componentNotFoundResponse(label: string) {
   return {
     description: `Status ${label} not found`,
@@ -390,7 +399,7 @@ function componentDetailPath(label: string, paramName: string, deprecatedNote?: 
     patch: {
       tags: ['Status'],
       summary: `Update a status ${label}`,
-      description: `Updates metadata and/or the live status. A \`{ status }\`-only body is the monitoring-tool automation hook (e.g. a Datadog/Pingdom webhook).${deprecatedNote ?? ''}`,
+      description: `Updates metadata and/or the status of a manual monitor. A checked monitor refuses \`status\` with 409 \`MONITOR_CONTROLLED\`, and nothing in the request is applied.${deprecatedNote ?? ''}`,
       ...deprecated,
       parameters: componentIdParam(paramName, label),
       requestBody: {
@@ -409,6 +418,10 @@ function componentDetailPath(label: string, paramName: string, deprecatedNote?: 
         400: componentValidationErrorResponse,
         401: componentUnauthorizedResponse,
         404: componentNotFoundResponse(label),
+        409: {
+          description: `The ${label} is a checked monitor, whose status comes from its check`,
+          content: { 'application/json': { schema: MonitorControlledErrorSchema } },
+        },
       },
     },
   }
@@ -557,7 +570,7 @@ registerPath('/status/incidents/{incidentId}/updates', {
     tags: ['Status'],
     summary: 'Post a status incident update',
     description:
-      'Posts a new lifecycle update (status change). A terminal status restores affected components to operational unless skipRestore is set. notifySubscribers emails the update to subscribers; it defaults to on only for the update that resolves an emailed incident.',
+      'Posts a new lifecycle update (status change). A terminal status releases affected components back to their own status unless skipRestore is set. notifySubscribers emails the update to subscribers; it defaults to on only for the update that resolves an emailed incident.',
     parameters: [
       {
         name: 'incidentId',

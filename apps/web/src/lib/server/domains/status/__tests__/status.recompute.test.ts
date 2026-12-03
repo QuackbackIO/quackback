@@ -1,7 +1,7 @@
 /**
- * Tests for reconcileComponentStatus (status.components.ts): recomputes a
- * component's effective status as the worst (STATUS_WEIGHT) of every
- * still-active incident/maintenance link. "Still-active" is enforced by the
+ * Tests for recompute (status.components.ts): recomputes a component's
+ * public status as the worst (STATUS_WEIGHT) of every still-active
+ * incident/maintenance link and its own base status. "Still-active" is enforced by the
  * WHERE clause on the select, so these tests represent that filtering by
  * controlling exactly which rows the mocked select returns (the DB, not
  * this suite, proves the WHERE clause excludes resolved/removed links;
@@ -79,13 +79,16 @@ vi.mock('@/lib/server/events/process', () => ({
   processEvent: vi.fn().mockResolvedValue(undefined),
 }))
 
-import { reconcileComponentStatus } from '../status.components'
+import { db, type Transaction } from '@/lib/server/db'
+import { recompute } from '../status.recompute'
 
 const COMPONENT_ID = 'status_component_test' as StatusComponentId
 const INCIDENT_A = 'status_incident_a' as StatusIncidentId
 const INCIDENT_B = 'status_incident_b' as StatusIncidentId
+/** recompute runs on its caller's transaction; the mocked handle stands in. */
+const tx = db as unknown as Transaction
 
-describe('reconcileComponentStatus', () => {
+describe('recompute', () => {
   beforeEach(() => {
     vi.clearAllMocks()
   })
@@ -96,14 +99,20 @@ describe('reconcileComponentStatus', () => {
     const order: string[] = []
     mockComponentFindFirst.mockImplementation(async () => {
       order.push('lock')
-      return { id: COMPONENT_ID, name: 'API', status: 'operational' }
+      return {
+        id: COMPONENT_ID,
+        name: 'API',
+        checkType: 'manual',
+        manualStatus: null,
+        status: 'operational',
+      }
     })
     mockSelectWhere.mockImplementation(async () => {
       order.push('read active links')
       return []
     })
 
-    await reconcileComponentStatus(COMPONENT_ID, 'incident', INCIDENT_A)
+    await recompute(COMPONENT_ID, tx, { source: 'incident', incidentId: INCIDENT_A })
 
     expect(mockLockMode).toHaveBeenCalledWith('no key update')
     expect(order).toEqual(['lock', 'read active links'])
@@ -116,11 +125,13 @@ describe('reconcileComponentStatus', () => {
     mockComponentFindFirst.mockResolvedValue({
       id: COMPONENT_ID,
       name: 'API',
+      checkType: 'manual',
+      manualStatus: null,
       status: 'major_outage',
     })
     mockSelectWhere.mockResolvedValue([{ status: 'partial_outage' }])
 
-    await reconcileComponentStatus(COMPONENT_ID, 'incident', INCIDENT_B)
+    await recompute(COMPONENT_ID, tx, { source: 'incident', incidentId: INCIDENT_B })
 
     expect(mockUpdateSet).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'partial_outage' })
@@ -133,13 +144,15 @@ describe('reconcileComponentStatus', () => {
     mockComponentFindFirst.mockResolvedValue({
       id: COMPONENT_ID,
       name: 'API',
+      checkType: 'manual',
+      manualStatus: null,
       status: 'degraded_performance',
     })
     // The link to this component was deleted — the active-link query now
     // returns nothing for it.
     mockSelectWhere.mockResolvedValue([])
 
-    await reconcileComponentStatus(COMPONENT_ID, 'incident', INCIDENT_A)
+    await recompute(COMPONENT_ID, tx, { source: 'incident', incidentId: INCIDENT_A })
 
     expect(mockUpdateSet).toHaveBeenCalledWith(expect.objectContaining({ status: 'operational' }))
   })
@@ -148,6 +161,8 @@ describe('reconcileComponentStatus', () => {
     mockComponentFindFirst.mockResolvedValue({
       id: COMPONENT_ID,
       name: 'API',
+      checkType: 'manual',
+      manualStatus: null,
       status: 'operational',
     })
     // Order shouldn't matter — major_outage listed first or last both win.
@@ -157,7 +172,7 @@ describe('reconcileComponentStatus', () => {
       { status: 'partial_outage' },
     ])
 
-    await reconcileComponentStatus(COMPONENT_ID, 'incident', INCIDENT_A)
+    await recompute(COMPONENT_ID, tx, { source: 'incident', incidentId: INCIDENT_A })
 
     expect(mockUpdateSet).toHaveBeenCalledWith(expect.objectContaining({ status: 'major_outage' }))
   })
@@ -166,11 +181,13 @@ describe('reconcileComponentStatus', () => {
     mockComponentFindFirst.mockResolvedValue({
       id: COMPONENT_ID,
       name: 'API',
+      checkType: 'manual',
+      manualStatus: null,
       status: 'partial_outage',
     })
     mockSelectWhere.mockResolvedValue([{ status: 'partial_outage' }])
 
-    await reconcileComponentStatus(COMPONENT_ID, 'incident', INCIDENT_A)
+    await recompute(COMPONENT_ID, tx, { source: 'incident', incidentId: INCIDENT_A })
 
     expect(mockUpdateSet).not.toHaveBeenCalled()
     expect(mockInsertValues).not.toHaveBeenCalled()
@@ -180,14 +197,58 @@ describe('reconcileComponentStatus', () => {
     mockComponentFindFirst.mockResolvedValue({
       id: COMPONENT_ID,
       name: 'API',
+      checkType: 'manual',
+      manualStatus: null,
       status: 'operational',
     })
     mockSelectWhere.mockResolvedValue([{ status: 'under_maintenance' }])
 
-    await reconcileComponentStatus(COMPONENT_ID, 'maintenance', INCIDENT_A)
+    await recompute(COMPONENT_ID, tx, { source: 'maintenance', incidentId: INCIDENT_A })
 
     expect(mockUpdateSet).toHaveBeenCalledWith(
       expect.objectContaining({ status: 'under_maintenance' })
+    )
+  })
+})
+
+describe('recompute with a base status', () => {
+  beforeEach(() => {
+    vi.clearAllMocks()
+  })
+
+  it('keeps a status set by hand when the incident holding the service ends', async () => {
+    mockComponentFindFirst.mockResolvedValue({
+      id: COMPONENT_ID,
+      name: 'API',
+      checkType: 'manual',
+      manualStatus: 'degraded_performance',
+      status: 'major_outage',
+    })
+    mockSelectWhere.mockResolvedValue([])
+
+    await recompute(COMPONENT_ID, tx, { source: 'incident', incidentId: INCIDENT_A })
+
+    expect(mockUpdateSet).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'degraded_performance' })
+    )
+  })
+
+  it("shows a checked monitor's posted Down as its down status", async () => {
+    mockComponentFindFirst.mockResolvedValue({
+      id: COMPONENT_ID,
+      name: 'API',
+      checkType: 'http',
+      manualStatus: 'operational',
+      publishedCheckState: 'down',
+      downStatus: 'partial_outage',
+      status: 'operational',
+    })
+    mockSelectWhere.mockResolvedValue([{ status: 'degraded_performance' }])
+
+    await recompute(COMPONENT_ID, tx, { source: 'incident', incidentId: INCIDENT_A })
+
+    expect(mockUpdateSet).toHaveBeenCalledWith(
+      expect.objectContaining({ status: 'partial_outage' })
     )
   })
 })

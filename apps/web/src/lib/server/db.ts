@@ -655,6 +655,7 @@ export type {
   StatusIncidentKind,
   StatusIncidentImpact,
   StatusComponentEventSource,
+  StatusMonitorState,
   StatusSubscriptionScope,
   StatusSubscriptionSource,
 } from '@quackback/db'

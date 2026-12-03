@@ -32,7 +32,7 @@ import {
   updateStatusComponent,
   deleteStatusComponent,
   reorderStatusComponents,
-  setComponentStatus,
+  setManualStatus,
   createIncident,
   updateIncident,
   postIncidentUpdate,
@@ -294,7 +294,7 @@ export const setStatusComponentStatusFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     log.debug({ component_id: data.id, status: data.status }, 'set status component status')
     await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
-    await setComponentStatus(data.id as StatusComponentId, data.status, 'manual')
+    await setManualStatus(data.id as StatusComponentId, data.status, 'manual')
     return { success: true }
   })
 
