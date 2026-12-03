@@ -23,8 +23,8 @@ import { clickUntilVisible } from '../../support/tickets'
 
 const LOCALES = ['de', 'ar', 'fr'] as const
 
-/** Code kept as it is: SLA, the type key's characters. */
-const KEPT = [/\b(SLA|API)\b/g]
+/** Product and code names kept as they are. */
+const KEPT = [/\b(SLA|API|Messenger)\b/g]
 
 /** Names the workspace and the other tests wrote that these pages list. */
 async function writtenTexts(): Promise<string[]> {
@@ -189,7 +189,10 @@ test.describe('Settings > Ticket types in the teammate language', () => {
             .fill(field)
           await fieldDialog.getByRole('combobox').click()
           await page
-            .getByRole('option', { name: w('admin.settings.tickets.fieldType.select') })
+            .getByRole('option', {
+              name: w('admin.settings.tickets.fieldType.select'),
+              exact: true,
+            })
             .click()
           await fieldDialog
             .getByRole('button', { name: w('admin.settings.tickets.fields.add') })
@@ -202,7 +205,7 @@ test.describe('Settings > Ticket types in the teammate language', () => {
           // As a text field it is added.
           await fieldDialog.getByRole('combobox').click()
           await page
-            .getByRole('option', { name: w('admin.settings.tickets.fieldType.text') })
+            .getByRole('option', { name: w('admin.settings.tickets.fieldType.text'), exact: true })
             .click()
           await fieldDialog
             .getByRole('button', { name: w('admin.settings.tickets.fields.add') })
