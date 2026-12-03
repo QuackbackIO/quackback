@@ -542,10 +542,18 @@ export async function loadAdminMessages(locale: SupportedLocale): Promise<Record
 
 /**
  * Key prefixes the widget surface renders (widget views plus the shared
- * Ask-AI / ui / common / files strings they embed). Everything else in the
- * catalog is portal/admin copy the iframe never shows.
+ * Ask-AI / ui / common / files strings they embed, and the status impact
+ * labels the Home's status banner shares with the status page). Everything
+ * else in the catalog is portal/admin copy the iframe never shows.
  */
-const WIDGET_MESSAGE_PREFIXES = ['widget.', 'helpAskAi.', 'ui.', 'common.', 'files.']
+const WIDGET_MESSAGE_PREFIXES = [
+  'widget.',
+  'helpAskAi.',
+  'ui.',
+  'common.',
+  'files.',
+  'portal.status.impact.',
+]
 
 /**
  * The widget's slice of the message catalog. Loaded in the widget layout

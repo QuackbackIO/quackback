@@ -6,8 +6,12 @@
  * emails.
  *
  * Journeys: EML-SWITCH-1 (@isolated), EML-SWITCH-2 (@isolated), EML-SWITCH-4,
- * EML-SWITCH-5. EML-SWITCH-3 (tickets) is in
+ * EML-SWITCH-5, EML-SWITCH-6 (@core, @isolated). EML-SWITCH-3 (tickets) is in
  * tests/support/settings-isolated-email-switches.spec.ts.
+ *
+ * EML-SWITCH-6: every way of turning the changelog email off or on (the
+ * changelog settings card, the settings API and its undo) records the same
+ * 'Email turned on or off' audit entry as the Emails tab.
  *
  * A switch is workspace-wide, so the journeys that turn one off run in the
  * isolated job and put every switch back afterwards. The refusals write
@@ -16,7 +20,7 @@
 import { test, expect } from '../../support/fixtures'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
 import { supportDb } from '../../support/db'
-import { mcpCall, newTeammate } from '../../support/api-client'
+import { expectJson, mcpCall, newTeammate } from '../../support/api-client'
 import { patchSettings } from '../../support/isolated-settings'
 import { bellsFor, waitForBells } from '../../support/bells'
 import { emailLogFor } from '../../support/mailpit'
@@ -38,6 +42,16 @@ import {
 } from '../../product/email-switches'
 
 test.describe.configure({ timeout: 90_000 })
+
+/** The changelog email's switch audit entries, oldest first, as on/off pairs. */
+async function changelogSwitchAudits(since: Date) {
+  const rows = await supportDb()<{ before_value: { on: boolean }; after_value: { on: boolean } }[]>`
+    SELECT before_value, after_value FROM audit_log
+    WHERE event_type = 'email.switch.changed' AND target_id = 'changelog.new_entry'
+      AND occurred_at >= ${since}
+    ORDER BY occurred_at, id`
+  return rows.map((r) => `${r.before_value.on ? 'on' : 'off'}->${r.after_value.on ? 'on' : 'off'}`)
+}
 
 async function changelogEmailsDisabled(): Promise<unknown> {
   const [row] = await supportDb()`SELECT metadata FROM settings LIMIT 1`
@@ -217,6 +231,77 @@ test(
       await leadMcp.dispose()
       await writerKey.api.dispose()
       await authorKey.api.dispose()
+    }
+  }
+)
+
+test(
+  'EML-SWITCH-6 turning the changelog email off from its settings card or the settings API audits it as the Emails tab does',
+  { tag: ['@core', '@isolated'] },
+  async ({ playwright, baseURL, asPerson, marker }) => {
+    test.skip(!ISOLATED, ISOLATED_SKIP)
+    const writer = newTeammate(`Changelog writer ${marker}`, [
+      'changelog.manage',
+      'changelog.view_draft',
+    ])
+    const key = await keyApi(playwright, baseURL, { creatorEmail: writer.email })
+    try {
+      await withEmailSwitchesRestored(async () => {
+        await patchSettings({ metadata: { 'changelogSettings.emailsDisabled': false } })
+        const [{ now }] = await supportDb()<{ now: Date }[]>`SELECT now() AS now`
+
+        // The changelog settings card.
+        const admin = await asPerson('admin')
+        await admin.goto('/admin/settings/changelog')
+        const send = admin.getByRole('switch', { name: 'Send changelog emails' })
+        await waitForHydration(send)
+        await expect(send).toBeEnabled()
+        await send.click()
+        await expect(send).not.toBeChecked()
+        await expect.poll(changelogEmailsDisabled).toBe(true)
+        await expect.poll(() => changelogSwitchAudits(now)).toEqual(['on->off'])
+        await expect(send).toBeEnabled()
+        await send.click()
+        await expect(send).toBeChecked()
+        await expect.poll(() => changelogSwitchAudits(now)).toEqual(['on->off', 'off->on'])
+
+        // The settings API, and its undo.
+        const read = await expectJson(await key.api.get('/api/v1/settings/changelog'), 200)
+        const applied = await expectJson(
+          await key.api.patch('/api/v1/settings/changelog', {
+            data: { emailsDisabled: true },
+            headers: { 'if-match': `"${read.data.revision}"` },
+          }),
+          200
+        )
+        expect(applied.data.status).toBe('applied')
+        expect(await changelogEmailsDisabled()).toBe(true)
+        expect(await changelogSwitchAudits(now)).toEqual(['on->off', 'off->on', 'on->off'])
+        await expectJson(
+          await key.api.post(`/api/v1/settings/receipts/${applied.data.receipt.id}/undo`),
+          200
+        )
+        expect(await changelogEmailsDisabled()).toBe(false)
+        expect(await changelogSwitchAudits(now)).toEqual([
+          'on->off',
+          'off->on',
+          'on->off',
+          'off->on',
+        ])
+
+        // A change that leaves the email as it was audits nothing.
+        const again = await expectJson(await key.api.get('/api/v1/settings/changelog'), 200)
+        await expectJson(
+          await key.api.patch('/api/v1/settings/changelog', {
+            data: { autoSubscribe: !again.data.value.autoSubscribe },
+            headers: { 'if-match': `"${again.data.revision}"` },
+          }),
+          200
+        )
+        expect(await changelogSwitchAudits(now)).toHaveLength(4)
+      })
+    } finally {
+      await key.api.dispose()
     }
   }
 )

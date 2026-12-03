@@ -2,6 +2,10 @@ import { describe, expect, it } from 'vitest'
 import { render } from '@react-email/components'
 import { StatusIncidentPublishedEmail } from '../templates/status-incident-published'
 import { StatusMaintenanceScheduledEmail } from '../templates/status-maintenance-scheduled'
+import {
+  StatusIncidentUpdateEmail,
+  statusUpdateEmailSubject,
+} from '../templates/status-incident-update'
 
 const incident = {
   workspaceName: 'Acme',
@@ -56,10 +60,68 @@ describe('StatusMaintenanceScheduledEmail', () => {
   })
 })
 
+const update = {
+  workspaceName: 'Acme',
+  incidentTitle: 'API errors',
+  impact: 'major' as const,
+  affectedComponents: [{ name: 'API', status: 'Operational' }],
+  incidentUrl: 'https://acme.example.com/status/status_incident_1',
+  unsubscribeUrl: 'https://acme.example.com/unsubscribe?token=t',
+}
+
+describe('StatusIncidentUpdateEmail', () => {
+  it('says the incident is resolved, with the update and the services as they stand', async () => {
+    const html = await render(
+      <StatusIncidentUpdateEmail
+        {...update}
+        kind="resolved"
+        statusLabel="Resolved"
+        body={'Fixed.\nThanks for waiting.'}
+      />
+    )
+    expect(html).toContain('Incident resolved')
+    expect(html).toContain('Acme has resolved this incident.')
+    expect(html).toMatch(/Fixed\.<br\s*\/?>Thanks for waiting\./)
+    expect(html).toMatch(/API(<!-- -->)?:<\/strong> (<!-- -->)?Operational/)
+    expect(html).not.toContain('Major impact')
+    expect(html).toContain('https://acme.example.com/status/status_incident_1')
+  })
+
+  it('names the impact and the new status on any other update', async () => {
+    const html = await render(
+      <StatusIncidentUpdateEmail {...update} kind="update" statusLabel="Identified" body="Found." />
+    )
+    expect(html).toContain('Status update')
+    expect(html).toContain('Acme posted an update on its status page.')
+    expect(html).toMatch(/Major impact.*Identified/s)
+  })
+
+  it('labels a maintenance update as maintenance', async () => {
+    const html = await render(
+      <StatusIncidentUpdateEmail
+        {...update}
+        impact="maintenance"
+        kind="update"
+        statusLabel="Completed"
+        body="Done."
+      />
+    )
+    expect(html).toMatch(/Maintenance.*Completed/s)
+  })
+
+  it('has a subject for each copy', () => {
+    expect(statusUpdateEmailSubject('resolved', 'API errors')).toBe('Resolved: API errors')
+    expect(statusUpdateEmailSubject('update', 'API errors')).toBe('Update: API errors')
+  })
+})
+
 describe('status email wording', () => {
   const emails = {
     incident: () => <StatusIncidentPublishedEmail {...incident} body="We are seeing errors." />,
     maintenance: () => <StatusMaintenanceScheduledEmail {...maintenance} body="Writes pause." />,
+    update: () => (
+      <StatusIncidentUpdateEmail {...update} kind="resolved" statusLabel="Resolved" body="Fixed." />
+    ),
   }
 
   for (const [name, email] of Object.entries(emails)) {

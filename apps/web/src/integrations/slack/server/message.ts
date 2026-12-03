@@ -8,6 +8,11 @@ import { stripHtml, truncate, formatStatus, getStatusEmoji } from '@/lib/server/
 import { commentPlainText } from '@/lib/server/markdown-tiptap'
 import { getAuthorName, buildPostUrl } from '@/lib/server/integrations/message-utils'
 import { sectionUrl, type SectionOrigins } from '@/lib/shared/section-links'
+import {
+  isStatusNoticeEvent,
+  statusNoticeEmoji,
+  type StatusNotice,
+} from '@/lib/server/integrations/chat-status-notice'
 
 interface SlackMessage {
   text: string
@@ -37,14 +42,53 @@ function quoteText(text: string): string {
     .join('\n')
 }
 
+/** A status page event: what happened, the incident, its latest words, and where. */
+function statusMessage(notice: StatusNotice, links: SectionOrigins): SlackMessage {
+  const url = sectionUrl('status', notice.path, links)
+  const state = [notice.state, notice.impact].filter(Boolean).join(' · ')
+  const lines = [`> *<${url}|${escapeSlackMrkdwn(notice.title)}>*`, `> ${escapeSlackMrkdwn(state)}`]
+  if (notice.update) lines.push(quoteText(escapeSlackMrkdwn(truncate(notice.update, 500))))
+  const context = [
+    notice.window ? `Window: ${notice.window}` : null,
+    notice.services.length > 0 ? `Affected: ${notice.services.join(', ')}` : null,
+  ].filter((line): line is string => line !== null)
+
+  return {
+    text: `${notice.headline}: ${notice.title}`,
+    blocks: [
+      {
+        type: 'context',
+        elements: [{ type: 'mrkdwn', text: `${statusNoticeEmoji(notice)} *${notice.headline}*` }],
+      },
+      { type: 'section', text: { type: 'mrkdwn', text: lines.join('\n') } },
+      ...(context.length > 0
+        ? [
+            {
+              type: 'context',
+              elements: [{ type: 'mrkdwn', text: escapeSlackMrkdwn(context.join('  ·  ')) }],
+            },
+          ]
+        : []),
+    ],
+  }
+}
+
 /**
  * Build a Slack message for an event.
  * Returns null when the event should not produce a Slack message
  * (e.g. agent-sent support messages — notifying on your own replies is noise).
  * @param event - The event data
  * @param links - Where each portal section is linked
+ * @param status - A status event's notice (see loadStatusNotice); without one
+ *   a status event posts nothing
  */
-export function buildSlackMessage(event: EventData, links: SectionOrigins): SlackMessage | null {
+export function buildSlackMessage(
+  event: EventData,
+  links: SectionOrigins,
+  status?: StatusNotice | null
+): SlackMessage | null {
+  if (isStatusNoticeEvent(event.type)) return status ? statusMessage(status, links) : null
+
   switch (event.type) {
     case 'post.created': {
       const { post } = event.data

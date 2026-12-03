@@ -35,6 +35,7 @@ const SAME_AS_ENGLISH_EVERYWHERE = [
   'AI',
   'Copilot',
   'PDF',
+  'Word',
   'Quackback AI',
   'jane@example.com',
   'you@example.com',
@@ -45,6 +46,8 @@ const SAME_AS_ENGLISH_EVERYWHERE = [
 ]
 const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   de: [
+    'Training',
+    'Websites',
     'Chat',
     '{name} (Team)',
     '(optional)',
@@ -108,6 +111,7 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Zoom',
   ],
   fr: [
+    'Question',
     'Accent',
     'Actions',
     'Admin',
@@ -224,6 +228,8 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   'zh-cn': [],
   'zh-tw': [],
   nl: [
+    'Training',
+    'Websites',
     'Chat',
     'webhooks',
     'workflows',

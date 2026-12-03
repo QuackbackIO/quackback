@@ -530,7 +530,7 @@ test.describe('MCP OAuth scope step-up', () => {
           annotations?: Record<string, boolean>
         }
       >
-      expect(tools.size).toBe(61)
+      expect(tools.size).toBe(71)
       expect(tools.has('list_suggestions')).toBe(false)
       const scopesOf = (name: string) => tools.get(name)?._meta?.securitySchemes?.[0]?.scopes
       expect(scopesOf('create_post')).toEqual(['write:feedback'])
@@ -538,6 +538,8 @@ test.describe('MCP OAuth scope step-up', () => {
       expect(scopesOf('update_settings')).toEqual(['write:settings'])
       expect(scopesOf('get_email_footer')).toEqual(['read:settings'])
       expect(scopesOf('set_email_footer')).toEqual(['write:settings'])
+      expect(scopesOf('list_knowledge_documents')).toEqual(['read:feedback'])
+      expect(scopesOf('delete_knowledge_snippet')).toEqual(['write:feedback'])
       expect(scopesOf('search')).toEqual(['read:feedback', 'read:article'])
       expect(scopesOf('get_details')).toEqual(['read:feedback', 'read:article'])
       expect(scopesOf('navigate_workspace')).toEqual([

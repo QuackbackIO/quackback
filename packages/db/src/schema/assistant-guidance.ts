@@ -1,4 +1,9 @@
-/** Situational guidance owned by exactly one Quinn agent (D4). */
+/**
+ * Situational guidance. A rule applies to the Agent, Copilot or both
+ * (`available_to_*`); this reverses D4's one-agent-per-rule. `agent` is the
+ * legacy owner: it answers for a row whose flags are still NULL, and it is
+ * the only thing that routes a rule to the `workspace` (Home chat) agent.
+ */
 import { pgTable, text, boolean, integer, timestamp, index, check } from 'drizzle-orm/pg-core'
 import { relations, sql } from 'drizzle-orm'
 import { typeIdWithDefault, typeIdColumnNullable } from '@quackback/ids/drizzle'
@@ -11,8 +16,16 @@ export const assistantGuidanceRules = pgTable(
     name: text('name').notNull(),
     appliesWhen: text('applies_when'),
     instruction: text('instruction').notNull(),
-    /** The single agent this rule targets: 'agent' (customer-facing) or 'copilot'. */
+    /**
+     * Legacy single owner: 'agent', 'copilot' or 'workspace'. Writes keep it a
+     * never-wider mirror of the flags ('agent' when the Agent flag is on, else
+     * 'copilot'), so it never routes a new rule to 'workspace'.
+     */
     agent: text('agent').notNull(),
+    /** Whether the Agent uses this rule. NULL: `agent = 'agent'`. */
+    availableToAgent: boolean('available_to_agent'),
+    /** Whether Copilot uses this rule. NULL: `agent = 'copilot'`. */
+    availableToCopilot: boolean('available_to_copilot'),
     enabled: boolean('enabled').notNull().default(true),
     // Lower values run first. This preserves the V1 position ordering.
     priority: integer('priority').notNull().default(0),

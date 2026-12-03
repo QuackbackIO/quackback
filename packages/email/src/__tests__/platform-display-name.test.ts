@@ -225,6 +225,20 @@ const workspaceSenders: Record<string, Drive> = {
       incidentUrl: 'https://acme.test/status/1',
       unsubscribeUrl: 'https://acme.test/u',
     }),
+  sendStatusIncidentUpdateEmail: (w, extra) =>
+    email.sendStatusIncidentUpdateEmail({
+      to,
+      workspaceName: w!,
+      ...extra,
+      kind: 'update',
+      incidentTitle: 'API errors',
+      impact: 'minor',
+      statusLabel: 'Identified',
+      body: 'Found it',
+      affectedComponents: [],
+      incidentUrl: 'https://acme.test/status/1',
+      unsubscribeUrl: 'https://acme.test/u',
+    }),
   sendStatusMaintenanceScheduledEmail: (w, extra) =>
     email.sendStatusMaintenanceScheduledEmail({
       to,
@@ -362,6 +376,7 @@ const NAMED_BY_CALLERS = [
   'sendChangelogPublishedEmail',
   'sendStatusIncidentPublishedEmail',
   'sendStatusMaintenanceScheduledEmail',
+  'sendStatusIncidentUpdateEmail',
   'sendTicketEventEmail',
 ] as const
 

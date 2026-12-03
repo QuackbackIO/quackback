@@ -140,6 +140,7 @@ import {
   emitConversationPriorityChanged,
   emitConversationCsatSubmitted,
   emitConversationCsatCommentAdded,
+  emitConversationCsatChanged,
 } from './conversation.webhooks'
 import { dispatchAssistantHandedOff, buildEventActor } from '@/lib/server/events/dispatch'
 import { classifyConversationAttributes } from '@/lib/server/domains/conversation-attributes/ai-classification.service'
@@ -2457,6 +2458,7 @@ export async function recordCsat(
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto)
   // Emit after the transaction commits so a rolled-back write never webhooks.
+  // A change to a rating on file raises csat_changed below.
   if (isFirstSubmission) void emitConversationCsatSubmitted(actor, updated)
   if (commentJustAdded) void emitConversationCsatCommentAdded(actor, updated)
 
@@ -2471,6 +2473,7 @@ export async function recordCsat(
       { internal: true }
     )
   } else if (previousRating !== null && previousRating !== stored) {
+    void emitConversationCsatChanged(actor, updated, previousRating)
     await emitSystemMessage(
       conversationId,
       `The customer changed their rating from ${csatWord(previousRating)} to ${csatWord(stored)} (${stored} out of 5)`,

@@ -10,6 +10,7 @@ vi.mock('@quackback/email', () => ({
   sendNoteMentionEmail: vi.fn().mockResolvedValue({ sent: true }),
   sendStatusIncidentPublishedEmail: vi.fn().mockResolvedValue({ sent: true }),
   sendStatusMaintenanceScheduledEmail: vi.fn().mockResolvedValue({ sent: true }),
+  sendStatusIncidentUpdateEmail: vi.fn().mockResolvedValue({ sent: true }),
   sendModerationDecisionEmail: vi.fn().mockResolvedValue({ sent: true }),
 }))
 
@@ -104,6 +105,7 @@ import {
   sendNoteMentionEmail,
   sendStatusIncidentPublishedEmail,
   sendStatusMaintenanceScheduledEmail,
+  sendStatusIncidentUpdateEmail,
   sendModerationDecisionEmail,
 } from '@quackback/email'
 import type {
@@ -1010,6 +1012,7 @@ describe('emailHook: feedback, changelog and status senders', () => {
     'changelog.published': vi.mocked(sendChangelogPublishedEmail),
     'status.incident_created': vi.mocked(sendStatusIncidentPublishedEmail),
     'status.maintenance_scheduled': vi.mocked(sendStatusMaintenanceScheduledEmail),
+    'status.incident_updated': vi.mocked(sendStatusIncidentUpdateEmail),
     'post.approved': vi.mocked(sendModerationDecisionEmail),
     'comment.rejected': vi.mocked(sendModerationDecisionEmail),
   } as const
@@ -1085,6 +1088,124 @@ describe('emailHook: feedback, changelog and status senders', () => {
       )
     }
   )
+})
+
+describe('emailHook: an incident update posted with "Notify subscribers"', () => {
+  const mock = vi.mocked(sendStatusIncidentUpdateEmail)
+  const event = (data: Record<string, unknown>) =>
+    ({
+      id: 'evt-update',
+      type: 'status.incident_updated',
+      timestamp: new Date().toISOString(),
+      actor: { type: 'user', displayName: 'Sam' },
+      data: { incidentId: 'status_incident_1', updateId: 'status_update_1', ...data },
+    }) as unknown as EventData
+  const config = {
+    workspaceName: 'Acme',
+    incidentTitle: 'API errors',
+    incidentUrl: 'https://acme.example.com/status/status_incident_1',
+    impact: 'major',
+    statusLabel: 'Resolved',
+    incidentStatus: 'resolved',
+    body: 'All fixed.',
+    affectedComponents: [{ name: 'API', status: 'Operational', statusKey: 'operational' }],
+  }
+
+  beforeEach(() => {
+    emailBudgetAvailable.mockResolvedValue(true)
+    mock.mockReset().mockResolvedValue({ sent: true })
+  })
+
+  it('sends the Resolved copy for an incident update that resolves it', async () => {
+    const result = await emailHook.run(
+      event({ kind: 'incident', status: 'resolved' }),
+      baseTarget,
+      config
+    )
+    expect(result).toEqual({ success: true })
+    expect(mock).toHaveBeenCalledWith(
+      expect.objectContaining({
+        to: baseTarget.email,
+        kind: 'resolved',
+        incidentTitle: 'API errors',
+        impact: 'major',
+        statusLabel: 'Resolved',
+        body: 'All fixed.',
+        affectedComponents: [{ name: 'API', status: 'Operational' }],
+        incidentUrl: 'https://acme.example.com/status/status_incident_1',
+        unsubscribeUrl: baseTarget.unsubscribeUrl,
+      })
+    )
+  })
+
+  it('sends the update copy for any other update', async () => {
+    await emailHook.run(event({ kind: 'incident', status: 'identified' }), baseTarget, {
+      ...config,
+      statusLabel: 'Identified',
+      incidentStatus: 'identified',
+    })
+    expect(mock).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'update', statusLabel: 'Identified' })
+    )
+  })
+
+  it('sends the update copy, labelled maintenance, for a maintenance window', async () => {
+    await emailHook.run(event({ kind: 'maintenance', status: 'completed' }), baseTarget, {
+      ...config,
+      impact: 'maintenance',
+      statusLabel: 'Completed',
+      incidentStatus: 'completed',
+    })
+    expect(mock).toHaveBeenCalledWith(
+      expect.objectContaining({ kind: 'update', impact: 'maintenance' })
+    )
+  })
+
+  it('sends nothing, and says so, while status emails are switched off', async () => {
+    switches.off = new Set(['status.incident_or_maintenance'])
+    switches.skipped = []
+    try {
+      const result = await emailHook.run(
+        event({ kind: 'incident', status: 'resolved' }),
+        baseTarget,
+        config
+      )
+      expect(result).toEqual({ success: true })
+      expect(mock).not.toHaveBeenCalled()
+      expect(switches.skipped).toEqual([
+        {
+          emailType: 'StatusIncidentUpdateEmail',
+          to: baseTarget.email,
+          purpose: 'status.incident_or_maintenance',
+        },
+      ])
+    } finally {
+      switches.off = new Set()
+    }
+  })
+
+  it('counts against the broadcast budget, and skips when it is spent', async () => {
+    emailBudgetAvailable.mockResolvedValueOnce(false)
+    await emailHook.run(event({ kind: 'incident', status: 'resolved' }), baseTarget, config)
+    expect(mock).not.toHaveBeenCalled()
+  })
+
+  it('sends one update to one person under one provider key across retries', async () => {
+    const keys: Array<string | undefined> = []
+    mock.mockImplementation(async () => {
+      keys.push(currentEmailIdempotencyKey())
+      return { sent: true }
+    })
+    const jobId = 'evt-update:email:user@example.com'
+    await emailHook.run(event({ kind: 'incident', status: 'resolved' }), baseTarget, config, {
+      jobId,
+    })
+    await emailHook.run(event({ kind: 'incident', status: 'resolved' }), baseTarget, config, {
+      jobId,
+    })
+    expect(keys).toHaveLength(2)
+    expect(keys[1]).toBe(keys[0])
+  })
 })
 
 describe('emailHook: the team decision on a held item', () => {

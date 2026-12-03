@@ -32,6 +32,7 @@ const hoisted = vi.hoisted(() => ({
   updateAssistantAgentKnowledge: vi.fn(),
   updateAssistantCopilotCapabilities: vi.fn(),
   updateAssistantToolRules: vi.fn(),
+  updateAssistantHandoff: vi.fn(),
   updateWidgetAssistantDeployment: vi.fn(),
   isAssistantConfigured: vi.fn(),
   requestHeaders: new Headers({
@@ -52,6 +53,7 @@ vi.mock('@/lib/server/domains/settings/settings.assistant', async (importOrigina
   updateAssistantAgentKnowledge: hoisted.updateAssistantAgentKnowledge,
   updateAssistantCopilotCapabilities: hoisted.updateAssistantCopilotCapabilities,
   updateAssistantToolRules: hoisted.updateAssistantToolRules,
+  updateAssistantHandoff: hoisted.updateAssistantHandoff,
 }))
 
 vi.mock('@/lib/server/domains/assistant/assistant.runtime', () => ({
@@ -75,6 +77,7 @@ import {
   getAssistantSettingsFn,
   updateAssistantCopilotCapabilitiesFn,
   updateAssistantCopilotKnowledgeFn,
+  updateAssistantHandoffFn,
   updateAssistantToolRulesFn,
   updateAssistantIdentityFn,
   updateAssistantVoiceFn,
@@ -96,6 +99,7 @@ const CONFIG: AssistantConfig = {
         status: false,
       },
       toolRules: {},
+      handoff: true,
     },
     copilot: {
       capabilities: { qa: true },
@@ -206,6 +210,28 @@ describe('assistant settings permission gates', () => {
     hoisted.requireAuth.mockResolvedValue(dashboardAuth([PERMISSIONS.AI_TEAMMATE_MANAGE]))
     await expect(save('copilot')).resolves.toBeDefined()
     await expect(save('agent')).rejects.toThrow('Access denied')
+  })
+
+  it('handoff is a customer-facing Agent setting: it needs the customer permission', async () => {
+    hoisted.updateAssistantHandoff.mockResolvedValue(CONFIG_RESULT)
+    await updateAssistantHandoffFn({ data: { expectedRevision: 41, handoff: false } })
+
+    expect(hoisted.requireAuth).toHaveBeenCalledWith({
+      permission: PERMISSIONS.AI_CUSTOMER_MANAGE,
+    })
+    expect(hoisted.updateAssistantHandoff).toHaveBeenCalledWith(41, false, {
+      ...AUDIT_ACTOR,
+      headers: hoisted.requestHeaders,
+    })
+  })
+
+  it('handoff rejects a non-boolean value before reaching the settings domain', async () => {
+    await expect(
+      updateAssistantHandoffFn({
+        data: { expectedRevision: 41, handoff: 'off' as unknown as boolean },
+      })
+    ).rejects.toThrow()
+    expect(hoisted.updateAssistantHandoff).not.toHaveBeenCalled()
   })
 
   it('the settings read refuses a caller with neither AI permission', async () => {
