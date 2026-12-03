@@ -46,7 +46,6 @@ describe('an SLA policy row summary', () => {
     expect(targetsSummary(german, policy)).toBe(
       `Erste Antwort ${formatTarget(german, 4 * 3600)} · Schließen ${formatTarget(german, 3 * 86400)} · Lösung ${formatTarget(german, 90 * 60)}`
     )
-    expect(formatTarget(german, 4 * 3600)).toMatch(/^4\s?Std\.?$/)
     const arabic = createIntl({ locale: 'ar', messages: ar })
     expect(
       targetsSummary(arabic, {

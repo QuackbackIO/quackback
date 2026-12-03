@@ -170,9 +170,12 @@ test.describe('the teammate language in admin', () => {
         await expect.poll(railRight).toBe(true)
 
         // Ticket types are not translated yet: back to left to right.
-        const types = page
-          .getByRole('link', { name: ar['admin.shell.settingsNav.ticketTypes'] })
-          .first()
+        // Through Support's settings (right to left) to its Ticket types tab.
+        await clickUntil(page.locator('a[href="/admin/settings/channels"]').first(), () =>
+          expect(page).toHaveURL(/\/admin\/settings\/channels/, { timeout: 3_000 })
+        )
+        await expectAdminIn(page, 'ar', true)
+        const types = page.locator('a[href="/admin/settings/ticket-types"]').first()
         await clickUntil(types, () =>
           expect(page).toHaveURL(/\/admin\/settings\/ticket-types/, { timeout: 3_000 })
         )
