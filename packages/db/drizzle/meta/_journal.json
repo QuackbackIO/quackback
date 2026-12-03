@@ -2311,6 +2311,13 @@
       "when": 1791009200000,
       "tag": "0352_status_group_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 330,
+      "version": "7",
+      "when": 1791009300000,
+      "tag": "0353_status_hardening",
+      "breakpoints": true
     }
   ]
 }

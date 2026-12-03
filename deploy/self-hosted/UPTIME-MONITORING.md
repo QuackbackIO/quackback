@@ -54,7 +54,7 @@ A monitor on Confirm first posts its incident at its posting time if nobody acte
 
 If the fresh check passes, nothing is posted. Maintenance running on the monitor also holds the post until it ends.
 
-Post and Post as past incident from the REST API (an API key) or an AI assistant (MCP) are unattended posts too: they go through the same guard, and a post it holds back is refused with code `BLOCKED` and the reason (such as `never_up` or `check_passed`). Only a person posting from the admin skips the guard. Post as past incident with no person takes only a measured recovery: a downtime that ended because the monitor came back Up, on the check it still has, of a monitor that had been Up before it went down.
+Post and Post as past incident from the REST API (an API key) or an AI assistant (MCP) are unattended posts too: they go through the same guard, and a post it holds back is refused with code `BLOCKED` and the reason (such as `never_up` or `check_passed`). The request still stands: unless the reason holds until a person acts, the sweep tries it again each minute and it posts by itself once the guard passes. Only a person posting from the admin skips the guard. Post as past incident with no person takes only a measured recovery: a downtime that ended because the monitor came back Up, on the check it still has, of a monitor that had been Up before it went down.
 
 ## The circuit breaker and canaries
 

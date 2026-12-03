@@ -13,7 +13,6 @@ import {
   and,
   db,
   eq,
-  gt,
   inArray,
   isNull,
   lte,
@@ -62,7 +61,7 @@ import {
 import { joinPostedIncident, moveToNewDraft, publishGroupDraft } from './status.monitor-group-post'
 import { withLockedDraft } from './status.monitor-locks'
 import { HEARTBEAT_SOURCE_ID, pushSourceOf } from './status.monitor-sources'
-import { MIN_HOLD_MS, initialPostAt, strictestMode } from './status.monitor-timing'
+import { initialPostAt, strictestMode } from './status.monitor-timing'
 
 const log = logger.child({ component: 'status-escalation' })
 
@@ -285,7 +284,8 @@ export async function autoPostGroupDraft(
  * shared incident: the draft holds the time to post, so it comes forward to
  * now and the whole group posts through the guard (`autoPostGroupDraft`).
  * As for one monitor (`postDowntimeUnattended`), a person's Snooze still
- * ahead and a minimum hold running out keep the time (`rescheduled`); a
+ * ahead keeps the time and a minimum hold (`hold_until`) is kept
+ * (`rescheduled`); a
  * draft that will never post without a person (no time to post) is left
  * alone.
  */
@@ -294,14 +294,15 @@ export async function postGroupDraftUnattended(
   now: Date,
   deps: EscalationDeps
 ): Promise<AutoPostOutcome> {
+  const earliest = sql`greatest(${now.toISOString()}::timestamptz, coalesce(${statusGroupDrafts.holdUntil}, ${now.toISOString()}::timestamptz))`
   await db
     .update(statusGroupDrafts)
-    .set({ postAt: now, updatedAt: now })
+    .set({ postAt: earliest, updatedAt: now })
     .where(
       and(
         eq(statusGroupDrafts.id, id),
         isNull(statusGroupDrafts.closedAt),
-        gt(statusGroupDrafts.postAt, new Date(now.getTime() + MIN_HOLD_MS)),
+        sql`${statusGroupDrafts.postAt} > ${earliest}`,
         or(
           isNull(statusGroupDrafts.snoozedBy),
           isNull(statusGroupDrafts.snoozedUntil),

@@ -264,8 +264,14 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
       return (await updatesOf(incident.id)).at(-1)!
     }
 
-    it('emails while there is room', async () => {
+    it('emails while there is room, and the email is counted against the cap', async () => {
       expect((await postAndUpdate()).notifiedAt).not.toBeNull()
+      // The real event the update writes is what the cap counts.
+      const { countUnattendedEmails, EMAIL_CAP_WINDOW_MS } =
+        await import('@/lib/server/domains/status/status.monitor-autopost')
+      const since = Date.now() - EMAIL_CAP_WINDOW_MS
+      // The workflow's auto-post emailed once, and its update once more.
+      expect(await countUnattendedEmails(testDb as never, since)).toBe(2)
     })
 
     it('posts without the email once the cap is used up', async () => {

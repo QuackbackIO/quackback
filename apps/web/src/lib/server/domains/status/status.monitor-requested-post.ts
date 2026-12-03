@@ -9,7 +9,9 @@
  * A post the guard holds back comes back as a BLOCKED refusal naming why
  * (`never_up`, `check_passed`, ...), or `scheduled` when it waits for its
  * posting time (a person's Snooze, a minimum hold). Nothing is posted or
- * emailed then.
+ * emailed then, but its posting time has come forward: one held for a reason
+ * that can clear is tried again each minute and posts by itself once the
+ * guard passes, as Post automatically would.
  *
  * - **Post**: `postDowntimeUnattended`; for the REST API and MCP,
  *   `postDowntimeGuarded`, which answers with the outcome.
@@ -24,7 +26,6 @@ import {
   and,
   db,
   eq,
-  gt,
   isNull,
   lte,
   or,
@@ -48,7 +49,6 @@ import {
 } from './status.monitor-autopost'
 import { autoPostDowntime } from './status.monitor-escalation'
 import { postGroupDraftUnattended } from './status.monitor-group-escalation'
-import { MIN_HOLD_MS } from './status.monitor-timing'
 import { isPending, isRecoveredUnposted } from './status.monitor-group'
 import { publishGroupDraft } from './status.monitor-group-post'
 import {
@@ -71,9 +71,9 @@ import { publishDowntime } from './status.monitor-post'
  * group's shared incident posts with its group.
  *
  * The time to post stays where it is (`rescheduled`) when a person snoozed
- * it and the Snooze is still ahead, or when a minimum hold is running out
- * (`MIN_HOLD_MS` or less to go, as after a dismissal is undone or a hidden
- * monitor is shown): those are for the team, and no automation cuts them
+ * it and the Snooze is still ahead, and comes forward only to the end of a
+ * minimum hold a person's action gave it (`hold_until`: a dismissal undone, a
+ * hidden monitor shown): those are for the team, and no automation cuts them
  * short. One that will never post without a person (no time to post) is
  * left alone (`skipped`).
  */
@@ -93,15 +93,16 @@ export async function postDowntimeUnattended(
   if (!monitor || monitor.visibility === 'hidden') return 'skipped'
   const now = new Date()
   if (monitor.groupDraftId) return postGroupDraftUnattended(monitor.groupDraftId, now, deps)
+  const earliest = sql`greatest(${now.toISOString()}::timestamptz, coalesce(${statusMonitorDowntimes.holdUntil}, ${now.toISOString()}::timestamptz))`
   await db
     .update(statusMonitorDowntimes)
-    .set({ postAt: now, updatedAt: now })
+    .set({ postAt: earliest, updatedAt: now })
     .where(
       and(
         eq(statusMonitorDowntimes.id, id),
         eq(statusMonitorDowntimes.state, 'not_posted'),
         isNull(statusMonitorDowntimes.endedAt),
-        gt(statusMonitorDowntimes.postAt, new Date(now.getTime() + MIN_HOLD_MS)),
+        sql`${statusMonitorDowntimes.postAt} > ${earliest}`,
         // A workflow's own Snooze (no person) is not a hold: its later Post wins.
         or(
           isNull(statusMonitorDowntimes.snoozedBy),
@@ -189,6 +190,9 @@ export async function postDowntimeGuarded(
   const reason = draft ? draft.postBlockedReason : downtime.postBlockedReason
   const postAt = draft ? draft.postAt : downtime.postAt
   if (outcome === 'blocked' && reason) return refusals.blocked(reason, postAt)
+  // Due, but the fresh check is still owed (it changed under the lock): the
+  // sweep decides next minute.
+  if (postAt && postAt.getTime() <= Date.now()) return refusals.blocked('not_checked', postAt)
   return refusals.blocked('scheduled', postAt)
 }
 

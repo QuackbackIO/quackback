@@ -83,13 +83,15 @@ export async function reschedulePost(
   if (timingChanged && !open.snoozedUntil) {
     postAt = initialPostAt(after, open.startedAt, open.confirmedAt ?? open.startedAt)
   }
+  let holdUntil: Date | undefined
   if (before.visibility === 'hidden' && after.visibility !== 'hidden') {
-    postAt = new Date(Math.max(postAt?.getTime() ?? 0, now.getTime() + MIN_HOLD_MS))
+    holdUntil = new Date(now.getTime() + MIN_HOLD_MS)
+    postAt = new Date(Math.max(postAt?.getTime() ?? 0, holdUntil.getTime()))
   }
-  if (postAt?.getTime() === open.postAt?.getTime()) return
+  if (postAt?.getTime() === open.postAt?.getTime() && !holdUntil) return
   await tx
     .update(statusMonitorDowntimes)
-    .set({ postAt, updatedAt: now })
+    .set({ postAt, ...(holdUntil ? { holdUntil } : {}), updatedAt: now })
     .where(eq(statusMonitorDowntimes.id, open.id))
 }
 

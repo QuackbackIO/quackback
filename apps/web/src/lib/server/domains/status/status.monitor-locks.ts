@@ -123,25 +123,31 @@ export const refusals = {
   }),
 }
 
-/** What a BLOCKED refusal says: why the unattended post guard did not post it. */
+/**
+ * What a BLOCKED refusal says. A post asked for with no person brings the
+ * posting time forward, so one held for a reason that can clear is tried
+ * again each minute and posts by itself once the guard passes.
+ */
+const RETRIED = ' It is tried again each minute and posts by itself once the checks pass.'
+const FOR_A_PERSON = ' It does not post by itself; a person can post it from the admin.'
 const BLOCKED_MESSAGES: Record<StatusPostBlockedReason | 'scheduled', string> = {
   scheduled:
-    'Not posted yet: it waits for its posting time (a Snooze or the minimum hold), then posts if the monitor is still down and the checks pass. A person can post it from the admin.',
-  paused: 'Not posted: the monitor is paused.',
+    "Not posted yet: a person's Snooze or the minimum hold runs until its posting time. It then posts by itself if the monitor is still down and the checks pass.",
+  paused: 'Not posted: the monitor is paused.' + FOR_A_PERSON,
   deleted: 'Not posted: the monitor was deleted.',
-  not_monitored: 'Not posted: the monitor has no automatic check.',
-  config_changed: 'Not posted: what the monitor checks changed since it went down.',
+  not_monitored: 'Not posted: the monitor has no automatic check.' + FOR_A_PERSON,
+  config_changed: 'Not posted: what the monitor checks changed since it went down.' + FOR_A_PERSON,
   hidden: 'Not posted: the monitor is hidden from the status page.',
-  maintenance: 'Not posted: maintenance on the monitor is running.',
+  maintenance: 'Not posted: maintenance on the monitor is running.' + RETRIED,
   never_up:
-    'Not posted: the monitor has not been up once since it was set up or its check changed, so the check itself may be wrong. A person can post it from the admin.',
+    'Not posted: the monitor has not been up once since it was set up or its check changed, so the check itself may be wrong.' +
+    FOR_A_PERSON,
   source_unavailable:
-    'Not posted: a location that confirmed the outage cannot be trusted right now.',
-  check_passed: 'Not posted: a fresh check passed, so the monitor may be up again.',
-  not_checked: 'Not posted: the fresh check could not run. It is tried again each minute.',
-  not_verifiable:
-    'Not posted: this kind of monitor has no fresh check, so it never posts without a person.',
-  alert_stale: 'Not posted: the last down alert is too old to trust.',
+    'Not posted: a location that confirmed the outage cannot be trusted right now.' + RETRIED,
+  check_passed: 'Not posted: a fresh check passed, so the monitor may be up again.' + RETRIED,
+  not_checked: 'Not posted: the fresh check could not run or is still owed.' + RETRIED,
+  not_verifiable: 'Not posted: this kind of monitor has no fresh check.' + FOR_A_PERSON,
+  alert_stale: 'Not posted: the last down alert is too old to trust.' + RETRIED,
 }
 
 // ============================================================================

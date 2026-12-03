@@ -7,9 +7,11 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { createId, type StatusComponentId } from '@quackback/ids'
 import { testDb } from '@/lib/server/__tests__/db-test-fixture'
 import { eq, events, statusMonitorDowntimes } from '@/lib/server/db'
-import { setStatusMonitorPaused } from '../status.monitors'
+import { setStatusMonitorPaused, updateStatusComponent } from '../status.monitors'
 import { dismissDowntime, snoozeDowntime, undoDismissDowntime } from '../status.monitor-post'
 import { MIN_HOLD_MS } from '../status.monitor-timing'
+import { singleDatabaseSourceRegistry } from '../status.monitor-sources'
+import { OSS_TIER_LIMITS } from '@/lib/server/domains/settings/tier-limits.types'
 import {
   postDowntimeAsPastIncidentGuarded,
   postDowntimeGuarded,
@@ -73,12 +75,12 @@ describe.skipIf(!fixture.available)('a Post from an API key or agent (real Postg
     it('a fresh check that passes is BLOCKED (check_passed)', async () => {
       const dt = await goDown(monitor)
       doubles.freshByUrl = { [URL_A]: 'up' }
-      expect(await postDowntimeGuarded(dt.id, {}, deps)).toMatchObject({
-        ok: false,
-        code: 'BLOCKED',
-        reason: 'check_passed',
-      })
+      const result = await postDowntimeGuarded(dt.id, {}, deps)
+      expect(result).toMatchObject({ ok: false, code: 'BLOCKED', reason: 'check_passed' })
       expect(await incidents()).toEqual([])
+      // The request stands: it is due now and the sweep tries it each minute.
+      expect(!result.ok && result.message).toContain('tried again each minute')
+      expect((await downtime(dt.id)).postAt!.getTime()).toBeLessThanOrEqual(Date.now())
     })
 
     it('a lapsed source lease is BLOCKED (source_unavailable)', async () => {
@@ -150,6 +152,42 @@ describe.skipIf(!fixture.available)('a Post from an API key or agent (real Postg
         reason: 'scheduled',
       })
       expect(await incidents()).toEqual([])
+    })
+
+    it('a dismissal undone well before its posting time still gets the whole minimum hold', async () => {
+      // Confirm first with a 10 minute window: the posting time is minutes away.
+      const dt = await goDown(monitor)
+      expect(dt.postAt!.getTime()).toBeGreaterThan(Date.now() + MIN_HOLD_MS)
+      expect(await dismissDowntime(dt.id, person)).toEqual({ ok: true })
+      const undoneAt = Date.now()
+      expect(await undoDismissDowntime(dt.id)).toEqual({ ok: true })
+      expect(await postDowntimeGuarded(dt.id, {}, deps)).toMatchObject({
+        code: 'BLOCKED',
+        reason: 'scheduled',
+      })
+      expect(await incidents()).toEqual([])
+      // Brought forward only to the end of the hold, never sooner.
+      const postAt = (await downtime(dt.id)).postAt!.getTime()
+      expect(postAt).toBeGreaterThanOrEqual(undoneAt + MIN_HOLD_MS)
+      expect(postAt).toBeLessThan(dt.postAt!.getTime())
+    })
+
+    it('a hidden monitor shown mid-outage gets the whole minimum hold', async () => {
+      monitor = await addMonitor({ visibility: 'hidden' })
+      const dt = await goDown(monitor)
+      const shownAt = Date.now()
+      await updateStatusComponent(
+        monitor,
+        { monitor: { visibility: 'everyone' } },
+        { limits: async () => OSS_TIER_LIMITS, registry: singleDatabaseSourceRegistry }
+      )
+      expect(await postDowntimeGuarded(dt.id, {}, deps)).toMatchObject({
+        code: 'BLOCKED',
+        reason: 'scheduled',
+      })
+      expect((await downtime(dt.id)).postAt!.getTime()).toBeGreaterThanOrEqual(
+        shownAt + MIN_HOLD_MS
+      )
     })
 
     it('refuses as a person would once posted, dismissed or recovered', async () => {
