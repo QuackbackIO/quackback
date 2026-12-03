@@ -189,8 +189,11 @@ describe.skipIf(!fixture.available)('after a monitor incident posts (real Postgr
       expect(await sweepAt(second.postAt)).toMatchObject({ posted: 1 })
       const rows = await incidents()
       expect(rows).toHaveLength(2)
-      expect(rows[0]).toMatchObject({ id: incident.id, status: 'resolved' })
-      expect((await downtime(second.id)).incidentId).toBe(rows[1].id)
+      // The two rows can share a created_at, so find each by id.
+      const reopened = rows.find((row) => row.id === incident.id)
+      const fresh = rows.find((row) => row.id !== incident.id)
+      expect(reopened).toMatchObject({ status: 'resolved' })
+      expect((await downtime(second.id)).incidentId).toBe(fresh?.id)
     })
 
     it('a Down within 30 minutes of an automatic resolve reopens the same incident', async () => {
