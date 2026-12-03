@@ -90,7 +90,7 @@ const PAGES: Record<string, Expected> = {
   'settings.channels_.email.tsx': ['adminChannelPages', 'adminDomainSettings'],
   'settings.channels_.github.tsx': ['adminChannelPages', 'adminIntegrationConnect'],
   'settings.channels_.messenger.tsx': ['adminChannelPages'],
-  'settings.changelog.tsx': ['adminChannelSettings'],
+  'settings.changelog.tsx': ['adminChangelogSettings'],
   'settings.statuses.tsx': ['adminChannelSettings'],
   'settings.status.tsx': ['adminChannelSettings', 'adminDomainSettings'],
   'settings.moderation.tsx': ['adminChannelSettings'],

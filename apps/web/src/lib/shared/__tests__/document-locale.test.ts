@@ -153,6 +153,14 @@ describe('documentLocale', () => {
       expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'ar'), id).toBe('ar')
     }
   })
+  it('localizes Home and Settings > Changelog, and only Home under the admin layout', () => {
+    expect(documentLocale(['__root__', '/admin', '/admin/'], 'ar')).toBe('ar')
+    expect(
+      documentLocale(['__root__', '/admin', '/admin/settings', '/admin/settings/changelog'], 'ar')
+    ).toBe('ar')
+    // The layout's own id is not Home's: a page under it is not localized by it.
+    expect(documentLocale(['__root__', '/admin', '/admin/getting-started'], 'ar')).toBe('en')
+  })
   it('keeps the other settings pages on the default', () => {
     for (const id of ['/admin/settings', '/admin/settings/email', '/admin/settings/agents']) {
       expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'zh-cn'), id).toBe('en')

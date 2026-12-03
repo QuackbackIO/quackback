@@ -88,6 +88,9 @@ export const LOCALIZED_ADMIN_PATHS = [
   '/admin/settings/companies',
   '/admin/settings/conversation-data',
   '/admin/settings/integrations',
+  '/admin/settings/changelog',
+  // Home: this path alone, not the pages under it.
+  '/admin',
 ] as const
 
 type NewTeammate = (opts: Omit<CreateTeammateOptions, 'marker'>) => Promise<TestTeammate>
@@ -131,7 +134,8 @@ export async function adminPage(
 export function isLocalizedAdminPath(path: string): boolean {
   const bare = path.split('?')[0]
   return LOCALIZED_ADMIN_PATHS.some(
-    (localized) => bare === localized || bare.startsWith(`${localized}/`)
+    (localized) =>
+      bare === localized || (localized !== '/admin' && bare.startsWith(`${localized}/`))
   )
 }
 

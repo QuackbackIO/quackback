@@ -1,3 +1,4 @@
+import type { MessageDescriptor } from 'react-intl'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { Fragment, Suspense, lazy, useState } from 'react'
 import { AreaMessages } from '@/components/shared/area-messages'
@@ -16,6 +17,7 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { adminQueries } from '@/lib/client/queries/admin'
 import { homeActionGroups, type HomeActionId } from '@/lib/shared/admin-home'
+import type { ProductId } from '@/lib/shared/types/settings'
 import type { FeatureFlags } from '@/lib/shared/types/settings'
 import type { TicketId } from '@quackback/ids'
 
@@ -50,6 +52,30 @@ const ReportIncidentDialog = lazy(() =>
   }))
 )
 
+/** Each module's name over its actions, as Settings > General names it. */
+const GROUP_LABELS: Record<ProductId, MessageDescriptor> = {
+  feedback: { id: 'admin.overview.actions.groupFeedback', defaultMessage: 'Feedback & Roadmaps' },
+  support: { id: 'admin.overview.actions.groupSupport', defaultMessage: 'Support' },
+  helpCenter: { id: 'admin.overview.actions.groupHelpCenter', defaultMessage: 'Help Center' },
+  changelog: { id: 'admin.overview.actions.groupChangelog', defaultMessage: 'Changelog' },
+  status: { id: 'admin.overview.actions.groupStatus', defaultMessage: 'Status' },
+}
+
+const ACTION_LABELS: Record<HomeActionId, MessageDescriptor> = {
+  'new-post': { id: 'admin.overview.actions.newPost', defaultMessage: 'New post' },
+  'new-changelog': { id: 'admin.overview.actions.newChangelog', defaultMessage: 'New changelog' },
+  'new-conversation': {
+    id: 'admin.overview.actions.newConversation',
+    defaultMessage: 'New conversation',
+  },
+  'new-ticket': { id: 'admin.overview.actions.newTicket', defaultMessage: 'New ticket' },
+  'new-article': { id: 'admin.overview.actions.newArticle', defaultMessage: 'New article' },
+  'report-incident': {
+    id: 'admin.overview.actions.reportIncident',
+    defaultMessage: 'Report incident',
+  },
+}
+
 export function HomeActions({ flags }: { flags: Partial<FeatureFlags> | undefined }) {
   const intl = useOptionalIntl()
   const groups = homeActionGroups(flags)
@@ -76,11 +102,11 @@ export function HomeActions({ flags }: { flags: Partial<FeatureFlags> | undefine
               {index > 0 ? <DropdownMenuSeparator /> : null}
               <DropdownMenuGroup>
                 <DropdownMenuLabel className="text-muted-foreground">
-                  {group.label}
+                  {intl.formatMessage(GROUP_LABELS[group.productId])}
                 </DropdownMenuLabel>
                 {group.actions.map((item) => (
                   <DropdownMenuItem key={item.id} onClick={() => setAction(item.id)}>
-                    {item.label}
+                    {intl.formatMessage(ACTION_LABELS[item.id])}
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuGroup>
