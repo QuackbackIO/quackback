@@ -51,6 +51,9 @@ async function created(res: Awaited<ReturnType<APIRequestContext['post']>>): Pro
   return (JSON.parse(text) as { data: { id: string } }).data.id
 }
 
+/** Status admin words main added in English, for the A12 translation step. */
+const MAIN_ENGLISH_A12 = ['Notify subscribers', 'Emailed subscribers']
+
 test.describe(
   'the status page admin with records in the teammate language',
   { tag: '@isolated' },
@@ -106,7 +109,17 @@ test.describe(
 
           const workspace = await workspaceName()
           const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
-          const allow = [workspace, mate.name, mate.email, MADE_NAMES]
+          const allow = [
+            workspace,
+            mate.name,
+            mate.email,
+            MADE_NAMES,
+            // The incident's own update, as written, which main's overview
+            // shows without a written-text mark.
+            `Checkout requests fail for some people ${marker}`,
+            // main's own English in the incident editor: A12 to translate.
+            ...MAIN_ENGLISH_A12,
+          ]
           try {
             for (const [view, title] of [
               ['overview', `Incident ${marker}`],

@@ -10333,5 +10333,6 @@
   "admin.settings.widget.settingsPage.buttonLabel": "Texto do botão",
   "admin.settings.widget.settingsPage.eGChatWith": "ex.: Fale com a gente",
   "admin.settings.widget.settingsPage.launcherGreeting": "Saudação do botão do widget",
-  "admin.settings.widget.settingsPage.eGNeedA": "ex.: Precisa de ajuda?"
+  "admin.settings.widget.settingsPage.eGNeedA": "ex.: Precisa de ajuda?",
+  "admin.status.admin.headerTitle": "Status"
 }
