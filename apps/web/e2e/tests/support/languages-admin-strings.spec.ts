@@ -52,16 +52,27 @@ async function documentOf(context: BrowserContext, path: string): Promise<string
 
 test.describe('the admin scan for leftovers', () => {
   test(
-    'LANG-ADA-1 the scan finds English on a page not translated yet, Latin words in Arabic, and nothing in the translated rail',
+    'LANG-ADA-1 the scan finds English left on a page, Latin words in Arabic, and nothing in the translated rail',
     { tag: '@core' },
     async ({ browser, newTeammate }) => {
       const workspace = await workspaceName()
       for (const locale of ['de', 'ar'] as const) {
         const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
         try {
-          // Ticket types: not translated yet, with English the catalogue knows.
+          // Every admin page reads in the teammate's language, so the page is
+          // given English the catalogue knows, and in Arabic a Latin word.
           await openAdminIn(page, '/admin/settings/ticket-types', locale)
           await page.waitForLoadState('networkidle')
+          await page
+            .locator('main')
+            .first()
+            .evaluate((main) => {
+              const english = document.createElement('p')
+              english.textContent = 'Delete status?'
+              const latin = document.createElement('p')
+              latin.textContent = 'Lorem ipsum'
+              main.append(english, latin)
+            })
           const allow = [workspace, mate.name, mate.email]
           const body = await adminLeftovers(page, locale, { allow })
           expect(body.filter(({ kind }) => kind === 'english').length).toBeGreaterThan(0)
