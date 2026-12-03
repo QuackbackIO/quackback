@@ -45,6 +45,7 @@ import {
   sendStatusIncidentPublishedEmail,
   sendStatusMaintenanceScheduledEmail,
   sendStatusIncidentUpdateEmail,
+  sendStatusSubscribeConfirmEmail,
   sendTicketEventEmail,
   sendVerifyAddressEmail,
 } from './index'
@@ -436,6 +437,15 @@ const SAMPLES: Record<string, Sample> = {
       ...common(ctx),
     }),
 
+  StatusSubscribeConfirmEmail: (ctx) =>
+    sendStatusSubscribeConfirmEmail({
+      to: ctx.to,
+      scope: { kind: 'page' },
+      // A link that must not work: it would confirm nothing anyway.
+      confirmUrl: fakeLink(ctx, 'sample-status-confirm'),
+      ...common(ctx),
+      ...from(ctx),
+    }),
   StatusDownAlertEmail: (ctx) =>
     sendStatusDownAlertEmail({
       to: recipient(ctx),

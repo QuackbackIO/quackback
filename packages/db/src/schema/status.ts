@@ -47,7 +47,7 @@ export type StatusComponentEventSource = 'incident' | 'maintenance' | 'manual' |
  * What a monitor checks. 'manual' has no check: a person sets its status.
  * Stored as text with no CHECK, so a new type or a rollback needs no DDL.
  */
-export type StatusCheckType = 'manual' | 'http' | 'keyword' | 'heartbeat'
+export type StatusCheckType = 'manual' | 'http' | 'keyword' | 'heartbeat' | 'port' | 'dns'
 /** What a confirmed Down does: hold the incident for a person, or post it. */
 export type StatusPublishMode = 'confirm_first' | 'post_automatically'
 /** Who sees a component on the public page. */
@@ -113,7 +113,10 @@ export interface StatusCheckSample {
 export type StatusMaintenanceRepeat = 'none' | 'daily' | 'weekly' | 'monthly'
 
 export type StatusSubscriptionScope = 'page' | 'components'
-export type StatusSubscriptionSource = 'self_serve' | 'auto' | 'admin' | 'csv_import'
+/** `email`: a visitor without an account subscribed and confirmed by email. */
+export type StatusSubscriptionSource = 'self_serve' | 'auto' | 'admin' | 'csv_import' | 'email'
+/** What an email subscription asks for: the page, chosen services, or one incident. */
+export type StatusSubscriptionRequestScope = StatusSubscriptionScope | 'incident'
 
 export const statusComponentGroups = pgTable('status_component_groups', {
   id: typeIdWithDefault('status_group')('id').primaryKey(),
@@ -138,6 +141,8 @@ export const statusComponents = pgTable(
     status: text('status').$type<StatusComponentStatus>().default('operational').notNull(),
     position: integer('position').default(0).notNull(),
     showUptime: boolean('show_uptime').default(true).notNull(),
+    // Whether the public page charts its response time; off until turned on.
+    showResponseTime: boolean('show_response_time').default(false).notNull(),
     // Segments this component is visible to; [] = everyone who can see the page.
     segmentIds: jsonb('segment_ids').$type<string[]>().notNull().default([]),
     // Soft delete keeps incident history readable.
@@ -342,6 +347,68 @@ export const statusSubscriptions = pgTable(
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
   (table) => [uniqueIndex('status_subscriptions_principal_idx').on(table.principalId)]
+)
+
+/**
+ * Someone following one incident's updates only, from "Get updates for this
+ * incident". Unique per person and incident. A follow keeps its row once the
+ * incident ends; it takes a subscriber slot only while the incident is open.
+ */
+export const statusIncidentSubscriptions = pgTable(
+  'status_incident_subscriptions',
+  {
+    id: typeIdWithDefault('status_inc_sub')('id').primaryKey(),
+    principalId: typeIdColumn('principal')('principal_id')
+      .notNull()
+      .references(() => principal.id, { onDelete: 'cascade' }),
+    incidentId: typeIdColumn('status_incident')('incident_id').notNull(),
+    source: text('source').$type<StatusSubscriptionSource>().notNull(),
+    unsubscribedAt: timestamp('unsubscribed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    // Named here: the generated name runs past Postgres's 63-character limit.
+    foreignKey({
+      name: 'status_incident_subscriptions_incident_fk',
+      columns: [table.incidentId],
+      foreignColumns: [statusIncidents.id],
+    }).onDelete('cascade'),
+    uniqueIndex('status_incident_subscriptions_principal_incident_idx').on(
+      table.principalId,
+      table.incidentId
+    ),
+    index('status_incident_subscriptions_incident_idx').on(table.incidentId),
+  ]
+)
+
+/**
+ * An email subscription waiting for its owner to confirm it (double opt-in).
+ * Nothing is subscribed, and no person is created, until the emailed link is
+ * confirmed. Only the SHA-256 of the link's token is stored.
+ */
+export const statusSubscriptionRequests = pgTable(
+  'status_subscription_requests',
+  {
+    id: typeIdWithDefault('status_sub_req')('id').primaryKey(),
+    // Lowercased and trimmed.
+    email: text('email').notNull(),
+    tokenHash: text('token_hash').notNull(),
+    scope: text('scope').$type<StatusSubscriptionRequestScope>().notNull(),
+    componentIds: jsonb('component_ids').$type<string[]>().notNull().default([]),
+    incidentId: typeIdColumnNullable('status_incident')('incident_id').references(
+      () => statusIncidents.id,
+      { onDelete: 'cascade' }
+    ),
+    expiresAt: timestamp('expires_at', { withTimezone: true }).notNull(),
+    confirmedAt: timestamp('confirmed_at', { withTimezone: true }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    uniqueIndex('status_subscription_requests_token_hash_idx').on(table.tokenHash),
+    index('status_subscription_requests_email_idx').on(table.email),
+    index('status_subscription_requests_expires_idx').on(table.expiresAt),
+  ]
 )
 
 // ============================================================================
@@ -738,6 +805,20 @@ export const statusSubscriptionsRelations = relations(statusSubscriptions, ({ on
     references: [principal.id],
   }),
 }))
+
+export const statusIncidentSubscriptionsRelations = relations(
+  statusIncidentSubscriptions,
+  ({ one }) => ({
+    principal: one(principal, {
+      fields: [statusIncidentSubscriptions.principalId],
+      references: [principal.id],
+    }),
+    incident: one(statusIncidents, {
+      fields: [statusIncidentSubscriptions.incidentId],
+      references: [statusIncidents.id],
+    }),
+  })
+)
 
 export const statusMonitorStateRelations = relations(statusMonitorState, ({ one }) => ({
   component: one(statusComponents, {

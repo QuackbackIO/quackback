@@ -44,12 +44,12 @@
  * writes: the leases are gone) and flushes each workspace, best effort.
  */
 import { logger } from '@/lib/server/logger'
-import { probeHttp, type ProbeRequest, type ProbeResult } from '../monitor/probe-client'
+import type { ProbeResult } from '../monitor/probe-client'
+import { monitorProbeHost, runMonitorProbe, type MonitorProbe } from '../monitor/probe-monitor'
 import type { MonitorAssignment } from './prober-assignments'
 import type { ProberBackend, WorkspaceAssignments } from './prober-backend'
 import { LagMonitor, systemClock, withTimeout, type LagGuard, type ProberClock } from './prober-lag'
 import { LEASE_RENEW_MS, LEASE_SAFETY_MS, LEASE_TTL_MS, type LeaseGrant } from './prober-lease'
-import { targetHost } from './prober-breaker'
 import { BreakerControl, type BreakerControlOptions, type Recheck } from './prober-breaker-control'
 import { checkOffsetMs, nextRunAt } from './prober-schedule'
 import { ShardLeases } from './prober-shards'
@@ -75,7 +75,7 @@ const STOP_STEP_TIMEOUT_MS = 5_000
 export interface ProberRuntimeOptions {
   backend: ProberBackend
   clock?: ProberClock
-  probe?: (request: ProbeRequest) => Promise<ProbeResult>
+  probe?: (probe: MonitorProbe) => Promise<ProbeResult>
   lag?: LagGuard
   renewMs?: number
   ttlMs?: number
@@ -108,7 +108,7 @@ export interface WorkspaceState {
 export class ProberRuntime {
   private readonly backend: ProberBackend
   private readonly clock: ProberClock
-  private readonly probe: (request: ProbeRequest) => Promise<ProbeResult>
+  private readonly probe: (probe: MonitorProbe) => Promise<ProbeResult>
   private readonly lag: LagGuard
   private readonly renewMs: number
   private readonly reloadMs: number
@@ -132,7 +132,7 @@ export class ProberRuntime {
   constructor(options: ProberRuntimeOptions) {
     this.backend = options.backend
     this.clock = options.clock ?? systemClock
-    this.probe = options.probe ?? ((request) => probeHttp(request))
+    this.probe = options.probe ?? ((probe) => runMonitorProbe(probe))
     this.lag = options.lag ?? new LagMonitor(this.clock)
     this.renewMs = options.renewMs ?? LEASE_RENEW_MS
     this.reloadMs = options.reloadMs ?? RELOAD_MS
@@ -334,7 +334,7 @@ export class ProberRuntime {
       const entry: MonitorEntry = {
         workspaceKey: ws.key,
         assignment,
-        host: targetHost(assignment.request.url),
+        host: monitorProbeHost(assignment.probe),
         offsetMs: checkOffsetMs(this.backend.sourceId, id, assignment.intervalMs),
         timer: null,
         running: false,
@@ -414,7 +414,7 @@ export class ProberRuntime {
   probeWithRetries(entry: MonitorEntry): Promise<Probed | null> {
     return runCheck({
       componentId: entry.assignment.componentId,
-      attempt: () => this.probe(entry.assignment.request),
+      attempt: () => this.probe(entry.assignment.probe),
       wanted: () => !entry.retired && !this.stopping,
       clock: this.clock,
       lag: this.lag,

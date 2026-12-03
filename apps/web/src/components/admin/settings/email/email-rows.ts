@@ -192,6 +192,13 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
     purposes: ['status.down_alert'],
     group: 'status',
   },
+  {
+    key: 'status-subscribe-confirm',
+    name: 'Subscription confirmation',
+    when: 'When someone subscribes with just an email address',
+    purposes: ['status.subscribe_confirm'],
+    group: 'status',
+  },
 ]
 
 /** What each sign-in and security email is called, in registry order. */

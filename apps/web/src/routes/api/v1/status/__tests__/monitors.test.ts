@@ -71,6 +71,7 @@ function monitor(overrides: Record<string, unknown> = {}) {
     escalationMinutes: 10,
     slowThresholdMs: null,
     slowAsDegraded: false,
+    showResponseTime: false,
     checkSources: null,
     downQuorum: null,
     checkConfig: { url: 'https://example.com/health', secretHeaderNames: ['Authorization'] },
