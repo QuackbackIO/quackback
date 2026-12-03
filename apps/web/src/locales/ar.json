@@ -2172,6 +2172,8 @@
   "email.planLimits.sendingDomainsEffect": "{count, plural, one {تم إيقاف نطاق إرسال واحد مؤقتًا} two {تم إيقاف نطاقي إرسال مؤقتًا} few {تم إيقاف # نطاقات إرسال مؤقتًا} many {تم إيقاف # نطاقًا للإرسال مؤقتًا} other {تم إيقاف # نطاق إرسال مؤقتًا}}",
   "email.planLimits.helpCenterLanguages": "لغات مركز المساعدة",
   "email.planLimits.helpCenterLanguagesEffect": "{count, plural, one {تم قفل لغة واحدة في مركز المساعدة} two {تم قفل لغتين في مركز المساعدة} few {تم قفل # لغات في مركز المساعدة} many {تم قفل # لغة في مركز المساعدة} other {تم قفل # لغة في مركز المساعدة}}",
+  "email.planLimits.statusMonitors": "أدوات المراقبة الآلية",
+  "email.planLimits.statusMonitorsEffect": "{count, plural, one {تم إيقاف أداة مراقبة آلية واحدة مؤقتًا} two {تم إيقاف أداتي مراقبة آليتين مؤقتًا} few {تم إيقاف # أدوات مراقبة آلية مؤقتًا} many {تم إيقاف # أداة مراقبة آلية مؤقتًا} other {تم إيقاف # أداة مراقبة آلية مؤقتًا}}",
   "email.planLimits.customDomain": "نطاقك المخصص",
   "email.planLimits.sso": "تسجيل الدخول الموحّد",
   "email.planLimits.webhooks": "خطافات الويب",

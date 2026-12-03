@@ -2552,6 +2552,8 @@
   "email.planLimits.sendingDomainsEffect": "{count, plural, other {โดเมนผู้ส่ง # รายการหยุดชั่วคราว}}",
   "email.planLimits.helpCenterLanguages": "ภาษาของศูนย์ช่วยเหลือ",
   "email.planLimits.helpCenterLanguagesEffect": "{count, plural, other {ภาษาของศูนย์ช่วยเหลือ # ภาษาถูกล็อก}}",
+  "email.planLimits.statusMonitors": "มอนิเตอร์ที่ตรวจสอบอัตโนมัติ",
+  "email.planLimits.statusMonitorsEffect": "{count, plural, other {มอนิเตอร์ที่ตรวจสอบอัตโนมัติ # รายการหยุดชั่วคราว}}",
   "email.planLimits.customDomain": "โดเมนของคุณเอง",
   "email.planLimits.sso": "การเข้าสู่ระบบครั้งเดียว",
   "email.planLimits.webhooks": "เว็บฮุก",
