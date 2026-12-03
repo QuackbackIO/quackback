@@ -36,6 +36,7 @@ export type SweepName =
   | 'spam-retention'
   | 'anon-sweep'
   | 'status-maintenance'
+  | 'status-maintenance-windows'
   | 'status-notify'
   | 'segment-evaluation'
   | 'summary-sweep'
