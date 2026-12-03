@@ -16,6 +16,7 @@ import { StatusIncidentList } from '../status-incident-list'
 import { TIME, deadlineLine, notPostedLabel, notPostedTitle } from './incident-labels'
 import { useNow } from './incident-model'
 import { NotPostedActions } from './not-posted-actions'
+import { groupMonitorsLine } from './group-monitors'
 
 export function IncidentsOpenView() {
   const intl = useIntl()
@@ -75,6 +76,7 @@ function NotPostedRow({ item }: { item: StatusNotPostedIncident }) {
   const navigate = useNavigate()
   const now = useNow()
   const deadline = deadlineLine(intl, formatDate, item, now)
+  const others = groupMonitorsLine(intl, item.group, item.id)
   const open = () =>
     void navigate({
       to: '/admin/status/incidents/$incidentId',
@@ -102,6 +104,11 @@ function NotPostedRow({ item }: { item: StatusNotPostedIncident }) {
             .filter(Boolean)
             .join(' · ')}
         </p>
+        {others && (
+          <p data-group-line="" className="mt-0.5 text-xs text-muted-foreground">
+            {others}
+          </p>
+        )}
       </div>
       <div className="w-56 shrink-0 text-xs">
         <span className="rounded border border-border px-1.5 py-0.5 text-muted-foreground">

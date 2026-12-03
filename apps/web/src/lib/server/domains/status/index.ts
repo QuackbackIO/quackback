@@ -86,9 +86,12 @@ export {
 
 export { onMonitorConfigChanged, findStatusComponentRow } from './status.monitors'
 export { rotateHeartbeatPingUrl } from './status.heartbeat'
+export { rotateInboundWebhookUrl } from './status.inbound-alert'
+export { importStatusMonitors } from './status.monitor-import'
 
 // A monitor's Not posted incident: Post, Post as past incident, Snooze and
-// Not an outage. Unattended posting runs in the escalation sweep.
+// Not an outage. Unattended posting runs in the escalation sweep; the REST
+// API and MCP post through the same guard.
 export {
   postDowntime,
   postDowntimeAsPastIncident,
@@ -98,8 +101,13 @@ export {
   updateDowntimeDraft,
   type DowntimePostResult,
   type DowntimeActionResult,
+  type GuardedPostResult,
   type DowntimeRefusal,
 } from './status.monitor-post'
+export {
+  postDowntimeGuarded,
+  postDowntimeAsPastIncidentGuarded,
+} from './status.monitor-requested-post'
 export { listMonitorDowntimes, type MonitorDowntimeRow } from './status.monitor-downtimes'
 
 // The Overview's monitors and the decisions waiting on the team.

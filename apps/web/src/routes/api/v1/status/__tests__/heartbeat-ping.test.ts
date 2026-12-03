@@ -15,6 +15,7 @@ vi.mock('@/lib/server/domains/status/status.heartbeat', () => ({
 }))
 const withApiKeyAuth = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/server/domains/api/auth', () => ({ withApiKeyAuth }))
+vi.mock('@/lib/server/domains/api/rate-limit', () => ({ getClientIp: () => '203.0.113.7' }))
 
 import { Route } from '../heartbeat/$token'
 
@@ -39,13 +40,20 @@ describe('/api/v1/status/heartbeat/:token', () => {
     expect(res.status).toBe(200)
     expect(await res.text()).toBe('')
     expect(res.headers.get('cache-control')).toBe('no-store')
-    expect(accept).toHaveBeenCalledWith(TOKEN)
+    expect(accept).toHaveBeenCalledWith(TOKEN, expect.any(Date), '203.0.113.7')
     expect(withApiKeyAuth).not.toHaveBeenCalled()
   })
 
   it('answers a throttled ping as accepted', async () => {
     accept.mockResolvedValue('throttled')
     expect((await call('GET')).status).toBe(200)
+  })
+
+  it('answers a sender out of guesses with 429 and when to try again', async () => {
+    accept.mockResolvedValue('limited')
+    const res = await call('GET')
+    expect(res.status).toBe(429)
+    expect(res.headers.get('retry-after')).toBe('5')
   })
 
   it('answers an unknown or malformed token with 404', async () => {

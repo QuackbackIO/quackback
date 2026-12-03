@@ -29,6 +29,7 @@ import {
 import { singleDatabaseSourceRegistry } from '../status.monitor-sources'
 import { reconcileStatusNotifications } from '../status.service'
 import { setStatusMonitorPaused, updateStatusComponent } from '../status.monitors'
+import { createMaintenanceWindow } from '../status.maintenance-windows'
 import { OSS_TIER_LIMITS } from '@/lib/server/domains/settings/tier-limits.types'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -235,6 +236,45 @@ describe.skipIf(!fixture.available)('posting monitor incidents (real Postgres)',
       expect(await sweepAt(dt.postAt)).toMatchObject({ blocked: 1 })
       doubles.liveSources = new Set(['loc_a'])
       expect(await sweepAt(dt.postAt, 61_000)).toMatchObject({ posted: 1 })
+    })
+
+    it('maintenance that started on the monitor after it went Down holds it back', async () => {
+      const dt = await goDown(monitor)
+      const start = new Date(Math.floor((Date.now() - 5 * MIN) / MIN) * MIN)
+      await createMaintenanceWindow(
+        {
+          title: 'Database patching',
+          message: '',
+          componentIds: [monitor],
+          postOnStatusPage: false,
+          startsOn: start.toISOString().slice(0, 10),
+          startTime: start.toISOString().slice(11, 16),
+          timezone: 'UTC',
+          durationMinutes: 120,
+          repeat: 'none',
+          repeatDays: [],
+        },
+        { principalId: null }
+      )
+      expect(await sweepAt(dt.postAt)).toMatchObject({ posted: 0, blocked: 1 })
+      expect((await downtime(dt.id)).postBlockedReason).toBe('maintenance')
+      expect(await incidents()).toEqual([])
+      expect(doubles.probedUrls).toEqual([])
+    })
+
+    it('a source lost while the fresh check ran holds it back', async () => {
+      const dt = await goDown(monitor)
+      const losing: EscalationDeps = {
+        ...deps,
+        freshCheck: async () => {
+          doubles.liveSources = new Set()
+          return 'down'
+        },
+      }
+      expect(
+        await runEscalationSweep(new Date(dt.postAt!.getTime() + 1_000), losing)
+      ).toMatchObject({ posted: 0, blocked: 1 })
+      expect((await downtime(dt.id)).postBlockedReason).toBe('source_unavailable')
     })
 
     it('an open breaker holds it back', async () => {

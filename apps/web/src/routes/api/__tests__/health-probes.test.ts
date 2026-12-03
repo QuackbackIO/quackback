@@ -183,3 +183,19 @@ describe('GET /api/health/ready', () => {
     expect(body.checks.workers).toMatchObject({ loops: 2, inFlight: 3, schemaMissing: 1 })
   })
 })
+
+describe('GET /api/health/ready on a prober in another place', () => {
+  it('is ready without a database or workers', async () => {
+    vi.stubEnv('QUACKBACK_ROLE', 'prober')
+    vi.stubEnv('QUACKBACK_PROBER_API_URL', 'https://feedback.example.com')
+    try {
+      const res = await handleReadinessProbe()
+      expect(res.status).toBe(200)
+      await expect(res.json()).resolves.toEqual({ status: 'ok', role: 'prober', checks: {} })
+      expect(execute).not.toHaveBeenCalled()
+      expect(getMigrationStatus).not.toHaveBeenCalled()
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+})

@@ -39,10 +39,11 @@ function isHealthPath(pathname: string): boolean {
 }
 
 /**
- * Paths whose last segment is a credential: a heartbeat's ping URL carries
- * its token. Logged with the segment replaced, so no log holds a token.
+ * Paths whose last segment is a credential: a heartbeat's ping URL and an
+ * inbound alert monitor's webhook URL carry their token. Logged with the
+ * segment replaced, so no log holds a token.
  */
-const CREDENTIAL_PATH_PREFIXES = ['/api/v1/status/heartbeat/']
+const CREDENTIAL_PATH_PREFIXES = ['/api/v1/status/heartbeat/', '/api/v1/status/inbound/']
 
 function loggedPath(pathname: string): string {
   const prefix = CREDENTIAL_PATH_PREFIXES.find((p) => pathname.startsWith(p))

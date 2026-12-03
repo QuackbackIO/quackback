@@ -45,6 +45,7 @@ export const ID_PREFIXES = {
   status_failure: 'status_failure',
   status_window: 'status_window',
   status_link: 'status_link',
+  status_group_draft: 'status_group_draft',
 
   // Conversations (support inbox)
   conversation: 'conversation',
