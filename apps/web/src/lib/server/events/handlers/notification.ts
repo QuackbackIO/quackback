@@ -23,6 +23,13 @@ import {
   type NotificationPreferencesData,
 } from '@/lib/server/domains/subscriptions/subscription.service'
 import { shouldNotify } from '@/lib/server/domains/subscriptions/notification-matrix'
+import {
+  isMonitorAlertEvent,
+  monitorAlertHeadline,
+  monitorAlertStatusLine,
+  utcClock,
+  type MonitorAlert,
+} from '@/lib/shared/status-monitor-alert'
 
 const log = logger.child({ component: 'notification' })
 
@@ -98,6 +105,9 @@ export interface NotificationConfig {
   // ticket.due_soon / ticket.overdue: the due date the alert is about (ISO);
   // the ticket's title rides `title` above.
   dueAt?: string
+  // status.monitor_*: the alert as read when the event was resolved
+  // (getMonitorAlertTargets), worded again in the reader's language.
+  monitorAlert?: MonitorAlert
 }
 
 /**
@@ -580,6 +590,19 @@ function buildNotifications(
       title: `New message from ${authorName}`,
       body: preview,
       metadata: { conversationId, actorName: authorName },
+    }))
+  }
+
+  if (isMonitorAlertEvent(event.type) && config.monitorAlert) {
+    const alert = config.monitorAlert
+    // Stored in English with UTC times; the bell words it again in the
+    // reader's language and local time from the alert itself.
+    return principalIds.map((principalId) => ({
+      principalId,
+      type: 'status_monitor_alert' as NotificationType,
+      title: truncate(monitorAlertHeadline(alert), 200),
+      body: monitorAlertStatusLine(alert, new Date(), utcClock),
+      metadata: { monitorAlert: alert, audience: 'admin' },
     }))
   }
 

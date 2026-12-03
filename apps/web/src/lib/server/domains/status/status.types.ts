@@ -106,6 +106,9 @@ export interface StatusComponentRow {
   slowAsDegraded: boolean
   checkSources: string[] | null
   downQuorum: number | null
+  /** Who gets its Down and Up alerts; null is every teammate who manages the status page. */
+  downAlertRecipients: string[] | null
+  upAlertRecipients: string[] | null
   /**
    * What the monitor checks, with no secret in it, and the names of its
    * secret headers (never their values). Null for a monitor with no check.
