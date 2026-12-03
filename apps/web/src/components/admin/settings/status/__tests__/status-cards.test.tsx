@@ -1,13 +1,13 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { renderInEnglish } from '@/test/english-intl'
-import { render } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import ar from '@/locales/ar.json'
 import { StatusVisibilityCard } from '../status-visibility-card'
 import { StatusDangerCard } from '../status-danger-card'
 import { StatusNotificationsCard } from '../status-notifications-card'
+import { StatusMessengerCard } from '../status-messenger-card'
 import { DEFAULT_STATUS_SETTINGS } from '@/lib/shared/status-settings'
 
 const { clearMutateAsync } = vi.hoisted(() => ({
@@ -150,5 +150,27 @@ describe('the status page settings in the teammate language', () => {
     expect(screen.getByText('من يمكنه رؤية صفحة الحالة.')).toBeTruthy()
     expect(screen.getByText('شرائح محددة')).toBeTruthy()
     expect(screen.getByRole('button', { name: 'مسح السجل' })).toBeTruthy()
+  })
+})
+
+describe('StatusMessengerCard', () => {
+  const renderCard = (onChange = vi.fn()) =>
+    renderInEnglish(<StatusMessengerCard settings={DEFAULT_STATUS_SETTINGS} onChange={onChange} />)
+
+  it('defaults to showing every incident', () => {
+    renderCard()
+    expect(screen.getByRole('heading', { name: 'Messenger banner' })).toBeTruthy()
+    expect(screen.getByRole('radio', { name: /All incidents/ }).getAttribute('aria-checked')).toBe(
+      'true'
+    )
+  })
+
+  it('maps tiles to the stored setting', () => {
+    const onChange = vi.fn()
+    renderCard(onChange)
+    fireEvent.click(screen.getByRole('radio', { name: /Major and critical only/ }))
+    expect(onChange).toHaveBeenLastCalledWith({ messengerBanner: 'major_critical' })
+    fireEvent.click(screen.getByRole('radio', { name: /^Off/ }))
+    expect(onChange).toHaveBeenLastCalledWith({ messengerBanner: 'off' })
   })
 })

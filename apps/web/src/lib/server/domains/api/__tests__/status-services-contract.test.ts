@@ -66,4 +66,62 @@ describe('status services/components OpenAPI contract', () => {
       expect(inComponents).toBe(inServices)
     }
   })
+
+  it('registers /status/monitors as the main resource, with DELETE', () => {
+    const collection = spec.paths?.['/status/monitors'] as Record<string, { deprecated?: boolean }>
+    const detail = spec.paths?.['/status/monitors/{monitorId}'] as Record<
+      string,
+      { deprecated?: boolean }
+    >
+    expect(Object.keys(collection).sort()).toEqual(['get', 'post'])
+    expect(Object.keys(detail).sort()).toEqual(['delete', 'get', 'patch'])
+    expect(collection.get?.deprecated).toBeUndefined()
+    expect(detail.patch?.deprecated).toBeUndefined()
+  })
+
+  it('documents the monitor keys, the hidden filter and a write-only secret', () => {
+    const body = JSON.stringify(spec.paths?.['/status/monitors/{monitorId}'])
+    for (const key of [
+      'checkType',
+      'visibility',
+      'publicName',
+      'checkConfig',
+      'secretHeaderNames',
+    ]) {
+      expect(body).toContain(key)
+    }
+    const list = JSON.stringify(spec.paths?.['/status/monitors'])
+    expect(list).toContain('include=hidden')
+    expect(list).toContain('secretHeaders')
+  })
+
+  it("registers a monitor's downtimes and the person actions on them, each needing status_page.publish", () => {
+    const methods: Record<string, string[]> = {
+      '/status/monitors/{monitorId}/downtimes': ['get'],
+      '/status/downtimes/{downtimeId}/post': ['post'],
+      '/status/downtimes/{downtimeId}/past-incident': ['post'],
+      '/status/downtimes/{downtimeId}/snooze': ['post'],
+      '/status/downtimes/{downtimeId}/dismiss': ['post', 'delete'],
+    }
+    for (const [path, verbs] of Object.entries(methods)) {
+      const item = spec.paths?.[path] as Record<string, { description?: string }> | undefined
+      expect(item, path).toBeDefined()
+      for (const verb of verbs) {
+        expect(item?.[verb]?.description, `${verb} ${path}`).toContain('status_page.publish')
+      }
+    }
+    expect(JSON.stringify(spec.paths?.['/status/downtimes/{downtimeId}/post'])).toContain(
+      'ALREADY_POSTED'
+    )
+    // No person is looking: both posts go through the unattended post guard.
+    for (const path of [
+      '/status/downtimes/{downtimeId}/post',
+      '/status/downtimes/{downtimeId}/past-incident',
+    ]) {
+      const described = JSON.stringify(spec.paths?.[path])
+      expect(described, path).toContain('unattended post guard')
+      expect(described, path).toContain('BLOCKED')
+      expect(described, path).not.toContain('skips the unattended post guard')
+    }
+  })
 })

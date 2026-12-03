@@ -109,6 +109,8 @@ for (const [importer, source] of sources) {
 
 const usersOf = new Map<MessageArea, string[]>()
 for (const [path, source] of sources) {
+  // The prefix list names whole ids where an area takes single strings.
+  if (path === 'lib/shared/i18n.ts') continue
   for (const area of areasUsed(source)) {
     usersOf.set(area, [...(usersOf.get(area) ?? []), path])
   }

@@ -176,6 +176,20 @@ export const SIDE_EFFECT_LEDGER: readonly LedgerRegistration[] = [
       'Publication state of the entry, not a record of anything sent. Settling it would fabricate publications; the announcement receipt on the same row is notified_at.',
   },
   {
+    column: schema.statusMaintenanceWindows.announcedAt,
+    policy: 'settle',
+    strategy: 'stamp-pending',
+    reason:
+      'A posted maintenance window emails subscribers once, when the first occurrence incident is created while announced_at IS NULL; the window sweep creates each next occurrence and would email again for a window rewound to unannounced. Scoped to posted windows: a silent window has announced nothing, and stamping it would swallow the one email due when posting is first turned on.',
+    eligibleWhen: () => eq(schema.statusMaintenanceWindows.postOnStatusPage, true),
+  },
+  {
+    column: schema.statusIncidentUpdates.notifiedAt,
+    policy: 'preserve',
+    reason:
+      'The record of which incident updates were emailed, shown in the editor timeline and the REST notifiedAt. Nothing drains updates on IS NULL: the email goes out from the event written with the update, and events.published_at is the receipt a restore settles. The subscriber resolver reads it only to confirm an event it is already delivering. Stamping it would mark updates that were never emailed as emailed. Reclassify to settle if a sweep ever announces unstamped updates.',
+  },
+  {
     column: schema.helpCenterArticles.publishedAt,
     policy: 'preserve',
     reason:
@@ -290,6 +304,12 @@ export const SIDE_EFFECT_LEDGER: readonly LedgerRegistration[] = [
     reason:
       'When the remote MCP tool catalogue was last refreshed. Nothing outbound reads it — sync is operator-initiated or scheduled against the remote, not drained on IS NULL — so after a restore an older value merely reports the catalogue as staler than it is, and the next sync overwrites it.',
   },
+  {
+    column: schema.assistantWebsites.lastSyncedAt,
+    policy: 'preserve',
+    reason:
+      'When a Quackback AI website was last re-read. The weekly sweep queues a website whose stamp is a week old or NULL, and the run only re-reads public pages (idempotent GETs, nothing sent to a person). An older value after a restore makes that re-read come sooner, which is harmless; clearing it would queue every website at once and spread the stagger it keeps.',
+  },
 ]
 
 // ---------------------------------------------------------------------------
@@ -316,6 +336,11 @@ export const SIDE_EFFECT_LEDGER_EXEMPTIONS: readonly LedgerExemption[] = [
     column: schema.integrations.lastSyncAt,
     reason:
       'Declared in the initial migration and never wired: no writer and no reader anywhere in the tree. Reclassify as settle the moment a poll-based sync starts stamping it, because a rewound sync cursor re-pushes stale state outbound.',
+  },
+  {
+    column: schema.statusMonitorSourceState.lastCheckedAt,
+    reason:
+      'When a source last checked a monitor, for display: the check itself goes to the customer target, not to a person, and no alert, post or email is decided from this stamp. Declared but not wired. Reclassify if a sweep starts treating an old value as a missed check, because a rewound stamp would then raise a false Down.',
   },
 ]
 
