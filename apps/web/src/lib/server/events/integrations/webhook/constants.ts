@@ -172,6 +172,11 @@ export const WEBHOOK_EVENT_CONFIG = [
     description: 'When a visitor adds the optional comment to a satisfaction rating',
   },
   {
+    id: 'conversation.csat_changed',
+    label: 'CSAT Changed',
+    description: 'When a visitor changes a satisfaction rating they already gave',
+  },
+  {
     id: 'assistant.handed_off',
     label: 'Assistant Handed Off',
     description: 'When the AI assistant hands a conversation to the team',

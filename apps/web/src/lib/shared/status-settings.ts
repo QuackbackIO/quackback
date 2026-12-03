@@ -14,6 +14,12 @@ import { z } from 'zod'
  */
 export type StatusAudience = 'public' | 'authenticated' | 'segments'
 
+/**
+ * Which active items the messenger's status banner shows: every incident
+ * and maintenance in progress, only major and critical incidents, or none.
+ */
+export type StatusMessengerBanner = 'all' | 'major_critical' | 'off'
+
 export interface StatusSettings {
   /**
    * Legacy publish bit. The General Status product toggle is the single
@@ -33,6 +39,8 @@ export interface StatusSettings {
   emailsDisabled: boolean
   /** Optional blurb under the public page header. */
   pageDescription: string | null
+  /** The banner on the messenger's home while something is active. */
+  messengerBanner: StatusMessengerBanner
 }
 
 export const DEFAULT_STATUS_SETTINGS: StatusSettings = {
@@ -42,6 +50,7 @@ export const DEFAULT_STATUS_SETTINGS: StatusSettings = {
   allowedSegmentIds: [],
   emailsDisabled: false,
   pageDescription: null,
+  messengerBanner: 'all',
 }
 
 /**
@@ -88,6 +97,7 @@ export const statusSettingsSchema = z
     allowedSegmentIds: z.array(z.string()),
     emailsDisabled: z.boolean(),
     pageDescription: z.string().max(500).nullable(),
+    messengerBanner: z.enum(['all', 'major_critical', 'off']),
   })
   .partial()
 

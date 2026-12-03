@@ -2162,7 +2162,77 @@
       "idx": 308,
       "version": "7",
       "when": 1791007100000,
-      "tag": "0331_ticket_due_dates",
+      "tag": "0331_assistant_knowledge_chunks",
+      "breakpoints": true
+    },
+    {
+      "idx": 309,
+      "version": "7",
+      "when": 1791007200000,
+      "tag": "0332_assistant_document_ingest",
+      "breakpoints": true
+    },
+    {
+      "idx": 310,
+      "version": "7",
+      "when": 1791007300000,
+      "tag": "0333_assistant_knowledge_availability",
+      "breakpoints": true
+    },
+    {
+      "idx": 311,
+      "version": "7",
+      "when": 1791007400000,
+      "tag": "0334_assistant_availability_legacy_writes",
+      "breakpoints": true
+    },
+    {
+      "idx": 312,
+      "version": "7",
+      "when": 1791007500000,
+      "tag": "0335_assistant_websites",
+      "breakpoints": true
+    },
+    {
+      "idx": 313,
+      "version": "7",
+      "when": 1791007600000,
+      "tag": "0336_assistant_keyword_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 314,
+      "version": "7",
+      "when": 1791007700000,
+      "tag": "0337_assistant_document_pending_replacement",
+      "breakpoints": true
+    },
+    {
+      "idx": 315,
+      "version": "7",
+      "when": 1791007800000,
+      "tag": "0338_status_monitoring_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 316,
+      "version": "7",
+      "when": 1791007900000,
+      "tag": "0339_status_update_notified_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 317,
+      "version": "7",
+      "when": 1791008000000,
+      "tag": "0340_status_downtime_end_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 318,
+      "version": "7",
+      "when": 1791008100000,
+      "tag": "0341_ticket_due_dates",
       "breakpoints": true
     }
   ]

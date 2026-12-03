@@ -518,6 +518,10 @@ export const REPOINT_EXEMPTIONS: Record<string, string> = {
     'incidents/maintenance windows are authored by team members with status_page.publish; the merge source is always anonymous',
   'status_incident_updates.created_by':
     'incident updates are posted by team members with status_page.publish (same reasoning as status_incidents.created_by)',
+  'status_monitor_downtimes.snoozed_by':
+    'a Not posted incident is snoozed by a team member with status_page.publish (same reasoning as status_incidents.created_by)',
+  'status_monitor_downtimes.dismissed_by':
+    'a Not posted incident is dismissed by a team member with status_page.publish (same reasoning as status_incidents.created_by)',
   'workflow_versions.created_by':
     'workflow versions are saved by authenticated team members; anonymous principals cannot author them',
   'assistant_events.principal_id':
@@ -526,6 +530,8 @@ export const REPOINT_EXEMPTIONS: Record<string, string> = {
     'knowledge documents are ingested by team members with ai.customer.manage or ai.teammate.manage; ON DELETE SET NULL, so teardown detaches the uploader (same reasoning as assistant_snippets.created_by_id)',
   'assistant_web_sources.created_by_id':
     'web sources are added by team members with ai.customer.manage or ai.teammate.manage; ON DELETE SET NULL, so teardown detaches the author (same reasoning as assistant_snippets.created_by_id)',
+  'assistant_websites.created_by_id':
+    'websites are added by team members with ai.customer.manage or ai.teammate.manage; ON DELETE SET NULL, so teardown detaches the author (same reasoning as assistant_web_sources.created_by_id)',
   'post_merge_suggestions.resolved_by_principal_id': 'suggestion resolution is a team action',
   'principal_role_assignments.principal_id':
     'role assignments are team-only; anonymous principals hold none',

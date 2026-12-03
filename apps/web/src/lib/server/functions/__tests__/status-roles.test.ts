@@ -74,6 +74,12 @@ describe('status incident permissions', () => {
   })
 })
 
+describe('status monitor permissions', () => {
+  it('testStatusMonitorNowFn gates on status_page.manage, like monitor setup', () => {
+    expect(fnPermissionFor('testStatusMonitorNowFn')).toBe('STATUS_PAGE_MANAGE')
+  })
+})
+
 describe('status subscriber permissions', () => {
   it.each([
     ['addStatusSubscriberFn'],

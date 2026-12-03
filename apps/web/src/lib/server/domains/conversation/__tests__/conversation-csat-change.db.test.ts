@@ -15,7 +15,7 @@ vi.mock('@/lib/server/db', async (original) => ({
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
 }))
 
-const emit = vi.hoisted(() => ({ submitted: vi.fn(), commentAdded: vi.fn() }))
+const emit = vi.hoisted(() => ({ submitted: vi.fn(), commentAdded: vi.fn(), changed: vi.fn() }))
 vi.mock('../conversation.webhooks', () => ({
   emitConversationCreated: vi.fn(),
   emitMessageCreated: vi.fn(),
@@ -26,6 +26,7 @@ vi.mock('../conversation.webhooks', () => ({
   emitConversationPriorityChanged: vi.fn(),
   emitConversationCsatSubmitted: emit.submitted,
   emitConversationCsatCommentAdded: emit.commentAdded,
+  emitConversationCsatChanged: emit.changed,
 }))
 vi.mock('@/lib/server/realtime/conversation-channels', () => ({
   publishConversationEvent: vi.fn(),
@@ -103,6 +104,31 @@ describe('changing a rating from the emailed link', () => {
         internal: true,
       },
     ])
+  })
+
+  it('a change raises csat_changed once, with the rating it replaced', async () => {
+    const { conversationId, actor } = await closedConversation()
+    await recordCsat(conversationId, 4, undefined, actor, { allowChange: true })
+    // The first rating is csat_submitted, never a change.
+    expect(emit.changed).not.toHaveBeenCalled()
+
+    await recordCsat(conversationId, 1, undefined, actor, { allowChange: true })
+    expect(emit.changed).toHaveBeenCalledTimes(1)
+    const [emittedActor, conversation, previousRating] = emit.changed.mock.calls[0]!
+    expect(emittedActor).toBe(actor)
+    expect(conversation).toMatchObject({ id: conversationId, csatRating: 1 })
+    expect(previousRating).toBe(4)
+  })
+
+  it('no csat_changed when nothing changed or the change was not allowed', async () => {
+    const { conversationId, actor } = await closedConversation()
+    await recordCsat(conversationId, 5, undefined, actor, { allowChange: true })
+    await recordCsat(conversationId, 5, undefined, actor, { allowChange: true })
+    // Without the option (the widget, a workflow) the first score stands.
+    await recordCsat(conversationId, 2, undefined, actor)
+    // A comment never changes the rating.
+    await recordCsat(conversationId, 1, 'slow', actor, { allowChange: true })
+    expect(emit.changed).not.toHaveBeenCalled()
   })
 
   it('the same rating again changes nothing and notes nothing', async () => {

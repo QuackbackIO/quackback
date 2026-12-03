@@ -38,6 +38,7 @@ const EVENT_PURPOSE: Record<string, EmailPurposeId> = {
   'changelog.published': 'changelog.new_entry',
   'status.incident_created': 'status.incident_or_maintenance',
   'status.maintenance_scheduled': 'status.incident_or_maintenance',
+  'status.incident_updated': 'status.incident_or_maintenance',
 }
 
 /**

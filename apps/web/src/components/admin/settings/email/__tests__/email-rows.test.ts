@@ -148,6 +148,49 @@ describe('Emails tab rows', () => {
     expect(securityMatches('sign-in and')).toHaveLength(8)
   })
 
+  it('finds a module by its heading: every email of that module', () => {
+    const keysFor = (query: string, flags: typeof ALL_ON = ALL_ON) =>
+      buildEmailGroups({ switches: switches(), flags, query }).map((g) => ({
+        key: g.key,
+        rows: g.rows.map((r) => r.key),
+        ticketRows: g.ticketRows.map((r) => r.key),
+      }))
+    const all = (group: string) => EMAIL_ROWS.filter((r) => r.group === group)
+
+    expect(keysFor('changelog')).toEqual([
+      { key: 'changelog', rows: ['changelog-entry'], ticketRows: [] },
+    ])
+    expect(keysFor(' Feedback')).toEqual([
+      {
+        key: 'feedback',
+        rows: all('feedback').map((r) => r.key),
+        ticketRows: [],
+      },
+    ])
+    expect(keysFor('roadmaps')[0]?.key).toBe('feedback')
+    // The Tickets sub-heading finds the ticket emails, not the rest of Support.
+    expect(keysFor('Tickets')).toEqual([
+      {
+        key: 'support',
+        rows: [],
+        ticketRows: all('support')
+          .filter((r) => r.tickets)
+          .map((r) => r.key),
+      },
+    ])
+    // The Support heading finds the ticket emails too: they sit under it.
+    const support = keysFor('support')
+    expect(support.map((g) => g.key)).toEqual(['support'])
+    expect([...support[0].rows, ...support[0].ticketRows].sort()).toEqual(
+      all('support')
+        .map((r) => r.key)
+        .sort()
+    )
+    // A module that is off stays hidden, even searched for by name.
+    expect(keysFor('changelog', { ...ALL_ON, changelog: false })).toEqual([])
+    expect(keysFor('tickets', { ...ALL_ON, supportTickets: false })).toEqual([])
+  })
+
   it('gives a switch the viewer cannot change its reason', () => {
     const feedback = buildEmailGroups({
       switches: switches({ 'feedback.moderation_decision': { canChange: false } }),
