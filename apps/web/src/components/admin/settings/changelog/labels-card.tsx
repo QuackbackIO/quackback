@@ -549,7 +549,7 @@ export function LabelsCard({ initialCategories }: LabelsCardProps) {
         description={intl.formatMessage(
           {
             id: 'admin.settings.changelogSettings.labels.deleteDescription',
-            defaultMessage: 'Delete “{name}”? This removes it from every changelog entry.',
+            defaultMessage: 'Delete "{name}"? This removes it from every changelog entry.',
           },
           { name: deletingCategory?.name ?? '' }
         )}
