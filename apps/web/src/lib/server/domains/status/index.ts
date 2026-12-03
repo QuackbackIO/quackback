@@ -98,6 +98,14 @@ export {
   type DowntimeRefusal,
 } from './status.monitor-post'
 
+// The Overview's monitors and the decisions waiting on the team.
+export {
+  getOverviewMonitors,
+  type OverviewMonitor,
+  type OverviewDecision,
+  type OverviewMonitorState,
+} from './status.overview'
+
 // The one recompute of a service's public status, for every write that
 // changes what decides it (Post and auto-resolve included).
 export {
@@ -117,7 +125,6 @@ export {
   getStatusIncidentById,
   findStatusIncidentById,
   listStatusIncidents,
-  countStatusIncidentsSince,
   notifyStatusIncidentPublished,
   reconcileStatusNotifications,
   listStatusIncidentTemplates,
@@ -157,7 +164,6 @@ export {
   getMySubscription,
   listStatusSubscriptions,
   getStatusSubscriptionCounts,
-  countStatusSubscriptionsSince,
   getActiveSubscribersForComponents,
   getActiveSubscriptionsForComponents,
   countActiveSubscribersForComponents,

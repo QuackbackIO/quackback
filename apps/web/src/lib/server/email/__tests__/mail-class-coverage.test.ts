@@ -46,6 +46,9 @@ const MAIL_CLASS: Record<string, 'account' | 'sealed' | 'contact' | 'unused'> = 
   sendStatusMaintenanceScheduledEmail: 'contact',
   sendStatusIncidentUpdateEmail: 'contact',
   sendTicketEventEmail: 'contact',
+  // A monitor's Down alert, to the teammates picked as its recipients. Its one
+  // link opens the incident page, which asks for sign-in; it grants nothing.
+  sendStatusDownAlertEmail: 'contact',
   // Proves control of an address someone is claiming. The code confirms the
   // address; it grants nothing on its own, so it is not a capability.
   sendVerifyAddressEmail: 'contact',

@@ -8,7 +8,6 @@ import {
   db,
   eq,
   and,
-  gte,
   isNull,
   desc,
   or,
@@ -388,17 +387,6 @@ export async function listAllStatusSubscribersForExport(): Promise<StatusSubscri
     createdAt: r.createdAt,
     unsubscribedAt: r.unsubscribedAt,
   }))
-}
-
-/** Still-active subscriptions created since `date` (the overview's weekly delta). */
-export async function countStatusSubscriptionsSince(date: Date): Promise<number> {
-  const [row] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(statusSubscriptions)
-    .where(
-      and(gte(statusSubscriptions.createdAt, date), isNull(statusSubscriptions.unsubscribedAt))
-    )
-  return row?.count ?? 0
 }
 
 /** Count-only variant of `getActiveSubscribersForComponents` — same pool,
