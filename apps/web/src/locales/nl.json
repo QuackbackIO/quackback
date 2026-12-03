@@ -9859,5 +9859,6 @@
   "admin.settings.widget.settingsPage.buttonLabel": "Knoptekst",
   "admin.settings.widget.settingsPage.eGChatWith": "bijv. Chat met ons",
   "admin.settings.widget.settingsPage.launcherGreeting": "Begroeting bij de launcher",
-  "admin.settings.widget.settingsPage.eGNeedA": "bijv. Hulp nodig?"
+  "admin.settings.widget.settingsPage.eGNeedA": "bijv. Hulp nodig?",
+  "admin.status.admin.headerTitle": "Status"
 }
