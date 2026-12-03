@@ -15,6 +15,8 @@
  * - EML-TAB-5 (@nightly, @isolated) a row opens in a sheet whose switch moves
  *   with the row's, a customer email asks first from the sheet too, and the
  *   group heading stays pinned while its rows scroll.
+ * - EML-TAB-6 (@core) searching for a module (Changelog, Feedback, Tickets)
+ *   shows that module's emails.
  *
  * A switch is workspace-wide, so the journeys that change one run in the
  * isolated job and put every switch back afterwards.
@@ -198,6 +200,32 @@ test(
     await expect(admin.getByText('No emails match "nothing like this"')).toBeVisible()
     await search.fill('')
     await expect(row(admin, 'New comment')).toBeVisible()
+  }
+)
+
+test(
+  "EML-TAB-6 searching for a module by name shows that module's emails",
+  { tag: '@core' },
+  async ({ asPerson }) => {
+    const admin = await asPerson('admin')
+    const search = await openEmailsTab(admin)
+    const heading = (name: string) => admin.getByRole('heading', { level: 2, name })
+
+    await search.fill('Changelog')
+    await expect(row(admin, 'New changelog entry')).toBeVisible()
+    await expect(row(admin, 'New comment')).toHaveCount(0)
+    await expect(heading('Support')).toHaveCount(0)
+
+    await search.fill('feedback')
+    for (const name of ['Status update', 'New comment', 'Mention', 'Moderation decision'])
+      await expect(row(admin, name)).toBeVisible()
+    await expect(row(admin, 'New changelog entry')).toHaveCount(0)
+
+    await search.fill('Tickets')
+    await expect(row(admin, 'Ticket resolved')).toBeVisible()
+    await expect(row(admin, 'Ticket reply')).toBeVisible()
+    await expect(row(admin, 'SLA warning')).toHaveCount(0)
+    await expect(heading('Feedback & Roadmaps')).toHaveCount(0)
   }
 )
 

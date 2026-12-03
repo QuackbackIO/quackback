@@ -78,6 +78,7 @@ export const PLAN_CAP_LABELS: Record<PlanCapKey | 'aiTokensPerMonth' | 'emailsPe
   maxInboundEmailAddresses: 'Inbound email addresses',
   maxHelpCenterLocales: 'Help center languages',
   maxStatusSubscribers: 'Status subscribers',
+  maxStatusMonitors: 'Checked monitors',
   aiTokensPerMonth: 'AI usage',
   emailsPerMonth: 'Emails',
 }
@@ -131,6 +132,12 @@ export function capConsequence(
       return 'No new addresses. Existing ones keep working.'
     case 'maxStatusSubscribers':
       return 'New sign-ups stop at the cap. Existing subscribers keep getting updates.'
+    case 'maxStatusMonitors': {
+      const history = excess === 1 ? 'Its history stays.' : 'Their history stays.'
+      return grace
+        ? on(`${plural(excess, 'checked monitor pauses', 'checked monitors pause')}. ${history}`)
+        : `${plural(excess, 'checked monitor is', 'checked monitors are')} paused. ${history}`
+    }
   }
 }
 
@@ -141,6 +148,11 @@ export function infoRowNote(row: { key: string; message: string; cap: number }):
   if (row.key === 'maxPosts') return `New posts stop at ${row.cap}. Existing posts stay.`
   if (row.key === 'maxStatusSubscribers') {
     return `New sign-ups stop at ${row.cap}. Existing subscribers keep getting updates.`
+  }
+  if (row.key === 'maxStatusMonitors') {
+    return row.cap === 0
+      ? 'Checks pause after 7 days. Monitors and their history stay.'
+      : `Checks on monitors over ${row.cap} pause after 7 days. Monitors and their history stay.`
   }
   return capConsequence(row.key as PlanCapKey, 0, 'enforced', '')
 }
@@ -200,6 +212,8 @@ function pausedClause(issue: { key: string; used: number; cap: number }): string
       return `${plural(n, 'sending domain is', 'sending domains are')} paused`
     case 'maxHelpCenterLocales':
       return `${plural(n, 'help center language is', 'help center languages are')} locked`
+    case 'maxStatusMonitors':
+      return `${plural(n, 'checked monitor is', 'checked monitors are')} paused`
     default:
       return null
   }

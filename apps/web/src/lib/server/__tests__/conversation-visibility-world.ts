@@ -47,6 +47,8 @@ export const SCOPED_PERMISSIONS: PermissionKey[] = [
   PERMISSIONS.TICKET_CREATE,
   PERMISSIONS.POST_CREATE,
   PERMISSIONS.ROUTING_MANAGE,
+  // Reads status incidents, so the inbox's incident link reaches its conversation check.
+  PERMISSIONS.STATUS_PAGE_PUBLISH,
 ]
 
 /** A workspace-wide service actor (a workspace API key). */

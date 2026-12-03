@@ -1,7 +1,9 @@
 /**
- * Cloud web → worker job-wake publisher.
+ * Job-wake publisher: a process that runs no job loop tells the worker about
+ * the jobs its commits created.
  *
- * After-commit on ROLE=web POSTs `{ workspaceKey, jobIds }` to the worker
+ * After-commit on ROLE=web (and ROLE=prober, whose monitor transitions write
+ * outbox events) POSTs `{ workspaceKey, jobIds }` to the worker
  * private URL. Subscribes only when both the origin and
  * `QUACKBACK_FLEET_INTERNAL_TOKEN` are present. Fail-open: unset/rejected URL,
  * missing token, or POST still failing after retries, leaves the row until a
@@ -152,9 +154,15 @@ export function postJobWakeAbort(abort: JobWakeAbort): void {
   schedule({ workspaceKey, jobIds: [] }, abort, true)
 }
 
+/** Roles that commit jobs but claim none, so their commits must wake the worker. */
+function publishesJobWakes(): boolean {
+  const role = getProcessRole()
+  return role === 'web' || role === 'prober'
+}
+
 export function startJobWakePublisher(): void {
   if (unsubscribe) return
-  if (getProcessRole() !== 'web') return
+  if (!publishesJobWakes()) return
   const parsed = parseJobWorkerUrl()
   if (!parsed.ok) {
     if (parsed.reason === 'unset') {

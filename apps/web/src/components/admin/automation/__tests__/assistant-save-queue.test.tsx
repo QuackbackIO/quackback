@@ -103,9 +103,10 @@ vi.mock('@/lib/server/functions/assistant-guidance', () => ({
   ]),
 }))
 vi.mock('@/lib/server/functions/uploads', () => ({ getAssistantAvatarUploadUrlFn: vi.fn() }))
+vi.mock('@/lib/client/hooks/use-permission', () => ({ usePermission: () => true }))
 
 import { AssistantIdentityCard } from '../assistant-identity-card'
-import { AgentKnowledgeCard } from '../assistant-knowledge-card'
+import { KnowledgeSourcesCard } from '../assistant-knowledge-card'
 import { BuiltInToolsCard } from '../builtin-tools-card'
 import { CopilotPauseControl } from '../copilot-deployment-card'
 
@@ -145,17 +146,17 @@ describe('assistant saves share one queue', () => {
     renderCards(
       <>
         <AssistantIdentityCard />
-        <AgentKnowledgeCard />
+        <KnowledgeSourcesCard />
       </>
     )
     const name = await screen.findByLabelText('Name')
-    await screen.findByLabelText('Use Feedback posts')
+    await screen.findByLabelText('Agent uses Feedback posts')
     const open = holdServer()
     fireEvent.change(name, { target: { value: 'Mallard' } })
     // The rename save is now in flight, held by the server.
     await waitFor(() => expect(server.gate).not.toBeNull())
     await new Promise((resolve) => setTimeout(resolve, 1000))
-    fireEvent.click(screen.getByLabelText('Use Feedback posts'))
+    fireEvent.click(screen.getByLabelText('Agent uses Feedback posts'))
     await new Promise((resolve) => setTimeout(resolve, 50))
     await act(async () => open())
     await waitFor(() => expect(server.saves).toHaveLength(2), slow)
@@ -169,12 +170,12 @@ describe('assistant saves share one queue', () => {
     renderCards(
       <>
         <AssistantIdentityCard />
-        <AgentKnowledgeCard />
+        <KnowledgeSourcesCard />
       </>
     )
     const name = await screen.findByLabelText('Name')
     fireEvent.change(name, { target: { value: 'Mallard' } })
-    fireEvent.click(await screen.findByLabelText('Use Feedback posts'))
+    fireEvent.click(await screen.findByLabelText('Agent uses Feedback posts'))
     await waitFor(() => expect(server.saves).toHaveLength(2), slow)
     expect(server.saves).toEqual(['agentKnowledge@2', 'identity@3'])
     expect(toastError).not.toHaveBeenCalled()
@@ -204,7 +205,7 @@ describe('assistant saves share one queue', () => {
       </>
     )
     const name = await screen.findByLabelText('Name')
-    const pause = await screen.findByRole('button', { name: 'Pause Copilot' })
+    const pause = await screen.findByRole('switch')
     const open = holdServer()
     fireEvent.change(name, { target: { value: 'Mallard' } })
     await waitFor(() => expect(server.gate).not.toBeNull())
@@ -239,7 +240,7 @@ describe('a change from another session', () => {
 
   it('refetches after a rejected pause so pausing again succeeds', async () => {
     renderCards(<CopilotPauseControl />)
-    const pause = await screen.findByRole('button', { name: 'Pause Copilot' })
+    const pause = await screen.findByRole('switch')
     server.revision = 9
     fireEvent.click(pause)
     fireEvent.click(

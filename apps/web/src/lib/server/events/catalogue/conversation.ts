@@ -30,6 +30,7 @@ export const conversationCsatCommentAdded = decl(
   { webhook: true },
   S
 )
+export const conversationCsatChanged = decl('conversation.csat_changed', 'conversation', wf, S)
 export const conversationNoteMentioned = decl(
   'conversation.note_mentioned',
   'conversation',

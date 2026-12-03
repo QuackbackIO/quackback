@@ -335,9 +335,12 @@ test.describe('status page events', () => {
             const [u] = await delivered(marker, 'status.incident_updated', incident.id)
             expect(data(u)).toEqual({
               incidentId: incident.id,
+              updateId: expect.stringMatching(/^status_update_/),
               kind: 'incident',
               status: 'monitoring',
+              previousStatus: 'investigating',
               body: `Fix deployed ${marker}`,
+              notifySubscribers: false,
             })
 
             const maint = await newIncident(api, {

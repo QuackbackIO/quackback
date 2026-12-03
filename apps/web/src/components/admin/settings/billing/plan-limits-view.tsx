@@ -48,6 +48,7 @@ const MANAGE: Partial<Record<PlanCapKey, { label: string; anyOf: readonly Permis
   maxCustomRoles: { label: 'Manage roles', anyOf: [PERMISSIONS.ROLE_MANAGE] },
   maxSendingDomains: { label: 'Manage domains', anyOf: DOMAINS_PAGE_PERMISSIONS },
   maxHelpCenterLocales: { label: 'Manage languages', anyOf: [PERMISSIONS.HELP_CENTER_MANAGE] },
+  maxStatusMonitors: { label: 'Manage monitors', anyOf: [PERMISSIONS.STATUS_PAGE_MANAGE] },
 }
 
 /** What is never taken away by a lower plan. */
