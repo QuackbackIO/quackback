@@ -19,7 +19,8 @@
  *
  * Set E2E_GALLERY_DIR to save a screenshot of each page.
  */
-import { readFileSync } from 'node:fs'
+import { readdirSync, readFileSync } from 'node:fs'
+import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
@@ -45,6 +46,8 @@ import {
 /** Every translated admin page reachable with no record in its URL. */
 const SWEEP = [
   '/admin',
+  '/admin/getting-started',
+  '/admin/settings',
   '/admin/notifications',
   '/admin/search?q=86753090',
   '/admin/settings/notifications',
@@ -94,6 +97,8 @@ const SWEEP = [
   '/admin/settings/macros',
   '/admin/settings/moderation',
   '/admin/settings/status',
+  '/admin/settings/ticket-statuses',
+  '/admin/settings/ticket-types',
 ] as const
 
 /**
@@ -189,6 +194,32 @@ function localizedAdminRoutes(): string[] {
     .map((id) => id.replace(/_(?=\/|$)/g, '').replace(/\/$/, ''))
 }
 
+/** Every route id the server reads in the teammate's language, as written there. */
+function localizedRouteIds(): Set<string> {
+  const file = fileURLToPath(new URL('../../../src/lib/shared/document-locale.ts', import.meta.url))
+  const source = readFileSync(file, 'utf8')
+  const block = source.slice(source.indexOf('LOCALIZED_ROUTE_IDS'), source.indexOf('])'))
+  return new Set([...block.matchAll(/'(\/admin[^']*)'/g)].map(([, id]) => id!))
+}
+
+/**
+ * The route ids of the admin pages: every file under routes/admin that
+ * renders a component, apart from a layout that only frames the pages under
+ * it (it renders an Outlet) and paths that only redirect.
+ */
+function adminPageRoutes(): string[] {
+  const root = fileURLToPath(new URL('../../../src/routes/admin', import.meta.url))
+  const files = (readdirSync(root, { recursive: true }) as string[]).filter(
+    (name) => name.endsWith('.tsx') && !name.includes('__tests__')
+  )
+  return files.flatMap((name) => {
+    const source = readFileSync(join(root, name), 'utf8')
+    const id = /createFileRoute\('([^']+)'\)/.exec(source)?.[1]
+    if (!id || !/\n {2}component: /.test(source) || source.includes('<Outlet')) return []
+    return [id]
+  })
+}
+
 async function sweepPage(
   page: Page,
   locale: string,
@@ -229,14 +260,19 @@ test.describe('the admin sweep list', () => {
       expect(missing).toEqual([])
     }
   )
-})
 
-/**
- * Admin pages not marked translated: the document stays English and left to
- * right under a rail in the teammate's language, so English text is never
- * mirrored right to left.
- */
-const ENGLISH_PAGES = ['/admin/settings/ticket-statuses', '/admin/settings/ticket-types'] as const
+  test(
+    'LANG-SWEEP-ADMIN-2 no admin page is left untranslated: every admin route that renders a page is localized',
+    { tag: '@core' },
+    () => {
+      const localized = localizedRouteIds()
+      const pages = adminPageRoutes()
+      // The route files were read at all (an unreadable tree must not pass).
+      expect(pages.length).toBeGreaterThan(50)
+      expect(pages.filter((id) => !localized.has(id))).toEqual([])
+    }
+  )
+})
 
 test.describe('the admin pages in the teammate language', { tag: '@isolated' }, () => {
   const baseline = isolatedSettingsBaseline()
@@ -246,31 +282,6 @@ test.describe('the admin pages in the teammate language', { tag: '@isolated' }, 
     await patchSettings({ feature_flags: { helpCenter: true, statusPage: true } })
   })
   test.afterEach(() => baseline.restore())
-
-  test(
-    'LANG-SWEEP-ADMIN-2 an Arabic teammate reads the pages not marked translated as English documents, left to right, under an Arabic rail',
-    { tag: '@core' },
-    async ({ browser, newTeammate }) => {
-      test.setTimeout(180_000)
-      const { context, page } = await adminPage(browser, newTeammate, { chosen: 'ar' })
-      try {
-        for (const path of ENGLISH_PAGES) {
-          await test.step(path, async () => {
-            // openAdminIn checks the Arabic rail and the English document;
-            // the page must be the one asked for, not a redirect.
-            await openAdminIn(page, path, 'ar')
-            expect(new URL(page.url()).pathname.replace(/(.)\/$/, '$1')).toBe(path)
-            await snap(
-              page,
-              `sweep-ar-english-${path.replace(/^\/admin\/?/, '').replace(/\//g, '-') || 'home'}`
-            )
-          })
-        }
-      } finally {
-        await context.close()
-      }
-    }
-  )
 
   for (const locale of ['en', ...OTHER_LOCALES] as const) {
     test(

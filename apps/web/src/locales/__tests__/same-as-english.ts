@@ -145,6 +145,9 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Support & CRM',
   ],
   fr: [
+    // Settings > Ticket types: a field shown to customers, and a type's ticket count.
+    'Visible',
+    '{count, plural, one {# ticket} other {# tickets}}',
     // Settings > Moderation's images and a macro's count of actions.
     'Images',
     '{count, plural, one {# action} other {# actions}}',
@@ -262,6 +265,9 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Secret',
   ],
   es: [
+    // Settings > Ticket types: a field shown to customers, and a type's ticket count.
+    'Visible',
+    '{count, plural, one {# ticket} other {# tickets}}',
     // The preview's size line: a number of pixels and a percent.
     '{width} px · {scale}',
     'Neutral',
@@ -322,6 +328,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   ar: ['help@yourcompany.com', 'Realm', 'support@yourcompany.com'],
   ru: ['help', 'Realm'],
   'pt-br': [
+    // Settings > Ticket types: a type's ticket count.
+    '{count, plural, one {# ticket} other {# tickets}}',
     // Settings > Moderation: posts holding links.
     'Links',
     // The preview's size line: a number of pixels and a percent.
@@ -392,6 +400,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   'zh-cn': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL'],
   'zh-tw': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL'],
   nl: [
+    // Settings > Ticket types: a type's ticket count.
+    '{count, plural, one {# ticket} other {# tickets}}',
     // Settings > Moderation: posts holding links.
     'Links',
     // A provider's own names for its containers (a ClickUp space, a code

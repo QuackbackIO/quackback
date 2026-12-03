@@ -96,8 +96,8 @@ const PAGES: Record<string, Expected> = {
   'settings.moderation.tsx': ['adminModerationSettings'],
   'settings.macros.tsx': ['adminMacroSettings'],
   'settings.tags.tsx': ['adminChannelSettings'],
-  'settings.ticket-statuses.tsx': ['adminChannelSettings'],
-  'settings.ticket-types.tsx': ['adminChannelSettings'],
+  'settings.ticket-statuses.tsx': ['adminTicketSettings'],
+  'settings.ticket-types.tsx': ['adminTicketSettings'],
   'settings.sla.tsx': ['adminSupportHours'],
   'settings.office-hours.tsx': ['adminSupportHours'],
 

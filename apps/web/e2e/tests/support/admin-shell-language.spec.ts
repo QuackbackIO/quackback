@@ -93,14 +93,14 @@ test.describe('the admin shell reads in the teammate language', () => {
         await expectNoSidewaysScroll(page)
         await snap(page, 'shell-de-search')
 
-        // Ticket types are not translated yet: lang stays English, the rail is German.
+        // The last settings pages to be translated read in German too.
         await page.goto('/admin/settings/ticket-types')
         await expect(page.locator('[data-admin-rail]').getByText(de['admin.nav.home'])).toBeVisible(
           {
             timeout: 20_000,
           }
         )
-        await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+        await expect(page.locator('html')).toHaveAttribute('lang', 'de')
       } finally {
         await context.close()
       }

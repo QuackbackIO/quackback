@@ -124,6 +124,13 @@ const LOCALIZED_ROUTE_IDS = new Set([
   '/admin/settings/macros',
   '/admin/settings/moderation',
   '/admin/settings/status',
+  // Settings > Ticket statuses and Ticket types, the Launch plan page and the
+  // settings index (the settings menu on a phone). Status, stage, type and
+  // field names stay as written.
+  '/admin/settings/ticket-statuses',
+  '/admin/settings/ticket-types',
+  '/admin/getting-started',
+  '/admin/settings/',
   // The AI & Automation pages under settings. The other settings pages stay
   // English.
   '/admin/settings/agent',

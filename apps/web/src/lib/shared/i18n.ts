@@ -357,6 +357,10 @@ export const AREA_MESSAGE_PREFIXES = {
   // Settings > Status: the status page's description, visibility, emails and
   // the incident history reset.
   adminStatusSettings: ['admin.settings.statusPage.'],
+  // Settings > Ticket statuses and Ticket types: the status list and its
+  // dialog, the customer stage labels, the type list and the type and field
+  // editors.
+  adminTicketSettings: ['admin.settings.tickets.'],
   // Settings > Portal and its Customise editor.
   adminPortalSettings: ['admin.settings.portal.'],
   // The support channel pages (Channels, Email, Messenger, GitHub). The
