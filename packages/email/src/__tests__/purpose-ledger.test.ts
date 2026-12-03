@@ -157,6 +157,18 @@ const singlePurpose: Record<string, Case> = {
         workspaceName: w,
       }),
   ],
+  sendStatusCertExpiringEmail: [
+    'status.down_alert',
+    () =>
+      email.sendStatusCertExpiringEmail({
+        to,
+        name: 'Checkout API health',
+        expiresAt: '2026-12-15T12:00:00Z',
+        daysLeft: 14,
+        monitorUrl: null,
+        workspaceName: w,
+      }),
+  ],
   sendSendingDomainAttentionEmail: [
     'notices.sending_domain_attention',
     () => email.sendSendingDomainAttentionEmail({ to, domain: 'acme.test', workspaceName: w }),

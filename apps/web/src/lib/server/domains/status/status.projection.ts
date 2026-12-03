@@ -22,6 +22,7 @@ import {
 import type { StatusComponentId, StatusIncidentId } from '@quackback/ids'
 import {
   canViewStatusComponent,
+  componentPublicName,
   componentReadFilter,
   statusComponentViewFilter,
 } from '@/lib/server/policy/status'
@@ -80,6 +81,8 @@ export async function toPublicIncident(
     scheduledEndAt: incident.scheduledEndAt,
     startedAt: incident.startedAt,
     resolvedAt: incident.resolvedAt,
+    postedAt: incident.createdAt,
+    nextUpdateAt: incident.nextUpdateAt,
     affectedComponents: visibleLinks.map((l) => ({
       id: l.componentId,
       name: l.name,
@@ -134,7 +137,8 @@ export function planVisibleComponentIds(): Promise<string[] | null> {
   return visibleStatusComponentIds()
 }
 
-/** Fetch the affected-component links (with component name/segmentIds) for a set of incidents. */
+/** Fetch the affected-component links (with the name visitors read, and
+ *  segmentIds) for a set of incidents. */
 export async function getComponentLinksForIncidents(
   incidentIds: StatusIncidentId[]
 ): Promise<ComponentLinkRow[]> {
@@ -145,7 +149,7 @@ export async function getComponentLinksForIncidents(
         incidentId: statusIncidentComponents.incidentId,
         componentId: statusIncidentComponents.componentId,
         componentStatus: statusIncidentComponents.componentStatus,
-        name: statusComponents.name,
+        name: componentPublicName(),
         segmentIds: statusComponents.segmentIds,
       })
       .from(statusIncidentComponents)

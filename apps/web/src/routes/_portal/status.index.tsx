@@ -13,6 +13,8 @@ import {
   StatusHero,
   StatusComponentsList,
   StatusIncidentCard,
+  StatusOverallUptime,
+  SMALL_SCREEN_DAYS,
   StatusIncidentTimeline,
   StatusSubscribeButton,
   StatusSignInPrompt,
@@ -24,7 +26,7 @@ import {
   formatMaintenanceWindow,
   statusIncidentDate,
 } from '@/components/portal/status'
-import type { StatusUptimeDay } from '@/components/portal/status'
+import type { StatusComponentUptime } from '@/components/portal/status'
 import { pageCanonical } from '@/lib/shared/section-links'
 
 export const Route = createFileRoute('/_portal/status/')({
@@ -103,12 +105,13 @@ function StatusPage() {
   const { snapshot, settings, uptime } = data
 
   const uptimeByComponentId = useMemo(() => {
-    const map = new Map<string, StatusUptimeDay[]>()
+    const map = new Map<string, StatusComponentUptime>()
     for (const series of uptime ?? []) {
-      map.set(series.componentId, series.days)
+      map.set(series.componentId, series)
     }
     return map
   }, [uptime])
+  const uptimeDays = Math.max(0, ...(uptime ?? []).map((s) => s.days.length))
 
   const lastUpdatedAt = useMemo(() => {
     const timestamps = [...snapshot.activeIncidents, ...snapshot.upcomingMaintenance].flatMap(
@@ -186,20 +189,6 @@ function StatusPage() {
         </section>
       )}
 
-      <section className="mt-8">
-        <h2 className="mb-2.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
-          <FormattedMessage
-            id="portal.status.section.components"
-            defaultMessage="Current status by service"
-          />
-        </h2>
-        <StatusComponentsList
-          groups={snapshot.groups}
-          ungroupedComponents={snapshot.ungroupedComponents}
-          uptimeByComponentId={uptimeByComponentId}
-        />
-      </section>
-
       {snapshot.upcomingMaintenance.length > 0 && (
         <section className="mt-8">
           <h2 className="mb-2.5 text-xs font-semibold tracking-wide text-muted-foreground uppercase">
@@ -267,11 +256,28 @@ function StatusPage() {
       )}
 
       <section className="mt-8">
+        <div className="mb-2.5 flex items-baseline justify-between gap-3">
+          <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
+            <FormattedMessage
+              id="portal.status.section.components"
+              defaultMessage="Current status by service"
+            />
+          </h2>
+          {uptimeDays > 0 && <UptimeRangeHeading days={uptimeDays} />}
+        </div>
+        <StatusComponentsList
+          groups={snapshot.groups}
+          ungroupedComponents={snapshot.ungroupedComponents}
+          uptimeByComponentId={uptimeByComponentId}
+        />
+      </section>
+
+      <section className="mt-8">
         <div className="mb-2.5 flex items-center justify-between">
           <h2 className="text-xs font-semibold tracking-wide text-muted-foreground uppercase">
             <FormattedMessage
-              id="portal.status.section.pastIncidents"
-              defaultMessage="Past incidents"
+              id="portal.status.section.recentIncidents"
+              defaultMessage="Recent incidents"
             />
           </h2>
           {!historyExpanded && (
@@ -386,7 +392,33 @@ function StatusPage() {
           </div>
         )}
       </section>
+
+      <StatusOverallUptime series={uptime ?? []} className="mt-6" />
     </div>
+  )
+}
+
+/** "Uptime, last 90 days" over the bars, "last 30 days" on a phone, where the
+ *  bars show 30: switched by CSS, so the cached page is right at any width. */
+function UptimeRangeHeading({ days }: { days: number }) {
+  const intl = useIntl()
+  const label = (count: number) =>
+    intl.formatMessage(
+      { id: 'portal.status.uptime.heading', defaultMessage: 'Uptime, last {days} days' },
+      { days: count }
+    )
+  const small = Math.min(days, SMALL_SCREEN_DAYS)
+  return (
+    <p className="text-xs text-muted-foreground">
+      {small < days ? (
+        <>
+          <span className="sm:hidden">{label(small)}</span>
+          <span className="hidden sm:inline">{label(days)}</span>
+        </>
+      ) : (
+        label(days)
+      )}
+    </p>
   )
 }
 
