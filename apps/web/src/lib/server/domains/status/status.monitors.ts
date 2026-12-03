@@ -149,6 +149,7 @@ export function toComponentRow(row: ComponentRecord): StatusComponentRow {
     escalationMinutes: row.escalationMinutes,
     slowThresholdMs: row.slowThresholdMs,
     slowAsDegraded: row.slowAsDegraded,
+    showResponseTime: row.showResponseTime,
     checkSources: row.checkSources,
     downQuorum: row.downQuorum,
     downAlertRecipients: row.downAlertRecipients,

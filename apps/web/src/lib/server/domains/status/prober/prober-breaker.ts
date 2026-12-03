@@ -94,15 +94,6 @@ export function hostsLegTripped(counts: { checked: number; failing: number }): b
   return counts.failing >= BREAKER_MIN_HOSTS && counts.failing > counts.checked * BREAKER_HOST_RATIO
 }
 
-/** A target's host as the hosts leg counts it, or null for a URL that does not parse. */
-export function targetHost(url: string): string | null {
-  try {
-    return new URL(url).hostname.toLowerCase() || null
-  } catch {
-    return null
-  }
-}
-
 export interface CanaryConfig {
   urls: string[]
   intervalMs: number

@@ -422,11 +422,14 @@ describe('replayGateVerdict', () => {
       '0345_status_cert_warnings',
       '0346_status_fresh_check',
       '0347_status_maintenance_windows',
-      '0348_ticket_due_dates',
-      '0349_ticket_sharing',
-      '0350_integration_destinations',
-      '0351_integration_user_mappings',
-      '0352_message_external_links',
+      '0348_status_email_subscribers',
+      '0349_status_response_time_chart',
+      '0350_status_incident_conversations',
+      '0351_ticket_due_dates',
+      '0352_ticket_sharing',
+      '0353_integration_destinations',
+      '0354_integration_user_mappings',
+      '0355_message_external_links',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)
