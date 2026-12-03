@@ -405,7 +405,17 @@ describe('replayGateVerdict', () => {
       '0328_user_detected_locale',
       '0329_kb_translation_versions',
       '0330_email_log_purpose',
-      '0331_ticket_due_dates',
+      '0331_assistant_knowledge_chunks',
+      '0332_assistant_document_ingest',
+      '0333_assistant_knowledge_availability',
+      '0334_assistant_availability_legacy_writes',
+      '0335_assistant_websites',
+      '0336_assistant_keyword_search',
+      '0337_assistant_document_pending_replacement',
+      '0338_status_monitoring_schema',
+      '0339_status_update_notified_at',
+      '0340_status_downtime_end_reason',
+      '0341_ticket_due_dates',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)

@@ -49,10 +49,12 @@ import type { HookTarget } from '../hook-types'
 
 const SUBSCRIBER_SET = new Set<string>(SUBSCRIBER_EVENT_TYPES)
 const MENTION_SET = new Set<string>(MENTION_EVENT_TYPES)
-/** Status publish events that drive the status-subscription fan-out. */
+/** Status events that drive the status-subscription fan-out: the two
+ *  publishes, and an update posted with "Notify subscribers". */
 const STATUS_NOTIFY_SET = new Set<string>([
   'status.incident_created',
   'status.maintenance_scheduled',
+  'status.incident_updated',
 ])
 
 /**

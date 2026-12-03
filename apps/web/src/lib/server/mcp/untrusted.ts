@@ -330,6 +330,17 @@ export const UNTRUSTED_TOOL_FIELDS = {
   set_email_switch: NONE,
   get_email_footer: NONE,
   set_email_footer: NONE,
+  // Knowledge documents and snippets are written by the team.
+  list_knowledge_documents: NONE,
+  get_knowledge_document: NONE,
+  upload_knowledge_document: NONE,
+  update_knowledge_document: NONE,
+  delete_knowledge_document: NONE,
+  list_knowledge_snippets: NONE,
+  get_knowledge_snippet: NONE,
+  create_knowledge_snippet: NONE,
+  update_knowledge_snippet: NONE,
+  delete_knowledge_snippet: NONE,
   navigate_workspace: NONE,
 } satisfies Record<McpToolName, UntrustedSpec>
 

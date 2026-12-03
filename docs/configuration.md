@@ -47,6 +47,20 @@ Both must be set for Import to use the sidecar. With production Compose, set `QU
 
 Portal > Customise uploads a wide logo (SVG, PNG or WebP) and font files (WOFF2, WOFF, TTF or OTF) to the configured file storage, so both need S3-compatible storage. An SVG logo is rebuilt from an allowlist on upload, and only the rebuilt file is stored. Wide logos and fonts are always served through the app's own `/api/storage` route rather than by a redirect to the bucket, so the bucket needs no CORS rules for them. An upload waits in the editor's draft until Publish; the `staged-upload-sweep` job deletes uploads that were never published a day later, and never a file the settings still name.
 
+### Uptime checks
+
+Uptime checks fetch a URL that a workspace admin enters, so the app refuses any address it should not reach. Loopback, link-local, instance metadata addresses and the server's own addresses are always refused. Other private ranges are refused unless you list them.
+
+| Variable                           |                      Default | Description                                                                                                                                            |
+| ---------------------------------- | ---------------------------: | ------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `QUACKBACK_MONITOR_PRIVATE_CIDRS`  | RFC 1918 and `fc00::/7` (\*) | Comma list of private ranges checks may reach, such as `10.20.0.0/16`. Set it empty to allow none.                                                     |
+| `QUACKBACK_MONITOR_EGRESS_IPS`     |                        unset | Comma list of the addresses checks leave from. Published at `GET /api/v1/status/monitor-ips` so the sites you check can allow them through a firewall. |
+| `QUACKBACK_MONITOR_ABUSE_CONTACT`  |                   `BASE_URL` | Contact named in the checks' User-Agent, such as `mailto:abuse@example.com`.                                                                           |
+| `QUACKBACK_MONITOR_MAX_IN_FLIGHT`  |                        `100` | Most checks one process runs at once.                                                                                                                  |
+| `QUACKBACK_MONITOR_MAX_PER_TARGET` |                          `2` | Most checks one process runs at once against one host name or one address.                                                                             |
+
+(\*) With `QUACKBACK_TENANCY=pooled` the default is none.
+
 For optional email, storage, AI, authentication, and integration settings, see [`.env.example`](../.env.example).
 
 ## Setting up without a browser

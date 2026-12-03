@@ -11,7 +11,7 @@
  * matching xFilter() so row checks and list queries can't drift.
  */
 import type { SQL } from 'drizzle-orm'
-import { statusComponents } from '@/lib/server/db'
+import { isNull, sql, statusComponents } from '@/lib/server/db'
 import { segmentGateAllows, segmentGateFilter } from './segment-gate'
 import type { Actor } from './types'
 
@@ -27,4 +27,33 @@ export function canViewStatusComponent(actor: Actor, component: { segmentIds: st
  */
 export function statusComponentViewFilter(actor: Actor): SQL {
   return segmentGateFilter(actor, statusComponents.segmentIds)
+}
+
+export type ComponentReadAudience = 'public' | 'team'
+
+/**
+ * The one read path for status components. Every query that reads
+ * `status_components` puts this filter in its WHERE clause, so which
+ * components a read sees is decided here and nowhere else
+ * (`domains/status/__tests__/status-component-read-path.test.ts` fails on a
+ * read without it).
+ *
+ * - `public`: reads that decide what a status page shows or announces to
+ *   visitors and subscribers, and what counts toward the plan's public line cap.
+ * - `team`: reads for the team, the API and writes: every live component,
+ *   including ones the public page does not show.
+ *
+ * Both are the components that are not deleted. `includeDeleted` is for reads
+ * that keep deleted components on purpose (incident history, existence
+ * checks, row locks), so they still pass through here.
+ *
+ * Built from column references, not raw SQL, so the relational query builder
+ * can rewrite them onto its own alias.
+ */
+export function componentReadFilter(
+  _audience: ComponentReadAudience,
+  options: { includeDeleted?: boolean } = {}
+): SQL {
+  if (options.includeDeleted) return sql`true`
+  return isNull(statusComponents.deletedAt)
 }

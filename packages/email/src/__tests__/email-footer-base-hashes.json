@@ -24,6 +24,7 @@
   "changelog.new_entry#0": ["7912d753c4bae324", "bd3456e530676fd8"],
   "status.incident_or_maintenance#0": ["079aaa4e19e4492a", "74d25b940c7fa1f1"],
   "status.incident_or_maintenance#1": ["104f7c79a97d338e", "d483a1e46ae32df3"],
+  "status.incident_or_maintenance#2": ["f8c7c602b093546f", "20284f5fa75c2a6d"],
   "security.magic_link#0": ["a330080caf3587e5", "b9bf74b150efee2c"],
   "security.signup_not_allowed#0": ["b36c23f26da52c90", "b4362c6e10ca12d0"],
   "security.password_reset#0": ["ecfc2b86ad10a402", "f57d34ce42608fd3"],

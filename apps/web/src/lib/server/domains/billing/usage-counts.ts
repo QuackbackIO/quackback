@@ -25,6 +25,7 @@ import {
   channelAccounts,
   statusSubscriptions,
 } from '@/lib/server/db'
+import { componentReadFilter } from '@/lib/server/policy/status'
 import { getHelpCenterConfig } from '@/lib/server/domains/settings/settings.service'
 import { DEFAULT_HELP_CENTER_CONFIG } from '@/lib/server/domains/settings/settings.types'
 import { ConflictError, NotFoundError } from '@/lib/shared/errors'
@@ -67,7 +68,7 @@ export async function loadUsageCounts(): Promise<Record<string, number>> {
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(statusComponents)
-      .where(isNull(statusComponents.deletedAt)),
+      .where(componentReadFilter('public')),
     db
       .select({ count: sql<number>`count(*)::int` })
       .from(roles)

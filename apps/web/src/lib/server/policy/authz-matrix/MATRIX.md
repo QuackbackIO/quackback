@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 794 surfaces
+### Server functions (`requireAuth`) — 805 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -225,9 +225,13 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/assistant-connectors.ts`::startConnectorOAuthFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-connectors.ts`::deleteConnectorFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-copilot-analytics.ts`::getCopilotUsageMetricsFn | analytics.view |
-| `lib/server/functions/assistant-documents.ts`::uploadAssistantDocumentFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-documents.ts`::startAssistantDocumentUploadFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-documents.ts`::confirmAssistantDocumentUploadFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-documents.ts`::renameAssistantDocumentFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-documents.ts`::setAssistantDocumentAvailabilityFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-documents.ts`::listAssistantDocumentsFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-documents.ts`::deleteAssistantDocumentFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-documents.ts`::dismissAssistantDocumentReplacementFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-guidance-stats.ts`::getGuidanceRuleStatsFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-guidance.ts`::listGuidanceRulesFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-guidance.ts`::createGuidanceRuleFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
@@ -242,6 +246,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/assistant-settings.ts`::updateAssistantAgentKnowledgeFn | ai.customer.manage |
 | `lib/server/functions/assistant-settings.ts`::updateAssistantCopilotKnowledgeFn | ai.teammate.manage |
 | `lib/server/functions/assistant-settings.ts`::updateAssistantCopilotCapabilitiesFn | ai.teammate.manage |
+| `lib/server/functions/assistant-settings.ts`::updateAssistantHandoffFn | ai.customer.manage |
 | `lib/server/functions/assistant-settings.ts`::updateAssistantToolRulesFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-settings.ts`::updateWidgetAssistantDeploymentFn | ai.customer.manage |
 | `lib/server/functions/assistant-skills.ts`::listSkillsFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
@@ -256,7 +261,12 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/assistant-web-sources.ts`::listWebSourcesFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-web-sources.ts`::addWebSourceFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-web-sources.ts`::setWebSourceEnabledFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-web-sources.ts`::setWebSourceAvailabilityFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/assistant-web-sources.ts`::deleteWebSourceFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-web-sources.ts`::listWebsitesFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-web-sources.ts`::syncWebsiteFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-web-sources.ts`::setWebsiteAvailabilityFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `lib/server/functions/assistant-web-sources.ts`::deleteWebsiteFn | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `lib/server/functions/audit-log.ts`::listAuditEventsFn | audit.view |
 | `lib/server/functions/auth-provider-credentials.ts`::saveAuthProviderCredentialsFn | auth.manage |
 | `lib/server/functions/auth-provider-credentials.ts`::deleteAuthProviderCredentialsFn | auth.manage |
@@ -741,6 +751,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/status.ts`::getStatusIncidentAdminFn | status_page.publish |
 | `lib/server/functions/status.ts`::listStatusIncidentsAdminFn | status_page.publish |
 | `lib/server/functions/status.ts`::getStatusUptimeAdminFn | status_page.manage |
+| `lib/server/functions/status.ts`::testStatusMonitorNowFn | status_page.manage |
 | `lib/server/functions/status.ts`::getStatusOverviewAdminFn | status_page.publish |
 | `lib/server/functions/status.ts`::startStatusMaintenanceNowFn | status_page.publish |
 | `lib/server/functions/status.ts`::listStatusIncidentTemplatesFn | status_page.publish |
@@ -904,15 +915,27 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 148 surfaces
+### Public REST API (`withApiKeyAuth`) — 160 surfaces
 
 | Surface | Enforces |
 | --- | --- |
+| `routes/api/admin/assistant/documents.upload.ts`::handleDocumentUpload | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/billing/session.ts`::POST | billing.manage |
 | `routes/api/billing/trial.ts`::POST | billing.manage |
 | `routes/api/export.companies.ts`::GET | company.view |
 | `routes/api/export.ts`::GET | post.export |
 | `routes/api/export.users.ts`::handleExportUsers | people.view |
+| `routes/api/v1/ai/documents/$documentId.file.ts`::PUT | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/documents/$documentId.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/documents/$documentId.ts`::PATCH | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/documents/$documentId.ts`::DELETE | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/documents/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/documents/index.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/snippets/$snippetId.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/snippets/$snippetId.ts`::PATCH | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/snippets/$snippetId.ts`::DELETE | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/snippets/index.ts`::GET | SCOPED READ (read:feedback; ai.customer.manage | ai.teammate.manage) |
+| `routes/api/v1/ai/snippets/index.ts`::POST | DYNAMIC (ai.customer.manage | ai.teammate.manage) |
 | `routes/api/v1/apps/boards.ts`::GET | post.view_private |
 | `routes/api/v1/apps/link.ts`::POST | post.vote_on_behalf |
 | `routes/api/v1/apps/linked.ts`::GET | integration.view |
@@ -1078,7 +1101,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 3. MCP tools
 
-55 tools. "Team" = requires an admin/member role in addition to the scope.
+65 tools. "Team" = requires an admin/member role in addition to the scope.
 
 | Tool | Scope(s) | Team |
 | --- | --- | :---: |
@@ -1088,22 +1111,29 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | add_ticket_watcher | write:chat | ✓ |
 | create_article | write:article | ✓ |
 | create_changelog | write:changelog | ✓ |
+| create_knowledge_snippet | write:feedback | ✓ |
 | create_post | write:feedback | · |
 | create_ticket | write:chat | ✓ |
 | delete_article | write:article | ✓ |
 | delete_changelog | write:changelog | ✓ |
 | delete_comment | write:feedback | · |
+| delete_knowledge_document | write:feedback | ✓ |
+| delete_knowledge_snippet | write:feedback | ✓ |
 | delete_post | write:feedback | ✓ |
 | dismiss_suggestion | write:feedback | ✓ |
 | get_conversation | read:chat | ✓ |
 | get_details | read:article, read:feedback | ✓ |
 | get_email_footer | read:settings | ✓ |
 | get_email_switches | read:settings | ✓ |
+| get_knowledge_document | read:feedback | ✓ |
+| get_knowledge_snippet | read:feedback | ✓ |
 | get_post_activity | read:feedback | ✓ |
 | get_settings | read:settings | ✓ |
 | get_ticket | read:chat | ✓ |
 | link_ticket | write:chat | ✓ |
 | list_conversations | read:chat | ✓ |
+| list_knowledge_documents | read:feedback | ✓ |
+| list_knowledge_snippets | read:feedback | ✓ |
 | list_ticket_watchers | read:chat | ✓ |
 | list_tickets | read:chat | ✓ |
 | manage_category | write:article | ✓ |
@@ -1132,8 +1162,11 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | update_article | write:article | ✓ |
 | update_changelog | write:changelog | ✓ |
 | update_comment | write:feedback | · |
+| update_knowledge_document | write:feedback | ✓ |
+| update_knowledge_snippet | write:feedback | ✓ |
 | update_settings | write:settings | ✓ |
 | upload_file | write:chat | ✓ |
+| upload_knowledge_document | write:feedback | ✓ |
 | vote_post | write:feedback | · |
 | watch_ticket | write:chat | ✓ |
 | widget_install_status | read:feedback | ✓ |
@@ -1150,7 +1183,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-241 of 1159 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+243 of 1184 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
@@ -1286,6 +1319,7 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `lib/server/functions/widget/posts.ts`::widgetFetchPublicPostDetailFn | server-fn |
 | `lib/server/functions/widget/posts.ts`::widgetGetVotedPostsFn | server-fn |
 | `lib/server/functions/widget/posts.ts`::widgetListPublicPostsFn | server-fn |
+| `lib/server/functions/widget/status.ts`::widgetGetStatusBannerFn | server-fn |
 | `lib/server/functions/workspace-utils.ts`::requireWorkspaceRole | server-fn |
 | `routes/_portal.tsx`::setPortalFrameHeaders | server-fn |
 | `routes/[.]well-known.oauth-authorization-server.api.auth.ts`::GET | route |
@@ -1358,6 +1392,7 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `routes/api/v1/status/components/$componentId.ts`::PATCH | route |
 | `routes/api/v1/status/components/index.ts`::GET | route |
 | `routes/api/v1/status/components/index.ts`::POST | route |
+| `routes/api/v1/status/monitor-ips.ts`::GET | route |
 | `routes/api/v1/status/services/$serviceId.ts`::GET | route |
 | `routes/api/v1/status/services/$serviceId.ts`::PATCH | route |
 | `routes/api/v1/status/services/index.ts`::GET | route |

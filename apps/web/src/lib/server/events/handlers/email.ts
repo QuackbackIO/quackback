@@ -10,12 +10,18 @@ import {
   sendPostMentionEmail,
   sendStatusIncidentPublishedEmail,
   sendStatusMaintenanceScheduledEmail,
+  sendStatusIncidentUpdateEmail,
   sendTicketEventEmail,
   sendNoteMentionEmail,
   sendModerationDecisionEmail,
   slaClockLabel,
 } from '@quackback/email'
-import type { EmailResult, IncidentImpact, SendingIdentity } from '@quackback/email'
+import type {
+  EmailResult,
+  IncidentImpact,
+  SendingIdentity,
+  StatusUpdateImpact,
+} from '@quackback/email'
 import {
   ticketEmailPurpose,
   type EmailPurposeId,
@@ -180,6 +186,7 @@ const BROADCAST_EMAIL_EVENTS = new Set([
   'changelog.published',
   'status.incident_created',
   'status.maintenance_scheduled',
+  'status.incident_updated',
 ])
 
 /** Each broadcast's purpose and template, for its switch and its log row. */
@@ -192,6 +199,10 @@ const BROADCAST_EMAIL: Record<string, { purpose: EmailPurposeId; emailType: stri
   'status.maintenance_scheduled': {
     purpose: 'status.incident_or_maintenance',
     emailType: 'StatusMaintenanceScheduledEmail',
+  },
+  'status.incident_updated': {
+    purpose: 'status.incident_or_maintenance',
+    emailType: 'StatusIncidentUpdateEmail',
   },
 }
 
@@ -397,6 +408,25 @@ async function deliverEmail(
         i18n,
         incidentTitle: c.incidentTitle as string,
         impact: (c.impact as IncidentImpact) ?? 'none',
+        ...localizeStatusEmail(c, i18n),
+        body: (c.body as string) ?? '',
+        incidentUrl: c.incidentUrl as string,
+        workspaceName: cfg.workspaceName,
+        unsubscribeUrl: unsubscribeUrl ?? '',
+        preferencesUrl: cfg.preferencesUrl,
+        logoUrl: cfg.logoUrl,
+        ...sender,
+      })
+    } else if (event.type === 'status.incident_updated') {
+      // Only an update posted with "Notify subscribers" has email targets.
+      const c = config as Record<string, unknown>
+      const resolves = event.data.kind === 'incident' && event.data.status === 'resolved'
+      result = await sendStatusIncidentUpdateEmail({
+        to: email,
+        i18n,
+        kind: resolves ? 'resolved' : 'update',
+        incidentTitle: c.incidentTitle as string,
+        impact: (c.impact as StatusUpdateImpact) ?? 'none',
         ...localizeStatusEmail(c, i18n),
         body: (c.body as string) ?? '',
         incidentUrl: c.incidentUrl as string,
