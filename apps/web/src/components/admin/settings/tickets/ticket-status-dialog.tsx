@@ -124,6 +124,7 @@ export function StatusDialog({
             <Input
               id="ticket-status-name"
               dir="auto"
+              className="typed-field"
               value={name}
               maxLength={50}
               onChange={(e) => setName(e.target.value)}

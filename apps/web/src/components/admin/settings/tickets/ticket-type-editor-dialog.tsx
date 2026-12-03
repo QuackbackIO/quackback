@@ -185,6 +185,7 @@ export function TypeEditorDialog({ open, onOpenChange, type, onSaved }: TypeEdit
               <Input
                 id="ticket-type-name"
                 dir="auto"
+                className="typed-field"
                 value={name}
                 maxLength={60}
                 onChange={(e) => setName(e.target.value)}
@@ -205,6 +206,7 @@ export function TypeEditorDialog({ open, onOpenChange, type, onSaved }: TypeEdit
               <Input
                 id="ticket-type-slug"
                 dir="ltr"
+                className="typed-field"
                 value={slug}
                 maxLength={64}
                 onChange={(e) => setSlug(e.target.value)}

@@ -152,6 +152,7 @@ export function FieldDialog({
             <Input
               id="field-label"
               dir="auto"
+              className="typed-field"
               value={label}
               maxLength={120}
               onChange={(e) => setLabel(e.target.value)}
@@ -192,6 +193,7 @@ export function FieldDialog({
               <Textarea
                 id="field-options"
                 dir="auto"
+                className="typed-field"
                 value={optionsText}
                 rows={3}
                 onChange={(e) => setOptionsText(e.target.value)}

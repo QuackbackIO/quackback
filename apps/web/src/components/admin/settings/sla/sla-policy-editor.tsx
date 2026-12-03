@@ -192,6 +192,7 @@ export function PolicyEditorDialog({
             <Input
               id="sla-policy-name"
               dir="auto"
+              className="typed-field"
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder={intl.formatMessage({

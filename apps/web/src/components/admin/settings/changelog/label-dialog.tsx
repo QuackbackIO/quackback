@@ -190,6 +190,7 @@ export function CategoryDialog({
             value={name}
             onChange={(e) => setName(e.target.value)}
             dir="auto"
+            className="typed-field"
             placeholder={intl.formatMessage({
               id: 'admin.settings.changelogSettings.labels.namePlaceholder',
               defaultMessage: 'e.g. New, Improved, Fixed',

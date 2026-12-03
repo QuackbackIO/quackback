@@ -13,6 +13,7 @@
  *
  * Set E2E_GALLERY_DIR to save a screenshot of each page and dialog.
  */
+import type { Locator } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { catalogue, snap } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
@@ -20,8 +21,14 @@ import { adminPage, openAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
 import { supportDb } from '../../support/db'
 import { clickUntilVisible } from '../../support/tickets'
+import { escapeRegExp } from '../../support/widget-portal'
 
 const LOCALES = ['de', 'ar', 'fr'] as const
+
+/** The field's computed direction, which decides the side its text starts on. */
+function direction(field: Locator): Promise<string> {
+  return field.evaluate((node) => getComputedStyle(node).direction)
+}
 
 /** Product and code names kept as they are. */
 const KEPT = [/\b(SLA|API|Messenger)\b/g]
@@ -155,9 +162,7 @@ test.describe('Settings > Ticket types in the teammate language', () => {
           await openAdminIn(page, '/admin/settings/ticket-types', locale)
           await expect(
             page.getByText(
-              new RegExp(
-                w('admin.settings.tickets.typeCategory.customer').replace(/[.()]/g, '\\$&')
-              )
+              new RegExp(escapeRegExp(w('admin.settings.tickets.typeCategory.customer')))
             )
           ).toBeVisible({ timeout: 20_000 })
           await expectReads(page, locale, allow, 'ticket types')
@@ -170,13 +175,22 @@ test.describe('Settings > Ticket types in the teammate language', () => {
             page.getByRole('button', { name: w('admin.settings.tickets.types.newType') }),
             dialog
           )
-          await dialog
-            .getByLabel(w('admin.settings.tickets.typeDialog.name'), { exact: true })
-            .fill(name)
-          // The key reads left to right as code.
-          await expect(
-            dialog.getByLabel(w('admin.settings.tickets.typeDialog.slug'), { exact: true })
-          ).toHaveAttribute('dir', 'ltr')
+          const typeName = dialog.getByLabel(w('admin.settings.tickets.typeDialog.name'), {
+            exact: true,
+          })
+          const slug = dialog.getByLabel(w('admin.settings.tickets.typeDialog.slug'), {
+            exact: true,
+          })
+          // An empty field keeps the page's direction for its placeholder.
+          const pageDirection = locale === 'ar' ? 'rtl' : 'ltr'
+          expect(await direction(typeName)).toBe(pageDirection)
+          expect(await direction(slug)).toBe(pageDirection)
+          await typeName.fill(name)
+          // A typed key reads left to right as code; left empty, it is made from the name.
+          await expect(slug).toHaveAttribute('dir', 'ltr')
+          await slug.fill('key_1')
+          expect(await direction(slug)).toBe('ltr')
+          await slug.fill('')
           await expectReads(page, locale, allow, 'new type dialog')
           await snap(page, `ticket-types-${locale}-new`)
 

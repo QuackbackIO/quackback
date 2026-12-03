@@ -169,6 +169,7 @@ export function MacroEditorDialog({
             <Input
               id="macro-name"
               dir="auto"
+              className="typed-field"
               value={name}
               maxLength={80}
               placeholder={intl.formatMessage({
@@ -205,6 +206,7 @@ export function MacroEditorDialog({
               id="macro-body"
               ref={bodyRef}
               dir="auto"
+              className="typed-field"
               value={body}
               maxLength={4000}
               rows={4}

@@ -35,6 +35,7 @@ export function StatusGeneralCard({ settings, onChange, onFlushText }: StatusGen
           onChange={(e) => onChange({ pageDescription: e.target.value || null })}
           onBlur={onFlushText}
           dir="auto"
+          className="typed-field"
           placeholder={intl.formatMessage({
             id: 'admin.settings.statusPage.general.descriptionPlaceholder',
             defaultMessage:
