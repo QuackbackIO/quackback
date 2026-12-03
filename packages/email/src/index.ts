@@ -135,6 +135,16 @@ import {
   type SendingDomainAttentionProblem,
 } from './templates/sending-domain-attention'
 import { DomainAttentionEmail, domainAttentionTitle } from './templates/domain-attention'
+import {
+  StatusDownAlertEmail,
+  statusDownAlertSubject,
+  type StatusDownAlert,
+} from './templates/status-down-alert'
+import {
+  StatusCertExpiringEmail,
+  statusCertExpiringSubject,
+  type StatusCertExpiring,
+} from './templates/status-cert-expiring'
 import { NewSignInEmail } from './templates/new-sign-in'
 import {
   StatusIncidentPublishedEmail,
@@ -142,8 +152,20 @@ import {
 } from './templates/status-incident-published'
 import type { IncidentImpact } from './templates/status-incident-published'
 import { StatusMaintenanceScheduledEmail } from './templates/status-maintenance-scheduled'
+import {
+  StatusIncidentUpdateEmail,
+  statusUpdateEmailSubject,
+  type StatusUpdateEmailKind,
+  type StatusUpdateImpact,
+} from './templates/status-incident-update'
 import { CsatRequestEmail } from './templates/csat-request'
 import { VerifyAddressEmail, VERIFY_ADDRESS_MESSAGES } from './templates/verify-address'
+import {
+  StatusSubscribeConfirmEmail,
+  STATUS_SUBSCRIBE_CONFIRM_MESSAGES,
+  type StatusSubscribeConfirmScope,
+} from './templates/status-subscribe-confirm'
+export type { StatusSubscribeConfirmScope }
 export { setEmailPoweredByResolver } from './powered-by'
 export { setEmailBrandingResolver, type EmailBranding, type EmailPalette } from './branding'
 export { setSesTenantHooks } from './tenant-hooks'
@@ -1299,6 +1321,76 @@ export async function sendSendingDomainAttentionEmail(
     }),
     emailType: 'SendingDomainAttentionEmail',
     preview: { domain },
+  })
+}
+
+// ============================================================================
+// Monitor Down alert
+// ============================================================================
+
+interface SendStatusDownAlertParams extends StatusDownAlert {
+  /** Carries no capability: its link opens a page that asks for sign-in. */
+  to: string
+  /** The incident page in the admin. */
+  incidentUrl: string | null
+  /** The moment "posts in N min" counts from, ISO; now without one. */
+  now?: string
+  workspaceName?: string
+  logoUrl?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
+}
+
+/**
+ * To a monitor's Down alert recipients when it is confirmed Down: the
+ * subject carries the story, and the one action opens the incident page.
+ */
+export async function sendStatusDownAlertEmail(
+  params: SendStatusDownAlertParams
+): Promise<EmailResult> {
+  const { to, incidentUrl, now, workspaceName, logoUrl, i18n = ENGLISH_EMAIL, ...alert } = params
+  log.debug('sending monitor down alert')
+  return sendEmail({
+    to,
+    workspaceName,
+    subject: statusDownAlertSubject(alert, i18n, now ? new Date(now) : new Date()),
+    react: StatusDownAlertEmail({ ...alert, incidentUrl, now, workspaceName, logoUrl, i18n }),
+    emailType: 'StatusDownAlertEmail',
+    preview: { monitor: alert.monitorName },
+  })
+}
+
+// ============================================================================
+// Monitor certificate expiry warning
+// ============================================================================
+
+interface SendStatusCertExpiringParams extends StatusCertExpiring {
+  /** Carries no capability: its link opens a page that asks for sign-in. */
+  to: string
+  /** The monitor page in the admin. */
+  monitorUrl: string | null
+  workspaceName?: string
+  logoUrl?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
+}
+
+/**
+ * To a monitor's Down alert recipients when its certificate crosses a
+ * warning threshold.
+ */
+export async function sendStatusCertExpiringEmail(
+  params: SendStatusCertExpiringParams
+): Promise<EmailResult> {
+  const { to, monitorUrl, workspaceName, logoUrl, i18n = ENGLISH_EMAIL, ...alert } = params
+  log.debug('sending monitor certificate expiry warning')
+  return sendEmail({
+    to,
+    workspaceName,
+    subject: statusCertExpiringSubject(alert, i18n),
+    react: StatusCertExpiringEmail({ ...alert, monitorUrl, workspaceName, logoUrl, i18n }),
+    emailType: 'StatusCertExpiringEmail',
+    preview: { monitor: alert.name },
   })
 }
 
@@ -2519,6 +2611,66 @@ export async function sendStatusMaintenanceScheduledEmail(
 }
 
 // ============================================================================
+// Status Incident Update Email
+// ============================================================================
+
+interface SendStatusIncidentUpdateParams {
+  to: string
+  /** `resolved` for the update that resolves an incident, `update` for any other. */
+  kind: StatusUpdateEmailKind
+  workspaceName: string
+  incidentTitle: string
+  impact: StatusUpdateImpact
+  statusLabel: string
+  body: string
+  affectedComponents: Array<{ name: string; status: string }>
+  incidentUrl: string
+  unsubscribeUrl: string
+  preferencesUrl?: string
+  logoUrl?: string
+  /** Send from the workspace's address for this kind of email, once verified.
+   *  Absent = the platform default (EMAIL_FROM). */
+  from?: SendingIdentity
+  /** Display name for the From header, on `from` or on the platform default. */
+  fromDisplayName?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
+}
+
+/** Sent for an incident update posted with "Notify subscribers". */
+export async function sendStatusIncidentUpdateEmail(
+  params: SendStatusIncidentUpdateParams
+): Promise<EmailResult> {
+  const { to, kind, incidentUrl, unsubscribeUrl, from, fromDisplayName, workspaceName } = params
+  const i18n = params.i18n ?? ENGLISH_EMAIL
+
+  return sendEmail({
+    to,
+    subject: statusUpdateEmailSubject(kind, params.incidentTitle, i18n),
+    react: StatusIncidentUpdateEmail({
+      i18n,
+      kind,
+      workspaceName,
+      incidentTitle: params.incidentTitle,
+      impact: params.impact,
+      statusLabel: params.statusLabel,
+      body: params.body,
+      affectedComponents: params.affectedComponents,
+      incidentUrl,
+      unsubscribeUrl,
+      preferencesUrl: params.preferencesUrl,
+      logoUrl: params.logoUrl,
+    }),
+    extraHeaders: listUnsubscribeHeaders(unsubscribeUrl),
+    from,
+    fromDisplayName,
+    emailType: 'StatusIncidentUpdateEmail',
+    workspaceName,
+    preview: { incidentUrl },
+  })
+}
+
+// ============================================================================
 // CSAT-over-email request (support platform's CSAT-over-email extension)
 // ============================================================================
 
@@ -2619,9 +2771,22 @@ export {
   domainAttentionTitle,
 } from './templates/domain-attention'
 export { NewSignInEmail } from './templates/new-sign-in'
+export {
+  StatusDownAlertEmail,
+  statusDownAlertState,
+  statusDownAlertSubject,
+} from './templates/status-down-alert'
+export type { StatusDownAlert, StatusDownAlertComponentStatus } from './templates/status-down-alert'
+export {
+  StatusCertExpiringEmail,
+  statusCertExpiringSubject,
+} from './templates/status-cert-expiring'
+export type { StatusCertExpiring } from './templates/status-cert-expiring'
 export { StatusIncidentPublishedEmail } from './templates/status-incident-published'
 export type { IncidentImpact } from './templates/status-incident-published'
 export { StatusMaintenanceScheduledEmail } from './templates/status-maintenance-scheduled'
+export { StatusIncidentUpdateEmail } from './templates/status-incident-update'
+export type { StatusUpdateEmailKind, StatusUpdateImpact } from './templates/status-incident-update'
 export { CsatRequestEmail, CSAT_FACES as CSAT_REQUEST_EMAIL_FACES } from './templates/csat-request'
 export { ConversationReplyEmail } from './templates/conversation-reply'
 export { ConversationMessageEmail } from './templates/conversation-message'
@@ -2647,6 +2812,44 @@ export { EMAIL_BILLABLE, METERED_EMAIL_TYPES, isEmailBillable } from './mail-cla
 // ============================================================================
 // Address verification (add or change)
 // ============================================================================
+
+// ============================================================================
+// Status Subscribe Confirm Email
+// ============================================================================
+
+interface SendStatusSubscribeConfirmParams {
+  to: string
+  workspaceName: string
+  scope: StatusSubscribeConfirmScope
+  confirmUrl: string
+  logoUrl?: string
+  from?: SendingIdentity
+  fromDisplayName?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
+}
+
+/**
+ * The double opt-in email for a status subscription made with just an
+ * address: the link confirms it. Sent only when someone asks for it, and
+ * never counted toward the workspace's broadcast cap.
+ */
+export async function sendStatusSubscribeConfirmEmail(
+  params: SendStatusSubscribeConfirmParams
+): Promise<EmailResult> {
+  const { to, workspaceName, scope, confirmUrl, logoUrl, from, fromDisplayName } = params
+  const i18n = params.i18n ?? ENGLISH_EMAIL
+  return sendEmail({
+    to,
+    subject: i18n.t(STATUS_SUBSCRIBE_CONFIRM_MESSAGES.subject, { workspace: workspaceName }),
+    react: StatusSubscribeConfirmEmail({ workspaceName, scope, confirmUrl, logoUrl, i18n }),
+    from,
+    fromDisplayName,
+    emailType: 'StatusSubscribeConfirmEmail',
+    workspaceName,
+    preview: { confirmUrl },
+  })
+}
 
 export interface SendVerifyAddressEmailParams {
   to: string

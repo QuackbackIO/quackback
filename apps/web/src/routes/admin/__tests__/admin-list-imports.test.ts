@@ -135,3 +135,34 @@ describe('admin list pages', () => {
     expect(heavyReachableFrom(entry)).toEqual([])
   })
 })
+
+/**
+ * The widget Install page loads the code of every route file its URL nests
+ * under. The widget settings editor (its Launcher card and live preview, which
+ * carry the widget's own launcher code) is an index route beside it, never a
+ * layout above it.
+ */
+const WIDGET_EDITOR_MODULES: Record<string, string> = {
+  'components/admin/settings/widget/widget-settings-page.tsx': 'the widget settings editor',
+  'components/admin/settings/widget/launcher-card.tsx': 'the Launcher card',
+  'components/admin/settings/widget/widget-preview.tsx': 'the live preview',
+  'components/admin/settings/widget/preview-scene.ts': 'the preview scenes',
+}
+
+describe('widget Install page', () => {
+  const segments = ['admin', 'settings', 'widget', 'install']
+  const routeFiles = segments
+    .map((_, i) => {
+      const [dir, ...rest] = segments.slice(0, i + 1)
+      return rest.length === 0 ? `routes/${dir}.tsx` : `routes/${dir}/${rest.join('.')}.tsx`
+    })
+    .filter((file) => existsSync(path.join(SRC, file)))
+
+  it('is served by its own route file', () => {
+    expect(routeFiles).toContain('routes/admin/settings.widget.install.tsx')
+  })
+
+  it.each(routeFiles)('%s reaches no widget settings editor code eagerly', (entry) => {
+    expect(heavyReachableFrom(entry, { modules: WIDGET_EDITOR_MODULES, packages: [] })).toEqual([])
+  })
+})

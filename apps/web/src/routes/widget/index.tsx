@@ -62,6 +62,7 @@ import {
 import { conversationAvailable } from '@/lib/shared/conversation/presence'
 import { ConversationTeamHeader } from '@/components/shared/conversation/conversation-team-header'
 import { resolveReplyTime } from '@/lib/shared/widget/reply-time'
+import { isStatusPagePublished } from '@/lib/shared/status-settings'
 import { Avatar } from '@/components/ui/avatar'
 import {
   WidgetArticleSkeleton,
@@ -360,6 +361,12 @@ export const Route = createFileRoute('/widget/')({
       // iframe origin, which may differ in self-hosted deployments.
       portalOrigin,
       showPoweredBy,
+      // Whether Home asks for the status banner at all. The read applies the
+      // page's own gates and the banner setting for the visitor; this only
+      // skips it where there is no status page or the banner is off.
+      statusBannerOn:
+        isStatusPagePublished(settings?.featureFlags, settings?.statusConfig) &&
+        settings?.statusConfig?.messengerBanner !== 'off',
     }
   },
   component: WidgetRoute,
@@ -467,6 +474,7 @@ function WidgetPage() {
     team,
     messengerEnabled,
     showPoweredBy,
+    statusBannerOn,
   } = Route.useLoaderData()
   const { board: initialBoardSlug } = Route.useSearch()
   const { ensureSession, sessionVersion } = useWidgetAuth()
@@ -1016,6 +1024,7 @@ function WidgetPage() {
             assistant={assistant}
             team={team}
             topArticles={topArticles}
+            statusBannerOn={statusBannerOn}
             canStartConversation={messengerEnabled}
             onLeaveFeedback={() => crossNavigate('feedback')}
             onOpenHelp={() => crossNavigate('help')}

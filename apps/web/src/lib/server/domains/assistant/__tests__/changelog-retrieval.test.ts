@@ -133,11 +133,14 @@ describe('retrieveChangelogEntries', () => {
   it('trims entry content to the context budget in SQL (left())', async () => {
     mockGenerateEmbedding.mockResolvedValue([0.5])
     await retrieveChangelogEntries('long entry', 'public')
-    const trimCall = vi
+    // The keyword arm's tsvector also caps the content with left(), at its own
+    // literal size; the trim to the context budget is the one with the budget.
+    const trimCalls = vi
       .mocked(sql)
-      .mock.calls.find((c) => Array.isArray(c[0]) && (c[0] as string[]).join('?').includes('left('))
-    expect(trimCall).toBeDefined()
-    expect(trimCall).toContain(CHANGELOG_CONTEXT_CHARS)
+      .mock.calls.filter(
+        (c) => Array.isArray(c[0]) && (c[0] as string[]).join('?').includes('left(')
+      )
+    expect(trimCalls.some((c) => c.includes(CHANGELOG_CONTEXT_CHARS))).toBe(true)
   })
 })
 

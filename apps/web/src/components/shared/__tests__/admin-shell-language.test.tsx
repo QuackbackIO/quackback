@@ -171,8 +171,8 @@ describe('in German', () => {
     expect(settingsPageTitle(intl, '/admin/settings/notifications', 'Notifications')).toBe(
       'Benachrichtigungen'
     )
-    expect(settingsPageTitle(intl, '/admin/settings/agent', 'Agent')).toBe(
-      (de as Record<string, string>)['automation.nav.agent']
+    expect(settingsPageTitle(intl, '/admin/settings/ai/training', 'Training')).toBe(
+      (de as Record<string, string>)['automation.nav.training']
     )
     for (const { label, labelId } of Object.values(SETTINGS_PAGES)) {
       expect((en as Record<string, string>)[labelId], labelId).toBe(label)

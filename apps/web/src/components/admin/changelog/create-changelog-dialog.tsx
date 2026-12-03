@@ -14,7 +14,7 @@ import { NewButton } from '@/components/shared/new-button'
 import { Form } from '@/components/ui/form'
 import { ChangelogFormFields } from './changelog-form-fields'
 import { ChangelogMetadataSidebar } from './changelog-metadata-sidebar'
-import { useWorkspaceAnnouncesOnLauncher } from './use-workspace-announces'
+import { useWorkspaceLauncherUpdates } from './use-workspace-announces'
 import type { PublishState } from '@/lib/shared/schemas/changelog'
 import type { JSONContent } from '@tiptap/react'
 import type { EditorDocument } from '@/components/ui/rich-text-editor'
@@ -47,7 +47,7 @@ export function CreateChangelogDialog({
   const [displayDateOverride, setDisplayDateOverride] = useState<Date | undefined>(undefined)
   const [featuredImageUrl, setFeaturedImageUrl] = useState<string | null>(null)
   const [announceOnLauncher, setAnnounceOnLauncher] = useState(true)
-  const workspaceAnnounces = useWorkspaceAnnouncesOnLauncher()
+  const launcherUpdates = useWorkspaceLauncherUpdates()
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false)
   const createChangelogMutation = useCreateChangelog()
   const createMutationRef = useRef(createChangelogMutation)
@@ -210,7 +210,7 @@ export function CreateChangelogDialog({
                 onDisplayDateClear={handleDisplayDateClear}
                 featuredImageUrl={featuredImageUrl}
                 onFeaturedImageChange={setFeaturedImageUrl}
-                workspaceAnnounces={workspaceAnnounces}
+                launcherUpdates={launcherUpdates}
                 announceOnLauncher={announceOnLauncher}
                 onAnnounceOnLauncherChange={setAnnounceOnLauncher}
               />
@@ -251,7 +251,7 @@ export function CreateChangelogDialog({
                       onDisplayDateClear={handleDisplayDateClear}
                       featuredImageUrl={featuredImageUrl}
                       onFeaturedImageChange={setFeaturedImageUrl}
-                      workspaceAnnounces={workspaceAnnounces}
+                      launcherUpdates={launcherUpdates}
                       announceOnLauncher={announceOnLauncher}
                       onAnnounceOnLauncherChange={setAnnounceOnLauncher}
                     />

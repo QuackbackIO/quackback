@@ -1,18 +1,21 @@
 /**
- * Rating by email, end to end (journeys EML-CSAT-1..9): the five worded
- * rating links in the closing message and the rating request, the /csat page
+ * Rating by email, end to end (journeys EML-CSAT-1..7, 9): the five worded
+ * rating links in the closing message, the /csat page
  * they open, its thank-you and comment, changing a rating, the expired, used
  * and reopened states, link scanners, and what the team sees afterwards.
  *
  * Oracles: the delivered message in Mailpit, the conversation row
  * (csat_rating / csat_comment), the events the app recorded, the thread's
  * internal notes, and the inbox as a teammate sees it.
+ *
+ * The workflow's rating request email (EML-CSAT-8) asks only when the close
+ * email does not, so it is in settings-isolated-email-rating-ask.spec.ts,
+ * with the closing message switched off.
  */
 import type { APIRequestContext, Page, Playwright } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { conversationReplyAddress } from '../../support/inbound-email'
 import { linksIn, type MailpitMessage } from '../../support/mailpit'
-import { apiAs as sessionApiAs, withLiveWorkflow } from '../../support/sla-csat'
 import { ratingLinks } from '../../product/email-brand'
 import {
   apiAs,
@@ -26,10 +29,8 @@ import {
   mintCsatToken,
   personalKeyFor,
   principalTypeId,
-  seedCustomer,
   sendColdMail,
   setConversationStatus,
-  tiptapDoc,
   waitForConversation,
   waitForMailMatching,
 } from '../../support/email-journeys'
@@ -375,56 +376,3 @@ test(
     expect((await conversation(thread.row.id)).csat_rating).toBeNull()
   }
 )
-
-test.describe('the rating request email', () => {
-  test(
-    'EML-CSAT-8 the workflow rating request has the same worded links, and its link records the same way',
-    { tag: '@nightly' },
-    async ({ request, playwright, baseURL, people, page, customerEmail, marker }) => {
-      test.setTimeout(90_000)
-      await seedCustomer(customerEmail, 'Rita Request')
-      const thread = await coldThread(request, customerEmail, marker)
-      const prompt = `How was your help today ${marker}?`
-      const admin = await sessionApiAs(playwright, 'admin')
-      const api = await apiAs(playwright, baseURL!, personalKeyFor(people.people.admin.email))
-      try {
-        await withLiveWorkflow(
-          admin,
-          {
-            name: `Rating ${marker}`,
-            class: 'customer_facing',
-            triggerType: 'conversation.status_changed',
-            onlyFor: customerEmail,
-            alsoWhen: [{ field: 'conversation.status', op: 'eq', value: 'closed' }],
-            steps: [
-              {
-                id: 'csat',
-                type: 'request_csat',
-                body: tiptapDoc(prompt),
-                allowTypingInterrupt: true,
-              },
-            ],
-          },
-          async () => {
-            await setConversationStatus(api, thread.id, 'closed')
-            const mail = await waitForMailMatching({ to: customerEmail, body: prompt })
-            expect(ratingLinks(mail.HTML)).toEqual(
-              WORDS.map((words, i) => ({ rating: String(i + 1), words }))
-            )
-            expect(tileHeights(mail.HTML).every((h) => h >= 44)).toBe(true)
-            const text = mailText(mail)
-            expect(text).toContain('Pick the one that fits. You can add a comment next.')
-            expect(text).not.toContain('Click a face')
-
-            await page.goto(ratingPaths(mail)[2])
-            await expect(choice(page, 3)).toBeChecked()
-            await send(page)
-            await waitForConversation(thread.row.id, 'rated', (r) => r.csat_rating === 3)
-          }
-        )
-      } finally {
-        await Promise.all([admin.dispose(), api.dispose()])
-      }
-    }
-  )
-})

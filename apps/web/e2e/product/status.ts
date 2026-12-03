@@ -195,7 +195,7 @@ export async function postUpdate(
   id: string,
   status: Lifecycle,
   body: string,
-  extra: { skipRestore?: boolean; templateId?: string } = {}
+  extra: { skipRestore?: boolean; templateId?: string; notifySubscribers?: boolean } = {}
 ): Promise<AdminIncident> {
   return must<AdminIncident>(api, 'postStatusIncidentUpdateFn', { id, status, body, ...extra })
 }
@@ -267,8 +267,14 @@ export async function incidentRow(id: string): Promise<IncidentRowDb> {
 /** The incident's timeline, oldest first. */
 export async function incidentUpdates(id: string) {
   return supportDb()<
-    { status: Lifecycle; body: string; created_at: Date; template_id: string | null }[]
-  >`SELECT status, body, created_at, template_id FROM status_incident_updates
+    {
+      status: Lifecycle
+      body: string
+      created_at: Date
+      template_id: string | null
+      notified_at: Date | null
+    }[]
+  >`SELECT status, body, created_at, template_id, notified_at FROM status_incident_updates
     WHERE incident_id = ${uuid(id)} ORDER BY created_at, id`
 }
 
@@ -592,3 +598,73 @@ export const publicServiceIds = (s: PublicSnapshot) => [
   ...s.ungroupedComponents.map((c) => c.id),
   ...s.groups.flatMap((g) => g.components.map((c) => c.id)),
 ]
+
+// ---------------------------------------------------------------------------
+// Monitor incidents (Not posted)
+// ---------------------------------------------------------------------------
+
+export interface NotPostedFixture {
+  /** The monitor: a manual one, so no prober checks it and the sweep never posts it. */
+  service: Service
+  /** The downtime id, which is also the incident page's id. */
+  id: string
+  friendlyName: string
+  publicName: string
+}
+
+const downtimeUuid = (id: string) => toUuid(id as `status_downtime_${string}`)
+
+/**
+ * An ongoing Not posted incident, written straight to the database the way a
+ * confirmed Down opens one. The monitor is manual, so no prober in the test
+ * server checks it and the escalation sweep never posts it by itself; its
+ * post time is an hour out so the deadline line reads as it would.
+ */
+export async function createNotPosted(
+  api: APIRequestContext,
+  marker: string,
+  options: { startedMinutesAgo?: number; postInMinutes?: number } = {}
+): Promise<NotPostedFixture> {
+  const friendlyName = `${marker} Checkout API health`
+  const publicName = `${marker} Checkout API`
+  const service = await createService(api, friendlyName)
+  const sql = supportDb()
+  await sql`UPDATE status_components SET public_name = ${publicName} WHERE id = ${uuid(service.id)}`
+  const id = generateId('status_downtime')
+  const started = new Date(Date.now() - (options.startedMinutesAgo ?? 5) * 60_000)
+  await sql`
+    INSERT INTO status_monitor_downtimes
+      (id, component_id, started_at, confirmed_at, root_cause, state, post_at)
+    VALUES (
+      ${downtimeUuid(id)}, ${uuid(service.id)}, ${started},
+      ${new Date(started.getTime() + 60_000)}, 'HTTP 503', 'not_posted',
+      ${minutesFromNow(options.postInMinutes ?? 60)}
+    )`
+  return { service, id, friendlyName, publicName }
+}
+
+export interface DowntimeRowDb {
+  state: 'not_posted' | 'posted' | 'dismissed'
+  post_at: Date | null
+  snoozed_until: Date | null
+  snoozed_by: string | null
+  dismissed_by: string | null
+  incident_id: string | null
+  posted_by: string | null
+  ended_at: Date | null
+}
+
+export async function downtimeRow(id: string): Promise<DowntimeRowDb> {
+  const [row] = await supportDb()<DowntimeRowDb[]>`
+    SELECT state, post_at, snoozed_until, snoozed_by, dismissed_by, incident_id, posted_by, ended_at
+    FROM status_monitor_downtimes WHERE id = ${downtimeUuid(id)}`
+  if (!row) throw new Error(`no downtime ${id}`)
+  return row
+}
+
+/** End a downtime as recovered, the way the monitor coming back Up ends it. */
+export async function recoverDowntime(id: string): Promise<void> {
+  await supportDb()`
+    UPDATE status_monitor_downtimes SET ended_at = now(), end_reason = 'recovered'
+    WHERE id = ${downtimeUuid(id)} AND ended_at IS NULL`
+}

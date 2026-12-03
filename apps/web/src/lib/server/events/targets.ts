@@ -10,6 +10,7 @@ import type {
   PostId,
   PrincipalId,
   SegmentId,
+  StatusIncidentId,
   TeamId,
   TicketId,
   UserId,
@@ -69,6 +70,8 @@ import {
   type ModerationDecisionPayload,
   type PostMergedPayload,
   type PostUnmergedPayload,
+  type StatusIncidentEventData,
+  type StatusIncidentUpdatedPayload,
 } from './types'
 import { logger } from '@/lib/server/logger'
 import { isProductEnabled, type ProductId } from '@/lib/shared/types/settings'
@@ -1801,7 +1804,7 @@ async function filterByEmailPreference(
  * needs both and neither depends on the other. Returning the map alongside the
  * list saves each caller re-deriving it.
  */
-async function resolveEligibleRecipients(
+export async function resolveEligibleRecipients(
   principalIds: PrincipalId[],
   matrixKey: string
 ): Promise<{ recipients: PrincipalId[]; emailMap: Map<PrincipalId, ContactEmail> }> {
@@ -2676,8 +2679,71 @@ export async function getChangelogSubscriberTargets(
 // ============================================================================
 
 /**
+ * The incident an update posted with "Notify subscribers" is about, as the
+ * publish events carry it, with the update's own status and body. Null when
+ * the update is not to be emailed: posted without it, or its row was never
+ * stamped as emailed (the stamp commits with the event, so a row without it is
+ * one the event must not speak for), or the incident has since been deleted.
+ */
+async function notifiedStatusUpdate(
+  data: StatusIncidentUpdatedPayload
+): Promise<{ incident: StatusIncidentEventData; body: string } | null> {
+  if (data.notifySubscribers !== true || !data.updateId) return null
+  const {
+    statusIncidents,
+    statusIncidentUpdates,
+    statusIncidentComponents,
+    isNull: isNullOp,
+    eq: eqOp,
+  } = await import('@/lib/server/db')
+  const [update] = await db
+    .select({
+      status: statusIncidentUpdates.status,
+      body: statusIncidentUpdates.body,
+      notifiedAt: statusIncidentUpdates.notifiedAt,
+    })
+    .from(statusIncidentUpdates)
+    .where(
+      and(
+        eqOp(statusIncidentUpdates.id, data.updateId as never),
+        eqOp(statusIncidentUpdates.incidentId, data.incidentId as never)
+      )
+    )
+    .limit(1)
+  if (!update?.notifiedAt) return null
+  const [row] = await db
+    .select()
+    .from(statusIncidents)
+    .where(
+      and(eqOp(statusIncidents.id, data.incidentId as never), isNullOp(statusIncidents.deletedAt))
+    )
+    .limit(1)
+  if (!row) return null
+  const links = await db
+    .select({ componentId: statusIncidentComponents.componentId })
+    .from(statusIncidentComponents)
+    .where(eqOp(statusIncidentComponents.incidentId, row.id))
+  return {
+    incident: {
+      id: row.id,
+      kind: row.kind,
+      title: row.title,
+      status: update.status,
+      impact: row.impact,
+      scheduledStartAt: row.scheduledStartAt?.toISOString() ?? null,
+      scheduledEndAt: row.scheduledEndAt?.toISOString() ?? null,
+      startedAt: row.startedAt.toISOString(),
+      componentIds: links.map((l) => l.componentId),
+    },
+    body: update.body,
+  }
+}
+
+/**
  * Subscriber targets for the two status publish events (incident_created,
- * maintenance_scheduled). Nothing goes out while the page is unpublished. A
+ * maintenance_scheduled) and for an incident update posted with "Notify
+ * subscribers" (incident_updated; email only, no bell). Nothing goes out while
+ * the page is unpublished. A
  * subscriber is notified iff (a) the portal lets them in (a private portal
  * turns some away), (b) they pass the page-level audience gate AND (c) they
  * can see at least one affected component (Status Product Spec §4). Email is additionally gated on the
@@ -2685,31 +2751,45 @@ export async function getChangelogSubscriberTargets(
  * matrix (`status_incident`/email, which subsumes `emailMuted`); the in-app
  * notification ignores `emailsDisabled` (it's email-specific).
  *
- * Each email lists only the affected components its recipient can see, with
- * the status the incident set on each one, as the public page shows them.
+ * Each email lists only the affected components its recipient can see, as
+ * the public page shows them: a publish with the status the incident set on
+ * each one, an update with each one's status as it stands.
  */
 export async function getStatusSubscriberTargets(
   event: EventData,
   context: HookContext
 ): Promise<HookTarget[]> {
-  if (event.type !== 'status.incident_created' && event.type !== 'status.maintenance_scheduled') {
+  let incident: StatusIncidentEventData
+  // The update's body, for an update; a publish reads its first update below.
+  let updateBody: string | null = null
+  if (event.type === 'status.incident_updated') {
+    const notified = await notifiedStatusUpdate(event.data)
+    if (!notified) return []
+    incident = notified.incident
+    updateBody = notified.body
+  } else if (
+    event.type === 'status.incident_created' ||
+    event.type === 'status.maintenance_scheduled'
+  ) {
+    incident = event.data.incident
+    // Published without emailing subscribers: the event still goes to webhooks
+    // and workflows, but no subscriber email or bell comes of it.
+    if (incident.notifySubscribers === false) return []
+  } else {
     return []
   }
-  const incident = event.data.incident
-  // Published without emailing subscribers: the event still goes to webhooks
-  // and workflows, but no subscriber email or bell comes of it.
-  if (incident.notifySubscribers === false) return []
+  const isUpdate = updateBody !== null
   const affectedComponentIds = incident.componentIds
 
   const {
     statusComponents,
     statusIncidentComponents,
     statusIncidentUpdates,
-    isNull: isNullOp,
     inArray: inArrayOp,
     eq: eqOp,
     asc: ascOp,
   } = await import('@/lib/server/db')
+  const { componentPublicName, componentReadFilter } = await import('@/lib/server/policy/status')
   const { STATUS_COMPONENT_STATUS_LABELS, statusLifecycleLabel } =
     await import('@/lib/server/domains/status/status.labels')
   const { deriveViewerImpact } = await import('@/lib/server/domains/status/status.calc')
@@ -2737,7 +2817,7 @@ export async function getStatusSubscriberTargets(
     ? await db
         .select({
           id: statusComponents.id,
-          name: statusComponents.name,
+          name: componentPublicName(),
           segmentIds: statusComponents.segmentIds,
           liveStatus: statusComponents.status,
           linkedStatus: statusIncidentComponents.componentStatus,
@@ -2753,7 +2833,7 @@ export async function getStatusSubscriberTargets(
         .where(
           and(
             inArrayOp(statusComponents.id, affectedComponentIds as never),
-            isNullOp(statusComponents.deletedAt)
+            componentReadFilter('public')
           )
         )
     : []
@@ -2772,24 +2852,28 @@ export async function getStatusSubscriberTargets(
     .map((id) => affectedById.get(String(id)))
     .filter((c): c is NonNullable<typeof c> => !!c)
 
-  // The base subscriber pool (page-wide OR overlapping an affected component),
-  // with the components each one chose (null: the whole page).
-  const subscriptions = await getActiveSubscriptionsForComponents(affectedComponentIds as never)
+  // The base subscriber pool (page-wide, overlapping an affected component, or
+  // following this incident), with the components each person chose (null:
+  // every affected one). A person with several subscriptions follows the
+  // widest of them, and is told once.
+  const subscriptions = await getActiveSubscriptionsForComponents(
+    affectedComponentIds as never,
+    incident.id as StatusIncidentId
+  )
   if (subscriptions.length === 0) return []
+  const chosenComponents = new Map<string, Set<string> | null>()
+  for (const s of subscriptions) {
+    const key = String(s.principalId)
+    const prior = chosenComponents.get(key)
+    if (s.scope !== 'components' || prior === null) chosenComponents.set(key, null)
+    else chosenComponents.set(key, new Set([...(prior ?? []), ...s.componentIds]))
+  }
   // A private portal keeps its status page from whoever it would turn away.
   const { principalsWithPortalAccess } =
     await import('@/lib/server/domains/settings/portal-access.recipients')
-  const admitted = await principalsWithPortalAccess(
-    subscriptions.map((s) => s.principalId as PrincipalId)
-  )
+  const admitted = await principalsWithPortalAccess([...chosenComponents.keys()] as PrincipalId[])
   const principalIds = [...admitted]
   if (principalIds.length === 0) return []
-  const chosenComponents = new Map(
-    subscriptions.map((s) => [
-      String(s.principalId),
-      s.scope === 'components' ? new Set(s.componentIds) : null,
-    ])
-  )
 
   // Batch-load role/type + segments + email for each subscriber.
   const principals = await db
@@ -2799,6 +2883,7 @@ export async function getStatusSubscriberTargets(
       type: principal.type,
       email: user.email,
       contactEmail: principal.contactEmail,
+      userId: principal.userId,
     })
     .from(principal)
     .leftJoin(user, eq(principal.userId, user.id))
@@ -2855,25 +2940,31 @@ export async function getStatusSubscriberTargets(
 
   // The publish payload doesn't carry the first update body; fetch the
   // earliest update (the one written at create time) for the email body.
-  const [firstUpdate] = await db
-    .select({ body: statusIncidentUpdates.body })
-    .from(statusIncidentUpdates)
-    .where(eqOp(statusIncidentUpdates.incidentId, incident.id as never))
-    .orderBy(ascOp(statusIncidentUpdates.createdAt))
-    .limit(1)
-  const firstUpdateBody = firstUpdate?.body ?? ''
+  let body = updateBody
+  if (body === null) {
+    const [firstUpdate] = await db
+      .select({ body: statusIncidentUpdates.body })
+      .from(statusIncidentUpdates)
+      .where(eqOp(statusIncidentUpdates.incidentId, incident.id as never))
+      .orderBy(ascOp(statusIncidentUpdates.createdAt))
+      .limit(1)
+    body = firstUpdate?.body ?? ''
+  }
 
+  // An update shows each service as it stands: once resolved, the status the
+  // incident set on it no longer holds.
   const affectedForEmail = (components: typeof affectedInOrder) =>
-    components.map((c) => ({
-      name: c.name,
-      status: STATUS_COMPONENT_STATUS_LABELS[c.linkedStatus ?? c.liveStatus],
-      statusKey: c.linkedStatus ?? c.liveStatus,
-    }))
+    components.map((c) => {
+      const status = isUpdate ? c.liveStatus : (c.linkedStatus ?? c.liveStatus)
+      return { name: c.name, status: STATUS_COMPONENT_STATUS_LABELS[status], statusKey: status }
+    })
 
   // In-app notification targets (all eligible; ignores emailsDisabled), one
   // per impact, since the notification carries the impact its recipients see.
+  // An update is told by email only. A contact subscribed by email alone has
+  // no account to sign in to, so no bell.
   const principalIdsByImpact = new Map<StatusIncidentImpact, PrincipalId[]>()
-  for (const p of eligible) {
+  for (const p of isUpdate ? [] : eligible.filter((e) => e.userId !== null)) {
     const ids = principalIdsByImpact.get(p.impact) ?? []
     ids.push(p.id as PrincipalId)
     principalIdsByImpact.set(p.impact, ids)
@@ -2896,10 +2987,18 @@ export async function getStatusSubscriberTargets(
 
   // Email targets — gated by emailsDisabled + per-principal notification matrix.
   if (!settings.emailsDisabled) {
-    const withEmail = eligible.flatMap((p) => {
+    // One email per address: someone who subscribed by email and later
+    // signed up holds two principals with the same address. The account's
+    // subscription is the one that speaks for it.
+    const byAddress = new Map<string, (typeof eligible)[number] & { to: ContactEmail }>()
+    for (const p of eligible) {
       const to = contactRecipientFrom({ accountEmail: p.email, contactEmail: p.contactEmail })
-      return to ? [{ ...p, to }] : []
-    })
+      if (!to) continue
+      const key = to.toLowerCase()
+      const held = byAddress.get(key)
+      if (!held || (held.userId === null && p.userId !== null)) byAddress.set(key, { ...p, to })
+    }
+    const withEmail = [...byAddress.values()]
     if (withEmail.length > 0) {
       const prefsMap = await batchGetNotificationPreferences(
         withEmail.map((p) => p.id as PrincipalId)
@@ -2922,13 +3021,15 @@ export async function getStatusSubscriberTargets(
                 eventType: event.type,
                 workspaceName: context.workspaceName,
                 logoUrl: context.logoUrl ?? undefined,
-                preferencesUrl: `${context.portalBaseUrl}/settings/preferences`,
+                // Only an account has preferences to open.
+                preferencesUrl:
+                  p.userId !== null ? `${context.portalBaseUrl}/settings/preferences` : undefined,
                 incidentTitle: incident.title,
                 incidentUrl,
                 impact: p.impact,
                 statusLabel: statusLifecycleLabel(incident.status),
                 incidentStatus: incident.status,
-                body: firstUpdateBody,
+                body,
                 affectedComponents: affectedForEmail(p.visibleAffected),
                 scheduledStartLabel: incident.scheduledStartAt
                   ? formatStatusDate(incident.scheduledStartAt)
