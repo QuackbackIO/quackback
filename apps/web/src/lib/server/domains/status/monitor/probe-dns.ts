@@ -227,8 +227,9 @@ export async function probeDns(
       resolver.setServers([server])
     }
 
-    releases.push(await ctx.limiter.acquire('process', '', deadline.signal))
     releases.push(await ctx.limiter.acquire('host', resolverAddress ?? name, deadline.signal))
+    // Last, so a probe queued behind a busy target never holds a process slot.
+    releases.push(await ctx.limiter.acquire('process', '', deadline.signal))
 
     phase = 'dns'
     const started = performance.now()

@@ -290,6 +290,23 @@ describe.each([
       expect(second.cause).toBe('busy')
       expect((await first).cause).toBe('timeout')
     })
+
+    it('a probe queued behind a busy resolver leaves the process slot to other names', async () => {
+      stub.set('slow.example.com', { drop: true })
+      stub.set('acme.example.com', { records: { A: ['93.184.216.34'] } })
+      const limiter = new ProbeLimiter({ perProcess: 2, perHost: 1, perAddress: 1 })
+      const first = probeDns(ask('slow.example.com', { timeoutMs: 400 }), deps({ limiter }))
+      const queued = probeDns(ask('slow.example.com', { timeoutMs: 600 }), deps({ limiter }))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      const other = await probeDns(
+        ask('acme.example.com', { timeoutMs: 150, resolver: '198.51.100.53' }),
+        deps({ limiter })
+      )
+      expect(other.outcome).toBe('up')
+      expect((await first).cause).toBe('timeout')
+      await queued
+      expect(limiter.inFlight('process', '')).toBe(0)
+    })
   })
 })
 
