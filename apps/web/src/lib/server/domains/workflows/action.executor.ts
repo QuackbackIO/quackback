@@ -79,8 +79,10 @@ import type {
   ConversationMessageId,
   TicketStatusId,
   TicketTypeId,
+  IntegrationId,
 } from '@quackback/ids'
 import type {
+  StatusIncidentStatus,
   ConversationPriority,
   WorkflowBlockPayload,
   WorkflowBlockButtonOption,
@@ -287,6 +289,31 @@ export type WorkflowAction =
   // Optional ticketTypeId (Phase 4): absent = the customer-category default
   // type; existing graphs convert exactly as before.
   | { type: 'convert_to_ticket'; ticketTypeId?: string }
+  | StatusWorkflowAction
+
+/**
+ * The status subject's actions. status-action.executor.ts runs them for a
+ * status workflow's run, which has no conversation; authoring keeps them off
+ * conversation workflows (workflow-subject.ts), and applyAction refuses them.
+ * `send_webhook` is shared by both subjects.
+ */
+export type StatusWorkflowAction =
+  // Ring the bell for these teammates; anyone who no longer manages or
+  // publishes the status page is left out when it runs.
+  | { type: 'notify_team'; principalIds: PrincipalId[] }
+  // Post the triggering status event to one channel of a connected chat
+  // integration, worded as the integration words it for a mapped channel.
+  | { type: 'post_to_chat'; integrationId: IntegrationId; channelId: string }
+  // Post the triggering monitor's Not posted incident, unattended: the same
+  // guarded post the escalation sweep makes.
+  | { type: 'post_status_incident' }
+  | { type: 'snooze_status_incident'; minutes: number }
+  | {
+      type: 'add_status_incident_update'
+      body: string
+      status: StatusIncidentStatus
+      notifySubscribers: boolean
+    }
 
 export interface ActionResult {
   /** A short label of what happened, or null for a deferred no-op. */
@@ -491,6 +518,46 @@ async function sendBlock(
  * Apply one action to the conversation in `ctx`. Returns an ActionResult.
  * Throws on failure — the caller decides whether to continue.
  */
+/**
+ * POST one workflow webhook: signed like every other webhook, with the secret
+ * for this URL (see domains/webhooks/signing.ts), and delivered through
+ * safeFetch (the SSRF chokepoint: no redirects, IP-pinned). `deliveryId` is
+ * stable per run and step, so a receiver can dedupe a retried delivery. A
+ * non-2xx or network error throws, so the engine records the step as failed.
+ */
+export async function deliverWorkflowWebhook(
+  url: string,
+  deliveryId: string,
+  data: Record<string, unknown>
+): Promise<void> {
+  const [{ safeFetch }, { webhookSignatureHeaders, workflowWebhookSecret }] = await Promise.all([
+    import('@/lib/server/content/ssrf-guard'),
+    import('@/lib/server/domains/webhooks/signing'),
+  ])
+  const body = JSON.stringify({
+    id: deliveryId,
+    type: 'workflow.send_webhook',
+    createdAt: new Date().toISOString(),
+    data,
+  })
+  const res = await safeFetch(url, {
+    // Only takes effect for the e2e suite's own sink, behind the harness
+    // gate (same allowance as events/handlers/webhook.ts).
+    allowE2eWebhookSink: true,
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...webhookSignatureHeaders(workflowWebhookSecret(url), body),
+      'X-Quackback-Event': 'workflow.send_webhook',
+      'X-Quackback-Delivery-Id': deliveryId,
+      'Idempotency-Key': deliveryId,
+    },
+    body,
+    timeoutMs: 5000,
+  })
+  if (!res.ok) throw new Error(`send_webhook HTTP ${res.status}`)
+}
+
 export async function applyAction(
   action: WorkflowAction,
   ctx: WorkflowContext
@@ -604,40 +671,12 @@ export async function applyAction(
       if (!ctx.runId || !ctx.workflowId || !action.nodeId) {
         throw new Error('send_webhook requires workflow run and action identity')
       }
-      const deliveryId = `workflow:${ctx.runId}:${action.nodeId}`
-      const createdAt = new Date().toISOString()
-      const [{ safeFetch }, { webhookSignatureHeaders, workflowWebhookSecret }] = await Promise.all(
-        [import('@/lib/server/content/ssrf-guard'), import('@/lib/server/domains/webhooks/signing')]
-      )
-      const body = JSON.stringify({
-        id: deliveryId,
-        type: 'workflow.send_webhook',
-        createdAt,
-        data: {
-          conversationId,
-          workflowId: ctx.workflowId,
-          runId: ctx.runId,
-          actionId: action.nodeId,
-        },
+      await deliverWorkflowWebhook(action.url, `workflow:${ctx.runId}:${action.nodeId}`, {
+        conversationId,
+        workflowId: ctx.workflowId,
+        runId: ctx.runId,
+        actionId: action.nodeId,
       })
-      const res = await safeFetch(action.url, {
-        // Only takes effect for the e2e suite's own sink, behind the harness
-        // gate (same allowance as events/handlers/webhook.ts).
-        allowE2eWebhookSink: true,
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          // Signed like every other webhook, with the secret for this URL
-          // (see domains/webhooks/signing.ts), so the receiver can verify it.
-          ...webhookSignatureHeaders(workflowWebhookSecret(action.url), body),
-          'X-Quackback-Event': 'workflow.send_webhook',
-          'X-Quackback-Delivery-Id': deliveryId,
-          'Idempotency-Key': deliveryId,
-        },
-        body,
-        timeoutMs: 5000,
-      })
-      if (!res.ok) throw new Error(`send_webhook HTTP ${res.status}`)
       return label('webhook sent')
     }
     case 'send_block': {
@@ -741,6 +780,12 @@ export async function applyAction(
       await ticketService.setTicketStatus(linked.id, action.statusId, ticketActionActor(actor))
       return label('ticket status updated')
     }
+    case 'notify_team':
+    case 'post_to_chat':
+    case 'post_status_incident':
+    case 'snooze_status_incident':
+    case 'add_status_incident_update':
+      throw new Error(`${action.type} runs only on a status workflow`)
     case 'convert_to_ticket': {
       const existing = await getLinkedCustomerTicket(conversationId, LINKED_TICKET_LOOKUP_ACTOR)
       if (existing) return label('already a ticket')

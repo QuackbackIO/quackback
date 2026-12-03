@@ -88,6 +88,10 @@ const PENDING_APPROVAL_NOTE =
 // filed proposal (see assistant.orchestrator.ts), so Quinn says who picks it up.
 const PENDING_HANDOFF_NOTE =
   'A teammate must confirm this action, and this conversation is being passed to the team. Tell the customer it has been requested and a teammate will pick it up.'
+// With the Agent's handoff turned off the conversation still goes to the team
+// for the approval, but Quinn promises only that the request gets confirmed.
+const PENDING_CONFIRMATION_NOTE =
+  'The team must confirm this action. Tell the customer the team will confirm this request; do not offer or promise anything else from a person.'
 const CONNECTOR_ALLOW_NOTE =
   'The teammate sees an Allow or Skip card for this call. Say what you want to look up and stop; nothing was fetched yet.'
 const DENIED_NOTE = 'This action is not permitted for the assistant.'
@@ -301,7 +305,9 @@ async function runWithPipeline(
         spec.connector && isHomeTurn(ctx)
           ? CONNECTOR_ALLOW_NOTE
           : ctx.role === 'customer_support' && 'conversationId' in parent
-            ? PENDING_HANDOFF_NOTE
+            ? ctx.handoffEnabled
+              ? PENDING_HANDOFF_NOTE
+              : PENDING_CONFIRMATION_NOTE
             : PENDING_APPROVAL_NOTE,
     }
   }

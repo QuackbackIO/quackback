@@ -10,7 +10,6 @@
  * Free plan; whether the refusals happen is proved against a database in
  * plan-limits.team.db.test.ts. Here: only what they say.
  */
-import { englishIntl } from '@/test/english-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
 
@@ -30,7 +29,7 @@ vi.mock('@/lib/server/domains/settings/settings.service', () => ({
 import { SEAT_PAUSED_DENIAL } from '@/lib/shared/billing/seat-paused'
 import { DefaultErrorPage } from '@/components/shared/error-page'
 import { sendingPausedDetail } from '@/components/admin/settings/domains-overview'
-import { hiddenLine } from '@/components/admin/status/status-components-view'
+import { hiddenLine } from '@/components/admin/status/monitors/monitor-model'
 import {
   assertCustomRoleAssignable,
   assertCustomRoleEditable,
@@ -76,8 +75,8 @@ describe('team and channel limits copy', () => {
     const lines = [
       sendingPausedDetail('Free'),
       sendingPausedDetail(null),
-      hiddenLine(englishIntl, 1, 'Free'),
-      hiddenLine(englishIntl, 3, null),
+      hiddenLine(1, 'Free'),
+      hiddenLine(3, null),
       customRolesLockedLine('Free'),
       SEAT_PAUSED_DENIAL,
     ]

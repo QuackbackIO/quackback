@@ -137,6 +137,48 @@ const singlePurpose: Record<string, Case> = {
     'security.verify_address',
     () => email.sendVerifyAddressEmail({ to, code: '123456', workspaceName: w }),
   ],
+  sendStatusSubscribeConfirmEmail: [
+    'status.subscribe_confirm',
+    () =>
+      email.sendStatusSubscribeConfirmEmail({
+        to,
+        workspaceName: w,
+        scope: { kind: 'page' },
+        confirmUrl: 'https://acme.test/status/confirm?token=t',
+      }),
+  ],
+  sendStatusDownAlertEmail: [
+    'status.down_alert',
+    () =>
+      email.sendStatusDownAlertEmail({
+        to,
+        name: 'Checkout API health',
+        monitorName: 'Checkout API health',
+        posted: false,
+        hidden: false,
+        neverUp: false,
+        startedAt: null,
+        postAt: null,
+        postedAt: null,
+        rootCause: null,
+        statusPageShows: 'operational',
+        ifPosted: null,
+        incidentUrl: null,
+        workspaceName: w,
+      }),
+  ],
+  sendStatusCertExpiringEmail: [
+    'status.down_alert',
+    () =>
+      email.sendStatusCertExpiringEmail({
+        to,
+        name: 'Checkout API health',
+        expiresAt: '2026-12-15T12:00:00Z',
+        daysLeft: 14,
+        monitorUrl: null,
+        workspaceName: w,
+      }),
+  ],
   sendSendingDomainAttentionEmail: [
     'notices.sending_domain_attention',
     () => email.sendSendingDomainAttentionEmail({ to, domain: 'acme.test', workspaceName: w }),
@@ -258,6 +300,22 @@ const singlePurpose: Record<string, Case> = {
         impact: 'minor',
         statusLabel: 'Investigating',
         body: 'Looking into it',
+        affectedComponents: [],
+        incidentUrl: 'https://acme.test/status/1',
+        unsubscribeUrl: 'https://acme.test/u',
+      }),
+  ],
+  sendStatusIncidentUpdateEmail: [
+    'status.incident_or_maintenance',
+    () =>
+      email.sendStatusIncidentUpdateEmail({
+        to,
+        kind: 'resolved',
+        workspaceName: w,
+        incidentTitle: 'API errors',
+        impact: 'minor',
+        statusLabel: 'Resolved',
+        body: 'Fixed',
         affectedComponents: [],
         incidentUrl: 'https://acme.test/status/1',
         unsubscribeUrl: 'https://acme.test/u',

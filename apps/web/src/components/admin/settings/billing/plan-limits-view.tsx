@@ -115,6 +115,13 @@ const MANAGE: Partial<
     },
     anyOf: [PERMISSIONS.HELP_CENTER_MANAGE],
   },
+  maxStatusMonitors: {
+    label: {
+      id: 'admin.settings.workspace.planLimitsView.manageMonitors',
+      defaultMessage: 'Manage monitors',
+    },
+    anyOf: [PERMISSIONS.STATUS_PAGE_MANAGE],
+  },
 }
 
 /** What is never taken away by a lower plan. */
