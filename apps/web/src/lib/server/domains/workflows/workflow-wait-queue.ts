@@ -94,6 +94,11 @@ export type InputWaitCursor = Omit<WaitCursor, 'waitKind' | 'resumeNodeId'> & {
   /** Reserved for the abandoned-journey auto-close (rides the existing
    *  sweeper); written but unconsumed until that ships. */
   expiresAt: string | null
+  /** A csat step that did not ask because the closing message already asked
+   *  on this close (one ask per close): it waits for this close's rating,
+   *  however it arrives, with no block of its own (`blockMessageId` is ''),
+   *  then branches as if it had asked. See resumeRunWaitingOnRating. */
+  watchesRating?: boolean
 }
 
 /** The superset every readCursor caller reads through: every WaitCursor field

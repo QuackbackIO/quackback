@@ -28,6 +28,7 @@ import { EmailRowControl, rowSubline } from './email-row-control'
 import {
   SECURITY_EMAILS,
   SECURITY_TITLE,
+  TICKETS_NAME,
   buildEmailGroups,
   rowNeedsConfirm,
   securityMatches,
@@ -55,7 +56,7 @@ const messages = {
   mainColour: 'Main colour',
   search: 'Search emails',
   sentTo: 'Sent to',
-  tickets: 'Tickets',
+  tickets: TICKETS_NAME,
   accountHolders: 'Account holders',
   always: 'Always sent',
   noMatch: (q: string) => `No emails match "${q}"`,

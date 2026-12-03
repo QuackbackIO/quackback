@@ -17,7 +17,7 @@ const mockIncidentComponentsFindMany = vi.fn()
 const mockUpdatesFindMany = vi.fn()
 const mockUpdateSet = vi.fn()
 const mockInsertValues = vi.fn()
-const mockReconcileComponentStatus = vi.fn()
+const mockRecompute = vi.fn()
 const mockDispatchStatusEvent = vi.fn().mockResolvedValue(undefined)
 const mockEnqueueMaintenanceJobs = vi.fn()
 const mockCancelMaintenanceJobs = vi.fn()
@@ -42,7 +42,10 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
     insert: () => ({
       values: (arg: unknown) => {
         mockInsertValues(arg)
-        return Promise.resolve()
+        // The posted update's id is read back for its event.
+        return Object.assign(Promise.resolve(), {
+          returning: () => Promise.resolve([{ id: 'status_update_1' }]),
+        })
       },
     }),
     select: () => {
@@ -67,13 +70,17 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
   return { ...(await importOriginal<typeof import('@/lib/server/db')>()), db }
 })
 
+vi.mock('../status.recompute', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../status.recompute')>()),
+  recompute: (...args: unknown[]) => mockRecompute(...args),
+  // The batch form recomputes each component in id order through the single one.
+  recomputeComponents: async (ids: Iterable<string>, ...rest: unknown[]) => {
+    for (const id of [...new Set(ids)].sort()) await mockRecompute(id, ...rest)
+  },
+}))
+
 vi.mock('../status.components', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../status.components')>()),
-  reconcileComponentStatus: (...args: unknown[]) => mockReconcileComponentStatus(...args),
-  // The batch form recomputes each component in id order through the single one.
-  reconcileComponentStatuses: async (ids: Iterable<string>, ...rest: unknown[]) => {
-    for (const id of [...new Set(ids)].sort()) await mockReconcileComponentStatus(id, ...rest)
-  },
   writeStatusEvent: (...args: unknown[]) => {
     // Status events are written on the change's own transaction.
     expect((args[3] as { isTransaction?: boolean }).isTransaction).toBe(true)
@@ -121,7 +128,7 @@ beforeEach(() => {
   mockIncidentComponentsFindMany.mockResolvedValue([
     { incidentId: INCIDENT_ID, componentId: COMPONENT_ID, componentStatus: 'under_maintenance' },
   ])
-  mockReconcileComponentStatus.mockResolvedValue(undefined)
+  mockRecompute.mockResolvedValue(undefined)
   mockEnqueueMaintenanceJobs.mockResolvedValue(undefined)
   mockCancelMaintenanceJobs.mockResolvedValue(undefined)
 })
@@ -151,12 +158,10 @@ describe('postIncidentUpdate: scheduled maintenance started via the stepper', ()
     expect(set).not.toHaveProperty('scheduledStartAt')
     expect(set).not.toHaveProperty('scheduledEndAt')
     // Component statuses actually applied.
-    expect(mockReconcileComponentStatus).toHaveBeenCalledWith(
-      COMPONENT_ID,
-      'maintenance',
-      INCIDENT_ID,
-      expect.anything()
-    )
+    expect(mockRecompute).toHaveBeenCalledWith(COMPONENT_ID, expect.anything(), {
+      source: 'maintenance',
+      incidentId: INCIDENT_ID,
+    })
     // Auto-complete job re-enqueued for the planned end.
     expect(mockEnqueueMaintenanceJobs).toHaveBeenCalledWith(
       expect.objectContaining({
@@ -178,7 +183,7 @@ describe('postIncidentUpdate: scheduled maintenance started via the stepper', ()
 
     expect(mockCancelMaintenanceJobs).not.toHaveBeenCalled()
     expect(mockEnqueueMaintenanceJobs).not.toHaveBeenCalled()
-    expect(mockReconcileComponentStatus).not.toHaveBeenCalled()
+    expect(mockRecompute).not.toHaveBeenCalled()
     const set = mockUpdateSet.mock.calls[0][0] as { scheduledStartAt?: Date }
     expect(set.scheduledStartAt).toBeUndefined()
   })
