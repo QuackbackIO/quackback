@@ -605,6 +605,33 @@ month boundary posts nothing for the new month until it wakes. Zero-usage
 trials — the population this exists for — report zero either way; a paid
 workspace resumes within the hour of its first request.
 
+### 5.2b Uptime checks keep their state in the registry database
+
+A prober (`domains/status/prober/`) needs one owner per source across the
+whole fleet, so its leases cannot live in workspace databases: that would be
+a lease per workspace and a renew in every monitored database every 10 s. In
+a pooled fleet the prober keeps its state in the registry database instead
+(`prober-registry.ts`), in four tables this app writes, like
+`cp_workspace_activity`. The registry database's own migrations create them:
+
+| Table                      | What it holds                                                                                                                                        |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cp_monitor_sources`       | One row per check location (`QUACKBACK_PROBER_SOURCE`, default `builtin`): kind, label, region, enabled, `shard_count`, `breaker_open_until`         |
+| `cp_monitor_prober_shards` | One lease per (source, shard): owner, lease token, epoch, `locked_until`                                                                             |
+| `cp_monitor_epochs`        | One counter per source; every granted shard takes the next epoch. Never reset it: each workspace's fence refuses an epoch lower than one it has seen |
+| `cp_workspace_monitoring`  | One row per workspace that has had a monitor: checked and heartbeat counts, shortest interval, `config_revision`                                     |
+
+Probers read `cp_workspace_monitoring` every 15 s rather than opening each
+workspace's database to ask. Every monitor change queues `monitor-registry-sync`
+on its own transaction; the job writes the counts and bumps `config_revision`,
+and a prober that sees the revision move reloads that one workspace. A full
+re-read of every leased workspace runs every 10 minutes as a backstop. The
+epoch fence stays in each workspace's own `status_monitor_prober_claims`.
+
+A pooled prober checks for the four tables when it starts. If any is
+missing, it logs an error once and checks nothing until the registry
+migration has run and the process restarts.
+
 ### 5.3 `BASE_URL` is the workspace's, not the fleet's
 
 `config.baseUrl` returns `getCurrentWorkspace()?.routing.baseUrl` whenever a workspace

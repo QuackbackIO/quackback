@@ -82,7 +82,7 @@ async function boot(): Promise<{ refused: boolean; paths: string[] }> {
   }
 }
 
-const ROLES = ['web', 'worker', 'all', 'migrator', undefined] as const
+const ROLES = ['web', 'worker', 'all', 'migrator', 'prober', undefined] as const
 
 describe('every role boots under pooled tenancy', () => {
   // The five-row matrix, asserted as PERMITTED. `all` and `worker` are the
@@ -157,6 +157,7 @@ describe('the role vocabulary has one reader', () => {
       ['worker', 'worker', true],
       ['all', 'all', true],
       ['migrator', 'migrator', false],
+      ['prober', 'prober', false],
       ['nonsense', 'web', false],
     ] as const) {
       process.env.QUACKBACK_ROLE = raw

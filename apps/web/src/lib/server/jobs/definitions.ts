@@ -291,6 +291,34 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // Hourly, but gated on the workspace's oldest rollup ageing out, so it
+    // runs about once a day and never for a workspace without monitors.
+    name: 'status-monitor-retention',
+    cron: '25 * * * *',
+    maxAttempts: 3,
+    handler: () =>
+      import('@/lib/server/domains/status/status-monitor-retention-queue').then(
+        (m) => m.runMonitorRetentionJob
+      ),
+    cronEnabled: () =>
+      import('@/lib/server/domains/status/status-monitor-retention-queue').then((m) =>
+        m.isMonitorRetentionDue()
+      ),
+  },
+  {
+    // Enqueued on the transaction of every monitor change in a pooled
+    // deployment; writes the workspace's line in the registry database's
+    // monitoring index. One at a time per process; the handler counts at run
+    // time, so a later run corrects an earlier one.
+    name: 'monitor-registry-sync',
+    maxAttempts: 5,
+    concurrency: 1,
+    handler: () =>
+      import('@/lib/server/domains/status/status-monitor-registry-sync-queue').then(
+        (m) => m.runMonitorRegistrySync
+      ),
+  },
+  {
     name: 'workflow-sweep',
     cron: '*/5 * * * *',
     maxAttempts: 3,

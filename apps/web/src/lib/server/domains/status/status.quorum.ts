@@ -16,7 +16,11 @@
  * source, and one with no verdict yet (no row: a new location or a new
  * monitor), is neither a Down vote nor an Up vote: it can block a recovery
  * but never confirm a Down. Up therefore always rests on at least one
- * available Up vote.
+ * counted Up vote.
+ *
+ * A source whose breaker is open is unavailable for its Down votes only: its
+ * Up vote still counts (`countsUp`), since a target it reached is up. So an
+ * open breaker holds new Downs but never holds a recovery.
  */
 import type { StatusSourceVerdict } from '@/lib/server/db'
 
@@ -29,6 +33,8 @@ export interface QuorumSource {
   verdict: SourceVerdict | null
   /** Whether the source can be trusted now (see `SourceAvailability`). */
   available: boolean
+  /** Whether its Up vote counts even when it is not available. Default `available`. */
+  countsUp?: boolean
 }
 
 export type QuorumOutcome = 'down' | 'up' | 'unchanged'
@@ -41,7 +47,7 @@ export interface QuorumResult {
   total: number
   /** Available sources saying Down, in input order. */
   downSourceIds: string[]
-  /** Available sources saying Up, in input order. */
+  /** Sources whose Up vote counts, saying Up, in input order. */
   upSourceIds: string[]
   /** Sources that are unavailable or have no verdict yet, in input order. */
   uncountedSourceIds: string[]
@@ -70,7 +76,8 @@ export function evaluateQuorum(
     if (seen.has(source.sourceId)) continue
     seen.add(source.sourceId)
     if (source.available && source.verdict === 'down') downSourceIds.push(source.sourceId)
-    else if (source.available && source.verdict === 'up') upSourceIds.push(source.sourceId)
+    else if ((source.countsUp ?? source.available) && source.verdict === 'up')
+      upSourceIds.push(source.sourceId)
     else uncountedSourceIds.push(source.sourceId)
   }
 
