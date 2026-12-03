@@ -7,6 +7,8 @@ import type {
   StatusIncidentId,
   StatusUpdateId,
   StatusSubscriptionId,
+  StatusSubscriptionRequestId,
+  StatusIncidentSubscriptionId,
   StatusIncidentTemplateId,
   PrincipalId,
   SegmentId,
@@ -20,6 +22,7 @@ import type {
   StatusComponentEventSource,
   StatusSubscriptionScope,
   StatusSubscriptionSource,
+  StatusSubscriptionRequestScope,
   StatusCheckType,
   StatusComponentVisibility,
   StatusPublishMode,
@@ -35,6 +38,7 @@ export type {
   StatusComponentEventSource,
   StatusSubscriptionScope,
   StatusSubscriptionSource,
+  StatusSubscriptionRequestScope,
 }
 
 // ============================================================================
@@ -104,6 +108,8 @@ export interface StatusComponentRow {
   escalationMinutes: number
   slowThresholdMs: number | null
   slowAsDegraded: boolean
+  /** Whether the public page charts its response time. */
+  showResponseTime: boolean
   checkSources: string[] | null
   downQuorum: number | null
   /** Who gets its Down and Up alerts; null is every teammate who manages the status page. */
@@ -334,11 +340,36 @@ export interface StatusSubscriptionCsvImportResult {
 export interface StatusSubscriptionExportRow {
   displayName: string | null
   email: string | null
-  scope: StatusSubscriptionScope
+  /** `incident`: a follow of one incident, named by `incidentTitle`. */
+  scope: StatusSubscriptionScope | 'incident'
   componentCount: number
+  incidentTitle: string | null
   source: StatusSubscriptionSource
   createdAt: Date
   unsubscribedAt: Date | null
+}
+
+/** One active follow of an open incident, for the admin's Incident followers list. */
+export interface StatusIncidentFollowAdminRow {
+  id: StatusIncidentSubscriptionId
+  principalId: PrincipalId
+  incidentId: StatusIncidentId
+  incidentTitle: string
+  source: StatusSubscriptionSource
+  createdAt: Date
+  displayName: string | null
+  email: string | null
+}
+
+/** An email subscription still waiting for its owner to confirm it. */
+export interface StatusSubscriptionRequestAdminRow {
+  id: StatusSubscriptionRequestId
+  email: string
+  scope: StatusSubscriptionRequestScope
+  componentCount: number
+  incidentTitle: string | null
+  createdAt: Date
+  expiresAt: Date
 }
 
 // ============================================================================
@@ -351,6 +382,8 @@ export interface PublicStatusComponent {
   description: string | null
   status: StatusComponentStatus
   showUptime: boolean
+  /** Whether the page charts its response time (turned on, and a probed check). */
+  showResponseTime: boolean
 }
 
 export interface PublicStatusComponentGroup {

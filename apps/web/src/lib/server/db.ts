@@ -489,6 +489,9 @@ export {
   statusIncidentComponentsRelations,
   statusSubscriptions,
   statusSubscriptionsRelations,
+  statusIncidentSubscriptions,
+  statusIncidentSubscriptionsRelations,
+  statusSubscriptionRequests,
   statusIncidentTemplates,
   // Schema tables - uptime monitoring
   statusMonitorSources,
@@ -505,6 +508,7 @@ export {
   statusMonitorRollups,
   statusMonitorFailures,
   statusMaintenanceWindows,
+  statusIncidentConversations,
   // Schema tables - push devices
   pushDevices,
   // Schema tables - assistant (Quinn) involvement record
@@ -661,12 +665,14 @@ export type {
   StatusMonitorState,
   StatusSubscriptionScope,
   StatusSubscriptionSource,
+  StatusSubscriptionRequestScope,
   StatusSourceVerdict,
   StatusMonitorSourceKind,
   StatusDowntimeEndReason,
   StatusPostBlockedReason,
   StatusMaintenanceRepeat,
   StatusDowntimeState,
+  StatusLinkReplyState,
   StatusCheckSample,
   StatusCheckType,
   StatusComponentVisibility,

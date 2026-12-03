@@ -39,6 +39,7 @@ import {
   useAddStatusSubscriber,
   useImportStatusSubscribers,
   useRemoveStatusSubscriber,
+  useRemoveStatusSubscriptionRequest,
 } from '@/lib/client/mutations/status'
 import { exportStatusSubscribersAdminFn } from '@/lib/server/functions/status'
 import { toastError } from '@/lib/client/error-notice'
@@ -79,6 +80,7 @@ function rowsToCsv(rows: ExportRow[]): string {
     'email',
     'scope',
     'services',
+    'incident',
     'source',
     'subscribed_at',
     'unsubscribed_at',
@@ -91,6 +93,7 @@ function rowsToCsv(rows: ExportRow[]): string {
         r.email ?? '',
         r.scope,
         r.componentCount,
+        r.incidentTitle ?? '',
         r.source,
         r.createdAt,
         r.unsubscribedAt ?? '',
@@ -119,11 +122,14 @@ const SOURCE_LABELS: Record<string, string> = {
   auto: 'Automatic',
   admin: 'Added by admin',
   csv_import: 'CSV import',
+  email: 'Confirmed by email',
 }
 
-function subscriberName(sub: StatusSubscriptionAdmin): string {
+function subscriberName(sub: { displayName: string | null; email: string | null }): string {
   return sub.displayName ?? sub.email ?? 'Unknown'
 }
+
+type Removable = { principalId: string; displayName: string | null; email: string | null }
 
 export function StatusSubscribersView() {
   const formatNumber = useFormatNumber()
@@ -133,7 +139,8 @@ export function StatusSubscribersView() {
     onChange: setDebouncedSearch,
   })
   const [exporting, setExporting] = useState(false)
-  const [removing, setRemoving] = useState<StatusSubscriptionAdmin | null>(null)
+  const [removing, setRemoving] = useState<Removable | null>(null)
+  const [tab, setTab] = useState<'subscribers' | 'follows' | 'requests'>('subscribers')
   const removeMutation = useRemoveStatusSubscriber()
 
   const countsQuery = useQuery(statusSubscriberQueries.counts())
@@ -207,11 +214,27 @@ export function StatusSubscribersView() {
                 label: 'Unsubscribed',
                 value: formatNumber(countsQuery.data?.unsubscribed ?? 0),
               },
+              {
+                label: 'Awaiting confirmation',
+                value: formatNumber(countsQuery.data?.pending ?? 0),
+              },
             ]}
           />
         </div>
 
-        {isLoading ? (
+        <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
+          <TabsList>
+            <TabsTrigger value="subscribers">Subscribers</TabsTrigger>
+            <TabsTrigger value="follows">Following an incident</TabsTrigger>
+            <TabsTrigger value="requests">Awaiting confirmation</TabsTrigger>
+          </TabsList>
+        </Tabs>
+
+        {tab === 'follows' ? (
+          <IncidentFollowsList onRemove={setRemoving} />
+        ) : tab === 'requests' ? (
+          <PendingRequestsList />
+        ) : isLoading ? (
           <div className="space-y-2">
             {Array.from({ length: 4 }).map((_, i) => (
               <Skeleton key={i} className="h-14 w-full rounded-xl" />
@@ -233,9 +256,9 @@ export function StatusSubscribersView() {
                     <div className="text-xs text-muted-foreground truncate">{sub.email}</div>
                   )}
                 </div>
-                {sub.scope === 'components' && (
+                {scopeLabel(sub) && (
                   <Badge variant="outline" size="sm">
-                    {`${sub.componentIds.length} service${sub.componentIds.length === 1 ? '' : 's'}`}
+                    {scopeLabel(sub)}
                   </Badge>
                 )}
                 {SOURCE_LABELS[sub.source] && (
@@ -277,7 +300,7 @@ export function StatusSubscribersView() {
           title="Remove subscriber?"
           description={
             removing
-              ? `${subscriberName(removing)} stops receiving status updates. They can subscribe again themselves.`
+              ? `${subscriberName(removing)} stops receiving status updates, including any incident they follow. They can subscribe again themselves.`
               : undefined
           }
           confirmLabel="Remove"
@@ -286,7 +309,7 @@ export function StatusSubscribersView() {
           onConfirm={confirmRemove}
         />
 
-        {hasNextPage && (
+        {tab === 'subscribers' && hasNextPage && (
           <div ref={loadMoreRef} className="flex justify-center py-2">
             {isFetchingNextPage ? (
               <Spinner />
@@ -303,6 +326,105 @@ export function StatusSubscribersView() {
           </div>
         )}
       </div>
+    </div>
+  )
+}
+
+/** "2 services" for a subscription to chosen services; nothing for the whole page. */
+function scopeLabel(sub: StatusSubscriptionAdmin): string | null {
+  if (sub.scope !== 'components') return null
+  return `${sub.componentIds.length} service${sub.componentIds.length === 1 ? '' : 's'}`
+}
+
+/** People following an incident that is still open. */
+function IncidentFollowsList({ onRemove }: { onRemove: (who: Removable) => void }) {
+  const { data, isLoading } = useQuery(statusSubscriberQueries.follows())
+  if (isLoading) return <Skeleton className="h-14 w-full rounded-xl" />
+  if (!data || data.length === 0) {
+    return (
+      <EmptyState icon={UsersIcon} title="Nobody is following an open incident" className="h-48" />
+    )
+  }
+  return (
+    <div className="overflow-hidden border-y border-border/50 divide-y divide-border/50">
+      {data.map((follow) => (
+        <div key={follow.id} className="group flex items-center gap-3 px-4 py-3">
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-medium truncate">{subscriberName(follow)}</div>
+            <div className="text-xs text-muted-foreground truncate">{follow.incidentTitle}</div>
+          </div>
+          {SOURCE_LABELS[follow.source] && (
+            <Badge variant="outline" size="sm">
+              {SOURCE_LABELS[follow.source]}
+            </Badge>
+          )}
+          <div className="text-xs text-muted-foreground text-right shrink-0 whitespace-nowrap">
+            Following <TimeAgo date={follow.createdAt} locale="en" />
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+            title="Remove subscriber"
+            aria-label={`Remove ${subscriberName(follow)}`}
+            onClick={() => onRemove(follow)}
+          >
+            <UserMinusIcon className="h-4 w-4" />
+          </Button>
+        </div>
+      ))}
+    </div>
+  )
+}
+
+/** Email subscriptions waiting for their owner to open the link. */
+function PendingRequestsList() {
+  const { data, isLoading } = useQuery(statusSubscriberQueries.requests())
+  const withdraw = useRemoveStatusSubscriptionRequest()
+  if (isLoading) return <Skeleton className="h-14 w-full rounded-xl" />
+  if (!data || data.length === 0) {
+    return (
+      <EmptyState icon={UsersIcon} title="Nothing is waiting to be confirmed" className="h-48" />
+    )
+  }
+  async function handleWithdraw(id: string, email: string) {
+    try {
+      await withdraw.mutateAsync(id)
+      toast.success(`Withdrew the link sent to ${email}.`)
+    } catch (error) {
+      toastError(error, 'Failed to withdraw')
+    }
+  }
+  return (
+    <div className="overflow-hidden border-y border-border/50 divide-y divide-border/50">
+      {data.map((request) => (
+        <div key={request.id} className="group flex items-center gap-3 px-4 py-3">
+          <div className="min-w-0 flex-1">
+            <div className="text-sm font-medium truncate">{request.email}</div>
+            <div className="text-xs text-muted-foreground truncate">
+              {request.scope === 'incident'
+                ? request.incidentTitle
+                : request.scope === 'components'
+                  ? `${request.componentCount} service${request.componentCount === 1 ? '' : 's'}`
+                  : 'All updates'}
+            </div>
+          </div>
+          <div className="text-xs text-muted-foreground text-right shrink-0 whitespace-nowrap">
+            Link sent <TimeAgo date={request.createdAt} locale="en" />
+          </div>
+          <Button
+            variant="ghost"
+            size="icon"
+            className="h-7 w-7 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
+            title="Withdraw"
+            aria-label={`Withdraw the link sent to ${request.email}`}
+            disabled={withdraw.isPending}
+            onClick={() => handleWithdraw(request.id, request.email)}
+          >
+            <UserMinusIcon className="h-4 w-4" />
+          </Button>
+        </div>
+      ))}
     </div>
   )
 }

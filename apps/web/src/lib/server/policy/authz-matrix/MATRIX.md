@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 847 surfaces
+### Server functions (`requireAuth`) — 857 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -733,6 +733,13 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/sso.ts`::getSsoLiveFn | auth.manage |
 | `lib/server/functions/sso.ts`::getProviderAccountCountFn | auth.manage |
 | `lib/server/functions/sso.ts`::listProviderAdminsFn | auth.manage |
+| `lib/server/functions/status-conversation-links.ts`::getConversationIncidentLinkFn | conversation.view |
+| `lib/server/functions/status-conversation-links.ts`::searchLinkableIncidentsFn | status_page.publish |
+| `lib/server/functions/status-conversation-links.ts`::linkConversationToIncidentFn | conversation.reply |
+| `lib/server/functions/status-conversation-links.ts`::unlinkConversationFromIncidentFn | conversation.reply |
+| `lib/server/functions/status-conversation-links.ts`::setLinkedReplyFn | status_page.publish |
+| `lib/server/functions/status-conversation-links.ts`::listIncidentLinksFn | status_page.publish |
+| `lib/server/functions/status-conversation-links.ts`::retryLinkedRepliesFn | status_page.publish |
 | `lib/server/functions/status-incidents.ts`::listStatusNotPostedFn | status_page.publish |
 | `lib/server/functions/status-incidents.ts`::countStatusIncidentsBadgeFn | status_page.publish |
 | `lib/server/functions/status-incidents.ts`::listStatusIncidentHistoryFn | status_page.publish |
@@ -793,6 +800,9 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/status.ts`::addStatusSubscriberFn | status_page.manage |
 | `lib/server/functions/status.ts`::importStatusSubscribersFn | status_page.manage |
 | `lib/server/functions/status.ts`::removeStatusSubscriberFn | status_page.manage |
+| `lib/server/functions/status.ts`::listStatusIncidentFollowsAdminFn | status_page.manage |
+| `lib/server/functions/status.ts`::listStatusSubscriptionRequestsAdminFn | status_page.manage |
+| `lib/server/functions/status.ts`::removeStatusSubscriptionRequestFn | status_page.manage |
 | `lib/server/functions/status.ts`::exportStatusSubscribersAdminFn | status_page.manage |
 | `lib/server/functions/status.ts`::getStatusSettingsFn | status_page.manage |
 | `lib/server/functions/status.ts`::updateStatusSettingsFn | status_page.manage |
@@ -1247,7 +1257,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-264 of 1254 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+269 of 1269 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
@@ -1344,6 +1354,9 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `lib/server/functions/settings.ts`::fetchPublicAuthConfig | server-fn |
 | `lib/server/functions/settings.ts`::fetchPublicPortalConfig | server-fn |
 | `lib/server/functions/settings.ts`::fetchUserProfile | server-fn |
+| `lib/server/functions/status-subscriptions.ts`::confirmStatusSubscriptionFn | server-fn |
+| `lib/server/functions/status-subscriptions.ts`::previewStatusSubscriptionConfirmFn | server-fn |
+| `lib/server/functions/status-subscriptions.ts`::requestStatusEmailSubscriptionFn | server-fn |
 | `lib/server/functions/status.ts`::getStatusIncidentPublicFn | server-fn |
 | `lib/server/functions/status.ts`::getStatusPageFn | server-fn |
 | `lib/server/functions/status.ts`::getStatusUptimeFn | server-fn |
@@ -1453,6 +1466,7 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `routes/api/v1/mentions/suggest.ts`::GET | route |
 | `routes/api/v1/openapi.json.ts`::GET | route |
 | `routes/api/v1/setup.ts`::POST | route |
+| `routes/api/v1/status/badge[.]svg.ts`::GET | route |
 | `routes/api/v1/status/components/$componentId.ts`::GET | route |
 | `routes/api/v1/status/components/$componentId.ts`::PATCH | route |
 | `routes/api/v1/status/components/index.ts`::GET | route |
@@ -1482,6 +1496,7 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `routes/api/v1/status/services/$serviceId.ts`::PATCH | route |
 | `routes/api/v1/status/services/index.ts`::GET | route |
 | `routes/api/v1/status/services/index.ts`::POST | route |
+| `routes/api/v1/status/summary[.]json.ts`::GET | route |
 | `routes/api/v1/users/$principalId.card.ts`::GET | route |
 | `routes/api/widget-sso.ts`::GET | route |
 | `routes/api/widget/config[.]json.ts`::GET | route |

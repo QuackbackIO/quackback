@@ -8,7 +8,9 @@ import {
   StatusIncidentTimeline,
   StatusIncidentTiming,
   StatusSubscribeButton,
+  StatusIncidentFollowButton,
   StatusSignInPrompt,
+  useStatusFeedOffered,
   useStatusSignInCouldGrantAccess,
   useRefreshStatusForViewer,
   IMPACT_STYLE,
@@ -23,6 +25,8 @@ import { AreaMessages } from '@/components/shared/area-messages'
 import { DEFAULT_LOCALE, loadAreaMessages } from '@/lib/shared/i18n'
 import type { StatusIncidentId } from '@quackback/ids'
 import { pageCanonical } from '@/lib/shared/section-links'
+import { realEmail } from '@/lib/shared/anonymous-email'
+import { useSessionContext } from '@/lib/client/hooks/use-root-context'
 
 export const Route = createFileRoute('/_portal/status/$incidentId')({
   loader: async ({ context, params }) => {
@@ -90,6 +94,9 @@ function StatusIncidentRoute() {
 
 function StatusIncidentPage() {
   const intl = useIntl()
+  // Following by email is for a page anyone can open, as its feed is.
+  const followOffered = useStatusFeedOffered()
+  const session = useSessionContext()
   useRefreshStatusForViewer()
   const { incidentId } = Route.useLoaderData()
   const { data: incident } = useSuspenseQuery(publicStatusIncidentQueries.detail(incidentId))
@@ -114,7 +121,15 @@ function StatusIncidentPage() {
           <h1 className="min-w-0 text-2xl font-bold leading-tight tracking-tight">
             {incident.title}
           </h1>
-          <StatusSubscribeButton />
+          <div className="flex flex-wrap items-center gap-2">
+            {incident.kind === 'incident' && !resolved && followOffered && (
+              <StatusIncidentFollowButton
+                incidentId={incident.id as StatusIncidentId}
+                defaultEmail={realEmail(session?.user?.email)}
+              />
+            )}
+            <StatusSubscribeButton />
+          </div>
         </div>
 
         {/* The outcome first: while open, the impact leads; once resolved,

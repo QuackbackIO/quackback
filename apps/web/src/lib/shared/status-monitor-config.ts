@@ -3,8 +3,8 @@
  * functions and the REST API. Every field is optional: on create a missing
  * field takes its default, on edit it keeps the stored value.
  *
- * - `check` is what an HTTP(S) or Keyword monitor checks, stored as
- *   `check_config`. It never holds a secret.
+ * - `check` is what an HTTP(S), Keyword, Port or DNS monitor checks, stored
+ *   as `check_config`. It never holds a secret.
  * - `graceSeconds` is how long a Heartbeat monitor waits past its period
  *   (`intervalSeconds`) for a ping before it is Down. Null takes the
  *   default: 10% of the period, at least a minute.
@@ -22,10 +22,21 @@
  */
 import { z } from 'zod'
 import { isValidTypeId } from '@quackback/ids'
-import { monitorProbeInputSchema } from './status-monitor-probe'
+import {
+  dnsProbeInputSchema,
+  monitorProbeInputSchema,
+  portProbeInputSchema,
+} from './status-monitor-probe'
 
 /** The monitor types a person can choose. */
-export const MONITOR_CHECK_TYPES = ['manual', 'http', 'keyword', 'heartbeat'] as const
+export const MONITOR_CHECK_TYPES = [
+  'manual',
+  'http',
+  'keyword',
+  'heartbeat',
+  'port',
+  'dns',
+] as const
 export const MONITOR_VISIBILITIES = ['everyone', 'segments', 'hidden'] as const
 export const MONITOR_PUBLISH_MODES = ['confirm_first', 'post_automatically'] as const
 /** What a confirmed Down shows as on the status page. */
@@ -44,7 +55,23 @@ export const MAX_HEARTBEAT_GRACE_SECONDS = 86_400
 /** The longest escalation window: two of the longest intervals. */
 export const MAX_ESCALATION_MINUTES = 2_880
 
+/**
+ * One object for every checked type; the monitor's type says which fields
+ * apply, and the status domain checks them against it:
+ * - HTTP(S) and Keyword: `url` and the request fields.
+ * - Port: `host`, `port` and `tls`.
+ * - DNS: `host`, `recordType`, `resolver` and `expectedAnswer`.
+ * `timeoutMs` applies to all three, and `certExpiryWarnDays` to HTTPS and
+ * Port with TLS.
+ */
 export const monitorCheckSchema = monitorProbeInputSchema.omit({ headers: true }).extend({
+  url: monitorProbeInputSchema.shape.url.optional(),
+  host: portProbeInputSchema.shape.host.optional(),
+  port: portProbeInputSchema.shape.port.optional(),
+  tls: portProbeInputSchema.shape.tls,
+  recordType: dnsProbeInputSchema.shape.recordType.optional(),
+  resolver: dnsProbeInputSchema.shape.resolver,
+  expectedAnswer: dnsProbeInputSchema.shape.expectedAnswer,
   /** Plain request headers, stored and shown. Secrets go in `secretHeaders`. */
   headers: z
     .array(z.object({ name: z.string().min(1).max(128), value: z.string().max(4096) }))
@@ -92,6 +119,8 @@ export const monitorSettingsSchema = z.object({
   downStatus: z.enum(MONITOR_DOWN_STATUSES).optional(),
   slowThresholdMs: z.number().int().min(1).max(60_000).nullable().optional(),
   slowAsDegraded: z.boolean().optional(),
+  /** Chart the monitor's response time on the public status page. */
+  showResponseTime: z.boolean().optional(),
   /** Location ids; null checks from every location. */
   checkSources: z.array(z.string().min(1).max(64)).max(20).nullable().optional(),
   /** Down when this many locations fail; null is a majority. */
