@@ -97,6 +97,7 @@ export {
   type DowntimeActionResult,
   type DowntimeRefusal,
 } from './status.monitor-post'
+export { listMonitorDowntimes, type MonitorDowntimeRow } from './status.monitor-downtimes'
 
 // The Overview's monitors and the decisions waiting on the team.
 export {

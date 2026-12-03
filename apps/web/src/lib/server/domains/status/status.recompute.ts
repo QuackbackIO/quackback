@@ -90,9 +90,15 @@ function assertManualMonitor(checkType: string): void {
   }
 }
 
-/** Sources whose status change announces itself as status.component_changed.
- *  Incident and maintenance changes are announced by their own events. */
-const ANNOUNCED_SOURCES: ReadonlySet<StatusComponentEventSource> = new Set(['manual', 'api'])
+/** Sources whose status change announces itself as status.component_changed:
+ *  set by hand, through the API, or by a monitor's posted Down and its
+ *  recovery. Incident and maintenance changes are announced by their own
+ *  events. */
+const ANNOUNCED_SOURCES: ReadonlySet<StatusComponentEventSource> = new Set([
+  'manual',
+  'api',
+  'monitor',
+])
 
 const STATUS_WEIGHT: Record<StatusComponentStatus, number> = {
   operational: 0,

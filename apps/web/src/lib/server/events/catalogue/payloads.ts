@@ -209,6 +209,8 @@ export const P = {
   // A monitor's quorum confirmed it Down. Times are ISO strings; `startedAt` is
   // the first failed check, `confirmedAt` when the quorum was reached.
   'status.monitor_down': z.looseObject({
+    // The payload's shape; a breaking change bumps it.
+    version: z.literal(1).optional(),
     componentId: id,
     componentName: z.string(),
     downtimeId: id,
@@ -228,6 +230,7 @@ export const P = {
   }),
   // A monitor's quorum saw it come back Up (or Up for the first time).
   'status.monitor_up': z.looseObject({
+    version: z.literal(1).optional(),
     componentId: id,
     componentName: z.string(),
     previousState: z.string(),
@@ -239,6 +242,18 @@ export const P = {
     // Whether that incident resolved on its own. False when a person had
     // updated or edited it: the team is told it recovered and resolves it.
     incidentResolved: z.boolean().optional(),
+  }),
+  // A checked certificate crossed a warning threshold: told once per
+  // threshold for each certificate (a renewed one is told afresh).
+  'status.monitor_cert_expiring': z.looseObject({
+    version: z.literal(1),
+    componentId: id,
+    componentName: z.string(),
+    // When the certificate expires, and the whole days left when it was seen.
+    expiresAt: z.string(),
+    daysLeft: z.number().int(),
+    // The warning threshold crossed, in days.
+    thresholdDays: z.number().int(),
   }),
   // A monitor's Not posted incident was posted by a person.
   'status.monitor_posted': z.looseObject({
