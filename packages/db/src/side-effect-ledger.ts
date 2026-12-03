@@ -176,6 +176,14 @@ export const SIDE_EFFECT_LEDGER: readonly LedgerRegistration[] = [
       'Publication state of the entry, not a record of anything sent. Settling it would fabricate publications; the announcement receipt on the same row is notified_at.',
   },
   {
+    column: schema.statusMaintenanceWindows.announcedAt,
+    policy: 'settle',
+    strategy: 'stamp-pending',
+    reason:
+      'A posted maintenance window emails subscribers once, when the first occurrence incident is created while announced_at IS NULL; the window sweep creates each next occurrence and would email again for a window rewound to unannounced. Scoped to posted windows: a silent window has announced nothing, and stamping it would swallow the one email due when posting is first turned on.',
+    eligibleWhen: () => eq(schema.statusMaintenanceWindows.postOnStatusPage, true),
+  },
+  {
     column: schema.statusIncidentUpdates.notifiedAt,
     policy: 'preserve',
     reason:
