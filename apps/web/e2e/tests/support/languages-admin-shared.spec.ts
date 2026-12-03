@@ -264,8 +264,7 @@ test.describe('numbers in the page language', () => {
           }
 
           // The guidance dialog's limits are 1,000 and more, so they always group.
-          await openAdminIn(page, '/admin/settings/agent', locale)
-          await page.getByRole('tab', { name: words['automation.agent.tabs.guidance'] }).click()
+          await openAdminIn(page, '/admin/settings/ai/training', locale)
           await page
             .getByRole('button', { name: words['automation.agent.guidance.add'] })
             .first()

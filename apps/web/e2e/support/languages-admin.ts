@@ -56,10 +56,8 @@ export const LOCALIZED_ADMIN_PATHS = [
   '/admin/search',
   '/admin/settings/notifications',
   '/admin/inbox',
-  '/admin/settings/agent',
-  '/admin/settings/copilot',
-  '/admin/settings/skills',
-  '/admin/settings/connectors',
+  // Quackback AI's tabs (Setup, Training, Skills, Actions).
+  '/admin/settings/ai',
   '/admin/settings/workflows',
   '/admin/feedback',
   '/admin/roadmap',
@@ -305,7 +303,13 @@ export async function adminLeftovers(
       const check = (raw: string, el: Element, attribute = false) => {
         const text = raw.replace(/\s+/g, ' ').trim()
         if (!text || isAllowed(text)) return
-        if (english.has(text) || englishPatterns.some((re) => re.test(text))) {
+        // A pattern's own words must survive with the data cut out: "Planned
+        // verschieben" is the status name Planned in a German sentence, not
+        // "Planned {when}".
+        const englishPattern = englishPatterns.some(
+          (re) => re.test(text) && re.test(withoutData(text))
+        )
+        if (english.has(text) || englishPattern) {
           out.push({ kind: 'english', text, where: where(el) })
           return
         }
