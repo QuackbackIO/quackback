@@ -31,6 +31,10 @@
  * monitor that passes records nothing. A held Down never opened a downtime,
  * so "not confirmed after our network issue" leaves no trace but the log.
  *
+ * **Counts.** Every counted check also goes to the flush buffer
+ * (`prober-flush.ts`), which writes each workspace's rollups on its own
+ * schedule.
+ *
  * **Shutdown.** `stop()` gives the leases up first, so a successor can claim
  * at once, then stops the timers, lets in-flight checks settle (none of them
  * writes: the leases are gone) and flushes each workspace, best effort.
@@ -41,11 +45,12 @@ import type { MonitorAssignment } from './prober-assignments'
 import type { ProberBackend, WorkspaceAssignments } from './prober-backend'
 import { LagMonitor, systemClock, withTimeout, type LagGuard, type ProberClock } from './prober-lag'
 import { LEASE_RENEW_MS, LEASE_SAFETY_MS, LEASE_TTL_MS, type LeaseGrant } from './prober-lease'
-import { targetHost, type CanaryConfig } from './prober-breaker'
-import { BreakerControl } from './prober-breaker-control'
+import { targetHost } from './prober-breaker'
+import { BreakerControl, type BreakerControlOptions, type Recheck } from './prober-breaker-control'
 import { checkOffsetMs, nextRunAt } from './prober-schedule'
 import { ShardLeases } from './prober-shards'
-import { flipVerdict, runCheck, type Probed } from './prober-check'
+import { checkRecord, flipVerdict, runCheck, type Probed } from './prober-check'
+import { FlushScheduler } from './prober-flush'
 import {
   applyCheck,
   commitVerdict,
@@ -68,10 +73,9 @@ export interface ProberRuntimeOptions {
   ttlMs?: number
   safetyMs?: number
   reloadMs?: number
-  /** Canary URLs and their interval; null or omitted runs none. */
-  canaries?: CanaryConfig | null
-  breakerHoldMs?: number
-  breakerRenewMs?: number
+  /** Canaries (none by default) and timings for the circuit breaker. */
+  breaker?: Pick<BreakerControlOptions<MonitorEntry>, 'canaries' | 'holdMs' | 'renewMs'>
+  flushIntervalMs?: number
 }
 
 interface MonitorEntry {
@@ -114,6 +118,7 @@ export class ProberRuntime {
 
   /** The circuit breaker; read for status and tests. */
   readonly breaker: BreakerControl<MonitorEntry>
+  private readonly flusher: FlushScheduler
 
   constructor(options: ProberRuntimeOptions) {
     this.backend = options.backend
@@ -133,18 +138,27 @@ export class ProberRuntime {
       // Not awaited: loading many workspaces must never hold up the next renew.
       onClaimed: () => void this.sync(),
     })
+    this.flusher = new FlushScheduler({
+      write: (key, batch, retry) => this.backend.flush(key, batch, retry),
+      clock: this.clock,
+      epochOf: (key) => {
+        const ws = this.workspaces.get(key)
+        return ws && this.isLive(ws.shard) ? ws.epoch : null
+      },
+      intervalMs: options.flushIntervalMs,
+    })
     this.breaker = new BreakerControl<MonitorEntry>({
       sourceId: this.backend.sourceId,
       clock: this.clock,
       store: this.backend.breaker,
       probe: this.probe,
       lag: this.lag,
-      canaries: options.canaries ?? null,
+      canaries: null,
+      ...options.breaker,
       active: () => this.anyLive(),
       hosts: () => this.loadedHosts(),
-      onClose: (held) => this.reconfirm(held),
-      holdMs: options.breakerHoldMs,
-      renewMs: options.breakerRenewMs,
+      recheck: (entry) => this.recheck(entry),
+      track: (run) => this.track(run),
     })
   }
 
@@ -187,12 +201,7 @@ export class ProberRuntime {
     this.stopping = true
     // 1. Give the leases up first: a successor can claim at once, and nothing
     //    here writes a verdict from now on (`isLive` is false).
-    const grants = this.shards.takeAll()
-    if (grants.length > 0) {
-      await withTimeout(this.backend.lease.release(grants), STOP_STEP_TIMEOUT_MS).catch((err) =>
-        log.warn({ err }, 'prober could not release its leases; they lapse on their own')
-      )
-    }
+    await this.shards.releaseAll(STOP_STEP_TIMEOUT_MS)
     // A claim still in flight hands its shards straight back when it lands.
     if (this.leaseTick) {
       await withTimeout(this.leaseTick, STOP_STEP_TIMEOUT_MS).catch(() => {})
@@ -210,11 +219,9 @@ export class ProberRuntime {
       log.warn('prober stopped with checks still in flight')
     )
     // 4. The final flush, best effort.
-    for (const { key, epoch } of flushes) {
-      await withTimeout(this.backend.flush(key, epoch), STOP_STEP_TIMEOUT_MS).catch((err) =>
-        log.warn({ err, workspaceKey: key }, 'final prober flush failed')
-      )
-    }
+    await withTimeout(this.flusher.flushAll(flushes), STOP_STEP_TIMEOUT_MS).catch((err) =>
+      log.warn({ err }, 'final prober flush did not finish')
+    )
     log.info({ sourceId: this.backend.sourceId }, 'prober stopped')
   }
 
@@ -238,6 +245,7 @@ export class ProberRuntime {
       if (ws.shard !== shard) continue
       this.retireAll(ws)
       this.workspaces.delete(ws.key)
+      this.flusher.forget(ws.key)
     }
     log.warn({ sourceId: this.backend.sourceId, shard, reason }, 'prober dropped a shard')
   }
@@ -279,24 +287,12 @@ export class ProberRuntime {
       if (!ws) continue
       this.retireAll(ws)
       this.workspaces.delete(key)
+      void this.flusher.release(key, ws.epoch)
     }
     const idle =
       workspaceKey === undefined &&
       results.every((r) => r.status === 'ok' && r.monitors.length === 0)
-    if (idle) await this.releaseIdle()
-  }
-
-  /**
-   * Nothing to check: give the leases up rather than renewing them every
-   * 10 s. The next claim waits until there is a monitor (`lease.claim`).
-   */
-  private async releaseIdle(): Promise<void> {
-    const grants = this.shards.takeAll()
-    if (grants.length === 0) return
-    await this.backend.lease
-      .release(grants)
-      .catch((err) => log.warn({ err }, 'prober could not release an idle lease'))
-    log.debug({ sourceId: this.backend.sourceId }, 'no monitors to check; prober lease released')
+    if (idle) await this.shards.releaseIdle()
   }
 
   private apply(result: WorkspaceAssignments): void {
@@ -314,6 +310,7 @@ export class ProberRuntime {
         monitors: new Map(),
       }
       this.workspaces.set(ws.key, ws)
+      this.flusher.track(ws.key)
     }
     const wanted = new Map(result.monitors.map((m) => [m.componentId as string, m]))
     for (const [id, entry] of ws.monitors) {
@@ -370,13 +367,29 @@ export class ProberRuntime {
     // A check still running (a slow target with retries) keeps its slot.
     if (entry.running) return
     entry.running = true
-    const run = this.check(entry, ws).catch((err) =>
-      log.error({ err, componentId: entry.assignment.componentId }, 'monitor check failed')
+    this.track(
+      this.check(entry, ws)
+        .catch((err) =>
+          log.error({ err, componentId: entry.assignment.componentId }, 'monitor check failed')
+        )
+        .finally(() => {
+          entry.running = false
+        })
     )
-    const tracked = run.finally(() => {
-      entry.running = false
-      this.inFlight.delete(tracked)
-    })
+  }
+
+  /**
+   * Buffer a check for the flush. A failure while the breaker is open may be
+   * our own network's, so it is not counted.
+   */
+  private recordCheck(workspaceKey: string, entry: MonitorEntry, probed: Probed): void {
+    if (probed.result.outcome === 'down' && this.breaker.isOpen()) return
+    this.flusher.record(workspaceKey, checkRecord(entry.assignment.componentId, probed))
+  }
+
+  /** Keep `run` until it settles, so shutdown can wait for it. */
+  private track(run: Promise<void>): void {
+    const tracked = run.finally(() => this.inFlight.delete(tracked))
     this.inFlight.add(tracked)
   }
 
@@ -384,6 +397,7 @@ export class ProberRuntime {
     const probed = await this.probeWithRetries(entry)
     if (!probed) return
     this.breaker.noteCheck(entry.host, probed.result.outcome === 'down')
+    this.recordCheck(ws.key, entry, probed)
     await this.count(entry, ws, probed)
   }
 
@@ -476,34 +490,30 @@ export class ProberRuntime {
   }
 
   /**
-   * The breaker closed: one fresh check for every monitor it held. They all
-   * run, and feed the breaker as new failures, before any is counted, so a
-   * network that is still broken opens the breaker again and nothing is
-   * written.
+   * One fresh check of a monitor the breaker held, for when it closes
+   * (`BreakerControl`). The monitor counts as running until it is counted.
    */
-  private reconfirm(held: MonitorEntry[]): void {
-    const entries = held.filter((e) => !e.retired && !e.running)
-    if (entries.length === 0) return
-    for (const entry of entries) entry.running = true
-    const run = (async () => {
-      const probed = await Promise.all(entries.map((e) => this.probeWithRetries(e)))
-      probed.forEach((p, i) => {
-        if (p) this.breaker.noteCheck(entries[i].host, p.result.outcome === 'down', true)
-      })
-      this.breaker.evaluate()
-      await Promise.all(
-        entries.map(async (entry, i) => {
-          const ws = this.workspaces.get(entry.workspaceKey)
-          const p = probed[i]
-          if (!p || !ws || entry.retired || !this.isLive(ws.shard)) return
-          await this.count(entry, ws, p)
-        })
-      )
-    })().catch((err) => log.error({ err }, 'could not re-check the held monitors'))
-    const tracked = run.finally(() => {
-      for (const entry of entries) entry.running = false
-      this.inFlight.delete(tracked)
-    })
-    this.inFlight.add(tracked)
+  private async recheck(entry: MonitorEntry): Promise<Recheck | null> {
+    if (entry.retired || entry.running) return null
+    entry.running = true
+    const probed = await this.probeWithRetries(entry)
+    const ws = this.workspaces.get(entry.workspaceKey)
+    if (!probed || !ws) {
+      entry.running = false
+      return null
+    }
+    return {
+      host: entry.host,
+      failed: probed.result.outcome === 'down',
+      count: async () => {
+        try {
+          if (entry.retired || !this.isLive(ws.shard)) return
+          this.recordCheck(ws.key, entry, probed)
+          await this.count(entry, ws, probed)
+        } finally {
+          entry.running = false
+        }
+      },
+    }
   }
 }

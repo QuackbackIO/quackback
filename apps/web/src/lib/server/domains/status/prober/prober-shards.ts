@@ -11,7 +11,7 @@
  */
 import { logger } from '@/lib/server/logger'
 import type { ProberBackend } from './prober-backend'
-import type { MonotonicClock } from './prober-lag'
+import { withTimeout, type MonotonicClock } from './prober-lag'
 import type { LeaseGrant } from './prober-lease'
 
 const log = logger.child({ component: 'status-prober' })
@@ -125,6 +125,28 @@ export class ShardLeases {
       )
       this.o.onClaimed()
     }
+  }
+
+  /** Give every lease up, waiting at most `timeoutMs`, for shutdown. */
+  async releaseAll(timeoutMs: number): Promise<void> {
+    const grants = this.takeAll()
+    if (grants.length === 0) return
+    await withTimeout(this.o.lease.release(grants), timeoutMs).catch((err) =>
+      log.warn({ err }, 'prober could not release its leases; they lapse on their own')
+    )
+  }
+
+  /**
+   * Nothing to check: give every lease up rather than renewing it every
+   * 10 s. The next claim waits until there is a monitor (`lease.claim`).
+   */
+  async releaseIdle(): Promise<void> {
+    const grants = this.takeAll()
+    if (grants.length === 0) return
+    await this.o.lease
+      .release(grants)
+      .catch((err) => log.warn({ err }, 'prober could not release an idle lease'))
+    log.debug({ sourceId: this.o.sourceId }, 'no monitors to check; prober lease released')
   }
 
   private liveUntil(sentAt: number): number {

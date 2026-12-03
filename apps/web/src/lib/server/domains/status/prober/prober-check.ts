@@ -6,11 +6,13 @@
  *   caller stopped wanting it, or when it overlapped an event loop stall: a
  *   stalled loop makes a healthy target look slow or timed out.
  * - `flipVerdict`: what `recordSourceVerdict` is sent for a flip.
+ * - `checkRecord`: what the flush buffer counts for a check.
  */
 import type { StatusComponentId } from '@quackback/ids'
 import { logger } from '@/lib/server/logger'
 import type { ProbeResult } from '../monitor/probe-client'
 import type { ProberVerdict } from './prober-backend'
+import type { CheckRecord } from './prober-rollups'
 import type { LagGuard, ProberClock } from './prober-lag'
 import { probeWithRetries } from './prober-thresholds'
 
@@ -57,7 +59,6 @@ export function flipVerdict(input: {
 }): ProberVerdict {
   const { verdict, result } = input
   const down = verdict === 'down'
-  const cause = result.cause && result.detail ? `${result.cause}: ${result.detail}` : result.cause
   return {
     componentId: input.componentId,
     sourceId: input.sourceId,
@@ -66,8 +67,28 @@ export function flipVerdict(input: {
     configRevision: input.configRevision,
     observedAt: new Date(input.observedAt),
     firstFailedAt: down ? new Date(input.firstFailedAt) : null,
-    rootCause: down ? cause : null,
+    rootCause: down ? rootCause(result) : null,
     sample: down ? result.sample : null,
     leaseLive: true,
   }
+}
+
+export function checkRecord(
+  componentId: StatusComponentId,
+  { result, startedAt }: Probed
+): CheckRecord {
+  const failed = result.outcome === 'down'
+  return {
+    componentId,
+    at: startedAt,
+    failed,
+    latencyMs: result.latencyMs,
+    statusCode: result.statusCode,
+    rootCause: failed ? rootCause(result) : null,
+    sample: failed ? result.sample : null,
+  }
+}
+
+function rootCause(result: ProbeResult): string | null {
+  return result.cause && result.detail ? `${result.cause}: ${result.detail}` : result.cause
 }

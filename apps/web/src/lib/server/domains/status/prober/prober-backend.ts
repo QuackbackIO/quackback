@@ -10,8 +10,8 @@
  *   the source's breaker is open.
  * - `breaker`: open the source's circuit breaker (or keep it open), and read
  *   until when it is open (`prober-breaker.ts`).
- * - `flush`: write a workspace's buffered check counters. A hook here; the
- *   rollups fill it in.
+ * - `flush`: write one sealed batch of a workspace's check counts
+ *   (`status.monitor-rollups.ts`), fenced by epoch and `flushed_through`.
  *
  * This file holds the in-process implementation, which runs everything
  * against the app's own databases. A prober in another place implements the
@@ -37,7 +37,9 @@ import {
   type MonitorSourceRegistry,
   type SourceAvailability,
 } from '../status.monitor-sources'
+import { writeFlushBatch, type FlushResult } from '../status.monitor-rollups'
 import { loadCheckedMonitors, type MonitorAssignment } from './prober-assignments'
+import type { FlushBatch } from './prober-rollups'
 import type { ProberDiscovery } from './prober-discovery'
 import {
   stampProberClaim,
@@ -97,8 +99,8 @@ export interface ProberBackend {
     /** Until when this source's breaker is open, as stored; null when closed. */
     openUntil(): Promise<Date | null>
   }
-  /** Write the workspace's buffered counters, fenced by `epoch`. */
-  flush(workspaceKey: string, epoch: number): Promise<void>
+  /** Write one sealed batch of the workspace's check counts; `retry` when it was sent before. */
+  flush(workspaceKey: string, batch: FlushBatch, retry: boolean): Promise<FlushResult>
 }
 
 /**
@@ -232,8 +234,7 @@ export function createInProcessBackend(deps: InProcessBackendDeps): ProberBacken
       },
     },
 
-    async flush() {
-      // The runtime buffers no counters, so a flush has nothing to write.
-    },
+    flush: (workspaceKey, batch, retry) =>
+      scoped(workspaceKey, () => writeFlushBatch(sourceId, batch, { retry })),
   }
 }

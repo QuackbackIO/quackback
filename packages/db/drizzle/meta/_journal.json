@@ -2227,6 +2227,13 @@
       "when": 1791008000000,
       "tag": "0340_status_downtime_end_reason",
       "breakpoints": true
+    },
+    {
+      "idx": 318,
+      "version": "7",
+      "when": 1791008100000,
+      "tag": "0341_status_rollups_bucket_idx",
+      "breakpoints": true
     }
   ]
 }

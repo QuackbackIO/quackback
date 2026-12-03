@@ -14,6 +14,8 @@ import type { LeaseGrant } from '../prober-lease'
 import type { LagGuard } from '../prober-lag'
 import { ProberRuntime } from '../prober-runtime'
 import { checkOffsetMs, nextRunAt } from '../prober-schedule'
+import { flushOffsetMs } from '../prober-flush'
+import type { FlushBatch } from '../prober-rollups'
 
 const T0 = 1_800_000_000_000
 const MONITOR = 'status_comp_acme' as StatusComponentId
@@ -112,6 +114,7 @@ function harness(
     }),
     flush: vi.fn(async () => {
       order.push('flush')
+      return 'written'
     }),
     breaker: { open: vi.fn(async () => null), openUntil: vi.fn(async () => null) },
   }
@@ -532,6 +535,38 @@ describe('prober runtime', () => {
     expect(h.runtime.isLive(0)).toBe(true)
   })
 
+  it("flushes the counted checks at the workspace's point in each 15 minutes, with its epoch", async () => {
+    h = harness()
+    for (let i = 0; i < 3; i++) h.probe.mockResolvedValueOnce(result('down'))
+    h.runtime.start()
+    await vi.advanceTimersByTimeAsync(0)
+    const interval = 15 * 60_000
+    const flushAt = nextRunAt(Date.now(), interval, flushOffsetMs('ws_acme', interval))
+    // Not checked by the probe client: counts for nothing.
+    h.probe.mockResolvedValueOnce(result('not_checked'))
+    await vi.advanceTimersByTimeAsync(flushAt - Date.now() - 1)
+    expect(h.backend.flush).not.toHaveBeenCalled()
+    const checks = h.probe.mock.calls.length - 3 // the first check's two retries, the skipped one
+    await vi.advanceTimersByTimeAsync(1)
+    expect(h.backend.flush).toHaveBeenCalledTimes(1)
+    const [key, batch, retry] = h.backend.flush.mock.calls[0] as unknown as [
+      string,
+      FlushBatch,
+      boolean,
+    ]
+    expect([key, batch.epoch, retry]).toEqual(['ws_acme', 4, false])
+    const counted = batch.rollups.reduce((n, r) => n + r.counts.checks, 0)
+    const failed = batch.rollups.reduce((n, r) => n + r.counts.failures, 0)
+    expect([counted, failed]).toEqual([checks, 1])
+    expect(batch.failures).toEqual([
+      expect.objectContaining({
+        componentId: MONITOR,
+        statusCode: 503,
+        rootCause: 'status_code: 503',
+      }),
+    ])
+  })
+
   describe('shutdown', () => {
     it('releases the leases first, lets in-flight checks settle without writing, then flushes', async () => {
       h = harness()
@@ -562,7 +597,15 @@ describe('prober runtime', () => {
       await stopped
       // The late failure would have confirmed Down: it writes nothing.
       expect(h.order).toEqual(['stop', 'release', 'flush'])
-      expect(h.backend.flush).toHaveBeenCalledWith('ws_acme', 4)
+      // The counted first check is flushed; the late one counts for nothing.
+      expect(h.backend.flush).toHaveBeenCalledWith(
+        'ws_acme',
+        expect.objectContaining({
+          epoch: 4,
+          rollups: [expect.objectContaining({ counts: expect.objectContaining({ checks: 1 }) })],
+        }),
+        false
+      )
       expect(h.backend.recordSourceVerdict).not.toHaveBeenCalled()
       expect(h.lag.stop).toHaveBeenCalled()
 
@@ -578,6 +621,7 @@ describe('prober runtime', () => {
       h.backend.lease.release.mockRejectedValue(new Error('database unreachable'))
       h.runtime.start()
       await vi.advanceTimersByTimeAsync(0)
+      await toNextSlot()
       await h.runtime.stop()
       expect(h.backend.flush).toHaveBeenCalledTimes(1)
     })
