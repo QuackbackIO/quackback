@@ -124,7 +124,8 @@ export function holdsComponents(kind: string, status: string): boolean {
  * - the status each open incident applies to it,
  * - the status a running maintenance window applies to it,
  * - its own base: what the check last published (a checked monitor), or the
- *   status a person set (a manual monitor; never set reads operational).
+ *   status a person set (a manual or paused monitor; never set reads
+ *   operational).
  *
  * Every `status_incidents` row is posted: a monitor's Down that nobody has
  * posted lives only on its downtime row until Post creates the incident, so
@@ -217,9 +218,14 @@ function worst(statuses: StatusComponentStatus[]): StatusComponentStatus {
   return statuses.reduce((a, b) => (STATUS_WEIGHT[b] > STATUS_WEIGHT[a] ? b : a), 'operational')
 }
 
-/** A service's status before incidents and maintenance. */
+/**
+ * A service's status before incidents and maintenance. A paused monitor is
+ * not checked, so it shows the status a person set, like a manual one.
+ */
 function baseStatus(component: typeof statusComponents.$inferSelect): StatusComponentStatus {
-  if (component.checkType === 'manual') return component.manualStatus ?? 'operational'
+  if (component.checkType === 'manual' || component.pausedAt) {
+    return component.manualStatus ?? 'operational'
+  }
   return component.publishedCheckState === 'down' ? component.downStatus : 'operational'
 }
 

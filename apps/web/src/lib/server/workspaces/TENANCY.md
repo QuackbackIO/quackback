@@ -632,6 +632,15 @@ A pooled prober checks for the four tables when it starts. If any is
 missing, it logs an error once and checks nothing until the registry
 migration has run and the process restarts.
 
+Heartbeat pings arrive at the web tier, which every workspace shares, so
+whether it is accepting them (ingest liveness, `status.ingest-liveness.ts`)
+is a fleet fact too. Each `web` process stamps its role every 15 s in a fifth
+registry table, `cp_status_ingest_liveness` (`role` text primary key,
+`alive_at` and `alive_since` timestamptz), rather than in every workspace's
+`status_ingest_liveness`. A workspace's heartbeat sweep reads it before
+confirming a missed heartbeat. Until the registry migration creates it,
+ingest reads as not alive: misses are held and logged, never confirmed.
+
 ### 5.3 `BASE_URL` is the workspace's, not the fleet's
 
 `config.baseUrl` returns `getCurrentWorkspace()?.routing.baseUrl` whenever a workspace

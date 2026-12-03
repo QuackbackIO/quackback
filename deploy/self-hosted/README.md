@@ -379,6 +379,8 @@ Running checks in more than one process is safe: the others wait and take over i
 
 With a separate `prober` replica, set `QUACKBACK_JOB_WORKER_URL` to the worker's private origin on the prober, and the same `QUACKBACK_FLEET_INTERNAL_TOKEN` on the prober and the worker, so the alerts for an outage it finds start at once. Without them the worker picks them up on its next poll.
 
+Heartbeat monitors work the other way round: your job calls the monitor's ping URL (`BASE_URL/api/v1/status/heartbeat/<token>`, GET, POST or HEAD), so the `web` (or `all`) service must be reachable from wherever the job runs, at the same address as `BASE_URL`. A job on a private network that cannot reach that address will look Down. While the `web` and `all` processes are up they record that they are accepting pings; if none of them is up for a while (an outage or a slow deploy), a heartbeat that misses its window in that time is not marked Down, and gets a full period from when pings could reach the server again. The `worker` (or `all`) process checks for missed heartbeats once a minute.
+
 ### Database Migrations at Scale
 
 With a single replica, migrations run automatically on startup. With multiple replicas, set `SKIP_MIGRATIONS=true` on every container (as above) so replicas do not race each other, and run migrations as a separate step before rolling out a new version:

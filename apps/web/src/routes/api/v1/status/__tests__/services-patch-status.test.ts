@@ -13,20 +13,19 @@ const mockWithApiKeyAuth = vi.fn()
 const mockAssertSettable = vi.fn()
 const mockSetManualStatus = vi.fn()
 const mockUpdateStatusComponent = vi.fn()
-const mockFindFirst = vi.fn()
+const mockFindRow = vi.fn()
 
 vi.mock('@/lib/server/domains/api/auth', () => ({
   withApiKeyAuth: (...args: unknown[]) => mockWithApiKeyAuth(...args),
   assertApiReadAccess: vi.fn(),
+  apiKeyHolds: () => true,
 }))
 vi.mock('@/lib/server/domains/status', () => ({
   assertStatusSettableByHand: (...args: unknown[]) => mockAssertSettable(...args),
   setManualStatus: (...args: unknown[]) => mockSetManualStatus(...args),
   updateStatusComponent: (...args: unknown[]) => mockUpdateStatusComponent(...args),
-}))
-vi.mock('@/lib/server/db', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/server/db')>()),
-  db: { query: { statusComponents: { findFirst: (...a: unknown[]) => mockFindFirst(...a) } } },
+  setStatusMonitorPaused: vi.fn(),
+  findStatusComponentRow: (...a: unknown[]) => mockFindRow(...a),
 }))
 
 import { patchStatusComponentHandler } from '../-service-handlers'
@@ -55,7 +54,7 @@ beforeEach(() => {
   mockAssertSettable.mockResolvedValue(undefined)
   mockSetManualStatus.mockResolvedValue(undefined)
   mockUpdateStatusComponent.mockResolvedValue(undefined)
-  mockFindFirst.mockResolvedValue({
+  mockFindRow.mockResolvedValue({
     id: SERVICE_ID,
     groupId: null,
     name: 'Acme API',
