@@ -71,7 +71,7 @@ const LOCALIZED_ROUTE_IDS = new Set([
   // The widget settings and its install page. The launcher label, greeting,
   // card titles and board names stay as written; the install snippet and the
   // agent prompt are code and stay as they are.
-  '/admin/settings/widget',
+  '/admin/settings/widget/',
   '/admin/settings/widget/install',
   // The AI & Automation pages under settings (with every Quackback AI tab,
   // AI_TABS below). The settings layout and the other settings pages stay English.
