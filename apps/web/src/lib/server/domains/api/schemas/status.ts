@@ -18,6 +18,12 @@ import {
   ValidationErrorSchema,
 } from './common'
 import { ForbiddenErrorSchema } from './errors'
+import {
+  MONITOR_PUBLISH_MODES,
+  MONITOR_VISIBILITIES,
+  monitorCheckSchema,
+  monitorSettingsSchema,
+} from '@/lib/shared/status-monitor-config'
 
 const ComponentStatusSchema = z
   .enum([
@@ -51,16 +57,83 @@ const IncidentImpactSchema = z
 
 // Component schemas
 
+const MonitorCheckResponseSchema = monitorCheckSchema
+  .extend({
+    secretHeaderNames: z.array(z.string()).meta({
+      description: 'Names of the secret request headers. Their values are never returned.',
+    }),
+  })
+  .meta({
+    description:
+      'What a checked monitor checks. Returned only to keys whose creator holds status_page.manage.',
+  })
+
 const StatusComponentSchema = z.object({
   id: TypeIdSchema.meta({ example: 'status_component_01h455vb4pex5vsknk084sn02q' }),
   groupId: TypeIdSchema.nullable(),
-  name: z.string().meta({ example: 'API' }),
+  name: z.string().meta({ example: 'API', description: 'Friendly name, for the team' }),
   description: z.string().nullable(),
   status: ComponentStatusSchema,
   position: z.number(),
   showUptime: z.boolean(),
   segmentIds: z.array(z.string()),
+  checkType: z.enum(['manual', 'http', 'keyword', 'heartbeat']).meta({
+    description: 'manual: a person sets the status. http and keyword: checked on a schedule.',
+  }),
+  visibility: z.enum(MONITOR_VISIBILITIES).meta({
+    description:
+      'everyone, segments (only the segments in segmentIds), or hidden (alerts only, never on the status page)',
+  }),
+  publicName: z
+    .string()
+    .nullable()
+    .meta({ description: 'Name on the status page; null shows the friendly name' }),
+  paused: z.boolean().meta({ description: 'A paused checked monitor is not checked' }),
+  intervalSeconds: z.number().nullable().meta({ description: 'Monitoring interval' }),
+  publishMode: z.enum(MONITOR_PUBLISH_MODES),
+  downStatus: ComponentStatusSchema.meta({ description: 'What a confirmed Down shows as' }),
+  escalationMinutes: z.number(),
+  slowThresholdMs: z.number().nullable(),
+  slowAsDegraded: z.boolean(),
+  checkSources: z.array(z.string()).nullable().meta({
+    description: 'Locations the monitor is checked from; null is every location',
+  }),
+  downQuorum: z.number().nullable().meta({
+    description: 'Down when this many locations fail; null is a majority',
+  }),
+  checkConfig: MonitorCheckResponseSchema.nullable().optional(),
 })
+
+const monitorSettingsFields = {
+  ...monitorSettingsSchema.shape,
+  checkType: monitorSettingsSchema.shape.checkType.meta({
+    description:
+      'Manual (a person sets the status), HTTP(S) or Keyword. Checked types need a plan that includes checked monitors.',
+  }),
+  check: monitorSettingsSchema.shape.check.meta({
+    description:
+      'What an HTTP(S) or Keyword monitor checks. Replaces the stored check as a whole. Changing what is checked resets the monitor to Pending.',
+  }),
+  secretHeaders: monitorSettingsSchema.shape.secretHeaders.meta({
+    description:
+      'Request headers sent with each check and never returned. Left out on update, the stored ones are kept; a header without a value keeps its stored value (not when the URL moves to another site); an empty list removes them.',
+  }),
+  intervalSeconds: monitorSettingsSchema.shape.intervalSeconds.meta({
+    description: 'Monitoring interval. Refused below the plan floor.',
+  }),
+  escalationMinutes: monitorSettingsSchema.shape.escalationMinutes.meta({
+    description:
+      'Under confirm_first, how long to wait for a person before posting. At least 2 monitoring intervals.',
+  }),
+  checkSources: monitorSettingsSchema.shape.checkSources.meta({
+    description:
+      'Locations to check from; null is every location. Fixed while only one location is available.',
+  }),
+  downQuorum: monitorSettingsSchema.shape.downQuorum.meta({
+    description:
+      'Down when this many locations fail; null is a majority. Fixed while only one location is available.',
+  }),
+}
 
 const PublicStatusComponentSchema = z.object({
   id: TypeIdSchema,
@@ -78,8 +151,9 @@ const CreateStatusComponentSchema = z
     status: ComponentStatusSchema.optional(),
     showUptime: z.boolean().optional(),
     segmentIds: z.array(z.string()).optional(),
+    ...monitorSettingsFields,
   })
-  .meta({ description: 'Create status component request body' })
+  .meta({ description: 'Create status monitor request body' })
 
 const UpdateStatusComponentSchema = z
   .object({
@@ -92,8 +166,13 @@ const UpdateStatusComponentSchema = z
       description:
         'Sets the status of a manual monitor, which the page shows unless an open incident or running maintenance is worse. It stays when they end. A checked monitor takes its status from its check and refuses this with 409 MONITOR_CONTROLLED.',
     }),
+    paused: z.boolean().optional().meta({
+      description:
+        'Pause or resume a checked monitor. Paused, it is not checked and its line shows the status last set by hand.',
+    }),
+    ...monitorSettingsFields,
   })
-  .meta({ description: 'Update status component request body (all fields optional)' })
+  .meta({ description: 'Update status monitor request body (all fields optional)' })
 
 // Incident schemas
 
@@ -298,11 +377,30 @@ const componentValidationErrorResponse = {
 const MonitorControlledErrorSchema = z
   .object({
     error: z.object({
-      code: z.literal('MONITOR_CONTROLLED'),
+      code: z.enum(['MONITOR_CONTROLLED', 'STATUS_MONITOR_CHANGED']),
       message: z.string(),
     }),
   })
-  .meta({ description: "A checked monitor's status comes from its check" })
+  .meta({
+    description:
+      "MONITOR_CONTROLLED: a checked monitor's status comes from its check. STATUS_MONITOR_CHANGED: the monitor changed while the request was applied; try again.",
+  })
+
+const TierLimitErrorSchema = z
+  .object({
+    error: z.literal('tier_limit_exceeded'),
+    limit: z.enum(['maxStatusComponents', 'maxStatusMonitors']),
+    message: z.string(),
+    current: z.number().optional(),
+    max: z.number().optional(),
+  })
+  .meta({ description: 'Plan limit error' })
+
+const componentLimitResponse = {
+  description:
+    'The plan has no room: maxStatusComponents for a visible monitor, maxStatusMonitors for a checked one',
+  content: { 'application/json': { schema: TierLimitErrorSchema } },
+} as const
 
 function componentNotFoundResponse(label: string) {
   return {
@@ -330,8 +428,17 @@ function componentCollectionPath(label: string, deprecatedNote?: string) {
     get: {
       tags: ['Status'],
       summary: `List status ${label}s`,
-      description: `Returns all status ${label}s (grouped and ungrouped), flattened.${componentReadRequirement}${deprecatedNote ?? ''}`,
+      description: `Returns all status ${label}s (grouped and ungrouped), flattened. Hidden monitors are left out unless \`include=hidden\`. \`checkConfig\` is returned only to keys whose creator holds status_page.manage.${componentReadRequirement}${deprecatedNote ?? ''}`,
       ...deprecated,
+      parameters: [
+        {
+          name: 'include',
+          in: 'query' as const,
+          required: false,
+          schema: { type: 'string' as const, enum: ['hidden'] },
+          description: 'Set to `hidden` to include hidden monitors',
+        },
+      ],
       responses: {
         200: {
           description: `List of status ${label}s`,
@@ -351,7 +458,7 @@ function componentCollectionPath(label: string, deprecatedNote?: string) {
     post: {
       tags: ['Status'],
       summary: `Create a status ${label}`,
-      description: `Create a new status ${label}. Subject to the plan’s maxStatusComponents limit.${deprecatedNote ?? ''}`,
+      description: `Create a new status ${label}. A visible one is subject to the plan’s maxStatusComponents limit, a checked one to maxStatusMonitors.${deprecatedNote ?? ''}`,
       ...deprecated,
       requestBody: {
         required: true,
@@ -368,6 +475,7 @@ function componentCollectionPath(label: string, deprecatedNote?: string) {
         },
         400: componentValidationErrorResponse,
         401: componentUnauthorizedResponse,
+        402: componentLimitResponse,
       },
     },
   }
@@ -399,7 +507,7 @@ function componentDetailPath(label: string, paramName: string, deprecatedNote?: 
     patch: {
       tags: ['Status'],
       summary: `Update a status ${label}`,
-      description: `Updates metadata and/or the status of a manual monitor. A checked monitor refuses \`status\` with 409 \`MONITOR_CONTROLLED\`, and nothing in the request is applied.${deprecatedNote ?? ''}`,
+      description: `Updates details and settings, pauses or resumes the check, and/or sets the status of a manual monitor. A checked monitor refuses \`status\` with 409 \`MONITOR_CONTROLLED\`, and nothing in the request is applied. Changing what a monitor checks resets it to Pending.${deprecatedNote ?? ''}`,
       ...deprecated,
       parameters: componentIdParam(paramName, label),
       requestBody: {
@@ -417,15 +525,36 @@ function componentDetailPath(label: string, paramName: string, deprecatedNote?: 
         },
         400: componentValidationErrorResponse,
         401: componentUnauthorizedResponse,
+        402: componentLimitResponse,
         404: componentNotFoundResponse(label),
         409: {
-          description: `The ${label} is a checked monitor, whose status comes from its check`,
+          description: `The ${label} is a checked monitor, whose status comes from its check, or it changed while the request was applied`,
           content: { 'application/json': { schema: MonitorControlledErrorSchema } },
         },
       },
     },
   }
 }
+
+// Register GET+POST /status/monitors (the main resource)
+registerPath('/status/monitors', componentCollectionPath('monitor'))
+
+// Register GET+PATCH+DELETE /status/monitors/{monitorId}
+registerPath('/status/monitors/{monitorId}', {
+  ...componentDetailPath('monitor', 'monitorId'),
+  delete: {
+    tags: ['Status'],
+    summary: 'Delete a status monitor',
+    description:
+      'Deletes a monitor. Its incident history stays readable, and a checked monitor is no longer checked. Requires status_page.manage.',
+    parameters: componentIdParam('monitorId', 'monitor'),
+    responses: {
+      204: { description: 'Status monitor deleted' },
+      401: componentUnauthorizedResponse,
+      404: componentNotFoundResponse('monitor'),
+    },
+  },
+})
 
 // Register GET+POST /status/components (deprecated — see /status/services)
 registerPath(

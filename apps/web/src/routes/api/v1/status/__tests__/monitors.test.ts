@@ -1,0 +1,217 @@
+/**
+ * The monitor REST surface (`/status/monitors*`, shared with `/status/services*`
+ * and `/status/components*`): hidden monitors left out unless asked for, the
+ * check config for manage holders only and never a secret value, monitor
+ * settings passed to the domain, pause, and delete.
+ */
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+
+const auth = vi.hoisted(() => ({ manage: true }))
+const domain = vi.hoisted(() => ({
+  groups: vi.fn(),
+  ungrouped: vi.fn(),
+  create: vi.fn(),
+  update: vi.fn(),
+  pause: vi.fn(),
+  remove: vi.fn(),
+  find: vi.fn(),
+}))
+const enforceStatusComponentLimit = vi.hoisted(() => vi.fn())
+
+vi.mock('@/lib/server/domains/api/auth', () => ({
+  withApiKeyAuth: vi.fn(async () => ({ principalId: 'principal_1' })),
+  assertApiReadAccess: vi.fn(),
+  apiKeyHolds: () => auth.manage,
+}))
+vi.mock('@/lib/server/domains/settings/tier-enforce', () => ({
+  enforceStatusComponentLimit: () => enforceStatusComponentLimit(),
+}))
+vi.mock('@/lib/server/domains/status', () => ({
+  listStatusComponentGroupsWithComponents: () => domain.groups(),
+  listUngroupedStatusComponents: () => domain.ungrouped(),
+  createStatusComponent: (...a: unknown[]) => domain.create(...a),
+  updateStatusComponent: (...a: unknown[]) => domain.update(...a),
+  setStatusMonitorPaused: (...a: unknown[]) => domain.pause(...a),
+  deleteStatusComponent: (...a: unknown[]) => domain.remove(...a),
+  findStatusComponentRow: (...a: unknown[]) => domain.find(...a),
+  assertStatusSettableByHand: vi.fn(),
+  setManualStatus: vi.fn(),
+}))
+
+import {
+  createStatusComponentHandler,
+  deleteStatusComponentHandler,
+  listStatusComponentsHandler,
+  patchStatusComponentHandler,
+} from '../-service-handlers'
+
+const ID = 'status_component_01h455vb4pex5vsknk084sn02q'
+const HIDDEN_ID = 'status_component_01h455vb4pex5vsknk084sn02r'
+
+function monitor(overrides: Record<string, unknown> = {}) {
+  return {
+    id: ID,
+    groupId: null,
+    name: 'Acme API health',
+    description: null,
+    status: 'operational',
+    position: 0,
+    showUptime: true,
+    segmentIds: [],
+    checkType: 'http',
+    visibility: 'everyone',
+    publicName: 'Acme API',
+    pausedAt: null,
+    intervalSeconds: 60,
+    publishMode: 'confirm_first',
+    downStatus: 'major_outage',
+    escalationMinutes: 10,
+    slowThresholdMs: null,
+    slowAsDegraded: false,
+    checkSources: null,
+    downQuorum: null,
+    checkConfig: { url: 'https://example.com/health', secretHeaderNames: ['Authorization'] },
+    ...overrides,
+  }
+}
+
+function req(path: string, method = 'GET', body?: unknown) {
+  return new Request(`http://test/api/v1/${path}`, {
+    method,
+    headers: { 'content-type': 'application/json' },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  })
+}
+
+beforeEach(() => {
+  vi.clearAllMocks()
+  auth.manage = true
+  domain.groups.mockResolvedValue([])
+  domain.ungrouped.mockResolvedValue([monitor(), monitor({ id: HIDDEN_ID, visibility: 'hidden' })])
+  domain.find.mockResolvedValue(monitor())
+  domain.create.mockResolvedValue(monitor())
+})
+
+describe('GET /status/monitors', () => {
+  it('leaves hidden monitors out unless include=hidden', async () => {
+    const plain = await (
+      await listStatusComponentsHandler({ request: req('status/monitors') })
+    ).json()
+    expect(plain.data.map((m: { id: string }) => m.id)).toEqual([ID])
+    const all = await (
+      await listStatusComponentsHandler({ request: req('status/monitors?include=hidden') })
+    ).json()
+    expect(all.data.map((m: { id: string }) => m.id)).toEqual([ID, HIDDEN_ID])
+  })
+
+  it('returns the monitor keys, and the check config only to manage holders', async () => {
+    const forManager = await (
+      await listStatusComponentsHandler({ request: req('status/monitors') })
+    ).json()
+    expect(forManager.data[0]).toMatchObject({
+      checkType: 'http',
+      visibility: 'everyone',
+      publicName: 'Acme API',
+      paused: false,
+      checkConfig: { url: 'https://example.com/health', secretHeaderNames: ['Authorization'] },
+    })
+    auth.manage = false
+    const read = await (
+      await listStatusComponentsHandler({ request: req('status/monitors') })
+    ).json()
+    expect(read.data[0]).toMatchObject({ checkType: 'http', visibility: 'everyone' })
+    expect(read.data[0]).not.toHaveProperty('checkConfig')
+  })
+})
+
+describe('POST /status/monitors', () => {
+  it('passes the monitor settings to the domain and never echoes a secret', async () => {
+    const res = await createStatusComponentHandler({
+      request: req('status/monitors', 'POST', {
+        name: 'Acme API health',
+        checkType: 'http',
+        check: { url: 'https://example.com/health' },
+        secretHeaders: [{ name: 'Authorization', value: 'Bearer s3cret' }],
+        intervalSeconds: 60,
+      }),
+    })
+    expect(res.status).toBe(201)
+    expect(domain.create).toHaveBeenCalledWith(
+      expect.objectContaining({
+        name: 'Acme API health',
+        source: 'api',
+        monitor: {
+          checkType: 'http',
+          check: { url: 'https://example.com/health' },
+          secretHeaders: [{ name: 'Authorization', value: 'Bearer s3cret' }],
+          intervalSeconds: 60,
+        },
+      })
+    )
+    expect(await res.text()).not.toContain('s3cret')
+    expect(enforceStatusComponentLimit).toHaveBeenCalled()
+  })
+
+  it('a hidden monitor is not a public line', async () => {
+    await createStatusComponentHandler({
+      request: req('status/monitors', 'POST', { name: 'Internal', visibility: 'hidden' }),
+    })
+    expect(enforceStatusComponentLimit).not.toHaveBeenCalled()
+  })
+
+  it('a manual service sends no monitor settings', async () => {
+    await createStatusComponentHandler({
+      request: req('status/services', 'POST', { name: 'Acme Website' }),
+    })
+    expect(domain.create.mock.calls[0][0].monitor).toBeUndefined()
+  })
+})
+
+describe('PATCH /status/monitors/:id', () => {
+  it('pauses, and edits settings in the same call', async () => {
+    const res = await patchStatusComponentHandler({
+      request: req(`status/monitors/${ID}`, 'PATCH', { paused: true, publicName: 'API' }),
+      id: ID,
+      noun: 'monitor',
+    })
+    expect(res.status).toBe(200)
+    expect(domain.update).toHaveBeenCalledWith(
+      ID,
+      expect.objectContaining({ monitor: { publicName: 'API' }, source: 'api' })
+    )
+    expect(domain.pause).toHaveBeenCalledWith(ID, true, 'api')
+  })
+
+  it('a pause alone leaves the details untouched', async () => {
+    await patchStatusComponentHandler({
+      request: req(`status/monitors/${ID}`, 'PATCH', { paused: false }),
+      id: ID,
+      noun: 'monitor',
+    })
+    expect(domain.update).not.toHaveBeenCalled()
+    expect(domain.pause).toHaveBeenCalledWith(ID, false, 'api')
+  })
+
+  it('names a missing monitor the way the path does', async () => {
+    domain.find.mockResolvedValue(null)
+    const res = await patchStatusComponentHandler({
+      request: req(`status/monitors/${ID}`, 'PATCH', { paused: false }),
+      id: ID,
+      noun: 'monitor',
+    })
+    expect(res.status).toBe(404)
+    expect((await res.json()).error.message).toMatch(/Status monitor not found/)
+  })
+})
+
+describe('DELETE /status/monitors/:id', () => {
+  it('deletes and answers 204', async () => {
+    const res = await deleteStatusComponentHandler({
+      request: req(`status/monitors/${ID}`, 'DELETE'),
+      id: ID,
+      noun: 'monitor',
+    })
+    expect(res.status).toBe(204)
+    expect(domain.remove).toHaveBeenCalledWith(ID)
+  })
+})

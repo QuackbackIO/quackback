@@ -80,6 +80,7 @@ export const API_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   'messages',
   'moderation',
   'monitor-ips',
+  'monitors',
   'note',
   'openapi',
   'pending',

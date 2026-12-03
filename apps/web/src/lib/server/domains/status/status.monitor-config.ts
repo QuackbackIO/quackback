@@ -1,0 +1,351 @@
+/**
+ * A monitor's settings: the stored row plus an edit in, the columns to write
+ * and what the edit changed out. Pure, so every rule is checked against the
+ * merged state (what is stored plus what is sent), never the edit alone.
+ *
+ * - **What is checked** is the probe request built from the type, the check
+ *   config and the secret headers. A change to it (URL, method, expected
+ *   codes, keyword, headers, body, redirects, timeout, or the type) resets
+ *   the monitor (`checkChanged`). Names, visibility, publish settings, the
+ *   interval, the locations and the certificate warning do not.
+ * - **Interval**: refused below the plan's floor when it is set, or when a
+ *   monitor becomes checked. A stored interval under a floor that rose since
+ *   (a downgrade) is left alone and raised at schedule time.
+ * - **Escalation**: at least 2 monitoring intervals.
+ * - **Locations**: enabled probe sources, at most `maxStatusMonitorLocations`.
+ *   While only one location can be used, they are fixed: every location, and
+ *   Down when it fails.
+ * - **Visibility** and `segment_ids` stay in step: Everyone has no segments,
+ *   Segments needs at least one, and Hidden keeps them for when it is shown
+ *   again. A caller that sends only segments (the older form and API) moves
+ *   between Everyone and Segments, and never unhides a hidden monitor.
+ * - **Secrets** stay tied to the site they were entered for: when the URL
+ *   moves to another origin, stored secret headers are not carried over and
+ *   have to be entered again.
+ */
+import type { TierLimits } from '@/lib/server/domains/settings/tier-limits.types'
+import {
+  monitorIntervalFloor,
+  monitorIntervalWithinPlan,
+} from '@/lib/server/domains/settings/status-monitor-limits'
+import type {
+  StatusCheckType,
+  StatusComponentStatus,
+  StatusComponentVisibility,
+  StatusPublishMode,
+} from '@/lib/server/db'
+import { ValidationError } from '@/lib/shared/errors'
+import type { MonitorSettingsInput } from '@/lib/shared/status-monitor-config'
+import {
+  CREDENTIAL_HEADERS,
+  checkHopUrl,
+  validateRequest,
+  type ProbeRequest,
+} from './monitor/probe-request'
+import {
+  DEFAULT_INTERVAL_SECONDS,
+  PROBED_CHECK_TYPES,
+  buildProbeRequest,
+  type CheckSecrets,
+} from './prober/prober-assignments'
+import type { MonitorSource } from './status.monitor-sources'
+
+/** The stored settings an edit is applied to. */
+export interface StoredMonitorSettings {
+  checkType: StatusCheckType
+  checkConfig: Record<string, unknown> | null
+  intervalSeconds: number | null
+  publicName: string | null
+  visibility: StatusComponentVisibility
+  segmentIds: string[]
+  publishMode: StatusPublishMode
+  escalationMinutes: number
+  downStatus: StatusComponentStatus
+  slowThresholdMs: number | null
+  slowAsDegraded: boolean
+  checkSources: string[] | null
+  downQuorum: number | null
+}
+
+/** A new monitor before its settings are applied: the column defaults. */
+export const NEW_MONITOR_SETTINGS: StoredMonitorSettings = {
+  checkType: 'manual',
+  checkConfig: null,
+  intervalSeconds: null,
+  publicName: null,
+  visibility: 'everyone',
+  segmentIds: [],
+  publishMode: 'confirm_first',
+  escalationMinutes: 10,
+  downStatus: 'major_outage',
+  slowThresholdMs: null,
+  slowAsDegraded: false,
+  checkSources: null,
+  downQuorum: null,
+}
+
+export interface MonitorSettingsContext {
+  limits: Pick<TierLimits, 'minStatusMonitorIntervalSeconds' | 'maxStatusMonitorLocations'>
+  sources: readonly MonitorSource[]
+  /** The stored secret headers, opened; null when there are none. */
+  storedSecrets: CheckSecrets | null
+}
+
+export type MonitorSettingsEdit = MonitorSettingsInput & { segmentIds?: string[] }
+
+export interface ResolvedMonitorSettings {
+  values: StoredMonitorSettings
+  /** The secrets to seal and store: undefined leaves the stored ones, null removes them. */
+  secrets: CheckSecrets | null | undefined
+  wasChecked: boolean
+  checked: boolean
+  /** What the monitor checks changed: reset it and bump its revision. */
+  checkChanged: boolean
+}
+
+export function isCheckedType(type: StatusCheckType): boolean {
+  return type !== 'manual'
+}
+
+function isProbedType(type: StatusCheckType): boolean {
+  return (PROBED_CHECK_TYPES as readonly string[]).includes(type)
+}
+
+function invalid(message: string): ValidationError {
+  return new ValidationError('VALIDATION_ERROR', message)
+}
+
+/** The check as stored: keyword matching is case-insensitive unless told otherwise. */
+function normalizeCheck(check: NonNullable<MonitorSettingsInput['check']>) {
+  const { keyword, certExpiryWarnDays, ...rest } = check
+  // Plain headers are stored and shown, so credentials belong in secret headers.
+  const credential = rest.headers?.find((h) => CREDENTIAL_HEADERS.has(h.name.toLowerCase()))
+  if (credential) {
+    throw invalid(`Add ${credential.name} as a secret header, so it is never shown.`)
+  }
+  const out: Record<string, unknown> = { ...rest }
+  if (keyword) out.keyword = { ...keyword, caseInsensitive: keyword.caseInsensitive ?? true }
+  if (certExpiryWarnDays && certExpiryWarnDays.length > 0) {
+    out.certExpiryWarnDays = [...new Set(certExpiryWarnDays)].sort((a, b) => b - a)
+  }
+  for (const key of Object.keys(out)) if (out[key] === undefined) delete out[key]
+  return out
+}
+
+function originOf(config: Record<string, unknown> | null): string | null {
+  const url = config?.url
+  if (typeof url !== 'string') return null
+  try {
+    return new URL(url).origin
+  } catch {
+    return null
+  }
+}
+
+function resolveSecrets(
+  edit: MonitorSettingsEdit,
+  stored: CheckSecrets | null,
+  sameOrigin: boolean
+): CheckSecrets | null | undefined {
+  const storedHeaders = stored?.headers ?? []
+  const mustReenter = () =>
+    invalid('The URL now points to another site, so enter the secret header values again.')
+  if (edit.secretHeaders === undefined) {
+    if (storedHeaders.length > 0 && !sameOrigin) throw mustReenter()
+    return undefined
+  }
+  if (edit.secretHeaders.length === 0) return null
+  const headers = edit.secretHeaders.map((header) => {
+    if (header.value !== undefined) return { name: header.name, value: header.value }
+    const kept = storedHeaders.find((h) => h.name.toLowerCase() === header.name.toLowerCase())
+    if (!kept) throw invalid(`Enter a value for the secret header ${header.name}.`)
+    if (!sameOrigin) throw mustReenter()
+    return { name: header.name, value: kept.value }
+  })
+  return { headers }
+}
+
+/** The probe request a checked monitor runs, or a refusal saying what is wrong. */
+function checkedRequest(
+  type: StatusCheckType,
+  config: Record<string, unknown> | null,
+  secrets: CheckSecrets | null
+): ProbeRequest {
+  if (!config || typeof config.url !== 'string') throw invalid('Enter the URL to check.')
+  if (type === 'keyword' && !config.keyword) throw invalid('A Keyword monitor needs a keyword.')
+  const request = buildProbeRequest(type, config, secrets)
+  if (!request) throw invalid('The check settings are not valid.')
+  try {
+    checkHopUrl(request.url, undefined, 'invalid_url')
+  } catch {
+    throw invalid('Enter a full http:// or https:// URL on an allowed port.')
+  }
+  const failure = validateRequest(request)
+  if (failure) {
+    const what: Record<string, string> = {
+      method: 'Choose GET, HEAD or POST.',
+      body: 'Only a POST check can send a body.',
+      body_too_large: 'The request body is too large.',
+      keyword: 'A HEAD check reads no body, so it cannot look for a keyword.',
+      header: 'One of the headers cannot be sent.',
+    }
+    throw invalid(what[failure.detail ?? ''] ?? 'The check settings are not valid.')
+  }
+  return request
+}
+
+/** What a monitor checks, for comparing before and after an edit. */
+function checkIdentity(
+  type: StatusCheckType,
+  config: Record<string, unknown> | null,
+  secrets: CheckSecrets | null
+): string {
+  if (!isProbedType(type)) return JSON.stringify([type])
+  const request = buildProbeRequest(type, config, secrets)
+  // Header names are case-insensitive on the wire.
+  const headers = request?.headers?.map((h) => ({ ...h, name: h.name.toLowerCase() }))
+  return JSON.stringify([type, request && { ...request, headers }])
+}
+
+function resolveVisibility(
+  current: StoredMonitorSettings,
+  edit: MonitorSettingsEdit
+): Pick<StoredMonitorSettings, 'visibility' | 'segmentIds'> {
+  const segmentIds = edit.segmentIds ?? current.segmentIds
+  const visibility =
+    edit.visibility ??
+    (current.visibility === 'hidden' || edit.segmentIds === undefined
+      ? current.visibility
+      : edit.segmentIds.length > 0
+        ? 'segments'
+        : 'everyone')
+  if (visibility === 'everyone') {
+    if (edit.segmentIds && edit.segmentIds.length > 0) {
+      throw invalid('Choose Segments to show this monitor only to some segments.')
+    }
+    return { visibility, segmentIds: [] }
+  }
+  if (visibility === 'segments' && segmentIds.length === 0) {
+    throw invalid('Choose at least one segment, or show this monitor to everyone.')
+  }
+  return { visibility, segmentIds }
+}
+
+function validateLocations(
+  checkSources: string[] | null,
+  downQuorum: number | null,
+  ctx: MonitorSettingsContext
+): void {
+  const probes = ctx.sources.filter((s) => s.enabled && s.kind === 'probe').map((s) => s.id)
+  const max = ctx.limits.maxStatusMonitorLocations
+  const usable = max === null ? probes.length : Math.min(probes.length, max)
+  if (usable <= 1) {
+    if (checkSources !== null || (downQuorum !== null && downQuorum !== 1)) {
+      throw invalid('Checks run from one location, so locations cannot be chosen.')
+    }
+    return
+  }
+  const assigned = checkSources === null ? probes : [...new Set(checkSources)]
+  if (checkSources !== null) {
+    if (assigned.length === 0) throw invalid('Choose at least one location.')
+    const unknown = assigned.find((id) => !probes.includes(id))
+    if (unknown) throw invalid(`Location ${unknown} is not available.`)
+  }
+  if (max !== null && assigned.length > max) {
+    throw invalid(`Your plan checks each monitor from at most ${max} locations.`)
+  }
+  if (downQuorum !== null && downQuorum > assigned.length) {
+    throw invalid(`Down needs between 1 and ${assigned.length} locations to fail.`)
+  }
+}
+
+/**
+ * Apply an edit (or a new monitor's settings, against
+ * `NEW_MONITOR_SETTINGS`) to the stored settings. Throws a
+ * `VALIDATION_ERROR` naming what to fix.
+ */
+export function resolveMonitorSettings(
+  current: StoredMonitorSettings,
+  edit: MonitorSettingsEdit,
+  ctx: MonitorSettingsContext
+): ResolvedMonitorSettings {
+  const checkType = edit.checkType ?? current.checkType
+  const wasChecked = isCheckedType(current.checkType)
+  const checked = isCheckedType(checkType)
+  const becameChecked = checked && !wasChecked
+  const checkConfig = edit.check ? normalizeCheck(edit.check) : current.checkConfig
+
+  const sameOrigin = originOf(checkConfig) === originOf(current.checkConfig)
+  const resolvedSecrets = resolveSecrets(edit, ctx.storedSecrets, sameOrigin)
+  // Sealing uses a fresh IV, so re-sealing the same secrets would look like a
+  // new check to the prober: keep the stored ones when nothing differs.
+  const secrets =
+    resolvedSecrets !== undefined &&
+    JSON.stringify(resolvedSecrets?.headers ?? []) ===
+      JSON.stringify(ctx.storedSecrets?.headers ?? [])
+      ? undefined
+      : resolvedSecrets
+  const nextSecrets = secrets === undefined ? ctx.storedSecrets : secrets
+  if (isProbedType(checkType)) checkedRequest(checkType, checkConfig, nextSecrets)
+
+  const checkChanged =
+    (wasChecked || checked) &&
+    checkIdentity(current.checkType, current.checkConfig, ctx.storedSecrets) !==
+      checkIdentity(checkType, checkConfig, nextSecrets)
+
+  const floor = monitorIntervalFloor(ctx.limits)
+  let intervalSeconds = edit.intervalSeconds ?? current.intervalSeconds
+  if (checked) {
+    intervalSeconds ??= Math.max(DEFAULT_INTERVAL_SECONDS, floor)
+    if ((edit.intervalSeconds !== undefined || becameChecked) && intervalSeconds < floor) {
+      throw invalid(`The monitoring interval must be at least ${floor} seconds on your plan.`)
+    }
+  }
+
+  const escalationMinutes = edit.escalationMinutes ?? current.escalationMinutes
+  if (
+    checked &&
+    (edit.escalationMinutes !== undefined || edit.intervalSeconds !== undefined || becameChecked)
+  ) {
+    const minimum = Math.ceil((2 * monitorIntervalWithinPlan(intervalSeconds!, ctx.limits)) / 60)
+    if (escalationMinutes < minimum) {
+      throw invalid(
+        `Wait at least 2 monitoring intervals (${minimum} minutes) before posting without a person.`
+      )
+    }
+  }
+
+  const checkSources = edit.checkSources === undefined ? current.checkSources : edit.checkSources
+  const downQuorum = edit.downQuorum === undefined ? current.downQuorum : edit.downQuorum
+  if (
+    checked &&
+    (edit.checkSources !== undefined || edit.downQuorum !== undefined || becameChecked)
+  ) {
+    validateLocations(checkSources, downQuorum, ctx)
+  }
+
+  const publicName =
+    edit.publicName === undefined ? current.publicName : edit.publicName?.trim() || null
+
+  return {
+    values: {
+      checkType,
+      checkConfig,
+      intervalSeconds,
+      publicName,
+      ...resolveVisibility(current, edit),
+      publishMode: edit.publishMode ?? current.publishMode,
+      escalationMinutes,
+      downStatus: edit.downStatus ?? current.downStatus,
+      slowThresholdMs:
+        edit.slowThresholdMs === undefined ? current.slowThresholdMs : edit.slowThresholdMs,
+      slowAsDegraded: edit.slowAsDegraded ?? current.slowAsDegraded,
+      checkSources: checkSources === null ? null : [...new Set(checkSources)],
+      downQuorum,
+    },
+    secrets,
+    wasChecked,
+    checked,
+    checkChanged,
+  }
+}

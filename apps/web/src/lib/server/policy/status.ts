@@ -11,7 +11,7 @@
  * matching xFilter() so row checks and list queries can't drift.
  */
 import type { SQL } from 'drizzle-orm'
-import { isNull, sql, statusComponents } from '@/lib/server/db'
+import { and, isNull, ne, sql, statusComponents } from '@/lib/server/db'
 import { segmentGateAllows, segmentGateFilter } from './segment-gate'
 import type { Actor } from './types'
 
@@ -39,21 +39,24 @@ export type ComponentReadAudience = 'public' | 'team'
  * read without it).
  *
  * - `public`: reads that decide what a status page shows or announces to
- *   visitors and subscribers, and what counts toward the plan's public line cap.
+ *   visitors and subscribers, and what counts toward the plan's public line
+ *   cap: live components that are not hidden.
  * - `team`: reads for the team, the API and writes: every live component,
- *   including ones the public page does not show.
+ *   including hidden ones the public page does not show.
  *
- * Both are the components that are not deleted. `includeDeleted` is for reads
- * that keep deleted components on purpose (incident history, existence
- * checks, row locks), so they still pass through here.
+ * `includeDeleted` is for reads that keep deleted components on purpose
+ * (incident history, existence checks, row locks), so they still pass
+ * through here. A public read leaves hidden components out even then.
  *
  * Built from column references, not raw SQL, so the relational query builder
  * can rewrite them onto its own alias.
  */
 export function componentReadFilter(
-  _audience: ComponentReadAudience,
+  audience: ComponentReadAudience,
   options: { includeDeleted?: boolean } = {}
 ): SQL {
-  if (options.includeDeleted) return sql`true`
+  const notHidden = ne(statusComponents.visibility, 'hidden')
+  if (options.includeDeleted) return audience === 'public' ? notHidden : sql`true`
+  if (audience === 'public') return and(isNull(statusComponents.deletedAt), notHidden)!
   return isNull(statusComponents.deletedAt)
 }
