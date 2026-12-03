@@ -30,11 +30,13 @@ export const Route = createFileRoute('/_portal/status/$incidentId')({
     // seeds; the page reads them with its data.
     const messagesPromise = loadAreaMessages(context.visitorLocale ?? DEFAULT_LOCALE, 'statusPage')
 
+    // Loaded here, not imported above, so the status queries and their server
+    // functions stay out of every page's script.
+    const { publicStatusIncidentQueries: incidentQueries } =
+      await import('@/lib/client/queries/status')
     let incident
     try {
-      incident = await context.queryClient.ensureQueryData(
-        publicStatusIncidentQueries.detail(incidentId)
-      )
+      incident = await context.queryClient.ensureQueryData(incidentQueries.detail(incidentId))
     } catch {
       // Gated out or genuinely missing — `getStatusIncidentPublicFn` 404s the
       // same way for both, matching `changelog.$entryId.tsx`'s convention.
