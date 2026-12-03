@@ -240,9 +240,8 @@ test.describe('Settings > Ticket types in the teammate language', () => {
           await expect(
             page.getByText(w('admin.settings.tickets.types.archived', { name }))
           ).toBeVisible()
-          await expect(
-            page.getByText(w('admin.settings.tickets.types.archivedGroup'), { exact: true })
-          ).toBeVisible()
+          // The archived group, its note in the language.
+          await expect(page.getByText(w('admin.settings.tickets.types.archivedNote'))).toBeVisible()
           await expectReads(page, locale, allow, 'archived types')
           await snap(page, `ticket-types-${locale}-archived`)
           await row.getByRole('button').last().click()
