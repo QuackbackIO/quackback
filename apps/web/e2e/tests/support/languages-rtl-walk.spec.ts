@@ -3,14 +3,20 @@
  * LANG-RTL, after languages-rtl.spec.ts and languages-rtl-widget.spec.ts).
  *
  * LANG-RTL-7 (isolated): the workspace writes English names and sentences that
- * end in a mark (a board, a post status, a tag, a post, a roadmap and its
- * column, a help center collection and article, a status page component and
- * incident). An Arabic visitor then opens every page that shows them: the
+ * end in a mark (its own name, a board, a post status, a tag, a post, a
+ * roadmap and its column, a help center collection and article, a status page
+ * component and incident, a ticket type and its field, and a ticket with an
+ * answer). An Arabic visitor then opens every page that shows them: the
  * feedback home, the post's page, the roadmap, the author's profile, the
  * status page and the incident's page, the help center home, collection and
- * article, and in the widget the Help tab, a collection, an article, the
- * Feedback tab and the post. On each page every visible copy of every
- * sentence must draw its end mark after its first letter.
+ * article, the sign-in recovery page, the author's ticket in its conversation,
+ * the private portal's gate, and in the widget the Help tab, a collection, an
+ * article, the Feedback tab and the post. On each page every visible copy of
+ * every sentence must draw its end mark after its first letter.
+ *
+ * The English article is shown on the Arabic help center and in the Arabic
+ * widget as the fallback; its body keeps an English layout: the table's first
+ * column on the left and the list read left to right, bullets first.
  *
  * Each page lists how many copies it found and how each reads, so a failing
  * run names every reversed place at once.
@@ -21,7 +27,9 @@ import type { FrameLocator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
 import { withSettings } from '../../support/isolated-settings'
+import { signedInAs } from '../../support/tickets'
 import {
+  catalogue,
   expectDocIn,
   hcLanguages,
   openWidgetAt,
@@ -68,6 +76,35 @@ async function copiesOf(scope: Page | FrameLocator, sentence: string): Promise<C
     }
     return out
   }, sentence)
+}
+
+/**
+ * How an article body lays out `table` (two header cells) and `list` (two
+ * items): whether the first header sits left of the second, and the list's
+ * direction, which puts the bullets before the text on the left in English.
+ */
+async function bodyLayout(
+  scope: Page | FrameLocator,
+  table: [string, string],
+  list: [string, string]
+): Promise<{ firstColumnLeft: boolean | null; listDirection: string | null }> {
+  return scope.locator('body').evaluate(
+    (body, { table, list }) => {
+      const find = (selector: string, text: string) =>
+        [...body.querySelectorAll(selector)].find(
+          (el) => (el.textContent ?? '').trim() === text && el.getClientRects().length > 0
+        )
+      const a = find('th', table[0])
+      const b = find('th', table[1])
+      const li = find('li', list[0])
+      return {
+        firstColumnLeft:
+          a && b ? a.getBoundingClientRect().left < b.getBoundingClientRect().left : null,
+        listDirection: li ? getComputedStyle(li).direction : null,
+      }
+    },
+    { table, list }
+  )
 }
 
 test.describe(
@@ -142,6 +179,7 @@ async function walk(
     await page.goto(`/?board=${s.board.slug}&sort=new`)
     await expectDocIn(page, 'ar')
     await check('feedback home', page, {
+      workspace: s.workspace,
       board: s.board.name,
       status: s.status.name,
       tag: s.tag.name,
@@ -153,6 +191,7 @@ async function walk(
 
     await page.goto(`/b/${s.board.slug}/posts/${s.post.id}`)
     await check('post page', page, {
+      workspace: s.workspace,
       board: s.board.name,
       status: s.status.name,
       tag: s.tag.name,
@@ -214,8 +253,21 @@ async function walk(
       collection: s.collection.name,
       article: s.article.title,
       body: s.article.body,
+      list: s.articleList[0],
     })
+    // Soft, so the walk goes on and lists every reversed copy too.
+    expect
+      .soft(
+        await bodyLayout(page, s.articleTable, s.articleList),
+        'the English article body on the Arabic help center'
+      )
+      .toEqual({ firstColumnLeft: true, listDirection: 'ltr' })
     await snap(page, 'rtl-walk-ar-hc-article')
+
+    // The sign-in recovery page, under the workspace's name.
+    await page.goto('/auth/recovery')
+    await expectDocIn(page, 'ar')
+    await check('sign-in recovery', page, { workspace: s.workspace })
 
     // The widget.
     const opened = async (target: Record<string, string>) => {
@@ -240,7 +292,13 @@ async function walk(
       collection: s.collection.name,
       article: s.article.title,
       body: s.article.body,
+      list: s.articleList[0],
     })
+    await expect.soft
+      .poll(() => bodyLayout(widget, s.articleTable, s.articleList), {
+        message: 'the English article body in the Arabic widget',
+      })
+      .toEqual({ firstColumnLeft: true, listDirection: 'ltr' })
     await snap(page, 'rtl-walk-ar-widget-article')
     widget = await opened({ view: 'feedback' })
     await check('widget feedback', widget, { board: s.board.name })
@@ -253,6 +311,36 @@ async function walk(
       author: s.author.name,
     })
     await snap(page, 'rtl-walk-ar-widget-post')
+
+    // The author's ticket, in its conversation, signed in from an Arabic browser.
+    const requester = await signedInAs(browser, s.authorUserId, {
+      locale: 'ar-SA',
+      extraHTTPHeaders: { 'Accept-Language': 'ar-SA,ar;q=0.9' },
+    })
+    try {
+      await requester.goto(`/support/${s.ticket.conversationId}`)
+      await expectDocIn(requester, 'ar')
+      await check('ticket header', requester, { title: s.ticket.title })
+      await requester
+        .getByRole('button', { name: catalogue('ar')['portal.tickets.details.toggle'] })
+        .click()
+      await check('ticket details', requester, {
+        type: s.ticket.typeName,
+        field: s.ticket.fieldLabel,
+        answer: s.ticket.answer,
+      })
+      await snap(requester, 'rtl-walk-ar-ticket')
+    } finally {
+      await requester.context().close()
+    }
+
+    // The private portal's gate names the workspace.
+    await withSettings({ portal_config: { 'access.visibility': 'private' } }, async () => {
+      const gate = await context.newPage()
+      await gate.goto('/')
+      await check('private portal gate', gate, { workspace: s.workspace })
+      await snap(gate, 'rtl-walk-ar-gate')
+    })
   } finally {
     await context.close()
     // The whole walk, for the run's log: every copy measured and how it read.

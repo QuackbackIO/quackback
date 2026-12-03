@@ -1,8 +1,10 @@
 /**
  * One English sentence, ending in a mark, for every visitor place that shows
- * text people wrote (tests/support/languages-rtl-walk.spec.ts): a board, a
- * post status, a tag, a post on them, a roadmap with a column, a help center
- * collection and article, and a status page component with an incident.
+ * text people wrote (tests/support/languages-rtl-walk.spec.ts): the
+ * workspace's name, a board, a post status, a tag, a post on them, a roadmap
+ * with a column, a help center collection and article (its body with a table
+ * and a list), a status page component with an incident, and a customer
+ * ticket with a type and an answer the customer sees.
  *
  * Every record is removed again by `remove`, so the isolated job's later specs
  * see the workspace as it was.
@@ -12,7 +14,8 @@ import { expect } from '@playwright/test'
 import { toUuid } from '@quackback/ids'
 import { supportDb } from './db'
 import { seedArticle, seedCollection, type SeededArticle, type SeededCollection } from './languages'
-import { ticketApi } from './tickets'
+import { bustSettingsCache } from './isolated-settings'
+import { createTicketTypeRow, pairedConversationId, ticketApi } from './tickets'
 import { mintCustomer } from './widget-portal'
 
 export interface WrittenEverywhere {
@@ -27,6 +30,21 @@ export interface WrittenEverywhere {
   article: SeededArticle
   component: { id: string; name: string }
   incident: { id: string; title: string; body: string }
+  /** The workspace's name while the records live. */
+  workspace: string
+  /** The article body's table header cells and list items, in order. */
+  articleTable: [string, string]
+  articleList: [string, string]
+  /** A ticket the post's author filed, with its backing conversation. */
+  ticket: {
+    conversationId: string
+    title: string
+    typeName: string
+    fieldLabel: string
+    answer: string
+  }
+  /** The post's author as a TypeID user, for a signed-in session. */
+  authorUserId: string
   remove: () => Promise<void>
 }
 
@@ -114,6 +132,32 @@ export async function seedWrittenEverywhere(
       title: `Update your card ${word}.`,
       body: `Open the billing settings ${word}.`,
     })
+    // The body also lays out a two-column table and a list.
+    const articleTable: [string, string] = [`Plan ${word}`, `Price ${word}`]
+    const articleList: [string, string] = [`Open settings ${word}.`, `Pick a plan ${word}.`]
+    const cell = (type: 'tableHeader' | 'tableCell', text: string) => ({
+      type,
+      content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+    })
+    const item = (text: string) => ({
+      type: 'listItem',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text }] }],
+    })
+    const doc = {
+      type: 'doc',
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: article.body }] },
+        {
+          type: 'table',
+          content: [
+            { type: 'tableRow', content: articleTable.map((t) => cell('tableHeader', t)) },
+            { type: 'tableRow', content: [cell('tableCell', 'Pro'), cell('tableCell', '10')] },
+          ],
+        },
+        { type: 'bulletList', content: articleList.map(item) },
+      ],
+    }
+    await sql`UPDATE kb_articles SET content_json = ${sql.json(doc)} WHERE id = ${article.uuid}`
 
     const component = { name: `Checkout API ${word}.`, id: '' }
     component.id = await created(api, '/api/v1/status/services', { name: component.name })
@@ -138,7 +182,63 @@ export async function seedWrittenEverywhere(
       () => sql`UPDATE status_incidents SET deleted_at = NOW() WHERE id = ${toUuid(incident.id)}`
     )
 
+    // The workspace's name, back as it was afterwards.
+    const workspace = `Acme ${word}.`
+    const [{ name: oldName }] = await sql<{ name: string }[]>`SELECT name FROM settings LIMIT 1`
+    await sql`UPDATE settings SET name = ${workspace}`
+    undo.push(async () => {
+      await sql`UPDATE settings SET name = ${oldName}`
+      await bustSettingsCache()
+    })
+    await bustSettingsCache()
+
+    // A ticket the author filed, of a type with an answer the customer sees.
+    const typeName = `Billing help ${word}.`
+    const fieldLabel = `Order number ${word}?`
+    const answer = `Paid twice ${word}.`
+    const typeId = await createTicketTypeRow({
+      name: typeName,
+      category: 'customer',
+      fields: [
+        {
+          key: 'order_ref',
+          label: fieldLabel,
+          type: 'text',
+          required: false,
+          visibleToCustomer: true,
+        },
+      ],
+    })
+    undo.push(
+      () =>
+        sql`UPDATE ticket_types SET deleted_at = NOW() WHERE id = ${toUuid(typeId as `ticket_type_${string}`)}`
+    )
+    const ticketTitle = `Refund my order ${word}.`
+    const ticketId = await created(api, '/api/v1/tickets', {
+      ticketTypeId: typeId,
+      title: ticketTitle,
+      description: `Charged twice ${word}.`,
+      requesterPrincipalId: author.principalId,
+    })
+    await sql`UPDATE tickets SET custom_attributes = ${sql.json({ order_ref: answer })}
+      WHERE id = ${toUuid(ticketId as `ticket_${string}`)}`
+    undo.push(
+      () =>
+        sql`UPDATE tickets SET deleted_at = NOW() WHERE id = ${toUuid(ticketId as `ticket_${string}`)}`
+    )
+    const conversationId = await pairedConversationId(ticketId)
+    expect(conversationId, 'the ticket has a backing conversation').not.toBeNull()
+    undo.push(
+      () => sql`UPDATE conversations SET status = 'closed'
+        WHERE id = ${toUuid(conversationId as `conversation_${string}`)}`
+    )
+
     return {
+      workspace,
+      articleTable,
+      articleList,
+      ticket: { conversationId: conversationId!, title: ticketTitle, typeName, fieldLabel, answer },
+      authorUserId: author.userId,
       board,
       status,
       tag,
