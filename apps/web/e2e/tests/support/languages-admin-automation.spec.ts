@@ -1,14 +1,15 @@
 /**
  * The AI pages in the teammate's language (area LANG-ADMIN-AUTOMATION),
- * Languages plan phase 4, area A6: the agent, Copilot, skills and connectors
- * pages and the dialogs they open read in German, Arabic (right to left) and
+ * Languages plan phase 4, area A6: Quackback AI's Setup, Training, Skills and
+ * Actions tabs and the dialogs they open read in German, Arabic (right to left) and
  * Traditional Chinese, with no English from the catalogue, no raw message
  * ids, no unfilled placeholders and, in Arabic and Chinese, no stray Latin
  * words; the page carries the teammate's lang and dir, never scrolls
  * sideways, and its tabs and menu labels stay within two lines. The key
- * actions still work in another language: switching the agent's tabs,
- * adding and deleting a skill, the Add connector dialog's checks and the
- * server's refusal of an address, and setting a connector tool's permission.
+ * actions still work in another language: adding and deleting a skill, the
+ * Add connector dialog's checks and the server's refusal of an address, and
+ * setting a connector tool's permission. Training's document, website and
+ * Q&A libraries are left to their own translation step.
  *
  * A connector's name, address and tools come from an outside server, and a
  * skill's name and when-to-use line are written by the workspace: the admin
@@ -90,7 +91,7 @@ async function seedConnector(marker: string): Promise<{ id: string; uuid: string
 test.describe('the AI pages in the teammate language', () => {
   for (const locale of LOCALES) {
     test(
-      `LANG-ADMIN-AUTOMATION-1-${locale} the agent's tabs and the Copilot page read in ${locale}`,
+      `LANG-ADMIN-AUTOMATION-1-${locale} Setup and Training's sources and guidance read in ${locale}`,
       { tag: '@core' },
       async ({ browser, newTeammate }) => {
         test.setTimeout(120_000)
@@ -99,34 +100,22 @@ test.describe('the AI pages in the teammate language', () => {
         const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
         const allow = [workspace, mate.name, mate.email, ...PRODUCT_NAMES]
         try {
-          await openAdminIn(page, '/admin/settings/agent', locale)
-          const tab = (key: string) =>
-            page.getByRole('tab', { name: words[`automation.agent.tabs.${key}`], exact: true })
-          await expect(tab('basics')).toBeVisible({ timeout: 20_000 })
+          await openAdminIn(page, '/admin/settings/ai/setup', locale)
           await expect(
             page.getByText(words['automation.agent.voice.tone.warm.label'], { exact: true })
-          ).toBeVisible()
-          await expectReads(page, locale, allow, 'agent basics')
-          await snap(page, `automation-${locale}-agent-basics`)
+          ).toBeVisible({ timeout: 20_000 })
+          await expectReads(page, locale, allow, 'setup')
+          await snap(page, `automation-${locale}-setup`)
 
-          await tab('knowledge').click()
+          await openAdminIn(page, '/admin/settings/ai/training', locale)
           await expect(
             page
-              .getByRole('tabpanel')
+              .locator('#sources')
               .getByText(words['automation.knowledge.source.helpCenter.label'], { exact: true })
-          ).toBeVisible({ timeout: 15_000 })
-          await expectReads(page, locale, allow, 'agent knowledge')
-          await snap(page, `automation-${locale}-agent-knowledge`)
-
-          await tab('guidance').click()
-          await expect(tab('guidance')).toHaveAttribute('aria-selected', 'true')
-          await expectReads(page, locale, allow, 'agent guidance')
-          await snap(page, `automation-${locale}-agent-guidance`)
-
-          await openAdminIn(page, '/admin/settings/copilot', locale)
-          await expect(tab('knowledge')).toBeVisible({ timeout: 20_000 })
-          await expectReads(page, locale, allow, 'copilot')
-          await snap(page, `automation-${locale}-copilot`)
+          ).toBeVisible({ timeout: 20_000 })
+          await expectReads(page, locale, allow, 'training sources', '#sources')
+          await expectReads(page, locale, allow, 'training guidance', '#guidance')
+          await snap(page, `automation-${locale}-training`)
         } finally {
           await context.close()
         }
@@ -144,7 +133,7 @@ test.describe('the AI pages in the teammate language', () => {
         const skillName = `Refunds ${marker}`
         const allow = [workspace, mate.name, mate.email, ...PRODUCT_NAMES]
         try {
-          await openAdminIn(page, '/admin/settings/skills', locale)
+          await openAdminIn(page, '/admin/settings/ai/skills', locale)
           const create = page.getByRole('button', { name: words['automation.skills.add'] }).first()
           await expect(create).toBeVisible({ timeout: 20_000 })
           await expectReads(page, locale, allow, 'skills')
@@ -247,22 +236,15 @@ test.describe('the AI pages in the teammate language', () => {
         const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
         const allow = [workspace, mate.name, mate.email, connector.name, ...PRODUCT_NAMES]
         try {
-          await openAdminIn(page, '/admin/settings/connectors', locale)
+          await openAdminIn(page, '/admin/settings/ai/actions', locale)
           await expect(page.getByText(connector.name)).toBeVisible({ timeout: 20_000 })
-          await expect(
-            page.getByText(words['automation.builtinTools.title'], { exact: true })
-          ).toBeVisible()
-          // The built-in actions read in the page language, by tool name.
-          await expect(
-            page.getByText(words['admin.automation.builtinTools.createTicket'], { exact: true })
-          ).toBeVisible()
           await expectReads(page, locale, allow, 'connectors')
           await snap(page, `automation-${locale}-connectors`)
 
           // The Add connector dialog words its own checks, and the server's
           // refusal of an address it cannot resolve, in the page language.
           await page
-            .getByRole('button', { name: words['automation.connectors.add'] })
+            .getByRole('button', { name: words['automation.actions.newServer'] })
             .first()
             .click()
           const add = page.getByRole('dialog').first()
@@ -355,12 +337,11 @@ test.describe('the AI pages in the teammate language', () => {
       test.setTimeout(60_000)
       const { context, page } = await adminPage(browser, newTeammate, { chosen: 'en' })
       try {
-        await page.goto('/admin/settings/connectors')
-        await expect(page.getByText('Built-in actions', { exact: true })).toBeVisible({
+        await page.goto('/admin/settings/ai/actions')
+        await expect(page.getByRole('button', { name: 'New MCP server' }).first()).toBeVisible({
           timeout: 20_000,
         })
-        await expect(page.getByText('Create ticket', { exact: true })).toBeVisible()
-        await page.goto('/admin/settings/skills')
+        await page.goto('/admin/settings/ai/skills')
         await expect(page.getByRole('button', { name: 'New skill' }).first()).toBeVisible({
           timeout: 20_000,
         })
