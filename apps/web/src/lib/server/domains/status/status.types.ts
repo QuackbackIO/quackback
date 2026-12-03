@@ -28,6 +28,7 @@ import type {
   StatusPublishMode,
 } from '@/lib/server/db'
 import type { MonitorCheckInput, MonitorSettingsInput } from '@/lib/shared/status-monitor-config'
+import type { InboundAlertMapping } from '@/lib/shared/status-inbound-alert'
 
 export type {
   StatusComponentStatus,
@@ -124,10 +125,21 @@ export interface StatusComponentRow {
   /** A Heartbeat monitor's grace period in seconds, the default filled in; null for other types. */
   graceSeconds: number | null
   /**
+   * An Inbound alert monitor's field mapping, and whether a signing secret is
+   * stored (never the secret). Null for other types. For people who manage
+   * the status page only.
+   */
+  inboundAlert: (InboundAlertMapping & { hasSigningSecret: boolean }) | null
+  /**
    * A Heartbeat monitor's ping URL, present only on the write that issued
    * it (create, a switch to Heartbeat, or rotate). It is never shown again.
    */
   pingUrl?: string
+  /**
+   * An Inbound alert monitor's webhook URL, present only on the write that
+   * issued it (create, a switch to Inbound alert, or rotate).
+   */
+  webhookUrl?: string
 }
 
 // ============================================================================

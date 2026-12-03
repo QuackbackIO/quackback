@@ -204,7 +204,8 @@ export function checkedTimeline(
   }))
   const created = component.createdAt.getTime()
   const checked: Span[] = []
-  if (component.checkType === 'heartbeat') {
+  // Push-checked monitors have no check counts: checked since first Up.
+  if (component.checkType === 'heartbeat' || component.checkType === 'inbound') {
     if (component.firstUpAt) checked.push({ start: component.firstUpAt.getTime(), end: now })
   } else {
     for (const { day, mask } of inputs.hourMasks) {

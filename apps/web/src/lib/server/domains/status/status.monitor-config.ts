@@ -30,6 +30,13 @@
  *   two-interval escalation rule does not apply: Down already waits the
  *   period and the grace. Switching to Heartbeat keeps a stored HTTP check,
  *   so switching back restores it.
+ * - **Inbound alert** monitors are checked by alerts POSTed to their webhook
+ *   URL. They have no interval and no locations; their field mapping is
+ *   stored as `check_config.inbound` and needs a state path and Down and Up
+ *   values that do not overlap. Editing the mapping does not reset the
+ *   monitor. Signing is on while the mapping names a `signatureHeader`, and
+ *   then needs a shared secret, sealed with the other secrets; turning it
+ *   off or switching type drops the secret.
  * - **Secrets** stay tied to the site they were entered for: when the URL
  *   moves to another origin, stored secret headers are not carried over and
  *   have to be entered again.
@@ -50,6 +57,7 @@ import {
   MIN_HEARTBEAT_GRACE_SECONDS,
   type MonitorSettingsInput,
 } from '@/lib/shared/status-monitor-config'
+import * as inboundConfig from './status.monitor-config-inbound'
 import { CREDENTIAL_HEADERS, checkHopUrl, validateRequest } from './monitor/probe-request'
 import { validateDnsRequest } from './monitor/probe-dns'
 import { validatePortRequest } from './monitor/probe-port'
@@ -59,7 +67,7 @@ import {
   buildMonitorProbe,
   type CheckSecrets,
 } from './prober/prober-assignments'
-import type { MonitorSource } from './status.monitor-sources'
+import { isPushType, type MonitorSource } from './status.monitor-sources'
 
 /** The stored settings an edit is applied to. */
 export interface StoredMonitorSettings {
@@ -371,6 +379,8 @@ export function resolveMonitorSettings(
   const checked = isCheckedType(checkType)
   const becameChecked = checked && !wasChecked
   const heartbeat = checkType === 'heartbeat'
+  const inbound = checkType === 'inbound'
+  const push = isPushType(checkType)
   if (edit.graceSeconds !== undefined && !heartbeat) {
     throw invalid('Only a Heartbeat monitor has a grace period.')
   }
@@ -381,9 +391,10 @@ export function resolveMonitorSettings(
       : current.checkType === 'heartbeat'
         ? (current.checkConfig?.graceSeconds as number | undefined)
         : null
-  const checkConfig = withGrace(
-    edit.check ? normalizeCheck(checkType, edit.check) : current.checkConfig,
-    grace
+  const mapping = inboundConfig.resolveInboundMapping(checkType, current, edit)
+  const checkConfig = inboundConfig.withInbound(
+    withGrace(edit.check ? normalizeCheck(checkType, edit.check) : current.checkConfig, grace),
+    mapping
   )
 
   // Only an HTTP(S) or Keyword check sends headers: a Port or DNS monitor
@@ -400,12 +411,13 @@ export function resolveMonitorSettings(
       : undefined
   // Sealing uses a fresh IV, so re-sealing the same secrets would look like a
   // new check to the prober: keep the stored ones when nothing differs.
-  const secrets =
+  const headerSecrets =
     resolvedSecrets !== undefined &&
     JSON.stringify(resolvedSecrets?.headers ?? []) ===
       JSON.stringify(ctx.storedSecrets?.headers ?? [])
       ? undefined
       : resolvedSecrets
+  const secrets = inboundConfig.withSigningSecret(headerSecrets, ctx.storedSecrets, edit, mapping)
   const nextSecrets = secrets === undefined ? ctx.storedSecrets : secrets
   if (isProbedType(checkType)) validateCheck(checkType, checkConfig, nextSecrets)
 
@@ -415,8 +427,8 @@ export function resolveMonitorSettings(
       checkIdentity(checkType, checkConfig, nextSecrets)
 
   const floor = monitorIntervalFloor(ctx.limits)
-  let intervalSeconds = edit.intervalSeconds ?? current.intervalSeconds
-  if (checked) {
+  let intervalSeconds = inbound ? null : (edit.intervalSeconds ?? current.intervalSeconds)
+  if (checked && !inbound) {
     intervalSeconds ??= Math.max(DEFAULT_INTERVAL_SECONDS, floor)
     if ((edit.intervalSeconds !== undefined || becameChecked) && intervalSeconds < floor) {
       throw invalid(`The monitoring interval must be at least ${floor} seconds on your plan.`)
@@ -426,7 +438,7 @@ export function resolveMonitorSettings(
   const escalationMinutes = edit.escalationMinutes ?? current.escalationMinutes
   if (
     checked &&
-    !heartbeat &&
+    !push &&
     (edit.escalationMinutes !== undefined || edit.intervalSeconds !== undefined || becameChecked)
   ) {
     const minimum = Math.ceil((2 * monitorIntervalWithinPlan(intervalSeconds!, ctx.limits)) / 60)
@@ -439,9 +451,12 @@ export function resolveMonitorSettings(
 
   let checkSources = edit.checkSources === undefined ? current.checkSources : edit.checkSources
   let downQuorum = edit.downQuorum === undefined ? current.downQuorum : edit.downQuorum
-  if (heartbeat) {
+  if (push) {
     if ((edit.checkSources ?? null) !== null || (edit.downQuorum ?? 1) !== 1) {
-      throw invalid('A Heartbeat monitor is checked by its pings, so locations cannot be chosen.')
+      const by = heartbeat
+        ? 'A Heartbeat monitor is checked by its pings'
+        : 'An Inbound alert monitor is checked by its alerts'
+      throw invalid(`${by}, so locations cannot be chosen.`)
     }
     checkSources = null
     downQuorum = null

@@ -26,6 +26,7 @@ import {
   inArray,
   isNull,
   ne,
+  notInArray,
   or,
   principal,
   sql,
@@ -40,7 +41,8 @@ import { monitorIntervalFloor } from '@/lib/server/domains/settings/status-monit
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
 import { heartbeatPingUrl } from './status.heartbeat'
-import { HEARTBEAT_SOURCE_ID, monitorSourceRegistry } from './status.monitor-sources'
+import { maskedInboundWebhookUrl } from './status.inbound-alert'
+import { PUSH_SOURCE_IDS, isPushType, monitorSourceRegistry } from './status.monitor-sources'
 import {
   checkUptime,
   downMs,
@@ -164,7 +166,7 @@ async function readLastChecks(componentIds: StatusComponentId[]) {
     .where(
       and(
         inArray(statusMonitorSourceState.componentId, componentIds),
-        ne(statusMonitorSourceState.sourceId, HEARTBEAT_SOURCE_ID)
+        notInArray(statusMonitorSourceState.sourceId, [...PUSH_SOURCE_IDS])
       )
     )
     .orderBy(
@@ -182,6 +184,7 @@ async function readStates(componentIds: StatusComponentId[]) {
       state: statusMonitorState.state,
       stateChangedAt: statusMonitorState.stateChangedAt,
       lastPingAt: statusMonitorState.lastPingAt,
+      lastAlertAt: statusMonitorState.lastAlertAt,
     })
     .from(statusMonitorState)
     .where(inArray(statusMonitorState.componentId, componentIds))
@@ -204,7 +207,7 @@ function uptimeFor(
   now: number
 ): number | null {
   const spans = inputs.downtimes.filter((d) => d.componentId === component.id)
-  if (component.checkType === 'heartbeat') {
+  if (isPushType(component.checkType)) {
     return timeUptime(spans, inputs.firstUpAt.get(component.id) ?? null, windowStart, now)
   }
   let checks = 0
@@ -228,10 +231,9 @@ function healthOf(component: HealthComponent, inputs: HealthInputs, now: number)
   const firstUp = inputs.firstUpAt.get(component.id) ?? null
   const hours24h = Array.from({ length: 24 }, (_, i) => {
     const start = firstHour + i * HOUR_MS
-    const measured =
-      component.checkType === 'heartbeat'
-        ? firstUp !== null && firstUp.getTime() < start + HOUR_MS
-        : (hours?.get(start)?.checks ?? 0) > 0
+    const measured = isPushType(component.checkType)
+      ? firstUp !== null && firstUp.getTime() < start + HOUR_MS
+      : (hours?.get(start)?.checks ?? 0) > 0
     const down = downMs(spans, start, Math.min(start + HOUR_MS, now)) > 0
     return down ? true : measured ? false : null
   })
@@ -245,6 +247,7 @@ function healthOf(component: HealthComponent, inputs: HealthInputs, now: number)
     lastLatencyMs: last?.lastLatencyMs ?? null,
     lastError: last?.lastError ?? null,
     lastPingAt: toIsoStringOrNull(state?.lastPingAt ?? null),
+    lastAlertAt: toIsoStringOrNull(state?.lastAlertAt ?? null),
     openDowntime: open
       ? {
           id: open.id,
@@ -394,5 +397,6 @@ export async function getMonitorDetail(
       incidentId: d.incidentId,
     })),
     maskedPingUrl: component.checkType === 'heartbeat' ? `${heartbeatPingUrl('')}••••••••` : null,
+    maskedWebhookUrl: component.checkType === 'inbound' ? maskedInboundWebhookUrl() : null,
   }
 }

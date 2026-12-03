@@ -13,7 +13,9 @@
  *   `PortProbeInput`, for DNS a `DnsProbeInput`.
  * - `check_secrets_enc` is `encodeCheckSecrets({ headers })`, sealed under
  *   `CHECK_SECRETS_PURPOSE`. Its headers are sent marked secret, so they are
- *   dropped on a cross-origin redirect and scrubbed from samples.
+ *   dropped on a cross-origin redirect and scrubbed from samples. An Inbound
+ *   alert monitor keeps its shared signing secret there instead
+ *   (`signingSecret`).
  */
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
@@ -62,6 +64,8 @@ const checkSecretsSchema = z.object({
     .array(z.object({ name: z.string().min(1).max(128), value: z.string().max(4096) }))
     .max(20)
     .optional(),
+  /** An Inbound alert monitor's shared secret for signed deliveries. */
+  signingSecret: z.string().min(1).max(256).optional(),
 })
 
 export type CheckSecrets = z.infer<typeof checkSecretsSchema>

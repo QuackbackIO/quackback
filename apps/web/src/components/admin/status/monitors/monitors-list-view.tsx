@@ -1,7 +1,8 @@
 /**
  * The Monitors list: what is down first, then everything else with healthy
  * groups folded to one line. Counts (Up, Down, Paused, Manual), search and
- * New monitor sit on top; Down monitors are pinned above the table with
+ * New monitor sit on top, with Import monitors (a CSV or JSON file, loaded
+ * when opened); Down monitors are pinned above the table with
  * their incident line. A manual monitor shows its public status with the
  * picker; a paused one offers Resume. Groups are renamed, reordered and
  * deleted from their header row, monitors moved from their row's menu.
@@ -12,7 +13,7 @@
  * group. Dragging is off while a search narrows the list, since a move
  * rewrites the order of rows that are not shown.
  */
-import { useState } from 'react'
+import { lazy, Suspense, useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import {
   DndContext,
@@ -129,6 +130,8 @@ function withMove(
   }
 }
 
+const MonitorImportDialog = lazy(() => import('./monitor-import-dialog'))
+
 export function MonitorsListView() {
   const access = useStatusAccess()
   if (!access.canManage) return <StatusNoAccess view="monitors" />
@@ -140,6 +143,7 @@ function MonitorsList() {
   const [search, setSearch] = useState('')
   const [unfolded, setUnfolded] = useState<Set<string>>(new Set())
   const [renaming, setRenaming] = useState<Group | 'new' | null>(null)
+  const [importing, setImporting] = useState(false)
   const [deleting, setDeleting] = useState<StatusComponentAdmin | null>(null)
   const [deletingGroup, setDeletingGroup] = useState<Group | null>(null)
   const components = useQuery(statusComponentQueries.list())
@@ -280,6 +284,17 @@ function MonitorsList() {
                   })}
                 />
               </div>
+              <Button
+                variant="outline"
+                size="sm"
+                onClick={() => setImporting(true)}
+                data-import-monitors=""
+              >
+                {intl.formatMessage({
+                  id: 'admin.status.monitors.import.open',
+                  defaultMessage: 'Import',
+                })}
+              </Button>
               <Button variant="outline" size="sm" onClick={() => setRenaming('new')}>
                 {intl.formatMessage({
                   id: 'admin.status.monitors.newGroup',
@@ -298,6 +313,11 @@ function MonitorsList() {
           }
         />
         <PlanLine health={health.data} />
+        {importing && (
+          <Suspense fallback={null}>
+            <MonitorImportDialog open={importing} onOpenChange={setImporting} />
+          </Suspense>
+        )}
         {data.planHidden && (
           <p className="text-xs text-muted-foreground">
             {hiddenLine(data.planHidden.ids.length, data.planHidden.planName)}
@@ -973,21 +993,33 @@ function MonitorRowView({
       </div>
 
       <div className="hidden md:block text-xs tabular-nums text-muted-foreground">
-        {component.checkType === 'heartbeat'
-          ? health?.lastPingAt
+        {component.checkType === 'inbound'
+          ? health?.lastAlertAt
             ? intl.formatMessage(
-                { id: 'admin.status.monitors.row.lastPing', defaultMessage: 'Last ping {time}' },
+                { id: 'admin.status.monitors.row.lastAlert', defaultMessage: 'Last alert {time}' },
                 {
-                  time: formatDate(new Date(health.lastPingAt), {
+                  time: formatDate(new Date(health.lastAlertAt), {
                     hour: '2-digit',
                     minute: '2-digit',
                   }),
                 }
               )
             : ''
-          : state === 'down' && health?.lastError
-            ? health.lastError
-            : latencyLabel(intl, health?.lastLatencyMs ?? null)}
+          : component.checkType === 'heartbeat'
+            ? health?.lastPingAt
+              ? intl.formatMessage(
+                  { id: 'admin.status.monitors.row.lastPing', defaultMessage: 'Last ping {time}' },
+                  {
+                    time: formatDate(new Date(health.lastPingAt), {
+                      hour: '2-digit',
+                      minute: '2-digit',
+                    }),
+                  }
+                )
+              : ''
+            : state === 'down' && health?.lastError
+              ? health.lastError
+              : latencyLabel(intl, health?.lastLatencyMs ?? null)}
       </div>
 
       <div className="flex items-center justify-end gap-2 text-xs tabular-nums">

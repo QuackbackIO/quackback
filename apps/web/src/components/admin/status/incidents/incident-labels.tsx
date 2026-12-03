@@ -68,10 +68,17 @@ type Blocked =
   | 'check_passed'
   | 'not_checked'
   | 'not_verifiable'
+  | 'alert_stale'
 
 /** Why the unattended post guard is holding it back. */
 export function blockedLabel(intl: IntlShape, reason: Blocked): string {
   switch (reason) {
+    case 'alert_stale':
+      return intl.formatMessage({
+        id: 'admin.status.incidents.blocked.alertStale',
+        defaultMessage:
+          'The last alert is too old to post without a person. It posts if the tool alerts again.',
+      })
     case 'never_up':
       return intl.formatMessage({
         id: 'admin.status.incidents.blocked.neverUp',
