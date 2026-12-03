@@ -46,12 +46,16 @@ const SAME_AS_ENGLISH_EVERYWHERE = [
   'URL',
   'HTTP(S)',
   '{ms} ms',
+  'DNS',
+  'HTML',
+  'Markdown',
 ]
 const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   th: ['Heartbeat', 'Ping URL'],
   de: [
     'Training',
     'Websites',
+    'Badges',
     'Chat',
     '{name} (Team)',
     '(optional)',
@@ -117,9 +121,12 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Monitor',
     'Timeout',
     '{count} s',
+    'Host',
+    'Port',
   ],
   fr: [
     'Question',
+    'Badges',
     'Accent',
     'Actions',
     'Admin',
@@ -182,6 +189,7 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{count} h',
     '{count} min',
     '{count} s',
+    'Port',
   ],
   es: [
     'Chat',
@@ -212,6 +220,7 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{count} h',
     '{count} min',
     '{count} s',
+    'Host',
   ],
   ar: [],
   ru: ['Heartbeat'],
@@ -252,12 +261,14 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{count} h',
     '{count} min',
     '{count} s',
+    'Host',
   ],
   'zh-cn': ['Ping URL'],
   'zh-tw': ['Ping URL'],
   nl: [
     'Training',
     'Websites',
+    'Badges',
     'Chat',
     'webhooks',
     'workflows',
@@ -335,6 +346,7 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{count} d',
     '{count} min',
     '{count} s',
+    'Host',
   ],
   pl: [
     'Agent',
@@ -360,6 +372,8 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{count} d',
     '{count} min',
     '{count} s',
+    'Host',
+    'Port',
   ],
   // Messenger is the product's name for the chat surface; the catalog keeps it
   // in Latin script in running text too.

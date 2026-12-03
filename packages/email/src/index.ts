@@ -160,6 +160,12 @@ import {
 } from './templates/status-incident-update'
 import { CsatRequestEmail } from './templates/csat-request'
 import { VerifyAddressEmail, VERIFY_ADDRESS_MESSAGES } from './templates/verify-address'
+import {
+  StatusSubscribeConfirmEmail,
+  STATUS_SUBSCRIBE_CONFIRM_MESSAGES,
+  type StatusSubscribeConfirmScope,
+} from './templates/status-subscribe-confirm'
+export type { StatusSubscribeConfirmScope }
 export { setEmailPoweredByResolver } from './powered-by'
 export { setEmailBrandingResolver, type EmailBranding, type EmailPalette } from './branding'
 export { setSesTenantHooks } from './tenant-hooks'
@@ -2911,6 +2917,44 @@ export { EMAIL_BILLABLE, METERED_EMAIL_TYPES, isEmailBillable } from './mail-cla
 // ============================================================================
 // Address verification (add or change)
 // ============================================================================
+
+// ============================================================================
+// Status Subscribe Confirm Email
+// ============================================================================
+
+interface SendStatusSubscribeConfirmParams {
+  to: string
+  workspaceName: string
+  scope: StatusSubscribeConfirmScope
+  confirmUrl: string
+  logoUrl?: string
+  from?: SendingIdentity
+  fromDisplayName?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
+}
+
+/**
+ * The double opt-in email for a status subscription made with just an
+ * address: the link confirms it. Sent only when someone asks for it, and
+ * never counted toward the workspace's broadcast cap.
+ */
+export async function sendStatusSubscribeConfirmEmail(
+  params: SendStatusSubscribeConfirmParams
+): Promise<EmailResult> {
+  const { to, workspaceName, scope, confirmUrl, logoUrl, from, fromDisplayName } = params
+  const i18n = params.i18n ?? ENGLISH_EMAIL
+  return sendEmail({
+    to,
+    subject: i18n.t(STATUS_SUBSCRIBE_CONFIRM_MESSAGES.subject, { workspace: workspaceName }),
+    react: StatusSubscribeConfirmEmail({ workspaceName, scope, confirmUrl, logoUrl, i18n }),
+    from,
+    fromDisplayName,
+    emailType: 'StatusSubscribeConfirmEmail',
+    workspaceName,
+    preview: { confirmUrl },
+  })
+}
 
 export interface SendVerifyAddressEmailParams {
   to: string

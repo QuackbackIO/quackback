@@ -200,7 +200,7 @@ describe.skipIf(!fixture.available)('monitor writes (real Postgres)', () => {
         limits: async () => OSS_TIER_LIMITS,
       })
       const mine = loaded.find((m) => m.componentId === row.id)
-      expect(mine?.request).toMatchObject({
+      expect(mine?.probe.request).toMatchObject({
         url: 'https://example.com/health',
         headers: [{ name: 'Authorization', value: 'Bearer s3cret-token', secret: true }],
       })
@@ -236,6 +236,34 @@ describe.skipIf(!fixture.available)('monitor writes (real Postgres)', () => {
       await expect(refused).rejects.toMatchObject({ limit: 'maxStatusMonitors', max: 2 })
       // Manual monitors never count.
       await createStatusComponent({ name: 'Manual' }, deps({ maxStatusMonitors: 2 }))
+    })
+
+    it('counts Port and DNS monitors as checked monitors against the plan', async () => {
+      const PORT = {
+        checkType: 'port' as const,
+        check: { host: 'db.example.com', port: 5432 },
+        intervalSeconds: 60,
+      }
+      const DNS = {
+        checkType: 'dns' as const,
+        check: { host: 'example.com', recordType: 'MX' as const },
+        intervalSeconds: 60,
+      }
+      const port = await createStatusComponent(
+        { name: 'Database', monitor: PORT },
+        deps({ maxStatusMonitors: 2 })
+      )
+      expect(port.checkConfig).toMatchObject({ host: 'db.example.com', port: 5432 })
+      await createStatusComponent(
+        { name: 'Mail DNS', monitor: DNS },
+        deps({ maxStatusMonitors: 2 })
+      )
+      await expect(
+        createStatusComponent({ name: 'Three', monitor: HTTP }, deps({ maxStatusMonitors: 2 }))
+      ).rejects.toMatchObject({ limit: 'maxStatusMonitors', max: 2 })
+      await expect(
+        createStatusComponent({ name: 'Free', monitor: PORT }, deps({ maxStatusMonitors: 0 }))
+      ).rejects.toThrow(/not included on your plan/)
     })
 
     it('says checked monitors are not on a plan without them', async () => {

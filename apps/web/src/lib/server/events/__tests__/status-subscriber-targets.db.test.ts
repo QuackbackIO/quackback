@@ -71,6 +71,7 @@ import {
   statusIncidents,
   statusIncidentComponents,
   statusIncidentUpdates,
+  statusIncidentSubscriptions,
   statusSubscriptions,
   user,
   userSegments,
@@ -495,6 +496,172 @@ describe.skipIf(!fixture.available)('status incident emails (execution-level)', 
         .set({ deletedAt: new Date() })
         .where(eq(statusIncidents.id, INCIDENT))
       expect(await getStatusSubscriberTargets(updated(true), context)).toEqual([])
+    })
+  })
+
+  describe('subscribers who confirmed just an email address', () => {
+    const CONTACT = createId('principal') as PrincipalId
+    const FOLLOWER = createId('principal') as PrincipalId
+    const CONTACT_EMAIL = `status-contact-${runSuffix}@example.com`
+    const FOLLOWER_EMAIL = `status-follower-${runSuffix}@example.com`
+    const UPDATE = createId('status_update') as StatusUpdateId
+    const updated: EventData = {
+      type: 'status.incident_updated',
+      actor: { type: 'user', principalId: P_MEMBER, displayName: 'Admin' },
+      data: {
+        incidentId: INCIDENT,
+        updateId: UPDATE,
+        kind: 'incident',
+        status: 'monitoring',
+        body: 'A fix is rolling out.',
+        notifySubscribers: true,
+      },
+    } as EventData
+
+    beforeEach(async () => {
+      // Contacts: no account, reached at the address they confirmed.
+      await testDb.insert(principal).values([
+        {
+          id: CONTACT,
+          role: 'user',
+          type: 'anonymous',
+          contactEmail: CONTACT_EMAIL,
+          createdAt: new Date(),
+        },
+        {
+          id: FOLLOWER,
+          role: 'user',
+          type: 'anonymous',
+          contactEmail: FOLLOWER_EMAIL,
+          createdAt: new Date(),
+        },
+      ])
+      await testDb
+        .insert(statusSubscriptions)
+        .values({ principalId: CONTACT, scope: 'page', source: 'email' })
+      await testDb
+        .insert(statusIncidentSubscriptions)
+        .values({ principalId: FOLLOWER, incidentId: INCIDENT, source: 'email' })
+      await testDb.insert(statusIncidentUpdates).values({
+        id: UPDATE,
+        incidentId: INCIDENT,
+        status: 'monitoring',
+        body: 'A fix is rolling out.',
+        notifiedAt: new Date(),
+      })
+    })
+
+    const emailTo = (targets: Awaited<ReturnType<typeof getStatusSubscriberTargets>>, to: string) =>
+      targets.filter((t) => t.type === 'email' && (t.target as { email: string }).email === to)
+    const bellIds = (targets: Awaited<ReturnType<typeof getStatusSubscriberTargets>>) =>
+      targets
+        .filter((t) => t.type === 'notification')
+        .flatMap((t) => (t.target as { principalIds: string[] }).principalIds)
+
+    it('emails a contact at its confirmed address, with an unsubscribe link and no account links or bell', async () => {
+      const targets = await getStatusSubscriberTargets(incidentCreated, context)
+      const [email] = emailTo(targets, CONTACT_EMAIL)
+      expect(email).toBeDefined()
+      expect(email.config.preferencesUrl).toBeUndefined()
+      expect(emailTo(targets, MEMBER_EMAIL)[0]?.config.preferencesUrl).toBe(
+        'https://portal.example.com/settings/preferences'
+      )
+      expect(JSON.stringify(email)).toContain(`tok-${CONTACT}`)
+      // Only the public component: a contact is gated as an anonymous visitor.
+      expect(emailedComponents(targets)[CONTACT_EMAIL]).toEqual([
+        {
+          name: `API ${runSuffix}`,
+          status: 'Degraded performance',
+          statusKey: 'degraded_performance',
+        },
+      ])
+      expect(bellIds(targets)).not.toContain(CONTACT)
+    })
+
+    it("emails an incident's follower its updates", async () => {
+      const targets = await getStatusSubscriberTargets(updated, context)
+      expect(emailTo(targets, FOLLOWER_EMAIL)).toHaveLength(1)
+      expect(emailTo(targets, CONTACT_EMAIL)).toHaveLength(1)
+    })
+
+    it('tells a follower nothing about another incident', async () => {
+      const other = createId('status_incident') as StatusIncidentId
+      await testDb.insert(statusIncidents).values({
+        id: other,
+        kind: 'incident',
+        title: `status-other-${runSuffix}`,
+        status: 'investigating',
+        impact: 'minor',
+      })
+      await testDb
+        .insert(statusIncidentComponents)
+        .values({ incidentId: other, componentId: API, componentStatus: 'degraded_performance' })
+      const created = incidentCreated as unknown as { data: { incident: object } }
+      const event = {
+        ...created,
+        data: { incident: { ...created.data.incident, id: other, componentIds: [API] } },
+      } as unknown as EventData
+      const targets = await getStatusSubscriberTargets(event, context)
+      expect(emailTo(targets, FOLLOWER_EMAIL)).toEqual([])
+      expect(emailTo(targets, CONTACT_EMAIL)).toHaveLength(1)
+    })
+
+    it('emails a page subscriber who also follows the incident once', async () => {
+      await testDb
+        .insert(statusIncidentSubscriptions)
+        .values({ principalId: CONTACT, incidentId: INCIDENT, source: 'email' })
+      const targets = await getStatusSubscriberTargets(updated, context)
+      expect(emailTo(targets, CONTACT_EMAIL)).toHaveLength(1)
+    })
+
+    it('tells a follower who chose services of every affected service they can see', async () => {
+      // A components subscription plus a follow: the follow covers the incident.
+      await testDb
+        .insert(statusIncidentSubscriptions)
+        .values({ principalId: P_PICKER, incidentId: INCIDENT, source: 'self_serve' })
+      const targets = await getStatusSubscriberTargets(updated, context)
+      expect(emailTo(targets, PICKER_EMAIL)).toHaveLength(1)
+    })
+
+    it('emails no follower who unsubscribed', async () => {
+      await testDb
+        .update(statusIncidentSubscriptions)
+        .set({ unsubscribedAt: new Date() })
+        .where(eq(statusIncidentSubscriptions.principalId, FOLLOWER))
+      const targets = await getStatusSubscriberTargets(updated, context)
+      expect(emailTo(targets, FOLLOWER_EMAIL)).toEqual([])
+    })
+
+    it('emails an address held by both an account and a contact once, as the account', async () => {
+      // The outsider's account address, also confirmed earlier as a contact.
+      const twin = createId('principal') as PrincipalId
+      await testDb.insert(principal).values({
+        id: twin,
+        role: 'user',
+        type: 'anonymous',
+        contactEmail: OUTSIDER_EMAIL.toUpperCase(),
+        createdAt: new Date(),
+      })
+      await testDb
+        .insert(statusSubscriptions)
+        .values({ principalId: twin, scope: 'page', source: 'email' })
+      const targets = await getStatusSubscriberTargets(incidentCreated, context)
+      const sent = targets.filter(
+        (t) =>
+          t.type === 'email' &&
+          (t.target as { email: string }).email.toLowerCase() === OUTSIDER_EMAIL.toLowerCase()
+      )
+      expect(sent).toHaveLength(1)
+      expect((sent[0].target as { principalId: string }).principalId).toBe(P_OUTSIDER)
+    })
+
+    it('emails no contact on a private portal', async () => {
+      workspace.portal = {
+        access: { visibility: 'private', allowedDomains: [], allowedSegmentIds: [SEGMENT] },
+      }
+      const targets = await getStatusSubscriberTargets(updated, context)
+      expect(emailTo(targets, FOLLOWER_EMAIL)).toEqual([])
+      expect(emailTo(targets, CONTACT_EMAIL)).toEqual([])
     })
   })
 })

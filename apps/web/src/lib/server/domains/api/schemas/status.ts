@@ -19,6 +19,7 @@ import {
 } from './common'
 import { ForbiddenErrorSchema } from './errors'
 import {
+  MONITOR_CHECK_TYPES,
   MONITOR_PUBLISH_MODES,
   MONITOR_VISIBILITIES,
   monitorCheckSchema,
@@ -77,9 +78,9 @@ const StatusComponentSchema = z.object({
   position: z.number(),
   showUptime: z.boolean(),
   segmentIds: z.array(z.string()),
-  checkType: z.enum(['manual', 'http', 'keyword', 'heartbeat']).meta({
+  checkType: z.enum(MONITOR_CHECK_TYPES).meta({
     description:
-      'manual: a person sets the status. http and keyword: checked on a schedule. heartbeat: Down when no ping arrives within the period (intervalSeconds) plus the grace period.',
+      'manual: a person sets the status. http and keyword: an HTTP(S) request, checked on a schedule. port: a TCP connection to host:port, optionally with TLS, checked on a schedule. dns: a name resolved for a record type, optionally matching an expected answer, checked on a schedule. heartbeat: Down when no ping arrives within the period (intervalSeconds) plus the grace period.',
   }),
   visibility: z.enum(MONITOR_VISIBILITIES).meta({
     description:
@@ -96,6 +97,10 @@ const StatusComponentSchema = z.object({
   escalationMinutes: z.number(),
   slowThresholdMs: z.number().nullable(),
   slowAsDegraded: z.boolean(),
+  showResponseTime: z.boolean().meta({
+    description:
+      "Whether the public status page charts the monitor's response time. Off by default.",
+  }),
   checkSources: z.array(z.string()).nullable().meta({
     description: 'Locations the monitor is checked from; null is every location',
   }),
@@ -125,15 +130,15 @@ const monitorSettingsFields = {
   ...monitorSettingsSchema.shape,
   checkType: monitorSettingsSchema.shape.checkType.meta({
     description:
-      'Manual (a person sets the status), HTTP(S), Keyword or Heartbeat. Checked types need a plan that includes checked monitors. A new heartbeat monitor returns its ping URL once, as pingUrl.',
+      'Manual (a person sets the status), HTTP(S), Keyword, Port, DNS or Heartbeat. Checked types need a plan that includes checked monitors. A new heartbeat monitor returns its ping URL once, as pingUrl.',
   }),
   check: monitorSettingsSchema.shape.check.meta({
     description:
-      'What an HTTP(S) or Keyword monitor checks. Replaces the stored check as a whole. Changing what is checked resets the monitor to Pending.',
+      'What a checked monitor checks. HTTP(S) and Keyword: url and the request fields. Port: host, port (1 to 65535, not on the fetch standard\'s bad-port list) and tls. DNS: host (the name), recordType (A, AAAA, CNAME, MX, TXT or NS), resolver (an IP address; absent uses the system resolver) and expectedAnswer ({ mode: contains or equals, value }; MX answers read "priority host"). timeoutMs applies to all of them; certExpiryWarnDays to HTTPS and to Port with tls. Fields of other types are dropped. Replaces the stored check as a whole. Changing what is checked resets the monitor to Pending.',
   }),
   secretHeaders: monitorSettingsSchema.shape.secretHeaders.meta({
     description:
-      'Request headers sent with each check and never returned. Left out on update, the stored ones are kept; a header without a value keeps its stored value (not when the URL moves to another site); an empty list removes them.',
+      'Request headers sent with each HTTP(S) or Keyword check and never returned; a Port or DNS monitor takes none. Left out on update, the stored ones are kept; a header without a value keeps its stored value (not when the URL moves to another site); an empty list removes them.',
   }),
   intervalSeconds: monitorSettingsSchema.shape.intervalSeconds.meta({
     description:
@@ -344,6 +349,106 @@ registerPath('/status/summary', {
       403: {
         description: 'The key lacks the read:feedback scope',
         content: { 'application/json': { schema: ForbiddenErrorSchema } },
+      },
+    },
+  },
+})
+
+const UptimeRangesSchema = z
+  .object({
+    h24: z.number().nullable(),
+    d7: z.number().nullable(),
+    d30: z.number().nullable(),
+    d90: z.number().nullable(),
+  })
+  .meta({
+    description:
+      'Uptime in percent over the last 24 hours and 7, 30 and 90 days; null where nothing was measured',
+  })
+
+const PublicIncidentSchema = StatusSummarySchema.shape.activeIncidents.element
+
+const PublicStatusSummarySchema = z
+  .object({
+    page: z.object({
+      name: z.string().meta({ example: 'Acme' }),
+      url: z.string().meta({ example: 'https://status.example.com/' }),
+    }),
+    status: ComponentStatusSchema.meta({ description: 'Worst-of status across the services' }),
+    uptime: UptimeRangesSchema.meta({
+      description: "The mean of the services' uptime over each range",
+    }),
+    components: z.array(
+      z.object({
+        id: TypeIdSchema,
+        name: z.string().meta({ description: 'Name on status page', example: 'API' }),
+        group: z.string().nullable().meta({ description: "The group's name, if any" }),
+        status: ComponentStatusSchema,
+        uptime: UptimeRangesSchema.nullable().meta({
+          description: "Null when the service's uptime bar is turned off",
+        }),
+      })
+    ),
+    activeIncidents: z.array(PublicIncidentSchema).meta({
+      description: 'Open incidents and maintenance in progress',
+    }),
+    scheduledMaintenance: z.array(PublicIncidentSchema),
+  })
+  .meta({ description: 'The public status page as data' })
+
+// Register GET /status/summary.json
+registerPath('/status/summary.json', {
+  get: {
+    tags: ['Status'],
+    summary: 'Get the public status page as data',
+    description:
+      'What the status page shows the caller, as JSON: overall status and uptime, each service by its name on the status page, open incidents and maintenance, and scheduled maintenance. Public: no API key needed. Hidden monitors never appear, services narrowed to segments appear only for visitors in them, and incidents appear once posted. Anonymous responses may be cached by a CDN, and served stale for up to a day while the origin is down.',
+    security: [],
+    responses: {
+      200: {
+        description: 'Status page summary',
+        content: {
+          'application/json': {
+            schema: createItemResponseSchema(PublicStatusSummarySchema, 'Public status summary'),
+          },
+        },
+      },
+      404: {
+        description: 'The status page is not published, or the caller may not see it',
+        content: { 'application/json': { schema: NotFoundErrorSchema } },
+      },
+    },
+  },
+})
+
+// Register GET /status/badge.svg
+registerPath('/status/badge.svg', {
+  get: {
+    tags: ['Status'],
+    summary: 'Get a status badge',
+    description:
+      "An SVG badge saying whether the status page, or one monitor, is Up, has Issues, is Down, or is Unknown, with its uptime when asked. Public: no API key needed. It always shows what an anonymous visitor's page shows, so a monitor that is hidden, narrowed to segments or missing reads Unknown, as does a page that is not public. Responses may be cached by a CDN.",
+    security: [],
+    parameters: [
+      {
+        name: 'monitor',
+        in: 'query' as const,
+        required: false,
+        schema: { type: 'string' as const },
+        description: "A monitor's id, for its badge; left out, the whole page's",
+      },
+      {
+        name: 'uptime',
+        in: 'query' as const,
+        required: false,
+        schema: { type: 'string' as const, enum: ['24h', '7d', '30d', '90d'] },
+        description: 'Add the uptime over this range',
+      },
+    ],
+    responses: {
+      200: {
+        description: 'The badge',
+        content: { 'image/svg+xml': { schema: { type: 'string' as const } } },
       },
     },
   },
