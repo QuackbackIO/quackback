@@ -3,6 +3,7 @@ import { ArrowPathIcon } from '@heroicons/react/24/solid'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { useUpdateIntegration } from '@/lib/client/mutations'
+import { useStatusEventConfigs } from '@/components/admin/settings/integrations/shared/status-events'
 
 interface EventMapping {
   id: string
@@ -36,10 +37,11 @@ const EVENT_CONFIG = [
 
 export function NtfyConfig({ integrationId, initialEventMappings, enabled }: NtfyConfigProps) {
   const updateMutation = useUpdateIntegration()
+  const events = [...EVENT_CONFIG, ...useStatusEventConfigs()]
   const [integrationEnabled, setIntegrationEnabled] = useState(enabled)
   const [eventSettings, setEventSettings] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(
-      EVENT_CONFIG.map((event) => [
+      events.map((event) => [
         event.id,
         initialEventMappings.find((m) => m.eventType === event.id)?.enabled ?? false,
       ])
@@ -88,7 +90,7 @@ export function NtfyConfig({ integrationId, initialEventMappings, enabled }: Ntf
           Choose which events trigger ntfy notifications
         </p>
         <div className="space-y-3 pt-2">
-          {EVENT_CONFIG.map((event) => (
+          {events.map((event) => (
             <div
               key={event.id}
               className="flex items-center justify-between rounded-lg border border-border/50 p-3"

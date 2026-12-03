@@ -4,6 +4,7 @@ import {
   getToolSpecByName,
   makeAssistantToolContext,
   resolveToolSpecs,
+  SEARCH_BUDGET_PER_TURN,
   type AssistantToolSpec,
 } from '../assistant.toolspec'
 
@@ -110,6 +111,34 @@ describe('search spec', () => {
 
   it('summarizes with the query', () => {
     expect(spec.summarize({ query: 'refund policy' })).toBe('Search knowledge for "refund policy"')
+  })
+})
+
+describe('search budget note', () => {
+  const spec = ASSISTANT_TOOL_SPECS.search
+  const spent = (handoffEnabled: boolean) => {
+    const context = makeAssistantToolContext({
+      db: {} as never,
+      assistantPrincipalId: 'principal_assistant' as never,
+      audience: 'public',
+      conversationId: 'conversation_1' as never,
+      handoffEnabled,
+    })
+    context.ledger.searchCalls = SEARCH_BUDGET_PER_TURN
+    return spec.execute({ query: 'refund policy' } as never, context)
+  }
+
+  it('offers a person once the budget is spent while handoff is on', async () => {
+    await expect(spent(true)).resolves.toMatchObject({
+      results: [],
+      note: expect.stringContaining('offer to connect a human'),
+    })
+  })
+
+  it('never suggests a person when handoff is off', async () => {
+    const result = (await spent(false)) as { note: string }
+    expect(result.note).toContain('say you do not know')
+    expect(result.note).not.toContain('human')
   })
 })
 

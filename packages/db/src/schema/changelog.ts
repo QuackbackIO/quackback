@@ -76,6 +76,12 @@ export const changelogEntries = pgTable(
       'gin',
       sql`to_tsvector('english', coalesce(${table.title}, '') || ' ' || coalesce(${table.content}, ''))`
     ),
+    // Word search for the assistant, in any language (assistant/keyword-search.ts,
+    // 0336). The content is capped so a huge entry cannot pass the tsvector size limit.
+    index('changelog_entries_simple_fts_idx').using(
+      'gin',
+      sql`to_tsvector('simple', ${table.title} || ' ' || left(${table.content}, 100000))`
+    ),
     // Workspace search: a title containing the query anywhere inside (0309).
     index('changelog_entries_title_trgm_idx').using('gin', table.title.op('gin_trgm_ops')),
     index('changelog_embedding_hnsw_idx')
