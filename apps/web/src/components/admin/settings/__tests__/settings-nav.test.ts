@@ -60,11 +60,16 @@ describe('buildNavSections', () => {
         .find((s) => s.label === 'AI & Automation')!
         .items.map((i) => [i.label, 'to' in i ? i.to : undefined])
     ).toEqual([
-      ['Agent', '/admin/settings/agent'],
-      ['Copilot', '/admin/settings/copilot'],
-      ['Skills', '/admin/settings/skills'],
-      ['Connectors', '/admin/settings/connectors'],
+      ['Quackback AI', undefined],
       ['Workflows', '/admin/settings/workflows'],
+    ])
+    const ai = sections.find((s) => s.label === 'AI & Automation')!.items[0]!
+    expect('pages' in ai && ai.id).toBe('/admin/settings/ai')
+    expect('pages' in ai && ai.pages.map((page) => [page.label, page.to])).toEqual([
+      ['Setup', '/admin/settings/ai/setup'],
+      ['Training', '/admin/settings/ai/training'],
+      ['Skills', '/admin/settings/ai/skills'],
+      ['Actions', '/admin/settings/ai/actions'],
     ])
     expect(allLabels(sections)).not.toContain('Performance')
     expect(allLabels(sections)).not.toContain('Assistant')
@@ -72,7 +77,7 @@ describe('buildNavSections', () => {
 
   it('leaves Workflows out while the Support inbox is off, and keeps the other rows', () => {
     const labels = itemLabels(buildNavSections({ supportInbox: false }), 'AI & Automation')
-    expect(labels).toEqual(['Agent', 'Copilot', 'Skills', 'Connectors'])
+    expect(labels).toEqual(['Quackback AI'])
   })
 
   it('Modules lists Feedback & Roadmaps as a group of its own pages, with no hub row', () => {

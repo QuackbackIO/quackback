@@ -22,6 +22,7 @@ export const PLAN_NUMERIC_CAPS: Record<
     maxInboundEmailAddresses: number | null
     maxHelpCenterLocales: number | null
     maxStatusSubscribers: number | null
+    maxStatusMonitors: number | null
   }
 > = {
   free: {
@@ -34,6 +35,7 @@ export const PLAN_NUMERIC_CAPS: Record<
     maxInboundEmailAddresses: 1,
     maxHelpCenterLocales: 1,
     maxStatusSubscribers: 100,
+    maxStatusMonitors: 0,
   },
   pro: {
     maxBoards: null,
@@ -45,6 +47,7 @@ export const PLAN_NUMERIC_CAPS: Record<
     maxInboundEmailAddresses: 1,
     maxHelpCenterLocales: 1,
     maxStatusSubscribers: 250,
+    maxStatusMonitors: 10,
   },
   business: {
     maxBoards: null,
@@ -56,6 +59,7 @@ export const PLAN_NUMERIC_CAPS: Record<
     maxInboundEmailAddresses: 2,
     maxHelpCenterLocales: 3,
     maxStatusSubscribers: 1000,
+    maxStatusMonitors: 50,
   },
   enterprise: {
     maxBoards: null,
@@ -67,7 +71,24 @@ export const PLAN_NUMERIC_CAPS: Record<
     maxInboundEmailAddresses: null,
     maxHelpCenterLocales: null,
     maxStatusSubscribers: null,
+    maxStatusMonitors: 200,
   },
+}
+
+/**
+ * The status monitor limits that are not counts, per plan: the shortest check
+ * interval (null = no plan floor; every install still has 30 seconds) and the
+ * locations each checked monitor is checked from. They never block a plan
+ * change: a lower plan's floor applies at schedule time.
+ */
+export const PLAN_STATUS_MONITOR_LIMITS: Record<
+  PlanId,
+  { minStatusMonitorIntervalSeconds: number | null; maxStatusMonitorLocations: number | null }
+> = {
+  free: { minStatusMonitorIntervalSeconds: null, maxStatusMonitorLocations: 0 },
+  pro: { minStatusMonitorIntervalSeconds: 60, maxStatusMonitorLocations: 1 },
+  business: { minStatusMonitorIntervalSeconds: 30, maxStatusMonitorLocations: 1 },
+  enterprise: { minStatusMonitorIntervalSeconds: 30, maxStatusMonitorLocations: 1 },
 }
 
 export const FREE_PLAN_CAPS = PLAN_NUMERIC_CAPS.free
@@ -94,6 +115,11 @@ const RESOURCE: Record<PlanCapKey, { singular: string; plural: string; href: str
     singular: 'status component',
     plural: 'status components',
     href: '/admin/settings/status',
+  },
+  maxStatusMonitors: {
+    singular: 'checked monitor',
+    plural: 'checked monitors',
+    href: '/admin/status',
   },
   maxCustomRoles: {
     singular: 'custom role',
@@ -137,6 +163,7 @@ export type PlanLostFeatureKey =
   | 'aiAssistant'
   | 'aiTranslation'
   | 'webhooks'
+  | 'statusMonitors'
   | 'mcp'
   | 'auditLog'
 
@@ -176,6 +203,11 @@ const PLAN_FEATURES: ReadonlyArray<{
     plans: ['pro', 'business', 'enterprise'],
   },
   {
+    key: 'statusMonitors',
+    lost: 'Checked monitors pause after 7 days. Their history stays.',
+    plans: ['pro', 'business', 'enterprise'],
+  },
+  {
     key: 'mcp',
     lost: 'MCP access pauses.',
     plans: ['pro', 'business', 'enterprise'],
@@ -204,10 +236,11 @@ export function usedByKey(lines: readonly PlanUsageLine[]): Record<string, numbe
 export type PlanCaps = Partial<Record<PlanCapKey, number | null>>
 
 /**
- * Caps that never block a plan change. Existing posts always stay: a plan
- * below its post cap only stops new ones, so posts are shown as information.
+ * Caps that never block a plan change, shown as information. Existing posts
+ * always stay: a plan below its post cap only stops new ones. Checked
+ * monitors over a lower cap pause and keep their history.
  */
-export const NON_BLOCKING_CAP_KEYS: readonly PlanCapKey[] = ['maxPosts']
+export const NON_BLOCKING_CAP_KEYS: readonly PlanCapKey[] = ['maxPosts', 'maxStatusMonitors']
 
 const ALL_CAP_KEYS = Object.keys(RESOURCE) as PlanCapKey[]
 
@@ -257,7 +290,7 @@ export function planDowngradeIssues(
 /** A cap that is over but needs no fix: shown, never blocking. */
 export type PlanCapInfo = { key: PlanCapKey; used: number; cap: number; message: string }
 
-/** Usage over `planId`'s non-blocking caps (posts), for display only. */
+/** Usage over `planId`'s non-blocking caps (posts, checked monitors), for display only. */
 export function planDowngradeInfo(used: Record<string, number>, planId: string): PlanCapInfo[] {
   const id = canonicalPlanId(planId)
   if (!isPlanId(id)) return []

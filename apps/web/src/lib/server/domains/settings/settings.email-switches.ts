@@ -24,10 +24,15 @@ import {
   type EmailPurposeMode,
   type EmailPurposeModule,
 } from '@quackback/email/purposes'
-import { db, eq, principal, user } from '@/lib/server/db'
+import { db, eq, principal, user, type Transaction } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
 import type { Actor } from '@/lib/server/policy/types'
-import { recordAuditEvent, type AuditActor } from '@/lib/server/audit/log'
+import {
+  recordAuditEvent,
+  recordAuditEventInTransaction,
+  type AuditActor,
+  type RecordAuditEventInput,
+} from '@/lib/server/audit/log'
 import { ForbiddenError, LockedError, NotFoundError } from '@/lib/shared/errors'
 import type { PermissionKey } from '@/lib/shared/permissions'
 import {
@@ -255,14 +260,14 @@ export async function setEmailPurposeOn(
   return toSwitch(purposeId, on, caller.holds)
 }
 
-/** Audit one email switch turned on or off. */
-async function recordEmailSwitchChange(
+/** The audit event of one email switch turned on or off. */
+function emailSwitchAuditEvent(
   caller: Pick<EmailSwitchCaller, 'auditActor' | 'headers'>,
   purposeId: EmailPurposeId,
   before: boolean,
   after: boolean
-): Promise<void> {
-  await recordAuditEvent({
+): RecordAuditEventInput {
+  return {
     event: 'email.switch.changed',
     actor: caller.auditActor,
     headers: caller.headers,
@@ -270,7 +275,51 @@ async function recordEmailSwitchChange(
     before: { on: before },
     after: { on: after },
     metadata: { module: getEmailPurpose(purposeId).module },
-  })
+  }
+}
+
+/** Audit one email switch turned on or off. */
+async function recordEmailSwitchChange(
+  caller: Pick<EmailSwitchCaller, 'auditActor' | 'headers'>,
+  purposeId: EmailPurposeId,
+  before: boolean,
+  after: boolean
+): Promise<void> {
+  await recordAuditEvent(emailSwitchAuditEvent(caller, purposeId, before, after))
+}
+
+/** The switchable emails whose on or off differs between two settings rows. */
+function changedSwitches(
+  before: SwitchSource,
+  after: SwitchSource
+): { id: EmailPurposeId; before: boolean; after: boolean }[] {
+  const was = resolveEmailSwitches(before)
+  const now = resolveEmailSwitches(after)
+  return EMAIL_PURPOSES.filter((p) => p.mode === 'switch' && was[p.id] !== now[p.id]).map((p) => ({
+    id: p.id,
+    before: was[p.id],
+    after: now[p.id],
+  }))
+}
+
+/**
+ * Audit, inside a settings write's transaction, each email that write turned
+ * on or off (a settings area change through the REST API or MCP, or its
+ * undo), as the Emails tab does. A write that leaves every email as it was
+ * audits nothing.
+ */
+export async function recordEmailSwitchChangesInTransaction(
+  tx: Transaction,
+  caller: Pick<EmailSwitchCaller, 'auditActor' | 'headers'>,
+  before: SwitchSource,
+  after: SwitchSource
+): Promise<void> {
+  for (const change of changedSwitches(before, after)) {
+    await recordAuditEventInTransaction(
+      tx,
+      emailSwitchAuditEvent(caller, change.id, change.before, change.after)
+    )
+  }
 }
 
 /**

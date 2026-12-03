@@ -67,6 +67,11 @@ export function capLabel(intl: IntlShape, key: CapLabelKey): string {
         id: 'admin.settings.workspace.billing.cap.statusSubscribers',
         defaultMessage: 'Status subscribers',
       })
+    case 'maxStatusMonitors':
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.billing.cap.statusMonitors',
+        defaultMessage: 'Checked monitors',
+      })
     case 'aiTokensPerMonth':
       return intl.formatMessage({
         id: 'admin.settings.workspace.billing.cap.aiUsage',
@@ -246,6 +251,24 @@ export function capConsequenceText(
         id: 'admin.settings.workspace.billing.consequence.subscribers',
         defaultMessage: 'New sign-ups stop at the cap. Existing subscribers keep getting updates.',
       })
+    case 'maxStatusMonitors':
+      return grace
+        ? intl.formatMessage(
+            {
+              id: 'admin.settings.workspace.billing.consequence.monitorsGrace',
+              defaultMessage:
+                'After {date}, {count, plural, one {# checked monitor pauses. Its history stays.} other {# checked monitors pause. Their history stays.}}',
+            },
+            { date, count }
+          )
+        : intl.formatMessage(
+            {
+              id: 'admin.settings.workspace.billing.consequence.monitors',
+              defaultMessage:
+                '{count, plural, one {# checked monitor is paused. Its history stays.} other {# checked monitors are paused. Their history stays.}}',
+            },
+            { count }
+          )
   }
 }
 
@@ -279,6 +302,21 @@ export function infoRowNoteText(
       },
       { cap: intl.formatNumber(row.cap) }
     )
+  }
+  if (row.key === 'maxStatusMonitors') {
+    return row.cap === 0
+      ? intl.formatMessage({
+          id: 'admin.settings.workspace.billing.info.monitorsNone',
+          defaultMessage: 'Checks pause after 7 days. Monitors and their history stay.',
+        })
+      : intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.billing.info.monitorsOver',
+            defaultMessage:
+              'Checks on monitors over {cap} pause after 7 days. Monitors and their history stay.',
+          },
+          { cap: intl.formatNumber(row.cap) }
+        )
   }
   return capConsequenceText(intl, row.key as PlanCapKey, 0, 'enforced', '')
 }
@@ -597,6 +635,15 @@ export function keepCapLine(intl: IntlShape, key: PlanCapKey, cap: number | null
         },
         values
       )
+    case 'maxStatusMonitors':
+      return intl.formatMessage(
+        {
+          id: 'admin.settings.workspace.billing.keep.statusMonitors',
+          defaultMessage:
+            '{limited, select, yes {Up to {cap} checked monitors} other {Unlimited checked monitors}}',
+        },
+        values
+      )
   }
 }
 
@@ -793,6 +840,10 @@ const LOST_FEATURES = defineMessages({
   webhooks: {
     id: 'admin.settings.workspace.billing.lost.webhooks',
     defaultMessage: 'Webhooks pause after 7 days.',
+  },
+  statusMonitors: {
+    id: 'admin.settings.workspace.billing.lost.statusMonitors',
+    defaultMessage: 'Checked monitors pause after 7 days. Their history stays.',
   },
   mcp: { id: 'admin.settings.workspace.billing.lost.mcp', defaultMessage: 'MCP access pauses.' },
   auditLog: {
