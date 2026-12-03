@@ -1,8 +1,10 @@
 /**
  * Guidance-rule CRUD and the tool catalogue projection for the assistant
- * customization settings UI. A guidance rule belongs to one agent and is gated on
- * that agent's AI permission; lists and the tool catalogue open to either; the tool list is read-only metadata about the same
- * catalogue prompt assembly and the approval pipeline consume.
+ * customization settings UI. A rule applies to the Agent, Copilot or both;
+ * changing one takes the AI permission of every assistant it is on now and
+ * every assistant it is put on (`assertCanChangeAiItem`). Lists and the tool
+ * catalogue open to either AI permission; the tool list is read-only metadata
+ * about the same catalogue prompt assembly and the approval pipeline consume.
  */
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
@@ -14,9 +16,9 @@ import {
 } from '@/lib/shared/assistant/guidance'
 import { logger } from '@/lib/server/logger'
 import { recordAuditEvent, actorFromAuth } from '@/lib/server/audit/log'
-import type { AssistantAgentKind } from '@/lib/shared/assistant/config'
-import { requireAuth, assertAnyPermission, assertPermission } from './auth-helpers'
-import { AI_ANY_PERMISSIONS, aiPermissionForAgent } from '@/lib/shared/ai-permissions'
+import { requireAuth, assertAnyPermission } from './auth-helpers'
+import { AI_ANY_PERMISSIONS } from '@/lib/shared/ai-permissions'
+import { assertCanChangeAiItem, requestedAvailability } from './ai-item-access'
 
 const log = logger.child({ component: 'assistant-guidance' })
 
@@ -28,25 +30,6 @@ const reorderGuidanceRulesSchema = z.object({
 })
 
 const deleteGuidanceRuleSchema = z.object({ id: z.string() })
-
-/**
- * The caller must hold the AI permission of every agent the rules belong to
- * (and of `moveTo`, when a rule is being moved to another agent). A rule that
- * no longer exists is left to the service to report.
- */
-async function assertCanEditRules(
-  ctx: Awaited<ReturnType<typeof requireAuth>>,
-  ids: string[],
-  moveTo?: AssistantAgentKind
-): Promise<void> {
-  const { listGuidanceRules } = await import('@/lib/server/domains/assistant/guidance.service')
-  const wanted = new Set(ids)
-  const rules = await listGuidanceRules({ enabledOnly: false })
-  const agents = new Set<AssistantAgentKind>(moveTo ? [moveTo] : [])
-  for (const rule of rules) if (wanted.has(rule.id)) agents.add(rule.agent as AssistantAgentKind)
-  if (agents.size === 0) assertAnyPermission(ctx, AI_ANY_PERMISSIONS)
-  for (const agent of agents) assertPermission(ctx, aiPermissionForAgent(agent))
-}
 
 /** All guidance rules, enabled or not — the admin list shows every rule. */
 export const listGuidanceRulesFn = createServerFn({ method: 'GET' }).handler(async () => {
@@ -63,13 +46,14 @@ export const createGuidanceRuleFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     log.info('create guidance rule')
     const ctx = await requireAuth()
-    assertPermission(ctx, aiPermissionForAgent(data.agent))
+    const availability = requestedAvailability(ctx, data.availability)
+    assertCanChangeAiItem(ctx, null, availability)
     const { createGuidanceRule } = await import('@/lib/server/domains/assistant/guidance.service')
     const rule = await createGuidanceRule({
       name: data.name,
       appliesWhen: data.appliesWhen,
       instruction: data.instruction,
-      agent: data.agent,
+      availability,
       enabled: data.enabled,
       priority: data.priority,
       createdById: ctx.principal.id,
@@ -83,7 +67,7 @@ export const createGuidanceRuleFn = createServerFn({ method: 'POST' })
         name: rule.name,
         alwaysOn: rule.appliesWhen === null,
         enabled: rule.enabled,
-        agent: rule.agent,
+        availability: rule.availability,
         priority: rule.priority,
       },
     })
@@ -95,16 +79,20 @@ export const updateGuidanceRuleFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     log.info('update guidance rule')
     const ctx = await requireAuth()
+    assertCanChangeAiItem(ctx, null, data.availability ?? null)
     const { updateGuidanceRule } = await import('@/lib/server/domains/assistant/guidance.service')
-    await assertCanEditRules(ctx, [data.id], data.agent)
-    const rule = await updateGuidanceRule(data.id as AssistantGuidanceRuleId, {
-      name: data.name,
-      appliesWhen: data.appliesWhen,
-      instruction: data.instruction,
-      agent: data.agent,
-      enabled: data.enabled,
-      priority: data.priority,
-    })
+    const rule = await updateGuidanceRule(
+      data.id as AssistantGuidanceRuleId,
+      {
+        name: data.name,
+        appliesWhen: data.appliesWhen,
+        instruction: data.instruction,
+        availability: data.availability,
+        enabled: data.enabled,
+        priority: data.priority,
+      },
+      (current) => assertCanChangeAiItem(ctx, current, data.availability ?? null)
+    )
     await recordAuditEvent({
       event: 'assistant.guidance.updated',
       actor: actorFromAuth(ctx),
@@ -115,7 +103,7 @@ export const updateGuidanceRuleFn = createServerFn({ method: 'POST' })
             name: rule.name,
             alwaysOn: rule.appliesWhen === null,
             enabled: rule.enabled,
-            agent: rule.agent,
+            availability: rule.availability,
             priority: rule.priority,
           }
         : null,
@@ -123,14 +111,20 @@ export const updateGuidanceRuleFn = createServerFn({ method: 'POST' })
     return rule
   })
 
+/**
+ * Reorder rules. Takes the permission of every assistant any listed rule is
+ * on, since moving a rule changes where it sits for each assistant it serves.
+ */
 export const reorderGuidanceRulesFn = createServerFn({ method: 'POST' })
   .validator(reorderGuidanceRulesSchema)
   .handler(async ({ data }) => {
     log.info('reorder guidance rules')
     const ctx = await requireAuth()
+    assertCanChangeAiItem(ctx, null, null)
     const { reorderGuidanceRules } = await import('@/lib/server/domains/assistant/guidance.service')
-    await assertCanEditRules(ctx, data.ids)
-    await reorderGuidanceRules(data.ids as AssistantGuidanceRuleId[])
+    await reorderGuidanceRules(data.ids as AssistantGuidanceRuleId[], (current) =>
+      assertCanChangeAiItem(ctx, current, null)
+    )
     await recordAuditEvent({
       event: 'assistant.guidance.reordered',
       actor: actorFromAuth(ctx),
@@ -145,9 +139,11 @@ export const deleteGuidanceRuleFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     log.info('delete guidance rule')
     const ctx = await requireAuth()
+    assertCanChangeAiItem(ctx, null, null)
     const { deleteGuidanceRule } = await import('@/lib/server/domains/assistant/guidance.service')
-    await assertCanEditRules(ctx, [data.id])
-    await deleteGuidanceRule(data.id as AssistantGuidanceRuleId)
+    await deleteGuidanceRule(data.id as AssistantGuidanceRuleId, (current) =>
+      assertCanChangeAiItem(ctx, current, null)
+    )
     await recordAuditEvent({
       event: 'assistant.guidance.deleted',
       actor: actorFromAuth(ctx),

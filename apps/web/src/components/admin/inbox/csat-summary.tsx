@@ -3,8 +3,7 @@
  * the score, and their comment. The same faces and words the customer saw in
  * the rating email and on the rating page.
  */
-import { CSAT_FACES } from '@/lib/shared/db-types'
-import { CSAT_WORDS } from '@/lib/shared/csat-words'
+import { CSAT_FACES, CSAT_WORDS } from '@/lib/shared/db-types'
 import { cn } from '@/lib/shared/utils'
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 

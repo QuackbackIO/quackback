@@ -47,6 +47,12 @@ import {
   type ValidatedWorkflowGraph,
 } from '@/lib/server/domains/workflows/workflow.schemas'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
+import {
+  assertChatStepsDeliverable,
+  assertSubjectRules,
+} from '@/lib/server/domains/workflows/workflow-subject'
+import type { PermissionKey } from '@/lib/shared/permissions'
+import { workflowSubject } from '@/lib/shared/workflow-trigger-types'
 import { httpsUrl } from '@/lib/shared/schemas/auth'
 import { workflowWebhookSecret } from '@/lib/server/domains/webhooks/signing'
 
@@ -92,6 +98,29 @@ function serializeWorkflow(w: Workflow): WorkflowDTO {
  *  satisfied by them at runtime (validation already fixed the shape). */
 const toGraph = (g: ValidatedWorkflowGraph | undefined): WorkflowGraph | undefined =>
   g as WorkflowGraph | undefined
+
+/**
+ * The status subject's rules (workflow-subject.ts) for the workflow as it will
+ * be stored: the patch over what is stored today. A chat step is checked with
+ * its provider only when the graph itself changes.
+ */
+async function assertWorkflowSubject(
+  next: { triggerType: string; class: WorkflowClass; graph: unknown },
+  held: readonly PermissionKey[],
+  opts: { graphChanged: boolean }
+): Promise<void> {
+  const graph = readGraphNodesShape(next.graph)
+  assertSubjectRules({ triggerType: next.triggerType, class: next.class, graph }, held)
+  if (opts.graphChanged) await assertChatStepsDeliverable(graph, held)
+}
+
+/** A graph's nodes, read defensively: a malformed shape has none. */
+function readGraphNodesShape(graph: unknown): {
+  nodes: { id: string; type: string; action?: { type: string } }[]
+} {
+  const nodes = (graph as { nodes?: unknown } | null)?.nodes
+  return { nodes: Array.isArray(nodes) ? nodes : [] }
+}
 
 const workflowClass = z.enum(['customer_facing', 'background'])
 const createSchema = z.object({
@@ -140,6 +169,11 @@ export const createWorkflowFn = createServerFn({ method: 'POST' })
       const issue = classRestrictedNodeIssue(data.graph, data.class)
       if (issue) throw new ValidationError('CLASS_RESTRICTED_NODE', issue)
     }
+    await assertWorkflowSubject(
+      { triggerType: data.triggerType, class: data.class, graph: data.graph },
+      ctx.permissions,
+      { graphChanged: true }
+    )
     return serializeWorkflow(
       await createWorkflow({
         name: data.name,
@@ -184,6 +218,23 @@ export const updateWorkflowFn = createServerFn({ method: 'POST' })
         if (issue) throw new ValidationError('CLASS_RESTRICTED_NODE', issue)
       }
     }
+    {
+      // Every edit is checked against what the workflow does: a status
+      // workflow runs with the status page's authority, so even a filter or
+      // a name change needs the editor to hold its status permissions.
+      const stored = await getWorkflow(data.id as WorkflowId)
+      if (stored) {
+        await assertWorkflowSubject(
+          {
+            triggerType: data.triggerType ?? stored.triggerType,
+            class: data.class ?? stored.class,
+            graph: data.graph ?? stored.graph,
+          },
+          ctx.permissions,
+          { graphChanged: Boolean(data.graph) }
+        )
+      }
+    }
     return serializeWorkflow(
       await updateWorkflow(
         data.id as WorkflowId,
@@ -203,7 +254,11 @@ export const updateWorkflowFn = createServerFn({ method: 'POST' })
 export const setWorkflowStatusFn = createServerFn({ method: 'POST' })
   .validator(setStatusSchema)
   .handler(async ({ data }): Promise<WorkflowDTO> => {
-    await requireAuth({ permission: PERMISSIONS.WORKFLOW_MANAGE })
+    const ctx = await requireAuth({ permission: PERMISSIONS.WORKFLOW_MANAGE })
+    if (data.status === 'live') {
+      const stored = await getWorkflow(data.id as WorkflowId)
+      if (stored) await assertWorkflowSubject(stored, ctx.permissions, { graphChanged: false })
+    }
     return serializeWorkflow(await setWorkflowStatus(data.id as WorkflowId, data.status))
   })
 
@@ -325,6 +380,18 @@ export const restoreWorkflowVersionFn = createServerFn({ method: 'POST' })
         if (issue) throw new ValidationError('CLASS_RESTRICTED_NODE', issue)
       }
     }
+    const current = await getWorkflow(parsed.id as WorkflowId)
+    if (current) {
+      await assertWorkflowSubject(
+        {
+          triggerType: parsed.triggerType ?? current.triggerType,
+          class: current.class,
+          graph: parsed.graph ?? current.graph,
+        },
+        ctx.permissions,
+        { graphChanged: true }
+      )
+    }
     return serializeWorkflow(
       await updateWorkflow(
         parsed.id as WorkflowId,
@@ -354,6 +421,13 @@ export const previewWorkflowFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }): Promise<WorkflowPreviewResult> => {
     const ctx = await requireAuth({ permission: PERMISSIONS.ROUTING_MANAGE })
     await requireVisibleConversation(ctx, data.conversationId as ConversationId)
+    const workflow = await getWorkflow(data.workflowId as WorkflowId)
+    if (workflow && workflowSubject(workflow.triggerType) === 'status') {
+      throw new ValidationError(
+        'WORKFLOW_SUBJECT_MISMATCH',
+        'A status workflow runs on monitors and incidents, not on a conversation.'
+      )
+    }
     return previewWorkflow({
       workflowId: data.workflowId as WorkflowId,
       conversationId: data.conversationId as ConversationId,
@@ -377,7 +451,11 @@ export interface RunnableWorkflowDTO {
   triggerType: string
 }
 
-const runnableFilter = (w: Workflow): boolean => w.status === 'live'
+// A status workflow has no conversation to run on, so it is never offered.
+// The prefix check stands in for workflowSubject here: this helper ships in
+// the client stub, and the trigger catalogue it would pull in does not need to.
+const runnableFilter = (w: Workflow): boolean =>
+  w.status === 'live' && !w.triggerType.startsWith('status.')
 
 /** The live workflows among `all`, as the manual-run picker lists them. */
 export function toRunnableWorkflows(all: Workflow[]): RunnableWorkflowDTO[] {
@@ -467,7 +545,7 @@ export const runWorkflowManuallyFn = createServerFn({ method: 'POST' })
     // condition read, and no run starts.
     await requireVisibleConversation(auth, data.conversationId as ConversationId)
     const workflow = await getWorkflow(data.workflowId as WorkflowId)
-    if (!workflow || workflow.status !== 'live') {
+    if (!workflow || !runnableFilter(workflow)) {
       return { ok: false, reason: 'not_live' }
     }
     // Paused after the plan limits grace reads as not live to the inbox.

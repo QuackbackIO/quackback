@@ -24,7 +24,7 @@ import { statusIncidentQueries, type StatusIncidentAdmin } from '@/lib/client/qu
 import { useDeleteStatusIncident } from '@/lib/client/mutations/status'
 import { LifecycleBadge } from './status-incident-fields'
 import { ReportIncidentDialog } from './status-report-incident-dialog'
-import { ScheduleMaintenanceDialog } from './status-schedule-maintenance-dialog'
+import { ScheduleMaintenanceButton } from './maintenance/schedule-maintenance-button'
 import { IMPACT_COLORS, IMPACT_LABELS, LIFECYCLE_LABELS } from './status-admin-colors'
 
 type SortMode = 'newest' | 'impact'
@@ -41,9 +41,25 @@ interface StatusIncidentListProps {
   kind?: 'incident' | 'maintenance'
   state: 'active' | 'all'
   emptyMessage: string
+  /** Shown between the header and the list (the Open tab's Not posted incidents). */
+  lead?: React.ReactNode
+  /** A heading over the list, when `lead` sits above it. */
+  sectionTitle?: string
+  /** An empty list shows nothing instead of the empty state, unless searching. */
+  quietEmpty?: boolean
+  /** Shown under the list. */
+  footer?: React.ReactNode
 }
 
-export function StatusIncidentList({ kind, state, emptyMessage }: StatusIncidentListProps) {
+export function StatusIncidentList({
+  kind,
+  state,
+  emptyMessage,
+  lead,
+  sectionTitle,
+  quietEmpty,
+  footer,
+}: StatusIncidentListProps) {
   const navigate = useNavigate({ from: Route.fullPath })
   const search = Route.useSearch()
   const [sort, setSort] = useState<SortMode>('newest')
@@ -110,10 +126,10 @@ export function StatusIncidentList({ kind, state, emptyMessage }: StatusIncident
             // schedule button takes the primary slot.
             <div className="flex items-center gap-2 ms-auto">
               {kind === 'maintenance' ? (
-                <ScheduleMaintenanceDialog variant="default" />
+                <ScheduleMaintenanceButton variant="default" />
               ) : (
                 <>
-                  <ScheduleMaintenanceDialog />
+                  <ScheduleMaintenanceButton />
                   <ReportIncidentDialog />
                 </>
               )}
@@ -121,6 +137,10 @@ export function StatusIncidentList({ kind, state, emptyMessage }: StatusIncident
           }
         />
 
+        {lead}
+        {sectionTitle && !isLoading && (items.length > 0 || !quietEmpty || !!searchValue) && (
+          <h2 className="px-6 pt-3 text-xs font-medium text-muted-foreground">{sectionTitle}</h2>
+        )}
         {isLoading ? (
           <div className="p-3 space-y-2">
             {Array.from({ length: 4 }).map((_, i) => (
@@ -131,7 +151,7 @@ export function StatusIncidentList({ kind, state, emptyMessage }: StatusIncident
               </div>
             ))}
           </div>
-        ) : items.length === 0 ? (
+        ) : items.length === 0 && quietEmpty && !searchValue ? null : items.length === 0 ? (
           <EmptyState
             icon={ExclamationTriangleIcon}
             title={searchValue ? 'No incidents match your search' : emptyMessage}
@@ -157,6 +177,7 @@ export function StatusIncidentList({ kind, state, emptyMessage }: StatusIncident
             {isFetchingNextPage && <Spinner />}
           </div>
         )}
+        {footer}
       </div>
 
       <ConfirmDialog
