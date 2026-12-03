@@ -327,6 +327,16 @@ export const UNTRUSTED_TOOL_FIELDS = {
   create_knowledge_snippet: NONE,
   update_knowledge_snippet: NONE,
   delete_knowledge_snippet: NONE,
+  // Status page monitors and incidents are written by the team; a root
+  // cause is worded by the checker, never taken from the checked server.
+  list_monitors: NONE,
+  get_monitor: NONE,
+  list_status_incidents: NONE,
+  post_status_incident: NONE,
+  snooze_status_incident: NONE,
+  dismiss_status_incident: NONE,
+  add_status_incident_update: NONE,
+  create_maintenance_window: NONE,
   navigate_workspace: NONE,
 } satisfies Record<McpToolName, UntrustedSpec>
 

@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 835 surfaces
+### Server functions (`requireAuth`) — 836 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -926,6 +926,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/widget/tickets.ts`::widgetWatchMyTicketFn | END_USER (any authenticated) |
 | `lib/server/functions/widget/tickets.ts`::widgetUnwatchMyTicketFn | END_USER (any authenticated) |
 | `lib/server/functions/widget/user.ts`::widgetGetUserStatsFn | END_USER (any authenticated) |
+| `lib/server/functions/workflow-chat-apps.ts`::listWorkflowChatAppsFn | integration.manage |
 | `lib/server/functions/workflow-reporting.ts`::workflowEffectivenessFn | routing.manage |
 | `lib/server/functions/workflow-reporting.ts`::workflowRunsFn | routing.manage |
 | `lib/server/functions/workflow-reporting.ts`::workflowRunTimelineFn | routing.manage |
@@ -1137,16 +1138,18 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 3. MCP tools
 
-60 tools. "Team" = requires an admin/member role in addition to the scope.
+68 tools. "Team" = requires an admin/member role in addition to the scope.
 
 | Tool | Scope(s) | Team |
 | --- | --- | :---: |
 | accept_suggestion | write:feedback | ✓ |
 | add_comment | write:feedback | · |
+| add_status_incident_update | write:feedback | ✓ |
 | add_ticket_note | write:chat | ✓ |
 | create_article | write:article | ✓ |
 | create_changelog | write:changelog | ✓ |
 | create_knowledge_snippet | write:feedback | ✓ |
+| create_maintenance_window | write:feedback | ✓ |
 | create_post | write:feedback | · |
 | create_ticket | write:chat | ✓ |
 | delete_article | write:article | ✓ |
@@ -1155,6 +1158,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | delete_knowledge_document | write:feedback | ✓ |
 | delete_knowledge_snippet | write:feedback | ✓ |
 | delete_post | write:feedback | ✓ |
+| dismiss_status_incident | write:feedback | ✓ |
 | dismiss_suggestion | write:feedback | ✓ |
 | get_conversation | read:chat | ✓ |
 | get_details | read:article, read:feedback | ✓ |
@@ -1162,6 +1166,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | get_email_switches | read:settings | ✓ |
 | get_knowledge_document | read:feedback | ✓ |
 | get_knowledge_snippet | read:feedback | ✓ |
+| get_monitor | read:feedback | ✓ |
 | get_post_activity | read:feedback | ✓ |
 | get_settings | read:settings | ✓ |
 | get_ticket | read:chat | ✓ |
@@ -1169,10 +1174,13 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | list_conversations | read:chat | ✓ |
 | list_knowledge_documents | read:feedback | ✓ |
 | list_knowledge_snippets | read:feedback | ✓ |
+| list_monitors | read:feedback | ✓ |
+| list_status_incidents | read:feedback | ✓ |
 | list_tickets | read:chat | ✓ |
 | manage_category | write:article | ✓ |
 | merge_post | write:feedback | ✓ |
 | navigate_workspace | read:article, read:chat, read:feedback, read:settings | ✓ |
+| post_status_incident | write:feedback | ✓ |
 | proxy_vote | write:feedback | ✓ |
 | react_to_comment | write:feedback | · |
 | reply_to_conversation | write:chat | ✓ |
@@ -1186,6 +1194,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | set_posts_status | write:feedback | ✓ |
 | set_ticket_due_date | write:chat | ✓ |
 | share_post | write:chat | ✓ |
+| snooze_status_incident | write:feedback | ✓ |
 | suggest_post | write:chat | ✓ |
 | translate_article | write:article | ✓ |
 | triage_post | write:feedback | ✓ |
@@ -1214,7 +1223,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-269 of 1237 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+269 of 1238 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 

@@ -186,6 +186,8 @@ export const P = {
     updateId: id.optional(),
     kind: z.string(),
     status: z.string(),
+    // The status before this update; absent on events written before it.
+    previousStatus: z.string().optional(),
     body: z.string(),
     notifySubscribers: z.boolean().optional(),
   }),
