@@ -10764,5 +10764,6 @@
   "admin.settings.widget.settingsPage.buttonLabel": "نص الزر",
   "admin.settings.widget.settingsPage.eGChatWith": "مثال: تحدّث معنا",
   "admin.settings.widget.settingsPage.launcherGreeting": "ترحيب زر التشغيل",
-  "admin.settings.widget.settingsPage.eGNeedA": "مثال: تحتاج إلى مساعدة؟"
+  "admin.settings.widget.settingsPage.eGNeedA": "مثال: تحتاج إلى مساعدة؟",
+  "admin.status.admin.headerTitle": "الحالة"
 }
