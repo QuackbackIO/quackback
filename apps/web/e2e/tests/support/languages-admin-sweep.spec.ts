@@ -210,10 +210,11 @@ function isLocalizedRoute(id: string): boolean {
   const aiTabs = /const AI_TABS = '([^']+)'/.exec(source)?.[1]
   if (aiTabs && id.startsWith(aiTabs)) return true
   if (listed.has(id)) return true
-  // The layouts above it ('/admin/status' for '/admin/status/monitors/'), by
-  // their own ids, which never end in a slash ('/admin/' is the Home page).
+  // The layouts above it ('/admin/status' for '/admin/status/monitors/' and
+  // for its index '/admin/status/'), by their own ids, which never end in a
+  // slash ('/admin/' is the Home page).
   const parts = id.replace(/\/$/, '').split('/')
-  for (let end = parts.length - 1; end > 1; end--) {
+  for (let end = id.endsWith('/') ? parts.length : parts.length - 1; end > 2; end--) {
     if (listed.has(parts.slice(0, end).join('/'))) return true
   }
   return false
