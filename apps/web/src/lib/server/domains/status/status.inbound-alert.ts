@@ -4,12 +4,14 @@
  * (`lib/shared/status-inbound-alert.ts`) reads it as Down or Up.
  *
  * - **Deliveries** (`acceptInboundAlert`, web), in this order: a malformed
- *   token is refused before anything else; each token spends from an
- *   in-memory rate budget, and a delivery over it is refused (never
- *   swallowed), so the sender retries; the body is read up to
- *   `MAX_INBOUND_ALERT_BYTES`; then the monitor is read by token hash, the
- *   signature checked when the monitor asks for one, the body parsed and
- *   mapped. A state the mapping does not know is ignored.
+ *   token is refused before anything else; a token not known to name a
+ *   monitor is looked up only while its sender and workspace have guesses
+ *   left (`UnknownTokenLimiter`); the monitor is read by token hash; each
+ *   token spends from an in-memory rate budget, and a delivery over it is
+ *   refused (never swallowed), so the sender retries; then the body is read
+ *   up to `MAX_INBOUND_ALERT_BYTES`, the signature checked when the monitor
+ *   asks for one, the body parsed and mapped. A state the mapping does not
+ *   know is ignored.
  * - **Verdicts** go through `recordSourceVerdict` from the `inbound` push
  *   source, available while ingest is alive (`status.ingest-liveness.ts`), so
  *   the monitor is always 1 of 1 and a Down opens a Not posted incident like
@@ -55,6 +57,7 @@ import {
 import { parseHeartbeatToken } from './monitor/heartbeat-token'
 import {
   InboundRateBudget,
+  UnknownTokenLimiter,
   inboundAlertExcerpt,
   mapInboundAlert,
   verifyInboundSignature,
@@ -80,10 +83,12 @@ export function maskedInboundWebhookUrl(): string {
 }
 
 const budget = new InboundRateBudget()
+const unknownTokens = new UnknownTokenLimiter()
 
 /** Test seam: refill every token's budget. */
 export function __resetInboundAlertBudgetForTests(): void {
   budget.clear()
+  unknownTokens.clear()
 }
 
 /** Push-source availability while ingest is alive: this alert reached us. */
@@ -124,6 +129,8 @@ export interface InboundAlertRequest {
   readBody: (maxBytes: number) => Promise<Uint8Array | null>
   /** A request header by name, or null. */
   header: (name: string) => string | null
+  /** The sender's address, as the rate limiter reads it. */
+  clientIp?: string
 }
 
 /**
@@ -156,11 +163,14 @@ export async function acceptInboundAlert(
   const parsed = parseHeartbeatToken(request.token)
   if (!parsed) return { kind: 'unknown' }
   const key = `${workspaceKey() ?? ''}:${parsed.hash}`
-  if (!budget.take(key, now().getTime())) return { kind: 'throttled' }
+  const at = now().getTime()
+  // A known token past its budget is refused before any read; one not known
+  // to name a monitor is looked up only while its sender has guesses left.
+  if (budget.knows(key) && !budget.has(key, at)) return { kind: 'throttled' }
+  const from = { client: request.clientIp ?? 'unknown', workspace: workspaceKey() ?? '' }
+  if (!budget.knows(key) && !unknownTokens.mayLookUp(from, at)) return { kind: 'throttled' }
 
-  const raw = await request.readBody(MAX_INBOUND_ALERT_BYTES)
-  if (!raw) return { kind: 'too_large' }
-
+  // The token first: a body is read only for a monitor that takes one.
   const [monitor] = await db
     .select({
       checkConfig: statusComponents.checkConfig,
@@ -176,7 +186,15 @@ export async function acceptInboundAlert(
         componentReadFilter('team')
       )
     )
-  if (!monitor) return { kind: 'unknown' }
+  if (!monitor) {
+    unknownTokens.missed(from, at)
+    return { kind: 'unknown' }
+  }
+  if (!budget.take(key, at)) return { kind: 'throttled' }
+
+  const raw = await request.readBody(MAX_INBOUND_ALERT_BYTES)
+  if (!raw) return { kind: 'too_large' }
+
   const mapping = inboundMappingOf(monitor.checkConfig)
   if (!mapping) {
     log.warn({ componentId: parsed.componentId }, 'inbound alert monitor has no field mapping')

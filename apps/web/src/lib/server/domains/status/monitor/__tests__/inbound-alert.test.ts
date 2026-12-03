@@ -8,6 +8,7 @@ import {
   INBOUND_EXCERPT_BYTES,
   InboundRateBudget,
   MAX_INBOUND_MESSAGE_CHARS,
+  UnknownTokenLimiter,
   inboundAlertExcerpt,
   mapInboundAlert,
   readPath,
@@ -182,5 +183,27 @@ describe('InboundRateBudget', () => {
     budget.take('c', 0)
     expect(budget.take('a', 0)).toBe(true)
     expect(budget.take('c', 0)).toBe(false)
+  })
+})
+
+describe('UnknownTokenLimiter', () => {
+  it('lets a client guess a few tokens, then refuses its lookups until it refills', () => {
+    const limiter = new UnknownTokenLimiter({ perClient: 2, perWorkspace: 100, refillMs: 1_000 })
+    const ask = (client: string, t: number) => limiter.mayLookUp({ client, workspace: 'w' }, t)
+    for (const t of [0, 0]) {
+      expect(ask('1.2.3.4', t)).toBe(true)
+      limiter.missed({ client: '1.2.3.4', workspace: 'w' }, t)
+    }
+    expect(ask('1.2.3.4', 0)).toBe(false)
+    // Another client still may.
+    expect(ask('5.6.7.8', 0)).toBe(true)
+    expect(ask('1.2.3.4', 1_000)).toBe(true)
+  })
+
+  it('bounds the guesses of every client together, per workspace', () => {
+    const limiter = new UnknownTokenLimiter({ perClient: 100, perWorkspace: 3, refillMs: 1_000 })
+    for (let i = 0; i < 3; i++) limiter.missed({ client: `10.0.0.${i}`, workspace: 'w' }, 0)
+    expect(limiter.mayLookUp({ client: '10.0.0.9', workspace: 'w' }, 0)).toBe(false)
+    expect(limiter.mayLookUp({ client: '10.0.0.9', workspace: 'other' }, 0)).toBe(true)
   })
 })

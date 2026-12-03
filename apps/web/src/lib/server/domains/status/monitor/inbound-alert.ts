@@ -12,6 +12,8 @@
  * - `inboundAlertExcerpt`: the body as stored with a Down: values under keys
  *   that look secret replaced, then cut to 1 KiB.
  * - `InboundRateBudget`: deliveries a token may make, in memory.
+ * - `UnknownTokenLimiter`: lookups of tokens that name no monitor, per client
+ *   and per workspace, shared by heartbeat pings and inbound alerts.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import type { InboundAlertMapping } from '@/lib/shared/status-inbound-alert'
@@ -174,12 +176,27 @@ export class InboundRateBudget {
     private readonly maxEntries = 10_000
   ) {}
 
-  /** Spend one delivery for `key`; false when it is over the budget. */
-  take(key: string, now: number): boolean {
+  /** What `key` holds at `now`. */
+  private available(key: string, now: number): number {
     const bucket = this.buckets.get(key)
-    const tokens = bucket
+    return bucket
       ? Math.min(this.capacity, bucket.tokens + Math.max(0, now - bucket.at) / this.refillMs)
       : this.capacity
+  }
+
+  /** Whether `key` has a delivery left, spending nothing. */
+  has(key: string, now: number): boolean {
+    return this.available(key, now) >= 1
+  }
+
+  /** Whether `key` has been spent from and not forgotten. */
+  knows(key: string): boolean {
+    return this.buckets.has(key)
+  }
+
+  /** Spend one delivery for `key`; false when it is over the budget. */
+  take(key: string, now: number): boolean {
+    const tokens = this.available(key, now)
     const allowed = tokens >= 1
     this.buckets.delete(key)
     this.buckets.set(key, { tokens: allowed ? tokens - 1 : tokens, at: now })
@@ -192,5 +209,44 @@ export class InboundRateBudget {
 
   clear(): void {
     this.buckets.clear()
+  }
+}
+
+/**
+ * Lookups of tokens that turn out to name no monitor, so a flood of guessed
+ * tokens costs a bounded number of reads: a few per client (by its address),
+ * and a few per workspace from every client together. A token known to name
+ * a monitor is never held back here; its own budget applies. Kept apart from
+ * the known tokens' state, so guesses never push a real token's throttle out.
+ */
+export class UnknownTokenLimiter {
+  private readonly byClient: InboundRateBudget
+  private readonly byWorkspace: InboundRateBudget
+
+  constructor(
+    limits: { perClient: number; perWorkspace: number; refillMs: number } = {
+      perClient: 10,
+      perWorkspace: 60,
+      refillMs: 2_000,
+    }
+  ) {
+    this.byClient = new InboundRateBudget(limits.perClient, limits.refillMs)
+    this.byWorkspace = new InboundRateBudget(limits.perWorkspace, limits.refillMs / 10)
+  }
+
+  /** Whether a token not known to name a monitor may be looked up now. */
+  mayLookUp(from: { client: string; workspace: string }, now: number): boolean {
+    return this.byClient.has(from.client, now) && this.byWorkspace.has(from.workspace, now)
+  }
+
+  /** A lookup found no monitor: it counts against the client and the workspace. */
+  missed(from: { client: string; workspace: string }, now: number): void {
+    this.byClient.take(from.client, now)
+    this.byWorkspace.take(from.workspace, now)
+  }
+
+  clear(): void {
+    this.byClient.clear()
+    this.byWorkspace.clear()
   }
 }

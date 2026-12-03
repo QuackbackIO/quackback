@@ -92,6 +92,7 @@ const liveness: IngestLivenessStore = {
   aliveSince: async () => aliveSince,
 }
 
+const clientOf = (i: number) => `10.0.${Math.floor(i / 256)}.${i % 256}`
 const ping = (token: string, ms: number) => acceptHeartbeatPing(token, at(ms))
 const sweep = (ms: number) => runHeartbeatSweep(at(ms), liveness)
 
@@ -183,6 +184,33 @@ describe.skipIf(!fixture.available)('heartbeat monitors (real Postgres)', () => 
     expect(await ping('not-a-token', 0)).toBe('unknown')
     expect(await ping(`${token.slice(0, 32)}${'0'.repeat(32)}`, 0)).toBe('unknown')
     expect(await ping('0'.repeat(64), 0)).toBe('unknown')
+  })
+
+  it('a flood of guessed tokens is refused before a lookup, and never pushes out a real one', async () => {
+    const { token } = await heartbeat()
+    expect(await acceptHeartbeatPing(token, at(0), '1.2.3.4')).toBe('accepted')
+    const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
+    const outcomes = new Set<string>()
+    for (let i = 0; i < 400; i++) {
+      outcomes.add(await acceptHeartbeatPing(guess(i), at(1_000), clientOf(i)))
+    }
+    // Every client guessed once, yet the workspace's guesses ran out.
+    expect(outcomes).toEqual(new Set(['unknown', 'limited']))
+    // The real token is still remembered and keeps its throttle window.
+    expect(await acceptHeartbeatPing(token, at(5_000), '1.2.3.4')).toBe('throttled')
+    expect(await acceptHeartbeatPing(token, at(10_000), '1.2.3.4')).toBe('accepted')
+  })
+
+  it("one client's guesses are refused before a lookup once it has made a few", async () => {
+    const { token } = await heartbeat()
+    const outcomes: string[] = []
+    for (let i = 0; i < 40; i++) {
+      outcomes.push(await acceptHeartbeatPing(i.toString(16).padStart(64, 'f'), at(0), '9.9.9.9'))
+    }
+    expect(outcomes.slice(0, 10).every((o) => o === 'unknown')).toBe(true)
+    expect(outcomes.at(-1)).toBe('limited')
+    // Another client's real ping is untouched.
+    expect(await acceptHeartbeatPing(token, at(0), '1.2.3.4')).toBe('accepted')
   })
 
   it('a 1-minute heartbeat pinged every minute never goes Down', async () => {

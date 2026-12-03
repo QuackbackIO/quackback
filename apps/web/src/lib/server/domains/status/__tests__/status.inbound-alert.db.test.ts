@@ -97,6 +97,8 @@ const sweepDeps: EscalationDeps = {
 
 const encoder = new TextEncoder()
 
+const clientOf = (i: number) => `10.0.${Math.floor(i / 256)}.${i % 256}`
+
 function send(
   token: string,
   body: unknown,
@@ -250,6 +252,40 @@ describe.skipIf(!fixture.available)('inbound alert monitors (real Postgres)', ()
     )
     const pingToken = heartbeat.pingUrl!.slice(heartbeat.pingUrl!.lastIndexOf('/') + 1)
     expect(await send(pingToken, { status: 'down' })).toEqual({ kind: 'unknown' })
+  })
+
+  it('looks a token up before reading the body, so a guess never makes it read one', async () => {
+    const { token } = await inboundMonitor()
+    let read = 0
+    const outcome = await acceptInboundAlert({
+      token: `${token.slice(0, 32)}${'0'.repeat(32)}`,
+      readBody: async () => {
+        read++
+        return encoder.encode('{}')
+      },
+      header: () => null,
+      clientIp: '9.9.9.9',
+    })
+    expect(outcome).toEqual({ kind: 'unknown' })
+    expect(read).toBe(0)
+  })
+
+  it('a flood of guessed tokens is refused before a lookup; a token that delivered still does', async () => {
+    const { token } = await inboundMonitor()
+    expect((await send(token, { status: 'up' })).kind).toBe('accepted')
+    const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
+    const outcomes = new Set<string>()
+    for (let i = 0; i < 400; i++) {
+      const outcome = await acceptInboundAlert({
+        token: guess(i),
+        readBody: async () => encoder.encode('{}'),
+        header: () => null,
+        clientIp: clientOf(i),
+      })
+      outcomes.add(outcome.kind)
+    }
+    expect(outcomes).toEqual(new Set(['unknown', 'throttled']))
+    expect((await send(token, { status: 'up' })).kind).toBe('accepted')
   })
 
   it('a repeat of the same alert id and state only refreshes when it was last seen', async () => {
