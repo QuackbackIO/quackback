@@ -63,6 +63,14 @@ export const TOOL_SCOPES: Readonly<Record<string, McpScope>> = {
   create_knowledge_snippet: 'write:feedback',
   update_knowledge_snippet: 'write:feedback',
   delete_knowledge_snippet: 'write:feedback',
+  list_monitors: 'read:feedback',
+  get_monitor: 'read:feedback',
+  list_status_incidents: 'read:feedback',
+  post_status_incident: 'write:feedback',
+  snooze_status_incident: 'write:feedback',
+  dismiss_status_incident: 'write:feedback',
+  add_status_incident_update: 'write:feedback',
+  create_maintenance_window: 'write:feedback',
 }
 
 export const RESOURCE_SCOPES: Readonly<Record<string, McpScope>> = {
