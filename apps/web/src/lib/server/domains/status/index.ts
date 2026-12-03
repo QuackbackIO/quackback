@@ -144,6 +144,21 @@ export {
   reconcileMaintenanceWindows,
 } from './status.maintenance'
 
+export {
+  createMaintenanceWindow,
+  updateMaintenanceWindow,
+  setMaintenanceWindowPaused,
+  deleteMaintenanceWindow,
+  getMaintenanceWindow,
+  listMaintenanceWindows,
+  MAINTENANCE_REPEATS,
+  type MaintenanceWindowInput,
+  type MaintenanceWindowView,
+  type MaintenanceWindowList,
+  type MaintenanceWindowState,
+  type UnownedMaintenance,
+} from './status.maintenance-windows'
+
 export { isStatusAudienceGranted } from './status.audience'
 
 export {
