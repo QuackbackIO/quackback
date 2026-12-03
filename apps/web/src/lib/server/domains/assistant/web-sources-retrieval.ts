@@ -7,11 +7,11 @@
  * passages (`assistant_knowledge_chunks`) at add time; retrieval ranks
  * passages, keeps the best one per page, and returns it as the excerpt.
  *
- * Ranking blends a per-term keyword arm (an ILIKE per query word over the
- * page title and the passage, scored by the share of words matched) with
- * pgvector cosine over the passage's embedding when a query embedding is
- * available; the semantic arm scores a shortlist of the nearest passages
- * taken from the hnsw index (`webShortlistQuery`) when the index fills it,
+ * Ranking blends a word-search keyword arm (`./keyword-search`: a passage
+ * containing any of the question's words, in the passage or the page title,
+ * scored by the share of words it contains) with pgvector cosine over the
+ * passage's embedding when a query embedding is available; the semantic arm
+ * scores a shortlist of the nearest passages taken from the hnsw index (`webShortlistQuery`) when the index fills it,
  * and every passage otherwise (see `./vector-search`). A page with no passages (a row from before passages existed,
  * until the startup backfill chunks it) is searched whole-row by keyword.
  *
@@ -34,6 +34,16 @@ import {
 import type { SQL } from 'drizzle-orm'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
 import { fetchShortlist } from './vector-search'
+import {
+  KEYWORD_PASSAGE_SHORTLIST,
+  keywordCoverageMet,
+  keywordMatch,
+  keywordScore,
+  keywordScoreFromCount,
+  keywordSearch,
+  keywordWordCount,
+  type KeywordSearch,
+} from './keyword-search'
 import type { ContentAudience } from './audience'
 import { sideForCeiling, webSourceAvailableTo, type AssistantSide } from './knowledge-availability'
 import {
@@ -67,26 +77,30 @@ export interface RetrievedWebSource {
 }
 
 /**
- * The query's words of 3+ characters, OR'd: a customer's question is a
- * sentence, and the useful signal is which of its content words the page
- * contains — requiring the whole phrase verbatim would match nothing.
+ * How much of a page with no passages its keyword arm reads, under the
+ * tsvector size limit.
  */
-function queryTerms(query: string): string[] {
-  const terms = query.split(/[^\p{L}\p{N}]+/u).filter((t) => t.length >= 3)
-  return terms.length > 0 ? terms : [query]
-}
+const WHOLE_ROW_KEYWORD_CHARS = 100_000
 
-/** How many terms `columns` contain, as SQL. */
-function termHits(terms: string[], columns: SQL[]): SQL<number> {
-  const parts = terms.map((term) => {
-    const pattern = `%${term}%`
-    const any = sql.join(
-      columns.map((column) => sql`${column} ILIKE ${pattern}`),
-      sql` OR `
+/**
+ * The web passages that contain any of the question's words, in the passage
+ * or the page title. A set of ids, each half on one table, so the passage
+ * half is answered from the passage GIN index. Visibility is applied by the
+ * caller's WHERE.
+ */
+function webWordHits(search: KeywordSearch | null): SQL {
+  const c = assistantKnowledgeChunks
+  const w = assistantWebSources
+  if (!search) return sql`false`
+  return sql`${c.id} IN (
+    SELECT ${c.id} FROM ${c}
+    WHERE ${c.webSourceId} IS NOT NULL AND ${keywordMatch(search, sql`to_tsvector('simple', ${c.content})`)}
+    UNION
+    SELECT ${c.id} FROM ${c}
+    WHERE ${c.webSourceId} IN (
+      SELECT ${w.id} FROM ${w} WHERE ${keywordMatch(search, sql`to_tsvector('simple', ${w.title})`)}
     )
-    return sql`CASE WHEN (${any}) THEN 1.0 ELSE 0.0 END`
-  })
-  return sql<number>`(${sql.join(parts, sql` + `)})`
+  )`
 }
 
 /**
@@ -111,31 +125,57 @@ export function webShortlistQuery(vector: string, size: number, side: AssistantS
 }
 
 /**
- * The best passage of each matching enabled page. The keyword arm is the
- * share of query words in the title or passage; ties go to the passage with
- * more of the words itself, then to the earliest passage. With a shortlist
- * (`ids`) the semantic arm scores only those passages; with `ids` null it
+ * The best passage of each matching enabled page. The keyword arm counts the
+ * question's words in the title and the passage together, so the passage
+ * with more of them wins within its page; ties go to the earliest passage.
+ * With a shortlist (`ids`) the semantic arm scores only those passages; with `ids` null it
  * scores every passage, as before the shortlist existed.
  */
 export async function rankWebPassages(
   side: AssistantSide,
-  terms: string[],
+  search: KeywordSearch | null,
   vector: string | null,
   minScore: number,
   ids: string[] | null
 ): Promise<RetrievedWebSource[]> {
   const c = assistantKnowledgeChunks
   const w = assistantWebSources
-  const keyword = sql`(${termHits(terms, [sql`${w.title}`, sql`${c.content}`])} / ${terms.length}::float8)`
-  const contentHits = termHits(terms, [sql`${c.content}`])
+  const anyWord = webWordHits(search)
+  // Each word is counted from the indexes (one scan per word for the whole
+  // query), so a passage's text is parsed only once, for the density.
+  const wordCount = keywordWordCount(
+    search,
+    (word) => sql`(
+      ${c.id} IN (SELECT ${c.id} FROM ${c} WHERE ${c.webSourceId} IS NOT NULL AND to_tsvector('simple', ${c.content}) @@ ${word})
+      OR ${c.webSourceId} IN (SELECT ${w.id} FROM ${w} WHERE to_tsvector('simple', ${w.title}) @@ ${word})
+    )`
+  )
+  const keyword = keywordScoreFromCount(
+    search,
+    wordCount,
+    sql`(to_tsvector('simple', ${w.title}) || to_tsvector('simple', ${c.content}))`
+  )
+  // The passages with the most words, of pages this search may read, a page's
+  // best passage before any page's second; the ids are fixed before any
+  // passage's text is parsed for its score.
+  const keywordHit = search
+    ? sql`${c.id} IN (
+        SELECT ${c.id} FROM ${c} INNER JOIN ${w} ON ${w.id} = ${c.webSourceId}
+        WHERE ${w.enabled} AND ${webSourceAvailableTo(side)}
+          AND ${anyWord} AND ${keywordCoverageMet(search, wordCount)}
+        ORDER BY ${wordCount} DESC,
+          row_number() OVER (PARTITION BY ${c.webSourceId} ORDER BY ${wordCount} DESC, ${c.ordinal})
+        LIMIT ${KEYWORD_PASSAGE_SHORTLIST}
+      )`
+    : sql`false`
   const semantic = vector ? sql`(1 - (${c.embedding} <=> ${vector}::vector))` : null
   const score = semantic
     ? sql<number>`(${WEB_SOURCES_KEYWORD_WEIGHT}::float8 * ${keyword} + ${WEB_SOURCES_SEMANTIC_WEIGHT}::float8 * COALESCE(${semantic}, 0))`
     : sql<number>`${keyword}`
   const inShortlist = ids ? sql`${inArray(c.id, ids)} AND ` : sql``
   const matched = semantic
-    ? sql`(${keyword} > 0 OR (${inShortlist}${c.embedding} IS NOT NULL AND ${semantic} > ${minScore}))`
-    : sql`${keyword} > 0`
+    ? sql`(${keywordHit} OR (${inShortlist}${c.embedding} IS NOT NULL AND ${semantic} > ${minScore}))`
+    : keywordHit
 
   const rows = await db
     .selectDistinctOn([c.webSourceId], {
@@ -144,14 +184,14 @@ export async function rankWebPassages(
       title: w.title,
       heading: c.heading,
       content: c.content,
-      score,
+      score: score.as('score'),
       availableToAgent: w.availableToAgent,
       updatedAt: w.updatedAt,
     })
     .from(c)
     .innerJoin(w, eq(w.id, c.webSourceId))
     .where(and(eq(w.enabled, true), webSourceAvailableTo(side), matched))
-    .orderBy(c.webSourceId, sql`${score} DESC`, sql`${contentHits} DESC`, c.ordinal)
+    .orderBy(c.webSourceId, sql`score DESC`, c.ordinal)
 
   return rows.map((r) => ({
     id: r.id,
@@ -167,7 +207,7 @@ export async function rankWebPassages(
 /** Passage search: the shortlist when the index fills it, else every passage. */
 async function passageQuery(
   side: AssistantSide,
-  terms: string[],
+  search: KeywordSearch | null,
   vector: string | null,
   minScore: number,
   shortlist: number
@@ -175,18 +215,20 @@ async function passageQuery(
   const ids = vector
     ? await fetchShortlist(webShortlistQuery(vector, shortlist, side), shortlist)
     : null
-  return rankWebPassages(side, terms, vector, minScore, ids)
+  return rankWebPassages(side, search, vector, minScore, ids)
 }
 
 /** Enabled pages with no passages yet, searched whole-row by keyword as before. */
 async function wholeRowQuery(
   side: AssistantSide,
-  terms: string[],
+  search: KeywordSearch | null,
   hybrid: boolean,
   topK: number
 ): Promise<RetrievedWebSource[]> {
   const w = assistantWebSources
-  const keyword = sql`(${termHits(terms, [sql`${w.title}`, sql`${w.content}`])} / ${terms.length}::float8)`
+  // No index: these rows wait for the startup backfill to split them.
+  const text = sql`to_tsvector('simple', ${w.title} || ' ' || left(${w.content}, ${WHOLE_ROW_KEYWORD_CHARS}::int))`
+  const keyword = keywordScore(search, text)
   // With a query embedding, passages score on both arms; a whole row has only
   // the keyword arm, weighted the same, so the two kinds rank on one scale.
   const score = hybrid
@@ -209,6 +251,7 @@ async function wholeRowQuery(
         eq(w.enabled, true),
         webSourceAvailableTo(side),
         sql`NOT EXISTS (SELECT 1 FROM ${assistantKnowledgeChunks} WHERE ${assistantKnowledgeChunks.webSourceId} = ${w.id})`,
+        keywordMatch(search, text),
         sql`${keyword} > 0`
       )
     )
@@ -238,7 +281,7 @@ export async function retrieveWebSources(
   options: { topK?: number; minScore?: number; shortlist?: number } = {}
 ): Promise<RetrievedWebSource[]> {
   const topK = options.topK ?? WEB_SOURCES_TOP_K
-  const terms = queryTerms(query)
+  const search = keywordSearch(query)
   const embedding = await generateEmbedding(query, { pipelineStep: 'assistant_web_source_query' })
   const vector = embedding ? `[${embedding.join(',')}]` : null
   const side = sideForCeiling(ceiling)
@@ -246,12 +289,12 @@ export async function retrieveWebSources(
   const [passages, wholeRows] = await Promise.all([
     passageQuery(
       side,
-      terms,
+      search,
       vector,
       options.minScore ?? WEB_SOURCES_SEMANTIC_SIMILARITY_FLOOR,
       options.shortlist ?? KNOWLEDGE_SEMANTIC_SHORTLIST
     ),
-    wholeRowQuery(side, terms, vector !== null, topK),
+    wholeRowQuery(side, search, vector !== null, topK),
   ])
   return [...passages, ...wholeRows]
     .sort((a, b) => b.score - a.score || b.updatedAt.getTime() - a.updatedAt.getTime())

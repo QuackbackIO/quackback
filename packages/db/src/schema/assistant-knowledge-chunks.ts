@@ -75,6 +75,12 @@ export const assistantKnowledgeChunks = pgTable(
     index('assistant_knowledge_chunks_web_source_embedding_hnsw_idx')
       .using('hnsw', sql`${table.embedding} vector_cosine_ops`)
       .where(sql`${table.embedding} IS NOT NULL AND ${table.webSourceId} IS NOT NULL`),
+    // Word search over every passage (assistant/keyword-search.ts). Built in
+    // the background after boot (DEFERRED_INDEX_SPECS), not in a migration.
+    index('assistant_knowledge_chunks_content_fts_idx').using(
+      'gin',
+      sql`to_tsvector('simple', ${table.content})`
+    ),
     check(
       'assistant_knowledge_chunks_one_parent_check',
       sql`num_nonnulls(${table.documentId}, ${table.webSourceId}) = 1`

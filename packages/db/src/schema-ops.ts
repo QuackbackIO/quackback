@@ -212,6 +212,19 @@ export const DEFERRED_INDEX_SPECS: readonly ConcurrentIndexSpec[] = [
     concurrent: true,
     ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS assistant_knowledge_chunks_web_source_embedding_hnsw_idx ON assistant_knowledge_chunks USING hnsw (embedding vector_cosine_ops) WHERE embedding IS NOT NULL AND web_source_id IS NOT NULL',
   },
+  // Word search over knowledge passages and past-conversation summaries
+  // (assistant/keyword-search.ts), on the two tables that grow large. Until
+  // they exist the keyword arm reads every row: correct, slower.
+  {
+    name: 'assistant_knowledge_chunks_content_fts_idx',
+    concurrent: true,
+    ddl: "CREATE INDEX CONCURRENTLY IF NOT EXISTS assistant_knowledge_chunks_content_fts_idx ON assistant_knowledge_chunks USING gin (to_tsvector('simple', content))",
+  },
+  {
+    name: 'conversation_summaries_summary_fts_idx',
+    concurrent: true,
+    ddl: "CREATE INDEX CONCURRENTLY IF NOT EXISTS conversation_summaries_summary_fts_idx ON conversation_summaries USING gin (to_tsvector('simple', summary))",
+  },
 ]
 
 /** The oldest server the lineage runs on (`CREATE OR REPLACE TRIGGER`). */

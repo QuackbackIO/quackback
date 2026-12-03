@@ -388,8 +388,8 @@ function publicOnly(source: KnowledgeSource): KnowledgeSource {
  * The merge is rank-based interleaving, NOT a sort on raw scores: score
  * scales are incommensurable across sources by construction (KB ts_rank
  * values sit well below 1 on the keyword fallback, cosine similarities span
- * ~0.35-0.9, and the ILIKE fallbacks have no relevance signal at all), so a
- * raw-score sort lets whichever source happens to use the largest scale crowd
+ * ~0.35-0.9, and the closed-ticket ILIKE fallback has no relevance signal at
+ * all), so a raw-score sort lets whichever source happens to use the largest scale crowd
  * every other source out of the budget whenever scales diverge — e.g. with
  * embeddings down, summaries used to bury KB articles entirely. A score IS
  * self-consistent within its own source, so each source's items are ranked by
@@ -400,8 +400,8 @@ function publicOnly(source: KnowledgeSource): KnowledgeSource {
  * source's scoring changes.
  *
  * A zero score is the one cross-source-comparable value: it means "no
- * relevance signal at all" (an ILIKE fallback hit), not "this source's own
- * scale of relevant". Zero-score rows therefore never compete in the rank
+ * relevance signal at all" (a closed-ticket ILIKE fallback hit), not "this
+ * source's own scale of relevant". Zero-score rows therefore never compete in the rank
  * tiers — every scored row from every source seats first, then zero-score
  * rows append (in each source's own order) to fill whatever budget remains,
  * so a source degraded to its fallback can pad the result but never displace
@@ -472,7 +472,7 @@ export async function retrieveKnowledge(
   // Rank within each source (its own scale is self-consistent), then
   // interleave rank tiers across sources, raw score breaking ties within a
   // tier — see the doc above for why raw scores never compete across sources.
-  // Zero-score rows (no relevance signal — a source's ILIKE fallback) are
+  // Zero-score rows (no relevance signal: the closed-ticket ILIKE fallback) are
   // partitioned out of the tiers entirely and appended after every scored row,
   // in per-source rank order, so a degraded source only pads leftover budget.
   // A single registered source degenerates to its own ranking trimmed to

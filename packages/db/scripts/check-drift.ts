@@ -240,6 +240,16 @@ const EXEMPTIONS: { reason: string; pattern: RegExp; optional?: boolean }[] = [
       /^CREATE INDEX "(posts|kb_articles|feedback_signals|feedback_suggestions|assistant_snippets|assistant_documents|assistant_knowledge_chunks_document|assistant_knowledge_chunks_web_source|conversation_summaries|ticket_summaries|changelog)_embedding_hnsw_idx" ON "\w+" USING hnsw /,
   },
   {
+    // Word-search GIN indexes over the two large tables (assistant knowledge
+    // passages, conversation summaries). They are declared in TS but built by
+    // the deferred-index-build job from DEFERRED_INDEX_SPECS after the server
+    // listens, never by a migration, so a migrated database lacks them by
+    // design. The smaller tables' word-search indexes are in migration 0336.
+    reason: 'built by the deferred-index-build job (DEFERRED_INDEX_SPECS), not by a migration',
+    pattern:
+      /^CREATE INDEX "(assistant_knowledge_chunks_content|conversation_summaries_summary)_fts_idx" ON "\w+" USING gin \(to_tsvector\('simple'/,
+  },
+  {
     // Same empty text[] default false positive as invitation.magic_link_tokens
     // above: '{}'::text[] reads back as '{""}', so drizzle-kit always thinks the
     // default changed. Semantically identical. (apps, 0193.)

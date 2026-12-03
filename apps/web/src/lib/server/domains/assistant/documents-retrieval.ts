@@ -10,8 +10,11 @@
  *
  * Ranking is the same hybrid as the changelog source: semantic (pgvector
  * cosine over the passage's embedding, or the whole document's while the
- * passage has none yet) blended with an ILIKE keyword arm when a query
- * embedding is available, keyword-only otherwise. The semantic arm scores
+ * passage has none yet) blended with a word-search keyword arm when a query
+ * embedding is available, keyword-only otherwise. The keyword arm
+ * (`./keyword-search`) matches a passage that contains any of the question's
+ * words, in the passage or the document title, and scores it by how many it
+ * contains, so a search with no embedding model still ranks. The semantic arm scores
  * a shortlist of the nearest passages taken from the hnsw index
  * (`documentShortlistQuery`) when the index fills it, and every passage
  * otherwise (see `./vector-search`).
@@ -47,6 +50,16 @@ import type { ContentAudience } from './audience'
 import { documentAvailableTo, sideForCeiling, type AssistantSide } from './knowledge-availability'
 import { fetchShortlist } from './vector-search'
 import {
+  KEYWORD_PASSAGE_SHORTLIST,
+  keywordCoverageMet,
+  keywordMatch,
+  keywordScore,
+  keywordScoreFromCount,
+  keywordSearch,
+  keywordWordCount,
+  type KeywordSearch,
+} from './keyword-search'
+import {
   KNOWLEDGE_SEMANTIC_SHORTLIST,
   KNOWLEDGE_SNIPPET_CHARS,
   passageExcerpt,
@@ -54,7 +67,11 @@ import {
   type RetrievedItem,
 } from './retrieval-sources'
 
-/** Blend weights for the hybrid score. Mirrors the changelog retrieval tuning. */
+/**
+ * Blend weights for the hybrid score. Mirrors the changelog retrieval tuning.
+ * Both arms are 0..1: the keyword arm is the share of the question's words a
+ * passage contains (`./keyword-search`), the semantic arm cosine similarity.
+ */
 export const DOCUMENTS_KEYWORD_WEIGHT = 0.4
 export const DOCUMENTS_SEMANTIC_WEIGHT = 0.6
 
@@ -66,6 +83,12 @@ export const DOCUMENTS_TOP_K = 5
 
 /** Per-document content budget for a document with no passages (trimmed in SQL). */
 export const DOCUMENTS_CONTEXT_CHARS = 4000
+
+/**
+ * How much of a document with no passages its keyword arm reads. A tsvector
+ * has a 1 MB limit a whole document can pass; this stays well under it.
+ */
+const WHOLE_ROW_KEYWORD_CHARS = 100_000
 
 export interface RetrievedDocument {
   id: string
@@ -89,26 +112,50 @@ export interface RetrieveDocumentsOptions {
 interface Arms {
   /** The assistant the search is for; only documents available to it are read. */
   side: AssistantSide
-  pattern: string
+  /** The question's words; null when it has none, and then nothing is a keyword hit. */
+  keyword: KeywordSearch | null
   vector: string | null
   minScore: number
   shortlist: number
 }
 
-/** The hybrid score of a passage, or 0 with no query embedding (no relevance signal). */
-function score(arms: Pick<Arms, 'vector'>, keywordHit: SQL, embedding: SQL): SQL<number> {
-  // A literal `0` in ORDER BY would be read as a column position.
-  if (!arms.vector) return sql<number>`0::float8`
+/**
+ * The score of a passage: the keyword score alone with no query embedding,
+ * else the weighted blend of the keyword score and cosine similarity.
+ */
+function score(arms: Pick<Arms, 'vector'>, keyword: SQL, embedding: SQL): SQL<number> {
+  if (!arms.vector) return sql<number>`${keyword}`
   const semantic = sql`COALESCE(1 - (${embedding} <=> ${arms.vector}::vector), 0)`
-  // The weights ride as query parameters; without the cast postgres infers
-  // their type from the integer CASE arm and rejects the float literal.
-  return sql<number>`(${DOCUMENTS_KEYWORD_WEIGHT}::float8 * (CASE WHEN ${keywordHit} THEN 1 ELSE 0 END) + ${DOCUMENTS_SEMANTIC_WEIGHT}::float8 * ${semantic})`
+  // The weights ride as query parameters, cast so postgres reads them as floats.
+  return sql<number>`(${DOCUMENTS_KEYWORD_WEIGHT}::float8 * ${keyword} + ${DOCUMENTS_SEMANTIC_WEIGHT}::float8 * ${semantic})`
 }
 
 /** A row matches on a keyword hit, or a semantic hit above the floor. */
 function matches(arms: Pick<Arms, 'vector' | 'minScore'>, keywordHit: SQL, embedding: SQL): SQL {
   if (!arms.vector) return keywordHit
   return sql`(${keywordHit} OR (${embedding} IS NOT NULL AND 1 - (${embedding} <=> ${arms.vector}::vector) > ${arms.minScore}))`
+}
+
+/**
+ * The document passages that contain any of the question's words, in the
+ * passage or in the document's title. Written as a set of ids, each half
+ * on one table, so the passage half is answered from the passage GIN index
+ * (`to_tsvector('simple', content)`, the same expression) rather than by
+ * reading every passage. Visibility is applied by the caller's WHERE.
+ */
+function documentWordHits(search: KeywordSearch | null): SQL {
+  const c = assistantKnowledgeChunks
+  const d = assistantDocuments
+  if (!search) return sql`false`
+  return sql`${c.id} IN (
+    SELECT ${c.id} FROM ${c}
+    WHERE ${c.documentId} IS NOT NULL AND ${keywordMatch(search, sql`to_tsvector('simple', ${c.content})`)}
+    UNION
+    SELECT ${c.id} FROM ${c}
+    WHERE ${c.documentId} IN (
+      SELECT ${d.id} FROM ${d} WHERE ${keywordMatch(search, sql`to_tsvector('simple', ${d.title})`)}
+    )
+  )`
 }
 
 /**
@@ -164,19 +211,46 @@ function shortlistCandidates(
  * the candidates above are scored; with `ids` null, every passage is, as
  * before the shortlist existed. A passage with no embedding yet ranks on its
  * document's embedding, so a document the embed job has not reached keeps
- * the semantic match it had before it was chunked. Ties go to a passage that
- * contains the query words, then to the earliest passage.
+ * the semantic match it had before it was chunked. The keyword score counts
+ * the question's words in the title and the passage together, so a passage
+ * with more of them wins within its document; ties go to the earliest passage.
  */
 export async function rankDocumentPassages(
-  arms: Pick<Arms, 'side' | 'pattern' | 'vector' | 'minScore'>,
+  arms: Pick<Arms, 'side' | 'keyword' | 'vector' | 'minScore'>,
   ids: string[] | null
 ): Promise<RetrievedDocument[]> {
   const c = assistantKnowledgeChunks
   const d = assistantDocuments
-  const contentHit = sql`${c.content} ILIKE ${arms.pattern}`
-  const keywordHit = sql`(${d.title} ILIKE ${arms.pattern} OR ${contentHit})`
+  const anyWord = documentWordHits(arms.keyword)
+  // Each word is counted from the indexes (one scan per word for the whole
+  // query), so a passage's text is parsed only once, for the density.
+  const matched = keywordWordCount(
+    arms.keyword,
+    (word) => sql`(
+      ${c.id} IN (SELECT ${c.id} FROM ${c} WHERE ${c.documentId} IS NOT NULL AND to_tsvector('simple', ${c.content}) @@ ${word})
+      OR ${c.documentId} IN (SELECT ${d.id} FROM ${d} WHERE to_tsvector('simple', ${d.title}) @@ ${word})
+    )`
+  )
+  const keyword = keywordScoreFromCount(
+    arms.keyword,
+    matched,
+    sql`(to_tsvector('simple', ${d.title}) || to_tsvector('simple', ${c.content}))`
+  )
+  // The passages with the most words, of documents this search may read, a
+  // document's best passage before any document's second; the ids are fixed
+  // before any passage's text is parsed for its score.
+  const keywordHit = arms.keyword
+    ? sql`${c.id} IN (
+        SELECT ${c.id} FROM ${c} INNER JOIN ${d} ON ${d.id} = ${c.documentId}
+        WHERE ${d.deletedAt} IS NULL AND ${d.status} = 'ready' AND ${documentAvailableTo(arms.side)}
+          AND ${anyWord} AND ${keywordCoverageMet(arms.keyword, matched)}
+        ORDER BY ${matched} DESC,
+          row_number() OVER (PARTITION BY ${c.documentId} ORDER BY ${matched} DESC, ${c.ordinal})
+        LIMIT ${KEYWORD_PASSAGE_SHORTLIST}
+      )`
+    : sql`false`
   const embedding = sql`COALESCE(${c.embedding}, ${d.embedding})`
-  const rowScore = score(arms, keywordHit, embedding)
+  const rowScore = score(arms, keyword, embedding)
   const candidate =
     arms.vector && ids ? shortlistCandidates(arms.vector, ids, keywordHit, arms.side) : undefined
 
@@ -186,7 +260,7 @@ export async function rankDocumentPassages(
       title: d.title,
       heading: c.heading,
       content: c.content,
-      score: rowScore,
+      score: rowScore.as('score'),
       availableToAgent: d.availableToAgent,
       updatedAt: d.updatedAt,
     })
@@ -201,7 +275,8 @@ export async function rankDocumentPassages(
         matches(arms, keywordHit, embedding)
       )
     )
-    .orderBy(c.documentId, sql`${rowScore} DESC`, sql`${contentHit} DESC`, c.ordinal)
+    // By the output column, so the score is computed once per passage.
+    .orderBy(c.documentId, sql`score DESC`, c.ordinal)
 
   return rows.map((r) => ({
     id: r.id,
@@ -227,9 +302,12 @@ async function passageQuery(arms: Arms): Promise<RetrievedDocument[]> {
 /** Documents with no passages yet, searched whole-row as before passages existed. */
 async function wholeRowQuery(arms: Arms, topK: number): Promise<RetrievedDocument[]> {
   const d = assistantDocuments
-  const keywordHit = sql`(${d.title} ILIKE ${arms.pattern} OR ${d.content} ILIKE ${arms.pattern})`
+  // No index: these rows wait for the startup backfill to split them. The
+  // content is capped, as a whole document can pass the tsvector size limit.
+  const text = sql`to_tsvector('simple', ${d.title} || ' ' || left(${d.content}, ${WHOLE_ROW_KEYWORD_CHARS}::int))`
+  const keyword = keywordScore(arms.keyword, text)
   const embedding = sql`${d.embedding}`
-  const rowScore = score(arms, keywordHit, embedding)
+  const rowScore = score(arms, keyword, embedding)
 
   const rows = await db
     .select({
@@ -248,7 +326,7 @@ async function wholeRowQuery(arms: Arms, topK: number): Promise<RetrievedDocumen
         eq(d.status, 'ready'),
         documentAvailableTo(arms.side),
         sql`NOT EXISTS (SELECT 1 FROM ${assistantKnowledgeChunks} WHERE ${assistantKnowledgeChunks.documentId} = ${d.id})`,
-        matches(arms, keywordHit, embedding)
+        matches(arms, sql`(${keywordMatch(arms.keyword, text)} AND ${keyword} > 0)`, embedding)
       )
     )
     .orderBy(sql`${rowScore} DESC`, sql`${d.updatedAt} DESC`)
@@ -266,8 +344,8 @@ async function wholeRowQuery(arms: Arms, topK: number): Promise<RetrievedDocumen
 
 /**
  * Retrieve the top-k most relevant knowledge documents for a query, each
- * with its best passage. Semantic when a query embedding is available,
- * keyword (ILIKE) otherwise. Only documents available to the ceiling's
+ * with its best passage. Hybrid when a query embedding is available,
+ * keyword (the question's words) otherwise. Only documents available to the ceiling's
  * assistant are read (`sideForCeiling`).
  */
 export async function retrieveAssistantDocuments(
@@ -281,14 +359,14 @@ export async function retrieveAssistantDocuments(
   })
   const arms: Arms = {
     side: sideForCeiling(ceiling),
-    pattern: `%${query}%`,
+    keyword: keywordSearch(query),
     vector: embedding ? `[${embedding.join(',')}]` : null,
     minScore: options.minScore ?? DOCUMENTS_SEMANTIC_SIMILARITY_FLOOR,
     shortlist: options.shortlist ?? KNOWLEDGE_SEMANTIC_SHORTLIST,
   }
 
   const [passages, wholeRows] = await Promise.all([passageQuery(arms), wholeRowQuery(arms, topK)])
-  // Keyword-only scores are all 0, so the newest document leads, as before.
+  // Equal scores go to the newest document.
   return [...passages, ...wholeRows]
     .sort((a, b) => b.score - a.score || b.updatedAt.getTime() - a.updatedAt.getTime())
     .slice(0, topK)
