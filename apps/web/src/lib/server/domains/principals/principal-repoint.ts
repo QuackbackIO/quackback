@@ -59,6 +59,7 @@ import {
   workflowRunEvents,
   changelogSubscriptions,
   statusSubscriptions,
+  statusIncidentSubscriptions,
   principal,
   eq,
   and,
@@ -466,7 +467,14 @@ export const REPOINT_STEPS: RepointStep[] = [
     statusSubscriptions,
     'principal_id',
     [],
-    'Status page subscriber state; unique on principal_id alone, same shape as changelog_subscriptions. Only self-serve subscribe is wired up today (and it rejects anonymous callers directly), but the source enum also carries auto/csv_import for parity with the changelog pipeline, so a future anon-eligible subscribe path is one merge decision away from being silently stranded without this step. Transfers to the target, but only when the target has no row of its own (the identified subscription/unsubscribe state wins).'
+    'Status page subscriber state; unique on principal_id alone, same shape as changelog_subscriptions. A contact who subscribed by confirming an email address is an anonymous principal, so this row can be the merge source. Transfers to the target, but only when the target has no row of its own (the identified subscription/unsubscribe state wins).'
+  ),
+  collisionRepoint(
+    'status_incident_subscriptions',
+    statusIncidentSubscriptions,
+    'principal_id',
+    ['incident_id'],
+    'Follows of one incident ("Get updates for this incident"); unique on (principal_id, incident_id). A contact who followed by email is an anonymous principal, so it can be the merge source. Each follow transfers to the target unless the target already follows the same incident (its own row wins).'
   ),
 ]
 
@@ -516,8 +524,24 @@ export const REPOINT_EXEMPTIONS: Record<string, string> = {
   'changelog_entries.principal_id': 'changelog authors are team members',
   'status_incidents.created_by':
     'incidents/maintenance windows are authored by team members with status_page.publish; the merge source is always anonymous',
+  'status_maintenance_windows.created_by':
+    'maintenance windows are scheduled by team members with status_page.publish (same reasoning as status_incidents.created_by)',
   'status_incident_updates.created_by':
     'incident updates are posted by team members with status_page.publish (same reasoning as status_incidents.created_by)',
+  'status_monitor_downtimes.snoozed_by':
+    'a Not posted incident is snoozed by a team member with status_page.publish (same reasoning as status_incidents.created_by)',
+  'status_monitor_downtimes.dismissed_by':
+    'a Not posted incident is dismissed by a team member with status_page.publish (same reasoning as status_incidents.created_by)',
+  'status_monitor_downtimes.posted_by':
+    'a Not posted incident is posted by a team member with status_page.publish, or by no one (null) when posted unattended (same reasoning as status_incidents.created_by)',
+  'status_group_drafts.snoozed_by':
+    'a group draft (a Not posted shared incident) is snoozed by a team member with status_page.publish (same reasoning as status_monitor_downtimes.snoozed_by)',
+  'status_incident_conversations.linked_by':
+    'a conversation is linked to an incident by a team member (same reasoning as status_incidents.created_by)',
+  'status_incidents.conversation_reply_by':
+    'the reply to linked conversations is set by a team member with status_page.publish (same reasoning as status_incidents.created_by)',
+  'status_monitor_downtimes.conversation_reply_by':
+    'the reply to linked conversations is set by a team member with status_page.publish (same reasoning as status_incidents.created_by)',
   'workflow_versions.created_by':
     'workflow versions are saved by authenticated team members; anonymous principals cannot author them',
   'assistant_events.principal_id':
@@ -526,6 +550,8 @@ export const REPOINT_EXEMPTIONS: Record<string, string> = {
     'knowledge documents are ingested by team members with ai.customer.manage or ai.teammate.manage; ON DELETE SET NULL, so teardown detaches the uploader (same reasoning as assistant_snippets.created_by_id)',
   'assistant_web_sources.created_by_id':
     'web sources are added by team members with ai.customer.manage or ai.teammate.manage; ON DELETE SET NULL, so teardown detaches the author (same reasoning as assistant_snippets.created_by_id)',
+  'assistant_websites.created_by_id':
+    'websites are added by team members with ai.customer.manage or ai.teammate.manage; ON DELETE SET NULL, so teardown detaches the author (same reasoning as assistant_web_sources.created_by_id)',
   'post_merge_suggestions.resolved_by_principal_id': 'suggestion resolution is a team action',
   'principal_role_assignments.principal_id':
     'role assignments are team-only; anonymous principals hold none',

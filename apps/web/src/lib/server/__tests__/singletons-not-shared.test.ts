@@ -133,6 +133,7 @@ describe('the readiness memo cannot go blind under pooled workspaces', () => {
       vi.doMock('@/lib/server/process-role', () => ({
         getProcessRole: () => 'web',
         shouldRunWorkers: () => false,
+        isRemoteProber: () => false,
       }))
       vi.doMock('@/lib/server/workspaces/registry', () => ({
         // Sync, returning the tagged-template `sql` — the shape the probe uses.

@@ -231,13 +231,23 @@ const EXEMPTIONS: { reason: string; pattern: RegExp; optional?: boolean }[] = [
     reason:
       'hnsw vector_cosine_ops partial index is not faithfully round-tripped by drizzle-kit; drop half of the spurious pair',
     pattern:
-      /^DROP INDEX "(posts|kb_articles|feedback_signals|feedback_suggestions|assistant_snippets|assistant_documents|conversation_summaries|ticket_summaries|changelog)_embedding_hnsw_idx"/,
+      /^DROP INDEX "(posts|kb_articles|feedback_signals|feedback_suggestions|assistant_snippets|assistant_documents|assistant_knowledge_chunks_document|assistant_knowledge_chunks_web_source|conversation_summaries|ticket_summaries|changelog)_embedding_hnsw_idx"/,
   },
   {
     reason:
       'hnsw vector_cosine_ops partial index is not faithfully round-tripped by drizzle-kit; create half of the spurious pair',
     pattern:
-      /^CREATE INDEX "(posts|kb_articles|feedback_signals|feedback_suggestions|assistant_snippets|assistant_documents|conversation_summaries|ticket_summaries|changelog)_embedding_hnsw_idx" ON "\w+" USING hnsw /,
+      /^CREATE INDEX "(posts|kb_articles|feedback_signals|feedback_suggestions|assistant_snippets|assistant_documents|assistant_knowledge_chunks_document|assistant_knowledge_chunks_web_source|conversation_summaries|ticket_summaries|changelog)_embedding_hnsw_idx" ON "\w+" USING hnsw /,
+  },
+  {
+    // Word-search GIN indexes over the two large tables (assistant knowledge
+    // passages, conversation summaries). They are declared in TS but built by
+    // the deferred-index-build job from DEFERRED_INDEX_SPECS after the server
+    // listens, never by a migration, so a migrated database lacks them by
+    // design. The smaller tables' word-search indexes are in migration 0336.
+    reason: 'built by the deferred-index-build job (DEFERRED_INDEX_SPECS), not by a migration',
+    pattern:
+      /^CREATE INDEX "(assistant_knowledge_chunks_content|conversation_summaries_summary)_fts_idx" ON "\w+" USING gin \(to_tsvector\('simple'/,
   },
   {
     // Same empty text[] default false positive as invitation.magic_link_tokens
@@ -253,6 +263,12 @@ const EXEMPTIONS: { reason: string; pattern: RegExp; optional?: boolean }[] = [
     reason: 'drizzle-kit false positive: empty text[] default reads back as \'{""}\'',
     pattern:
       /^ALTER TABLE "oauth_client" ALTER COLUMN "client_credentials_scopes" SET DEFAULT '\{\}';?$/,
+  },
+  {
+    // Same empty text[] default false positive (0335 assistant_websites path filters).
+    reason: 'drizzle-kit false positive: empty text[] default reads back as \'{""}\'',
+    pattern:
+      /^ALTER TABLE "assistant_websites" ALTER COLUMN "(include_paths|exclude_paths)" SET DEFAULT '\{\}';?$/,
   },
   {
     // The settings.assistant_config jsonb default (0204) is byte-identical in TS,
@@ -286,7 +302,7 @@ const EXEMPTIONS: { reason: string; pattern: RegExp; optional?: boolean }[] = [
     reason:
       'drizzle-kit composite PK column-order rewrite (PG 17 creation order vs alphabetical TS)',
     pattern:
-      /^ALTER TABLE "(?:status_incident_components|ticket_links|visitor_top_stats|ticket_conversations|changelog_entry_categories|slack_thread_sessions|workspace_experiments)" DROP CONSTRAINT "(?:status_incident_components_incident_id_component_id_pk|ticket_links_pkey|visitor_top_stats_pkey|ticket_conversations_pkey|changelog_entry_categories_pk|slack_thread_sessions_pkey|workspace_experiments_pkey)"/,
+      /^ALTER TABLE "(?:status_incident_components|ticket_links|visitor_top_stats|ticket_conversations|changelog_entry_categories|slack_thread_sessions|workspace_experiments|status_monitor_leases|status_monitor_rollups)" DROP CONSTRAINT "(?:status_incident_components_incident_id_component_id_pk|ticket_links_pkey|visitor_top_stats_pkey|ticket_conversations_pkey|changelog_entry_categories_pk|slack_thread_sessions_pkey|workspace_experiments_pkey|status_monitor_leases_pkey|status_monitor_rollups_pkey)"/,
     optional: true,
   },
   {

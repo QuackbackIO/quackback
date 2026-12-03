@@ -28,7 +28,7 @@ import {
 // ============================================================================
 
 const ANNOUNCE_ON_LAUNCHER_DESCRIBE =
-  "Whether the widget's \"What's new\" card above the launcher may announce this entry, when the workspace announces new entries there. Off still counts the entry as unread and lists it in the widget's changelog."
+  "Per-update launcher choice. True (Card): the widget may show the What's new card above the closed launcher for this entry. False (Dot): no card; the entry still counts as unread, which marks the launcher with a dot, and it is listed in the widget's Changelog tab. Only matters when the workspace shows cards for new updates; otherwise every entry just marks the launcher."
 
 const createChangelogSchema = {
   title: z.string().max(200).describe('Changelog entry title'),

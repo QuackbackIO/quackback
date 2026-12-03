@@ -103,6 +103,21 @@ export interface TierLimits {
    * Null = unlimited.
    */
   maxStatusSubscribers: TierLimit<number>
+  /**
+   * Checked status monitors (HTTP, keyword and heartbeat), hidden ones
+   * included. Manual monitors never count. 0 means the plan has no checked
+   * monitors. Null = unlimited.
+   */
+  maxStatusMonitors: TierLimit<number>
+  /**
+   * The shortest check interval a monitor may run at, in seconds. Unlike the
+   * other limits, null does not mean "any interval": it means the plan sets no
+   * floor of its own, and the 30 second floor every install has still applies
+   * (`monitorIntervalFloor`).
+   */
+  minStatusMonitorIntervalSeconds: TierLimit<number>
+  /** Locations each checked monitor may be checked from. Null = unlimited. */
+  maxStatusMonitorLocations: TierLimit<number>
 
   apiRequestsPerMonth: TierLimit<number>
   apiRequestsPerMinute: TierLimit<number>
@@ -126,6 +141,9 @@ export const OSS_TIER_LIMITS: TierLimits = {
   maxInboundEmailAddresses: null,
   maxHelpCenterLocales: null,
   maxStatusSubscribers: null,
+  maxStatusMonitors: null,
+  minStatusMonitorIntervalSeconds: null,
+  maxStatusMonitorLocations: null,
 
   apiRequestsPerMonth: null,
   apiRequestsPerMinute: null,

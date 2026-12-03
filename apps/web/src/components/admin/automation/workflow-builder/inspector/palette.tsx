@@ -10,9 +10,9 @@ import { MENU_LABEL, MENU_ROW } from '@/components/ui/menu'
 import { ACTION_ICONS, BLOCK_ICONS, STEP_TILE } from '../step-visuals'
 import { ACTION_TONE, type Tone } from '../step-content'
 import { CARD_MESSAGES } from '../step-content'
+import { workflowSubject } from '@/lib/shared/workflow-trigger-types'
 import {
   ACTION_MESSAGES,
-  ACTION_TYPES,
   BLOCK_STEP_MESSAGES,
   COLLECT_BLOCK_KINDS,
   PARKING_BLOCK_KINDS,
@@ -21,6 +21,7 @@ import {
   type BlockStepKind,
   type TreeStep,
   type WorkflowClassValue,
+  actionTypesForTrigger,
 } from '../../workflow-graph'
 
 interface PaletteItem {
@@ -37,9 +38,12 @@ interface PaletteItem {
 export function StepPalette({
   onInsert,
   workflowClass = 'customer_facing',
+  triggerType = '',
 }: {
   onInsert: (kind: TreeStep['kind'], actionType?: ActionType) => void
   workflowClass?: WorkflowClassValue
+  /** A status trigger's workflow is a line of actions: no blocks or logic. */
+  triggerType?: string
 }) {
   const intl = useIntl()
   const [query, setQuery] = useState('')
@@ -47,6 +51,7 @@ export function StepPalette({
     label: intl.formatMessage(message),
     english: String(message.defaultMessage),
   })
+  const status = workflowSubject(triggerType) === 'status'
 
   const blockItem = (kind: BlockStepKind): PaletteItem => {
     const parkingBlocked = workflowClass !== 'customer_facing' && PARKING_BLOCK_KINDS.has(kind)
@@ -92,7 +97,7 @@ export function StepPalette({
       onSelect: () => onInsert('wait'),
     },
   ]
-  const actions: PaletteItem[] = ACTION_TYPES.map((type) => ({
+  const actions: PaletteItem[] = actionTypesForTrigger(triggerType).map((type) => ({
     ...named(ACTION_MESSAGES[type]),
     icon: ACTION_ICONS[type],
     tone: ACTION_TONE[type],
@@ -108,21 +113,21 @@ export function StepPalette({
         id: 'admin.automation.builder.palette.send',
         defaultMessage: 'Send',
       }),
-      items: send.filter(matches),
+      items: status ? [] : send.filter(matches),
     },
     {
       label: intl.formatMessage({
         id: 'admin.automation.builder.palette.collect',
         defaultMessage: 'Collect',
       }),
-      items: collect.filter(matches),
+      items: status ? [] : collect.filter(matches),
     },
     {
       label: intl.formatMessage({
         id: 'admin.automation.builder.palette.logic',
         defaultMessage: 'Logic',
       }),
-      items: logic.filter(matches),
+      items: status ? [] : logic.filter(matches),
     },
     {
       label: intl.formatMessage({

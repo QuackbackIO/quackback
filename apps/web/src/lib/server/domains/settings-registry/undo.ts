@@ -7,6 +7,7 @@ import { settingsReceiptIdSchema, type SettingsArea } from '@/lib/shared/setting
 import { recordAuditEventInTransaction } from '@/lib/server/audit/log'
 import { invalidateSettingsCache } from '@/lib/server/domains/settings/settings.helpers'
 import type { SettingsApplyReceipt } from '@/lib/server/domains/assistant/settings-proposals.storage'
+import { recordEmailSwitchChangesInTransaction } from '@/lib/server/domains/settings/settings.email-switches'
 import { getSettingsArea } from './registry'
 import { auditActor, type SettingsCaller } from './service'
 
@@ -46,7 +47,7 @@ export async function undoSettingsReceipt(
     const entry = getSettingsArea(receiptRow.targetId ?? '')
     caller.assertAreaScope?.(entry.id)
     // Serialise undo and apply on the one settings row.
-    await tx.select({ id: settings.id }).from(settings).limit(1).for('update')
+    const [before] = await tx.select().from(settings).limit(1).for('update')
     const [already] = await tx
       .select({ id: auditLog.id })
       .from(auditLog)
@@ -61,14 +62,19 @@ export async function undoSettingsReceipt(
         throw new ConflictError('SETTINGS_UNDO_CONFLICT', (error as Error).message)
       throw error
     }
+    const actorForAudit = await auditActor(tx, actor)
     await recordAuditEventInTransaction(tx, {
       event: 'settings.undone',
-      actor: await auditActor(tx, actor),
+      actor: actorForAudit,
       target: { type: 'settings_receipt', id: receiptId },
       before: receipt.changes.map((change) => ({ id: change.id, value: change.after })),
       after: receipt.changes.map((change) => ({ id: change.id, value: change.before })),
       metadata: { area: receiptRow.targetId, principalId: actor.principalId },
     })
+    // An email the undo turns on or off is audited as the Emails tab audits it.
+    const [after] = await tx.select().from(settings).limit(1)
+    if (before && after)
+      await recordEmailSwitchChangesInTransaction(tx, { auditActor: actorForAudit }, before, after)
     return entry.id
   })
   await invalidateSettingsCache()
