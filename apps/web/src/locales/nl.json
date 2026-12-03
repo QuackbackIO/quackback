@@ -11139,5 +11139,12 @@
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "Certificaat van monitor verloopt",
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "Wanneer het certificaat van een monitor een van zijn verloopwaarschuwingen bereikt",
   "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "CSAT gewijzigd",
-  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Wanneer een bezoeker een eerder gegeven tevredenheidsbeoordeling wijzigt"
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Wanneer een bezoeker een eerder gegeven tevredenheidsbeoordeling wijzigt",
+  "admin.settings.widget.settingsPage.buttonPosition": "Positie van de knop",
+  "admin.settings.widget.settingsPage.bottomRight": "Rechtsonder",
+  "admin.settings.widget.settingsPage.bottomLeft": "Linksonder",
+  "admin.settings.widget.settingsPage.buttonLabel": "Knoptekst",
+  "admin.settings.widget.settingsPage.eGChatWith": "bijv. Chat met ons",
+  "admin.settings.widget.settingsPage.launcherGreeting": "Begroeting bij de launcher",
+  "admin.settings.widget.settingsPage.eGNeedA": "bijv. Hulp nodig?"
 }

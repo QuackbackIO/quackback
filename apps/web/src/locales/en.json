@@ -11139,5 +11139,12 @@
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "Monitor Certificate Expiring",
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "When a monitor's certificate crosses one of its expiry warnings",
   "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "CSAT Changed",
-  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "When a visitor changes a satisfaction rating they already gave"
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "When a visitor changes a satisfaction rating they already gave",
+  "admin.settings.widget.settingsPage.buttonPosition": "Button position",
+  "admin.settings.widget.settingsPage.bottomRight": "Bottom right",
+  "admin.settings.widget.settingsPage.bottomLeft": "Bottom left",
+  "admin.settings.widget.settingsPage.buttonLabel": "Button label",
+  "admin.settings.widget.settingsPage.eGChatWith": "e.g. Chat with us",
+  "admin.settings.widget.settingsPage.launcherGreeting": "Launcher greeting",
+  "admin.settings.widget.settingsPage.eGNeedA": "e.g. Need a hand?"
 }

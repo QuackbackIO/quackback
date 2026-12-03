@@ -11139,5 +11139,12 @@
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "Сертификат монитора истекает",
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "Когда сертификат монитора достигает одного из порогов предупреждения об истечении",
   "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "Оценка CSAT изменена",
-  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Когда посетитель меняет уже отправленную оценку удовлетворённости"
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Когда посетитель меняет уже отправленную оценку удовлетворённости",
+  "admin.settings.widget.settingsPage.buttonPosition": "Положение кнопки",
+  "admin.settings.widget.settingsPage.bottomRight": "Справа внизу",
+  "admin.settings.widget.settingsPage.bottomLeft": "Слева внизу",
+  "admin.settings.widget.settingsPage.buttonLabel": "Подпись кнопки",
+  "admin.settings.widget.settingsPage.eGChatWith": "например, Напишите нам",
+  "admin.settings.widget.settingsPage.launcherGreeting": "Приветствие кнопки запуска",
+  "admin.settings.widget.settingsPage.eGNeedA": "например, Нужна помощь?"
 }

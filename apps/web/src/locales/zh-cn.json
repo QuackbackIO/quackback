@@ -11139,5 +11139,12 @@
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "监控证书即将过期",
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "当监控的证书达到某个过期提醒时",
   "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "CSAT 已更改",
-  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "当访客更改已提交的满意度评分时"
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "当访客更改已提交的满意度评分时",
+  "admin.settings.widget.settingsPage.buttonPosition": "按钮位置",
+  "admin.settings.widget.settingsPage.bottomRight": "右下角",
+  "admin.settings.widget.settingsPage.bottomLeft": "左下角",
+  "admin.settings.widget.settingsPage.buttonLabel": "按钮文字",
+  "admin.settings.widget.settingsPage.eGChatWith": "例如：和我们聊聊",
+  "admin.settings.widget.settingsPage.launcherGreeting": "启动按钮问候语",
+  "admin.settings.widget.settingsPage.eGNeedA": "例如：需要帮忙吗？"
 }

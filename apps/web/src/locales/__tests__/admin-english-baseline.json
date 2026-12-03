@@ -92,7 +92,6 @@
   "integrations/zendesk/server/catalog.ts": 5,
   "integrations/zendesk/server/enrichment.ts": 2,
   "integrations/zendesk/server/index.ts": 4,
-  "components/admin/settings/widget/launcher-card.tsx": 7,
   "components/admin/status/monitors/monitor-inbound-fields.tsx": 4,
   "components/integrations/zendesk/sidebar-suggestions.tsx": 1,
   "components/admin/plan-notice-banner.tsx": 4,
