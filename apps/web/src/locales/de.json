@@ -11146,5 +11146,6 @@
   "admin.settings.widget.settingsPage.buttonLabel": "Button-Beschriftung",
   "admin.settings.widget.settingsPage.eGChatWith": "z. B. Schreib uns",
   "admin.settings.widget.settingsPage.launcherGreeting": "Launcher-Begrüßung",
-  "admin.settings.widget.settingsPage.eGNeedA": "z. B. Brauchst du Hilfe?"
+  "admin.settings.widget.settingsPage.eGNeedA": "z. B. Brauchst du Hilfe?",
+  "admin.status.admin.headerTitle": "Status"
 }
