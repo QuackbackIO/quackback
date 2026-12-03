@@ -154,7 +154,7 @@ test.describe('the workflow builder in the teammate language', () => {
             .getByRole('option', { name: words['admin.automation.graph.priority.urgent'] })
             .click()
           await expect(
-            page.getByText(words['automation.agent.tabs.unsaved'], { exact: true })
+            page.getByText(words['admin.automation.builder.topBar.unsaved'], { exact: true })
           ).toBeVisible()
           await page
             .getByRole('button', { name: words['admin.automation.builder.topBar.save'] })
@@ -190,7 +190,9 @@ test.describe('the workflow builder in the teammate language', () => {
           ).toBeVisible()
 
           // The version history.
-          await page.getByRole('button', { name: words['automation.agent.tabs.history'] }).click()
+          await page
+            .getByRole('button', { name: words['admin.automation.builder.topBar.history'] })
+            .click()
           const sheet = page.getByRole('dialog').first()
           await expect(
             sheet.getByText(words['admin.automation.builder.history.title'], { exact: true })
