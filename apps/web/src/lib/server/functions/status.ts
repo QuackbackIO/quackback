@@ -388,6 +388,7 @@ export const setStatusComponentStatusFn = createServerFn({ method: 'POST' })
 const createStatusGroupSchema = z.object({
   name: z.string().min(1).max(200),
   collapsed: z.boolean().optional(),
+  shareIncident: z.boolean().optional(),
 })
 
 export const createStatusGroupFn = createServerFn({ method: 'POST' })
@@ -395,13 +396,18 @@ export const createStatusGroupFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     log.debug({ name: data.name }, 'create status group')
     await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
-    return await createStatusComponentGroup({ name: data.name, collapsed: data.collapsed })
+    return await createStatusComponentGroup({
+      name: data.name,
+      collapsed: data.collapsed,
+      shareIncident: data.shareIncident,
+    })
   })
 
 const updateStatusGroupSchema = z.object({
   id: z.string(),
   name: z.string().min(1).max(200).optional(),
   collapsed: z.boolean().optional(),
+  shareIncident: z.boolean().optional(),
 })
 
 export const updateStatusGroupFn = createServerFn({ method: 'POST' })
@@ -412,6 +418,7 @@ export const updateStatusGroupFn = createServerFn({ method: 'POST' })
     await updateStatusComponentGroup(data.id as StatusComponentGroupId, {
       name: data.name,
       collapsed: data.collapsed,
+      shareIncident: data.shareIncident,
     })
     return { success: true }
   })

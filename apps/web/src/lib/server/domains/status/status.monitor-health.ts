@@ -31,6 +31,7 @@ import {
   principal,
   sql,
   statusComponents,
+  statusGroupDrafts,
   statusMonitorDowntimes,
   statusMonitorRollups,
   statusMonitorSourceState,
@@ -40,6 +41,7 @@ import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service
 import { monitorIntervalFloor } from '@/lib/server/domains/settings/status-monitor-limits'
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
+import { decisionColumns, withGroupDraft } from './status.monitor-group'
 import { heartbeatPingUrl } from './status.heartbeat'
 import { maskedInboundWebhookUrl } from './status.inbound-alert'
 import { PUSH_SOURCE_IDS, isPushType, monitorSourceRegistry } from './status.monitor-sources'
@@ -127,6 +129,7 @@ async function readRollups(
 
 async function readDowntimes(componentIds: StatusComponentId[], since: Date) {
   if (componentIds.length === 0) return []
+  const decision = decisionColumns()
   return db
     .select({
       id: statusMonitorDowntimes.id,
@@ -136,13 +139,14 @@ async function readDowntimes(componentIds: StatusComponentId[], since: Date) {
       endReason: statusMonitorDowntimes.endReason,
       state: statusMonitorDowntimes.state,
       rootCause: statusMonitorDowntimes.rootCause,
-      postAt: statusMonitorDowntimes.postAt,
-      snoozedUntil: statusMonitorDowntimes.snoozedUntil,
-      snoozedBy: statusMonitorDowntimes.snoozedBy,
+      postAt: decision.postAt,
+      snoozedUntil: decision.snoozedUntil,
+      snoozedBy: decision.snoozedBy,
       dismissedBy: statusMonitorDowntimes.dismissedBy,
       incidentId: statusMonitorDowntimes.incidentId,
     })
     .from(statusMonitorDowntimes)
+    .leftJoin(statusGroupDrafts, withGroupDraft())
     .where(
       and(
         inArray(statusMonitorDowntimes.componentId, componentIds),

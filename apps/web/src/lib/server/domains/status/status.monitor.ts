@@ -120,6 +120,8 @@ const monitorColumns = {
   configRevision: statusComponents.configRevision,
   firstUpAt: statusComponents.firstUpAt,
   pausedAt: statusComponents.pausedAt,
+  groupId: statusComponents.groupId,
+  visibility: statusComponents.visibility,
 }
 
 async function readMonitor(
