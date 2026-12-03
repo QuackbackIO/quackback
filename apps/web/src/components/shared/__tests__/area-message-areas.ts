@@ -29,7 +29,7 @@ export const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | nul
     importers: null,
   },
   notificationText: {
-    users: /^lib\/shared\/notifications\/notification-text\.ts$/,
+    users: /^lib\/shared\/notifications\/(notification|monitor-alert)-text\.ts$/,
     importers: null,
   },
   accessGate: {
@@ -72,11 +72,17 @@ export const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | nul
     users: /^(components\/admin\/(users|segments)\/|routes\/admin\/users\.tsx$)/,
     importers: /^(components\/admin\/(users|segments)\/|routes\/admin\/users\.tsx$)/,
   },
+  adminStatusLinks: {
+    users:
+      /^(components\/admin\/inbox\/status-incident-link\.tsx|components\/admin\/status\/incidents\/[a-z-]+\.tsx?)$/,
+    importers:
+      /^(components\/admin\/(inbox|conversation|status)\/|components\/conversation\/|routes\/admin\/(inbox|status)[.a-zA-Z$_-]*\.tsx$)/,
+  },
   adminHelpCenter: {
     users:
-      /^(components\/admin\/(help-center|status)\/|routes\/admin\/(help-center|status)[.a-zA-Z$]*\.tsx$)/,
+      /^(components\/admin\/(help-center|status)\/|routes\/admin\/(help-center|status)[.a-zA-Z$_-]*\.tsx$)/,
     importers:
-      /^(components\/admin\/(help-center|status)\/|routes\/admin\/(help-center|status)[.a-zA-Z$]*\.tsx$)/,
+      /^(components\/admin\/(help-center|status)\/|routes\/admin\/(help-center|status)[.a-zA-Z$_-]*\.tsx$)/,
   },
   adminWorkflowBuilder: {
     users:
@@ -86,9 +92,9 @@ export const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | nul
   },
   adminAutomation: {
     users:
-      /^(components\/admin\/automation\/|routes\/admin\/settings_?\.(agent|copilot|skills|connectors|workflows)[.a-zA-Z_$]*\.tsx$)/,
+      /^(components\/admin\/automation\/|routes\/admin\/settings_?\.(ai|workflows)[.a-zA-Z_$]*\.tsx$)/,
     importers:
-      /^(components\/admin\/automation\/|routes\/admin\/settings_?\.(agent|copilot|skills|connectors|workflows)[.a-zA-Z_$]*\.tsx$)/,
+      /^(components\/admin\/automation\/|routes\/admin\/settings_?\.(ai|workflows)[.a-zA-Z_$]*\.tsx$)/,
   },
   // The plan limits strip and its sidebar line, which the admin layout seeds
   // with plan billing on.
@@ -240,8 +246,9 @@ export const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | nul
       /^(components\/admin\/settings\/integrations\/|integrations\/[a-z0-9_-]+\/ui\/|routes\/admin\/settings\/integrations\/\$type\.tsx$)/,
   },
   statusPage: {
-    users: /^(components\/portal\/status\/|routes\/_portal\/status\.(index|\$incidentId)\.tsx$)/,
+    users:
+      /^(components\/portal\/status\/|routes\/_portal\/status\.(index|confirm|\$incidentId)\.tsx$)/,
     importers:
-      /^(components\/portal\/status\/|routes\/_portal\/status\.(index|\$incidentId)\.tsx$)/,
+      /^(components\/portal\/status\/|routes\/_portal\/status\.(index|confirm|\$incidentId)\.tsx$)/,
   },
 }

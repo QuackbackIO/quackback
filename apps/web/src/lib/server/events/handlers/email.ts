@@ -10,12 +10,20 @@ import {
   sendPostMentionEmail,
   sendStatusIncidentPublishedEmail,
   sendStatusMaintenanceScheduledEmail,
+  sendStatusIncidentUpdateEmail,
   sendTicketEventEmail,
   sendNoteMentionEmail,
   sendModerationDecisionEmail,
+  sendStatusDownAlertEmail,
+  sendStatusCertExpiringEmail,
   slaClockLabel,
 } from '@quackback/email'
-import type { EmailResult, IncidentImpact, SendingIdentity } from '@quackback/email'
+import type {
+  EmailResult,
+  IncidentImpact,
+  SendingIdentity,
+  StatusUpdateImpact,
+} from '@quackback/email'
 import {
   ticketEmailPurpose,
   type EmailPurposeId,
@@ -49,6 +57,7 @@ import { withEmailIdempotencyKey } from '@quackback/email/idempotency'
 import { permittedSendingIdentity } from '@/lib/server/domains/channel-accounts/outbound-identity'
 import { getsAutomatedEmail } from '@/lib/server/domains/principals/blocking'
 import { logger } from '@/lib/server/logger'
+import type { MonitorAlert } from '@/lib/shared/status-monitor-alert'
 import { recipientEmailLocale } from '@/lib/server/email/email-locale'
 import {
   formatSlaDueFor,
@@ -177,6 +186,7 @@ const BROADCAST_EMAIL_EVENTS = new Set([
   'changelog.published',
   'status.incident_created',
   'status.maintenance_scheduled',
+  'status.incident_updated',
 ])
 
 /** Each broadcast's purpose and template, for its switch and its log row. */
@@ -189,6 +199,10 @@ const BROADCAST_EMAIL: Record<string, { purpose: EmailPurposeId; emailType: stri
   'status.maintenance_scheduled': {
     purpose: 'status.incident_or_maintenance',
     emailType: 'StatusMaintenanceScheduledEmail',
+  },
+  'status.incident_updated': {
+    purpose: 'status.incident_or_maintenance',
+    emailType: 'StatusIncidentUpdateEmail',
   },
 }
 
@@ -272,7 +286,51 @@ async function deliverEmail(
     const i18n = await recipientEmailLocale({ principalId, email })
     let result: EmailResult
 
-    if (event.type === 'post.status_changed') {
+    if ((event.type as string) === 'status.monitor_down') {
+      const c = config as {
+        monitorAlert: MonitorAlert
+        incidentUrl: string | null
+        workspaceName?: string
+        logoUrl?: string
+      }
+      const a = c.monitorAlert
+      result = await sendStatusDownAlertEmail({
+        to: email,
+        i18n,
+        name: a.name,
+        monitorName: a.friendlyName,
+        posted: a.posted,
+        hidden: a.hidden,
+        neverUp: a.neverUp,
+        startedAt: a.startedAt,
+        postAt: a.postAt,
+        postedAt: a.postedAt,
+        rootCause: a.rootCause,
+        statusPageShows: a.statusPageShows,
+        ifPosted: a.ifPosted,
+        incidentUrl: c.incidentUrl,
+        workspaceName: c.workspaceName,
+        logoUrl: c.logoUrl,
+      })
+    } else if ((event.type as string) === 'status.monitor_cert_expiring') {
+      const c = config as {
+        monitorAlert: MonitorAlert
+        incidentUrl: string | null
+        workspaceName?: string
+        logoUrl?: string
+      }
+      const a = c.monitorAlert
+      result = await sendStatusCertExpiringEmail({
+        to: email,
+        i18n,
+        name: a.friendlyName,
+        expiresAt: a.certExpiresAt ?? new Date().toISOString(),
+        daysLeft: a.certDaysLeft ?? 0,
+        monitorUrl: c.incidentUrl,
+        workspaceName: c.workspaceName,
+        logoUrl: c.logoUrl,
+      })
+    } else if (event.type === 'post.status_changed') {
       result = await sendStatusChangeEmail({
         to: email,
         i18n,
@@ -394,6 +452,25 @@ async function deliverEmail(
         i18n,
         incidentTitle: c.incidentTitle as string,
         impact: (c.impact as IncidentImpact) ?? 'none',
+        ...localizeStatusEmail(c, i18n),
+        body: (c.body as string) ?? '',
+        incidentUrl: c.incidentUrl as string,
+        workspaceName: cfg.workspaceName,
+        unsubscribeUrl: unsubscribeUrl ?? '',
+        preferencesUrl: cfg.preferencesUrl,
+        logoUrl: cfg.logoUrl,
+        ...sender,
+      })
+    } else if (event.type === 'status.incident_updated') {
+      // Only an update posted with "Notify subscribers" has email targets.
+      const c = config as Record<string, unknown>
+      const resolves = event.data.kind === 'incident' && event.data.status === 'resolved'
+      result = await sendStatusIncidentUpdateEmail({
+        to: email,
+        i18n,
+        kind: resolves ? 'resolved' : 'update',
+        incidentTitle: c.incidentTitle as string,
+        impact: (c.impact as StatusUpdateImpact) ?? 'none',
         ...localizeStatusEmail(c, i18n),
         body: (c.body as string) ?? '',
         incidentUrl: c.incidentUrl as string,

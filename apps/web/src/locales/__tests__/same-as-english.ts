@@ -36,8 +36,25 @@ export const SAME_AS_ENGLISH_EVERYWHERE = [
   '{size} KB',
   '{size} MB',
   '"{label}": {description}',
+  'Word',
+  'URL',
+  'HTTP(S)',
+  '{ms} ms',
+  'DNS',
+  'HTML',
+  'Markdown',
 ]
 export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
+  // Example addresses and the local part `help` stay as typed.
+  th: [
+    'Heartbeat',
+    'Ping URL',
+    'Webhook URL',
+    'help',
+    'help@yourcompany.com',
+    'support@yourcompany.com',
+    'AI',
+  ],
   de: [
     // Settings > Moderation: posts holding links.
     'Links',
@@ -49,6 +66,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{width} px · {scale}',
     'Layout',
     'Link',
+    'Update: {body}',
     'Neutral',
     'parallel',
     'Live',
@@ -143,6 +161,15 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Workflow',
     'Download',
     'Support & CRM',
+    'Training',
+    'Websites',
+    'Badges',
+    'Heartbeat',
+    'Monitor',
+    'Timeout',
+    '{count} s',
+    'Host',
+    'Port',
   ],
   fr: [
     // Settings > Moderation's images and a macro's count of actions.
@@ -260,6 +287,14 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{count, plural, one {# tag} other {# tags}}',
     'Notification',
     'Secret',
+    'Question',
+    'Badges',
+    'Heartbeat',
+    'minutes',
+    '{count} h',
+    '{count} min',
+    '{count} s',
+    'Port',
   ],
   es: [
     // The preview's size line: a number of pixels and a percent.
@@ -317,10 +352,17 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Endpoint',
     '<b>Endpoint:</b> {url}',
     'Error: {error}',
+    'Heartbeat',
+    'Monitor',
+    '{count} d',
+    '{count} h',
+    '{count} min',
+    '{count} s',
+    'Host',
   ],
   // Keycloak's own name for a tenant, shown only for that provider.
   ar: ['help@yourcompany.com', 'Realm', 'support@yourcompany.com'],
-  ru: ['help', 'Realm'],
+  ru: ['help', 'Realm', 'Heartbeat'],
   'pt-br': [
     // Settings > Moderation: posts holding links.
     'Links',
@@ -388,9 +430,16 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{name} (status)',
     '{name} (tag)',
     '{count, plural, one {# tag} other {# tags}}',
+    'Heartbeat',
+    'Monitor',
+    '{count} d',
+    '{count} h',
+    '{count} min',
+    '{count} s',
+    'Host',
   ],
-  'zh-cn': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL'],
-  'zh-tw': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL'],
+  'zh-cn': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL', 'Ping URL'],
+  'zh-tw': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL', 'Ping URL'],
   nl: [
     // Settings > Moderation: posts holding links.
     'Links',
@@ -404,6 +453,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Changelog ›',
     'help',
     'Inbox',
+    'Update: {body}',
     'is',
     'Link',
     'parallel',
@@ -527,6 +577,19 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{name} (tag)',
     '{count, plural, one {# tag} other {# tags}}',
     'Support & CRM',
+    'Training',
+    'Websites',
+    'Badges',
+    'Headers',
+    'Heartbeat',
+    'Monitor',
+    'Monitors',
+    '{count, plural, one {# header} other {# headers}}',
+    '{count, plural, one {# monitor} other {# monitors}}',
+    '{count} d',
+    '{count} min',
+    '{count} s',
+    'Host',
   ],
   pl: [
     // The preview's size line: a number of pixels and a percent.
@@ -570,10 +633,15 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{name} (status)',
     '{name} (tag)',
     'Import',
+    'Heartbeat',
+    'Monitor',
+    '{count} d',
+    '{count} min',
+    '{count} s',
+    'Host',
+    'Port',
   ],
   // Messenger is the product's name for the chat surface; the catalog keeps it
   // in Latin script in running text too.
-  uk: ['help', 'Messenger', 'Realm'],
-  // Example addresses and the local part `help` stay as typed.
-  th: ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'AI'],
+  uk: ['help', 'Messenger', 'Realm', 'Heartbeat'],
 }

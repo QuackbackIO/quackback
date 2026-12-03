@@ -23,7 +23,7 @@ import {
   type PlanCapKey,
   type PlanDowngradeIssue,
 } from '@/lib/shared/billing/plan-downgrade'
-import { parseEmailState, type PlanLimitsEmailState } from './plan-limits.email-state'
+import { isIso, parseEmailState, type PlanLimitsEmailState } from './plan-limits.email-state'
 import type { TierLimits } from '@/lib/server/domains/settings/tier-limits.types'
 import { isPlanId, type PlanId } from '@/lib/server/domains/settings/cloud/cloud.types'
 import {
@@ -96,6 +96,7 @@ export const PLAN_LIMIT_ISSUE_KEYS = [
   'maxCustomRoles',
   'maxSendingDomains',
   'maxHelpCenterLocales',
+  'maxStatusMonitors',
 ] as const satisfies readonly PlanCapKey[]
 
 export type PlanLimitIssueKey = (typeof PLAN_LIMIT_ISSUE_KEYS)[number]
@@ -293,13 +294,15 @@ export function needsUsage(
  * grace features that are off (the only ones that can raise a feature issue).
  * A grace belongs to one of these, so a change that cannot put the workspace
  * over (a meter, an at-once feature such as AI drafts) never starts another.
+ * The checked monitor cap, added after states were stored, joins only once set.
  */
 export function limitsKeyFor(
   plan: PlanId | null,
   limits: TierLimits,
   features: PlanFeatureSet
 ): string {
-  const caps = PLAN_LIMIT_ISSUE_KEYS.map((key) => limits[key])
+  const keyed = PLAN_LIMIT_ISSUE_KEYS.filter((k) => k !== 'maxStatusMonitors' || limits[k] !== null)
+  const caps = keyed.map((key) => limits[key])
   const off = PLAN_FEATURE_KEYS.filter((key) => PLAN_FEATURES[key].grace && !features[key])
   return JSON.stringify([plan, caps, off])
 }
@@ -501,10 +504,6 @@ export function featurePaused(
 // ---------------------------------------------------------------------------
 // Stored state
 // ---------------------------------------------------------------------------
-
-function isIso(value: unknown): value is string {
-  return typeof value === 'string' && !Number.isNaN(Date.parse(value))
-}
 
 function stringList(value: unknown): string[] | undefined {
   if (!Array.isArray(value)) return undefined
