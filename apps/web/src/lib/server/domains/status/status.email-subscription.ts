@@ -114,26 +114,32 @@ export async function requestEmailSubscription(input: {
 
   const tooMany = () =>
     new RateLimitError(RATE_WINDOW_SECONDS, 'Too many requests. Please try again later.')
-  const [ipCount, emailCount, hourCount, dayCount] = await incrementBuckets([
+  const countsUnread = () => {
+    log.warn('status email subscription refused: its rate counters could not be read')
+    return tooMany()
+  }
+  const [ipCount, emailCount] = await incrementBuckets([
     { key: `status-subscribe:ip:${input.ip}`, windowSeconds: RATE_WINDOW_SECONDS },
     { key: `status-subscribe:email:${sha256(email)}`, windowSeconds: RATE_WINDOW_SECONDS },
-    { key: 'status-subscribe:page:hour', windowSeconds: RATE_WINDOW_SECONDS },
-    { key: 'status-subscribe:page:day', windowSeconds: DAY_SECONDS },
   ])
   // Each request sends an email to an address nobody has proven: a count
   // that could not be read refuses it (fails closed).
-  if (ipCount === null || emailCount === null || hourCount === null || dayCount === null) {
-    log.warn('status email subscription refused: its rate counters could not be read')
-    throw tooMany()
-  }
+  if (ipCount === null || emailCount === null) throw countsUnread()
   if (ipCount > REQUESTS_PER_IP_PER_HOUR) throw tooMany()
-  if (hourCount > REQUESTS_PER_WORKSPACE_PER_HOUR || dayCount > REQUESTS_PER_WORKSPACE_PER_DAY) {
-    log.warn('status email subscription refused: the page asked too often')
-    throw tooMany()
-  }
   if (emailCount > REQUESTS_PER_EMAIL_PER_HOUR) {
     log.info('status email subscription skipped: address asked too often')
     return
+  }
+  // The page's caps count only requests that would send, so one visitor's
+  // refused or skipped requests never use them up for everyone.
+  const [hourCount, dayCount] = await incrementBuckets([
+    { key: 'status-subscribe:page:hour', windowSeconds: RATE_WINDOW_SECONDS },
+    { key: 'status-subscribe:page:day', windowSeconds: DAY_SECONDS },
+  ])
+  if (hourCount === null || dayCount === null) throw countsUnread()
+  if (hourCount > REQUESTS_PER_WORKSPACE_PER_HOUR || dayCount > REQUESTS_PER_WORKSPACE_PER_DAY) {
+    log.warn('status email subscription refused: the page asked too often')
+    throw tooMany()
   }
 
   const token = randomBytes(32).toString('base64url')

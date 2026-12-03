@@ -296,6 +296,18 @@ describe('email-only status subscriptions (Postgres)', () => {
       expect(sent).toHaveLength(REQUESTS_PER_WORKSPACE_PER_HOUR)
     })
 
+    it("one visitor's refused or skipped requests never use up the page's caps", async () => {
+      for (let i = 0; i <= REQUESTS_PER_WORKSPACE_PER_DAY; i++) {
+        await requestEmailSubscription({
+          email: `flood${i % 2}@example.com`,
+          target: { scope: 'page' },
+          ip: IP,
+        }).catch(() => undefined)
+      }
+      await expect(fromEveryone(1)).resolves.toBeUndefined()
+      expect(sent.at(-1)?.to).toBe('visitor1@example.com')
+    })
+
     it('caps them per day too', async () => {
       // A day's worth already asked for, spread over earlier hours.
       buckets.set('status-subscribe:page:day', REQUESTS_PER_WORKSPACE_PER_DAY)
