@@ -140,6 +140,11 @@ import {
   statusDownAlertSubject,
   type StatusDownAlert,
 } from './templates/status-down-alert'
+import {
+  StatusCertExpiringEmail,
+  statusCertExpiringSubject,
+  type StatusCertExpiring,
+} from './templates/status-cert-expiring'
 import { NewSignInEmail } from './templates/new-sign-in'
 import {
   StatusIncidentPublishedEmail,
@@ -1346,6 +1351,40 @@ export async function sendStatusDownAlertEmail(
     react: StatusDownAlertEmail({ ...alert, incidentUrl, now, workspaceName, logoUrl, i18n }),
     emailType: 'StatusDownAlertEmail',
     preview: { monitor: alert.monitorName },
+  })
+}
+
+// ============================================================================
+// Monitor certificate expiry warning
+// ============================================================================
+
+interface SendStatusCertExpiringParams extends StatusCertExpiring {
+  /** Carries no capability: its link opens a page that asks for sign-in. */
+  to: string
+  /** The monitor page in the admin. */
+  monitorUrl: string | null
+  workspaceName?: string
+  logoUrl?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
+}
+
+/**
+ * To a monitor's Down alert recipients when its certificate crosses a
+ * warning threshold.
+ */
+export async function sendStatusCertExpiringEmail(
+  params: SendStatusCertExpiringParams
+): Promise<EmailResult> {
+  const { to, monitorUrl, workspaceName, logoUrl, i18n = ENGLISH_EMAIL, ...alert } = params
+  log.debug('sending monitor certificate expiry warning')
+  return sendEmail({
+    to,
+    workspaceName,
+    subject: statusCertExpiringSubject(alert, i18n),
+    react: StatusCertExpiringEmail({ ...alert, monitorUrl, workspaceName, logoUrl, i18n }),
+    emailType: 'StatusCertExpiringEmail',
+    preview: { monitor: alert.name },
   })
 }
 
@@ -2837,6 +2876,11 @@ export {
   statusDownAlertSubject,
 } from './templates/status-down-alert'
 export type { StatusDownAlert, StatusDownAlertComponentStatus } from './templates/status-down-alert'
+export {
+  StatusCertExpiringEmail,
+  statusCertExpiringSubject,
+} from './templates/status-cert-expiring'
+export type { StatusCertExpiring } from './templates/status-cert-expiring'
 export { StatusIncidentPublishedEmail } from './templates/status-incident-published'
 export type { IncidentImpact } from './templates/status-incident-published'
 export { StatusMaintenanceScheduledEmail } from './templates/status-maintenance-scheduled'

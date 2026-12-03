@@ -2,12 +2,14 @@
  * What the unattended post guard (status.monitor-guard.ts) reads from
  * outside the monitor's own rows, before the escalation sweep takes its
  * locks: whether each confirming source can be trusted now, ingest liveness
- * for the heartbeat push source, and a probed monitor's fresh check. Each
+ * for the heartbeat push source, and a probed monitor's fresh check, run by
+ * the prober (`prober/prober-fresh-check.ts`). Each
  * fails closed: anything that can't be read holds the post back.
  */
 import { logger } from '@/lib/server/logger'
 import { isPooledTenancy } from '@/lib/server/workspaces/mode'
-import { probeHttp } from './monitor/probe-client'
+import { SINGLE_WORKSPACE_KEY } from '@/lib/server/workspaces/after-commit'
+import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import type { FreshCheckOutcome } from './status.monitor-guard'
 import type { ComponentRow } from './status.monitor-post'
 import { ingestLiveness, type IngestLivenessStore } from './status.ingest-liveness'
@@ -17,15 +19,11 @@ import {
   monitorSourceRegistry,
   type MonitorSourceRegistry,
 } from './status.monitor-sources'
-import {
-  PROBED_CHECK_TYPES,
-  buildProbeRequest,
-  decodeCheckSecrets,
-  type CheckSecrets,
-} from './prober/prober-assignments'
+import { PROBED_CHECK_TYPES } from './prober/prober-assignments'
+import { askProber, type FreshCheckDeps } from './prober/prober-fresh-check'
+import { verifyInProcess } from './prober'
 import { createDatabaseLeaseStore } from './prober/prober-lease'
 import { createRegistryLeaseStore } from './prober/prober-registry'
-import { probeWithRetries } from './prober/prober-thresholds'
 
 const log = logger.child({ component: 'status-escalation' })
 
@@ -38,6 +36,13 @@ export interface GuardFactDeps {
   ingestLiveness?: IngestLivenessStore
   /** One fresh check of a probed monitor. A heartbeat's reads its state row instead. */
   freshCheck?: (monitor: ComponentRow) => Promise<FreshCheckOutcome>
+  /** How the prober is asked for the fresh check: timings and the in-process seam. */
+  prober?: FreshCheckDeps
+  /**
+   * Sources whose prober did not answer in time during this sweep tick; the
+   * rest of the tick reads `not_checked` for them at once.
+   */
+  timedOutSources?: Set<string>
 }
 
 /**
@@ -93,26 +98,47 @@ function defaultLiveSourceIds(): Promise<Set<string>> {
 }
 
 /**
- * One fresh check of a probed monitor from this process, with the prober's
- * retries, its stored secrets opened as the prober opens them. Anything that
- * stops it running reads `not_checked`; a check type with no probe reads
- * `not_verifiable`. Both hold the post back.
+ * One fresh check of a probed monitor by the prober of each confirming
+ * source (`prober/prober-fresh-check.ts`): from the prober's own addresses,
+ * the ones a target's firewall lets through. Down when every source still
+ * fails, Up when any passes. A check type with no probe reads
+ * `not_verifiable`; no confirming probe source, a prober that does not
+ * answer in time, or anything else that stops it reads `not_checked`. Both
+ * hold the post back.
  */
 export async function runFreshCheck(
   monitor: ComponentRow,
+  sourceIds: readonly string[],
   deps: GuardFactDeps
 ): Promise<FreshCheckOutcome> {
   if (deps.freshCheck) return deps.freshCheck(monitor)
   if (!(PROBED_CHECK_TYPES as readonly string[]).includes(monitor.checkType)) {
     return 'not_verifiable'
   }
+  const probes = sourceIds.filter((id) => id !== HEARTBEAT_SOURCE_ID)
+  if (probes.length === 0) return 'not_checked'
+  const workspaceKey = getCurrentWorkspace()?.workspaceKey ?? SINGLE_WORKSPACE_KEY
   try {
-    let secrets: CheckSecrets | null = null
-    if (monitor.checkSecretsEnc) secrets = decodeCheckSecrets(monitor.checkSecretsEnc)
-    const request = buildProbeRequest(monitor.checkType, monitor.checkConfig, secrets)
-    if (!request) return 'not_checked'
-    const result = await probeWithRetries(() => probeHttp(request))
-    return result?.outcome ?? 'not_checked'
+    const answers = await Promise.all(
+      probes.map(async (sourceId) => {
+        if (deps.timedOutSources?.has(sourceId)) return 'not_checked'
+        const answer = await askProber(
+          {
+            workspaceKey,
+            componentId: monitor.id,
+            configRevision: monitor.configRevision,
+            sourceId,
+            checkTimeoutMs: checkTimeoutOf(monitor),
+          },
+          { inProcess: verifyInProcess, ...deps.prober }
+        )
+        if (answer !== 'timed_out') return answer
+        deps.timedOutSources?.add(sourceId)
+        return 'not_checked'
+      })
+    )
+    if (answers.includes('up')) return 'up'
+    return answers.every((a) => a === 'down') ? 'down' : 'not_checked'
   } catch (err) {
     log.warn(
       { err, componentId: monitor.id },
@@ -120,4 +146,10 @@ export async function runFreshCheck(
     )
     return 'not_checked'
   }
+}
+
+/** The monitor's own check timeout, when its stored config sets one. */
+function checkTimeoutOf(monitor: ComponentRow): number | undefined {
+  const timeoutMs = (monitor.checkConfig as { timeoutMs?: unknown } | null)?.timeoutMs
+  return typeof timeoutMs === 'number' && timeoutMs > 0 ? timeoutMs : undefined
 }

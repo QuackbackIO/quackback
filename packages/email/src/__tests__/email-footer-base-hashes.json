@@ -40,5 +40,6 @@
   "notices.onboarding_nudge#0": ["a25be9a76f3d5fad", "9f11931300d38ef6"],
   "notices.plan_limits#0": ["7fcd2eb30b031a23", "c88d3c59f9a12cc5"],
   "notices.messenger_install#0": ["36564e35050750b9", "2b2d58e0e46c6ec1"],
-  "status.down_alert#0": ["a83960baf2fe3a4d", "2a4d4238413b1d09"]
+  "status.down_alert#0": ["a83960baf2fe3a4d", "2a4d4238413b1d09"],
+  "status.down_alert#1": ["443a23fcdb5335fe", "c359991311b2480c"]
 }
