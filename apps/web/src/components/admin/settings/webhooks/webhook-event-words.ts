@@ -86,6 +86,18 @@ const LABELS = defineMessages({
     id: 'admin.settings.developers.webhookEvents.statusComponentChanged.label',
     defaultMessage: 'Component Status Changed',
   },
+  'status.monitor_down': {
+    id: 'admin.settings.developers.webhookEvents.statusMonitorDown.label',
+    defaultMessage: 'Monitor Down',
+  },
+  'status.monitor_up': {
+    id: 'admin.settings.developers.webhookEvents.statusMonitorUp.label',
+    defaultMessage: 'Monitor Up',
+  },
+  'status.monitor_cert_expiring': {
+    id: 'admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label',
+    defaultMessage: 'Monitor Certificate Expiring',
+  },
   'conversation.created': {
     id: 'admin.settings.developers.webhookEvents.conversationCreated.label',
     defaultMessage: 'Conversation Created',
@@ -109,6 +121,10 @@ const LABELS = defineMessages({
   'conversation.csat_submitted': {
     id: 'admin.settings.developers.webhookEvents.conversationCsatSubmitted.label',
     defaultMessage: 'CSAT Submitted',
+  },
+  'conversation.csat_changed': {
+    id: 'admin.settings.developers.webhookEvents.conversationCsatChanged.label',
+    defaultMessage: 'CSAT Changed',
   },
   'conversation.csat_comment_added': {
     id: 'admin.settings.developers.webhookEvents.conversationCsatCommentAdded.label',
