@@ -18,18 +18,23 @@ import {
   asc,
   lt,
   ne,
-  lte,
   gte,
   statusComponentGroups,
   statusComponents,
-  statusComponentEvents,
   statusIncidents,
 } from '@/lib/server/db'
 import { isTypeId, type StatusComponentId, type StatusIncidentId } from '@quackback/ids'
-import { canViewStatusComponent, statusComponentViewFilter } from '@/lib/server/policy/status'
+import {
+  canViewStatusComponent,
+  componentReadFilter,
+  statusComponentViewFilter,
+} from '@/lib/server/policy/status'
 import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import type { StatusSettings } from '@/lib/shared/status-settings'
-import { deriveTopLevelStatus, deriveUptimeDays } from './status.calc'
+import { deriveTopLevelStatus } from './status.calc'
+import { readUptimeSeries } from './status.uptime'
+import { publicNameOf } from './status.monitor-draft'
+import { PROBED_CHECK_TYPES } from './prober/prober-assignments'
 import {
   getComponentLinksForIncidents,
   groupLinksByIncident,
@@ -81,7 +86,7 @@ export async function getStatusPageSnapshot(
     db
       .select()
       .from(statusComponents)
-      .where(and(isNull(statusComponents.deletedAt), statusComponentViewFilter(actor)))
+      .where(and(componentReadFilter('public'), statusComponentViewFilter(actor)))
       .orderBy(asc(statusComponents.position)),
     planVisibleComponentIds(),
   ])
@@ -106,10 +111,13 @@ export async function getStatusPageSnapshot(
 
   const toPublicComponent = (c: (typeof visibleComponentRows)[number]): PublicStatusComponent => ({
     id: c.id,
-    name: c.name,
+    name: publicNameOf(c),
     description: c.description,
     status: c.status,
     showUptime: c.showUptime,
+    // Only a probed check measures a response time to chart.
+    showResponseTime:
+      c.showResponseTime && (PROBED_CHECK_TYPES as readonly string[]).includes(c.checkType),
   })
 
   const componentsByGroup = new Map<string, PublicStatusComponent[]>()
@@ -135,24 +143,7 @@ export async function getStatusPageSnapshot(
 
   const topLevelStatus = deriveTopLevelStatus(visibleComponentRows.map((c) => c.status))
 
-  // Currently-active: open incidents, plus maintenance windows in progress
-  // (a future 'scheduled' window belongs in upcomingMaintenance, not here).
-  const activeRows = await db.query.statusIncidents.findMany({
-    where: and(
-      isNull(statusIncidents.deletedAt),
-      or(
-        and(eq(statusIncidents.kind, 'incident'), isNull(statusIncidents.resolvedAt)),
-        and(
-          eq(statusIncidents.kind, 'maintenance'),
-          inArray(statusIncidents.status, ['in_progress', 'verifying'])
-        )
-      )
-    ),
-    orderBy: [desc(statusIncidents.startedAt)],
-  })
-  const activeLinks = await getComponentLinksForIncidents(activeRows.map((r) => r.id))
-  const activeLinksByIncident = groupLinksByIncident(activeLinks)
-  const activeIncidents = await projectIncidents(activeRows, activeLinksByIncident, actor)
+  const activeIncidents = await listActiveStatusIncidents(actor)
 
   const upcomingRows = await db.query.statusIncidents.findMany({
     where: and(
@@ -203,6 +194,31 @@ export async function getStatusPageSnapshot(
 }
 
 /**
+ * What is happening now, as `actor` sees it: open incidents, plus maintenance
+ * windows in progress (a future 'scheduled' window is upcoming, not active),
+ * newest first. The page's active section and the messenger's banner both
+ * read it, so they always agree.
+ */
+export async function listActiveStatusIncidents(actor: Actor): Promise<PublicStatusIncident[]> {
+  const rows = await db.query.statusIncidents.findMany({
+    where: and(
+      isNull(statusIncidents.deletedAt),
+      or(
+        and(eq(statusIncidents.kind, 'incident'), isNull(statusIncidents.resolvedAt)),
+        and(
+          eq(statusIncidents.kind, 'maintenance'),
+          inArray(statusIncidents.status, ['in_progress', 'verifying'])
+        )
+      )
+    ),
+    orderBy: [desc(statusIncidents.startedAt)],
+  })
+  if (rows.length === 0) return []
+  const links = await getComponentLinksForIncidents(rows.map((r) => r.id))
+  return projectIncidents(rows, groupLinksByIncident(links), actor)
+}
+
+/**
  * The top-level status an anonymous visitor sees: the public page's own
  * `topLevel.status`, without building the rest of the page. Gated services
  * and those the plan hides don't count.
@@ -212,7 +228,7 @@ export async function getVisitorTopLevelStatus(): Promise<StatusComponentStatus>
     db
       .select({ id: statusComponents.id, status: statusComponents.status })
       .from(statusComponents)
-      .where(and(isNull(statusComponents.deletedAt), statusComponentViewFilter(ANONYMOUS_ACTOR))),
+      .where(and(componentReadFilter('public'), statusComponentViewFilter(ANONYMOUS_ACTOR))),
     planVisibleComponentIds(),
   ])
   return deriveTopLevelStatus(
@@ -271,7 +287,12 @@ export async function getUptimeSeries(
     db
       .select()
       .from(statusComponents)
-      .where(and(inArray(statusComponents.id, componentIds), isNull(statusComponents.deletedAt))),
+      .where(
+        and(
+          inArray(statusComponents.id, componentIds),
+          componentReadFilter(options.admin ? 'team' : 'public')
+        )
+      ),
     options.admin ? null : planVisibleComponentIds(),
   ])
 
@@ -282,33 +303,12 @@ export async function getUptimeSeries(
   )
   if (visibleComponents.length === 0) return []
 
-  const now = new Date()
-  const visibleIds = visibleComponents.map((c) => c.id)
-  const events = await db.query.statusComponentEvents.findMany({
-    where: and(
-      inArray(statusComponentEvents.componentId, visibleIds),
-      lte(statusComponentEvents.createdAt, now)
-    ),
-    orderBy: [asc(statusComponentEvents.createdAt)],
-  })
-
-  const eventsByComponent = new Map<
-    StatusComponentId,
-    { status: (typeof events)[number]['status']; createdAt: Date }[]
-  >()
-  for (const e of events) {
-    const list = eventsByComponent.get(e.componentId) ?? []
-    list.push({ status: e.status, createdAt: e.createdAt })
-    eventsByComponent.set(e.componentId, list)
-  }
-
-  return visibleComponents.map((c) => ({
-    componentId: c.id,
-    // No recorded event before the window start defaults the baseline to
-    // 'operational' (the schema's own default), matching a component with
-    // no history at all.
-    days: deriveUptimeDays(eventsByComponent.get(c.id) ?? [], 'operational', windowDays, now),
-  }))
+  return readUptimeSeries(
+    visibleComponents,
+    windowDays,
+    new Date(),
+    options.admin ? 'team' : 'public'
+  )
 }
 
 export async function listIncidentHistory(

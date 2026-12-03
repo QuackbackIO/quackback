@@ -108,6 +108,22 @@ test('STA-X-02 list and get services', { tag: '@core' }, async ({ playwright, pe
       position: expect.any(Number),
       showUptime: true,
       segmentIds: [],
+      // Every service is a monitor; a Contributor (publish, not manage) is
+      // not shown what a checked monitor checks.
+      checkType: 'manual',
+      visibility: 'everyone',
+      publicName: null,
+      paused: false,
+      intervalSeconds: null,
+      publishMode: 'confirm_first',
+      downStatus: 'major_outage',
+      escalationMinutes: 10,
+      slowThresholdMs: null,
+      slowAsDegraded: false,
+      showResponseTime: false,
+      checkSources: null,
+      downQuorum: null,
+      graceSeconds: null,
     })
     expect(list.data.map((c: Wire) => c.id)).not.toContain(gone.id)
   }

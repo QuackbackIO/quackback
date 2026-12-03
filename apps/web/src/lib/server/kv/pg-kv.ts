@@ -139,8 +139,13 @@ export async function kvDel(...keys: string[]): Promise<void> {
  * A live holder matches nothing, no row comes back, and the caller is told it
  * lost. That is Redis's NX against a key whose TTL has elapsed, exactly.
  */
-export async function kvSetNx(key: string, value: unknown, seconds: number): Promise<boolean> {
-  const result = await db.execute(sql`
+export async function kvSetNx(
+  key: string,
+  value: unknown,
+  seconds: number,
+  opts: KvOptions = {}
+): Promise<boolean> {
+  const result = await (opts.executor ?? db).execute(sql`
     INSERT INTO kv_store (workspace_key, key, value, expires_at)
     VALUES (
       ${currentWorkspaceNamespace()},
