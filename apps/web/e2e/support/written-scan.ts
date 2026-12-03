@@ -118,3 +118,45 @@ export async function bodyLayout(
     { paragraph, table, list }
   )
 }
+
+/**
+ * Every visible line that reads in its own direction (unicode-bidi:
+ * plaintext) and holds Arabic, but whose first letter outside its isolated
+ * parts (a name passed into the sentence as its own element) is Latin: such a
+ * line is laid out left to right, so an Arabic sentence that opens with an
+ * English name reads in the wrong order. Each is named by its tag and text.
+ */
+export async function latinLedArabic(scope: Page | FrameLocator): Promise<string[]> {
+  return scope.locator('body').evaluate((body) => {
+    const arabic = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/
+    const strong = /[A-Za-zÀ-ɏ؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/
+    const isolated = (el: Element) => {
+      const bidi = getComputedStyle(el).unicodeBidi
+      return el.hasAttribute('dir') || bidi.includes('isolate') || bidi === 'plaintext'
+    }
+    // The first strong letter in `node`, skipping isolated elements inside it.
+    const firstStrong = (node: Node): string | null => {
+      for (const child of node.childNodes) {
+        if (child.nodeType === Node.TEXT_NODE) {
+          const hit = (child as Text).data.match(strong)
+          if (hit) return hit[0]
+        } else if (child.nodeType === Node.ELEMENT_NODE && !isolated(child as Element)) {
+          const hit = firstStrong(child)
+          if (hit) return hit
+        }
+      }
+      return null
+    }
+    const out: string[] = []
+    for (const el of body.querySelectorAll('*')) {
+      if (getComputedStyle(el).unicodeBidi !== 'plaintext') continue
+      const text = (el.textContent ?? '').trim()
+      if (!arabic.test(text) || el.getClientRects().length === 0) continue
+      const first = firstStrong(el)
+      if (first && !arabic.test(first)) {
+        out.push(`${el.tagName.toLowerCase()} "${text.slice(0, 60)}"`)
+      }
+    }
+    return out
+  })
+}

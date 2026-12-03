@@ -163,6 +163,8 @@ export async function seedWrittenEverywhere(
       ],
     }
     await sql`UPDATE kb_articles SET content_json = ${sql.json(doc)} WHERE id = ${article.uuid}`
+    // Written by the post's author, whose name the article and collection show.
+    await sql`UPDATE kb_articles SET principal_id = ${author.principalUuid} WHERE id = ${article.uuid}`
 
     const component = { name: `Checkout API ${word}.`, id: '' }
     component.id = await created(api, '/api/v1/status/services', { name: component.name })

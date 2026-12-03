@@ -9,6 +9,8 @@
  * show them, and on each page every visible text holding the marker, wherever
  * it sits, must draw its end mark after its first letter. Every seeded field
  * must turn up on some page, so a field that stops being shown fails too.
+ * And no Arabic line may be laid out left to right because an English name it
+ * holds, not isolated, comes first.
  *
  * The English article is shown on the Arabic help center and in the Arabic
  * widget as the fallback; its body keeps an English layout: the table's first
@@ -39,7 +41,7 @@ import {
   writtenSettings,
   type WrittenEverywhere,
 } from '../../support/written-everywhere'
-import { bodyLayout, scanWritten } from '../../support/written-scan'
+import { bodyLayout, latinLedArabic, scanWritten } from '../../support/written-scan'
 
 /** The English body's layout on an Arabic page. */
 const ENGLISH_BODY = {
@@ -141,6 +143,8 @@ async function walk(
   const read: string[] = []
   const reversed: string[] = []
   const seen = new Set<string>()
+  // Arabic lines laid out left to right because an English name opens them.
+  const leftToRight: string[] = []
   /**
    * Wait for `ready` (texts that show the page has filled in), then measure
    * every visible text on `scope` holding the marker word.
@@ -154,6 +158,7 @@ async function walk(
         })
         .toBe(true)
     }
+    for (const line of await latinLedArabic(scope)) leftToRight.push(`${label} ${line}`)
     for (const copy of await scanWritten(scope, word)) {
       const line = `${label} "${copy.text}" (${copy.where}): ${copy.inOrder ? 'in order' : 'REVERSED'}`
       read.push(line)
@@ -292,5 +297,6 @@ async function walk(
       'seeded fields no page showed'
     )
     .toEqual([])
+  expect.soft(leftToRight, 'Arabic lines that an English name lays out left to right').toEqual([])
   expect(reversed, 'copies drawn with their end mark at the start').toEqual([])
 }
