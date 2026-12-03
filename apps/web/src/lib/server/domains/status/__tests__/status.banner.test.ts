@@ -20,6 +20,8 @@ function incident(
     scheduledEndAt: null,
     startedAt: at('2026-12-01T09:00:00Z'),
     resolvedAt: null,
+    postedAt: at('2026-12-01T09:00:00Z'),
+    nextUpdateAt: null,
     affectedComponents: [],
     ...overrides,
     id: overrides.id as StatusIncidentId,

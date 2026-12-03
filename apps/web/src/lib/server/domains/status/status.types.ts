@@ -377,10 +377,17 @@ export interface PublicStatusIncident {
   impact: StatusIncidentImpact
   scheduledStartAt: Date | null
   scheduledEndAt: Date | null
+  /** When it began. A monitor's incident starts when the outage was
+   *  detected, which can be before it was posted. */
   startedAt: Date
   resolvedAt: Date | null
+  /** When it was posted on the page. */
+  postedAt: Date
+  /** When the next public update is promised; null when none is. */
+  nextUpdateAt: Date | null
   affectedComponents: Array<{
     id: StatusComponentId
+    /** The Name on status page. */
     name: string
     componentStatus: StatusComponentStatus
   }>
@@ -421,13 +428,25 @@ export interface UptimeDay {
   /** UTC day, `YYYY-MM-DD`. */
   date: string
   worstStatus: StatusComponentStatus
-  /** 0-100, rounded to 2 decimal places. */
-  uptimePct: number
+  /** 0-100, rounded to 2 decimal places; null when nothing was measured that day. */
+  uptimePct: number | null
+  /** Posted incidents on the service that were open during the day. */
+  incidents: number
+}
+
+/** Uptime (0-100, 2 decimal places) over the last 24 hours and the last 7,
+ *  30 and 90 UTC days; null with nothing measured, or past the window read. */
+export interface UptimeRanges {
+  h24: number | null
+  d7: number | null
+  d30: number | null
+  d90: number | null
 }
 
 export interface UptimeSeries {
   componentId: StatusComponentId
   days: UptimeDay[]
+  uptime: UptimeRanges
 }
 
 export interface IncidentHistoryParams {

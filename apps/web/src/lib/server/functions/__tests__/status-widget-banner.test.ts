@@ -71,6 +71,8 @@ function active(id: string, impact: PublicStatusIncident['impact']): PublicStatu
     scheduledEndAt: null,
     startedAt: new Date('2026-12-01T09:00:00Z'),
     resolvedAt: null,
+    postedAt: new Date('2026-12-01T09:00:00Z'),
+    nextUpdateAt: null,
     affectedComponents: [],
     updates: [
       {
