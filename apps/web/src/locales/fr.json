@@ -10119,5 +10119,12 @@
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "Certificat de moniteur bientôt expiré",
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "Quand le certificat d'un moniteur atteint l'un de ses seuils d'alerte d'expiration",
   "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "CSAT modifié",
-  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Quand un visiteur modifie une note de satisfaction déjà envoyée"
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Quand un visiteur modifie une note de satisfaction déjà envoyée",
+  "admin.settings.widget.settingsPage.buttonPosition": "Position du bouton",
+  "admin.settings.widget.settingsPage.bottomRight": "En bas à droite",
+  "admin.settings.widget.settingsPage.bottomLeft": "En bas à gauche",
+  "admin.settings.widget.settingsPage.buttonLabel": "Libellé du bouton",
+  "admin.settings.widget.settingsPage.eGChatWith": "ex. Discutons",
+  "admin.settings.widget.settingsPage.launcherGreeting": "Message d’accueil du lanceur",
+  "admin.settings.widget.settingsPage.eGNeedA": "ex. Besoin d’un coup de main ?"
 }

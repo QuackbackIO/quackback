@@ -10119,5 +10119,12 @@
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "Certyfikat monitora wygasa",
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "Gdy certyfikat monitora osiąga jeden z progów ostrzeżenia o wygaśnięciu",
   "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "Zmieniono CSAT",
-  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Gdy gość zmienia już wystawioną ocenę zadowolenia"
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Gdy gość zmienia już wystawioną ocenę zadowolenia",
+  "admin.settings.widget.settingsPage.buttonPosition": "Położenie przycisku",
+  "admin.settings.widget.settingsPage.bottomRight": "Prawy dolny róg",
+  "admin.settings.widget.settingsPage.bottomLeft": "Lewy dolny róg",
+  "admin.settings.widget.settingsPage.buttonLabel": "Etykieta przycisku",
+  "admin.settings.widget.settingsPage.eGChatWith": "np. Napisz do nas",
+  "admin.settings.widget.settingsPage.launcherGreeting": "Powitanie przy przycisku",
+  "admin.settings.widget.settingsPage.eGNeedA": "np. Potrzebujesz pomocy?"
 }
