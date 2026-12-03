@@ -72,6 +72,9 @@ export interface SupportEnv {
   monitorTargetHttpsPort: number
   monitorTargetControlPort: number
   monitorTargetControlUrl: string
+  /** The monitor fake target's TCP listener (Port monitors) and DNS stub (DNS monitors). */
+  monitorTargetTcpPort: number
+  monitorDnsPort: number
   /** The CA that signs every https stand-in's certificate; NODE_EXTRA_CA_CERTS points at it. */
   caCertPath: string
   caKeyPath: string
@@ -94,6 +97,7 @@ export function supportEnv(shell: NodeJS.ProcessEnv = process.env): SupportEnv {
   const monitorTargetHttpPort = Number(values.E2E_MONITOR_TARGET_HTTP_PORT)
   const monitorTargetHttpsPort = Number(values.E2E_MONITOR_TARGET_HTTPS_PORT)
   const monitorTargetControlPort = Number(values.E2E_MONITOR_TARGET_CONTROL_PORT)
+  const monitorTargetTcpPort = Number(values.E2E_MONITOR_TARGET_TCP_PORT)
   const providerFakeUrl = `http://127.0.0.1:${providerFakePort}`
   const baseUrl = `http://acme.localhost:${port}`
   // One certificate for every https stand-in (it names each of them).
@@ -112,7 +116,7 @@ export function supportEnv(shell: NodeJS.ProcessEnv = process.env): SupportEnv {
     E2E_OIDC_FAKE_HOST: `${OIDC_FAKE_HOSTNAME}:${oidcFakePort}`,
     // Uptime probes may reach the monitor fake target on loopback, only
     // behind the harness gate.
-    E2E_MONITOR_TARGETS: [monitorTargetHttpPort, monitorTargetHttpsPort]
+    E2E_MONITOR_TARGETS: [monitorTargetHttpPort, monitorTargetHttpsPort, monitorTargetTcpPort]
       .map((p) => `${MONITOR_TARGET_HOSTNAME}:${p}`)
       .join(','),
     // The app trusts the stand-ins' certificates this way and no other:
@@ -144,6 +148,8 @@ export function supportEnv(shell: NodeJS.ProcessEnv = process.env): SupportEnv {
     monitorTargetHttpsPort,
     monitorTargetControlPort,
     monitorTargetControlUrl: `http://127.0.0.1:${monitorTargetControlPort}`,
+    monitorTargetTcpPort,
+    monitorDnsPort: Number(values.E2E_MONITOR_DNS_PORT),
     caCertPath,
     caKeyPath: resolve(SUPPORT_RUN_DIR, 'stand-ins-ca-key.pem'),
   }

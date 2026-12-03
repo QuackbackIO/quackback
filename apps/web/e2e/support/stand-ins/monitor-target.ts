@@ -15,15 +15,27 @@
  *   matches. All are signed by the stand-ins' CA (./tls.ts), which the app
  *   trusts through NODE_EXTRA_CA_CERTS.
  *
+ * Port monitors: a TCP listener on <tcp port> (every name under the target
+ *   resolves to loopback) that accepts connections and says nothing, until a
+ *   test stops it accepting, when connections are refused.
+ * DNS monitors: a DNS stub on udp 127.0.0.1:<dns port>, answering each name as
+ *   scripted (unscripted: NXDOMAIN). A test scripts names of its own.
+ *
  * Control API (http://127.0.0.1:<control port>, via e2e/support/monitor-target-client.ts):
  *   POST /__target/keys/<key>      a script: { status, body, delayMs, hang, redirect, slowBody }
  *   GET  /__target/requests?key=   recorded requests, oldest first
+ *   POST /__target/tcp             { accept: boolean }: open or close the TCP listener
+ *   POST /__target/dns/<name>      a DNS script: { records, rcode, drop }
  *   GET  /__target/health
  *
  * Run: bun e2e/support/stand-ins/monitor-target.ts   (ports from support.env)
  */
+import { createServer, type Server, type Socket } from 'node:net'
+import { DnsStub } from '../../../src/lib/server/domains/status/monitor/__tests__/dns-stub'
 import { MONITOR_TARGET_HOSTNAME, supportEnv } from '../env'
 import { ensureStandInCertificates, issueCertificate } from './tls'
+
+export type { DnsStubScript } from '../../../src/lib/server/domains/status/monitor/__tests__/dns-stub'
 
 export interface TargetScript {
   /** The status code to answer with. Default 200. */
@@ -142,6 +154,36 @@ if (import.meta.main) {
     fetch: answer(true),
   })
 
+  // Port monitors: accept, say nothing, and let the probe close.
+  const sockets = new Set<Socket>()
+  let tcp: Server | null = null
+  const openTcp = () =>
+    new Promise<void>((resolve, reject) => {
+      if (tcp) return resolve()
+      const server = createServer((socket) => {
+        sockets.add(socket)
+        socket.on('error', () => {})
+        socket.on('close', () => sockets.delete(socket))
+      })
+      server.once('error', reject)
+      server.listen(env.monitorTargetTcpPort, '::', () => {
+        tcp = server
+        resolve()
+      })
+    })
+  const closeTcp = () =>
+    new Promise<void>((resolve) => {
+      const server = tcp
+      tcp = null
+      if (!server) return resolve()
+      for (const socket of sockets) socket.destroy()
+      server.close(() => resolve())
+    })
+  await openTcp()
+
+  const dns = new DnsStub()
+  await dns.start(env.monitorDnsPort, '127.0.0.1')
+
   Bun.serve({
     port: env.monitorTargetControlPort,
     hostname: '127.0.0.1',
@@ -151,6 +193,16 @@ if (import.meta.main) {
       if (url.pathname === '/__target/requests' && req.method === 'GET') {
         const key = url.searchParams.get('key')
         return Response.json(requests.filter((r) => !key || r.key === key))
+      }
+      if (url.pathname === '/__target/tcp' && req.method === 'POST') {
+        const { accept } = (await req.json()) as { accept: boolean }
+        await (accept ? openTcp() : closeTcp())
+        return Response.json({ ok: true })
+      }
+      const dnsMatch = /^\/__target\/dns\/([A-Za-z0-9._-]+)$/.exec(url.pathname)
+      if (dnsMatch && req.method === 'POST') {
+        dns.set(dnsMatch[1], await req.json())
+        return Response.json({ ok: true })
       }
       const keyMatch = /^\/__target\/keys\/([A-Za-z0-9._-]+)$/.exec(url.pathname)
       if (keyMatch && req.method === 'POST') {
@@ -163,6 +215,7 @@ if (import.meta.main) {
   })
   process.stdout.write(
     `monitor target on ${MONITOR_TARGET_HOSTNAME}:${env.monitorTargetHttpPort} (http) and ` +
-      `:${env.monitorTargetHttpsPort} (https), control on ${env.monitorTargetControlUrl}\n`
+      `:${env.monitorTargetHttpsPort} (https) and :${env.monitorTargetTcpPort} (tcp), ` +
+      `DNS on udp 127.0.0.1:${env.monitorDnsPort}, control on ${env.monitorTargetControlUrl}\n`
   )
 }

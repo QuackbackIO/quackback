@@ -422,7 +422,9 @@ describe('replayGateVerdict', () => {
       '0345_status_cert_warnings',
       '0346_status_fresh_check',
       '0347_status_maintenance_windows',
-      '0348_ticket_due_dates',
+      '0348_status_email_subscribers',
+      '0349_status_response_time_chart',
+      '0350_ticket_due_dates',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)

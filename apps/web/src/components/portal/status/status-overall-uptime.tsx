@@ -1,26 +1,12 @@
 import { useIntl } from 'react-intl'
 import { cn } from '@/lib/shared/utils'
+import {
+  overallUptime,
+  type StatusUptimeRange as RangeKey,
+  type StatusUptimeRangesData,
+} from '@/lib/shared/status-uptime'
 
-/** A service's uptime over each range, 0-100; null with nothing measured. */
-export interface StatusUptimeRangesData {
-  h24: number | null
-  d7: number | null
-  d30: number | null
-  d90: number | null
-}
-
-type RangeKey = keyof StatusUptimeRangesData
-
-/** The mean of the services' uptime over one range, skipping those with
- *  nothing measured; null when none was. */
-export function overallUptime(
-  series: Array<{ uptime: StatusUptimeRangesData }>,
-  range: RangeKey
-): number | null {
-  const values = series.map((s) => s.uptime[range]).filter((v): v is number => v !== null)
-  if (values.length === 0) return null
-  return values.reduce((sum, v) => sum + v, 0) / values.length
-}
+export { overallUptime, type StatusUptimeRangesData }
 
 const DAY_RANGES: Array<{ key: Exclude<RangeKey, 'h24'>; days: number }> = [
   { key: 'd7', days: 7 },
