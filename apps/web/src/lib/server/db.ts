@@ -661,6 +661,7 @@ export type {
   StatusSourceVerdict,
   StatusMonitorSourceKind,
   StatusDowntimeEndReason,
+  StatusPostBlockedReason,
   StatusCheckSample,
   StatusCheckType,
   StatusComponentVisibility,

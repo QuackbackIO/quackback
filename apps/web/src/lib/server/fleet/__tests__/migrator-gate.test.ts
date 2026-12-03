@@ -417,8 +417,9 @@ describe('replayGateVerdict', () => {
       '0340_status_downtime_end_reason',
       '0341_status_rollups_bucket_idx',
       '0342_status_heartbeat',
-      '0343_ticket_due_dates',
-      '0344_ticket_sharing',
+      '0343_status_downtime_posting',
+      '0344_ticket_due_dates',
+      '0345_ticket_sharing',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)

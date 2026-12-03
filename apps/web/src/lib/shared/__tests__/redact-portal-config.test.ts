@@ -260,6 +260,7 @@ describe('redactSettingsForClient — statusConfig redaction', () => {
     emailsDisabled: true,
     pageDescription: 'All systems operational',
     messengerBanner: 'major_critical' as const,
+    autoPostEmailsPerDay: 25,
   }
 
   it('strips allowedSegmentIds and other non-public fields from statusConfig', () => {
@@ -276,6 +277,7 @@ describe('redactSettingsForClient — statusConfig redaction', () => {
     expect(result.statusConfig).not.toHaveProperty('allowedSegmentIds')
     expect(result.statusConfig).not.toHaveProperty('emailsDisabled')
     expect(result.statusConfig).not.toHaveProperty('portalTabEnabled')
+    expect(result.statusConfig).not.toHaveProperty('autoPostEmailsPerDay')
   })
 
   it('never leaks segment ids into the serialized SSR payload', () => {
