@@ -9,6 +9,7 @@ import {
   intervalChoices,
   moveInContainer,
   parseExpectedStatus,
+  testInputFromForm,
   toSavePayload,
   validateMonitorForm,
 } from '../monitor-model'
@@ -33,6 +34,7 @@ function component(id: string, over: Partial<StatusComponentAdmin> = {}): Status
     escalationMinutes: 10,
     slowThresholdMs: null,
     slowAsDegraded: false,
+    showResponseTime: false,
     checkSources: null,
     downQuorum: null,
     checkConfig: { url: 'https://example.com', secretHeaderNames: [] },
@@ -233,6 +235,30 @@ describe('the monitor form', () => {
     })
   })
 
+  it('sends the response time chart switch when it changes, and only for a probed check', () => {
+    const base = { ...emptyMonitorForm(60), name: 'API', url: 'https://example.com' }
+    // Off is the default, so a new monitor leaves it out until it is turned on.
+    expect(toSavePayload(base, null, 60).monitor.showResponseTime).toBeUndefined()
+    expect(
+      toSavePayload({ ...base, showResponseTime: true }, null, 60).monitor.showResponseTime
+    ).toBe(true)
+
+    const stored = component('api', {
+      checkConfig: { url: 'https://example.com', secretHeaderNames: [] },
+      showResponseTime: true,
+    })
+    const values = formFromComponent(stored, 60)
+    expect(values.showResponseTime).toBe(true)
+    expect(toSavePayload(values, stored, 60).monitor.showResponseTime).toBeUndefined()
+    expect(
+      toSavePayload({ ...values, showResponseTime: false }, stored, 60).monitor.showResponseTime
+    ).toBe(false)
+    // A switch to a type with no response time turns it off.
+    expect(
+      toSavePayload({ ...values, type: 'heartbeat' }, stored, 60).monitor.showResponseTime
+    ).toBe(false)
+  })
+
   it('sends a grace period only for a Heartbeat', () => {
     const payload = toSavePayload(
       { ...emptyMonitorForm(60), type: 'heartbeat', name: 'Job', graceMinutes: 5 },
@@ -361,5 +387,155 @@ describe('the monitor form', () => {
     }
     expect(validateMonitorForm(values, 60)).toEqual([{ field: 'upAlerts', code: 'required' }])
     expect(validateMonitorForm({ ...values, type: 'manual' }, 60)).toEqual([])
+  })
+})
+
+describe('the monitor form for Port and DNS', () => {
+  const port = { ...emptyMonitorForm(60), type: 'port' as const, name: 'Database' }
+  const dns = { ...emptyMonitorForm(60), type: 'dns' as const, name: 'Mail DNS' }
+
+  it('asks for a host and a port, not a URL', () => {
+    expect(validateMonitorForm(port, 60).map((e) => `${e.field}:${e.code}`)).toEqual([
+      'host:required',
+      'port:invalid',
+    ])
+    expect(
+      validateMonitorForm({ ...port, host: 'https://db.example.com', port: '70000' }, 60).map(
+        (e) => `${e.field}:${e.code}`
+      )
+    ).toEqual(['host:invalid', 'port:invalid'])
+    expect(validateMonitorForm({ ...port, host: 'db.example.com', port: '5432' }, 60)).toEqual([])
+    expect(validateMonitorForm({ ...port, host: '203.0.113.10', port: '22' }, 60)).toEqual([])
+  })
+
+  it('asks for a name, a DNS server address, and a value to match when one is chosen', () => {
+    expect(validateMonitorForm(dns, 60).map((e) => `${e.field}:${e.code}`)).toEqual([
+      'host:required',
+    ])
+    expect(
+      validateMonitorForm(
+        { ...dns, host: 'example.com', resolver: 'dns.example.com', answerMode: 'equals' },
+        60
+      ).map((e) => `${e.field}:${e.code}`)
+    ).toEqual(['resolver:invalid', 'answerValue:required'])
+  })
+
+  it('sends a Port check with TLS and the certificate warning, and no headers', () => {
+    const payload = toSavePayload(
+      { ...port, host: 'mail.example.com', port: '994', tls: true, secretHeadersTouched: true },
+      null,
+      60
+    )
+    expect(payload.monitor.checkType).toBe('port')
+    expect(payload.monitor.check).toEqual({
+      host: 'mail.example.com',
+      port: 994,
+      tls: true,
+      certExpiryWarnDays: [14, 3],
+    })
+    expect(payload.monitor.secretHeaders).toBeUndefined()
+    const plain = toSavePayload({ ...port, host: 'db.example.com', port: '5432' }, null, 60)
+    expect(plain.monitor.check).toEqual({ host: 'db.example.com', port: 5432 })
+  })
+
+  it('sends a DNS check with its server and expected answer', () => {
+    const payload = toSavePayload(
+      {
+        ...dns,
+        host: 'example.com',
+        recordType: 'MX',
+        resolver: '203.0.113.53',
+        answerMode: 'contains',
+        answerValue: ' mail.example.com ',
+      },
+      null,
+      60
+    )
+    expect(payload.monitor.check).toEqual({
+      host: 'example.com',
+      recordType: 'MX',
+      resolver: '203.0.113.53',
+      expectedAnswer: { mode: 'contains', value: 'mail.example.com' },
+    })
+  })
+
+  it('reads a stored Port or DNS check back, and leaves an unchanged one out of an edit', () => {
+    const storedPort = component('db', {
+      checkType: 'port',
+      checkConfig: {
+        host: 'db.example.com',
+        port: 5432,
+        tls: true,
+        certExpiryWarnDays: [14, 3],
+        secretHeaderNames: [],
+      },
+    })
+    const portValues = formFromComponent(storedPort, 60)
+    expect(portValues).toMatchObject({
+      type: 'port',
+      host: 'db.example.com',
+      port: '5432',
+      tls: true,
+    })
+    expect(toSavePayload(portValues, storedPort, 60).monitor.check).toBeUndefined()
+
+    const storedDns = component('dns', {
+      checkType: 'dns',
+      checkConfig: {
+        host: 'example.com',
+        recordType: 'TXT',
+        expectedAnswer: { mode: 'equals', value: 'v=spf1 -all' },
+        secretHeaderNames: [],
+      },
+    })
+    const dnsValues = formFromComponent(storedDns, 60)
+    expect(dnsValues).toMatchObject({
+      type: 'dns',
+      recordType: 'TXT',
+      resolver: '',
+      answerMode: 'equals',
+      answerValue: 'v=spf1 -all',
+    })
+    expect(toSavePayload(dnsValues, storedDns, 60).monitor.check).toBeUndefined()
+    expect(
+      toSavePayload({ ...dnsValues, recordType: 'A' }, storedDns, 60).monitor.check
+    ).toMatchObject({ recordType: 'A' })
+  })
+
+  it("builds Test now's input for the check, or nothing until it is filled in", () => {
+    expect(testInputFromForm(port)).toBeNull()
+    expect(testInputFromForm({ ...port, host: 'db.example.com', port: '5432' })).toEqual({
+      type: 'port',
+      host: 'db.example.com',
+      port: 5432,
+      tls: false,
+      timeoutMs: 10_000,
+    })
+    expect(testInputFromForm({ ...dns, host: 'example.com', answerValue: 'x' })).toEqual({
+      type: 'dns',
+      host: 'example.com',
+      recordType: 'A',
+      resolver: null,
+      expectedAnswer: null,
+      timeoutMs: 10_000,
+    })
+  })
+
+  it('finds a Port or DNS monitor by its host in the list search', () => {
+    const list = buildMonitorList(
+      {
+        groups: [],
+        ungrouped: [
+          component('db', {
+            checkType: 'port',
+            checkConfig: { host: 'db.example.com', port: 5432, secretHeaderNames: [] },
+          }),
+          component('api'),
+        ],
+      },
+      [],
+      'db.example'
+    )
+    expect(list.sections.flatMap((s) => names(s.rows))).toEqual(['db'])
   })
 })

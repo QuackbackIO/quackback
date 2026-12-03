@@ -17,6 +17,8 @@ import {
   listStatusIncidentTemplatesFn,
   listStatusSubscriptionsAdminFn,
   getStatusSubscriptionCountsFn,
+  listStatusIncidentFollowsAdminFn,
+  listStatusSubscriptionRequestsAdminFn,
   getStatusSettingsFn,
   getStatusPageFn,
   getStatusIncidentPublicFn,
@@ -86,6 +88,8 @@ export const statusKeys = {
   subscribers: () => [...statusKeys.all, 'subscribers'] as const,
   subscriberList: (search?: string) => [...statusKeys.subscribers(), 'list', search] as const,
   subscriberCounts: () => [...statusKeys.subscribers(), 'counts'] as const,
+  subscriberFollows: () => [...statusKeys.subscribers(), 'follows'] as const,
+  subscriberRequests: () => [...statusKeys.subscribers(), 'requests'] as const,
   settings: () => [...statusKeys.all, 'settings'] as const,
   // Public (portal-facing) reads — namespaced under 'public' so they never
   // collide with the admin cache entries above (different serialized shapes).
@@ -329,6 +333,22 @@ export const statusSubscriberQueries = {
     queryOptions({
       queryKey: statusKeys.subscriberCounts(),
       queryFn: () => getStatusSubscriptionCountsFn(),
+      staleTime: STALE_TIME_MEDIUM,
+    }),
+
+  /** People following an incident that is still open. */
+  follows: () =>
+    queryOptions({
+      queryKey: statusKeys.subscriberFollows(),
+      queryFn: () => listStatusIncidentFollowsAdminFn(),
+      staleTime: STALE_TIME_MEDIUM,
+    }),
+
+  /** Email subscriptions waiting to be confirmed. */
+  requests: () =>
+    queryOptions({
+      queryKey: statusKeys.subscriberRequests(),
+      queryFn: () => listStatusSubscriptionRequestsAdminFn(),
       staleTime: STALE_TIME_MEDIUM,
     }),
 }

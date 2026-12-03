@@ -69,6 +69,7 @@ const MAIL_FROM_CLASS: Record<string, 'platform' | 'workspace-identity'> = {
   sendStatusDownAlertEmail: 'platform',
   // A monitor's certificate expiry warning, to a teammate, like the Down alert.
   sendStatusCertExpiringEmail: 'platform',
+  sendStatusSubscribeConfirmEmail: 'platform',
 
   // May leave as an address the workspace proved it owns, so the From is
   // guard-minted or absent. These are the mails that sit inside a thread a

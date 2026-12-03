@@ -136,6 +136,21 @@ describe('monitor server functions', () => {
       ID
     )
   })
+
+  it('Test now passes a Port or DNS check through as its type', async () => {
+    await call(testStatusMonitorNowFn, { type: 'port', host: 'db.example.com', port: 5432 })
+    expect(runTestNow).toHaveBeenLastCalledWith(
+      { type: 'port', host: 'db.example.com', port: 5432 },
+      'principal_1',
+      undefined
+    )
+    await call(testStatusMonitorNowFn, { type: 'dns', host: 'example.com', recordType: 'MX' })
+    expect(runTestNow).toHaveBeenLastCalledWith(
+      { type: 'dns', host: 'example.com', recordType: 'MX' },
+      'principal_1',
+      undefined
+    )
+  })
 })
 
 describe("a monitor's Not posted incident", () => {
