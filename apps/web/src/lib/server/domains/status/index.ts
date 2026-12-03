@@ -85,6 +85,19 @@ export {
 export { onMonitorConfigChanged, findStatusComponentRow } from './status.monitors'
 export { rotateHeartbeatPingUrl } from './status.heartbeat'
 
+// A monitor's Not posted incident: Post, Post as past incident, Snooze and
+// Not an outage. Unattended posting runs in the escalation sweep.
+export {
+  postDowntime,
+  postDowntimeAsPastIncident,
+  snoozeDowntime,
+  dismissDowntime,
+  undoDismissDowntime,
+  type DowntimePostResult,
+  type DowntimeActionResult,
+  type DowntimeRefusal,
+} from './status.monitor-post'
+
 // The one recompute of a service's public status, for every write that
 // changes what decides it (Post and auto-resolve included).
 export {
