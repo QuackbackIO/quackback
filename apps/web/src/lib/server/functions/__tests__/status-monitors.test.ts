@@ -42,7 +42,11 @@ const postDowntimeAsPastIncident = vi.fn()
 const snoozeDowntime = vi.fn()
 const dismissDowntime = vi.fn()
 const undoDismissDowntime = vi.fn()
+const listStatusComponentGroupsWithComponents = vi.fn()
+const listUngroupedStatusComponents = vi.fn()
 vi.mock('@/lib/server/domains/status', () => ({
+  listStatusComponentGroupsWithComponents: () => listStatusComponentGroupsWithComponents(),
+  listUngroupedStatusComponents: () => listUngroupedStatusComponents(),
   rotateHeartbeatPingUrl: (...a: unknown[]) => rotateHeartbeatPingUrl(...a),
   createStatusComponent: (...a: unknown[]) => createStatusComponent(...a),
   updateStatusComponent: (...a: unknown[]) => updateStatusComponent(...a),
@@ -62,6 +66,7 @@ vi.mock('@/lib/server/domains/status/monitor/test-now', () => ({
 import {
   createStatusComponentFn,
   dismissStatusDowntimeFn,
+  listStatusComponentChoicesFn,
   postStatusDowntimeAsPastIncidentFn,
   postStatusDowntimeFn,
   rotateStatusHeartbeatPingUrlFn,
@@ -213,5 +218,32 @@ describe("a monitor's Not posted incident", () => {
     requireAuth.mockRejectedValue(new Error('forbidden'))
     await expect(call(postStatusDowntimeFn, { id: DOWNTIME })).rejects.toThrow('forbidden')
     expect(postDowntime).not.toHaveBeenCalled()
+  })
+})
+
+describe('the affected services picker', () => {
+  it('never hands a publisher a checked URL with its credentials or query values', async () => {
+    requireAuth.mockResolvedValue({ principal: { id: 'principal_1' } })
+    listStatusComponentGroupsWithComponents.mockResolvedValue([])
+    listUngroupedStatusComponents.mockResolvedValue([
+      {
+        id: ID,
+        name: 'Acme API health',
+        publicName: 'Acme API',
+        checkConfig: { url: 'https://ops:hunter2@example.com/health?token=s3cret#top' },
+      },
+      { id: 'status_component_2', name: 'Manual', publicName: null, checkConfig: null },
+    ])
+    const result = (await (
+      listStatusComponentChoicesFn as unknown as () => Promise<unknown>
+    )()) as {
+      ungrouped: Array<{ url: string | null }>
+    }
+    expect(result.ungrouped.map((c) => c.url)).toEqual([
+      'https://example.com/health?token=redacted',
+      null,
+    ])
+    expect(JSON.stringify(result)).not.toContain('hunter2')
+    expect(JSON.stringify(result)).not.toContain('s3cret')
   })
 })
