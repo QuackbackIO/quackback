@@ -9,7 +9,12 @@
  *   that host or a name under it (`h1.monitor-target.localhost`), so a test
  *   can put monitors on many distinct hosts. Each configured hostname must be
  *   a loopback name (`*.localhost`), never an address, and the probe then
- *   connects only to loopback addresses for it.
+ *   connects only to loopback addresses for it. A Port check matches the
+ *   same way on its host and port.
+ * - **The DNS stub** (`e2eDnsResolverServer`): a DNS check whose resolver is
+ *   127.0.0.1 sends its queries to the fake target's DNS stub on
+ *   `E2E_MONITOR_DNS_PORT`; the address policy refuses that resolver
+ *   everywhere else.
  * - **Short clocks** (`e2eMonitorClock`): the check interval floor
  *   (`E2E_MONITOR_INTERVAL_FLOOR_SECONDS`), how often the prober re-reads
  *   monitors (`E2E_PROBER_RELOAD_MS`) and how often it flushes check counts
@@ -22,23 +27,46 @@ import { isE2eHarnessEnabled, isLoopbackHostname } from './gate'
 type EnvLike = Record<string, string | undefined>
 
 const TARGETS_ENV = 'E2E_MONITOR_TARGETS'
+const DNS_PORT_ENV = 'E2E_MONITOR_DNS_PORT'
 
 /** Is this URL the e2e fake target? Always false while the gate is closed. */
 export function isE2eMonitorTarget(url: URL, env: EnvLike = process.env): boolean {
+  const port = Number(url.port || (url.protocol === 'https:' ? 443 : 80))
+  return isE2eMonitorHost(url.hostname, port, env)
+}
+
+/** Is this host and port the e2e fake target? Always false while the gate is closed. */
+export function isE2eMonitorHost(
+  hostname: string,
+  port: number,
+  env: EnvLike = process.env
+): boolean {
   if (!isE2eHarnessEnabled(env)) return false
   const raw = env[TARGETS_ENV]?.trim().toLowerCase()
   if (!raw) return false
-  const hostname = url.hostname.toLowerCase()
-  const port = url.port || (url.protocol === 'https:' ? '443' : '80')
+  const name = hostname.toLowerCase().replace(/\.$/, '')
   for (const entry of raw.split(',')) {
     const match = /^([a-z0-9.-]+):(\d{1,5})$/.exec(entry.trim())
     if (!match) continue
     const [, host, entryPort] = match
     if (!isLoopbackHostname(host) || /^[\d.]+$/.test(host)) continue
-    if (entryPort !== port) continue
-    if (hostname === host || hostname.endsWith(`.${host}`)) return true
+    if (Number(entryPort) !== port) continue
+    if (name === host || name.endsWith(`.${host}`)) return true
   }
   return false
+}
+
+/**
+ * Where a DNS check sends its queries for the resolver 127.0.0.1: the fake
+ * target's DNS stub on `E2E_MONITOR_DNS_PORT`. Null while the gate is
+ * closed, when the port is unset, and for every other resolver address.
+ */
+export function e2eDnsResolverServer(address: string, env: EnvLike = process.env): string | null {
+  if (!isE2eHarnessEnabled(env) || address !== '127.0.0.1') return null
+  const raw = env[DNS_PORT_ENV]?.trim()
+  if (!raw || !/^\d{1,5}$/.test(raw)) return null
+  const port = Number(raw)
+  return port > 0 && port < 65_536 ? `127.0.0.1:${port}` : null
 }
 
 const CLOCKS = {

@@ -7,8 +7,10 @@ vi.mock('@/lib/server/utils/rate-bucket', () => ({
   bucketRetryAfter: (...args: unknown[]) => bucketRetryAfter(...args),
 }))
 
-const probeHttp = vi.fn()
-vi.mock('../probe-client', () => ({ probeHttp: (...args: unknown[]) => probeHttp(...args) }))
+const runMonitorProbe = vi.fn()
+vi.mock('../probe-monitor', () => ({
+  runMonitorProbe: (...args: unknown[]) => runMonitorProbe(...args),
+}))
 
 const canUseCheckedMonitors = vi.fn()
 vi.mock('@/lib/server/domains/settings/tier-enforce', () => ({
@@ -28,8 +30,8 @@ const PRINCIPAL = 'principal_01h455vb4pex5vsknk084sn02q'
 beforeEach(() => {
   incrementBuckets.mockReset()
   bucketRetryAfter.mockReset()
-  probeHttp.mockReset()
-  probeHttp.mockResolvedValue({ outcome: 'up', cause: null })
+  runMonitorProbe.mockReset()
+  runMonitorProbe.mockResolvedValue({ outcome: 'up', cause: null })
   bucketRetryAfter.mockResolvedValue(42)
   canUseCheckedMonitors.mockReset()
   canUseCheckedMonitors.mockResolvedValue(true)
@@ -49,7 +51,7 @@ describe('runTestNow', () => {
       { key: `status:monitor-test:principal:${PRINCIPAL}:minute`, windowSeconds: 60 },
       { key: `status:monitor-test:principal:${PRINCIPAL}:day`, windowSeconds: 86_400 },
     ])
-    expect(probeHttp).toHaveBeenCalledWith(PROBE)
+    expect(runMonitorProbe).toHaveBeenCalledWith({ type: 'http', request: PROBE })
   })
 
   it.each([
@@ -62,7 +64,7 @@ describe('runTestNow', () => {
     const response = await runTestNow(PROBE, PRINCIPAL)
     expect(response).toEqual({ ok: false, code: 'RATE_LIMITED', retryAfterSeconds: 42 })
     expect(bucketRetryAfter).toHaveBeenCalledWith(incrementBuckets.mock.calls[0][0][tripped])
-    expect(probeHttp).not.toHaveBeenCalled()
+    expect(runMonitorProbe).not.toHaveBeenCalled()
   })
 
   it('allows exactly the cap', async () => {
@@ -75,14 +77,14 @@ describe('runTestNow', () => {
     const response = await runTestNow(PROBE, PRINCIPAL)
     expect(response).toEqual({ ok: false, code: 'NOT_AVAILABLE' })
     expect(incrementBuckets).not.toHaveBeenCalled()
-    expect(probeHttp).not.toHaveBeenCalled()
+    expect(runMonitorProbe).not.toHaveBeenCalled()
   })
 
   it('refuses when the counter store fails, rather than probing unmetered', async () => {
     incrementBuckets.mockResolvedValue([null, null, null, null])
     const response = await runTestNow(PROBE, PRINCIPAL)
     expect(response).toMatchObject({ ok: false, code: 'RATE_LIMITED' })
-    expect(probeHttp).not.toHaveBeenCalled()
+    expect(runMonitorProbe).not.toHaveBeenCalled()
   })
 
   it("adds a saved monitor's stored secrets, marked secret, after the form's own headers", async () => {
@@ -98,18 +100,38 @@ describe('runTestNow', () => {
       monitorId as never
     )
     expect(findStatusMonitorSecrets).toHaveBeenCalledWith(monitorId, PROBE.url)
-    expect(probeHttp).toHaveBeenCalledWith({
-      ...PROBE,
-      headers: [
-        { name: 'x-api-key', value: 'typed' },
-        { name: 'Authorization', value: 'Bearer stored', secret: true },
-      ],
+    expect(runMonitorProbe).toHaveBeenCalledWith({
+      type: 'http',
+      request: {
+        ...PROBE,
+        headers: [
+          { name: 'x-api-key', value: 'typed' },
+          { name: 'Authorization', value: 'Bearer stored', secret: true },
+        ],
+      },
     })
   })
 
   it('reads no stored secrets without a monitor id', async () => {
     incrementBuckets.mockResolvedValue([1, 1, 1, 1])
     await runTestNow(PROBE, PRINCIPAL)
+    expect(findStatusMonitorSecrets).not.toHaveBeenCalled()
+  })
+
+  it('runs a Port or DNS check as its type, metered the same, with no secrets', async () => {
+    incrementBuckets.mockResolvedValue([1, 1, 1, 1])
+    const monitorId = 'status_component_01h455vb4pex5vsknk084sn02q' as never
+    await runTestNow({ type: 'port', host: 'db.example.com', port: 5432 }, PRINCIPAL, monitorId)
+    expect(runMonitorProbe).toHaveBeenLastCalledWith({
+      type: 'port',
+      request: { host: 'db.example.com', port: 5432 },
+    })
+    await runTestNow({ type: 'dns', host: 'example.com', recordType: 'A' }, PRINCIPAL, monitorId)
+    expect(runMonitorProbe).toHaveBeenLastCalledWith({
+      type: 'dns',
+      request: { host: 'example.com', recordType: 'A' },
+    })
+    expect(incrementBuckets).toHaveBeenCalledTimes(2)
     expect(findStatusMonitorSecrets).not.toHaveBeenCalled()
   })
 })
