@@ -21,8 +21,12 @@ export const STATUS_PAGE_READ_PERMISSIONS = [
   PERMISSIONS.STATUS_PAGE_MANAGE,
 ] as const
 
-/** Admin-facing component shape (create/update/get responses). */
-export function serializeStatusComponent(row: StatusComponentRow) {
+/**
+ * Admin-facing monitor shape (list/create/update/get responses). `checkConfig`
+ * is what a checked monitor checks, with the names of its secret headers but
+ * never their values, and only for a key that holds `status_page.manage`.
+ */
+export function serializeStatusComponent(row: StatusComponentRow, viewer: { manage: boolean }) {
   return {
     id: row.id,
     groupId: row.groupId,
@@ -32,6 +36,22 @@ export function serializeStatusComponent(row: StatusComponentRow) {
     position: row.position,
     showUptime: row.showUptime,
     segmentIds: row.segmentIds,
+    checkType: row.checkType,
+    visibility: row.visibility,
+    publicName: row.publicName,
+    paused: Boolean(row.pausedAt),
+    intervalSeconds: row.intervalSeconds,
+    publishMode: row.publishMode,
+    downStatus: row.downStatus,
+    escalationMinutes: row.escalationMinutes,
+    slowThresholdMs: row.slowThresholdMs,
+    slowAsDegraded: row.slowAsDegraded,
+    checkSources: row.checkSources,
+    downQuorum: row.downQuorum,
+    graceSeconds: row.graceSeconds,
+    ...(viewer.manage && { checkConfig: row.checkConfig }),
+    // Issued by this request (create, a switch to Heartbeat); never shown again.
+    ...(viewer.manage && row.pingUrl && { pingUrl: row.pingUrl }),
   }
 }
 
@@ -105,6 +125,7 @@ export function serializeIncidentDetails(incident: StatusIncidentWithDetails) {
       status: u.status,
       body: u.body,
       createdBy: u.createdBy,
+      notifiedAt: u.notifiedAt?.toISOString() ?? null,
       createdAt: u.createdAt.toISOString(),
     })),
   }

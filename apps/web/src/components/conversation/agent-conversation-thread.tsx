@@ -15,6 +15,8 @@
  */
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import {
+  lazy,
+  Suspense,
   useCallback,
   useEffect,
   useImperativeHandle,
@@ -122,6 +124,11 @@ import {
   resolveResolvedStatusId,
 } from '@/lib/shared/tickets'
 import { AgentMessageBubble, UnreadDivider } from '@/components/conversation/message-bubble'
+import {
+  canImproveAnswer,
+  improveAnswerSeed,
+  type ImproveAnswerSeed,
+} from '@/components/conversation/improve-answer'
 import {
   ConversationGalleryContext,
   useGalleryValue,
@@ -272,6 +279,13 @@ import { CsatBadge } from '@/components/admin/inbox/csat-summary'
 // chasing a deep-linked message before giving up. Conversation-only
 // (`capabilities.deepLinkJump`) — a ticket selection never carries a `?m=`.
 const FLASH_MS = 2200
+// Improve answer's Q&A dialog loads only when a teammate uses the action, from
+// Training's libraries chunk, which holds the same dialog.
+const ImproveAnswerDialog = lazy(() =>
+  import('@/components/admin/automation/knowledge/knowledge-libraries').then((m) => ({
+    default: m.ImproveAnswerDialog,
+  }))
+)
 const MAX_JUMP_PAGES = 20
 
 // Placeholder ids for the query that isn't active for the current item kind —
@@ -665,6 +679,9 @@ export function AgentConversationThread({
     ? (ticketThread?.messages ?? [])
     : (convThread?.messages ?? [])
   const gallery = useGalleryValue(messages, { includeInternal: true })
+  // Read at click time by the stable Improve answer handler.
+  const threadMessagesRef = useRef(messages)
+  threadMessagesRef.current = messages
   const issuePeople = useMemo(
     () =>
       conversation?.channel === 'github' ? githubIssuePeopleFromMessages(messages) : undefined,
@@ -1398,6 +1415,11 @@ export function AgentConversationThread({
   const handleTrackSuggestion = useCallback((message: AgentConversationMessageDTO) => {
     if (message.postSuggestion) setConvertSeed(message.postSuggestion)
   }, [])
+  const [improveSeed, setImproveSeed] = useState<ImproveAnswerSeed | null>(null)
+  const handleImproveAnswer = useCallback((message: AgentConversationMessageDTO) => {
+    setImproveSeed(improveAnswerSeed(threadMessagesRef.current, message.id))
+  }, [])
+  const closeImproveAnswer = useCallback(() => setImproveSeed(null), [])
   const handleRetryChannelDelivery = useCallback(
     (messageId: ConversationMessageId) => retryGithubMutation.mutate(messageId),
     [retryGithubMutation.mutate]
@@ -1922,6 +1944,7 @@ export function AgentConversationThread({
             onSharePost={capabilities.convertToPost ? handleSharePost : undefined}
             onTrackAsPost={capabilities.convertToPost ? handleTrackAsPost : undefined}
             onTrackSuggestion={capabilities.convertToPost ? handleTrackSuggestion : undefined}
+            onImproveAnswer={canImproveAnswer(m, permissions) ? handleImproveAnswer : undefined}
             linkPreviews={linkPreviewsEnabled}
             translation={inboxTranslation.translationFor(m)}
             blockState={row.blockState}
@@ -2486,6 +2509,11 @@ export function AgentConversationThread({
           the status axis stands in for it instead). Not rendered at all for a
           ticket, so their state (never set by any ticket-only affordance)
           stays inert. */}
+      {improveSeed && (
+        <Suspense fallback={null}>
+          <ImproveAnswerDialog seed={improveSeed} onClose={closeImproveAnswer} />
+        </Suspense>
+      )}
       {!isTicket && conversationId && (
         <>
           <ConvertToPostDialog

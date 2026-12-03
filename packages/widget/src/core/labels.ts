@@ -41,42 +41,89 @@ export interface LauncherLabels {
   close: string
   /** The closed button's name with the unread count the badge shows. */
   unread: (name: string, count: number) => string
+  /** The closed button's name while the badge is a dot for new updates. */
+  updates: (name: string) => string
 }
 
 const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
-  en: { open: 'Open help', close: 'Close help', unread: (n, c) => `${n}, ${c} unread` },
+  en: {
+    open: 'Open help',
+    close: 'Close help',
+    unread: (n, c) => `${n}, ${c} unread`,
+    updates: (n) => `${n}, new updates`,
+  },
   ar: {
     open: 'فتح المساعدة',
     close: 'إغلاق المساعدة',
     unread: (n, c) => `${n}، ${c} غير مقروءة`,
+    updates: (n) => `${n}، تحديثات جديدة`,
   },
-  de: { open: 'Hilfe öffnen', close: 'Hilfe schließen', unread: (n, c) => `${n}, ${c} ungelesen` },
-  es: { open: 'Abrir ayuda', close: 'Cerrar ayuda', unread: (n, c) => `${n}, ${c} sin leer` },
-  fr: { open: "Ouvrir l'aide", close: "Fermer l'aide", unread: (n, c) => `${n}, ${c} non lus` },
-  nl: { open: 'Help openen', close: 'Help sluiten', unread: (n, c) => `${n}, ${c} ongelezen` },
+  de: {
+    open: 'Hilfe öffnen',
+    close: 'Hilfe schließen',
+    unread: (n, c) => `${n}, ${c} ungelesen`,
+    updates: (n) => `${n}, neue Updates`,
+  },
+  es: {
+    open: 'Abrir ayuda',
+    close: 'Cerrar ayuda',
+    unread: (n, c) => `${n}, ${c} sin leer`,
+    updates: (n) => `${n}, novedades`,
+  },
+  fr: {
+    open: "Ouvrir l'aide",
+    close: "Fermer l'aide",
+    unread: (n, c) => `${n}, ${c} non lus`,
+    updates: (n) => `${n}, nouveautés`,
+  },
+  nl: {
+    open: 'Help openen',
+    close: 'Help sluiten',
+    unread: (n, c) => `${n}, ${c} ongelezen`,
+    updates: (n) => `${n}, nieuwe updates`,
+  },
   pl: {
     open: 'Otwórz pomoc',
     close: 'Zamknij pomoc',
     unread: (n, c) => `${n}, nieprzeczytane: ${c}`,
+    updates: (n) => `${n}, nowe aktualizacje`,
   },
-  pt: { open: 'Abrir ajuda', close: 'Fechar ajuda', unread: (n, c) => `${n}, ${c} não lidas` },
+  pt: {
+    open: 'Abrir ajuda',
+    close: 'Fechar ajuda',
+    unread: (n, c) => `${n}, ${c} não lidas`,
+    updates: (n) => `${n}, novidades`,
+  },
   ru: {
     open: 'Открыть помощь',
     close: 'Закрыть помощь',
     unread: (n, c) => `${n}, непрочитанных: ${c}`,
+    updates: (n) => `${n}, есть обновления`,
   },
   th: {
     open: 'เปิดความช่วยเหลือ',
     close: 'ปิดความช่วยเหลือ',
     unread: (n, c) => `${n}, ยังไม่ได้อ่าน ${c} รายการ`,
+    updates: (n) => `${n}, มีอัปเดตใหม่`,
   },
   uk: {
     open: 'Відкрити допомогу',
     close: 'Закрити допомогу',
     unread: (n, c) => `${n}, непрочитаних: ${c}`,
+    updates: (n) => `${n}, є оновлення`,
   },
-  zh: { open: '打开帮助', close: '关闭帮助', unread: (n, c) => `${n}，${c} 条未读` },
-  'zh-tw': { open: '開啟說明', close: '關閉說明', unread: (n, c) => `${n}，${c} 則未讀` },
+  zh: {
+    open: '打开帮助',
+    close: '关闭帮助',
+    unread: (n, c) => `${n}，${c} 条未读`,
+    updates: (n) => `${n}，有新动态`,
+  },
+  'zh-tw': {
+    open: '開啟說明',
+    close: '關閉說明',
+    unread: (n, c) => `${n}，${c} 則未讀`,
+    updates: (n) => `${n}，有新動態`,
+  },
 }
 
 export function launcherLabels(locale: string | undefined): LauncherLabels {

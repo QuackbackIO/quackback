@@ -25,6 +25,7 @@ const USAGE_QUOTAS = [
   { key: 'maxInboundEmailAddresses', label: 'inbound email addresses' },
   { key: 'maxHelpCenterLocales', label: 'help center languages' },
   { key: 'maxStatusSubscribers', label: 'status subscribers' },
+  { key: 'maxStatusMonitors', label: 'checked monitors' },
   { key: 'aiTokensPerMonth', label: 'AI tokens this month' },
   { key: 'emailsPerMonth', label: 'emails' },
   { key: 'apiRequestsPerMonth', label: 'API requests' },
