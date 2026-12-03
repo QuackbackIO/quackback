@@ -111,6 +111,7 @@ const monitorColumns = {
   id: statusComponents.id,
   name: statusComponents.name,
   publicName: statusComponents.publicName,
+  publishMode: statusComponents.publishMode,
   checkType: statusComponents.checkType,
   checkSources: statusComponents.checkSources,
   downQuorum: statusComponents.downQuorum,
@@ -144,6 +145,26 @@ export async function lockMonitorState(tx: Transaction, componentId: StatusCompo
     .where(eq(statusMonitorState.componentId, componentId))
     .for('update')
   return state
+}
+
+/**
+ * Lock the monitor's open downtime, if it has one: the second lock in the
+ * monitor lock order. An edit takes it right after the state row, so an
+ * edit and a Post, which lock the same two rows in the same order, never
+ * wait on each other crosswise.
+ */
+export async function lockOpenDowntime(tx: Transaction, componentId: StatusComponentId) {
+  const [row] = await tx
+    .select()
+    .from(statusMonitorDowntimes)
+    .where(
+      and(
+        eq(statusMonitorDowntimes.componentId, componentId),
+        isNull(statusMonitorDowntimes.endedAt)
+      )
+    )
+    .for('update')
+  return row ?? null
 }
 
 /**

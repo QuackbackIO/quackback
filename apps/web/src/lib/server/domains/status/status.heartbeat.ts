@@ -20,6 +20,10 @@
  *   stale. A monitor that has never pinged since it was set up, reset or
  *   resumed has no `last_ping_at` and stays Pending; a paused or Down one is
  *   skipped.
+ * - **Posting**: a heartbeat's Not posted incident posts with no person only
+ *   when ingest was alive to receive a ping (`ingestCoversDown`, its push
+ *   source's availability) and, under the monitor's state row lock, no ping
+ *   has been stored since the Down was judged (`heartbeatFreshCheck`).
  * - **Tokens** (`issueHeartbeatToken`): issued when a monitor becomes a
  *   heartbeat and on rotate, and returned once as the ping URL.
  */
@@ -48,6 +52,7 @@ import {
 import { ingestLiveness, type IngestLivenessStore } from './status.ingest-liveness'
 import { lockMonitorState, recordSourceVerdict } from './status.monitor'
 import { heartbeatGraceSeconds } from './status.monitor-config'
+import type { FreshCheckOutcome } from './status.monitor-guard'
 import { HEARTBEAT_EPOCH, HEARTBEAT_SOURCE_ID } from './status.monitor-sources'
 
 const log = logger.child({ component: 'status-heartbeat' })
@@ -190,7 +195,10 @@ async function loadHeartbeatCandidates(): Promise<HeartbeatCandidate[]> {
   return rows.filter((r): r is HeartbeatCandidate => r.lastPingAt !== null)
 }
 
-function windowMs(c: HeartbeatCandidate): number {
+type HeartbeatWindow = Pick<HeartbeatCandidate, 'intervalSeconds' | 'checkConfig'>
+
+/** The period plus the grace period, in ms. */
+function windowMs(c: HeartbeatWindow): number {
   return ((c.intervalSeconds ?? 0) + heartbeatGraceSeconds(c)) * 1000
 }
 
@@ -223,6 +231,51 @@ export async function nextHeartbeatMissAt(
   return new Date(
     Math.min(...candidates.map((c) => (aliveSince ? confirmAt(c, aliveSince) : lateAt(c))))
   )
+}
+
+/**
+ * Whether ingest could have received a ping for a heartbeat's open Down, so
+ * its silence can be trusted at post time: alive now, and alive since before
+ * the Down was confirmed or for a whole period and grace before `now`. The
+ * unattended post guard reads this as the push source's availability, so an
+ * ingest outage holds the post as an unavailable source until it is
+ * trusted again.
+ */
+export function ingestCoversDown(args: {
+  monitor: HeartbeatWindow
+  /** When the Down was confirmed. */
+  confirmedAt: Date
+  ingestAliveSince: Date | null
+  now: Date
+}): boolean {
+  const { monitor, confirmedAt, ingestAliveSince, now } = args
+  if (!ingestAliveSince) return false
+  const aliveSince = ingestAliveSince.getTime()
+  return aliveSince <= confirmedAt.getTime() || aliveSince + windowMs(monitor) <= now.getTime()
+}
+
+/**
+ * The unattended post guard's fresh check for a heartbeat's open Down, from
+ * `last_ping_at` read under the monitor's state row lock (a ping takes that
+ * lock to be stored, so none lands while it runs):
+ *
+ * - `up`: a ping was stored after the Down was judged (`lastPingAt` is no
+ *   longer a whole period and grace before the Down was confirmed), or the
+ *   period and grace after it have not run out at `now`.
+ * - `down`: still missed.
+ * - `not_checked`: no ping to judge on (the monitor was reset).
+ */
+export function heartbeatFreshCheck(args: {
+  monitor: HeartbeatWindow
+  lastPingAt: Date | null
+  /** When the Down was confirmed. */
+  confirmedAt: Date
+  now: Date
+}): FreshCheckOutcome {
+  const { monitor, lastPingAt, confirmedAt, now } = args
+  if (!lastPingAt) return 'not_checked'
+  const missedAt = lastPingAt.getTime() + windowMs(monitor)
+  return missedAt > confirmedAt.getTime() || missedAt > now.getTime() ? 'up' : 'down'
 }
 
 export interface HeartbeatSweepResult {

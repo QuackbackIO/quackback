@@ -89,6 +89,18 @@ describe('status monitor permissions', () => {
   })
 })
 
+describe("a monitor's Not posted incident", () => {
+  it.each([
+    ['postStatusDowntimeFn'],
+    ['postStatusDowntimeAsPastIncidentFn'],
+    ['snoozeStatusDowntimeFn'],
+    ['dismissStatusDowntimeFn'],
+    ['undoDismissStatusDowntimeFn'],
+  ])('%s gates on status_page.publish, like posting any incident', (fnName) => {
+    expect(fnPermissionFor(fnName)).toBe('STATUS_PAGE_PUBLISH')
+  })
+})
+
 describe('status subscriber permissions', () => {
   it.each([
     ['addStatusSubscriberFn'],

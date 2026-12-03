@@ -291,6 +291,23 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // Posts monitor incidents nobody acted on, through the unattended post
+    // guard. Per-minute, gated on the earliest due `post_at`, the same shape
+    // as snooze-sweep. At most once per tick: each row posts under its own
+    // compare-and-set, and a row a tick missed is still due on the next.
+    name: 'status-escalation-sweep',
+    cron: '* * * * *',
+    maxAttempts: 1,
+    handler: () =>
+      import('@/lib/server/domains/status/status-escalation-sweep-queue').then(
+        (m) => m.runEscalationSweepJob
+      ),
+    cronEnabled: () =>
+      import('@/lib/server/domains/status/status-escalation-sweep-queue').then((m) =>
+        m.isEscalationSweepDue()
+      ),
+  },
+  {
     // Hourly, but gated on the workspace's oldest rollup ageing out, so it
     // runs about once a day and never for a workspace without monitors.
     name: 'status-monitor-retention',
