@@ -137,6 +137,22 @@ export const WEBHOOK_EVENT_CONFIG = [
     description: 'When a status page component changes status',
   },
   {
+    id: 'status.monitor_down',
+    label: 'Monitor Down',
+    description:
+      'When a monitor is confirmed down, before or without its incident being posted. Includes hidden monitors',
+  },
+  {
+    id: 'status.monitor_up',
+    label: 'Monitor Up',
+    description: 'When a monitor comes back up, or is up for the first time',
+  },
+  {
+    id: 'status.monitor_cert_expiring',
+    label: 'Monitor Certificate Expiring',
+    description: "When a monitor's certificate crosses one of its expiry warnings",
+  },
+  {
     id: 'conversation.created',
     label: 'Conversation Created',
     description: 'When a visitor starts a new conversation',
@@ -170,6 +186,11 @@ export const WEBHOOK_EVENT_CONFIG = [
     id: 'conversation.csat_comment_added',
     label: 'CSAT Comment Added',
     description: 'When a visitor adds the optional comment to a satisfaction rating',
+  },
+  {
+    id: 'conversation.csat_changed',
+    label: 'CSAT Changed',
+    description: 'When a visitor changes a satisfaction rating they already gave',
   },
   {
     id: 'assistant.handed_off',

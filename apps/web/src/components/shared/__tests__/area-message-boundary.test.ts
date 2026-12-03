@@ -43,7 +43,7 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
     importers: null,
   },
   notificationText: {
-    users: /^lib\/shared\/notifications\/notification-text\.ts$/,
+    users: /^lib\/shared\/notifications\/(notification|monitor-alert)-text\.ts$/,
     importers: null,
   },
   accessGate: {
@@ -86,17 +86,23 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
     users: /^(components\/admin\/(users|segments)\/|routes\/admin\/users\.tsx$)/,
     importers: /^(components\/admin\/(users|segments)\/|routes\/admin\/users\.tsx$)/,
   },
+  adminStatusLinks: {
+    users:
+      /^(components\/admin\/inbox\/status-incident-link\.tsx|components\/admin\/status\/incidents\/[a-z-]+\.tsx?)$/,
+    importers:
+      /^(components\/admin\/(inbox|conversation|status)\/|components\/conversation\/|routes\/admin\/(inbox|status)[.a-zA-Z$_-]*\.tsx$)/,
+  },
   adminHelpCenter: {
     users:
-      /^(components\/admin\/(help-center|status)\/|routes\/admin\/(help-center|status)[.a-zA-Z$]*\.tsx$)/,
+      /^(components\/admin\/(help-center|status)\/|routes\/admin\/(help-center|status)[.a-zA-Z$_-]*\.tsx$)/,
     importers:
-      /^(components\/admin\/(help-center|status)\/|routes\/admin\/(help-center|status)[.a-zA-Z$]*\.tsx$)/,
+      /^(components\/admin\/(help-center|status)\/|routes\/admin\/(help-center|status)[.a-zA-Z$_-]*\.tsx$)/,
   },
   adminAutomation: {
     users:
-      /^(components\/admin\/automation\/|routes\/admin\/settings_?\.(agent|copilot|skills|connectors|workflows)[.a-zA-Z_$]*\.tsx$)/,
+      /^(components\/admin\/automation\/|routes\/admin\/settings_?\.(ai|workflows)[.a-zA-Z_$]*\.tsx$)/,
     importers:
-      /^(components\/admin\/automation\/|routes\/admin\/settings_?\.(agent|copilot|skills|connectors|workflows)[.a-zA-Z_$]*\.tsx$)/,
+      /^(components\/admin\/automation\/|routes\/admin\/settings_?\.(ai|workflows)[.a-zA-Z_$]*\.tsx$)/,
   },
   adminWorkspaceSettings: {
     users:
@@ -123,9 +129,10 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
       /^(integrations\/|components\/admin\/settings\/integrations\/|routes\/admin\/settings(\.integrations\.index|\/integrations\/\$type)\.tsx$)/,
   },
   statusPage: {
-    users: /^(components\/portal\/status\/|routes\/_portal\/status\.(index|\$incidentId)\.tsx$)/,
+    users:
+      /^(components\/portal\/status\/|routes\/_portal\/status\.(index|confirm|\$incidentId)\.tsx$)/,
     importers:
-      /^(components\/portal\/status\/|routes\/_portal\/status\.(index|\$incidentId)\.tsx$)/,
+      /^(components\/portal\/status\/|routes\/_portal\/status\.(index|confirm|\$incidentId)\.tsx$)/,
   },
 }
 
@@ -223,6 +230,8 @@ for (const [importer, source] of sources) {
 
 const usersOf = new Map<MessageArea, string[]>()
 for (const [path, source] of sources) {
+  // The prefix list names whole ids where an area takes single strings.
+  if (path === 'lib/shared/i18n.ts') continue
   for (const area of areasUsed(source)) {
     usersOf.set(area, [...(usersOf.get(area) ?? []), path])
   }

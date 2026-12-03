@@ -1,6 +1,6 @@
 import { SlackAgentCard } from './slack-agent-card'
 import { missingSlackScopes } from '../scopes'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ArrowPathIcon, HashtagIcon, LockClosedIcon } from '@heroicons/react/24/solid'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -12,6 +12,7 @@ import {
   NotificationChannelRouter,
   type NotificationChannel,
 } from '@/components/admin/settings/integrations/shared/notification-channel-router'
+import { useStatusEventConfigs } from '@/components/admin/settings/integrations/shared/status-events'
 
 // ============================================
 // Types
@@ -121,6 +122,8 @@ export function SlackConfig({
     error: channelError,
     refresh: refreshChannels,
   } = useSlackChannels()
+  const statusEvents = useStatusEventConfigs()
+  const events = useMemo(() => [...SLACK_EVENT_CONFIG, ...statusEvents], [statusEvents])
   const boardsQuery = useQuery(adminQueries.boards())
   const boards = (boardsQuery.data ?? []).map((b) => ({ id: b.id, name: b.name }))
   const [integrationEnabled, setIntegrationEnabled] = useState(enabled)
@@ -132,7 +135,7 @@ export function SlackConfig({
       ? [
           {
             channelId: initialConfig.channelId,
-            events: SLACK_EVENT_CONFIG.map((e) => ({
+            events: events.map((e) => ({
               eventType: e.id,
               enabled: initialEventMappings.find((m) => m.eventType === e.id)?.enabled ?? false,
             })),
@@ -192,7 +195,7 @@ export function SlackConfig({
         <NotificationChannelRouter<SlackChannel>
           integrationId={integrationId}
           enabled={integrationEnabled}
-          events={SLACK_EVENT_CONFIG}
+          events={events}
           channels={channels}
           notificationChannels={notificationChannels}
           boards={boards}
