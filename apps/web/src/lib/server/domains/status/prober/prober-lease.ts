@@ -75,6 +75,17 @@ export interface ProberLeaseStore {
   release(sourceId: string, owner: string, grants: readonly LeaseGrant[]): Promise<void>
   /** Sources with at least one live lease. */
   liveSourceIds(): Promise<Set<string>>
+  /**
+   * The grants among `grants` whose shard still carries that lease token for
+   * `sourceId`, each with the stored epoch and whether its lease is live.
+   * Reads only. The HTTP interface checks a remote prober's grants with it,
+   * so a request can never name an epoch or shard it was not given.
+   */
+  held(sourceId: string, grants: readonly LeaseGrant[]): Promise<HeldGrant[]>
+}
+
+export interface HeldGrant extends LeaseGrant {
+  live: boolean
 }
 
 const ttl = (ttlMs: number) => sql`now() + ${ttlMs} * interval '1 millisecond'`
@@ -232,5 +243,46 @@ export function createDatabaseLeaseStore(
         .where(gt(leases.lockedUntil, sql`now()`))
       return new Set(rows.map((r) => r.sourceId))
     },
+
+    async held(sourceId, grants) {
+      if (grants.length === 0) return []
+      const rows = await db
+        .select({
+          shard: leases.shard,
+          token: leases.leaseToken,
+          epoch: leases.epoch,
+          live: sql<boolean>`coalesce(${leases.lockedUntil} > now(), false)`,
+        })
+        .from(leases)
+        .where(
+          and(
+            eq(leases.sourceId, sourceId),
+            inArray(
+              leases.leaseToken,
+              grants.map((g) => g.token)
+            )
+          )
+        )
+      return matchHeld(grants, rows)
+    },
   }
+}
+
+/** The grants whose shard and token match a stored lease row, with the row's epoch. */
+export function matchHeld(
+  grants: readonly LeaseGrant[],
+  rows: ReadonlyArray<{
+    shard: number
+    token: string | null
+    epoch: number | string
+    live: boolean
+  }>
+): HeldGrant[] {
+  const out: HeldGrant[] = []
+  for (const grant of grants) {
+    const row = rows.find((r) => r.shard === grant.shard && r.token === grant.token)
+    if (row)
+      out.push({ shard: row.shard, token: grant.token, epoch: Number(row.epoch), live: row.live })
+  }
+  return out
 }

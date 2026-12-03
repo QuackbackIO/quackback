@@ -271,7 +271,14 @@ export function useWorkflowBuilder(workflow: WorkflowDTO) {
       },
       {
         onSuccess: () => setDirty(false),
-        onError: () => toast.error('The workflow could not be saved. Try again.'),
+        // A refusal that says why (a step the trigger can't run, a missing
+        // permission) is shown as the server words it.
+        onError: (err) =>
+          toast.error(
+            err instanceof Error && err.message
+              ? `The workflow could not be saved: ${err.message}`
+              : 'The workflow could not be saved. Try again.'
+          ),
       }
     )
   }, [

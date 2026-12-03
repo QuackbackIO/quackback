@@ -55,10 +55,19 @@ export function monitorUserAgent(env: Env = process.env): string {
     : 'Mozilla/5.0 (compatible; QuackbackMonitor/1.0)'
 }
 
+/**
+ * System host name lookups in flight at once. The runtime runs them on a
+ * small thread pool it shares with file and crypto work, and a lookup that
+ * hangs holds its thread until the system resolver gives up.
+ */
+export const DEFAULT_MAX_LOOKUPS = 2
+
 export interface MonitorConcurrency {
   perProcess: number
   perHost: number
   perAddress: number
+  /** Default `DEFAULT_MAX_LOOKUPS`. */
+  lookups?: number
 }
 
 function positiveInt(raw: string | undefined, fallback: number): number {
@@ -73,6 +82,7 @@ export function monitorConcurrency(env: Env = process.env): MonitorConcurrency {
     perProcess: positiveInt(env.QUACKBACK_MONITOR_MAX_IN_FLIGHT, 100),
     perHost: perTarget,
     perAddress: perTarget,
+    lookups: positiveInt(env.QUACKBACK_MONITOR_MAX_LOOKUPS, DEFAULT_MAX_LOOKUPS),
   }
 }
 

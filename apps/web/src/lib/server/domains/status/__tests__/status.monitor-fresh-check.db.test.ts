@@ -8,8 +8,9 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StatusComponentId } from '@quackback/ids'
 import { testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { and, eq, statusMonitorSourceState } from '@/lib/server/db'
+import { and, eq, statusComponents, statusMonitorSourceState } from '@/lib/server/db'
 import { runEscalationSweep, type EscalationDeps } from '../status.monitor-escalation'
+import { runFreshCheck } from '../status.monitor-guard-facts'
 import {
   freshCheckWaitMs,
   answerFreshCheck,
@@ -92,6 +93,27 @@ describe.skipIf(!fixture.available)('the fresh check asked of the prober (real P
   })
   afterEach(() => fixture.rollback())
   afterAll(() => fixture.close())
+
+  it('follows the quorum: one confirming source passing is not enough while the rest still make it', async () => {
+    const answers: Record<string, FreshCheckAnswer> = { loc_a: 'up', loc_b: 'down', loc_c: 'down' }
+    const deps: EscalationDeps = {
+      prober: { inProcess: async (_ws, _id, _rev, sourceId) => answers[sourceId] ?? null },
+    }
+    const [row] = await testDb
+      .select()
+      .from(statusComponents)
+      .where(eq(statusComponents.id, monitor))
+    const sources = ['loc_a', 'loc_b', 'loc_c']
+    // Two of three must fail to be Down: two still do.
+    expect(await runFreshCheck(row, sources, deps, 2)).toBe('down')
+    // All three must: one passes, so it may be Up again.
+    expect(await runFreshCheck(row, sources, deps, 3)).toBe('up')
+    // Unknown quorum: every source must still fail.
+    expect(await runFreshCheck(row, sources, deps, null)).toBe('up')
+    answers.loc_a = 'not_checked'
+    expect(await runFreshCheck(row, sources, deps, 2)).toBe('down')
+    expect(await runFreshCheck(row, sources, deps, 3)).toBe('not_checked')
+  })
 
   it('in process: the prober here answers and nothing is stamped on the row', async () => {
     const dt = await goDown(monitor)

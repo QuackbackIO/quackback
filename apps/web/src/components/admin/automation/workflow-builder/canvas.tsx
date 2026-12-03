@@ -45,34 +45,27 @@ import '@xyflow/react/dist/style.css'
 import './canvas.css'
 import {
   BoltIcon,
-  CalendarDaysIcon,
   ExclamationTriangleIcon,
   FunnelIcon,
   MapIcon,
-  MoonIcon,
-  PaperAirplaneIcon,
   PlusIcon,
   ShareIcon,
   XMarkIcon,
-  AdjustmentsHorizontalIcon,
-  ArrowUturnLeftIcon,
-  CheckCircleIcon,
   ClockIcon,
-  DocumentTextIcon,
-  EyeIcon,
-  FlagIcon,
-  ShieldCheckIcon,
-  TagIcon,
-  TicketIcon,
-  UserGroupIcon,
-  UserPlusIcon,
 } from '@heroicons/react/24/outline'
 import { useQuery } from '@tanstack/react-query'
 import { cn } from '@/lib/shared/utils'
 import { settingsQueries } from '@/lib/client/queries/settings'
 import { assistantWaitMinutes } from '@/lib/shared/workflows/abandoned-auto-close'
 import { useWorkflowEntities } from './entities'
-import { BLOCK_ICONS, ConfirmDeleteDialog, RULE_BOX, START_TAG, STEP_TILE } from './step-visuals'
+import {
+  ACTION_ICONS,
+  BLOCK_ICONS,
+  ConfirmDeleteDialog,
+  RULE_BOX,
+  START_TAG,
+  STEP_TILE,
+} from './step-visuals'
 import type { BuilderSelection } from './types'
 import type {
   FrequencyCap,
@@ -103,22 +96,7 @@ const ICONS: Record<IconKey, ComponentType<{ className?: string }>> = {
   condition: FunnelIcon,
   branch: ShareIcon,
   wait: ClockIcon,
-  assign_agent: UserPlusIcon,
-  assign_team: UserGroupIcon,
-  add_tag: TagIcon,
-  remove_tag: TagIcon,
-  set_priority: FlagIcon,
-  snooze: MoonIcon,
-  close: CheckCircleIcon,
-  reopen: ArrowUturnLeftIcon,
-  apply_sla: ShieldCheckIcon,
-  set_attribute: AdjustmentsHorizontalIcon,
-  add_note: DocumentTextIcon,
-  set_ticket_status: TicketIcon,
-  set_ticket_due_date: CalendarDaysIcon,
-  convert_to_ticket: TicketIcon,
-  add_ticket_watcher: EyeIcon,
-  send_webhook: PaperAirplaneIcon,
+  ...ACTION_ICONS,
   ...BLOCK_ICONS,
 }
 
