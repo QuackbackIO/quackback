@@ -8444,5 +8444,6 @@
   "admin.settings.workspace.auditLogPage.event.statusSubscriberConfirmed": "تم تأكيد مشترك في الحالة عبر البريد",
   "admin.settings.workspace.auditLogPage.event.statusSubscriberRemoved": "تمت إزالة مشترك في الحالة",
   "admin.settings.workspace.billing.cap.statusMonitors": "أدوات المراقبة الآلية",
-  "admin.planLimits.paused.statusMonitors": "{count, plural, one {تم إيقاف أداة مراقبة آلية واحدة مؤقتًا} two {تم إيقاف أداتي مراقبة آليتين مؤقتًا} few {تم إيقاف # أدوات مراقبة آلية مؤقتًا} many {تم إيقاف # أداة مراقبة آلية مؤقتًا} other {تم إيقاف # أداة مراقبة آلية مؤقتًا}}."
+  "admin.planLimits.paused.statusMonitors": "{count, plural, one {تم إيقاف أداة مراقبة آلية واحدة مؤقتًا} two {تم إيقاف أداتي مراقبة آليتين مؤقتًا} few {تم إيقاف # أدوات مراقبة آلية مؤقتًا} many {تم إيقاف # أداة مراقبة آلية مؤقتًا} other {تم إيقاف # أداة مراقبة آلية مؤقتًا}}.",
+  "admin.status.admin.headerTitle": "الحالة"
 }

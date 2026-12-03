@@ -8444,5 +8444,6 @@
   "admin.settings.workspace.auditLogPage.event.statusSubscriberConfirmed": "Statusabonnee bevestigd per e-mail",
   "admin.settings.workspace.auditLogPage.event.statusSubscriberRemoved": "Statusabonnee verwijderd",
   "admin.settings.workspace.billing.cap.statusMonitors": "Gecontroleerde monitors",
-  "admin.planLimits.paused.statusMonitors": "{count, plural, one {# gecontroleerde monitor is gepauzeerd} other {# gecontroleerde monitors zijn gepauzeerd}}."
+  "admin.planLimits.paused.statusMonitors": "{count, plural, one {# gecontroleerde monitor is gepauzeerd} other {# gecontroleerde monitors zijn gepauzeerd}}.",
+  "admin.status.admin.headerTitle": "Status"
 }

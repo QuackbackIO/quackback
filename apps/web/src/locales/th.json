@@ -8444,5 +8444,6 @@
   "admin.settings.workspace.auditLogPage.event.statusSubscriberConfirmed": "ยืนยันผู้ติดตามสถานะทางอีเมลแล้ว",
   "admin.settings.workspace.auditLogPage.event.statusSubscriberRemoved": "นำผู้ติดตามสถานะออกแล้ว",
   "admin.settings.workspace.billing.cap.statusMonitors": "มอนิเตอร์ที่ตรวจสอบอัตโนมัติ",
-  "admin.planLimits.paused.statusMonitors": "{count, plural, other {มอนิเตอร์ที่ตรวจสอบอัตโนมัติ # รายการหยุดชั่วคราว}}."
+  "admin.planLimits.paused.statusMonitors": "{count, plural, other {มอนิเตอร์ที่ตรวจสอบอัตโนมัติ # รายการหยุดชั่วคราว}}.",
+  "admin.status.admin.headerTitle": "สถานะ"
 }

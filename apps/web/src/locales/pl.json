@@ -8444,5 +8444,6 @@
   "admin.settings.workspace.auditLogPage.event.statusSubscriberConfirmed": "Subskrybent statusu potwierdzony e-mailem",
   "admin.settings.workspace.auditLogPage.event.statusSubscriberRemoved": "Usunięto subskrybenta statusu",
   "admin.settings.workspace.billing.cap.statusMonitors": "Monitory z kontrolą",
-  "admin.planLimits.paused.statusMonitors": "{count, plural, one {# monitor z kontrolą jest wstrzymany} few {# monitory z kontrolą są wstrzymane} many {# monitorów z kontrolą jest wstrzymanych} other {# monitora z kontrolą jest wstrzymane}}."
+  "admin.planLimits.paused.statusMonitors": "{count, plural, one {# monitor z kontrolą jest wstrzymany} few {# monitory z kontrolą są wstrzymane} many {# monitorów z kontrolą jest wstrzymanych} other {# monitora z kontrolą jest wstrzymane}}.",
+  "admin.status.admin.headerTitle": "Status"
 }

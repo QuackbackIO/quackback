@@ -8444,5 +8444,6 @@
   "admin.settings.workspace.auditLogPage.event.statusSubscriberConfirmed": "Підписника статусу підтверджено поштою",
   "admin.settings.workspace.auditLogPage.event.statusSubscriberRemoved": "Підписника статусу вилучено",
   "admin.settings.workspace.billing.cap.statusMonitors": "Монітори з перевірками",
-  "admin.planLimits.paused.statusMonitors": "{count, plural, one {# монітор з перевірками призупинено} few {# монітори з перевірками призупинено} many {# моніторів з перевірками призупинено} other {# монітора з перевірками призупинено}}."
+  "admin.planLimits.paused.statusMonitors": "{count, plural, one {# монітор з перевірками призупинено} few {# монітори з перевірками призупинено} many {# моніторів з перевірками призупинено} other {# монітора з перевірками призупинено}}.",
+  "admin.status.admin.headerTitle": "Статус"
 }

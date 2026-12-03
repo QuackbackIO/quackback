@@ -8444,5 +8444,6 @@
   "admin.settings.workspace.auditLogPage.event.statusSubscriberConfirmed": "Inscrito no status confirmado por e-mail",
   "admin.settings.workspace.auditLogPage.event.statusSubscriberRemoved": "Inscrito no status removido",
   "admin.settings.workspace.billing.cap.statusMonitors": "Monitores com verificação",
-  "admin.planLimits.paused.statusMonitors": "{count, plural, one {# monitor com verificação fica pausado} other {# monitores com verificação ficam pausados}}."
+  "admin.planLimits.paused.statusMonitors": "{count, plural, one {# monitor com verificação fica pausado} other {# monitores com verificação ficam pausados}}.",
+  "admin.status.admin.headerTitle": "Status"
 }

@@ -8444,5 +8444,6 @@
   "admin.settings.workspace.auditLogPage.event.statusSubscriberConfirmed": "狀態訂閱者已透過電子郵件確認",
   "admin.settings.workspace.auditLogPage.event.statusSubscriberRemoved": "狀態訂閱者已移除",
   "admin.settings.workspace.billing.cap.statusMonitors": "自動檢查的監控",
-  "admin.planLimits.paused.statusMonitors": "{count, plural, other {# 個自動檢查的監控已暫停}}."
+  "admin.planLimits.paused.statusMonitors": "{count, plural, other {# 個自動檢查的監控已暫停}}.",
+  "admin.status.admin.headerTitle": "狀態"
 }
