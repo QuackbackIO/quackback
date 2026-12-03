@@ -241,10 +241,10 @@ describe('OverviewDashboard', () => {
   it('keeps attention rows to two lines: title, then reason and meta', () => {
     render(<OverviewDashboard />)
     const title = screen.getByText('Hello! I have just created my boards in a new cloud workspace')
-    // What the visitor wrote reads in its own direction.
+    // What the visitor wrote reads in its own direction, its line included.
     expect(title).toHaveAttribute('dir', 'auto')
-    expect(title.parentElement?.className).toContain('line-clamp-2')
-    expect(title.parentElement?.className).toContain('sm:line-clamp-1')
+    expect(title.className).toContain('line-clamp-2')
+    expect(title.className).toContain('sm:line-clamp-1')
     expect(screen.getByText('Waiting on reply')).toBeInTheDocument()
     expect(title.closest('a')?.textContent).toContain('Noble Dolphin · waiting 12d')
     expect(title.closest('a')?.querySelector('[data-entity="conversation"]')).not.toBeNull()

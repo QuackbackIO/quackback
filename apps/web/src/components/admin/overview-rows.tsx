@@ -63,6 +63,7 @@ function OverviewEntityRow({
   link,
   entity,
   title,
+  written = false,
   badge,
   badgeColor,
   meta,
@@ -71,6 +72,11 @@ function OverviewEntityRow({
   link: OverviewLink
   entity: AdminEntity
   title: ReactNode
+  /**
+   * The title is text someone wrote: its line reads in the text's own
+   * direction, so a long English title is cut at its end on an Arabic page.
+   */
+  written?: boolean
   badge?: string
   badgeColor?: string | null
   meta?: ReactNode
@@ -83,7 +89,10 @@ function OverviewEntityRow({
     >
       <EntityIcon entity={entity} className="mt-0.5 self-start" />
       <span className="min-w-0 flex-1">
-        <span className="block break-words text-sm font-medium line-clamp-2 sm:line-clamp-1">
+        <span
+          className="block break-words text-sm font-medium line-clamp-2 sm:line-clamp-1"
+          dir={written ? 'auto' : undefined}
+        >
           {title}
         </span>
         {badge || meta ? (
@@ -152,10 +161,9 @@ export function AttentionRow({ item }: { item: OverviewAttentionItem }) {
     <OverviewEntityRow
       link={item.link}
       entity={item.entity}
+      written={Boolean(item.title)}
       title={
-        item.title ? (
-          <Written>{item.title}</Written>
-        ) : (
+        item.title ?? (
           <FormattedMessage
             id="admin.overview.rows.untitledConversation"
             defaultMessage="Conversation"
@@ -180,7 +188,8 @@ export function MomentumRow({ item }: { item: OverviewMomentumItem }) {
     <OverviewEntityRow
       link={item.link}
       entity={item.entity}
-      title={<Written>{item.title}</Written>}
+      written
+      title={item.title}
       trailing={
         <span className="text-xs font-medium tabular-nums text-muted-foreground">
           {formatNumber(item.votesLast7d, { signDisplay: 'always' })}
@@ -196,7 +205,8 @@ export function DeskRow({ item }: { item: OverviewPublishItem }) {
     <OverviewEntityRow
       link={item.link}
       entity={item.entity}
-      title={<Written>{item.title}</Written>}
+      written
+      title={item.title}
       badge={intl.formatMessage(PUBLISH_STATUS[item.status])}
       meta={
         item.scheduledAt ? (
