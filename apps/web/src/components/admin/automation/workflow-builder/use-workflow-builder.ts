@@ -274,7 +274,14 @@ export function useWorkflowBuilder(workflow: WorkflowDTO) {
       },
       {
         onSuccess: () => setDirty(false),
-        onError: () => toast.error(intl.formatMessage(TOAST.failed)),
+        // A refusal that says why (a step the trigger can't run, a missing
+        // permission) is shown as the server words it.
+        onError: (err) =>
+          toast.error(
+            err instanceof Error && err.message
+              ? intl.formatMessage(TOAST.invalid, { error: err.message })
+              : intl.formatMessage(TOAST.failed)
+          ),
       }
     )
   }, [

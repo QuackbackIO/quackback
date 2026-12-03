@@ -11,6 +11,7 @@ import {
   dispatchMessageNoteCreated,
   dispatchConversationCsatSubmitted,
   dispatchConversationCsatCommentAdded,
+  dispatchConversationCsatChanged,
   dispatchAssistantHandedOff,
 } from '../dispatch'
 import type { EventConversationData, EventConversationRef, EventMessageData } from '../types'
@@ -124,6 +125,26 @@ describe('conversation/message dispatch', () => {
       rating: 5,
       comment: 'great',
       submittedAt: '2026-06-05T01:00:00.000Z',
+    })
+  })
+
+  it('dispatchConversationCsatChanged carries the new and previous rating', async () => {
+    await dispatchConversationCsatChanged(
+      actor,
+      convRef,
+      2,
+      5,
+      '2026-06-05T01:00:00.000Z',
+      '2026-06-05T02:00:00.000Z'
+    )
+    const event = processEvent.mock.calls[0][0]
+    expect(event.type).toBe('conversation.csat_changed')
+    expect(event.data).toEqual({
+      conversation: convRef,
+      rating: 2,
+      previousRating: 5,
+      submittedAt: '2026-06-05T01:00:00.000Z',
+      changedAt: '2026-06-05T02:00:00.000Z',
     })
   })
 

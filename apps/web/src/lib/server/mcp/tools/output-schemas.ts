@@ -83,6 +83,30 @@ export const TOOL_OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
       untrusted,
     })
     .describe('The workspace email footer'),
+  list_knowledge_documents: page(
+    'documents',
+    'Knowledge documents, newest first, each with its status and availability'
+  ),
+  get_knowledge_document: z
+    .looseObject({
+      id: z.string(),
+      status: z.string().describe('processing, ready or failed'),
+      availability: z.looseObject({ agent: z.boolean(), copilot: z.boolean() }),
+      untrusted,
+    })
+    .describe('One knowledge document'),
+  list_knowledge_snippets: page(
+    'snippets',
+    'Knowledge snippets, newest first, each with its availability'
+  ),
+  get_knowledge_snippet: z
+    .looseObject({
+      id: z.string(),
+      content: z.string(),
+      availability: z.looseObject({ agent: z.boolean(), copilot: z.boolean() }),
+      untrusted,
+    })
+    .describe('One knowledge snippet'),
   get_settings: z
     .looseObject({
       areas: z
@@ -96,6 +120,16 @@ export const TOOL_OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
       untrusted,
     })
     .describe('The settings areas, or one area’s settings with its revision'),
+  list_monitors: z.looseObject({
+    monitors: z.array(item).describe('Every monitor, with its state now'),
+    untrusted,
+  }),
+  get_monitor: z.looseObject({
+    monitor: item,
+    downtimes: z.array(item).describe('Downtimes in the last 30 days, newest first'),
+    untrusted,
+  }),
+  list_status_incidents: page('incidents', 'Status page incidents in the chosen view'),
   navigate_workspace: z.looseObject({
     navigation: z.looseObject({ href: z.string(), label: z.string() }),
     reason: z.string(),

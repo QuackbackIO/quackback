@@ -111,11 +111,12 @@ export function SettingsPage({
 
 /**
  * A module's pages as a tab bar. Each is a page of its own, so the tabs are
- * links. They carry the tab slots, so the admin theme draws them like every
+ * links. An AI & Automation tab's label is a message, so it is translated. They carry the tab slots, so the admin theme draws them like every
  * other page-section tab bar. The bar scrolls sideways on a narrow screen,
  * starting with the current tab in view.
  */
 function ModuleTabs({ module, current }: { module: NavModule; current: string }) {
+  const intl = useIntl()
   const barRef = useRef<HTMLElement>(null)
   useEffect(() => {
     const bar = barRef.current
@@ -144,7 +145,7 @@ function ModuleTabs({ module, current }: { module: NavModule; current: string })
           aria-current={tab.to === current ? 'page' : undefined}
           className="inline-flex shrink-0 items-center text-sm whitespace-nowrap transition-colors"
         >
-          {tab.label}
+          {settingsPageTitle(intl, tab.to, tab.label)}
         </Link>
       ))}
     </nav>
