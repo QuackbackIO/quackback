@@ -2269,6 +2269,13 @@
       "when": 1791008600000,
       "tag": "0346_status_fresh_check",
       "breakpoints": true
+    },
+    {
+      "idx": 324,
+      "version": "7",
+      "when": 1791008700000,
+      "tag": "0347_status_maintenance_windows",
+      "breakpoints": true
     }
   ]
 }

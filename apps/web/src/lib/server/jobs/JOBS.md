@@ -441,6 +441,7 @@ went stale the moment a queue moved.
 | `sla-breach-sweep`                | `* * * * *`    | 1           | 3        | 60s   |
 | `snooze-sweep`                    | `* * * * *`    | 1           | 3        | 60s   |
 | `status-escalation-sweep`         | `* * * * *`    | 1           | 1        | 60s   |
+| `status-maintenance-window-sweep` | `* * * * *`    | 1           | 1        | 60s   |
 | `status-monitor-retention`        | `25 * * * *`   | 1           | 3        | 60s   |
 | `status-heartbeat-sweep`          | `* * * * *`    | 1           | 3        | 60s   |
 | `monitor-registry-sync`           | —              | 1           | 5        | 60s   |

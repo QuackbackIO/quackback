@@ -21,7 +21,7 @@ import {
   statusKeys,
   statusSubscriberQueries,
 } from '@/lib/client/queries/status'
-import { StatusIncidentList } from './status-incident-list'
+import { MaintenanceListView } from './maintenance/maintenance-list-view'
 import { IncidentsHistoryView } from './incidents/incidents-history-view'
 import { IncidentsOpenView } from './incidents/incidents-open-view'
 import { StatusIncidentModal } from './status-incident-editor'
@@ -113,6 +113,7 @@ function useActiveView(fallback: StatusAdminView): StatusAdminView {
   const pathname = useLocation({ select: (l) => l.pathname })
   if (pathname.startsWith('/admin/status/monitors')) return 'monitors'
   if (pathname.startsWith('/admin/status/incidents')) return 'open'
+  if (pathname.startsWith('/admin/status/maintenance')) return 'maintenance'
   const view = search.view ?? fallback
   return view === 'components' ? 'monitors' : view
 }
@@ -281,13 +282,7 @@ export function StatusAdminViews() {
           <IncidentsOpenView />
         </div>
       )}
-      {view === 'maintenance' && (
-        <StatusIncidentList
-          kind="maintenance"
-          state="active"
-          emptyMessage="No maintenance scheduled."
-        />
-      )}
+      {view === 'maintenance' && <MaintenanceListView />}
       {view === 'all' && (
         <div className="flex flex-col flex-1 min-h-0">
           <IncidentTabs view="all" />
