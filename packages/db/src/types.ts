@@ -1187,6 +1187,10 @@ export interface ConversationMessageMetadata {
    *  carrying it never fans again, so a copy that finds its way back onto a
    *  tracker thread stops there. */
   repliedAllFromTicketId?: TicketId
+  /** The status incident link whose planned reply this message is, set on the
+   *  reply sent when the incident resolves. A link whose message carries it is
+   *  never sent again. */
+  statusIncidentLinkId?: string
 }
 
 /** See `ConversationMessageMetadata.translatedFrom`. */
