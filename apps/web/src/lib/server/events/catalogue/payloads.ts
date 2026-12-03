@@ -238,6 +238,13 @@ export const P = {
     comment: z.string(),
     submittedAt: z.string(),
   }),
+  'conversation.csat_changed': z.looseObject({
+    conversation: conversationRef,
+    rating: z.number(),
+    previousRating: z.number(),
+    submittedAt: z.string(),
+    changedAt: z.string(),
+  }),
   'conversation.note_mentioned': z.looseObject({ conversationId: id }).loose(),
   'conversation.customer_unresponsive': z.looseObject({
     conversationId: id,

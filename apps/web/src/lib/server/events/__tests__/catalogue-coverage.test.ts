@@ -86,6 +86,7 @@ describe('event catalogue coverage', () => {
     'resolved',
     'csat_submitted',
     'csat_comment_added',
+    'csat_changed',
     'voted',
     // the team's decision on a held post or comment (moderation)
     'approved',

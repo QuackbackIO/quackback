@@ -62,6 +62,7 @@ export const EVENT_TYPES = [
   'conversation.attribute_changed',
   'conversation.csat_submitted',
   'conversation.csat_comment_added',
+  'conversation.csat_changed',
   // Notification-only (WO-3 slice 3): an internal note @-mentions a teammate.
   // Never a workflow trigger — see lib/shared/workflow-trigger-types.ts's own
   // doc for why this event is deliberately absent from
@@ -485,6 +486,18 @@ export interface ConversationCsatCommentAddedPayload {
   submittedAt: string
 }
 /**
+ * Payload for conversation.csat_changed: the customer changed a rating already
+ * on file (the emailed rating link allows it). `submittedAt` stays the first
+ * submission's time; `changedAt` is when this change landed.
+ */
+export interface ConversationCsatChangedPayload {
+  conversation: EventConversationRef
+  rating: number
+  previousRating: number
+  submittedAt: string
+  changedAt: string
+}
+/**
  * Payload for conversation.note_mentioned — fired once per internal note that
  * newly @-mentions one or more teammates (WO-3 slice 3, replaces the direct
  * notification write in sync-conversation-mentions.ts). Notification-only:
@@ -836,6 +849,9 @@ export interface ConversationCsatSubmittedEvent extends EventBase<'conversation.
 export interface ConversationCsatCommentAddedEvent extends EventBase<'conversation.csat_comment_added'> {
   data: ConversationCsatCommentAddedPayload
 }
+export interface ConversationCsatChangedEvent extends EventBase<'conversation.csat_changed'> {
+  data: ConversationCsatChangedPayload
+}
 export interface ConversationNoteMentionedEvent extends EventBase<'conversation.note_mentioned'> {
   data: ConversationNoteMentionedPayload
 }
@@ -929,6 +945,7 @@ export type EventData =
   | ConversationAttributeChangedEvent
   | ConversationCsatSubmittedEvent
   | ConversationCsatCommentAddedEvent
+  | ConversationCsatChangedEvent
   | ConversationNoteMentionedEvent
   | MessageCreatedEvent
   | MessageNoteCreatedEvent
