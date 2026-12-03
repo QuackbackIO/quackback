@@ -33,6 +33,7 @@ const KIND_MARKS: Record<MonitorAlertKind, { emoji: string; tag: string }> = {
   auto_posted: { emoji: '📣', tag: 'mega' },
   post_blocked: { emoji: '⚠️', tag: 'warning' },
   flap_damped: { emoji: '⏸️', tag: 'pause_button' },
+  cert_expiring: { emoji: '🔒', tag: 'lock' },
 }
 
 export function monitorAlertEmoji(alert: MonitorAlert): string {

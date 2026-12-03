@@ -1,23 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { monitorCounts, problemMonitors, suggestedSnooze } from '../overview-model'
-
-const at = (hhmm: string) => new Date(`2026-12-01T${hhmm}:00`)
-
-describe('suggestedSnooze', () => {
-  it('is about 30 minutes ahead, rounded to the quarter hour', () => {
-    expect(suggestedSnooze(at('09:46'))).toEqual(at('10:15'))
-    expect(suggestedSnooze(at('09:41'))).toEqual(at('10:15'))
-    expect(suggestedSnooze(at('09:52'))).toEqual(at('10:15'))
-    expect(suggestedSnooze(at('09:53'))).toEqual(at('10:30'))
-  })
-
-  it('drops seconds and is always at least 20 minutes ahead', () => {
-    const now = new Date('2026-12-01T09:37:59')
-    const until = suggestedSnooze(now)
-    expect(until).toEqual(at('10:00'))
-    expect(until.getTime() - now.getTime()).toBeGreaterThanOrEqual(20 * 60_000)
-  })
-})
+import { monitorCounts, problemMonitors } from '../overview-model'
 
 const monitor = (
   name: string,

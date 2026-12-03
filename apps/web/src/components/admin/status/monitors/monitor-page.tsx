@@ -44,6 +44,7 @@ import { downtimeOutcome, isProbed } from './monitor-model'
 import { PingUrlDialog } from './monitor-ping-url'
 import { MonitorResponseChart } from './monitor-response-chart'
 import { TestNowResult } from './monitor-test-now'
+import { alertRecipientsSummary, useAlertTeammates } from './monitor-alert-recipients'
 import { StatusCard as Card, StatusTile as Tile } from '../status-cards'
 
 const DAY_MS = 86_400_000
@@ -87,6 +88,7 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
   const setPaused = useSetStatusMonitorPaused()
   const testNow = useTestStatusMonitorNow()
   const rotate = useRotateHeartbeatPingUrl()
+  const teammates = useAlertTeammates()
   const [confirmRotate, setConfirmRotate] = useState(false)
   const [pingUrl, setPingUrl] = useState<string | null>(null)
 
@@ -404,6 +406,20 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
                         }),
                   ]
                 : null,
+              [
+                intl.formatMessage({
+                  id: 'admin.status.monitors.form.downAlerts',
+                  defaultMessage: 'Down alerts',
+                }),
+                alertRecipientsSummary(intl, component.downAlertRecipients, teammates),
+              ],
+              [
+                intl.formatMessage({
+                  id: 'admin.status.monitors.form.upAlerts',
+                  defaultMessage: 'Up alerts',
+                }),
+                alertRecipientsSummary(intl, component.upAlertRecipients, teammates),
+              ],
               component.graceSeconds
                 ? [
                     intl.formatMessage({

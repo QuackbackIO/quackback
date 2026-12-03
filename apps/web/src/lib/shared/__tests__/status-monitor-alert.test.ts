@@ -7,7 +7,7 @@ import {
   monitorAlertStatusLine,
   utcClock,
 } from '../status-monitor-alert'
-import { ALERT_NOW, autoPostedAlert, downAlert, upAlert } from './monitor-alert-fixtures'
+import { ALERT_NOW, autoPostedAlert, certAlert, downAlert, upAlert } from './monitor-alert-fixtures'
 
 describe('the deadline line', () => {
   it('reads the same on every surface', () => {
@@ -105,5 +105,20 @@ describe('the alert recipients setting', () => {
     expect(ok({ downAlertRecipients: ['principal_01m8vpq6w1fetr3seckkecdz6x'] })).toBe(true)
     expect(ok({ downAlertRecipients: ['you@example.com'] })).toBe(false)
     expect(ok({ upAlertRecipients: null })).toBe(true)
+  })
+})
+
+describe('a certificate expiry warning', () => {
+  it('names the monitor, the days left and the date, and goes where Down alerts go', () => {
+    const alert = certAlert()
+    expect(monitorAlertHeadline(alert)).toBe('Certificate expiring: Checkout API health')
+    expect(monitorAlertStatusLine(alert, ALERT_NOW, utcClock)).toBe(
+      'The certificate expires in 14 days, on 15 Dec 2026. Renew it before then.'
+    )
+    expect(monitorAlertStatusLine(certAlert({ certDaysLeft: 1 }), ALERT_NOW, utcClock)).toContain(
+      'in 1 day,'
+    )
+    expect(monitorAlertAudience(alert.kind)).toBe('down')
+    expect(monitorAlertRoutingType('status.monitor_cert_expiring')).toBe('status.monitor_down')
   })
 })
