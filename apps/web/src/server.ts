@@ -3,6 +3,7 @@ import { assertBootConfigurationOrExit } from '@/lib/server/boot-config'
 import { installEmailSettings, logStartupBanner } from '@/lib/server/startup'
 import { finishResponse } from '@/lib/server/finish-response'
 import { installRuntimeErrorLog } from '@/lib/server/runtime-error-log'
+import { isRemoteProber } from '@/lib/server/process-role'
 
 // FIRST, and above the warmup below on purpose. A misconfigured process must
 // refuse before it opens a single socket, and the warmup opens several. This
@@ -18,8 +19,9 @@ assertBootConfigurationOrExit()
 // + Knative's pod-readiness propagation, so by the time the first request
 // reaches the handler, the import cache is warm and the connection pools
 // are established. All probes are fire-and-forget; the actual query path
-// retries from cold if the warmup fails.
-if (process.env.QUACKBACK_BUILD !== '1') {
+// retries from cold if the warmup fails. A prober in another place has no
+// database to warm.
+if (process.env.QUACKBACK_BUILD !== '1' && !isRemoteProber()) {
   Promise.all([
     import('@/lib/server/db').then(({ db, sql }) => db.execute(sql`SELECT 1`)),
     import('@/lib/server/auth/index'),
