@@ -47,13 +47,26 @@ export const statusComponentChanged = decl(
 )
 
 /**
- * A monitor's quorum confirmed it Down, or saw it come back Up. For the team
- * only: they fire for monitors that are hidden and for outages that are not
- * posted, so nothing public subscribes to them (no notification key), and they
- * reach a webhook or integration only through an explicit subscription.
+ * A monitor's quorum confirmed it Down, or saw it come back Up, and a checked
+ * certificate crossed one of its warning thresholds. For the team: they fire
+ * for monitors that are hidden and for outages that are not posted, so no
+ * subscriber hears them (no notification key). A webhook or integration gets
+ * them only when the team subscribes it. Their payloads are versioned
+ * (`version`) and never carry an unposted incident's draft.
  */
-export const statusMonitorDown = decl('status.monitor_down', 'status_component', {}, S)
-export const statusMonitorUp = decl('status.monitor_up', 'status_component', {}, S)
+export const statusMonitorDown = decl(
+  'status.monitor_down',
+  'status_component',
+  { webhook: true },
+  S
+)
+export const statusMonitorUp = decl('status.monitor_up', 'status_component', { webhook: true }, S)
+export const statusMonitorCertExpiring = decl(
+  'status.monitor_cert_expiring',
+  'status_component',
+  { webhook: true },
+  S
+)
 
 /**
  * A monitor's Not posted incident was posted: by a person (Post, or Post as

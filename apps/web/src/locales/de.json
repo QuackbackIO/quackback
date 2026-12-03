@@ -2831,7 +2831,7 @@
   "admin.integrations.statusEvents.maintenanceCompleted.description": "Wenn eine geplante Wartung endet",
   "admin.integrations.statusEvents.componentChanged.label": "Dienststatus geändert",
   "admin.integrations.statusEvents.componentChanged.short": "Dienst",
-  "admin.integrations.statusEvents.componentChanged.description": "Wenn jemand den Status eines Dienstes von Hand oder über die API setzt",
+  "admin.integrations.statusEvents.componentChanged.description": "Wenn sich der Status eines Dienstes ändert: von Hand, über die API oder durch seinen Monitor gesetzt",
   "portal.feedback.readOnly": "Dieses Board nimmt gerade kein neues Feedback an.",
   "portal.postCard.vote.ariaClosed": "{count, plural, one {# Stimme} other {# Stimmen}}, Abstimmung geschlossen",
   "widget.voteButton.ariaClosed": "{count, plural, one {# Stimme} other {# Stimmen}}, Abstimmung geschlossen",
