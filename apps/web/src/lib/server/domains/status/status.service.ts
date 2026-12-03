@@ -244,9 +244,14 @@ async function lockIncident(id: StatusIncidentId, tx: Transaction) {
 
 export async function createIncident(
   input: CreateStatusIncidentInput,
-  author: { principalId: PrincipalId }
+  author: { principalId: PrincipalId | null }
 ): Promise<StatusIncidentWithDetails> {
   const title = validateTitle(input.title)
+  // A repeating maintenance window's next occurrence is created by the
+  // scheduler, with no person.
+  const actor: EventActor = author.principalId
+    ? buildEventActor({ principalId: author.principalId })
+    : { type: 'service', displayName: 'status-maintenance-scheduler' }
   const body = validateBody(input.body)
   assertStatusMatchesKind(input.kind, input.status)
   if (input.affectedComponents.length === 0) {
@@ -395,7 +400,7 @@ export async function createIncident(
           statusPublishEvent(
             created,
             input.affectedComponents.map((c) => c.componentId),
-            buildEventActor({ principalId: author.principalId })
+            actor
           ),
           tx
         )
@@ -410,7 +415,7 @@ export async function createIncident(
           created.status === 'completed'
             ? 'status.maintenance_completed'
             : 'status.maintenance_started',
-          buildEventActor({ principalId: author.principalId }),
+          actor,
           {
             incidentId: created.id,
             title: created.title,

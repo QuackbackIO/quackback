@@ -171,6 +171,16 @@ const SWEEPS: Record<string, SweepEntry> = {
       return { ...(await runHeartbeatSweep()) }
     },
   },
+  // Maintenance windows whose occurrence ended move on, and Downs a window
+  // held back open once nothing holds them.
+  'status-maintenance-windows': {
+    asOf: true,
+    run: async (at) => {
+      const { runMaintenanceWindowSweep } =
+        await import('@/lib/server/domains/status/status.maintenance-occurrences')
+      return runMaintenanceWindowSweep(at)
+    },
+  },
   // Live incidents and windows whose publish email was never claimed.
   'status-notify': {
     asOf: false,
