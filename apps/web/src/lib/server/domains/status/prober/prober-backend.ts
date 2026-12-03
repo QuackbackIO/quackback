@@ -1,12 +1,15 @@
 /**
- * How the prober talks to the rest of the app: four methods.
+ * How the prober talks to the rest of the app: five methods.
  *
  * - `lease`: claim, renew and release this source's shards.
  * - `assignments`: the checked monitors, with decrypted check config, for the
  *   workspaces on the shards this prober holds. Stamps the shard's epoch into
  *   each workspace's fence before returning its monitors.
  * - `recordSourceVerdict`: write a flip of this source's verdict on one
- *   monitor (status.monitor.ts), fenced by epoch.
+ *   monitor (status.monitor.ts), fenced by epoch. A Down is refused while
+ *   the source's breaker is open.
+ * - `breaker`: open the source's circuit breaker (or keep it open), and read
+ *   until when it is open (`prober-breaker.ts`).
  * - `flush`: write a workspace's buffered check counters. A hook here; the
  *   rollups fill it in.
  *
@@ -28,6 +31,7 @@ import {
   type RecordSourceVerdictResult,
 } from '../status.monitor'
 import {
+  isBreakerClosed,
   singleDatabaseSourceRegistry,
   type MonitorSource,
   type MonitorSourceRegistry,
@@ -59,6 +63,14 @@ export interface WorkspaceAssignments {
   monitors: MonitorAssignment[]
 }
 
+/**
+ * What a verdict write returned. `breaker_open`: a Down was refused because
+ * this source's breaker is open; the runtime holds it until the breaker
+ * closes.
+ */
+export type ProberVerdictResult =
+  RecordSourceVerdictResult | { written: false; reason: 'breaker_open' }
+
 /** A verdict flip, as the runtime hands it over. */
 export type ProberVerdict = Omit<RecordSourceVerdictInput, 'workspace' | 'availability'> & {
   /** Whether this prober's lease was live when it decided to write. */
@@ -78,20 +90,24 @@ export interface ProberBackend {
     grants: readonly LeaseGrant[]
     workspaceKey?: string
   }): Promise<WorkspaceAssignments[]>
-  recordSourceVerdict(
-    workspaceKey: string,
-    verdict: ProberVerdict
-  ): Promise<RecordSourceVerdictResult>
+  recordSourceVerdict(workspaceKey: string, verdict: ProberVerdict): Promise<ProberVerdictResult>
+  breaker: {
+    /** Open this source's breaker for at least `holdMs`; the stored time. */
+    open(holdMs: number): Promise<Date | null>
+    /** Until when this source's breaker is open, as stored; null when closed. */
+    openUntil(): Promise<Date | null>
+  }
   /** Write the workspace's buffered counters, fenced by `epoch`. */
   flush(workspaceKey: string, epoch: number): Promise<void>
 }
 
 /**
- * Whether a probe source's circuit breaker is closed: always, as nothing
- * opens one. This is the one place that decides it.
+ * Whether a probe source's circuit breaker is closed: its stored
+ * `breaker_open_until` is unset or past. This is the one place that decides
+ * it for a verdict.
  */
-export function proberBreakerClosed(_source: MonitorSource): boolean {
-  return true
+export function proberBreakerClosed(source: MonitorSource, now: Date = new Date()): boolean {
+  return isBreakerClosed(source, now)
 }
 
 /**
@@ -183,11 +199,18 @@ export function createInProcessBackend(deps: InProcessBackendDeps): ProberBacken
     },
 
     async recordSourceVerdict(workspaceKey, { leaseLive, ...verdict }) {
+      // Sources are read outside the workspace scope: on a pooled deployment
+      // they live in the registry database.
+      const sources = await registry.listSources()
+      const own = sources.find((s) => s.id === sourceId)
+      if (verdict.verdict === 'down' && own && !proberBreakerClosed(own)) {
+        return { written: false, reason: 'breaker_open' }
+      }
       return scoped(workspaceKey, async () => {
         const availability = await probeAvailability({
           sourceId,
           leaseLive,
-          sources: await registry.listSources(),
+          sources,
           liveSourceIds: () => leaseStore.liveSourceIds(),
         })
         return recordSourceVerdict(
@@ -199,6 +222,14 @@ export function createInProcessBackend(deps: InProcessBackendDeps): ProberBacken
           registry
         )
       })
+    },
+
+    breaker: {
+      open: (holdMs) => registry.openBreaker(sourceId, holdMs),
+      openUntil: async () => {
+        const own = (await registry.listSources()).find((s) => s.id === sourceId)
+        return own && !proberBreakerClosed(own) ? own.breakerOpenUntil : null
+      },
     },
 
     async flush() {

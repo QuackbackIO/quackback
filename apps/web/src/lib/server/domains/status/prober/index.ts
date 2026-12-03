@@ -4,6 +4,8 @@
  *
  * - `QUACKBACK_PROBER_SOURCE`: the source this prober checks for, a row in
  *   `status_monitor_sources`. Default `builtin`.
+ * - `QUACKBACK_MONITOR_CANARY_URLS`, `QUACKBACK_MONITOR_CANARY_INTERVAL`: the
+ *   circuit breaker's canaries (`prober-breaker.ts`). None by default.
  *
  * A single-database deployment keeps its leases in the app database and
  * starts here. A pooled deployment keeps leases in the registry database
@@ -20,6 +22,7 @@ import { listActiveWorkspaces } from '@/lib/server/workspaces/registry'
 import { withWorkspaceScopeById } from '@/lib/server/workspaces/fleet'
 import { hasProbedMonitors } from './prober-assignments'
 import { createInProcessBackend } from './prober-backend'
+import { canaryConfig } from './prober-breaker'
 import {
   createRegistryDiscovery,
   singleDatabaseDiscovery,
@@ -66,6 +69,7 @@ export function startProber(): void {
       discovery: singleDatabaseDiscovery,
       scoped: (_key, fn) => fn(),
     }),
+    canaries: canaryConfig(),
   })
   runtime.start()
 }

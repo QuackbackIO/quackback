@@ -13,7 +13,14 @@
  * liveness (push). It gates new Down confirmations through the quorum
  * evaluator and never changes a monitor's state on its own.
  */
-import { asc, db, statusMonitorSources, type StatusMonitorSourceKind } from '@/lib/server/db'
+import {
+  asc,
+  db,
+  eq,
+  sql,
+  statusMonitorSources,
+  type StatusMonitorSourceKind,
+} from '@/lib/server/db'
 
 export interface MonitorSource {
   id: string
@@ -30,6 +37,12 @@ export interface MonitorSource {
 export interface MonitorSourceRegistry {
   /** Every source, enabled or not, ordered by id. */
   listSources(): Promise<MonitorSource[]>
+  /**
+   * Open the source's breaker, or keep it open, until at least `holdMs` from
+   * the registry's clock. Never shortens it. Returns the stored time, or null
+   * when the source does not exist.
+   */
+  openBreaker(sourceId: string, holdMs: number): Promise<Date | null>
 }
 
 /** A source is available when it can be trusted to confirm a Down. */
@@ -44,6 +57,17 @@ export function isSourceAvailable(availability: SourceAvailability | undefined):
   return availability.kind === 'probe'
     ? availability.leaseLive && availability.breakerClosed
     : availability.ingestAlive
+}
+
+/**
+ * Whether the source's Up vote counts. An open breaker distrusts only a
+ * source's failures (they may be our own network's), never its passes: a
+ * target we reached is up. So a probe source's Up counts while its lease is
+ * live, whatever its breaker says.
+ */
+export function countsUpVote(availability: SourceAvailability | undefined): boolean {
+  if (!availability) return false
+  return availability.kind === 'probe' ? availability.leaseLive : availability.ingestAlive
 }
 
 /** Whether a source's breaker is closed at `now`. */
@@ -82,5 +106,20 @@ export const singleDatabaseSourceRegistry: MonitorSourceRegistry = {
       shardCount: row.shardCount,
       breakerOpenUntil: row.breakerOpenUntil,
     }))
+  },
+
+  async openBreaker(sourceId, holdMs) {
+    const until = sql`now() + ${holdMs} * interval '1 millisecond'`
+    const [row] = await db.transaction((tx) =>
+      tx
+        .update(statusMonitorSources)
+        .set({
+          breakerOpenUntil: sql`GREATEST(${statusMonitorSources.breakerOpenUntil}, ${until})`,
+          updatedAt: sql`now()`,
+        })
+        .where(eq(statusMonitorSources.id, sourceId))
+        .returning({ until: statusMonitorSources.breakerOpenUntil })
+    )
+    return row?.until ?? null
   },
 }

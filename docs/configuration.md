@@ -68,6 +68,13 @@ One process runs the checks at a time. While there is at least one checked monit
 | `QUACKBACK_PROBER`        | `auto`    | Which processes run checks. `auto`: `QUACKBACK_ROLE=prober` and `all`. `on`: a `worker` as well. `off`: none. `web` never runs them. |
 | `QUACKBACK_PROBER_SOURCE` | `builtin` | The check location this process checks from, a row in `status_monitor_sources`.                                                      |
 
+When many sites fail at once, the likelier cause is the network the checks leave from, so a circuit breaker stops confirming new outages until it recovers. It opens when more than 30% of the sites checked in the last minute, and at least 20, start failing within that minute, or when most canaries fail. Checks go on while it is open and recoveries are still recorded; when it closes, every monitor it held back is checked once more and only those still failing are marked Down. Installs with fewer than 20 monitored sites rely on canaries: a few URLs on unrelated providers that should always be up.
+
+| Variable                            | Default | Description                                                                                                                    |
+| ----------------------------------- | ------- | ------------------------------------------------------------------------------------------------------------------------------ |
+| `QUACKBACK_MONITOR_CANARY_URLS`     | none    | At least 3 http(s) URLs, separated by commas or spaces. Leave unset (or `off`) on an install with no outbound internet access. |
+| `QUACKBACK_MONITOR_CANARY_INTERVAL` | `30`    | Seconds between canary checks, at least 10.                                                                                    |
+
 For optional email, storage, AI, authentication, and integration settings, see [`.env.example`](../.env.example).
 
 ## Setting up without a browser

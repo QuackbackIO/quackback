@@ -2,13 +2,11 @@
  * The prober: holds this source's shard leases, checks every monitor on
  * them at its slot, and writes a source verdict only when it flips.
  *
- * **Ownership.** Every `renewMs` the runtime renews the shards it holds in one
- * call, or claims when it holds fewer than the source has. A shard is live
- * until `ttlMs - safetyMs` after the moment the renew (or claim) was sent,
- * measured on a monotonic clock: if renewals fail, probing stops 5 s before
- * any other process could claim the shard. A renew that comes back without a
- * shard drops it at once. A workspace is probed only after its fence carries
- * the shard's epoch (`assignments`).
+ * **Ownership.** Every `renewMs` the runtime renews the shards it holds, or
+ * claims more (`prober-shards.ts`); probing stops 5 s before any other
+ * process could claim a shard whose renewals fail, and a shard the renew
+ * did not return is dropped at once. A workspace is probed only after its
+ * fence carries the shard's epoch (`assignments`).
  *
  * **Checks.** A monitor runs at a stable offset inside its interval. A failed
  * check is retried at once, up to `CHECK_RETRIES` times, each on a fresh
@@ -18,6 +16,20 @@
  * (`prober-thresholds.ts`). On a flip the lease and the loop are re-checked
  * and the flip is written through `recordSourceVerdict`; the in-memory
  * verdict moves only once that write commits.
+ *
+ * **Circuit breaker** (`prober-breaker.ts`). Every counted check feeds the
+ * hosts leg, and canaries, when configured, run on their own timer while a
+ * shard is live. When either leg trips, the breaker is written to the source
+ * row (`breaker_open_until`) and renewed while the condition holds; the
+ * stored value is read back on every lease tick, so a breaker another
+ * process opened holds this one too. While it is open, checks go on and Up
+ * is written as usual, but a Down flip is held, not written. When it closes,
+ * every held monitor gets one fresh check: all of them run first and feed
+ * the breaker, so a network that is still broken opens it again before
+ * anything is written; a monitor still failing then records its Down
+ * normally (its downtime's `post_at` follows from that confirmation), and a
+ * monitor that passes records nothing. A held Down never opened a downtime,
+ * so "not confirmed after our network issue" leaves no trace but the log.
  *
  * **Shutdown.** `stop()` gives the leases up first, so a successor can claim
  * at once, then stops the timers, lets in-flight checks settle (none of them
@@ -29,9 +41,12 @@ import type { MonitorAssignment } from './prober-assignments'
 import type { ProberBackend, WorkspaceAssignments } from './prober-backend'
 import { LagMonitor, systemClock, withTimeout, type LagGuard, type ProberClock } from './prober-lag'
 import { LEASE_RENEW_MS, LEASE_SAFETY_MS, LEASE_TTL_MS, type LeaseGrant } from './prober-lease'
+import { targetHost, type CanaryConfig } from './prober-breaker'
+import { BreakerControl } from './prober-breaker-control'
 import { checkOffsetMs, nextRunAt } from './prober-schedule'
+import { ShardLeases } from './prober-shards'
+import { flipVerdict, runCheck, type Probed } from './prober-check'
 import {
-  CHECK_RETRIES,
   applyCheck,
   commitVerdict,
   initialThresholdState,
@@ -53,17 +68,17 @@ export interface ProberRuntimeOptions {
   ttlMs?: number
   safetyMs?: number
   reloadMs?: number
-}
-
-interface HeldShard {
-  grant: LeaseGrant
-  /** Monotonic ms after which this shard is not probed. */
-  liveUntil: number
+  /** Canary URLs and their interval; null or omitted runs none. */
+  canaries?: CanaryConfig | null
+  breakerHoldMs?: number
+  breakerRenewMs?: number
 }
 
 interface MonitorEntry {
   workspaceKey: string
   assignment: MonitorAssignment
+  /** The target's host, for the breaker's hosts leg. */
+  host: string | null
   offsetMs: number
   timer: ReturnType<typeof setTimeout> | null
   running: boolean
@@ -84,12 +99,9 @@ export class ProberRuntime {
   private readonly probe: (request: ProbeRequest) => Promise<ProbeResult>
   private readonly lag: LagGuard
   private readonly renewMs: number
-  private readonly ttlMs: number
-  private readonly safetyMs: number
   private readonly reloadMs: number
 
-  private readonly held = new Map<number, HeldShard>()
-  private shardCount = 0
+  private readonly shards: ShardLeases
   private readonly workspaces = new Map<string, WorkspaceState>()
   private readonly inFlight = new Set<Promise<void>>()
   private leaseTimer: ReturnType<typeof setInterval> | null = null
@@ -100,15 +112,40 @@ export class ProberRuntime {
   private stopping = false
   private stopped: Promise<void> | null = null
 
+  /** The circuit breaker; read for status and tests. */
+  readonly breaker: BreakerControl<MonitorEntry>
+
   constructor(options: ProberRuntimeOptions) {
     this.backend = options.backend
     this.clock = options.clock ?? systemClock
     this.probe = options.probe ?? ((request) => probeHttp(request))
     this.lag = options.lag ?? new LagMonitor(this.clock)
     this.renewMs = options.renewMs ?? LEASE_RENEW_MS
-    this.ttlMs = options.ttlMs ?? LEASE_TTL_MS
-    this.safetyMs = options.safetyMs ?? LEASE_SAFETY_MS
     this.reloadMs = options.reloadMs ?? RELOAD_MS
+    this.shards = new ShardLeases({
+      sourceId: this.backend.sourceId,
+      lease: this.backend.lease,
+      clock: this.clock,
+      ttlMs: options.ttlMs ?? LEASE_TTL_MS,
+      safetyMs: options.safetyMs ?? LEASE_SAFETY_MS,
+      stopping: () => this.stopping,
+      onLost: (shard) => this.dropShard(shard, 'lease lost'),
+      // Not awaited: loading many workspaces must never hold up the next renew.
+      onClaimed: () => void this.sync(),
+    })
+    this.breaker = new BreakerControl<MonitorEntry>({
+      sourceId: this.backend.sourceId,
+      clock: this.clock,
+      store: this.backend.breaker,
+      probe: this.probe,
+      lag: this.lag,
+      canaries: options.canaries ?? null,
+      active: () => this.anyLive(),
+      hosts: () => this.loadedHosts(),
+      onClose: (held) => this.reconfirm(held),
+      holdMs: options.breakerHoldMs,
+      renewMs: options.breakerRenewMs,
+    })
   }
 
   start(): void {
@@ -120,6 +157,7 @@ export class ProberRuntime {
     this.leaseTimer.unref?.()
     this.reloadTimer = setInterval(() => void this.sync(), this.reloadMs)
     this.reloadTimer.unref?.()
+    this.breaker.start()
     log.info({ sourceId: this.backend.sourceId }, 'prober started')
   }
 
@@ -130,16 +168,14 @@ export class ProberRuntime {
 
   /** Whether the shard is held and inside its safe window. */
   isLive(shard: number): boolean {
-    if (this.stopping) return false
-    const held = this.held.get(shard)
-    return held !== undefined && this.clock.monotonic() < held.liveUntil
+    return !this.stopping && this.shards.isLive(shard)
   }
 
   /** What the runtime holds and checks, for status and tests. */
   snapshot(): { shards: LeaseGrant[]; workspaces: Record<string, string[]> } {
     const workspaces: Record<string, string[]> = {}
     for (const ws of this.workspaces.values()) workspaces[ws.key] = [...ws.monitors.keys()].sort()
-    return { shards: [...this.held.values()].map((h) => h.grant), workspaces }
+    return { shards: this.shards.grants(), workspaces }
   }
 
   stop(): Promise<void> {
@@ -151,8 +187,7 @@ export class ProberRuntime {
     this.stopping = true
     // 1. Give the leases up first: a successor can claim at once, and nothing
     //    here writes a verdict from now on (`isLive` is false).
-    const grants = [...this.held.values()].map((h) => h.grant)
-    this.held.clear()
+    const grants = this.shards.takeAll()
     if (grants.length > 0) {
       await withTimeout(this.backend.lease.release(grants), STOP_STEP_TIMEOUT_MS).catch((err) =>
         log.warn({ err }, 'prober could not release its leases; they lapse on their own')
@@ -165,6 +200,7 @@ export class ProberRuntime {
     // 2. Stop scheduling.
     if (this.leaseTimer) clearInterval(this.leaseTimer)
     if (this.reloadTimer) clearInterval(this.reloadTimer)
+    this.breaker.stop()
     const flushes = [...this.workspaces.values()].map((ws) => ({ key: ws.key, epoch: ws.epoch }))
     for (const ws of this.workspaces.values()) this.retireAll(ws)
     this.workspaces.clear()
@@ -184,72 +220,20 @@ export class ProberRuntime {
 
   // ---- Lease -------------------------------------------------------------
 
-  /** One renew-or-claim pass. Never runs twice at once. */
+  /** One renew-or-claim pass, then a read of the stored breaker. Never runs twice at once. */
   tickLease(): Promise<void> {
-    this.leaseTick ??= this.renewOrClaim().finally(() => {
-      this.leaseTick = null
-    })
+    this.leaseTick ??= this.shards
+      .renewOrClaim()
+      .then(() => this.breaker.refresh())
+      .finally(() => {
+        this.leaseTick = null
+      })
     return this.leaseTick
-  }
-
-  private async renewOrClaim(): Promise<void> {
-    if (this.stopping) return
-    const owned = [...this.held.values()].map((h) => h.grant)
-    if (owned.length > 0) {
-      const sentAt = this.clock.monotonic()
-      try {
-        const kept = await this.backend.lease.renew(owned)
-        if (this.stopping) return
-        const keptShards = new Set(kept.map((g) => g.shard))
-        for (const grant of owned) {
-          if (!keptShards.has(grant.shard)) this.dropShard(grant.shard, 'lease lost')
-        }
-        for (const grant of kept) {
-          const held = this.held.get(grant.shard)
-          if (held && held.grant.token === grant.token) held.liveUntil = this.liveUntil(sentAt)
-        }
-      } catch (err) {
-        // Keep probing until the safe window ends; the next renew may succeed.
-        log.warn({ err }, 'prober lease renew failed')
-      }
-    }
-
-    if (this.stopping || (this.held.size > 0 && this.held.size >= this.shardCount)) return
-    const sentAt = this.clock.monotonic()
-    let claimed
-    try {
-      claimed = await this.backend.lease.claim()
-    } catch (err) {
-      log.warn({ err }, 'prober lease claim failed')
-      return
-    }
-    if (this.stopping) {
-      // Claimed while shutting down: hand it straight back.
-      if (claimed.grants.length > 0)
-        await this.backend.lease.release(claimed.grants).catch(() => {})
-      return
-    }
-    this.shardCount = claimed.shardCount
-    for (const grant of claimed.grants) {
-      this.held.set(grant.shard, { grant, liveUntil: this.liveUntil(sentAt) })
-    }
-    if (claimed.grants.length > 0) {
-      log.info(
-        { sourceId: this.backend.sourceId, shards: claimed.grants.map((g) => [g.shard, g.epoch]) },
-        'prober claimed shards'
-      )
-      // Not awaited: loading many workspaces must never hold up the next renew.
-      void this.sync()
-    }
-  }
-
-  private liveUntil(sentAt: number): number {
-    return sentAt + this.ttlMs - this.safetyMs
   }
 
   /** Stop probing a shard's workspaces. Its lease is not ours any more, so it is not released. */
   private dropShard(shard: number, reason: string): void {
-    if (!this.held.delete(shard)) return
+    if (!this.shards.delete(shard)) return
     for (const ws of [...this.workspaces.values()]) {
       if (ws.shard !== shard) continue
       this.retireAll(ws)
@@ -269,18 +253,17 @@ export class ProberRuntime {
   }
 
   private async load(workspaceKey?: string): Promise<void> {
-    if (this.stopping || this.held.size === 0) return
+    if (this.stopping || this.shards.size === 0) return
     const results = await this.backend.assignments({
-      shardCount: this.shardCount,
-      grants: [...this.held.values()].map((h) => h.grant),
+      shardCount: this.shards.shardCount,
+      grants: this.shards.grants(),
       workspaceKey,
     })
     if (this.stopping) return
     const seen = new Set<string>()
     for (const result of results) {
-      const held = this.held.get(result.shard)
       // The shard changed hands while loading: this result is stale.
-      if (!held || held.grant.epoch !== result.epoch) continue
+      if (this.shards.epochOf(result.shard) !== result.epoch) continue
       if (result.status === 'fenced') {
         this.dropShard(result.shard, 'a later owner stamped a workspace')
         continue
@@ -308,9 +291,8 @@ export class ProberRuntime {
    * 10 s. The next claim waits until there is a monitor (`lease.claim`).
    */
   private async releaseIdle(): Promise<void> {
-    const grants = [...this.held.values()].map((h) => h.grant)
+    const grants = this.shards.takeAll()
     if (grants.length === 0) return
-    for (const grant of grants) this.held.delete(grant.shard)
     await this.backend.lease
       .release(grants)
       .catch((err) => log.warn({ err }, 'prober could not release an idle lease'))
@@ -342,9 +324,11 @@ export class ProberRuntime {
     }
     for (const [id, assignment] of wanted) {
       if (ws.monitors.has(id)) continue
+      this.breaker.hostsChanged()
       const entry: MonitorEntry = {
         workspaceKey: ws.key,
         assignment,
+        host: targetHost(assignment.request.url),
         offsetMs: checkOffsetMs(this.backend.sourceId, id, assignment.intervalMs),
         timer: null,
         running: false,
@@ -358,6 +342,8 @@ export class ProberRuntime {
 
   private retire(entry: MonitorEntry): void {
     entry.retired = true
+    this.breaker.release(entry)
+    this.breaker.hostsChanged()
     if (entry.timer) clearTimeout(entry.timer)
     entry.timer = null
   }
@@ -395,66 +381,75 @@ export class ProberRuntime {
   }
 
   private async check(entry: MonitorEntry, ws: WorkspaceState): Promise<void> {
-    const startedMono = this.clock.monotonic()
-    const startedAt = this.clock.now()
-    let result: ProbeResult | null = null
-    for (let attempt = 0; attempt <= CHECK_RETRIES; attempt++) {
-      if (entry.retired || this.stopping) return
-      result = await this.probe(entry.assignment.request)
-      if (result.outcome !== 'down') break
-    }
-    if (!result || result.outcome === 'not_checked' || entry.retired || this.stopping) return
-    if (this.lag.stalledSince(startedMono)) {
-      log.warn(
-        { componentId: entry.assignment.componentId },
-        'check discarded: the event loop stalled while it ran'
-      )
-      return
-    }
-    const counted = applyCheck(entry.threshold, result.outcome === 'up', startedAt)
+    const probed = await this.probeWithRetries(entry)
+    if (!probed) return
+    this.breaker.noteCheck(entry.host, probed.result.outcome === 'down')
+    await this.count(entry, ws, probed)
+  }
+
+  private probeWithRetries(entry: MonitorEntry): Promise<Probed | null> {
+    return runCheck({
+      componentId: entry.assignment.componentId,
+      attempt: () => this.probe(entry.assignment.request),
+      wanted: () => !entry.retired && !this.stopping,
+      clock: this.clock,
+      lag: this.lag,
+    })
+  }
+
+  /** Count one check against the thresholds and confirm a flip. */
+  private async count(entry: MonitorEntry, ws: WorkspaceState, probed: Probed): Promise<void> {
+    const passed = probed.result.outcome === 'up'
+    if (passed) this.breaker.release(entry)
+    const counted = applyCheck(entry.threshold, passed, probed.startedAt)
     entry.threshold = counted.state
-    if (counted.flip) await this.confirm(entry, ws, counted.flip, result, startedMono, startedAt)
+    if (counted.flip) await this.confirm(entry, ws, counted.flip, probed)
   }
 
   private async confirm(
     entry: MonitorEntry,
     ws: WorkspaceState,
     verdict: 'up' | 'down',
-    result: ProbeResult,
-    startedMono: number,
-    startedAt: number
+    { result, startedMono, startedAt }: Probed
   ): Promise<void> {
     // Both re-checked at the last moment: a check with retries can outlast
     // the safe window, and a stall makes the failure our own.
     if (this.lag.stalledSince(startedMono)) return
     if (entry.retired || !this.isLive(ws.shard)) return
-    const firstFailedAt = entry.threshold.firstFailedAt ?? startedAt
+    if (verdict === 'down' && !this.breaker.isOpen()) this.breaker.evaluate()
+    if (verdict === 'down' && this.breaker.isOpen()) {
+      this.breaker.hold(entry, entry.assignment.componentId)
+      return
+    }
     const epoch = ws.epoch
-    const outcome = await this.backend.recordSourceVerdict(ws.key, {
-      componentId: entry.assignment.componentId,
-      sourceId: this.backend.sourceId,
-      verdict,
-      epoch,
-      configRevision: entry.assignment.configRevision,
-      observedAt: new Date(this.clock.now()),
-      firstFailedAt: verdict === 'down' ? new Date(firstFailedAt) : null,
-      rootCause:
-        verdict === 'down' && result.cause
-          ? result.detail
-            ? `${result.cause}: ${result.detail}`
-            : result.cause
-          : null,
-      sample: verdict === 'down' ? result.sample : null,
-      leaseLive: true,
-    })
+    const outcome = await this.backend.recordSourceVerdict(
+      ws.key,
+      flipVerdict({
+        componentId: entry.assignment.componentId,
+        sourceId: this.backend.sourceId,
+        verdict,
+        epoch,
+        configRevision: entry.assignment.configRevision,
+        observedAt: this.clock.now(),
+        firstFailedAt: entry.threshold.firstFailedAt ?? startedAt,
+        result,
+      })
+    )
     if (outcome.written) {
+      this.breaker.release(entry)
       if (!entry.retired) entry.threshold = commitVerdict(entry.threshold, verdict)
+      return
+    }
+    if (outcome.reason === 'breaker_open') {
+      // Opened elsewhere since our last read: hold it like our own.
+      this.breaker.hold(entry, entry.assignment.componentId)
+      void this.breaker.refresh()
       return
     }
     // Everything below acts only on what is still current: a reload or a new
     // claim may have replaced the entry or the shard while the write ran.
     if (outcome.reason === 'stale_epoch') {
-      if (this.held.get(ws.shard)?.grant.epoch === epoch) {
+      if (this.shards.epochOf(ws.shard) === epoch) {
         this.dropShard(ws.shard, 'fenced by a later owner')
       }
       return
@@ -466,5 +461,49 @@ export class ProberRuntime {
       ws.monitors.delete(entry.assignment.componentId)
     }
     void this.sync(ws.key)
+  }
+
+  // ---- Circuit breaker ---------------------------------------------------
+
+  private anyLive(): boolean {
+    return !this.stopping && this.shards.anyLive()
+  }
+
+  private *loadedHosts(): Iterable<string> {
+    for (const ws of this.workspaces.values()) {
+      for (const entry of ws.monitors.values()) if (entry.host) yield entry.host
+    }
+  }
+
+  /**
+   * The breaker closed: one fresh check for every monitor it held. They all
+   * run, and feed the breaker as new failures, before any is counted, so a
+   * network that is still broken opens the breaker again and nothing is
+   * written.
+   */
+  private reconfirm(held: MonitorEntry[]): void {
+    const entries = held.filter((e) => !e.retired && !e.running)
+    if (entries.length === 0) return
+    for (const entry of entries) entry.running = true
+    const run = (async () => {
+      const probed = await Promise.all(entries.map((e) => this.probeWithRetries(e)))
+      probed.forEach((p, i) => {
+        if (p) this.breaker.noteCheck(entries[i].host, p.result.outcome === 'down', true)
+      })
+      this.breaker.evaluate()
+      await Promise.all(
+        entries.map(async (entry, i) => {
+          const ws = this.workspaces.get(entry.workspaceKey)
+          const p = probed[i]
+          if (!p || !ws || entry.retired || !this.isLive(ws.shard)) return
+          await this.count(entry, ws, p)
+        })
+      )
+    })().catch((err) => log.error({ err }, 'could not re-check the held monitors'))
+    const tracked = run.finally(() => {
+      for (const entry of entries) entry.running = false
+      this.inFlight.delete(tracked)
+    })
+    this.inFlight.add(tracked)
   }
 }
