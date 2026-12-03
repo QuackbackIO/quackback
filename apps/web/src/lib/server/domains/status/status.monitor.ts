@@ -15,6 +15,11 @@
  * then the incident, then components in id order. Two verdicts for one
  * monitor therefore serialise on the monitor row, and a deadlock between
  * paths can only come from a path that breaks the order.
+ *
+ * The prober's flush (status.monitor-rollups.ts) locks the source's claim
+ * row FOR UPDATE before anything else, and every verdict takes it FOR SHARE
+ * first, so a flush and a verdict for one source never interleave. Its key
+ * share on components only waits for a component's hard delete.
  */
 import type { StatusComponentId, StatusMonitorDowntimeId } from '@quackback/ids'
 import {
@@ -36,11 +41,13 @@ import { logger } from '@/lib/server/logger'
 import { NotFoundError } from '@/lib/shared/errors'
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { evaluateQuorum } from './status.quorum'
+import { enqueueMonitorRegistrySync } from './status-monitor-registry-sync-queue'
 import { goDown, goUp, type MonitorRow } from './status.monitor-downtime'
 import {
   assignedSourceIds,
+  countsUpVote,
   isSourceAvailable,
-  singleDatabaseSourceRegistry,
+  monitorSourceRegistry,
   type MonitorSourceRegistry,
   type SourceAvailability,
 } from './status.monitor-sources'
@@ -154,7 +161,7 @@ async function lockMonitorState(tx: Transaction, componentId: StatusComponentId)
  */
 export async function recordSourceVerdict(
   input: RecordSourceVerdictInput,
-  registry: MonitorSourceRegistry = singleDatabaseSourceRegistry
+  registry: MonitorSourceRegistry = monitorSourceRegistry()
 ): Promise<RecordSourceVerdictResult> {
   // A cheap check before any write, so a verdict for a component that is not
   // a checked monitor leaves no row behind.
@@ -203,6 +210,7 @@ export async function recordSourceVerdict(
         sourceId,
         verdict: bySource.get(sourceId)?.verdict ?? null,
         available: isSourceAvailable(input.availability[sourceId]),
+        countsUp: countsUpVote(input.availability[sourceId]),
       })),
       monitor.downQuorum
     )
@@ -291,7 +299,9 @@ async function upsertSourceVerdict(tx: Transaction, input: RecordSourceVerdictIn
  * headers, type): bump `config_revision`, set the monitor Pending, forget
  * every source's verdict, clear the First Up stamp, and close an open Not
  * posted downtime as "check changed". A posted downtime stays open; its
- * incident is the team's to resolve.
+ * incident is the team's to resolve. On a pooled deployment it also queues
+ * the monitoring index update (`enqueueMonitorRegistrySync`), so the prober
+ * holding this workspace reloads it.
  *
  * Runs on the edit's transaction and must come before the edit writes the
  * component row, so the edit keeps the lock order (monitor state first,
@@ -353,6 +363,7 @@ export async function resetMonitorForCheckChange(
       `Status component ${componentId} not found`
     )
   }
+  await enqueueMonitorRegistrySync(tx)
 
   return { configRevision: bumped.configRevision, closedDowntimeId: closed?.id ?? null }
 }

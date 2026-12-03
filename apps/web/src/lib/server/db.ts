@@ -662,6 +662,7 @@ export type {
   StatusMonitorSourceKind,
   StatusDowntimeEndReason,
   StatusCheckSample,
+  StatusCheckType,
 } from '@quackback/db'
 export type { SlaPolicy, SlaEvent } from '@quackback/db'
 export type {
