@@ -347,6 +347,9 @@ export const AREA_MESSAGE_PREFIXES = {
   adminWidgetSettings: ['admin.settings.widget.'],
   // Settings > Changelog: visibility, labels, emails and the subscriber import.
   adminChangelogSettings: ['admin.settings.changelogSettings.'],
+  // Settings > Office hours and SLA: the weekly windows, holidays and the SLA
+  // policies with their editor.
+  adminSupportHours: ['admin.settings.officeHours.', 'admin.settings.sla.'],
   // Settings > Portal and its Customise editor.
   adminPortalSettings: ['admin.settings.portal.'],
   // The support channel pages (Channels, Email, Messenger, GitHub). The

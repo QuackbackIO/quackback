@@ -89,6 +89,9 @@ export const LOCALIZED_ADMIN_PATHS = [
   '/admin/settings/conversation-data',
   '/admin/settings/integrations',
   '/admin/settings/changelog',
+  '/admin/settings/email',
+  '/admin/settings/office-hours',
+  '/admin/settings/sla',
   // Home: this path alone, not the pages under it.
   '/admin',
 ] as const

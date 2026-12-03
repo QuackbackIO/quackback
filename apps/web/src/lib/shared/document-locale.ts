@@ -112,6 +112,12 @@ const LOCALIZED_ROUTE_IDS = new Set([
   // people wrote stay as written.
   '/admin/',
   '/admin/settings/changelog',
+  // Settings > Email (which emails the workspace sends and the addresses they
+  // come from), Office hours and SLA. Addresses, domains, policy and holiday
+  // names, workflow names and timezone ids stay as written.
+  '/admin/settings/email',
+  '/admin/settings/office-hours',
+  '/admin/settings/sla',
   // The AI & Automation pages under settings. The other settings pages stay
   // English.
   '/admin/settings/agent',

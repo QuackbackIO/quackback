@@ -58,6 +58,12 @@ const SOURCES: Record<string, string[]> = {
     'lib/server/functions/changelog-categories.ts',
     'lib/server/functions/changelog-subscriptions.ts',
   ],
+  // Settings > Office hours and SLA. An SLA policy's own refusals (a target
+  // removed, a policy in use) return as values the page words.
+  supportHours: [
+    'lib/server/functions/sla.ts',
+    'lib/server/domains/settings/settings.office-hours.ts',
+  ],
   // The integrations pages: each provider's server code, the shared calls and
   // the integrations server code those calls reach. The Slack assistant card's
   // revision conflict is thrown by the AI agent settings, worded already.
@@ -85,6 +91,8 @@ const NOT_WORDED: Record<string, string> = {
     'Met only when another teammate deleted the record under the page. Every area shares the code with its own sentences, so its words belong to a pass over the whole shell.',
   CATEGORY_NOT_FOUND:
     'A changelog label another teammate deleted under the page, as with NOT_FOUND; the sentence names the id.',
+  INVALID_OFFICE_HOURS_ID:
+    'The SLA page never sends a schedule id; only API clients can, and they read the sentence.',
   FORBIDDEN: 'The page opens only for teammates who hold the permission the call checks.',
   NOT_SUPPORTED:
     'Status sync shows only for providers that support it; the code carries other sentences elsewhere.',

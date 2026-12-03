@@ -171,11 +171,18 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
     importers:
       /^(components\/admin\/settings\/changelog\/|routes\/admin\/settings\.changelog\.tsx$)/,
   },
+  // Settings > Office hours and SLA.
+  adminSupportHours: {
+    users:
+      /^(components\/admin\/settings\/(office-hours|sla)\/|components\/admin\/settings\/sla-rules-popover\.tsx$|routes\/admin\/settings\.(office-hours|sla)\.tsx$)/,
+    importers:
+      /^(components\/admin\/settings\/(office-hours|sla)\/|components\/admin\/settings\/sla-rules-popover\.tsx$|routes\/admin\/settings\.(office-hours|sla)\.tsx$)/,
+  },
   adminChannelSettings: {
     users:
-      /^(components\/admin\/settings\/(boards|branding|help-center|portal-customise|status|statuses|tags|tickets|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal|moderation|macros|sla)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|statuses|status|moderation|macros|tags|ticket-statuses|ticket-types|sla|office-hours)[.a-zA-Z_$-]*\.tsx$)/,
+      /^(components\/admin\/settings\/(boards|branding|help-center|portal-customise|status|statuses|tags|tickets|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal|moderation|macros)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|statuses|status|moderation|macros|tags|ticket-statuses|ticket-types)[.a-zA-Z_$-]*\.tsx$)/,
     importers:
-      /^(components\/admin\/settings\/(boards|branding|help-center|portal-customise|status|statuses|tags|tickets|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal|moderation|macros|sla)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|statuses|status|moderation|macros|tags|ticket-statuses|ticket-types|sla|office-hours)[.a-zA-Z_$-]*\.tsx$)/,
+      /^(components\/admin\/settings\/(boards|branding|help-center|portal-customise|status|statuses|tags|tickets|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal|moderation|macros)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|statuses|status|moderation|macros|tags|ticket-statuses|ticket-types)[.a-zA-Z_$-]*\.tsx$)/,
   },
   // The Developers page: API keys, webhooks and the MCP server.
   adminDeveloperSettings: {

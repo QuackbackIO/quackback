@@ -161,8 +161,17 @@ describe('documentLocale', () => {
     // The layout's own id is not Home's: a page under it is not localized by it.
     expect(documentLocale(['__root__', '/admin', '/admin/getting-started'], 'ar')).toBe('en')
   })
+  it('localizes Settings > Email, Office hours and SLA', () => {
+    for (const id of [
+      '/admin/settings/email',
+      '/admin/settings/office-hours',
+      '/admin/settings/sla',
+    ]) {
+      expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'ar'), id).toBe('ar')
+    }
+  })
   it('keeps the other settings pages on the default', () => {
-    for (const id of ['/admin/settings', '/admin/settings/email', '/admin/settings/agents']) {
+    for (const id of ['/admin/settings', '/admin/settings/agents']) {
       expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'zh-cn'), id).toBe('en')
     }
   })

@@ -98,8 +98,8 @@ const PAGES: Record<string, Expected> = {
   'settings.tags.tsx': ['adminChannelSettings'],
   'settings.ticket-statuses.tsx': ['adminChannelSettings'],
   'settings.ticket-types.tsx': ['adminChannelSettings'],
-  'settings.sla.tsx': ['adminChannelSettings'],
-  'settings.office-hours.tsx': ['adminChannelSettings'],
+  'settings.sla.tsx': ['adminSupportHours'],
+  'settings.office-hours.tsx': ['adminSupportHours'],
 
   'settings.integrations.index.tsx': [
     'adminIntegrationConnect',

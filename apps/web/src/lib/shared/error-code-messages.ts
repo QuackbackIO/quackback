@@ -53,6 +53,10 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.messageNotFound',
     defaultMessage: 'Message not found',
   },
+  SLA_POLICY_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.slaPolicyNotFound',
+    defaultMessage: 'SLA policy not found',
+  },
   MACRO_NOT_FOUND: {
     id: 'admin.shell.errorNotice.code.macroNotFound',
     defaultMessage: 'Macro not found',
