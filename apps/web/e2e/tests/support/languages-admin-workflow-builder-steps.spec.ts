@@ -178,10 +178,11 @@ test.describe('the workflow builder new steps in the teammate language', () => {
 
 /**
  * Window widths to check the top bar at. The bar sizes its words to its own
- * width in three steps; 1280, 1478 and 1638 are the narrowest windows for each
- * step beside the admin sidebar, and 1366 and 1536 are common laptop widths.
+ * width in three steps; 1280, 1478 and 1738 are the narrowest windows for each
+ * step beside the admin sidebar, and 1366, 1536 and 1638 are common widths
+ * between them.
  */
-const TOP_BAR_WIDTHS = [1280, 1366, 1478, 1536, 1638] as const
+const TOP_BAR_WIDTHS = [1280, 1366, 1478, 1536, 1638, 1738] as const
 
 test.describe('the builder top bar in every language', () => {
   for (const width of TOP_BAR_WIDTHS)
