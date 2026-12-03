@@ -28,6 +28,8 @@ export interface MonitorHealth {
   lastLatencyMs: number | null
   lastError: string | null
   lastPingAt: string | null
+  /** An Inbound alert monitor's last accepted alert. */
+  lastAlertAt: string | null
   openDowntime: MonitorOpenDowntime | null
   uptime24h: number | null
   /** The last 24 hours, oldest first: whether each hour had downtime, or null with no data. */
@@ -39,6 +41,15 @@ export interface MonitorLimits {
   maxMonitors: number | null
   usedMonitors: number
   minIntervalSeconds: number
+  /** Locations each monitor may be checked from; null is no limit. */
+  maxLocations: number | null
+}
+
+/** A location checks can run from: an enabled probe source. */
+export interface MonitorLocationOption {
+  id: string
+  /** The operator's label, or the source id when it has none. */
+  label: string
 }
 
 export interface MonitorHealthList {
@@ -46,6 +57,21 @@ export interface MonitorHealthList {
   limits: MonitorLimits
   /** The label of the location checks run from; null when the operator has not named it. */
   locationLabel: string | null
+  /** Every location checks can run from, in id order. */
+  locations: MonitorLocationOption[]
+}
+
+/** One location's view of a monitor checked from more than one. */
+export interface MonitorLocationRow {
+  sourceId: string
+  label: string
+  /** This location's verdict; unknown until its first. */
+  verdict: 'up' | 'down' | 'unknown'
+  lastCheckedAt: string | null
+  lastLatencyMs: number | null
+  lastError: string | null
+  /** Hourly mean response time from this location, the last 24 hours, oldest first. */
+  series: Array<{ hourStart: string; avgLatencyMs: number | null }>
 }
 
 export interface MonitorSeriesPoint {
@@ -79,6 +105,10 @@ export interface MonitorDetail {
   downtimes: MonitorDowntimeRow[]
   /** A Heartbeat monitor's ping URL with the token masked; null for other types. */
   maskedPingUrl: string | null
+  /** An Inbound alert monitor's webhook URL with the token masked; null for other types. */
+  maskedWebhookUrl: string | null
+  /** Each location's verdict and timings when checked from more than one; null otherwise. */
+  locations: MonitorLocationRow[] | null
 }
 
 export type DowntimeSpan = {

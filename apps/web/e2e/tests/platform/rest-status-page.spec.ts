@@ -52,6 +52,7 @@ const SERVICE_KEYS = [
   'graceSeconds',
   'groupId',
   'id',
+  'inboundAlert',
   'intervalSeconds',
   'name',
   'paused',

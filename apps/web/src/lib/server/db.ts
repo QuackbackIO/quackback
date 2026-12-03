@@ -509,6 +509,7 @@ export {
   statusMonitorFailures,
   statusMaintenanceWindows,
   statusIncidentConversations,
+  statusGroupDrafts,
   // Schema tables - push devices
   pushDevices,
   // Schema tables - assistant (Quinn) involvement record

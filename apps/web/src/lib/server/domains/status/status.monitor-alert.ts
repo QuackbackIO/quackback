@@ -7,6 +7,11 @@
  * alert delivered after its incident posted says it posted, under the public
  * title (one name per stage).
  *
+ * A monitor in a group's shared incident reads the group draft's post time
+ * and hold, and what a Post of the group publishes. The Down alert of a
+ * monitor that went Down after another one of its group is a follow-up
+ * ("Also down"): the group's incident is already on its way.
+ *
  * Recipients follow the monitor's Down alerts or Up alerts setting. Null is
  * the default: every teammate who manages the status page. A chosen list is
  * kept to the teammates who can still act on the status page (manage or
@@ -26,11 +31,14 @@ import {
   eq,
   inArray,
   principal,
+  statusComponentGroups,
   statusComponents,
+  statusGroupDrafts,
   statusIncidents,
   statusMonitorDowntimes,
 } from '@/lib/server/db'
 import { componentReadFilter } from '@/lib/server/policy/status'
+import { draftMembers, draftPostWords } from './status.monitor-group'
 import { permissionsForPrincipals } from '@/lib/server/policy/permissions'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import {
@@ -83,6 +91,20 @@ export async function loadMonitorAlert(event: {
         )
     : []
 
+  // A group's shared incident: its decisions are the draft's.
+  const [draft] = downtime?.groupDraftId
+    ? await db
+        .select({ draft: statusGroupDrafts, groupName: statusComponentGroups.name })
+        .from(statusGroupDrafts)
+        .leftJoin(statusComponentGroups, eq(statusComponentGroups.id, statusGroupDrafts.groupId))
+        .where(eq(statusGroupDrafts.id, downtime.groupDraftId))
+    : []
+  const postAt = draft ? draft.draft.postAt : downtime?.postAt
+  const blockedReason = draft ? draft.draft.postBlockedReason : downtime?.postBlockedReason
+  const groupTitle = draft
+    ? (await draftPostWords(draft.draft, await draftMembers(db, draft.draft.id))).title
+    : null
+
   const incidentId = downtime?.incidentId ?? str(data.incidentId)
   const [incident] = incidentId
     ? await db
@@ -104,9 +126,7 @@ export async function loadMonitorAlert(event: {
   const posted = downtime?.state === 'posted' || kind === 'posted' || kind === 'auto_posted'
   const incidentTitle = posted ? (incident?.title ?? null) : null
   const neverUp = monitor.firstUpAt === null
-  const lastingHold = (LASTING_HOLD_REASONS as readonly string[]).includes(
-    downtime?.postBlockedReason ?? ''
-  )
+  const lastingHold = (LASTING_HOLD_REASONS as readonly string[]).includes(blockedReason ?? '')
   const willPost =
     kind === 'down' &&
     !!downtime &&
@@ -127,7 +147,7 @@ export async function loadMonitorAlert(event: {
     hidden,
     startedAt: iso(downtime?.startedAt) ?? str(data.startedAt),
     confirmedAt: iso(downtime?.confirmedAt) ?? str(data.confirmedAt),
-    postAt: willPost ? iso(downtime.postAt) : null,
+    postAt: willPost ? iso(postAt) : null,
     neverUp,
     rootCause: downtime?.rootCause ?? str(data.rootCause),
     statusPageShows: hidden ? null : monitor.status,
@@ -136,7 +156,7 @@ export async function loadMonitorAlert(event: {
         ? null
         : {
             status: monitor.downStatus,
-            title: downtime?.draftTitle ?? monitor.publicName ?? monitor.name,
+            title: groupTitle ?? downtime?.draftTitle ?? monitor.publicName ?? monitor.name,
           },
     postedAt: iso(downtime?.postedAt),
     postedByName: poster?.name ?? null,
@@ -154,6 +174,8 @@ export async function loadMonitorAlert(event: {
     certDaysLeft:
       kind === 'cert_expiring' && typeof data.daysLeft === 'number' ? data.daysLeft : null,
     path: downtime ? monitorIncidentPath(downtime.id) : monitorPath(monitor.id),
+    group: draft ? (draft.groupName ?? null) : null,
+    alsoDown: kind === 'down' && !!draft && data.joinedGroup === true,
   }
 }
 

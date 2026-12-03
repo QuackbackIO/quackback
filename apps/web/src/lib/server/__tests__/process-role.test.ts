@@ -5,6 +5,7 @@ import {
   getProcessRole,
   InvalidProcessRole,
   isMigratorRole,
+  isRemoteProber,
   shouldRunProber,
   shouldRunWorkers,
   __resetProberWarningForTests,
@@ -156,4 +157,36 @@ describe('the prober role', () => {
       expect(shouldRunProber()).toBe(runs)
     }
   )
+})
+
+describe('a prober in another place', () => {
+  const env = (vars: Record<string, string>) => vars as NodeJS.ProcessEnv
+  const API = 'https://feedback.example.com'
+
+  it('is a prober role with QUACKBACK_PROBER_API_URL', () => {
+    expect(isRemoteProber(env({ QUACKBACK_ROLE: 'prober', QUACKBACK_PROBER_API_URL: API }))).toBe(
+      true
+    )
+    expect(isRemoteProber(env({ QUACKBACK_ROLE: 'prober' }))).toBe(false)
+    expect(isRemoteProber(env({ QUACKBACK_ROLE: 'all', QUACKBACK_PROBER_API_URL: API }))).toBe(
+      false
+    )
+  })
+
+  it('refuses to boot with the API URL on any other role, or without a key', () => {
+    expect(() =>
+      assertProcessRoleConfigured(env({ QUACKBACK_ROLE: 'worker', QUACKBACK_PROBER_API_URL: API }))
+    ).toThrow(/set QUACKBACK_ROLE=prober/)
+    expect(() => assertProcessRoleConfigured(env({ QUACKBACK_PROBER_API_URL: API }))).toThrow(
+      /QUACKBACK_ROLE=prober/
+    )
+    expect(() =>
+      assertProcessRoleConfigured(env({ QUACKBACK_ROLE: 'prober', QUACKBACK_PROBER_API_URL: API }))
+    ).toThrow(/without QUACKBACK_PROBER_KEY/)
+    expect(() =>
+      assertProcessRoleConfigured(
+        env({ QUACKBACK_ROLE: 'prober', QUACKBACK_PROBER_API_URL: API, QUACKBACK_PROBER_KEY: 'k' })
+      )
+    ).not.toThrow()
+  })
 })
