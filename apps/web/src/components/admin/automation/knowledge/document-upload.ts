@@ -63,7 +63,10 @@ export async function uploadKnowledgeDocument(
     contentType: mimeType,
     onProgress,
   })
-  if (response.status < 200 || response.status >= 300) return { ok: false, error: null }
+  // Local storage reads the bytes and says why it refused them (not a PDF).
+  if (response.status < 200 || response.status >= 300) {
+    return { ok: false, error: refusal(response.json) }
+  }
   const confirmed = await confirmAssistantDocumentUploadFn({
     data: {
       key: started.key,

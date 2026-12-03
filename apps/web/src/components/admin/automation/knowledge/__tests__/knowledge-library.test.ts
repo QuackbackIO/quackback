@@ -88,6 +88,10 @@ describe('upload pre-checks', () => {
       problem: 'unsupported_type',
       retryable: false,
     })
+    expect(uploadRefusal('File content does not match its type')).toEqual({
+      problem: 'unsupported_type',
+      retryable: false,
+    })
     expect(uploadRefusal('The file is too large. The limit is 50 MB.')).toEqual({
       problem: 'too_large',
       retryable: false,

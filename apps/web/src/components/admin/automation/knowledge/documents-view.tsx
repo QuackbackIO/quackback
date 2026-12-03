@@ -30,7 +30,7 @@ import type {
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { cn } from '@/lib/shared/utils'
 import { AgentCopilotSwitches } from '../agent-copilot-switches'
-import { useTrainingSectionHead } from '../training-sections'
+import type { TrainingSectionHead } from '../training-sections'
 import { uploadKnowledgeDocument } from './document-upload'
 import {
   DOCUMENT_ACCEPT,
@@ -148,7 +148,7 @@ let pendingCounter = 0
  * who uses it and its file. What a viewer cannot change (anything on an
  * assistant they do not manage) is shown, not offered.
  */
-export function DocumentsView() {
+export function DocumentsView({ head: sectionHead }: { head: TrainingSectionHead }) {
   const intl = useIntl()
   const queryClient = useQueryClient()
   const canAgent = usePermission(PERMISSIONS.AI_CUSTOMER_MANAGE)
@@ -168,7 +168,7 @@ export function DocumentsView() {
 
   // The section's Upload button opens the picker.
   const head = {
-    ...useTrainingSectionHead('documents'),
+    ...sectionHead,
     action: (
       <Button size="sm" onClick={() => fileInput.current?.click()}>
         <ArrowUpTrayIcon className="size-4" aria-hidden="true" />

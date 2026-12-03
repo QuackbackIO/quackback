@@ -220,6 +220,24 @@ describe.skipIf(!fixture.available)('snippet.service (real DB, rolled back)', ()
     expect(updated?.audience).toBe('internal')
   })
 
+  it('does not re-embed when the dialog resends the same words with new availability', async () => {
+    mockGenerateEmbedding.mockResolvedValue(fakeVector(0.1))
+    const snippet = await createSnippet({
+      title: 'Stable',
+      content: 'Body text.',
+      availability: BOTH,
+    })
+    mockGenerateEmbedding.mockClear()
+
+    await updateSnippet(snippet.id, {
+      title: 'Stable',
+      content: 'Body text.',
+      availability: NEITHER,
+    })
+
+    expect(mockGenerateEmbedding).not.toHaveBeenCalled()
+  })
+
   it('deletes a snippet', async () => {
     const snippet = await createSnippet({
       title: 'Temp',

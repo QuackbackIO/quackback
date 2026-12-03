@@ -124,6 +124,21 @@ describe('permission gates', () => {
     await expect(create(NEITHER)).resolves.toBeDefined()
   })
 
+  it('refuses a Copilot-only manager saving an Agent Q&A from the inbox Improve answer', async () => {
+    hoisted.requireAuth.mockResolvedValue(dashboardAuth([TEAMMATE]))
+    // New from the reply, Agent on.
+    await expect(
+      createSnippetFn({
+        data: { title: 'How long do refunds take?', content: 'Ten days.', availability: AGENT },
+      })
+    ).rejects.toThrow('Access denied')
+    // Update of the Agent Q&A the reply cited.
+    await expect(
+      updateSnippetFn({ data: { id: 'assistant_snippet_agent', content: 'Ten days.' } })
+    ).rejects.toThrow('Access denied')
+    expect(writes).toEqual([])
+  })
+
   it('a one-permission manager cannot change or delete a snippet the other side uses', async () => {
     hoisted.requireAuth.mockResolvedValue(dashboardAuth([TEAMMATE]))
     for (const id of ['assistant_snippet_agent', 'assistant_snippet_both']) {

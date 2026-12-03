@@ -39,7 +39,7 @@ import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { cn } from '@/lib/shared/utils'
 import { AgentCopilotSwitches } from '../agent-copilot-switches'
-import { useTrainingSectionHead } from '../training-sections'
+import type { TrainingSectionHead } from '../training-sections'
 import {
   defaultAvailability,
   heldAiPermissions,
@@ -154,7 +154,7 @@ function websiteMeta(intl: IntlShape, site: WebsiteRow): string {
  * one of its pages, so it takes the permission of every assistant the
  * website or any of its pages is on.
  */
-export function WebsitesView() {
+export function WebsitesView({ head: sectionHead }: { head: TrainingSectionHead }) {
   const intl = useIntl()
   const queryClient = useQueryClient()
   const canAgent = usePermission(PERMISSIONS.AI_CUSTOMER_MANAGE)
@@ -167,7 +167,7 @@ export function WebsitesView() {
   const [asking, setAsking] = useState<ReadonlySet<string>>(new Set())
 
   const head = {
-    ...useTrainingSectionHead('websites'),
+    ...sectionHead,
     action: (
       <Button size="sm" onClick={() => setAdding(true)}>
         <PlusIcon className="size-4" aria-hidden="true" />

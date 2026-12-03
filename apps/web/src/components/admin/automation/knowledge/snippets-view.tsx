@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import { useIntl } from 'react-intl'
 import { toast } from 'sonner'
@@ -7,37 +7,21 @@ import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { NewButton } from '@/components/shared/new-button'
 import { Button } from '@/components/ui/button'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
-import { Textarea } from '@/components/ui/textarea'
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import {
   assistantKnowledgeKeys,
   assistantKnowledgeQueries,
 } from '@/lib/client/queries/assistant-knowledge'
-import {
-  createSnippetFn,
-  deleteSnippetFn,
-  updateSnippetFn,
-} from '@/lib/server/functions/assistant-snippets'
+import { deleteSnippetFn } from '@/lib/server/functions/assistant-snippets'
 import type { AssistantSnippetWithAvailability } from '@/lib/server/domains/assistant/snippet.service'
 import { canChangeAiItem } from '@/lib/shared/ai-permissions'
-import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
 import { PERMISSIONS } from '@/lib/shared/permissions'
-import { AgentCopilotSwitches } from '../agent-copilot-switches'
-import { useTrainingSectionHead } from '../training-sections'
+import type { TrainingSectionHead } from '../training-sections'
 import {
   defaultAvailability,
   heldAiPermissions,
-  lockedSides,
   matchesQuery,
+  shownSnippetAvailability,
 } from './knowledge-library'
 import {
   AvailabilityBadge,
@@ -46,9 +30,7 @@ import {
   RowMenu,
   type RowMenuItem,
 } from './knowledge-row'
-
-const QUESTION_MAX = 120
-const ANSWER_MAX = 2000
+import { SnippetDialog } from './snippet-dialog'
 
 /**
  * Training's Q&A section (stored as snippets): short question-and-answer
@@ -56,7 +38,7 @@ const ANSWER_MAX = 2000
  * both open one dialog; one on an assistant the viewer does not manage opens
  * read-only.
  */
-export function SnippetsView() {
+export function SnippetsView({ head: sectionHead }: { head: TrainingSectionHead }) {
   const intl = useIntl()
   const queryClient = useQueryClient()
   const canAgent = usePermission(PERMISSIONS.AI_CUSTOMER_MANAGE)
@@ -70,7 +52,7 @@ export function SnippetsView() {
   const [deleting, setDeleting] = useState<AssistantSnippetWithAvailability | null>(null)
 
   const head = {
-    ...useTrainingSectionHead('qa'),
+    ...sectionHead,
     action: (
       <NewButton noun="Q&A" onClick={() => setDialog({ snippet: null })}>
         {intl.formatMessage({
@@ -201,7 +183,7 @@ export function SnippetsView() {
                   icon={ChatBubbleBottomCenterTextIcon}
                   title={snippet.title}
                   onOpen={() => setDialog({ snippet })}
-                  trailing={<AvailabilityBadge availability={snippet.availability} />}
+                  trailing={<AvailabilityBadge availability={shownSnippetAvailability(snippet)} />}
                   menu={<RowMenu label={snippet.title} items={items} />}
                 />
               )
@@ -256,160 +238,5 @@ export function SnippetsView() {
         onConfirm={confirmDelete}
       />
     </div>
-  )
-}
-
-function SnippetDialog({
-  open,
-  snippet,
-  held,
-  newAvailability,
-  onOpenChange,
-  onSaved,
-}: {
-  open: boolean
-  snippet: AssistantSnippetWithAvailability | null
-  held: ReturnType<typeof heldAiPermissions>
-  newAvailability: AssistantAvailability
-  onOpenChange: (open: boolean) => void
-  onSaved: () => Promise<void>
-}) {
-  const intl = useIntl()
-  const [question, setQuestion] = useState('')
-  const [answer, setAnswer] = useState('')
-  const [availability, setAvailability] = useState<AssistantAvailability>(newAvailability)
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState(false)
-
-  useEffect(() => {
-    if (!open) return
-    setQuestion(snippet?.title ?? '')
-    setAnswer(snippet?.content ?? '')
-    setAvailability(snippet?.availability ?? newAvailability)
-    setError(false)
-    // newAvailability is rebuilt every render; the permissions behind it are what matter.
-  }, [open, snippet, newAvailability.agent, newAvailability.copilot])
-
-  const stored = snippet?.availability ?? null
-  const editable = snippet ? canChangeAiItem(held, snippet.availability, null) : true
-  const locked = editable ? lockedSides(held, stored, availability) : { agent: true, copilot: true }
-  const valid = question.trim().length > 0 && answer.trim().length > 0
-
-  async function save() {
-    if (!valid || !editable) return
-    setSaving(true)
-    setError(false)
-    try {
-      const text = { title: question.trim(), content: answer.trim() }
-      if (snippet) {
-        // Who uses it is sent only when the switches changed, so editing the
-        // words of a legacy snippet leaves its stored audience as it is.
-        const moved =
-          availability.agent !== snippet.availability.agent ||
-          availability.copilot !== snippet.availability.copilot
-        await updateSnippetFn({
-          data: { id: snippet.id, ...text, ...(moved ? { availability } : {}) },
-        })
-      } else await createSnippetFn({ data: { ...text, availability } })
-      await onSaved()
-    } catch {
-      setError(true)
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>
-            {snippet
-              ? intl.formatMessage({
-                  id: 'automation.knowledge.snippets.editTitle',
-                  defaultMessage: 'Edit Q&A',
-                })
-              : intl.formatMessage({
-                  id: 'automation.knowledge.snippets.new',
-                  defaultMessage: 'New Q&A',
-                })}
-          </DialogTitle>
-        </DialogHeader>
-        <form
-          className="space-y-3"
-          onSubmit={(e) => {
-            e.preventDefault()
-            void save()
-          }}
-        >
-          <div className="space-y-1.5">
-            <Label htmlFor="snippet-question">
-              {intl.formatMessage({
-                id: 'automation.knowledge.snippets.question',
-                defaultMessage: 'Question',
-              })}
-            </Label>
-            <Input
-              id="snippet-question"
-              value={question}
-              maxLength={QUESTION_MAX}
-              disabled={!editable}
-              onChange={(e) => setQuestion(e.target.value)}
-            />
-          </div>
-          <div className="space-y-1.5">
-            <Label htmlFor="snippet-answer">
-              {intl.formatMessage({
-                id: 'automation.knowledge.snippets.answer',
-                defaultMessage: 'Answer',
-              })}
-            </Label>
-            <Textarea
-              id="snippet-answer"
-              rows={5}
-              value={answer}
-              maxLength={ANSWER_MAX}
-              disabled={!editable}
-              onChange={(e) => setAnswer(e.target.value)}
-              className="resize-none leading-relaxed"
-            />
-          </div>
-          <div className="space-y-1.5">
-            <p className="text-sm font-medium">
-              {intl.formatMessage({
-                id: 'automation.knowledge.library.usedBy',
-                defaultMessage: 'Used by',
-              })}
-            </p>
-            <AgentCopilotSwitches
-              value={availability}
-              onChange={setAvailability}
-              disabled={locked}
-            />
-          </div>
-          {error && (
-            <p role="alert" className="text-sm text-destructive">
-              {intl.formatMessage({
-                id: 'automation.knowledge.snippets.saveError',
-                defaultMessage: 'The Q&A could not be saved.',
-              })}
-            </p>
-          )}
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              {intl.formatMessage({ id: 'automation.common.cancel', defaultMessage: 'Cancel' })}
-            </Button>
-            {editable && (
-              <Button type="submit" disabled={!valid || saving}>
-                {intl.formatMessage({
-                  id: 'automation.knowledge.library.save',
-                  defaultMessage: 'Save',
-                })}
-              </Button>
-            )}
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   )
 }

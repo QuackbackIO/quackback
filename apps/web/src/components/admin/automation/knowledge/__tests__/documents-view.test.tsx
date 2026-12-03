@@ -56,6 +56,11 @@ vi.mock('../document-upload', () => ({
 }))
 
 import { DocumentsView } from '../documents-view'
+import { useTrainingSectionHead } from '../../training-sections'
+
+function DocumentsViewInPage() {
+  return <DocumentsView head={useTrainingSectionHead('documents')} />
+}
 import {
   assistantKnowledgeQueries,
   DOCUMENTS_POLL_MS,
@@ -68,7 +73,7 @@ function renderView() {
   const utils = render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en">
-        <DocumentsView />
+        <DocumentsViewInPage />
       </IntlProvider>
     </QueryClientProvider>
   )

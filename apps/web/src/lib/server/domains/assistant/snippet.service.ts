@@ -179,15 +179,25 @@ export async function updateSnippet(
       .set(values)
       .where(eq(assistantSnippets.id, id))
       .returning()
-    return updated ?? null
+    return updated ? { updated, textChanged: textChanged(current, updated) } : null
   })
   if (!row) return null
 
-  if (patch.title !== undefined || patch.content !== undefined) {
-    const embedded = await embedSnippet(row.id, row.title, row.content)
-    return withAvailability(embedded ?? row)
+  // Embedding waits on the model, so a save that only moves the switches
+  // (the dialog always sends the words) skips it unless none is stored yet.
+  const { updated } = row
+  if (row.textChanged || updated.embedding === null) {
+    const embedded = await embedSnippet(updated.id, updated.title, updated.content)
+    return withAvailability(embedded ?? updated)
   }
-  return withAvailability(row)
+  return withAvailability(updated)
+}
+
+function textChanged(
+  before: Pick<AssistantSnippet, 'title' | 'content'>,
+  after: Pick<AssistantSnippet, 'title' | 'content'>
+): boolean {
+  return before.title !== after.title || before.content !== after.content
 }
 
 /** Delete a snippet. `authorize` sees its current availability, under a row lock. */

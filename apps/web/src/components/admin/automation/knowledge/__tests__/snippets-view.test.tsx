@@ -40,13 +40,18 @@ vi.mock('@/lib/server/functions/assistant-documents', () => ({ listAssistantDocu
 vi.mock('@/lib/server/functions/assistant-web-sources', () => ({ listWebsitesFn: vi.fn() }))
 
 import { SnippetsView } from '../snippets-view'
+import { useTrainingSectionHead } from '../../training-sections'
+
+function SnippetsViewInPage() {
+  return <SnippetsView head={useTrainingSectionHead('qa')} />
+}
 
 function renderView() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
     <QueryClientProvider client={queryClient}>
       <IntlProvider locale="en">
-        <SnippetsView />
+        <SnippetsViewInPage />
       </IntlProvider>
     </QueryClientProvider>
   )
@@ -166,6 +171,33 @@ describe('SnippetsView', () => {
           title: 'Can I get a refund after 30 days?',
           content: 'Refunds are available within 30 days.',
           availability: { agent: false, copilot: true },
+        },
+      })
+    )
+  })
+
+  it('shows a Q&A turned off through the API as Not used, and saving turns it on with the switches', async () => {
+    state.snippets = [snippet({ enabled: false })]
+    updateSnippet.mockResolvedValue({})
+    renderView()
+    const row = (await screen.findByText('Can I get a refund after 30 days?')).closest<HTMLElement>(
+      '[data-slot="knowledge-row"]'
+    )!
+    expect(within(row).getByText('Not used')).toBeTruthy()
+    await userEvent.click(within(row).getByText('Can I get a refund after 30 days?'))
+    const dialog = await screen.findByRole('dialog')
+    const agent = within(dialog).getByRole('switch', { name: 'Agent' })
+    expect(agent.getAttribute('aria-checked')).toBe('false')
+    await userEvent.click(agent)
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+    await waitFor(() =>
+      expect(updateSnippet).toHaveBeenCalledWith({
+        data: {
+          id: 'assistant_snippet_1',
+          title: 'Can I get a refund after 30 days?',
+          content: 'Refunds are available within 30 days.',
+          availability: { agent: true, copilot: false },
+          enabled: true,
         },
       })
     )
