@@ -271,6 +271,13 @@ export const EMAIL_PURPOSES = [
       { emailType: 'StatusIncidentUpdateEmail' },
     ],
   },
+  {
+    id: 'status.down_alert',
+    module: 'status',
+    audience: 'team',
+    mode: 'switch',
+    templates: [{ emailType: 'StatusDownAlertEmail' }],
+  },
 
   // Sign-in and security
   {
