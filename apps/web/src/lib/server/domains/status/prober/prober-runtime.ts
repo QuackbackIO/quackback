@@ -60,7 +60,11 @@ import {
 
 const log = logger.child({ component: 'status-prober' })
 
-/** How often the leased workspaces' monitors are re-read, so edits are picked up. */
+/**
+ * How often the leased workspaces' monitors are re-read, so edits are picked
+ * up. A pooled prober re-reads far less often and reloads one workspace when
+ * the monitoring index says it changed (`index.ts`).
+ */
 export const RELOAD_MS = 15_000
 const STOP_STEP_TIMEOUT_MS = 5_000
 

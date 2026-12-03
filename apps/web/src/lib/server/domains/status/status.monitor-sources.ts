@@ -3,10 +3,11 @@
  * verdict: a pool of probers in one location (`probe`), or heartbeat pings
  * and inbound alerts (`push`).
  *
- * The app reads sources through one `MonitorSourceRegistry`. A single-database
- * deployment keeps them in its own `status_monitor_sources` table; a pooled
- * deployment keeps them in the registry database and supplies its own
- * implementation.
+ * The app reads sources through one `MonitorSourceRegistry`
+ * (`monitorSourceRegistry`). A single-database deployment keeps them in its
+ * own `status_monitor_sources` table; a pooled deployment keeps them in the
+ * registry database's `cp_monitor_sources` (`prober/prober-registry.ts`), so
+ * every workspace and every prober reads one breaker per source.
  *
  * Whether a source can be trusted right now is `SourceAvailability`, which
  * callers build from the source's lease and breaker (probe) or ingest
@@ -21,6 +22,8 @@ import {
   statusMonitorSources,
   type StatusMonitorSourceKind,
 } from '@/lib/server/db'
+import { isPooledTenancy } from '@/lib/server/workspaces/mode'
+import { createRegistrySourceRegistry } from './prober/prober-registry'
 
 export interface MonitorSource {
   id: string
@@ -122,4 +125,9 @@ export const singleDatabaseSourceRegistry: MonitorSourceRegistry = {
     )
     return row?.until ?? null
   },
+}
+
+/** The source registry for this deployment: the registry database's when pooled. */
+export function monitorSourceRegistry(): MonitorSourceRegistry {
+  return isPooledTenancy() ? createRegistrySourceRegistry() : singleDatabaseSourceRegistry
 }

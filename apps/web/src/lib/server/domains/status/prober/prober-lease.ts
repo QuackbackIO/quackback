@@ -25,7 +25,8 @@
  *
  * This module holds the store for a database that keeps its own leases (a
  * single-database deployment). A pooled deployment keeps leases in the
- * registry database behind the same `ProberLeaseStore` interface.
+ * registry database behind the same `ProberLeaseStore` interface
+ * (`prober-registry.ts`).
  */
 import { randomUUID } from 'node:crypto'
 import {

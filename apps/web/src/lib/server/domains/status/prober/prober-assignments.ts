@@ -31,7 +31,7 @@ import { monitorProbeInputSchema } from '@/lib/shared/status-monitor-probe'
 import type { ProbeRequest } from '../monitor/probe-client'
 import {
   assignedSourceIds,
-  singleDatabaseSourceRegistry,
+  monitorSourceRegistry,
   type MonitorSourceRegistry,
 } from '../status.monitor-sources'
 
@@ -133,7 +133,7 @@ export async function loadCheckedMonitors(
 ): Promise<MonitorAssignment[]> {
   const limits = await (deps.limits ?? (() => getTierLimits()))()
   if (!checkedMonitorsAllowed(limits)) return []
-  const sources = await (deps.registry ?? singleDatabaseSourceRegistry).listSources()
+  const sources = await (deps.registry ?? monitorSourceRegistry()).listSources()
 
   const rows = await db
     .select({
