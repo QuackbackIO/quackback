@@ -8,25 +8,26 @@ export const Route = createFileRoute('/api/v1/status/summary.json')({
        * The public status page as data, no API key needed: overall status
        * and uptime, each service by its Name on status page with its status
        * and uptime, what is happening now, and scheduled maintenance. It
-       * shows exactly what the caller's status page shows, so services
-       * narrowed to segments appear only for a visitor in them, hidden
-       * monitors never do, and an incident appears only once it is posted.
-       * A page the caller may not see answers 404.
+       * shows what an anonymous visitor's status page shows, whoever asks
+       * (like the badge): services narrowed to segments never appear,
+       * hidden monitors never do, and an incident appears only once it is
+       * posted. A page that is not public answers 404.
        *
-       * Every anonymous reader gets the same answer, so theirs may sit in a
-       * shared cache and outlive an origin outage. A reader with a session
-       * or token may see more, so theirs stays private.
+       * Every reader gets the same answer, so it may sit in a shared cache
+       * and outlive an origin outage, and a cached copy is never a
+       * signed-in reader's view.
        */
-      GET: async ({ request }) => {
+      GET: async () => {
         const [
-          { resolveStatusPageGate },
+          { resolveAnonymousStatusPageGate },
           { getPublicStatusSummary },
           { serializePublicIncident },
           { successResponse, notFoundResponse },
-          { PUBLIC_CACHE_CONTROL, isAnonymousRequest },
+          { PUBLIC_CACHE_CONTROL },
           { getSectionOrigins },
           { sectionUrl },
           { getSettingsBrandingData },
+          { ANONYMOUS_ACTOR },
         ] = await Promise.all([
           import('@/lib/server/functions/status'),
           import('@/lib/server/domains/status/status.public-summary'),
@@ -36,23 +37,22 @@ export const Route = createFileRoute('/api/v1/status/summary.json')({
           import('@/lib/server/domains/settings/section-links'),
           import('@/lib/shared/section-links'),
           import('@/lib/server/settings-utils'),
+          import('@/lib/server/policy/types'),
         ])
 
         const withCache = (response: Response) => {
-          response.headers.set(
-            'Cache-Control',
-            isAnonymousRequest(request.headers) ? PUBLIC_CACHE_CONTROL : 'private, max-age=60'
-          )
+          response.headers.set('Cache-Control', PUBLIC_CACHE_CONTROL)
           response.headers.set('Vary', 'Cookie, Authorization')
           response.headers.set('Access-Control-Allow-Origin', '*')
           return response
         }
 
-        const gate = await resolveStatusPageGate()
-        if (!gate.available) return withCache(notFoundResponse('Status page'))
+        if (!(await resolveAnonymousStatusPageGate())) {
+          return withCache(notFoundResponse('Status page'))
+        }
 
         const [summary, origins, branding] = await Promise.all([
-          getPublicStatusSummary(gate.actor),
+          getPublicStatusSummary(ANONYMOUS_ACTOR),
           getSectionOrigins(),
           getSettingsBrandingData(),
         ])

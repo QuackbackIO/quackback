@@ -26,6 +26,7 @@ function passing(): PostGuardFacts {
     },
     downtime: { configRevision: 3, confirmingSources: ['loc_a', 'loc_b'] },
     sourcesAvailable: { loc_a: true, loc_b: true, loc_c: false },
+    inMaintenance: false,
     freshCheck: 'down',
     autoEmailsToday: 4,
     emailCap: 10,
@@ -47,6 +48,7 @@ describe('evaluatePostGuard', () => {
     ['the monitor is manual now', (f) => (monitor(f).checkType = 'manual'), 'not_monitored'],
     ['the check changed since the Down', (f) => (monitor(f).configRevision = 4), 'config_changed'],
     ['the monitor is hidden', (f) => (monitor(f).hidden = true), 'hidden'],
+    ['maintenance on the monitor is running', (f) => (f.inMaintenance = true), 'maintenance'],
     ['the check type has no fresh check', (f) => (monitor(f).verifiable = false), 'not_verifiable'],
     ['the monitor was never Up (First Up guard)', (f) => (monitor(f).firstUpAt = null), 'never_up'],
     [

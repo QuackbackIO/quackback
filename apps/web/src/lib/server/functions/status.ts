@@ -22,6 +22,7 @@ import type {
 import { isTypeId } from '@quackback/ids'
 import { NotFoundError } from '@/lib/shared/errors'
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { monitorImportSchema } from '@/lib/shared/status-monitor-import'
 import { EntityIdSchema, PageLimitSchema, ReorderIdsSchema } from '@/lib/shared/schemas/taxonomy'
 import { requireAuth, getOptionalAuth, policyActorFromAuth } from './auth-helpers'
 import { resolvePortalAccessForRequest } from './portal-access'
@@ -37,6 +38,8 @@ import {
   deleteStatusComponent,
   setStatusMonitorPaused,
   rotateHeartbeatPingUrl,
+  rotateInboundWebhookUrl,
+  importStatusMonitors,
   reorderStatusComponents,
   setManualStatus,
   createIncident,
@@ -101,6 +104,7 @@ import {
 import { monitorTestInputSchema } from '@/lib/shared/status-monitor-probe'
 import { monitorSettingsSchema } from '@/lib/shared/status-monitor-config'
 import { readResponseTimeSeries } from '@/lib/server/domains/status/status.response-time'
+import { redactUrl } from '@/lib/server/domains/status/monitor/probe-sample'
 import type { Actor } from '@/lib/server/policy/types'
 import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
@@ -229,20 +233,27 @@ export const listStatusComponentChoicesFn = createServerFn({ method: 'GET' }).ha
     listUngroupedStatusComponents(),
   ])
   // The Name on status page and checked URL let the maintenance editor find
-  // a monitor by either and show what visitors read.
+  // a monitor by either and show what visitors read. A publisher may not
+  // manage monitors, so the URL comes without credentials or query values.
   const choice = (c: {
     id: StatusComponentId
     name: string
     publicName: string | null
     checkConfig: { url?: string } | null
-  }) => ({ id: c.id, name: c.name, publicName: c.publicName, url: c.checkConfig?.url ?? null })
+  }) => ({
+    id: c.id,
+    name: c.name,
+    publicName: c.publicName,
+    url: c.checkConfig?.url ? redactUrl(c.checkConfig.url) || null : null,
+  })
   return {
     groups: groups.map((g) => ({ id: g.id, name: g.name, components: g.components.map(choice) })),
     ungrouped: ungrouped.map(choice),
   }
 })
 
-// A component is a monitor: Manual, or checked (HTTP(S), Keyword, Heartbeat). Its
+// A component is a monitor: Manual, or checked (HTTP(S), Keyword, Port, DNS,
+// Heartbeat, Inbound alert). Its
 // settings (`monitor`) are optional: left out, it is a manual service.
 const createStatusComponentSchema = z.object({
   name: z.string().min(1).max(200),
@@ -321,6 +332,31 @@ export const rotateStatusHeartbeatPingUrlFn = createServerFn({ method: 'POST' })
     return await rotateHeartbeatPingUrl(data.id as StatusComponentId)
   })
 
+/**
+ * Issue a new webhook URL for an Inbound alert monitor; the old one stops
+ * working at once. The new URL is returned this once.
+ */
+export const rotateStatusInboundWebhookUrlFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: z.string() }))
+  .handler(async ({ data }) => {
+    log.debug({ component_id: data.id }, 'rotate inbound alert webhook url')
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    return await rotateInboundWebhookUrl(data.id as StatusComponentId)
+  })
+
+/**
+ * Import monitors from a CSV or JSON file: every row checked, then created
+ * unless it is a dry run or anything is wrong. What is wrong comes back in
+ * the result, by row.
+ */
+export const importStatusMonitorsFn = createServerFn({ method: 'POST' })
+  .validator(monitorImportSchema)
+  .handler(async ({ data }) => {
+    log.debug({ format: data.format, dry_run: data.dryRun ?? false }, 'import status monitors')
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    return await importStatusMonitors(data)
+  })
+
 const idSchema = EntityIdSchema
 const reorderIdsSchema = ReorderIdsSchema
 
@@ -359,6 +395,7 @@ export const setStatusComponentStatusFn = createServerFn({ method: 'POST' })
 const createStatusGroupSchema = z.object({
   name: z.string().min(1).max(200),
   collapsed: z.boolean().optional(),
+  shareIncident: z.boolean().optional(),
 })
 
 export const createStatusGroupFn = createServerFn({ method: 'POST' })
@@ -366,13 +403,18 @@ export const createStatusGroupFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     log.debug({ name: data.name }, 'create status group')
     await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
-    return await createStatusComponentGroup({ name: data.name, collapsed: data.collapsed })
+    return await createStatusComponentGroup({
+      name: data.name,
+      collapsed: data.collapsed,
+      shareIncident: data.shareIncident,
+    })
   })
 
 const updateStatusGroupSchema = z.object({
   id: z.string(),
   name: z.string().min(1).max(200).optional(),
   collapsed: z.boolean().optional(),
+  shareIncident: z.boolean().optional(),
 })
 
 export const updateStatusGroupFn = createServerFn({ method: 'POST' })
@@ -383,6 +425,7 @@ export const updateStatusGroupFn = createServerFn({ method: 'POST' })
     await updateStatusComponentGroup(data.id as StatusComponentGroupId, {
       name: data.name,
       collapsed: data.collapsed,
+      shareIncident: data.shareIncident,
     })
     return { success: true }
   })

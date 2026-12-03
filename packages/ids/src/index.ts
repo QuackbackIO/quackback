@@ -104,6 +104,7 @@ export type {
   StatusMonitorFailureId,
   StatusMaintenanceWindowId,
   StatusIncidentConversationId,
+  StatusGroupDraftId,
   ConversationId,
   ConversationMessageId,
   ConversationTagId,

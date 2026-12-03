@@ -4,9 +4,11 @@
  * period.
  *
  * - **Pings** (`acceptHeartbeatPing`, web): a malformed token is refused
- *   before any read. Each token is throttled in this process to one write per
- *   `PING_THROTTLE_MS`, below any allowed period, and a throttled ping is
- *   still answered as accepted. An accepted ping is one row update
+ *   before any read, and a token not known to name a monitor is looked up
+ *   only while its client and workspace have guesses left
+ *   (`UnknownTokenLimiter`; `limited` otherwise). Each known token is
+ *   throttled in this process to one write per `PING_THROTTLE_MS`, below any
+ *   allowed period, and a throttled ping is still answered as accepted. An accepted ping is one row update
  *   (`last_ping_at`). A ping to a monitor that is not Up (Pending since it
  *   was set up or reset, or Down) also records an Up verdict from the
  *   heartbeat source, so the first ping brings a new monitor Up and a late
@@ -49,6 +51,7 @@ import {
   generateHeartbeatToken,
   parseHeartbeatToken,
 } from './monitor/heartbeat-token'
+import { UnknownTokenLimiter } from './monitor/inbound-alert'
 import { ingestLiveness, type IngestLivenessStore } from './status.ingest-liveness'
 import { lockMonitorState, recordSourceVerdict } from './status.monitor'
 import { heartbeatGraceSeconds } from './status.monitor-config'
@@ -66,16 +69,17 @@ const THROTTLE_MAX_ENTRIES = 10_000
 export const HEARTBEAT_MISSED_ROOT_CAUSE = 'No ping arrived within the period and grace period'
 
 /**
- * Recent pings by workspace and token hash: until when the token is
- * throttled, and whether it named a heartbeat monitor. Unknown tokens are
- * throttled too, so a flood of well-formed guesses costs one read per token
- * per window.
+ * Recent pings of tokens that named a heartbeat monitor, by workspace and
+ * token hash: until when the token is throttled. Only known tokens are kept,
+ * so guesses never push a real token out; guesses are bounded by
+ * `unknownTokens`.
  */
-const recentPings = new Map<string, { until: number; known: boolean }>()
+const recentPings = new Map<string, number>()
+const unknownTokens = new UnknownTokenLimiter()
 
-function remember(key: string, until: number, known: boolean): void {
+function remember(key: string, until: number): void {
   recentPings.delete(key)
-  recentPings.set(key, { until, known })
+  recentPings.set(key, until)
   if (recentPings.size <= THROTTLE_MAX_ENTRIES) return
   for (const [oldest] of recentPings) {
     recentPings.delete(oldest)
@@ -86,6 +90,7 @@ function remember(key: string, until: number, known: boolean): void {
 /** Test seam: forget every throttled token. */
 export function __resetHeartbeatThrottleForTests(): void {
   recentPings.clear()
+  unknownTokens.clear()
 }
 
 export function heartbeatPingUrl(token: string): string {
@@ -99,23 +104,29 @@ function workspaceKey(): string | null {
   return getCurrentWorkspace()?.workspaceKey ?? null
 }
 
-export type HeartbeatPingOutcome = 'accepted' | 'throttled' | 'unknown'
+export type HeartbeatPingOutcome = 'accepted' | 'throttled' | 'unknown' | 'limited'
 
 /**
  * Accept one ping. `unknown` covers a malformed token, a token that names no
  * live heartbeat monitor, and a rotated-out one; the caller answers all three
- * alike.
+ * alike. `limited`: a token not known to name a monitor, from a client or
+ * workspace out of guesses; it was not looked up.
  */
 export async function acceptHeartbeatPing(
   rawToken: string,
-  now: Date = new Date()
+  now: Date = new Date(),
+  /** The sender's address, as the rate limiter reads it. */
+  clientIp = 'unknown'
 ): Promise<HeartbeatPingOutcome> {
   const parsed = parseHeartbeatToken(rawToken)
   if (!parsed) return 'unknown'
 
   const key = `${workspaceKey() ?? ''}:${parsed.hash}`
   const recent = recentPings.get(key)
-  if (recent && recent.until > now.getTime()) return recent.known ? 'throttled' : 'unknown'
+  if (recent !== undefined && recent > now.getTime()) return 'throttled'
+  const from = { client: clientIp, workspace: workspaceKey() ?? '' }
+  const reserved = recent === undefined
+  if (reserved && !unknownTokens.reserve(from, now.getTime())) return 'limited'
 
   const [row] = await db
     .update(statusMonitorState)
@@ -135,8 +146,9 @@ export async function acceptHeartbeatPing(
       configRevision: statusComponents.configRevision,
       pausedAt: statusComponents.pausedAt,
     })
-  remember(key, now.getTime() + PING_THROTTLE_MS, row !== undefined)
   if (!row) return 'unknown'
+  if (reserved) unknownTokens.refund(from, now.getTime())
+  remember(key, now.getTime() + PING_THROTTLE_MS)
 
   if (row.state !== 'up' && !row.pausedAt) {
     try {
