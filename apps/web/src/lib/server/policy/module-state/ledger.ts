@@ -115,6 +115,70 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'The AsyncLocalStorage instance marking one plan limits evaluation in progress. evaluate() opens a new store per call and the store holds only `true`, so concurrent workspaces and requests never see each other’s evaluation; the instance holds no value outside those contexts.',
   },
   {
+    file: 'apps/web/src/lib/server/domains/status/monitor/probe-limiter.ts',
+    name: 'shared',
+    category: 'process-lifetime',
+    reason:
+      'The process-wide uptime probe limiter: in-flight counts and waiters keyed by target host name and address. Sharing it across workspaces is the point, since the cap protects a target from this process as a whole. A cross-workspace hit only makes one probe wait for a slot; it returns no data, and nothing in it names a workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'runtime',
+    category: 'process-lifetime',
+    reason:
+      "The one prober this process runs, started and stopped with the process. It holds shard leases for its source, not for a workspace; each workspace it checks is loaded and written inside that workspace's own scope, and its fence row is in that workspace's database. A cross-workspace hit returns the runtime itself, which names no workspace.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.heartbeat.ts',
+    name: 'recentPings',
+    category: 'workspace-scoped-key',
+    keyedBy: 'workspaceKey',
+    reason:
+      "The per-token ping throttle. Each key is the request's workspaceKey() joined to the token's hash, so a hit is only ever for the same token in the same workspace, and it holds only a time and whether the token was known.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.ingest-liveness.ts',
+    name: 'stampTimer',
+    category: 'process-lifetime',
+    reason:
+      'The timer that stamps this process as accepting heartbeat pings. Liveness belongs to the process (one row per role), not a workspace; a cross-workspace hit returns a timer handle, which names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.ingest-liveness.ts',
+    name: 'warnedMissing',
+    category: 'process-lifetime',
+    reason:
+      "A latch so the missing registry liveness table is logged once per process. The table is the registry database's, shared by every workspace; a cross-workspace hit returns a boolean that names no workspace.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'indexTimer',
+    category: 'process-lifetime',
+    reason:
+      "The timer that reads the registry database's monitoring index for this process's prober. It belongs to the process, not a workspace; a cross-workspace hit returns the timer handle, which names no workspace.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'preflightTimer',
+    category: 'process-lifetime',
+    reason:
+      "The timer that retries the prober's registry preflight at start. Process-level startup state; a cross-workspace hit returns a timer handle, which names no workspace.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'generation',
+    category: 'process-lifetime',
+    reason:
+      'A counter bumped by every prober start and stop, so a preflight that lands after a stop starts nothing. A cross-workspace hit returns a number that names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'started',
+    category: 'process-lifetime',
+    reason:
+      'Whether this process has started its prober. Process-level; a cross-workspace hit returns a boolean that names no workspace.',
+  },
+  {
     file: 'apps/web/src/lib/server/integrations/sync/transport.ts',
     name: 'evidence',
     category: 'process-lifetime',
@@ -1003,6 +1067,13 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
     category: 'process-lifetime',
     reason:
       'Warn-once latch for an invalid QUACKBACK_ROLE, which is a process-level environment variable.',
+  },
+  {
+    file: 'apps/web/src/lib/server/process-role.ts',
+    name: 'warnedInvalidProber',
+    category: 'process-lifetime',
+    reason:
+      'Warn-once latch for an invalid QUACKBACK_PROBER, which is a process-level environment variable.',
   },
   {
     file: 'apps/web/src/lib/server/realtime/pubsub.ts',

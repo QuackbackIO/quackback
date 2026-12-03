@@ -25,6 +25,9 @@ export const PROJECTED_LIMIT_KEYS = [
   'maxInboundEmailAddresses',
   'maxHelpCenterLocales',
   'maxStatusSubscribers',
+  'maxStatusMonitors',
+  'minStatusMonitorIntervalSeconds',
+  'maxStatusMonitorLocations',
 ] as const satisfies readonly (keyof TierLimits)[]
 
 /**
@@ -36,7 +39,17 @@ const UNLIMITED_WHEN_ABSENT = new Set<string>([
   'maxInboundEmailAddresses',
   'maxHelpCenterLocales',
   'maxStatusSubscribers',
+  'maxStatusMonitors',
+  'minStatusMonitorIntervalSeconds',
+  'maxStatusMonitorLocations',
 ])
+
+/**
+ * Limit keys that are minimums rather than allowances. Null is "no floor set"
+ * rather than unlimited (the install's own floor still applies), so an overlay
+ * takes whichever side sets one, and the lower when both do.
+ */
+const MINIMUM_KEYS = new Set<string>(['minStatusMonitorIntervalSeconds'])
 
 export type ProjectedLimits = Pick<TierLimits, (typeof PROJECTED_LIMIT_KEYS)[number]>
 
@@ -161,7 +174,10 @@ export function parseBillingProjection(value: unknown): BillingProjection | null
   return { ...projection, effectivePlan, entitlements, freeLimits, planLimits } as BillingProjection
 }
 
-/** Preserve unlimited or higher operator limits while raising lower plan limits. */
+/**
+ * Preserve unlimited or higher operator limits while raising lower plan
+ * limits. A minimum (see {@link MINIMUM_KEYS}) keeps the lower of the floors set.
+ */
 export function overlayProjectedLimits(
   baseline: TierLimits,
   projected: ProjectedLimits
@@ -170,6 +186,13 @@ export function overlayProjectedLimits(
   for (const key of PROJECTED_LIMIT_KEYS) {
     const baselineValue = baseline[key]
     const projectedValue = projected[key]
+    if (MINIMUM_KEYS.has(key)) {
+      effective[key] =
+        baselineValue === null || projectedValue === null
+          ? (baselineValue ?? projectedValue)
+          : Math.min(baselineValue, projectedValue)
+      continue
+    }
     effective[key] =
       baselineValue === null || projectedValue === null
         ? null

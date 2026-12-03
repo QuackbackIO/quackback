@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
 import { useUpdateIntegration } from '@/lib/client/mutations'
+import { useStatusEventConfigs } from '@/components/admin/settings/integrations/shared/status-events'
 import {
   fetchTeamsTeamsFn,
   fetchTeamsChannelsFn,
@@ -56,6 +57,7 @@ export function TeamsConfig({
   enabled,
 }: TeamsConfigProps) {
   const updateMutation = useUpdateIntegration()
+  const events = [...EVENT_CONFIG, ...useStatusEventConfigs()]
   const [teams, setTeams] = useState<TeamsTeam[]>([])
   const [channels, setChannels] = useState<TeamsChannel[]>([])
   const [loadingTeams, setLoadingTeams] = useState(false)
@@ -67,7 +69,7 @@ export function TeamsConfig({
   const [integrationEnabled, setIntegrationEnabled] = useState(enabled)
   const [eventSettings, setEventSettings] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(
-      EVENT_CONFIG.map((event) => [
+      events.map((event) => [
         event.id,
         initialEventMappings.find((m) => m.eventType === event.id)?.enabled ?? false,
       ])
@@ -268,7 +270,7 @@ export function TeamsConfig({
         <Label className="text-base font-medium">Events</Label>
         <p className="text-xs text-muted-foreground">Choose which events trigger notifications</p>
         <div className="space-y-3 pt-2">
-          {EVENT_CONFIG.map((event) => (
+          {events.map((event) => (
             <div
               key={event.id}
               className="flex items-center justify-between rounded-lg border border-border/50 p-3"

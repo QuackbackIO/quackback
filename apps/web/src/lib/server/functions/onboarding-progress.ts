@@ -1,5 +1,6 @@
 import { createServerFn } from '@tanstack/react-start'
-import { db, eq, helpCenterArticles, isNull, posts, statusComponents, user } from '@/lib/server/db'
+import { db, eq, helpCenterArticles, isNull, posts, user } from '@/lib/server/db'
+import { componentReadFilter } from '@/lib/server/policy/status'
 import { requireAuth } from './auth-helpers'
 import { readOnboardingProgress, markOnboardingProgress } from '@/lib/server/onboarding-progress'
 import { detectFirstWin } from '@/lib/server/activation-wins'
@@ -96,7 +97,7 @@ export const getTourContextFn = createServerFn({ method: 'GET' }).handler(async 
     }),
     db.query.statusComponents.findFirst({
       columns: { id: true },
-      where: isNull(statusComponents.deletedAt),
+      where: componentReadFilter('team'),
     }),
   ])
   return {

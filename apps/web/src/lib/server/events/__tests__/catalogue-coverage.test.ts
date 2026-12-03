@@ -92,6 +92,7 @@ describe('event catalogue coverage', () => {
     'resolved',
     'csat_submitted',
     'csat_comment_added',
+    'csat_changed',
     'voted',
     // the team's decision on a held post or comment (moderation)
     'approved',
@@ -114,6 +115,14 @@ describe('event catalogue coverage', () => {
     'maintenance_started',
     'maintenance_completed',
     'component_changed',
+    // uptime monitoring: a monitor's quorum went Down or came back Up
+    'monitor_down',
+    'monitor_up',
+    // a monitor's Not posted incident posted, held back, or damped
+    'monitor_posted',
+    'monitor_auto_posted',
+    'monitor_post_blocked',
+    'monitor_flap_damped',
     // help center translations: one language of an article
     'translation_published',
     'translation_updated',

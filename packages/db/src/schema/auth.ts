@@ -60,6 +60,7 @@ export interface StoredAssistantConfig {
         status: boolean
       }
       toolRules: Record<string, string>
+      handoff: boolean
     }
     copilot: {
       capabilities: { qa: boolean }
@@ -497,6 +498,7 @@ export const settings = pgTable('settings', {
             status: false,
           },
           toolRules: {},
+          handoff: true,
         },
         copilot: {
           capabilities: { qa: true },
