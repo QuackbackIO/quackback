@@ -57,9 +57,9 @@ export const WORKSPACE_DATA = [
   /_quackback|quackback-domain-verification=[0-9a-f]+/g,
   // Identity provider domains other specs make, on a domain only tests use.
   /[\w.-]+\.e2e-sso\.com/g,
-  // People, clients and records other specs make: their marker and the one
-  // lowercase word specs add to it ("e2e-lang-api-2-... settings", "... board").
-  /\be2e-[a-z0-9-]+(?: [a-z]+)?/g,
+  // People and clients other specs make, named after their test, with the one
+  // trailing word a recorded name has been seen with ("e2e-lang-api-2-... settings").
+  /\be2e-[a-z0-9-]+(?: settings)?/g,
 ]
 
 /** Labels that must not wrap past two lines (tabs, menu items, table headers). */

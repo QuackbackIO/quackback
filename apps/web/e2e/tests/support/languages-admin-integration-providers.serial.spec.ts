@@ -118,10 +118,13 @@ test.describe("a provider's page in the teammate language", () => {
           // A connected chat provider: the channel router, then the disconnect
           // confirmation, cancelled.
           await openAdminIn(page, '/admin/settings/integrations/discord', locale)
+          // .first(): while the page settles the heading can briefly show twice.
           await expect(
-            page.getByText(w('admin.integrationProviders.common.notificationRouting'), {
-              exact: true,
-            })
+            page
+              .getByText(w('admin.integrationProviders.common.notificationRouting'), {
+                exact: true,
+              })
+              .first()
           ).toBeVisible({ timeout: 20_000 })
           await expectReads(page, locale, allow, 'connected chat provider')
           await snap(page, `providers-${locale}-router`)
