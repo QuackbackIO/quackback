@@ -18,8 +18,9 @@ vi.mock('@/lib/client/mutations/settings', () => ({
   useUpdateWidgetConfig: () => ({ mutateAsync: vi.fn() }),
 }))
 
-const { TabsCard, LayoutCard, VisitorTrackingCard } =
+const { TabsCard, VisitorTrackingCard } =
   await import('@/components/admin/settings/widget/widget-settings-page')
+const { LauncherCard } = await import('@/components/admin/settings/widget/launcher-card')
 
 const config = {
   tabs: {
@@ -92,18 +93,28 @@ describe('Widget Tabs card', () => {
   })
 })
 
-describe('Widget Layout card', () => {
+describe('Widget Launcher card', () => {
   it('exposes launcher chrome fields separately from the Home greeting', () => {
     render(
-      <LayoutCard
-        config={{}}
-        position="bottom-right"
-        onPositionChange={vi.fn()}
-        launcherLabel=""
-        onLabelChange={vi.fn()}
-        launcherGreeting=""
-        onGreetingChange={vi.fn()}
-      />
+      <IntlProvider locale="en" messages={en}>
+        <LauncherCard
+          config={{}}
+          position="bottom-right"
+          onPositionChange={vi.fn()}
+          launcherLabel=""
+          onLabelChange={vi.fn()}
+          launcherGreeting=""
+          onGreetingChange={vi.fn()}
+          showReplies={false}
+          replyAlerts="preview"
+          onReplyAlertsChange={vi.fn()}
+          showUpdates={false}
+          changelogTabOn
+          updates="dot"
+          onUpdatesChange={vi.fn()}
+          onFocusMoment={vi.fn()}
+        />
+      </IntlProvider>
     )
     expect(screen.getByLabelText('Launcher greeting')).toBeInTheDocument()
     expect(screen.getByLabelText('Button label')).toBeInTheDocument()
