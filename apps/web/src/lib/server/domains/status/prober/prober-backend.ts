@@ -1,5 +1,5 @@
 /**
- * How the prober talks to the rest of the app: five methods.
+ * How the prober talks to the rest of the app: six methods.
  *
  * - `lease`: claim, renew and release this source's shards.
  * - `assignments`: the checked monitors, with decrypted check config, for the
@@ -12,6 +12,8 @@
  *   until when it is open (`prober-breaker.ts`).
  * - `flush`: write one sealed batch of a workspace's check counts
  *   (`status.monitor-rollups.ts`), fenced by epoch and `flushed_through`.
+ * - `freshChecks`: read this source's open fresh check requests in a
+ *   workspace, and answer one (`prober-fresh-check.ts`).
  *
  * This file holds the in-process implementation, which runs everything
  * against the app's own databases. A prober in another place implements the
@@ -40,6 +42,12 @@ import {
 import { writeFlushBatch, type FlushResult } from '../status.monitor-rollups'
 import { loadCheckedMonitors, type MonitorAssignment } from './prober-assignments'
 import type { FlushBatch } from './prober-rollups'
+import {
+  answerFreshCheck,
+  pendingFreshChecks,
+  type FreshCheckAnswer,
+  type FreshCheckRequest,
+} from './prober-fresh-check'
 import type { ProberDiscovery } from './prober-discovery'
 import {
   stampProberClaim,
@@ -101,6 +109,15 @@ export interface ProberBackend {
   }
   /** Write one sealed batch of the workspace's check counts; `retry` when it was sent before. */
   flush(workspaceKey: string, batch: FlushBatch, retry: boolean): Promise<FlushResult>
+  freshChecks: {
+    /** This source's fresh check requests in the workspace that wait for an answer. */
+    pending(workspaceKey: string): Promise<FreshCheckRequest[]>
+    answer(
+      workspaceKey: string,
+      request: FreshCheckRequest,
+      outcome: FreshCheckAnswer
+    ): Promise<void>
+  }
 }
 
 /**
@@ -236,5 +253,11 @@ export function createInProcessBackend(deps: InProcessBackendDeps): ProberBacken
 
     flush: (workspaceKey, batch, retry) =>
       scoped(workspaceKey, () => writeFlushBatch(sourceId, batch, { retry })),
+
+    freshChecks: {
+      pending: (workspaceKey) => scoped(workspaceKey, () => pendingFreshChecks(sourceId)),
+      answer: (workspaceKey, request, outcome) =>
+        scoped(workspaceKey, () => answerFreshCheck(sourceId, request, outcome)),
+    },
   }
 }
