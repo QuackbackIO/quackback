@@ -3092,6 +3092,7 @@
   "admin.status.incidents.blocked.neverUp": "Fora do ar desde a configuração; verifique a URL. Não será publicado automaticamente.",
   "admin.status.incidents.blocked.changed": "O monitor mudou desde que saiu do ar. Não será publicado automaticamente.",
   "admin.status.incidents.blocked.unverified": "Não foi possível verificar, não publicado. Verificando de novo a cada minuto.",
+  "admin.status.incidents.blocked.maintenance": "Há uma manutenção em andamento neste monitor. Será publicado quando a manutenção terminar, se ainda estiver fora do ar.",
   "admin.status.incidents.postingNow": "Será publicado agora, a menos que alguém aja.",
   "admin.status.incidents.refused.alreadyPostedAt": "Já publicado às {time}.",
   "admin.status.incidents.refused.alreadyPosted": "Já publicado.",

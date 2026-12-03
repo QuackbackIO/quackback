@@ -3092,6 +3092,7 @@
   "admin.status.incidents.blocked.neverUp": "En panne depuis sa configuration ; vérifiez l’URL. L’incident ne sera pas publié automatiquement.",
   "admin.status.incidents.blocked.changed": "La sonde a changé depuis la panne. L’incident ne sera pas publié automatiquement.",
   "admin.status.incidents.blocked.unverified": "Vérification impossible, non publié. Nouvelle vérification chaque minute.",
+  "admin.status.incidents.blocked.maintenance": "Une maintenance est en cours sur ce moniteur. L'incident sera publié à la fin de la maintenance s'il est toujours en panne.",
   "admin.status.incidents.postingNow": "Publication imminente, sauf si quelqu’un intervient.",
   "admin.status.incidents.refused.alreadyPostedAt": "Déjà publié à {time}.",
   "admin.status.incidents.refused.alreadyPosted": "Déjà publié.",

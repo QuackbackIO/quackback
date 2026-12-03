@@ -200,10 +200,19 @@ export async function goDown(
       await tx
         .update(statusMonitorDowntimes)
         // Judged afresh: a hold from before it recovered (the First Up
-        // guard, which that recovery cleared) no longer applies.
-        .set({ endedAt: null, endReason: null, postBlockedReason: null, updatedAt: now })
+        // guard, which that recovery cleared) no longer applies, and the
+        // guard trusts the sources that confirmed it now, from now (a
+        // heartbeat's ping before this Down is not one after it).
+        .set({
+          endedAt: null,
+          endReason: null,
+          postBlockedReason: null,
+          confirmedAt: now,
+          confirmingSources: quorum.downSourceIds,
+          updatedAt: now,
+        })
         .where(eq(statusMonitorDowntimes.id, latest.id))
-      downtime = latest
+      downtime = { ...latest, confirmedAt: now }
       resumed = true
       postAt = latestDraft ? await settleDraftOnAttach(tx, latestDraft, now) : latest.postAt
     }

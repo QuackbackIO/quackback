@@ -40,7 +40,7 @@ import { statusMonitorAutoPosted } from '@/lib/server/events/catalogue'
 import { componentReadFilter } from '@/lib/server/policy/status'
 import {
   EMAIL_CAP_WINDOW_MS,
-  countAutoPosts,
+  countUnattendedEmails,
   guardMonitor,
   readEmailCap,
   type AutoPostOutcome,
@@ -225,11 +225,7 @@ export function pastIncidentHold(
 /** Whether an unattended post may email now: under the daily cap, counted one post at a time. */
 async function underEmailCap(tx: Transaction, cap: number, now: Date): Promise<boolean> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtext('status-auto-post-email-cap'))`)
-  const sent = await countAutoPosts(tx, {
-    since: now.getTime() - EMAIL_CAP_WINDOW_MS,
-    emailed: true,
-  })
-  return sent < cap
+  return (await countUnattendedEmails(tx, now.getTime() - EMAIL_CAP_WINDOW_MS)) < cap
 }
 
 /**

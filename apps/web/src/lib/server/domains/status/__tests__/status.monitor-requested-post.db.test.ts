@@ -4,9 +4,9 @@
  * as a BLOCKED refusal naming why. Nothing is posted or emailed when held.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { StatusComponentId } from '@quackback/ids'
+import { createId, type StatusComponentId } from '@quackback/ids'
 import { testDb } from '@/lib/server/__tests__/db-test-fixture'
-import { eq, statusMonitorDowntimes } from '@/lib/server/db'
+import { eq, events, statusMonitorDowntimes } from '@/lib/server/db'
 import { setStatusMonitorPaused } from '../status.monitors'
 import { dismissDowntime, snoozeDowntime, undoDismissDowntime } from '../status.monitor-post'
 import { MIN_HOLD_MS } from '../status.monitor-timing'
@@ -89,6 +89,21 @@ describe.skipIf(!fixture.available)('a Post from an API key or agent (real Postg
         reason: 'source_unavailable',
       })
       expect(await incidents()).toEqual([])
+    })
+
+    it("a workflow's update that emailed counts against the same daily cap", async () => {
+      doubles.emailCap = 1
+      await testDb.insert(events).values({
+        eventId: createId('event'),
+        type: 'status.incident_updated',
+        entityType: 'status_incident',
+        entityId: 'status_incident_x',
+        actorType: 'service',
+        payload: { notifySubscribers: true },
+        context: { source: 'workflow' },
+      })
+      const dt = await goDown(monitor)
+      expect(await postDowntimeGuarded(dt.id, {}, deps)).toMatchObject({ ok: true, emailed: false })
     })
 
     it('notifySubscribers false posts without the email', async () => {

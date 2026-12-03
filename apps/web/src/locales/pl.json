@@ -3092,6 +3092,7 @@
   "admin.status.incidents.blocked.neverUp": "Nie działa od konfiguracji; sprawdź URL. Incydent nie zostanie opublikowany automatycznie.",
   "admin.status.incidents.blocked.changed": "Monitor zmienił się od wystąpienia awarii. Incydent nie zostanie opublikowany automatycznie.",
   "admin.status.incidents.blocked.unverified": "Nie udało się zweryfikować, nieopublikowany. Ponowne sprawdzenie co minutę.",
+  "admin.status.incidents.blocked.maintenance": "Na tym monitorze trwa konserwacja. Zostanie opublikowane po jej zakończeniu, jeśli nadal będzie niedostępny.",
   "admin.status.incidents.postingNow": "Publikacja teraz, jeśli nikt nie zareaguje.",
   "admin.status.incidents.refused.alreadyPostedAt": "Już opublikowano o {time}.",
   "admin.status.incidents.refused.alreadyPosted": "Już opublikowano.",

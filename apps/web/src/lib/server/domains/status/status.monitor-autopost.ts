@@ -8,6 +8,7 @@ import type { StatusComponentId } from '@quackback/ids'
 import {
   and,
   eq,
+  events,
   gte,
   isNull,
   sql,
@@ -96,6 +97,34 @@ export async function countAutoPosts(
       )
     )
   return row?.count ?? 0
+}
+
+/**
+ * Emails sent with no person since `since` (epoch ms), all drawing on the
+ * daily auto-post email cap: unattended posts that emailed, and a workflow's
+ * incident updates that emailed (its "Add an update" step). A monitor's own
+ * "resolved" and "returned" emails follow an incident already announced and
+ * are not counted.
+ */
+export async function countUnattendedEmails(
+  tx: Pick<Transaction, 'select'>,
+  since: number
+): Promise<number> {
+  const [posts, [updates]] = await Promise.all([
+    countAutoPosts(tx as Transaction, { since, emailed: true }),
+    tx
+      .select({ count: sql<number>`count(*)::int` })
+      .from(events)
+      .where(
+        and(
+          eq(events.type, 'status.incident_updated'),
+          gte(events.occurredAt, new Date(since)),
+          sql`${events.context}->>'source' = 'workflow'`,
+          sql`(${events.payload}->>'notifySubscribers')::boolean`
+        )
+      ),
+  ])
+  return posts + (updates?.count ?? 0)
 }
 
 /**

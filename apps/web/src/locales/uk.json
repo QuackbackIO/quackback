@@ -3092,6 +3092,7 @@
   "admin.status.incidents.blocked.neverUp": "Не працює відтоді, як його налаштовано; перевірте URL. Інцидент не буде опубліковано автоматично.",
   "admin.status.incidents.blocked.changed": "Монітор змінився після збою. Інцидент не буде опубліковано автоматично.",
   "admin.status.incidents.blocked.unverified": "Не вдалося перевірити, не опубліковано. Повторна перевірка щохвилини.",
+  "admin.status.incidents.blocked.maintenance": "На цьому моніторі триває технічне обслуговування. Інцидент буде опубліковано після його завершення, якщо монітор досі недоступний.",
   "admin.status.incidents.postingNow": "Публікація просто зараз, якщо ніхто не втрутиться.",
   "admin.status.incidents.refused.alreadyPostedAt": "Уже опубліковано о {time}.",
   "admin.status.incidents.refused.alreadyPosted": "Уже опубліковано.",

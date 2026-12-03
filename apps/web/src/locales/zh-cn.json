@@ -3092,6 +3092,7 @@
   "admin.status.incidents.blocked.neverUp": "自设置以来一直宕机，请检查 URL。不会自动发布。",
   "admin.status.incidents.blocked.changed": "宕机后监控已被修改。不会自动发布。",
   "admin.status.incidents.blocked.unverified": "无法核实，未发布。每分钟重新检查。",
+  "admin.status.incidents.blocked.maintenance": "此监控正在进行维护。维护结束后，如果仍然宕机，将会发布。",
   "admin.status.incidents.postingNow": "除非有人处理，否则即将发布。",
   "admin.status.incidents.refused.alreadyPostedAt": "已于 {time} 发布。",
   "admin.status.incidents.refused.alreadyPosted": "已发布。",

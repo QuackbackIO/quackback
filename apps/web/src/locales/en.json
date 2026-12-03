@@ -3092,6 +3092,7 @@
   "admin.status.incidents.blocked.neverUp": "Down since it was set up; check the URL. It will not post by itself.",
   "admin.status.incidents.blocked.changed": "The monitor changed since it went Down. It will not post by itself.",
   "admin.status.incidents.blocked.unverified": "Could not verify, not posted. Checking again every minute.",
+  "admin.status.incidents.blocked.maintenance": "Maintenance is running on this monitor. It posts once the maintenance ends, if it is still down.",
   "admin.status.incidents.postingNow": "Posting now unless someone acts.",
   "admin.status.incidents.refused.alreadyPostedAt": "Already posted at {time}.",
   "admin.status.incidents.refused.alreadyPosted": "Already posted.",

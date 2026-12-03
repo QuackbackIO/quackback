@@ -172,7 +172,11 @@ export async function applyStatusAction(
         {
           status: action.status,
           body: action.body,
-          notifySubscribers: action.notifySubscribers,
+          // No person wrote it: its email draws on the daily automatic cap.
+          notifySubscribers:
+            action.notifySubscribers === false || !(await underUnattendedEmailCap())
+              ? false
+              : action.notifySubscribers,
         },
         { principalId: null, via: WORKFLOW_EVENT_SOURCE }
       )
@@ -191,6 +195,18 @@ export async function applyStatusAction(
       })
       return 'webhook sent'
   }
+}
+
+/** Whether the daily auto-post email cap has room for one more email. */
+async function underUnattendedEmailCap(): Promise<boolean> {
+  const { EMAIL_CAP_WINDOW_MS, countUnattendedEmails, readEmailCap } =
+    await import('@/lib/server/domains/status/status.monitor-autopost')
+  const { db } = await import('@/lib/server/db')
+  const [cap, sent] = await Promise.all([
+    readEmailCap({}),
+    countUnattendedEmails(db, Date.now() - EMAIL_CAP_WINDOW_MS),
+  ])
+  return sent < cap
 }
 
 function requireDowntime(ctx: StatusActionContext): StatusMonitorDowntimeId {

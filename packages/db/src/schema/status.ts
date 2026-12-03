@@ -70,6 +70,7 @@ export type StatusDowntimeEndReason = 'recovered' | 'check_changed' | 'paused' |
  *   no longer checked;
  * - `config_changed`: what it checks changed since the Down was confirmed;
  * - `hidden`: a hidden monitor has nobody to tell;
+ * - `maintenance`: maintenance on the monitor is running;
  * - `never_up`: the First Up guard (not Up once since it was set up or its
  *   check changed);
  * - `source_unavailable`: a confirming source's lease lapsed or its breaker
@@ -85,6 +86,7 @@ export type StatusPostBlockedReason =
   | 'not_monitored'
   | 'config_changed'
   | 'hidden'
+  | 'maintenance'
   | 'never_up'
   | 'source_unavailable'
   | 'check_passed'

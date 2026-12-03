@@ -49,6 +49,7 @@ import {
   addMonitor,
   beginPostTest,
   deps,
+  doubles,
   downtime,
   fixture,
   goDown,
@@ -109,6 +110,21 @@ describe.skipIf(!fixture.available)(
         expect(row.incidentId).toBe(incident.id)
         expect(row.postedBy).toBeNull()
       }
+    })
+
+    it('a source lost while the fresh checks ran holds the group back', async () => {
+      const first = await goDown(a)
+      await goDown(b)
+      const losing = {
+        ...deps,
+        freshCheck: async () => {
+          doubles.liveSources = new Set()
+          return 'down' as const
+        },
+      }
+      expect(await postDowntimeUnattended(first.id, losing)).toBe('blocked')
+      expect(await incidents()).toEqual([])
+      expect((await draftOf(first.id)).postBlockedReason).toBe('source_unavailable')
     })
 
     it("a person's Snooze on the group still ahead is kept: a workflow's Post waits for it", async () => {

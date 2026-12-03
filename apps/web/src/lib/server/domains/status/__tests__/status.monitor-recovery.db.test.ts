@@ -153,7 +153,46 @@ describe.skipIf(!fixture.available)('after a monitor incident posts (real Postgr
     })
   })
 
+  describe('resume', () => {
+    it('a Down again minutes after an unposted recovery is confirmed afresh: its time and sources are the new ones', async () => {
+      const first = await goDown(monitor)
+      const old = new Date(Date.now() - 20 * MIN)
+      await testDb
+        .update(statusMonitorDowntimes)
+        .set({ confirmedAt: old, confirmingSources: ['loc_gone'] })
+        .where(eq(statusMonitorDowntimes.id, first.id))
+      await goUp(monitor)
+      const resumed = await goDown(monitor)
+      expect(resumed.id).toBe(first.id)
+      expect(resumed.confirmingSources).toEqual(['loc_a'])
+      expect(resumed.confirmedAt!.getTime()).toBeGreaterThan(Date.now() - MIN)
+      // The guard trusts the sources that confirmed it now.
+      expect(await sweepAt(resumed.postAt)).toMatchObject({ posted: 1 })
+    })
+  })
+
   describe('reopen', () => {
+    it('a person who edits the resolved incident before the new Down posts makes it a new incident', async () => {
+      const first = await goDown(monitor)
+      await sweepAt(first.postAt)
+      const [incident] = await incidents()
+      await goUp(monitor)
+      await testDb
+        .update(statusMonitorDowntimes)
+        .set({ endedAt: new Date(Date.now() - 15 * MIN) })
+        .where(eq(statusMonitorDowntimes.id, first.id))
+      const second = await goDown(monitor)
+      expect(second.reopenIncidentId).toBe(incident.id)
+      // A person takes the resolved incident over: it is theirs now.
+      await updateIncident(incident.id, { title: 'Acme API errors' })
+
+      expect(await sweepAt(second.postAt)).toMatchObject({ posted: 1 })
+      const rows = await incidents()
+      expect(rows).toHaveLength(2)
+      expect(rows[0]).toMatchObject({ id: incident.id, status: 'resolved' })
+      expect((await downtime(second.id)).incidentId).toBe(rows[1].id)
+    })
+
     it('a Down within 30 minutes of an automatic resolve reopens the same incident', async () => {
       const first = await goDown(monitor)
       await sweepAt(first.postAt)

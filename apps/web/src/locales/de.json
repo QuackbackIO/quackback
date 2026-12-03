@@ -3092,6 +3092,7 @@
   "admin.status.incidents.blocked.neverUp": "Ausgefallen seit der Einrichtung; prüfe die URL. Wird nicht automatisch veröffentlicht.",
   "admin.status.incidents.blocked.changed": "Der Monitor wurde seit dem Ausfall geändert. Wird nicht automatisch veröffentlicht.",
   "admin.status.incidents.blocked.unverified": "Konnte nicht geprüft werden, nicht veröffentlicht. Neue Prüfung jede Minute.",
+  "admin.status.incidents.blocked.maintenance": "Für diesen Monitor läuft eine Wartung. Er wird nach dem Ende der Wartung veröffentlicht, falls er dann noch ausgefallen ist.",
   "admin.status.incidents.postingNow": "Wird jetzt veröffentlicht, falls niemand handelt.",
   "admin.status.incidents.refused.alreadyPostedAt": "Bereits um {time} veröffentlicht.",
   "admin.status.incidents.refused.alreadyPosted": "Bereits veröffentlicht.",

@@ -3092,6 +3092,7 @@
   "admin.status.incidents.blocked.neverUp": "متوقف منذ إعداده؛ تحقق من عنوان URL. لن تُنشر الحادثة تلقائيًا.",
   "admin.status.incidents.blocked.changed": "تغيّرت المراقبة منذ توقفها. لن تُنشر الحادثة تلقائيًا.",
   "admin.status.incidents.blocked.unverified": "تعذّر التحقق، لم تُنشر. يُعاد الفحص كل دقيقة.",
+  "admin.status.incidents.blocked.maintenance": "تجري صيانة على هذه المراقبة. سيُنشر بعد انتهاء الصيانة إذا ظلت متوقفة.",
   "admin.status.incidents.postingNow": "تُنشر الآن ما لم يتدخل أحد.",
   "admin.status.incidents.refused.alreadyPostedAt": "نُشرت بالفعل في {time}.",
   "admin.status.incidents.refused.alreadyPosted": "نُشرت بالفعل.",

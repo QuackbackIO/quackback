@@ -132,6 +132,7 @@ const BLOCKED_MESSAGES: Record<StatusPostBlockedReason | 'scheduled', string> = 
   not_monitored: 'Not posted: the monitor has no automatic check.',
   config_changed: 'Not posted: what the monitor checks changed since it went down.',
   hidden: 'Not posted: the monitor is hidden from the status page.',
+  maintenance: 'Not posted: maintenance on the monitor is running.',
   never_up:
     'Not posted: the monitor has not been up once since it was set up or its check changed, so the check itself may be wrong. A person can post it from the admin.',
   source_unavailable:

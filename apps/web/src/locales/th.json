@@ -3092,6 +3092,7 @@
   "admin.status.incidents.blocked.neverUp": "ขัดข้องตั้งแต่ตั้งค่า โปรดตรวจสอบ URL ระบบจะไม่เผยแพร่เอง",
   "admin.status.incidents.blocked.changed": "มอนิเตอร์ถูกเปลี่ยนหลังเริ่มขัดข้อง ระบบจะไม่เผยแพร่เอง",
   "admin.status.incidents.blocked.unverified": "ยืนยันไม่ได้ จึงยังไม่เผยแพร่ ตรวจสอบใหม่ทุกนาที",
+  "admin.status.incidents.blocked.maintenance": "มอนิเตอร์นี้กำลังอยู่ในช่วงบำรุงรักษา จะเผยแพร่เมื่อการบำรุงรักษาสิ้นสุดลง หากยังคงล่มอยู่",
   "admin.status.incidents.postingNow": "จะเผยแพร่ทันทีหากไม่มีใครดำเนินการ",
   "admin.status.incidents.refused.alreadyPostedAt": "เผยแพร่แล้วเมื่อ {time}",
   "admin.status.incidents.refused.alreadyPosted": "เผยแพร่แล้ว",

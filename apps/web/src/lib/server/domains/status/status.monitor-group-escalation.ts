@@ -29,7 +29,7 @@ import { statusMonitorAutoPosted, statusMonitorPostBlocked } from '@/lib/server/
 import { logger } from '@/lib/server/logger'
 import {
   EMAIL_CAP_WINDOW_MS,
-  countAutoPosts,
+  countUnattendedEmails,
   dampFlapping,
   guardMonitor,
   readEmailCap,
@@ -42,6 +42,7 @@ import {
   type PostGuardFacts,
 } from './status.monitor-guard'
 import { heartbeatFreshCheck, ingestCoversDown } from './status.heartbeat'
+import { isHeldByMaintenance } from './status.maintenance-hold'
 import { inboundFreshCheck, inboundStaleMs } from './status.inbound-alert'
 import {
   readIngestAliveSince,
@@ -107,6 +108,20 @@ export async function autoPostGroupDraft(
   const ingestAliveSince = seenPending.some((m) => pushSourceOf(m.monitor.checkType))
     ? await readIngestAliveSince(now, deps)
     : null
+  // The Down votes each monitor needs, so its fresh check follows its quorum.
+  const quorums = await db
+    .select({
+      componentId: statusMonitorState.componentId,
+      required: statusMonitorState.quorumRequired,
+    })
+    .from(statusMonitorState)
+    .where(
+      inArray(
+        statusMonitorState.componentId,
+        seenPending.map((m) => m.monitor.id)
+      )
+    )
+  const requiredOf = new Map(quorums.map((q) => [q.componentId as string, q.required]))
   const checks = new Map<string, MemberCheck>()
   await Promise.all(
     seenPending.map(async ({ downtime, monitor }) => {
@@ -134,11 +149,28 @@ export async function autoPostGroupDraft(
         monitor: guardMonitor(monitor),
         downtime,
         sourcesAvailable,
+        inMaintenance: await isHeldByMaintenance(db, monitor.id, now),
       })
       const probed =
-        pre.ok && !push ? await runFreshCheck(monitor, downtime.confirmingSources, deps) : null
+        pre.ok && !push
+          ? await runFreshCheck(
+              monitor,
+              downtime.confirmingSources,
+              deps,
+              requiredOf.get(monitor.id) ?? null
+            )
+          : null
       checks.set(downtime.id, {
-        sourcesAvailable,
+        // The probes may have waited: a source lost meanwhile is seen before the post.
+        sourcesAvailable:
+          probed === null
+            ? sourcesAvailable
+            : await readSourceAvailability(
+                downtime.confirmingSources,
+                new Date(),
+                deps,
+                pushAvailable
+              ),
         probed,
         preOk: pre.ok,
         configRevision: monitor.configRevision,
@@ -205,10 +237,7 @@ export async function autoPostGroupDraft(
 
     // One unattended post counts the cap at a time.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('status-auto-post-email-cap'))`)
-    const sent = await countAutoPosts(tx, {
-      since: postedAt.getTime() - EMAIL_CAP_WINDOW_MS,
-      emailed: true,
-    })
+    const sent = await countUnattendedEmails(tx, postedAt.getTime() - EMAIL_CAP_WINDOW_MS)
     const capReached = sent >= emailCap
     const email = !capReached && deps.allowEmail !== false
     const lead = verified[0]
@@ -347,6 +376,7 @@ async function judgeMembers(
       monitor: guardMonitor(monitor),
       downtime,
       sourcesAvailable: check.sourcesAvailable,
+      inMaintenance: await isHeldByMaintenance(tx, monitor.id, new Date()),
       freshCheck,
       // The email cap is the group's, counted once it posts.
       autoEmailsToday: 0,

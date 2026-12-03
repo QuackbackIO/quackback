@@ -3092,6 +3092,7 @@
   "admin.status.incidents.blocked.neverUp": "Offline sinds het instellen; controleer de URL. Wordt niet vanzelf gepubliceerd.",
   "admin.status.incidents.blocked.changed": "De monitor is gewijzigd sinds hij offline ging. Wordt niet vanzelf gepubliceerd.",
   "admin.status.incidents.blocked.unverified": "Kon niet verifiëren, niet gepubliceerd. Wordt elke minuut opnieuw gecontroleerd.",
+  "admin.status.incidents.blocked.maintenance": "Er loopt onderhoud op deze monitor. Het wordt gepubliceerd zodra het onderhoud voorbij is, als hij dan nog steeds plat ligt.",
   "admin.status.incidents.postingNow": "Wordt nu gepubliceerd, tenzij iemand ingrijpt.",
   "admin.status.incidents.refused.alreadyPostedAt": "Al gepubliceerd om {time}.",
   "admin.status.incidents.refused.alreadyPosted": "Al gepubliceerd.",

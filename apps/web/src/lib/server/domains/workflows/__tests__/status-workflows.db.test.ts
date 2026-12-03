@@ -18,6 +18,7 @@ import {
   principal,
   statusComponentGroups,
   statusComponents,
+  statusMonitorDowntimes,
   user,
   workflowRunEvents,
   workflowRuns,
@@ -28,6 +29,11 @@ import type { EventData } from '@/lib/server/events/types'
 vi.mock('@/lib/server/db', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).guardedTestDb,
+}))
+const EMAIL_CAP = 10
+vi.mock('@/lib/server/domains/settings/settings.status', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.status')>()),
+  getStatusSettings: async () => ({ emailsDisabled: false, autoPostEmailsPerDay: EMAIL_CAP }),
 }))
 vi.mock('@/lib/server/events/scheduler', () => ({
   scheduleDispatch: vi.fn().mockResolvedValue(undefined),
@@ -238,6 +244,49 @@ describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
     expect(await runsOf(onPosted)).toHaveLength(1)
     const updates = await updatesOf(incident.id)
     expect(updates.at(-1)).toMatchObject({ status: 'identified', body: 'We found the cause.' })
+  })
+
+  describe("an update step's email counts against the daily automatic email cap", () => {
+    async function postAndUpdate() {
+      await addStatusWorkflow('status.monitor_down', [{ type: 'post_status_incident' }])
+      await addStatusWorkflow('status.incident_posted', [
+        {
+          type: 'add_status_incident_update',
+          status: 'identified',
+          body: 'We found the cause.',
+          notifySubscribers: true,
+        },
+      ])
+      await goDown(monitor)
+      await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+      await dispatchWorkflowsForEvent(await lastEvent('status.incident_created'))
+      const [incident] = await incidents()
+      return (await updatesOf(incident.id)).at(-1)!
+    }
+
+    it('emails while there is room', async () => {
+      expect((await postAndUpdate()).notifiedAt).not.toBeNull()
+    })
+
+    it('posts without the email once the cap is used up', async () => {
+      const cap = EMAIL_CAP
+      const other = await addMonitor({ name: 'Acme web health' })
+      const now = Date.now()
+      await testDb.insert(statusMonitorDowntimes).values(
+        Array.from({ length: cap }, (_, i) => ({
+          componentId: other,
+          startedAt: new Date(now - (i + 2) * 60_000),
+          endedAt: new Date(now - (i + 1) * 60_000),
+          endReason: 'recovered' as const,
+          state: 'posted' as const,
+          postedAt: new Date(now - (i + 1) * 60_000),
+          autoEmailed: true,
+        }))
+      )
+      const update = await postAndUpdate()
+      expect(update).toMatchObject({ status: 'identified', body: 'We found the cause.' })
+      expect(update.notifiedAt).toBeNull()
+    })
   })
 
   it('"Incident resolved" runs once, when an update resolves it, and not for a later one', async () => {
