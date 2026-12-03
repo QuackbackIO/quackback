@@ -9844,5 +9844,13 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "When someone subscribes with just an email address",
   "admin.settings.workspace.email.choice.update": "Update",
   "admin.settings.workspace.email.choice.downAlert": "Down alert",
-  "admin.settings.workspace.email.choice.certificateExpiring": "Certificate expiring"
+  "admin.settings.workspace.email.choice.certificateExpiring": "Certificate expiring",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.label": "Monitor Down",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.description": "When a monitor is confirmed down, before or without its incident being posted. Includes hidden monitors",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.label": "Monitor Up",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.description": "When a monitor comes back up, or is up for the first time",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "Monitor Certificate Expiring",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "When a monitor's certificate crosses one of its expiry warnings",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "CSAT Changed",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "When a visitor changes a satisfaction rating they already gave"
 }

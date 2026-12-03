@@ -9844,5 +9844,13 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "Wenn sich jemand nur mit einer E-Mail-Adresse anmeldet",
   "admin.settings.workspace.email.choice.update": "Aktualisierung",
   "admin.settings.workspace.email.choice.downAlert": "Ausfallwarnung",
-  "admin.settings.workspace.email.choice.certificateExpiring": "Zertifikat läuft ab"
+  "admin.settings.workspace.email.choice.certificateExpiring": "Zertifikat läuft ab",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.label": "Monitor ausgefallen",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.description": "Wenn ein Monitor als ausgefallen bestätigt wird, vor oder ohne Veröffentlichung seines Vorfalls. Auch ausgeblendete Monitore",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.label": "Monitor wieder erreichbar",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.description": "Wenn ein Monitor wieder erreichbar ist oder zum ersten Mal läuft",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "Zertifikat eines Monitors läuft ab",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "Wenn das Zertifikat eines Monitors eine seiner Ablaufwarnungen erreicht",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "CSAT geändert",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Wenn ein Besucher eine bereits abgegebene Zufriedenheitsbewertung ändert"
 }

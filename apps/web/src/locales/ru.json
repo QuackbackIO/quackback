@@ -9844,5 +9844,13 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "Когда кто-то подписывается, указав только адрес почты",
   "admin.settings.workspace.email.choice.update": "Обновление",
   "admin.settings.workspace.email.choice.downAlert": "Оповещение о сбое",
-  "admin.settings.workspace.email.choice.certificateExpiring": "Сертификат истекает"
+  "admin.settings.workspace.email.choice.certificateExpiring": "Сертификат истекает",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.label": "Монитор недоступен",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.description": "Когда сбой монитора подтверждён, до публикации инцидента или без неё. Включая скрытые мониторы",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.label": "Монитор доступен",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.description": "Когда монитор снова доступен или доступен впервые",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "Сертификат монитора истекает",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "Когда сертификат монитора достигает одного из порогов предупреждения об истечении",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "Оценка CSAT изменена",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Когда посетитель меняет уже отправленную оценку удовлетворённости"
 }

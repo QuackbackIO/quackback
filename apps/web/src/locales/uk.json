@@ -9844,5 +9844,13 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "Коли хтось підписується лише з адресою пошти",
   "admin.settings.workspace.email.choice.update": "Оновлення",
   "admin.settings.workspace.email.choice.downAlert": "Сповіщення про збій",
-  "admin.settings.workspace.email.choice.certificateExpiring": "Сертифікат спливає"
+  "admin.settings.workspace.email.choice.certificateExpiring": "Сертифікат спливає",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.label": "Монітор недоступний",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.description": "Коли збій монітора підтверджено, до публікації інциденту або без неї. Зокрема приховані монітори",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.label": "Монітор доступний",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.description": "Коли монітор знову доступний або доступний уперше",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "Сертифікат монітора спливає",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "Коли сертифікат монітора досягає одного з порогів попередження про спливання",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "Оцінку CSAT змінено",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Коли відвідувач змінює вже надіслану оцінку задоволеності"
 }

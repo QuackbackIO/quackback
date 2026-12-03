@@ -9844,5 +9844,13 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "عندما يشترك شخص ما بعنوان بريد إلكتروني فقط",
   "admin.settings.workspace.email.choice.update": "تحديث",
   "admin.settings.workspace.email.choice.downAlert": "تنبيه التوقف",
-  "admin.settings.workspace.email.choice.certificateExpiring": "الشهادة على وشك الانتهاء"
+  "admin.settings.workspace.email.choice.certificateExpiring": "الشهادة على وشك الانتهاء",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.label": "توقف مراقب",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.description": "عندما يتأكد توقف مراقب، قبل نشر الحادث الخاص به أو دون نشره. يشمل المراقبات المخفية",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.label": "عودة مراقب",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.description": "عندما يعود مراقب للعمل أو يعمل لأول مرة",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "شهادة مراقب على وشك الانتهاء",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "عندما تبلغ شهادة مراقب أحد تحذيرات انتهاء صلاحيتها",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "تغيير CSAT",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "عندما يغيّر زائر تقييم رضا سبق أن أرسله"
 }
