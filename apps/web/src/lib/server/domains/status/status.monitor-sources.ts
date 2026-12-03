@@ -3,17 +3,27 @@
  * verdict: a pool of probers in one location (`probe`), or heartbeat pings
  * and inbound alerts (`push`).
  *
- * The app reads sources through one `MonitorSourceRegistry`. A single-database
- * deployment keeps them in its own `status_monitor_sources` table; a pooled
- * deployment keeps them in the registry database and supplies its own
- * implementation.
+ * The app reads sources through one `MonitorSourceRegistry`
+ * (`monitorSourceRegistry`). A single-database deployment keeps them in its
+ * own `status_monitor_sources` table; a pooled deployment keeps them in the
+ * registry database's `cp_monitor_sources` (`prober/prober-registry.ts`), so
+ * every workspace and every prober reads one breaker per source.
  *
  * Whether a source can be trusted right now is `SourceAvailability`, which
  * callers build from the source's lease and breaker (probe) or ingest
  * liveness (push). It gates new Down confirmations through the quorum
  * evaluator and never changes a monitor's state on its own.
  */
-import { asc, db, statusMonitorSources, type StatusMonitorSourceKind } from '@/lib/server/db'
+import {
+  asc,
+  db,
+  eq,
+  sql,
+  statusMonitorSources,
+  type StatusMonitorSourceKind,
+} from '@/lib/server/db'
+import { isPooledTenancy } from '@/lib/server/workspaces/mode'
+import { createRegistrySourceRegistry } from './prober/prober-registry'
 
 export interface MonitorSource {
   id: string
@@ -30,6 +40,12 @@ export interface MonitorSource {
 export interface MonitorSourceRegistry {
   /** Every source, enabled or not, ordered by id. */
   listSources(): Promise<MonitorSource[]>
+  /**
+   * Open the source's breaker, or keep it open, until at least `holdMs` from
+   * the registry's clock. Never shortens it. Returns the stored time, or null
+   * when the source does not exist.
+   */
+  openBreaker(sourceId: string, holdMs: number): Promise<Date | null>
 }
 
 /** A source is available when it can be trusted to confirm a Down. */
@@ -44,6 +60,17 @@ export function isSourceAvailable(availability: SourceAvailability | undefined):
   return availability.kind === 'probe'
     ? availability.leaseLive && availability.breakerClosed
     : availability.ingestAlive
+}
+
+/**
+ * Whether the source's Up vote counts. An open breaker distrusts only a
+ * source's failures (they may be our own network's), never its passes: a
+ * target we reached is up. So a probe source's Up counts while its lease is
+ * live, whatever its breaker says.
+ */
+export function countsUpVote(availability: SourceAvailability | undefined): boolean {
+  if (!availability) return false
+  return availability.kind === 'probe' ? availability.leaseLive : availability.ingestAlive
 }
 
 /** Whether a source's breaker is closed at `now`. */
@@ -83,4 +110,24 @@ export const singleDatabaseSourceRegistry: MonitorSourceRegistry = {
       breakerOpenUntil: row.breakerOpenUntil,
     }))
   },
+
+  async openBreaker(sourceId, holdMs) {
+    const until = sql`now() + ${holdMs} * interval '1 millisecond'`
+    const [row] = await db.transaction((tx) =>
+      tx
+        .update(statusMonitorSources)
+        .set({
+          breakerOpenUntil: sql`GREATEST(${statusMonitorSources.breakerOpenUntil}, ${until})`,
+          updatedAt: sql`now()`,
+        })
+        .where(eq(statusMonitorSources.id, sourceId))
+        .returning({ until: statusMonitorSources.breakerOpenUntil })
+    )
+    return row?.until ?? null
+  },
+}
+
+/** The source registry for this deployment: the registry database's when pooled. */
+export function monitorSourceRegistry(): MonitorSourceRegistry {
+  return isPooledTenancy() ? createRegistrySourceRegistry() : singleDatabaseSourceRegistry
 }
