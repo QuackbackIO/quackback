@@ -4,6 +4,7 @@
  * a scheduler loop or a transaction never reads settings for each monitor;
  * `tier-enforce.ts` has wrappers that read the active workspace's limits.
  */
+import { e2eMonitorClock } from '@/lib/server/e2e-harness/monitors'
 import { TierLimitError } from '../../errors/tier-limit-error'
 import type { TierLimits } from './tier-limits.types'
 
@@ -15,14 +16,15 @@ export function checkedMonitorsAllowed(limits: Pick<TierLimits, 'maxStatusMonito
   return limits.maxStatusMonitors !== 0
 }
 
-/** The shortest interval a monitor may run at: the plan minimum, never below 30 seconds. */
+/**
+ * The shortest interval a monitor may run at: the plan minimum, never below
+ * 30 seconds. The e2e harness alone may lower the 30 (`e2e-harness/monitors.ts`).
+ */
 export function monitorIntervalFloor(
   limits: Pick<TierLimits, 'minStatusMonitorIntervalSeconds'>
 ): number {
-  return Math.max(
-    limits.minStatusMonitorIntervalSeconds ?? STATUS_MONITOR_INTERVAL_FLOOR_SECONDS,
-    STATUS_MONITOR_INTERVAL_FLOOR_SECONDS
-  )
+  const floor = e2eMonitorClock('intervalFloorSeconds') ?? STATUS_MONITOR_INTERVAL_FLOOR_SECONDS
+  return Math.max(limits.minStatusMonitorIntervalSeconds ?? floor, floor)
 }
 
 /**

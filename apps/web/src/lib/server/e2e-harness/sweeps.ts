@@ -15,6 +15,7 @@
  * then to run now and waking the worker, which then runs them for real.
  */
 import { sql } from 'drizzle-orm'
+import type { StatusMonitorDowntimeId } from '@quackback/ids'
 import { db } from '@/lib/server/db'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { logger } from '@/lib/server/logger'
@@ -144,6 +145,30 @@ const SWEEPS: Record<string, SweepEntry> = {
       const { reconcileMaintenanceWindows } =
         await import('@/lib/server/domains/status/status.maintenance')
       return reconcileMaintenanceWindows()
+    },
+  },
+  // One monitor's Not posted incident at its posting time: the escalation
+  // sweep's work for that one downtime (scope: its id), as of `asOf`, so a
+  // test sees the post at `post_at` or a Snooze's end without the wait and
+  // never posts another test's incident. The guard's fresh check still probes
+  // the target now.
+  'status-escalation': {
+    asOf: true,
+    scoped: true,
+    run: async (at, scope) => {
+      const { autoPostDowntime } =
+        await import('@/lib/server/domains/status/status.monitor-escalation')
+      return { outcome: await autoPostDowntime(scope as StatusMonitorDowntimeId, at) }
+    },
+  },
+  // Heartbeats whose ping is overdue, at the wall clock: a test backdates its
+  // own monitor's last ping rather than passing asOf, since ingest liveness is
+  // judged at the same clock.
+  'status-heartbeat': {
+    asOf: false,
+    run: async () => {
+      const { runHeartbeatSweep } = await import('@/lib/server/domains/status/status.heartbeat')
+      return { ...(await runHeartbeatSweep()) }
     },
   },
   // Live incidents and windows whose publish email was never claimed.
