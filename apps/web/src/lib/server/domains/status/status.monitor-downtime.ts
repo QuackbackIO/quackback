@@ -234,6 +234,7 @@ export async function goDown(
       state: 'down',
       stateChangedAt: now,
       confirmedAt: now,
+      maintenanceHeldAt: null,
       quorumRequired: quorum.required,
       quorumTotal: quorum.total,
       quorumSourceIds: quorum.downSourceIds,
@@ -333,6 +334,7 @@ export async function goUp(
     .set({
       state: 'up',
       stateChangedAt: now,
+      maintenanceHeldAt: null,
       quorumRequired: quorum.required,
       quorumTotal: quorum.total,
       quorumSourceIds: quorum.upSourceIds,
