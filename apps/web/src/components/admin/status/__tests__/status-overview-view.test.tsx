@@ -70,8 +70,8 @@ vi.mock('../status-report-incident-dialog', () => ({
     <button data-variant={variant ?? 'default'}>Report incident</button>
   ),
 }))
-vi.mock('../status-schedule-maintenance-dialog', () => ({
-  ScheduleMaintenanceDialog: () => <button>Schedule maintenance</button>,
+vi.mock('../maintenance/schedule-maintenance-button', () => ({
+  ScheduleMaintenanceButton: () => <button>Schedule maintenance</button>,
 }))
 
 import { IntlProvider } from 'react-intl'

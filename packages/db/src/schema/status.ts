@@ -20,6 +20,7 @@ import {
   primaryKey,
   foreignKey,
   bigint,
+  date,
 } from 'drizzle-orm/pg-core'
 import { relations, sql } from 'drizzle-orm'
 import { typeIdWithDefault, typeIdColumn, typeIdColumnNullable } from '@quackback/ids/drizzle'
@@ -104,6 +105,12 @@ export interface StatusCheckSample {
   headers?: Record<string, string>
   bodyExcerpt?: string | null
 }
+
+/**
+ * How a maintenance window repeats: never, every day, every week on its
+ * chosen weekdays, or every month on its start date's day.
+ */
+export type StatusMaintenanceRepeat = 'none' | 'daily' | 'weekly' | 'monthly'
 
 export type StatusSubscriptionScope = 'page' | 'components'
 export type StatusSubscriptionSource = 'self_serve' | 'auto' | 'admin' | 'csv_import'
@@ -436,6 +443,9 @@ export const statusMonitorState = pgTable(
     // it was warned at: each threshold is told once per certificate.
     certExpiresAt: timestamp('cert_expires_at', { withTimezone: true }),
     certWarnedDays: integer('cert_warned_days'),
+    // When maintenance held back a Down the quorum confirmed; null otherwise.
+    // Cleared when the quorum says Up or the Down opens once the hold lifts.
+    maintenanceHeldAt: timestamp('maintenance_held_at', { withTimezone: true }),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },
@@ -619,6 +629,53 @@ export const statusMonitorFailures = pgTable(
       table.checkedAt.desc().nullsFirst()
     ),
   ]
+)
+
+/**
+ * A maintenance window: a schedule in the window's own timezone, an optional
+ * repeat, and the monitors it holds. While an occurrence runs, checks on its
+ * monitors confirm no Down and send no alert. Only a window posted on the
+ * status page has an incident row (kind 'maintenance'), one per occurrence;
+ * a silent window never reaches a public reader.
+ */
+export const statusMaintenanceWindows = pgTable(
+  'status_maintenance_windows',
+  {
+    id: typeIdWithDefault('status_window')('id').primaryKey(),
+    title: text('title').notNull(),
+    // The first update visitors read on a posted window.
+    message: text('message').default('').notNull(),
+    componentIds: jsonb('component_ids').$type<string[]>().notNull().default([]),
+    postOnStatusPage: boolean('post_on_status_page').default(true).notNull(),
+    // The first occurrence's local date and start time in `timezone`.
+    startsOn: date('starts_on', { mode: 'string' }).notNull(),
+    startTime: text('start_time').notNull(),
+    timezone: text('timezone').default('UTC').notNull(),
+    durationMinutes: integer('duration_minutes').notNull(),
+    repeat: text('repeat').$type<StatusMaintenanceRepeat>().default('none').notNull(),
+    // Weekdays a weekly window runs on, 0 = Sunday.
+    repeatDays: jsonb('repeat_days').$type<number[]>().notNull().default([]),
+    pausedAt: timestamp('paused_at', { withTimezone: true }),
+    // The current or next occurrence; null once the window has no more.
+    occurrenceStartAt: timestamp('occurrence_start_at', { withTimezone: true }),
+    occurrenceEndAt: timestamp('occurrence_end_at', { withTimezone: true }),
+    // When the last occurrence ended.
+    lastEndedAt: timestamp('last_ended_at', { withTimezone: true }),
+    // The posted occurrence's incident; null for a silent window.
+    incidentId: typeIdColumnNullable('status_incident')('incident_id').references(
+      () => statusIncidents.id,
+      { onDelete: 'set null' }
+    ),
+    // When subscribers were emailed about the window; set once, when it is
+    // first saved with posting on. Later occurrences never email.
+    announcedAt: timestamp('announced_at', { withTimezone: true }),
+    createdBy: typeIdColumnNullable('principal')('created_by').references(() => principal.id, {
+      onDelete: 'set null',
+    }),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+    updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [index('status_maintenance_windows_occurrence_end_idx').on(table.occurrenceEndAt)]
 )
 
 export const statusComponentGroupsRelations = relations(statusComponentGroups, ({ many }) => ({

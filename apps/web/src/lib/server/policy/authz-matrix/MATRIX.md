@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 844 surfaces
+### Server functions (`requireAuth`) — 850 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -741,6 +741,12 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/status-incidents.ts`::listStatusIncidentHistoryFn | status_page.publish |
 | `lib/server/functions/status-incidents.ts`::getStatusDowntimeIncidentFn | status_page.publish |
 | `lib/server/functions/status-incidents.ts`::getStatusIncidentReportFn | status_page.publish |
+| `lib/server/functions/status-maintenance-windows.ts`::listStatusMaintenanceWindowsFn | status_page.publish |
+| `lib/server/functions/status-maintenance-windows.ts`::getStatusMaintenanceWindowFn | status_page.publish |
+| `lib/server/functions/status-maintenance-windows.ts`::createStatusMaintenanceWindowFn | status_page.publish |
+| `lib/server/functions/status-maintenance-windows.ts`::updateStatusMaintenanceWindowFn | status_page.publish |
+| `lib/server/functions/status-maintenance-windows.ts`::setStatusMaintenanceWindowPausedFn | status_page.publish |
+| `lib/server/functions/status-maintenance-windows.ts`::deleteStatusMaintenanceWindowFn | status_page.publish |
 | `lib/server/functions/status-monitors.ts`::listStatusMonitorHealthFn | status_page.manage |
 | `lib/server/functions/status-monitors.ts`::getStatusMonitorDetailFn | status_page.manage |
 | `lib/server/functions/status-subscriptions.ts`::getMyStatusSubscriptionFn | END_USER (any authenticated) |
@@ -954,7 +960,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 171 surfaces
+### Public REST API (`withApiKeyAuth`) — 176 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1076,6 +1082,11 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/settings/receipts.$receiptId.undo.ts`::POST | DYNAMIC (settings.manage | settings.branding | office_hours.manage | changelog.manage) |
 | `routes/api/v1/status/-downtime-handlers.ts`::listDowntimesHandler | status_page.publish |
 | `routes/api/v1/status/-downtime-handlers.ts`::downtimeActionHandler | status_page.publish |
+| `routes/api/v1/status/-maintenance-window-handlers.ts`::listMaintenanceWindowsHandler | status_page.publish |
+| `routes/api/v1/status/-maintenance-window-handlers.ts`::createMaintenanceWindowHandler | status_page.publish |
+| `routes/api/v1/status/-maintenance-window-handlers.ts`::getMaintenanceWindowHandler | status_page.publish |
+| `routes/api/v1/status/-maintenance-window-handlers.ts`::updateMaintenanceWindowHandler | status_page.publish |
+| `routes/api/v1/status/-maintenance-window-handlers.ts`::deleteMaintenanceWindowHandler | status_page.publish |
 | `routes/api/v1/status/-service-handlers.ts`::listStatusComponentsHandler | SCOPED READ (read:feedback; status_page.publish | status_page.manage) |
 | `routes/api/v1/status/-service-handlers.ts`::createStatusComponentHandler | status_page.manage |
 | `routes/api/v1/status/-service-handlers.ts`::getStatusComponentHandler | SCOPED READ (read:feedback; status_page.publish | status_page.manage) |
@@ -1239,7 +1250,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-259 of 1246 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+264 of 1257 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
@@ -1457,6 +1468,11 @@ Each is expected to be intentionally public, a pre-auth flow, a signature-verifi
 | `routes/api/v1/status/heartbeat/$token.ts`::GET | route |
 | `routes/api/v1/status/heartbeat/$token.ts`::HEAD | route |
 | `routes/api/v1/status/heartbeat/$token.ts`::POST | route |
+| `routes/api/v1/status/maintenance-windows/$windowId.ts`::DELETE | route |
+| `routes/api/v1/status/maintenance-windows/$windowId.ts`::GET | route |
+| `routes/api/v1/status/maintenance-windows/$windowId.ts`::PATCH | route |
+| `routes/api/v1/status/maintenance-windows/index.ts`::GET | route |
+| `routes/api/v1/status/maintenance-windows/index.ts`::POST | route |
 | `routes/api/v1/status/monitor-ips.ts`::GET | route |
 | `routes/api/v1/status/monitors/$monitorId.downtimes.ts`::GET | route |
 | `routes/api/v1/status/monitors/$monitorId.ping-url.ts`::POST | route |
