@@ -74,7 +74,7 @@ const LOCALIZED_ROUTE_IDS = new Set([
   // The widget settings and its install page. The launcher label, greeting,
   // card titles and board names stay as written; the install snippet and the
   // agent prompt are code and stay as they are.
-  '/admin/settings/widget',
+  '/admin/settings/widget/',
   '/admin/settings/widget/install',
   // The support channels: the hub, the email channel with its sending
   // addresses and domains, the messenger and GitHub. Addresses, domains, DNS

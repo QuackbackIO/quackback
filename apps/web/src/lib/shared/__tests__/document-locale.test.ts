@@ -97,17 +97,11 @@ describe('documentLocale', () => {
   })
   it('localizes the widget settings and its install page', () => {
     expect(
-      documentLocale(['__root__', '/admin', '/admin/settings', '/admin/settings/widget'], 'ar')
+      documentLocale(['__root__', '/admin', '/admin/settings', '/admin/settings/widget/'], 'ar')
     ).toBe('ar')
     expect(
       documentLocale(
-        [
-          '__root__',
-          '/admin',
-          '/admin/settings',
-          '/admin/settings/widget',
-          '/admin/settings/widget/install',
-        ],
+        ['__root__', '/admin', '/admin/settings', '/admin/settings/widget/install'],
         'de'
       )
     ).toBe('de')
