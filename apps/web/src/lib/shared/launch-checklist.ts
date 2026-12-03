@@ -85,7 +85,7 @@ export type LaunchTaskHref =
   | '/admin/settings/general'
   | '/admin/settings/widget/install'
   | '/admin/settings/integrations'
-  | '/admin/settings/agent'
+  | '/admin/settings/ai/setup'
   | '/admin/help-center'
   | '/admin/feedback'
   | '/admin/inbox'
@@ -376,7 +376,7 @@ function buildOutcomeTasks(
     completed: status.hasAgentAnswering === true,
     canAct: permissions.assistantManage,
     classification: 'prerequisite',
-    href: '/admin/settings/agent',
+    href: '/admin/settings/ai/setup',
     actionLabel: 'Set up the AI agent',
     completedLabel: 'Open Agent',
   }

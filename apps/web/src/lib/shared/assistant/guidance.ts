@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { assistantAgentSchema, type AssistantAgentKind } from './config'
+import { assistantAvailabilitySchema } from './availability'
 
 export const ASSISTANT_GUIDANCE_NAME_MAX_LENGTH = 80
 export const ASSISTANT_GUIDANCE_APPLIES_WHEN_MAX_LENGTH = 500
@@ -7,9 +8,6 @@ export const ASSISTANT_GUIDANCE_INSTRUCTION_MAX_LENGTH = 1_000
 export const ASSISTANT_GUIDANCE_MAX_ENABLED_CANDIDATES = 25
 export const ASSISTANT_GUIDANCE_MAX_SELECTED_CONDITIONAL = 5
 export const ASSISTANT_GUIDANCE_CHAR_BUDGET = 4_000
-
-/** A rule created from the Agent page (the only page in Phase 1) targets the Agent. */
-export const DEFAULT_ASSISTANT_GUIDANCE_AGENT = 'agent' as const satisfies AssistantAgentKind
 
 /** Removes unsafe ASCII controls while preserving intentional tabs, newlines, and Unicode. */
 export function normalizeGuidanceText(value: string): string {
@@ -60,14 +58,25 @@ export const assistantGuidanceAppliesWhenSchema = normalizedGuidanceAppliesWhenS
   .optional()
   .transform((value) => value ?? null)
 
-/** A guidance rule belongs to exactly one agent (D4) — no "both" state. */
+/** The agent kind a turn's guidance is chosen for ('agent', 'copilot' or 'workspace'). */
 export const assistantGuidanceAgentSchema = assistantAgentSchema
+
+/**
+ * Which assistants a rule applies to: the Agent, Copilot or both (this
+ * reverses D4's one agent per rule). A rule on neither would apply nowhere,
+ * so it is refused; switch the rule off instead.
+ */
+export const assistantGuidanceAvailabilitySchema = assistantAvailabilitySchema.refine(
+  (value) => value.agent || value.copilot,
+  'Choose at least one assistant'
+)
 
 export const assistantGuidanceRuleInputSchema = z.object({
   name: assistantGuidanceNameSchema,
   appliesWhen: assistantGuidanceAppliesWhenSchema,
   instruction: assistantGuidanceInstructionSchema,
-  agent: assistantGuidanceAgentSchema.default(DEFAULT_ASSISTANT_GUIDANCE_AGENT),
+  /** Omitted: every assistant the creator manages (decided by the server fn). */
+  availability: assistantGuidanceAvailabilitySchema.optional(),
   enabled: z.boolean().default(true),
   priority: z.number().int().default(0),
 })
@@ -76,7 +85,7 @@ export const assistantGuidanceRulePatchSchema = z.object({
   name: assistantGuidanceNameSchema.optional(),
   appliesWhen: normalizedGuidanceAppliesWhenSchema.optional(),
   instruction: assistantGuidanceInstructionSchema.optional(),
-  agent: assistantGuidanceAgentSchema.optional(),
+  availability: assistantGuidanceAvailabilitySchema.optional(),
   enabled: z.boolean().optional(),
   priority: z.number().int().optional(),
 })
@@ -88,6 +97,7 @@ export const assistantGuidanceRuleSchema = z.object({
   appliesWhen: normalizedGuidanceAppliesWhenSchema,
   instruction: assistantGuidanceInstructionSchema,
   agent: assistantGuidanceAgentSchema,
+  availability: assistantAvailabilitySchema,
   enabled: z.boolean(),
   priority: z.number().int(),
   createdById: z.string().nullable(),

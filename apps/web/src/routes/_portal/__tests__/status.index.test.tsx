@@ -313,10 +313,10 @@ describe('heading order', () => {
       [1, 'Status'],
       [2, 'Active incidents and maintenance'],
       [3, 'API errors'],
-      [2, 'Current status by service'],
       [2, 'Scheduled maintenance'],
       [3, 'Database upgrade'],
-      [2, 'Past incidents'],
+      [2, 'Current status by service'],
+      [2, 'Recent incidents'],
       [3, 'DNS blip'],
       [3, 'Login outage'],
     ])

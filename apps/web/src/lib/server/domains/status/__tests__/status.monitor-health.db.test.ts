@@ -1,0 +1,216 @@
+/**
+ * The Monitors screens' reads against real Postgres, inside the fixture's
+ * always-rolled-back transaction: state for display, last check, the open
+ * downtime, uptime from rollups (probed) or from downtimes (heartbeat), the
+ * hourly series and the downtimes list with the people named.
+ */
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { StatusComponentId } from '@quackback/ids'
+import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
+import {
+  principal,
+  statusComponents,
+  statusMonitorDowntimes,
+  statusMonitorRollups,
+  statusMonitorSourceState,
+  statusMonitorState,
+} from '@/lib/server/db'
+
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
+  db: (await import('@/lib/server/__tests__/db-test-fixture')).guardedTestDb,
+}))
+vi.mock('@/lib/server/config', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/config')>()),
+  getBaseUrl: () => 'https://acme.example.com',
+}))
+
+import { getMonitorDetail, listMonitorHealth } from '../status.monitor-health'
+
+const fixture = await createDbTestFixture({
+  probe: async (db) => {
+    await db.select({ id: statusMonitorRollups.componentId }).from(statusMonitorRollups).limit(0)
+  },
+})
+afterAll(() => fixture.close())
+
+const HOUR = 3_600_000
+const MINUTE = 60_000
+/** On the hour plus 30 minutes, so the current hour is half gone. */
+const NOW = new Date(Math.floor(Date.now() / HOUR) * HOUR + 30 * MINUTE)
+const ago = (ms: number) => new Date(NOW.getTime() - ms)
+const hourStart = (hoursAgo: number) =>
+  new Date(Math.floor(NOW.getTime() / HOUR) * HOUR - hoursAgo * HOUR)
+
+async function monitor(values: Partial<typeof statusComponents.$inferInsert>) {
+  const [row] = await testDb
+    .insert(statusComponents)
+    .values({ name: 'Monitor', checkType: 'http', intervalSeconds: 60, ...values })
+    .returning({ id: statusComponents.id })
+  return row.id as StatusComponentId
+}
+
+async function rollup(
+  componentId: StatusComponentId,
+  hoursAgo: number,
+  checks: number,
+  failures: number,
+  latencySumMs: number
+) {
+  await testDb.insert(statusMonitorRollups).values({
+    componentId,
+    sourceId: 'builtin',
+    granularity: 'hour',
+    bucketStart: hourStart(hoursAgo),
+    checks,
+    failures,
+    latencyCount: checks,
+    latencySumMs,
+  })
+}
+
+describe.skipIf(!fixture.available)('monitor health (real Postgres)', () => {
+  beforeEach(() => fixture.begin())
+  afterEach(() => fixture.rollback())
+
+  it('reads state, last check, the open downtime and uptime from rollups', async () => {
+    const api = await monitor({ name: 'API' })
+    await testDb.insert(statusMonitorState).values({
+      componentId: api,
+      state: 'down',
+      stateChangedAt: ago(5 * MINUTE),
+    })
+    await testDb.insert(statusMonitorSourceState).values({
+      componentId: api,
+      sourceId: 'builtin',
+      lastCheckedAt: ago(MINUTE),
+      lastLatencyMs: 4800,
+      lastError: 'HTTP 503',
+    })
+    await rollup(api, 0, 30, 5, 30 * 200)
+    await rollup(api, 2, 60, 0, 60 * 100)
+    // Outside the day: counts for 7 days, not 24 hours.
+    await rollup(api, 30, 60, 60, 60 * 100)
+    await testDb.insert(statusMonitorDowntimes).values({
+      componentId: api,
+      startedAt: ago(5 * MINUTE),
+      confirmedAt: ago(4 * MINUTE),
+      state: 'not_posted',
+      postAt: ago(-5 * MINUTE),
+      rootCause: 'HTTP 503',
+    })
+    const manual = await monitor({ name: 'Desk', checkType: 'manual' })
+    const paused = await monitor({ name: 'Staging', pausedAt: ago(3 * 86_400_000) })
+    await testDb.insert(statusMonitorState).values({ componentId: paused, state: 'up' })
+
+    const list = await listMonitorHealth(NOW)
+    const ids = list.monitors.map((m) => m.componentId)
+    expect(ids).toContain(api)
+    expect(ids).not.toContain(manual)
+    const health = list.monitors.find((m) => m.componentId === api)!
+    expect(health).toMatchObject({
+      state: 'down',
+      since: ago(5 * MINUTE).toISOString(),
+      lastCheckedAt: ago(MINUTE).toISOString(),
+      lastLatencyMs: 4800,
+      lastError: 'HTTP 503',
+      openDowntime: { state: 'not_posted', postAt: ago(-5 * MINUTE).toISOString() },
+    })
+    expect(health.uptime24h).toBeCloseTo(85 / 90)
+    expect(health.hours24h).toHaveLength(24)
+    expect(health.hours24h[23]).toBe(true)
+    expect(health.hours24h[21]).toBe(false)
+    expect(health.hours24h[0]).toBeNull()
+    expect(list.monitors.find((m) => m.componentId === paused)).toMatchObject({
+      state: 'paused',
+      uptime24h: null,
+    })
+    expect(list.limits.usedMonitors).toBeGreaterThanOrEqual(2)
+
+    const detail = (await getMonitorDetail(api, NOW))!
+    expect(detail.uptime.d1).toBeCloseTo(85 / 90)
+    expect(detail.uptime.d7).toBeCloseTo(85 / 150)
+    expect(detail.series).toHaveLength(24)
+    expect(detail.series[23]).toMatchObject({ checks: 30, failures: 5, avgLatencyMs: 200 })
+    expect(detail.avgLatency24h).toBe(Math.round((30 * 200 + 60 * 100) / 90))
+    expect(detail.maskedPingUrl).toBeNull()
+    expect(await getMonitorDetail(manual, NOW)).toBeNull()
+  })
+
+  it('does not count failed checks in hours a downtime dismissed as Not an outage covers', async () => {
+    const api = await monitor({ name: 'API' })
+    await testDb.insert(statusMonitorState).values({ componentId: api, state: 'up' })
+    await rollup(api, 3, 60, 20, 60 * 100)
+    await rollup(api, 1, 60, 6, 60 * 100)
+    await testDb.insert(statusMonitorDowntimes).values({
+      componentId: api,
+      startedAt: new Date(hourStart(3).getTime() + 10 * MINUTE),
+      confirmedAt: new Date(hourStart(3).getTime() + 11 * MINUTE),
+      endedAt: new Date(hourStart(3).getTime() + 30 * MINUTE),
+      state: 'dismissed',
+    })
+    const health = (await listMonitorHealth(NOW)).monitors.find((m) => m.componentId === api)!
+    // Only the 6 failures outside the dismissed downtime count.
+    expect(health.uptime24h).toBeCloseTo(114 / 120)
+    expect((await getMonitorDetail(api, NOW))!.uptime.d7).toBeCloseTo(114 / 120)
+  })
+
+  it('reads Pending for a stored unknown and for a monitor with no state row', async () => {
+    const fresh = await monitor({ name: 'Fresh' })
+    const unsure = await monitor({ name: 'Unsure' })
+    await testDb.insert(statusMonitorState).values({ componentId: unsure, state: 'unknown' })
+    const list = await listMonitorHealth(NOW)
+    for (const id of [fresh, unsure]) {
+      expect(list.monitors.find((m) => m.componentId === id)?.state).toBe('pending')
+    }
+  })
+
+  it('measures a heartbeat by time since its first Up, leaving out dismissed downtimes', async () => {
+    const [person] = await testDb
+      .insert(principal)
+      .values({
+        role: 'member',
+        displayName: 'Priya',
+        type: 'user',
+        createdAt: NOW,
+      } as typeof principal.$inferInsert)
+      .returning({ id: principal.id })
+    const job = await monitor({
+      name: 'Nightly job',
+      checkType: 'heartbeat',
+      firstUpAt: ago(10 * HOUR),
+    })
+    await testDb
+      .insert(statusMonitorState)
+      .values({ componentId: job, state: 'up', lastPingAt: ago(MINUTE) })
+    await testDb.insert(statusMonitorDowntimes).values([
+      {
+        componentId: job,
+        startedAt: ago(2 * HOUR),
+        endedAt: ago(HOUR),
+        endReason: 'recovered',
+        state: 'not_posted',
+      },
+      {
+        componentId: job,
+        startedAt: ago(5 * HOUR),
+        endedAt: ago(4 * HOUR),
+        endReason: 'recovered',
+        state: 'dismissed',
+        dismissedBy: person.id,
+      },
+    ])
+
+    const detail = (await getMonitorDetail(job, NOW))!
+    expect(detail.uptime.d1).toBeCloseTo(0.9)
+    expect(detail.uptime.d30).toBeCloseTo(0.9)
+    expect(detail.health.lastPingAt).toBe(ago(MINUTE).toISOString())
+    expect(detail.maskedPingUrl).toMatch(
+      /^https:\/\/acme\.example\.com\/api\/v1\/status\/heartbeat\/•+$/
+    )
+    expect(detail.downtimes.map((d) => [d.state, d.dismissedByName])).toEqual([
+      ['not_posted', null],
+      ['dismissed', 'Priya'],
+    ])
+  })
+})

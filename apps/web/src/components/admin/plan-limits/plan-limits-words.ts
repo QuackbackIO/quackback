@@ -76,6 +76,15 @@ function pausedCapSentence(intl: IntlShape, issue: { key: string; used: number; 
         },
         { count }
       )
+    case 'maxStatusMonitors':
+      return intl.formatMessage(
+        {
+          id: 'admin.planLimits.paused.statusMonitors',
+          defaultMessage:
+            '{count, plural, one {# checked monitor is} other {# checked monitors are}} paused.',
+        },
+        { count }
+      )
     default:
       return null
   }

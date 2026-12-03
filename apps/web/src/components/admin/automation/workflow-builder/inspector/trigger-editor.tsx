@@ -3,20 +3,24 @@
  * it fires for, and the workflow's class (customer-facing/exclusive vs.
  * background/parallel — support platform §4.6's dispatcher split).
  */
-import { useIntl, type MessageDescriptor } from 'react-intl'
 import { CheckIcon } from '@heroicons/react/24/outline'
-import { TRIGGER_EDITOR_MESSAGES as T } from './messages'
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import { isStatusTriggerType } from '@/lib/shared/workflow-trigger-types'
+import { StatusTriggerFields, statusTriggerLabel } from './status-steps'
 import { cn } from '@/lib/shared/utils'
 import {
   Select,
   SelectContent,
+  SelectGroup,
   SelectItem,
+  SelectLabel,
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
 import type { TriggerSettingsDraft } from '../use-workflow-builder'
 import { ClampedIntInput, Field, MinutesField, setDroppableSetting } from './shared'
 import { RuleGroupBuilder } from './rule-group-builder'
+import { TRIGGER_EDITOR_MESSAGES as T } from './messages'
 import {
   DEFAULT_BREACH_LEAD_MINUTES,
   DEFAULT_INACTIVITY_MINUTES,
@@ -29,6 +33,7 @@ import {
   MAX_INACTIVITY_MINUTES,
   SEND_WINDOW_MESSAGES,
   SEND_WINDOW_TYPES,
+  STATUS_TRIGGER_TYPES,
   TICKET_STATUS_CATEGORY_MESSAGES,
   TICKET_STATUS_CATEGORY_TYPES,
   TRIGGER_CHANNELS,
@@ -70,6 +75,12 @@ export function TriggerEditor({
 }) {
   const intl = useIntl()
   const t = (message: MessageDescriptor) => intl.formatMessage(message)
+  const isStatusTrigger = isStatusTriggerType(triggerType)
+  // A status workflow runs in the background: nothing to hold exclusively.
+  const changeTriggerType = (next: string) => {
+    onChangeTriggerType(next)
+    if (isStatusTriggerType(next) && workflowClass !== 'background') onChangeClass('background')
+  }
   const toggleChannel = (value: string, checked: boolean) => {
     const channels = checked
       ? [...triggerSettings.channels, value]
@@ -168,16 +179,37 @@ export function TriggerEditor({
   return (
     <div className="space-y-4">
       <Field label={t(T.whenThisHappens)}>
-        <Select value={triggerType} onValueChange={onChangeTriggerType}>
+        <Select value={triggerType} onValueChange={changeTriggerType}>
           <SelectTrigger size="sm" className="w-full">
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {TRIGGER_TYPES.map((t) => (
-              <SelectItem key={t} value={t}>
-                {intl.formatMessage(TRIGGER_MESSAGES[t])}
-              </SelectItem>
-            ))}
+            <SelectGroup>
+              <SelectLabel>
+                {intl.formatMessage({
+                  id: 'automation.builder.triggerGroup.conversations',
+                  defaultMessage: 'Conversations',
+                })}
+              </SelectLabel>
+              {TRIGGER_TYPES.map((t) => (
+                <SelectItem key={t} value={t}>
+                  {intl.formatMessage(TRIGGER_MESSAGES[t])}
+                </SelectItem>
+              ))}
+            </SelectGroup>
+            <SelectGroup>
+              <SelectLabel>
+                {intl.formatMessage({
+                  id: 'automation.builder.triggerGroup.status',
+                  defaultMessage: 'Status page',
+                })}
+              </SelectLabel>
+              {STATUS_TRIGGER_TYPES.map((t) => (
+                <SelectItem key={t} value={t}>
+                  {statusTriggerLabel(intl, t)}
+                </SelectItem>
+              ))}
+            </SelectGroup>
           </SelectContent>
         </Select>
         {triggerHint && (
@@ -187,176 +219,192 @@ export function TriggerEditor({
         )}
       </Field>
 
-      {isUnresponsiveTrigger && (
-        <MinutesField
-          label={t(T.silenceThreshold)}
-          prefix={t(T.after)}
-          suffix={t(T.minutesOfSilence)}
-          value={inactivityMinutes}
-          max={MAX_INACTIVITY_MINUTES}
-          onCommit={setInactivityMinutes}
+      {isStatusTrigger && (
+        <StatusTriggerFields
+          triggerType={triggerType}
+          triggerSettings={triggerSettings}
+          onChangeTriggerSettings={onChangeTriggerSettings}
         />
       )}
 
-      {isApproachingBreachTrigger && (
-        <>
-          <MinutesField
-            label={t(T.leadTime)}
-            prefix={t(T.warn)}
-            suffix={t(T.minutesBeforeDeadline)}
-            value={breachLeadMinutes}
-            max={MAX_BREACH_LEAD_MINUTES}
-            onCommit={setBreachLeadMinutes}
-          />
-          <p className="text-[11px] text-muted-foreground">{t(T.leadTimeHint)}</p>
-        </>
-      )}
+      {!isStatusTrigger && renderConversationFields()}
+    </div>
+  )
 
-      {isTicketStatusChangedTrigger && (
-        <Field label={t(T.statusFilter)}>
-          <Select value={ticketStatusCategory} onValueChange={setTicketStatusCategory}>
+  function renderConversationFields() {
+    return (
+      <>
+        {isUnresponsiveTrigger && (
+          <MinutesField
+            label={t(T.silenceThreshold)}
+            prefix={t(T.after)}
+            suffix={t(T.minutesOfSilence)}
+            value={inactivityMinutes}
+            max={MAX_INACTIVITY_MINUTES}
+            onCommit={setInactivityMinutes}
+          />
+        )}
+
+        {isApproachingBreachTrigger && (
+          <>
+            <MinutesField
+              label={t(T.leadTime)}
+              prefix={t(T.warn)}
+              suffix={t(T.minutesBeforeDeadline)}
+              value={breachLeadMinutes}
+              max={MAX_BREACH_LEAD_MINUTES}
+              onCommit={setBreachLeadMinutes}
+            />
+            <p className="text-[11px] text-muted-foreground">{t(T.leadTimeHint)}</p>
+          </>
+        )}
+
+        {isTicketStatusChangedTrigger && (
+          <Field label={t(T.statusFilter)}>
+            <Select value={ticketStatusCategory} onValueChange={setTicketStatusCategory}>
+              <SelectTrigger size="sm" className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="any">{t(T.anyStatusChange)}</SelectItem>
+                {TICKET_STATUS_CATEGORY_TYPES.map((c) => (
+                  <SelectItem key={c} value={c}>
+                    {t(TICKET_STATUS_CATEGORY_MESSAGES[c])}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+            <p className="mt-1 text-[11px] text-muted-foreground">{t(T.statusFilterHint)}</p>
+          </Field>
+        )}
+
+        <Field label={t(T.channels)}>
+          <div className="space-y-1.5">
+            {TRIGGER_CHANNELS.map((channel) => {
+              const checked = triggerSettings.channels.includes(channel.value)
+              return (
+                <label
+                  key={channel.value}
+                  className={cn(
+                    'flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs',
+                    checked ? 'border-primary bg-primary/5' : 'hover:bg-muted/40'
+                  )}
+                >
+                  <input
+                    type="checkbox"
+                    checked={checked}
+                    onChange={(e) => toggleChannel(channel.value, e.target.checked)}
+                    className="size-3.5 accent-primary"
+                  />
+                  {CONDITION_OPTION_MESSAGES[`conversation.channel:${channel.value}`]
+                    ? t(CONDITION_OPTION_MESSAGES[`conversation.channel:${channel.value}`]!)
+                    : channel.label}
+                </label>
+              )
+            })}
+          </div>
+          <p className="mt-1 text-[11px] text-muted-foreground">{t(T.channelsHint)}</p>
+        </Field>
+
+        <Field label={t(T.frequencyCap)}>
+          <Select
+            value={frequencyCap.type}
+            onValueChange={(v) => setFrequencyCapType(v as FrequencyCapType)}
+          >
             <SelectTrigger size="sm" className="w-full">
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="any">{t(T.anyStatusChange)}</SelectItem>
-              {TICKET_STATUS_CATEGORY_TYPES.map((c) => (
-                <SelectItem key={c} value={c}>
-                  {t(TICKET_STATUS_CATEGORY_MESSAGES[c])}
+              {FREQUENCY_CAP_TYPES.map((t) => (
+                <SelectItem key={t} value={t}>
+                  {intl.formatMessage(FREQUENCY_CAP_MESSAGES[t])}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <p className="mt-1 text-[11px] text-muted-foreground">{t(T.statusFilterHint)}</p>
+          {frequencyCap.type === 'once_per_days' && (
+            <div className="mt-1.5 flex items-center gap-1.5">
+              <span className="text-xs text-muted-foreground">{t(T.every)}</span>
+              <ClampedIntInput
+                value={frequencyCap.days}
+                min={1}
+                max={MAX_FREQUENCY_CAP_DAYS}
+                onCommit={setFrequencyCapDays}
+                className="h-8 w-20 text-sm"
+              />
+              <span className="text-xs text-muted-foreground">{t(T.days)}</span>
+            </div>
+          )}
+          {frequencyCap.type === 'n_total' && (
+            <div className="mt-1.5 flex items-center gap-1.5">
+              <span className="text-xs text-muted-foreground">{t(T.atMost)}</span>
+              <ClampedIntInput
+                value={frequencyCap.count}
+                min={1}
+                max={MAX_FREQUENCY_CAP_COUNT}
+                onCommit={setFrequencyCapCount}
+                className="h-8 w-20 text-sm"
+              />
+              <span className="text-xs text-muted-foreground">{t(T.times)}</span>
+            </div>
+          )}
+          <p className="mt-1 text-[11px] text-muted-foreground">{t(T.frequencyCapHint)}</p>
         </Field>
-      )}
 
-      <Field label={t(T.channels)}>
-        <div className="space-y-1.5">
-          {TRIGGER_CHANNELS.map((channel) => {
-            const checked = triggerSettings.channels.includes(channel.value)
-            return (
-              <label
-                key={channel.value}
-                className={cn(
-                  'flex cursor-pointer items-center gap-2 rounded-md border px-2.5 py-1.5 text-xs',
-                  checked ? 'border-primary bg-primary/5' : 'hover:bg-muted/40'
-                )}
-              >
-                <input
-                  type="checkbox"
-                  checked={checked}
-                  onChange={(e) => toggleChannel(channel.value, e.target.checked)}
-                  className="size-3.5 accent-primary"
-                />
-                {CONDITION_OPTION_MESSAGES[`conversation.channel:${channel.value}`]
-                  ? t(CONDITION_OPTION_MESSAGES[`conversation.channel:${channel.value}`]!)
-                  : channel.label}
-              </label>
-            )
-          })}
-        </div>
-        <p className="mt-1 text-[11px] text-muted-foreground">{t(T.channelsHint)}</p>
-      </Field>
+        <Field label={t(T.sendWindow)}>
+          <Select value={sendWindow} onValueChange={(v) => setSendWindow(v as SendWindow)}>
+            <SelectTrigger size="sm" className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {SEND_WINDOW_TYPES.map((t) => (
+                <SelectItem key={t} value={t}>
+                  {intl.formatMessage(SEND_WINDOW_MESSAGES[t])}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+          <p className="mt-1 text-[11px] text-muted-foreground">{t(T.sendWindowHint)}</p>
+        </Field>
 
-      <Field label={t(T.frequencyCap)}>
-        <Select
-          value={frequencyCap.type}
-          onValueChange={(v) => setFrequencyCapType(v as FrequencyCapType)}
-        >
-          <SelectTrigger size="sm" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {FREQUENCY_CAP_TYPES.map((t) => (
-              <SelectItem key={t} value={t}>
-                {intl.formatMessage(FREQUENCY_CAP_MESSAGES[t])}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        {frequencyCap.type === 'once_per_days' && (
-          <div className="mt-1.5 flex items-center gap-1.5">
-            <span className="text-xs text-muted-foreground">{t(T.every)}</span>
-            <ClampedIntInput
-              value={frequencyCap.days}
-              min={1}
-              max={MAX_FREQUENCY_CAP_DAYS}
-              onCommit={setFrequencyCapDays}
-              className="h-8 w-20 text-sm"
-            />
-            <span className="text-xs text-muted-foreground">{t(T.days)}</span>
+        <Field label={t(T.audience)}>
+          <RuleGroupBuilder
+            subject={t(T.onlyRunFor)}
+            condition={audience}
+            onChange={setAudience}
+            advancedFallback={t(T.audienceAdvanced)}
+          />
+          <p className="mt-1 text-[11px] text-muted-foreground">{t(T.audienceHint)}</p>
+          {audienceWarning && <p className="mt-1 text-[11px] text-warning">{audienceWarning}</p>}
+        </Field>
+
+        <Field label={t(T.workflowClass)}>
+          <div className="space-y-1.5">
+            {WORKFLOW_CLASSES.map((c) => {
+              const selected = workflowClass === c.value
+              return (
+                <button
+                  key={c.value}
+                  type="button"
+                  onClick={() => onChangeClass(c.value)}
+                  className={cn(
+                    'relative w-full rounded-md border px-2.5 py-2 text-start transition-colors',
+                    selected ? 'border-primary bg-primary/5' : 'hover:bg-muted/40'
+                  )}
+                >
+                  <div className="text-xs font-medium">
+                    {t(WORKFLOW_CLASS_MESSAGES[c.value].label)}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-muted-foreground">
+                    {t(WORKFLOW_CLASS_MESSAGES[c.value].description)}
+                  </div>
+                  {selected && <CheckIcon className="absolute top-2 end-2 size-3.5 text-primary" />}
+                </button>
+              )
+            })}
           </div>
-        )}
-        {frequencyCap.type === 'n_total' && (
-          <div className="mt-1.5 flex items-center gap-1.5">
-            <span className="text-xs text-muted-foreground">{t(T.atMost)}</span>
-            <ClampedIntInput
-              value={frequencyCap.count}
-              min={1}
-              max={MAX_FREQUENCY_CAP_COUNT}
-              onCommit={setFrequencyCapCount}
-              className="h-8 w-20 text-sm"
-            />
-            <span className="text-xs text-muted-foreground">{t(T.times)}</span>
-          </div>
-        )}
-        <p className="mt-1 text-[11px] text-muted-foreground">{t(T.frequencyCapHint)}</p>
-      </Field>
-
-      <Field label={t(T.sendWindow)}>
-        <Select value={sendWindow} onValueChange={(v) => setSendWindow(v as SendWindow)}>
-          <SelectTrigger size="sm" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {SEND_WINDOW_TYPES.map((t) => (
-              <SelectItem key={t} value={t}>
-                {intl.formatMessage(SEND_WINDOW_MESSAGES[t])}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
-        <p className="mt-1 text-[11px] text-muted-foreground">{t(T.sendWindowHint)}</p>
-      </Field>
-
-      <Field label={t(T.audience)}>
-        <RuleGroupBuilder
-          subject={t(T.onlyRunFor)}
-          condition={audience}
-          onChange={setAudience}
-          advancedFallback={t(T.audienceAdvanced)}
-        />
-        <p className="mt-1 text-[11px] text-muted-foreground">{t(T.audienceHint)}</p>
-        {audienceWarning && <p className="mt-1 text-[11px] text-warning">{audienceWarning}</p>}
-      </Field>
-
-      <Field label={t(T.workflowClass)}>
-        <div className="space-y-1.5">
-          {WORKFLOW_CLASSES.map((c) => {
-            const selected = workflowClass === c.value
-            return (
-              <button
-                key={c.value}
-                type="button"
-                onClick={() => onChangeClass(c.value)}
-                className={cn(
-                  'relative w-full rounded-md border px-2.5 py-2 text-start transition-colors',
-                  selected ? 'border-primary bg-primary/5' : 'hover:bg-muted/40'
-                )}
-              >
-                <div className="text-xs font-medium">
-                  {t(WORKFLOW_CLASS_MESSAGES[c.value].label)}
-                </div>
-                <div className="mt-0.5 text-[11px] text-muted-foreground">
-                  {t(WORKFLOW_CLASS_MESSAGES[c.value].description)}
-                </div>
-                {selected && <CheckIcon className="absolute top-2 end-2 size-3.5 text-primary" />}
-              </button>
-            )
-          })}
-        </div>
-      </Field>
-    </div>
-  )
+        </Field>
+      </>
+    )
+  }
 }
