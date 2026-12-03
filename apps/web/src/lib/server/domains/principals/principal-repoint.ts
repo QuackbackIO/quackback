@@ -59,6 +59,7 @@ import {
   workflowRunEvents,
   changelogSubscriptions,
   statusSubscriptions,
+  statusIncidentSubscriptions,
   principal,
   eq,
   and,
@@ -466,7 +467,14 @@ export const REPOINT_STEPS: RepointStep[] = [
     statusSubscriptions,
     'principal_id',
     [],
-    'Status page subscriber state; unique on principal_id alone, same shape as changelog_subscriptions. Only self-serve subscribe is wired up today (and it rejects anonymous callers directly), but the source enum also carries auto/csv_import for parity with the changelog pipeline, so a future anon-eligible subscribe path is one merge decision away from being silently stranded without this step. Transfers to the target, but only when the target has no row of its own (the identified subscription/unsubscribe state wins).'
+    'Status page subscriber state; unique on principal_id alone, same shape as changelog_subscriptions. A contact who subscribed by confirming an email address is an anonymous principal, so this row can be the merge source. Transfers to the target, but only when the target has no row of its own (the identified subscription/unsubscribe state wins).'
+  ),
+  collisionRepoint(
+    'status_incident_subscriptions',
+    statusIncidentSubscriptions,
+    'principal_id',
+    ['incident_id'],
+    'Follows of one incident ("Get updates for this incident"); unique on (principal_id, incident_id). A contact who followed by email is an anonymous principal, so it can be the merge source. Each follow transfers to the target unless the target already follows the same incident (its own row wins).'
   ),
 ]
 
@@ -526,6 +534,12 @@ export const REPOINT_EXEMPTIONS: Record<string, string> = {
     'a Not posted incident is dismissed by a team member with status_page.publish (same reasoning as status_incidents.created_by)',
   'status_monitor_downtimes.posted_by':
     'a Not posted incident is posted by a team member with status_page.publish, or by no one (null) when posted unattended (same reasoning as status_incidents.created_by)',
+  'status_incident_conversations.linked_by':
+    'a conversation is linked to an incident by a team member (same reasoning as status_incidents.created_by)',
+  'status_incidents.conversation_reply_by':
+    'the reply to linked conversations is set by a team member with status_page.publish (same reasoning as status_incidents.created_by)',
+  'status_monitor_downtimes.conversation_reply_by':
+    'the reply to linked conversations is set by a team member with status_page.publish (same reasoning as status_incidents.created_by)',
   'workflow_versions.created_by':
     'workflow versions are saved by authenticated team members; anonymous principals cannot author them',
   'assistant_events.principal_id':

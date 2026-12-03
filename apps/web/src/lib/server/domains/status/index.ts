@@ -46,6 +46,8 @@ export type {
   StatusSubscriptionCounts,
   StatusSubscriptionCsvImportResult,
   StatusSubscriptionExportRow,
+  StatusIncidentFollowAdminRow,
+  StatusSubscriptionRequestAdminRow,
   PublicStatusComponent,
   PublicStatusComponentGroup,
   PublicStatusIncidentUpdate,
@@ -179,13 +181,27 @@ export {
   unsubscribe,
   resubscribe,
   getMySubscription,
-  listStatusSubscriptions,
-  getStatusSubscriptionCounts,
   getActiveSubscribersForComponents,
   getActiveSubscriptionsForComponents,
   countActiveSubscribersForComponents,
   addStatusSubscriberByEmail,
   importStatusSubscribersFromEmails,
   removeStatusSubscriberByAdmin,
-  listAllStatusSubscribersForExport,
+  countStatusSubscriberSlots,
 } from './status.subscription'
+
+export {
+  listStatusSubscriptions,
+  getStatusSubscriptionCounts,
+  listAllStatusSubscribersForExport,
+  listOpenIncidentFollows,
+} from './status.subscription-admin'
+
+export {
+  requestEmailSubscription,
+  previewConfirmLink,
+  confirmEmailSubscription,
+  listPendingSubscriptionRequests,
+  countPendingSubscriptionRequests,
+  deletePendingSubscriptionRequest,
+} from './status.email-subscription'
