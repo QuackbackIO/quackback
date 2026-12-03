@@ -22,7 +22,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 
 import { getOverviewMonitors } from '../status.overview'
 import { listUngroupedStatusComponents } from '../status.components'
-import { ISSUE_RETURNED_BODY } from '../status.monitor-post'
+import { ENGLISH_MONITOR_WORDS } from '../status.monitor-words'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -193,7 +193,7 @@ describe.skipIf(!fixture.available)('overview monitors (real Postgres)', () => {
     const { decisions } = await getOverviewMonitors(await listUngroupedStatusComponents())
     expect(decisions[0].preview).toMatchObject({
       title: 'API is unavailable',
-      body: ISSUE_RETURNED_BODY,
+      body: ENGLISH_MONITOR_WORDS.returned(),
       reopens: true,
     })
   })

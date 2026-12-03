@@ -8,7 +8,9 @@
  *   monitor reads Paused whatever its last state; a stored `unknown` (no
  *   source could decide) reads Pending.
  * - **Uptime** of a probed monitor is the share of passing checks in the
- *   window, from the hourly rollups, so paused time (no checks) is left out.
+ *   window, from the hourly rollups, so paused time (no checks) is left out;
+ *   failures in an hour a downtime dismissed as Not an outage covers count
+ *   as passes.
  *   A Heartbeat monitor has no rollups: its uptime is the share of time since
  *   its first Up not covered by a downtime. Downtimes dismissed as Not an
  *   outage are not counted. Null when nothing was measured in the window.
@@ -42,6 +44,7 @@ import { HEARTBEAT_SOURCE_ID, monitorSourceRegistry } from './status.monitor-sou
 import {
   checkUptime,
   downMs,
+  inDismissedDowntime,
   timeUptime,
   type MonitorDetail,
   type MonitorDisplayState,
@@ -200,8 +203,8 @@ function uptimeFor(
   windowStart: number,
   now: number
 ): number | null {
+  const spans = inputs.downtimes.filter((d) => d.componentId === component.id)
   if (component.checkType === 'heartbeat') {
-    const spans = inputs.downtimes.filter((d) => d.componentId === component.id)
     return timeUptime(spans, inputs.firstUpAt.get(component.id) ?? null, windowStart, now)
   }
   let checks = 0
@@ -209,7 +212,7 @@ function uptimeFor(
   for (const [at, counts] of inputs.rollups.get(component.id) ?? []) {
     if (at < hourOf(windowStart)) continue
     checks += counts.checks
-    failures += counts.failures
+    if (!inDismissedDowntime(spans, at, now)) failures += counts.failures
   }
   return checkUptime(checks, failures)
 }

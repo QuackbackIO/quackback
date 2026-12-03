@@ -100,6 +100,25 @@ export function downMs(spans: readonly DowntimeSpan[], from: number, to: number)
   return total
 }
 
+/**
+ * Whether a downtime dismissed as Not an outage covers any of the hour that
+ * starts at `hourStart`. That hour's failed checks were not an outage, so
+ * they do not count against uptime, as on the public page.
+ */
+export function inDismissedDowntime(
+  spans: readonly DowntimeSpan[],
+  hourStart: number,
+  now: number
+): boolean {
+  const hourEnd = hourStart + 60 * 60_000
+  return spans.some(
+    (span) =>
+      span.state === 'dismissed' &&
+      span.startedAt.getTime() < hourEnd &&
+      (span.endedAt?.getTime() ?? now) > hourStart
+  )
+}
+
 /** The share of checks that passed, or null with none. */
 export function checkUptime(checks: number, failures: number): number | null {
   return checks > 0 ? (checks - failures) / checks : null

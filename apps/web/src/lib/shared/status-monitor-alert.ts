@@ -21,6 +21,7 @@ export const MONITOR_ALERT_EVENT_TYPES = [
   'status.monitor_auto_posted',
   'status.monitor_post_blocked',
   'status.monitor_flap_damped',
+  'status.monitor_cert_expiring',
 ] as const
 
 export type MonitorAlertEventType = (typeof MONITOR_ALERT_EVENT_TYPES)[number]
@@ -30,7 +31,7 @@ export function isMonitorAlertEvent(type: string): type is MonitorAlertEventType
 }
 
 export type MonitorAlertKind =
-  'down' | 'up' | 'posted' | 'auto_posted' | 'post_blocked' | 'flap_damped'
+  'down' | 'up' | 'posted' | 'auto_posted' | 'post_blocked' | 'flap_damped' | 'cert_expiring'
 
 export const MONITOR_ALERT_KIND: Record<MonitorAlertEventType, MonitorAlertKind> = {
   'status.monitor_down': 'down',
@@ -39,19 +40,24 @@ export const MONITOR_ALERT_KIND: Record<MonitorAlertEventType, MonitorAlertKind>
   'status.monitor_auto_posted': 'auto_posted',
   'status.monitor_post_blocked': 'post_blocked',
   'status.monitor_flap_damped': 'flap_damped',
+  'status.monitor_cert_expiring': 'cert_expiring',
 }
 
 /**
  * The chat event type a monitor event is routed by. A channel picks Down
  * alerts or Up alerts; what follows a Down alert (posted, held back, switched
- * to Confirm first) goes where the Down alert went.
+ * to Confirm first) and a certificate expiry warning go where the Down alert
+ * went.
  */
 export function monitorAlertRoutingType(type: string): string {
   if (!isMonitorAlertEvent(type) || type === 'status.monitor_up') return type
   return 'status.monitor_down'
 }
 
-/** Which recipient setting an alert follows: Up alerts for a recovery, Down alerts otherwise. */
+/**
+ * Which recipient setting an alert follows: Up alerts for a recovery, Down
+ * alerts otherwise (a certificate expiry warning included).
+ */
 export function monitorAlertAudience(kind: MonitorAlertKind): 'down' | 'up' {
   return kind === 'up' ? 'up' : 'down'
 }
@@ -99,6 +105,9 @@ export interface MonitorAlert {
   incidentResolved: boolean | null
   autoPosts: number | null
   windowMinutes: number | null
+  /** For a certificate expiry warning: when it expires, ISO, and the whole days left. */
+  certExpiresAt: string | null
+  certDaysLeft: number | null
   /** The incident page in the admin, a path. */
   path: string
 }
@@ -164,7 +173,19 @@ export function monitorAlertHeadline(alert: MonitorAlert): string {
       return `Could not verify, not posted: ${alert.name}`
     case 'flap_damped':
       return `Switched to Confirm first: ${alert.name}`
+    case 'cert_expiring':
+      return `Certificate expiring: ${alert.name}`
   }
+}
+
+/** "9 Dec 2026", in UTC. */
+export function utcDate(iso: string): string {
+  return new Date(iso).toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  })
 }
 
 /**
@@ -216,5 +237,12 @@ export function monitorAlertStatusLine(
         : 'The check could not be verified, so nothing was posted. It tries again next minute.'
     case 'flap_damped':
       return `It posted ${alert.autoPosts ?? 3} times in ${alert.windowMinutes ?? 60} minutes, so it now waits for someone to post it.`
+    case 'cert_expiring': {
+      const days = alert.certDaysLeft ?? 0
+      const left = days === 1 ? 'in 1 day' : `in ${days} days`
+      return alert.certExpiresAt
+        ? `The certificate expires ${left}, on ${utcDate(alert.certExpiresAt)}. Renew it before then.`
+        : `The certificate expires ${left}. Renew it before then.`
+    }
   }
 }

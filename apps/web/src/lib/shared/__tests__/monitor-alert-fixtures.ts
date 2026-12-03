@@ -29,9 +29,28 @@ export function downAlert(overrides: Partial<MonitorAlert> = {}): MonitorAlert {
     incidentResolved: null,
     autoPosts: null,
     windowMinutes: null,
+    certExpiresAt: null,
+    certDaysLeft: null,
     path: '/admin/status/incidents/status_downtime_01kbqf0000000000000000000b',
     ...overrides,
   }
+}
+
+/** A certificate expiry warning on the same monitor: 14 days left. */
+export function certAlert(overrides: Partial<MonitorAlert> = {}): MonitorAlert {
+  return downAlert({
+    kind: 'cert_expiring',
+    downtimeId: null,
+    postAt: null,
+    startedAt: null,
+    confirmedAt: null,
+    rootCause: null,
+    ifPosted: null,
+    certExpiresAt: '2026-12-15T12:00:00.000Z',
+    certDaysLeft: 14,
+    path: '/admin/status/monitors/status_component_01kbqf0000000000000000000a',
+    ...overrides,
+  })
 }
 
 /** The same incident once it posted unattended, under its public title. */
