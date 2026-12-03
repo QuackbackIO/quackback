@@ -65,6 +65,9 @@ const TABLES = [
   'status_monitor_state',
   'status_monitor_source_state',
   'status_monitor_downtimes',
+  // A Down reads whether maintenance holds the monitor.
+  'status_maintenance_windows',
+  'status_incident_components',
 ]
 const SOURCE = 'builtin'
 const WS = '__single__'

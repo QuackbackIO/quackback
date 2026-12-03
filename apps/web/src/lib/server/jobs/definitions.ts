@@ -308,6 +308,22 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // Moves maintenance windows on to their next occurrence and opens the
+    // Downs maintenance held back once the hold lifts. Per-minute, gated on
+    // the earliest occurrence end (or now while a held Down waits).
+    name: 'status-maintenance-window-sweep',
+    cron: '* * * * *',
+    maxAttempts: 1,
+    handler: () =>
+      import('@/lib/server/domains/status/status-maintenance-window-sweep-queue').then(
+        (m) => m.runMaintenanceWindowSweepJob
+      ),
+    cronEnabled: () =>
+      import('@/lib/server/domains/status/status-maintenance-window-sweep-queue').then((m) =>
+        m.isMaintenanceWindowSweepDue()
+      ),
+  },
+  {
     // Hourly, but gated on the workspace's oldest rollup ageing out, so it
     // runs about once a day and never for a workspace without monitors.
     name: 'status-monitor-retention',
