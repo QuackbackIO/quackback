@@ -7,6 +7,7 @@ import { monitorAlertText } from '../monitor-alert-text'
 import {
   ALERT_NOW,
   autoPostedAlert,
+  certAlert,
   downAlert,
   upAlert,
 } from '@/lib/shared/__tests__/monitor-alert-fixtures'
@@ -75,5 +76,15 @@ describe('a monitor alert in the bell', () => {
       title: 'Down: Checkout API health',
       body: 'stored',
     })
+  })
+
+  it('words a certificate expiry warning in the reader language', () => {
+    expect(monitorAlertText(certAlert(), english, ALERT_NOW)).toEqual({
+      title: 'Certificate expiring: Checkout API health',
+      body: 'The certificate expires in 14 days, on Dec 15, 2026. Renew it before then.',
+    })
+    expect(monitorAlertText(certAlert(), french, ALERT_NOW).title).toBe(
+      'Certificat bientôt expiré : Checkout API health'
+    )
   })
 })

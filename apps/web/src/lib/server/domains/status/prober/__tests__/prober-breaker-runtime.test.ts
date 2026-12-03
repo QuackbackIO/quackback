@@ -94,6 +94,7 @@ function harness(count: number, options: { canaries?: boolean } = {}) {
       ),
     },
     flush: vi.fn(async () => 'written'),
+    freshChecks: { pending: vi.fn(async () => []), answer: vi.fn(async () => {}) },
   }
   const probe = vi.fn(async (request: ProbeRequest) =>
     result(failing.has(request.url) ? 'down' : 'up')

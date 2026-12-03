@@ -90,7 +90,12 @@ beforeEach(() => {
   mocks.getStatusSettings.mockResolvedValue({ enabled: true })
   mocks.getPublicStatusIncident.mockResolvedValue(incident())
   mocks.planVisibleComponentIds.mockResolvedValue(null)
-  mocks.findComponent.mockResolvedValue({ id: 'status_component_1', segmentIds: [] })
+  mocks.findComponent.mockResolvedValue({
+    id: 'status_component_1',
+    segmentIds: [],
+    name: 'Checkout health check',
+    publicName: 'Checkout',
+  })
 })
 
 describe('isStatusNoticeEvent', () => {
@@ -249,13 +254,14 @@ describe('loadStatusNotice', () => {
   describe('a service status change', () => {
     const changed = event('status.component_changed', {
       componentId: 'status_component_1',
-      componentName: 'Checkout',
+      componentName: 'Checkout health check',
       previousStatus: 'operational',
       status: 'major_outage',
       source: 'manual',
     })
 
-    it('names the service and its move, linking the status page', async () => {
+    // The event carries the Friendly name; chat reads the Name on status page.
+    it('names the service by its Name on status page and its move, linking the status page', async () => {
       expect(await loadStatusNotice(changed)).toEqual({
         tone: 'service',
         headline: 'Service status changed',
