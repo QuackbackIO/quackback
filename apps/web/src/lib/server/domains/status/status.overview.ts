@@ -25,7 +25,8 @@ import {
 } from '@/lib/server/db'
 import { deriveImpact } from '@/lib/shared/status-calc'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
-import { ISSUE_RETURNED_BODY, postBody, postTitle } from './status.monitor-post'
+import { postBody, postTitle } from './status.monitor-post'
+import { monitorPublicWords } from './status.monitor-words'
 import { countActiveSubscribersForComponents } from './status.subscription'
 import type { StatusComponentRow } from './status.types'
 
@@ -149,7 +150,7 @@ export async function getOverviewMonitors(
   const reopenIds = waiting
     .map((d) => d.reopenIncidentId)
     .filter((id): id is StatusIncidentId => id !== null)
-  const [reopenable, recipients] = await Promise.all([
+  const [reopenable, recipients, words] = await Promise.all([
     reopenIds.length === 0
       ? []
       : db
@@ -163,6 +164,7 @@ export async function getOverviewMonitors(
             )
           ),
     Promise.all(waiting.map((d) => countActiveSubscribersForComponents([d.componentId]))),
+    monitorPublicWords(),
   ])
   const reopenTitle = new Map(reopenable.map((i) => [i.id, i.title]))
 
@@ -178,8 +180,8 @@ export async function getOverviewMonitors(
       rootCause: d.rootCause,
       recipients: recipients[i],
       preview: {
-        title: reopened ?? postTitle(d.draftTitle, monitor),
-        body: reopened !== undefined ? ISSUE_RETURNED_BODY : postBody(d.draftBody, monitor),
+        title: reopened ?? postTitle(d.draftTitle, monitor, words),
+        body: reopened !== undefined ? words.returned() : postBody(d.draftBody, monitor, words),
         impact: deriveImpact([monitor.downStatus]),
         serviceName: monitor.publicName?.trim() || monitor.name,
         reopens: reopened !== undefined,

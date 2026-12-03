@@ -15,6 +15,7 @@ import {
   sendNoteMentionEmail,
   sendModerationDecisionEmail,
   sendStatusDownAlertEmail,
+  sendStatusCertExpiringEmail,
   slaClockLabel,
 } from '@quackback/email'
 import type {
@@ -313,6 +314,24 @@ async function deliverEmail(
         statusPageShows: a.statusPageShows,
         ifPosted: a.ifPosted,
         incidentUrl: c.incidentUrl,
+        workspaceName: c.workspaceName,
+        logoUrl: c.logoUrl,
+      })
+    } else if ((event.type as string) === 'status.monitor_cert_expiring') {
+      const c = config as {
+        monitorAlert: MonitorAlert
+        incidentUrl: string | null
+        workspaceName?: string
+        logoUrl?: string
+      }
+      const a = c.monitorAlert
+      result = await sendStatusCertExpiringEmail({
+        to: email,
+        i18n,
+        name: a.friendlyName,
+        expiresAt: a.certExpiresAt ?? new Date().toISOString(),
+        daysLeft: a.certDaysLeft ?? 0,
+        monitorUrl: c.incidentUrl,
         workspaceName: c.workspaceName,
         logoUrl: c.logoUrl,
       })
