@@ -29,7 +29,7 @@ export function LetAssistantAnswerEditor({
       <p className="text-xs text-muted-foreground">
         Hands the turn to the AI agent using its{' '}
         {canAgent ? (
-          <Link to="/admin/settings/agent" className={INLINE_LINK}>
+          <Link to="/admin/settings/ai/setup" className={INLINE_LINK}>
             Agent settings
           </Link>
         ) : (
@@ -44,7 +44,7 @@ export function LetAssistantAnswerEditor({
           value={step.instructions ?? ''}
           onChange={(e) => onChange({ ...step, instructions: e.target.value || undefined })}
           maxLength={MAX_ASSISTANT_STEP_INSTRUCTIONS}
-          placeholder="e.g. Focus only on billing questions; hand off anything else."
+          placeholder="e.g. Focus only on billing questions."
           className="min-h-20 text-sm"
         />
         <p className="text-[11px] text-muted-foreground">

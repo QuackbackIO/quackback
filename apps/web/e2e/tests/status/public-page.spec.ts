@@ -117,7 +117,9 @@ test('STA-P-03 the incident detail page', { tag: '@core' }, async ({ page, marke
   })
   await postUpdate(admin, inc.id, 'identified', `${marker} second`)
   const res = await page.goto(`/status/${inc.id}`)
-  expect(res?.headers()['cache-control']).toBe('public, s-maxage=60, stale-while-revalidate=600')
+  expect(res?.headers()['cache-control']).toBe(
+    'public, s-maxage=60, stale-while-revalidate=600, stale-if-error=86400'
+  )
   await expect(page).toHaveTitle(new RegExp(`^${marker} detail incident - .* Status$`))
   await expect(
     page.getByRole('heading', { level: 1, name: `${marker} detail incident` })
@@ -417,7 +419,7 @@ test(
       title: marker,
       services: [[svc.id, 'degraded_performance']],
     })
-    const header = 'public, s-maxage=60, stale-while-revalidate=600'
+    const header = 'public, s-maxage=60, stale-while-revalidate=600, stale-if-error=86400'
     for (const path of ['/status', `/status/${inc.id}`]) {
       const res = await anon.get(path)
       expect(res.headers()['cache-control'], path).toBe(header)

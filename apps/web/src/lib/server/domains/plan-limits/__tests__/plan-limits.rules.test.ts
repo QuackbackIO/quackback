@@ -640,6 +640,49 @@ describe('limitsKeyFor', () => {
       limitsKeyFor('free', FREE_LIMITS, { ...FREE_FEATURES, aiDrafts: false, apiAccess: false })
     ).toBe(base)
   })
+
+  it('keeps the key stored before checked monitors had a cap, while that cap is unset', () => {
+    // Written by a release without the checked monitor cap: a workspace in
+    // grace or paused must not be handed a new grace by the upgrade.
+    expect(limitsKeyFor('free', FREE_LIMITS, FREE_FEATURES)).toBe(
+      '["free",[1,1,3,0,0,1],["customDomain","sso","webhooks","workflows","integrations","customCss","aiAssistant","aiArticleTranslation"]]'
+    )
+    expect(limitsKeyFor('free', { ...FREE_LIMITS, maxStatusMonitors: null }, FREE_FEATURES)).toBe(
+      limitsKeyFor('free', FREE_LIMITS, FREE_FEATURES)
+    )
+  })
+
+  it('changes with the checked monitor cap once it is set', () => {
+    const base = limitsKeyFor('free', FREE_LIMITS, FREE_FEATURES)
+    const free = limitsKeyFor('free', { ...FREE_LIMITS, maxStatusMonitors: 0 }, FREE_FEATURES)
+    expect(free).not.toBe(base)
+    expect(limitsKeyFor('free', { ...FREE_LIMITS, maxStatusMonitors: 10 }, FREE_FEATURES)).not.toBe(
+      free
+    )
+  })
+})
+
+describe('computePlanLimits: checked monitors', () => {
+  it('starts a grace when checked monitors are over the cap, then pauses them', () => {
+    const limits = { ...FREE_LIMITS, maxStatusMonitors: 0 }
+    const result = computePlanLimits(
+      inputs({ limits, usage: { ...FITS, maxStatusMonitors: 3 } }),
+      NOW
+    )
+    expect(result.view.phase).toBe('grace')
+    expect(result.view.issues.map((issue) => issue.key)).toEqual(['maxStatusMonitors'])
+    expect(result.nextState?.overKeys).toEqual(['maxStatusMonitors'])
+    const later = computePlanLimits(
+      inputs({ limits, usage: { ...FITS, maxStatusMonitors: 3 }, stored: result.nextState }),
+      at(PLAN_LIMITS_GRACE_MS + DAY)
+    )
+    expect(later.view.phase).toBe('enforced')
+  })
+
+  it('is ok while no checked monitors are counted', () => {
+    const limits = { ...FREE_LIMITS, maxStatusMonitors: 0 }
+    expect(computePlanLimits(inputs({ limits }), NOW).view.phase).toBe('ok')
+  })
 })
 
 describe('parsePlanLimitsState', () => {

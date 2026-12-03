@@ -4,6 +4,8 @@ import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { StatusVisibilityCard } from '../status-visibility-card'
 import { StatusDangerCard } from '../status-danger-card'
 import { StatusNotificationsCard } from '../status-notifications-card'
+import { StatusMessengerCard } from '../status-messenger-card'
+import { IntlProvider } from 'react-intl'
 import { DEFAULT_STATUS_SETTINGS } from '@/lib/shared/status-settings'
 
 const { clearMutateAsync } = vi.hoisted(() => ({
@@ -124,5 +126,31 @@ describe('StatusNotificationsCard emails link', () => {
     permissions = ['feedback.view']
     render(<StatusNotificationsCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />)
     expect(screen.queryByRole('link', { name: /All emails/ })).toBeNull()
+  })
+})
+
+describe('StatusMessengerCard', () => {
+  const renderCard = (onChange = vi.fn()) =>
+    render(
+      <IntlProvider locale="en">
+        <StatusMessengerCard settings={DEFAULT_STATUS_SETTINGS} onChange={onChange} />
+      </IntlProvider>
+    )
+
+  it('defaults to showing every incident', () => {
+    renderCard()
+    expect(screen.getByRole('heading', { name: 'Messenger banner' })).toBeTruthy()
+    expect(screen.getByRole('radio', { name: /All incidents/ }).getAttribute('aria-checked')).toBe(
+      'true'
+    )
+  })
+
+  it('maps tiles to the stored setting', () => {
+    const onChange = vi.fn()
+    renderCard(onChange)
+    fireEvent.click(screen.getByRole('radio', { name: /Major and critical only/ }))
+    expect(onChange).toHaveBeenLastCalledWith({ messengerBanner: 'major_critical' })
+    fireEvent.click(screen.getByRole('radio', { name: /^Off/ }))
+    expect(onChange).toHaveBeenLastCalledWith({ messengerBanner: 'off' })
   })
 })

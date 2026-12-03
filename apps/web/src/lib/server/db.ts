@@ -490,6 +490,20 @@ export {
   statusSubscriptions,
   statusSubscriptionsRelations,
   statusIncidentTemplates,
+  // Schema tables - uptime monitoring
+  statusMonitorSources,
+  statusMonitorLeases,
+  statusMonitorLeasesRelations,
+  statusMonitorProberClaims,
+  statusIngestLiveness,
+  statusMonitorState,
+  statusMonitorStateRelations,
+  statusMonitorSourceState,
+  statusMonitorSourceStateRelations,
+  statusMonitorDowntimes,
+  statusMonitorDowntimesRelations,
+  statusMonitorRollups,
+  statusMonitorFailures,
   // Schema tables - push devices
   pushDevices,
   // Schema tables - assistant (Quinn) involvement record
@@ -517,10 +531,17 @@ export {
   // Schema tables - assistant knowledge documents
   assistantDocuments,
   assistantDocumentsRelations,
+  assistantDocumentUploadParts,
+  assistantDocumentPendingUploads,
+  ASSISTANT_DOCUMENT_STATUSES,
+  ASSISTANT_DOCUMENT_FAILURE_REASONS,
   files,
   filesRelations,
   // Schema tables - assistant web sources
   assistantWebSources,
+  assistantWebsites,
+  // Schema tables - assistant knowledge chunks (document and web page passages)
+  assistantKnowledgeChunks,
   // Schema tables - assistant pending actions
   assistantPendingActions,
   ASSISTANT_PENDING_ACTION_STATUSES,
@@ -591,6 +612,9 @@ export type {
   AssistantToolCallStatus,
   AssistantSnippet,
   AssistantWebSource,
+  AssistantWebsite,
+  AssistantWebsiteMode,
+  WebPageFailureReason,
   ConversationSummary,
   MacroScope,
   MacroPriority,
@@ -633,8 +657,17 @@ export type {
   StatusIncidentKind,
   StatusIncidentImpact,
   StatusComponentEventSource,
+  StatusMonitorState,
   StatusSubscriptionScope,
   StatusSubscriptionSource,
+  StatusSourceVerdict,
+  StatusMonitorSourceKind,
+  StatusDowntimeEndReason,
+  StatusPostBlockedReason,
+  StatusCheckSample,
+  StatusCheckType,
+  StatusComponentVisibility,
+  StatusPublishMode,
 } from '@quackback/db'
 export type { SlaPolicy, SlaEvent } from '@quackback/db'
 export type {
