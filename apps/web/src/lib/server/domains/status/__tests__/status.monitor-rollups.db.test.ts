@@ -16,6 +16,8 @@ import {
   statusMonitorProberClaims,
   statusMonitorRollups,
   statusMonitorSourceState,
+  statusMonitorState,
+  events,
 } from '@/lib/server/db'
 
 vi.mock('@/lib/server/db', async (importOriginal) => ({
@@ -195,6 +197,25 @@ describe.skipIf(!fixture.available)('monitor rollups (real Postgres)', () => {
       expect((await flushedThrough())!.getTime()).toBe(H0 + HOUR_MS + 1)
       expect(await writeFlushBatch(SOURCE, behind, { retry: true })).toBe('already_flushed')
       expect((await rollups())[0].checks).toBe(1)
+    })
+
+    it("warns about the last check's certificate once written, and not for a stale epoch", async () => {
+      await testDb
+        .update(statusComponents)
+        .set({ checkConfig: { url: 'https://example.com/health', certExpiryWarnDays: [14, 3] } })
+        .where(eq(statusComponents.id, monitor))
+      await testDb.insert(statusMonitorState).values({ componentId: monitor })
+      const withCert = { ...check(H0 + 1_000), certExpiresAt: H0 + 2 * DAY_MS + 60_000 }
+      const warnings = () =>
+        testDb.select().from(events).where(eq(events.type, 'status.monitor_cert_expiring'))
+      expect(await writeFlushBatch(SOURCE, batch([withCert], H0 + 60_000, EPOCH - 1))).toBe(
+        'stale_epoch'
+      )
+      expect(await warnings()).toEqual([])
+      expect(await writeFlushBatch(SOURCE, batch([withCert], H0 + 60_000))).toBe('written')
+      expect((await warnings()).map((w) => w.payload)).toEqual([
+        expect.objectContaining({ componentId: monitor, thresholdDays: 3, daysLeft: 2 }),
+      ])
     })
 
     it('writes nothing for a stale epoch', async () => {

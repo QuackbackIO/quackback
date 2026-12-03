@@ -35,6 +35,7 @@ import {
   statusIncidents,
   statusMonitorDowntimes,
   user,
+  webhooks,
 } from '@/lib/server/db'
 import { notificationResolver } from '@/lib/server/events/resolvers/notification.resolver'
 import { integrationResolver } from '@/lib/server/events/resolvers/integration.resolver'
@@ -301,13 +302,44 @@ describe('chat channels', () => {
     expect(up).toEqual([])
   })
 
-  it('never reach a public webhook', async () => {
+  it('reach a webhook only when the team subscribed it, and never the follow-ups', async () => {
+    const admin = await person('admin', 'Avery')
+    const [subscribed] = await testDb
+      .insert(webhooks)
+      .values({
+        createdById: admin,
+        url: 'https://hooks.example.com/oncall',
+        secret: 'sealed',
+        events: ['status.monitor_down', 'status.monitor_up', 'status.monitor_cert_expiring'],
+      })
+      .returning()
+    await testDb.insert(webhooks).values({
+      createdById: admin,
+      url: 'https://hooks.example.com/public',
+      secret: 'sealed',
+      events: ['status.incident_created', 'status.component_changed'],
+    })
     const { monitor: m, downtime } = await monitor()
-    for (const type of MONITOR_ALERT_EVENT_TYPES) {
+    const reached = async (type: string) => {
       const event = domainEvent(type, { componentId: m.id, downtimeId: downtime.id })
-      for (const resolver of [webhookResolver, appWebhookResolver]) {
-        expect(resolver.interestedIn(type) ? await resolver.resolve(event) : []).toEqual([])
-      }
+      const targets = webhookResolver.interestedIn(type) ? await webhookResolver.resolve(event) : []
+      return targets.map((t) => (t.config as { webhookId: string }).webhookId)
+    }
+    for (const type of [
+      'status.monitor_down',
+      'status.monitor_up',
+      'status.monitor_cert_expiring',
+    ]) {
+      expect(await reached(type), type).toEqual([subscribed.id])
+    }
+    for (const type of MONITOR_ALERT_EVENT_TYPES.filter(
+      (t) => t !== 'status.monitor_down' && t !== 'status.monitor_up'
+    )) {
+      expect(await reached(type), type).toEqual([])
+      const event = domainEvent(type, { componentId: m.id, downtimeId: downtime.id })
+      expect(
+        appWebhookResolver.interestedIn(type) ? await appWebhookResolver.resolve(event) : []
+      ).toEqual([])
     }
   })
 
