@@ -54,3 +54,51 @@ it("keeps the latest update's line breaks, within the two-line clamp", () => {
   expect(excerpt).toHaveClass('whitespace-pre-line', 'line-clamp-2')
   expect(screen.queryByText('Older update')).toBeNull()
 })
+
+it('says when a monitor incident was posted and detected, the next update, and links on', () => {
+  render(
+    <IntlProvider locale="en" defaultLocale="en">
+      <StatusIncidentCard
+        incident={{
+          id: 'status_incident_2' as StatusIncidentId,
+          kind: 'incident',
+          title: 'Checkout API is unavailable',
+          status: 'investigating',
+          impact: 'critical',
+          startedAt: '2026-12-01T09:41:00.000Z',
+          postedAt: '2026-12-01T09:51:00.000Z',
+          nextUpdateAt: '2026-12-01T10:20:00.000Z',
+          affectedComponents: [],
+          updates: [],
+        }}
+      />
+    </IntlProvider>
+  )
+  expect(
+    screen.getByText('Posted 09:51 UTC · started 09:41 UTC · Next update by 10:20 UTC')
+  ).toBeInTheDocument()
+  expect(screen.getByText('View incident')).toBeInTheDocument()
+})
+
+it('says only when it was posted when it started then', () => {
+  render(
+    <IntlProvider locale="en" defaultLocale="en">
+      <StatusIncidentCard
+        incident={{
+          id: 'status_incident_3' as StatusIncidentId,
+          kind: 'incident',
+          title: 'Search is slow',
+          status: 'identified',
+          impact: 'minor',
+          startedAt: '2026-12-01T09:51:00.000Z',
+          postedAt: '2026-12-01T09:51:20.000Z',
+          nextUpdateAt: null,
+          affectedComponents: [],
+          updates: [],
+        }}
+      />
+    </IntlProvider>
+  )
+  expect(screen.getByText('Posted 09:51 UTC')).toBeInTheDocument()
+  expect(screen.queryByText(/Next update/)).toBeNull()
+})

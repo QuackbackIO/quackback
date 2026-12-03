@@ -20,6 +20,9 @@
  * changelog-notify (the reconciler that announces live, unannounced entries).
  * post-status-notice (scoped to one post id: promotes that post's held status
  * notice, a roadmap drag's or portal team action's, due by then).
+ * status-escalation (scoped to one monitor downtime id: posts it as the
+ * escalation sweep would at that time), status-heartbeat (wall clock only:
+ * confirms Down for every overdue heartbeat).
  */
 import { expect, type APIRequestContext } from '@playwright/test'
 
@@ -33,6 +36,7 @@ export type SweepName =
   | 'spam-retention'
   | 'anon-sweep'
   | 'status-maintenance'
+  | 'status-maintenance-windows'
   | 'status-notify'
   | 'segment-evaluation'
   | 'summary-sweep'
@@ -40,6 +44,8 @@ export type SweepName =
   | 'changelog-notify'
   | 'changelog-publish'
   | 'post-status-notice'
+  | 'status-escalation'
+  | 'status-heartbeat'
 
 export interface SweepRun {
   ok: true

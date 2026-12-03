@@ -16,6 +16,8 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Checkbox } from '@/components/ui/checkbox'
+import { Radio } from '@base-ui/react/radio'
+import { RadioGroup } from '@/components/ui/radio-group'
 import { DateTimePicker } from '@/components/ui/datetime-picker'
 import { useQuery } from '@tanstack/react-query'
 import { searchShippedPostsFn } from '@/lib/server/functions/changelog'
@@ -62,13 +64,19 @@ export interface ChangelogMetadataSidebarContentProps {
   onDisplayDateClear?: () => void
   featuredImageUrl?: string | null
   onFeaturedImageChange?: (url: string | null) => void
-  /** The workspace announces new updates above the widget launcher: only
-   *  then does the entry's own choice show. */
-  workspaceAnnounces?: boolean
+  /** How the widget shows new updates on its launcher: under Card the entry
+   *  picks Card or Dot for itself, under Dot it shows as Dot, and with no
+   *  launcher updates (null) nothing shows. */
+  launcherUpdates?: 'card' | 'dot' | null
   /** Whether the What's new card above the launcher may announce this entry. */
   announceOnLauncher?: boolean
   onAnnounceOnLauncherChange?: (announce: boolean) => void
 }
+
+const LAUNCHER_CHOICES = [
+  { value: 'card', label: 'Card' },
+  { value: 'dot', label: 'Dot' },
+] as const
 
 const PUBLISH_DAY: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }
 
@@ -96,7 +104,7 @@ export function ChangelogMetadataSidebarContent({
   onDisplayDateClear = () => {},
   featuredImageUrl = null,
   onFeaturedImageChange = () => {},
-  workspaceAnnounces = false,
+  launcherUpdates = null,
   announceOnLauncher = true,
   onAnnounceOnLauncherChange = () => {},
 }: ChangelogMetadataSidebarContentProps) {
@@ -302,26 +310,42 @@ export function ChangelogMetadataSidebarContent({
         </div>
       )}
 
-      {/* Announce above the launcher - the entry's say in the widget's
-          What's new card, shown only while the workspace turns that card on.
-          Off still counts the update as unread in the widget. */}
-      {workspaceAnnounces && (
-        <div className="flex items-center justify-between gap-2">
-          <label
-            htmlFor={announceId}
-            className="flex items-center gap-2 text-sm text-muted-foreground"
-          >
+      {/* On the launcher: the entry's say in the widget's What's new card.
+          Under Dot every entry only marks the launcher, so the row is
+          read-only. Dot still counts the update as unread in the widget. */}
+      {launcherUpdates === 'dot' && (
+        <SidebarRow icon={<SpeakerWaveIcon className="h-4 w-4" />} label="On the launcher">
+          <span className="text-sm text-foreground">Dot</span>
+        </SidebarRow>
+      )}
+      {launcherUpdates === 'card' && (
+        <div className="space-y-2">
+          <span id={announceId} className="flex items-center gap-2 text-sm text-muted-foreground">
             <SpeakerWaveIcon className="h-4 w-4" />
-            <FormattedMessage
-              id="admin.changelog.sidebar.announceAboveTheLauncher"
-              defaultMessage="Announce above the launcher"
-            />
-          </label>
-          <Checkbox
-            id={announceId}
-            checked={announceOnLauncher}
-            onCheckedChange={(checked) => onAnnounceOnLauncherChange(checked === true)}
-          />
+            On the launcher
+          </span>
+          <RadioGroup
+            aria-labelledby={announceId}
+            aria-describedby={`${announceId}-help`}
+            value={announceOnLauncher ? 'card' : 'dot'}
+            onValueChange={(next) => onAnnounceOnLauncherChange(next === 'card')}
+            className="grid-cols-2 gap-0.5 rounded-lg border border-border p-0.5"
+          >
+            {LAUNCHER_CHOICES.map((choice) => (
+              <Radio.Root
+                key={choice.value}
+                value={choice.value}
+                className="flex h-7 cursor-pointer items-center justify-center rounded-md text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-checked:bg-muted data-checked:text-foreground"
+              >
+                {choice.label}
+              </Radio.Root>
+            ))}
+          </RadioGroup>
+          <p id={`${announceId}-help`} className="text-xs text-muted-foreground">
+            {announceOnLauncher
+              ? 'Shown above the launcher until opened or dismissed.'
+              : 'Marks the launcher, no card.'}
+          </p>
         </div>
       )}
 

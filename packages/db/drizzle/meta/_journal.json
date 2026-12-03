@@ -2157,6 +2157,174 @@
       "when": 1791007000000,
       "tag": "0330_email_log_purpose",
       "breakpoints": true
+    },
+    {
+      "idx": 308,
+      "version": "7",
+      "when": 1791007100000,
+      "tag": "0331_assistant_knowledge_chunks",
+      "breakpoints": true
+    },
+    {
+      "idx": 309,
+      "version": "7",
+      "when": 1791007200000,
+      "tag": "0332_assistant_document_ingest",
+      "breakpoints": true
+    },
+    {
+      "idx": 310,
+      "version": "7",
+      "when": 1791007300000,
+      "tag": "0333_assistant_knowledge_availability",
+      "breakpoints": true
+    },
+    {
+      "idx": 311,
+      "version": "7",
+      "when": 1791007400000,
+      "tag": "0334_assistant_availability_legacy_writes",
+      "breakpoints": true
+    },
+    {
+      "idx": 312,
+      "version": "7",
+      "when": 1791007500000,
+      "tag": "0335_assistant_websites",
+      "breakpoints": true
+    },
+    {
+      "idx": 313,
+      "version": "7",
+      "when": 1791007600000,
+      "tag": "0336_assistant_keyword_search",
+      "breakpoints": true
+    },
+    {
+      "idx": 314,
+      "version": "7",
+      "when": 1791007700000,
+      "tag": "0337_assistant_document_pending_replacement",
+      "breakpoints": true
+    },
+    {
+      "idx": 315,
+      "version": "7",
+      "when": 1791007800000,
+      "tag": "0338_status_monitoring_schema",
+      "breakpoints": true
+    },
+    {
+      "idx": 316,
+      "version": "7",
+      "when": 1791007900000,
+      "tag": "0339_status_update_notified_at",
+      "breakpoints": true
+    },
+    {
+      "idx": 317,
+      "version": "7",
+      "when": 1791008000000,
+      "tag": "0340_status_downtime_end_reason",
+      "breakpoints": true
+    },
+    {
+      "idx": 318,
+      "version": "7",
+      "when": 1791008100000,
+      "tag": "0341_status_rollups_bucket_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 319,
+      "version": "7",
+      "when": 1791008200000,
+      "tag": "0342_status_heartbeat",
+      "breakpoints": true
+    },
+    {
+      "idx": 320,
+      "version": "7",
+      "when": 1791008300000,
+      "tag": "0343_status_downtime_posting",
+      "breakpoints": true
+    },
+    {
+      "idx": 321,
+      "version": "7",
+      "when": 1791008400000,
+      "tag": "0344_status_alert_recipients",
+      "breakpoints": true
+    },
+    {
+      "idx": 322,
+      "version": "7",
+      "when": 1791008500000,
+      "tag": "0345_status_cert_warnings",
+      "breakpoints": true
+    },
+    {
+      "idx": 323,
+      "version": "7",
+      "when": 1791008600000,
+      "tag": "0346_status_fresh_check",
+      "breakpoints": true
+    },
+    {
+      "idx": 324,
+      "version": "7",
+      "when": 1791008700000,
+      "tag": "0347_status_maintenance_windows",
+      "breakpoints": true
+    },
+    {
+      "idx": 325,
+      "version": "7",
+      "when": 1791008800000,
+      "tag": "0348_status_email_subscribers",
+      "breakpoints": true
+    },
+    {
+      "idx": 326,
+      "version": "7",
+      "when": 1791008900000,
+      "tag": "0349_status_response_time_chart",
+      "breakpoints": true
+    },
+    {
+      "idx": 327,
+      "version": "7",
+      "when": 1791009000000,
+      "tag": "0350_status_incident_conversations",
+      "breakpoints": true
+    },
+    {
+      "idx": 328,
+      "version": "7",
+      "when": 1791009100000,
+      "tag": "0351_status_inbound_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 329,
+      "version": "7",
+      "when": 1791009200000,
+      "tag": "0352_status_group_drafts",
+      "breakpoints": true
+    },
+    {
+      "idx": 330,
+      "version": "7",
+      "when": 1791009300000,
+      "tag": "0353_status_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 331,
+      "version": "7",
+      "when": 1791009400000,
+      "tag": "0354_status_prober_keys",
+      "breakpoints": true
     }
   ]
 }

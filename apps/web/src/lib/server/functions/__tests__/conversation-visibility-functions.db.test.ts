@@ -149,6 +149,7 @@ import {
   conversationTags,
   eq,
   macros,
+  statusIncidentConversations,
   ticketConversations,
   tickets,
   ticketStatuses,
@@ -196,6 +197,10 @@ import { removeConversationSlaFn } from '../sla'
 import { assignConversationTeamFn } from '../teams'
 import { createTicketFn, suggestTicketFieldValuesFn } from '../tickets'
 import { previewWorkflowFn, runWorkflowManuallyFn } from '../workflows'
+import {
+  getConversationIncidentLinkFn,
+  linkConversationToIncidentFn,
+} from '../status-conversation-links'
 import { retryGitHubAgentMessageFn } from '@/integrations/github/server/functions'
 
 const fixture = await createDbTestFixture({
@@ -382,6 +387,19 @@ describe('conversation server functions check visibility (real DB, rolled back)'
       (_, c) => addConversationTagFn({ data: { conversationId: c.id, name: `Acme ${suffix()}` } }),
     ],
     [
+      'getConversationIncidentLinkFn',
+      (_, c) => getConversationIncidentLinkFn({ data: { conversationId: c.id } }),
+    ],
+    [
+      // An incident that does not exist answers as a value, so on a visible
+      // conversation the call gets past the check and links nothing.
+      'linkConversationToIncidentFn',
+      (_, c) =>
+        linkConversationToIncidentFn({
+          data: { conversationId: c.id, targetId: createId('status_incident') as string },
+        }),
+    ],
+    [
       'retryGitHubAgentMessageFn',
       (_, c) => retryGitHubAgentMessageFn({ data: { messageId: c.ownReplyId } }),
       MESSAGE_NOT_FOUND,
@@ -403,6 +421,7 @@ describe('conversation server functions check visibility (real DB, rolled back)'
       expect(await testDb.select().from(conversationMessageReactions)).toEqual([])
       expect(await testDb.select().from(conversationMessageFlags)).toEqual([])
       expect(await testDb.select().from(conversationTagAssignments)).toEqual([])
+      expect(await testDb.select().from(statusIncidentConversations)).toEqual([])
     }
   )
 
