@@ -14,6 +14,7 @@ import {
   sendTicketEventEmail,
   sendNoteMentionEmail,
   sendModerationDecisionEmail,
+  sendStatusDownAlertEmail,
   slaClockLabel,
 } from '@quackback/email'
 import type {
@@ -55,6 +56,7 @@ import { withEmailIdempotencyKey } from '@quackback/email/idempotency'
 import { permittedSendingIdentity } from '@/lib/server/domains/channel-accounts/outbound-identity'
 import { getsAutomatedEmail } from '@/lib/server/domains/principals/blocking'
 import { logger } from '@/lib/server/logger'
+import type { MonitorAlert } from '@/lib/shared/status-monitor-alert'
 import { recipientEmailLocale } from '@/lib/server/email/email-locale'
 import {
   formatSlaDueFor,
@@ -288,7 +290,33 @@ async function deliverEmail(
     const i18n = await recipientEmailLocale({ principalId, email })
     let result: EmailResult
 
-    if (event.type === 'post.status_changed') {
+    if ((event.type as string) === 'status.monitor_down') {
+      const c = config as {
+        monitorAlert: MonitorAlert
+        incidentUrl: string | null
+        workspaceName?: string
+        logoUrl?: string
+      }
+      const a = c.monitorAlert
+      result = await sendStatusDownAlertEmail({
+        to: email,
+        i18n,
+        name: a.name,
+        monitorName: a.friendlyName,
+        posted: a.posted,
+        hidden: a.hidden,
+        neverUp: a.neverUp,
+        startedAt: a.startedAt,
+        postAt: a.postAt,
+        postedAt: a.postedAt,
+        rootCause: a.rootCause,
+        statusPageShows: a.statusPageShows,
+        ifPosted: a.ifPosted,
+        incidentUrl: c.incidentUrl,
+        workspaceName: c.workspaceName,
+        logoUrl: c.logoUrl,
+      })
+    } else if (event.type === 'post.status_changed') {
       result = await sendStatusChangeEmail({
         to: email,
         i18n,

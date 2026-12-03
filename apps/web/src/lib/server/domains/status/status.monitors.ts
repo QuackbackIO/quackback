@@ -146,6 +146,8 @@ export function toComponentRow(row: ComponentRecord): StatusComponentRow {
     slowAsDegraded: row.slowAsDegraded,
     checkSources: row.checkSources,
     downQuorum: row.downQuorum,
+    downAlertRecipients: row.downAlertRecipients,
+    upAlertRecipients: row.upAlertRecipients,
     checkConfig:
       !heartbeat && row.checkConfig
         ? {

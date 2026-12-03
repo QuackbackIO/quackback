@@ -194,6 +194,23 @@ const workspaceSenders: Record<string, Drive> = {
       workspaceName: w!,
       ...extra,
     }),
+  sendStatusDownAlertEmail: (w) =>
+    email.sendStatusDownAlertEmail({
+      to,
+      name: 'Checkout API health',
+      monitorName: 'Checkout API health',
+      posted: false,
+      hidden: false,
+      neverUp: false,
+      startedAt: null,
+      postAt: null,
+      postedAt: null,
+      rootCause: null,
+      statusPageShows: 'operational',
+      ifPosted: null,
+      incidentUrl: null,
+      workspaceName: w,
+    }),
   sendNoteMentionEmail: (w) =>
     email.sendNoteMentionEmail({
       to,

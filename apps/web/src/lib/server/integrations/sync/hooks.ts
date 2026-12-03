@@ -32,6 +32,7 @@ import { refreshSyncActor } from './sources'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { isBoardScopedEvent } from '@/lib/shared/board-scoped-events'
 import { getSectionOrigins } from '@/lib/server/domains/settings/section-links'
+import { monitorAlertRoutingType } from '@/lib/shared/status-monitor-alert'
 
 export function hookSource(data: HookJobData) {
   const content = data.event.data as {
@@ -166,7 +167,7 @@ export async function executeHookSync(
   const mappings = await db.query.integrationEventMappings.findMany({
     where: and(
       eq(integrationEventMappings.integrationId, integration.id),
-      eq(integrationEventMappings.eventType, event.type),
+      eq(integrationEventMappings.eventType, monitorAlertRoutingType(event.type)),
       eq(integrationEventMappings.enabled, true)
     ),
   })
