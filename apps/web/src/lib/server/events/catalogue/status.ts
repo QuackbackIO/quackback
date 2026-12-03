@@ -45,3 +45,12 @@ export const statusComponentChanged = decl(
   { webhook: true },
   S
 )
+
+/**
+ * A monitor's quorum confirmed it Down, or saw it come back Up. For the team
+ * only: they fire for monitors that are hidden and for outages that are not
+ * posted, so nothing public subscribes to them (no notification key), and they
+ * reach a webhook or integration only through an explicit subscription.
+ */
+export const statusMonitorDown = decl('status.monitor_down', 'status_component', {}, S)
+export const statusMonitorUp = decl('status.monitor_up', 'status_component', {}, S)

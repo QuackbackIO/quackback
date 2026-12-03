@@ -1,0 +1,86 @@
+/**
+ * Where checks come from. A source is anything that gives a per-monitor
+ * verdict: a pool of probers in one location (`probe`), or heartbeat pings
+ * and inbound alerts (`push`).
+ *
+ * The app reads sources through one `MonitorSourceRegistry`. A single-database
+ * deployment keeps them in its own `status_monitor_sources` table; a pooled
+ * deployment keeps them in the registry database and supplies its own
+ * implementation.
+ *
+ * Whether a source can be trusted right now is `SourceAvailability`, which
+ * callers build from the source's lease and breaker (probe) or ingest
+ * liveness (push). It gates new Down confirmations through the quorum
+ * evaluator and never changes a monitor's state on its own.
+ */
+import { asc, db, statusMonitorSources, type StatusMonitorSourceKind } from '@/lib/server/db'
+
+export interface MonitorSource {
+  id: string
+  kind: StatusMonitorSourceKind
+  /** What the admin calls this location; null until the operator sets it. */
+  label: string | null
+  region: string | null
+  enabled: boolean
+  shardCount: number
+  /** While in the future, the source confirms no new Down. */
+  breakerOpenUntil: Date | null
+}
+
+export interface MonitorSourceRegistry {
+  /** Every source, enabled or not, ordered by id. */
+  listSources(): Promise<MonitorSource[]>
+}
+
+/** A source is available when it can be trusted to confirm a Down. */
+export type SourceAvailability =
+  /** A probe source: its lease is live and its circuit breaker is closed. */
+  | { kind: 'probe'; leaseLive: boolean; breakerClosed: boolean }
+  /** A push source: the process that accepts its pings is alive. */
+  | { kind: 'push'; ingestAlive: boolean }
+
+export function isSourceAvailable(availability: SourceAvailability | undefined): boolean {
+  if (!availability) return false
+  return availability.kind === 'probe'
+    ? availability.leaseLive && availability.breakerClosed
+    : availability.ingestAlive
+}
+
+/** Whether a source's breaker is closed at `now`. */
+export function isBreakerClosed(source: Pick<MonitorSource, 'breakerOpenUntil'>, now: Date) {
+  return !source.breakerOpenUntil || source.breakerOpenUntil.getTime() <= now.getTime()
+}
+
+/**
+ * The sources a monitor is checked from: its chosen list, or every enabled
+ * probe source when it has none. A chosen source that is disabled or no
+ * longer exists is not assigned. Heartbeat monitors are checked by their push
+ * source and do not use this.
+ */
+export function assignedSourceIds(
+  checkSources: readonly string[] | null,
+  sources: readonly MonitorSource[]
+): string[] {
+  const enabled = sources.filter((s) => s.enabled)
+  if (checkSources === null) {
+    return enabled.filter((s) => s.kind === 'probe').map((s) => s.id)
+  }
+  const usable = new Set(enabled.map((s) => s.id))
+  return [...new Set(checkSources)].filter((id) => usable.has(id))
+}
+
+/** The registry for a single-database deployment: this database's table. */
+export const singleDatabaseSourceRegistry: MonitorSourceRegistry = {
+  async listSources() {
+    const rows = await db.select().from(statusMonitorSources).orderBy(asc(statusMonitorSources.id))
+    return rows.map((row) => ({
+      id: row.id,
+      kind: row.kind,
+      label: row.label,
+      region: row.region,
+      enabled: row.enabled,
+      shardCount: row.shardCount,
+      breakerOpenUntil: row.breakerOpenUntil,
+    }))
+  },
+}

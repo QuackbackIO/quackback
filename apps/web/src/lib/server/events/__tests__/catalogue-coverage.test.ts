@@ -103,6 +103,9 @@ describe('event catalogue coverage', () => {
     'maintenance_started',
     'maintenance_completed',
     'component_changed',
+    // uptime monitoring: a monitor's quorum went Down or came back Up
+    'monitor_down',
+    'monitor_up',
     // help center translations: one language of an article
     'translation_published',
     'translation_updated',

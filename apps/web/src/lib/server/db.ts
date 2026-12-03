@@ -658,6 +658,10 @@ export type {
   StatusMonitorState,
   StatusSubscriptionScope,
   StatusSubscriptionSource,
+  StatusSourceVerdict,
+  StatusMonitorSourceKind,
+  StatusDowntimeEndReason,
+  StatusCheckSample,
 } from '@quackback/db'
 export type { SlaPolicy, SlaEvent } from '@quackback/db'
 export type {

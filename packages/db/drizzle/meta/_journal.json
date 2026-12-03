@@ -2220,6 +2220,13 @@
       "when": 1791007900000,
       "tag": "0339_status_update_notified_at",
       "breakpoints": true
+    },
+    {
+      "idx": 317,
+      "version": "7",
+      "when": 1791008000000,
+      "tag": "0340_status_downtime_end_reason",
+      "breakpoints": true
     }
   ]
 }
