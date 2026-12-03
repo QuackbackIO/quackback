@@ -26,6 +26,8 @@ vi.mock('@/lib/server/db', () => ({
     content: 'content',
     enabled: 'enabled',
     audience: 'audience',
+    availableToAgent: 'available_to_agent',
+    availableToCopilot: 'available_to_copilot',
     embedding: 'embedding',
     updatedAt: 'updated_at',
   },
@@ -44,10 +46,8 @@ vi.mock('@/lib/server/db', () => ({
   ),
 }))
 
-import { eq, inArray } from '@/lib/server/db'
 import {
   retrieveSnippets,
-  snippetsVisibilityConditions,
   snippetsKnowledgeSource,
   SNIPPETS_SEMANTIC_SIMILARITY_FLOOR,
 } from '../snippets-retrieval'
@@ -58,7 +58,7 @@ function row(id: string, overrides: Partial<Record<string, unknown>> = {}) {
     title: `Snippet ${id}`,
     content: 'snippet body',
     score: 0.8,
-    audience: 'public',
+    availableToAgent: true,
     updatedAt: new Date('2026-06-01T00:00:00.000Z'),
     ...overrides,
   }
@@ -69,27 +69,9 @@ beforeEach(() => {
   mockLimit.mockResolvedValue([])
 })
 
-describe('snippetsVisibilityConditions', () => {
-  it('always requires enabled = true', () => {
-    snippetsVisibilityConditions('team')
-    expect(vi.mocked(eq)).toHaveBeenCalledWith('enabled', true)
-  })
-
-  it('scopes to only public audience for a public ceiling', () => {
-    snippetsVisibilityConditions('public')
-    expect(vi.mocked(inArray)).toHaveBeenCalledWith('audience', ['public'])
-  })
-
-  it('scopes to public+team audiences for a team ceiling', () => {
-    snippetsVisibilityConditions('team')
-    expect(vi.mocked(inArray)).toHaveBeenCalledWith('audience', ['public', 'team'])
-  })
-
-  it('scopes to all audiences for an internal ceiling', () => {
-    snippetsVisibilityConditions('internal')
-    expect(vi.mocked(inArray)).toHaveBeenCalledWith('audience', ['public', 'team', 'internal'])
-  })
-})
+// The visibility predicate itself (which rows each ceiling reads) is covered
+// against a real database in knowledge-availability.db.test.ts; this file
+// covers the mapping onto RetrievedItem.
 
 describe('retrieveSnippets', () => {
   it('uses the semantic path when a query embedding is available', async () => {
@@ -105,7 +87,7 @@ describe('retrieveSnippets', () => {
         title: 'Snippet assistant_snippet_1',
         content: 'snippet body',
         score: 0.8,
-        audience: 'public',
+        availableToAgent: true,
         updatedAt: new Date('2026-06-01T00:00:00.000Z'),
       },
     ])
@@ -159,17 +141,17 @@ describe('snippetsKnowledgeSource', () => {
     expect(items[0].excerpt.length).toBeLessThanOrEqual(1200)
   })
 
-  it('flags a team/internal-audience snippet as internal', async () => {
+  it('flags a snippet the Agent may not use as internal', async () => {
     mockGenerateEmbedding.mockResolvedValue(null)
-    mockLimit.mockResolvedValue([row('assistant_snippet_4', { audience: 'team' })])
+    mockLimit.mockResolvedValue([row('assistant_snippet_4', { availableToAgent: false })])
 
     const items = await snippetsKnowledgeSource.retrieve('policy', 'team', { topK: 5 })
     expect(items[0].citation.internal).toBe(true)
   })
 
-  it('leaves a public-audience snippet unflagged (no internal key)', async () => {
+  it('leaves a snippet the Agent may use unflagged (no internal key)', async () => {
     mockGenerateEmbedding.mockResolvedValue(null)
-    mockLimit.mockResolvedValue([row('assistant_snippet_5', { audience: 'public' })])
+    mockLimit.mockResolvedValue([row('assistant_snippet_5', { availableToAgent: true })])
 
     const items = await snippetsKnowledgeSource.retrieve('policy', 'public', { topK: 5 })
     expect(items[0].citation).not.toHaveProperty('internal')

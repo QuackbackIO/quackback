@@ -1,5 +1,5 @@
 import { createFileRoute } from '@tanstack/react-router'
-import { readBodyWithLimit } from '@/lib/server/utils/read-body'
+import { readBodyWithLimit, readUploadBody } from '@/lib/server/utils/read-body'
 import { logger } from '@/lib/server/logger'
 import { currentWorkspaceNamespace } from '@/lib/server/workspaces/workspace-keyed'
 import {
@@ -190,6 +190,12 @@ export async function handleProxyUpload({ request }: { request: Request }): Prom
     MAX_FILE_SIZE,
   } = await import('@/lib/server/storage/s3')
   const { sniffImageMime, sniffFontFormat } = await import('@/lib/server/content/magic-bytes')
+  const {
+    KNOWLEDGE_DOCUMENT_MAX_BYTES,
+    KNOWLEDGE_DOCUMENT_STORAGE_PREFIX,
+    isKnowledgeDocumentMimeType,
+    sniffDocumentType,
+  } = await import('@/lib/shared/assistant/knowledge-documents')
   const { sanitizeSvg } = await import('@/lib/server/content/svg-sanitize')
   const { FONT_FORMATS, FONT_UPLOADS, fontExtension, fontTypeExtension } =
     await import('@/lib/shared/theme/font-uploads')
@@ -219,8 +225,23 @@ export async function handleProxyUpload({ request }: { request: Request }): Prom
     return Response.json({ error: 'Invalid or expired upload token' }, { status: 401 })
   }
 
-  const body = await readBodyWithLimit(request, MAX_FILE_SIZE)
+  // A knowledge document (PDF or Word) is the one non-media upload: only
+  // under its own prefix, up to its own limit, and only when the bytes are
+  // what the signed type says.
+  const knowledgeDocument =
+    key.startsWith(`${KNOWLEDGE_DOCUMENT_STORAGE_PREFIX}/`) && isKnowledgeDocumentMimeType(ct)
+  // A document is held once, at its declared size; it can be 50 MB.
+  const body = knowledgeDocument
+    ? await readUploadBody(request, KNOWLEDGE_DOCUMENT_MAX_BYTES)
+    : await readBodyWithLimit(request, MAX_FILE_SIZE)
   if (!body) return Response.json({ error: 'File too large' }, { status: 413 })
+  if (knowledgeDocument) {
+    if (sniffDocumentType(body) !== ct) {
+      return Response.json({ error: 'File content does not match its type' }, { status: 400 })
+    }
+    await uploadObject(key, body, ct)
+    return new Response(null, { status: 200 })
+  }
 
   // The token authenticates which (key, ct) may be written, not that the bytes
   // are that type — apply the same magic-byte check as the multipart path.

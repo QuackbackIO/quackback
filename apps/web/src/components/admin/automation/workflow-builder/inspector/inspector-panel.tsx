@@ -117,7 +117,7 @@ export function InspectorPanel({
           title={t(I.addStep)}
           subtitle={describeInsertionContext(intl, tree, selection.location, selection.index)}
         />
-        <StepPalette onInsert={onInsert} workflowClass={workflowClass} />
+        <StepPalette onInsert={onInsert} workflowClass={workflowClass} triggerType={triggerType} />
       </div>
     )
   }
@@ -272,6 +272,7 @@ export function InspectorPanel({
         )}
         <ActionEditor
           action={step.action}
+          triggerType={triggerType}
           onChange={(action) => onUpdateStep((s) => (s.kind === 'action' ? { ...s, action } : s))}
         />
       </div>

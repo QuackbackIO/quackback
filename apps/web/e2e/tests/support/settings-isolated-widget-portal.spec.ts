@@ -339,7 +339,7 @@ test.describe('prevent replies to closed conversations', { tag: '@isolated' }, (
         expect((await conversationRow(conversation.id)).status).toBe('closed')
 
         // A rating (the post-close footer) is still accepted.
-        await widget.getByRole('button', { name: 'Rate 5 of 5' }).click()
+        await widget.getByRole('button', { name: 'Great', exact: true }).click()
         await widget.getByRole('button', { name: 'Send feedback' }).click()
         await expect(widget.getByText('Thanks for your feedback!')).toBeVisible({
           timeout: 15_000,

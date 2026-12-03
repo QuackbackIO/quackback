@@ -509,6 +509,11 @@ function usageMeterDescription(intl: IntlShape, key: string): string | undefined
         id: 'admin.settings.workspace.billingSettings.descComponents',
         defaultMessage: 'Active components on the status page.',
       })
+    case 'maxStatusMonitors':
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.billingSettings.descMonitors',
+        defaultMessage: 'Monitors checked automatically, hidden ones included.',
+      })
     case 'maxCustomRoles':
       return intl.formatMessage({
         id: 'admin.settings.workspace.billingSettings.descRoles',
