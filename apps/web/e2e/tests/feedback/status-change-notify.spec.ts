@@ -7,8 +7,8 @@
  * Absences are asserted only after every event about the post was handled.
  *
  * Journeys: EML-STATUS-1 EML-STATUS-2 EML-STATUS-3 EML-STATUS-4 EML-STATUS-5
- * EML-STATUS-6 EML-STATUS-7 EML-STATUS-9 EML-STATUS-10 (EML-STATUS-8, the
- * tracker sync, is in platform/inbound-webhooks.spec.ts)
+ * EML-STATUS-6 EML-STATUS-7 EML-STATUS-9 EML-STATUS-10 EML-STATUS-11
+ * (EML-STATUS-8, the tracker sync, is in platform/inbound-webhooks.spec.ts)
  */
 import type { APIRequestContext } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
@@ -16,7 +16,15 @@ import { callServerFn } from '../../support/server-fns'
 import { bellsFor } from '../../support/bells'
 import { emailLogFor } from '../../support/mailpit'
 import { portalContext } from '../../support/widget-portal'
-import { apiFor, createKey, expectJson, mcpCall, mcpOAuthToken } from '../../support/api-client'
+import {
+  apiFor,
+  createKey,
+  expectJson,
+  mcpCall,
+  mcpOAuthToken,
+  newTeammate as newCustomTeammate,
+} from '../../support/api-client'
+import { mintSession } from '../../support/teammates'
 import { statusIdBySlug } from '../../product/feedback-admin'
 import {
   allEventsHandled,
@@ -418,6 +426,78 @@ test(
     } finally {
       await fp.close()
       await api.dispose()
+    }
+  }
+)
+
+test(
+  'EML-STATUS-11 a status change with a comment needs post.set_status alone, in the app and over REST alike',
+  { tag: '@core' },
+  async ({ playwright, baseURL, browser, marker, newTeammate }) => {
+    test.setTimeout(90_000)
+    const admin = await newTeammate({ roleKey: 'admin', name: `Owner ${marker}` })
+    const adminApi = await admin.api(playwright)
+    const fp = await followedPost(adminApi, browser, marker)
+    // A custom role with the status permission and no comment permission.
+    const mate = newCustomTeammate(`Status only ${marker}`, [
+      'post.set_status',
+      'post.view_private',
+    ])
+    const app = await playwright.request.newContext({
+      baseURL,
+      storageState: await mintSession(mate.userId),
+    })
+    const rest = await apiFor(
+      playwright,
+      baseURL,
+      createKey({ creatorEmail: mate.email, kind: 'personal' }).key
+    )
+    // And one without the status permission.
+    const reader = newCustomTeammate(`Reader ${marker}`, ['post.view_private'])
+    const readerRest = await apiFor(
+      playwright,
+      baseURL,
+      createKey({ creatorEmail: reader.email, kind: 'personal' }).key
+    )
+    try {
+      const planned = await statusIdBySlug('planned')
+      const open = await statusIdBySlug('open')
+      const inApp = `From the dialog ${marker}`
+      const res = await callServerFn(app, 'changePostStatusFn', {
+        id: fp.postId,
+        statusId: planned,
+        comment: inApp,
+      })
+      expect(res.ok, JSON.stringify(res)).toBe(true)
+      const [mail] = await waitForMails(fp.author.email, AUTHOR_SUBJECT)
+      expect(mail.Text).toContain(inApp)
+
+      const overRest = `From the API ${marker}`
+      await expectJson(
+        await rest.patch(`/api/v1/posts/${fp.postId}`, {
+          data: { statusId: open, comment: overRest },
+        }),
+        200
+      )
+      const refused = `Never posted ${marker}`
+      await expectJson(
+        await readerRest.patch(`/api/v1/posts/${fp.postId}`, {
+          data: { statusId: planned, comment: refused },
+        }),
+        403
+      )
+
+      const post = await postDetail(adminApi, fp.postId)
+      expect(post.statusId).toBe(open)
+      const comments = post.comments.map((c) => c.content)
+      expect(comments).toEqual(expect.arrayContaining([inApp, overRest]))
+      expect(comments).not.toContain(refused)
+    } finally {
+      await fp.close()
+      await adminApi.dispose()
+      await app.dispose()
+      await rest.dispose()
+      await readerRest.dispose()
     }
   }
 )

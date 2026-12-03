@@ -509,3 +509,29 @@ describe('AgentMessageBubble — via API mark', () => {
     expect(screen.queryByText('via API')).not.toBeInTheDocument()
   })
 })
+
+describe('AgentMessageBubble — Improve answer', () => {
+  const aiReply = baseMessage({
+    senderType: 'agent',
+    isAssistant: true,
+    content: 'Refunds take 5 days.',
+  })
+
+  it('offers Improve answer in the menu when the host wires it, and hands back the reply', () => {
+    const onImproveAnswer = vi.fn()
+    render(
+      <IntlProvider locale="en">
+        <AgentMessageBubble message={aiReply} onImproveAnswer={onImproveAnswer} />
+      </IntlProvider>
+    )
+    fireEvent.click(screen.getByLabelText('More actions'))
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Improve answer' }))
+    expect(onImproveAnswer).toHaveBeenCalledWith(aiReply)
+  })
+
+  it('has no Improve answer without the handler', () => {
+    render(<AgentMessageBubble message={aiReply} />)
+    fireEvent.click(screen.getByLabelText('More actions'))
+    expect(screen.queryByRole('menuitem', { name: 'Improve answer' })).not.toBeInTheDocument()
+  })
+})

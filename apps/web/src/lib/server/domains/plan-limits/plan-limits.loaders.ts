@@ -27,6 +27,7 @@ import {
   boards,
   posts,
 } from '@/lib/server/db'
+import { componentReadFilter } from '@/lib/server/policy/status'
 import { permissionsForPrincipals } from '@/lib/server/policy/permissions'
 import { PERMISSIONS, SYSTEM_ROLES } from '@/lib/shared/permissions'
 import type { Role } from '@/lib/shared/roles'
@@ -289,7 +290,7 @@ export async function loadStatusComponentChoices(): Promise<StatusComponentChoic
     })
     .from(statusComponents)
     .leftJoin(statusComponentGroups, eq(statusComponentGroups.id, statusComponents.groupId))
-    .where(isNull(statusComponents.deletedAt))
+    .where(componentReadFilter('public'))
   return rows.map((row) => ({
     id: row.id,
     name: row.name,

@@ -22,6 +22,7 @@ import {
   BlockReplyTimeCaption,
 } from './block-affordance'
 import { BackAtTime, hasBackAtTime } from './back-at-time'
+import { CsatFacePicker } from './csat-face-picker'
 import { ConversationTeamHeader } from './conversation-team-header'
 import type { TeamFace } from './team-facepile'
 import type { ReplyTime } from '@/lib/shared/widget/reply-time'
@@ -1333,27 +1334,8 @@ export function VisitorConversationThread({
                     defaultMessage="How was your conversation?"
                   />
                 </p>
-                <div className="flex justify-center gap-1">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => submitRating(n)}
-                      // Brand colour rather than a fixed amber: the stars are
-                      // the only element in the thread that ignored the theme.
-                      className="rounded text-lg leading-none text-muted-foreground/50 transition-colors hover:text-primary-ink focus-visible:text-primary-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                      aria-label={intl.formatMessage(
-                        {
-                          id: 'widget.messenger.csat.rateAria',
-                          defaultMessage: 'Rate {n} of 5',
-                        },
-                        { n }
-                      )}
-                    >
-                      ★
-                    </button>
-                  ))}
-                </div>
+                {/* The same faces and words as the rating emails and page. */}
+                <CsatFacePicker onPick={submitRating} />
               </>
             ) : csatJustRated && !csatCommentDone ? (
               // Step 2: rating recorded — offer an optional comment.

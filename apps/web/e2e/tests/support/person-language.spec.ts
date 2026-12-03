@@ -138,7 +138,7 @@ test.describe('a person chooses their own language', () => {
       })
       const page = await context.newPage()
       try {
-        await page.goto('/admin/settings/agent')
+        await page.goto('/admin/settings/ai/setup')
         await expect(page.locator('html')).toHaveAttribute('lang', 'fr', { timeout: 20_000 })
       } finally {
         await context.close()
