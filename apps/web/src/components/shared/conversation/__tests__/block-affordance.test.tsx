@@ -225,10 +225,8 @@ describe('BlockCollectField — collectReply', () => {
 
 /** A face in the rating row, named by its word as on the rating page and in the email. */
 const csatFace = (rating: number) =>
-  screen.getByRole('button', {
-    name: ['Very bad', 'Bad', 'Okay', 'Good', 'Great'][rating - 1],
-    exact: true,
-  })
+  // A string name matches the whole name, so 'Bad' never finds 'Very bad'.
+  screen.getByRole('button', { name: ['Very bad', 'Bad', 'Okay', 'Good', 'Great'][rating - 1] })
 
 describe('BlockCsatRow', () => {
   const recorded = () => vi.fn().mockResolvedValue('recorded')

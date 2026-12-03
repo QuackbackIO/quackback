@@ -4,8 +4,7 @@
  * picks that rating. Each face is a button named by its word.
  */
 import { useIntl } from 'react-intl'
-import { CSAT_FACES } from '@/lib/shared/db-types'
-import { CSAT_RATING_MESSAGES } from '@/lib/shared/csat-words'
+import { CSAT_FACES, CSAT_RATING_MESSAGES } from '@/lib/shared/db-types'
 import { cn } from '@/lib/shared/utils'
 
 export function CsatFacePicker({

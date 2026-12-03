@@ -26,7 +26,7 @@ describe('CsatFacePicker', () => {
       CSAT_FACES.map((face, i) => `${face}${WORDS[i]}`)
     )
     for (const word of WORDS) {
-      expect(screen.getByRole('button', { name: word, exact: true })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: word })).toBeInTheDocument()
     }
     expect(document.body.textContent).not.toContain('★')
   })
