@@ -81,6 +81,68 @@ describe('<MonitorForm>', () => {
     expect(screen.getByLabelText('Grace period')).toBeTruthy()
   })
 
+  it('swaps the URL for a host and port on Port, with the certificate warning only for TLS', () => {
+    const { container } = renderForm()
+    fireEvent.click(tile(container, 'port'))
+    expect(screen.queryByLabelText('URL')).toBeNull()
+    expect(screen.queryByText('Advanced')).toBeNull()
+    expect(screen.getByLabelText('Host')).toBeTruthy()
+    expect(screen.getByLabelText('Port')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Test now' })).toBeTruthy()
+    expect(screen.queryByText('Certificate expiry warning')).toBeNull()
+    expect(screen.getByText('Use TLS and check the certificate')).toBeTruthy()
+    fireEvent.submit(container.querySelector('form')!)
+    expect(screen.getByText('Enter the host to check.')).toBeTruthy()
+    expect(screen.getByText('Enter a port from 1 to 65535.')).toBeTruthy()
+    expect(createMutate).not.toHaveBeenCalled()
+  })
+
+  it('shows a saved TLS Port check with its certificate warning', () => {
+    const original = {
+      id: 'status_comp_db',
+      groupId: null,
+      name: 'Mail',
+      description: null,
+      status: 'operational',
+      position: 0,
+      showUptime: true,
+      segmentIds: [],
+      checkType: 'port',
+      visibility: 'everyone',
+      publicName: null,
+      pausedAt: null,
+      intervalSeconds: 60,
+      publishMode: 'confirm_first',
+      downStatus: 'major_outage',
+      escalationMinutes: 10,
+      checkConfig: {
+        host: 'mail.example.com',
+        port: 994,
+        tls: true,
+        certExpiryWarnDays: [14, 3],
+        secretHeaderNames: [],
+      },
+      graceSeconds: null,
+      downAlertRecipients: null,
+      upAlertRecipients: null,
+    } as unknown as StatusComponentAdmin
+    renderForm(health(), original)
+    expect((screen.getByLabelText('Host') as HTMLInputElement).value).toBe('mail.example.com')
+    expect((screen.getByLabelText('Port') as HTMLInputElement).value).toBe('994')
+    expect(screen.getByText('Certificate expiry warning')).toBeTruthy()
+  })
+
+  it('asks for a domain name, record type and DNS server on DNS', () => {
+    const { container } = renderForm()
+    fireEvent.click(tile(container, 'dns'))
+    expect(screen.queryByLabelText('URL')).toBeNull()
+    expect(screen.getByLabelText('Domain name')).toBeTruthy()
+    expect(screen.getByLabelText('Record type')).toBeTruthy()
+    expect(screen.getByLabelText('DNS server')).toBeTruthy()
+    expect(screen.queryByText('Certificate expiry warning')).toBeNull()
+    expect(screen.getByText('Checked every 1 min from this server.')).toBeTruthy()
+  })
+
   it('collapses to the names, group and visibility on Manual', () => {
     const { container } = renderForm()
     fireEvent.click(tile(container, 'manual'))

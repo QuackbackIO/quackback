@@ -120,6 +120,7 @@ test('STA-X-02 list and get services', { tag: '@core' }, async ({ playwright, pe
       escalationMinutes: 10,
       slowThresholdMs: null,
       slowAsDegraded: false,
+      showResponseTime: false,
       checkSources: null,
       downQuorum: null,
       graceSeconds: null,

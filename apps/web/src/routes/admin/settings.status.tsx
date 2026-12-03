@@ -10,6 +10,7 @@ import { StatusVisibilityCard } from '@/components/admin/settings/status/status-
 import { StatusNotificationsCard } from '@/components/admin/settings/status/status-notifications-card'
 import { StatusMessengerCard } from '@/components/admin/settings/status/status-messenger-card'
 import { StatusDangerCard } from '@/components/admin/settings/status/status-danger-card'
+import { StatusBadgesCard } from '@/components/admin/settings/status/status-badges-card'
 import { SectionDomainSettingsCard } from '@/components/admin/settings/section-domain-card'
 import { updateStatusSettingsFn } from '@/lib/server/functions/status'
 import { statusSettingsQueries } from '@/lib/client/queries/status'
@@ -84,6 +85,7 @@ function StatusSettingsPage() {
         onChange={onChange}
         disabled={mutation.isPending}
       />
+      <StatusBadgesCard />
       <StatusDangerCard />
     </SettingsPage>
   )

@@ -137,6 +137,16 @@ const singlePurpose: Record<string, Case> = {
     'security.verify_address',
     () => email.sendVerifyAddressEmail({ to, code: '123456', workspaceName: w }),
   ],
+  sendStatusSubscribeConfirmEmail: [
+    'status.subscribe_confirm',
+    () =>
+      email.sendStatusSubscribeConfirmEmail({
+        to,
+        workspaceName: w,
+        scope: { kind: 'page' },
+        confirmUrl: 'https://acme.test/status/confirm?token=t',
+      }),
+  ],
   sendStatusDownAlertEmail: [
     'status.down_alert',
     () =>

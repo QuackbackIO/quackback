@@ -187,6 +187,39 @@ describe('activity', () => {
     expect(first).toMatchObject({ auto: true, emailed: true })
     expect(last).toMatchObject({ auto: false, authorName: 'Dana', emailed: false })
   })
+
+  it('reads the first linked conversation and the replies to them as internal lines', () => {
+    const d = downtime({ state: 'posted', postedAt: iso(9, 51), autoPosted: true })
+    const timeline = reportTimeline(
+      {
+        updates: [
+          {
+            id: 'u2',
+            status: 'resolved',
+            body: 'Fixed',
+            createdBy: null,
+            notifiedAt: null,
+            createdAt: iso(10, 6),
+          },
+        ] as never,
+      },
+      [d] as never,
+      {},
+      { firstLinkedAt: iso(9, 55), repliedCount: 3, firstRepliedAt: iso(10, 6) }
+    )
+    expect(
+      timeline.map((e) => (e.type === 'public' ? `public:${e.status}` : e.entry.kind))
+    ).toEqual(['went_down', 'confirmed', 'posted', 'linked', 'replied', 'public:resolved'])
+    const intl = createIntl({ locale: 'en', onError: () => {} })
+    const format = (() => '') as never
+    const lines = timeline.flatMap((e) =>
+      e.type === 'internal' ? [activityLabel(intl, format, e.entry)] : []
+    )
+    expect(lines).toContain('First conversation linked from the inbox')
+    expect(lines).toContain('Replied to 3 linked conversations')
+    // No links, no lines.
+    expect(downtimeActivity(d, null).map((e) => e.kind)).not.toContain('linked')
+  })
 })
 
 describe('History sections', () => {
