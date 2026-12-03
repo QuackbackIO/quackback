@@ -275,6 +275,20 @@ export function activityLabel(
             { id: 'admin.status.incidents.activity.wentDown', defaultMessage: '{name} went Down' },
             { name: entry.name }
           )
+    case 'linked':
+      return intl.formatMessage({
+        id: 'admin.status.incidents.activity.linked',
+        defaultMessage: 'First conversation linked from the inbox',
+      })
+    case 'replied':
+      return intl.formatMessage(
+        {
+          id: 'admin.status.incidents.activity.replied',
+          defaultMessage:
+            '{count, plural, one {Replied to # linked conversation} other {Replied to # linked conversations}}',
+        },
+        { count: entry.count }
+      )
     case 'confirmed':
       return intl.formatMessage({
         id: 'admin.status.incidents.activity.confirmed',
