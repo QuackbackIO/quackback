@@ -590,7 +590,7 @@ test.describe('in-thread rating', () => {
       const widget = await openWidgetAs(await context.newPage(), identity)
       await widget.getByRole('button', { name: /^(?:\d+ unread )?Messages$/ }).click()
       await widget.getByText(`Rate us ${marker}`).first().click()
-      await widget.getByRole('button', { name: '5 of 5' }).click()
+      await widget.getByRole('button', { name: 'Great', exact: true }).click()
       await expect(widget.getByText(/thanks/i).first()).toBeVisible({ timeout: 10_000 })
       await context.close()
 
