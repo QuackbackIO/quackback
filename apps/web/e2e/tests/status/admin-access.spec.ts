@@ -61,11 +61,14 @@ test(
     const ui = await asPerson('admin')
     await openAdmin(ui, '/admin/status')
     await expect(ui.getByRole('button', { name: 'Overview', exact: true })).toBeVisible()
-    await expect(ui.getByText('Visitors currently see')).toBeVisible()
+    // The summary line names checked monitors once the workspace has any
+    // (the monitor journeys make some while this runs).
+    const summary = /^Visitors currently see|status page shows/
+    await expect(ui.getByText(summary).first()).toBeVisible()
 
     const contributor = await asPerson('contributor')
     await openAdmin(contributor, '/admin/status')
-    await expect(contributor.getByText('Visitors currently see')).toBeVisible()
+    await expect(contributor.getByText(summary).first()).toBeVisible()
     await expect(contributor.getByRole('button', { name: /^Monitors/ })).toHaveCount(0)
     await expect(contributor.getByRole('link', { name: 'Status', exact: true })).toBeVisible()
 
