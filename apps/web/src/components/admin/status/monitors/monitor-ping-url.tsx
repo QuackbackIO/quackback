@@ -1,6 +1,7 @@
 /**
- * A Heartbeat monitor's ping URL, shown once: after create, a switch to
- * Heartbeat, or a new URL. It is never kept in the page's address or cache.
+ * A Heartbeat monitor's ping URL or an Inbound alert monitor's webhook URL,
+ * shown once: after create, a switch to that type, or a new URL. It is never
+ * kept in the page's address or cache.
  */
 import { useState } from 'react'
 import { useIntl } from 'react-intl'
@@ -15,7 +16,15 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog'
 
-export function PingUrlDialog({ url, onClose }: { url: string | null; onClose: () => void }) {
+export function PingUrlDialog({
+  url,
+  kind = 'ping',
+  onClose,
+}: {
+  url: string | null
+  kind?: 'ping' | 'webhook'
+  onClose: () => void
+}) {
   const intl = useIntl()
   const [copied, setCopied] = useState(false)
   return (
@@ -23,17 +32,28 @@ export function PingUrlDialog({ url, onClose }: { url: string | null; onClose: (
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>
-            {intl.formatMessage({
-              id: 'admin.status.monitors.ping.title',
-              defaultMessage: 'Ping URL',
-            })}
+            {kind === 'webhook'
+              ? intl.formatMessage({
+                  id: 'admin.status.monitors.inbound.webhookUrl',
+                  defaultMessage: 'Webhook URL',
+                })
+              : intl.formatMessage({
+                  id: 'admin.status.monitors.ping.title',
+                  defaultMessage: 'Ping URL',
+                })}
           </DialogTitle>
           <DialogDescription>
-            {intl.formatMessage({
-              id: 'admin.status.monitors.ping.once',
-              defaultMessage:
-                'Have your job request this URL each time it runs. Copy it now: it is shown only once.',
-            })}
+            {kind === 'webhook'
+              ? intl.formatMessage({
+                  id: 'admin.status.monitors.inbound.once',
+                  defaultMessage:
+                    'Have your monitoring tool POST its alerts to this URL. Copy it now: it is shown only once.',
+                })
+              : intl.formatMessage({
+                  id: 'admin.status.monitors.ping.once',
+                  defaultMessage:
+                    'Have your job request this URL each time it runs. Copy it now: it is shown only once.',
+                })}
           </DialogDescription>
         </DialogHeader>
         <div className="flex gap-2">

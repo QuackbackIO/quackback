@@ -62,6 +62,10 @@ const TABLES = [
   'status_incidents',
   'status_incident_components',
   'status_incident_updates',
+  // The guard reads whether maintenance holds the monitor, and the email cap
+  // counts a workflow's emailed updates from the event log.
+  'status_maintenance_windows',
+  'events',
 ]
 
 let admin: postgres.Sql | null = null

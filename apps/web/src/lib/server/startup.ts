@@ -3,7 +3,7 @@
  * Build-time constants are injected via Vite `define`; runtime info is read at call time.
  */
 import { logger } from '@/lib/server/logger'
-import { getProcessRole, shouldRunProber, shouldRunWorkers } from './process-role'
+import { getProcessRole, isRemoteProber, shouldRunProber, shouldRunWorkers } from './process-role'
 import { config } from './config'
 import { logUnusedRedisUrl } from './unused-env'
 
@@ -172,6 +172,17 @@ export function logStartupBanner(): void {
   )
 
   logUnusedRedisUrl(log)
+
+  // A prober in another place has no database: it checks monitors through
+  // QUACKBACK_PROBER_API_URL and starts nothing else.
+  if (isRemoteProber()) {
+    wireGracefulShutdown()
+    import('./domains/status/prober')
+      .then(({ startProber }) => startProber())
+      .catch((err) => log.error({ err }, 'failed to start the prober'))
+    log.info('QUACKBACK_PROBER_API_URL is set: this process runs monitor checks only, over HTTP')
+    return
+  }
 
   // Self-hosted first boot only: one line pointing at the repo, while setup is
   // unfinished, so it shows during the first `docker compose up` and never again.

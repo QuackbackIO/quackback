@@ -26,6 +26,7 @@ import {
 } from '@/lib/client/queries/status'
 import {
   useRotateHeartbeatPingUrl,
+  useRotateInboundWebhookUrl,
   useSetStatusMonitorPaused,
   useTestStatusMonitorNow,
 } from '@/lib/client/mutations/status'
@@ -43,6 +44,7 @@ import {
 import { downtimeOutcome, isHttpCheck, isProbed, testInputFromStored } from './monitor-model'
 import { PingUrlDialog } from './monitor-ping-url'
 import { MonitorResponseChart } from './monitor-response-chart'
+import { MonitorLocationRows } from './monitor-location-rows'
 import { TestNowResult } from './monitor-test-now'
 import { alertRecipientsSummary, useAlertTeammates } from './monitor-alert-recipients'
 import { StatusCard as Card, StatusTile as Tile } from '../status-cards'
@@ -87,7 +89,8 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
   const detailQuery = useQuery(statusMonitorQueries.detail(monitorId))
   const setPaused = useSetStatusMonitorPaused()
   const testNow = useTestStatusMonitorNow()
-  const rotate = useRotateHeartbeatPingUrl()
+  const rotatePing = useRotateHeartbeatPingUrl()
+  const rotateWebhook = useRotateInboundWebhookUrl()
   const teammates = useAlertTeammates()
   const [confirmRotate, setConfirmRotate] = useState(false)
   const [pingUrl, setPingUrl] = useState<string | null>(null)
@@ -112,6 +115,15 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
   const probed = isProbed(component.checkType)
   const http = isHttpCheck(component.checkType)
   const check = component.checkConfig
+  // A push-checked monitor's URL: a Heartbeat's ping URL, an Inbound alert's webhook URL.
+  const pushKind =
+    component.checkType === 'heartbeat'
+      ? ('ping' as const)
+      : component.checkType === 'inbound'
+        ? ('webhook' as const)
+        : null
+  const maskedPushUrl = pushKind === 'ping' ? detail.maskedPingUrl : detail.maskedWebhookUrl
+  const rotate = pushKind === 'webhook' ? rotateWebhook : rotatePing
 
   const runTest = () => {
     const input = check ? testInputFromStored(component.checkType, check) : null
@@ -232,6 +244,14 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
             })}
             value={health.lastPingAt ? formatDate(new Date(health.lastPingAt), TIME) : ''}
           />
+        ) : component.checkType === 'inbound' ? (
+          <Tile
+            label={intl.formatMessage({
+              id: 'admin.status.monitors.page.lastAlert',
+              defaultMessage: 'Last alert',
+            })}
+            value={health.lastAlertAt ? formatDate(new Date(health.lastAlertAt), TIME) : ''}
+          />
         ) : (
           <Tile
             label={intl.formatMessage({
@@ -253,6 +273,8 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
           />
         )}
       </div>
+
+      {detail.locations && <MonitorLocationRows locations={detail.locations} />}
 
       {probed && (
         <Card
@@ -331,6 +353,7 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
                   ]
                 : null,
               ...targetRows(intl, component.checkType, check),
+              ...inboundRows(intl, component.inboundAlert),
               [
                 intl.formatMessage({
                   id: 'admin.status.monitors.page.type',
@@ -512,27 +535,35 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
             }
           />
         </div>
-        {component.checkType === 'heartbeat' && detail.maskedPingUrl && (
+        {pushKind && maskedPushUrl && (
           <div className="mt-5 flex flex-wrap items-center gap-2 border-t border-border/50 pt-4 text-sm">
             <span className="text-muted-foreground">
-              {intl.formatMessage({
-                id: 'admin.status.monitors.ping.title',
-                defaultMessage: 'Ping URL',
-              })}
+              {pushKind === 'webhook'
+                ? intl.formatMessage({
+                    id: 'admin.status.monitors.inbound.webhookUrl',
+                    defaultMessage: 'Webhook URL',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.status.monitors.ping.title',
+                    defaultMessage: 'Ping URL',
+                  })}
             </span>
-            <code className="truncate rounded bg-muted px-1.5 py-0.5 text-xs">
-              {detail.maskedPingUrl}
-            </code>
+            <code className="truncate rounded bg-muted px-1.5 py-0.5 text-xs">{maskedPushUrl}</code>
             <Button
               variant="outline"
               size="sm"
               className="ml-auto"
               onClick={() => setConfirmRotate(true)}
             >
-              {intl.formatMessage({
-                id: 'admin.status.monitors.ping.rotate',
-                defaultMessage: 'New ping URL',
-              })}
+              {pushKind === 'webhook'
+                ? intl.formatMessage({
+                    id: 'admin.status.monitors.inbound.rotate',
+                    defaultMessage: 'New webhook URL',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.status.monitors.ping.rotate',
+                    defaultMessage: 'New ping URL',
+                  })}
             </Button>
           </div>
         )}
@@ -541,24 +572,46 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
       <ConfirmDialog
         open={confirmRotate}
         onOpenChange={setConfirmRotate}
-        title={intl.formatMessage({
-          id: 'admin.status.monitors.ping.rotateTitle',
-          defaultMessage: 'Issue a new ping URL?',
-        })}
-        description={intl.formatMessage({
-          id: 'admin.status.monitors.ping.rotateDescription',
-          defaultMessage:
-            'The current URL stops working at once. Update your job with the new one.',
-        })}
-        confirmLabel={intl.formatMessage({
-          id: 'admin.status.monitors.ping.rotate',
-          defaultMessage: 'New ping URL',
-        })}
+        title={
+          pushKind === 'webhook'
+            ? intl.formatMessage({
+                id: 'admin.status.monitors.inbound.rotateTitle',
+                defaultMessage: 'Issue a new webhook URL?',
+              })
+            : intl.formatMessage({
+                id: 'admin.status.monitors.ping.rotateTitle',
+                defaultMessage: 'Issue a new ping URL?',
+              })
+        }
+        description={
+          pushKind === 'webhook'
+            ? intl.formatMessage({
+                id: 'admin.status.monitors.inbound.rotateDescription',
+                defaultMessage:
+                  'The current URL stops working at once. Update your monitoring tool with the new one.',
+              })
+            : intl.formatMessage({
+                id: 'admin.status.monitors.ping.rotateDescription',
+                defaultMessage:
+                  'The current URL stops working at once. Update your job with the new one.',
+              })
+        }
+        confirmLabel={
+          pushKind === 'webhook'
+            ? intl.formatMessage({
+                id: 'admin.status.monitors.inbound.rotate',
+                defaultMessage: 'New webhook URL',
+              })
+            : intl.formatMessage({
+                id: 'admin.status.monitors.ping.rotate',
+                defaultMessage: 'New ping URL',
+              })
+        }
         isPending={rotate.isPending}
         onConfirm={async () => {
           try {
             const row = await rotate.mutateAsync(component.id)
-            setPingUrl(row.pingUrl ?? null)
+            setPingUrl('webhookUrl' in row ? row.webhookUrl : (row.pingUrl ?? null))
           } catch (error) {
             toastError(error, failedLine(intl))
           } finally {
@@ -566,9 +619,40 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
           }
         }}
       />
-      <PingUrlDialog url={pingUrl} onClose={() => setPingUrl(null)} />
+      <PingUrlDialog url={pingUrl} kind={pushKind ?? 'ping'} onClose={() => setPingUrl(null)} />
     </div>
   )
+}
+
+/** What an Inbound alert monitor reads from an alert, as rows of the Check list. */
+function inboundRows(
+  intl: IntlShape,
+  mapping: StatusComponentAdmin['inboundAlert']
+): Array<[string, string]> {
+  if (!mapping) return []
+  return [
+    [
+      intl.formatMessage({
+        id: 'admin.status.monitors.inbound.statePath',
+        defaultMessage: 'State field',
+      }),
+      mapping.statePath,
+    ],
+    [
+      intl.formatMessage({
+        id: 'admin.status.monitors.inbound.downValues',
+        defaultMessage: 'Down when it is',
+      }),
+      mapping.downValues.join(', '),
+    ],
+    [
+      intl.formatMessage({
+        id: 'admin.status.monitors.inbound.upValues',
+        defaultMessage: 'Up when it is',
+      }),
+      mapping.upValues.join(', '),
+    ],
+  ]
 }
 
 /** What a Port or DNS monitor checks, as rows of the Check list. */

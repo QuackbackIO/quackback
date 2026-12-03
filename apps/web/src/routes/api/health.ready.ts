@@ -5,7 +5,7 @@ import { db, sql, getMigrationStatus } from '@/lib/server/db'
 // that would report the process unhealthy for a reason it is not.
 import { isPooledTenancy } from '@/lib/server/workspaces/mode'
 import { getJobWorkerStatus } from '@/lib/server/jobs/worker'
-import { getProcessRole, shouldRunWorkers } from '@/lib/server/process-role'
+import { getProcessRole, isRemoteProber, shouldRunWorkers } from '@/lib/server/process-role'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'health' })
@@ -161,6 +161,11 @@ async function checkMigrations(): Promise<void> {
  * `CHECK_TIMEOUT_MS` and reports `timeout`.
  */
 export async function handleReadinessProbe(): Promise<Response> {
+  // A prober in another place has no database and runs no workers: it is
+  // ready once it serves. Whether the app accepts it is in its log.
+  if (isRemoteProber()) {
+    return Response.json({ status: 'ok', role: 'prober', checks: {} })
+  }
   const [dbCheck, migrationsCheck] = await Promise.all([
     runCheck('db', checkDb),
     runCheck('migrations', checkMigrations),

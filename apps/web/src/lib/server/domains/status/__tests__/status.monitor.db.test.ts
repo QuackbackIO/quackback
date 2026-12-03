@@ -399,6 +399,10 @@ describe.skipIf(!fixture.available)('monitor transitions (real Postgres)', () =>
       await recordSourceVerdict(verdict())
       await recordSourceVerdict(verdict({ verdict: 'up', firstFailedAt: null }))
       await backdateClosedDowntime(RESUME_WINDOW_MS - MIN)
+      await testDb
+        .update(statusMonitorDowntimes)
+        .set({ confirmedAt: new Date(Date.now() - RESUME_WINDOW_MS) })
+        .where(eq(statusMonitorDowntimes.componentId, monitor))
       const [first] = await downtimes()
 
       const result = await recordSourceVerdict(verdict())
@@ -409,10 +413,11 @@ describe.skipIf(!fixture.available)('monitor transitions (real Postgres)', () =>
         endedAt: null,
         endReason: null,
         startedAt: first.startedAt,
-        confirmedAt: first.confirmedAt,
         postAt: first.postAt,
         state: 'not_posted',
       })
+      // Confirmed again now: the guard judges it from this confirmation.
+      expect(rows[0].confirmedAt!.getTime()).toBeGreaterThan(first.confirmedAt!.getTime())
       const down = (await monitorEvents()).filter((e) => e.type === 'status.monitor_down')
       expect(down.map((e) => e.payload)).toMatchObject([{ resumed: false }, { resumed: true }])
     })

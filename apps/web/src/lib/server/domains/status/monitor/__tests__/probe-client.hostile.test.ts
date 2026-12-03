@@ -770,6 +770,66 @@ describe.each([
       expect((await first).outcome).toBe('up')
       expect(server.requests).toHaveLength(1)
     })
+
+    it('a probe waiting on a busy host leaves its process slot to probes of other hosts', async () => {
+      const slow = await httpServer((_req, res) => {
+        setTimeout(() => ok()(_req, res), 400)
+      })
+      const fast = await httpServer(ok())
+      const limiter = new ProbeLimiter({ perProcess: 2, perHost: 1, perAddress: 1 })
+      const { deps } = makeDeps(
+        { 'slow.example.com': [PUBLIC_A], 'fast.example.com': [PUBLIC_B] },
+        { [PUBLIC_A]: slow.port, [PUBLIC_B]: fast.port },
+        { limiter }
+      )
+      const first = probeHttp(get('http://slow.example.com/', { timeoutMs: 2000 }), deps)
+      const queued = probeHttp(get('http://slow.example.com/', { timeoutMs: 1000 }), deps)
+      await new Promise((resolve) => setTimeout(resolve, 50))
+      const other = await probeHttp(get('http://fast.example.com/', { timeoutMs: 150 }), deps)
+      expect(other.outcome).toBe('up')
+      expect((await first).outcome).toBe('up')
+      expect((await queued).outcome).toBe('up')
+      expect(limiter.inFlight('process', '')).toBe(0)
+      expect(limiter.inFlight('host', 'slow.example.com')).toBe(0)
+    })
+
+    it('bounds host name lookups; a stuck lookup keeps its slot until it settles and blames no other target', async () => {
+      const server = await httpServer(ok())
+      const limiter = new ProbeLimiter({
+        perProcess: 100,
+        perHost: 100,
+        perAddress: 100,
+        lookups: 1,
+      })
+      let settleStuck: () => void = () => {}
+      const resolve = vi.fn((host: string) => {
+        if (host === 'stuck.example.com') {
+          return new Promise<Array<{ address: string; family: number }>>((done) => {
+            settleStuck = () => done([{ address: PUBLIC_A, family: 4 }])
+          })
+        }
+        return Promise.resolve([{ address: PUBLIC_A, family: 4 }])
+      })
+      const deps: ProbeDeps = {
+        resolve,
+        connectTo: () => ({ host: '127.0.0.1', port: server.port }),
+        ownAddresses: new Set<string>(),
+        limiter,
+      }
+      const stuck = await probeHttp(get('http://stuck.example.com/', { timeoutMs: 100 }), deps)
+      expect(stuck.outcome).toBe('down')
+      expect(stuck.cause).toBe('timeout')
+      // The lookup still runs: its slot is not free yet.
+      expect(limiter.inFlight('lookup', '')).toBe(1)
+      const waiting = await probeHttp(get('http://acme.example.com/', { timeoutMs: 100 }), deps)
+      expect(waiting.outcome).toBe('not_checked')
+      expect(waiting.cause).toBe('busy')
+      settleStuck()
+      await new Promise((r) => setTimeout(r, 10))
+      expect(limiter.inFlight('lookup', '')).toBe(0)
+      expect((await probeHttp(get('http://acme.example.com/'), deps)).outcome).toBe('up')
+      expect(limiter.inFlight('lookup', '')).toBe(0)
+    })
   })
 })
 

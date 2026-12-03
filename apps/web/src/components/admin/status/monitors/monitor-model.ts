@@ -17,13 +17,21 @@
  *   HTTP(S) or Keyword check. A Port check sends its host, port and TLS; a
  *   DNS check its name, record type, DNS server and expected answer. A
  *   Heartbeat or Manual monitor sends no check, and only a Heartbeat sends a
- *   grace period.
+ *   grace period. An Inbound alert monitor sends its field mapping (when it
+ *   changed), no interval, and its signing secret only when one is typed.
  */
 import type { StatusComponentAdmin, StatusMonitorHealth } from '@/lib/client/queries/status'
 import type { MonitorSettingsInput } from '@/lib/shared/status-monitor-config'
 import type { DnsRecordType, MonitorTestInput } from '@/lib/shared/status-monitor-probe'
+import {
+  DEFAULT_INBOUND_SIGNATURE_HEADER,
+  DEFAULT_INBOUND_TIMESTAMP_HEADER,
+  DEFAULT_INBOUND_STALE_MINUTES,
+  INBOUND_ALERT_PRESETS,
+  type InboundAlertMapping,
+} from '@/lib/shared/status-inbound-alert'
 
-export type MonitorType = 'http' | 'keyword' | 'port' | 'dns' | 'heartbeat' | 'manual'
+export type MonitorType = 'http' | 'keyword' | 'port' | 'dns' | 'heartbeat' | 'inbound' | 'manual'
 export type MonitorState = 'up' | 'down' | 'paused' | 'pending'
 export type MonitorVisibility = 'everyone' | 'segments' | 'hidden'
 
@@ -227,6 +235,7 @@ export interface MonitorFormValues {
   downAlerts: AlertRecipients
   upAlerts: AlertRecipients
   graceMinutes: number | null
+  inbound: InboundFormValues
   visibility: MonitorVisibility
   segmentIds: string[]
   publicName: string
@@ -238,6 +247,79 @@ export interface MonitorFormValues {
   downStatus: 'major_outage' | 'partial_outage' | 'degraded_performance'
   publishMode: 'confirm_first' | 'post_automatically'
   escalationMinutes: number
+  /** Checked from these locations; null is every location (`monitor-locations.ts`). */
+  checkSources: string[] | null
+  /** Down when this many locations fail; null is a majority. */
+  downQuorum: number | null
+}
+
+/** An Inbound alert monitor's field mapping and signing, as the form edits them. */
+export interface InboundFormValues {
+  statePath: string
+  /** Values meaning Down, as typed: comma-separated. */
+  downValues: string
+  upValues: string
+  messagePath: string
+  alertIdPath: string
+  staleMinutes: number
+  signed: boolean
+  signatureHeader: string
+  /** Signed alerts also carry a signed send time, so an old one sent again is refused. */
+  timestamped: boolean
+  timestampHeader: string
+  /** A new shared secret as typed; empty keeps the stored one. */
+  signingSecret: string
+  /** Whether a secret is stored already. */
+  hasStoredSecret: boolean
+}
+
+/** The shortest signing secret the server takes. */
+export const MIN_SIGNING_SECRET_LENGTH = 16
+
+/** Comma-separated values as a list, each once. */
+export function splitValues(text: string): string[] {
+  const seen = new Set<string>()
+  return text
+    .split(',')
+    .map((v) => v.trim())
+    .filter((v) => v && !seen.has(v.toLowerCase()) && seen.add(v.toLowerCase()))
+}
+
+/** The form's mapping fields for a preset or a stored mapping. */
+export function inboundFormFrom(
+  mapping: Partial<InboundAlertMapping> & { hasSigningSecret?: boolean }
+): InboundFormValues {
+  return {
+    statePath: mapping.statePath ?? '',
+    downValues: (mapping.downValues ?? []).join(', '),
+    upValues: (mapping.upValues ?? []).join(', '),
+    messagePath: mapping.messagePath ?? '',
+    alertIdPath: mapping.alertIdPath ?? '',
+    staleMinutes: mapping.staleMinutes ?? DEFAULT_INBOUND_STALE_MINUTES,
+    signed: Boolean(mapping.signatureHeader),
+    signatureHeader: mapping.signatureHeader ?? DEFAULT_INBOUND_SIGNATURE_HEADER,
+    timestamped: Boolean(mapping.signatureHeader && mapping.timestampHeader),
+    timestampHeader: mapping.timestampHeader ?? DEFAULT_INBOUND_TIMESTAMP_HEADER,
+    signingSecret: '',
+    hasStoredSecret: mapping.hasSigningSecret ?? false,
+  }
+}
+
+/** The mapping the form describes. */
+export function inboundMappingFromForm(values: InboundFormValues): InboundAlertMapping {
+  const mapping: InboundAlertMapping = {
+    statePath: values.statePath.trim(),
+    downValues: splitValues(values.downValues),
+    upValues: splitValues(values.upValues),
+  }
+  if (values.messagePath.trim()) mapping.messagePath = values.messagePath.trim()
+  if (values.alertIdPath.trim()) mapping.alertIdPath = values.alertIdPath.trim()
+  if (values.signed) mapping.signatureHeader = values.signatureHeader.trim()
+  if (values.signed && values.timestamped) mapping.timestampHeader = values.timestampHeader.trim()
+  if (values.staleMinutes !== DEFAULT_INBOUND_STALE_MINUTES) {
+    mapping.staleMinutes = values.staleMinutes
+  }
+  return mapping
 }
 
 /**
@@ -301,6 +383,7 @@ export function emptyMonitorForm(
     downAlerts: { mode: 'everyone', ids: [] },
     upAlerts: { mode: 'everyone', ids: [] },
     graceMinutes: null,
+    inbound: inboundFormFrom(INBOUND_ALERT_PRESETS.status_up_down),
     visibility: 'everyone',
     segmentIds: [],
     publicName: '',
@@ -311,6 +394,8 @@ export function emptyMonitorForm(
     downStatus: 'major_outage',
     publishMode: 'confirm_first',
     escalationMinutes: 10,
+    checkSources: null,
+    downQuorum: null,
   }
 }
 
@@ -352,6 +437,7 @@ export function formFromComponent(
     downAlerts: alertRecipientsFromStored(c.downAlertRecipients),
     upAlerts: alertRecipientsFromStored(c.upAlertRecipients),
     graceMinutes: c.graceSeconds ? Math.round(c.graceSeconds / 60) : null,
+    inbound: c.inboundAlert ? inboundFormFrom(c.inboundAlert) : base.inbound,
     visibility: c.visibility,
     segmentIds: c.segmentIds,
     publicName: c.publicName ?? '',
@@ -364,6 +450,8 @@ export function formFromComponent(
         : 'major_outage',
     publishMode: c.publishMode,
     escalationMinutes: c.escalationMinutes,
+    checkSources: c.checkSources ?? null,
+    downQuorum: c.downQuorum ?? null,
   }
 }
 
@@ -398,6 +486,10 @@ export type MonitorFormError =
   | { field: 'segmentIds'; code: 'required' }
   | { field: 'secretHeaders'; code: 'value_required'; name: string }
   | { field: 'downAlerts' | 'upAlerts'; code: 'required' }
+  | { field: 'inboundStatePath'; code: 'required' }
+  | { field: 'inboundValues'; code: 'required' | 'overlap' }
+  | { field: 'inboundSignatureHeader'; code: 'required' }
+  | { field: 'inboundSecret'; code: 'required' | 'too_short' }
 
 /** Probed types: checked from locations on a schedule. */
 export function isProbed(type: MonitorType): boolean {
@@ -530,6 +622,7 @@ export function validateMonitorForm(
       }
     }
   }
+  if (values.type === 'inbound') errors.push(...validateInbound(values.inbound))
   if (escalationShown(values)) {
     const minimum = minimumEscalationMinutes(values.intervalSeconds, floorSeconds)
     if (values.escalationMinutes < minimum) {
@@ -544,6 +637,30 @@ export function validateMonitorForm(
       if (values[field].mode === 'chosen' && values[field].ids.length === 0) {
         errors.push({ field, code: 'required' })
       }
+    }
+  }
+  return errors
+}
+
+function validateInbound(inbound: InboundFormValues): MonitorFormError[] {
+  const errors: MonitorFormError[] = []
+  if (!inbound.statePath.trim()) errors.push({ field: 'inboundStatePath', code: 'required' })
+  const down = splitValues(inbound.downValues)
+  const up = splitValues(inbound.upValues)
+  if (down.length === 0 || up.length === 0) {
+    errors.push({ field: 'inboundValues', code: 'required' })
+  } else if (up.some((v) => down.some((d) => d.toLowerCase() === v.toLowerCase()))) {
+    errors.push({ field: 'inboundValues', code: 'overlap' })
+  }
+  if (inbound.signed) {
+    if (!inbound.signatureHeader.trim()) {
+      errors.push({ field: 'inboundSignatureHeader', code: 'required' })
+    }
+    const secret = inbound.signingSecret
+    if (!secret && !inbound.hasStoredSecret) {
+      errors.push({ field: 'inboundSecret', code: 'required' })
+    } else if (secret && secret.length < MIN_SIGNING_SECRET_LENGTH) {
+      errors.push({ field: 'inboundSecret', code: 'too_short' })
     }
   }
   return errors
@@ -648,7 +765,9 @@ export interface MonitorSavePayload {
 export function toSavePayload(
   values: MonitorFormValues,
   original: StatusComponentAdmin | null,
-  floorSeconds: number
+  floorSeconds: number,
+  /** Whether the form offered Checked from; the locations are sent only then. */
+  options: { locations?: boolean } = {}
 ): MonitorSavePayload {
   const monitor: MonitorSettingsInput = {
     checkType: values.type,
@@ -660,7 +779,8 @@ export function toSavePayload(
   // interval under a floor that rose since never refuses an unrelated save.
   const same = original !== null && original.checkType === values.type ? original : null
   if (values.type !== 'manual') {
-    if (!same || values.intervalSeconds !== same.intervalSeconds) {
+    // An Inbound alert monitor is checked by its alerts: it has no interval.
+    if (values.type !== 'inbound' && (!same || values.intervalSeconds !== same.intervalSeconds)) {
       monitor.intervalSeconds = values.intervalSeconds
     }
     monitor.downStatus = values.downStatus
@@ -697,6 +817,22 @@ export function toSavePayload(
         .filter((h) => h.name.trim())
         .map((h) => (h.value ? { name: h.name.trim(), value: h.value } : { name: h.name.trim() }))
       if (original || secrets.length > 0) monitor.secretHeaders = secrets
+    }
+    if (options.locations) {
+      if (!sameJson(values.checkSources, original?.checkSources ?? null)) {
+        monitor.checkSources = values.checkSources
+      }
+      if (values.downQuorum !== (original?.downQuorum ?? null)) {
+        monitor.downQuorum = values.downQuorum
+      }
+    }
+  }
+  if (values.type === 'inbound') {
+    const mapping = inboundMappingFromForm(values.inbound)
+    const { hasSigningSecret: _stored, ...storedMapping } = same?.inboundAlert ?? {}
+    if (!same || !sameJson(mapping, storedMapping)) monitor.inbound = mapping
+    if (values.inbound.signed && values.inbound.signingSecret) {
+      monitor.signingSecret = values.inbound.signingSecret
     }
   }
   if (values.type === 'heartbeat') {

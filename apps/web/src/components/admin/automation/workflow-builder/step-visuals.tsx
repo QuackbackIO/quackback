@@ -8,6 +8,7 @@
 import {
   AdjustmentsHorizontalIcon,
   ArrowUturnLeftIcon,
+  BellAlertIcon,
   BoltIcon,
   CalendarDaysIcon,
   ChatBubbleLeftEllipsisIcon,
@@ -18,9 +19,11 @@ import {
   EyeIcon,
   FaceSmileIcon,
   FlagIcon,
+  MegaphoneIcon,
   MoonIcon,
   NoSymbolIcon,
   PaperAirplaneIcon,
+  PencilSquareIcon,
   RectangleStackIcon,
   ShieldCheckIcon,
   SignalIcon,
@@ -59,6 +62,11 @@ export const ACTION_ICONS: Record<ActionType, typeof BoltIcon> = {
   convert_to_ticket: TicketIcon,
   add_ticket_watcher: EyeIcon,
   send_webhook: PaperAirplaneIcon,
+  notify_team: BellAlertIcon,
+  post_to_chat: ChatBubbleLeftRightIcon,
+  post_status_incident: MegaphoneIcon,
+  snooze_status_incident: MoonIcon,
+  add_status_incident_update: PencilSquareIcon,
 }
 
 /** Icons for the 8 conversational block kinds (Phase C, slice C-5) — every

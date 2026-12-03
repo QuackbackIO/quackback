@@ -7,7 +7,8 @@
  * against the address policy (`probe-address.ts`) and returns the first; the
  * caller connects only to that address, so the name is never resolved a
  * second time and a rebinding answer cannot slip a private address in. An IP
- * literal is checked as it is. The e2e fake target is reached on loopback and
+ * literal is checked as it is. Lookups wait for a lookup slot (`probe-limiter.ts`)
+ * within the probe's deadline. The e2e fake target is reached on loopback and
  * nowhere else, and only while the e2e harness gate is open.
  */
 import { lookup } from 'node:dns/promises'
@@ -145,11 +146,18 @@ export async function checkedAddress(input: {
     if (!allowed(address)) throw new ProbeFailure('blocked_address', 'private')
     return address
   }
+  // A lookup slot is held until the lookup itself returns, not until the
+  // deadline: the lookup cannot be cancelled and keeps its thread meanwhile.
+  input.onPhase('queue')
+  const releaseLookup = await ctx.limiter.acquire('lookup', '', signal)
   input.onPhase('dns')
   const started = performance.now()
   let addresses: Array<{ address: string; family: number }>
   try {
-    addresses = await raceSignal(ctx.resolve(hostname), signal)
+    const lookup = Promise.resolve()
+      .then(() => ctx.resolve(hostname))
+      .finally(releaseLookup)
+    addresses = await raceSignal(lookup, signal)
   } catch (error) {
     if (signal.aborted) throw error
     throw new ProbeFailure('dns', errorCode(error) ?? 'lookup')
