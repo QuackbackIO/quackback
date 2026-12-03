@@ -10833,5 +10833,6 @@
   "admin.settings.widget.settingsPage.buttonLabel": "Libellé du bouton",
   "admin.settings.widget.settingsPage.eGChatWith": "ex. Discutons",
   "admin.settings.widget.settingsPage.launcherGreeting": "Message d’accueil du lanceur",
-  "admin.settings.widget.settingsPage.eGNeedA": "ex. Besoin d’un coup de main ?"
+  "admin.settings.widget.settingsPage.eGNeedA": "ex. Besoin d’un coup de main ?",
+  "admin.status.admin.headerTitle": "Statut"
 }
