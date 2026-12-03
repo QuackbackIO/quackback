@@ -2,7 +2,7 @@
  * What a role can do in the Status admin, from the two server gates:
  * status_page.publish runs incidents and maintenance (the overview, the
  * incident lists and editor, reading templates), and status_page.manage
- * reshapes the page (services, groups, template edits, subscribers,
+ * reshapes the page (monitors, groups, template edits, subscribers,
  * settings). Render-only, like every client permission check: the server
  * enforces each read and write on its own. A view the role can't read shows
  * a no-access state rather than a skeleton waiting on reads that 403, and
@@ -14,7 +14,14 @@ import { useHasPermission } from '@/lib/client/hooks/use-root-context'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 
 export type StatusAdminView =
-  'overview' | 'open' | 'maintenance' | 'all' | 'components' | 'templates' | 'subscribers'
+  | 'overview'
+  | 'open'
+  | 'maintenance'
+  | 'all'
+  | 'monitors'
+  | 'components'
+  | 'templates'
+  | 'subscribers'
 
 export interface StatusAccess {
   canPublish: boolean
@@ -36,6 +43,7 @@ const VIEW_PERMISSION: Record<StatusAdminView, keyof StatusAccess> = {
   maintenance: 'canPublish',
   all: 'canPublish',
   templates: 'canPublish',
+  monitors: 'canManage',
   components: 'canManage',
   subscribers: 'canManage',
 }
@@ -45,10 +53,10 @@ export function canOpenStatusView(view: StatusAdminView, access: StatusAccess): 
 }
 
 /** Where the Status admin opens when no view is asked for: the overview, or
- *  for a role that can only manage the page, its services. */
+ *  for a role that can only manage the page, its monitors. */
 export function defaultStatusView(access: StatusAccess): StatusAdminView | null {
   if (access.canPublish) return 'overview'
-  if (access.canManage) return 'components'
+  if (access.canManage) return 'monitors'
   return null
 }
 
@@ -59,7 +67,7 @@ export function StatusNoAccess({ view }: { view?: StatusAdminView }) {
     needs === 'canPublish'
       ? 'Viewing and running incidents and maintenance needs the status_page.publish permission. Ask a workspace admin to add it to your role.'
       : needs === 'canManage'
-        ? 'Managing services and subscribers needs the status_page.manage permission. Ask a workspace admin to add it to your role.'
+        ? 'Managing monitors and subscribers needs the status_page.manage permission. Ask a workspace admin to add it to your role.'
         : 'The status page needs the status_page.publish permission to run incidents, or status_page.manage to manage the page. Ask a workspace admin to add one to your role.'
   return (
     <EmptyState

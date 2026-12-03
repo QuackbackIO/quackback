@@ -4,8 +4,18 @@ import { StatusAdmin } from '@/components/admin/status'
 import { getFirstEnabledAdminProductPath, isProductEnabled } from '@/lib/shared/types/settings'
 
 const searchSchema = z.object({
+  // `components` is the Services view's old name; it opens Monitors.
   view: z
-    .enum(['overview', 'open', 'maintenance', 'all', 'components', 'templates', 'subscribers'])
+    .enum([
+      'overview',
+      'open',
+      'maintenance',
+      'all',
+      'monitors',
+      'components',
+      'templates',
+      'subscribers',
+    ])
     .optional(),
   incident: z.string().optional(), // Incident ID for the composer modal view
 })
