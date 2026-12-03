@@ -10326,5 +10326,12 @@
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "ใบรับรองของมอนิเตอร์ใกล้หมดอายุ",
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "เมื่อใบรับรองของมอนิเตอร์ถึงเกณฑ์แจ้งเตือนการหมดอายุ",
   "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "เปลี่ยน CSAT แล้ว",
-  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "เมื่อผู้เยี่ยมชมเปลี่ยนคะแนนความพึงพอใจที่ให้ไว้แล้ว"
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "เมื่อผู้เยี่ยมชมเปลี่ยนคะแนนความพึงพอใจที่ให้ไว้แล้ว",
+  "admin.settings.widget.settingsPage.buttonPosition": "ตำแหน่งปุ่ม",
+  "admin.settings.widget.settingsPage.bottomRight": "ขวาล่าง",
+  "admin.settings.widget.settingsPage.bottomLeft": "ซ้ายล่าง",
+  "admin.settings.widget.settingsPage.buttonLabel": "ข้อความบนปุ่ม",
+  "admin.settings.widget.settingsPage.eGChatWith": "เช่น แชตกับเรา",
+  "admin.settings.widget.settingsPage.launcherGreeting": "คำทักทายของปุ่มเปิด",
+  "admin.settings.widget.settingsPage.eGNeedA": "เช่น ต้องการความช่วยเหลือไหม"
 }

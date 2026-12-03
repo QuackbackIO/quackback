@@ -10326,5 +10326,12 @@
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "Certificado de monitor por caducar",
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "Cuando el certificado de un monitor alcanza uno de sus avisos de caducidad",
   "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "CSAT cambiado",
-  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Cuando un visitante cambia una valoración de satisfacción que ya había enviado"
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Cuando un visitante cambia una valoración de satisfacción que ya había enviado",
+  "admin.settings.widget.settingsPage.buttonPosition": "Posición del botón",
+  "admin.settings.widget.settingsPage.bottomRight": "Abajo a la derecha",
+  "admin.settings.widget.settingsPage.bottomLeft": "Abajo a la izquierda",
+  "admin.settings.widget.settingsPage.buttonLabel": "Texto del botón",
+  "admin.settings.widget.settingsPage.eGChatWith": "p. ej. Chatea con nosotros",
+  "admin.settings.widget.settingsPage.launcherGreeting": "Saludo del lanzador",
+  "admin.settings.widget.settingsPage.eGNeedA": "p. ej. ¿Te echamos una mano?"
 }
