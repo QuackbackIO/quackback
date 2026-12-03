@@ -105,7 +105,10 @@ describe('the Down alert email', () => {
     }
     // Its one action opens the incident page; no link posts, snoozes or dismisses.
     const links = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1])
-    expect(links.filter((l) => l.includes('acme.example.com'))).toEqual([PAGE])
+    const workspaceLinks = links.filter(
+      (l) => URL.canParse(l) && new URL(l).host === 'acme.example.com'
+    )
+    expect(workspaceLinks).toEqual([PAGE])
     expect(html).not.toMatch(/action=|snooze|dismiss/i)
   })
 
