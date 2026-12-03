@@ -415,11 +415,12 @@ async function emitPosted(
 /**
  * Snooze until a time: the Not posted incident posts then if the monitor is
  * still Down (and the guard passes), and who snoozed it until when stays on
- * the row for History. Refused once posted, dismissed or recovered.
+ * the row for History (no one, for a workflow's Snooze step). Refused once
+ * posted, dismissed or recovered.
  */
 export async function snoozeDowntime(
   id: StatusMonitorDowntimeId,
-  principalId: PrincipalId,
+  principalId: PrincipalId | null,
   until: Date
 ): Promise<DowntimeActionResult> {
   const now = new Date()

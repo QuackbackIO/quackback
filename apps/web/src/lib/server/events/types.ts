@@ -391,6 +391,9 @@ export interface StatusIncidentUpdatedPayload {
   updateId?: string
   kind: 'incident' | 'maintenance'
   status: string
+  /** The status before this update. Absent on events written before it, and
+   *  on a past incident's resolution, which had no status before. */
+  previousStatus?: string
   body: string
   /** True when this update is emailed to the incident's subscribers. */
   notifySubscribers?: boolean
