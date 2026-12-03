@@ -18,7 +18,7 @@ import { Avatar } from '@/components/ui/avatar'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { JsonLd } from '@/components/json-ld'
 import { buildArticleJsonLd, buildBreadcrumbJsonLd } from '@/lib/shared/json-ld'
-import { stripMarkdownPreview } from '@/lib/shared/utils'
+import { cn, stripMarkdownPreview } from '@/lib/shared/utils'
 import { isPortalSupportSurfaceEnabled } from '@/lib/shared/support-surfaces'
 import { hcArticlePath, hcCollectionPath } from '@/lib/shared/help-center-url'
 import { helpCenterHeadPortal } from '@/components/help-center/help-center-head'
@@ -132,6 +132,7 @@ function ArticleDetailPage() {
     slug: category.slug,
   })
   const articleHref = hcArticlePath({ locale, urlId: article.urlId, slug: article.slug })
+  const bodyProps = contentBodyProps(article.locale, locale)
   const textLang = contentLangProps(article.locale, locale)
 
   return (
@@ -237,8 +238,11 @@ function ArticleDetailPage() {
             )}
 
             <div
-              {...contentBodyProps(article.locale, locale)}
-              className="written prose prose-neutral dark:prose-invert max-w-none"
+              {...bodyProps}
+              className={cn(
+                !bodyProps.dir && 'written',
+                'prose prose-neutral dark:prose-invert max-w-none'
+              )}
             >
               {article.contentJson && isRichTextContent(article.contentJson) ? (
                 <EmbedHydration>

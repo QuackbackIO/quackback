@@ -23,6 +23,7 @@ import {
   useSectionLinks,
   useWorkspaceSettings,
 } from '@/lib/client/hooks/use-root-context'
+import { Written } from '@/components/shared/written'
 
 const MAX_ARTICLES_SHOWN = 8
 const AUTHOR_COLORS = [
@@ -224,7 +225,9 @@ function CollectionPage() {
                       defaultMessage="By {name} and {count, plural, one {# other} other {# others}}"
                       values={{
                         name: (
-                          <span className="font-semibold text-foreground">{editors[0].name}</span>
+                          <Written className="font-semibold text-foreground">
+                            {editors[0].name}
+                          </Written>
                         ),
                         count: editors.length - 1,
                       }}
@@ -235,7 +238,9 @@ function CollectionPage() {
                       defaultMessage="By {name}"
                       values={{
                         name: (
-                          <span className="font-semibold text-foreground">{editors[0].name}</span>
+                          <Written className="font-semibold text-foreground">
+                            {editors[0].name}
+                          </Written>
                         ),
                       }}
                     />

@@ -58,6 +58,7 @@ import {
 } from './widget-compose'
 import { shownName } from '@/lib/shared/greeting-name'
 import type { BoardCustomField } from '@/lib/shared/db-types'
+import { Written } from '@/components/shared/written'
 import { useBoardFieldAnswers, WidgetBoardFields } from './widget-board-fields'
 
 interface WidgetPost {
@@ -1126,9 +1127,9 @@ export function WidgetHomeAnimated({
                         defaultMessage="Posting as {name}"
                         values={{
                           name: (
-                            <span className="font-medium text-foreground">
+                            <Written className="font-medium text-foreground">
                               {shownName(user.name, user.email)}
-                            </span>
+                            </Written>
                           ),
                         }}
                       />

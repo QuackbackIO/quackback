@@ -45,6 +45,7 @@ import { navigateAfterAuth } from '@/lib/client/post-auth-navigation'
 import { PortalIntlProvider } from '@/components/portal-intl-provider'
 import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
 import type { PortalAccessGateError } from '@/lib/shared/types/portal-gate-error'
+import { Written } from '@/components/shared/written'
 
 // ── Types ────────────────────────────────────────────────────────────────────
 
@@ -555,7 +556,7 @@ function GateCard({
               <FormattedMessage
                 id="portal.accessGate.noAccess.requestAccess"
                 defaultMessage="Reach out to the {workspaceName} team to request access, or sign out and try a different account."
-                values={{ workspaceName }}
+                values={{ workspaceName: <Written>{workspaceName}</Written> }}
               />
             </p>
           </div>

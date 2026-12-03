@@ -11,6 +11,7 @@ import { generateOneTimeToken, getWidgetAuthHeaders } from '@/lib/client/widget-
 import { appendWidgetOtt } from './build-portal-url'
 import { hcArticlePath } from '@/lib/shared/help-center-url'
 import { isRtlLocale } from '@/lib/shared/i18n'
+import { cn } from '@/lib/shared/utils'
 import { widgetQueryKeys, widgetQueryKeyPrefixEquals } from '@/lib/client/hooks/use-widget-vote'
 import { RichTextContent, isRichTextContent } from '@/components/ui/rich-text-content'
 import type { JSONContent } from '@tiptap/react'
@@ -145,7 +146,7 @@ export function WidgetHelpDetail({
           )}
 
           <div
-            className="written mt-3"
+            className={cn(!untranslated && 'written', 'mt-3')}
             lang={untranslated ? article.locale : undefined}
             dir={
               untranslated && article.locale

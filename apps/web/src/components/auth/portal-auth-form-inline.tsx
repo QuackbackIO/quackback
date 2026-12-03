@@ -44,6 +44,7 @@ import { Spinner } from '@/components/shared/spinner'
 import { TwoFactorChallengeStep } from './two-factor-challenge-step'
 import type { AuthFormStep } from './email-signin-types'
 import { errorText } from '@/lib/client/error-text'
+import { Written } from '@/components/shared/written'
 
 // Enrollment carries the QR code library and is reached only by a password
 // sign-in to a workspace that requires two-factor, so it loads when reached.
@@ -778,7 +779,7 @@ export function PortalAuthFormInline({
               <FormattedMessage
                 id="portal.auth.invite.invitedBy"
                 defaultMessage=" (invited by {inviter})"
-                values={{ inviter: invitation.inviterName }}
+                values={{ inviter: <Written>{invitation.inviterName}</Written> }}
               />
             )}
           </p>

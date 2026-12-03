@@ -24,6 +24,12 @@ describe('PortalPageHeader', () => {
     expect(container.querySelector('[data-page-header]')?.className).not.toContain('animate-in')
   })
 
+  it('draws the title and description as text people wrote, each in its own direction', () => {
+    render(<PortalPageHeader title="Status" description="Our live status." />)
+    expect(screen.getByRole('heading', { name: 'Status' }).className).toContain('written')
+    expect(screen.getByText('Our live status.').className).toContain('written')
+  })
+
   it('renders the icon tile and the action', () => {
     const { container } = render(
       <PortalPageHeader icon={() => <svg />} title="Profile" action={<button>Go</button>} />

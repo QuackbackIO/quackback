@@ -131,8 +131,9 @@ export function contentLangProps(
  * `lang` and `dir` for a whole article body in `contentLocale` on a page in
  * `pageLocale`, or nothing when they match. A body lays out tables, lists and
  * blocks, not only lines: an English table on an Arabic page keeps its first
- * column on the left and its bullets before their items. Its paragraphs still
- * take `written`, so a line in another script reads in its own direction.
+ * column on the left, and its lines and list items start on the left with
+ * their bullets beside them. Such a body takes no `written`, whose alignment
+ * follows the page around it.
  */
 export function contentBodyProps(
   contentLocale: string | undefined,
