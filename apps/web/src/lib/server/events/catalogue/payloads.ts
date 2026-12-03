@@ -239,6 +239,10 @@ export const P = {
     neverUp: z.boolean(),
     // An outage that recovered minutes ago and returned: the same downtime.
     resumed: z.boolean(),
+    // The group's shared incident it belongs to, and whether another monitor
+    // of the group went Down first.
+    groupDraftId: id.nullable().optional(),
+    joinedGroup: z.boolean().optional(),
   }),
   // A monitor's quorum saw it come back Up (or Up for the first time).
   'status.monitor_up': z.looseObject({
@@ -289,6 +293,9 @@ export const P = {
     emailed: z.boolean(),
     // Over the daily auto-post email cap: posted without the email.
     emailCapReached: z.boolean(),
+    // A group's shared incident: its draft and every monitor it showed Down.
+    groupDraftId: id.optional(),
+    componentIds: z.array(id).optional(),
   }),
   // The unattended post guard held a Not posted incident back.
   'status.monitor_post_blocked': z.looseObject({
@@ -297,6 +304,7 @@ export const P = {
     downtimeId: id,
     reason: z.string(),
     postAt: z.string().nullable(),
+    groupDraftId: id.optional(),
   }),
   // Flap damping switched the monitor to Confirm first.
   'status.monitor_flap_damped': z.looseObject({

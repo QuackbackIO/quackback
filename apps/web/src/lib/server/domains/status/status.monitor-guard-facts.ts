@@ -11,7 +11,7 @@ import { isPooledTenancy } from '@/lib/server/workspaces/mode'
 import { SINGLE_WORKSPACE_KEY } from '@/lib/server/workspaces/after-commit'
 import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import type { FreshCheckOutcome } from './status.monitor-guard'
-import type { ComponentRow } from './status.monitor-post'
+import type { ComponentRow } from './status.monitor-locks'
 import { ingestLiveness, type IngestLivenessStore } from './status.ingest-liveness'
 import {
   isBreakerClosed,
@@ -100,8 +100,10 @@ function defaultLiveSourceIds(): Promise<Set<string>> {
 /**
  * One fresh check of a probed monitor by the prober of each confirming
  * source (`prober/prober-fresh-check.ts`): from the prober's own addresses,
- * the ones a target's firewall lets through. Down when every source still
- * fails, Up when any passes. A check type with no probe reads
+ * the ones a target's firewall lets through. Down while the quorum still
+ * holds: at least `required` sources (the Down votes the monitor needs, as
+ * when it was confirmed) still fail, or every source when that is unknown.
+ * Otherwise Up when any passes. A check type with no probe reads
  * `not_verifiable`; no confirming probe source, a prober that does not
  * answer in time, or anything else that stops it reads `not_checked`. Both
  * hold the post back.
@@ -109,7 +111,8 @@ function defaultLiveSourceIds(): Promise<Set<string>> {
 export async function runFreshCheck(
   monitor: ComponentRow,
   sourceIds: readonly string[],
-  deps: GuardFactDeps
+  deps: GuardFactDeps,
+  required: number | null = null
 ): Promise<FreshCheckOutcome> {
   if (deps.freshCheck) return deps.freshCheck(monitor)
   if (!(PROBED_CHECK_TYPES as readonly string[]).includes(monitor.checkType)) {
@@ -137,8 +140,9 @@ export async function runFreshCheck(
         return 'not_checked'
       })
     )
-    if (answers.includes('up')) return 'up'
-    return answers.every((a) => a === 'down') ? 'down' : 'not_checked'
+    const needed = required && required > 0 ? Math.min(required, answers.length) : answers.length
+    if (answers.filter((a) => a === 'down').length >= needed) return 'down'
+    return answers.includes('up') ? 'up' : 'not_checked'
   } catch (err) {
     log.warn(
       { err, componentId: monitor.id },

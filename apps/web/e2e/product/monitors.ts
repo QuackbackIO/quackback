@@ -47,6 +47,8 @@ export interface MonitorInput {
   timeoutMs?: number
   downAlertRecipients?: string[] | null
   upAlertRecipients?: string[] | null
+  /** The group it is in; none by default. */
+  groupId?: string
 }
 
 export interface Monitor extends Service {
@@ -75,6 +77,7 @@ export async function createMonitor(
   const checkType = input.checkType ?? (input.keyword ? 'keyword' : 'http')
   const service = await must<Service>(api, 'createStatusComponentFn', {
     name: friendlyName,
+    ...(input.groupId ? { groupId: input.groupId } : {}),
     monitor: {
       checkType,
       ...(checkType === 'heartbeat'

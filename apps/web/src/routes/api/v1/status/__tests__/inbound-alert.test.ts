@@ -15,6 +15,7 @@ vi.mock('@/lib/server/domains/status/status.inbound-alert', () => ({
 }))
 const withApiKeyAuth = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/server/domains/api/auth', () => ({ withApiKeyAuth }))
+vi.mock('@/lib/server/domains/api/rate-limit', () => ({ getClientIp: () => '203.0.113.7' }))
 
 import { Route } from '../inbound/$token'
 
@@ -56,6 +57,8 @@ describe('/api/v1/status/inbound/:token', () => {
     expect(new TextDecoder().decode(seen!.body!)).toBe('{"status":"down"}')
     expect(seen!.signature).toBe('sha256=abc')
     expect(accept.mock.calls[0][0].token).toBe(TOKEN)
+    // The sender's address, for the limit on guessed tokens.
+    expect(accept.mock.calls[0][0].clientIp).toBe('203.0.113.7')
     expect(withApiKeyAuth).not.toHaveBeenCalled()
   })
 

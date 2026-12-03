@@ -15,34 +15,39 @@
  * downtime row, then the incident row, then services. No call here touches
  * the global `db` inside a transaction.
  */
-import type { StatusComponentId, StatusMonitorDowntimeId } from '@quackback/ids'
+import type { StatusGroupDraftId, StatusMonitorDowntimeId } from '@quackback/ids'
 import {
   and,
   db,
   eq,
   exists,
-  gt,
-  gte,
+  isNotNull,
   isNull,
   lte,
   notInArray,
   or,
   sql,
   statusComponents,
+  statusGroupDrafts,
   statusMonitorDowntimes,
+  statusMonitorState,
   type StatusPostBlockedReason,
   type Transaction,
 } from '@/lib/server/db'
 import { emit } from '@/lib/server/events/emit'
-import {
-  statusMonitorAutoPosted,
-  statusMonitorFlapDamped,
-  statusMonitorPostBlocked,
-} from '@/lib/server/events/catalogue'
+import { statusMonitorAutoPosted, statusMonitorPostBlocked } from '@/lib/server/events/catalogue'
 import { logger } from '@/lib/server/logger'
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { retryOnDeadlock } from '@/lib/server/utils'
-import { getStatusSettings } from '@/lib/server/domains/settings/settings.status'
+import {
+  EMAIL_CAP_WINDOW_MS,
+  countUnattendedEmails,
+  dampFlapping,
+  guardMonitor,
+  readEmailCap,
+  type AutoPostOutcome,
+  type EscalationDeps,
+} from './status.monitor-autopost'
 import {
   LASTING_BLOCK_REASONS,
   checkPostPreconditions,
@@ -55,28 +60,22 @@ import {
   readIngestAliveSince,
   readSourceAvailability,
   runFreshCheck,
-  type GuardFactDeps,
 } from './status.monitor-guard-facts'
+import { isHeldByMaintenance } from './status.maintenance-hold'
 import { lockMonitorState } from './status.monitor'
-import { initialPostAt } from './status.monitor-downtime'
+import { initialPostAt } from './status.monitor-timing'
+import { autoPostGroupDraft } from './status.monitor-group-escalation'
+import { publishDowntime } from './status.monitor-post'
 import {
   lockDowntime,
-  publishDowntime,
   readMonitor,
   type ComponentRow,
   type DowntimeRow,
-} from './status.monitor-post'
+} from './status.monitor-locks'
 import { HEARTBEAT_SOURCE_ID, pushSourceOf } from './status.monitor-sources'
-import { PROBED_CHECK_TYPES } from './prober/prober-assignments'
 
 const log = logger.child({ component: 'status-escalation' })
 
-const MINUTE_MS = 60_000
-/** Flap damping: this many unattended posts for one monitor in the window switch it to Confirm first. */
-export const FLAP_AUTO_POSTS = 3
-export const FLAP_WINDOW_MS = 60 * MINUTE_MS
-/** The window the auto-post email cap counts over. */
-export const EMAIL_CAP_WINDOW_MS = 24 * 60 * MINUTE_MS
 /** At most this many due rows per sweep tick; the rest wait for the next. */
 const SWEEP_BATCH = 50
 /**
@@ -86,17 +85,13 @@ const SWEEP_BATCH = 50
  */
 const SWEEP_CONCURRENCY = 5
 
-/**
- * Check types the posting process has a fresh check for: a probe, a
- * heartbeat's last ping, or an inbound alert monitor's last alert.
- */
-const VERIFIABLE_CHECK_TYPES: readonly string[] = [...PROBED_CHECK_TYPES, 'heartbeat', 'inbound']
-
 /** Open Not posted downtimes the sweep acts on: due, on a visible live monitor, not held for good. */
 function sweepableFilter() {
   return and(
     eq(statusMonitorDowntimes.state, 'not_posted'),
     isNull(statusMonitorDowntimes.endedAt),
+    // A group draft's downtimes post with the draft (`sweepableDraftFilter`).
+    isNull(statusMonitorDowntimes.groupDraftId),
     or(
       isNull(statusMonitorDowntimes.postBlockedReason),
       notInArray(statusMonitorDowntimes.postBlockedReason, [...LASTING_BLOCK_REASONS])
@@ -117,36 +112,58 @@ function sweepableFilter() {
 }
 
 /**
- * The escalation sweep's deadline: the earliest `post_at` among the downtimes
- * it would act on, or null when there are none (`deadlines.ts`). A row held
- * back by the guard keeps its passed `post_at`, so the sweep retries it each
- * minute; one held for good (`LASTING_BLOCK_REASONS`) is left out.
+ * Open group drafts the sweep acts on: with a posting time, not held for
+ * good, and at least one Not posted monitor still down on the public page.
  */
-export async function nextEscalationAt(): Promise<Date | null> {
-  const [row] = await db
-    .select({ at: sql<Date | string | null>`min(${statusMonitorDowntimes.postAt})` })
-    .from(statusMonitorDowntimes)
-    .where(sweepableFilter())
-  const value = row?.at ?? null
-  return value === null ? null : value instanceof Date ? value : new Date(value)
+function sweepableDraftFilter() {
+  return and(
+    isNull(statusGroupDrafts.closedAt),
+    isNotNull(statusGroupDrafts.postAt),
+    or(
+      isNull(statusGroupDrafts.postBlockedReason),
+      notInArray(statusGroupDrafts.postBlockedReason, [...LASTING_BLOCK_REASONS])
+    ),
+    exists(
+      db
+        .select({ one: sql`1` })
+        .from(statusMonitorDowntimes)
+        .innerJoin(statusComponents, eq(statusComponents.id, statusMonitorDowntimes.componentId))
+        .where(
+          and(
+            eq(statusMonitorDowntimes.groupDraftId, statusGroupDrafts.id),
+            eq(statusMonitorDowntimes.state, 'not_posted'),
+            isNull(statusMonitorDowntimes.endedAt),
+            componentReadFilter('public')
+          )
+        )
+    )
+  )
 }
 
-/** What the sweep needs besides this database: sources, leases, ingest, the fresh check, the cap. */
-export interface EscalationDeps extends GuardFactDeps {
-  /** The workspace's daily auto-post email cap. */
-  emailCap?: () => Promise<number>
-  /** Due rows worked on at once; default `SWEEP_CONCURRENCY`. */
-  concurrency?: number
-}
+const asDate = (value: Date | string | null | undefined): Date | null =>
+  value == null ? null : value instanceof Date ? value : new Date(value)
 
 /**
- * - `posted`: it posted.
- * - `blocked`: the guard held it back.
- * - `rescheduled`: a hold on its sources cleared, and it was given a new
- *   posting time instead of posting at once.
- * - `skipped`: not due when looked at under the lock; a later tick decides.
+ * The escalation sweep's deadline: the earliest `post_at` among the downtimes
+ * and group drafts it would act on, or null when there are none
+ * (`deadlines.ts`). A row held back by the guard keeps its passed `post_at`,
+ * so the sweep retries it each minute; one held for good
+ * (`LASTING_BLOCK_REASONS`) is left out.
  */
-export type AutoPostOutcome = 'posted' | 'blocked' | 'rescheduled' | 'skipped'
+export async function nextEscalationAt(): Promise<Date | null> {
+  const [[row], [draft]] = await Promise.all([
+    db
+      .select({ at: sql<Date | string | null>`min(${statusMonitorDowntimes.postAt})` })
+      .from(statusMonitorDowntimes)
+      .where(sweepableFilter()),
+    db
+      .select({ at: sql<Date | string | null>`min(${statusGroupDrafts.postAt})` })
+      .from(statusGroupDrafts)
+      .where(sweepableDraftFilter()),
+  ])
+  const times = [asDate(row?.at), asDate(draft?.at)].filter((d): d is Date => d !== null)
+  return times.length === 0 ? null : new Date(Math.min(...times.map((d) => d.getTime())))
+}
 
 /**
  * One sweep tick: try to post every due downtime, oldest first. A failure on
@@ -156,33 +173,63 @@ export async function runEscalationSweep(
   now: Date = new Date(),
   deps: EscalationDeps = {}
 ): Promise<Record<AutoPostOutcome, number>> {
-  const due = await db
-    .select({ id: statusMonitorDowntimes.id })
-    .from(statusMonitorDowntimes)
-    .where(and(sweepableFilter(), lte(statusMonitorDowntimes.postAt, now)))
-    // Rows the guard has not held back first, so a backlog of held rows
-    // never starves a new outage of its turn.
-    .orderBy(
-      sql`${statusMonitorDowntimes.postBlockedReason} is not null`,
-      statusMonitorDowntimes.postAt
+  const [dueDowntimes, dueDrafts] = await Promise.all([
+    db
+      .select({
+        id: statusMonitorDowntimes.id,
+        held: sql<boolean>`${statusMonitorDowntimes.postBlockedReason} is not null`,
+        postAt: statusMonitorDowntimes.postAt,
+      })
+      .from(statusMonitorDowntimes)
+      .where(and(sweepableFilter(), lte(statusMonitorDowntimes.postAt, now)))
+      // Rows the guard has not held back first, so a backlog of held rows
+      // never starves a new outage of its turn.
+      .orderBy(
+        sql`${statusMonitorDowntimes.postBlockedReason} is not null`,
+        statusMonitorDowntimes.postAt
+      )
+      .limit(SWEEP_BATCH),
+    db
+      .select({
+        id: statusGroupDrafts.id,
+        held: sql<boolean>`${statusGroupDrafts.postBlockedReason} is not null`,
+        postAt: statusGroupDrafts.postAt,
+      })
+      .from(statusGroupDrafts)
+      .where(and(sweepableDraftFilter(), lte(statusGroupDrafts.postAt, now)))
+      .orderBy(sql`${statusGroupDrafts.postBlockedReason} is not null`, statusGroupDrafts.postAt)
+      .limit(SWEEP_BATCH),
+  ])
+  const due = [
+    ...dueDowntimes.map((row) => ({ ...row, draft: false })),
+    ...dueDrafts.map((row) => ({ ...row, draft: true })),
+  ]
+    .sort(
+      (a, b) =>
+        Number(a.held) - Number(b.held) ||
+        (asDate(a.postAt)?.getTime() ?? 0) - (asDate(b.postAt)?.getTime() ?? 0)
     )
-    .limit(SWEEP_BATCH)
+    .slice(0, SWEEP_BATCH)
   const counts: Record<AutoPostOutcome, number> = {
     posted: 0,
     blocked: 0,
     rescheduled: 0,
     skipped: 0,
   }
-  const queue = due.map((row) => row.id)
+  const queue = [...due]
   // A prober that did not answer once is not asked again this tick.
   const tickDeps: EscalationDeps = { timedOutSources: new Set(), ...deps }
   const worker = async () => {
-    for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
+    for (let item = queue.shift(); item !== undefined; item = queue.shift()) {
       try {
-        counts[await autoPostDowntime(id, now, tickDeps)]++
+        counts[
+          item.draft
+            ? await autoPostGroupDraft(item.id as StatusGroupDraftId, now, tickDeps)
+            : await autoPostDowntime(item.id as StatusMonitorDowntimeId, now, tickDeps)
+        ]++
       } catch (err) {
         log.error(
-          { err, downtimeId: id },
+          { err, [item.draft ? 'groupDraftId' : 'downtimeId']: item.id },
           'could not post a due monitor incident; retrying next tick'
         )
       }
@@ -216,10 +263,22 @@ export async function autoPostDowntime(
   deps: EscalationDeps = {}
 ): Promise<AutoPostOutcome> {
   const [snapshot] = await db
-    .select({ downtime: statusMonitorDowntimes, monitor: statusComponents })
+    .select({
+      downtime: statusMonitorDowntimes,
+      monitor: statusComponents,
+      quorumRequired: statusMonitorState.quorumRequired,
+    })
     .from(statusMonitorDowntimes)
     .innerJoin(statusComponents, eq(statusComponents.id, statusMonitorDowntimes.componentId))
+    .leftJoin(
+      statusMonitorState,
+      eq(statusMonitorState.componentId, statusMonitorDowntimes.componentId)
+    )
     .where(and(eq(statusMonitorDowntimes.id, id), componentReadFilter('team')))
+  // One monitor of a group's shared incident posts with the group.
+  if (snapshot?.downtime.groupDraftId) {
+    return autoPostGroupDraft(snapshot.downtime.groupDraftId, now, deps)
+  }
   if (!snapshot || !isDue(snapshot.downtime, now)) return 'skipped'
   const { downtime: seen, monitor: seenMonitor } = snapshot
 
@@ -248,9 +307,18 @@ export async function autoPostDowntime(
     monitor: guardMonitor(seenMonitor),
     downtime: seen,
     sourcesAvailable,
+    inMaintenance: await isHeldByMaintenance(db, seen.componentId, now),
   })
   const probed =
-    pre.ok && !push ? await runFreshCheck(seenMonitor, seen.confirmingSources, deps) : null
+    pre.ok && !push
+      ? await runFreshCheck(seenMonitor, seen.confirmingSources, deps, snapshot.quorumRequired)
+      : null
+  // The probe may have waited up to `freshCheckWaitMs`: a source lost
+  // meanwhile is seen before the post, not after.
+  const sourcesNow =
+    probed === null
+      ? sourcesAvailable
+      : await readSourceAvailability(seen.confirmingSources, new Date(), deps, pushAvailable)
   const emailCap = pre.ok ? await readEmailCap(deps) : 0
 
   return retryOnDeadlock(() =>
@@ -283,7 +351,8 @@ export async function autoPostDowntime(
       const facts: PostGuardFacts = {
         monitor: monitor ? guardMonitor(monitor) : null,
         downtime,
-        sourcesAvailable,
+        sourcesAvailable: sourcesNow,
+        inMaintenance: await isHeldByMaintenance(tx, seen.componentId, new Date()),
         freshCheck,
         autoEmailsToday: null,
         emailCap,
@@ -305,10 +374,10 @@ export async function autoPostDowntime(
       // One unattended post counts the cap at a time, so two monitors posting
       // together never both send the last email under it.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('status-auto-post-email-cap'))`)
-      facts.autoEmailsToday = await countAutoPosts(tx, {
-        since: postedAt.getTime() - EMAIL_CAP_WINDOW_MS,
-        emailed: true,
-      })
+      facts.autoEmailsToday = await countUnattendedEmails(
+        tx,
+        postedAt.getTime() - EMAIL_CAP_WINDOW_MS
+      )
       const guard = evaluatePostGuard(facts)
       if (!guard.ok) {
         await holdBack(tx, downtime, monitor!, guard.reason)
@@ -337,7 +406,7 @@ export async function autoPostDowntime(
         downtime,
         monitor: monitor!,
         postedBy: null,
-        notifySubscribers: guard.email,
+        notifySubscribers: guard.email && deps.allowEmail !== false,
         now: postedAt,
       })
       await emit(tx, statusMonitorAutoPosted, {
@@ -360,39 +429,6 @@ export async function autoPostDowntime(
   )
 }
 
-/**
- * Post a Not posted incident now with no person, as a workflow's Post step
- * does. It brings the time to post forward to now and makes the same guarded
- * post the sweep makes at that time: a post the guard holds back is retried
- * each minute and the team is told why, as for Post automatically. One that
- * will never post without a person (no time to post) is left alone.
- */
-export async function postDowntimeUnattended(
-  id: StatusMonitorDowntimeId,
-  deps: EscalationDeps = {}
-): Promise<AutoPostOutcome> {
-  // A hidden monitor never posts: its outages are for the team only.
-  const [monitor] = await db
-    .select({ visibility: statusComponents.visibility })
-    .from(statusMonitorDowntimes)
-    .innerJoin(statusComponents, eq(statusComponents.id, statusMonitorDowntimes.componentId))
-    .where(and(eq(statusMonitorDowntimes.id, id), componentReadFilter('team')))
-  if (!monitor || monitor.visibility === 'hidden') return 'skipped'
-  const now = new Date()
-  await db
-    .update(statusMonitorDowntimes)
-    .set({ postAt: now, updatedAt: now })
-    .where(
-      and(
-        eq(statusMonitorDowntimes.id, id),
-        eq(statusMonitorDowntimes.state, 'not_posted'),
-        isNull(statusMonitorDowntimes.endedAt),
-        gt(statusMonitorDowntimes.postAt, now)
-      )
-    )
-  return autoPostDowntime(id, now, deps)
-}
-
 function isDue(downtime: DowntimeRow, now: Date): boolean {
   return (
     downtime.state === 'not_posted' &&
@@ -400,47 +436,6 @@ function isDue(downtime: DowntimeRow, now: Date): boolean {
     downtime.postAt !== null &&
     downtime.postAt.getTime() <= now.getTime()
   )
-}
-
-function guardMonitor(monitor: ComponentRow): NonNullable<PostGuardFacts['monitor']> {
-  return {
-    checkType: monitor.checkType,
-    pausedAt: monitor.pausedAt,
-    deletedAt: monitor.deletedAt,
-    hidden: monitor.visibility === 'hidden',
-    verifiable: VERIFIABLE_CHECK_TYPES.includes(monitor.checkType),
-    configRevision: monitor.configRevision,
-    firstUpAt: monitor.firstUpAt,
-  }
-}
-
-async function readEmailCap(deps: EscalationDeps): Promise<number> {
-  try {
-    return await (deps.emailCap ?? (async () => (await getStatusSettings()).autoPostEmailsPerDay))()
-  } catch (err) {
-    // Unknown reads as no room: the post still goes out, without the email.
-    log.warn({ err }, 'could not read the auto-post email cap; posting without email')
-    return 0
-  }
-}
-
-/** Unattended posts since `since` (epoch ms), all of them or only those that emailed, for one monitor or all. */
-async function countAutoPosts(
-  tx: Transaction,
-  filter: { since: number; emailed?: boolean; componentId?: StatusComponentId }
-): Promise<number> {
-  const [row] = await tx
-    .select({ count: sql<number>`count(*)::int` })
-    .from(statusMonitorDowntimes)
-    .where(
-      and(
-        isNull(statusMonitorDowntimes.postedBy),
-        gte(statusMonitorDowntimes.postedAt, new Date(filter.since)),
-        filter.emailed ? eq(statusMonitorDowntimes.autoEmailed, true) : undefined,
-        filter.componentId ? eq(statusMonitorDowntimes.componentId, filter.componentId) : undefined
-      )
-    )
-  return row?.count ?? 0
 }
 
 /**
@@ -477,32 +472,10 @@ async function holdBack(
   )
 }
 
-/**
- * Flap damping: a monitor on Post automatically that has posted itself
- * `FLAP_AUTO_POSTS` times in `FLAP_WINDOW_MS` (reopens included) switches to
- * Confirm first, and the team is told. Its next outage waits for a person
- * or the escalation window.
- */
-async function dampFlapping(tx: Transaction, monitor: ComponentRow, now: Date): Promise<void> {
-  if (monitor.publishMode !== 'post_automatically') return
-  const autoPosts = await countAutoPosts(tx, {
-    since: now.getTime() - FLAP_WINDOW_MS,
-    componentId: monitor.id,
-  })
-  if (autoPosts < FLAP_AUTO_POSTS) return
-  await tx
-    .update(statusComponents)
-    .set({ publishMode: 'confirm_first', updatedAt: now })
-    .where(eq(statusComponents.id, monitor.id))
-  await emit(tx, statusMonitorFlapDamped, {
-    payload: {
-      componentId: monitor.id,
-      componentName: monitor.name,
-      autoPosts,
-      windowMinutes: FLAP_WINDOW_MS / MINUTE_MS,
-    },
-    actor: { type: 'system' },
-    entityId: monitor.id,
-    context: { source: 'monitor' },
-  })
-}
+export {
+  EMAIL_CAP_WINDOW_MS,
+  FLAP_AUTO_POSTS,
+  FLAP_WINDOW_MS,
+  type AutoPostOutcome,
+  type EscalationDeps,
+} from './status.monitor-autopost'

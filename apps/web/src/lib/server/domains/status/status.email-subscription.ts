@@ -21,6 +21,7 @@ import {
   gt,
   isNull,
   lt,
+  or,
   desc,
   inArray,
   sql,
@@ -55,14 +56,28 @@ const log = logger.child({ component: 'status-email-subscriptions' })
 
 /** How long a confirmation link works. The email says so. */
 export const CONFIRM_LINK_TTL_MS = 24 * 60 * 60 * 1000
-/** How long an expired request is kept, so its link can say "expired" rather than "unknown". */
-const EXPIRED_REQUEST_KEEP_MS = 7 * 24 * 60 * 60 * 1000
+/**
+ * How long a confirmed request is kept, so its link can say "already used".
+ * An unconfirmed one is deleted once its link expires: its address is never
+ * kept longer than the link works.
+ */
+const CONFIRMED_REQUEST_KEEP_MS = 7 * 24 * 60 * 60 * 1000
 
 /** Requests one address may ask for per hour; past it they are skipped silently. */
 export const REQUESTS_PER_EMAIL_PER_HOUR = 3
 /** Requests one visitor address (IP) may make per hour; past it they are refused. */
 export const REQUESTS_PER_IP_PER_HOUR = 10
+/**
+ * Requests the whole page may take per hour and per day, from every visitor
+ * together, so visitors spread over many addresses cannot send the
+ * workspace's confirmation email without limit. Past it they are refused.
+ */
+export const REQUESTS_PER_WORKSPACE_PER_HOUR = 100
+export const REQUESTS_PER_WORKSPACE_PER_DAY = 500
+/** Requests waiting to be confirmed at once; past it new ones are refused. */
+export const MAX_PENDING_REQUESTS = 1000
 const RATE_WINDOW_SECONDS = 60 * 60
+const DAY_SECONDS = 24 * 60 * 60
 
 /** What an email subscription asks for. */
 export type EmailSubscriptionTarget =
@@ -97,24 +112,53 @@ export async function requestEmailSubscription(input: {
     throw new ValidationError('INVALID_EMAIL', 'Enter a valid email address')
   }
 
+  const tooMany = () =>
+    new RateLimitError(RATE_WINDOW_SECONDS, 'Too many requests. Please try again later.')
+  const countsUnread = () => {
+    log.warn('status email subscription refused: its rate counters could not be read')
+    return tooMany()
+  }
   const [ipCount, emailCount] = await incrementBuckets([
     { key: `status-subscribe:ip:${input.ip}`, windowSeconds: RATE_WINDOW_SECONDS },
     { key: `status-subscribe:email:${sha256(email)}`, windowSeconds: RATE_WINDOW_SECONDS },
   ])
-  // A null count means the store errored: fail open, as every limiter does.
-  if (ipCount !== null && ipCount > REQUESTS_PER_IP_PER_HOUR) {
-    throw new RateLimitError(RATE_WINDOW_SECONDS, 'Too many requests. Please try again later.')
-  }
-  if (emailCount !== null && emailCount > REQUESTS_PER_EMAIL_PER_HOUR) {
+  // Each request sends an email to an address nobody has proven: a count
+  // that could not be read refuses it (fails closed).
+  if (ipCount === null || emailCount === null) throw countsUnread()
+  if (ipCount > REQUESTS_PER_IP_PER_HOUR) throw tooMany()
+  if (emailCount > REQUESTS_PER_EMAIL_PER_HOUR) {
     log.info('status email subscription skipped: address asked too often')
     return
+  }
+  // The page's caps count only requests that would send, so one visitor's
+  // refused or skipped requests never use them up for everyone.
+  const [hourCount, dayCount] = await incrementBuckets([
+    { key: 'status-subscribe:page:hour', windowSeconds: RATE_WINDOW_SECONDS },
+    { key: 'status-subscribe:page:day', windowSeconds: DAY_SECONDS },
+  ])
+  if (hourCount === null || dayCount === null) throw countsUnread()
+  if (hourCount > REQUESTS_PER_WORKSPACE_PER_HOUR || dayCount > REQUESTS_PER_WORKSPACE_PER_DAY) {
+    log.warn('status email subscription refused: the page asked too often')
+    throw tooMany()
   }
 
   const token = randomBytes(32).toString('base64url')
   const now = Date.now()
   await db
     .delete(statusSubscriptionRequests)
-    .where(lt(statusSubscriptionRequests.expiresAt, new Date(now - EXPIRED_REQUEST_KEEP_MS)))
+    .where(
+      or(
+        and(
+          isNull(statusSubscriptionRequests.confirmedAt),
+          lt(statusSubscriptionRequests.expiresAt, new Date(now))
+        ),
+        lt(statusSubscriptionRequests.expiresAt, new Date(now - CONFIRMED_REQUEST_KEEP_MS))
+      )
+    )
+  if ((await countPendingSubscriptionRequests()) >= MAX_PENDING_REQUESTS) {
+    log.warn('status email subscription refused: too many requests wait to be confirmed')
+    throw tooMany()
+  }
   await db.insert(statusSubscriptionRequests).values({
     email,
     tokenHash: sha256(token),

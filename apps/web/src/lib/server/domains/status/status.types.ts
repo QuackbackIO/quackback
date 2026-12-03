@@ -49,11 +49,14 @@ export type {
 export interface CreateStatusComponentGroupInput {
   name: string
   collapsed?: boolean
+  /** Monitors in the group that go Down together share one incident; on by default. */
+  shareIncident?: boolean
 }
 
 export interface UpdateStatusComponentGroupInput {
   name?: string
   collapsed?: boolean
+  shareIncident?: boolean
 }
 
 export interface CreateStatusComponentInput {
@@ -86,6 +89,8 @@ export interface StatusComponentGroupWithComponents {
   name: string
   position: number
   collapsed: boolean
+  /** Monitors in the group that go Down together share one incident. */
+  shareIncident: boolean
   components: StatusComponentRow[]
 }
 

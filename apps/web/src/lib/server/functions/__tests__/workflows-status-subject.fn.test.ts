@@ -219,6 +219,31 @@ describe('status workflows: who may author them', () => {
     expect(hoisted.updateWorkflow).not.toHaveBeenCalled()
   })
 
+  it("a settings-only edit of a status workflow checks the editor's status permissions", async () => {
+    hoisted.getWorkflow.mockResolvedValue(stored({ graph: graph(POST) }))
+    as([PERMISSIONS.WORKFLOW_MANAGE])
+    await expect(
+      updateWorkflowFn({
+        data: { id: 'workflow_1', triggerSettings: { status: { monitorIds: [] } } },
+      })
+    ).rejects.toThrow(/status_page/)
+    expect(hoisted.updateWorkflow).not.toHaveBeenCalled()
+    as(PUBLISH)
+    await expect(
+      updateWorkflowFn({
+        data: { id: 'workflow_1', triggerSettings: { status: { monitorIds: [] } } },
+      })
+    ).resolves.toBeDefined()
+  })
+
+  it('a rename of a status workflow checks the editor too', async () => {
+    hoisted.getWorkflow.mockResolvedValue(stored({ graph: graph(POST) }))
+    as([PERMISSIONS.WORKFLOW_MANAGE])
+    await expect(
+      updateWorkflowFn({ data: { id: 'workflow_1', name: 'Post outages' } })
+    ).rejects.toThrow(/status_page/)
+  })
+
   it('setting a status workflow live checks its author again', async () => {
     hoisted.getWorkflow.mockResolvedValue(stored({ graph: graph(POST) }))
     as(STATUS_READ)
