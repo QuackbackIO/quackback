@@ -73,6 +73,8 @@ export const API_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   'heartbeat',
   'help-center',
   'identify',
+  'import',
+  'inbound',
   'incidents',
   'json',
   'link',
@@ -129,6 +131,7 @@ export const API_ROUTE_SEGMENTS: ReadonlySet<string> = new Set([
   'vote',
   'voters',
   'watchers',
+  'webhook-url',
   'webhooks',
 ])
 

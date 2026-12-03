@@ -50,6 +50,7 @@ import {
   type PostGuardFacts,
 } from './status.monitor-guard'
 import { heartbeatFreshCheck, ingestCoversDown } from './status.heartbeat'
+import { inboundFreshCheck, inboundStaleMs } from './status.inbound-alert'
 import {
   readIngestAliveSince,
   readSourceAvailability,
@@ -65,7 +66,7 @@ import {
   type ComponentRow,
   type DowntimeRow,
 } from './status.monitor-post'
-import { HEARTBEAT_SOURCE_ID } from './status.monitor-sources'
+import { HEARTBEAT_SOURCE_ID, pushSourceOf } from './status.monitor-sources'
 import { PROBED_CHECK_TYPES } from './prober/prober-assignments'
 
 const log = logger.child({ component: 'status-escalation' })
@@ -85,8 +86,11 @@ const SWEEP_BATCH = 50
  */
 const SWEEP_CONCURRENCY = 5
 
-/** Check types the posting process has a fresh check for: a probe, or a heartbeat's last ping. */
-const VERIFIABLE_CHECK_TYPES: readonly string[] = [...PROBED_CHECK_TYPES, 'heartbeat']
+/**
+ * Check types the posting process has a fresh check for: a probe, a
+ * heartbeat's last ping, or an inbound alert monitor's last alert.
+ */
+const VERIFIABLE_CHECK_TYPES: readonly string[] = [...PROBED_CHECK_TYPES, 'heartbeat', 'inbound']
 
 /** Open Not posted downtimes the sweep acts on: due, on a visible live monitor, not held for good. */
 function sweepableFilter() {
@@ -199,7 +203,8 @@ export async function runEscalationSweep(
  *    addresses, and runs before any lock is taken: holding the monitor's rows
  *    through a wait of up to `freshCheckWaitMs` would hold back the Up
  *    verdict that should cancel the post. A heartbeat's is a read of its last
- *    ping, under the lock in step 3.
+ *    ping, an inbound alert monitor's of its last alert, under the lock in
+ *    step 3.
  * 3. Lock the monitor's state row and the downtime row, re-read both, and
  *    decide: still Not posted, still due at the same `post_at`, the check
  *    still the one probed, then the whole guard. A post that passes posts;
@@ -218,15 +223,21 @@ export async function autoPostDowntime(
   if (!snapshot || !isDue(snapshot.downtime, now)) return 'skipped'
   const { downtime: seen, monitor: seenMonitor } = snapshot
 
-  const heartbeat = seenMonitor.checkType === 'heartbeat'
+  const push = pushSourceOf(seenMonitor.checkType)
+  const pushConfirmed = push !== null && seen.confirmingSources.includes(push)
+  const ingestAliveSince = pushConfirmed ? await readIngestAliveSince(now, deps) : null
+  // A heartbeat's silence is trusted once ingest covers its window; an
+  // inbound alert needs only ingest alive now to hear the Up that would end it.
   const pushAvailable =
-    seen.confirmingSources.includes(HEARTBEAT_SOURCE_ID) &&
-    ingestCoversDown({
-      monitor: seenMonitor,
-      confirmedAt: seen.confirmedAt ?? seen.startedAt,
-      ingestAliveSince: await readIngestAliveSince(now, deps),
-      now,
-    })
+    pushConfirmed &&
+    (push === HEARTBEAT_SOURCE_ID
+      ? ingestCoversDown({
+          monitor: seenMonitor,
+          confirmedAt: seen.confirmedAt ?? seen.startedAt,
+          ingestAliveSince,
+          now,
+        })
+      : ingestAliveSince !== null)
   const sourcesAvailable = await readSourceAvailability(
     seen.confirmingSources,
     now,
@@ -239,7 +250,7 @@ export async function autoPostDowntime(
     sourcesAvailable,
   })
   const probed =
-    pre.ok && !heartbeat ? await runFreshCheck(seenMonitor, seen.confirmingSources, deps) : null
+    pre.ok && !push ? await runFreshCheck(seenMonitor, seen.confirmingSources, deps) : null
   const emailCap = pre.ok ? await readEmailCap(deps) : 0
 
   return retryOnDeadlock(() =>
@@ -250,17 +261,24 @@ export async function autoPostDowntime(
       // Snoozed or rescheduled since it was read: the new time decides.
       if (downtime.postAt?.getTime() !== seen.postAt?.getTime()) return 'skipped'
       const monitor = await readMonitor(tx, seen.componentId)
-      // A heartbeat's fresh check: its last ping, read under the state row
-      // lock a ping takes to be stored.
+      // A push-checked monitor's fresh check: its last ping or alert, read
+      // under the state row lock a ping or alert takes to be stored.
       const freshCheck =
-        pre.ok && heartbeat && monitor
-          ? heartbeatFreshCheck({
-              monitor,
-              lastPingAt: state?.lastPingAt ?? null,
-              confirmedAt: downtime.confirmedAt ?? downtime.startedAt,
-              now,
-            })
-          : probed
+        !pre.ok || !push || !monitor
+          ? probed
+          : push === HEARTBEAT_SOURCE_ID
+            ? heartbeatFreshCheck({
+                monitor,
+                lastPingAt: state?.lastPingAt ?? null,
+                confirmedAt: downtime.confirmedAt ?? downtime.startedAt,
+                now,
+              })
+            : inboundFreshCheck({
+                lastAlertAt: state?.lastAlertAt ?? null,
+                lastAlertVerdict: state?.lastAlertVerdict ?? null,
+                staleMs: inboundStaleMs(monitor.checkConfig),
+                now,
+              })
 
       const facts: PostGuardFacts = {
         monitor: monitor ? guardMonitor(monitor) : null,

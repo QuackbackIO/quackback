@@ -6,6 +6,7 @@ import {
   durationParts,
   emptyMonitorForm,
   formFromComponent,
+  inboundMappingFromForm,
   intervalChoices,
   moveInContainer,
   parseExpectedStatus,
@@ -537,5 +538,74 @@ describe('the monitor form for Port and DNS', () => {
       'db.example'
     )
     expect(list.sections.flatMap((s) => names(s.rows))).toEqual(['db'])
+  })
+})
+
+describe('Inbound alert monitors on the form', () => {
+  const inboundForm = () => ({ ...emptyMonitorForm(60), type: 'inbound' as const, name: 'Alerts' })
+
+  it('starts from the status: up/down shape and saves its mapping with no interval', () => {
+    const payload = toSavePayload(inboundForm(), null, 60)
+    expect(payload.monitor).toMatchObject({
+      checkType: 'inbound',
+      inbound: {
+        statePath: 'status',
+        downValues: ['down'],
+        upValues: ['up'],
+        messagePath: 'message',
+      },
+    })
+    expect(payload.monitor.intervalSeconds).toBeUndefined()
+    expect(payload.monitor.check).toBeUndefined()
+    expect(payload.monitor.signingSecret).toBeUndefined()
+  })
+
+  it('reads comma-separated values, each once, and refuses a value on both sides', () => {
+    const values = inboundForm()
+    values.inbound = { ...values.inbound, downValues: 'down, Critical, down', upValues: 'ok' }
+    expect(inboundMappingFromForm(values.inbound).downValues).toEqual(['down', 'Critical'])
+    values.inbound.upValues = 'critical'
+    expect(validateMonitorForm(values, 60)).toEqual([{ field: 'inboundValues', code: 'overlap' }])
+    values.inbound.upValues = ''
+    expect(validateMonitorForm(values, 60)).toEqual([{ field: 'inboundValues', code: 'required' }])
+  })
+
+  it('needs a secret to sign, keeps a stored one, and sends a new one only when typed', () => {
+    const values = inboundForm()
+    values.inbound = { ...values.inbound, signed: true }
+    expect(validateMonitorForm(values, 60)).toEqual([{ field: 'inboundSecret', code: 'required' }])
+    values.inbound.signingSecret = 'short'
+    expect(validateMonitorForm(values, 60)).toEqual([{ field: 'inboundSecret', code: 'too_short' }])
+    values.inbound.signingSecret = 'acme-shared-secret-1234'
+    expect(toSavePayload(values, null, 60).monitor).toMatchObject({
+      signingSecret: 'acme-shared-secret-1234',
+      inbound: { signatureHeader: 'X-Signature' },
+    })
+
+    const stored = component('alerts', {
+      checkType: 'inbound',
+      checkConfig: null,
+      intervalSeconds: null,
+      inboundAlert: {
+        statePath: 'state',
+        downValues: ['alerting'],
+        upValues: ['ok'],
+        signatureHeader: 'X-Signature',
+        hasSigningSecret: true,
+      },
+    })
+    const edit = formFromComponent(stored, 60)
+    expect(edit.inbound).toMatchObject({ signed: true, hasStoredSecret: true, signingSecret: '' })
+    expect(validateMonitorForm(edit, 60)).toEqual([])
+    // Nothing changed: no mapping and no secret are sent.
+    const unchanged = toSavePayload(edit, stored, 60).monitor
+    expect(unchanged.inbound).toBeUndefined()
+    expect(unchanged.signingSecret).toBeUndefined()
+    const off = toSavePayload({ ...edit, inbound: { ...edit.inbound, signed: false } }, stored, 60)
+    expect(off.monitor.inbound).toEqual({
+      statePath: 'state',
+      downValues: ['alerting'],
+      upValues: ['ok'],
+    })
   })
 })
