@@ -115,6 +115,13 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'The AsyncLocalStorage instance marking one plan limits evaluation in progress. evaluate() opens a new store per call and the store holds only `true`, so concurrent workspaces and requests never see each other’s evaluation; the instance holds no value outside those contexts.',
   },
   {
+    file: 'apps/web/src/lib/server/domains/status/monitor/probe-limiter.ts',
+    name: 'shared',
+    category: 'process-lifetime',
+    reason:
+      'The process-wide uptime probe limiter: in-flight counts and waiters keyed by target host name and address. Sharing it across workspaces is the point, since the cap protects a target from this process as a whole. A cross-workspace hit only makes one probe wait for a slot; it returns no data, and nothing in it names a workspace.',
+  },
+  {
     file: 'apps/web/src/lib/server/integrations/sync/transport.ts',
     name: 'evidence',
     category: 'process-lifetime',
