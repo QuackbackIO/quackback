@@ -13,6 +13,9 @@ const LOCALIZED_ROUTE_IDS = new Set([
   '/auth/reset-password',
   '/widget',
   '/unsubscribe',
+  // The rating page a closed conversation's email links to, in the language
+  // its loader resolves the same way (chosen, browser, then main language).
+  '/csat',
   // The admin shell's own pages: notifications, search and a teammate's
   // notification settings. Other admin pages are listed once every string
   // they render is translated.

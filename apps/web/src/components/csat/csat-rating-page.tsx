@@ -17,6 +17,7 @@ import { CSAT_FACES } from '@/lib/shared/db-types'
 import { cn } from '@/lib/shared/utils'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
+import { Written } from '@/components/shared/written'
 
 export type CsatPageView =
   | { kind: 'missing' }
@@ -52,13 +53,18 @@ export function CsatRatingPage({
   logoUrl: string | null
 }) {
   return (
-    <main className="flex min-h-screen flex-col items-center bg-muted/40 px-4 py-10 sm:justify-center">
+    // A visitor page: what people wrote reads in its own direction (the
+    // data-visitor rule in globals.css).
+    <main
+      data-visitor=""
+      className="flex min-h-screen flex-col items-center bg-muted/40 px-4 py-10 sm:justify-center"
+    >
       <div className="w-full max-w-md">
         <header className="mb-5 flex items-center justify-center gap-2.5">
           {logoUrl ? (
             <img src={logoUrl} alt="" className="h-8 w-8 rounded-lg object-cover" />
           ) : null}
-          <span className="text-base font-semibold text-foreground">{workspaceName}</span>
+          <Written className="text-base font-semibold text-foreground">{workspaceName}</Written>
         </header>
         <div className="rounded-2xl border border-border bg-card p-6 shadow-sm sm:p-8">
           {view.kind === 'ready' && token ? (
@@ -290,7 +296,7 @@ function Pick({
             <FormattedMessage
               id="ratingPage.intro"
               defaultMessage="Rate your conversation with {workspace}."
-              values={{ workspace: workspaceName }}
+              values={{ workspace: <Written>{workspaceName}</Written> }}
             />
           )}
         </p>
