@@ -145,9 +145,10 @@ test.describe('Settings > SLA in the teammate language', () => {
           await expectReads(page, locale, allow, 'sla rules')
           await snap(page, `sla-${locale}-rules`)
           await page.keyboard.press('Escape')
+          await expect(rules).toBeHidden()
 
           // A policy with no target is refused in the language; one with a target is made.
-          const dialog = page.getByRole('dialog')
+          const dialog = page.getByRole('dialog', { name: w('admin.settings.sla.editor.newTitle') })
           await clickUntilVisible(
             page.getByRole('button', { name: w('admin.settings.sla.page.newPolicy') }),
             dialog
@@ -166,11 +167,16 @@ test.describe('Settings > SLA in the teammate language', () => {
           const row = page.locator('[data-slot="settings-list-row"]').filter({ hasText: name })
           await expect(row).toBeVisible()
           // The policy's targets in the language: "Erste Antwort 4 Std."
-          const hours = new Intl.NumberFormat(locale === 'ar' ? 'ar' : locale, {
-            style: 'unit',
-            unit: 'hour',
-            unitDisplay: 'narrow',
-          }).format(4)
+          // Formatted by the browser, whose unit data the page uses.
+          const hours = await page.evaluate(
+            (tag) =>
+              new Intl.NumberFormat(tag, {
+                style: 'unit',
+                unit: 'hour',
+                unitDisplay: 'narrow',
+              }).format(4),
+            locale
+          )
           await expect(row).toContainText(
             w('admin.settings.sla.summary.firstResponse', { duration: hours })
           )
