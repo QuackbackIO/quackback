@@ -10,7 +10,7 @@ import { closeSync, existsSync, mkdirSync, openSync } from 'node:fs'
 import { resolve } from 'node:path'
 import postgres from 'postgres'
 import { SUPPORT_RUN_DIR, supportEnv } from './env'
-import { ensureSinkCertificate } from './stand-ins/tls'
+import { ensureStandInCertificates } from './stand-ins/tls'
 
 const appDir = resolve(import.meta.dir, '../..')
 const entry = resolve(appDir, '.output/server/index.mjs')
@@ -22,7 +22,7 @@ if (!existsSync(entry)) {
 }
 
 const env = supportEnv()
-ensureSinkCertificate(env.sinkCertPath, env.sinkKeyPath)
+ensureStandInCertificates(env)
 
 // The server log goes to a file (CI uploads it when a run fails) rather than
 // into the test output.

@@ -22,6 +22,7 @@ import { logger } from '@/lib/server/logger'
 import { scheduleOffsetMs } from '@/lib/server/jobs/runner'
 import { SINGLE_WORKSPACE_KEY } from '@/lib/server/workspaces/after-commit'
 import type { FlushResult } from '../status.monitor-rollups'
+import { e2eMonitorClock } from '@/lib/server/e2e-harness/monitors'
 import type { ProberClock } from './prober-lag'
 import { FlushBuffer, type CheckRecord, type FlushBatch } from './prober-rollups'
 import { nextRunAt } from './prober-schedule'
@@ -35,8 +36,13 @@ export const FLUSH_CONCURRENCY = 3
 /** Unwritten batches kept per workspace while writes fail; the oldest go first. */
 const MAX_PENDING = 4
 
-/** `QUACKBACK_MONITOR_FLUSH_MINUTES`, kept between 10 and 60. */
+/**
+ * `QUACKBACK_MONITOR_FLUSH_MINUTES`, kept between 10 and 60. The e2e harness
+ * alone may flush in seconds (`e2e-harness/monitors.ts`).
+ */
 export function flushIntervalMs(env: NodeJS.ProcessEnv = process.env): number {
+  const e2eSeconds = e2eMonitorClock('flushSeconds', env)
+  if (e2eSeconds !== null) return e2eSeconds * 1000
   const minutes = Number(env.QUACKBACK_MONITOR_FLUSH_MINUTES?.trim() || DEFAULT_FLUSH_MINUTES)
   const usable = Number.isFinite(minutes) ? Math.round(minutes) : DEFAULT_FLUSH_MINUTES
   return Math.min(MAX_FLUSH_MINUTES, Math.max(MIN_FLUSH_MINUTES, usable)) * 60_000
