@@ -58,6 +58,7 @@ const MAIL_FROM_CLASS: Record<string, 'platform' | 'workspace-identity'> = {
   sendNoteMentionEmail: 'platform',
   sendStatusIncidentPublishedEmail: 'platform',
   sendStatusMaintenanceScheduledEmail: 'platform',
+  sendStatusIncidentUpdateEmail: 'platform',
   // To a teammate about setting up their own workspace: not part of any
   // customer thread.
   sendOnboardingWelcomeEmail: 'platform',

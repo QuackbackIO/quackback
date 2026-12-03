@@ -370,9 +370,13 @@ export interface StatusIncidentPublishedPayload {
 
 export interface StatusIncidentUpdatedPayload {
   incidentId: string
+  /** The posted update. Absent on events written before updates carried it. */
+  updateId?: string
   kind: 'incident' | 'maintenance'
   status: string
   body: string
+  /** True when this update is emailed to the incident's subscribers. */
+  notifySubscribers?: boolean
 }
 
 /** status.maintenance_started + status.maintenance_completed. */

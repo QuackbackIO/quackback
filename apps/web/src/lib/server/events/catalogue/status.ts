@@ -1,8 +1,9 @@
 /**
  * Status-page event declarations. All are webhook-exposed; none are workflow
- * triggers. The two publish events also drive the status-subscription
- * notification path (its own resolver), so notification is keyed 'status' for
- * them. Status events carry no board, so webhook board filters do not apply.
+ * triggers. The two publish events, and an update posted with "Notify
+ * subscribers", also drive the status-subscription notification path (its own
+ * resolver), so notification is keyed 'status' for them. Status events carry
+ * no board, so webhook board filters do not apply.
  */
 import { decl } from './helpers'
 
@@ -17,7 +18,7 @@ export const statusIncidentCreated = decl(
 export const statusIncidentUpdated = decl(
   'status.incident_updated',
   'status_incident',
-  { webhook: true },
+  { webhook: true, notification: 'status' },
   S
 )
 export const statusMaintenanceScheduled = decl(

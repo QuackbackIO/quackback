@@ -2213,6 +2213,13 @@
       "when": 1791007800000,
       "tag": "0338_status_monitoring_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 316,
+      "version": "7",
+      "when": 1791007900000,
+      "tag": "0339_status_update_notified_at",
+      "breakpoints": true
     }
   ]
 }

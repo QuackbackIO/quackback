@@ -40,6 +40,7 @@ import { buildEventActor, type EventActor } from '@/lib/server/events/dispatch'
 import type { EventData } from '@/lib/server/events/types'
 import { deriveImpact } from './status.calc'
 import { componentReadFilter } from '@/lib/server/policy/status'
+import { defaultNotifyOnUpdate, updateEmailAllowed } from '@/lib/shared/status-update-notify'
 import { reconcileComponentStatuses, writeStatusEvent, holdsComponents } from './status.components'
 import {
   enqueueMaintenanceJobs,
@@ -625,6 +626,16 @@ export async function updateIncident(
 // Post update / lifecycle
 // ============================================================================
 
+/**
+ * Whether a person posted this incident, which lifts the hold on the Resolved
+ * email of an incident shorter than SHORT_INCIDENT_MS. Every incident is
+ * posted by someone, in the editor or through the API; an incident a monitor
+ * opens on its own is the one the hold is for.
+ */
+function postedByPerson(_incident: typeof statusIncidents.$inferSelect): boolean {
+  return true
+}
+
 export async function postIncidentUpdate(
   id: StatusIncidentId,
   input: PostIncidentUpdateInput,
@@ -730,15 +741,42 @@ export async function postIncidentUpdate(
         }
       }
 
-      await tx.insert(statusIncidentUpdates).values({
-        incidentId: id,
-        status: input.status,
-        body,
-        createdBy: author.principalId,
-        templateId: input.templateId ?? null,
-        // A start is dated at the instant it records in started_at.
-        ...(startsMaintenance ? { createdAt: now } : {}),
+      // "Notify subscribers": the poster's choice, or the default for this
+      // move, within the limits. It is stamped on the update row in the
+      // transaction that writes the one event carrying it, so an update is
+      // announced to subscribers at most once.
+      const notifySubscribers = updateEmailAllowed({
+        requested:
+          input.notifySubscribers ??
+          defaultNotifyOnUpdate({
+            kind: existing.kind,
+            fromStatus: existing.status,
+            toStatus: input.status,
+            backfilled: existing.backfilled,
+            publishEmailed: existing.notifySubscribers,
+          }),
+        kind: existing.kind,
+        toStatus: input.status,
+        backfilled: existing.backfilled,
+        startedAt: (updateData.startedAt as Date | undefined) ?? existing.startedAt,
+        resolvedAt:
+          'resolvedAt' in updateData ? (updateData.resolvedAt as Date | null) : existing.resolvedAt,
+        postedByPerson: postedByPerson(existing),
       })
+
+      const [posted] = await tx
+        .insert(statusIncidentUpdates)
+        .values({
+          incidentId: id,
+          status: input.status,
+          body,
+          createdBy: author.principalId,
+          templateId: input.templateId ?? null,
+          notifiedAt: notifySubscribers ? now : null,
+          // A start is dated at the instant it records in started_at.
+          ...(startsMaintenance ? { createdAt: now } : {}),
+        })
+        .returning({ id: statusIncidentUpdates.id })
       await tx.update(statusIncidents).set(updateData).where(eq(statusIncidents.id, id))
       if (existing.kind === 'maintenance') await settleMaintenanceStart(id, tx)
 
@@ -758,7 +796,14 @@ export async function postIncidentUpdate(
       await writeStatusEvent(
         'status.incident_updated',
         actor,
-        { incidentId: id, kind: existing.kind, status: input.status, body },
+        {
+          incidentId: id,
+          updateId: posted.id,
+          kind: existing.kind,
+          status: input.status,
+          body,
+          notifySubscribers,
+        },
         tx
       )
       // The window's own transition events, which the scheduler writes when it

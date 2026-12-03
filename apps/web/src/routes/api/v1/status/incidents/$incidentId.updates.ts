@@ -17,6 +17,7 @@ const postIncidentUpdateSchema = z.object({
   status: z.enum(STATUS_INCIDENT_LIFECYCLE_STATUSES),
   body: z.string().min(1, 'Update body is required'),
   skipRestore: z.boolean().optional(),
+  notifySubscribers: z.boolean().optional(),
 })
 
 export const Route = createFileRoute('/api/v1/status/incidents/$incidentId/updates')({
@@ -27,7 +28,9 @@ export const Route = createFileRoute('/api/v1/status/incidents/$incidentId/updat
        * Post a new lifecycle update (status change) to an incident or
        * maintenance window. A terminal status (resolved/completed) restores
        * its affected components to operational, unless `skipRestore` is set
-       * (partial-recovery case).
+       * (partial-recovery case). `notifySubscribers` emails the update to the
+       * incident's subscribers; left out, it is on for the update that
+       * resolves an incident whose publish was emailed and off otherwise.
        */
       POST: async ({ request, params }) => {
         try {

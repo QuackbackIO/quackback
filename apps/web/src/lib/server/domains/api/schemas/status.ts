@@ -109,6 +109,12 @@ const IncidentUpdateSchema = z.object({
   createdAt: TimestampSchema,
 })
 
+const AdminIncidentUpdateSchema = IncidentUpdateSchema.extend({
+  notifiedAt: NullableTimestampSchema.meta({
+    description: 'When subscribers were emailed this update; null when it was not emailed',
+  }),
+})
+
 const StatusIncidentSchema = z.object({
   id: TypeIdSchema.meta({ example: 'status_incident_01h455vb4pex5vsknk084sn02q' }),
   kind: z.enum(['incident', 'maintenance']),
@@ -135,7 +141,7 @@ const StatusIncidentSchema = z.object({
       segmentIds: z.array(z.string()),
     })
   ),
-  updates: z.array(IncidentUpdateSchema),
+  updates: z.array(AdminIncidentUpdateSchema),
 })
 
 const CreateStatusIncidentSchema = z
@@ -172,6 +178,10 @@ const PostIncidentUpdateSchema = z
     skipRestore: z.boolean().optional().meta({
       description:
         'When the new status is terminal, skip restoring affected components to operational',
+    }),
+    notifySubscribers: z.boolean().optional().meta({
+      description:
+        'Email this update to the subscribers of the affected services. When omitted, it is on for an update that resolves an incident whose publish emailed subscribers, and off for every other update. A backfilled incident never emails.',
     }),
   })
   .meta({ description: 'Post an incident/maintenance lifecycle update' })
@@ -517,7 +527,7 @@ registerPath('/status/incidents/{incidentId}/updates', {
     tags: ['Status'],
     summary: 'Post a status incident update',
     description:
-      'Posts a new lifecycle update (status change). A terminal status restores affected components to operational unless skipRestore is set.',
+      'Posts a new lifecycle update (status change). A terminal status restores affected components to operational unless skipRestore is set. notifySubscribers emails the update to subscribers; it defaults to on only for the update that resolves an emailed incident.',
     parameters: [
       {
         name: 'incidentId',

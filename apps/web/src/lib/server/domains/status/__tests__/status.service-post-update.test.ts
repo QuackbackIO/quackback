@@ -42,7 +42,10 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
     insert: () => ({
       values: (arg: unknown) => {
         mockInsertValues(arg)
-        return Promise.resolve()
+        // The posted update's id is read back for its event.
+        return Object.assign(Promise.resolve(), {
+          returning: () => Promise.resolve([{ id: 'status_update_1' }]),
+        })
       },
     }),
     select: () => {

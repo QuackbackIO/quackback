@@ -181,9 +181,11 @@ export const P = {
   }),
   'status.incident_updated': z.looseObject({
     incidentId: id,
+    updateId: id.optional(),
     kind: z.string(),
     status: z.string(),
     body: z.string(),
+    notifySubscribers: z.boolean().optional(),
   }),
   'status.maintenance_started': z.looseObject({
     incidentId: id,
