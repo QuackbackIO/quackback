@@ -163,11 +163,11 @@ const monitorSettingsFields = {
   }),
   inbound: monitorSettingsSchema.shape.inbound.meta({
     description:
-      'Inbound alert only: how an alert reads as Down or Up. statePath is the field that says the state, as a JSON Pointer (/data/state) or a dotted path (data.state, checks.0.state). downValues and upValues are its values meaning Down and Up, matched without regard to case; JSON true, false and numbers match their text. A delivery whose state is in neither list is ignored. messagePath names the field used as the root cause of a Down; alertIdPath the field that identifies an alert, so a repeat of the same alert and state only refreshes when it was last seen. signatureHeader turns on signed alerts (with signingSecret). staleMinutes (5 to 1440, default 30): an unattended post goes out only while the last Down alert is no older than this. Replaces the stored mapping as a whole.',
+      'Inbound alert only: how an alert reads as Down or Up. statePath is the field that says the state, as a JSON Pointer (/data/state) or a dotted path (data.state, checks.0.state). downValues and upValues are its values meaning Down and Up, matched without regard to case; JSON true, false and numbers match their text. A delivery whose state is in neither list is ignored. messagePath names the field used as the root cause of a Down; alertIdPath the field that identifies an alert, so a repeat of the same alert and state only refreshes when it was last seen. signatureHeader turns on signed alerts (with signingSecret). timestampHeader, with signing on, requires each alert to carry its send time in Unix seconds in that header, signed as <time>.<body>; one more than 5 minutes from now is refused, so an old alert sent again does nothing. staleMinutes (5 to 1440, default 30): an unattended post goes out only while the last Down alert is no older than this. Replaces the stored mapping as a whole.',
   }),
   signingSecret: monitorSettingsSchema.shape.signingSecret.meta({
     description:
-      'Inbound alert only: the shared secret signed alerts are checked with (HMAC-SHA256 of the raw body, as hex, optionally prefixed sha256=, in the signatureHeader header). Never returned. Left out on update, the stored one is kept; required when signatureHeader is set and none is stored.',
+      'Inbound alert only: the shared secret signed alerts are checked with (HMAC-SHA256 of the raw body, or of <timestamp>.<body> with timestampHeader, as hex, optionally prefixed sha256=, in the signatureHeader header). Never returned. Left out on update, the stored one is kept; required when signatureHeader is set and none is stored.',
   }),
   intervalSeconds: monitorSettingsSchema.shape.intervalSeconds.meta({
     description:

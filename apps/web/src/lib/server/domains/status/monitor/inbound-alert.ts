@@ -7,8 +7,10 @@
  * - `mapInboundAlert`: the monitor's mapping applied to the body: Down, Up,
  *   or nothing (the state field is missing or holds neither list's value),
  *   with the root cause and alert id it carries.
- * - `verifyInboundSignature`: HMAC-SHA256 of the raw body under the shared
- *   secret, as hex, optionally prefixed `sha256=`, compared in constant time.
+ * - `verifyInboundSignature`: HMAC-SHA256 of the raw body (after the signed
+ *   timestamp and a dot, when the monitor wants one) under the shared secret,
+ *   as hex, optionally prefixed `sha256=`, compared in constant time;
+ *   `inboundTimestampFresh` checks that timestamp against now.
  * - `inboundAlertExcerpt`: the body as stored with a Down: values under keys
  *   that look secret replaced, then cut to 1 KiB.
  * - `InboundRateBudget`: deliveries a token may make, in memory.
@@ -16,7 +18,10 @@
  *   and per workspace, shared by heartbeat pings and inbound alerts.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import type { InboundAlertMapping } from '@/lib/shared/status-inbound-alert'
+import {
+  INBOUND_TIMESTAMP_TOLERANCE_SECONDS,
+  type InboundAlertMapping,
+} from '@/lib/shared/status-inbound-alert'
 
 export const MAX_PATH_SEGMENTS = 16
 /** The longest root cause taken from an alert. */
@@ -112,16 +117,29 @@ export function mapInboundAlert(
   }
 }
 
-/** HMAC-SHA256 of `body` under `secret`, as hex. */
-export function signInboundAlert(body: Uint8Array, secret: string): string {
-  return createHmac('sha256', secret).update(body).digest('hex')
+/**
+ * HMAC-SHA256 under `secret`, as hex: of `body`, or of `<timestamp>.<body>`
+ * when the alert carries a signed timestamp.
+ */
+export function signInboundAlert(body: Uint8Array, secret: string, timestamp?: string): string {
+  const hmac = createHmac('sha256', secret)
+  if (timestamp !== undefined) hmac.update(`${timestamp}.`)
+  return hmac.update(body).digest('hex')
 }
 
-/** Whether `header` is the body's signature under `secret`. */
+/** Whether a signed timestamp (Unix seconds) is within the tolerance of `now`. */
+export function inboundTimestampFresh(header: string | null, now: number): boolean {
+  if (!header || !/^[0-9]{1,12}$/.test(header.trim())) return false
+  const sentMs = Number(header.trim()) * 1000
+  return Math.abs(now - sentMs) <= INBOUND_TIMESTAMP_TOLERANCE_SECONDS * 1000
+}
+
+/** Whether `header` is the body's signature under `secret` (with `timestamp` when signed). */
 export function verifyInboundSignature(
   body: Uint8Array,
   secret: string,
-  header: string | null
+  header: string | null,
+  timestamp?: string
 ): boolean {
   if (!header) return false
   const given = header
@@ -129,7 +147,7 @@ export function verifyInboundSignature(
     .replace(/^sha256=/i, '')
     .toLowerCase()
   if (!/^[0-9a-f]{64}$/.test(given)) return false
-  const expected = Buffer.from(signInboundAlert(body, secret), 'hex')
+  const expected = Buffer.from(signInboundAlert(body, secret, timestamp), 'hex')
   return timingSafeEqual(expected, Buffer.from(given, 'hex'))
 }
 

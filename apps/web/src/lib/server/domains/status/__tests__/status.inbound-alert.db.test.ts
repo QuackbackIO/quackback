@@ -347,6 +347,50 @@ describe.skipIf(!fixture.available)('inbound alert monitors (real Postgres)', ()
       ).toMatchObject({ kind: 'accepted', verdict: 'down' })
     })
 
+    it('with a signed timestamp, refuses an alert sent again past five minutes', async () => {
+      const { token } = await inboundMonitor({
+        ...signed,
+        inbound: { ...signed.inbound, timestampHeader: 'X-Acme-Timestamp' },
+      })
+      const raw = '{"status":"down"}'
+      const at = new Date()
+      const ts = String(Math.floor(at.getTime() / 1000))
+      const headers = {
+        'x-acme-timestamp': ts,
+        'x-acme-signature': signInboundAlert(encoder.encode(raw), secret, ts),
+      }
+      expect(await send(token, null, { raw, at, headers })).toMatchObject({ kind: 'accepted' })
+      // The same delivery, replayed later.
+      const later = new Date(at.getTime() + 6 * MIN)
+      expect(await send(token, null, { raw, at: later, headers })).toEqual({
+        kind: 'unauthorized',
+      })
+      // A timestamp not covered by the signature, or none at all.
+      const bodyOnly = signInboundAlert(encoder.encode(raw), secret)
+      expect(
+        await send(token, null, {
+          raw,
+          at,
+          headers: { 'x-acme-timestamp': ts, 'x-acme-signature': bodyOnly },
+        })
+      ).toEqual({ kind: 'unauthorized' })
+      expect(
+        await send(token, null, {
+          raw,
+          at,
+          headers: { 'x-acme-signature': headers['x-acme-signature'] },
+        })
+      ).toEqual({ kind: 'unauthorized' })
+    })
+
+    it('a timestamp header needs signing', async () => {
+      await expect(
+        inboundMonitor({
+          inbound: { ...INBOUND_ALERT_PRESETS.status_up_down, timestampHeader: 'X-Acme-Timestamp' },
+        })
+      ).rejects.toThrow('timestamp')
+    })
+
     it('keeps the secret on edit, needs one to sign, and drops it when signing is turned off', async () => {
       await expect(inboundMonitor({ inbound: signed.inbound })).rejects.toThrow(
         'Enter the shared secret'

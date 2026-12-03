@@ -43,6 +43,7 @@ function normalizeInbound(mapping: InboundAlertMapping): InboundAlertMapping {
   if (mapping.messagePath) out.messagePath = mapping.messagePath.trim()
   if (mapping.alertIdPath) out.alertIdPath = mapping.alertIdPath.trim()
   if (mapping.signatureHeader) out.signatureHeader = mapping.signatureHeader.trim()
+  if (mapping.timestampHeader) out.timestampHeader = mapping.timestampHeader.trim()
   if (mapping.staleMinutes !== undefined) out.staleMinutes = mapping.staleMinutes
   return out
 }
@@ -53,6 +54,9 @@ function validateInbound(mapping: InboundAlertMapping | null): void {
     if (path && !parsePath(path)) {
       throw invalid(`Enter ${path} as a field path, such as status or /data/state.`)
     }
+  }
+  if (mapping.timestampHeader && !mapping.signatureHeader) {
+    throw invalid('A signed timestamp needs signed alerts: name the signature header too.')
   }
   const down = new Set(mapping.downValues.map((v) => v.toLowerCase()))
   const both = mapping.upValues.find((v) => down.has(v.toLowerCase()))

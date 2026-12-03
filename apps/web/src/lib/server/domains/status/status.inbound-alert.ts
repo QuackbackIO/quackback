@@ -58,6 +58,7 @@ import { parseHeartbeatToken } from './monitor/heartbeat-token'
 import {
   InboundRateBudget,
   UnknownTokenLimiter,
+  inboundTimestampFresh,
   inboundAlertExcerpt,
   mapInboundAlert,
   verifyInboundSignature,
@@ -213,8 +214,19 @@ export async function acceptInboundAlert(
         'inbound alert secret could not be opened'
       )
     }
+    // A signed timestamp, when the monitor wants one, is checked first and
+    // signed with the body, so an old delivery sent again is refused.
+    const timestamp = mapping.timestampHeader
+      ? request.header(mapping.timestampHeader)?.trim()
+      : undefined
+    if (mapping.timestampHeader && !inboundTimestampFresh(timestamp ?? null, at)) {
+      return { kind: 'unauthorized' }
+    }
     // No secret to check against refuses every delivery: never unsigned by accident.
-    if (!secret || !verifyInboundSignature(raw, secret, request.header(mapping.signatureHeader))) {
+    if (
+      !secret ||
+      !verifyInboundSignature(raw, secret, request.header(mapping.signatureHeader), timestamp)
+    ) {
       return { kind: 'unauthorized' }
     }
   }
