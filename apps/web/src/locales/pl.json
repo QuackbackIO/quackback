@@ -10818,5 +10818,13 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "Gdy ktoś zapisuje się, podając tylko adres e-mail",
   "admin.settings.workspace.email.choice.update": "Aktualizacja",
   "admin.settings.workspace.email.choice.downAlert": "Alert o awarii",
-  "admin.settings.workspace.email.choice.certificateExpiring": "Certyfikat wygasa"
+  "admin.settings.workspace.email.choice.certificateExpiring": "Certyfikat wygasa",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.label": "Monitor nie działa",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.description": "Gdy potwierdzono awarię monitora, przed publikacją jego incydentu lub bez niej. Także ukryte monitory",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.label": "Monitor działa",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.description": "Gdy monitor znów działa lub działa po raz pierwszy",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "Certyfikat monitora wygasa",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "Gdy certyfikat monitora osiąga jeden z progów ostrzeżenia o wygaśnięciu",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "Zmieniono CSAT",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Gdy gość zmienia już wystawioną ocenę zadowolenia"
 }

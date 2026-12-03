@@ -10818,5 +10818,13 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "有人只用電子郵件地址訂閱時",
   "admin.settings.workspace.email.choice.update": "更新",
   "admin.settings.workspace.email.choice.downAlert": "停機警示",
-  "admin.settings.workspace.email.choice.certificateExpiring": "憑證即將到期"
+  "admin.settings.workspace.email.choice.certificateExpiring": "憑證即將到期",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.label": "監控停機",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.description": "當監控確認停機時，不論事件是否已發布。包括隱藏的監控",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.label": "監控恢復",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.description": "當監控恢復正常或首次正常時",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "監控憑證即將到期",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "當監控的憑證達到某個到期提醒時",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "已變更 CSAT",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "當訪客變更已提交的滿意度評分時"
 }
