@@ -169,7 +169,8 @@ export async function acceptInboundAlert(
   // to name a monitor is looked up only while its sender has guesses left.
   if (budget.knows(key) && !budget.has(key, at)) return { kind: 'throttled' }
   const from = { client: request.clientIp ?? 'unknown', workspace: workspaceKey() ?? '' }
-  if (!budget.knows(key) && !unknownTokens.mayLookUp(from, at)) return { kind: 'throttled' }
+  const reserved = !budget.knows(key)
+  if (reserved && !unknownTokens.reserve(from, at)) return { kind: 'throttled' }
 
   // The token first: a body is read only for a monitor that takes one.
   const [monitor] = await db
@@ -187,10 +188,8 @@ export async function acceptInboundAlert(
         componentReadFilter('team')
       )
     )
-  if (!monitor) {
-    unknownTokens.missed(from, at)
-    return { kind: 'unknown' }
-  }
+  if (!monitor) return { kind: 'unknown' }
+  if (reserved) unknownTokens.refund(from, at)
   if (!budget.take(key, at)) return { kind: 'throttled' }
 
   const raw = await request.readBody(MAX_INBOUND_ALERT_BYTES)

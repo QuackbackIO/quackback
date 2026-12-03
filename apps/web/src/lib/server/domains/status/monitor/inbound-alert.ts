@@ -225,6 +225,17 @@ export class InboundRateBudget {
     return allowed
   }
 
+  /** Give back one delivery spent for `key`, up to the capacity. */
+  give(key: string, now: number): void {
+    const bucket = this.buckets.get(key)
+    if (bucket) {
+      this.buckets.set(key, {
+        tokens: Math.min(this.capacity, this.available(key, now) + 1),
+        at: now,
+      })
+    }
+  }
+
   clear(): void {
     this.buckets.clear()
   }
@@ -252,15 +263,24 @@ export class UnknownTokenLimiter {
     this.byWorkspace = new InboundRateBudget(limits.perWorkspace, limits.refillMs / 10)
   }
 
-  /** Whether a token not known to name a monitor may be looked up now. */
-  mayLookUp(from: { client: string; workspace: string }, now: number): boolean {
-    return this.byClient.has(from.client, now) && this.byWorkspace.has(from.workspace, now)
-  }
-
-  /** A lookup found no monitor: it counts against the client and the workspace. */
-  missed(from: { client: string; workspace: string }, now: number): void {
+  /**
+   * Take a place for one lookup of a token not known to name a monitor, from
+   * the client's and the workspace's budgets, before the lookup runs, so
+   * guesses sent all at once are bounded as well. False when either is spent.
+   */
+  reserve(from: { client: string; workspace: string }, now: number): boolean {
+    if (!this.byClient.has(from.client, now) || !this.byWorkspace.has(from.workspace, now)) {
+      return false
+    }
     this.byClient.take(from.client, now)
     this.byWorkspace.take(from.workspace, now)
+    return true
+  }
+
+  /** The lookup found a monitor after all: give its place back. */
+  refund(from: { client: string; workspace: string }, now: number): void {
+    this.byClient.give(from.client, now)
+    this.byWorkspace.give(from.workspace, now)
   }
 
   clear(): void {

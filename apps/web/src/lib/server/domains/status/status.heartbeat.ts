@@ -125,7 +125,8 @@ export async function acceptHeartbeatPing(
   const recent = recentPings.get(key)
   if (recent !== undefined && recent > now.getTime()) return 'throttled'
   const from = { client: clientIp, workspace: workspaceKey() ?? '' }
-  if (recent === undefined && !unknownTokens.mayLookUp(from, now.getTime())) return 'limited'
+  const reserved = recent === undefined
+  if (reserved && !unknownTokens.reserve(from, now.getTime())) return 'limited'
 
   const [row] = await db
     .update(statusMonitorState)
@@ -145,10 +146,8 @@ export async function acceptHeartbeatPing(
       configRevision: statusComponents.configRevision,
       pausedAt: statusComponents.pausedAt,
     })
-  if (!row) {
-    unknownTokens.missed(from, now.getTime())
-    return 'unknown'
-  }
+  if (!row) return 'unknown'
+  if (reserved) unknownTokens.refund(from, now.getTime())
   remember(key, now.getTime() + PING_THROTTLE_MS)
 
   if (row.state !== 'up' && !row.pausedAt) {

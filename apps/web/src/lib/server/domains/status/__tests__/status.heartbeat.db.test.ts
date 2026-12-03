@@ -201,6 +201,17 @@ describe.skipIf(!fixture.available)('heartbeat monitors (real Postgres)', () => 
     expect(await acceptHeartbeatPing(token, at(10_000), '1.2.3.4')).toBe('accepted')
   })
 
+  it('guesses sent all at once are bounded too: each takes its place before the lookup', async () => {
+    const { token } = await heartbeat()
+    const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
+    const outcomes = await Promise.all(
+      Array.from({ length: 400 }, (_, i) => acceptHeartbeatPing(guess(i), at(0), clientOf(i)))
+    )
+    // Only the workspace's budget of guesses was looked up.
+    expect(outcomes.filter((o) => o === 'unknown').length).toBeLessThanOrEqual(60)
+    expect(outcomes.filter((o) => o === 'limited').length).toBeGreaterThanOrEqual(340)
+  })
+
   it("one client's guesses are refused before a lookup once it has made a few", async () => {
     const { token } = await heartbeat()
     const outcomes: string[] = []

@@ -189,21 +189,30 @@ describe('InboundRateBudget', () => {
 describe('UnknownTokenLimiter', () => {
   it('lets a client guess a few tokens, then refuses its lookups until it refills', () => {
     const limiter = new UnknownTokenLimiter({ perClient: 2, perWorkspace: 100, refillMs: 1_000 })
-    const ask = (client: string, t: number) => limiter.mayLookUp({ client, workspace: 'w' }, t)
-    for (const t of [0, 0]) {
-      expect(ask('1.2.3.4', t)).toBe(true)
-      limiter.missed({ client: '1.2.3.4', workspace: 'w' }, t)
-    }
-    expect(ask('1.2.3.4', 0)).toBe(false)
+    const take = (client: string, t: number) => limiter.reserve({ client, workspace: 'w' }, t)
+    expect([take('1.2.3.4', 0), take('1.2.3.4', 0), take('1.2.3.4', 0)]).toEqual([
+      true,
+      true,
+      false,
+    ])
     // Another client still may.
-    expect(ask('5.6.7.8', 0)).toBe(true)
-    expect(ask('1.2.3.4', 1_000)).toBe(true)
+    expect(take('5.6.7.8', 0)).toBe(true)
+    expect(take('1.2.3.4', 1_000)).toBe(true)
   })
 
   it('bounds the guesses of every client together, per workspace', () => {
     const limiter = new UnknownTokenLimiter({ perClient: 100, perWorkspace: 3, refillMs: 1_000 })
-    for (let i = 0; i < 3; i++) limiter.missed({ client: `10.0.0.${i}`, workspace: 'w' }, 0)
-    expect(limiter.mayLookUp({ client: '10.0.0.9', workspace: 'w' }, 0)).toBe(false)
-    expect(limiter.mayLookUp({ client: '10.0.0.9', workspace: 'other' }, 0)).toBe(true)
+    for (let i = 0; i < 3; i++) limiter.reserve({ client: `10.0.0.${i}`, workspace: 'w' }, 0)
+    expect(limiter.reserve({ client: '10.0.0.9', workspace: 'w' }, 0)).toBe(false)
+    expect(limiter.reserve({ client: '10.0.0.9', workspace: 'other' }, 0)).toBe(true)
+  })
+
+  it('gives a place back when the token named a monitor after all', () => {
+    const limiter = new UnknownTokenLimiter({ perClient: 1, perWorkspace: 1, refillMs: 60_000 })
+    const from = { client: '1.2.3.4', workspace: 'w' }
+    expect(limiter.reserve(from, 0)).toBe(true)
+    limiter.refund(from, 0)
+    expect(limiter.reserve(from, 0)).toBe(true)
+    expect(limiter.reserve(from, 0)).toBe(false)
   })
 })

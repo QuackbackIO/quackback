@@ -288,6 +288,26 @@ describe.skipIf(!fixture.available)('inbound alert monitors (real Postgres)', ()
     expect((await send(token, { status: 'up' })).kind).toBe('accepted')
   })
 
+  it('guesses sent all at once are bounded too: each takes its place before the lookup', async () => {
+    const { token } = await inboundMonitor()
+    const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
+    const outcomes = await Promise.all(
+      Array.from({ length: 400 }, (_, i) =>
+        acceptInboundAlert({
+          token: guess(i),
+          readBody: async () => encoder.encode('{}'),
+          header: () => null,
+          clientIp: clientOf(i),
+        })
+      )
+    )
+    expect(outcomes.filter((o) => o.kind === 'unknown').length).toBeLessThanOrEqual(60)
+    // A real first delivery still gets its own place back afterwards.
+    expect((await send(token, { status: 'up' }, { at: new Date(Date.now() + 60_000) })).kind).toBe(
+      'accepted'
+    )
+  })
+
   it('a repeat of the same alert id and state only refreshes when it was last seen', async () => {
     const { id, token } = await inboundMonitor()
     const first = new Date(Date.now() - 5 * MIN)
