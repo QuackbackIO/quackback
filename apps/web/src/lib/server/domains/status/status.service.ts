@@ -39,6 +39,7 @@ import { logger } from '@/lib/server/logger'
 import { buildEventActor, type EventActor } from '@/lib/server/events/dispatch'
 import type { EventData } from '@/lib/server/events/types'
 import { deriveImpact } from './status.calc'
+import { componentReadFilter } from '@/lib/server/policy/status'
 import { reconcileComponentStatuses, writeStatusEvent, holdsComponents } from './status.components'
 import {
   enqueueMaintenanceJobs,
@@ -185,7 +186,9 @@ async function assertKnownComponents(ids: StatusComponentId[], executor: Executo
   const rows = await executor
     .select({ id: statusComponents.id })
     .from(statusComponents)
-    .where(inArray(statusComponents.id, ids))
+    .where(
+      and(inArray(statusComponents.id, ids), componentReadFilter('team', { includeDeleted: true }))
+    )
   const known = new Set(rows.map((r) => r.id))
   if (ids.some((id) => !known.has(id))) {
     throw new ValidationError('VALIDATION_ERROR', 'An affected service does not exist.')
@@ -201,7 +204,7 @@ async function liveComponentIds(
   const rows = await executor
     .select({ id: statusComponents.id })
     .from(statusComponents)
-    .where(and(inArray(statusComponents.id, ids), isNull(statusComponents.deletedAt)))
+    .where(and(inArray(statusComponents.id, ids), componentReadFilter('team')))
   return new Set(rows.map((r) => r.id))
 }
 
@@ -527,7 +530,12 @@ export async function updateIncident(
           await tx
             .select({ id: statusComponents.id, segmentIds: statusComponents.segmentIds })
             .from(statusComponents)
-            .where(inArray(statusComponents.id, [...live]))
+            .where(
+              and(
+                inArray(statusComponents.id, [...live]),
+                componentReadFilter('public', { includeDeleted: true })
+              )
+            )
         )
           .filter((component) => component.segmentIds.length === 0)
           .map((component) => component.id)
@@ -876,8 +884,8 @@ export async function clearStatusHistory(): Promise<{ incidents: number; events:
         sql`${statusComponentEvents.id} NOT IN (
           SELECT DISTINCT ON (e.component_id) e.id
           FROM status_component_events e
-          JOIN status_components c ON c.id = e.component_id
-          WHERE c.status <> 'operational' AND c.deleted_at IS NULL
+          JOIN status_components ON status_components.id = e.component_id
+          WHERE status_components.status <> 'operational' AND ${componentReadFilter('team')}
           ORDER BY e.component_id, e.created_at DESC, e.id DESC
         )`
       )
@@ -922,7 +930,7 @@ export async function getStatusIncidentById(
     .innerJoin(statusComponents, eq(statusIncidentComponents.componentId, statusComponents.id))
     // A deleted service is off the page and out of the picker; leaving it out
     // here keeps the editor from resubmitting it on every autosave.
-    .where(and(eq(statusIncidentComponents.incidentId, id), isNull(statusComponents.deletedAt)))
+    .where(and(eq(statusIncidentComponents.incidentId, id), componentReadFilter('team')))
     // Page order, so the editor and every reader list the services alike.
     .orderBy(asc(statusComponents.position), asc(statusComponents.id))
 

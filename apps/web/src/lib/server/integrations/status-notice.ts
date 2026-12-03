@@ -7,7 +7,7 @@
  * while the status page is unpublished, or about an incident the page no
  * longer shows. The builders stay pure and shape the notice per platform.
  */
-import { db, eq, and, isNull, statusComponents } from '@/lib/server/db'
+import { db, eq, and, statusComponents } from '@/lib/server/db'
 import type { EventData } from '@/lib/server/events/types'
 import type { StatusComponentId, StatusIncidentId } from '@quackback/ids'
 import { isFeatureEnabled } from '@/lib/server/domains/settings/settings.service'
@@ -23,7 +23,7 @@ import type {
   PublicStatusIncident,
   StatusComponentStatus,
 } from '@/lib/server/domains/status/status.types'
-import { canViewStatusComponent } from '@/lib/server/policy/status'
+import { canViewStatusComponent, componentReadFilter } from '@/lib/server/policy/status'
 import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
 import { isStatusPagePublished } from '@/lib/shared/status-settings'
 import { isStatusNoticeEvent, type StatusNotice } from './chat-status-notice'
@@ -54,10 +54,7 @@ async function pageIsPublished(): Promise<boolean> {
 /** Whether an anonymous viewer of the status page sees this service. */
 async function componentIsPublic(id: string): Promise<boolean> {
   const component = await db.query.statusComponents.findFirst({
-    where: and(
-      eq(statusComponents.id, id as StatusComponentId),
-      isNull(statusComponents.deletedAt)
-    ),
+    where: and(eq(statusComponents.id, id as StatusComponentId), componentReadFilter('public')),
     columns: { id: true, segmentIds: true },
   })
   if (!component || !canViewStatusComponent(ANONYMOUS_ACTOR, component)) return false

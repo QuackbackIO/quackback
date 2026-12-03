@@ -2705,11 +2705,11 @@ export async function getStatusSubscriberTargets(
     statusComponents,
     statusIncidentComponents,
     statusIncidentUpdates,
-    isNull: isNullOp,
     inArray: inArrayOp,
     eq: eqOp,
     asc: ascOp,
   } = await import('@/lib/server/db')
+  const { componentReadFilter } = await import('@/lib/server/policy/status')
   const { STATUS_COMPONENT_STATUS_LABELS, statusLifecycleLabel } =
     await import('@/lib/server/domains/status/status.labels')
   const { deriveViewerImpact } = await import('@/lib/server/domains/status/status.calc')
@@ -2753,7 +2753,7 @@ export async function getStatusSubscriberTargets(
         .where(
           and(
             inArrayOp(statusComponents.id, affectedComponentIds as never),
-            isNullOp(statusComponents.deletedAt)
+            componentReadFilter('public')
           )
         )
     : []

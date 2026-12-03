@@ -488,6 +488,20 @@ export {
   statusSubscriptions,
   statusSubscriptionsRelations,
   statusIncidentTemplates,
+  // Schema tables - uptime monitoring
+  statusMonitorSources,
+  statusMonitorLeases,
+  statusMonitorLeasesRelations,
+  statusMonitorProberClaims,
+  statusIngestLiveness,
+  statusMonitorState,
+  statusMonitorStateRelations,
+  statusMonitorSourceState,
+  statusMonitorSourceStateRelations,
+  statusMonitorDowntimes,
+  statusMonitorDowntimesRelations,
+  statusMonitorRollups,
+  statusMonitorFailures,
   // Schema tables - push devices
   pushDevices,
   // Schema tables - assistant (Quinn) involvement record

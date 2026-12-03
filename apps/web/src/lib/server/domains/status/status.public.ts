@@ -26,7 +26,11 @@ import {
   statusIncidents,
 } from '@/lib/server/db'
 import { isTypeId, type StatusComponentId, type StatusIncidentId } from '@quackback/ids'
-import { canViewStatusComponent, statusComponentViewFilter } from '@/lib/server/policy/status'
+import {
+  canViewStatusComponent,
+  componentReadFilter,
+  statusComponentViewFilter,
+} from '@/lib/server/policy/status'
 import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import type { StatusSettings } from '@/lib/shared/status-settings'
 import { deriveTopLevelStatus, deriveUptimeDays } from './status.calc'
@@ -81,7 +85,7 @@ export async function getStatusPageSnapshot(
     db
       .select()
       .from(statusComponents)
-      .where(and(isNull(statusComponents.deletedAt), statusComponentViewFilter(actor)))
+      .where(and(componentReadFilter('public'), statusComponentViewFilter(actor)))
       .orderBy(asc(statusComponents.position)),
     planVisibleComponentIds(),
   ])
@@ -220,7 +224,7 @@ export async function getVisitorTopLevelStatus(): Promise<StatusComponentStatus>
     db
       .select({ id: statusComponents.id, status: statusComponents.status })
       .from(statusComponents)
-      .where(and(isNull(statusComponents.deletedAt), statusComponentViewFilter(ANONYMOUS_ACTOR))),
+      .where(and(componentReadFilter('public'), statusComponentViewFilter(ANONYMOUS_ACTOR))),
     planVisibleComponentIds(),
   ])
   return deriveTopLevelStatus(
@@ -279,7 +283,12 @@ export async function getUptimeSeries(
     db
       .select()
       .from(statusComponents)
-      .where(and(inArray(statusComponents.id, componentIds), isNull(statusComponents.deletedAt))),
+      .where(
+        and(
+          inArray(statusComponents.id, componentIds),
+          componentReadFilter(options.admin ? 'team' : 'public')
+        )
+      ),
     options.admin ? null : planVisibleComponentIds(),
   ])
 

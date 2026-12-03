@@ -323,6 +323,11 @@ export const SIDE_EFFECT_LEDGER_EXEMPTIONS: readonly LedgerExemption[] = [
     reason:
       'Declared in the initial migration and never wired: no writer and no reader anywhere in the tree. Reclassify as settle the moment a poll-based sync starts stamping it, because a rewound sync cursor re-pushes stale state outbound.',
   },
+  {
+    column: schema.statusMonitorSourceState.lastCheckedAt,
+    reason:
+      'When a source last checked a monitor, for display: the check itself goes to the customer target, not to a person, and no alert, post or email is decided from this stamp. Declared but not wired. Reclassify if a sweep starts treating an old value as a missed check, because a rewound stamp would then raise a false Down.',
+  },
 ]
 
 // ---------------------------------------------------------------------------

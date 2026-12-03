@@ -2206,6 +2206,13 @@
       "when": 1791007700000,
       "tag": "0337_assistant_document_pending_replacement",
       "breakpoints": true
+    },
+    {
+      "idx": 315,
+      "version": "7",
+      "when": 1791007800000,
+      "tag": "0338_status_monitoring_schema",
+      "breakpoints": true
     }
   ]
 }
