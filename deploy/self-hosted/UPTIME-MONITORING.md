@@ -19,18 +19,21 @@ A `prober` process sends no alerts itself. Keep a `worker` (or `all`) process ru
 
 ## Environment variables
 
-| Variable                            | Default                                            | What it does                                                                                         |
-| ----------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
-| `QUACKBACK_PROBER_SOURCE`           | `builtin`                                          | The source (location) this prober checks for. Leave it unset with one prober.                        |
-| `QUACKBACK_MONITOR_EGRESS_IPS`      | none                                               | Comma-separated addresses or CIDRs checks leave from, published at `GET /api/v1/status/monitor-ips`. |
-| `QUACKBACK_MONITOR_PRIVATE_CIDRS`   | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7` | Private ranges checks may reach. Set it empty (or `none`) to allow none.                             |
-| `QUACKBACK_MONITOR_CANARY_URLS`     | none (off)                                         | Three or more URLs for the circuit breaker's canaries, separated by commas or spaces.                |
-| `QUACKBACK_MONITOR_CANARY_INTERVAL` | `30`                                               | Seconds between canary rounds, at least 10.                                                          |
-| `QUACKBACK_MONITOR_ABUSE_CONTACT`   | `BASE_URL`                                         | The contact named in the checks' User-Agent.                                                         |
-| `QUACKBACK_MONITOR_MAX_IN_FLIGHT`   | `100`                                              | Checks running at once in one process.                                                               |
-| `QUACKBACK_MONITOR_MAX_PER_TARGET`  | `2`                                                | Checks running at once against one host or address.                                                  |
-| `QUACKBACK_MONITOR_MAX_LOOKUPS`     | `2`                                                | Host name lookups running at once in one process. A check that waits past its deadline is not Down.  |
-| `QUACKBACK_MONITOR_FLUSH_MINUTES`   | `15`                                               | How often check counts are saved (10 to 60). State changes are saved at once.                        |
+| Variable                                                                           | Default                                            | What it does                                                                                         |
+| ---------------------------------------------------------------------------------- | -------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| `QUACKBACK_PROBER_SOURCE`                                                          | `builtin`                                          | The source (location) this prober checks for. Leave it unset with one prober.                        |
+| `QUACKBACK_PROBER_API_URL`                                                         | none                                               | On a prober in another location: the app's URL. See [Adding a location](#adding-a-location).         |
+| `QUACKBACK_PROBER_KEY`                                                             | none                                               | That prober's key.                                                                                   |
+| `QUACKBACK_PROBER_TLS_CERT`, `QUACKBACK_PROBER_TLS_KEY`, `QUACKBACK_PROBER_TLS_CA` | none                                               | A client certificate (file paths), for an app endpoint behind mutual TLS.                            |
+| `QUACKBACK_MONITOR_EGRESS_IPS`                                                     | none                                               | Comma-separated addresses or CIDRs checks leave from, published at `GET /api/v1/status/monitor-ips`. |
+| `QUACKBACK_MONITOR_PRIVATE_CIDRS`                                                  | `10.0.0.0/8,172.16.0.0/12,192.168.0.0/16,fc00::/7` | Private ranges checks may reach. Set it empty (or `none`) to allow none.                             |
+| `QUACKBACK_MONITOR_CANARY_URLS`                                                    | none (off)                                         | Three or more URLs for the circuit breaker's canaries, separated by commas or spaces.                |
+| `QUACKBACK_MONITOR_CANARY_INTERVAL`                                                | `30`                                               | Seconds between canary rounds, at least 10.                                                          |
+| `QUACKBACK_MONITOR_ABUSE_CONTACT`                                                  | `BASE_URL`                                         | The contact named in the checks' User-Agent.                                                         |
+| `QUACKBACK_MONITOR_MAX_IN_FLIGHT`                                                  | `100`                                              | Checks running at once in one process.                                                               |
+| `QUACKBACK_MONITOR_MAX_PER_TARGET`                                                 | `2`                                                | Checks running at once against one host or address.                                                  |
+| `QUACKBACK_MONITOR_MAX_LOOKUPS`                                                    | `2`                                                | Host name lookups running at once in one process. A check that waits past its deadline is not Down.  |
+| `QUACKBACK_MONITOR_FLUSH_MINUTES`                                                  | `15`                                               | How often check counts are saved (10 to 60). State changes are saved at once.                        |
 
 ### Private targets
 
@@ -64,6 +67,55 @@ When many sites fail at once, the likelier cause is the prober's own network. Th
 - a majority of the canaries failed their latest check.
 
 A small install never reaches 20 hosts, so set `QUACKBACK_MONITOR_CANARY_URLS` to at least three URLs on unrelated providers that should always be up. With fewer than three usable URLs, canaries stay off and the process logs an error. Leave it unset if the server has no outbound internet access. The breaker's state is stored on the source row, so every prober process sees it.
+
+## Adding a location
+
+Checks run from one location by default (the `builtin` source). To check from more places, run a prober in each one. It reaches the app over HTTPS and needs no access to the database and none of the app's secrets.
+
+1. Choose an id for the location (lowercase letters, digits, `-` and `_`, such as `us-east`) and make a key:
+
+   ```sh
+   KEY=$(openssl rand -hex 32)
+   printf %s "$KEY" | sha256sum | cut -d' ' -f1   # the key's SHA-256, for the next step
+   ```
+
+2. Add the location to the database, with the key's SHA-256 (never the key) and the name the team sees:
+
+   ```sql
+   INSERT INTO status_monitor_sources (id, kind, label, key_hash)
+   VALUES ('us-east', 'probe', 'US East', '<sha-256 from step 1>');
+   ```
+
+3. Run the same image there as a prober:
+
+   | Variable                   | Value                                                                         |
+   | -------------------------- | ----------------------------------------------------------------------------- |
+   | `QUACKBACK_ROLE`           | `prober`                                                                      |
+   | `QUACKBACK_PROBER_SOURCE`  | the id from step 1                                                            |
+   | `QUACKBACK_PROBER_API_URL` | the app's URL, such as `https://feedback.example.com`                         |
+   | `QUACKBACK_PROBER_KEY`     | the key from step 1                                                           |
+   | `BASE_URL`                 | the same URL                                                                  |
+   | `SECRET_KEY`               | any 32 or more random characters; never the app's own, which it does not need |
+
+   Leave `DATABASE_URL` unset. Give it a health check on `/api/health/live` or `/api/health/ready` (which needs no database there): the process starts checking on its first request. The prober logs `prober started against the app over HTTP` once the app accepts its key, and an error every minute while it does not.
+
+4. Add the new location's outbound address to `QUACKBACK_MONITOR_EGRESS_IPS` and to the firewalls of the sites you monitor.
+
+With more than one location, New monitor and Edit show **Checked from** (every location by default) and **Down when X of Y locations fail** (a majority by default: 2 of 2, 2 of 3, 3 of 4), and the monitor page shows a row per location and a location filter on the response time chart. Each location needs its own failed checks in a row before it says Down. A location that is not available (its prober stopped, or its circuit breaker is open) does not count towards X, and a location dropping out during an outage never marks the monitor Up: it recovers only when even the missing locations could not keep it Down.
+
+To retire a location, set `enabled = false` on its row. To change its key, write the new SHA-256 to `key_hash` and restart its prober with the new key; the old key stops working within 30 seconds.
+
+### What a location's key can do
+
+The prober calls `POST /api/internal/prober/<method>` with its id in `X-Quackback-Prober-Source` and its key as a Bearer token. The key acts for its own location only:
+
+- It receives only the monitors checked from that location, with their check settings, including secret headers. Treat the key like those secrets.
+- It receives them only while it holds that location's lease, and every write is checked against the lease the app stored, so it cannot write for another location or fence one out.
+- A source without `key_hash`, a disabled source and a heartbeat or inbound source are refused.
+
+The app reads the locations' key hashes together and keeps them for 30 seconds, and reads them again at most every 5 seconds when a key does not match: a new or changed key works within seconds, a disabled location is refused within 30 seconds, and wrong keys cost no database reads beyond that. Requests with the right key are never refused because of anyone else's. Each location may make 1,000 calls at once, then 100 a second. Refusals, claims, releases and breaker openings are logged with the location and address (`component: prober-api`); keys and check settings never are.
+
+For mutual TLS, put `/api/internal/prober/` behind a proxy that requires a client certificate and set `QUACKBACK_PROBER_TLS_CERT` and `QUACKBACK_PROBER_TLS_KEY` (and `QUACKBACK_PROBER_TLS_CA` for a private CA) on the prober. The key is still required. `QUACKBACK_PROBER_API_URL` must be `https`, except on a loopback host.
 
 ## Heartbeat monitors
 
@@ -105,6 +157,6 @@ A pooled (multi-workspace) deployment keeps the prober's state in the registry d
 - `cp_monitor_epochs`: one counter per source, so a new owner of a shard always has a higher epoch. Never reset it.
 - `cp_workspace_monitoring`: one row per workspace that has monitors, which probers read every 15 seconds to find their workspaces and notice edits.
 
-These tables are created by the registry database's own migrations, not by this app's. A pooled prober checks for them at start; while any is missing it logs an error and checks nothing until the migration has run and the process restarts.
+These tables are created by the registry database's own migrations, not by this app's. A location in another place is a row in `cp_monitor_sources` with its `key_hash`, as in [Adding a location](#adding-a-location); its prober points `QUACKBACK_PROBER_API_URL` at any web address of the fleet, and each request opens only the workspace it names. The plan's locations per monitor (`maxStatusMonitorLocations`) caps how many locations check each monitor. A pooled prober checks for them at start; while any is missing it logs an error and checks nothing until the migration has run and the process restarts.
 
 Fresh check requests and answers live on each workspace's own `status_monitor_source_state` rows, so they need nothing in the registry database.

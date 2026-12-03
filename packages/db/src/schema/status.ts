@@ -448,6 +448,9 @@ export const statusMonitorSources = pgTable('status_monitor_sources', {
   shardCount: integer('shard_count').default(1).notNull(),
   // While in the future, the source confirms no new Down.
   breakerOpenUntil: timestamp('breaker_open_until', { withTimezone: true }),
+  // SHA-256 (hex) of the key a prober in another place sends to the HTTP
+  // interface for this source; null refuses every such request.
+  keyHash: text('key_hash'),
   createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
   updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
 })

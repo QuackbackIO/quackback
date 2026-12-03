@@ -223,6 +223,20 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'A counter bumped by every prober start and stop, so a preflight that lands after a stop starts nothing. A cross-workspace hit returns a number that names no workspace.',
   },
   {
+    file: 'apps/web/src/lib/server/domains/status/prober/prober-api.ts',
+    name: 'api',
+    category: 'process-lifetime',
+    reason:
+      "The prober HTTP interface's handler, built once per process. It holds the failure budget by caller address, the call budget by source id, and on a pooled deployment the monitoring index (workspace keys and config revisions, the same list the registry database gives every prober). It holds no workspace data; each request opens the scope of the workspace it names. A cross-workspace hit returns the handler, which names no workspace.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/prober-local.ts',
+    name: 'pooledState',
+    category: 'process-lifetime',
+    reason:
+      "A pooled deployment's prober state: the registry database's lease store and source registry, and the function that opens a workspace's scope. Built once per process and keyed by nothing; a cross-workspace hit returns the same registry-backed stores, which name no workspace.",
+  },
+  {
     file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
     name: 'started',
     category: 'process-lifetime',

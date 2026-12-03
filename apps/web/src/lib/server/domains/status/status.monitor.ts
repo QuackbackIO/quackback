@@ -49,6 +49,7 @@ import {
   assignedSourceIds,
   countsUpVote,
   isSourceAvailable,
+  monitorLocationCap,
   monitorSourceRegistry,
   pushSourceOf,
   type MonitorSourceRegistry,
@@ -205,6 +206,7 @@ export async function recordSourceVerdict(
   if (!before) return { written: false, reason: 'not_monitored' }
   // A push-checked monitor is checked by its push source alone, whatever the registry lists.
   const sources = pushSourceOf(before.checkType) ? [] : await registry.listSources()
+  const maxLocations = await monitorLocationCap(sources)
 
   const result = await db.transaction(async (tx): Promise<RecordSourceVerdictResult> => {
     const [claim] = await tx
@@ -221,7 +223,7 @@ export async function recordSourceVerdict(
       return { written: false, reason: 'stale_config' }
     }
     const push = pushSourceOf(monitor.checkType)
-    const assigned = push ? [push] : assignedSourceIds(monitor.checkSources, sources)
+    const assigned = push ? [push] : assignedSourceIds(monitor.checkSources, sources, maxLocations)
     if (!assigned.includes(input.sourceId)) {
       return { written: false, reason: 'source_not_assigned' }
     }
@@ -358,6 +360,7 @@ export async function releaseMaintenanceHold(
 ): Promise<'opened' | 'cleared' | 'held' | 'none'> {
   const before = await readMonitor(db, componentId)
   const sources = before && !pushSourceOf(before.checkType) ? await registry.listSources() : []
+  const maxLocations = await monitorLocationCap(sources)
   return db.transaction(async (tx) => {
     const [state] = await tx
       .select()
@@ -374,7 +377,7 @@ export async function releaseMaintenanceHold(
       return 'cleared'
     }
     const push = pushSourceOf(monitor.checkType)
-    const assigned = push ? [push] : assignedSourceIds(monitor.checkSources, sources)
+    const assigned = push ? [push] : assignedSourceIds(monitor.checkSources, sources, maxLocations)
     const stored = await tx
       .select({
         sourceId: statusMonitorSourceState.sourceId,

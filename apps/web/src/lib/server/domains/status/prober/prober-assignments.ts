@@ -39,6 +39,7 @@ import type { ProbeRequest } from '../monitor/probe-client'
 import type { MonitorProbe } from '../monitor/probe-monitor'
 import {
   assignedSourceIds,
+  monitorLocationCap,
   monitorSourceRegistry,
   type MonitorSourceRegistry,
 } from '../status.monitor-sources'
@@ -175,6 +176,7 @@ export async function loadCheckedMonitors(
   const limits = await (deps.limits ?? (() => getTierLimits()))()
   if (!checkedMonitorsAllowed(limits)) return []
   const sources = await (deps.registry ?? monitorSourceRegistry()).listSources()
+  const maxLocations = await monitorLocationCap(sources, async () => limits)
 
   const rows = await db
     .select({
@@ -191,7 +193,8 @@ export async function loadCheckedMonitors(
 
   const out: MonitorAssignment[] = []
   for (const row of rows) {
-    if (!assignedSourceIds(row.checkSources, sources).includes(sourceId)) continue
+    const assigned = assignedSourceIds(row.checkSources, sources, maxLocations)
+    if (!assigned.includes(sourceId)) continue
     let secrets: CheckSecrets | null = null
     if (row.checkSecretsEnc) {
       try {

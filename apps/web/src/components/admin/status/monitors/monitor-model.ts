@@ -247,6 +247,10 @@ export interface MonitorFormValues {
   downStatus: 'major_outage' | 'partial_outage' | 'degraded_performance'
   publishMode: 'confirm_first' | 'post_automatically'
   escalationMinutes: number
+  /** Checked from these locations; null is every location (`monitor-locations.ts`). */
+  checkSources: string[] | null
+  /** Down when this many locations fail; null is a majority. */
+  downQuorum: number | null
 }
 
 /** An Inbound alert monitor's field mapping and signing, as the form edits them. */
@@ -390,6 +394,8 @@ export function emptyMonitorForm(
     downStatus: 'major_outage',
     publishMode: 'confirm_first',
     escalationMinutes: 10,
+    checkSources: null,
+    downQuorum: null,
   }
 }
 
@@ -444,6 +450,8 @@ export function formFromComponent(
         : 'major_outage',
     publishMode: c.publishMode,
     escalationMinutes: c.escalationMinutes,
+    checkSources: c.checkSources ?? null,
+    downQuorum: c.downQuorum ?? null,
   }
 }
 
@@ -757,7 +765,9 @@ export interface MonitorSavePayload {
 export function toSavePayload(
   values: MonitorFormValues,
   original: StatusComponentAdmin | null,
-  floorSeconds: number
+  floorSeconds: number,
+  /** Whether the form offered Checked from; the locations are sent only then. */
+  options: { locations?: boolean } = {}
 ): MonitorSavePayload {
   const monitor: MonitorSettingsInput = {
     checkType: values.type,
@@ -807,6 +817,14 @@ export function toSavePayload(
         .filter((h) => h.name.trim())
         .map((h) => (h.value ? { name: h.name.trim(), value: h.value } : { name: h.name.trim() }))
       if (original || secrets.length > 0) monitor.secretHeaders = secrets
+    }
+    if (options.locations) {
+      if (!sameJson(values.checkSources, original?.checkSources ?? null)) {
+        monitor.checkSources = values.checkSources
+      }
+      if (values.downQuorum !== (original?.downQuorum ?? null)) {
+        monitor.downQuorum = values.downQuorum
+      }
     }
   }
   if (values.type === 'inbound') {

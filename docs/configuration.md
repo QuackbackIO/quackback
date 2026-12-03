@@ -64,10 +64,13 @@ Uptime checks fetch a URL that a workspace admin enters, so the app refuses any 
 
 One process runs the checks at a time. While there is at least one checked monitor, it holds a lease in the database, renews it every 10 seconds and stops checking if it cannot renew, so two processes never check the same monitor. When it stops, it gives the lease up and another process takes over within about 10 seconds; if it crashes, within about 30 seconds.
 
-| Variable                  | Default   | Description                                                                                                                          |
-| ------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
-| `QUACKBACK_PROBER`        | `auto`    | Which processes run checks. `auto`: `QUACKBACK_ROLE=prober` and `all`. `on`: a `worker` as well. `off`: none. `web` never runs them. |
-| `QUACKBACK_PROBER_SOURCE` | `builtin` | The check location this process checks from, a row in `status_monitor_sources`.                                                      |
+| Variable                                                                           | Default   | Description                                                                                                                          |
+| ---------------------------------------------------------------------------------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------ |
+| `QUACKBACK_PROBER`                                                                 | `auto`    | Which processes run checks. `auto`: `QUACKBACK_ROLE=prober` and `all`. `on`: a `worker` as well. `off`: none. `web` never runs them. |
+| `QUACKBACK_PROBER_SOURCE`                                                          | `builtin` | The check location this process checks from, a row in `status_monitor_sources`.                                                      |
+| `QUACKBACK_PROBER_API_URL`                                                         | none      | On a `prober` in another location: the app's URL. It then checks over HTTP with `QUACKBACK_PROBER_KEY` and needs no database.        |
+| `QUACKBACK_PROBER_KEY`                                                             | none      | That prober's key; the source row keeps its SHA-256 in `key_hash`.                                                                   |
+| `QUACKBACK_PROBER_TLS_CERT`, `QUACKBACK_PROBER_TLS_KEY`, `QUACKBACK_PROBER_TLS_CA` | none      | A client certificate (file paths) for an app endpoint behind mutual TLS.                                                             |
 
 When many sites fail at once, the likelier cause is the network the checks leave from, so a circuit breaker stops confirming new outages until it recovers. It opens when more than 30% of the sites checked in the last minute, and at least 20, start failing within that minute, or when most canaries fail. Checks go on while it is open and recoveries are still recorded; when it closes, every monitor it held back is checked once more and only those still failing are marked Down. Installs with fewer than 20 monitored sites rely on canaries: a few URLs on unrelated providers that should always be up.
 
