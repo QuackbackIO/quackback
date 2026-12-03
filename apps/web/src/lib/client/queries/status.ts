@@ -24,6 +24,10 @@ import {
   listStatusHistoryFn,
 } from '@/lib/server/functions/status'
 import { getMyStatusSubscriptionFn } from '@/lib/server/functions/status-subscriptions'
+import {
+  getStatusMonitorDetailFn,
+  listStatusMonitorHealthFn,
+} from '@/lib/server/functions/status-monitors'
 
 const STALE_TIME_SHORT = 15 * 1000
 const STALE_TIME_MEDIUM = 60 * 1000
@@ -110,6 +114,29 @@ export const statusComponentQueries = {
       queryFn: () => getStatusUptimeAdminFn({ data: { componentIds } }),
       enabled: componentIds.length > 0,
       staleTime: STALE_TIME_MEDIUM,
+    }),
+}
+
+export type StatusMonitorHealthList = Awaited<ReturnType<typeof listStatusMonitorHealthFn>>
+export type StatusMonitorHealth = StatusMonitorHealthList['monitors'][number]
+export type StatusMonitorDetail = NonNullable<Awaited<ReturnType<typeof getStatusMonitorDetailFn>>>
+
+/** The Monitors screens' reads, keyed under components() so every monitor write refreshes them. */
+export const statusMonitorQueries = {
+  health: () =>
+    queryOptions({
+      queryKey: [...statusKeys.components(), 'monitor-health'] as const,
+      queryFn: () => listStatusMonitorHealthFn(),
+      staleTime: STALE_TIME_SHORT,
+      refetchInterval: 30 * 1000,
+    }),
+
+  detail: (id: string) =>
+    queryOptions({
+      queryKey: [...statusKeys.components(), 'monitor-detail', id] as const,
+      queryFn: () => getStatusMonitorDetailFn({ data: { id } }),
+      staleTime: STALE_TIME_SHORT,
+      refetchInterval: 30 * 1000,
     }),
 }
 
