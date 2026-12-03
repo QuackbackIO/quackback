@@ -1,3 +1,5 @@
+import { createIntl } from 'react-intl'
+import { activityLabel } from '../incident-labels'
 import { describe, expect, it } from 'vitest'
 import {
   canPostAsPast,
@@ -127,6 +129,29 @@ describe('activity', () => {
       })
     )
     expect(entries.map((e) => e.kind)).toEqual(['went_down', 'confirmed', 'posted', 'ended'])
+  })
+
+  it('places each alert sent in time order', () => {
+    const entries = downtimeActivity(
+      downtime({
+        alerts: [
+          { at: iso(9, 42), alert: 'down', via: 'team', count: 3 },
+          { at: iso(9, 43), alert: 'down', via: 'slack', count: 1 },
+        ],
+      })
+    )
+    expect(entries.map((e) => e.kind)).toEqual([
+      'went_down',
+      'confirmed',
+      'alert',
+      'alert',
+      'will_post',
+    ])
+    expect(entries[3]).toMatchObject({ alert: 'down', via: 'slack' })
+    const intl = createIntl({ locale: 'en', onError: () => {} })
+    const format = (() => '') as never
+    expect(activityLabel(intl, format, entries[2])).toBe('Down alert sent to 3 teammates')
+    expect(activityLabel(intl, format, entries[3])).toBe('Down alert posted to Slack')
   })
 
   it('mixes public updates with internal events, internal first at the same moment', () => {

@@ -9,8 +9,9 @@
  * - **Advanced** is folded to one summary line.
  * - **On the status page** starts with Visibility. Hidden folds the card to
  *   one line; Manual collapses the form to the names, group and visibility.
- * - Down and Up alert recipients are not settable yet; the certificate
- *   expiry warning is.
+ * - **Alerts**: who gets Down alerts and Up alerts (everyone who manages the
+ *   status page, chosen teammates, or off), and the certificate expiry
+ *   warning for a checked URL.
  */
 import { useEffect, useMemo, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -66,6 +67,7 @@ import {
 import { MonitorNotFound } from './monitor-page'
 import { PingUrlDialog } from './monitor-ping-url'
 import { TestNowResult } from './monitor-test-now'
+import { AlertRecipientsField, useAlertTeammates } from './monitor-alert-recipients'
 
 const TYPES: MonitorType[] = ['http', 'keyword', 'heartbeat', 'manual']
 const DOWN_STATUSES = ['major_outage', 'partial_outage', 'degraded_performance'] as const
@@ -122,6 +124,7 @@ export function MonitorForm({
   const create = useCreateStatusComponent()
   const update = useUpdateStatusComponent()
   const testNow = useTestStatusMonitorNow()
+  const teammates = useAlertTeammates()
   const floor = health?.limits.minIntervalSeconds ?? FALLBACK_FLOOR
   const [values, setValues] = useState<MonitorFormValues>(() =>
     original ? formFromComponent(original, floor) : emptyMonitorForm(floor, defaultGroupId)
@@ -513,7 +516,7 @@ export function MonitorForm({
         />
       )}
 
-      {probed && (
+      {checked && (
         <section className="space-y-3">
           <div className="flex items-baseline justify-between border-b border-border/50 pb-2">
             <h2 className="text-sm font-semibold">
@@ -529,23 +532,49 @@ export function MonitorForm({
               })}
             </span>
           </div>
-          <label className="flex items-center gap-2 text-sm">
-            <Checkbox
-              checked={values.certWarn}
-              onCheckedChange={(c) => set('certWarn', c === true)}
-              data-in-label
-            />
-            {intl.formatMessage({
-              id: 'admin.status.monitors.form.certWarn',
-              defaultMessage: 'Certificate expiry warning',
+          <AlertRecipientsField
+            id="down-alerts"
+            label={intl.formatMessage({
+              id: 'admin.status.monitors.form.downAlerts',
+              defaultMessage: 'Down alerts',
             })}
-            <span className="text-xs text-muted-foreground">
+            value={values.downAlerts}
+            onChange={(next) => set('downAlerts', next)}
+            teammates={teammates}
+            invalid={!!errorFor('downAlerts')}
+          />
+          <FieldError error={errorFor('downAlerts')} />
+          <AlertRecipientsField
+            id="up-alerts"
+            label={intl.formatMessage({
+              id: 'admin.status.monitors.form.upAlerts',
+              defaultMessage: 'Up alerts',
+            })}
+            value={values.upAlerts}
+            onChange={(next) => set('upAlerts', next)}
+            teammates={teammates}
+            invalid={!!errorFor('upAlerts')}
+          />
+          <FieldError error={errorFor('upAlerts')} />
+          {probed && (
+            <label className="flex items-center gap-2 text-sm">
+              <Checkbox
+                checked={values.certWarn}
+                onCheckedChange={(c) => set('certWarn', c === true)}
+                data-in-label
+              />
               {intl.formatMessage({
-                id: 'admin.status.monitors.form.certWarnDays',
-                defaultMessage: '14 and 3 days before',
+                id: 'admin.status.monitors.form.certWarn',
+                defaultMessage: 'Certificate expiry warning',
               })}
-            </span>
-          </label>
+              <span className="text-xs text-muted-foreground">
+                {intl.formatMessage({
+                  id: 'admin.status.monitors.form.certWarnDays',
+                  defaultMessage: '14 and 3 days before',
+                })}
+              </span>
+            </label>
+          )}
         </section>
       )}
 
@@ -665,6 +694,12 @@ export function errorMessage(intl: IntlShape, error: MonitorFormError): string {
         { id: 'admin.status.monitors.error.secret', defaultMessage: 'Enter a value for {name}.' },
         { name: error.name }
       )
+    case 'downAlerts':
+    case 'upAlerts':
+      return intl.formatMessage({
+        id: 'admin.status.monitors.error.alertRecipients',
+        defaultMessage: 'Choose at least one teammate, or turn these alerts off.',
+      })
   }
 }
 
