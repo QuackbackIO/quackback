@@ -61,7 +61,7 @@ export function WidgetHelpCategory({
       <div className="px-3 pt-2 pb-2 shrink-0 border-b border-border/30">
         <div className="flex items-center gap-2">
           {icon && <CategoryIcon icon={icon} className="w-5 h-5 shrink-0" />}
-          <h3 className="written text-sm font-semibold text-foreground min-w-0 flex-1 truncate">
+          <h3 className="text-sm font-semibold text-foreground min-w-0 flex-1 truncate">
             {categoryName}
           </h3>
           {articleCount !== undefined && (
@@ -75,7 +75,7 @@ export function WidgetHelpCategory({
           )}
         </div>
         {category?.description && (
-          <p className="written mt-1 text-xs text-muted-foreground/70 line-clamp-2 leading-relaxed">
+          <p className="mt-1 text-xs text-muted-foreground/70 line-clamp-2 leading-relaxed">
             {category.description}
           </p>
         )}
@@ -106,11 +106,11 @@ export function WidgetHelpCategory({
                   className="w-full text-start flex items-center gap-2 rounded-lg hover:bg-muted/30 transition-colors px-2.5 py-2.5 cursor-pointer group"
                 >
                   <div className="flex-1 min-w-0">
-                    <h3 className="written text-sm font-medium text-foreground line-clamp-2 leading-snug">
+                    <h3 className="text-sm font-medium text-foreground line-clamp-2 leading-snug">
                       {article.title}
                     </h3>
                     {article.description && (
-                      <p className="written text-xs text-muted-foreground/70 mt-0.5 line-clamp-2 leading-relaxed">
+                      <p className="text-xs text-muted-foreground/70 mt-0.5 line-clamp-2 leading-relaxed">
                         {article.description}
                       </p>
                     )}

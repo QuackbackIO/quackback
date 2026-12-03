@@ -82,7 +82,7 @@ export function ChangelogEntryDetail({
               {categories.map((category) => (
                 <span
                   key={category.id}
-                  className="written inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+                  className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
                   style={{ backgroundColor: category.color + '1a', color: category.color }}
                 >
                   {category.name}
@@ -92,7 +92,7 @@ export function ChangelogEntryDetail({
           )}
 
           {/* Title */}
-          <h1 className="written text-3xl font-bold leading-tight">{title}</h1>
+          <h1 className="text-3xl font-bold leading-tight">{title}</h1>
 
           {/* Featured hero image */}
           {featuredImageUrl && (
@@ -135,7 +135,7 @@ export function ChangelogEntryDetail({
                       <ChevronUpIcon className="h-3.5 w-3.5" />
                       <span className="text-xs font-medium">{post.voteCount}</span>
                     </div>
-                    <span className="written flex-1 min-w-0 text-sm font-medium truncate group-hover:text-primary transition-colors">
+                    <span className="flex-1 min-w-0 text-sm font-medium truncate group-hover:text-primary transition-colors">
                       {post.title}
                     </span>
                     {post.status && (

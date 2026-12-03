@@ -99,7 +99,7 @@ function PublicProfilePage() {
 
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="written text-2xl font-bold truncate">
+              <h1 className="text-2xl font-bold truncate">
                 {profile.displayName ||
                   intl.formatMessage({
                     id: 'portal.profile.nameFallback',
@@ -160,7 +160,7 @@ function PublicProfilePage() {
             {teamContext.email && <span className="text-foreground">{teamContext.email}</span>}
             {teamContext.company && (
               <span className="text-foreground">
-                <span className="written">{teamContext.company.name}</span>
+                <span>{teamContext.company.name}</span>
                 {teamContext.company.plan && (
                   <span className="text-muted-foreground"> · {teamContext.company.plan}</span>
                 )}
@@ -193,7 +193,7 @@ function PublicProfilePage() {
                       style={{ backgroundColor: segment.color }}
                       aria-hidden="true"
                     />
-                    <span className="written">{segment.name}</span>
+                    <span>{segment.name}</span>
                   </span>
                 ))}
               </span>
@@ -304,7 +304,7 @@ function ActivityList(props: {
           <span className="hidden sm:block w-28 shrink-0 text-xs text-muted-foreground">
             {props.typeLabel}
           </span>
-          <span className="written flex-1 min-w-0 truncate text-sm font-medium">{item.title}</span>
+          <span className="flex-1 min-w-0 truncate text-sm font-medium">{item.title}</span>
           {item.statusName && (
             <StatusBadge name={item.statusName} color={item.statusColor} className="shrink-0" />
           )}

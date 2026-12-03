@@ -223,7 +223,7 @@ function StatusPage() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="written text-sm font-semibold">
+                        <h3 className="text-sm font-semibold">
                           <Link
                             to="/status/$incidentId"
                             params={{ incidentId: incident.id }}
@@ -245,7 +245,7 @@ function StatusPage() {
                         {latestUpdate && (
                           <>
                             {' · '}
-                            <span className="written">{latestUpdate.body}</span>
+                            <span>{latestUpdate.body}</span>
                           </>
                         )}
                       </p>
@@ -253,7 +253,7 @@ function StatusPage() {
                         {incident.affectedComponents.map((component) => (
                           <span
                             key={component.id}
-                            className="written inline-flex items-center gap-1.5 rounded-full bg-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                            className="inline-flex items-center gap-1.5 rounded-full bg-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground"
                           >
                             {component.name}
                           </span>
@@ -310,7 +310,7 @@ function StatusPage() {
                 <div className="flex flex-col gap-3.5">
                   {day.incidents.map((incident) => (
                     <div key={incident.id}>
-                      <h3 className="written text-sm font-semibold">
+                      <h3 className="text-sm font-semibold">
                         <Link
                           to="/status/$incidentId"
                           params={{ incidentId: incident.id }}
@@ -344,7 +344,7 @@ function StatusPage() {
                     timeZone: 'UTC',
                   })}
                 </p>
-                <h3 className="written text-sm font-semibold">
+                <h3 className="text-sm font-semibold">
                   <Link
                     to="/status/$incidentId"
                     params={{ incidentId: incident.id }}

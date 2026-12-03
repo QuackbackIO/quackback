@@ -40,11 +40,11 @@ export function RoadmapCard({
         <span className="text-sm font-semibold text-foreground">{voteCount}</span>
       </div>
       <div className="roadmap-card__content flex-1 min-w-0 p-3">
-        <p className="written text-sm font-medium text-foreground line-clamp-2">{title}</p>
+        <p className="text-sm font-medium text-foreground line-clamp-2">{title}</p>
         <div className="mt-2 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
           <Badge variant="secondary" className="text-[11px] inline-flex items-center gap-0.5">
             <Squares2X2Icon className="h-3 w-3 text-muted-foreground" />
-            <span className="written">{board.name}</span>
+            <span>{board.name}</span>
           </Badge>
           {etaLabel && (
             <Badge variant="secondary" className="text-[11px] inline-flex items-center gap-0.5">

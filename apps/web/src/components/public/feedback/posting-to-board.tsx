@@ -44,7 +44,7 @@ export function PostingToBoard({
         <FormattedMessage id="portal.feedback.header.postingTo" defaultMessage="Posting to" />
       </span>
       {locked ? (
-        <span className="written text-xs font-medium text-foreground">{selectedBoard?.name}</span>
+        <span className="text-xs font-medium text-foreground">{selectedBoard?.name}</span>
       ) : (
         <Select value={selectedBoardId} onValueChange={onSelect}>
           <SelectTrigger
@@ -61,7 +61,7 @@ export function PostingToBoard({
           <SelectContent align="start">
             {boards.map((board) => (
               <SelectItem key={board.id} value={board.id}>
-                <span className="written">{board.name}</span>
+                <span>{board.name}</span>
               </SelectItem>
             ))}
           </SelectContent>

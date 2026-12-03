@@ -555,7 +555,7 @@ export function FeedbackHeaderAnimated({
                         id="portal.feedback.header.postingAs"
                         defaultMessage="Posting as"
                       />{' '}
-                      <span className="written font-medium text-foreground">{anonymousName}</span>
+                      <span className="font-medium text-foreground">{anonymousName}</span>
                     </>
                   ) : (
                     <FormattedMessage

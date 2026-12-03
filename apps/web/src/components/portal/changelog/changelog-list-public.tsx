@@ -71,7 +71,7 @@ export function ChangelogListPublic() {
                 color: activeCategoryId === category.id ? '#fff' : category.color,
               }}
             >
-              <span className="written">{category.name}</span>
+              <span>{category.name}</span>
             </button>
           ))}
         </div>

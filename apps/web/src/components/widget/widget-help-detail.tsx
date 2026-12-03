@@ -118,7 +118,7 @@ export function WidgetHelpDetail({
               onClick={() => onCategorySelect(article.category.id, article.category.name)}
               className={`${eyebrowClass} -ms-1 inline-flex items-center gap-0.5 rounded px-1 py-0.5 transition-colors hover:bg-muted/40 hover:text-muted-foreground`}
             >
-              <span className="written">{article.category.name}</span>
+              <span>{article.category.name}</span>
               <ChevronRightIcon className="size-3 rtl:rotate-180" aria-hidden />
               <span className="sr-only">
                 <FormattedMessage
@@ -128,7 +128,7 @@ export function WidgetHelpDetail({
               </span>
             </button>
           ) : (
-            <span className={`written ${eyebrowClass}`}>{article.category.name}</span>
+            <span className={eyebrowClass}>{article.category.name}</span>
           )}
           <WidgetPortalTitle title={article.title} onClick={handleViewOnPortal} />
 

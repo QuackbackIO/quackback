@@ -178,16 +178,13 @@ function ArticleDetailPage() {
 
             <h1
               {...textLang}
-              className="written mt-6 text-3xl sm:text-4xl font-bold leading-tight tracking-tight"
+              className="mt-6 text-3xl sm:text-4xl font-bold leading-tight tracking-tight"
             >
               {article.title}
             </h1>
 
             {article.description && (
-              <p
-                {...textLang}
-                className="written mt-4 text-lg text-muted-foreground leading-relaxed"
-              >
+              <p {...textLang} className="mt-4 text-lg text-muted-foreground leading-relaxed">
                 {article.description}
               </p>
             )}
@@ -209,7 +206,7 @@ function ArticleDetailPage() {
                         defaultMessage="Written By {name}"
                         values={{
                           name: (
-                            <span className="written font-semibold text-foreground">
+                            <span className="font-semibold text-foreground">
                               {article.author.name}
                             </span>
                           ),

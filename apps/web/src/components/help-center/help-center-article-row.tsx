@@ -34,7 +34,7 @@ export function HelpCenterArticleRow({
         <span className="flex items-center gap-2">
           <span
             {...textLang}
-            className="written text-sm text-foreground group-hover:text-primary-ink transition-colors font-medium"
+            className="text-sm text-foreground group-hover:text-primary-ink transition-colors font-medium"
           >
             {title}
           </span>
@@ -43,7 +43,7 @@ export function HelpCenterArticleRow({
         {description && (
           <span
             {...textLang}
-            className="written block text-xs text-muted-foreground/60 mt-0.5 line-clamp-1"
+            className="block text-xs text-muted-foreground/60 mt-0.5 line-clamp-1"
           >
             {description}
           </span>

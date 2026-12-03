@@ -711,20 +711,26 @@ a svg,
 }
 
 /* Visitor pages (the portal, help center, status page, sign-in pages and the
-   widget, each root marked data-visitor): every paragraph, heading, list item
-   and table cell reads in its own direction by default, as with `written`,
-   so text people wrote keeps its end mark at its end on a right-to-left page
-   wherever it is shown, and a new page inherits it. Dialogs and popovers
-   mount outside the page root, so the rule starts from the document. A name
-   inside a translated sentence still needs isolating (the Written
-   component). It never applies to admin pages; it weighs nothing, so a
-   text-align utility still wins. */
+   widget, each root marked data-visitor): every block of text and every
+   inline text element reads in its own direction by default, as with
+   `written`, so text people wrote keeps its end mark at its end on a
+   right-to-left page wherever it is shown, and a new page inherits it.
+   Interface words in the page's language resolve to the page's direction as
+   before. Each line stays flush with the page's side (match-parent), except
+   inside a block that sets its own dir, such as an article body in another
+   language, whose lines and lists follow that block. A button keeps its own
+   centring, so it takes only the direction. Dialogs and popovers mount
+   outside the page root, so the rule starts from the document. It never
+   applies to admin pages; it weighs nothing, so any utility still wins. */
 @layer base {
   :where(body:has([data-visitor]))
-    :where(p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, td, th, dt, dd) {
+    :where(p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, td, th, dt, dd, label, a, span) {
     unicode-bidi: plaintext;
     text-align: -webkit-match-parent;
     text-align: match-parent;
+  }
+  :where(body:has([data-visitor])) :where(button) {
+    unicode-bidi: plaintext;
   }
 }
 

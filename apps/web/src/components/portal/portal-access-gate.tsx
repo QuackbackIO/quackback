@@ -183,7 +183,7 @@ function DecorativeBackdrop({
                 </div>
               )}
               {!wideLogoUrl && (
-                <span className="written hidden max-w-[18ch] truncate font-semibold sm:block">
+                <span className="hidden max-w-[18ch] truncate font-semibold sm:block">
                   {workspaceName}
                 </span>
               )}

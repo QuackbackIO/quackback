@@ -40,7 +40,7 @@ export function ChangelogMetaRow({
       {categories.map((category) => (
         <span
           key={category.id}
-          className="written inline-flex items-center rounded-full px-1.5 py-px text-[11px] font-medium"
+          className="inline-flex items-center rounded-full px-1.5 py-px text-[11px] font-medium"
           style={{ backgroundColor: category.color + '1a', color: category.color }}
         >
           {category.name}

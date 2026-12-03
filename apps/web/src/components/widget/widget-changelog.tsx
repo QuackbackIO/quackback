@@ -257,10 +257,10 @@ export function WidgetChangelog({ teamName, onEntrySelect }: WidgetChangelogProp
                   isNew={isNew(entry.publishedAt)}
                   className="mb-1"
                 />
-                <h3 className="written text-sm font-semibold text-foreground line-clamp-2 leading-snug">
+                <h3 className="text-sm font-semibold text-foreground line-clamp-2 leading-snug">
                   {entry.title}
                 </h3>
-                <p className="written text-xs text-muted-foreground/70 mt-1 line-clamp-2 leading-relaxed">
+                <p className="text-xs text-muted-foreground/70 mt-1 line-clamp-2 leading-relaxed">
                   {contentPreview(entry.content, 120)}
                 </p>
               </button>

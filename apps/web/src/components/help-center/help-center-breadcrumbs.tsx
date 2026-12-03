@@ -27,11 +27,11 @@ export function HelpCenterBreadcrumbs({ items }: HelpCenterBreadcrumbsProps) {
           <span key={item.label} className="flex items-center gap-1.5">
             {index > 0 && <ChevronRightIcon className="rtl:-scale-x-100 h-3.5 w-3.5 shrink-0" />}
             {isLast || !item.href ? (
-              <span className={isLast ? 'written text-foreground font-medium' : 'written'}>
+              <span className={isLast ? 'text-foreground font-medium' : undefined}>
                 {item.label}
               </span>
             ) : (
-              <Link to={item.href} className="written hover:text-foreground transition-colors">
+              <Link to={item.href} className="hover:text-foreground transition-colors">
                 {item.label}
               </Link>
             )}

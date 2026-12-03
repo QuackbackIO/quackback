@@ -52,7 +52,7 @@ export function HelpCenterToc({ headings }: HelpCenterTocProps) {
                   setActiveId(heading.id)
                 }}
                 className={cn(
-                  'written block -ms-px border-s-2 py-1 ps-3 text-[13px] leading-snug transition-colors',
+                  'block -ms-px border-s-2 py-1 ps-3 text-[13px] leading-snug transition-colors',
                   activeId === heading.id
                     ? 'border-primary text-foreground font-medium'
                     : 'border-transparent text-muted-foreground hover:text-foreground hover:border-border'

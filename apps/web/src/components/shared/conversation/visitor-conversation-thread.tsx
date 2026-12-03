@@ -1416,9 +1416,7 @@ export function VisitorConversationThread({
         <div className="flex items-center gap-2.5 px-4 py-2 border-b border-border/40 shrink-0">
           <Avatar src={assistant.avatarUrl} name={assistant.name} className="size-7 text-xs" />
           <div className="min-w-0">
-            <p className="written text-sm font-semibold leading-tight text-foreground">
-              {assistant.name}
-            </p>
+            <p className="text-sm font-semibold leading-tight text-foreground">{assistant.name}</p>
             <p className="text-[11px] leading-tight text-muted-foreground">
               <FormattedMessage
                 id="widget.messenger.assistant.teamAlso"
@@ -1512,7 +1510,7 @@ export function VisitorConversationThread({
                 className="flex items-center gap-1.5 rounded-md border border-border/50 bg-muted/20 px-2 py-1.5 text-start text-xs hover:bg-muted/40 transition-colors"
               >
                 <BookOpenIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
-                <span className="written truncate">{a.title}</span>
+                <span className="truncate">{a.title}</span>
               </button>
             ))}
           </div>

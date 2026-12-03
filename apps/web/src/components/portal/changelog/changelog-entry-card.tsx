@@ -75,7 +75,7 @@ export function ChangelogEntryCard({
             {categories.map((category) => (
               <span
                 key={category.id}
-                className="written inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
+                className="inline-flex items-center rounded-full px-2 py-0.5 text-xs font-medium"
                 style={{ backgroundColor: category.color + '1a', color: category.color }}
               >
                 {category.name}
@@ -90,9 +90,7 @@ export function ChangelogEntryCard({
           params={{ entryId: id }}
           className="group inline-flex items-center gap-2"
         >
-          <h2 className="written text-2xl font-bold group-hover:text-primary transition-colors">
-            {title}
-          </h2>
+          <h2 className="text-2xl font-bold group-hover:text-primary transition-colors">{title}</h2>
           <LinkIcon className="h-4 w-4 text-muted-foreground/40 opacity-0 group-hover:opacity-100 transition-opacity shrink-0" />
         </Link>
 
@@ -119,7 +117,7 @@ export function ChangelogEntryCard({
                   <ChevronUpIcon className="h-3.5 w-3.5" />
                   <span className="text-xs font-medium">{post.voteCount}</span>
                 </div>
-                <span className="written flex-1 min-w-0 text-sm font-medium truncate group-hover/post:text-primary transition-colors">
+                <span className="flex-1 min-w-0 text-sm font-medium truncate group-hover/post:text-primary transition-colors">
                   {post.title}
                 </span>
                 {post.status && (

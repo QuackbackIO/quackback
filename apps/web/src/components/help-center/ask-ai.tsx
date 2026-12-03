@@ -350,7 +350,7 @@ function SourceList({
               <span className="shrink-0 text-xs font-semibold text-primary tabular-nums">
                 {i + 1}.
               </span>
-              <span className="written min-w-0 flex-1 text-sm text-foreground line-clamp-1 group-hover:text-primary-ink group-hover:underline underline-offset-2">
+              <span className="min-w-0 flex-1 text-sm text-foreground line-clamp-1 group-hover:text-primary-ink group-hover:underline underline-offset-2">
                 {source.title}
               </span>
             </button>
@@ -433,9 +433,7 @@ export function AskAiAnswerPanel({ state, onDismiss, onSourceClick }: AskAiAnswe
         <span className="mt-0.5 flex size-5 shrink-0 items-center justify-center rounded-full bg-primary/15">
           <SparklesIcon className="w-3 h-3 text-primary" />
         </span>
-        <p className="written min-w-0 flex-1 text-sm font-medium text-foreground">
-          {state.question}
-        </p>
+        <p className="min-w-0 flex-1 text-sm font-medium text-foreground">{state.question}</p>
         {busy && (
           <span className="mt-0.5 size-3.5 shrink-0 animate-spin rounded-full border-2 border-muted-foreground/40 border-t-transparent" />
         )}

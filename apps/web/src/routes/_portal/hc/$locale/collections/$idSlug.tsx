@@ -193,14 +193,14 @@ function CollectionPage() {
             </div>
             <h1
               {...contentLangProps(category.locale, locale)}
-              className="written text-3xl font-bold text-foreground tracking-tight"
+              className="text-3xl font-bold text-foreground tracking-tight"
             >
               {category.name}
             </h1>
             {category.description && (
               <p
                 {...contentLangProps(category.locale, locale)}
-                className="written mt-2 text-muted-foreground leading-relaxed"
+                className="mt-2 text-muted-foreground leading-relaxed"
               >
                 {category.description}
               </p>
@@ -270,7 +270,7 @@ function CollectionPage() {
                         <CategoryIcon icon={sub.icon} className="w-5 h-5 shrink-0" />
                         <h2
                           {...contentLangProps(sub.locale, locale)}
-                          className="written text-sm font-semibold text-foreground"
+                          className="text-sm font-semibold text-foreground"
                         >
                           {sub.name}
                         </h2>

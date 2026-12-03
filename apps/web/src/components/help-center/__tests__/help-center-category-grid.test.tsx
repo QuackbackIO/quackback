@@ -52,13 +52,12 @@ it('marks main-language collections with their language on the home in another v
   )
   const name = screen.getByRole('heading', { name: 'General' })
   expect(name).toHaveAttribute('lang', 'en')
-  // Read in its own order, aligned with the page: no fixed direction.
+  // Read in its own order, aligned with the page (the visitor pages' rule in
+  // globals.css): no fixed direction.
   expect(name).not.toHaveAttribute('dir')
-  expect(name).toHaveClass('written')
   const description = screen.getByText('Getting started.')
   expect(description).toHaveAttribute('lang', 'en')
   expect(description).not.toHaveAttribute('dir')
-  expect(description).toHaveClass('written')
 })
 
 it('leaves collections unmarked when the visitor reads the main language', () => {

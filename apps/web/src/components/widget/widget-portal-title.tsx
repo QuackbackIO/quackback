@@ -20,7 +20,7 @@ export function WidgetPortalTitle({ title, onClick }: WidgetPortalTitleProps) {
     >
       {/* Hover cue is an underline, not the main colour: a light brand colour on
           the panel background would push the heading below text contrast. */}
-      <h2 className="written text-[15px] font-semibold text-foreground leading-snug inline decoration-muted-foreground/40 underline-offset-2 group-hover:underline">
+      <h2 className="text-[15px] font-semibold text-foreground leading-snug inline decoration-muted-foreground/40 underline-offset-2 group-hover:underline">
         {title}
       </h2>
       <ArrowTopRightOnSquareIcon

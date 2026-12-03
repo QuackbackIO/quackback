@@ -313,7 +313,7 @@ function PostDetailPage() {
       <UnsubscribeBanner postId={post.id as PostId} />
 
       <BackLink to="/" search={{ board: slug }} className="mb-6">
-        <span className="written">{board.name}</span>
+        <span>{board.name}</span>
       </BackLink>
 
       {/* Merge banner for duplicate posts */}

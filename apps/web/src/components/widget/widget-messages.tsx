@@ -96,7 +96,7 @@ export function WidgetMessages({
                       <span className="flex items-center justify-between gap-2">
                         <span
                           className={cn(
-                            'written truncate text-sm text-foreground',
+                            'truncate text-sm text-foreground',
                             unread ? 'font-semibold' : 'font-medium'
                           )}
                         >
@@ -109,7 +109,7 @@ export function WidgetMessages({
                       </span>
                       <span
                         className={cn(
-                          'written block truncate text-xs',
+                          'block truncate text-xs',
                           unread ? 'text-foreground/80' : 'text-muted-foreground'
                         )}
                       >

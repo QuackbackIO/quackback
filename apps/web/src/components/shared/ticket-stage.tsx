@@ -52,7 +52,7 @@ export function StageChip({
   return (
     <span
       className={cn(
-        'written inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-medium',
+        'inline-flex shrink-0 items-center rounded-full px-2 py-0.5 text-[11px] font-medium',
         (slot && STAGE_CHIP_CLASS[slot]) ?? 'bg-muted/60 text-muted-foreground'
       )}
     >
@@ -108,7 +108,7 @@ export function StageTracker({
             />
             <span
               className={cn(
-                'written mt-1.5 block text-[11px]',
+                'mt-1.5 block text-[11px]',
                 current
                   ? 'font-semibold text-foreground'
                   : 'hidden text-muted-foreground/70 sm:block'

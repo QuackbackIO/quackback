@@ -55,7 +55,7 @@ function ComponentRow({
     <div className={cn('flex flex-col gap-2.5 px-4 py-3.5 sm:px-5', indent && 'sm:ps-9')}>
       <div className="flex items-center justify-between gap-3">
         <span className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
-          <span className="written truncate">{component.name}</span>
+          <span className="truncate">{component.name}</span>
           {component.description && (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -68,7 +68,7 @@ function ComponentRow({
                 </button>
               </TooltipTrigger>
               <TooltipContent>
-                <span className="written">{component.description}</span>
+                <span>{component.description}</span>
               </TooltipContent>
             </Tooltip>
           )}
@@ -107,7 +107,7 @@ function ComponentGroupSection({
           <span aria-hidden className={cn('h-1.5 w-1.5 shrink-0 rounded-full', style.dot)} />
           {/* The dot shows the group's worst status by color only, so
               screen readers get that roll-up in words. */}
-          <span className="written">
+          <span>
             {group.name}{' '}
             <span className="sr-only">{intl.formatMessage(COMPONENT_STATUS_LABEL[worst])}</span>
           </span>

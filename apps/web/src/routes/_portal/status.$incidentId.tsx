@@ -101,7 +101,7 @@ function StatusIncidentPage() {
         </BackLink>
 
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <h1 className="written min-w-0 text-2xl font-bold leading-tight tracking-tight">
+          <h1 className="min-w-0 text-2xl font-bold leading-tight tracking-tight">
             {incident.title}
           </h1>
           <StatusSubscribeButton />
@@ -136,7 +136,7 @@ function StatusIncidentPage() {
             {incident.affectedComponents.map((component) => (
               <span
                 key={component.id}
-                className="written inline-flex items-center gap-1.5 rounded-full bg-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground"
+                className="inline-flex items-center gap-1.5 rounded-full bg-muted/60 px-2 py-0.5 text-xs font-medium text-muted-foreground"
               >
                 {component.name}
               </span>

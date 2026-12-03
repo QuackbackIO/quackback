@@ -326,22 +326,20 @@ function PendingPostCard({
               defaultMessage="Pending approval"
             />
           </span>
-          <h3 className="written mt-1 line-clamp-1 text-base font-semibold text-foreground">
+          <h3 className="mt-1 line-clamp-1 text-base font-semibold text-foreground">
             {post.title}
           </h3>
           {post.content && (
-            <p className="written mt-1 line-clamp-2 text-sm text-muted-foreground">
+            <p className="mt-1 line-clamp-2 text-sm text-muted-foreground">
               {contentPreview(post.content)}
             </p>
           )}
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span className="written text-muted-foreground">
-              {post.authorName || authorFallback}
-            </span>
+            <span className="text-muted-foreground">{post.authorName || authorFallback}</span>
             {post.boardName && (
               <>
                 <span className="text-muted-foreground">·</span>
-                <span className="written">{post.boardName}</span>
+                <span>{post.boardName}</span>
               </>
             )}
             <span className="text-muted-foreground">·</span>

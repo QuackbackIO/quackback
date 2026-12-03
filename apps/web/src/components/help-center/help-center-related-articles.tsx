@@ -52,7 +52,7 @@ export function HelpCenterRelatedArticles({ articles, locale }: HelpCenterRelate
               <span className="flex items-center gap-2">
                 <span
                   {...contentLangProps(article.locale, pageLocale)}
-                  className="written truncate text-sm font-medium text-foreground transition-colors group-hover:text-primary-ink"
+                  className="truncate text-sm font-medium text-foreground transition-colors group-hover:text-primary-ink"
                 >
                   {article.title}
                 </span>
@@ -61,7 +61,7 @@ export function HelpCenterRelatedArticles({ articles, locale }: HelpCenterRelate
               {article.description && (
                 <span
                   {...contentLangProps(article.locale, pageLocale)}
-                  className="written mt-1 line-clamp-2 block text-xs leading-relaxed text-muted-foreground"
+                  className="mt-1 line-clamp-2 block text-xs leading-relaxed text-muted-foreground"
                 >
                   {article.description}
                 </span>

@@ -593,7 +593,7 @@ function UserAvatarPopover({
             <div className="flex items-center gap-2.5">
               <Avatar src={user.avatarUrl} name={user.name} className="size-9 text-sm" />
               <div className="min-w-0 flex-1">
-                <p className="written text-sm font-medium text-foreground truncate">{user.name}</p>
+                <p className="text-sm font-medium text-foreground truncate">{user.name}</p>
                 <p className="text-[11px] text-muted-foreground truncate">{user.email}</p>
               </div>
             </div>

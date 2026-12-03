@@ -274,7 +274,7 @@ function WidgetCommentItem({
             name={comment.authorName}
             fallbackClassName="text-xs"
           />
-          <span className="written text-xs font-medium text-foreground truncate">{authorName}</span>
+          <span className="text-xs font-medium text-foreground truncate">{authorName}</span>
           {comment.isTeamMember && (
             <span className="text-[11px] px-1 py-px rounded bg-primary/15 text-primary-ink font-medium shrink-0">
               <FormattedMessage id="widget.commentList.teamBadge" defaultMessage="Team" />

@@ -64,7 +64,7 @@ export function HelpCenterCategoryGrid({ categories, locale }: HelpCenterCategor
             <div className="flex items-center gap-2">
               <h3
                 {...contentLangProps(cat.locale ?? pageLocale, interfaceLocale)}
-                className="written text-base font-semibold text-foreground"
+                className="text-base font-semibold text-foreground"
               >
                 {cat.name}
               </h3>
@@ -73,7 +73,7 @@ export function HelpCenterCategoryGrid({ categories, locale }: HelpCenterCategor
             {cat.description && (
               <p
                 {...contentLangProps(cat.locale ?? pageLocale, interfaceLocale)}
-                className="written mt-1 line-clamp-2 text-sm leading-relaxed text-muted-foreground"
+                className="mt-1 line-clamp-2 text-sm leading-relaxed text-muted-foreground"
               >
                 {cat.description}
               </p>

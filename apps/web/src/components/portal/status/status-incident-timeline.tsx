@@ -68,7 +68,7 @@ export function StatusIncidentTimeline({
               >
                 {intl.formatMessage(LIFECYCLE_LABEL[update.status])}
               </span>
-              <span className="written min-w-0 flex-1 whitespace-pre-line text-muted-foreground">
+              <span className="min-w-0 flex-1 whitespace-pre-line text-muted-foreground">
                 {update.body}
               </span>
               <span className="shrink-0 whitespace-nowrap text-[11px] text-muted-foreground">
@@ -101,7 +101,7 @@ export function StatusIncidentTimeline({
                   {formatTimestamp(update.createdAt, false, intl.locale)}
                 </span>
               </div>
-              <p className="written mt-1 max-w-[72ch] text-sm whitespace-pre-line text-foreground/90">
+              <p className="mt-1 max-w-[72ch] text-sm whitespace-pre-line text-foreground/90">
                 {update.body}
               </p>
             </div>
