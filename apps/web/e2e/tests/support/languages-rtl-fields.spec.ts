@@ -7,6 +7,12 @@
  * left to right once an English title is typed; an English sentence typed
  * into its details keeps its end mark at its end and starts on the left.
  *
+ * LANG-RTL-11 (isolated): on Arabic pages, an English subject and details
+ * typed into a conversation's ticket form, an English reason typed into a
+ * help center article's feedback box and an English comment typed on the
+ * rating page each read left to right, and each field is right to left while
+ * it shows its Arabic placeholder.
+ *
  * LANG-RTL-9: a signed-in customer on an Arabic portal types English into
  * the post page's comment form, edits that comment, and edits their own post
  * (its title field and details), then replies in English from the Arabic
@@ -18,11 +24,29 @@
  */
 import type { FrameLocator, Locator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
-import { expectDocIn, openWidgetAt, snap, visitorContext, words } from '../../support/languages'
+import {
+  expectDocIn,
+  hcLanguages,
+  openWidgetAt,
+  seedArticle,
+  seedCollection,
+  snap,
+  visitorContext,
+  words,
+} from '../../support/languages'
 import { toUuid } from '@quackback/ids'
 import { supportDb } from '../../support/db'
+import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
+import { withSettings } from '../../support/isolated-settings'
+import { mintCsatToken } from '../../support/sla-csat'
 import { clickUntilVisible, signedInAs, ticketApi } from '../../support/tickets'
-import { mintCustomer } from '../../support/widget-portal'
+import {
+  enableTicketSurfaces,
+  mintCustomer,
+  mintSessionToken,
+  seedBlockMessage,
+  visitorSend,
+} from '../../support/widget-portal'
 import { expectReadsInOrder, runWord } from '../../support/written-text'
 
 const direction = (field: Locator) => field.evaluate((node) => getComputedStyle(node).direction)
@@ -192,6 +216,96 @@ test.describe('what a visitor types into comments and edits reads in its own dir
         await api.delete(`/api/v1/boards/${boardId}`)
         await api.dispose()
       }
+    }
+  )
+})
+
+/**
+ * A plain field reads with the page (right to left) while it shows its Arabic
+ * placeholder, and left to right once English is typed into it.
+ */
+async function typeIntoField(where: string, field: Locator, text: string): Promise<void> {
+  await expect(field, `${where} field`).toBeVisible({ timeout: 20_000 })
+  await expect.poll(() => direction(field), { message: `${where}: empty` }).toBe('rtl')
+  await field.fill(text)
+  expect(await direction(field), `${where}: English typed`).toBe('ltr')
+}
+
+test.describe('what a visitor types into forms reads in its own direction', () => {
+  test(
+    'LANG-RTL-11 in Arabic, English typed into a ticket form, article feedback and a rating comment reads left to right',
+    { tag: '@isolated' },
+    async ({ browser, request, marker }) => {
+      test.skip(!ISOLATED, ISOLATED_SKIP)
+      test.setTimeout(120_000)
+      const word = runWord(marker)
+      await enableTicketSurfaces()
+      const customer = await mintCustomer({ email: `forms-${word}@customers.example` })
+      const { conversation } = await visitorSend(
+        request,
+        await mintSessionToken(customer.userUuid),
+        `Forms ${word}`
+      )
+      await seedBlockMessage(conversation.id, `Tell us more ${word}`, { kind: 'ticketForm' })
+      await withSettings(hcLanguages({ main: 'ar' }), async () => {
+        const collection = await seedCollection({ name: `الفوترة ${word}`, locale: 'ar' })
+        const article = await seedArticle(collection, {
+          title: `مفاتيح الوصول ${word}`,
+          body: `أنشئ مفتاحًا جديدًا من الإعدادات ${word}.`,
+          locale: 'ar',
+        })
+        const page = await signedInAs(browser, customer.userId, {
+          locale: 'ar-SA',
+          extraHTTPHeaders: { 'Accept-Language': 'ar-SA,ar;q=0.9' },
+        })
+        try {
+          // The ticket form a conversation offers.
+          await page.goto(`/support/${conversation.id}`)
+          await expectDocIn(page, 'ar')
+          await typeIntoField(
+            'ticket form subject',
+            page.getByLabel(words('ar', 'widget.tickets.new.subject')),
+            `Lost my invoices ${word}?`
+          )
+          await typeIntoField(
+            'ticket form details',
+            page.getByLabel(words('ar', 'widget.tickets.new.details')),
+            `All of them since Tuesday ${word}.`
+          )
+          await snap(page, 'e2e-ar-ticket-form-english')
+
+          // The feedback box under a help center article, after a "No".
+          await page.goto(article.path('ar'))
+          await expectDocIn(page, 'ar')
+          await page
+            .getByRole('button', { name: words('ar', 'portal.hc.articleFeedback.no'), exact: true })
+            .click()
+          await typeIntoField(
+            'article feedback reason',
+            page.getByLabel(words('ar', 'portal.hc.articleFeedback.reasonPrompt')),
+            `I wanted the old keys ${word}.`
+          )
+          await snap(page, 'e2e-ar-article-feedback-english')
+
+          // The rating page, once the conversation is closed and rated.
+          await supportDb()`UPDATE conversations SET status = 'closed'
+            WHERE id = ${toUuid(conversation.id as `conversation_${string}`)}`
+          const token = mintCsatToken(conversation.id, customer.principalId)
+          await page.goto(`/csat?token=${encodeURIComponent(token)}&rating=4`)
+          await expectDocIn(page, 'ar')
+          await page.getByRole('button', { name: words('ar', 'ratingPage.send') }).click()
+          await typeIntoField(
+            'rating comment',
+            page.getByLabel(words('ar', 'ratingPage.commentLabel')),
+            `Quick and kind ${word}.`
+          )
+          await snap(page, 'e2e-ar-csat-comment-english')
+        } finally {
+          await page.context().close()
+          await supportDb()`DELETE FROM kb_articles WHERE id = ${article.uuid}`
+          await supportDb()`DELETE FROM kb_categories WHERE id = ${collection.uuid}`
+        }
+      })
     }
   )
 })

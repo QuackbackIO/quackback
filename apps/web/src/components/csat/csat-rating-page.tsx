@@ -441,11 +441,12 @@ function Thanks({
             value={draft}
             onChange={(e) => setDraft(e.target.value)}
             maxLength={2000}
+            dir="auto"
             placeholder={intl.formatMessage({
               id: 'ratingPage.commentPlaceholder',
               defaultMessage: 'What went well, or what could we do better?',
             })}
-            className="min-h-24"
+            className="typed-field min-h-24"
           />
           {failed && <ErrorLine />}
           <Button

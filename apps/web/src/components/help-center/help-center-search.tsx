@@ -139,7 +139,8 @@ export function HelpCenterHeroSearch({ askAiEnabled = false, locale }: HelpCente
             if (results.length > 0 || (hasAskRow && !answerOpen)) setShowResults(true)
           }}
           autoComplete="off"
-          className="min-w-0 flex-1 bg-transparent py-4 text-base text-foreground outline-none placeholder:text-muted-foreground"
+          dir="auto"
+          className="typed-field min-w-0 flex-1 bg-transparent py-4 text-base text-foreground outline-none placeholder:text-muted-foreground"
         />
         {isSearching && (
           <div className="shrink-0 pe-1">

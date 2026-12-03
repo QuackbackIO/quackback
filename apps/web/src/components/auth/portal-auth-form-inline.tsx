@@ -1277,6 +1277,8 @@ export function PortalAuthFormInline({
                 onChange={(e) => setName(e.target.value)}
                 disabled={loadingAction !== null}
                 autoComplete="name"
+                dir="auto"
+                className="typed-field"
               />
             </div>
           )}

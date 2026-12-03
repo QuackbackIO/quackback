@@ -1206,7 +1206,8 @@ export function WidgetHomeAnimated({
                       id: 'widget.home.popular.search.label',
                       defaultMessage: 'Search popular posts',
                     })}
-                    className="flex-1 min-w-0 h-5 bg-transparent text-xs text-foreground placeholder:text-muted-foreground/50 outline-none"
+                    dir="auto"
+                    className="typed-field flex-1 min-w-0 h-5 bg-transparent text-xs text-foreground placeholder:text-muted-foreground/50 outline-none"
                   />
                   <button
                     type="button"
