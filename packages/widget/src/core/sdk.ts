@@ -94,6 +94,8 @@ export function createSDK(): SDK {
   let serverConfig: ServerConfig | null = null
   let launcherRevealed = false
   let unreadCount = 0
+  // The part of unreadCount that is unread updates, drawn as a dot.
+  let unreadUpdates = 0
   // The frame's newest unread changelog entry, for the launcher's card.
   let whatsNew: WhatsNew | null = null
   // Whether the frame has sent the card for the current visitor yet.
@@ -358,13 +360,14 @@ export function createSDK(): SDK {
         const num = (v: unknown) => (typeof v === 'number' && v > 0 ? Math.floor(v) : 0)
         const count = typeof msg.count === 'number' ? msg.count : 0
         unreadCount = count
-        launcher?.setUnread(count)
+        unreadUpdates = num(msg.changelog)
+        launcher?.setUnread(count, unreadUpdates)
         // Also surface it to host SDK subscribers (Quackback.on('unread', ...))
         // so a host can mirror the count, or its parts, in its own UI.
         emitter.emit('unread', {
           count,
           messages: num(msg.messages),
-          changelog: num(msg.changelog),
+          changelog: unreadUpdates,
           tickets: num(msg.tickets),
         })
         break
@@ -644,7 +647,7 @@ export function createSDK(): SDK {
     // A launcher created after init (showLauncher) catches up with the
     // server config, unread count, panel state and reveal it missed.
     if (serverConfig) applyLauncherConfig(serverConfig)
-    if (unreadCount) launcher.setUnread(unreadCount)
+    if (unreadCount) launcher.setUnread(unreadCount, unreadUpdates)
     applyWhatsNew()
     applyReplyPreview()
     if (panelOpen) launcher.setOpen(true)
@@ -866,6 +869,7 @@ export function createSDK(): SDK {
         serverConfig = null
         launcherRevealed = false
         unreadCount = 0
+        unreadUpdates = 0
         whatsNew = null
         whatsNewPayloadReceived = false
         whatsNewMemory = null

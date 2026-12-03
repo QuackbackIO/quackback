@@ -38,6 +38,17 @@ function isHealthPath(pathname: string): boolean {
   return pathname === '/api/health' || pathname.startsWith('/api/health/')
 }
 
+/**
+ * Paths whose last segment is a credential: a heartbeat's ping URL carries
+ * its token. Logged with the segment replaced, so no log holds a token.
+ */
+const CREDENTIAL_PATH_PREFIXES = ['/api/v1/status/heartbeat/']
+
+function loggedPath(pathname: string): string {
+  const prefix = CREDENTIAL_PATH_PREFIXES.find((p) => pathname.startsWith(p))
+  return prefix ? `${prefix}:token` : pathname
+}
+
 function deriveRequestId(request: Request): string {
   const header = request.headers.get('x-request-id') ?? request.headers.get('x-correlation-id')
   // Cap to keep a malicious/huge header out of every log line.
@@ -73,7 +84,7 @@ export async function handleRequestWithContext<T extends NextResult>({
 }): Promise<T> {
   const requestId = deriveRequestId(request)
   const pathname = new URL(request.url).pathname
-  const route = `${request.method} ${pathname}`
+  const route = `${request.method} ${loggedPath(pathname)}`
   const start = performance.now()
 
   // The framework may rethrow a disconnect after this boundary has returned;

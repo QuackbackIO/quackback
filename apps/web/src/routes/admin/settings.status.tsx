@@ -8,6 +8,7 @@ import { AUTOSAVE } from '@/lib/client/autosave'
 import { StatusGeneralCard } from '@/components/admin/settings/status/status-general-card'
 import { StatusVisibilityCard } from '@/components/admin/settings/status/status-visibility-card'
 import { StatusNotificationsCard } from '@/components/admin/settings/status/status-notifications-card'
+import { StatusMessengerCard } from '@/components/admin/settings/status/status-messenger-card'
 import { StatusDangerCard } from '@/components/admin/settings/status/status-danger-card'
 import { SectionDomainSettingsCard } from '@/components/admin/settings/section-domain-card'
 import { updateStatusSettingsFn } from '@/lib/server/functions/status'
@@ -74,6 +75,7 @@ function StatusSettingsPage() {
       <StatusGeneralCard settings={settings} onChange={onChange} onFlushText={textSave.flush} />
       <SectionDomainSettingsCard section="status" />
       <StatusVisibilityCard settings={settings} onChange={onChange} disabled={mutation.isPending} />
+      <StatusMessengerCard settings={settings} onChange={onChange} disabled={mutation.isPending} />
       <StatusNotificationsCard
         settings={settings}
         onChange={onChange}
