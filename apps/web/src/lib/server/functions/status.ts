@@ -98,7 +98,7 @@ import {
   isStatusPagePublished,
   type StatusSettings,
 } from '@/lib/shared/status-settings'
-import { monitorProbeInputSchema } from '@/lib/shared/status-monitor-probe'
+import { monitorTestInputSchema } from '@/lib/shared/status-monitor-probe'
 import { monitorSettingsSchema } from '@/lib/shared/status-monitor-config'
 import type { Actor } from '@/lib/server/policy/types'
 import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
@@ -707,13 +707,14 @@ export const getStatusUptimeAdminFn = createServerFn({ method: 'GET' })
 // ============================================================================
 
 /**
- * Test now on the monitor form: probes the URL once, inline, and returns the
- * result for display. Writes nothing. On a saved monitor's form, `monitorId`
- * adds its stored secret headers (same site only). Refusals (plan, rate
+ * Test now on the monitor form: runs the check once (a URL, a host and port,
+ * or a DNS name), inline, and returns the result for display. Writes
+ * nothing. On a saved HTTP(S) monitor's form, `monitorId` adds its stored
+ * secret headers (same site only). Refusals (plan, rate
  * limit) come back as values; see `domains/status/monitor/test-now.ts`.
  */
 export const testStatusMonitorNowFn = createServerFn({ method: 'POST' })
-  .validator(monitorProbeInputSchema.extend({ monitorId: z.string().optional() }))
+  .validator(monitorTestInputSchema.and(z.object({ monitorId: z.string().optional() })))
   .handler(async ({ data }) => {
     const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
     const { runTestNow } = await import('@/lib/server/domains/status/monitor/test-now')

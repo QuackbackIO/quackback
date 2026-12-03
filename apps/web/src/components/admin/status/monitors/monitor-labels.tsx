@@ -45,6 +45,10 @@ export function typeLabel(intl: IntlShape, type: MonitorType): string {
         id: 'admin.status.monitors.type.keyword',
         defaultMessage: 'Keyword',
       })
+    case 'port':
+      return intl.formatMessage({ id: 'admin.status.monitors.type.port', defaultMessage: 'Port' })
+    case 'dns':
+      return intl.formatMessage({ id: 'admin.status.monitors.type.dns', defaultMessage: 'DNS' })
     case 'heartbeat':
       return intl.formatMessage({
         id: 'admin.status.monitors.type.heartbeat',

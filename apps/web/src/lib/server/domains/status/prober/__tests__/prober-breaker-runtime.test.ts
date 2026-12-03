@@ -7,7 +7,8 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StatusComponentId } from '@quackback/ids'
-import type { ProbeRequest, ProbeResult } from '../../monitor/probe-client'
+import type { ProbeResult } from '../../monitor/probe-client'
+import type { MonitorProbe } from '../../monitor/probe-monitor'
 import type { MonitorAssignment } from '../prober-assignments'
 import type {
   ProberBackend,
@@ -33,7 +34,7 @@ function assignment(i: number): MonitorAssignment {
     componentId: id(i),
     configRevision: 0,
     intervalMs: 60_000,
-    request: { url: url(i) },
+    probe: { type: 'http', request: { url: url(i) } },
     fingerprint: `${i}:v1`,
   }
 }
@@ -96,8 +97,9 @@ function harness(count: number, options: { canaries?: boolean } = {}) {
     flush: vi.fn(async () => 'written'),
     freshChecks: { pending: vi.fn(async () => []), answer: vi.fn(async () => {}) },
   }
-  const probe = vi.fn(async (request: ProbeRequest) =>
-    result(failing.has(request.url) ? 'down' : 'up')
+  const urlOf = (probe: MonitorProbe) => (probe.type === 'http' ? probe.request.url : '')
+  const probe = vi.fn(async (target: MonitorProbe) =>
+    result(failing.has(urlOf(target)) ? 'down' : 'up')
   )
   const runtime = new ProberRuntime({
     backend: backend as unknown as ProberBackend,
@@ -208,11 +210,15 @@ describe('prober circuit breaker', () => {
 
     // The stored breaker runs out. The next lease tick closes it and re-checks
     // monitor 1 at once, not at its next slot.
-    const probesBefore = h.probe.mock.calls.filter(([r]) => r.url === url(1)).length
+    const probesBefore = h.probe.mock.calls.filter(
+      ([r]) => r.type === 'http' && r.request.url === url(1)
+    ).length
     h.stored.until = null
     await vi.advanceTimersByTimeAsync(10_000)
     expect(h.runtime.breaker.isOpen()).toBe(false)
-    expect(h.probe.mock.calls.filter(([r]) => r.url === url(1)).length).toBe(probesBefore + 3)
+    expect(
+      h.probe.mock.calls.filter(([r]) => r.type === 'http' && r.request.url === url(1)).length
+    ).toBe(probesBefore + 3)
     expect(h.downs()).toEqual([expect.objectContaining({ componentId: id(1) })])
   })
 

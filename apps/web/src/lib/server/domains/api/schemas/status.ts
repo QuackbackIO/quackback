@@ -19,6 +19,7 @@ import {
 } from './common'
 import { ForbiddenErrorSchema } from './errors'
 import {
+  MONITOR_CHECK_TYPES,
   MONITOR_PUBLISH_MODES,
   MONITOR_VISIBILITIES,
   monitorCheckSchema,
@@ -77,9 +78,9 @@ const StatusComponentSchema = z.object({
   position: z.number(),
   showUptime: z.boolean(),
   segmentIds: z.array(z.string()),
-  checkType: z.enum(['manual', 'http', 'keyword', 'heartbeat']).meta({
+  checkType: z.enum(MONITOR_CHECK_TYPES).meta({
     description:
-      'manual: a person sets the status. http and keyword: checked on a schedule. heartbeat: Down when no ping arrives within the period (intervalSeconds) plus the grace period.',
+      'manual: a person sets the status. http and keyword: an HTTP(S) request, checked on a schedule. port: a TCP connection to host:port, optionally with TLS, checked on a schedule. dns: a name resolved for a record type, optionally matching an expected answer, checked on a schedule. heartbeat: Down when no ping arrives within the period (intervalSeconds) plus the grace period.',
   }),
   visibility: z.enum(MONITOR_VISIBILITIES).meta({
     description:
@@ -125,15 +126,15 @@ const monitorSettingsFields = {
   ...monitorSettingsSchema.shape,
   checkType: monitorSettingsSchema.shape.checkType.meta({
     description:
-      'Manual (a person sets the status), HTTP(S), Keyword or Heartbeat. Checked types need a plan that includes checked monitors. A new heartbeat monitor returns its ping URL once, as pingUrl.',
+      'Manual (a person sets the status), HTTP(S), Keyword, Port, DNS or Heartbeat. Checked types need a plan that includes checked monitors. A new heartbeat monitor returns its ping URL once, as pingUrl.',
   }),
   check: monitorSettingsSchema.shape.check.meta({
     description:
-      'What an HTTP(S) or Keyword monitor checks. Replaces the stored check as a whole. Changing what is checked resets the monitor to Pending.',
+      'What a checked monitor checks. HTTP(S) and Keyword: url and the request fields. Port: host, port (1 to 65535, not on the fetch standard\'s bad-port list) and tls. DNS: host (the name), recordType (A, AAAA, CNAME, MX, TXT or NS), resolver (an IP address; absent uses the system resolver) and expectedAnswer ({ mode: contains or equals, value }; MX answers read "priority host"). timeoutMs applies to all of them; certExpiryWarnDays to HTTPS and to Port with tls. Fields of other types are dropped. Replaces the stored check as a whole. Changing what is checked resets the monitor to Pending.',
   }),
   secretHeaders: monitorSettingsSchema.shape.secretHeaders.meta({
     description:
-      'Request headers sent with each check and never returned. Left out on update, the stored ones are kept; a header without a value keeps its stored value (not when the URL moves to another site); an empty list removes them.',
+      'Request headers sent with each HTTP(S) or Keyword check and never returned; a Port or DNS monitor takes none. Left out on update, the stored ones are kept; a header without a value keeps its stored value (not when the URL moves to another site); an empty list removes them.',
   }),
   intervalSeconds: monitorSettingsSchema.shape.intervalSeconds.meta({
     description:
