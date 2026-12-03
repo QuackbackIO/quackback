@@ -43,8 +43,12 @@ const SAME_AS_ENGLISH_EVERYWHERE = [
   'GitHub',
   'Copilot.',
   'Quackback AI.',
+  'URL',
+  'HTTP(S)',
+  '{ms} ms',
 ]
 const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
+  th: ['Heartbeat', 'Ping URL'],
   de: [
     'Training',
     'Websites',
@@ -108,6 +112,10 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Workflows',
     'Workspace',
     'Zoom',
+    'Heartbeat',
+    'Monitor',
+    'Timeout',
+    '{count} s',
   ],
   fr: [
     'Question',
@@ -165,6 +173,14 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{count, plural, one {# page} other {# pages}}',
     '{count, plural, one {# vote} other {# votes}}',
     '{count}+ votes',
+    'Description',
+    'Heartbeat',
+    'Incidents',
+    'Segments',
+    'minutes',
+    '{count} h',
+    '{count} min',
+    '{count} s',
   ],
   es: [
     'Chat',
@@ -188,9 +204,15 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Video',
     'Widget',
     'Zoom',
+    'Heartbeat',
+    'Monitor',
+    '{count} d',
+    '{count} h',
+    '{count} min',
+    '{count} s',
   ],
   ar: [],
-  ru: [],
+  ru: ['Heartbeat'],
   'pt-br': [
     'Chat',
     'Admin',
@@ -222,9 +244,15 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Zoom',
     'via {workflowName}',
     '{count, plural, one {# post} other {# posts}}',
+    'Heartbeat',
+    'Monitor',
+    '{count} d',
+    '{count} h',
+    '{count} min',
+    '{count} s',
   ],
-  'zh-cn': [],
-  'zh-tw': [],
+  'zh-cn': ['Ping URL'],
+  'zh-tw': ['Ping URL'],
   nl: [
     'Training',
     'Websites',
@@ -295,6 +323,15 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{pct}% uptime',
     // The language's own name in Dutch.
     'Thai',
+    'Headers',
+    'Heartbeat',
+    'Monitor',
+    'Monitors',
+    '{count, plural, one {# header} other {# headers}}',
+    '{count, plural, one {# monitor} other {# monitors}}',
+    '{count} d',
+    '{count} min',
+    '{count} s',
   ],
   pl: [
     'Agent',
@@ -315,10 +352,15 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Tag:',
     'Test',
     'Widget',
+    'Heartbeat',
+    'Monitor',
+    '{count} d',
+    '{count} min',
+    '{count} s',
   ],
   // Messenger is the product's name for the chat surface; the catalog keeps it
   // in Latin script in running text too.
-  uk: ['Messenger'],
+  uk: ['Messenger', 'Heartbeat'],
 }
 
 // A message with nothing to translate once its placeholders are removed, such
