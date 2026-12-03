@@ -39,6 +39,7 @@ import {
   sendRecoveryCodeUsedEmail,
   sendSendingDomainAttentionEmail,
   sendStatusDownAlertEmail,
+  sendStatusCertExpiringEmail,
   sendSignupNotAllowedEmail,
   sendStatusChangeEmail,
   sendStatusIncidentPublishedEmail,
@@ -451,6 +452,15 @@ const SAMPLES: Record<string, Sample> = {
       statusPageShows: 'operational',
       ifPosted: { status: 'major_outage', title: 'Checkout API is unavailable' },
       incidentUrl: `${ctx.baseUrl}/admin/status`,
+      ...common(ctx),
+    }),
+  StatusCertExpiringEmail: (ctx) =>
+    sendStatusCertExpiringEmail({
+      to: recipient(ctx),
+      name: 'Checkout API health',
+      expiresAt: '2026-12-14T12:00:00Z',
+      daysLeft: 14,
+      monitorUrl: `${ctx.baseUrl}/admin/status/monitors`,
       ...common(ctx),
     }),
   SendingDomainAttentionEmail: (ctx) =>

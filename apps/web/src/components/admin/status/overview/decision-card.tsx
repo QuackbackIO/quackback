@@ -1,22 +1,12 @@
 /**
  * One Not posted incident waiting on the team: what is down (by its Friendly
  * name), when it posts by itself, what visitors see now beside what they see
- * after Post, and the three ways to act. Post is one click and names who it
- * emails; Snooze names the new posting time.
+ * after Post, and the three ways to act, the same Post, Snooze and Not an
+ * outage as on Incidents (`NotPostedActions`).
  */
-import { useMutation, useQueryClient } from '@tanstack/react-query'
 import { useIntl } from 'react-intl'
-import { toast } from 'sonner'
 import { ArrowRightIcon, ClockIcon } from '@heroicons/react/24/outline'
-import { Button } from '@/components/ui/button'
 import { useLocalDateFormatter } from '@/components/ui/local-date'
-import { statusKeys } from '@/lib/client/queries/status'
-import {
-  dismissStatusDowntimeFn,
-  postStatusDowntimeFn,
-  snoozeStatusDowntimeFn,
-} from '@/lib/server/functions/status'
-import { toastError, toastErrorLine } from '@/lib/client/error-notice'
 import {
   COMPONENT_STATUS_COLORS,
   IMPACT_COLORS,
@@ -28,31 +18,8 @@ import {
   IMPACT_LABEL,
 } from '@/components/portal/status/status-colors'
 import { durationLabel } from '../monitors/monitor-labels'
-import { suggestedSnooze, type OverviewDecision } from './overview-model'
-
-type ActionResult = { ok: true } | { ok: false; message: string }
-
-/** Post, Snooze and Not an outage. A refusal comes back as a value and is shown as is. */
-function useDecisionAction<T>(run: (input: T) => Promise<ActionResult>, done: (input: T) => void) {
-  const queryClient = useQueryClient()
-  const intl = useIntl()
-  return useMutation({
-    mutationFn: run,
-    onSuccess: (result, input) => {
-      if (result.ok) done(input)
-      else toastErrorLine(result.message)
-    },
-    onError: (error) =>
-      toastError(
-        error,
-        intl.formatMessage({
-          id: 'admin.status.overview.toast.failed',
-          defaultMessage: "Couldn't do that",
-        })
-      ),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: statusKeys.all }),
-  })
-}
+import { NotPostedActions } from '../incidents/not-posted-actions'
+import type { OverviewDecision } from './overview-model'
 
 export function DecisionCard({
   decision,
@@ -74,43 +41,7 @@ export function DecisionCard({
   // Visitors read times in UTC.
   const utcTime = formatDate(startedAt, { hour: '2-digit', minute: '2-digit', timeZone: 'UTC' })
   const deadline = decision.postAt ? new Date(decision.postAt).getTime() : null
-  const snoozeUntil = suggestedSnooze(new Date(now))
   const { preview } = decision
-
-  const post = useDecisionAction(
-    () => postStatusDowntimeFn({ data: { id: decision.downtimeId, notifySubscribers: true } }),
-    () =>
-      toast.success(
-        intl.formatMessage({
-          id: 'admin.status.overview.toast.posted',
-          defaultMessage: 'Posted to the status page',
-        })
-      )
-  )
-  const snooze = useDecisionAction(
-    (until: Date) => snoozeStatusDowntimeFn({ data: { id: decision.downtimeId, until } }),
-    (until) =>
-      toast.success(
-        intl.formatMessage(
-          {
-            id: 'admin.status.overview.toast.snoozed',
-            defaultMessage: 'Posts at {time} if still down',
-          },
-          { time: time(until) }
-        )
-      )
-  )
-  const dismiss = useDecisionAction(
-    () => dismissStatusDowntimeFn({ data: { id: decision.downtimeId } }),
-    () =>
-      toast.success(
-        intl.formatMessage({
-          id: 'admin.status.overview.toast.dismissed',
-          defaultMessage: 'Marked as not an outage',
-        })
-      )
-  )
-  const busy = post.isPending || snooze.isPending || dismiss.isPending
   const visitorHex = COMPONENT_STATUS_COLORS[visitorStatus]
 
   return (
@@ -261,36 +192,10 @@ export function DecisionCard({
         </div>
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 border-t border-border/40 bg-muted/30 px-4 py-2.5">
-        <Button size="sm" disabled={busy} onClick={() => post.mutate(undefined)}>
-          {decision.recipients > 0
-            ? intl.formatMessage(
-                {
-                  id: 'admin.status.overview.postAndEmail',
-                  defaultMessage: 'Post and email {count, number}',
-                },
-                { count: decision.recipients }
-              )
-            : intl.formatMessage({ id: 'admin.status.overview.post', defaultMessage: 'Post' })}
-        </Button>
-        <Button
-          size="sm"
-          variant="outline"
-          disabled={busy}
-          onClick={() => snooze.mutate(snoozeUntil)}
-        >
-          {intl.formatMessage(
-            { id: 'admin.status.overview.snoozeUntil', defaultMessage: 'Snooze until {time}' },
-            { time: time(snoozeUntil) }
-          )}
-        </Button>
-        <Button size="sm" variant="ghost" disabled={busy} onClick={() => dismiss.mutate(undefined)}>
-          {intl.formatMessage({
-            id: 'admin.status.overview.notAnOutage',
-            defaultMessage: 'Not an outage',
-          })}
-        </Button>
-      </div>
+      <NotPostedActions
+        incident={{ id: decision.downtimeId, subscriberCount: decision.recipients }}
+        className="border-t border-border/40 bg-muted/30 px-4 py-2.5"
+      />
     </section>
   )
 }

@@ -51,13 +51,11 @@ import { MIN_HOLD_MS } from './status.monitor-downtime'
 import { lockMonitorState } from './status.monitor'
 import { recompute } from './status.recompute'
 import { applyIncidentUpdate, insertMonitorIncident } from './status.service'
+import { monitorPublicWords } from './status.monitor-words'
 
 const MINUTE_MS = 60_000
 /** The furthest ahead a Snooze may move the post. */
 export const MAX_SNOOZE_MS = 7 * 24 * 60 * MINUTE_MS
-
-/** The words of the update that reopens an incident. */
-export const ISSUE_RETURNED_BODY = 'The issue has returned. We are investigating.'
 
 export type DowntimeRow = typeof statusMonitorDowntimes.$inferSelect
 export type ComponentRow = typeof statusComponents.$inferSelect
@@ -224,6 +222,8 @@ export async function publishDowntime(
   let incidentId: StatusIncidentId | null = null
   let reopened = false
   let emailed = args.notifySubscribers
+  // What it posts is the workspace's content: in its main language.
+  const words = await monitorPublicWords(tx)
 
   if (!args.past && downtime.reopenIncidentId) {
     // Reopened only while it is still the resolved incident the Down
@@ -246,7 +246,7 @@ export async function publishDowntime(
       await applyIncidentUpdate(
         tx,
         previous.id,
-        { status: 'investigating', body: ISSUE_RETURNED_BODY, notifySubscribers: emailed },
+        { status: 'investigating', body: words.returned(), notifySubscribers: emailed },
         { principalId: postedBy },
         postedBy
           ? buildEventActor({ principalId: postedBy })
@@ -260,10 +260,13 @@ export async function publishDowntime(
   if (!incidentId) {
     const created = await insertMonitorIncident(tx, {
       componentId,
-      title: postTitle(downtime.draftTitle, monitor),
+      title: postTitle(downtime.draftTitle, monitor, words),
       body: args.past
-        ? pastIncidentBody(publicNameOf(monitor), downtime.startedAt, downtime.endedAt ?? now)
-        : postBody(downtime.draftBody, monitor),
+        ? words.wasUnavailable(
+            publicNameOf(monitor),
+            minutesBetween(downtime.startedAt, downtime.endedAt ?? now)
+          )
+        : postBody(downtime.draftBody, monitor, words),
       componentStatus: monitor.downStatus,
       startedAt: downtime.startedAt,
       createdBy: postedBy,
@@ -309,9 +312,9 @@ export async function publishDowntime(
   return { incidentId, reopened, emailed }
 }
 
-function pastIncidentBody(name: string, startedAt: Date, endedAt: Date): string {
-  const minutes = Math.max(1, Math.round((endedAt.getTime() - startedAt.getTime()) / MINUTE_MS))
-  return `${name} was unavailable for ${minutes} ${minutes === 1 ? 'minute' : 'minutes'} and has recovered.`
+/** Whole minutes from `startedAt` to `endedAt`, at least 1. */
+function minutesBetween(startedAt: Date, endedAt: Date): number {
+  return Math.max(1, Math.round((endedAt.getTime() - startedAt.getTime()) / MINUTE_MS))
 }
 
 /**

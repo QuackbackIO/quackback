@@ -28,6 +28,8 @@ import { statusMonitorDown, statusMonitorUp } from '@/lib/server/events/catalogu
 import type { QuorumResult } from './status.quorum'
 import { recompute } from './status.recompute'
 import { applyIncidentUpdate } from './status.service'
+import { initialDraft } from './status.monitor-draft'
+import { monitorPublicWords } from './status.monitor-words'
 
 const MINUTE_MS = 60_000
 /** The least time the team gets between a confirmed Down and an unattended post. */
@@ -132,15 +134,6 @@ export type MonitorRow = Pick<
   | 'pausedAt'
 >
 
-/** The draft a Not posted incident starts with, in the words visitors read. */
-function draftFor(monitor: MonitorRow) {
-  const name = monitor.publicName?.trim() || monitor.name
-  return {
-    draftTitle: `${name} is down`,
-    draftBody: `We are investigating an issue with ${name} and will share an update soon.`,
-  }
-}
-
 /** The monitor went Down: open, resume or carry on with its downtime. */
 export async function goDown(
   tx: Transaction,
@@ -228,7 +221,8 @@ export async function goDown(
         sample,
         configRevision: monitor.configRevision,
         confirmingSources: quorum.downSourceIds,
-        ...draftFor(monitor),
+        // The words visitors read, in the workspace's main language.
+        ...initialDraft(monitor, await monitorPublicWords(tx)),
       })
       .returning(downtimeColumns)
     downtime = created
@@ -382,11 +376,6 @@ export async function goUp(
   return closed?.id ?? null
 }
 
-/** The words of the update that resolves an incident when its monitor recovers. */
-export function recoveredBody(name: string): string {
-  return `${name} is working normally again. This incident has been resolved.`
-}
-
 /**
  * A posted downtime's monitor came back Up. Called by the Up transition with
  * the monitor's state and downtime rows locked; takes the incident row, then
@@ -420,7 +409,7 @@ export async function settlePostedRecovery(
       await applyIncidentUpdate(
         tx,
         incident.id,
-        { status: 'resolved', body: recoveredBody(args.name) },
+        { status: 'resolved', body: (await monitorPublicWords(tx)).recovered(args.name) },
         { principalId: null },
         { type: 'service', displayName: 'monitor' }
       )

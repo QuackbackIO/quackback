@@ -31,6 +31,10 @@
  * monitor that passes records nothing. A held Down never opened a downtime,
  * so "not confirmed after our network issue" leaves no trace but the log.
  *
+ * **Fresh checks** (`prober-verify.ts`) for the unattended post guard read
+ * the loaded workspaces and run through `probeWithRetries`, counting for
+ * nothing.
+ *
  * **Counts.** Every counted check also goes to the flush buffer
  * (`prober-flush.ts`), which writes each workspace's rollups on its own
  * schedule.
@@ -82,7 +86,7 @@ export interface ProberRuntimeOptions {
   flushIntervalMs?: number
 }
 
-interface MonitorEntry {
+export interface MonitorEntry {
   workspaceKey: string
   assignment: MonitorAssignment
   /** The target's host, for the breaker's hosts leg. */
@@ -94,7 +98,7 @@ interface MonitorEntry {
   threshold: SourceThresholdState
 }
 
-interface WorkspaceState {
+export interface WorkspaceState {
   key: string
   shard: number
   epoch: number
@@ -110,7 +114,8 @@ export class ProberRuntime {
   private readonly reloadMs: number
 
   private readonly shards: ShardLeases
-  private readonly workspaces = new Map<string, WorkspaceState>()
+  /** The loaded workspaces; read by the fresh checks (`prober-verify.ts`). */
+  readonly workspaces = new Map<string, WorkspaceState>()
   private readonly inFlight = new Set<Promise<void>>()
   private leaseTimer: ReturnType<typeof setInterval> | null = null
   private reloadTimer: ReturnType<typeof setInterval> | null = null
@@ -392,7 +397,7 @@ export class ProberRuntime {
   }
 
   /** Keep `run` until it settles, so shutdown can wait for it. */
-  private track(run: Promise<void>): void {
+  track(run: Promise<void>): void {
     const tracked = run.finally(() => this.inFlight.delete(tracked))
     this.inFlight.add(tracked)
   }
@@ -405,7 +410,8 @@ export class ProberRuntime {
     await this.count(entry, ws, probed)
   }
 
-  private probeWithRetries(entry: MonitorEntry): Promise<Probed | null> {
+  /** One check with its retries; counts for nothing until `count`. */
+  probeWithRetries(entry: MonitorEntry): Promise<Probed | null> {
     return runCheck({
       componentId: entry.assignment.componentId,
       attempt: () => this.probe(entry.assignment.request),
