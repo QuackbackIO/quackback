@@ -26,10 +26,12 @@ export function monitorAlertText(
 
   switch (alert.kind) {
     case 'down': {
-      const title = intl.formatMessage(
-        { id: `${ID}.down`, defaultMessage: 'Down: {name}' },
-        { name }
-      )
+      const title = alert.alsoDown
+        ? intl.formatMessage(
+            { id: `${ID}.alsoDown`, defaultMessage: 'Also down: {name}' },
+            { name }
+          )
+        : intl.formatMessage({ id: `${ID}.down`, defaultMessage: 'Down: {name}' }, { name })
       let body: string
       if (alert.hidden) {
         body = intl.formatMessage({

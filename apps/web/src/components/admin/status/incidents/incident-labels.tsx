@@ -63,19 +63,33 @@ type Blocked =
   | 'not_monitored'
   | 'config_changed'
   | 'hidden'
+  | 'maintenance'
   | 'never_up'
   | 'source_unavailable'
   | 'check_passed'
   | 'not_checked'
   | 'not_verifiable'
+  | 'alert_stale'
 
 /** Why the unattended post guard is holding it back. */
 export function blockedLabel(intl: IntlShape, reason: Blocked): string {
   switch (reason) {
+    case 'alert_stale':
+      return intl.formatMessage({
+        id: 'admin.status.incidents.blocked.alertStale',
+        defaultMessage:
+          'The last alert is too old to post without a person. It posts if the tool alerts again.',
+      })
     case 'never_up':
       return intl.formatMessage({
         id: 'admin.status.incidents.blocked.neverUp',
         defaultMessage: 'Down since it was set up; check the URL. It will not post by itself.',
+      })
+    case 'maintenance':
+      return intl.formatMessage({
+        id: 'admin.status.incidents.blocked.maintenance',
+        defaultMessage:
+          'Maintenance is running on this monitor. It posts once the maintenance ends, if it is still down.',
       })
     case 'paused':
     case 'deleted':

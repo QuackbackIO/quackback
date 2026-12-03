@@ -1,6 +1,8 @@
 /**
- * Status-page event declarations. All are webhook-exposed; none are workflow
- * triggers. The two publish events, and an update posted with "Notify
+ * Status-page event declarations. All are webhook-exposed. An incident's
+ * publish and update, and a monitor's Down and Up, also reach workflows: the
+ * status subject's triggers (domains/workflows/status-trigger.ts) map them.
+ * The two publish events, and an update posted with "Notify
  * subscribers", also drive the status-subscription notification path (its own
  * resolver), so notification is keyed 'status' for them. Status events carry
  * no board, so webhook board filters do not apply.
@@ -12,13 +14,13 @@ const S = 'status_page'
 export const statusIncidentCreated = decl(
   'status.incident_created',
   'status_incident',
-  { webhook: true, notification: 'status' },
+  { webhook: true, workflow: true, notification: 'status' },
   S
 )
 export const statusIncidentUpdated = decl(
   'status.incident_updated',
   'status_incident',
-  { webhook: true, notification: 'status' },
+  { webhook: true, workflow: true, notification: 'status' },
   S
 )
 export const statusMaintenanceScheduled = decl(
@@ -57,10 +59,15 @@ export const statusComponentChanged = decl(
 export const statusMonitorDown = decl(
   'status.monitor_down',
   'status_component',
-  { webhook: true },
+  { webhook: true, workflow: true },
   S
 )
-export const statusMonitorUp = decl('status.monitor_up', 'status_component', { webhook: true }, S)
+export const statusMonitorUp = decl(
+  'status.monitor_up',
+  'status_component',
+  { webhook: true, workflow: true },
+  S
+)
 export const statusMonitorCertExpiring = decl(
   'status.monitor_cert_expiring',
   'status_component',

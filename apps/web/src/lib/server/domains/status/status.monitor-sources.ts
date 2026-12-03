@@ -23,6 +23,8 @@ import {
   type StatusMonitorSourceKind,
 } from '@/lib/server/db'
 import { isPooledTenancy } from '@/lib/server/workspaces/mode'
+import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service'
+import type { TierLimits } from '@/lib/server/domains/settings/tier-limits.types'
 import { createRegistrySourceRegistry } from './prober/prober-registry'
 
 export interface MonitorSource {
@@ -57,6 +59,37 @@ export interface MonitorSourceRegistry {
 export const HEARTBEAT_SOURCE_ID = 'heartbeat'
 export const HEARTBEAT_EPOCH = 0
 
+/**
+ * The push source every Inbound alert monitor is checked by: alerts POSTed
+ * to its webhook URL. Like the heartbeat source it holds no lease, its fence
+ * stays at `PUSH_EPOCH`, and it is available while ingest is alive.
+ */
+export const INBOUND_SOURCE_ID = 'inbound'
+/** The fence epoch of every push source. */
+export const PUSH_EPOCH = HEARTBEAT_EPOCH
+
+export const PUSH_SOURCE_IDS = [HEARTBEAT_SOURCE_ID, INBOUND_SOURCE_ID] as const
+
+/** Whether a source id is a push source's. */
+export function isPushSourceId(sourceId: string): boolean {
+  return (PUSH_SOURCE_IDS as readonly string[]).includes(sourceId)
+}
+
+/** Types checked by what is pushed to them (pings, alerts), not from locations. */
+export function isPushType(checkType: string): boolean {
+  return pushSourceOf(checkType) !== null
+}
+
+/**
+ * The push source a check type is checked by, or null when it is probed (or
+ * manual). A push-checked monitor is always 1 of 1.
+ */
+export function pushSourceOf(checkType: string): string | null {
+  if (checkType === 'heartbeat') return HEARTBEAT_SOURCE_ID
+  if (checkType === 'inbound') return INBOUND_SOURCE_ID
+  return null
+}
+
 /** A source is available when it can be trusted to confirm a Down. */
 export type SourceAvailability =
   /** A probe source: its lease is live and its circuit breaker is closed. */
@@ -90,19 +123,44 @@ export function isBreakerClosed(source: Pick<MonitorSource, 'breakerOpenUntil'>,
 /**
  * The sources a monitor is checked from: its chosen list, or every enabled
  * probe source when it has none. A chosen source that is disabled or no
- * longer exists is not assigned. Heartbeat monitors are checked by their push
- * source (`HEARTBEAT_SOURCE_ID`) and do not use this.
+ * longer exists is not assigned. Heartbeat and Inbound alert monitors are
+ * checked by their push source (`pushSourceOf`) and do not use this.
+ *
+ * `maxLocations` is the plan's `maxStatusMonitorLocations` (null: no limit).
+ * Past it, the first locations are kept: the chosen ones in the order chosen,
+ * or every location in id order. Saving refuses more than the plan allows,
+ * so this only bites after a downgrade, or when a location is added to a
+ * plan that allows fewer.
  */
 export function assignedSourceIds(
   checkSources: readonly string[] | null,
-  sources: readonly MonitorSource[]
+  sources: readonly MonitorSource[],
+  maxLocations: number | null = null
 ): string[] {
   const enabled = sources.filter((s) => s.enabled)
-  if (checkSources === null) {
-    return enabled.filter((s) => s.kind === 'probe').map((s) => s.id)
-  }
   const usable = new Set(enabled.map((s) => s.id))
-  return [...new Set(checkSources)].filter((id) => usable.has(id))
+  const assigned =
+    checkSources === null
+      ? enabled.filter((s) => s.kind === 'probe').map((s) => s.id)
+      : [...new Set(checkSources)].filter((id) => usable.has(id))
+  return maxLocations === null ? assigned : assigned.slice(0, Math.max(1, maxLocations))
+}
+
+/** How many enabled probe sources (locations) there are. */
+export function probeLocationCount(sources: readonly MonitorSource[]): number {
+  return sources.filter((s) => s.enabled && s.kind === 'probe').length
+}
+
+/**
+ * The plan's locations per monitor, read only when there is more than one
+ * location to choose from: null (no limit) otherwise, without a read.
+ */
+export async function monitorLocationCap(
+  sources: readonly MonitorSource[],
+  limits: () => Promise<Pick<TierLimits, 'maxStatusMonitorLocations'>> = () => getTierLimits()
+): Promise<number | null> {
+  if (probeLocationCount(sources) <= 1) return null
+  return (await limits()).maxStatusMonitorLocations
 }
 
 /** The registry for a single-database deployment: this database's table. */

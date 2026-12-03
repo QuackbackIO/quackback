@@ -115,6 +115,27 @@ export class InvalidProcessRole extends Error {
 export function assertProcessRoleConfigured(env: NodeJS.ProcessEnv = process.env): void {
   const raw = env.QUACKBACK_ROLE
   if (!parseRole(raw).recognised) throw new InvalidProcessRole(String(raw))
+  if (env.QUACKBACK_PROBER_API_URL?.trim()) {
+    if (parseRole(raw).role !== 'prober') {
+      throw new Error(
+        'QUACKBACK_PROBER_API_URL is set, which makes this process a prober in another place; ' +
+          'set QUACKBACK_ROLE=prober with it, or unset it.'
+      )
+    }
+    if (!env.QUACKBACK_PROBER_KEY?.trim()) {
+      throw new Error('QUACKBACK_PROBER_API_URL is set without QUACKBACK_PROBER_KEY.')
+    }
+  }
+}
+
+/**
+ * Whether this process is a prober in another place: `QUACKBACK_ROLE=prober`
+ * with `QUACKBACK_PROBER_API_URL`. It reaches the app only through that URL
+ * (`domains/status/prober/prober-http-backend.ts`), never a database, so
+ * startup does nothing else.
+ */
+export function isRemoteProber(env: NodeJS.ProcessEnv = process.env): boolean {
+  return parseRole(env.QUACKBACK_ROLE).role === 'prober' && !!env.QUACKBACK_PROBER_API_URL?.trim()
 }
 
 /**

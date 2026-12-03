@@ -1,13 +1,15 @@
 /**
  * New monitor and Edit monitor: what to check, who hears, what visitors see.
  *
- * - **Type tiles** (HTTP(S), Keyword, Port, DNS, Heartbeat, Manual) come
+ * - **Type tiles** (HTTP(S), Keyword, Port, DNS, Heartbeat, Inbound alert,
+ *   Manual) come
  *   first. On a plan without checked monitors the checked types carry the
  *   plan that has them and an upgrade link, and cannot be chosen.
  * - **URL with Test now** beside it; the result shows inline. Port swaps the
  *   URL for a host and port, DNS for a name and record type
  *   (`monitor-check-fields.tsx`). Heartbeat swaps it for its ping URL
- *   (issued on save, shown once) and a grace period.
+ *   (issued on save, shown once) and a grace period; Inbound alert for its
+ *   webhook URL (the same) and the payload shape (`monitor-inbound-fields.tsx`).
  * - **Advanced** (HTTP(S) and Keyword) is folded to one summary line.
  * - **On the status page** starts with Visibility. Hidden folds the card to
  *   one line; Manual collapses the form to the names, group and visibility.
@@ -74,8 +76,11 @@ import { PingUrlDialog } from './monitor-ping-url'
 import { TestNowResult } from './monitor-test-now'
 import { AlertRecipientsField, useAlertTeammates } from './monitor-alert-recipients'
 import { DnsCheckFields, PortCheckFields } from './monitor-check-fields'
+import { InboundAlertFields, inboundErrorMessage } from './monitor-inbound-fields'
+import { MonitorLocationsField } from './monitor-locations-field'
+import { initialCheckSources, locationsOffered } from './monitor-locations'
 
-const TYPES: MonitorType[] = ['http', 'keyword', 'port', 'dns', 'heartbeat', 'manual']
+const TYPES: MonitorType[] = ['http', 'keyword', 'port', 'dns', 'heartbeat', 'inbound', 'manual']
 const DOWN_STATUSES = ['major_outage', 'partial_outage', 'degraded_performance'] as const
 const FALLBACK_FLOOR = 30
 
@@ -132,12 +137,27 @@ export function MonitorForm({
   const testNow = useTestStatusMonitorNow()
   const teammates = useAlertTeammates()
   const floor = health?.limits.minIntervalSeconds ?? FALLBACK_FLOOR
-  const [values, setValues] = useState<MonitorFormValues>(() =>
-    original ? formFromComponent(original, floor) : emptyMonitorForm(floor, defaultGroupId)
-  )
+  const locations = health?.locations ?? []
+  const maxLocations = health?.limits.maxLocations ?? null
+  const offersLocations = locationsOffered(locations, maxLocations)
+  const [values, setValues] = useState<MonitorFormValues>(() => {
+    const start = original
+      ? formFromComponent(original, floor)
+      : emptyMonitorForm(floor, defaultGroupId)
+    return offersLocations
+      ? {
+          ...start,
+          checkSources: initialCheckSources(start.checkSources, locations, maxLocations),
+        }
+      : start
+  })
   const [submitted, setSubmitted] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
-  const [pingUrl, setPingUrl] = useState<{ url: string; id: string } | null>(null)
+  const [pingUrl, setPingUrl] = useState<{
+    url: string
+    id: string
+    kind: 'ping' | 'webhook'
+  } | null>(null)
   const set = <K extends keyof MonitorFormValues>(key: K, value: MonitorFormValues[K]) =>
     setValues((v) => ({ ...v, [key]: value }))
 
@@ -157,26 +177,31 @@ export function MonitorForm({
     submitted ? errors.find((e) => e.field === field) : undefined
   const probed = isProbed(values.type)
   const checked = values.type !== 'manual'
+  // An Inbound alert monitor is checked by its alerts: it has no interval.
+  const interval = checked && values.type !== 'inbound'
   const pending = create.isPending || update.isPending
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setSubmitted(true)
     if (errors.length > 0) return
-    const payload = toSavePayload(values, original, floor)
+    const payload = toSavePayload(values, original, floor, { locations: offersLocations })
     try {
       if (original) {
-        const row = await update.mutateAsync({ id: original.id, ...payload })
-        if (row.pingUrl) setPingUrl({ url: row.pingUrl, id: row.id })
-        else leave(row.id, row.checkType !== 'manual')
+        showOrLeave(await update.mutateAsync({ id: original.id, ...payload }))
       } else {
-        const row = await create.mutateAsync(payload)
-        if (row.pingUrl) setPingUrl({ url: row.pingUrl, id: row.id })
-        else leave(row.id, row.checkType !== 'manual')
+        showOrLeave(await create.mutateAsync(payload))
       }
     } catch (error) {
       toastError(error, failedLine(intl))
     }
+  }
+
+  /** Show the push URL a save issued, once; otherwise go on. */
+  function showOrLeave(row: StatusComponentAdmin) {
+    if (row.pingUrl) setPingUrl({ url: row.pingUrl, id: row.id, kind: 'ping' })
+    else if (row.webhookUrl) setPingUrl({ url: row.webhookUrl, id: row.id, kind: 'webhook' })
+    else leave(row.id, row.checkType !== 'manual')
   }
 
   function leave(id: string, toPage: boolean) {
@@ -415,7 +440,17 @@ export function MonitorForm({
         </div>
       )}
 
-      <div className={cn('grid gap-3', checked && 'sm:grid-cols-[1fr_14rem]')}>
+      {values.type === 'inbound' && (
+        <InboundAlertFields
+          inbound={values.inbound}
+          onChange={(next) => set('inbound', next)}
+          issued={original?.checkType === 'inbound'}
+          errorFor={errorFor}
+          fieldError={checkFieldProps.fieldError}
+        />
+      )}
+
+      <div className={cn('grid gap-3', interval && 'sm:grid-cols-[1fr_14rem]')}>
         <div className="space-y-1.5">
           <Label htmlFor="monitor-name">
             {intl.formatMessage({
@@ -431,7 +466,7 @@ export function MonitorForm({
           />
           <FieldError error={errorFor('name')} />
         </div>
-        {checked && (
+        {interval && (
           <div className="space-y-1.5">
             <Label>
               {values.type === 'heartbeat'
@@ -506,7 +541,17 @@ export function MonitorForm({
         </div>
       )}
 
-      {probed && (
+      {probed && offersLocations && (
+        <MonitorLocationsField
+          locations={locations}
+          maxLocations={maxLocations}
+          checkSources={values.checkSources}
+          downQuorum={values.downQuorum}
+          onChange={(next) => setValues((v) => ({ ...v, ...next }))}
+        />
+      )}
+
+      {probed && !offersLocations && (
         <p className="text-xs text-muted-foreground" data-checked-from="">
           {health?.locationLabel
             ? intl.formatMessage(
@@ -638,6 +683,7 @@ export function MonitorForm({
 
       <PingUrlDialog
         url={pingUrl?.url ?? null}
+        kind={pingUrl?.kind ?? 'ping'}
         onClose={() => {
           const id = pingUrl?.id
           setPingUrl(null)
@@ -675,6 +721,11 @@ function typeHint(intl: IntlShape, type: MonitorType): string {
         id: 'admin.status.monitors.hint.heartbeat',
         defaultMessage: 'Your job pings us',
       })
+    case 'inbound':
+      return intl.formatMessage({
+        id: 'admin.status.monitors.hint.inbound',
+        defaultMessage: 'Another tool sends alerts',
+      })
     case 'manual':
       return intl.formatMessage({
         id: 'admin.status.monitors.hint.manual',
@@ -685,6 +736,11 @@ function typeHint(intl: IntlShape, type: MonitorType): string {
 
 export function errorMessage(intl: IntlShape, error: MonitorFormError): string {
   switch (error.field) {
+    case 'inboundStatePath':
+    case 'inboundValues':
+    case 'inboundSignatureHeader':
+    case 'inboundSecret':
+      return inboundErrorMessage(intl, error)
     case 'name':
       return intl.formatMessage({
         id: 'admin.status.monitors.error.name',
