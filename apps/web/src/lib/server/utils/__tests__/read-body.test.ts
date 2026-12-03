@@ -4,6 +4,7 @@ import {
   readBodyWithLimit,
   readTextBodyWithLimit,
   readTextBodyOr413,
+  readUploadBody,
 } from '../read-body'
 
 const LIMIT = 100
@@ -215,5 +216,63 @@ describe('readTextBodyOr413', () => {
     const result = await readTextBodyOr413(req, LIMIT)
     expect(result).toBeInstanceOf(Response)
     expect((result as Response).status).toBe(413)
+  })
+})
+
+describe('readUploadBody', () => {
+  function declared(chunks: Uint8Array[], length: number): Request {
+    const base = makeStreamRequest(chunks)
+    return new Request(base, {
+      headers: { 'content-length': String(length) },
+      // @ts-expect-error duplex required by fetch spec for streaming request bodies
+      duplex: 'half',
+    })
+  }
+
+  it('fills a buffer of the declared length', async () => {
+    const result = await readUploadBody(
+      declared([new Uint8Array([1, 2]), new Uint8Array([3, 4, 5])], 5),
+      LIMIT
+    )
+    expect(result).toEqual(new Uint8Array([1, 2, 3, 4, 5]))
+    expect(result!.buffer.byteLength).toBe(5)
+  })
+
+  it('refuses a body that sends more than it declared', async () => {
+    const result = await readUploadBody(declared([new Uint8Array(4), new Uint8Array(4)], 5), LIMIT)
+    expect(result).toBeNull()
+  })
+
+  it('refuses a declared length over the limit without reading', async () => {
+    let pulled = 0
+    const stream = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        pulled++
+        controller.enqueue(new Uint8Array(10))
+        controller.close()
+      },
+    })
+    const req = new Request('http://localhost/x', {
+      method: 'PUT',
+      body: stream,
+      headers: { 'content-length': String(LIMIT + 1) },
+      // @ts-expect-error duplex required by fetch spec for streaming request bodies
+      duplex: 'half',
+    })
+    expect(await readUploadBody(req, LIMIT)).toBeNull()
+    expect(req.bodyUsed).toBe(false)
+    expect(pulled).toBeLessThanOrEqual(1)
+  })
+
+  it('returns what arrived when the body is shorter than declared', async () => {
+    const result = await readUploadBody(declared([new Uint8Array([7, 8])], 5), LIMIT)
+    expect(result).toEqual(new Uint8Array([7, 8]))
+  })
+
+  it('falls back to the streamed limit without a declared length', async () => {
+    expect(await readUploadBody(makeStreamRequest([new Uint8Array(LIMIT + 1)]), LIMIT)).toBeNull()
+    expect(await readUploadBody(makeStreamRequest([new Uint8Array([9])]), LIMIT)).toEqual(
+      new Uint8Array([9])
+    )
   })
 })

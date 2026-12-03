@@ -4,13 +4,14 @@
  * each icon uses the same tone as that step's card.
  */
 import { useState, type ComponentType } from 'react'
+import { useIntl } from 'react-intl'
 import { ClockIcon, FunnelIcon, MagnifyingGlassIcon, ShareIcon } from '@heroicons/react/24/outline'
 import { MENU_LABEL, MENU_ROW } from '@/components/ui/menu'
 import { ACTION_ICONS, BLOCK_ICONS, STEP_TILE } from '../step-visuals'
 import { ACTION_TONE, type Tone } from '../step-content'
+import { workflowSubject } from '@/lib/shared/workflow-trigger-types'
+import { actionLabel } from './status-steps'
 import {
-  ACTION_LABELS,
-  ACTION_TYPES,
   BLOCK_STEP_LABELS,
   COLLECT_BLOCK_KINDS,
   PARKING_BLOCK_KINDS,
@@ -19,6 +20,7 @@ import {
   type BlockStepKind,
   type TreeStep,
   type WorkflowClassValue,
+  actionTypesForTrigger,
 } from '../../workflow-graph'
 
 interface PaletteItem {
@@ -33,11 +35,16 @@ interface PaletteItem {
 export function StepPalette({
   onInsert,
   workflowClass = 'customer_facing',
+  triggerType = '',
 }: {
   onInsert: (kind: TreeStep['kind'], actionType?: ActionType) => void
   workflowClass?: WorkflowClassValue
+  /** A status trigger's workflow is a line of actions: no blocks or logic. */
+  triggerType?: string
 }) {
+  const intl = useIntl()
   const [query, setQuery] = useState('')
+  const status = workflowSubject(triggerType) === 'status'
 
   const blockItem = (kind: BlockStepKind): PaletteItem => {
     const parkingBlocked = workflowClass !== 'customer_facing' && PARKING_BLOCK_KINDS.has(kind)
@@ -66,8 +73,8 @@ export function StepPalette({
     },
     { label: 'Wait', icon: ClockIcon, tone: 'amber', onSelect: () => onInsert('wait') },
   ]
-  const actions: PaletteItem[] = ACTION_TYPES.map((type) => ({
-    label: ACTION_LABELS[type],
+  const actions: PaletteItem[] = actionTypesForTrigger(triggerType).map((type) => ({
+    label: actionLabel(intl, type),
     icon: ACTION_ICONS[type],
     tone: ACTION_TONE[type],
     onSelect: () => onInsert('action', type),
@@ -76,9 +83,9 @@ export function StepPalette({
   const q = query.trim().toLowerCase()
   const matches = (item: PaletteItem) => !q || item.label.toLowerCase().includes(q)
   const groups = [
-    { label: 'Send', items: send.filter(matches) },
-    { label: 'Collect', items: collect.filter(matches) },
-    { label: 'Logic', items: logic.filter(matches) },
+    { label: 'Send', items: status ? [] : send.filter(matches) },
+    { label: 'Collect', items: status ? [] : collect.filter(matches) },
+    { label: 'Logic', items: status ? [] : logic.filter(matches) },
     { label: 'Actions', items: actions.filter(matches) },
   ].filter((g) => g.items.length > 0)
 

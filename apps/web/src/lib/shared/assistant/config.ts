@@ -164,6 +164,13 @@ export const assistantAgentConfigSchema = z.object({
   knowledge: assistantAgentKnowledgeSchema,
   /** Absent key = role policy decides; see {@link assistantToolRulesSchema}. */
   toolRules: assistantToolRulesSchema.default({}),
+  /**
+   * Whether the Agent may hand a conversation to a teammate (the
+   * `handoff_to_human` tool). Off, it never offers or performs a handoff and
+   * keeps helping instead. Defaults on so a config saved before this setting
+   * existed reads exactly as it behaved.
+   */
+  handoff: z.boolean().default(true),
 })
 
 /** Copilot (teammate-facing) sub-config: capabilities + a wider knowledge map, no voice (D11). */
@@ -276,6 +283,7 @@ export const DEFAULT_ASSISTANT_CONFIG: AssistantConfig = {
         status: false,
       },
       toolRules: {},
+      handoff: true,
     },
     copilot: {
       capabilities: {
@@ -454,6 +462,7 @@ const assistantConfigInputSchema = z.object({
       }),
       knowledge: assistantAgentKnowledgeSchema,
       toolRules: assistantToolRulesSchema.optional(),
+      handoff: z.boolean().optional(),
     }),
     copilot: z.object({
       capabilities: assistantCopilotCapabilitiesSchema,
