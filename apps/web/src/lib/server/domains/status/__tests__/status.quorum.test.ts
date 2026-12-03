@@ -171,3 +171,30 @@ describe('evaluateQuorum', () => {
     expect(checked).toBeGreaterThan(10_000)
   })
 })
+
+describe('an open breaker', () => {
+  const open = (sourceId: string, verdict: SourceVerdict): QuorumSource => ({
+    sourceId,
+    verdict,
+    available: false,
+    countsUp: true,
+  })
+
+  it("drops the source's Down vote", () => {
+    expect(evaluateQuorum([open('s1', 'down')], null).outcome).toBe('unchanged')
+    expect(
+      evaluateQuorum([open('s1', 'down'), { sourceId: 's2', verdict: 'down', available: true }], 2)
+        .outcome
+    ).toBe('unchanged')
+  })
+
+  it("keeps the source's Up vote, so a recovery is never held", () => {
+    const result = evaluateQuorum([open('s1', 'up')], null)
+    expect(result.outcome).toBe('up')
+    expect(result.upSourceIds).toEqual(['s1'])
+    expect(
+      evaluateQuorum([open('s1', 'up'), { sourceId: 's2', verdict: 'down', available: true }], 2)
+        .outcome
+    ).toBe('up')
+  })
+})

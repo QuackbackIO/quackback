@@ -518,6 +518,8 @@ export const statusMonitorRollups = pgTable(
       name: 'status_monitor_rollups_pkey',
       columns: [table.bucketStart, table.componentId, table.granularity, table.sourceId],
     }),
+    // Retention reads the oldest row of each granularity.
+    index('status_monitor_rollups_granularity_bucket_idx').on(table.granularity, table.bucketStart),
   ]
 )
 

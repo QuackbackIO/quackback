@@ -307,6 +307,21 @@ describe.skipIf(!fixture.available)('monitor transitions (real Postgres)', () =>
       expect((await downtimes())[0].endReason).toBe('recovered')
     })
 
+    it('an open breaker holds a Down but never a recovery', async () => {
+      const OPEN: SourceAvailability = { kind: 'probe', leaseLive: true, breakerClosed: false }
+      const held = await recordSourceVerdict(verdict({ availability: { loc_a: OPEN } }))
+      expect(held).toEqual({ written: true, transition: null, downtimeId: null })
+      expect(await downtimes()).toEqual([])
+
+      await recordSourceVerdict(verdict())
+      const up = await recordSourceVerdict(
+        verdict({ verdict: 'up', firstFailedAt: null, availability: { loc_a: OPEN } })
+      )
+      expect(up).toMatchObject({ written: true, transition: 'up' })
+      expect((await monitorState())?.state).toBe('up')
+      expect((await downtimes())[0].endReason).toBe('recovered')
+    })
+
     it('Up closes the downtime, which stays Not posted', async () => {
       await recordSourceVerdict(verdict())
       const result = await recordSourceVerdict(verdict({ verdict: 'up', firstFailedAt: null }))
