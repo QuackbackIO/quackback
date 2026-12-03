@@ -10126,5 +10126,6 @@
   "admin.settings.widget.settingsPage.buttonLabel": "Подпись кнопки",
   "admin.settings.widget.settingsPage.eGChatWith": "например, Напишите нам",
   "admin.settings.widget.settingsPage.launcherGreeting": "Приветствие кнопки запуска",
-  "admin.settings.widget.settingsPage.eGNeedA": "например, Нужна помощь?"
+  "admin.settings.widget.settingsPage.eGNeedA": "например, Нужна помощь?",
+  "admin.status.admin.headerTitle": "Статус"
 }

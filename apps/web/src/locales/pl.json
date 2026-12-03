@@ -10126,5 +10126,6 @@
   "admin.settings.widget.settingsPage.buttonLabel": "Etykieta przycisku",
   "admin.settings.widget.settingsPage.eGChatWith": "np. Napisz do nas",
   "admin.settings.widget.settingsPage.launcherGreeting": "Powitanie przy przycisku",
-  "admin.settings.widget.settingsPage.eGNeedA": "np. Potrzebujesz pomocy?"
+  "admin.settings.widget.settingsPage.eGNeedA": "np. Potrzebujesz pomocy?",
+  "admin.status.admin.headerTitle": "Status"
 }

@@ -10126,5 +10126,6 @@
   "admin.settings.widget.settingsPage.buttonLabel": "按钮文字",
   "admin.settings.widget.settingsPage.eGChatWith": "例如：和我们聊聊",
   "admin.settings.widget.settingsPage.launcherGreeting": "启动按钮问候语",
-  "admin.settings.widget.settingsPage.eGNeedA": "例如：需要帮忙吗？"
+  "admin.settings.widget.settingsPage.eGNeedA": "例如：需要帮忙吗？",
+  "admin.status.admin.headerTitle": "状态"
 }
