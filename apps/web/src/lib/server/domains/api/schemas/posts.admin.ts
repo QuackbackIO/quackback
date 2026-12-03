@@ -170,7 +170,7 @@ const BulkStatusChangeSchema = z
     statusId: TypeIdSchema.meta({ description: 'The new status ID' }),
     comment: z.string().min(1).max(5000).optional().meta({
       description:
-        'A comment (markdown) posted as the caller on each post with the change. Each follower gets one email and one notification per post they follow, carrying the new status and this comment. An @name in it is text, not a mention, so it notifies nobody',
+        'A comment (markdown) posted as the caller on each post with the change. Each follower gets one email and one notification per post they follow, carrying the new status and this comment. An @name in it is text, not a mention, so it notifies nobody. The comment needs no permission of its own: the change needs post.set_status, as the Change status dialog in the app does',
     }),
     notifySubscribers: z.boolean().optional().meta({
       default: true,

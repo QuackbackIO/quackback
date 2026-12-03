@@ -286,6 +286,14 @@ export const AREA_MESSAGE_PREFIXES = {
   adminInbox: ['admin.inbox.'],
   adminProduct: ['admin.feedback.', 'admin.roadmap.', 'admin.changelog.', 'admin.analytics.'],
   adminPeople: ['admin.people.'],
+  // An incident's linked conversations, shown both in the inbox sidebar and on
+  // the incident page. Ahead of the help center area, so its keys stay its own.
+  adminStatusLinks: [
+    'admin.status.links.',
+    'admin.status.incidents.isDown',
+    'admin.status.incidents.wasDown',
+    'admin.status.incidents.notPosted',
+  ],
   adminHelpCenter: ['admin.helpCenter.', 'admin.status.'],
   adminAutomation: ['admin.automation.'],
   adminWorkspaceSettings: ['admin.settings.workspace.'],
@@ -312,6 +320,7 @@ export const AREA_MESSAGE_PREFIXES = {
     'portal.status.incidentCard.',
     'portal.status.incidentDetail.',
     'portal.status.uptime.',
+    'portal.status.responseTime.',
     'portal.status.section.',
     'portal.status.history.',
     'portal.status.noRecentIncidents',
@@ -571,10 +580,18 @@ export async function loadAdminMessages(locale: SupportedLocale): Promise<Record
 
 /**
  * Key prefixes the widget surface renders (widget views plus the shared
- * Ask-AI / ui / common / files strings they embed). Everything else in the
- * catalog is portal/admin copy the iframe never shows.
+ * Ask-AI / ui / common / files strings they embed, and the status impact
+ * labels the Home's status banner shares with the status page). Everything
+ * else in the catalog is portal/admin copy the iframe never shows.
  */
-const WIDGET_MESSAGE_PREFIXES = ['widget.', 'helpAskAi.', 'ui.', 'common.', 'files.']
+const WIDGET_MESSAGE_PREFIXES = [
+  'widget.',
+  'helpAskAi.',
+  'ui.',
+  'common.',
+  'files.',
+  'portal.status.impact.',
+]
 
 /**
  * The widget's slice of the message catalog. Loaded in the widget layout

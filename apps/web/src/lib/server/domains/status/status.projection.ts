@@ -20,7 +20,12 @@ import {
   statusIncidentComponents,
 } from '@/lib/server/db'
 import type { StatusComponentId, StatusIncidentId } from '@quackback/ids'
-import { canViewStatusComponent, statusComponentViewFilter } from '@/lib/server/policy/status'
+import {
+  canViewStatusComponent,
+  componentPublicName,
+  componentReadFilter,
+  statusComponentViewFilter,
+} from '@/lib/server/policy/status'
 import type { Actor } from '@/lib/server/policy/types'
 import { deriveViewerImpact } from './status.calc'
 import { visibleStatusComponentIds } from '@/lib/server/domains/plan-limits/plan-limits.service'
@@ -76,6 +81,8 @@ export async function toPublicIncident(
     scheduledEndAt: incident.scheduledEndAt,
     startedAt: incident.startedAt,
     resolvedAt: incident.resolvedAt,
+    postedAt: incident.createdAt,
+    nextUpdateAt: incident.nextUpdateAt,
     affectedComponents: visibleLinks.map((l) => ({
       id: l.componentId,
       name: l.name,
@@ -107,6 +114,8 @@ export function visibleIncidentFilter(actor: Actor, planVisible: readonly string
       .where(
         and(
           eq(statusIncidentComponents.incidentId, statusIncidents.id),
+          // A deleted service still carries the incidents it was part of.
+          componentReadFilter('public', { includeDeleted: true }),
           statusComponentViewFilter(actor),
           planVisible === null
             ? undefined
@@ -128,7 +137,8 @@ export function planVisibleComponentIds(): Promise<string[] | null> {
   return visibleStatusComponentIds()
 }
 
-/** Fetch the affected-component links (with component name/segmentIds) for a set of incidents. */
+/** Fetch the affected-component links (with the name visitors read, and
+ *  segmentIds) for a set of incidents. */
 export async function getComponentLinksForIncidents(
   incidentIds: StatusIncidentId[]
 ): Promise<ComponentLinkRow[]> {
@@ -139,12 +149,18 @@ export async function getComponentLinksForIncidents(
         incidentId: statusIncidentComponents.incidentId,
         componentId: statusIncidentComponents.componentId,
         componentStatus: statusIncidentComponents.componentStatus,
-        name: statusComponents.name,
+        name: componentPublicName(),
         segmentIds: statusComponents.segmentIds,
       })
       .from(statusIncidentComponents)
       .innerJoin(statusComponents, eq(statusIncidentComponents.componentId, statusComponents.id))
-      .where(inArray(statusIncidentComponents.incidentId, incidentIds))
+      .where(
+        and(
+          inArray(statusIncidentComponents.incidentId, incidentIds),
+          // Incident history keeps the services it affected, deleted or not.
+          componentReadFilter('public', { includeDeleted: true })
+        )
+      )
       // Page order, so the page, the feed's "Affected:" line and the emails
       // list an incident's services alike every time.
       .orderBy(asc(statusComponents.position), asc(statusComponents.id))

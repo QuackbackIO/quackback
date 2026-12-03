@@ -74,6 +74,8 @@ const FILTER_EVENT_TYPES: FilterEventOption[] = [
   { label: 'Restore: external side effects settled', value: 'restore.side_effects_settled' },
   { label: 'Email turned on or off', value: 'email.switch.changed' },
   { label: 'Email footer changed', value: 'email.footer.changed' },
+  { label: 'Status subscriber confirmed by email', value: 'status.subscriber.confirmed' },
+  { label: 'Status subscriber removed', value: 'status.subscriber.removed' },
   // Portal events
   {
     group: 'Portal',

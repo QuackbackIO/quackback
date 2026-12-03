@@ -1020,6 +1020,9 @@ export async function runAssistantTurn(input: AssistantTurnInput): Promise<Assis
     customerPrincipalId,
     sourceTypes: input.sourceTypes,
     knowledge: knowledgeSnapshot,
+    // Handoff belongs to the customer-facing Agent; only its public turns can
+    // reach handoff_to_human at all.
+    handoffEnabled: runtimeConfig.config.agents.agent.handoff,
     involvementId: input.involvementId,
     latestCustomerMessageId: input.latestCustomerMessageId,
     simulate: input.simulate,
@@ -1259,6 +1262,7 @@ export async function runAssistantTurn(input: AssistantTurnInput): Promise<Assis
       // resolves from the Agent sub-config (customer-voice roles only — copilot
       // turns set customerVoice:false and never read it).
       config: { identity: runtimeConfig.config.identity, voice: agentVoice },
+      handoffEnabled: runtimeConfig.config.agents.agent.handoff,
       workspaceName: runtimeConfig.workspaceName,
       mainLanguage: runtimeConfig.mainLanguage,
       tools: activeSpecs,

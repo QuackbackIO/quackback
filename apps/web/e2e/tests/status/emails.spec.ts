@@ -4,7 +4,7 @@
  *
  * Journeys: STA-S-10, STA-S-11, STA-S-12, STA-S-13, STA-S-14, STA-S-15,
  * STA-S-16, STA-S-19, STA-S-20, STA-S-21, STA-S-22, STA-S-23, STA-S-24,
- * STA-S-26, STA-S-29, STA-S-30.
+ * STA-S-26, STA-S-29, STA-S-30, STA-S-31, STA-S-32.
  *
  * A publish emails every matching subscriber in the workspace, so each test
  * subscribes its own fresh people, finds mail by recipient and a marker in the
@@ -32,6 +32,7 @@ import {
   deleteMadeIncidents,
   domainEvents,
   incidentRow,
+  incidentUpdates,
   mintPortalUser,
   must,
   openAdmin,
@@ -210,7 +211,7 @@ test(
 )
 
 test(
-  'STA-S-13 updates, resolve, start and complete never email or ring',
+  'STA-S-13 updates, start and complete email no one unless asked, and never ring',
   { tag: '@core' },
   async ({ playwright, marker }) => {
     const svc = await createService(admin, `${marker} Quiet`)
@@ -218,7 +219,8 @@ test(
     const inc = await publish(`${marker} quiet incident`, [[svc.id, 'major_outage']])
     await waitForMail({ to: sub.email, subject: `${marker} quiet incident` })
     await postUpdate(admin, inc.id, 'identified', 'found')
-    await postUpdate(admin, inc.id, 'resolved', 'fixed')
+    // A resolve emails by default (STA-S-31); turned off, it emails no one.
+    await postUpdate(admin, inc.id, 'resolved', 'fixed', { notifySubscribers: false })
     await postUpdate(admin, inc.id, 'investigating', 'back')
     const w = await createIncident(admin, {
       kind: 'maintenance',
@@ -248,6 +250,71 @@ test(
     expect(await mailsWith(sub.email, `${marker} quiet window`)).toHaveLength(1)
     expect(await statusBells(sub.principalUuid, inc.id)).toHaveLength(1)
     expect(await statusBells(sub.principalUuid, w.id)).toHaveLength(1)
+  }
+)
+
+test(
+  'STA-S-31 resolving an emailed incident emails subscribers a Resolved email, with no bell',
+  { tag: '@core' },
+  async ({ playwright, marker }) => {
+    const svc = await createService(admin, `${marker} Fixed`)
+    const sub = await subscriber(playwright, marker, 'resolved')
+    const inc = await publish(`${marker} resolving`, [[svc.id, 'major_outage']])
+    await waitForMail({ to: sub.email, subject: `Incident: ${marker} resolving` })
+    await postUpdate(admin, inc.id, 'resolved', `${marker} all fixed\nthanks for waiting`)
+
+    const mail = await waitForMail({ to: sub.email, subject: `Resolved: ${marker} resolving` })
+    expect(mail.Subject).toBe(`Resolved: ${marker} resolving`)
+    const body = text(mail)
+    expect(body).toMatch(/Incident resolved/i)
+    expect(body).toContain('has resolved this incident.')
+    expect(body).toContain(`${marker} all fixed`)
+    expect(body).toContain(`${marker} Fixed: Operational`)
+    const links = linksIn(mail)
+    expect(links.some((l) => l.endsWith(`/status/${inc.id}`))).toBe(true)
+    expect(links.some((l) => /\/unsubscribe\?token=[0-9a-f-]{36}/.test(l))).toBe(true)
+    const headers = await getMailHeaders(mail.ID)
+    expect(headers['List-Unsubscribe']?.[0]).toMatch(/unsubscribe\?token=/)
+    await waitForEmailLog(sub.email, { email_type: 'StatusIncidentUpdateEmail' })
+
+    const [, resolved] = await incidentUpdates(inc.id)
+    expect(resolved.notified_at).not.toBeNull()
+    await waitForEventHandled(inc.id, { type: 'status.incident_updated' })
+    // One email for the resolve, and the publish's bell is the only bell.
+    expect(await mailsWith(sub.email, `Resolved: ${marker} resolving`)).toHaveLength(1)
+    expect(await statusBells(sub.principalUuid, inc.id)).toHaveLength(1)
+  }
+)
+
+test(
+  'STA-S-32 an update posted with "Notify subscribers" is emailed; one without it is not',
+  { tag: '@core' },
+  async ({ playwright, marker }) => {
+    const svc = await createService(admin, `${marker} Notify`)
+    const sub = await subscriber(playwright, marker, 'notify')
+    const inc = await publish(`${marker} notified`, [[svc.id, 'major_outage']])
+    await waitForMail({ to: sub.email, subject: `Incident: ${marker} notified` })
+    await postUpdate(admin, inc.id, 'monitoring', `${marker} quiet note`)
+    await postUpdate(admin, inc.id, 'identified', `${marker} found the cause`, {
+      notifySubscribers: true,
+    })
+
+    const mail = await waitForMail({ to: sub.email, subject: `Update: ${marker} notified` })
+    const body = text(mail)
+    expect(body).toMatch(/Status update/i)
+    expect(body).toContain('posted an update on its status page.')
+    expect(body).toContain('Critical impact · Identified')
+    expect(body).toContain(`${marker} found the cause`)
+    expect(body).not.toContain(`${marker} quiet note`)
+    expect((await incidentUpdates(inc.id)).map((u) => u.notified_at !== null)).toEqual([
+      false,
+      false,
+      true,
+    ])
+    // A later publish the subscriber does get bounds the wait for the quiet note.
+    await publish(`${marker} sentinel`, [[svc.id, 'degraded_performance']])
+    await waitForMail({ to: sub.email, subject: `${marker} sentinel` })
+    expect(await mailsWith(sub.email, `${marker} notified`)).toHaveLength(2)
   }
 )
 
