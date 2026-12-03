@@ -135,24 +135,7 @@ export async function getStatusPageSnapshot(
 
   const topLevelStatus = deriveTopLevelStatus(visibleComponentRows.map((c) => c.status))
 
-  // Currently-active: open incidents, plus maintenance windows in progress
-  // (a future 'scheduled' window belongs in upcomingMaintenance, not here).
-  const activeRows = await db.query.statusIncidents.findMany({
-    where: and(
-      isNull(statusIncidents.deletedAt),
-      or(
-        and(eq(statusIncidents.kind, 'incident'), isNull(statusIncidents.resolvedAt)),
-        and(
-          eq(statusIncidents.kind, 'maintenance'),
-          inArray(statusIncidents.status, ['in_progress', 'verifying'])
-        )
-      )
-    ),
-    orderBy: [desc(statusIncidents.startedAt)],
-  })
-  const activeLinks = await getComponentLinksForIncidents(activeRows.map((r) => r.id))
-  const activeLinksByIncident = groupLinksByIncident(activeLinks)
-  const activeIncidents = await projectIncidents(activeRows, activeLinksByIncident, actor)
+  const activeIncidents = await listActiveStatusIncidents(actor)
 
   const upcomingRows = await db.query.statusIncidents.findMany({
     where: and(
@@ -200,6 +183,31 @@ export async function getStatusPageSnapshot(
     recentIncidents: recentIncidents_grouped,
     recentWindow: { start: recentWindowStart, days: RECENT_INCIDENTS_WINDOW_DAYS },
   }
+}
+
+/**
+ * What is happening now, as `actor` sees it: open incidents, plus maintenance
+ * windows in progress (a future 'scheduled' window is upcoming, not active),
+ * newest first. The page's active section and the messenger's banner both
+ * read it, so they always agree.
+ */
+export async function listActiveStatusIncidents(actor: Actor): Promise<PublicStatusIncident[]> {
+  const rows = await db.query.statusIncidents.findMany({
+    where: and(
+      isNull(statusIncidents.deletedAt),
+      or(
+        and(eq(statusIncidents.kind, 'incident'), isNull(statusIncidents.resolvedAt)),
+        and(
+          eq(statusIncidents.kind, 'maintenance'),
+          inArray(statusIncidents.status, ['in_progress', 'verifying'])
+        )
+      )
+    ),
+    orderBy: [desc(statusIncidents.startedAt)],
+  })
+  if (rows.length === 0) return []
+  const links = await getComponentLinksForIncidents(rows.map((r) => r.id))
+  return projectIncidents(rows, groupLinksByIncident(links), actor)
 }
 
 /**

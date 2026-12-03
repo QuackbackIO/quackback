@@ -62,6 +62,8 @@ import {
   getUptimeSeries,
   listIncidentHistory,
   listStatusFeedItems,
+  listActiveStatusIncidents,
+  rankStatusBannerItems,
 } from '@/lib/server/domains/status'
 import type {
   StatusIncidentWithDetails,
@@ -857,29 +859,51 @@ export interface StatusPageGateResult {
  * Subscribing asks it too (`status-subscriptions.ts`), so nobody the page
  * turns away can follow it.
  */
-export const resolveStatusPageGate = createServerOnlyFn(
-  async function resolveStatusPageGate(): Promise<StatusPageGateResult> {
-    const access = await resolvePortalAccessForRequest()
-    if (!access.granted) {
-      return { available: false, actor: ANONYMOUS_ACTOR, settings: DEFAULT_STATUS_SETTINGS }
-    }
-
-    const settings = await getStatusSettings()
-    const authCtx = await getOptionalAuth()
-    const actor = await policyActorFromAuth(authCtx)
-
-    const { isFeatureEnabled } = await import('@/lib/server/domains/settings/settings.service')
-    if (!isStatusPagePublished({ statusPage: await isFeatureEnabled('statusPage') }, settings)) {
-      return { available: false, actor, settings }
-    }
-
-    if (!isStatusAudienceGranted(actor, settings)) {
-      return { available: false, actor, settings }
-    }
-
-    return { available: true, actor, settings }
+export const resolveStatusPageGate = createServerOnlyFn(async function resolveStatusPageGate(
+  /** The caller, when it isn't the cookie session (the widget's Bearer
+   *  caller, from `getOptionalWidgetAuth`). Read from the cookie when omitted. */
+  authCtx?: Awaited<ReturnType<typeof getOptionalAuth>>
+): Promise<StatusPageGateResult> {
+  const access = await resolvePortalAccessForRequest()
+  if (!access.granted) {
+    return { available: false, actor: ANONYMOUS_ACTOR, settings: DEFAULT_STATUS_SETTINGS }
   }
-)
+
+  const settings = await getStatusSettings()
+  const actor = await policyActorFromAuth(authCtx === undefined ? await getOptionalAuth() : authCtx)
+
+  const { isFeatureEnabled } = await import('@/lib/server/domains/settings/settings.service')
+  if (!isStatusPagePublished({ statusPage: await isFeatureEnabled('statusPage') }, settings)) {
+    return { available: false, actor, settings }
+  }
+
+  if (!isStatusAudienceGranted(actor, settings)) {
+    return { available: false, actor, settings }
+  }
+
+  return { available: true, actor, settings }
+})
+
+/**
+ * The messenger's status banner for the widget's caller: the active incidents
+ * and in-progress maintenance they can see on the status page that the
+ * workspace's banner setting shows, most severe first (the widget leads with
+ * the first one the visitor has not dismissed). Null whenever the page would
+ * turn them away, the banner is off, or nothing is wrong, so the widget shows
+ * nothing.
+ */
+export const runGetWidgetStatusBanner = createServerOnlyFn(async function runGetWidgetStatusBanner(
+  authCtx: Awaited<ReturnType<typeof getOptionalAuth>>
+) {
+  const gate = await resolveStatusPageGate(authCtx)
+  if (!gate.available || gate.settings.messengerBanner === 'off') return null
+  const items = rankStatusBannerItems(
+    await listActiveStatusIncidents(gate.actor),
+    gate.settings.messengerBanner
+  )
+  if (items.length === 0) return null
+  return { items: items.map((item) => ({ ...item, updatedAt: toIsoString(item.updatedAt) })) }
+})
 
 /** Full public status page: component tree, active incidents/maintenance,
  *  and recent history — gated per `resolveStatusPageGate`. */
