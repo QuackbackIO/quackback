@@ -277,7 +277,9 @@ export async function probeDns(
     } catch (error) {
       if (deadline.signal.aborted) throw error
       const code = errorCode(error)
-      throw new ProbeFailure(causeOf(code), code)
+      const cause = causeOf(code)
+      // Pooled: no runtime-specific detail that could tell names apart.
+      throw new ProbeFailure(cause, pooled && cause === 'dns_no_records' ? null : code)
     }
     dnsMs = Math.round(performance.now() - started)
     if (found.length === 0) throw new ProbeFailure('dns_no_records', null)
@@ -287,7 +289,7 @@ export async function probeDns(
     ) {
       // Pooled: the same words as a missing name, so this is no existence oracle.
       throw pooled
-        ? new ProbeFailure(causeOf('ENOTFOUND'), 'ENOTFOUND')
+        ? new ProbeFailure('dns_no_records', null)
         : new ProbeFailure('blocked_address', 'private')
     }
     answers = found.slice(0, MAX_ANSWERS).map((a) => a.slice(0, MAX_ANSWER_CHARS))

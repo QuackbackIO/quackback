@@ -291,6 +291,7 @@ describe.each([
         const hidden = await probeDns(ask('intranet.example.com'), deps())
         const missing = await probeDns(ask('missing.example.com'), deps())
         expect(missing.cause).toBe('dns_no_records')
+        expect(missing.detail).toBeNull()
         expect({ cause: hidden.cause, detail: hidden.detail, answers: hidden.answers }).toEqual({
           cause: missing.cause,
           detail: missing.detail,
