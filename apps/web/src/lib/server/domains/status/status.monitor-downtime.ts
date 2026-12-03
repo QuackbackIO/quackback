@@ -209,12 +209,18 @@ export async function goDown(
           postBlockedReason: null,
           confirmedAt: now,
           confirmingSources: quorum.downSourceIds,
+          // One that left a posted group draft has no time of its own yet.
+          ...(latestDraft || latest.postAt
+            ? {}
+            : { postAt: initialPostAt(monitor, latest.startedAt, now) }),
           updatedAt: now,
         })
         .where(eq(statusMonitorDowntimes.id, latest.id))
       downtime = { ...latest, confirmedAt: now }
       resumed = true
-      postAt = latestDraft ? await settleDraftOnAttach(tx, latestDraft, now) : latest.postAt
+      postAt = latestDraft
+        ? await settleDraftOnAttach(tx, latestDraft, now)
+        : (latest.postAt ?? initialPostAt(monitor, latest.startedAt, now))
     }
   }
   const groupId = downtime ? null : await sharedGroupOf(tx, monitor)

@@ -308,7 +308,7 @@ describe.skipIf(!fixture.available)("a group's shared incident (real Postgres)",
       expect(rows.filter((r) => r.autoEmailed)).toHaveLength(1)
     })
 
-    it('posts the monitors still failing, names those that recovered, and leaves the rest Not posted', async () => {
+    it('posts the monitors still failing, and leaves the rest Not posted, the recovered ones for a person', async () => {
       const c = await addMonitor({
         groupId: group,
         name: 'Refunds health',
@@ -319,16 +319,23 @@ describe.skipIf(!fixture.available)("a group's shared incident (real Postgres)",
       await goDown(b)
       const third = await goDown(c)
       // Cards recovered before the post; Refunds' fresh check passes.
+      const second = await downtime((await downtimesOf(b))[0].id)
       await goUp(b)
       doubles.freshByUrl[URL_C] = 'up'
       const counts = await sweepAt((await draftOf(first.id)).postAt)
       expect(counts.posted).toBe(1)
       const [incident] = await incidents()
       expect(incident.title).toBe('Checkout is down')
+      // Dated from the monitor that posted, not the earlier one nobody verified.
+      expect(incident.startedAt.getTime()).toBe(first.startedAt.getTime())
       expect((await linksOf(incident.id)).map((l) => l.componentId)).toEqual([a])
       const [update] = await updatesOf(incident.id)
-      expect(update.body).toContain('Cards is working normally again.')
+      // Cards never passed the guard: not named, and left Not posted on its
+      // own for a person to post as a past incident or dismiss.
+      expect(update.body).not.toContain('Cards')
       expect(update.body).not.toContain('Refunds')
+      expect(await downtime(second.id)).toMatchObject({ state: 'not_posted', groupDraftId: null })
+      expect(await postDowntimeAsPastIncident(second.id, person)).toMatchObject({ ok: true })
       expect((await downtime(third.id)).state).toBe('not_posted')
       expect((await component(c)).status).toBe('operational')
       // Held for its own reason, and the team is told once.
@@ -346,6 +353,17 @@ describe.skipIf(!fixture.available)("a group's shared incident (real Postgres)",
       expect((await draftOf(first.id)).postAt).toBeNull()
     })
 
+    it('a recovered monitor left out of the post that fails again gets a time to post of its own', async () => {
+      const first = await goDown(a)
+      const second = await goDown(b)
+      await goUp(b)
+      await sweepAt((await draftOf(first.id)).postAt)
+      expect((await downtime(second.id)).groupDraftId).toBeNull()
+      const resumed = await goDown(b)
+      expect(resumed.id).toBe(second.id)
+      expect(resumed.postAt).not.toBeNull()
+    })
+
     it('holds the group back when no monitor passes', async () => {
       const first = await goDown(a)
       await goDown(b)
@@ -357,6 +375,24 @@ describe.skipIf(!fixture.available)("a group's shared incident (real Postgres)",
       // Retried next minute, told once.
       await sweepAt((await draftOf(first.id)).postAt, 61_000)
       expect(await eventsOfType('status.monitor_post_blocked')).toHaveLength(1)
+    })
+
+    it('a monitor never Up does not hold the group for good while another may still pass', async () => {
+      await testDb
+        .update(statusComponents)
+        .set({ firstUpAt: null })
+        .where(eq(statusComponents.id, a))
+      const first = await goDown(a)
+      const second = await goDown(b)
+      doubles.freshByUrl[URL_B] = 'not_checked'
+      expect((await sweepAt((await draftOf(first.id)).postAt)).blocked).toBe(1)
+      expect((await draftOf(first.id)).postBlockedReason).toBe('not_checked')
+      expect(await nextEscalationAt()).not.toBeNull()
+
+      doubles.freshByUrl[URL_B] = 'down'
+      expect((await sweepAt((await draftOf(first.id)).postAt, 61_000)).posted).toBe(1)
+      expect((await downtime(second.id)).state).toBe('posted')
+      expect((await downtime(first.id)).state).toBe('not_posted')
     })
 
     it('a monitor never Up since it was set up does not post, while the others do', async () => {
@@ -383,6 +419,19 @@ describe.skipIf(!fixture.available)("a group's shared incident (real Postgres)",
   })
 
   describe('after the post', () => {
+    it('resolves once every posted monitor is Up, whatever the Not posted ones do', async () => {
+      const first = await goDown(a)
+      const second = await goDown(b)
+      doubles.freshByUrl[URL_B] = 'up'
+      await sweepAt((await draftOf(first.id)).postAt)
+      const [incident] = await incidents()
+      expect((await linksOf(incident.id)).map((l) => l.componentId)).toEqual([a])
+      expect((await downtime(second.id)).state).toBe('not_posted')
+
+      await goUp(a)
+      expect((await incidents())[0].status).toBe('resolved')
+    })
+
     async function postBoth() {
       const first = await goDown(a)
       await goDown(b)
