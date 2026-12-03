@@ -7,7 +7,7 @@
  * a prober elsewhere calls (`prober-api.ts`) build their backends on it.
  */
 import { config } from '@/lib/server/config'
-import { db, eq, statusMonitorSources } from '@/lib/server/db'
+import { db, statusMonitorSources } from '@/lib/server/db'
 import { SINGLE_WORKSPACE_KEY } from '@/lib/server/workspaces/after-commit'
 import { withWorkspaceScopeById } from '@/lib/server/workspaces/fleet'
 import { singleDatabaseSourceRegistry, type MonitorSourceRegistry } from '../status.monitor-sources'
@@ -17,7 +17,7 @@ import {
   createRegistryLeaseStore,
   createRegistrySourceRegistry,
   listMonitoredWorkspaces,
-  registrySourceKey,
+  registrySourceKeys,
   type SourceKeyRow,
   type WorkspaceMonitoringRow,
 } from './prober-registry'
@@ -28,8 +28,8 @@ export interface LocalProberState {
   registry: MonitorSourceRegistry
   /** Run `fn` inside the workspace's scope. */
   scoped: <T>(workspaceKey: string, fn: () => Promise<T>) => Promise<T>
-  /** A source's key hash and whether it may use the HTTP interface. */
-  sourceKey(sourceId: string): Promise<SourceKeyRow | null>
+  /** Every source's key hash and whether it may use the HTTP interface. */
+  sourceKeys(): Promise<SourceKeyRow[]>
   /**
    * The workspaces with a checked monitor, each with a revision that moves
    * when its monitors change (pooled). A single database has one workspace
@@ -44,17 +44,15 @@ export const singleDatabaseProberState: LocalProberState = {
   leaseStore: createDatabaseLeaseStore({ stampWorkspaceKey: SINGLE_WORKSPACE_KEY }),
   registry: singleDatabaseSourceRegistry,
   scoped: (_key, fn) => fn(),
-  async sourceKey(sourceId) {
-    const [row] = await db
+  sourceKeys: () =>
+    db
       .select({
+        id: statusMonitorSources.id,
         keyHash: statusMonitorSources.keyHash,
         enabled: statusMonitorSources.enabled,
         kind: statusMonitorSources.kind,
       })
-      .from(statusMonitorSources)
-      .where(eq(statusMonitorSources.id, sourceId))
-    return row ?? null
-  },
+      .from(statusMonitorSources),
   async listWorkspaces() {
     return (await hasProbedMonitors())
       ? [{ workspaceKey: SINGLE_WORKSPACE_KEY, configRevision: 0 }]
@@ -70,7 +68,7 @@ function pooled(): LocalProberState {
     leaseStore: createRegistryLeaseStore(),
     registry: createRegistrySourceRegistry(),
     scoped: (key, fn) => withWorkspaceScopeById(key, 'sweep', fn),
-    sourceKey: (sourceId) => registrySourceKey(sourceId),
+    sourceKeys: () => registrySourceKeys(),
     listWorkspaces: () => listMonitoredWorkspaces(),
   }
   return pooledState

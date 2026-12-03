@@ -8,7 +8,11 @@
  * (`X-Quackback-Prober-Source`) and carries that source's key
  * (`Authorization: Bearer <key>`). The source row must be an enabled probe
  * source holding the key's SHA-256 (`key_hash`); the compare is constant
- * time, and an unknown source costs the same as a wrong key. The request
+ * time, and an unknown source costs the same as a wrong key. The sources'
+ * hashes are read together and kept `KEYS_TTL_MS`, and read again at most
+ * every `KEYS_RETRY_MS` when a key does not match, so a new, rotated or
+ * disabled key takes effect within seconds and no stream of wrong keys costs
+ * more than that one read. The request
  * then acts for that source only: the id in the header is the one every
  * lease, verdict and flush is written under, and nothing in the body can
  * name another. Terminating mutual TLS in front of the app adds a second
@@ -29,14 +33,16 @@
  * - On a pooled deployment, only workspaces in the monitoring index, so a
  *   request never opens a database that has no monitor.
  *
- * **Limits.** A failed authentication spends from the caller address's
- * budget, and an address out of budget is refused before any lookup. An
+ * **Limits.** Nothing done by other callers can refuse a request with the
+ * right key: there is no budget per address, since keys are 32 bytes or
+ * more of randomness and a wrong one costs no database read. An
  * authenticated source has its own budget, sized for a fresh claim that
  * re-asserts every Down at once. Bodies are capped per method.
  *
- * **Audit.** Refusals, claims, releases and breaker openings are logged
- * with the source id and caller address (`component: prober-api`); routine
- * calls at debug. Keys, check config and secrets are never logged.
+ * **Audit.** Refusals (a few per caller address every 10 s), claims,
+ * releases and breaker openings are logged with the source id and caller
+ * address (`component: prober-api`); routine calls at debug. Keys, check
+ * config and secrets are never logged.
  */
 import { createHash, timingSafeEqual } from 'node:crypto'
 import type { z } from 'zod'
@@ -50,7 +56,7 @@ import type { ProberDiscovery } from './prober-discovery'
 import type { FreshCheckRequest } from './prober-fresh-check'
 import type { HeldGrant, LeaseGrant } from './prober-lease'
 import type { LocalProberState } from './prober-local'
-import type { WorkspaceMonitoringRow } from './prober-registry'
+import type { SourceKeyRow, WorkspaceMonitoringRow } from './prober-registry'
 import { shardForWorkspace } from './prober-schedule'
 import {
   PROBER_API_MAX_BODY_BYTES,
@@ -75,48 +81,17 @@ const KEY_PATTERN = /^[A-Za-z0-9._~+/=-]{32,256}$/
 const NO_HASH = '0'.repeat(64)
 /** How long the monitoring index is trusted when checking a workspace key (pooled). */
 const INDEX_TTL_MS = 15_000
+/** How long the sources' key hashes are trusted. */
+export const KEYS_TTL_MS = 30_000
+/** The soonest the key hashes are read again because a key did not match. */
+export const KEYS_RETRY_MS = 5_000
 
 export function hashProberKey(key: string): string {
   return createHash('sha256').update(key).digest('hex')
 }
 
-/**
- * Failed authentications per caller address: 20, then one more every 3 s.
- * Only failures spend, so a working prober is never held back by it.
- */
-export class FailureBudget {
-  private readonly buckets = new Map<string, { spent: number; at: number }>()
-
-  constructor(
-    private readonly capacity = 20,
-    private readonly refillMs = 3_000,
-    private readonly maxEntries = 10_000
-  ) {}
-
-  private spentAt(key: string, now: number): number {
-    const bucket = this.buckets.get(key)
-    if (!bucket) return 0
-    return Math.max(0, bucket.spent - Math.max(0, now - bucket.at) / this.refillMs)
-  }
-
-  allowed(key: string, now: number): boolean {
-    return this.spentAt(key, now) <= this.capacity - 1
-  }
-
-  spend(key: string, now: number): void {
-    const spent = this.spentAt(key, now) + 1
-    this.buckets.delete(key)
-    this.buckets.set(key, { spent, at: now })
-    for (const [oldest] of this.buckets) {
-      if (this.buckets.size <= this.maxEntries) break
-      this.buckets.delete(oldest)
-    }
-  }
-}
-
 export interface ProberApiDeps {
   state: LocalProberState
-  failures?: FailureBudget
   /** The caller's address; the deployment's trusted client address by default. */
   clientIp?: (request: Request) => string
   /** Calls per authenticated source: a burst of 1,000, then 100 a second. */
@@ -159,8 +134,11 @@ function hashesMatch(a: string, b: string): boolean {
 export function createProberApi(deps: ProberApiDeps): ProberApi {
   const { state } = deps
   const now = deps.now ?? Date.now
-  const failures = deps.failures ?? new FailureBudget()
   const sourceBudget = deps.sourceBudget ?? new InboundRateBudget(1_000, 10)
+  // A few refusal lines per caller address every 10 s, so a flood of wrong
+  // keys cannot flood the log.
+  const refusalLog = new InboundRateBudget(5, 10_000)
+  let keys: { at: number; rows: Map<string, SourceKeyRow> } | null = null
   let index: { at: number; rows: WorkspaceMonitoringRow[] } | null = null
 
   async function monitoredWorkspaces(fresh = false): Promise<WorkspaceMonitoringRow[]> {
@@ -220,25 +198,31 @@ export function createProberApi(deps: ProberApiDeps): ProberApi {
       : null
   }
 
-  async function authenticate(request: Request, ip: string): Promise<string | Refusal> {
-    if (!failures.allowed(ip, now())) {
-      // Spent by earlier failures: nothing is looked up.
-      return { status: 429, error: 'rate_limited', retryAfter: 3 }
+  async function keyRows(): Promise<Map<string, SourceKeyRow>> {
+    if (!keys || now() - keys.at >= KEYS_TTL_MS) {
+      keys = { at: now(), rows: new Map((await state.sourceKeys()).map((r) => [r.id, r])) }
     }
+    return keys.rows
+  }
+
+  function keyMatches(row: SourceKeyRow | undefined, key: string): boolean {
+    const usable = !!row && row.enabled && row.kind === 'probe' && row.keyHash !== null
+    const matches = hashesMatch(hashProberKey(key), usable ? row.keyHash! : NO_HASH)
+    return usable && matches
+  }
+
+  /** The source the request authenticates as, or null. */
+  async function authenticate(request: Request): Promise<string | null> {
     const sourceId = sourceIdSchema.safeParse(request.headers.get(PROBER_SOURCE_HEADER))
     const key = bearer(request)
-    if (!sourceId.success || !key || !KEY_PATTERN.test(key)) {
-      failures.spend(ip, now())
-      return { status: 401, error: 'unauthorized' }
+    if (!sourceId.success || !key || !KEY_PATTERN.test(key)) return null
+    if (keyMatches((await keyRows()).get(sourceId.data), key)) return sourceId.data
+    // A key added or rotated since the last read.
+    if (keys && now() - keys.at >= KEYS_RETRY_MS) {
+      keys = null
+      if (keyMatches((await keyRows()).get(sourceId.data), key)) return sourceId.data
     }
-    const row = await state.sourceKey(sourceId.data)
-    const usable = row !== null && row.enabled && row.kind === 'probe' && row.keyHash !== null
-    const matches = hashesMatch(hashProberKey(key), usable ? row.keyHash! : NO_HASH)
-    if (!usable || !matches) {
-      failures.spend(ip, now())
-      return { status: 401, error: 'unauthorized' }
-    }
-    return sourceId.data
+    return null
   }
 
   async function dispatch(
@@ -398,18 +382,25 @@ export function createProberApi(deps: ProberApiDeps): ProberApi {
         return refuse({ status: 404, error: 'not_found' })
       }
       const ip = (deps.clientIp ?? getClientIp)(request)
-      const sourceId = await authenticate(request, ip)
-      if (typeof sourceId !== 'string') {
-        log.warn(
-          {
-            method,
-            ip,
-            claimedSource: request.headers.get(PROBER_SOURCE_HEADER)?.slice(0, 64) ?? null,
-            status: sourceId.status,
-          },
-          'prober API request refused'
-        )
-        return refuse(sourceId)
+      let sourceId: string | null
+      try {
+        sourceId = await authenticate(request)
+      } catch (err) {
+        log.error({ err, method }, 'prober API could not read the source keys')
+        return refuse({ status: 503, error: 'unavailable', retryAfter: 5 })
+      }
+      if (sourceId === null) {
+        if (refusalLog.take(ip, now())) {
+          log.warn(
+            {
+              method,
+              ip,
+              claimedSource: request.headers.get(PROBER_SOURCE_HEADER)?.slice(0, 64) ?? null,
+            },
+            'prober API request refused'
+          )
+        }
+        return refuse({ status: 401, error: 'unauthorized' })
       }
       if (!sourceBudget.take(`source:${sourceId}`, now())) {
         log.warn({ method, ip, sourceId }, 'prober API rate limit reached')

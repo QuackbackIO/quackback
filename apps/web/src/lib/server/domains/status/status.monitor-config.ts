@@ -16,7 +16,8 @@
  *   monitor becomes checked. A stored interval under a floor that rose since
  *   (a downgrade) is left alone and raised at schedule time.
  * - **Escalation**: at least 2 monitoring intervals.
- * - **Locations**: enabled probe sources, at most `maxStatusMonitorLocations`.
+ * - **Locations**: enabled probe sources, at most `maxStatusMonitorLocations`;
+ *   every location (null) is the first ones the plan allows.
  *   While only one location can be used, they are fixed: every location, and
  *   Down when it fails.
  * - **Visibility** and `segment_ids` stay in step: Everyone has no segments,
@@ -344,14 +345,16 @@ function validateLocations(
     }
     return
   }
-  const assigned = checkSources === null ? probes : [...new Set(checkSources)]
+  // Every location (null) is checked from the first ones the plan allows
+  // (`assignedSourceIds`), so it is always within the plan.
+  const assigned = checkSources === null ? probes.slice(0, usable) : [...new Set(checkSources)]
   if (checkSources !== null) {
     if (assigned.length === 0) throw invalid('Choose at least one location.')
     const unknown = assigned.find((id) => !probes.includes(id))
     if (unknown) throw invalid(`Location ${unknown} is not available.`)
-  }
-  if (max !== null && assigned.length > max) {
-    throw invalid(`Your plan checks each monitor from at most ${max} locations.`)
+    if (max !== null && assigned.length > max) {
+      throw invalid(`Your plan checks each monitor from at most ${max} locations.`)
+    }
   }
   if (downQuorum !== null && downQuorum > assigned.length) {
     throw invalid(`Down needs between 1 and ${assigned.length} locations to fail.`)

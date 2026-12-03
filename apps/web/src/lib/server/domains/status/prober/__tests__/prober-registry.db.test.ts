@@ -14,6 +14,7 @@ import {
   createRegistrySourceRegistry,
   listMonitoredWorkspaces,
   missingProberRegistryTables,
+  registrySourceKeys,
   writeWorkspaceMonitoring,
 } from '../prober-registry'
 
@@ -34,6 +35,7 @@ CREATE TABLE "cp_monitor_sources" (
   "enabled" boolean NOT NULL DEFAULT true,
   "shard_count" integer NOT NULL DEFAULT 1,
   "breaker_open_until" timestamptz,
+  "key_hash" text,
   "created_at" timestamptz NOT NULL DEFAULT now(),
   "updated_at" timestamptz NOT NULL DEFAULT now()
 );
@@ -191,6 +193,18 @@ describe.skipIf(!available)('registry leases and index (real Postgres)', () => {
     const [source] = await registry.listSources()
     expect(source).toMatchObject({ id: SOURCE, kind: 'probe', enabled: true, shardCount: 1 })
     expect(source!.breakerOpenUntil!.getTime()).toBe(long!.getTime())
+  })
+
+  it('reads every source key hash on its own, and leaves it out of the source list', async () => {
+    await one!`update cp_monitor_sources set key_hash = ${'ab'.repeat(32)}`
+    await one!`insert into cp_monitor_sources (id, kind) values ('us-east', 'probe')`
+    const keys = await registrySourceKeys(two!)
+    expect(keys.sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+      { id: SOURCE, keyHash: 'ab'.repeat(32), enabled: true, kind: 'probe' },
+      { id: 'us-east', keyHash: null, enabled: true, kind: 'probe' },
+    ])
+    const [source] = await createRegistrySourceRegistry(two!).listSources()
+    expect(JSON.stringify(source)).not.toContain('ab'.repeat(32))
   })
 
   it('lists active workspaces with a checked monitor, with their revisions', async () => {

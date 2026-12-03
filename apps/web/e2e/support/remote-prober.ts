@@ -70,31 +70,36 @@ export async function startRemoteProber(): Promise<RemoteProber> {
   })
   const exited = new Promise<void>((done) => child.once('exit', () => done()))
 
-  // The server entry starts the prober on its first request.
-  await pollFor(
-    'the remote prober to answer',
-    async () => {
-      try {
-        const res = await fetch(`http://127.0.0.1:${port}/api/health/live`)
-        return res.ok ? true : null
-      } catch {
-        return null
-      }
-    },
-    { timeoutMs: 60_000 }
-  )
-
-  return {
-    sourceId: REMOTE_SOURCE,
-    label: REMOTE_LABEL,
-    logPath,
-    async stop() {
+  async function stop(): Promise<void> {
+    if (child.exitCode === null) {
       child.kill('SIGTERM')
       await Promise.race([exited, new Promise((r) => setTimeout(r, 15_000))])
       if (child.exitCode === null) child.kill('SIGKILL')
-      closeSync(logFd)
-      await supportDb()`
-        UPDATE status_monitor_sources SET enabled = false WHERE id = ${REMOTE_SOURCE}`
-    },
+    }
+    closeSync(logFd)
+    // Disabled again, so later specs check from one location.
+    await supportDb()`
+      UPDATE status_monitor_sources SET enabled = false WHERE id = ${REMOTE_SOURCE}`
   }
+
+  // The server entry starts the prober on its first request.
+  try {
+    await pollFor(
+      'the remote prober to answer',
+      async () => {
+        try {
+          const res = await fetch(`http://127.0.0.1:${port}/api/health/live`)
+          return res.ok ? true : null
+        } catch {
+          return null
+        }
+      },
+      { timeoutMs: 60_000 }
+    )
+  } catch (err) {
+    await stop()
+    throw new Error(`${String(err)}; see ${logPath}`)
+  }
+
+  return { sourceId: REMOTE_SOURCE, label: REMOTE_LABEL, logPath, stop }
 }

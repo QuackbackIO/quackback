@@ -6,7 +6,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import { SINGLE_WORKSPACE_KEY } from '@/lib/server/workspaces/after-commit'
 import { InboundRateBudget } from '../../monitor/inbound-alert'
-import { createProberApi as create, FailureBudget, hashProberKey } from '../prober-api'
+import { createProberApi as create, hashProberKey, KEYS_RETRY_MS } from '../prober-api'
 import { shardForWorkspace } from '../prober-schedule'
 import type { LocalProberState } from '../prober-local'
 import type { HeldGrant, LeaseGrant } from '../prober-lease'
@@ -17,12 +17,12 @@ const createProberApi = (deps: Parameters<typeof create>[0]) =>
 const TOKEN = '6f1c1a52-1c7b-4c43-9a4a-0b1f7f2c9d10'
 
 function state(overrides: Partial<LocalProberState> = {}) {
-  const sources = {
-    loc_a: { keyHash: hashProberKey(KEY), enabled: true, kind: 'probe' },
-    loc_off: { keyHash: hashProberKey(KEY), enabled: false, kind: 'probe' },
-    pings: { keyHash: hashProberKey(KEY), enabled: true, kind: 'push' },
-    loc_nokey: { keyHash: null, enabled: true, kind: 'probe' },
-  } as const
+  const sources = [
+    { id: 'loc_a', keyHash: hashProberKey(KEY), enabled: true, kind: 'probe' },
+    { id: 'loc_off', keyHash: hashProberKey(KEY), enabled: false, kind: 'probe' },
+    { id: 'pings', keyHash: hashProberKey(KEY), enabled: true, kind: 'push' },
+    { id: 'loc_nokey', keyHash: null, enabled: true, kind: 'probe' },
+  ]
   const held = vi.fn(async (_s: string, _g: readonly LeaseGrant[]): Promise<HeldGrant[]> => [])
   const scoped = vi.fn((_key: string, fn: () => Promise<unknown>) => fn())
   const s: LocalProberState = {
@@ -49,7 +49,7 @@ function state(overrides: Partial<LocalProberState> = {}) {
       openBreaker: vi.fn(async () => null),
     },
     scoped: scoped as LocalProberState['scoped'],
-    sourceKey: vi.fn(async (id: string) => sources[id as keyof typeof sources] ?? null),
+    sourceKeys: vi.fn(async () => sources),
     listWorkspaces: vi.fn(async () => [{ workspaceKey: SINGLE_WORKSPACE_KEY, configRevision: 0 }]),
     ...overrides,
   }
@@ -117,23 +117,40 @@ describe('prober API authentication', () => {
     expect(named.status).toBe(400)
   })
 
-  it('stops looking keys up for an address after 20 failures', async () => {
+  it('never refuses the right key because of wrong ones, and reads keys at most every few seconds', async () => {
+    let clock = 1_000_000
     const s = state()
-    const api = createProberApi({ state: s, failures: new FailureBudget(20, 3_000) })
-    for (let i = 0; i < 20; i++) {
-      expect(
-        (await call(api, 'lease', { op: 'claim', owner: 'o' }, auth('loc_a', 'y'.repeat(40))))
-          .status
-      ).toBe(401)
+    const api = createProberApi({ state: s, now: () => clock })
+    for (let i = 0; i < 50; i++) {
+      const res = await call(
+        api,
+        'lease',
+        { op: 'claim', owner: 'o' },
+        auth('loc_a', 'y'.repeat(40))
+      )
+      expect(res.status).toBe(401)
     }
-    const lookups = vi.mocked(s.sourceKey).mock.calls.length
-    const blocked = await call(api, 'lease', { op: 'claim', owner: 'o' })
-    expect(blocked.status).toBe(429)
-    expect(blocked.headers.get('retry-after')).toBe('3')
-    expect(vi.mocked(s.sourceKey).mock.calls.length).toBe(lookups)
-    // Another address is not held back.
-    const other = await call(api, 'lease', { op: 'claim', owner: 'o' }, undefined, '198.51.100.9')
-    expect(other.status).toBe(200)
+    // One read, then wrong keys cost nothing more until the retry interval.
+    expect(vi.mocked(s.sourceKeys)).toHaveBeenCalledTimes(1)
+    expect((await call(api, 'lease', { op: 'claim', owner: 'o' })).status).toBe(200)
+
+    // A key set since is picked up once the retry interval has passed.
+    const NEW = 'n'.repeat(48)
+    vi.mocked(s.sourceKeys).mockResolvedValue([
+      { id: 'loc_a', keyHash: hashProberKey(NEW), enabled: true, kind: 'probe' },
+    ])
+    const fresh = { op: 'claim', owner: 'o' }
+    expect((await call(api, 'lease', fresh, auth('loc_a', NEW))).status).toBe(401)
+    clock += KEYS_RETRY_MS
+    expect((await call(api, 'lease', fresh, auth('loc_a', NEW))).status).toBe(200)
+    expect(vi.mocked(s.sourceKeys)).toHaveBeenCalledTimes(2)
+  })
+
+  it('answers 503 when the keys cannot be read', async () => {
+    const s = state({ sourceKeys: vi.fn(async () => Promise.reject(new Error('no column'))) })
+    const res = await call(createProberApi({ state: s }), 'lease', { op: 'claim', owner: 'o' })
+    expect(res.status).toBe(503)
+    expect(s.leaseStore.claim).not.toHaveBeenCalled()
   })
 
   it("limits each source's calls", async () => {

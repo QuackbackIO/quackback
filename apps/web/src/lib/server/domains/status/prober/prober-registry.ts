@@ -159,20 +159,20 @@ export function createRegistryLeaseStore(
 }
 
 /**
- * The SHA-256 of a probe source's HTTP interface key, with whether the
- * source may use it: null when the source does not exist. Read on its own,
- * never with the source list, so the hash stays out of everything else.
+ * Every source's HTTP interface key hash, with whether it may use it. Read
+ * on its own, never with the source list, so the hash stays out of
+ * everything else.
  */
-export async function registrySourceKey(
-  sourceId: string,
+export async function registrySourceKeys(
   sql: postgres.Sql = getControlSql()
-): Promise<SourceKeyRow | null> {
-  const [row] = await sql<{ key_hash: string | null; enabled: boolean; kind: string }[]>`
-    SELECT key_hash, enabled, kind FROM cp_monitor_sources WHERE id = ${sourceId}`
-  return row ? { keyHash: row.key_hash, enabled: row.enabled, kind: row.kind } : null
+): Promise<SourceKeyRow[]> {
+  const rows = await sql<{ id: string; key_hash: string | null; enabled: boolean; kind: string }[]>`
+    SELECT id, key_hash, enabled, kind FROM cp_monitor_sources`
+  return rows.map((r) => ({ id: r.id, keyHash: r.key_hash, enabled: r.enabled, kind: r.kind }))
 }
 
 export interface SourceKeyRow {
+  id: string
   keyHash: string | null
   enabled: boolean
   kind: string
