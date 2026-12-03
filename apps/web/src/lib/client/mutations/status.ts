@@ -29,6 +29,9 @@ import {
   importStatusSubscribersFn,
   removeStatusSubscriberFn,
   updateStatusSettingsFn,
+  setStatusMonitorPausedFn,
+  rotateStatusHeartbeatPingUrlFn,
+  testStatusMonitorNowFn,
 } from '@/lib/server/functions/status'
 import { statusKeys } from '@/lib/client/queries/status'
 import type { UpdateStatusSettingsInput } from '@/lib/shared/status-settings'
@@ -88,6 +91,33 @@ export function useSetStatusComponentStatus() {
       queryClient.invalidateQueries({ queryKey: statusKeys.components() })
       queryClient.invalidateQueries({ queryKey: statusKeys.overview() })
     },
+  })
+}
+
+export function useSetStatusMonitorPaused() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { id: string; paused: boolean }) =>
+      setStatusMonitorPausedFn({ data: input }),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: statusKeys.components() })
+      queryClient.invalidateQueries({ queryKey: statusKeys.overview() })
+    },
+  })
+}
+
+/** Issue a new ping URL; the response carries it this once. */
+export function useRotateHeartbeatPingUrl() {
+  return useMutation({
+    mutationFn: (id: string) => rotateStatusHeartbeatPingUrlFn({ data: { id } }),
+  })
+}
+
+/** Test now: one probe, nothing written; refusals come back as values. */
+export function useTestStatusMonitorNow() {
+  return useMutation({
+    mutationFn: (input: Parameters<typeof testStatusMonitorNowFn>[0]['data']) =>
+      testStatusMonitorNowFn({ data: input }),
   })
 }
 
