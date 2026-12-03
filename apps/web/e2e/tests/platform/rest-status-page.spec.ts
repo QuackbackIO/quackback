@@ -39,12 +39,13 @@ import {
 test.describe.configure({ timeout: 60_000 })
 
 // An admin key holds status_page.manage, so it is shown `checkConfig` (null
-// on a manual service).
+// on a manual service) and the Down and Up alert recipients.
 const SERVICE_KEYS = [
   'checkConfig',
   'checkSources',
   'checkType',
   'description',
+  'downAlertRecipients',
   'downQuorum',
   'downStatus',
   'escalationMinutes',
@@ -62,6 +63,7 @@ const SERVICE_KEYS = [
   'slowAsDegraded',
   'slowThresholdMs',
   'status',
+  'upAlertRecipients',
   'visibility',
 ]
 const INCIDENT_KEYS = [

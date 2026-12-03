@@ -11,6 +11,7 @@ import { parseNtfyUrl } from '@/integrations/ntfy/server/url'
 import { logger } from '@/lib/server/logger'
 import { hookLinks } from '@/lib/server/integrations/message-utils'
 import { statusNoticeFor } from '@/lib/server/integrations/chat-status-notice'
+import { monitorAlertFor } from '@/lib/server/integrations/chat-monitor-alert'
 import type { SectionOrigins } from '@/lib/shared/section-links'
 
 const log = logger.child({ component: 'ntfy' })
@@ -38,7 +39,9 @@ export const ntfyHook: IntegrationHook = {
 
     // A status event posts only what the public status page shows.
     const status = await statusNoticeFor(event)
-    const payload = buildNtfyPayload(event, topic, hookLinks({ rootUrl, links }), status)
+    // A monitor event is a team alert, for a channel chosen for it.
+    const alert = await monitorAlertFor(event)
+    const payload = buildNtfyPayload(event, topic, hookLinks({ rootUrl, links }), status, alert)
     if (!payload) return { state: 'succeeded' } // event type we do not notify on
 
     const headers: Record<string, string> = { 'Content-Type': 'application/json' }
