@@ -23,6 +23,7 @@ import {
   ensureSupportTickets,
   eventsFor,
   fnOk,
+  fullMailTo,
   messagesOf,
   mintCsatToken,
   restAs,
@@ -177,10 +178,10 @@ test.describe('the end-of-thread prompt', () => {
       await close(admin, conversationId)
 
       // The prompt appears live in the visitor's thread once it is closed.
-      const fourStars = widget.getByRole('button', { name: 'Rate 4 of 5' })
-      await expect(fourStars).toBeVisible({ timeout: 15_000 })
+      const good = widget.getByRole('button', { name: 'Good', exact: true })
+      await expect(good).toBeVisible({ timeout: 15_000 })
       await expect(widget.getByText('How was your conversation?')).toBeVisible()
-      await fourStars.click()
+      await good.click()
       await expect(widget.getByText('Thanks! Anything we could improve?')).toBeVisible()
       await expect(widget.getByRole('button', { name: 'Send feedback' })).toBeVisible()
 
@@ -190,7 +191,7 @@ test.describe('the end-of-thread prompt', () => {
       await pollFor('the team note', async () => (await teamNotes(conversationUuid))[0] ?? null)
       await expectOneEvent('conversation.csat_submitted', conversationId)
 
-      // The teammate sees the note and the stars on the conversation.
+      // The teammate sees the note and the rating on the conversation.
       const page = await asPerson('admin')
       await page.goto(`/admin/inbox?i=${conversationId}`)
       await expect(page.getByText(TEAM_NOTE(4))).toBeVisible({ timeout: 20_000 })
@@ -215,7 +216,7 @@ test.describe('the end-of-thread prompt', () => {
       const context = await browser.newContext({ storageState: customer.statePath })
       const portal = await context.newPage()
       await portal.goto(`/support/${conversation.id}`)
-      await portal.getByRole('button', { name: 'Rate 5 of 5' }).click()
+      await portal.getByRole('button', { name: 'Great', exact: true }).click()
       await portal
         .getByRole('textbox', { name: 'Add a comment (optional)' })
         .fill(`  Great ${marker}  `)
@@ -327,7 +328,7 @@ test.describe('the end-of-thread prompt', () => {
       const portal = await context.newPage()
       await portal.goto(`/support/${conversation.id}`)
       await expect(portal.getByText(`Answer ${marker}`)).toBeVisible({ timeout: 20_000 })
-      await portal.getByRole('button', { name: 'Rate 3 of 5' }).click()
+      await portal.getByRole('button', { name: 'Okay', exact: true }).click()
       await waitForRating(conversation.uuid)
       const [note] = await pollFor('the team note', async () => {
         const notes = await teamNotes(conversation.uuid)
@@ -388,10 +389,12 @@ test.describe('the rating block', () => {
         const context = await browser.newContext({ storageState: customer.statePath })
         const portal = await context.newPage()
         await portal.goto(`/support/${conversation.id}`)
-        await expect(portal.getByRole('button', { name: '4 of 5' })).toBeVisible({
+        await expect(portal.getByRole('button', { name: 'Good', exact: true })).toBeVisible({
           timeout: 20_000,
         })
-        await expect(portal.getByRole('button', { name: 'Rate 4 of 5' })).toHaveCount(0)
+        // One row of faces (the block's), and none of the prompt's words.
+        await expect(portal.getByRole('button', { name: 'Good', exact: true })).toHaveCount(1)
+        await expect(portal.getByText('How was your conversation?')).toHaveCount(0)
         await context.close()
       })
       await Promise.all([admin.dispose(), customerApi.dispose()])
@@ -413,7 +416,7 @@ test.describe('the rating block', () => {
         const context = await browser.newContext({ storageState: customer.statePath })
         const portal = await context.newPage()
         await portal.goto(`/support/${conversation.id}`)
-        await portal.getByRole('button', { name: '2 of 5' }).click()
+        await portal.getByRole('button', { name: 'Bad', exact: true }).click()
 
         const rated = await waitForRating(conversation.uuid)
         expect(rated.csat_rating).toBe(2)
@@ -459,7 +462,7 @@ test.describe('the rating block', () => {
       const context = await browser.newContext({ storageState: customer.statePath })
       const portal = await context.newPage()
       await portal.goto(`/support/${conversation.id}`)
-      await portal.getByRole('button', { name: '4 of 5' }).click()
+      await portal.getByRole('button', { name: 'Good', exact: true }).click()
 
       // Refused: said so, nothing stored, and no thanks.
       const notClosed = portal.getByText('You can rate once this conversation is closed.')
@@ -479,7 +482,7 @@ test.describe('the rating block', () => {
       })
       await close(admin, conversation.id)
       await expect(notClosed).toHaveCount(0, { timeout: 15_000 })
-      await portal.getByRole('button', { name: '5 of 5' }).click()
+      await portal.getByRole('button', { name: 'Great', exact: true }).click()
       await expect(portal.getByText('Anything we could improve?')).toBeVisible({
         timeout: 15_000,
       })
@@ -519,7 +522,7 @@ test.describe('the rating block', () => {
         const context = await browser.newContext({ storageState: customer.statePath })
         const portal = await context.newPage()
         await portal.goto(`/support/${conversationId}`)
-        await portal.getByRole('button', { name: '5 of 5' }).click()
+        await portal.getByRole('button', { name: 'Great', exact: true }).click()
         await waitForRating(conversationUuid)
         // The reopen reaction runs on the queue: give it time, then both stay closed.
         await new Promise((r) => setTimeout(r, 4000))
@@ -634,7 +637,7 @@ function csatUrl(conversationId: string, principalId: string, ttlMs?: number) {
 
 test.describe('ratings by email', () => {
   test(
-    'CSAT-11 on an email conversation the ask is also sent by email with rating links',
+    'CSAT-11 on an email conversation the ask is sent by email with rating links, once',
     { tag: '@core' },
     async ({ playwright, request, marker }) => {
       test.setTimeout(90_000)
@@ -646,12 +649,17 @@ test.describe('ratings by email', () => {
       })
       await withLiveWorkflow(admin, askOnClose(customer, marker), async () => {
         await close(admin, conversation.id)
-        await waitForCsatBlock(conversation.uuid)
-        const row = await waitForEmailLog(customer.email, { email_type: 'CsatRequestEmail' })
-        expect(row.conversation_id).toBe(conversation.uuid)
-        const mail = await waitForMailWhere(customer.email, 'the rating request', (m) =>
-          m.HTML.includes('Pick the one that fits. You can add a comment next.')
+        // One ask per close: the closing message's links, or the workflow's
+        // rating email if it asked first (EML-CSAT-13). Either way, by email.
+        const asks = async () =>
+          (await fullMailTo(customer.email)).filter((m) =>
+            linksIn(m).some((l) => l.includes('/csat?token='))
+          )
+        const mail = await waitForMailWhere(customer.email, 'the rating ask', (m) =>
+          linksIn(m).some((l) => l.includes('/csat?token='))
         )
+        await new Promise((r) => setTimeout(r, 2_000))
+        expect(await asks()).toHaveLength(1)
         expect(mail.Subject).toBe(`Re: Email help ${marker}`)
         expect(mail.HTML).toContain('How did we do?')
         const faces = linksIn(mail).filter((l) => l.includes('/csat?token='))

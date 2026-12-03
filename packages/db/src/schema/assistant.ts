@@ -8,6 +8,9 @@ import {
   index,
   check,
   customType,
+  primaryKey,
+  foreignKey,
+  uniqueIndex,
 } from 'drizzle-orm/pg-core'
 import { relations, sql } from 'drizzle-orm'
 import { typeIdWithDefault, typeIdColumn, typeIdColumnNullable } from '@quackback/ids/drizzle'
@@ -124,6 +127,13 @@ const vector = customType<{ data: number[] }>({
   },
 })
 
+/** Raw bytes. postgres.js reads and writes `bytea` as a Buffer. */
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({
+  dataType() {
+    return 'bytea'
+  },
+})
+
 /** Mirrors `ContentAudience` (apps/web assistant/audience.ts) — kept as its
  *  own literal array here rather than importing that app-layer type, so this
  *  package stays independent of the web app. */
@@ -145,7 +155,16 @@ export const assistantSnippets = pgTable(
     id: typeIdWithDefault('assistant_snippet')('id').primaryKey(),
     title: text('title').notNull(),
     content: text('content').notNull(),
+    /**
+     * Legacy visibility tier. Read only for a row whose availability flags
+     * are still NULL (from before the flags, until the startup backfill
+     * reaches it); every write sets the flags and a never-wider audience.
+     */
     audience: text('audience', { enum: ASSISTANT_SNIPPET_AUDIENCES }).notNull().default('team'),
+    /** Whether the customer-facing Agent may use it. NULL: derived from `audience`. */
+    availableToAgent: boolean('available_to_agent'),
+    /** Whether Copilot (and the other teammate surfaces) may use it. NULL: derived from `audience`. */
+    availableToCopilot: boolean('available_to_copilot'),
     enabled: boolean('enabled').notNull().default(true),
     embedding: vector('embedding'),
     embeddingModel: text('embedding_model'),
@@ -162,6 +181,11 @@ export const assistantSnippets = pgTable(
     index('assistant_snippets_embedding_hnsw_idx')
       .using('hnsw', sql`${table.embedding} vector_cosine_ops`)
       .where(sql`${table.embedding} IS NOT NULL`),
+    // Word search for the assistant (assistant/keyword-search.ts, 0336).
+    index('assistant_snippets_fts_idx').using(
+      'gin',
+      sql`to_tsvector('simple', ${table.title} || ' ' || ${table.content})`
+    ),
     check('assistant_snippets_title_length_check', sql`char_length(${table.title}) <= 120`),
     check('assistant_snippets_content_length_check', sql`char_length(${table.content}) <= 2000`),
     check(
@@ -180,6 +204,24 @@ export const assistantSnippetsRelations = relations(assistantSnippets, ({ one })
   }),
 }))
 
+/** Lifecycle of an uploaded knowledge document. */
+export const ASSISTANT_DOCUMENT_STATUSES = ['processing', 'ready', 'failed'] as const
+export type AssistantDocumentStatus = (typeof ASSISTANT_DOCUMENT_STATUSES)[number]
+
+/**
+ * Why a document could not be read. Stored as a code so the settings page
+ * can say it in the viewer's language.
+ */
+export const ASSISTANT_DOCUMENT_FAILURE_REASONS = [
+  'no_text',
+  'password_protected',
+  'too_large',
+  'unsupported_type',
+  'unreadable',
+  'upload_incomplete',
+] as const
+export type AssistantDocumentFailureReason = (typeof ASSISTANT_DOCUMENT_FAILURE_REASONS)[number]
+
 /**
  * Knowledge documents — admin-uploaded files (today: PDFs) whose extracted
  * text grounds Quinn's answers, alongside the curated snippets above. Unlike
@@ -188,9 +230,9 @@ export const assistantSnippetsRelations = relations(assistantSnippets, ({ one })
  * (`assistant/document.service.ts`) for the same hybrid retrieval the
  * changelog source uses (`assistant/documents-retrieval.ts`).
  *
- * Documents are admin-curated customer-answerable content, so every non-
- * deleted row is retrievable at every ceiling — there is no draft state and
- * no audience column. `storageKey` keeps the original bytes in object storage
+ * Each document says whether the Agent, Copilot or both may use it
+ * (`available_to_*`); retrieval reads only the flag of the turn's assistant
+ * (`assistant/knowledge-availability.ts`). `storageKey` keeps the original bytes in object storage
  * when S3 is configured; it is null when storage is not configured (the
  * extracted text is the grounding source of truth either way).
  */
@@ -203,8 +245,39 @@ export const assistantDocuments = pgTable(
     mimeType: text('mime_type').notNull(),
     /** Object-storage key of the original upload; null when storage is unconfigured. */
     storageKey: text('storage_key'),
-    /** Text extracted from the upload at ingest time; what retrieval grounds on. */
+    /** Text extracted from the upload by the ingest job; what retrieval grounds on. Empty until ready. */
     content: text('content').notNull(),
+    /**
+     * `processing` while the ingest job reads the file, then `ready` or
+     * `failed`. Rows from before background ingest default to `ready`.
+     */
+    status: text('status', { enum: ASSISTANT_DOCUMENT_STATUSES }).notNull().default('ready'),
+    /** Why a `failed` document could not be read: one of ASSISTANT_DOCUMENT_FAILURE_REASONS. */
+    failureReason: text('failure_reason', { enum: ASSISTANT_DOCUMENT_FAILURE_REASONS }),
+    /** Size of the uploaded file in bytes; null for rows from before it was recorded. */
+    byteSize: integer('byte_size'),
+    /** Pages in a PDF, when the file shows them without decompressing; null otherwise. */
+    pageCount: integer('page_count'),
+    /** Bumped by Replace file; the ingest job writes only for the version it was queued for. */
+    fileVersion: integer('file_version').notNull().default(1),
+    /**
+     * A replacement file waiting to be read, for a document that already
+     * works: the document keeps serving its current file until the ingest
+     * job swaps this one in. `pendingFileName` is set exactly while one waits.
+     */
+    pendingFileName: text('pending_file_name'),
+    pendingMimeType: text('pending_mime_type'),
+    /** Object-storage key of the waiting file; null when storage is unconfigured. */
+    pendingStorageKey: text('pending_storage_key'),
+    pendingByteSize: integer('pending_byte_size'),
+    /** Why the last replacement file could not be read; the current file still serves. */
+    replacementFailureReason: text('replacement_failure_reason', {
+      enum: ASSISTANT_DOCUMENT_FAILURE_REASONS,
+    }),
+    /** Whether the customer-facing Agent may use it. Rows from before the flag serve both. */
+    availableToAgent: boolean('available_to_agent').notNull().default(true),
+    /** Whether Copilot (and the other teammate surfaces) may use it. */
+    availableToCopilot: boolean('available_to_copilot').notNull().default(true),
     embedding: vector('embedding'),
     embeddingModel: text('embedding_model'),
     embeddingUpdatedAt: timestamp('embedding_updated_at', { withTimezone: true }),
@@ -221,10 +294,56 @@ export const assistantDocuments = pgTable(
       .using('hnsw', sql`${table.embedding} vector_cosine_ops`)
       .where(sql`${table.embedding} IS NOT NULL`),
     check('assistant_documents_title_length_check', sql`char_length(${table.title}) <= 200`),
+    // One stored file belongs to one document.
+    uniqueIndex('assistant_documents_storage_key_uidx')
+      .on(table.storageKey)
+      .where(sql`${table.storageKey} IS NOT NULL`),
+    uniqueIndex('assistant_documents_pending_storage_key_uidx')
+      .on(table.pendingStorageKey)
+      .where(sql`${table.pendingStorageKey} IS NOT NULL`),
   ]
 )
 
 export type AssistantDocument = typeof assistantDocuments.$inferSelect
+
+/**
+ * A signed upload handed to a browser and not yet confirmed. Confirming
+ * deletes the row in the transaction that creates the document, so a key is
+ * confirmed at most once; a sweep removes the stored object of one that never
+ * was.
+ */
+export const assistantDocumentPendingUploads = pgTable('assistant_document_pending_uploads', {
+  storageKey: text('storage_key').primaryKey(),
+  createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+})
+
+/**
+ * An upload's bytes, in parts of a few megabytes, waiting for the ingest job
+ * when object storage is not configured. A database row is the one place both
+ * a web replica and a worker can reach. The job deletes them when the document
+ * is ready or has failed.
+ */
+export const assistantDocumentUploadParts = pgTable(
+  'assistant_document_upload_parts',
+  {
+    documentId: typeIdColumn('assistant_document')('document_id').notNull(),
+    fileVersion: integer('file_version').notNull(),
+    part: integer('part').notNull(),
+    bytes: bytea('bytes').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    primaryKey({
+      name: 'assistant_document_upload_parts_pk',
+      columns: [table.documentId, table.fileVersion, table.part],
+    }),
+    foreignKey({
+      name: 'assistant_document_upload_parts_document_fk',
+      columns: [table.documentId],
+      foreignColumns: [assistantDocuments.id],
+    }).onDelete('cascade'),
+  ]
+)
 
 export const assistantDocumentsRelations = relations(assistantDocuments, ({ one }) => ({
   createdBy: one(principal, {

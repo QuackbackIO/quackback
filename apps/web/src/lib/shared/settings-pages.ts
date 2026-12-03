@@ -20,6 +20,8 @@ export const SETTINGS_PAGES = {
     labelId: 'admin.shell.settingsNav.feedback',
   },
   '/admin/settings/support': { label: 'Support', labelId: 'admin.shell.settingsNav.support' },
+  // The Quackback AI module, under AI & Automation. Its tabs are AUTOMATION_PAGES.
+  '/admin/settings/ai': { label: 'Quackback AI', labelId: 'admin.shell.settingsNav.ai' },
   // Feedback & Roadmaps
   '/admin/settings/boards': { label: 'Boards', labelId: 'admin.shell.settingsNav.boards' },
   '/admin/settings/statuses': { label: 'Statuses', labelId: 'admin.shell.settingsNav.statuses' },
@@ -114,23 +116,23 @@ export const SETTINGS_PAGES = {
 export type SettingsPagePath = keyof typeof SETTINGS_PAGES
 
 const automationMessages = defineMessages({
-  agent: { id: 'automation.nav.agent', defaultMessage: 'Agent' },
-  copilot: { id: 'automation.nav.copilot', defaultMessage: 'Copilot' },
-  connectors: { id: 'automation.nav.connectors', defaultMessage: 'Connectors' },
+  setup: { id: 'automation.nav.setup', defaultMessage: 'Setup' },
+  training: { id: 'automation.nav.training', defaultMessage: 'Training' },
   skills: { id: 'automation.nav.skills', defaultMessage: 'Skills' },
+  actions: { id: 'automation.agent.tabs.actions', defaultMessage: 'Actions' },
   workflows: { id: 'automation.nav.workflows', defaultMessage: 'Workflows' },
 })
 
 /**
- * The AI & Automation pages, which are settings pages too. Their labels are
- * messages, so the page title is translated; the settings nav shows each
- * message's default text.
+ * The AI & Automation pages, which are settings pages too: the Quackback AI
+ * module's tabs, and Workflows. Their labels are messages, so the tabs and
+ * page titles are translated; the settings nav shows each message's default text.
  */
 export const AUTOMATION_PAGES = {
-  '/admin/settings/agent': automationMessages.agent,
-  '/admin/settings/copilot': automationMessages.copilot,
-  '/admin/settings/connectors': automationMessages.connectors,
-  '/admin/settings/skills': automationMessages.skills,
+  '/admin/settings/ai/setup': automationMessages.setup,
+  '/admin/settings/ai/training': automationMessages.training,
+  '/admin/settings/ai/skills': automationMessages.skills,
+  '/admin/settings/ai/actions': automationMessages.actions,
   '/admin/settings/workflows': automationMessages.workflows,
 } as const
 

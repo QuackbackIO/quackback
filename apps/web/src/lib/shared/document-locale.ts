@@ -98,16 +98,14 @@ const LOCALIZED_ROUTE_IDS = new Set([
   '/admin/settings/people',
   '/admin/settings/companies',
   '/admin/settings/conversation-data',
-  // The AI & Automation pages under settings. The other settings pages stay
-  // English.
-  '/admin/settings/agent',
-  '/admin/settings/copilot',
-  '/admin/settings/skills',
-  '/admin/settings/connectors',
-  '/admin/settings/connectors_/$connectorId',
+  // The AI & Automation pages under settings (with every Quackback AI tab,
+  // AI_TABS below). The settings layout and the other settings pages stay English.
   '/admin/settings/workflows',
   '/admin/settings_/workflows/$workflowId',
 ])
+
+/** The Quackback AI tabs and the pages under them: localized, like Workflows. */
+const AI_TABS = '/admin/settings/ai_/'
 
 /**
  * The locale the SSR document's `<html lang>`/`dir` should advertise, decided
@@ -123,7 +121,8 @@ export function documentLocale(
   resolved: SupportedLocale
 ): SupportedLocale {
   const localized =
-    routeIds.includes(PORTAL_LAYOUT_ROUTE_ID) || routeIds.some((id) => LOCALIZED_ROUTE_IDS.has(id))
+    routeIds.includes(PORTAL_LAYOUT_ROUTE_ID) ||
+    routeIds.some((id) => LOCALIZED_ROUTE_IDS.has(id) || id.startsWith(AI_TABS))
   return localized ? resolved : DEFAULT_LOCALE
 }
 

@@ -102,7 +102,12 @@ import {
   updateWorkflow,
   softDeleteWorkflow,
 } from '../workflow.service'
-import { runWorkflow, resumeWorkflowRun, interruptWaitingRuns } from '../workflow.engine'
+import {
+  runWorkflow,
+  resumeWorkflowRun,
+  interruptWaitingRuns,
+  resumeRunWaitingOnRating,
+} from '../workflow.engine'
 import { workflowWaitJobId } from '../workflow-wait-queue'
 import { resolveConditionContext } from '../condition.context'
 import { resolveWorkflowVariables } from '../workflow-variables'
@@ -1110,6 +1115,187 @@ describe.skipIf(!fixture.available)('runWorkflow (real DB, rolled back)', () => 
       const run = await runWorkflow(wf, ctx(), { conversationId })
       expect(run?.state).toBe('waiting')
       expect(run?.cursor).toMatchObject({ waitKind: 'input', blockKind: 'csat' })
+    })
+  })
+
+  describe('a request_csat step on a close the closing message already asked', () => {
+    /** Branches on the rating: 2 takes the low path, 5 the high one. */
+    function branchingGraph(): WorkflowGraph {
+      return {
+        nodes: [
+          { id: 't', type: 'trigger' },
+          {
+            id: 'csat',
+            type: 'request_csat',
+            body: { type: 'doc', content: [{ type: 'text', text: 'How did we do?' }] },
+            allowTypingInterrupt: false,
+          },
+          { id: 'low', type: 'action', action: { type: 'set_priority', priority: 'urgent' } },
+          { id: 'high', type: 'action', action: { type: 'close' } },
+        ],
+        edges: [
+          { from: 't', to: 'csat' },
+          { from: 'csat', to: 'low', branch: '2' },
+          { from: 'csat', to: 'high', branch: '5' },
+        ],
+      }
+    }
+
+    /** The ask lost to the closing message: the executor posted nothing. */
+    function askDeclined() {
+      applyAction.mockResolvedValueOnce({
+        label: 'csat skipped — already asked, or the conversation is open',
+        blockSkipped: true,
+      })
+    }
+
+    async function closedConversation(rating: number | null = null): Promise<ConversationId> {
+      const conversationId = await seedConversation()
+      await testDb
+        .update(conversations)
+        .set({
+          status: 'closed',
+          resolvedAt: new Date(),
+          csatRating: rating,
+          csatSubmittedAt: rating === null ? null : new Date(),
+        })
+        .where(eq(conversations.id, conversationId))
+      return conversationId
+    }
+
+    async function liveWorkflow() {
+      const wf = await createWorkflow({
+        name: 'Ask for a rating',
+        class: 'customer_facing',
+        triggerType: 'conversation.status_changed',
+        graph: branchingGraph(),
+      })
+      await setWorkflowStatus(wf.id, 'live')
+      return wf
+    }
+
+    it('waits without asking, then the rating from the closing message (2) takes the low branch', async () => {
+      askDeclined()
+      const conversationId = await closedConversation()
+      const wf = await liveWorkflow()
+
+      const run = await runWorkflow(wf, ctx('closed'), { conversationId })
+      expect(run?.state).toBe('waiting')
+      // Waiting on the close's rating, with no block of its own to answer.
+      expect(run?.cursor).toMatchObject({
+        waitKind: 'input',
+        blockKind: 'csat',
+        blockMessageId: '',
+        watchesRating: true,
+      })
+      expect(applyAction).toHaveBeenCalledTimes(1)
+      applyAction.mockClear()
+
+      // The customer rates 2 from the closing message's links.
+      await testDb
+        .update(conversations)
+        .set({ csatRating: 2, csatSubmittedAt: new Date() })
+        .where(eq(conversations.id, conversationId))
+      const resumed = await resumeRunWaitingOnRating(conversationId, {
+        rating: 2,
+        submittedAt: new Date(),
+      })
+      expect(resumed?.state).toBe('done')
+      expect(applyAction.mock.calls.map((c) => c[0])).toEqual([
+        { type: 'record_csat', rating: 2 },
+        { type: 'set_priority', priority: 'urgent' },
+      ])
+    })
+
+    it('continues at once down the matching branch when a rating is already on file', async () => {
+      askDeclined()
+      const conversationId = await closedConversation(5)
+      const wf = await liveWorkflow()
+
+      const run = await runWorkflow(wf, ctx('closed'), { conversationId })
+      expect(run?.state).toBe('done')
+      expect(applyAction.mock.calls.slice(1).map((c) => c[0])).toEqual([
+        { type: 'record_csat', rating: 5 },
+        { type: 'close' },
+      ])
+    })
+
+    it('gives up after the same timeout as its own ask, taking no branch', async () => {
+      getWorkflowAbandonedAutoCloseSettings.mockResolvedValueOnce({
+        enabled: true,
+        waitMinutes: 5,
+        keepIfEmailCaptured: true,
+      })
+      askDeclined()
+      const conversationId = await closedConversation()
+      const wf = await liveWorkflow()
+
+      const run = await runWorkflow(wf, ctx('closed'), { conversationId })
+      expect(run?.state).toBe('waiting')
+      const expiresAt = (run?.cursor as { expiresAt?: string | null }).expiresAt
+      expect(expiresAt).toBeTruthy()
+      // Five minutes, as for an ask the step posted itself.
+      expect(new Date(expiresAt!).getTime() - Date.now()).toBeGreaterThan(4 * 60_000)
+      applyAction.mockClear()
+
+      const { sweepExpiredInputWaits } = await import('../workflow-sweep')
+      expect(await sweepExpiredInputWaits(new Date(Date.now() + 10 * 60_000))).toBe(1)
+      const [after] = await testDb
+        .select({ state: workflowRuns.state })
+        .from(workflowRuns)
+        .where(eq(workflowRuns.id, run!.id))
+      expect(after?.state).toBe('interrupted')
+      expect(applyAction).not.toHaveBeenCalled()
+      // A rating after the timeout drives nothing.
+      expect(
+        await resumeRunWaitingOnRating(conversationId, { rating: 2, submittedAt: new Date() })
+      ).toBeNull()
+    })
+
+    it('a rating that lands while the step is deciding is not missed', async () => {
+      const conversationId = await closedConversation()
+      // The rating commits between the declined ask and the park.
+      applyAction.mockImplementationOnce(async () => {
+        await testDb
+          .update(conversations)
+          .set({ csatRating: 2, csatSubmittedAt: new Date(Date.now() - 60_000) })
+          .where(eq(conversations.id, conversationId))
+        return { label: 'csat skipped', blockSkipped: true }
+      })
+      const wf = await liveWorkflow()
+      const run = await runWorkflow(wf, ctx('closed'), { conversationId })
+      expect(run?.state).toBe('done')
+      expect(applyAction.mock.calls.at(-1)?.[0]).toEqual({
+        type: 'set_priority',
+        priority: 'urgent',
+      })
+    })
+
+    it('a rating from the link in its own rating email resumes a step that did ask', async () => {
+      applyAction.mockResolvedValueOnce({ label: 'sent csat block', blockMessageId: 'msg_csat' })
+      const conversationId = await closedConversation()
+      const wf = await liveWorkflow()
+      const run = await runWorkflow(wf, ctx('closed'), { conversationId })
+      expect(run?.state).toBe('waiting')
+      applyAction.mockClear()
+
+      // A rating from before the ask is not an answer to it.
+      expect(
+        await resumeRunWaitingOnRating(conversationId, {
+          rating: 5,
+          submittedAt: new Date(Date.now() - 60 * 60_000),
+        })
+      ).toBeNull()
+
+      const resumed = await resumeRunWaitingOnRating(conversationId, {
+        rating: 5,
+        submittedAt: new Date(Date.now() + 1_000),
+      })
+      expect(resumed?.state).toBe('done')
+      expect(applyAction.mock.calls.map((c) => c[0])).toEqual([
+        { type: 'record_csat', rating: 5 },
+        { type: 'close' },
+      ])
     })
   })
 

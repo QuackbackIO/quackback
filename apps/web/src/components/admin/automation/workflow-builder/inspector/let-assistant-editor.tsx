@@ -35,7 +35,7 @@ export function LetAssistantAnswerEditor({
           minutes: escalateMinutes,
           link: () =>
             canAgent ? (
-              <Link to="/admin/settings/agent" className={INLINE_LINK}>
+              <Link to="/admin/settings/ai/setup" className={INLINE_LINK}>
                 {agentSettings}
               </Link>
             ) : (

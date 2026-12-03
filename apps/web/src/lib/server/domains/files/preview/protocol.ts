@@ -1,11 +1,14 @@
 /**
- * What the preview job and its worker (`preview-worker.ts`) say to each other.
+ * What a caller and the preview worker (`preview-worker.ts`) say to each
+ * other. The worker takes one of two tasks: derive a file's preview (the
+ * preview job), or read a PDF's whole text layer (knowledge-document ingest).
  *
- * An error crosses as its name, plus what the job acts on: the module behind
- * a missing-parser fault (the queue retries those) or a refusal's code.
+ * An error crosses as its name, plus what the caller acts on: the module
+ * behind a missing-parser fault (the queue retries those) or a refusal's code.
  * Messages stay behind, since a parser's message can quote the file.
  */
 import type { ByteKind } from './kind'
+import type { PdfText } from './pdf'
 import {
   PreviewDependencyError,
   PreviewRefusedError,
@@ -21,6 +24,18 @@ export interface DeriveRequest {
   deadlineAt: number
 }
 
+export interface PdfTextRequest {
+  bytes: Uint8Array
+  /** Most characters of text read; reading stops at the page that reaches it. */
+  maxChars: number
+  /** When the read must be done by, in epoch milliseconds. */
+  deadlineAt: number
+}
+
+/** What crosses to the worker: the task, then its request. */
+export type WorkerRequest =
+  ({ task: 'derive' } & DeriveRequest) | ({ task: 'pdf-text' } & PdfTextRequest)
+
 export interface WireError {
   name: string
   /** A missing parser: which one, and why it would not load. */
@@ -33,7 +48,7 @@ export interface WireError {
 export type WorkerMessage =
   /** The worker loaded its code and waits for the file. */
   | { type: 'ready' }
-  | { type: 'done'; ok: true; result: PreviewResult }
+  | { type: 'done'; ok: true; result: PreviewResult | PdfText }
   | { type: 'done'; ok: false; error: WireError }
 
 export function toWire(err: unknown): WireError {

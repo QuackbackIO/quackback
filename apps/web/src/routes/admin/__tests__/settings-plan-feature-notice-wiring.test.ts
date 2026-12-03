@@ -43,7 +43,7 @@ describe('the paused notice on each settings page', () => {
     ['settings.developers.tsx', ['webhooks']],
     ['settings.workflows.tsx', ['workflows']],
     ['settings.integrations.index.tsx', ['integrations']],
-    ['settings.agent.tsx', ['aiAssistant']],
+    ['settings.ai_.setup.tsx', ['aiAssistant']],
     ['settings.help-center.tsx', ['aiArticleTranslation']],
     // The Custom domains tab and the Design tab (custom CSS) of Settings > Portal.
     ['settings.portal.tsx', ['customCss', 'customDomain', 'customDomain']],
@@ -58,7 +58,7 @@ describe('the paused notice on each settings page', () => {
     'settings.developers.tsx',
     'settings.workflows.tsx',
     'settings.integrations.index.tsx',
-    'settings.agent.tsx',
+    'settings.ai_.setup.tsx',
     'settings.help-center.tsx',
     'settings.portal.tsx',
   ])('%s checks plan billing before loading the notice body', (file) => {

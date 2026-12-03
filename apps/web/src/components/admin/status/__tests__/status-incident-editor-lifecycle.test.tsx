@@ -109,6 +109,81 @@ describe('incident editor, the publish email', () => {
   })
 })
 
+describe('incident editor, notifying subscribers of an update', () => {
+  const notify = () => screen.getByRole('checkbox', { name: 'Notify subscribers' })
+  function postAs(stage: string, label: string) {
+    fireEvent.click(screen.getByRole('radio', { name: new RegExp(stage) }))
+    fireEvent.change(screen.getByPlaceholderText(/What's the latest\?/), {
+      target: { value: 'Latest news.' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: label }))
+  }
+  const sentNotify = () =>
+    (mockPost.mock.calls[0][0] as { notifySubscribers?: boolean }).notifySubscribers
+
+  // A Base UI checkbox clicks its hidden input, and happy-dom's <label> then
+  // clicks the checkbox again (a browser skips label activation for a click on
+  // interactive content inside the label), so the box toggles until the stack
+  // overflows and lands on either state. The box is clicked with its label's
+  // activation switched off.
+  function clickInLabel(box: HTMLElement) {
+    const label = box.closest('label')!
+    const plain = Object.getPrototypeOf(Object.getPrototypeOf(label)) as HTMLElement
+    label.dispatchEvent = plain.dispatchEvent.bind(label)
+    fireEvent.click(box)
+  }
+
+  beforeEach(() => mockPost.mockResolvedValue(detail))
+
+  it('starts off for an update that does not resolve, and sends that', async () => {
+    renderEditor()
+    expect(notify()).not.toBeChecked()
+    await act(async () => postAs('Identified', 'Post update & mark as Identified'))
+    expect(sentNotify()).toBe(false)
+  })
+
+  it('starts on for the update that resolves, and sends that', async () => {
+    renderEditor()
+    fireEvent.click(screen.getByRole('radio', { name: /Resolved/ }))
+    expect(notify()).toBeChecked()
+    await act(async () => postAs('Resolved', 'Post update & resolve'))
+    expect(sentNotify()).toBe(true)
+  })
+
+  it('sends the choice the poster makes', async () => {
+    renderEditor()
+    fireEvent.click(screen.getByRole('radio', { name: /Resolved/ }))
+    clickInLabel(notify())
+    expect(notify()).not.toBeChecked()
+    await act(async () => postAs('Resolved', 'Post update & resolve'))
+    expect(sentNotify()).toBe(false)
+  })
+
+  it('starts off on resolve for an incident published without the email', () => {
+    detail = incident({ notifySubscribers: false, notifiedSubscriberCount: null })
+    renderEditor()
+    fireEvent.click(screen.getByRole('radio', { name: /Resolved/ }))
+    expect(notify()).not.toBeChecked()
+  })
+
+  it('marks the updates subscribers were emailed in the timeline', () => {
+    detail = incident({
+      updates: [
+        ...incident().updates,
+        {
+          id: 'status_incident_update_2',
+          status: 'resolved',
+          body: 'Fixed.',
+          notifiedAt: '2026-10-10T09:00:00.000Z',
+          createdAt: '2026-10-10T09:00:00.000Z',
+        },
+      ],
+    })
+    renderEditor()
+    expect(screen.getAllByText('Emailed subscribers')).toHaveLength(1)
+  })
+})
+
 describe('incident editor, a logged past incident', () => {
   it('offers no reopen: only the resolved stage can be posted to', () => {
     detail = incident({
@@ -127,6 +202,8 @@ describe('incident editor, a logged past incident', () => {
     }
     expect(stage('Resolved')).toBeEnabled()
     expect(screen.queryByText(/reopen/)).toBeNull()
+    // A logged past incident never emails, so there is nothing to choose.
+    expect(screen.queryByRole('checkbox', { name: 'Notify subscribers' })).toBeNull()
   })
 
   it('still offers a reopen on a resolved incident that was live', () => {
