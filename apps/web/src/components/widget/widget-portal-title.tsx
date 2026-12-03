@@ -1,5 +1,6 @@
 import { ArrowTopRightOnSquareIcon } from '@heroicons/react/24/solid'
 import { FormattedMessage } from 'react-intl'
+import { cn } from '@/lib/shared/utils'
 
 interface WidgetPortalTitleProps {
   title: string
@@ -19,7 +20,14 @@ export function WidgetPortalTitle({ title, onClick, lang, dir }: WidgetPortalTit
     <button
       type="button"
       onClick={onClick}
-      className="group text-start mt-0.5 block rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+      // A title in a known language reads in its own direction inside a line
+      // laid out in the widget's, so the icon follows it on the widget's side.
+      // Without this the line would take its direction from its first letter
+      // and the icon could sit against the title's start.
+      className={cn(
+        'group text-start mt-0.5 block rounded-sm outline-none focus-visible:ring-2 focus-visible:ring-ring/50',
+        dir && '[unicode-bidi:isolate]'
+      )}
     >
       {/* Hover cue is an underline, not the main colour: a light brand colour on
           the panel background would push the heading below text contrast. */}

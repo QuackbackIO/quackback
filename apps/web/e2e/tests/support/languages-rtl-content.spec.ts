@@ -64,6 +64,16 @@ async function widgetArticle(
     widget.getByRole('heading', { name: title }),
     title
   )
+  // Its open-in-portal icon follows it on the widget's side: left of the title.
+  const heading = widget.getByRole('heading', { name: title })
+  const icon = widget.getByRole('button').filter({ has: heading }).locator('svg').first()
+  const [iconBox, titleBox] = [await icon.boundingBox(), await heading.boundingBox()]
+  expect
+    .soft(
+      iconBox && titleBox ? iconBox.x + iconBox.width <= titleBox.x + 1 : null,
+      'widget article title: the icon sits left of the title'
+    )
+    .toBe(true)
   await expectRightToLeft(
     'widget article paragraph opening with a Latin word',
     widget.locator('p', { hasText: paragraph }),
