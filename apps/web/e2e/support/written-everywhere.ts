@@ -4,7 +4,9 @@
  * workspace's name, a board, a post status, a tag, a post on them, a roadmap
  * with a column, a help center collection and article (its body with a table
  * and a list), a status page component with an incident, and a customer
- * ticket with a type and an answer the customer sees.
+ * ticket with a type and an answer the customer sees, a changelog entry with
+ * a category, the AI agent's name, and (through `writtenSettings`) the
+ * settings fields the workspace writes for visitors.
  *
  * Every record is removed again by `remove`, so the isolated job's later specs
  * see the workspace as it was.
@@ -45,6 +47,9 @@ export interface WrittenEverywhere {
   }
   /** The post's author as a TypeID user, for a signed-in session. */
   authorUserId: string
+  changelog: { id: string; title: string; body: string; category: string }
+  /** The AI agent's name, shown to visitors in the widget. */
+  assistant: string
   remove: () => Promise<void>
 }
 
@@ -233,12 +238,49 @@ export async function seedWrittenEverywhere(
         WHERE id = ${toUuid(conversationId as `conversation_${string}`)}`
     )
 
+    // A published changelog entry in a category.
+    const changelog = {
+      title: `Faster exports ${word}.`,
+      body: `Exports run twice as fast ${word}.`,
+      category: `Speed ${word}.`,
+      id: '',
+    }
+    changelog.id = await created(api, '/api/v1/changelog', {
+      title: changelog.title,
+      content: changelog.body,
+      publishedAt: new Date(Date.now() - 60_000).toISOString(),
+    })
+    undo.push(() => api.delete(`/api/v1/changelog/${changelog.id}`))
+    const [{ id: categoryId }] = await sql<{ id: string }[]>`
+      INSERT INTO changelog_categories (id, name, color, position)
+      VALUES (gen_random_uuid(), ${changelog.category}, '#3b82f6', -100) RETURNING id`
+    undo.push(() => sql`DELETE FROM changelog_categories WHERE id = ${categoryId}`)
+    await sql`INSERT INTO changelog_entry_categories (changelog_entry_id, category_id)
+      VALUES (${toUuid(changelog.id as `changelog_${string}`)}, ${categoryId})`
+
+    // The AI agent's name, back as it was afterwards.
+    const assistant = `Avery ${word}.`
+    const [{ name: oldAssistant }] = await sql<{ name: string | null }[]>`
+      SELECT assistant_config->'identity'->>'name' AS name FROM settings LIMIT 1`
+    await sql`UPDATE settings SET assistant_config =
+      jsonb_set(assistant_config, '{identity,name}', to_jsonb(${assistant}::text))`
+    undo.push(async () => {
+      if (oldAssistant !== null) {
+        await sql`UPDATE settings SET assistant_config =
+          jsonb_set(assistant_config, '{identity,name}', to_jsonb(${oldAssistant}::text))`
+      }
+      await bustSettingsCache()
+    })
+    await bustSettingsCache()
+
     return {
       workspace,
       articleTable,
       articleList,
       ticket: { conversationId: conversationId!, title: ticketTitle, typeName, fieldLabel, answer },
       authorUserId: author.userId,
+      changelog,
+      assistant,
       board,
       status,
       tag,
@@ -254,5 +296,64 @@ export async function seedWrittenEverywhere(
   } catch (err) {
     await remove()
     throw err
+  }
+}
+
+/**
+ * The settings fields the workspace writes for visitors, each an English
+ * sentence holding `word`, the help center home's words those for visitors in
+ * `locale`: `patch` for `withSettings`, `text` by field.
+ */
+export function writtenSettings(word: string, locale: string) {
+  const text = {
+    statusDescription: `Our live status ${word}.`,
+    hcTitle: `Find answers ${word}.`,
+    hcDescription: `Guides for every plan ${word}.`,
+    hcLink: `Our blog ${word}.`,
+    welcomeCard: `Tell us what to build ${word}.`,
+    widgetGreeting: `Hi there ${word}!`,
+    widgetSubtitle: `Ask us anything ${word}.`,
+    cardTitle: `Read the guide ${word}.`,
+    cardSubtitle: `Ten minutes to start ${word}.`,
+    teamName: `Support crew ${word}.`,
+    welcomeMessage: `Ask away ${word}.`,
+  }
+  const paragraph = (t: string) => ({ type: 'paragraph', content: [{ type: 'text', text: t }] })
+  return {
+    text,
+    patch: {
+      metadata: { 'statusSettings.pageDescription': text.statusDescription },
+      help_center_config: {
+        // The help center home's words for visitors in `locale`.
+        [`locales.chrome.${locale}`]: {
+          homepageTitle: text.hcTitle,
+          homepageDescription: text.hcDescription,
+          searchPlaceholder: '',
+        },
+        headerLinks: [{ label: text.hcLink, url: 'https://example.com/blog' }],
+      },
+      portal_config: {
+        'welcomeCard.body': { type: 'doc', content: [paragraph(text.welcomeCard)] },
+      },
+      widget_config: {
+        'tabs.home': true,
+        'tabs.changelog': true,
+        'home.greeting': text.widgetGreeting,
+        'home.subtitle': text.widgetSubtitle,
+        'home.cards': [
+          { id: 'feedback', type: 'feedback' },
+          { id: 'chat', type: 'new_conversation' },
+          {
+            id: 'guide',
+            type: 'link',
+            title: text.cardTitle,
+            subtitle: text.cardSubtitle,
+            url: 'https://example.com/guide',
+          },
+        ],
+        'messenger.teamName': text.teamName,
+        'messenger.welcomeMessage': text.welcomeMessage,
+      },
+    },
   }
 }

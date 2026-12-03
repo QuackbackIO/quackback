@@ -1,25 +1,22 @@
 /**
- * Every visitor place that shows text people wrote, walked in Arabic (area
+ * Every visitor page, scanned in Arabic for text the workspace wrote (area
  * LANG-RTL, after languages-rtl.spec.ts and languages-rtl-widget.spec.ts).
  *
- * LANG-RTL-7 (isolated): the workspace writes English names and sentences that
- * end in a mark (its own name, a board, a post status, a tag, a post, a
- * roadmap and its column, a help center collection and article, a status page
- * component and incident, a ticket type and its field, and a ticket with an
- * answer). An Arabic visitor then opens every page that shows them: the
- * feedback home, the post's page, the roadmap, the author's profile, the
- * status page and the incident's page, the help center home, collection and
- * article, the sign-in recovery page, the author's ticket in its conversation,
- * the private portal's gate, and in the widget the Help tab, a collection, an
- * article, the Feedback tab and the post. On each page every visible copy of
- * every sentence must draw its end mark after its first letter.
+ * LANG-RTL-7 (isolated): the workspace writes an English sentence ending in a
+ * mark, holding one marker word, into every record and settings field a
+ * visitor sees (seedWrittenEverywhere and writtenSettings). An Arabic visitor
+ * then opens every portal, status page, help center and widget page that can
+ * show them, and on each page every visible text holding the marker, wherever
+ * it sits, must draw its end mark after its first letter. Every seeded field
+ * must turn up on some page, so a field that stops being shown fails too.
  *
  * The English article is shown on the Arabic help center and in the Arabic
  * widget as the fallback; its body keeps an English layout: the table's first
- * column on the left and the list read left to right, bullets first.
+ * column on the left, and each line and list item starting on the left with
+ * its bullet beside it.
  *
- * Each page lists how many copies it found and how each reads, so a failing
- * run names every reversed place at once.
+ * Each page lists every copy it found and how each reads, so a failing run
+ * names every reversed place at once.
  *
  * Languages plan, P4.2 (right to left): the portal and widget mirror like admin.
  */
@@ -37,74 +34,19 @@ import {
   visitorContext,
 } from '../../support/languages'
 import { runWord } from '../../support/written-text'
-import { seedWrittenEverywhere, type WrittenEverywhere } from '../../support/written-everywhere'
+import {
+  seedWrittenEverywhere,
+  writtenSettings,
+  type WrittenEverywhere,
+} from '../../support/written-everywhere'
+import { bodyLayout, scanWritten } from '../../support/written-scan'
 
-/** One visible copy of a sentence and how it is drawn. */
-interface Copy {
-  where: string
-  inOrder: boolean
-}
-
-/**
- * Every visible copy of `sentence` on the page or widget: each text node that
- * holds it, with where it sits (its element and two parents) and whether its
- * last character is drawn right of its first. Screen-reader-only copies are
- * left out: they are never drawn.
- */
-async function copiesOf(scope: Page | FrameLocator, sentence: string): Promise<Copy[]> {
-  return scope.locator('body').evaluate((body, text) => {
-    const out: { where: string; inOrder: boolean }[] = []
-    const walker = document.createTreeWalker(body, NodeFilter.SHOW_TEXT)
-    while (walker.nextNode()) {
-      const node = walker.currentNode as Text
-      const at = node.data.indexOf(text)
-      if (at < 0 || !node.parentElement) continue
-      const parent = node.parentElement
-      const style = getComputedStyle(parent)
-      const box = parent.getBoundingClientRect()
-      if (style.visibility === 'hidden' || box.width <= 2 || box.height <= 2) continue
-      const range = document.createRange()
-      const charX = (i: number) => {
-        range.setStart(node, i)
-        range.setEnd(node, i + 1)
-        return range.getBoundingClientRect().x
-      }
-      const parts: string[] = []
-      let el: Element | null = parent
-      for (let i = 0; el && i < 3; i++, el = el.parentElement) parts.push(el.tagName.toLowerCase())
-      out.push({ where: parts.join(' < '), inOrder: charX(at + text.length - 1) > charX(at) })
-    }
-    return out
-  }, sentence)
-}
-
-/**
- * How an article body lays out `table` (two header cells) and `list` (two
- * items): whether the first header sits left of the second, and the list's
- * direction, which puts the bullets before the text on the left in English.
- */
-async function bodyLayout(
-  scope: Page | FrameLocator,
-  table: [string, string],
-  list: [string, string]
-): Promise<{ firstColumnLeft: boolean | null; listDirection: string | null }> {
-  return scope.locator('body').evaluate(
-    (body, { table, list }) => {
-      const find = (selector: string, text: string) =>
-        [...body.querySelectorAll(selector)].find(
-          (el) => (el.textContent ?? '').trim() === text && el.getClientRects().length > 0
-        )
-      const a = find('th', table[0])
-      const b = find('th', table[1])
-      const li = find('li', list[0])
-      return {
-        firstColumnLeft:
-          a && b ? a.getBoundingClientRect().left < b.getBoundingClientRect().left : null,
-        listDirection: li ? getComputedStyle(li).direction : null,
-      }
-    },
-    { table, list }
-  )
+/** The English body's layout on an Arabic page. */
+const ENGLISH_BODY = {
+  firstColumnLeft: true,
+  listDirection: 'ltr',
+  paragraphAtLeft: true,
+  listTextAtLeft: true,
 }
 
 test.describe(
@@ -115,25 +57,40 @@ test.describe(
       test.skip(!ISOLATED, ISOLATED_SKIP)
     })
 
-    test('LANG-RTL-7 an Arabic visitor reads every English name and sentence the workspace wrote with its end mark at its end', async ({
+    test('LANG-RTL-7 an Arabic visitor reads every English text the workspace wrote with its end mark at its end', async ({
       browser,
       playwright,
       baseURL,
       marker,
     }) => {
-      test.setTimeout(300_000)
+      test.setTimeout(360_000)
+      const word = runWord(marker)
       const settings = hcLanguages({ main: 'en', extra: ['ar'] })
+      const written = writtenSettings(word, 'ar')
       await withSettings(
         {
           ...settings,
           feature_flags: { helpCenter: true, statusPage: true },
-          widget_config: { 'tabs.help': true, 'tabs.feedback': true },
-          metadata: { 'statusSettings.enabled': true, 'statusSettings.audience': 'public' },
+          help_center_config: {
+            ...settings.help_center_config,
+            ...written.patch.help_center_config,
+          },
+          portal_config: written.patch.portal_config,
+          widget_config: {
+            'tabs.help': true,
+            'tabs.feedback': true,
+            ...written.patch.widget_config,
+          },
+          metadata: {
+            'statusSettings.enabled': true,
+            'statusSettings.audience': 'public',
+            ...written.patch.metadata,
+          },
         },
         async () => {
-          const seeded = await seedWrittenEverywhere(playwright, baseURL, runWord(marker))
+          const seeded = await seedWrittenEverywhere(playwright, baseURL, word)
           try {
-            await walk(browser, seeded)
+            await walk(browser, word, seeded, written.text)
           } finally {
             await seeded.remove()
           }
@@ -145,32 +102,64 @@ test.describe(
 
 async function walk(
   browser: Parameters<typeof visitorContext>[0],
-  s: WrittenEverywhere
+  word: string,
+  s: WrittenEverywhere,
+  t: ReturnType<typeof writtenSettings>['text']
 ): Promise<void> {
+  // Every seeded field, each of which must turn up on some page.
+  const fields: Record<string, string> = {
+    workspace: s.workspace,
+    board: s.board.name,
+    status: s.status.name,
+    tag: s.tag.name,
+    'post title': s.post.title,
+    'post text': s.post.text,
+    author: s.author.name,
+    roadmap: s.roadmap.name,
+    'roadmap description': s.roadmap.description,
+    'roadmap column': s.roadmap.column,
+    collection: s.collection.name,
+    'collection description': s.collection.description,
+    article: s.article.title,
+    'article body': s.article.body,
+    'article list': s.articleList[0],
+    component: s.component.name,
+    incident: s.incident.title,
+    'incident update': s.incident.body,
+    'ticket title': s.ticket.title,
+    'ticket type': s.ticket.typeName,
+    'ticket field': s.ticket.fieldLabel,
+    'ticket answer': s.ticket.answer,
+    'changelog title': s.changelog.title,
+    'changelog body': s.changelog.body,
+    'changelog category': s.changelog.category,
+    assistant: s.assistant,
+    ...Object.fromEntries(Object.entries(t)),
+  }
   const context = await visitorContext(browser, 'ar-SA')
   const page = await context.newPage()
   const read: string[] = []
   const reversed: string[] = []
-  /** Every copy of each sentence on `scope`; at least one each. */
-  const check = async (
-    label: string,
-    scope: Page | FrameLocator,
-    sentences: Record<string, string>
-  ) => {
-    for (const [name, sentence] of Object.entries(sentences)) {
-      // Lists and cards fill in after the first paint.
+  const seen = new Set<string>()
+  /**
+   * Wait for `ready` (texts that show the page has filled in), then measure
+   * every visible text on `scope` holding the marker word.
+   */
+  const scan = async (label: string, scope: Page | FrameLocator, ready: string[]) => {
+    for (const text of ready) {
       await expect
-        .poll(async () => (await copiesOf(scope, sentence)).length, {
-          message: `${label}: ${name} "${sentence}" is shown`,
+        .poll(async () => (await scanWritten(scope, word)).some((c) => c.text.includes(text)), {
+          message: `${label}: "${text}" is shown`,
           timeout: 20_000,
         })
-        .toBeGreaterThan(0)
-      const copies = await copiesOf(scope, sentence)
-      for (const copy of copies) {
-        const line = `${label} ${name} (${copy.where}): ${copy.inOrder ? 'in order' : 'REVERSED'}`
-        read.push(line)
-        if (!copy.inOrder) reversed.push(line)
-      }
+        .toBe(true)
+    }
+    for (const copy of await scanWritten(scope, word)) {
+      const line = `${label} "${copy.text}" (${copy.where}): ${copy.inOrder ? 'in order' : 'REVERSED'}`
+      read.push(line)
+      if (!copy.inOrder) reversed.push(line)
+      for (const [name, text] of Object.entries(fields))
+        if (copy.text.includes(text)) seen.add(name)
     }
   }
   try {
@@ -178,96 +167,60 @@ async function walk(
     // The board picked, so its post is listed whatever else the workspace holds.
     await page.goto(`/?board=${s.board.slug}&sort=new`)
     await expectDocIn(page, 'ar')
-    await check('feedback home', page, {
-      workspace: s.workspace,
-      board: s.board.name,
-      status: s.status.name,
-      tag: s.tag.name,
-      title: s.post.title,
-      text: s.post.text,
-      author: s.author.name,
-    })
+    await scan('feedback home', page, [s.post.title, s.tag.name, t.welcomeCard])
     await snap(page, 'rtl-walk-ar-feedback-home')
 
     await page.goto(`/b/${s.board.slug}/posts/${s.post.id}`)
-    await check('post page', page, {
-      workspace: s.workspace,
-      board: s.board.name,
-      status: s.status.name,
-      tag: s.tag.name,
-      title: s.post.title,
-      text: s.post.text,
-      author: s.author.name,
-    })
+    await scan('post page', page, [s.post.title, s.post.text, s.author.name])
     await snap(page, 'rtl-walk-ar-post-page')
 
     await page.goto(`/roadmap?roadmap=${s.roadmap.id}`)
-    await check('roadmap', page, {
-      roadmap: s.roadmap.name,
-      description: s.roadmap.description,
-      column: s.roadmap.column,
-      title: s.post.title,
-    })
+    await scan('roadmap', page, [s.roadmap.column, s.post.title])
     await snap(page, 'rtl-walk-ar-roadmap')
 
     await page.goto(`/u/${s.author.principalId}`)
-    await check('profile', page, {
-      name: s.author.name,
-      title: s.post.title,
-      status: s.status.name,
-    })
+    await scan('profile', page, [s.author.name, s.post.title])
     await snap(page, 'rtl-walk-ar-profile')
+
+    await page.goto('/changelog')
+    await scan('changelog', page, [s.changelog.title, s.changelog.body])
+    await snap(page, 'rtl-walk-ar-changelog')
+    await page.goto(`/changelog/${s.changelog.id}`)
+    await scan('changelog entry', page, [s.changelog.title, s.changelog.body])
 
     // The status page.
     await page.goto('/status')
     await expectDocIn(page, 'ar')
-    await check('status page', page, {
-      incident: s.incident.title,
-      update: s.incident.body,
-      component: s.component.name,
-    })
+    await scan('status page', page, [s.incident.title, s.component.name, t.statusDescription])
+    await snap(page, 'rtl-walk-ar-status')
     await page.goto(`/status/${s.incident.id}`)
-    await check('incident page', page, {
-      incident: s.incident.title,
-      update: s.incident.body,
-      component: s.component.name,
-    })
+    await scan('incident page', page, [s.incident.title, s.incident.body])
     await snap(page, 'rtl-walk-ar-incident')
 
     // The help center, in Arabic over English collections and articles.
     await page.goto('/hc')
     await expectDocIn(page, 'ar')
-    await check('help center home', page, {
-      collection: s.collection.name,
-      description: s.collection.description,
-    })
+    await scan('help center home', page, [s.collection.name, t.hcTitle])
+    await snap(page, 'rtl-walk-ar-hc-home')
     await page.goto(`/hc/ar/collections/${s.collection.urlId}-${s.collection.slug}`)
-    await check('help center collection', page, {
-      collection: s.collection.name,
-      description: s.collection.description,
-      article: s.article.title,
-    })
+    await scan('help center collection', page, [s.collection.name, s.article.title])
     await snap(page, 'rtl-walk-ar-hc-collection')
     await page.goto(s.article.path('ar'))
-    await check('help center article', page, {
-      collection: s.collection.name,
-      article: s.article.title,
-      body: s.article.body,
-      list: s.articleList[0],
-    })
+    await scan('help center article', page, [s.article.title, s.article.body])
     // Soft, so the walk goes on and lists every reversed copy too.
     expect
       .soft(
-        await bodyLayout(page, s.articleTable, s.articleList),
+        await bodyLayout(page, s.article.body, s.articleTable, s.articleList[0]),
         'the English article body on the Arabic help center'
       )
-      .toEqual({ firstColumnLeft: true, listDirection: 'ltr' })
+      .toEqual(ENGLISH_BODY)
     await snap(page, 'rtl-walk-ar-hc-article')
 
     // The sign-in recovery page, under the workspace's name.
     await page.goto('/auth/recovery')
     await expectDocIn(page, 'ar')
-    await check('sign-in recovery', page, { workspace: s.workspace })
+    await scan('sign-in recovery', page, [s.workspace])
+    await snap(page, 'rtl-walk-ar-recovery')
 
     // The widget.
     const opened = async (target: Record<string, string>) => {
@@ -275,42 +228,33 @@ async function walk(
       await expect(widget.locator('html')).toHaveAttribute('dir', 'rtl', { timeout: 20_000 })
       return widget
     }
-    let widget = await opened({ view: 'help' })
-    await check('widget help', widget, {
-      collection: s.collection.name,
-      description: s.collection.description,
-    })
+    let widget = await opened({ view: 'home' })
+    await scan('widget home', widget, [t.widgetGreeting, t.cardTitle])
+    await snap(page, 'rtl-walk-ar-widget-home')
+    widget = await opened({ view: 'help' })
+    await scan('widget help', widget, [s.collection.name])
     await snap(page, 'rtl-walk-ar-widget-help')
     await widget.getByRole('button', { name: s.collection.name }).first().click()
-    await check('widget collection', widget, {
-      collection: s.collection.name,
-      description: s.collection.description,
-      article: s.article.title,
-    })
+    await scan('widget collection', widget, [s.article.title])
     widget = await opened({ articleId: s.article.slug })
-    await check('widget article', widget, {
-      collection: s.collection.name,
-      article: s.article.title,
-      body: s.article.body,
-      list: s.articleList[0],
-    })
+    await scan('widget article', widget, [s.article.title, s.article.body])
     await expect.soft
-      .poll(() => bodyLayout(widget, s.articleTable, s.articleList), {
+      .poll(() => bodyLayout(widget, s.article.body, s.articleTable, s.articleList[0]), {
         message: 'the English article body in the Arabic widget',
       })
-      .toEqual({ firstColumnLeft: true, listDirection: 'ltr' })
+      .toEqual(ENGLISH_BODY)
     await snap(page, 'rtl-walk-ar-widget-article')
     widget = await opened({ view: 'feedback' })
-    await check('widget feedback', widget, { board: s.board.name })
+    await scan('widget feedback', widget, [s.board.name])
     widget = await opened({ postId: s.post.id })
-    await check('widget post', widget, {
-      board: s.board.name,
-      status: s.status.name,
-      title: s.post.title,
-      text: s.post.text,
-      author: s.author.name,
-    })
+    await scan('widget post', widget, [s.post.title, s.post.text])
     await snap(page, 'rtl-walk-ar-widget-post')
+    widget = await opened({ view: 'changelog' })
+    await scan('widget changelog', widget, [s.changelog.title])
+    await snap(page, 'rtl-walk-ar-widget-changelog')
+    widget = await opened({ view: 'chat' })
+    await scan('widget chat', widget, [t.welcomeMessage])
+    await snap(page, 'rtl-walk-ar-widget-chat')
 
     // The author's ticket, in its conversation, signed in from an Arabic browser.
     const requester = await signedInAs(browser, s.authorUserId, {
@@ -320,15 +264,11 @@ async function walk(
     try {
       await requester.goto(`/support/${s.ticket.conversationId}`)
       await expectDocIn(requester, 'ar')
-      await check('ticket header', requester, { title: s.ticket.title })
+      await scan('ticket header', requester, [s.ticket.title])
       await requester
         .getByRole('button', { name: catalogue('ar')['portal.tickets.details.toggle'] })
         .click()
-      await check('ticket details', requester, {
-        type: s.ticket.typeName,
-        field: s.ticket.fieldLabel,
-        answer: s.ticket.answer,
-      })
+      await scan('ticket details', requester, [s.ticket.typeName, s.ticket.answer])
       await snap(requester, 'rtl-walk-ar-ticket')
     } finally {
       await requester.context().close()
@@ -338,7 +278,7 @@ async function walk(
     await withSettings({ portal_config: { 'access.visibility': 'private' } }, async () => {
       const gate = await context.newPage()
       await gate.goto('/')
-      await check('private portal gate', gate, { workspace: s.workspace })
+      await scan('private portal gate', gate, [s.workspace])
       await snap(gate, 'rtl-walk-ar-gate')
     })
   } finally {
@@ -346,5 +286,11 @@ async function walk(
     // The whole walk, for the run's log: every copy measured and how it read.
     console.log(`LANG-RTL-7 read ${read.length} copies:\n${read.join('\n')}`)
   }
+  expect
+    .soft(
+      Object.keys(fields).filter((name) => !seen.has(name)),
+      'seeded fields no page showed'
+    )
+    .toEqual([])
   expect(reversed, 'copies drawn with their end mark at the start').toEqual([])
 }
