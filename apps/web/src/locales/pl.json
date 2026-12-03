@@ -10117,7 +10117,7 @@
   "admin.settings.workspace.emailPage.emailsTab": "E-maile",
   "admin.settings.workspace.emailPage.senderTab": "Nadawca",
   "admin.settings.workspace.emailPage.senderDescription": "Adresy, z których wychodzą Twoje e-maile, i który z nich używa każdy rodzaj wiadomości.",
-  "admin.shell.errorNotice.code.slaPolicyNotFound": "Nie znaleziono zasady SLA",
+  "admin.shell.errorNotice.code.slaPolicyNotFound": "Wybierz aktywną zasadę SLA",
   "admin.shell.saveStatus.saving": "Zapisywanie…",
   "admin.shell.saveStatus.saved": "Zapisano"
 }

@@ -10117,7 +10117,7 @@
   "admin.settings.workspace.emailPage.emailsTab": "Письма",
   "admin.settings.workspace.emailPage.senderTab": "Отправитель",
   "admin.settings.workspace.emailPage.senderDescription": "Адреса, с которых приходят ваши письма, и какой из них пользуется каждый тип писем.",
-  "admin.shell.errorNotice.code.slaPolicyNotFound": "Политика SLA не найдена",
+  "admin.shell.errorNotice.code.slaPolicyNotFound": "Выберите активную политику SLA",
   "admin.shell.saveStatus.saving": "Сохранение…",
   "admin.shell.saveStatus.saved": "Сохранено"
 }

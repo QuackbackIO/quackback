@@ -10117,7 +10117,7 @@
   "admin.settings.workspace.emailPage.emailsTab": "E-mails",
   "admin.settings.workspace.emailPage.senderTab": "Remetente",
   "admin.settings.workspace.emailPage.senderDescription": "Os endereços de onde seus e-mails saem e qual cada tipo de e-mail usa.",
-  "admin.shell.errorNotice.code.slaPolicyNotFound": "Política de SLA não encontrada",
+  "admin.shell.errorNotice.code.slaPolicyNotFound": "Escolha uma política de SLA ativa",
   "admin.shell.saveStatus.saving": "Salvando…",
   "admin.shell.saveStatus.saved": "Salvo"
 }

@@ -10117,7 +10117,7 @@
   "admin.settings.workspace.emailPage.emailsTab": "อีเมล",
   "admin.settings.workspace.emailPage.senderTab": "ผู้ส่ง",
   "admin.settings.workspace.emailPage.senderDescription": "ที่อยู่ที่ใช้ส่งอีเมลของคุณ และอีเมลแต่ละประเภทใช้ที่อยู่ใด",
-  "admin.shell.errorNotice.code.slaPolicyNotFound": "ไม่พบนโยบาย SLA",
+  "admin.shell.errorNotice.code.slaPolicyNotFound": "เลือกนโยบาย SLA ที่ใช้งานอยู่",
   "admin.shell.saveStatus.saving": "กำลังบันทึก…",
   "admin.shell.saveStatus.saved": "บันทึกแล้ว"
 }

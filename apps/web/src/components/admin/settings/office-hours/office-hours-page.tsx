@@ -234,21 +234,24 @@ export function OfficeHoursPage() {
                     defaultMessage="Timezone"
                   />
                 </Label>
-                <Combobox
-                  value={schedule.timezone}
-                  onValueChange={(tz) => apply({ ...schedule, timezone: tz })}
-                  options={tzOptions}
-                  ariaLabel={intl.formatMessage({
-                    id: 'admin.settings.officeHours.page.timezone',
-                    defaultMessage: 'Timezone',
-                  })}
-                  searchPlaceholder={intl.formatMessage({
-                    id: 'admin.settings.officeHours.page.searchTimezones',
-                    defaultMessage: 'Search timezones…',
-                  })}
-                  className="w-full max-w-sm"
-                  disabled={isBusy}
-                />
+                {/* Timezone ids are code and read left to right. */}
+                <div dir="ltr" className="w-full max-w-sm">
+                  <Combobox
+                    value={schedule.timezone}
+                    onValueChange={(tz) => apply({ ...schedule, timezone: tz })}
+                    options={tzOptions}
+                    ariaLabel={intl.formatMessage({
+                      id: 'admin.settings.officeHours.page.timezone',
+                      defaultMessage: 'Timezone',
+                    })}
+                    searchPlaceholder={intl.formatMessage({
+                      id: 'admin.settings.officeHours.page.searchTimezones',
+                      defaultMessage: 'Search timezones…',
+                    })}
+                    className="w-full"
+                    disabled={isBusy}
+                  />
+                </div>
                 <p className="text-xs text-muted-foreground">
                   <FormattedMessage
                     id="admin.settings.officeHours.page.timezoneHint"

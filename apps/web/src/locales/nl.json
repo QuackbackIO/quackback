@@ -10117,7 +10117,7 @@
   "admin.settings.workspace.emailPage.emailsTab": "E-mails",
   "admin.settings.workspace.emailPage.senderTab": "Afzender",
   "admin.settings.workspace.emailPage.senderDescription": "De adressen waar je e-mail vandaan komt, en welk adres elk soort e-mail gebruikt.",
-  "admin.shell.errorNotice.code.slaPolicyNotFound": "SLA-beleid niet gevonden",
+  "admin.shell.errorNotice.code.slaPolicyNotFound": "Kies een actief SLA-beleid",
   "admin.shell.saveStatus.saving": "Bezig met opslaan…",
   "admin.shell.saveStatus.saved": "Opgeslagen"
 }

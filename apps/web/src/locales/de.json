@@ -10117,7 +10117,7 @@
   "admin.settings.workspace.emailPage.emailsTab": "E-Mails",
   "admin.settings.workspace.emailPage.senderTab": "Absender",
   "admin.settings.workspace.emailPage.senderDescription": "Die Adressen, von denen eure E-Mails kommen, und welche jede Art von E-Mail verwendet.",
-  "admin.shell.errorNotice.code.slaPolicyNotFound": "SLA-Richtlinie nicht gefunden",
+  "admin.shell.errorNotice.code.slaPolicyNotFound": "Wähle eine aktive SLA-Richtlinie",
   "admin.shell.saveStatus.saving": "Wird gespeichert …",
   "admin.shell.saveStatus.saved": "Gespeichert"
 }

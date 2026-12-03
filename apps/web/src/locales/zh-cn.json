@@ -10117,7 +10117,7 @@
   "admin.settings.workspace.emailPage.emailsTab": "邮件",
   "admin.settings.workspace.emailPage.senderTab": "发件人",
   "admin.settings.workspace.emailPage.senderDescription": "你的邮件从哪些地址发出，以及每类邮件使用哪个地址。",
-  "admin.shell.errorNotice.code.slaPolicyNotFound": "未找到 SLA 策略",
+  "admin.shell.errorNotice.code.slaPolicyNotFound": "请选择一个使用中的 SLA 策略",
   "admin.shell.saveStatus.saving": "保存中…",
   "admin.shell.saveStatus.saved": "已保存"
 }
