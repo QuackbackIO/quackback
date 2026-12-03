@@ -345,6 +345,8 @@ function NotPostedRow({ downtime: d, now }: { downtime: StatusHistoryDowntime; n
     void navigate({ to: '/admin/status/incidents/$incidentId', params: { incidentId } })
   const detail = [
     d.publicName,
+    // Part of a group's shared incident.
+    d.group?.name ?? null,
     lasted,
     outcomeLabel(intl, notPostedOutcome(d), d.dismissedByName),
     d.snoozedUntil ? snoozedByLine(intl, formatDate, d.snoozedByName, d.snoozedUntil) : null,

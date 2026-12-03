@@ -11,7 +11,7 @@ import type { CallToolResult } from '@modelcontextprotocol/server'
 import { checkedAgainstOutputSchema } from './output-schema-check'
 
 const status = vi.hoisted(() => ({
-  postDowntime: vi.fn(),
+  postDowntimeGuarded: vi.fn(),
   snoozeDowntime: vi.fn(),
   dismissDowntime: vi.fn(),
   postIncidentUpdate: vi.fn(),
@@ -252,7 +252,7 @@ describe('reading monitors and incidents', () => {
 
 describe('acting on incidents', () => {
   it('post, snooze and dismiss act as the caller', async () => {
-    status.postDowntime.mockResolvedValue({
+    status.postDowntimeGuarded.mockResolvedValue({
       ok: true,
       incidentId: INCIDENT,
       emailed: true,
@@ -266,7 +266,8 @@ describe('acting on incidents', () => {
       incidentId: INCIDENT,
       emailed: true,
     })
-    expect(status.postDowntime).toHaveBeenCalledWith(DOWNTIME, 'principal_lead', {
+    // No person is looking: Post goes through the unattended post guard.
+    expect(status.postDowntimeGuarded).toHaveBeenCalledWith(DOWNTIME, {
       notifySubscribers: undefined,
     })
     await t.get('snooze_status_incident')!({
@@ -286,11 +287,11 @@ describe('acting on incidents', () => {
     const result = await tools([PUBLISH]).get('post_status_incident')!({ downtime_id: MONITOR })
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('Invalid downtime_id format')
-    expect(status.postDowntime).not.toHaveBeenCalled()
+    expect(status.postDowntimeGuarded).not.toHaveBeenCalled()
   })
 
   it('names the status domain refusal', async () => {
-    status.postDowntime.mockResolvedValue({
+    status.postDowntimeGuarded.mockResolvedValue({
       ok: false,
       code: 'ALREADY_POSTED',
       message: 'Already posted at 09:51',
@@ -301,6 +302,22 @@ describe('acting on incidents', () => {
     })
     expect(result.isError).toBe(true)
     expect(text(result)).toContain('Already posted at 09:51 (code: ALREADY_POSTED)')
+  })
+
+  it('names the guard hold and its reason when the post is BLOCKED', async () => {
+    status.postDowntimeGuarded.mockResolvedValue({
+      ok: false,
+      code: 'BLOCKED',
+      reason: 'check_passed',
+      postAt: null,
+      message: 'Not posted: a fresh check passed.',
+    })
+    const result = await tools([PUBLISH]).get('post_status_incident')!({
+      downtime_id: DOWNTIME,
+    })
+    expect(result.isError).toBe(true)
+    expect(text(result)).toContain('Not posted: a fresh check passed. Reason: check_passed')
+    expect(text(result)).toContain('(code: BLOCKED)')
   })
 
   it('add_status_incident_update posts the update as the caller', async () => {
@@ -334,7 +351,7 @@ describe('acting on incidents', () => {
       expect(result.isError, name).toBe(true)
       expect(text(result)).toContain("'status_page.publish'")
     }
-    expect(status.postDowntime).not.toHaveBeenCalled()
+    expect(status.postDowntimeGuarded).not.toHaveBeenCalled()
     expect(status.snoozeDowntime).not.toHaveBeenCalled()
     expect(status.dismissDowntime).not.toHaveBeenCalled()
     expect(status.postIncidentUpdate).not.toHaveBeenCalled()

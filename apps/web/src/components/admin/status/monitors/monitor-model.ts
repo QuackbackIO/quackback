@@ -25,6 +25,7 @@ import type { MonitorSettingsInput } from '@/lib/shared/status-monitor-config'
 import type { DnsRecordType, MonitorTestInput } from '@/lib/shared/status-monitor-probe'
 import {
   DEFAULT_INBOUND_SIGNATURE_HEADER,
+  DEFAULT_INBOUND_TIMESTAMP_HEADER,
   DEFAULT_INBOUND_STALE_MINUTES,
   INBOUND_ALERT_PRESETS,
   type InboundAlertMapping,
@@ -246,6 +247,10 @@ export interface MonitorFormValues {
   downStatus: 'major_outage' | 'partial_outage' | 'degraded_performance'
   publishMode: 'confirm_first' | 'post_automatically'
   escalationMinutes: number
+  /** Checked from these locations; null is every location (`monitor-locations.ts`). */
+  checkSources: string[] | null
+  /** Down when this many locations fail; null is a majority. */
+  downQuorum: number | null
 }
 
 /** An Inbound alert monitor's field mapping and signing, as the form edits them. */
@@ -259,6 +264,9 @@ export interface InboundFormValues {
   staleMinutes: number
   signed: boolean
   signatureHeader: string
+  /** Signed alerts also carry a signed send time, so an old one sent again is refused. */
+  timestamped: boolean
+  timestampHeader: string
   /** A new shared secret as typed; empty keeps the stored one. */
   signingSecret: string
   /** Whether a secret is stored already. */
@@ -290,6 +298,8 @@ export function inboundFormFrom(
     staleMinutes: mapping.staleMinutes ?? DEFAULT_INBOUND_STALE_MINUTES,
     signed: Boolean(mapping.signatureHeader),
     signatureHeader: mapping.signatureHeader ?? DEFAULT_INBOUND_SIGNATURE_HEADER,
+    timestamped: Boolean(mapping.signatureHeader && mapping.timestampHeader),
+    timestampHeader: mapping.timestampHeader ?? DEFAULT_INBOUND_TIMESTAMP_HEADER,
     signingSecret: '',
     hasStoredSecret: mapping.hasSigningSecret ?? false,
   }
@@ -305,6 +315,7 @@ export function inboundMappingFromForm(values: InboundFormValues): InboundAlertM
   if (values.messagePath.trim()) mapping.messagePath = values.messagePath.trim()
   if (values.alertIdPath.trim()) mapping.alertIdPath = values.alertIdPath.trim()
   if (values.signed) mapping.signatureHeader = values.signatureHeader.trim()
+  if (values.signed && values.timestamped) mapping.timestampHeader = values.timestampHeader.trim()
   if (values.staleMinutes !== DEFAULT_INBOUND_STALE_MINUTES) {
     mapping.staleMinutes = values.staleMinutes
   }
@@ -383,6 +394,8 @@ export function emptyMonitorForm(
     downStatus: 'major_outage',
     publishMode: 'confirm_first',
     escalationMinutes: 10,
+    checkSources: null,
+    downQuorum: null,
   }
 }
 
@@ -437,6 +450,8 @@ export function formFromComponent(
         : 'major_outage',
     publishMode: c.publishMode,
     escalationMinutes: c.escalationMinutes,
+    checkSources: c.checkSources ?? null,
+    downQuorum: c.downQuorum ?? null,
   }
 }
 
@@ -750,7 +765,9 @@ export interface MonitorSavePayload {
 export function toSavePayload(
   values: MonitorFormValues,
   original: StatusComponentAdmin | null,
-  floorSeconds: number
+  floorSeconds: number,
+  /** Whether the form offered Checked from; the locations are sent only then. */
+  options: { locations?: boolean } = {}
 ): MonitorSavePayload {
   const monitor: MonitorSettingsInput = {
     checkType: values.type,
@@ -800,6 +817,14 @@ export function toSavePayload(
         .filter((h) => h.name.trim())
         .map((h) => (h.value ? { name: h.name.trim(), value: h.value } : { name: h.name.trim() }))
       if (original || secrets.length > 0) monitor.secretHeaders = secrets
+    }
+    if (options.locations) {
+      if (!sameJson(values.checkSources, original?.checkSources ?? null)) {
+        monitor.checkSources = values.checkSources
+      }
+      if (values.downQuorum !== (original?.downQuorum ?? null)) {
+        monitor.downQuorum = values.downQuorum
+      }
     }
   }
   if (values.type === 'inbound') {

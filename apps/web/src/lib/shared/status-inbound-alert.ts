@@ -15,6 +15,10 @@
  * - `signatureHeader`, with a shared secret stored sealed apart from the
  *   config, makes every delivery carry an HMAC-SHA256 of its body in that
  *   header.
+ * - `timestampHeader`, with signing on, makes every delivery carry its send
+ *   time (Unix seconds) in that header, signed with the body (`<time>.<body>`).
+ *   One sent more than `INBOUND_TIMESTAMP_TOLERANCE_SECONDS` from now is
+ *   refused, so an old alert sent again does nothing.
  * - `staleMinutes`: a Not posted incident posts with no person only while
  *   the last Down alert is at most this old (the sender is still alerting).
  *
@@ -30,6 +34,10 @@ export const MAX_INBOUND_STALE_MINUTES = 1_440
 export const MAX_INBOUND_ALERT_BYTES = 64 * 1024
 /** The header a signed alert carries when none is named. */
 export const DEFAULT_INBOUND_SIGNATURE_HEADER = 'X-Signature'
+/** The header a signed timestamp is sent in when none is named. */
+export const DEFAULT_INBOUND_TIMESTAMP_HEADER = 'X-Timestamp'
+/** How far a signed timestamp may be from now, either way. */
+export const INBOUND_TIMESTAMP_TOLERANCE_SECONDS = 300
 
 const PATH_MAX = 200
 /** An HTTP header name (RFC 9110 token). */
@@ -50,6 +58,14 @@ export const inboundAlertMappingSchema = z.object({
     .min(1)
     .max(100)
     .regex(HEADER_NAME, { message: 'Enter a header name, such as X-Signature.' })
+    .nullable()
+    .optional(),
+  timestampHeader: z
+    .string()
+    .trim()
+    .min(1)
+    .max(100)
+    .regex(HEADER_NAME, { message: 'Enter a header name, such as X-Timestamp.' })
     .nullable()
     .optional(),
   staleMinutes: z

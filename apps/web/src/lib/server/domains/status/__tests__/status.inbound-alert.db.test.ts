@@ -97,6 +97,8 @@ const sweepDeps: EscalationDeps = {
 
 const encoder = new TextEncoder()
 
+const clientOf = (i: number) => `10.0.${Math.floor(i / 256)}.${i % 256}`
+
 function send(
   token: string,
   body: unknown,
@@ -252,6 +254,60 @@ describe.skipIf(!fixture.available)('inbound alert monitors (real Postgres)', ()
     expect(await send(pingToken, { status: 'down' })).toEqual({ kind: 'unknown' })
   })
 
+  it('looks a token up before reading the body, so a guess never makes it read one', async () => {
+    const { token } = await inboundMonitor()
+    let read = 0
+    const outcome = await acceptInboundAlert({
+      token: `${token.slice(0, 32)}${'0'.repeat(32)}`,
+      readBody: async () => {
+        read++
+        return encoder.encode('{}')
+      },
+      header: () => null,
+      clientIp: '9.9.9.9',
+    })
+    expect(outcome).toEqual({ kind: 'unknown' })
+    expect(read).toBe(0)
+  })
+
+  it('a flood of guessed tokens is refused before a lookup; a token that delivered still does', async () => {
+    const { token } = await inboundMonitor()
+    expect((await send(token, { status: 'up' })).kind).toBe('accepted')
+    const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
+    const outcomes = new Set<string>()
+    for (let i = 0; i < 400; i++) {
+      const outcome = await acceptInboundAlert({
+        token: guess(i),
+        readBody: async () => encoder.encode('{}'),
+        header: () => null,
+        clientIp: clientOf(i),
+      })
+      outcomes.add(outcome.kind)
+    }
+    expect(outcomes).toEqual(new Set(['unknown', 'throttled']))
+    expect((await send(token, { status: 'up' })).kind).toBe('accepted')
+  })
+
+  it('guesses sent all at once are bounded too: each takes its place before the lookup', async () => {
+    const { token } = await inboundMonitor()
+    const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
+    const outcomes = await Promise.all(
+      Array.from({ length: 400 }, (_, i) =>
+        acceptInboundAlert({
+          token: guess(i),
+          readBody: async () => encoder.encode('{}'),
+          header: () => null,
+          clientIp: clientOf(i),
+        })
+      )
+    )
+    expect(outcomes.filter((o) => o.kind === 'unknown').length).toBeLessThanOrEqual(60)
+    // A real first delivery still gets its own place back afterwards.
+    expect((await send(token, { status: 'up' }, { at: new Date(Date.now() + 60_000) })).kind).toBe(
+      'accepted'
+    )
+  })
+
   it('a repeat of the same alert id and state only refreshes when it was last seen', async () => {
     const { id, token } = await inboundMonitor()
     const first = new Date(Date.now() - 5 * MIN)
@@ -309,6 +365,50 @@ describe.skipIf(!fixture.available)('inbound alert monitors (real Postgres)', ()
       expect(
         await send(token, null, { raw, headers: { 'x-acme-signature': `sha256=${signature}` } })
       ).toMatchObject({ kind: 'accepted', verdict: 'down' })
+    })
+
+    it('with a signed timestamp, refuses an alert sent again past five minutes', async () => {
+      const { token } = await inboundMonitor({
+        ...signed,
+        inbound: { ...signed.inbound, timestampHeader: 'X-Acme-Timestamp' },
+      })
+      const raw = '{"status":"down"}'
+      const at = new Date()
+      const ts = String(Math.floor(at.getTime() / 1000))
+      const headers = {
+        'x-acme-timestamp': ts,
+        'x-acme-signature': signInboundAlert(encoder.encode(raw), secret, ts),
+      }
+      expect(await send(token, null, { raw, at, headers })).toMatchObject({ kind: 'accepted' })
+      // The same delivery, replayed later.
+      const later = new Date(at.getTime() + 6 * MIN)
+      expect(await send(token, null, { raw, at: later, headers })).toEqual({
+        kind: 'unauthorized',
+      })
+      // A timestamp not covered by the signature, or none at all.
+      const bodyOnly = signInboundAlert(encoder.encode(raw), secret)
+      expect(
+        await send(token, null, {
+          raw,
+          at,
+          headers: { 'x-acme-timestamp': ts, 'x-acme-signature': bodyOnly },
+        })
+      ).toEqual({ kind: 'unauthorized' })
+      expect(
+        await send(token, null, {
+          raw,
+          at,
+          headers: { 'x-acme-signature': headers['x-acme-signature'] },
+        })
+      ).toEqual({ kind: 'unauthorized' })
+    })
+
+    it('a timestamp header needs signing', async () => {
+      await expect(
+        inboundMonitor({
+          inbound: { ...INBOUND_ALERT_PRESETS.status_up_down, timestampHeader: 'X-Acme-Timestamp' },
+        })
+      ).rejects.toThrow('timestamp')
     })
 
     it('keeps the secret on edit, needs one to sign, and drops it when signing is turned off', async () => {

@@ -102,7 +102,7 @@ import {
   type MonitorSection,
 } from './monitor-model'
 
-type Group = { id: string; name: string }
+type Group = { id: string; name: string; shareIncident?: boolean }
 
 /** The drop target id of the "Not in a group" header. */
 const UNGROUPED = '__ungrouped__'
@@ -173,7 +173,11 @@ function MonitorsList() {
 
   const data = components.data
   const model = buildMonitorList(data, health.data?.monitors ?? [], search)
-  const groups: Group[] = data.groups.map((g) => ({ id: g.id, name: g.name }))
+  const groups: Group[] = data.groups.map((g) => ({
+    id: g.id,
+    name: g.name,
+    shareIncident: g.shareIncident,
+  }))
   const empty = data.groups.length === 0 && data.ungrouped.length === 0
   const now = Date.now()
   const dragDisabled = search.trim() !== ''

@@ -216,6 +216,7 @@ describe.skipIf(!fixture.available)('prober discovery on a single database', () 
       renew: vi.fn(),
       release: vi.fn(),
       liveSourceIds: vi.fn(async () => new Set<string>()),
+      held: vi.fn(async () => []),
     }
 
     function backend() {

@@ -609,3 +609,23 @@ describe('Inbound alert monitors on the form', () => {
     })
   })
 })
+
+describe('the signed timestamp of an Inbound alert monitor', () => {
+  it('reads and writes it with the signature, and drops it when signing is off', async () => {
+    const { inboundFormFrom: from, inboundMappingFromForm: to } = await import('../monitor-model')
+    const values = from({
+      statePath: 'status',
+      downValues: ['down'],
+      upValues: ['up'],
+      signatureHeader: 'X-Acme-Signature',
+      timestampHeader: 'X-Acme-Timestamp',
+    })
+    expect(values).toMatchObject({ timestamped: true, timestampHeader: 'X-Acme-Timestamp' })
+    expect(to(values)).toMatchObject({
+      signatureHeader: 'X-Acme-Signature',
+      timestampHeader: 'X-Acme-Timestamp',
+    })
+    expect(to({ ...values, signed: false }).timestampHeader).toBeUndefined()
+    expect(to({ ...values, timestamped: false }).timestampHeader).toBeUndefined()
+  })
+})
