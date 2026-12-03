@@ -18,6 +18,10 @@
  * 5. `flushed_through` advances to the batch's `through`, or just past what
  *    it was, whichever is later, so a retry of this batch is always skipped.
  *
+ * Once written, the last checks' certificates are judged against their
+ * monitors' expiry warnings (status.monitor-certificate.ts), each in its own
+ * transaction.
+ *
  * Locks, in the order of `status.monitor.ts`: the claim row, then the
  * batch's components (key share, in id order, against deletion), then the
  * source rows.
@@ -53,6 +57,7 @@ import type { SQL } from 'drizzle-orm'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { FAILURES_KEPT, type FlushBatch } from './prober/prober-rollups'
+import { recordCertificateWarnings } from './status.monitor-certificate'
 
 export const HOURLY_KEEP_DAYS = 90
 export const DAILY_KEEP_DAYS = 365
@@ -81,6 +86,16 @@ export async function writeFlushBatch(
   sourceId: string,
   batch: FlushBatch,
   { retry = false }: { retry?: boolean } = {}
+): Promise<FlushResult> {
+  const result = await writeBatch(sourceId, batch, retry)
+  if (result === 'written') await recordCertificateWarnings(batch.lastChecks)
+  return result
+}
+
+async function writeBatch(
+  sourceId: string,
+  batch: FlushBatch,
+  retry: boolean
 ): Promise<FlushResult> {
   return db.transaction(async (tx) => {
     const claims = statusMonitorProberClaims

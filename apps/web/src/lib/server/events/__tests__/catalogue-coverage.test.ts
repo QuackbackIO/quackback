@@ -118,6 +118,8 @@ describe('event catalogue coverage', () => {
     // uptime monitoring: a monitor's quorum went Down or came back Up
     'monitor_down',
     'monitor_up',
+    // a monitor's certificate crossed an expiry warning
+    'monitor_cert_expiring',
     // a monitor's Not posted incident posted, held back, or damped
     'monitor_posted',
     'monitor_auto_posted',
