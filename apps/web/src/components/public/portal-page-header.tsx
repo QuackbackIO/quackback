@@ -1,6 +1,5 @@
 import type { ComponentType } from 'react'
 import { cn } from '@/lib/shared/utils'
-import { Written } from '@/components/shared/written'
 
 interface PortalPageHeaderProps {
   icon?: ComponentType<{ className?: string }>
@@ -41,8 +40,7 @@ export function PortalPageHeader({
           </div>
         )}
         <div>
-          <Written
-            as="h1"
+          <h1
             className={cn(
               'text-foreground',
               size === 'large'
@@ -51,12 +49,8 @@ export function PortalPageHeader({
             )}
           >
             {title}
-          </Written>
-          {description && (
-            <Written as="p" className="text-xs text-muted-foreground">
-              {description}
-            </Written>
-          )}
+          </h1>
+          {description && <p className="text-xs text-muted-foreground">{description}</p>}
         </div>
       </div>
       {action}
