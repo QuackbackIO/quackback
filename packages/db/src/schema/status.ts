@@ -36,8 +36,11 @@ export type StatusMaintenanceStatus = 'scheduled' | 'in_progress' | 'verifying' 
 export type StatusIncidentKind = 'incident' | 'maintenance'
 export type StatusIncidentImpact = 'none' | 'minor' | 'major' | 'critical' | 'maintenance'
 
-/** How a component status event was produced. */
-export type StatusComponentEventSource = 'incident' | 'maintenance' | 'manual' | 'api'
+/**
+ * How a component status event was produced. 'monitor': a checked monitor's
+ * posted Down, or its recovery, moved what the check publishes.
+ */
+export type StatusComponentEventSource = 'incident' | 'maintenance' | 'manual' | 'api' | 'monitor'
 
 /**
  * What a monitor checks. 'manual' has no check: a person sets its status.
@@ -429,6 +432,10 @@ export const statusMonitorState = pgTable(
     lastPingAt: timestamp('last_ping_at', { withTimezone: true }),
     // SHA-256 of the heartbeat ping token; the token itself is never stored.
     heartbeatTokenHash: text('heartbeat_token_hash'),
+    // The certificate last warned about (its expiry) and the threshold in days
+    // it was warned at: each threshold is told once per certificate.
+    certExpiresAt: timestamp('cert_expires_at', { withTimezone: true }),
+    certWarnedDays: integer('cert_warned_days'),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },

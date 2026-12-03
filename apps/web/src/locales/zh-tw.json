@@ -2803,7 +2803,7 @@
   "admin.integrations.statusEvents.maintenanceCompleted.description": "排定的維護結束時",
   "admin.integrations.statusEvents.componentChanged.label": "服務狀態已變更",
   "admin.integrations.statusEvents.componentChanged.short": "服務",
-  "admin.integrations.statusEvents.componentChanged.description": "有人手動或透過 API 設定服務狀態時",
+  "admin.integrations.statusEvents.componentChanged.description": "服務狀態變更時：手動設定、透過 API 設定，或由其監控設定",
   "portal.feedback.readOnly": "這個看板目前不接受新的意見回饋。",
   "portal.postCard.vote.ariaClosed": "{count, plural, other {# 票}}, 投票已關閉",
   "widget.voteButton.ariaClosed": "{count, plural, other {# 票}}, 投票已關閉",

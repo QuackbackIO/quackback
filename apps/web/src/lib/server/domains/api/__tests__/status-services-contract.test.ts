@@ -94,4 +94,24 @@ describe('status services/components OpenAPI contract', () => {
     expect(list).toContain('include=hidden')
     expect(list).toContain('secretHeaders')
   })
+
+  it("registers a monitor's downtimes and the person actions on them, each needing status_page.publish", () => {
+    const methods: Record<string, string[]> = {
+      '/status/monitors/{monitorId}/downtimes': ['get'],
+      '/status/downtimes/{downtimeId}/post': ['post'],
+      '/status/downtimes/{downtimeId}/past-incident': ['post'],
+      '/status/downtimes/{downtimeId}/snooze': ['post'],
+      '/status/downtimes/{downtimeId}/dismiss': ['post', 'delete'],
+    }
+    for (const [path, verbs] of Object.entries(methods)) {
+      const item = spec.paths?.[path] as Record<string, { description?: string }> | undefined
+      expect(item, path).toBeDefined()
+      for (const verb of verbs) {
+        expect(item?.[verb]?.description, `${verb} ${path}`).toContain('status_page.publish')
+      }
+    }
+    expect(JSON.stringify(spec.paths?.['/status/downtimes/{downtimeId}/post'])).toContain(
+      'ALREADY_POSTED'
+    )
+  })
 })

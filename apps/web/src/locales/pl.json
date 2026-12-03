@@ -2803,7 +2803,7 @@
   "admin.integrations.statusEvents.maintenanceCompleted.description": "Gdy zakończy się zaplanowana konserwacja",
   "admin.integrations.statusEvents.componentChanged.label": "Zmiana statusu usługi",
   "admin.integrations.statusEvents.componentChanged.short": "Usługa",
-  "admin.integrations.statusEvents.componentChanged.description": "Gdy ktoś ustawi status usługi ręcznie lub przez API",
+  "admin.integrations.statusEvents.componentChanged.description": "Gdy zmienia się status usługi: ręcznie, przez API lub przez jej monitor",
   "portal.feedback.readOnly": "Ta tablica nie przyjmuje teraz nowych opinii.",
   "portal.postCard.vote.ariaClosed": "{count, plural, one {# głos} few {# głosy} many {# głosów} other {# głosu}}, głosowanie zamknięte",
   "widget.voteButton.ariaClosed": "{count, plural, one {# głos} few {# głosy} many {# głosów} other {# głosu}}, głosowanie zamknięte",
