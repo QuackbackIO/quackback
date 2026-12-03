@@ -150,7 +150,7 @@
     "ui:admin-inbox-load": {
       "dbQueries": 22,
       "serverRequests": 1,
-      "requests": 222,
+      "requests": 224,
       "jsRequests": 217,
       "jsKB": 881.1,
       "htmlTransferKB": 34.6,
@@ -345,7 +345,7 @@
     "sweep:ui:admin:/admin/inbox": {
       "dbQueries": 22,
       "serverRequests": 1,
-      "requests": 222,
+      "requests": 224,
       "jsRequests": 217,
       "jsKB": 881.1,
       "htmlTransferKB": 34.6,

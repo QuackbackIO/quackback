@@ -42,6 +42,7 @@ import { componentReadFilter } from '@/lib/server/policy/status'
 import { defaultNotifyOnUpdate, updateEmailAllowed } from '@/lib/shared/status-update-notify'
 import { holdsComponents, keepAppliedStatus, recomputeComponents } from './status.recompute'
 import { writeStatusEvent } from './status.components'
+import { scheduleLinkedReplies } from './status.linked-replies'
 import { retryOnDeadlock } from '@/lib/server/utils'
 import {
   enqueueMaintenanceJobs,
@@ -901,6 +902,11 @@ export async function applyIncidentUpdate(
     .returning({ id: statusIncidentUpdates.id })
   await tx.update(statusIncidents).set(updateData).where(eq(statusIncidents.id, id))
   if (existing.kind === 'maintenance') await settleMaintenanceStart(id, tx)
+  // Resolving sends the planned reply to the linked support conversations,
+  // once per resolve: the update's id names it.
+  if (existing.kind === 'incident' && becomesTerminal && !wasTerminal) {
+    await scheduleLinkedReplies(tx, { incidentId: id }, { key: posted.id })
+  }
 
   if (recomputesComponents) {
     const links = await tx.query.statusIncidentComponents.findMany({

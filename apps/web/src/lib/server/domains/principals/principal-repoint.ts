@@ -534,6 +534,12 @@ export const REPOINT_EXEMPTIONS: Record<string, string> = {
     'a Not posted incident is dismissed by a team member with status_page.publish (same reasoning as status_incidents.created_by)',
   'status_monitor_downtimes.posted_by':
     'a Not posted incident is posted by a team member with status_page.publish, or by no one (null) when posted unattended (same reasoning as status_incidents.created_by)',
+  'status_incident_conversations.linked_by':
+    'a conversation is linked to an incident by a team member (same reasoning as status_incidents.created_by)',
+  'status_incidents.conversation_reply_by':
+    'the reply to linked conversations is set by a team member with status_page.publish (same reasoning as status_incidents.created_by)',
+  'status_monitor_downtimes.conversation_reply_by':
+    'the reply to linked conversations is set by a team member with status_page.publish (same reasoning as status_incidents.created_by)',
   'workflow_versions.created_by':
     'workflow versions are saved by authenticated team members; anonymous principals cannot author them',
   'assistant_events.principal_id':
