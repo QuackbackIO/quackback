@@ -57,10 +57,9 @@ const SWEEP = [
   '/admin/users',
   '/admin/help-center',
   '/admin/status',
-  '/admin/settings/agent',
-  '/admin/settings/copilot',
-  '/admin/settings/skills',
-  '/admin/settings/connectors',
+  '/admin/settings/ai/setup',
+  '/admin/settings/ai/skills',
+  '/admin/settings/ai/actions',
   '/admin/settings/workflows',
   '/admin/settings/general',
   '/admin/settings/domains',
@@ -103,6 +102,10 @@ const SWEEP = [
  * SSO list, which leads straight to its detail pages (LANG-ADMIN-WORKSPACE-3).
  */
 const LEFT_TO_AREA_SPECS = new Set([
+  // Quackback AI > Training: its sources and guidance are read by
+  // LANG-ADMIN-AUTOMATION-1; its document, website and Q&A libraries are
+  // main's own English, for the next translation step.
+  '/admin/settings/ai/training',
   '/admin/settings/portal/customise',
   '/admin/settings/billing',
   '/admin/settings/billing/checkout',

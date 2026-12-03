@@ -85,6 +85,19 @@ const DESCRIPTIONS = defineMessages({
     id: 'admin.settings.developers.webhookEvents.statusComponentChanged.description',
     defaultMessage: 'When a status page component changes status',
   },
+  'status.monitor_down': {
+    id: 'admin.settings.developers.webhookEvents.statusMonitorDown.description',
+    defaultMessage:
+      'When a monitor is confirmed down, before or without its incident being posted. Includes hidden monitors',
+  },
+  'status.monitor_up': {
+    id: 'admin.settings.developers.webhookEvents.statusMonitorUp.description',
+    defaultMessage: 'When a monitor comes back up, or is up for the first time',
+  },
+  'status.monitor_cert_expiring': {
+    id: 'admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description',
+    defaultMessage: "When a monitor's certificate crosses one of its expiry warnings",
+  },
   'conversation.created': {
     id: 'admin.settings.developers.webhookEvents.conversationCreated.description',
     defaultMessage: 'When a visitor starts a new conversation',
@@ -109,6 +122,10 @@ const DESCRIPTIONS = defineMessages({
   'conversation.csat_submitted': {
     id: 'admin.settings.developers.webhookEvents.conversationCsatSubmitted.description',
     defaultMessage: 'When a visitor submits a satisfaction rating',
+  },
+  'conversation.csat_changed': {
+    id: 'admin.settings.developers.webhookEvents.conversationCsatChanged.description',
+    defaultMessage: 'When a visitor changes a satisfaction rating they already gave',
   },
   'conversation.csat_comment_added': {
     id: 'admin.settings.developers.webhookEvents.conversationCsatCommentAdded.description',

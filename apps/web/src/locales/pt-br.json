@@ -11014,5 +11014,13 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "Quando alguém se inscreve só com um endereço de e-mail",
   "admin.settings.workspace.email.choice.update": "Atualização",
   "admin.settings.workspace.email.choice.downAlert": "Alerta de queda",
-  "admin.settings.workspace.email.choice.certificateExpiring": "Certificado expirando"
+  "admin.settings.workspace.email.choice.certificateExpiring": "Certificado expirando",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.label": "Monitor fora do ar",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.description": "Quando um monitor é confirmado fora do ar, antes ou sem a publicação do incidente. Inclui monitores ocultos",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.label": "Monitor de volta",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.description": "Quando um monitor volta a funcionar ou funciona pela primeira vez",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "Certificado do monitor expirando",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "Quando o certificado de um monitor atinge um dos avisos de expiração",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "CSAT alterado",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Quando um visitante altera uma avaliação de satisfação já enviada"
 }
