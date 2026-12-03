@@ -35,3 +35,53 @@ export function aiPermissionsForAssignments(
   if (assignments?.copilot) needed.push(PERMISSIONS.AI_TEAMMATE_MANAGE)
   return needed
 }
+
+/**
+ * The permissions needed to change an item that is available to `current`
+ * (null for a new item) so that it becomes available to `next` (null when
+ * the item is deleted or its availability is left as it is).
+ *
+ * The rule: you need the permission of every assistant the item is on now
+ * and every assistant you put it on. So a holder of only one AI permission
+ * cannot edit, toggle or delete anything the other assistant uses, and can
+ * never put anything in front of customers without ai.customer.manage. An
+ * item on neither assistant needs only some AI permission (checked by the
+ * caller with `AI_ANY_PERMISSIONS`).
+ */
+export function aiPermissionsForItemChange(
+  current: { agent: boolean; copilot: boolean } | null,
+  next: { agent: boolean; copilot: boolean } | null
+): PermissionKey[] {
+  return aiPermissionsForAssignments({
+    agent: Boolean(current?.agent || next?.agent),
+    copilot: Boolean(current?.copilot || next?.copilot),
+  })
+}
+
+/** Whether `held` covers `aiPermissionsForItemChange(current, next)`, plus some AI permission. */
+export function canChangeAiItem(
+  held: ReadonlySet<PermissionKey>,
+  current: { agent: boolean; copilot: boolean } | null,
+  next: { agent: boolean; copilot: boolean } | null
+): boolean {
+  return (
+    holdsAnyAiPermission(held) &&
+    aiPermissionsForItemChange(current, next).every((key) => held.has(key))
+  )
+}
+
+/**
+ * Where a new item goes when its creator does not say: every assistant the
+ * creator manages. A holder of both gets both; a holder of one gets only that
+ * one, so a teammate-only manager never exposes anything to customers by
+ * default.
+ */
+export function defaultAvailabilityFor(held: ReadonlySet<PermissionKey>): {
+  agent: boolean
+  copilot: boolean
+} {
+  return {
+    agent: held.has(PERMISSIONS.AI_CUSTOMER_MANAGE),
+    copilot: held.has(PERMISSIONS.AI_TEAMMATE_MANAGE),
+  }
+}

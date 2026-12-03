@@ -1,5 +1,6 @@
 'use client'
 
+import { useEffect, useState } from 'react'
 import { Link } from '@tanstack/react-router'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { ArchiveBoxIcon } from '@heroicons/react/24/outline'
@@ -12,6 +13,7 @@ import { getNotificationTypeConfig } from './notification-type-config'
 import { getNotificationTarget } from './notification-target'
 import {
   notificationText,
+  type MonitorAlertWording,
   type NotificationText,
 } from '@/lib/shared/notifications/notification-text'
 import type { SerializedNotification } from '@/lib/client/hooks/use-notifications-queries'
@@ -44,7 +46,8 @@ export function NotificationItem({
   style,
 }: NotificationItemProps) {
   const intl = useIntl()
-  const text = notificationText(notification, intl)
+  const wordMonitorAlert = useMonitorAlertWording(notification.type === 'status_monitor_alert')
+  const text = notificationText(notification, intl, wordMonitorAlert)
   const config = getNotificationTypeConfig(notification.type)
   const Icon = config.icon
   const isUnread = !notification.readAt
@@ -136,6 +139,28 @@ export function NotificationItem({
       {content}
     </div>
   )
+}
+
+let monitorAlertWording: MonitorAlertWording | undefined
+
+/**
+ * The monitor alert wording, loaded with the first alert row so the bell on
+ * every other page goes without it. The row shows its stored text meanwhile.
+ */
+function useMonitorAlertWording(needed: boolean): MonitorAlertWording | undefined {
+  const [wording, setWording] = useState(() => monitorAlertWording)
+  useEffect(() => {
+    if (!needed || wording) return
+    let live = true
+    void import('@/lib/shared/notifications/monitor-alert-text').then(({ monitorAlertText }) => {
+      monitorAlertWording = monitorAlertText
+      if (live) setWording(() => monitorAlertText)
+    })
+    return () => {
+      live = false
+    }
+  }, [needed, wording])
+  return wording
 }
 
 interface ContentProps {

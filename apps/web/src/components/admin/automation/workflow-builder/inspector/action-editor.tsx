@@ -25,15 +25,15 @@ import { AttributeValueInput } from '@/components/admin/conversation/attribute-v
 import { MAX_CONVERSATION_MESSAGE_LENGTH } from '@/lib/shared/conversation/types'
 import { useWorkflowEntities } from '../entities'
 import { Field, EntitySelect, DurationInput } from './shared'
+import { StatusActionFields, actionLabel, isStatusAction } from './status-steps'
 import {
-  ACTION_MESSAGES,
-  ACTION_TYPES,
   PRIORITIES,
   PRIORITY_MESSAGES,
   attributeValueText,
   defaultAction,
   isNeedsSetupRef,
   parseAttributeValue,
+  actionTypesForTrigger,
   type ActionType,
   type GraphAction,
 } from '../../workflow-graph'
@@ -57,12 +57,16 @@ function snoozeMode(action: SnoozeAction): SnoozeMode {
 export function ActionEditor({
   action,
   onChange,
+  triggerType = '',
 }: {
   action: GraphAction
   onChange: (action: GraphAction) => void
+  /** Narrows the action list to the ones the workflow's trigger can run. */
+  triggerType?: string
 }) {
   const intl = useIntl()
   const t = (message: MessageDescriptor) => intl.formatMessage(message)
+  const actionTypes = actionTypesForTrigger(triggerType)
   const { members, teams, tags, slaPolicies, ticketStatuses, ticketTypes, attributes } =
     useWorkflowEntities()
 
@@ -86,14 +90,18 @@ export function ActionEditor({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {ACTION_TYPES.map((t) => (
-              <SelectItem key={t} value={t}>
-                {intl.formatMessage(ACTION_MESSAGES[t])}
-              </SelectItem>
-            ))}
+            {(actionTypes.includes(action.type) ? actionTypes : [action.type, ...actionTypes]).map(
+              (t) => (
+                <SelectItem key={t} value={t}>
+                  {actionLabel(intl, t)}
+                </SelectItem>
+              )
+            )}
           </SelectContent>
         </Select>
       </Field>
+
+      {isStatusAction(action) && <StatusActionFields action={action} onChange={onChange} />}
 
       {action.type === 'assign_agent' && (
         <Field label={t(A.teammate)}>

@@ -137,4 +137,15 @@ export const ADMIN_TYPE_LABELS: Partial<
       defaultMessage: "A domain's verification record is missing, or it stopped verifying",
     },
   },
+  status_monitor_alert: {
+    label: {
+      id: 'portal.settings.notifications.type.monitorAlert.label',
+      defaultMessage: 'Monitor alerts',
+    },
+    description: {
+      id: 'portal.settings.notifications.type.monitorAlert.description',
+      defaultMessage:
+        'A monitor you get alerts for goes down, comes back up, or its incident is posted',
+    },
+  },
 }

@@ -8,7 +8,9 @@ import { AUTOSAVE } from '@/lib/client/autosave'
 import { StatusGeneralCard } from '@/components/admin/settings/status/status-general-card'
 import { StatusVisibilityCard } from '@/components/admin/settings/status/status-visibility-card'
 import { StatusNotificationsCard } from '@/components/admin/settings/status/status-notifications-card'
+import { StatusMessengerCard } from '@/components/admin/settings/status/status-messenger-card'
 import { StatusDangerCard } from '@/components/admin/settings/status/status-danger-card'
+import { StatusBadgesCard } from '@/components/admin/settings/status/status-badges-card'
 import { SectionDomainSettingsCard } from '@/components/admin/settings/section-domain-card'
 import { updateStatusSettingsFn } from '@/lib/server/functions/status'
 import { statusSettingsQueries } from '@/lib/client/queries/status'
@@ -27,10 +29,13 @@ export const Route = createFileRoute('/admin/settings/status')({
   },
   loader: async ({ context }) => {
     assertSettingsPageAccess(context.permissions, '/admin/settings/status')
-    // Loaded here, not imported above, so it stays out of every page's script.
-    const { surfaceSenderQuery } = await import('@/lib/client/queries/channel-accounts')
+    // Loaded here, not imported above, so they stay out of every page's script.
+    const [{ surfaceSenderQuery }, { statusSettingsQueries: settingsQueries }] = await Promise.all([
+      import('@/lib/client/queries/channel-accounts'),
+      import('@/lib/client/queries/status'),
+    ])
     await Promise.all([
-      context.queryClient.ensureQueryData(statusSettingsQueries.get()),
+      context.queryClient.ensureQueryData(settingsQueries.get()),
       // The Notifications card's "Sent from" line, so it renders from the document.
       warmQuery(context.queryClient, surfaceSenderQuery('status')),
     ])
@@ -75,11 +80,13 @@ function StatusSettingsPage() {
       <StatusGeneralCard settings={settings} onChange={onChange} onFlushText={textSave.flush} />
       <SectionDomainSettingsCard section="status" />
       <StatusVisibilityCard settings={settings} onChange={onChange} disabled={mutation.isPending} />
+      <StatusMessengerCard settings={settings} onChange={onChange} disabled={mutation.isPending} />
       <StatusNotificationsCard
         settings={settings}
         onChange={onChange}
         disabled={mutation.isPending}
       />
+      <StatusBadgesCard />
       <StatusDangerCard />
     </SettingsPage>
   )

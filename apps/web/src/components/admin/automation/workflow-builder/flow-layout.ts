@@ -288,9 +288,32 @@ function actionChips(intl: IntlShape, action: GraphAction, labels: EntityLabels)
       ]
     case 'send_webhook':
       return [{ label: action.url ? truncate(action.url, 40) : t(CARD_MESSAGES.setUrl) }]
+    case 'notify_team':
+      return action.principalIds.length > 0
+        ? action.principalIds.map((id) => ({ label: named(id, labels.members, '…') }))
+        : [{ label: t(CARD_MESSAGES.chooseTeammates) }]
+    case 'post_to_chat':
+      return [{ label: action.channelId || t(CARD_MESSAGES.chooseChannel) }]
+    case 'snooze_status_incident':
+      return [
+        {
+          label: t(CARD_MESSAGES.forDuration, {
+            duration: durationPhrase(intl, action.minutes * 60),
+          }),
+        },
+      ]
+    case 'add_status_incident_update':
+      return [
+        {
+          label: action.body.trim()
+            ? truncate(action.body.trim(), 40)
+            : t(CARD_MESSAGES.writeUpdate),
+        },
+      ]
     case 'close':
     case 'reopen':
     case 'convert_to_ticket':
+    case 'post_status_incident':
       return []
   }
 }

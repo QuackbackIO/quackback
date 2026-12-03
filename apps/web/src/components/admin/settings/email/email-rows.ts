@@ -266,6 +266,29 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
     purposes: ['status.incident_or_maintenance'],
     group: 'status',
   },
+  {
+    key: 'status-down-alert',
+    name: { id: 'admin.settings.workspace.email.rows.downAlert', defaultMessage: 'Down alert' },
+    when: {
+      id: 'admin.settings.workspace.email.rows.downAlertWhen',
+      defaultMessage: "To each monitor's Down alert recipients",
+    },
+    purposes: ['status.down_alert'],
+    group: 'status',
+  },
+  {
+    key: 'status-subscribe-confirm',
+    name: {
+      id: 'admin.settings.workspace.email.rows.subscribeConfirm',
+      defaultMessage: 'Subscription confirmation',
+    },
+    when: {
+      id: 'admin.settings.workspace.email.rows.subscribeConfirmWhen',
+      defaultMessage: 'When someone subscribes with just an email address',
+    },
+    purposes: ['status.subscribe_confirm'],
+    group: 'status',
+  },
 ]
 
 /** What each sign-in and security email is called, in registry order. */
@@ -469,10 +492,20 @@ function groupShown(group: EmailGroupKey, flags: Partial<FeatureFlags> | null | 
 const matches = (name: string, query: string) =>
   !query || name.toLowerCase().includes(query.trim().toLowerCase())
 
+/** Whether a row matches the search: by its name, or by its module heading. */
+function rowMatches(intl: IntlShape, row: EmailRowDef, query: string): boolean {
+  return (
+    matches(intl.formatMessage(row.name), query) ||
+    matches(intl.formatMessage(GROUP_NAMES[row.group]), query) ||
+    (row.tickets === true && matches(intl.formatMessage(SHARED_WORDS.tickets), query))
+  )
+}
+
 /**
  * The groups the tab shows: modules that are off are hidden (the Tickets
  * sub-group with tickets), rows not matching the search are left out, and a
- * group with no rows left is hidden.
+ * group with no rows left is hidden. A search matching a module's heading
+ * (Changelog, Support, Tickets) shows every email of that module.
  */
 export function buildEmailGroups(input: {
   intl: IntlShape
@@ -486,10 +519,7 @@ export function buildEmailGroups(input: {
   return GROUP_ORDER.filter((group) => groupShown(group, input.flags))
     .map((group) => {
       const rows = EMAIL_ROWS.filter(
-        (r) =>
-          r.group === group &&
-          matches(input.intl.formatMessage(r.name), query) &&
-          (!r.tickets || ticketsOn)
+        (r) => r.group === group && rowMatches(input.intl, r, query) && (!r.tickets || ticketsOn)
       ).map((r) => rowView(r, switches))
       return {
         key: group,
@@ -622,6 +652,15 @@ const CHOICE_WORDS = defineMessages({
     defaultMessage: 'Conversation',
   },
   ticket: { id: 'admin.settings.workspace.email.choice.ticket', defaultMessage: 'Ticket' },
+  update: { id: 'admin.settings.workspace.email.choice.update', defaultMessage: 'Update' },
+  downAlert: {
+    id: 'admin.settings.workspace.email.choice.downAlert',
+    defaultMessage: 'Down alert',
+  },
+  certificateExpiring: {
+    id: 'admin.settings.workspace.email.choice.certificateExpiring',
+    defaultMessage: 'Certificate expiring',
+  },
   toTeammate: {
     id: 'admin.settings.workspace.email.choice.toTeammate',
     defaultMessage: 'To a teammate',
@@ -630,7 +669,12 @@ const CHOICE_WORDS = defineMessages({
 })
 
 const CHOICE_LABELS: Partial<Record<EmailPurposeId, readonly MessageDescriptor[]>> = {
-  'status.incident_or_maintenance': [CHOICE_WORDS.incident, CHOICE_WORDS.maintenance],
+  'status.incident_or_maintenance': [
+    CHOICE_WORDS.incident,
+    CHOICE_WORDS.maintenance,
+    CHOICE_WORDS.update,
+  ],
+  'status.down_alert': [CHOICE_WORDS.downAlert, CHOICE_WORDS.certificateExpiring],
   'tickets.resolved': [CHOICE_WORDS.customer],
   'tickets.resolved_watching': [CHOICE_WORDS.team],
   'support.team_reply': [CHOICE_WORDS.conversation, CHOICE_WORDS.ticket],
