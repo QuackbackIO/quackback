@@ -49,7 +49,11 @@ export function serializeStatusComponent(row: StatusComponentRow, viewer: { mana
     checkSources: row.checkSources,
     downQuorum: row.downQuorum,
     graceSeconds: row.graceSeconds,
-    ...(viewer.manage && { checkConfig: row.checkConfig }),
+    ...(viewer.manage && {
+      checkConfig: row.checkConfig,
+      downAlertRecipients: row.downAlertRecipients,
+      upAlertRecipients: row.upAlertRecipients,
+    }),
     // Issued by this request (create, a switch to Heartbeat); never shown again.
     ...(viewer.manage && row.pingUrl && { pingUrl: row.pingUrl }),
   }
