@@ -462,6 +462,13 @@ export const statusMonitorSourceState = pgTable(
     lastLatencyMs: integer('last_latency_ms'),
     lastError: text('last_error'),
     lastCheckedAt: timestamp('last_checked_at', { withTimezone: true }),
+    // The unattended post guard's fresh check, asked of this source's prober
+    // (`prober-fresh-check.ts`): the request and the config revision it is
+    // for, then the answer and its outcome.
+    freshCheckRequestedAt: timestamp('fresh_check_requested_at', { withTimezone: true }),
+    freshCheckRevision: integer('fresh_check_revision'),
+    freshCheckAnsweredAt: timestamp('fresh_check_answered_at', { withTimezone: true }),
+    freshCheckOutcome: text('fresh_check_outcome').$type<'up' | 'down' | 'not_checked'>(),
   },
   (table) => [
     primaryKey({

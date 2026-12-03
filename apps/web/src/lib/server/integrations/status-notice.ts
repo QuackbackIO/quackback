@@ -14,6 +14,7 @@ import { isFeatureEnabled } from '@/lib/server/domains/settings/settings.service
 import { getStatusSettings } from '@/lib/server/domains/settings/settings.status'
 import { getPublicStatusIncident } from '@/lib/server/domains/status/status.public'
 import { planVisibleComponentIds } from '@/lib/server/domains/status/status.projection'
+import { publicNameOf } from '@/lib/server/domains/status/status.monitor-draft'
 import {
   STATUS_COMPONENT_STATUS_LABELS,
   STATUS_IMPACT_LABELS,
@@ -51,15 +52,18 @@ async function pageIsPublished(): Promise<boolean> {
   return isStatusPagePublished({ statusPage: flag }, settings)
 }
 
-/** Whether an anonymous viewer of the status page sees this service. */
-async function componentIsPublic(id: string): Promise<boolean> {
+/**
+ * The name an anonymous viewer of the status page reads for this service, or
+ * null when they don't see it.
+ */
+async function publicComponentName(id: string): Promise<string | null> {
   const component = await db.query.statusComponents.findFirst({
     where: and(eq(statusComponents.id, id as StatusComponentId), componentReadFilter('public')),
-    columns: { id: true, segmentIds: true },
+    columns: { id: true, segmentIds: true, name: true, publicName: true },
   })
-  if (!component || !canViewStatusComponent(ANONYMOUS_ACTOR, component)) return false
+  if (!component || !canViewStatusComponent(ANONYMOUS_ACTOR, component)) return null
   const shown = await planVisibleComponentIds()
-  return shown === null || shown.includes(component.id)
+  return shown === null || shown.includes(component.id) ? publicNameOf(component) : null
 }
 
 function publicIncident(id: string): Promise<PublicStatusIncident | null> {
@@ -107,8 +111,10 @@ export async function loadStatusNotice(event: EventData): Promise<StatusNotice |
 
   switch (event.type) {
     case 'status.component_changed': {
-      const { componentId, componentName, previousStatus, status } = event.data
-      if (!(await componentIsPublic(componentId))) return null
+      // The event carries the Friendly name, for the team; chat is public.
+      const { componentId, previousStatus, status } = event.data
+      const componentName = await publicComponentName(componentId)
+      if (componentName === null) return null
       return {
         tone: 'service',
         headline: 'Service status changed',
