@@ -16,6 +16,7 @@
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
+  eq,
   statusComponentGroups,
   statusComponents,
   statusIncidentComponents,
@@ -241,6 +242,8 @@ describe.skipIf(!fixture.available)('public status summary and badges (execution
     })
 
     it("reads each hour's p50 with every location's counts merged", async () => {
+      // No outage the team has not posted: its hours would stay blank.
+      await testDb.delete(statusMonitorDowntimes)
       const now = new Date()
       const thisHour = Math.floor(now.getTime() / HOUR_MS) * HOUR_MS
       const buckets = (bucket: number, n: number) => {
@@ -281,6 +284,56 @@ describe.skipIf(!fixture.available)('public status summary and badges (execution
       expect(series.points.filter((p) => p.p50Ms !== null)).toHaveLength(2)
       // A monitor with nothing measured has no series at all.
       expect(await readResponseTimeSeries([WEB], now)).toEqual([])
+    })
+
+    it('leaves out the hours of an outage visitors were not told about', async () => {
+      const now = new Date()
+      const thisHour = Math.floor(now.getTime() / HOUR_MS) * HOUR_MS
+      const latency = (at: number) => ({
+        componentId: API,
+        sourceId: 'builtin',
+        granularity: 'hour' as const,
+        bucketStart: new Date(at),
+        checks: 4,
+        latencyCount: 4,
+        latencySumMs: 4 * 9000,
+        latencyMaxMs: 9000,
+        latencyBuckets: Object.assign(new Array<number>(LATENCY_BUCKETS).fill(0), { 11: 4 }),
+      })
+      await testDb
+        .insert(statusMonitorRollups)
+        .values([0, 1, 2, 3, 4, 5].map((h) => latency(thisHour - h * HOUR_MS)))
+      // The open Not posted one began in the hour before: both hours stay blank.
+      await testDb
+        .update(statusMonitorDowntimes)
+        .set({ startedAt: new Date(thisHour - HOUR_MS + 60_000) })
+        .where(eq(statusMonitorDowntimes.componentId, API))
+      await testDb.insert(statusMonitorDowntimes).values([
+        // Closed unposted because the check was edited: blank too.
+        {
+          componentId: API,
+          startedAt: new Date(thisHour - 3 * HOUR_MS + 60_000),
+          endedAt: new Date(thisHour - 3 * HOUR_MS + 120_000),
+          endReason: 'check_changed',
+          state: 'not_posted',
+        },
+        // Posted: shown as it happened.
+        {
+          componentId: API,
+          startedAt: new Date(thisHour - 4 * HOUR_MS + 60_000),
+          endedAt: new Date(thisHour - 4 * HOUR_MS + 120_000),
+          endReason: 'recovered',
+          state: 'posted',
+        },
+      ])
+      const [series] = await readResponseTimeSeries([API], now)
+      const at = (hoursBack: number) => series.points.at(-1 - hoursBack)?.p50Ms
+      expect(at(0)).toBeNull()
+      expect(at(1)).toBeNull()
+      expect(at(2)).not.toBeNull()
+      expect(at(3)).toBeNull()
+      expect(at(4)).not.toBeNull()
+      expect(at(5)).not.toBeNull()
     })
   })
 })

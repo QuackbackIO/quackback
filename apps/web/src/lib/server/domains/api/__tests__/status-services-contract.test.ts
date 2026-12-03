@@ -113,5 +113,15 @@ describe('status services/components OpenAPI contract', () => {
     expect(JSON.stringify(spec.paths?.['/status/downtimes/{downtimeId}/post'])).toContain(
       'ALREADY_POSTED'
     )
+    // No person is looking: both posts go through the unattended post guard.
+    for (const path of [
+      '/status/downtimes/{downtimeId}/post',
+      '/status/downtimes/{downtimeId}/past-incident',
+    ]) {
+      const described = JSON.stringify(spec.paths?.[path])
+      expect(described, path).toContain('unattended post guard')
+      expect(described, path).toContain('BLOCKED')
+      expect(described, path).not.toContain('skips the unattended post guard')
+    }
   })
 })

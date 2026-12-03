@@ -84,6 +84,18 @@ export function DecisionCard({
                 id: 'admin.status.overview.notPosted',
                 defaultMessage: 'Not posted',
               }),
+              // A group's shared incident: its other monitors still down.
+              decision.monitors.length > 1
+                ? intl.formatMessage(
+                    { id: 'admin.status.incidents.alsoDown', defaultMessage: 'Also down: {names}' },
+                    {
+                      names: intl.formatList(
+                        decision.monitors.filter((m) => m !== decision.name),
+                        { type: 'conjunction' }
+                      ),
+                    }
+                  )
+                : null,
             ]
               .filter(Boolean)
               .join(' · ')}

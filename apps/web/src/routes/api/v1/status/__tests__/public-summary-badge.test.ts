@@ -4,6 +4,7 @@
  * reads themselves are pinned in `status.public-summary.db.test.ts`.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
 
 vi.mock('@tanstack/react-router', () => ({
   createFileRoute: vi.fn(() => (opts: unknown) => ({ options: opts })),
@@ -94,11 +95,11 @@ describe('GET /api/v1/status/summary.json', () => {
       request: new Request('https://acme.example.com/api/v1/status/summary.json', { headers }),
     })
 
-  it('answers without an API key, as the page, shared-cacheable for anonymous readers', async () => {
+  it('answers without an API key, as the page, shared-cacheable', async () => {
     const response = await GET()
     expect(response.status).toBe(200)
     expect(withApiKeyAuth).not.toHaveBeenCalled()
-    expect(reads.getPublicStatusSummary).toHaveBeenCalledWith(actor)
+    expect(reads.getPublicStatusSummary).toHaveBeenCalledWith(ANONYMOUS_ACTOR)
     expect(response.headers.get('cache-control')).toBe(PUBLIC)
     expect(response.headers.get('vary')).toBe('Cookie, Authorization')
     const { data } = await response.json()
@@ -110,18 +111,20 @@ describe('GET /api/v1/status/summary.json', () => {
     })
   })
 
-  it('keeps a signed-in reader’s summary out of shared caches', async () => {
+  it('reads as anonymous whoever asks, so a shared copy is never a signed-in view', async () => {
     for (const headers of [{ cookie: 'session=1' }, { authorization: 'Bearer qb_x' }] as Record<
       string,
       string
     >[]) {
       const response = await GET(headers)
-      expect(response.headers.get('cache-control')).toBe('private, max-age=60')
+      expect(response.headers.get('cache-control')).toBe(PUBLIC)
     }
+    expect(gate.resolveStatusPageGate).not.toHaveBeenCalled()
+    expect(reads.getPublicStatusSummary).not.toHaveBeenCalledWith(actor)
   })
 
-  it('404s a page the reader may not see, and reads nothing', async () => {
-    gate.resolveStatusPageGate.mockResolvedValue({ available: false, actor, settings: {} })
+  it('404s a page that is not public, and reads nothing', async () => {
+    gate.resolveAnonymousStatusPageGate.mockResolvedValue(false)
     const response = await GET()
     expect(response.status).toBe(404)
     expect(reads.getPublicStatusSummary).not.toHaveBeenCalled()
