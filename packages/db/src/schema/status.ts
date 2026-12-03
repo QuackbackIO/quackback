@@ -166,6 +166,10 @@ export const statusComponents = pgTable(
     configRevision: integer('config_revision').default(0).notNull(),
     // First Up since the monitor was created or its check last changed.
     firstUpAt: timestamp('first_up_at', { withTimezone: true }),
+    // Who gets its Down and Up alerts: principal ids, or null for every
+    // teammate who manages the status page. [] turns that alert off.
+    downAlertRecipients: jsonb('down_alert_recipients').$type<string[]>(),
+    upAlertRecipients: jsonb('up_alert_recipients').$type<string[]>(),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
     updatedAt: timestamp('updated_at', { withTimezone: true }).defaultNow().notNull(),
   },

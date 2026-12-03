@@ -20,6 +20,15 @@ import {
   statusNoticeEmoji,
   type StatusNotice,
 } from '@/lib/server/integrations/chat-status-notice'
+import {
+  isMonitorAlertEvent,
+  monitorAlertEmoji,
+  monitorAlertFields,
+  monitorAlertHeadline,
+  monitorAlertLine,
+  monitorAlertLinks,
+} from '@/lib/server/integrations/chat-monitor-alert'
+import type { MonitorAlert } from '@/lib/shared/status-monitor-alert'
 
 interface TeamsMessage {
   body: { contentType: 'html'; content: string }
@@ -97,12 +106,50 @@ function statusMessage(notice: StatusNotice, links: SectionOrigins): TeamsMessag
  * Build a Teams Adaptive Card message for an event, or null when it posts
  * nothing (a status event without a notice: see loadStatusNotice).
  */
+/**
+ * A monitor alert for the team, as a card whose actions open the incident
+ * page and act on nothing.
+ */
+export function buildTeamsMonitorAlert(
+  alert: MonitorAlert,
+  rootUrl: string,
+  now: Date = new Date()
+): TeamsMessage {
+  const fields = monitorAlertFields(alert)
+  return buildCard(
+    [
+      textBlock(`${monitorAlertEmoji(alert)} ${monitorAlertHeadline(alert)}`, {
+        weight: 'Bolder',
+        size: 'Medium',
+      }),
+      textBlock(monitorAlertLine(alert, now)),
+      ...(fields.length > 0
+        ? [
+            {
+              type: 'FactSet',
+              facts: fields.map((f) => ({ title: f.label, value: truncate(f.value, 300) })),
+            },
+          ]
+        : []),
+    ],
+    monitorAlertLinks(alert, rootUrl).map((link) => ({
+      type: 'Action.OpenUrl',
+      title: link.label,
+      url: link.url,
+    }))
+  )
+}
+
 export function buildTeamsMessage(
   event: EventData,
   links: SectionOrigins,
-  status?: StatusNotice | null
+  status?: StatusNotice | null,
+  /** A monitor event's alert (see monitorAlertFor); without one it posts nothing. */
+  alert?: MonitorAlert | null
 ): TeamsMessage | null {
   if (isStatusNoticeEvent(event.type)) return status ? statusMessage(status, links) : null
+  if (isMonitorAlertEvent(event.type))
+    return alert ? buildTeamsMonitorAlert(alert, links.primary) : null
 
   switch (event.type) {
     case 'post.created': {
