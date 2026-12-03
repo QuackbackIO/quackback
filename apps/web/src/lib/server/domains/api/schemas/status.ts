@@ -431,7 +431,7 @@ registerPath('/status/summary.json', {
     tags: ['Status'],
     summary: 'Get the public status page as data',
     description:
-      'What the status page shows the caller, as JSON: overall status and uptime, each service by its name on the status page, open incidents and maintenance, and scheduled maintenance. Public: no API key needed. Hidden monitors never appear, services narrowed to segments appear only for visitors in them, and incidents appear once posted. Anonymous responses may be cached by a CDN, and served stale for up to a day while the origin is down.',
+      'What the status page shows an anonymous visitor, as JSON, whoever asks: overall status and uptime, each service by its name on the status page, open incidents and maintenance, and scheduled maintenance. Public: no API key needed. Hidden monitors and services narrowed to segments never appear, and incidents appear once posted. Every response may be cached by a CDN, and served stale for up to a day while the origin is down.',
     security: [],
     responses: {
       200: {
@@ -443,7 +443,7 @@ registerPath('/status/summary.json', {
         },
       },
       404: {
-        description: 'The status page is not published, or the caller may not see it',
+        description: 'The status page is not published, or is not public',
         content: { 'application/json': { schema: NotFoundErrorSchema } },
       },
     },
