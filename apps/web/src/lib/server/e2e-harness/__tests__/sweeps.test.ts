@@ -52,6 +52,18 @@ vi.mock('@/lib/server/domains/status/status.maintenance', () => ({
     return { started: 1, completed: 2 }
   }),
 }))
+vi.mock('@/lib/server/domains/status/status.monitor-escalation', () => ({
+  autoPostDowntime: vi.fn(async (id: string, at: Date) => {
+    calls.push({ job: `status-escalation:${id}`, at })
+    return 'posted'
+  }),
+}))
+vi.mock('@/lib/server/domains/status/status.heartbeat', () => ({
+  runHeartbeatSweep: vi.fn(async () => {
+    calls.push({ job: 'status-heartbeat' })
+    return { down: 1, held: 0 }
+  }),
+}))
 vi.mock('@/lib/server/domains/status/status.service', () => ({
   reconcileStatusNotifications: vi.fn(async () => {
     calls.push({ job: 'status-notify' })
@@ -280,5 +292,34 @@ describe('runE2eSweep', () => {
       status: 400,
     })
     expect(execute).not.toHaveBeenCalled()
+  })
+
+  it('posts only the named monitor downtime, as of asOf', async () => {
+    calls.length = 0
+    const outcome = await runE2eSweep({
+      job: 'status-escalation',
+      asOf: '2030-05-01T10:00:00.000Z',
+      scope: 'status_downtime_01kabc',
+    })
+    expect(outcome).toMatchObject({ ok: true, result: { outcome: 'posted' } })
+    expect(calls).toEqual([
+      { job: 'status-escalation:status_downtime_01kabc', at: new Date('2030-05-01T10:00:00.000Z') },
+    ])
+    expect(await runE2eSweep({ job: 'status-escalation' })).toMatchObject({
+      ok: false,
+      status: 400,
+    })
+  })
+
+  it('runs the heartbeat sweep at the wall clock only', async () => {
+    calls.length = 0
+    expect(await runE2eSweep({ job: 'status-heartbeat' })).toMatchObject({
+      ok: true,
+      result: { down: 1, held: 0 },
+    })
+    expect(
+      await runE2eSweep({ job: 'status-heartbeat', asOf: '2030-05-01T10:00:00.000Z' })
+    ).toMatchObject({ ok: false, status: 400 })
+    expect(calls).toEqual([{ job: 'status-heartbeat' }])
   })
 })
