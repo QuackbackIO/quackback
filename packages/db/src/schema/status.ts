@@ -141,6 +141,8 @@ export const statusComponents = pgTable(
     status: text('status').$type<StatusComponentStatus>().default('operational').notNull(),
     position: integer('position').default(0).notNull(),
     showUptime: boolean('show_uptime').default(true).notNull(),
+    // Whether the public page charts its response time; off until turned on.
+    showResponseTime: boolean('show_response_time').default(false).notNull(),
     // Segments this component is visible to; [] = everyone who can see the page.
     segmentIds: jsonb('segment_ids').$type<string[]>().notNull().default([]),
     // Soft delete keeps incident history readable.

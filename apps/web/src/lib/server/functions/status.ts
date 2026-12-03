@@ -100,6 +100,7 @@ import {
 } from '@/lib/shared/status-settings'
 import { monitorTestInputSchema } from '@/lib/shared/status-monitor-probe'
 import { monitorSettingsSchema } from '@/lib/shared/status-monitor-config'
+import { readResponseTimeSeries } from '@/lib/server/domains/status/status.response-time'
 import type { Actor } from '@/lib/server/policy/types'
 import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
@@ -1112,6 +1113,35 @@ export const resolveStatusPageGate = createServerOnlyFn(async function resolveSt
 })
 
 /**
+ * `resolveStatusPageGate` for a visitor with no session, whoever the request
+ * is from: what an embedded status badge may show. A private portal turns
+ * every anonymous visitor away; a portal whose settings cannot be read
+ * fails closed, except on a fresh install with no settings row, which the
+ * portal treats as public. Never throws.
+ */
+export const resolveAnonymousStatusPageGate = createServerOnlyFn(
+  async function resolveAnonymousStatusPageGate(): Promise<boolean> {
+    try {
+      const { getPortalConfig, isFeatureEnabled } =
+        await import('@/lib/server/domains/settings/settings.service')
+      const portal = await getPortalConfig().catch((err: unknown) => {
+        if (err instanceof NotFoundError) return null
+        throw err
+      })
+      if (portal?.access?.visibility === 'private') return false
+      const settings = await getStatusSettings()
+      return (
+        isStatusPagePublished({ statusPage: await isFeatureEnabled('statusPage') }, settings) &&
+        isStatusAudienceGranted(ANONYMOUS_ACTOR, settings)
+      )
+    } catch (err) {
+      log.error({ err }, 'anonymous status page gate failed, failing closed')
+      return false
+    }
+  }
+)
+
+/**
  * The messenger's status banner for the widget's caller: the active incidents
  * and in-progress maintenance they can see on the status page that the
  * workspace's banner setting shows, most severe first (the widget leads with
@@ -1145,15 +1175,18 @@ export const getStatusPageFn = createServerFn({ method: 'GET' }).handler(async (
   // Uptime bars ship in the page payload (not a separate client fetch): the
   // series is small (90 days × visible components), so folding it in here
   // SSRs the bars with no request waterfall and no client-side flash.
-  const uptimeComponentIds = [
+  const components = [
     ...snapshot.ungroupedComponents,
     ...snapshot.groups.flatMap((g) => g.components),
   ]
-    .filter((c) => c.showUptime)
-    .map((c) => c.id)
-  const uptime = uptimeComponentIds.length
-    ? await getUptimeSeries(gate.actor, uptimeComponentIds)
-    : []
+  const uptimeComponentIds = components.filter((c) => c.showUptime).map((c) => c.id)
+  // Response time only for the monitors whose chart is turned on (off by
+  // default), so a page without one carries nothing extra.
+  const chartedIds = components.filter((c) => c.showResponseTime).map((c) => c.id)
+  const [uptime, responseTime] = await Promise.all([
+    uptimeComponentIds.length ? getUptimeSeries(gate.actor, uptimeComponentIds) : [],
+    chartedIds.length ? readResponseTimeSeries(chartedIds) : [],
+  ])
 
   return {
     snapshot: serializeSnapshot(snapshot),
@@ -1162,6 +1195,7 @@ export const getStatusPageFn = createServerFn({ method: 'GET' }).handler(async (
       audience: gate.settings.audience,
     },
     uptime,
+    responseTime,
   }
 })
 

@@ -119,6 +119,8 @@ export const monitorSettingsSchema = z.object({
   downStatus: z.enum(MONITOR_DOWN_STATUSES).optional(),
   slowThresholdMs: z.number().int().min(1).max(60_000).nullable().optional(),
   slowAsDegraded: z.boolean().optional(),
+  /** Chart the monitor's response time on the public status page. */
+  showResponseTime: z.boolean().optional(),
   /** Location ids; null checks from every location. */
   checkSources: z.array(z.string().min(1).max(64)).max(20).nullable().optional(),
   /** Down when this many locations fail; null is a majority. */

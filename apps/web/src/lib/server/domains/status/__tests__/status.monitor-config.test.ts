@@ -233,11 +233,15 @@ describe('resolveMonitorSettings: what counts as a check change', () => {
         intervalSeconds: 120,
         slowThresholdMs: 2000,
         slowAsDegraded: true,
+        showResponseTime: true,
         check: { url: 'https://example.com/health', certExpiryWarnDays: [7] },
       },
       ctx()
     )
     expect(out.checkChanged).toBe(false)
+    expect(out.values.showResponseTime).toBe(true)
+    // Left out of an edit, the stored choice stays.
+    expect(resolveMonitorSettings(HTTP, {}, ctx()).values.showResponseTime).toBe(false)
   })
 
   it.each([
