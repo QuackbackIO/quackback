@@ -367,6 +367,5 @@
   "integrations/slack/ui/slack-connection-actions.tsx": 1,
   "integrations/teams/ui/teams-connection-actions.tsx": 1,
   "integrations/trello/ui/trello-connection-actions.tsx": 1,
-  "integrations/zapier/ui/zapier-connection-actions.tsx": 2,
-  "components/admin/status/status-admin.tsx": 1
+  "integrations/zapier/ui/zapier-connection-actions.tsx": 2
 }

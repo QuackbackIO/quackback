@@ -6848,5 +6848,6 @@
   "admin.status.monitors.import.readyRows": "{count, plural, other {# 個監控已可匯入}}。",
   "admin.status.monitors.import.row": "列",
   "admin.status.monitors.import.target": "URL 或主機",
-  "admin.status.monitors.import.run": "{count, plural, =0 {匯入} other {匯入 # 個監控}}"
+  "admin.status.monitors.import.run": "{count, plural, =0 {匯入} other {匯入 # 個監控}}",
+  "admin.status.admin.headerTitle": "狀態"
 }

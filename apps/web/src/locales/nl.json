@@ -6848,5 +6848,6 @@
   "admin.status.monitors.import.readyRows": "{count, plural, one {# monitor is klaar} other {# monitors zijn klaar}} om te importeren.",
   "admin.status.monitors.import.row": "Rij",
   "admin.status.monitors.import.target": "URL of host",
-  "admin.status.monitors.import.run": "{count, plural, =0 {Importeren} one {# monitor importeren} other {# monitors importeren}}"
+  "admin.status.monitors.import.run": "{count, plural, =0 {Importeren} one {# monitor importeren} other {# monitors importeren}}",
+  "admin.status.admin.headerTitle": "Status"
 }

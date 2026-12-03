@@ -6848,5 +6848,6 @@
   "admin.status.monitors.import.readyRows": "{count, plural, other {มอนิเตอร์ # รายการพร้อม}}สำหรับนำเข้า",
   "admin.status.monitors.import.row": "แถว",
   "admin.status.monitors.import.target": "URL หรือโฮสต์",
-  "admin.status.monitors.import.run": "{count, plural, =0 {นำเข้า} other {นำเข้ามอนิเตอร์ # รายการ}}"
+  "admin.status.monitors.import.run": "{count, plural, =0 {นำเข้า} other {นำเข้ามอนิเตอร์ # รายการ}}",
+  "admin.status.admin.headerTitle": "สถานะ"
 }

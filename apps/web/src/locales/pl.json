@@ -6848,5 +6848,6 @@
   "admin.status.monitors.import.readyRows": "{count, plural, one {# monitor jest gotowy} few {# monitory są gotowe} many {# monitorów jest gotowych} other {# monitora jest gotowe}} do importu.",
   "admin.status.monitors.import.row": "Wiersz",
   "admin.status.monitors.import.target": "URL lub host",
-  "admin.status.monitors.import.run": "{count, plural, =0 {Importuj} one {Importuj # monitor} few {Importuj # monitory} many {Importuj # monitorów} other {Importuj # monitora}}"
+  "admin.status.monitors.import.run": "{count, plural, =0 {Importuj} one {Importuj # monitor} few {Importuj # monitory} many {Importuj # monitorów} other {Importuj # monitora}}",
+  "admin.status.admin.headerTitle": "Status"
 }

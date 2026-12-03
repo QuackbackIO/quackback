@@ -6848,5 +6848,6 @@
   "admin.status.monitors.import.readyRows": "{count, plural, one {# monitor is ready} other {# monitors are ready}} to import.",
   "admin.status.monitors.import.row": "Row",
   "admin.status.monitors.import.target": "URL or host",
-  "admin.status.monitors.import.run": "{count, plural, =0 {Import} one {Import # monitor} other {Import # monitors}}"
+  "admin.status.monitors.import.run": "{count, plural, =0 {Import} one {Import # monitor} other {Import # monitors}}",
+  "admin.status.admin.headerTitle": "Status"
 }

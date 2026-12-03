@@ -6848,5 +6848,6 @@
   "admin.status.monitors.import.readyRows": "{count, plural, one {# монитор готов} few {# монитора готовы} many {# мониторов готовы} other {# монитора готовы}} к импорту.",
   "admin.status.monitors.import.row": "Строка",
   "admin.status.monitors.import.target": "URL или хост",
-  "admin.status.monitors.import.run": "{count, plural, =0 {Импортировать} one {Импортировать # монитор} few {Импортировать # монитора} many {Импортировать # мониторов} other {Импортировать # монитора}}"
+  "admin.status.monitors.import.run": "{count, plural, =0 {Импортировать} one {Импортировать # монитор} few {Импортировать # монитора} many {Импортировать # мониторов} other {Импортировать # монитора}}",
+  "admin.status.admin.headerTitle": "Статус"
 }

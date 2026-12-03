@@ -6848,5 +6848,6 @@
   "admin.status.monitors.import.readyRows": "{count, plural, one {# монітор готовий} few {# монітори готові} many {# моніторів готові} other {# монітора готові}} до імпорту.",
   "admin.status.monitors.import.row": "Рядок",
   "admin.status.monitors.import.target": "URL або хост",
-  "admin.status.monitors.import.run": "{count, plural, =0 {Імпортувати} one {Імпортувати # монітор} few {Імпортувати # монітори} many {Імпортувати # моніторів} other {Імпортувати # монітора}}"
+  "admin.status.monitors.import.run": "{count, plural, =0 {Імпортувати} one {Імпортувати # монітор} few {Імпортувати # монітори} many {Імпортувати # моніторів} other {Імпортувати # монітора}}",
+  "admin.status.admin.headerTitle": "Статус"
 }
