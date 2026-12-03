@@ -2776,7 +2776,7 @@
   "admin.integrations.statusEvents.maintenanceCompleted.description": "Wanneer gepland onderhoud eindigt",
   "admin.integrations.statusEvents.componentChanged.label": "Status van dienst gewijzigd",
   "admin.integrations.statusEvents.componentChanged.short": "Dienst",
-  "admin.integrations.statusEvents.componentChanged.description": "Wanneer iemand de status van een dienst handmatig of via de API instelt",
+  "admin.integrations.statusEvents.componentChanged.description": "Wanneer de status van een dienst verandert: handmatig, via de API of door zijn monitor",
   "portal.feedback.readOnly": "Dit bord neemt op dit moment geen nieuwe feedback aan.",
   "portal.postCard.vote.ariaClosed": "{count, plural, one {# stem} other {# stemmen}}, stemmen gesloten",
   "widget.voteButton.ariaClosed": "{count, plural, one {# stem} other {# stemmen}}, stemmen gesloten",

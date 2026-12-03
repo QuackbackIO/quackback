@@ -105,7 +105,8 @@ export const STATUS_EVENT_ROWS: readonly StatusEventRow[] = [
     },
     description: {
       id: 'admin.integrations.statusEvents.componentChanged.description',
-      defaultMessage: 'When someone sets a service status by hand or through the API',
+      defaultMessage:
+        "When a service's status changes: set by hand, through the API, or by its monitor",
     },
   },
 ]

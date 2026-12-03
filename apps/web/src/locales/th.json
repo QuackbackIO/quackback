@@ -2776,7 +2776,7 @@
   "admin.integrations.statusEvents.maintenanceCompleted.description": "เมื่อการบำรุงรักษาตามกำหนดสิ้นสุด",
   "admin.integrations.statusEvents.componentChanged.label": "สถานะบริการเปลี่ยนแปลง",
   "admin.integrations.statusEvents.componentChanged.short": "บริการ",
-  "admin.integrations.statusEvents.componentChanged.description": "เมื่อมีคนตั้งสถานะบริการด้วยตนเองหรือผ่าน API",
+  "admin.integrations.statusEvents.componentChanged.description": "เมื่อสถานะบริการเปลี่ยน: ตั้งด้วยตนเอง ผ่าน API หรือโดยตัวตรวจสอบของบริการ",
   "portal.feedback.readOnly": "บอร์ดนี้ยังไม่รับความคิดเห็นใหม่ในขณะนี้",
   "portal.postCard.vote.ariaClosed": "{count, plural, other {# โหวต}}, ปิดการโหวตแล้ว",
   "widget.voteButton.ariaClosed": "{count, plural, other {# โหวต}}, ปิดการโหวตแล้ว",

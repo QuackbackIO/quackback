@@ -305,7 +305,7 @@ export async function publishDowntime(
       .update(statusComponents)
       .set({ publishedCheckState: 'down' })
       .where(eq(statusComponents.id, componentId))
-    await recompute(componentId, tx, { source: 'incident', incidentId })
+    await recompute(componentId, tx, { source: 'monitor', incidentId })
   }
 
   // Compare-and-set from Not posted. The caller decided under the row lock,

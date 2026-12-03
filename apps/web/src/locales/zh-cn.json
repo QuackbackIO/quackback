@@ -2776,7 +2776,7 @@
   "admin.integrations.statusEvents.maintenanceCompleted.description": "计划维护结束时",
   "admin.integrations.statusEvents.componentChanged.label": "服务状态已更改",
   "admin.integrations.statusEvents.componentChanged.short": "服务",
-  "admin.integrations.statusEvents.componentChanged.description": "有人手动或通过 API 设置服务状态时",
+  "admin.integrations.statusEvents.componentChanged.description": "服务状态变化时：手动设置、通过 API 设置，或由其监控设置",
   "portal.feedback.readOnly": "此看板目前不接受新的反馈。",
   "portal.postCard.vote.ariaClosed": "{count, plural, other {# 票}}, 投票已关闭",
   "widget.voteButton.ariaClosed": "{count, plural, other {# 票}}, 投票已关闭",
