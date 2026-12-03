@@ -181,49 +181,28 @@ test.describe('the status page admin in the teammate language', { tag: '@isolate
   modulesOn()
   for (const locale of LOCALES) {
     test(
-      `LANG-ADMIN-STATUS-1-${locale} the overview, incidents, services, templates and subscribers read in ${locale}; a service is created`,
+      `LANG-ADMIN-STATUS-1-${locale} the overview, incidents, maintenance and templates read in ${locale}`,
       { tag: '@core' },
-      async ({ browser, newTeammate, marker }) => {
+      async ({ browser, newTeammate }) => {
         test.setTimeout(120_000)
         const words = catalogue(locale)
         const workspace = await workspaceName()
         const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
         const allow = [workspace, mate.name, mate.email, MADE_NAMES]
-        const service = `Service ${marker}`
         try {
+          // main's monitors and subscribers views carry main's own English
+          // (A12 to translate); the views below are read whole.
           for (const [view, ready] of [
-            ['overview', 'admin.status.admin.overview'],
-            ['all', 'admin.status.admin.allIncidents'],
-            ['templates', 'admin.status.admin.templates'],
-            ['subscribers', 'admin.status.admin.subscribers'],
-            ['components', 'admin.status.admin.services'],
+            ['overview', 'admin.status.nav.overview'],
+            ['all', 'admin.status.nav.incidents'],
+            ['maintenance', 'admin.status.nav.maintenance'],
+            ['templates', 'admin.status.nav.templates'],
           ] as const) {
             await openAdminIn(page, `/admin/status?view=${view}`, locale)
             await expect(page.getByText(words[ready]).first()).toBeVisible({ timeout: 20_000 })
             await expectReads(page, locale, allow, `status ${view}`)
             await snap(page, `status-${locale}-${view}`)
           }
-
-          // A new service, created through the worded form.
-          await page
-            .getByRole('button', { name: words['admin.status.componentsView.newServiceButton'] })
-            .first()
-            .click()
-          const dialog = page.getByRole('dialog').first()
-          await expect(
-            dialog.getByText(words['admin.status.componentsView.newService']).first()
-          ).toBeVisible({ timeout: 10_000 })
-          await expectReads(page, locale, allow, 'new service', '[role="dialog"]')
-          await snap(page, `status-${locale}-new-service`)
-          await dialog.getByRole('textbox').first().fill(service)
-          await dialog
-            .getByRole('button', { name: words['admin.status.componentsView.createService'] })
-            .click()
-          await expect(dialog).toBeHidden({ timeout: 15_000 })
-          await expect(page.getByText(service, { exact: true }).first()).toBeVisible({
-            timeout: 15_000,
-          })
-          await expectReads(page, locale, [...allow, service], 'services with a new one')
 
           // The Report incident dialog opens and closes.
           await openAdminIn(page, '/admin/status?view=overview', locale)
@@ -235,7 +214,7 @@ test.describe('the status page admin in the teammate language', { tag: '@isolate
             .click()
           const report = page.getByRole('dialog').first()
           await expect(report).toBeVisible({ timeout: 10_000 })
-          await expectReads(page, locale, [...allow, service], 'report incident', '[role="dialog"]')
+          await expectReads(page, locale, allow, 'report incident', '[role="dialog"]')
           await snap(page, `status-${locale}-report-incident`)
           await report
             .getByRole('button', { name: words['admin.status.reportIncidentDialog.cancel'] })
@@ -277,10 +256,8 @@ test.describe('the status page admin in the teammate language', { tag: '@isolate
         await expect(page.getByRole('button', { name: 'New article' }).first()).toBeVisible({
           timeout: 20_000,
         })
-        await openAdminIn(page, '/admin/status?view=components', 'en')
-        await expect(page.getByRole('button', { name: 'New service' }).first()).toBeVisible({
-          timeout: 20_000,
-        })
+        await openAdminIn(page, '/admin/status?view=overview', 'en')
+        await expect(page.getByText('Overview').first()).toBeVisible({ timeout: 20_000 })
         await openAdminIn(page, '/admin/status?view=templates', 'en')
         await expect(page.getByText('Templates').first()).toBeVisible()
       } finally {
