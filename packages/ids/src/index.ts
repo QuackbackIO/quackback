@@ -103,6 +103,7 @@ export type {
   StatusMonitorDowntimeId,
   StatusMonitorFailureId,
   StatusMaintenanceWindowId,
+  StatusIncidentConversationId,
   ConversationId,
   ConversationMessageId,
   ConversationTagId,
