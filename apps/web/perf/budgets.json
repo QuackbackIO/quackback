@@ -867,7 +867,7 @@
     },
     "sweep:doc:admin:/admin/settings/ticket-types": {
       "dbQueries": 8,
-      "htmlKB": 77.5
+      "htmlKB": 83.2
     },
     "sweep:ui:admin:/admin/settings/ticket-types": {
       "dbQueries": 8,
