@@ -297,6 +297,7 @@ export function StatusAdminViews() {
 
 /** The Status admin shell: the menu beside the page the route opens. */
 export function StatusAdmin() {
+  const intl = useIntl()
   const search = Route.useSearch()
   const access = useStatusAccess()
   const fallback = defaultStatusView(access)
@@ -314,7 +315,10 @@ export function StatusAdmin() {
   return (
     <>
       <AdminFilterLayout
-        headerTitle="Status"
+        headerTitle={intl.formatMessage({
+          id: 'admin.status.admin.headerTitle',
+          defaultMessage: 'Status',
+        })}
         filters={<StatusFilterNav view={view} access={access} />}
       >
         <Outlet />
