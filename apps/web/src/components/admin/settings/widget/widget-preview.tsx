@@ -70,6 +70,7 @@ export function WidgetPreview({
       placement: onRight ? 'right' : 'left',
       root: host,
       onClick: () => setIsOpen((open) => !open),
+      greetingDelayMs: 0,
     })
     launcherRef.current = handle
     handle.setOpen(isOpen)
@@ -124,10 +125,11 @@ export function WidgetPreview({
   useEffect(() => {
     function onMessage(event: MessageEvent) {
       if (event.origin !== window.location.origin) return
-      const msg = event.data as { type?: string; count?: number } | null
+      const msg = event.data as { type?: string; count?: number; changelog?: number } | null
       if (msg?.type === 'quackback:close') setIsOpen(false)
       if (msg?.type === 'quackback:unread') {
-        launcherRef.current?.setUnread(typeof msg.count === 'number' ? msg.count : 0)
+        const num = (v: unknown) => (typeof v === 'number' ? v : 0)
+        launcherRef.current?.setUnread(num(msg.count), num(msg.changelog))
       }
     }
     window.addEventListener('message', onMessage)

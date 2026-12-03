@@ -1,4 +1,5 @@
 import { launcherLabels } from './labels'
+import { FULL_SCREEN_MEDIA } from './style'
 import { createWhatsNewCard, type WhatsNew, type WhatsNewCardHandle } from './whats-new-card'
 import type {
   ReplyPreview,
@@ -31,6 +32,9 @@ export interface LauncherOptions {
   onReplyOpen?: (conversationId: string) => void
   /** The reply preview was dismissed. */
   onReplyDismiss?: (data: ReplyPreview) => void
+  /** How long a greeting waits before it shows, in ms. Defaults to 5000;
+   *  the admin preview passes 0. */
+  greetingDelayMs?: number
 }
 
 export interface LauncherHandle {
@@ -40,13 +44,15 @@ export interface LauncherHandle {
   setVisible(visible: boolean): void
   /** Replace the button colors (typically called after server config fetch). */
   setColors(colors: { backgroundColor?: string; foregroundColor?: string }): void
-  /** Show an unread-count badge on the button (hidden at 0). Driven by the
-   *  iframe's `quackback:unread` messages so a visitor sees waiting replies
-   *  without opening the widget. */
-  setUnread(count: number): void
+  /** Unread badge on the button, driven by the iframe's `quackback:unread`
+   *  messages. `count` is the frame's total and `updates` the part of it that
+   *  is unread updates: the badge shows the rest (replies) as a number, or a
+   *  dot when only updates are unread, and nothing at 0. */
+  setUnread(count: number, updates?: number): void
   /** Proactive greeting bubble beside the button (empty/unset hides it). Shown
-   *  only while closed and not dismissed this browser session; clicking it opens
-   *  the widget. Driven by the server config. */
+   *  after a short delay, only while closed, not on a phone, and not within a
+   *  week of a dismissal; clicking it opens the widget. Driven by the server
+   *  config. */
   setGreeting(text: string | null | undefined): void
   /** "What's new" card above the button (null hides it). Shown only while
    *  closed, and in place of the greeting bubble. */
@@ -82,22 +88,42 @@ const ICON_TRANSITION =
 const LAUNCHER_SHADOW = '0 1px 6px rgba(15,23,42,0.08), 0 2px 24px rgba(15,23,42,0.16)'
 const LAUNCHER_SHADOW_HOVER = '0 2px 8px rgba(15,23,42,0.10), 0 6px 28px rgba(15,23,42,0.20)'
 
+const GREETING_DELAY_MS = 5000
+const GREETING_DISMISSED_AT_KEY = 'quackback:launcher-greeting-dismissed-at'
+/** The per-session dismissal key, honoured for the rest of its session. */
+const GREETING_SESSION_KEY = 'quackback:launcher-greeting-dismissed'
+const GREETING_DISMISS_MS = 7 * 24 * 60 * 60 * 1000
+
+/** Whether the greeting was dismissed on this page within the last week. */
+function greetingDismissedRecently(): boolean {
+  try {
+    if (sessionStorage.getItem(GREETING_SESSION_KEY) === '1') return true
+    const at = Number(localStorage.getItem(GREETING_DISMISSED_AT_KEY))
+    return at > 0 && Date.now() - at < GREETING_DISMISS_MS
+  } catch {
+    return false
+  }
+}
+
 export function createLauncher(opts: LauncherOptions): LauncherHandle {
   let bg = DEFAULT_BG
   let fg = DEFAULT_FG
   // The badge shows unread only while the widget is CLOSED — an alert on the
   // close (X) icon would be nonsensical, and an open widget is already read.
-  let unreadCount = 0
+  // Replies (and ticket updates) show as a number; unread updates alone as a dot.
+  let replyCount = 0
+  let hasUpdates = false
   let isOpen = false
   // hideLauncher hides the button and its greeting bubble together.
   let visible = true
   // Visible button label — when set, it doubles as the accessible name.
   let labelText = ''
-  // The closed button's accessible name, with the count the badge shows.
+  // The closed button's accessible name, saying what the badge shows.
   const labels = launcherLabels(opts.locale)
   const openLabel = () => {
     const base = labelText || labels.open
-    return unreadCount > 0 ? labels.unread(base, unreadCount) : base
+    if (replyCount > 0) return labels.unread(base, replyCount)
+    return hasUpdates ? labels.updates(base) : base
   }
   // Follows the visitor's reduced-motion setting, also when it changes.
   const motionQuery =
@@ -105,11 +131,16 @@ export function createLauncher(opts: LauncherOptions): LauncherHandle {
       ? window.matchMedia('(prefers-reduced-motion: reduce)')
       : null
   let reduceMotion = !!motionQuery?.matches
-  // Proactive greeting bubble state. Dismissal persists per browser session so
-  // the bubble invites once without nagging on every page. A contained preview
-  // must not write that key — it would hide the bubble for a later host visit.
+  // Proactive greeting bubble state. A dismissal is remembered for a week so
+  // the bubble invites without nagging on every page; when storage is blocked
+  // it lasts the page load. A contained preview must not write that key — it
+  // would hide the bubble for a later host visit.
   let greetingText: string | null = null
   let localDismissed = false
+  // The greeting waits greetingDelayMs after it is first set.
+  const greetingDelay = opts.greetingDelayMs ?? GREETING_DELAY_MS
+  let greetingDue = greetingDelay <= 0
+  let greetingTimer: ReturnType<typeof setTimeout> | undefined
   // The "What's new" card's content, and the card once created.
   let whatsNew: WhatsNew | null = null
   let whatsNewCard: WhatsNewCardHandle | null = null
@@ -124,15 +155,12 @@ export function createLauncher(opts: LauncherOptions): LauncherHandle {
     contained ? edge : `calc(${edge} + env(safe-area-inset-${s}, 0px))`
   const bottomEdge = (px: number, containedPx: number) =>
     contained ? `${containedPx}px` : `calc(${px}px + env(safe-area-inset-bottom, 0px))`
-  const GREETING_DISMISS_KEY = 'quackback:launcher-greeting-dismissed'
-  const greetingDismissed = (): boolean => {
-    if (contained) return localDismissed
-    try {
-      return sessionStorage.getItem(GREETING_DISMISS_KEY) === '1'
-    } catch {
-      return false
-    }
-  }
+  const greetingDismissed = () => localDismissed || (!contained && greetingDismissedRecently())
+  // No greeting on a phone, where the full-screen panel's breakpoint applies.
+  const phoneQuery =
+    !contained && typeof window.matchMedia === 'function'
+      ? window.matchMedia(FULL_SCREEN_MEDIA)
+      : null
 
   const btn = document.createElement('button')
   Object.assign(btn.style, {
@@ -246,15 +274,23 @@ export function createLauncher(opts: LauncherOptions): LauncherHandle {
   })
   btn.appendChild(badge)
 
+  // A number for replies; a small dot, with no number, for updates alone.
   const renderBadge = () => {
-    const show = unreadCount > 0 && !isOpen
-    badge.textContent = unreadCount > 9 ? '9+' : String(unreadCount)
-    badge.style.display = show ? 'flex' : 'none'
+    const dot = replyCount === 0
+    badge.textContent = dot ? '' : replyCount > 9 ? '9+' : String(replyCount)
+    Object.assign(badge.style, {
+      display: (replyCount > 0 || hasUpdates) && !isOpen ? 'flex' : 'none',
+      top: dot ? '0px' : '-2px',
+      right: dot ? '0px' : '-2px',
+      minWidth: dot ? '10px' : '20px',
+      height: dot ? '10px' : '20px',
+      padding: dot ? '0' : '0 5px',
+    })
   }
 
   // Proactive greeting bubble — a fixed card sitting just above the button on
   // the same side. Clicking the text opens the widget; the × dismisses it for
-  // the session. Its own light card colors so it reads over any launcher color.
+  // a week. Its own light card colors so it reads over any launcher color.
   const side = opts.placement === 'left' ? 'left' : 'right'
   const bubble = document.createElement('div')
   Object.assign(bubble.style, {
@@ -305,28 +341,49 @@ export function createLauncher(opts: LauncherOptions): LauncherHandle {
     if (!revealed || !visible || isOpen) return null
     if (replyPreview && opts.replyCard) return 'reply'
     if (whatsNew) return 'whats-new'
-    if (greetingText && !greetingDismissed() && !whatsNewDismissed) return 'greeting'
+    if (
+      greetingText &&
+      greetingDue &&
+      !phoneQuery?.matches &&
+      !greetingDismissed() &&
+      !whatsNewDismissed
+    )
+      return 'greeting'
     return null
   }
-  // Which card the live region last spoke for.
-  let spokenFor: 'reply' | 'whats-new' | null = null
+  // Which card (or the updates dot) the live region last spoke for.
+  let spokenFor: 'reply' | 'whats-new' | 'updates' | null = null
+  // The dot speaks for itself while the button is showing, closed, shows the
+  // dot, and no speaking card is above it.
+  const dotMaySpeak = (card: ReturnType<typeof pickCard>) =>
+    revealed &&
+    visible &&
+    !isOpen &&
+    replyCount === 0 &&
+    hasUpdates &&
+    (card === null || card === 'greeting')
+  // A dot that arrives while the button is not showing is said once it shows.
+  let dotUnsaid = false
   const renderGreeting = () => {
     const card = pickCard()
     bubble.style.display = card === 'greeting' ? 'flex' : 'none'
     replyCard?.render(card === 'reply' ? replyPreview : null)
     whatsNewCard?.render(card === 'whats-new' ? whatsNew : null)
     // A hidden card leaves nothing behind for a screen reader to find.
-    if (card !== spokenFor) clearAnnouncement()
+    if (card !== spokenFor && !(spokenFor === 'updates' && dotMaySpeak(card))) clearAnnouncement()
+    if (dotUnsaid && revealed && visible) {
+      dotUnsaid = false
+      if (dotMaySpeak(card)) announce(openLabel(), 'updates')
+    }
   }
+  phoneQuery?.addEventListener?.('change', renderGreeting)
   bubbleClose.addEventListener('click', () => {
-    if (contained) {
-      localDismissed = true
-    } else {
+    localDismissed = true
+    if (!contained) {
       try {
-        sessionStorage.setItem(GREETING_DISMISS_KEY, '1')
+        localStorage.setItem(GREETING_DISMISSED_AT_KEY, String(Date.now()))
       } catch {
-        /* private mode — dismiss for this page load only */
-        greetingText = null
+        /* storage blocked: dismissed for this page load only */
       }
     }
     renderGreeting()
@@ -356,7 +413,7 @@ export function createLauncher(opts: LauncherOptions): LauncherHandle {
   mount.appendChild(live)
   // Emptied first, so the same words said again are announced again.
   let announceFrame = 0
-  const announce = (text: string, card: 'reply' | 'whats-new') => {
+  const announce = (text: string, card: 'reply' | 'whats-new' | 'updates') => {
     spokenFor = card
     live.textContent = ''
     cancelAnimationFrame(announceFrame)
@@ -455,6 +512,8 @@ export function createLauncher(opts: LauncherOptions): LauncherHandle {
     el: btn,
     setOpen(open) {
       isOpen = open
+      // Opening shows the updates themselves: the dot has nothing left to say.
+      if (open) dotUnsaid = false
       btn.setAttribute('aria-expanded', open ? 'true' : 'false')
       btn.setAttribute('aria-label', open ? labels.close : openLabel())
       iconMessenger.style.opacity = open ? '0' : '1'
@@ -483,15 +542,39 @@ export function createLauncher(opts: LauncherOptions): LauncherHandle {
       whatsNewCard?.setAccent(accent)
       replyCard?.setAccent(accent)
     },
-    setUnread(count) {
-      unreadCount = Math.max(0, Math.floor(count))
+    setUnread(count, updates = 0) {
+      const total = Math.max(0, Math.floor(count))
+      const updateCount = Math.min(total, Math.max(0, Math.floor(updates)))
+      const wasDot = replyCount === 0 && hasUpdates
+      replyCount = total - updateCount
+      hasUpdates = updateCount > 0
+      const isDot = replyCount === 0 && hasUpdates
+      if (!isDot) dotUnsaid = false
       renderBadge()
-      // A screen reader hears the count the badge shows.
-      if (!isOpen) btn.setAttribute('aria-label', openLabel())
+      if (isOpen) return
+      // A screen reader hears what the badge shows: the count in the name, and
+      // a new dot once, unless a card above the button is speaking.
+      btn.setAttribute('aria-label', openLabel())
+      const card = pickCard()
+      if (!dotMaySpeak(card)) {
+        if (spokenFor === 'updates') clearAnnouncement()
+        if (isDot && !wasDot && !(revealed && visible)) dotUnsaid = true
+      } else if (!wasDot) {
+        announce(openLabel(), 'updates')
+      }
     },
     setGreeting(text) {
       const next = text?.trim() || null
       if (contained && next !== greetingText) localDismissed = false
+      if (!next) {
+        clearTimeout(greetingTimer)
+        greetingTimer = undefined
+      } else if (!greetingDue && !greetingTimer) {
+        greetingTimer = setTimeout(() => {
+          greetingDue = true
+          renderGreeting()
+        }, greetingDelay)
+      }
       greetingText = next
       bubbleText.textContent = greetingText ?? ''
       renderGreeting()
@@ -534,6 +617,8 @@ export function createLauncher(opts: LauncherOptions): LauncherHandle {
     },
     remove() {
       motionQuery?.removeEventListener?.('change', onMotionChange)
+      phoneQuery?.removeEventListener?.('change', renderGreeting)
+      clearTimeout(greetingTimer)
       btn.remove()
       bubble.remove()
       live.remove()

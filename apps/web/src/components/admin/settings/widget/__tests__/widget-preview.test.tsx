@@ -28,6 +28,7 @@ describe('WidgetPreview', () => {
   beforeEach(() => {
     try {
       sessionStorage.clear()
+      localStorage.clear()
     } catch {
       /* ignore */
     }
@@ -162,10 +163,28 @@ describe('WidgetPreview', () => {
     expect(screen.getByText('Hello').parentElement?.style.left).toBe('0px')
   })
 
-  it('does not persist greeting dismiss to the host-page session key', () => {
+  it('does not persist greeting dismiss to the host-page keys', () => {
     render(<WidgetPreview position="bottom-right" greeting="Need a hand?" />)
     fireEvent.click(launcher())
     fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
     expect(sessionStorage.getItem('quackback:launcher-greeting-dismissed')).toBeNull()
+    expect(localStorage.getItem('quackback:launcher-greeting-dismissed-at')).toBeNull()
+  })
+
+  it('shows unread updates alone as a dot and replies as a number', () => {
+    render(<WidgetPreview position="bottom-right" />)
+    fireEvent.click(launcher())
+    const unread = (data: Record<string, number>) =>
+      fireEvent(
+        window,
+        new MessageEvent('message', {
+          origin: window.location.origin,
+          data: { type: 'quackback:unread', ...data },
+        })
+      )
+    unread({ count: 1, messages: 0, changelog: 1, tickets: 0 })
+    expect(launcher().getAttribute('aria-label')).toBe('Open help, new updates')
+    unread({ count: 3, messages: 2, changelog: 1, tickets: 0 })
+    expect(launcher().getAttribute('aria-label')).toBe('Open help, 2 unread')
   })
 })
