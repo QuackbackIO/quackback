@@ -273,6 +273,20 @@ const FILTER_EVENT_TYPES: FilterEventOption[] = [
     value: 'email.footer.changed',
   },
   {
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.statusSubscriberConfirmed',
+      defaultMessage: 'Status subscriber confirmed by email',
+    },
+    value: 'status.subscriber.confirmed',
+  },
+  {
+    label: {
+      id: 'admin.settings.workspace.auditLogPage.event.statusSubscriberRemoved',
+      defaultMessage: 'Status subscriber removed',
+    },
+    value: 'status.subscriber.removed',
+  },
+  {
     group: 'portal',
     label: {
       id: 'admin.settings.workspace.auditLogPage.event.portalAllowedDomainsChanged',

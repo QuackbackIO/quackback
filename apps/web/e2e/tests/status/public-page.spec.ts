@@ -2,7 +2,8 @@
  * The public status page and incident pages, as visitors see them.
  *
  * Journeys: STA-P-01, STA-P-02, STA-P-03, STA-P-04, STA-P-08, STA-P-10,
- * STA-P-11, STA-P-12, STA-P-13, STA-P-14, STA-P-15, STA-P-19, STA-P-28.
+ * STA-P-11, STA-P-12, STA-P-13, STA-P-14, STA-P-15, STA-P-19, STA-P-28,
+ * STA-P-29.
  *
  * The hero, the "No incidents" line and the feed cap are workspace-wide, so
  * these assert only on this test's own services and incidents.
@@ -117,7 +118,9 @@ test('STA-P-03 the incident detail page', { tag: '@core' }, async ({ page, marke
   })
   await postUpdate(admin, inc.id, 'identified', `${marker} second`)
   const res = await page.goto(`/status/${inc.id}`)
-  expect(res?.headers()['cache-control']).toBe('public, s-maxage=60, stale-while-revalidate=600')
+  expect(res?.headers()['cache-control']).toBe(
+    'public, s-maxage=60, stale-while-revalidate=600, stale-if-error=86400'
+  )
   await expect(page).toHaveTitle(new RegExp(`^${marker} detail incident - .* Status$`))
   await expect(
     page.getByRole('heading', { level: 1, name: `${marker} detail incident` })
@@ -125,7 +128,10 @@ test('STA-P-03 the incident detail page', { tag: '@core' }, async ({ page, marke
   await expect(page.getByRole('link', { name: 'Status' }).first()).toBeVisible()
   await expect(page.getByText('Major impact').first()).toBeVisible()
   await expect(page.getByText(/^Started /)).toBeVisible()
-  await expect(page.getByText('Affected:')).toBeVisible()
+  await expect(page.getByText('This incident affected')).toBeVisible()
+  await expect(page.getByRole('listitem').filter({ hasText: `${marker} Detail` })).toContainText(
+    'Partial outage'
+  )
   await expect(page.getByText('Updates', { exact: true })).toBeVisible()
   // The server sends the timeline oldest first; the page shows the newest on top.
   const first = page.getByText(`${marker} first`)
@@ -370,7 +376,7 @@ test('STA-P-14 uptime bars', { tag: '@core' }, async ({ page, marker }) => {
   const payload = await must<{
     uptime: {
       componentId: string
-      days: { date: string; worstStatus: string; uptimePct: number }[]
+      days: { date: string; worstStatus: string; uptimePct: number | null }[]
     }[]
   }>(anon, 'getStatusPageFn', undefined, { method: 'GET' })
   const dayOf = (id: string) =>
@@ -389,7 +395,9 @@ test('STA-P-14 uptime bars', { tag: '@core' }, async ({ page, marker }) => {
 
   await page.goto('/status')
   await expect(page.getByLabel(`${marker} S uptime, last 90 days`)).toBeVisible()
-  await expect(page.getByLabel(new RegExp(`: Major outage, 75%$`)).first()).toBeAttached()
+  await expect(
+    page.getByLabel(new RegExp(`: 75% uptime, Major outage, no incidents$`)).first()
+  ).toBeAttached()
   await expect(page.getByLabel(`${marker} H uptime, last 90 days`)).toHaveCount(0)
 })
 
@@ -417,7 +425,7 @@ test(
       title: marker,
       services: [[svc.id, 'degraded_performance']],
     })
-    const header = 'public, s-maxage=60, stale-while-revalidate=600'
+    const header = 'public, s-maxage=60, stale-while-revalidate=600, stale-if-error=86400'
     for (const path of ['/status', `/status/${inc.id}`]) {
       const res = await anon.get(path)
       expect(res.headers()['cache-control'], path).toBe(header)
@@ -453,5 +461,59 @@ test(
       ui.getByRole('heading', { level: 1, name: `${marker} team incident` })
     ).toBeVisible()
     await expect(ui.getByText('Critical impact').first()).toBeVisible()
+  }
+)
+
+test(
+  'STA-P-29 a checked monitor shows its measured uptime under its Name on status page',
+  { tag: '@core' },
+  async ({ page, marker }) => {
+    const friendly = `${marker} checkout health probe`
+    const publicName = `${marker} Checkout`
+    const svc = await createService(admin, friendly)
+    const now = new Date()
+    const yesterday = new Date(
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() - 1)
+    )
+    const at = (hours: number) => new Date(yesterday.getTime() + hours * 3_600_000)
+    const id = uuidOf(svc.id)
+    const sql = supportDb()
+    // A checked monitor, paused now so no prober checks it during the test;
+    // yesterday it was checked every hour and down 06:00-12:00 (shown as a
+    // partial outage), plus an hour dismissed as Not an outage.
+    await sql`UPDATE status_components
+      SET check_type = 'http', public_name = ${publicName}, down_status = 'partial_outage',
+          first_up_at = ${at(-24)}, paused_at = now(), created_at = ${at(-24)}
+      WHERE id = ${id}`
+    for (let hour = 0; hour < 24; hour++) {
+      await sql`INSERT INTO status_monitor_rollups
+          (component_id, source_id, granularity, bucket_start, checks, failures)
+        VALUES (${id}, 'builtin', 'hour', ${at(hour)}, 60, 0)`
+    }
+    await sql`INSERT INTO status_monitor_downtimes (id, component_id, started_at, ended_at, state, end_reason)
+      VALUES (gen_random_uuid(), ${id}, ${at(6)}, ${at(12)}, 'posted', 'recovered'),
+             (gen_random_uuid(), ${id}, ${at(14)}, ${at(15)}, 'dismissed', 'recovered')`
+
+    const payload = await must<{
+      snapshot: PublicSnapshot
+      uptime: { componentId: string; days: { date: string; uptimePct: number | null }[] }[]
+    }>(anon, 'getStatusPageFn', undefined, { method: 'GET' })
+    const days = payload.uptime.find((u) => u.componentId === svc.id)?.days ?? []
+    expect(days.find((d) => d.date === yesterday.toISOString().slice(0, 10))).toMatchObject({
+      worstStatus: 'partial_outage',
+      uptimePct: 75,
+    })
+    // Before the monitor existed there is nothing measured.
+    expect(days[0].uptimePct).toBeNull()
+    expect(JSON.stringify(payload)).not.toContain(friendly)
+
+    await page.goto('/status')
+    await expect(serviceRowOn(page, publicName)).toBeVisible()
+    await expect(page.getByText(friendly)).toHaveCount(0)
+    await expect(page.getByLabel(`${publicName} uptime, last 90 days`)).toBeVisible()
+    await expect(
+      page.getByLabel(new RegExp(`: 75% uptime, Partial outage, no incidents$`)).first()
+    ).toBeAttached()
+    await expect(page.getByLabel(/: No data$/).first()).toBeAttached()
   }
 )

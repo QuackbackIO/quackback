@@ -34,9 +34,9 @@ describe('the status no-access state in German', () => {
     ).toBeInTheDocument()
   })
 
-  it('names the manage permission for services and subscribers', () => {
+  it('names the manage permission for monitors and subscribers', () => {
     inGerman(<StatusNoAccess view="subscribers" />)
-    expect(screen.getByText(/^Um Dienste und Abonnenten zu verwalten/)).toHaveTextContent(
+    expect(screen.getByText(/^Um Monitore und Abonnenten zu verwalten/)).toHaveTextContent(
       'status_page.manage'
     )
   })

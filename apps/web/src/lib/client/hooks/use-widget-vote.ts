@@ -52,6 +52,9 @@ export const widgetQueryKeys = {
   changelogLabels: {
     bySession: (version: number) => ['widget', 'changelogLabels', version] as const,
   },
+  statusBanner: {
+    bySession: (version: number) => ['widget', 'statusBanner', version] as const,
+  },
   popularPosts: {
     list: (boardSlug: string | null, version: number) =>
       ['widget', 'posts', 'popular', 'top', boardSlug ?? 'all', version] as const,

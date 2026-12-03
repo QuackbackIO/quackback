@@ -414,7 +414,7 @@ export const Route = createFileRoute('/admin/inbox')({
         ? warm(queryClient.ensureQueryData(conversationInboxQueries.thread(ref.id)))
         : undefined,
     ])
-    return seedAdminAreas(context.personLocale, 'adminInbox')
+    return seedAdminAreas(context.personLocale, 'adminInbox', 'adminStatusLinks')
   },
   component: InboxRoute,
 })

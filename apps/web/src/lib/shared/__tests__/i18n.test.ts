@@ -395,6 +395,14 @@ describe('public pages in English', () => {
       await loadAreaMessages('de', 'helpCenter')
     )
   })
+
+  it('seed the widget with the status impact labels its Home banner shows', async () => {
+    const widget = await loadWidgetMessages('de')
+    expect(widget['portal.status.impact.major']).toBe('Erhebliche Auswirkungen')
+    expect(widget['widget.status.banner.view']).toBe('Status ansehen')
+    // The rest of the status page's copy stays out of the widget.
+    expect(Object.keys(widget).filter((key) => key.startsWith('portal.status.title'))).toEqual([])
+  })
 })
 
 describe('admin catalog in English', () => {

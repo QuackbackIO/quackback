@@ -85,7 +85,7 @@ describe('WhoRepliesFirstCard', () => {
     expect(screen.getByText(/the workflow decides the assignment/)).toBeTruthy()
     expect(screen.getByRole('link', { name: 'Manage the agent' })).toHaveAttribute(
       'href',
-      '/admin/settings/agent'
+      '/admin/settings/ai/setup'
     )
     expect(screen.queryByRole('link', { name: 'Manage workflows' })).toBeNull()
     expect(screen.getByRole('link', { name: 'Office hours' })).toHaveAttribute(
@@ -95,7 +95,7 @@ describe('WhoRepliesFirstCard', () => {
   })
 
   it('hides Manage the agent on the agent page and points at Workflows', () => {
-    hoisted.pathname = '/admin/settings/agent'
+    hoisted.pathname = '/admin/settings/ai/setup'
     renderCard()
     expect(screen.queryByRole('link', { name: 'Manage the agent' })).toBeNull()
     expect(screen.getByText(/in the order on Workflows/)).toBeTruthy()

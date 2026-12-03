@@ -19,6 +19,7 @@
 import { useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { CSAT_FACES } from '@/lib/shared/db-types'
+import { CsatFacePicker } from './csat-face-picker'
 import type { WorkflowBlockPayload } from '@/lib/shared/db-types'
 import type { BlockState } from './conversation-rows'
 import { Input } from '@/components/ui/input'
@@ -362,23 +363,7 @@ export function BlockCsatRow({
     <div className="mt-1.5 flex max-w-[85%] flex-col gap-2 rounded-lg border border-border/50 bg-muted/20 px-3 py-2.5">
       {phase === 'ask' || phase === 'sending' ? (
         <>
-          <div className="flex justify-start gap-1">
-            {CSAT_FACES.map((face, i) => (
-              <button
-                key={face}
-                type="button"
-                disabled={submitting || phase === 'sending'}
-                onClick={() => rate(i + 1)}
-                aria-label={intl.formatMessage(
-                  { id: 'widget.messenger.csat.faceAria', defaultMessage: '{n} of 5' },
-                  { n: i + 1 }
-                )}
-                className="text-lg leading-none transition-transform hover:scale-110 disabled:cursor-not-allowed disabled:opacity-50"
-              >
-                {face}
-              </button>
-            ))}
-          </div>
+          <CsatFacePicker disabled={submitting || phase === 'sending'} onPick={rate} />
           {showRefusal && notClosed}
         </>
       ) : phase === 'rated' ? (

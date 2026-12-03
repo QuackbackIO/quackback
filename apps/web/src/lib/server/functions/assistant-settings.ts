@@ -8,6 +8,7 @@ import {
   assistantAgentKnowledgeUpdateSchema,
   assistantCopilotKnowledgeUpdateSchema,
   assistantCopilotCapabilitiesUpdateSchema,
+  assistantHandoffUpdateSchema,
 } from '@/lib/server/domains/settings/settings.assistant'
 import { logger } from '@/lib/server/logger'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -86,6 +87,15 @@ export const updateAssistantCopilotCapabilitiesFn = createServerFn({ method: 'PO
       data.capabilities,
       configActor(ctx)
     )
+  })
+
+export const updateAssistantHandoffFn = createServerFn({ method: 'POST' })
+  .validator(assistantHandoffUpdateSchema)
+  .handler(async ({ data }) => {
+    const ctx = await requireAuth({ permission: PERMISSIONS.AI_CUSTOMER_MANAGE })
+    const { updateAssistantHandoff } =
+      await import('@/lib/server/domains/settings/settings.assistant')
+    return updateAssistantHandoff(data.expectedRevision, data.handoff, configActor(ctx))
   })
 
 export const updateAssistantToolRulesFn = createServerFn({ method: 'POST' })

@@ -108,6 +108,11 @@ export const ACTION_TONE: Record<ActionType, Tone> = {
   set_ticket_status: 'green',
   convert_to_ticket: 'blue',
   send_webhook: 'green',
+  notify_team: 'green',
+  post_to_chat: 'green',
+  post_status_incident: 'blue',
+  snooze_status_incident: 'amber',
+  add_status_incident_update: 'green',
 }
 
 /** The step cards' fixed words, shared by the canvas and the step list. */
@@ -203,6 +208,18 @@ export const CARD_MESSAGES = {
     defaultMessage: 'Choose a status…',
   },
   setUrl: { id: 'admin.automation.builder.card.setUrl', defaultMessage: 'Set a URL…' },
+  chooseTeammates: {
+    id: 'admin.automation.builder.card.chooseTeammates',
+    defaultMessage: 'Choose teammates…',
+  },
+  chooseChannel: {
+    id: 'admin.automation.builder.card.chooseChannel',
+    defaultMessage: 'Choose a channel…',
+  },
+  writeUpdate: {
+    id: 'admin.automation.builder.card.writeUpdate',
+    defaultMessage: 'Write an update…',
+  },
 } satisfies Record<string, MessageDescriptor>
 
 /** Minutes as a short unit ("10 min") in the page language. */
@@ -265,9 +282,32 @@ function actionChips(intl: IntlShape, action: GraphAction, labels: EntityLabels)
       ]
     case 'send_webhook':
       return [{ label: action.url ? truncate(action.url, 40) : t(CARD_MESSAGES.setUrl) }]
+    case 'notify_team':
+      return action.principalIds.length > 0
+        ? action.principalIds.map((id) => ({ label: named(id, labels.members, '…') }))
+        : [{ label: t(CARD_MESSAGES.chooseTeammates) }]
+    case 'post_to_chat':
+      return [{ label: action.channelId || t(CARD_MESSAGES.chooseChannel) }]
+    case 'snooze_status_incident':
+      return [
+        {
+          label: t(CARD_MESSAGES.forDuration, {
+            duration: durationPhrase(intl, action.minutes * 60),
+          }),
+        },
+      ]
+    case 'add_status_incident_update':
+      return [
+        {
+          label: action.body.trim()
+            ? truncate(action.body.trim(), 40)
+            : t(CARD_MESSAGES.writeUpdate),
+        },
+      ]
     case 'close':
     case 'reopen':
     case 'convert_to_ticket':
+    case 'post_status_incident':
       return []
   }
 }

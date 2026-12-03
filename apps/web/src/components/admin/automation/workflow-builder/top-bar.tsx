@@ -121,7 +121,7 @@ export function WorkflowBuilderTopBar({
     defaultMessage: 'Visual',
   })
   const historyLabel = intl.formatMessage({
-    id: 'automation.agent.tabs.history',
+    id: 'admin.automation.builder.topBar.history',
     defaultMessage: 'History',
   })
 
@@ -266,7 +266,7 @@ export function WorkflowBuilderTopBar({
       <span className="hidden shrink-0 whitespace-nowrap text-xs text-muted-foreground sm:inline">
         {dirty
           ? intl.formatMessage({
-              id: 'automation.agent.tabs.unsaved',
+              id: 'admin.automation.builder.topBar.unsaved',
               defaultMessage: 'Unsaved changes',
             })
           : intl.formatMessage({
