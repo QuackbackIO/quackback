@@ -2234,6 +2234,13 @@
       "when": 1791008100000,
       "tag": "0341_status_rollups_bucket_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 319,
+      "version": "7",
+      "when": 1791008200000,
+      "tag": "0342_status_heartbeat",
+      "breakpoints": true
     }
   ]
 }

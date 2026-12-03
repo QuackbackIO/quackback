@@ -290,6 +290,21 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // Every minute, but gated on the earliest moment a heartbeat could be
+    // missed, so it ticks only for a workspace with heartbeats due.
+    name: 'status-heartbeat-sweep',
+    cron: '* * * * *',
+    maxAttempts: 3,
+    handler: () =>
+      import('@/lib/server/domains/status/status-heartbeat-sweep-queue').then(
+        (m) => m.runHeartbeatSweepJob
+      ),
+    cronEnabled: () =>
+      import('@/lib/server/domains/status/status-heartbeat-sweep-queue').then((m) =>
+        m.isHeartbeatSweepDue()
+      ),
+  },
+  {
     // Enqueued on the transaction of every monitor change in a pooled
     // deployment; writes the workspace's line in the registry database's
     // monitoring index. One at a time per process; the handler counts at run

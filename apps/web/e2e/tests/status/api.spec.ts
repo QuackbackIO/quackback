@@ -122,6 +122,7 @@ test('STA-X-02 list and get services', { tag: '@core' }, async ({ playwright, pe
       slowAsDegraded: false,
       checkSources: null,
       downQuorum: null,
+      graceSeconds: null,
     })
     expect(list.data.map((c: Wire) => c.id)).not.toContain(gone.id)
   }

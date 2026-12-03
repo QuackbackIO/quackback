@@ -22,6 +22,22 @@ function capture() {
 }
 
 describe('handleRequestWithContext', () => {
+  it('never logs the token of a heartbeat ping URL', async () => {
+    const { log, records } = capture()
+    const token = 'ab'.repeat(32)
+    let seen: ReturnType<typeof getLogContext>
+    await handleRequestWithContext({
+      request: new Request(`http://localhost/api/v1/status/heartbeat/${token}`),
+      log,
+      next: async () => {
+        seen = getLogContext()
+        return { response: new Response(null, { status: 200 }) }
+      },
+    })
+    expect(seen?.route).toBe('GET /api/v1/status/heartbeat/:token')
+    expect(JSON.stringify(records())).not.toContain(token)
+  })
+
   it('runs next() inside an ALS scope carrying request_id and route', async () => {
     const { log } = capture()
     let seen: ReturnType<typeof getLogContext>
