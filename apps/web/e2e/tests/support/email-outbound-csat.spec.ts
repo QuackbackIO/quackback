@@ -122,7 +122,7 @@ async function expectPicker(page: Page, selected: number | null) {
 
 test.describe('rating request emails', () => {
   test(
-    'CUS-O-21 a workflow rating block on a closed email conversation sends one rating request email',
+    'CUS-O-21 a workflow rating block on a closed email conversation asks once per close, by email',
     { tag: '@core' },
     async ({ request, playwright, baseURL, people, customerEmail, marker }) => {
       test.setTimeout(90_000)
@@ -155,14 +155,19 @@ test.describe('rating request emails', () => {
             // and so starts the workflow like a close in the app.
             await setConversationStatus(api, thread.id, 'closed')
 
-            const mail = await waitForMailMatching({ to: customerEmail, body: prompt })
+            // One ask per close: this rating email, or the closing message's
+            // links when it asked first and the step waits for that rating.
+            const mail = await waitForMailMatching({ to: customerEmail, body: '/csat?token=' })
             expect(mail.Subject).toBe(`Re: ${thread.subject}`)
             const text = mailText(mail)
+            const asked = text.includes(prompt)
             expect(text).toContain('How did we do?')
-            expect(text).toContain('Pick the one that fits. You can add a comment next.')
-            expect(text).toContain(
-              `You received this email because you had a conversation with ${WORKSPACE}.`
-            )
+            if (asked) {
+              expect(text).toContain('Pick the one that fits. You can add a comment next.')
+              expect(text).toContain(
+                `You received this email because you had a conversation with ${WORKSPACE}.`
+              )
+            }
             const links = linksIn(mail).filter((h) => h.includes('/csat?token='))
             expect(links.map((h) => new URL(h).searchParams.get('rating'))).toEqual([
               '1',
@@ -175,13 +180,15 @@ test.describe('rating request emails', () => {
             expect(new URL(links[0]).origin).toBe(supportEnv().baseUrl)
 
             // The block is in the thread, as the assistant's message.
-            expect(await csatBlocks(thread.row.id)).toHaveLength(1)
-            const log = await pollFor('the CsatRequestEmail log row', async () =>
-              (await emailLogForConversation(thread.row.id)).find(
-                (r) => r.email_type === 'CsatRequestEmail'
+            expect(await csatBlocks(thread.row.id)).toHaveLength(asked ? 1 : 0)
+            if (asked) {
+              const log = await pollFor('the CsatRequestEmail log row', async () =>
+                (await emailLogForConversation(thread.row.id)).find(
+                  (r) => r.email_type === 'CsatRequestEmail'
+                )
               )
-            )
-            expect(log.status).toBe('sent')
+              expect(log.status).toBe('sent')
+            }
             expect((await conversation(thread.row.id)).status).toBe('closed')
 
             // Asked once: the customer writes again (which reopens it), a
@@ -203,15 +210,16 @@ test.describe('rating request emails', () => {
             await expect
               .poll(async () => (await mailsMatching({ to: customerEmail, body: RESOLVED })).length)
               .toBe(2)
-            // Settle, then count: one rating request email, one log row, one block.
+            // Settle, then count: at most one rating request email, log row and block.
             await new Promise((r) => setTimeout(r, 2_000))
-            expect(await mailsMatching({ to: customerEmail, body: prompt })).toHaveLength(1)
+            const once = asked ? 1 : 0
+            expect(await mailsMatching({ to: customerEmail, body: prompt })).toHaveLength(once)
             expect(
               (await emailLogForConversation(thread.row.id)).filter(
                 (r) => r.email_type === 'CsatRequestEmail'
               )
-            ).toHaveLength(1)
-            expect(await csatBlocks(thread.row.id)).toHaveLength(1)
+            ).toHaveLength(once)
+            expect(await csatBlocks(thread.row.id)).toHaveLength(once)
           }
         )
       } finally {
