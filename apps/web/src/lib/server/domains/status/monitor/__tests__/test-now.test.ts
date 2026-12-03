@@ -10,9 +10,14 @@ vi.mock('@/lib/server/utils/rate-bucket', () => ({
 const probeHttp = vi.fn()
 vi.mock('../probe-client', () => ({ probeHttp: (...args: unknown[]) => probeHttp(...args) }))
 
-const planAllowsCheckedMonitors = vi.fn()
-vi.mock('../monitor-plan', () => ({
-  planAllowsCheckedMonitors: () => planAllowsCheckedMonitors(),
+const canUseCheckedMonitors = vi.fn()
+vi.mock('@/lib/server/domains/settings/tier-enforce', () => ({
+  canUseCheckedMonitors: () => canUseCheckedMonitors(),
+}))
+
+const findStatusMonitorSecrets = vi.fn()
+vi.mock('../../status.monitors', () => ({
+  findStatusMonitorSecrets: (...args: unknown[]) => findStatusMonitorSecrets(...args),
 }))
 
 const { runTestNow } = await import('../test-now')
@@ -26,8 +31,10 @@ beforeEach(() => {
   probeHttp.mockReset()
   probeHttp.mockResolvedValue({ outcome: 'up', cause: null })
   bucketRetryAfter.mockResolvedValue(42)
-  planAllowsCheckedMonitors.mockReset()
-  planAllowsCheckedMonitors.mockResolvedValue(true)
+  canUseCheckedMonitors.mockReset()
+  canUseCheckedMonitors.mockResolvedValue(true)
+  findStatusMonitorSecrets.mockReset()
+  findStatusMonitorSecrets.mockResolvedValue([])
 })
 
 describe('runTestNow', () => {
@@ -64,7 +71,7 @@ describe('runTestNow', () => {
   })
 
   it('is not available when the plan has no checked monitors, and spends no budget', async () => {
-    planAllowsCheckedMonitors.mockResolvedValue(false)
+    canUseCheckedMonitors.mockResolvedValue(false)
     const response = await runTestNow(PROBE, PRINCIPAL)
     expect(response).toEqual({ ok: false, code: 'NOT_AVAILABLE' })
     expect(incrementBuckets).not.toHaveBeenCalled()
@@ -76,5 +83,33 @@ describe('runTestNow', () => {
     const response = await runTestNow(PROBE, PRINCIPAL)
     expect(response).toMatchObject({ ok: false, code: 'RATE_LIMITED' })
     expect(probeHttp).not.toHaveBeenCalled()
+  })
+
+  it("adds a saved monitor's stored secrets, marked secret, after the form's own headers", async () => {
+    incrementBuckets.mockResolvedValue([1, 1, 1, 1])
+    findStatusMonitorSecrets.mockResolvedValue([
+      { name: 'Authorization', value: 'Bearer stored' },
+      { name: 'X-Api-Key', value: 'stored-key' },
+    ])
+    const monitorId = 'status_component_01h455vb4pex5vsknk084sn02q'
+    await runTestNow(
+      { ...PROBE, headers: [{ name: 'x-api-key', value: 'typed' }] },
+      PRINCIPAL,
+      monitorId as never
+    )
+    expect(findStatusMonitorSecrets).toHaveBeenCalledWith(monitorId, PROBE.url)
+    expect(probeHttp).toHaveBeenCalledWith({
+      ...PROBE,
+      headers: [
+        { name: 'x-api-key', value: 'typed' },
+        { name: 'Authorization', value: 'Bearer stored', secret: true },
+      ],
+    })
+  })
+
+  it('reads no stored secrets without a monitor id', async () => {
+    incrementBuckets.mockResolvedValue([1, 1, 1, 1])
+    await runTestNow(PROBE, PRINCIPAL)
+    expect(findStatusMonitorSecrets).not.toHaveBeenCalled()
   })
 })

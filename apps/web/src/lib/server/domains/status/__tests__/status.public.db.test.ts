@@ -364,6 +364,19 @@ describe.skipIf(!fixture.available)(
         const snapshot = await getStatusPageSnapshot(ANONYMOUS_ACTOR, { pageDescription: null })
         expect(await listActiveStatusIncidents(ANONYMOUS_ACTOR)).toEqual(snapshot.activeIncidents)
       })
+
+      it('never shows a hidden monitor, or an incident only on one, even to its segment', async () => {
+        await testDb
+          .update(statusComponents)
+          .set({ visibility: 'hidden' })
+          .where(eq(statusComponents.id, GATED_COMPONENT))
+        expect(mine((await listActiveStatusIncidents(insider)).map((i) => i.id))).toEqual([
+          OPEN_INCIDENT,
+        ])
+        const snapshot = await getStatusPageSnapshot(insider, { pageDescription: null })
+        expect(JSON.stringify(snapshot)).not.toContain(GATED_COMPONENT)
+        expect(JSON.stringify(snapshot)).toContain(COMPONENT)
+      })
     })
 
     it('reads a link that is not an incident id as not found, not an error', async () => {

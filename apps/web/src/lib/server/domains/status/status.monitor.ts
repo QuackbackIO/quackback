@@ -35,6 +35,7 @@ import {
   statusMonitorSourceState,
   statusMonitorState,
   type StatusCheckSample,
+  type StatusDowntimeEndReason,
   type Transaction,
 } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
@@ -44,6 +45,7 @@ import { evaluateQuorum } from './status.quorum'
 import { enqueueMonitorRegistrySync } from './status-monitor-registry-sync-queue'
 import { goDown, goUp, type MonitorRow } from './status.monitor-downtime'
 import {
+  HEARTBEAT_SOURCE_ID,
   assignedSourceIds,
   countsUpVote,
   isSourceAvailable,
@@ -74,6 +76,11 @@ export interface RecordSourceVerdictInput {
   sample: StatusCheckSample | null
   /** Every source's availability now, by source id. A source left out is unavailable. */
   availability: Readonly<Record<string, SourceAvailability>>
+  /**
+   * A heartbeat verdict: the `last_ping_at` it was judged on. A ping stored
+   * since makes the verdict stale, so a miss never lands just after a ping.
+   */
+  lastPingAt?: Date | null
 }
 
 export type RecordSourceVerdictResult =
@@ -84,11 +91,13 @@ export type RecordSourceVerdictResult =
        * - `stale_config`: the verdict is for a check that has since changed.
        * - `not_monitored`: no live, unpaused checked monitor with this id.
        * - `source_not_assigned`: the monitor is not checked from this source.
+       * - `stale_ping`: a ping arrived after the heartbeat verdict was judged.
        *
        * The verdict is not stored and nothing is announced. The monitor's
        * state row may be created as Pending if it had none.
        */
-      reason: 'stale_epoch' | 'stale_config' | 'not_monitored' | 'source_not_assigned'
+      reason:
+        'stale_epoch' | 'stale_config' | 'not_monitored' | 'source_not_assigned' | 'stale_ping'
     }
   | {
       written: true
@@ -123,8 +132,11 @@ async function readMonitor(
   return row
 }
 
-/** Insert the monitor's state row if it has none, then lock it. */
-async function lockMonitorState(tx: Transaction, componentId: StatusComponentId) {
+/**
+ * Insert the monitor's state row if it has none, then lock it. The first lock
+ * in the monitor lock order, so an edit takes it before the component row.
+ */
+export async function lockMonitorState(tx: Transaction, componentId: StatusComponentId) {
   await tx.insert(statusMonitorState).values({ componentId }).onConflictDoNothing()
   const [state] = await tx
     .select()
@@ -165,10 +177,10 @@ export async function recordSourceVerdict(
 ): Promise<RecordSourceVerdictResult> {
   // A cheap check before any write, so a verdict for a component that is not
   // a checked monitor leaves no row behind.
-  if (!(await readMonitor(db, input.componentId))) {
-    return { written: false, reason: 'not_monitored' }
-  }
-  const sources = await registry.listSources()
+  const before = await readMonitor(db, input.componentId)
+  if (!before) return { written: false, reason: 'not_monitored' }
+  // A heartbeat is checked by its push source alone, whatever the registry lists.
+  const sources = before.checkType === 'heartbeat' ? [] : await registry.listSources()
 
   const result = await db.transaction(async (tx): Promise<RecordSourceVerdictResult> => {
     const [claim] = await tx
@@ -184,9 +196,18 @@ export async function recordSourceVerdict(
     if (monitor.configRevision !== input.configRevision) {
       return { written: false, reason: 'stale_config' }
     }
-    const assigned = assignedSourceIds(monitor.checkSources, sources)
+    const heartbeat = monitor.checkType === 'heartbeat'
+    const assigned = heartbeat
+      ? [HEARTBEAT_SOURCE_ID]
+      : assignedSourceIds(monitor.checkSources, sources)
     if (!assigned.includes(input.sourceId)) {
       return { written: false, reason: 'source_not_assigned' }
+    }
+    if (
+      input.lastPingAt !== undefined &&
+      (state.lastPingAt?.getTime() ?? null) !== (input.lastPingAt?.getTime() ?? null)
+    ) {
+      return { written: false, reason: 'stale_ping' }
     }
 
     await upsertSourceVerdict(tx, input)
@@ -212,7 +233,7 @@ export async function recordSourceVerdict(
         available: isSourceAvailable(input.availability[sourceId]),
         countsUp: countsUpVote(input.availability[sourceId]),
       })),
-      monitor.downQuorum
+      heartbeat ? null : monitor.downQuorum
     )
 
     const now = new Date()
@@ -297,11 +318,16 @@ async function upsertSourceVerdict(tx: Transaction, input: RecordSourceVerdictIn
 /**
  * What a monitor checks changed (URL, method, expected codes, keyword,
  * headers, type): bump `config_revision`, set the monitor Pending, forget
- * every source's verdict, clear the First Up stamp, and close an open Not
+ * every source's verdict and a heartbeat's last ping, clear the First Up
+ * stamp, and close an open Not
  * posted downtime as "check changed". A posted downtime stays open; its
  * incident is the team's to resolve. On a pooled deployment it also queues
  * the monitoring index update (`enqueueMonitorRegistrySync`), so the prober
  * holding this workspace reloads it.
+ *
+ * Pausing and deleting a monitor stop its check the same way, closing the
+ * downtime with their own `endReason`. A verdict taken before any of these
+ * is for an old revision and writes nothing.
  *
  * Runs on the edit's transaction and must come before the edit writes the
  * component row, so the edit keeps the lock order (monitor state first,
@@ -309,7 +335,8 @@ async function upsertSourceVerdict(tx: Transaction, input: RecordSourceVerdictIn
  */
 export async function resetMonitorForCheckChange(
   componentId: StatusComponentId,
-  tx: Transaction
+  tx: Transaction,
+  endReason: StatusDowntimeEndReason = 'check_changed'
 ): Promise<{ configRevision: number; closedDowntimeId: StatusMonitorDowntimeId | null }> {
   const now = new Date()
   await lockMonitorState(tx, componentId)
@@ -322,6 +349,8 @@ export async function resetMonitorForCheckChange(
       quorumRequired: null,
       quorumTotal: null,
       quorumSourceIds: [],
+      // A heartbeat waits for its first ping again.
+      lastPingAt: null,
       updatedAt: now,
     })
     .where(eq(statusMonitorState.componentId, componentId))
@@ -339,7 +368,7 @@ export async function resetMonitorForCheckChange(
 
   const [closed] = await tx
     .update(statusMonitorDowntimes)
-    .set({ endedAt: now, endReason: 'check_changed', updatedAt: now })
+    .set({ endedAt: now, endReason, updatedAt: now })
     .where(
       and(
         eq(statusMonitorDowntimes.componentId, componentId),
