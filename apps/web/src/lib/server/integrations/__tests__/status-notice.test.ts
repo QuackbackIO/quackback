@@ -19,7 +19,8 @@ vi.mock('@/lib/server/db', () => ({
   eq: vi.fn(),
   and: vi.fn(),
   isNull: vi.fn(),
-  statusComponents: { id: 'id', deletedAt: 'deletedAt' },
+  ne: vi.fn(),
+  statusComponents: { id: 'id', deletedAt: 'deletedAt', visibility: 'visibility' },
 }))
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
   isFeatureEnabled: mocks.isFeatureEnabled,

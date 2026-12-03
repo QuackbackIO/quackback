@@ -38,15 +38,31 @@ import {
 
 test.describe.configure({ timeout: 60_000 })
 
+// An admin key holds status_page.manage, so it is shown `checkConfig` (null
+// on a manual service).
 const SERVICE_KEYS = [
+  'checkConfig',
+  'checkSources',
+  'checkType',
   'description',
+  'downQuorum',
+  'downStatus',
+  'escalationMinutes',
+  'graceSeconds',
   'groupId',
   'id',
+  'intervalSeconds',
   'name',
+  'paused',
   'position',
+  'publicName',
+  'publishMode',
   'segmentIds',
   'showUptime',
+  'slowAsDegraded',
+  'slowThresholdMs',
   'status',
+  'visibility',
 ]
 const INCIDENT_KEYS = [
   'affectedComponents',

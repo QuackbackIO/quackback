@@ -129,6 +129,28 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       "The one prober this process runs, started and stopped with the process. It holds shard leases for its source, not for a workspace; each workspace it checks is loaded and written inside that workspace's own scope, and its fence row is in that workspace's database. A cross-workspace hit returns the runtime itself, which names no workspace.",
   },
   {
+    file: 'apps/web/src/lib/server/domains/status/status.heartbeat.ts',
+    name: 'recentPings',
+    category: 'workspace-scoped-key',
+    keyedBy: 'workspaceKey',
+    reason:
+      "The per-token ping throttle. Each key is the request's workspaceKey() joined to the token's hash, so a hit is only ever for the same token in the same workspace, and it holds only a time and whether the token was known.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.ingest-liveness.ts',
+    name: 'stampTimer',
+    category: 'process-lifetime',
+    reason:
+      'The timer that stamps this process as accepting heartbeat pings. Liveness belongs to the process (one row per role), not a workspace; a cross-workspace hit returns a timer handle, which names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.ingest-liveness.ts',
+    name: 'warnedMissing',
+    category: 'process-lifetime',
+    reason:
+      "A latch so the missing registry liveness table is logged once per process. The table is the registry database's, shared by every workspace; a cross-workspace hit returns a boolean that names no workspace.",
+  },
+  {
     file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
     name: 'indexTimer',
     category: 'process-lifetime',
