@@ -20,17 +20,45 @@
  * passes leaves that set, so the breaker closes once our network is back and
  * stays open for as long as it is not, however long that is.
  *
+ * Only checks that say something about our own network feed the hosts leg
+ * (`breakerReading`): a transport or lookup failure is a failure, a target
+ * that answered (even with the wrong status or body) is reachable, and a
+ * check refused before any network (a blocked address, an invalid request)
+ * or not run at all is left out.
+ *
+ * **Pooled mode.** One source checks many workspaces' targets, and any of
+ * them can add monitors on hosts that fail on purpose. So that no workspace
+ * can hold every workspace's Downs:
+ *
+ * - each workspace counts for at most `BREAKER_MAX_HOSTS_PER_WORKSPACE`
+ *   failing hosts, so opening takes failures across several workspaces;
+ * - hosts are counted by registrable name (`breakerHostKey`), so the
+ *   subdomains of one name are one host;
+ * - a lookup failure counts only for a host seen passing, so names that never
+ *   resolved count for nothing.
+ *
+ * Canaries are the stronger signal there, and a pooled prober without them
+ * logs a warning.
+ *
  * Everything here is pure; the runtime (`prober-runtime.ts`) feeds it check
  * results and persists the state on the source row.
  */
+import { isIP } from 'node:net'
 import { logger } from '@/lib/server/logger'
-import type { ProbeRequest } from '../monitor/probe-client'
+import type { ProbeRequest, ProbeResult } from '../monitor/probe-client'
+import type { ProbeCause } from '../monitor/probe-request'
 
 const log = logger.child({ component: 'status-prober' })
 
 export const BREAKER_WINDOW_MS = 60_000
 export const BREAKER_HOST_RATIO = 0.3
 export const BREAKER_MIN_HOSTS = 20
+/**
+ * Pooled mode: the most failing hosts one workspace counts for. With
+ * `BREAKER_MIN_HOSTS` at 20, opening takes failures in at least four
+ * workspaces.
+ */
+export const BREAKER_MAX_HOSTS_PER_WORKSPACE = 5
 /**
  * How long one opening (or renewal) holds the breaker. Short, so a prober
  * that dies while it is open cannot hold it for long.
@@ -48,38 +76,143 @@ interface HostRecord {
   lastCheckedAt: number
   /** When its current failing run started; null while it passes. */
   failingSince: number | null
+  /** Whether a check of it ever passed (pooled: lookup failures count only then). */
+  passed: boolean
+  /** Pooled: the workspaces that checked it, with when each last did. */
+  workspaces: Map<string, number>
+}
+
+/** What one check says about our own network (`breakerReading`). */
+export type BreakerReading = 'pass' | 'fail' | 'fail_dns'
+
+const TRANSPORT_CAUSES: ReadonlySet<ProbeCause> = new Set([
+  'timeout',
+  'connection',
+  'connection_refused',
+  'tls',
+  'tls_handshake',
+])
+const LOOKUP_CAUSES: ReadonlySet<ProbeCause> = new Set(['dns', 'dns_no_records', 'dns_server'])
+/** The target answered: whatever it said, our network reached it. */
+const ANSWERED_CAUSES: ReadonlySet<ProbeCause> = new Set([
+  'status_code',
+  'keyword_missing',
+  'keyword_present',
+  'dns_mismatch',
+  'bad_redirect',
+  'redirect_loop',
+  'too_many_redirects',
+])
+
+/**
+ * What a check says about our own network: `fail` for a transport failure,
+ * `fail_dns` for a lookup failure, `pass` when the target answered, and null
+ * when it says nothing (not checked, refused before any network).
+ */
+export function breakerReading(
+  result: Pick<ProbeResult, 'outcome' | 'cause'>
+): BreakerReading | null {
+  if (result.outcome === 'up') return 'pass'
+  if (result.outcome !== 'down' || !result.cause) return null
+  if (TRANSPORT_CAUSES.has(result.cause)) return 'fail'
+  if (LOOKUP_CAUSES.has(result.cause)) return 'fail_dns'
+  if (ANSWERED_CAUSES.has(result.cause)) return 'pass'
+  return null
+}
+
+/** Second-level labels under a country code that are registries, not names. */
+const SECOND_LEVEL = new Set(['co', 'com', 'net', 'org', 'gov', 'edu', 'ac', 'or', 'ne', 'go'])
+
+/**
+ * The name a host is counted under in pooled mode: its registrable name,
+ * approximated as the last two labels, or three under a country code with a
+ * registry second level (`acme.co.uk`). Addresses and single labels are kept.
+ */
+export function breakerHostKey(host: string): string {
+  const name = host.toLowerCase().replace(/\.$/, '')
+  if (isIP(name)) return name
+  const labels = name.split('.')
+  if (labels.length <= 2) return name
+  const tld = labels[labels.length - 1]
+  const second = labels[labels.length - 2]
+  const keep = tld.length === 2 && SECOND_LEVEL.has(second) ? 3 : 2
+  return labels.slice(-keep).join('.')
+}
+
+export interface RecordOptions {
+  /** Start its failing run over, as for the re-checks when the breaker closes. */
+  fresh?: boolean
+  /** The workspace whose monitor checked it (pooled mode). */
+  workspace?: string
+  /** The failure was a lookup failure. */
+  dns?: boolean
 }
 
 /** Per-host check outcomes for the hosts leg. */
 export class HostFailureTracker {
   private readonly hosts = new Map<string, HostRecord>()
+  private readonly pooled: boolean
+
+  constructor(options: { pooled?: boolean } = {}) {
+    this.pooled = options.pooled ?? false
+  }
 
   /**
    * Note one counted check of `host`. `fresh` starts its failing run over, as
    * for the re-checks when the breaker closes: a failure then counts as new.
+   * In pooled mode a lookup failure of a host never seen passing is noted as
+   * checked, not failing.
    */
-  record(host: string, failed: boolean, at: number, fresh = false): void {
-    const record = this.hosts.get(host)
-    if (!record || fresh) {
-      this.hosts.set(host, { lastCheckedAt: at, failingSince: failed ? at : null })
-      return
+  record(host: string, failed: boolean, at: number, options: RecordOptions = {}): void {
+    const ignoredFailure = failed && options.dns === true && this.pooled
+    let record = this.hosts.get(host)
+    if (!record || options.fresh) {
+      record = {
+        lastCheckedAt: at,
+        failingSince: null,
+        passed: record?.passed ?? false,
+        workspaces: record?.workspaces ?? new Map(),
+      }
+      this.hosts.set(host, record)
     }
     record.lastCheckedAt = at
-    if (!failed) record.failingSince = null
-    else record.failingSince ??= at
+    if (options.workspace !== undefined) record.workspaces.set(options.workspace, at)
+    if (!failed) {
+      record.failingSince = null
+      record.passed = true
+    } else if (!ignoredFailure || record.passed) {
+      record.failingSince ??= at
+    }
   }
 
   /**
    * Hosts checked at or after `since`, and of those, the ones whose failing
-   * run started at or after `since` and still fails.
+   * run started at or after `since` and still fails. In pooled mode each
+   * failing host is credited to one workspace that checked it since then, and
+   * each workspace is credited at most `BREAKER_MAX_HOSTS_PER_WORKSPACE`.
    */
   count(since: number): { checked: number; failing: number } {
     let checked = 0
     let failing = 0
+    const credited = new Map<string, number>()
     for (const record of this.hosts.values()) {
       if (record.lastCheckedAt < since) continue
       checked++
-      if (record.failingSince !== null && record.failingSince >= since) failing++
+      if (record.failingSince === null || record.failingSince < since) continue
+      if (!this.pooled) {
+        failing++
+        continue
+      }
+      let best: string | null = null
+      for (const [workspace, lastAt] of record.workspaces) {
+        if (lastAt < since) continue
+        const used = credited.get(workspace) ?? 0
+        if (used >= BREAKER_MAX_HOSTS_PER_WORKSPACE) continue
+        if (best === null || used < (credited.get(best) ?? 0)) best = workspace
+      }
+      if (best === null) continue
+      credited.set(best, (credited.get(best) ?? 0) + 1)
+      failing++
     }
     return { checked, failing }
   }

@@ -8,6 +8,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StatusComponentId } from '@quackback/ids'
 import type { ProbeResult } from '../../monitor/probe-client'
+import type { ProbeCause } from '../../monitor/probe-request'
 import type { MonitorProbe } from '../../monitor/probe-monitor'
 import type { MonitorAssignment } from '../prober-assignments'
 import type {
@@ -20,6 +21,7 @@ import { BREAKER_HOLD_MS } from '../prober-breaker'
 import type { FlushBatch } from '../prober-rollups'
 import type { LeaseGrant } from '../prober-lease'
 import { ProberRuntime } from '../prober-runtime'
+import { MAX_WORKSPACE_CHECKS_IN_FLIGHT } from '../prober-runtime-state'
 
 const T0 = 1_800_000_000_000
 const GRANT: LeaseGrant = { shard: 0, epoch: 4, token: 'tok' }
@@ -28,21 +30,23 @@ const CANARIES = ['https://a.example.com/', 'https://b.example.org/', 'https://c
 
 const id = (i: number) => `status_comp_${i}` as StatusComponentId
 const url = (i: number) => `https://t${i}.example.com/health`
+/** A target on a registrable name of its own, for the pooled tests. */
+const ownUrl = (i: number) => `https://t${i}.acme${i}.example/health`
 
-function assignment(i: number): MonitorAssignment {
+function assignment(i: number, target = url(i)): MonitorAssignment {
   return {
     componentId: id(i),
     configRevision: 0,
     intervalMs: 60_000,
-    probe: { type: 'http', request: { url: url(i) } },
+    probe: { type: 'http', request: { url: target } },
     fingerprint: `${i}:v1`,
   }
 }
 
-function result(outcome: ProbeResult['outcome']): ProbeResult {
+function result(outcome: ProbeResult['outcome'], cause: ProbeCause = 'timeout'): ProbeResult {
   return {
     outcome,
-    cause: outcome === 'down' ? 'timeout' : null,
+    cause: outcome === 'down' ? cause : null,
     detail: null,
     statusCode: outcome === 'up' ? 200 : null,
     statusLine: null,
@@ -61,9 +65,22 @@ function result(outcome: ProbeResult['outcome']): ProbeResult {
   }
 }
 
-function harness(count: number, options: { canaries?: boolean } = {}) {
+interface HarnessOptions {
+  canaries?: boolean
+  pooled?: boolean
+  /** Spread the monitors over this many workspaces, round robin. */
+  workspaces?: number
+  /** Give each monitor a registrable name of its own. */
+  ownNames?: boolean
+}
+
+function harness(count: number, options: HarnessOptions = {}) {
   /** URLs that fail; everything else passes. */
   const failing = new Set<string>()
+  /** The cause of a failing URL's failure; default a timeout. */
+  const causes = new Map<string, ProbeCause>()
+  const workspaceCount = options.workspaces ?? 1
+  const target = (i: number) => (options.ownNames ? ownUrl(i) : url(i))
   const stored = { until: null as Date | null }
   const backend = {
     sourceId: 'builtin',
@@ -73,15 +90,16 @@ function harness(count: number, options: { canaries?: boolean } = {}) {
       release: vi.fn(async () => {}),
     },
     assignments: vi.fn(
-      async ({ grants }: { grants: LeaseGrant[] }): Promise<WorkspaceAssignments[]> => [
-        {
-          workspaceKey: 'ws_acme',
+      async ({ grants }: { grants: LeaseGrant[] }): Promise<WorkspaceAssignments[]> =>
+        Array.from({ length: workspaceCount }, (_, w) => ({
+          workspaceKey: workspaceCount === 1 ? 'ws_acme' : `ws_${w}`,
           shard: 0,
           epoch: grants[0].epoch,
-          status: 'ok',
-          monitors: Array.from({ length: count }, (_, i) => assignment(i)),
-        },
-      ]
+          status: 'ok' as const,
+          monitors: Array.from({ length: count }, (_, i) => i)
+            .filter((i) => i % workspaceCount === w)
+            .map((i) => assignment(i, target(i))),
+        }))
     ),
     recordSourceVerdict: vi.fn(async (): Promise<ProberVerdictResult> => WRITTEN),
     breaker: {
@@ -98,9 +116,18 @@ function harness(count: number, options: { canaries?: boolean } = {}) {
     freshChecks: { pending: vi.fn(async () => []), answer: vi.fn(async () => {}) },
   }
   const urlOf = (probe: MonitorProbe) => (probe.type === 'http' ? probe.request.url : '')
-  const probe = vi.fn(async (target: MonitorProbe) =>
-    result(failing.has(urlOf(target)) ? 'down' : 'up')
-  )
+  /** URLs whose checks hang until `release` is called. */
+  const hanging = new Set<string>()
+  const waiters: Array<() => void> = []
+  const release = () => {
+    hanging.clear()
+    for (const done of waiters.splice(0)) done()
+  }
+  const probe = vi.fn(async (probed: MonitorProbe) => {
+    const at = urlOf(probed)
+    if (hanging.has(at)) await new Promise<void>((done) => waiters.push(done))
+    return failing.has(at) ? result('down', causes.get(at)) : result('up')
+  })
   const runtime = new ProberRuntime({
     backend: backend as unknown as ProberBackend,
     clock: { now: () => Date.now(), monotonic: () => Date.now() - T0 },
@@ -108,6 +135,7 @@ function harness(count: number, options: { canaries?: boolean } = {}) {
     lag: { start: vi.fn(), stop: vi.fn(), stalledSince: vi.fn(() => false) },
     reloadMs: 3_600_000,
     breaker: { canaries: options.canaries ? { urls: CANARIES, intervalMs: 30_000 } : null },
+    pooled: options.pooled ?? false,
   })
   const verdicts = () =>
     (backend.recordSourceVerdict.mock.calls as unknown as Array<[string, ProberVerdict]>).map(
@@ -115,7 +143,20 @@ function harness(count: number, options: { canaries?: boolean } = {}) {
     )
   const downs = () => verdicts().filter((v) => v.verdict === 'down')
   const ups = () => verdicts().filter((v) => v.verdict === 'up')
-  return { runtime, backend, probe, failing, stored, verdicts, downs, ups }
+  return {
+    runtime,
+    backend,
+    probe,
+    failing,
+    causes,
+    hanging,
+    release,
+    target,
+    stored,
+    verdicts,
+    downs,
+    ups,
+  }
 }
 
 type Harness = ReturnType<typeof harness>
@@ -138,7 +179,7 @@ describe('prober circuit breaker', () => {
     vi.useRealTimers()
   })
 
-  async function startUp(count: number, options?: { canaries?: boolean }) {
+  async function startUp(count: number, options?: HarnessOptions) {
     h = harness(count, options)
     h.runtime.start()
     await vi.advanceTimersByTimeAsync(0)
@@ -188,6 +229,68 @@ describe('prober circuit breaker', () => {
     expect(h.runtime.breaker.isOpen()).toBe(false)
     expect(h.backend.breaker.open).not.toHaveBeenCalled()
     expect(h.downs()).toHaveLength(19)
+  })
+
+  it('stays closed when the failures are not our network: refused targets and wrong answers', async () => {
+    await startUp(40)
+    for (let i = 0; i < 40; i++) {
+      h.failing.add(url(i))
+      h.causes.set(url(i), i % 2 === 0 ? 'blocked_address' : 'status_code')
+    }
+    await vi.advanceTimersByTimeAsync(300_000)
+    expect(h.runtime.breaker.isOpen()).toBe(false)
+    expect(h.backend.breaker.open).not.toHaveBeenCalled()
+    expect(h.downs()).toHaveLength(40)
+  })
+
+  describe('pooled', () => {
+    it('one workspace whose targets all fail cannot open it', async () => {
+      await startUp(40, { pooled: true, ownNames: true })
+      for (let i = 0; i < 40; i++) h.failing.add(h.target(i))
+      await vi.advanceTimersByTimeAsync(300_000)
+      expect(h.runtime.breaker.isOpen()).toBe(false)
+      expect(h.backend.breaker.open).not.toHaveBeenCalled()
+      expect(h.downs()).toHaveLength(40)
+    })
+
+    it('one workspace cannot open it with many names under one domain', async () => {
+      await startUp(40, { pooled: true, workspaces: 8 })
+      // Every target is a subdomain of example.com: one host.
+      for (let i = 0; i < 40; i++) h.failing.add(h.target(i))
+      await vi.advanceTimersByTimeAsync(300_000)
+      expect(h.runtime.breaker.isOpen()).toBe(false)
+    })
+
+    it('caps the checks one workspace has in flight; other workspaces keep checking', async () => {
+      // Monitor i is in workspace i % 2: ws_0 has 60, ws_1 has 60.
+      await startUp(120, { pooled: true, workspaces: 2, ownNames: true })
+      for (let i = 0; i < 120; i += 2) h.hanging.add(h.target(i))
+      h.probe.mockClear()
+      try {
+        await vi.advanceTimersByTimeAsync(60_000)
+        const calls = h.probe.mock.calls.map(
+          (c) => (c[0] as MonitorProbe & { type: 'http' }).request.url
+        )
+        const stuck = calls.filter((u) => h.hanging.has(u))
+        expect(stuck).toHaveLength(MAX_WORKSPACE_CHECKS_IN_FLIGHT)
+        // ws_1's 60 monitors were all checked.
+        expect(calls.length - stuck.length).toBe(60)
+      } finally {
+        h.release()
+      }
+      // Released: ws_0's checks run again on their next interval.
+      h.probe.mockClear()
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(h.probe).toHaveBeenCalledTimes(120)
+    })
+
+    it('opens when targets fail across many workspaces', async () => {
+      await startUp(40, { pooled: true, workspaces: 8, ownNames: true })
+      for (let i = 0; i < 40; i++) h.failing.add(h.target(i))
+      await vi.advanceTimersByTimeAsync(300_000)
+      expect(h.runtime.breaker.isOpen()).toBe(true)
+      expect(h.downs()).toEqual([])
+    })
   })
 
   it('writes Up while open, holds Down, and on close re-checks each held monitor once', async () => {
