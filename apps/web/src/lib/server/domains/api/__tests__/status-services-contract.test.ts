@@ -66,4 +66,32 @@ describe('status services/components OpenAPI contract', () => {
       expect(inComponents).toBe(inServices)
     }
   })
+
+  it('registers /status/monitors as the main resource, with DELETE', () => {
+    const collection = spec.paths?.['/status/monitors'] as Record<string, { deprecated?: boolean }>
+    const detail = spec.paths?.['/status/monitors/{monitorId}'] as Record<
+      string,
+      { deprecated?: boolean }
+    >
+    expect(Object.keys(collection).sort()).toEqual(['get', 'post'])
+    expect(Object.keys(detail).sort()).toEqual(['delete', 'get', 'patch'])
+    expect(collection.get?.deprecated).toBeUndefined()
+    expect(detail.patch?.deprecated).toBeUndefined()
+  })
+
+  it('documents the monitor keys, the hidden filter and a write-only secret', () => {
+    const body = JSON.stringify(spec.paths?.['/status/monitors/{monitorId}'])
+    for (const key of [
+      'checkType',
+      'visibility',
+      'publicName',
+      'checkConfig',
+      'secretHeaderNames',
+    ]) {
+      expect(body).toContain(key)
+    }
+    const list = JSON.stringify(spec.paths?.['/status/monitors'])
+    expect(list).toContain('include=hidden')
+    expect(list).toContain('secretHeaders')
+  })
 })

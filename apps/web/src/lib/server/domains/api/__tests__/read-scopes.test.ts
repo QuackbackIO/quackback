@@ -52,10 +52,6 @@ vi.mock('@/lib/server/domains/api/rate-limit', () => ({
   recordApiKeyFailure: vi.fn(async () => {}),
   apiRateLimitRetryAfter: vi.fn(async () => 60),
 }))
-vi.mock('@/lib/server/db', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/server/db')>()),
-  db: { query: { statusComponents: { findFirst: () => services.findComponent() } } },
-}))
 
 const NOW = new Date('2026-11-01T00:00:00Z')
 const BOARD = {
@@ -165,6 +161,7 @@ vi.mock('@/lib/server/domains/statuses/status.service', () => ({
   getStatusById: (id: string) => services.getStatusById(id),
 }))
 vi.mock('@/lib/server/domains/status', () => ({
+  findStatusComponentRow: () => services.findComponent(),
   listStatusComponentGroupsWithComponents: () => services.listStatusComponentGroupsWithComponents(),
   listUngroupedStatusComponents: () => services.listUngroupedStatusComponents(),
   listStatusIncidents: (...args: unknown[]) => services.listStatusIncidents(...args),
@@ -445,5 +442,7 @@ describe('REST reads require the matching view permission', () => {
     const res = await get(SummaryRoute)({ request: request('status/summary'), params: {} })
 
     expect(res.status).toBe(200)
+    // A key sees every service, so its answer never reaches a shared cache.
+    expect(res.headers.get('Cache-Control') ?? '').not.toContain('public')
   })
 })

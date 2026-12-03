@@ -74,7 +74,7 @@ export function AddConnectorDialog({
         onOpenChange(false)
         reset()
         void navigate({
-          to: '/admin/settings/connectors/$connectorId',
+          to: '/admin/settings/ai/actions/$connectorId',
           params: { connectorId: row.id },
         })
       },

@@ -20,7 +20,11 @@ import {
   statusIncidentComponents,
 } from '@/lib/server/db'
 import type { StatusComponentId, StatusIncidentId } from '@quackback/ids'
-import { canViewStatusComponent, statusComponentViewFilter } from '@/lib/server/policy/status'
+import {
+  canViewStatusComponent,
+  componentReadFilter,
+  statusComponentViewFilter,
+} from '@/lib/server/policy/status'
 import type { Actor } from '@/lib/server/policy/types'
 import { deriveViewerImpact } from './status.calc'
 import { visibleStatusComponentIds } from '@/lib/server/domains/plan-limits/plan-limits.service'
@@ -107,6 +111,8 @@ export function visibleIncidentFilter(actor: Actor, planVisible: readonly string
       .where(
         and(
           eq(statusIncidentComponents.incidentId, statusIncidents.id),
+          // A deleted service still carries the incidents it was part of.
+          componentReadFilter('public', { includeDeleted: true }),
           statusComponentViewFilter(actor),
           planVisible === null
             ? undefined
@@ -144,7 +150,13 @@ export async function getComponentLinksForIncidents(
       })
       .from(statusIncidentComponents)
       .innerJoin(statusComponents, eq(statusIncidentComponents.componentId, statusComponents.id))
-      .where(inArray(statusIncidentComponents.incidentId, incidentIds))
+      .where(
+        and(
+          inArray(statusIncidentComponents.incidentId, incidentIds),
+          // Incident history keeps the services it affected, deleted or not.
+          componentReadFilter('public', { includeDeleted: true })
+        )
+      )
       // Page order, so the page, the feed's "Affected:" line and the emails
       // list an incident's services alike every time.
       .orderBy(asc(statusComponents.position), asc(statusComponents.id))

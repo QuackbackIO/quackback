@@ -20,7 +20,11 @@ import type {
   StatusComponentEventSource,
   StatusSubscriptionScope,
   StatusSubscriptionSource,
+  StatusCheckType,
+  StatusComponentVisibility,
+  StatusPublishMode,
 } from '@/lib/server/db'
+import type { MonitorCheckInput, MonitorSettingsInput } from '@/lib/shared/status-monitor-config'
 
 export type {
   StatusComponentStatus,
@@ -57,6 +61,8 @@ export interface CreateStatusComponentInput {
   /** Who set a non-operational initial status, for its history row and
    *  `status.component_changed` event. Defaults to 'manual'. */
   source?: Extract<StatusComponentEventSource, 'manual' | 'api'>
+  /** The monitor's type, check and settings. Left out, it is a manual monitor. */
+  monitor?: MonitorSettingsInput
 }
 
 export interface UpdateStatusComponentInput {
@@ -65,6 +71,9 @@ export interface UpdateStatusComponentInput {
   groupId?: StatusComponentGroupId | null
   showUptime?: boolean
   segmentIds?: SegmentId[]
+  monitor?: MonitorSettingsInput
+  /** Who made the edit, for a status change it causes. Defaults to 'manual'. */
+  source?: Extract<StatusComponentEventSource, 'manual' | 'api'>
 }
 
 export interface StatusComponentGroupWithComponents {
@@ -84,6 +93,32 @@ export interface StatusComponentRow {
   position: number
   showUptime: boolean
   segmentIds: string[]
+  checkType: StatusCheckType
+  visibility: StatusComponentVisibility
+  /** The name visitors read; null shows `name`. */
+  publicName: string | null
+  pausedAt: Date | null
+  intervalSeconds: number | null
+  publishMode: StatusPublishMode
+  downStatus: StatusComponentStatus
+  escalationMinutes: number
+  slowThresholdMs: number | null
+  slowAsDegraded: boolean
+  checkSources: string[] | null
+  downQuorum: number | null
+  /**
+   * What the monitor checks, with no secret in it, and the names of its
+   * secret headers (never their values). Null for a monitor with no check.
+   * For people who manage the status page only.
+   */
+  checkConfig: (MonitorCheckInput & { secretHeaderNames: string[] }) | null
+  /** A Heartbeat monitor's grace period in seconds, the default filled in; null for other types. */
+  graceSeconds: number | null
+  /**
+   * A Heartbeat monitor's ping URL, present only on the write that issued
+   * it (create, a switch to Heartbeat, or rotate). It is never shown again.
+   */
+  pingUrl?: string
 }
 
 // ============================================================================
@@ -147,6 +182,10 @@ export interface PostIncidentUpdateInput {
   skipRestore?: boolean
   /** Provenance: the template this update was inserted from, if any. */
   templateId?: StatusIncidentTemplateId | null
+  /** Email this update to the incident's subscribers. Unset: on for the update
+   *  that resolves an incident whose publish was emailed, off otherwise
+   *  (`defaultNotifyOnUpdate`). */
+  notifySubscribers?: boolean
 }
 
 export interface StatusIncidentUpdateRow {
@@ -154,6 +193,8 @@ export interface StatusIncidentUpdateRow {
   status: StatusIncidentStatus | StatusMaintenanceStatus
   body: string
   createdBy: PrincipalId | null
+  /** When subscribers were emailed this update; null when it was not emailed. */
+  notifiedAt: Date | null
   createdAt: Date
 }
 

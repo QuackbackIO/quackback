@@ -38,6 +38,28 @@ const log = logger.child({ component: 'assistant-retrieval-sources' })
 /** Per-item snippet budget handed to the model (full content stays server-side). */
 export const KNOWLEDGE_SNIPPET_CHARS = 1200
 
+/**
+ * Excerpt budget for a document or web-page passage. A passage is already
+ * sized for the model (about 1,500 characters, `./knowledge-chunker`), so it
+ * is handed over whole, with its heading.
+ */
+export const KNOWLEDGE_PASSAGE_CHARS = 2000
+
+/** A passage as the model sees it: its heading (unless the text opens with it), then the text. */
+export function passageExcerpt(heading: string | null, content: string): string {
+  const text = heading && !content.startsWith(heading) ? `${heading}\n\n${content}` : content
+  return text.slice(0, KNOWLEDGE_PASSAGE_CHARS)
+}
+
+/**
+ * How many nearest passages the semantic arm of document and web search
+ * considers, taken from the hnsw index (`ORDER BY embedding <=> query LIMIT
+ * n`) instead of scoring every passage. Wide enough that one long manual's
+ * passages cannot take every place; the scan is widened to match
+ * (`./vector-search`).
+ */
+export const KNOWLEDGE_SEMANTIC_SHORTLIST = 100
+
 /** Default number of merged items handed to the model per search call. */
 export const KNOWLEDGE_TOP_K = 5
 
@@ -174,13 +196,13 @@ export interface AssistantKnowledgeSnapshot {
  * `helpCenter → article`, `posts → post`, `pastConversations → summary`
  * (copilot only), `tickets → ticket` (copilot only), `changelog → changelog`.
  * Snippets have no per-agent toggle — they are curated assistant content —
- * so the snippets source is registered at every ceiling; its own audience
- * predicate (snippetsVisibilityConditions) restricts a public-ceiling turn to
- * public-audience rows, so a snippet marked public grounds customer-facing
- * answers while team/internal snippets stay invisible there. Web sources
- * (admin-crawled public pages) likewise have no toggle: public by
- * construction, so registered for both agents at every ceiling — an empty
- * table simply retrieves nothing.
+ * so the snippets source is registered at every ceiling; each snippet's own
+ * Agent/Copilot availability (`./knowledge-availability`, read for the
+ * turn's ceiling in SQL) decides which turns see it, so a snippet the Agent
+ * may not use stays invisible to customer-facing turns. Web sources likewise
+ * have no source toggle and are registered for both agents at every ceiling;
+ * each page's own availability decides the rest, as it does for documents.
+ * An empty table simply retrieves nothing.
  */
 export function resolveAssistantKnowledgeSnapshot(
   agent: AssistantAgentKind,
@@ -193,14 +215,10 @@ export function resolveAssistantKnowledgeSnapshot(
   workspaceSearch = false
 ): AssistantKnowledgeSnapshot {
   const sources = new Set<AssistantCitationType>()
-  // Snippets: no per-agent toggle. Registered at every ceiling — the snippets
-  // source's own audience predicate restricts the turn to rows no more
-  // restricted than the ceiling, so a public turn only ever sees
-  // public-audience snippets and a workspace with none simply retrieves nothing.
+  // Snippets and web sources: no per-agent source toggle. Registered at every
+  // ceiling; each row's own Agent/Copilot availability, read in SQL for the
+  // ceiling, decides whether this turn sees it.
   sources.add('snippet')
-  // Web sources: no per-agent toggle either. Admin-curated PUBLIC content
-  // (adding the URL is the opt-in; no rows means nothing to retrieve), so
-  // they serve both agents at every ceiling.
   sources.add('webpage')
   switch (agent) {
     case 'agent': {
@@ -370,8 +388,8 @@ function publicOnly(source: KnowledgeSource): KnowledgeSource {
  * The merge is rank-based interleaving, NOT a sort on raw scores: score
  * scales are incommensurable across sources by construction (KB ts_rank
  * values sit well below 1 on the keyword fallback, cosine similarities span
- * ~0.35-0.9, and the ILIKE fallbacks have no relevance signal at all), so a
- * raw-score sort lets whichever source happens to use the largest scale crowd
+ * ~0.35-0.9, and the closed-ticket ILIKE fallback has no relevance signal at
+ * all), so a raw-score sort lets whichever source happens to use the largest scale crowd
  * every other source out of the budget whenever scales diverge — e.g. with
  * embeddings down, summaries used to bury KB articles entirely. A score IS
  * self-consistent within its own source, so each source's items are ranked by
@@ -382,8 +400,8 @@ function publicOnly(source: KnowledgeSource): KnowledgeSource {
  * source's scoring changes.
  *
  * A zero score is the one cross-source-comparable value: it means "no
- * relevance signal at all" (an ILIKE fallback hit), not "this source's own
- * scale of relevant". Zero-score rows therefore never compete in the rank
+ * relevance signal at all" (a closed-ticket ILIKE fallback hit), not "this
+ * source's own scale of relevant". Zero-score rows therefore never compete in the rank
  * tiers — every scored row from every source seats first, then zero-score
  * rows append (in each source's own order) to fill whatever budget remains,
  * so a source degraded to its fallback can pad the result but never displace
@@ -454,7 +472,7 @@ export async function retrieveKnowledge(
   // Rank within each source (its own scale is self-consistent), then
   // interleave rank tiers across sources, raw score breaking ties within a
   // tier — see the doc above for why raw scores never compete across sources.
-  // Zero-score rows (no relevance signal — a source's ILIKE fallback) are
+  // Zero-score rows (no relevance signal: the closed-ticket ILIKE fallback) are
   // partitioned out of the tiers entirely and appended after every scored row,
   // in per-source rank order, so a degraded source only pads leftover budget.
   // A single registered source degenerates to its own ranking trimmed to
