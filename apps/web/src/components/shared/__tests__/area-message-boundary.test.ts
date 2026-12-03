@@ -178,11 +178,31 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
     importers:
       /^(components\/admin\/settings\/(office-hours|sla)\/|components\/admin\/settings\/sla-rules-popover\.tsx$|routes\/admin\/settings\.(office-hours|sla)\.tsx$)/,
   },
+  // Settings > Macros (the manager and its editor live beside the inbox's
+  // conversation components).
+  adminMacroSettings: {
+    users:
+      /^(components\/admin\/conversation\/(macros-manager|macro-editor-dialog|macro-action-row|macro-words)\.tsx?$|components\/admin\/settings\/macros-settings-body\.tsx$|routes\/admin\/settings\.macros\.tsx$)/,
+    importers:
+      /^(components\/admin\/conversation\/(macros-manager|macro-editor-dialog|macro-action-row|macro-words)\.tsx?$|components\/admin\/settings\/macros-settings-body\.tsx$|routes\/admin\/settings\.macros\.tsx$)/,
+  },
+  // Settings > Moderation.
+  adminModerationSettings: {
+    users:
+      /^(components\/admin\/settings\/moderation-settings-page\.tsx$|routes\/admin\/settings\.moderation\.tsx$)/,
+    importers:
+      /^(components\/admin\/settings\/moderation-settings-page\.tsx$|routes\/admin\/settings\.moderation\.tsx$)/,
+  },
+  // Settings > Status.
+  adminStatusSettings: {
+    users: /^(components\/admin\/settings\/status\/|routes\/admin\/settings\.status\.tsx$)/,
+    importers: /^(components\/admin\/settings\/status\/|routes\/admin\/settings\.status\.tsx$)/,
+  },
   adminChannelSettings: {
     users:
-      /^(components\/admin\/settings\/(boards|branding|help-center|portal-customise|status|statuses|tags|tickets|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal|moderation|macros)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|statuses|status|moderation|macros|tags|ticket-statuses|ticket-types)[.a-zA-Z_$-]*\.tsx$)/,
+      /^(components\/admin\/settings\/(boards|branding|help-center|portal-customise|statuses|tags|tickets|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|statuses|tags|ticket-statuses|ticket-types)[.a-zA-Z_$-]*\.tsx$)/,
     importers:
-      /^(components\/admin\/settings\/(boards|branding|help-center|portal-customise|status|statuses|tags|tickets|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal|moderation|macros)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|statuses|status|moderation|macros|tags|ticket-statuses|ticket-types)[.a-zA-Z_$-]*\.tsx$)/,
+      /^(components\/admin\/settings\/(boards|branding|help-center|portal-customise|statuses|tags|tickets|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|statuses|tags|ticket-statuses|ticket-types)[.a-zA-Z_$-]*\.tsx$)/,
   },
   // The Developers page: API keys, webhooks and the MCP server.
   adminDeveloperSettings: {

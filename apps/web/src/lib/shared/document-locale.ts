@@ -118,6 +118,12 @@ const LOCALIZED_ROUTE_IDS = new Set([
   '/admin/settings/email',
   '/admin/settings/office-hours',
   '/admin/settings/sla',
+  // Settings > Macros, Moderation and Status. Macro, team, tag, attribute and
+  // segment names, macro bodies and their {variables}, and the status page's
+  // own description stay as written.
+  '/admin/settings/macros',
+  '/admin/settings/moderation',
+  '/admin/settings/status',
   // The AI & Automation pages under settings. The other settings pages stay
   // English.
   '/admin/settings/agent',

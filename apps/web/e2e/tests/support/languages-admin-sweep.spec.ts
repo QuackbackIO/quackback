@@ -91,6 +91,9 @@ const SWEEP = [
   '/admin/settings/email',
   '/admin/settings/office-hours',
   '/admin/settings/sla',
+  '/admin/settings/macros',
+  '/admin/settings/moderation',
+  '/admin/settings/status',
 ] as const
 
 /**
@@ -233,13 +236,7 @@ test.describe('the admin sweep list', () => {
  * right under a rail in the teammate's language, so English text is never
  * mirrored right to left.
  */
-const ENGLISH_PAGES = [
-  '/admin/settings/macros',
-  '/admin/settings/moderation',
-  '/admin/settings/status',
-  '/admin/settings/ticket-statuses',
-  '/admin/settings/ticket-types',
-] as const
+const ENGLISH_PAGES = ['/admin/settings/ticket-statuses', '/admin/settings/ticket-types'] as const
 
 test.describe('the admin pages in the teammate language', { tag: '@isolated' }, () => {
   const baseline = isolatedSettingsBaseline()

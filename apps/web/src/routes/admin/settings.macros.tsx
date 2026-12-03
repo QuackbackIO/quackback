@@ -2,6 +2,7 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { isProductEnabled } from '@/lib/shared/types/settings'
 import { useState } from 'react'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { SettingsPage } from '@/components/admin/settings/settings-page'
 import { NewButton } from '@/components/shared/new-button'
 import { MacrosSettingsBody } from '@/components/admin/settings/macros-settings-body'
@@ -34,7 +35,7 @@ export const Route = createFileRoute('/admin/settings/macros')({
     ])
     return {
       macrosEntitled,
-      ...(await seedAdminAreas(context.personLocale, 'adminChannelSettings')),
+      ...(await seedAdminAreas(context.personLocale, 'adminMacroSettings')),
     }
   },
   component: MacrosSettingsPage,
@@ -43,12 +44,20 @@ export const Route = createFileRoute('/admin/settings/macros')({
 function MacrosSettingsPage() {
   const { macrosEntitled } = Route.useLoaderData()
   const [creating, setCreating] = useState(false)
+  const intl = useIntl()
   return (
     <SettingsPage
       page="/admin/settings/macros"
-      description="Reusable replies with variables and bundled actions."
+      description={intl.formatMessage({
+        id: 'admin.settings.macros.page.description',
+        defaultMessage: 'Reusable replies with variables and bundled actions.',
+      })}
       actions={
-        macrosEntitled ? <NewButton noun="macro" onClick={() => setCreating(true)} /> : undefined
+        macrosEntitled ? (
+          <NewButton noun="macro" onClick={() => setCreating(true)}>
+            <FormattedMessage id="admin.settings.macros.page.newMacro" defaultMessage="New macro" />
+          </NewButton>
+        ) : undefined
       }
     >
       <MacrosSettingsBody

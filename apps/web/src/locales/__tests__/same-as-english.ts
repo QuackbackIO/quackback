@@ -39,6 +39,8 @@ export const SAME_AS_ENGLISH_EVERYWHERE = [
 ]
 export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   de: [
+    // Settings > Moderation: posts holding links.
+    'Links',
     // A provider's own names for its containers (a ClickUp space, a code
     // repository), as German UIs show them.
     'Space',
@@ -143,6 +145,9 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Support & CRM',
   ],
   fr: [
+    // Settings > Moderation's images and a macro's count of actions.
+    'Images',
+    '{count, plural, one {# action} other {# actions}}',
     // The preview's size line: a number of pixels and a percent.
     '{width} px · {scale}',
     'Sections',
@@ -317,6 +322,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   ar: ['help@yourcompany.com', 'Realm', 'support@yourcompany.com'],
   ru: ['help', 'Realm'],
   'pt-br': [
+    // Settings > Moderation: posts holding links.
+    'Links',
     // The preview's size line: a number of pixels and a percent.
     '{width} px · {scale}',
     'Changelog ›',
@@ -385,6 +392,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   'zh-cn': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL'],
   'zh-tw': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL'],
   nl: [
+    // Settings > Moderation: posts holding links.
+    'Links',
     // A provider's own names for its containers (a ClickUp space, a code
     // repository, a project), as Dutch UIs show them.
     'Space',

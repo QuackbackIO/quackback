@@ -2,6 +2,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, screen } from '@testing-library/react'
 import { renderInEnglish } from '@/test/english-intl'
+import { render } from '@testing-library/react'
+import { IntlProvider } from 'react-intl'
+import ar from '@/locales/ar.json'
 import { StatusVisibilityCard } from '../status-visibility-card'
 import { StatusDangerCard } from '../status-danger-card'
 import { StatusNotificationsCard } from '../status-notifications-card'
@@ -133,5 +136,19 @@ describe('StatusNotificationsCard emails link', () => {
       <StatusNotificationsCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />
     )
     expect(screen.queryByRole('link', { name: /All emails/ })).toBeNull()
+  })
+})
+
+describe('the status page settings in the teammate language', () => {
+  it('reads the visibility card and the danger zone in Arabic', () => {
+    render(
+      <IntlProvider locale="ar" messages={ar}>
+        <StatusVisibilityCard settings={DEFAULT_STATUS_SETTINGS} onChange={() => {}} />
+        <StatusDangerCard />
+      </IntlProvider>
+    )
+    expect(screen.getByText('من يمكنه رؤية صفحة الحالة.')).toBeTruthy()
+    expect(screen.getByText('شرائح محددة')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'مسح السجل' })).toBeTruthy()
   })
 })

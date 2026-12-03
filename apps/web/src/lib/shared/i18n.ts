@@ -350,6 +350,13 @@ export const AREA_MESSAGE_PREFIXES = {
   // Settings > Office hours and SLA: the weekly windows, holidays and the SLA
   // policies with their editor.
   adminSupportHours: ['admin.settings.officeHours.', 'admin.settings.sla.'],
+  // Settings > Macros: the list and the macro editor with its actions.
+  adminMacroSettings: ['admin.settings.macros.'],
+  // Settings > Moderation.
+  adminModerationSettings: ['admin.settings.moderation.'],
+  // Settings > Status: the status page's description, visibility, emails and
+  // the incident history reset.
+  adminStatusSettings: ['admin.settings.statusPage.'],
   // Settings > Portal and its Customise editor.
   adminPortalSettings: ['admin.settings.portal.'],
   // The support channel pages (Channels, Email, Messenger, GitHub). The
