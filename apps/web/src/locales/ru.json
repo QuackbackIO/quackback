@@ -9258,5 +9258,12 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "Когда кто-то подписывается, указав только адрес почты",
   "admin.settings.workspace.email.choice.update": "Обновление",
   "admin.settings.workspace.email.choice.downAlert": "Оповещение о сбое",
-  "admin.settings.workspace.email.choice.certificateExpiring": "Сертификат истекает"
+  "admin.settings.workspace.email.choice.certificateExpiring": "Сертификат истекает",
+  "admin.settings.widget.settingsPage.buttonPosition": "Положение кнопки",
+  "admin.settings.widget.settingsPage.bottomRight": "Справа внизу",
+  "admin.settings.widget.settingsPage.bottomLeft": "Слева внизу",
+  "admin.settings.widget.settingsPage.buttonLabel": "Подпись кнопки",
+  "admin.settings.widget.settingsPage.eGChatWith": "например, Напишите нам",
+  "admin.settings.widget.settingsPage.launcherGreeting": "Приветствие кнопки запуска",
+  "admin.settings.widget.settingsPage.eGNeedA": "например, Нужна помощь?"
 }

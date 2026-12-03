@@ -9258,5 +9258,12 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "有人仅用邮箱地址订阅时",
   "admin.settings.workspace.email.choice.update": "更新",
   "admin.settings.workspace.email.choice.downAlert": "宕机告警",
-  "admin.settings.workspace.email.choice.certificateExpiring": "证书即将过期"
+  "admin.settings.workspace.email.choice.certificateExpiring": "证书即将过期",
+  "admin.settings.widget.settingsPage.buttonPosition": "按钮位置",
+  "admin.settings.widget.settingsPage.bottomRight": "右下角",
+  "admin.settings.widget.settingsPage.bottomLeft": "左下角",
+  "admin.settings.widget.settingsPage.buttonLabel": "按钮文字",
+  "admin.settings.widget.settingsPage.eGChatWith": "例如：和我们聊聊",
+  "admin.settings.widget.settingsPage.launcherGreeting": "启动按钮问候语",
+  "admin.settings.widget.settingsPage.eGNeedA": "例如：需要帮忙吗？"
 }

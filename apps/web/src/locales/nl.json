@@ -9258,5 +9258,12 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "Als iemand zich aanmeldt met alleen een e-mailadres",
   "admin.settings.workspace.email.choice.update": "Nieuwe update",
   "admin.settings.workspace.email.choice.downAlert": "Uitvalmelding",
-  "admin.settings.workspace.email.choice.certificateExpiring": "Certificaat verloopt"
+  "admin.settings.workspace.email.choice.certificateExpiring": "Certificaat verloopt",
+  "admin.settings.widget.settingsPage.buttonPosition": "Positie van de knop",
+  "admin.settings.widget.settingsPage.bottomRight": "Rechtsonder",
+  "admin.settings.widget.settingsPage.bottomLeft": "Linksonder",
+  "admin.settings.widget.settingsPage.buttonLabel": "Knoptekst",
+  "admin.settings.widget.settingsPage.eGChatWith": "bijv. Chat met ons",
+  "admin.settings.widget.settingsPage.launcherGreeting": "Begroeting bij de launcher",
+  "admin.settings.widget.settingsPage.eGNeedA": "bijv. Hulp nodig?"
 }

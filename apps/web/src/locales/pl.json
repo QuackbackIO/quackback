@@ -9258,5 +9258,12 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "Gdy ktoś zapisuje się, podając tylko adres e-mail",
   "admin.settings.workspace.email.choice.update": "Aktualizacja",
   "admin.settings.workspace.email.choice.downAlert": "Alert o awarii",
-  "admin.settings.workspace.email.choice.certificateExpiring": "Certyfikat wygasa"
+  "admin.settings.workspace.email.choice.certificateExpiring": "Certyfikat wygasa",
+  "admin.settings.widget.settingsPage.buttonPosition": "Położenie przycisku",
+  "admin.settings.widget.settingsPage.bottomRight": "Prawy dolny róg",
+  "admin.settings.widget.settingsPage.bottomLeft": "Lewy dolny róg",
+  "admin.settings.widget.settingsPage.buttonLabel": "Etykieta przycisku",
+  "admin.settings.widget.settingsPage.eGChatWith": "np. Napisz do nas",
+  "admin.settings.widget.settingsPage.launcherGreeting": "Powitanie przy przycisku",
+  "admin.settings.widget.settingsPage.eGNeedA": "np. Potrzebujesz pomocy?"
 }

@@ -9258,5 +9258,12 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "Коли хтось підписується лише з адресою пошти",
   "admin.settings.workspace.email.choice.update": "Оновлення",
   "admin.settings.workspace.email.choice.downAlert": "Сповіщення про збій",
-  "admin.settings.workspace.email.choice.certificateExpiring": "Сертифікат спливає"
+  "admin.settings.workspace.email.choice.certificateExpiring": "Сертифікат спливає",
+  "admin.settings.widget.settingsPage.buttonPosition": "Положення кнопки",
+  "admin.settings.widget.settingsPage.bottomRight": "Праворуч унизу",
+  "admin.settings.widget.settingsPage.bottomLeft": "Ліворуч унизу",
+  "admin.settings.widget.settingsPage.buttonLabel": "Підпис кнопки",
+  "admin.settings.widget.settingsPage.eGChatWith": "наприклад, Напишіть нам",
+  "admin.settings.widget.settingsPage.launcherGreeting": "Привітання кнопки запуску",
+  "admin.settings.widget.settingsPage.eGNeedA": "наприклад, Потрібна допомога?"
 }
