@@ -28,6 +28,7 @@ import {
   dispatchConversationPriorityChanged,
   dispatchConversationCsatSubmitted,
   dispatchConversationCsatCommentAdded,
+  dispatchConversationCsatChanged,
   dispatchMessageCreated,
   dispatchMessageNoteCreated,
   dispatchMessageDeleted,
@@ -274,6 +275,31 @@ export async function emitConversationCsatCommentAdded(
       csatRating,
       csatComment,
       csatSubmittedAt.toISOString()
+    )
+  )
+}
+
+/**
+ * The customer changed a rating already on file (the emailed rating link
+ * allows it). csat_submitted stays once per survey; each real change is its
+ * own event, carrying the rating it replaced.
+ */
+export async function emitConversationCsatChanged(
+  actor: Actor,
+  conversation: Conversation,
+  previousRating: number
+): Promise<void> {
+  if (conversation.csatRating == null || conversation.csatSubmittedAt == null) return
+  if (conversation.csatRating === previousRating) return
+  const { csatRating, csatSubmittedAt, updatedAt } = conversation
+  await safe('conversation.csat_changed', () =>
+    dispatchConversationCsatChanged(
+      toEventActor(actor),
+      conversationRef(conversation),
+      csatRating,
+      previousRating,
+      csatSubmittedAt.toISOString(),
+      (updatedAt ?? new Date()).toISOString()
     )
   )
 }

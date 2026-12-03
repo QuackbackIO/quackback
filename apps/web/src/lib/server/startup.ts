@@ -3,7 +3,7 @@
  * Build-time constants are injected via Vite `define`; runtime info is read at call time.
  */
 import { logger } from '@/lib/server/logger'
-import { getProcessRole, shouldRunWorkers } from './process-role'
+import { getProcessRole, isRemoteProber, shouldRunProber, shouldRunWorkers } from './process-role'
 import { config } from './config'
 import { logUnusedRedisUrl } from './unused-env'
 
@@ -13,10 +13,49 @@ let _logged = false
 let _shutdownWired = false
 
 /**
- * Wire SIGTERM/SIGINT to drain the job worker and close the remaining Postgres
- * connections cleanly. A job left mid-flight is not lost — its lease lapses and
- * the reaper adjudicates it — but draining avoids abandoning work that was
- * seconds from finishing, and avoids double-billing an AI call.
+ * The shutdown steps, in order. The prober goes first: it gives its shard
+ * leases up before anything else so a successor can claim them at once
+ * (`stopJobWorker` waits for running jobs, and releasing after it could miss
+ * the force-exit window); its in-flight checks settle and its final flush is
+ * best effort. Ingest liveness stops stamping next, so a process on its way
+ * out stops vouching for heartbeat pings. The job-wake publisher stops after it, so a transition the
+ * prober commits while settling still wakes the worker. Then the job worker
+ * drains: a job left mid-flight is not lost (its lease lapses and the reaper
+ * adjudicates it, which for a no-retry job means terminal rather than a
+ * second run), but draining avoids abandoning work seconds from finishing.
+ * The conversation pub/sub subscriber is a separate long-lived socket and
+ * closes last.
+ */
+export function shutdownSteps(): Array<{ name: string; run: () => Promise<void> }> {
+  return [
+    {
+      name: 'prober',
+      run: () => import('./domains/status/prober').then(({ stopProber }) => stopProber()),
+    },
+    {
+      name: 'ingest-liveness',
+      run: () =>
+        import('./domains/status/status.ingest-liveness').then(({ stopIngestLivenessStamps }) =>
+          stopIngestLivenessStamps()
+        ),
+    },
+    {
+      name: 'job-wake-publisher',
+      run: () => import('./jobs/wake').then(({ stopJobWakePublisher }) => stopJobWakePublisher()),
+    },
+    {
+      name: 'job-worker',
+      run: () => import('./jobs/worker').then(({ stopJobWorker }) => stopJobWorker()),
+    },
+    {
+      name: 'pubsub',
+      run: () => import('./realtime/pubsub').then(({ closeSubscriber }) => closeSubscriber()),
+    },
+  ]
+}
+
+/**
+ * Wire SIGTERM/SIGINT to run `shutdownSteps` and exit.
  *
  * 30s overall budget — if a handler hangs (e.g. a 60s AI call), we force-exit
  * so the supervisor doesn't SIGKILL us mid-cleanup.
@@ -40,26 +79,20 @@ function wireGracefulShutdown(): void {
     forceExit.unref?.()
 
     void (async () => {
-      try {
-        // Stop the job worker. Jobs already running are awaited
-        // within the budget below; anything still in flight when the process
-        // dies is NOT re-run blindly — its lease lapses and the reaper
-        // adjudicates it, which for a no-retry job means terminal rather than
-        // a second run.
-        await import('./jobs/wake').then(({ stopJobWakePublisher }) => stopJobWakePublisher())
-        await import('./jobs/worker').then(({ stopJobWorker }) => stopJobWorker())
-
-        // Drain the conversation pub/sub subscriber connection before the
-        // shared client closes — it's a separate long-lived socket.
-        await import('./realtime/pubsub').then(({ closeSubscriber }) => closeSubscriber())
-
-        clearTimeout(forceExit)
-        log.info('shutdown complete')
-        process.exit(0)
-      } catch (err) {
-        log.error({ err }, 'shutdown failed')
-        process.exit(1)
+      // A failed step is logged and the rest still run: a prober that could
+      // not stop cleanly must not keep the job worker from draining.
+      let failed = false
+      for (const step of shutdownSteps()) {
+        try {
+          await step.run()
+        } catch (err) {
+          failed = true
+          log.error({ err, step: step.name }, 'shutdown step failed')
+        }
       }
+      clearTimeout(forceExit)
+      log.info({ failed }, 'shutdown complete')
+      process.exit(failed ? 1 : 0)
     })()
   }
 
@@ -139,6 +172,17 @@ export function logStartupBanner(): void {
   )
 
   logUnusedRedisUrl(log)
+
+  // A prober in another place has no database: it checks monitors through
+  // QUACKBACK_PROBER_API_URL and starts nothing else.
+  if (isRemoteProber()) {
+    wireGracefulShutdown()
+    import('./domains/status/prober')
+      .then(({ startProber }) => startProber())
+      .catch((err) => log.error({ err }, 'failed to start the prober'))
+    log.info('QUACKBACK_PROBER_API_URL is set: this process runs monitor checks only, over HTTP')
+    return
+  }
 
   // Self-hosted first boot only: one line pointing at the repo, while setup is
   // unfinished, so it shows during the first `docker compose up` and never again.
@@ -275,8 +319,29 @@ export function logStartupBanner(): void {
     .then(({ startJobWakePublisher }) => startJobWakePublisher())
     .catch((err) => log.error({ err }, 'failed to start job-wake publisher'))
 
+  // Processes that serve user traffic accept heartbeat pings, and stamp that
+  // they do, so a miss during our own outage is held rather than confirmed.
+  const role = getProcessRole()
+  if (role === 'web' || role === 'all') {
+    import('./domains/status/status.ingest-liveness')
+      .then(({ startIngestLivenessStamps }) => startIngestLivenessStamps())
+      .catch((err) => log.error({ err }, 'failed to start ingest liveness stamps'))
+  }
+
+  // Uptime checks run in their own role, in `all`, and in a worker that opts in.
+  if (shouldRunProber()) {
+    import('./domains/status/prober')
+      .then(({ startProber }) => startProber())
+      .catch((err) => log.error({ err }, 'failed to start the prober'))
+  }
+
   if (shouldRunWorkers()) {
     startBackgroundProcessing()
+  } else if (getProcessRole() === 'prober') {
+    log.info(
+      'QUACKBACK_ROLE=prober runs monitor checks only; jobs, sweeps and event delivery ' +
+        'run on a worker (or role=all) replica'
+    )
   } else {
     // Web replicas write domain events and enqueue jobs but do NOT claim them.
     // Since EVENTING-V2's cutover made the job-owned outbox the SOLE delivery

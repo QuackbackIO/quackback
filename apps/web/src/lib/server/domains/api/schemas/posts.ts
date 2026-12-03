@@ -165,7 +165,7 @@ const UpdatePostSchema = z
       .meta({ description: 'Assigned team member ID (set to null to unassign)' }),
     comment: z.string().min(1).max(5000).optional().meta({
       description:
-        'A comment (markdown) posted as the caller with the status change. Requires statusId. Followers get one email and one notification carrying the new status and this comment, not a separate new-comment email. An @name in it is text, not a mention, so it notifies nobody',
+        'A comment (markdown) posted as the caller with the status change. Requires statusId. Followers get one email and one notification carrying the new status and this comment, not a separate new-comment email. An @name in it is text, not a mention, so it notifies nobody. The comment needs no permission of its own: the change needs post.set_status, as the Change status dialog in the app does',
     }),
     notifySubscribers: z.boolean().optional().meta({
       default: true,

@@ -419,7 +419,7 @@ export function MessengerChannelPage() {
             }
             control={
               <Button variant="outline" size="sm" asChild>
-                <Link to="/admin/settings/agent">
+                <Link to="/admin/settings/ai/setup">
                   <FormattedMessage
                     id="admin.settings.channelPages.messenger.configure"
                     defaultMessage="Configure"

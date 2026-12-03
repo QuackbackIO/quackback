@@ -11,6 +11,7 @@ import {
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
 import { useUpdateIntegration } from '@/lib/client/mutations'
+import { useStatusEventConfigs } from '@/components/admin/settings/integrations/shared/status-events'
 import {
   fetchTeamsTeamsFn,
   fetchTeamsChannelsFn,
@@ -57,6 +58,15 @@ export function TeamsConfig({
 }: TeamsConfigProps) {
   const intl = useIntl()
   const updateMutation = useUpdateIntegration()
+  const statusEvents = useStatusEventConfigs()
+  const events = [
+    ...FEEDBACK_EVENTS.map((event) => ({
+      id: event.id,
+      label: intl.formatMessage(event.label),
+      description: intl.formatMessage(event.description),
+    })),
+    ...statusEvents,
+  ]
   const [teams, setTeams] = useState<TeamsTeam[]>([])
   const [channels, setChannels] = useState<TeamsChannel[]>([])
   const [loadingTeams, setLoadingTeams] = useState(false)
@@ -68,7 +78,7 @@ export function TeamsConfig({
   const [integrationEnabled, setIntegrationEnabled] = useState(enabled)
   const [eventSettings, setEventSettings] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(
-      FEEDBACK_EVENTS.map((event) => [
+      events.map((event) => [
         event.id,
         initialEventMappings.find((m) => m.eventType === event.id)?.enabled ?? false,
       ])
@@ -273,16 +283,14 @@ export function TeamsConfig({
           {intl.formatMessage(PROVIDER_WORDS.chooseNotificationEvents)}
         </p>
         <div className="space-y-3 pt-2">
-          {FEEDBACK_EVENTS.map((event) => (
+          {events.map((event) => (
             <div
               key={event.id}
               className="flex items-center justify-between rounded-lg border border-border/50 p-3"
             >
               <div>
-                <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
-                <div className="text-xs text-muted-foreground">
-                  {intl.formatMessage(event.description)}
-                </div>
+                <div className="font-medium text-sm">{event.label}</div>
+                <div className="text-xs text-muted-foreground">{event.description}</div>
               </div>
               <Switch
                 checked={eventSettings[event.id] ?? false}

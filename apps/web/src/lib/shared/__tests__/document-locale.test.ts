@@ -17,11 +17,11 @@ describe('documentLocale', () => {
   })
   it('localizes the AI & Automation pages under settings and the workflow builder', () => {
     for (const id of [
-      '/admin/settings/agent',
-      '/admin/settings/copilot',
-      '/admin/settings/skills',
-      '/admin/settings/connectors',
-      '/admin/settings/connectors_/$connectorId',
+      '/admin/settings/ai_/setup',
+      '/admin/settings/ai_/training',
+      '/admin/settings/ai_/skills',
+      '/admin/settings/ai_/actions',
+      '/admin/settings/ai_/actions_/$connectorId',
       '/admin/settings/workflows',
       '/admin/settings_/workflows/$workflowId',
     ]) {

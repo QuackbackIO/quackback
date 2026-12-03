@@ -21,6 +21,7 @@ import type {
   SettingsReceipt,
 } from '@/lib/shared/settings-registry'
 import { recordAuditEventInTransaction } from '@/lib/server/audit/log'
+import { recordEmailSwitchChangesInTransaction } from '@/lib/server/domains/settings/settings.email-switches'
 import {
   dropAfterSettingsCommit,
   runAfterSettingsCommit,
@@ -265,9 +266,10 @@ async function applyLocked(
       if (!outcome.receipt) return { outcome, receiptId: null, revision: entry.revision(locked) }
       const [after] = await tx.select().from(settings).limit(1)
       const revision = entry.revision(after)
+      const actorForAudit = await auditActor(tx, actor)
       const receiptId = await recordAuditEventInTransaction(tx, {
         event: 'settings.applied',
-        actor: await auditActor(tx, actor),
+        actor: actorForAudit,
         target: { type: 'settings_area', id: entry.id },
         before: outcome.receipt.changes.map((change) => ({ id: change.id, value: change.before })),
         after: outcome.receipt.changes.map((change) => ({ id: change.id, value: change.after })),
@@ -278,6 +280,8 @@ async function applyLocked(
           receipt: outcome.receipt,
         },
       })
+      // An email turned on or off here is audited as the Emails tab audits it.
+      await recordEmailSwitchChangesInTransaction(tx, { auditActor: actorForAudit }, locked, after)
       return { outcome, receiptId, revision }
     })
     .catch((error: unknown) => {

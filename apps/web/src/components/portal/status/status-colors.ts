@@ -6,7 +6,8 @@
  * every workspace (emerald=ok, amber=degraded, orange=partial, red=major,
  * blue=maintenance) — mirroring the approved mockup's fixed status ramp.
  *
- * Every text pairing meets WCAG AA for small text (4.5:1) in both themes:
+ * Every text pairing meets WCAG AA for small text (4.5:1) in both themes, and
+ * every uptime bar colour reaches 3:1 against the page:
  * `text` is a 700 shade on light surfaces and its soft chip (400 in dark
  * mode), and `solid` names its own foreground, since white only clears 4.5:1
  * on the darker fills (amber keeps its yellow and takes dark text instead).
@@ -21,8 +22,11 @@ import type {
 export type LifecycleStatus = StatusIncidentStatus | StatusMaintenanceStatus
 
 export interface StatusColorStyle {
-  /** Tailwind class for a solid dot/bar (`bg-*-500`). */
+  /** Tailwind class for a solid dot (`bg-*-500`). */
   dot: string
+  /** Tailwind classes for an uptime bar's day: a 600 shade in light mode, so
+   *  the bar reaches 3:1 against the page as a graphic must (WCAG 1.4.11). */
+  bar: string
   /** Tailwind class for text (`text-*-700 dark:text-*-400`), on the page or
    *  on its `soft` chip. */
   text: string
@@ -43,6 +47,7 @@ interface I18nLabel {
 
 const emerald: StatusColorStyle = {
   dot: 'bg-emerald-500',
+  bar: 'bg-emerald-600 dark:bg-emerald-500',
   text: 'text-emerald-700 dark:text-emerald-400',
   soft: 'bg-emerald-500/10',
   solid: 'bg-emerald-700 text-white',
@@ -50,6 +55,7 @@ const emerald: StatusColorStyle = {
 }
 const amber: StatusColorStyle = {
   dot: 'bg-amber-500',
+  bar: 'bg-amber-600 dark:bg-amber-500',
   text: 'text-amber-700 dark:text-amber-400',
   soft: 'bg-amber-500/10',
   solid: 'bg-amber-400 text-amber-950',
@@ -57,6 +63,7 @@ const amber: StatusColorStyle = {
 }
 const orange: StatusColorStyle = {
   dot: 'bg-orange-500',
+  bar: 'bg-orange-600 dark:bg-orange-500',
   text: 'text-orange-700 dark:text-orange-400',
   soft: 'bg-orange-500/10',
   solid: 'bg-orange-700 text-white',
@@ -64,6 +71,7 @@ const orange: StatusColorStyle = {
 }
 const red: StatusColorStyle = {
   dot: 'bg-red-500',
+  bar: 'bg-red-600 dark:bg-red-500',
   text: 'text-red-700 dark:text-red-400',
   soft: 'bg-red-500/10',
   solid: 'bg-red-600 text-white',
@@ -71,6 +79,7 @@ const red: StatusColorStyle = {
 }
 const blue: StatusColorStyle = {
   dot: 'bg-blue-500',
+  bar: 'bg-blue-600 dark:bg-blue-500',
   text: 'text-blue-700 dark:text-blue-400',
   soft: 'bg-blue-500/10',
   solid: 'bg-blue-600 text-white',
@@ -78,6 +87,7 @@ const blue: StatusColorStyle = {
 }
 const gray: StatusColorStyle = {
   dot: 'bg-muted-foreground/50',
+  bar: 'bg-muted-foreground/50',
   text: 'text-muted-foreground',
   soft: 'bg-muted/60',
   solid: 'bg-slate-600 text-white',

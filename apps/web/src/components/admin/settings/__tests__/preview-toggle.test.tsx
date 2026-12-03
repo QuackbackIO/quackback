@@ -19,4 +19,18 @@ describe('PreviewToggleButton', () => {
     )
     expect(container.querySelector('svg')).not.toBeNull()
   })
+
+  it('points a segment at the note that explains it', () => {
+    render(
+      <PreviewToggleButton
+        active={false}
+        disabled
+        onClick={() => {}}
+        label="Dark"
+        describedBy="why"
+      />
+    )
+    const button = screen.getByRole('button', { name: 'Dark' })
+    expect(button.getAttribute('aria-describedby')).toBe('why')
+  })
 })

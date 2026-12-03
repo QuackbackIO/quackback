@@ -121,6 +121,11 @@ export function getNotificationTarget(
     return { to: '/changelog' }
   }
 
+  // A monitor alert opens its incident (or the monitor) in the admin.
+  if (notification.type === 'status_monitor_alert') {
+    return { to: notification.params?.monitorAlert?.path ?? '/admin/status' }
+  }
+
   // Deep-link to the specific status incident/maintenance, else the status page.
   if (notification.type === 'status_incident') {
     if (notification.incidentId) {
