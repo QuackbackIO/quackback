@@ -10935,5 +10935,12 @@
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "Сертифікат монітора спливає",
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "Коли сертифікат монітора досягає одного з порогів попередження про спливання",
   "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "Оцінку CSAT змінено",
-  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Коли відвідувач змінює вже надіслану оцінку задоволеності"
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Коли відвідувач змінює вже надіслану оцінку задоволеності",
+  "admin.settings.widget.settingsPage.buttonPosition": "Положення кнопки",
+  "admin.settings.widget.settingsPage.bottomRight": "Праворуч унизу",
+  "admin.settings.widget.settingsPage.bottomLeft": "Ліворуч унизу",
+  "admin.settings.widget.settingsPage.buttonLabel": "Підпис кнопки",
+  "admin.settings.widget.settingsPage.eGChatWith": "наприклад, Напишіть нам",
+  "admin.settings.widget.settingsPage.launcherGreeting": "Привітання кнопки запуску",
+  "admin.settings.widget.settingsPage.eGNeedA": "наприклад, Потрібна допомога?"
 }

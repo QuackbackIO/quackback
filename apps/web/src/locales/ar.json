@@ -10935,5 +10935,12 @@
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "شهادة مراقب على وشك الانتهاء",
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "عندما تبلغ شهادة مراقب أحد تحذيرات انتهاء صلاحيتها",
   "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "تغيير CSAT",
-  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "عندما يغيّر زائر تقييم رضا سبق أن أرسله"
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "عندما يغيّر زائر تقييم رضا سبق أن أرسله",
+  "admin.settings.widget.settingsPage.buttonPosition": "موضع الزر",
+  "admin.settings.widget.settingsPage.bottomRight": "أسفل اليمين",
+  "admin.settings.widget.settingsPage.bottomLeft": "أسفل اليسار",
+  "admin.settings.widget.settingsPage.buttonLabel": "نص الزر",
+  "admin.settings.widget.settingsPage.eGChatWith": "مثال: تحدّث معنا",
+  "admin.settings.widget.settingsPage.launcherGreeting": "ترحيب زر التشغيل",
+  "admin.settings.widget.settingsPage.eGNeedA": "مثال: تحتاج إلى مساعدة؟"
 }
