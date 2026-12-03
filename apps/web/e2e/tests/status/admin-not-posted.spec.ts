@@ -24,6 +24,7 @@ import {
   openAdmin,
   publicSnapshot,
   recoverDowntime,
+  searchList,
 } from '../../product/status'
 
 test.describe.configure({ timeout: 60_000 })
@@ -118,6 +119,8 @@ test(
     await recoverDowntime(np.id)
     await openAdmin(ui, '/admin/status?view=all')
     const history = ui.locator('[data-history-row]', { hasText: np.friendlyName })
+    // Other tests' Not posted incidents fold into one line: find this one.
+    await searchList(ui, np.friendlyName, history)
     await expect(history).toContainText(`${np.friendlyName} was down`)
     await expect(history).toContainText('recovered on its own')
     await expect(history).toContainText(/snoozed by .+ until /)
@@ -145,6 +148,7 @@ test(
     await recoverDowntime(np.id)
     await openAdmin(ui, '/admin/status?view=all')
     const history = ui.locator('[data-history-row]', { hasText: np.friendlyName })
+    await searchList(ui, np.friendlyName, history)
     await expect(history).toContainText(/dismissed by .+/)
     await expect(history.getByRole('button', { name: 'Post as past incident' })).toHaveCount(0)
     const refused = await callServerFn(admin, 'postStatusDowntimeAsPastIncidentFn', { id: np.id })
