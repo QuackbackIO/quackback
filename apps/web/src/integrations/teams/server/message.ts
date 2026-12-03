@@ -23,6 +23,7 @@ import {
 import {
   isMonitorAlertEvent,
   monitorAlertEmoji,
+  plainTeamsText,
   monitorAlertFields,
   monitorAlertHeadline,
   monitorAlertLine,
@@ -127,7 +128,10 @@ export function buildTeamsMonitorAlert(
         ? [
             {
               type: 'FactSet',
-              facts: fields.map((f) => ({ title: f.label, value: truncate(f.value, 300) })),
+              facts: fields.map((f) => ({
+                title: f.label,
+                value: truncate(f.label === 'Root cause' ? plainTeamsText(f.value) : f.value, 300),
+              })),
             },
           ]
         : []),

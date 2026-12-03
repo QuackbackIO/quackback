@@ -12,7 +12,7 @@ import type { McpAuthContext } from '../types'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { parseTypeId } from '@/lib/server/domains/api/validation'
-import type { DowntimeActionResult, DowntimePostResult } from '@/lib/server/domains/status'
+import type { DowntimeActionResult, GuardedPostResult } from '@/lib/server/domains/status'
 import {
   registerTool,
   jsonResult,
@@ -39,10 +39,13 @@ const downtimeId = (id: string) =>
   parseTypeId<StatusMonitorDowntimeId>(id, 'status_downtime', 'downtime_id')
 
 /** A Post, Snooze or Not an outage answer: the outcome, or an error naming the refusal. */
-function actionResult(result: DowntimePostResult | DowntimeActionResult) {
+function actionResult(result: GuardedPostResult | DowntimeActionResult) {
   if (!result.ok) {
     if (result.code === 'NOT_FOUND') throw new NotFoundError(result.code, result.message)
     if (result.code === 'INVALID_TIME') throw new ValidationError(result.code, result.message)
+    if (result.code === 'BLOCKED') {
+      throw new ConflictError(result.code, `${result.message} Reason: ${result.reason}`)
+    }
     throw new ConflictError(result.code, result.message)
   }
   return jsonResult({ ok: true, ...('incidentId' in result ? result : {}) })
@@ -222,7 +225,7 @@ Examples: {"view":"not_posted"}; {"view":"open"}; {"view":"history","limit":10}`
     name: 'post_status_incident',
     title: 'Post a Not posted incident',
     permissions: [PERMISSIONS.STATUS_PAGE_PUBLISH],
-    description: `Post a monitor's Not posted incident on the status page now, with its drafted title and message, dated from when the monitor went down. Subscribers are emailed unless notify_subscribers is false. Refused once posted or dismissed, and once the monitor recovered. Find downtime ids with list_status_incidents view "not_posted".
+    description: `Post a monitor's Not posted incident on the status page, with its drafted title and message, dated from when the monitor went down. It posts the way an automatic post does, through the unattended post guard: the monitor must have been up once since it was set up, the locations that confirmed the outage must be trusted, and a fresh check run now must still fail. A post the guard holds back is refused with code BLOCKED and the reason (for example never_up, check_passed, source_unavailable, or scheduled while a person's Snooze or the minimum hold runs); nothing is posted or emailed then, but the request stands: unless the reason holds until a person acts (such as never_up), it is tried again each minute and posts by itself once the checks pass. A person can always post it from the admin. Subscribers are emailed unless notify_subscribers is false, within the daily automatic email cap. Refused once posted or dismissed, and once the monitor recovered. Find downtime ids with list_status_incidents view "not_posted".
 Example: {"downtime_id":"status_downtime_01h455vb4pex5vsknk084sn02q"}`,
     schema: {
       downtime_id: z.string().min(1).describe('Downtime TypeID (status_downtime_...)'),
@@ -232,9 +235,9 @@ Example: {"downtime_id":"status_downtime_01h455vb4pex5vsknk084sn02q"}`,
     scope: 'write:feedback',
     teamOnly: true,
     handler: async ({ downtime_id, notify_subscribers }) => {
-      const { postDowntime } = await import('@/lib/server/domains/status')
+      const { postDowntimeGuarded } = await import('@/lib/server/domains/status')
       return actionResult(
-        await postDowntime(downtimeId(downtime_id), auth.principalId, {
+        await postDowntimeGuarded(downtimeId(downtime_id), {
           notifySubscribers: notify_subscribers,
         })
       )

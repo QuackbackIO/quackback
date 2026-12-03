@@ -129,12 +129,33 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       "The one prober this process runs, started and stopped with the process. It holds shard leases for its source, not for a workspace; each workspace it checks is loaded and written inside that workspace's own scope, and its fence row is in that workspace's database. A cross-workspace hit returns the runtime itself, which names no workspace.",
   },
   {
+    file: 'apps/web/src/lib/server/domains/status/prober/index.ts',
+    name: 'runtimeSourceId',
+    category: 'process-lifetime',
+    reason:
+      'The source the running prober checks for, set and cleared with `runtime`. It names a source (a location), never a workspace; a cross-workspace hit returns that source id, the same for every workspace the prober checks.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.heartbeat.ts',
+    name: 'unknownTokens',
+    category: 'process-lifetime',
+    reason:
+      "Counts of heartbeat token lookups that found no monitor, by sender address and by the request's workspaceKey(). It holds no token, monitor or workspace data, only counts. A sender's count is shared across workspaces on purpose: one sender guessing tokens is one guesser wherever it guesses, so a cross-workspace hit only makes it wait sooner.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.inbound-alert.ts',
+    name: 'unknownTokens',
+    category: 'process-lifetime',
+    reason:
+      "Counts of inbound alert token lookups that found no monitor, by sender address and by the request's workspaceKey(). It holds no token, monitor or workspace data, only counts. A sender's count is shared across workspaces on purpose: one sender guessing tokens is one guesser wherever it guesses, so a cross-workspace hit only makes it wait sooner.",
+  },
+  {
     file: 'apps/web/src/lib/server/domains/status/status.heartbeat.ts',
     name: 'recentPings',
     category: 'workspace-scoped-key',
     keyedBy: 'workspaceKey',
     reason:
-      "The per-token ping throttle. Each key is the request's workspaceKey() joined to the token's hash, so a hit is only ever for the same token in the same workspace, and it holds only a time and whether the token was known.",
+      "The per-token ping throttle, for tokens that named a heartbeat monitor. Each key is the request's workspaceKey() joined to the token's hash, so a hit is only ever for the same token in the same workspace, and it holds only a time.",
   },
   {
     file: 'apps/web/src/lib/server/domains/status/status.inbound-alert.ts',
@@ -200,6 +221,20 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
     category: 'process-lifetime',
     reason:
       'A counter bumped by every prober start and stop, so a preflight that lands after a stop starts nothing. A cross-workspace hit returns a number that names no workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/prober-api.ts',
+    name: 'api',
+    category: 'process-lifetime',
+    reason:
+      "The prober HTTP interface's handler, built once per process. It holds the failure budget by caller address, the call budget by source id, and on a pooled deployment the monitoring index (workspace keys and config revisions, the same list the registry database gives every prober). It holds no workspace data; each request opens the scope of the workspace it names. A cross-workspace hit returns the handler, which names no workspace.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/prober/prober-local.ts',
+    name: 'pooledState',
+    category: 'process-lifetime',
+    reason:
+      "A pooled deployment's prober state: the registry database's lease store and source registry, and the function that opens a workspace's scope. Built once per process and keyed by nothing; a cross-workspace hit returns the same registry-backed stores, which name no workspace.",
   },
   {
     file: 'apps/web/src/lib/server/domains/status/prober/index.ts',

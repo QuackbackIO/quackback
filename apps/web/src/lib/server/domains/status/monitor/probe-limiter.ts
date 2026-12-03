@@ -2,13 +2,15 @@
  * Concurrency caps for outbound probes, so this process is never a load source
  * against one target: at most `perProcess` probes in flight, and at most
  * `perHost` / `perAddress` at one target host name or resolved address.
+ * System host name lookups are capped too (`lookups`): each holds a thread of
+ * the runtime's small shared pool until it returns, and cannot be cancelled.
  *
  * A slot is handed straight to the oldest waiter on release. A wait ends when
  * the caller's signal aborts, which is how the probe deadline bounds it.
  */
-import { monitorConcurrency, type MonitorConcurrency } from './probe-config'
+import { DEFAULT_MAX_LOOKUPS, monitorConcurrency, type MonitorConcurrency } from './probe-config'
 
-export type ProbeSlotKind = 'process' | 'host' | 'address'
+export type ProbeSlotKind = 'process' | 'host' | 'address' | 'lookup'
 
 interface Waiter {
   grant: () => void
@@ -22,6 +24,7 @@ export class ProbeLimiter {
 
   private capFor(kind: ProbeSlotKind): number {
     if (kind === 'process') return this.caps.perProcess
+    if (kind === 'lookup') return this.caps.lookups ?? DEFAULT_MAX_LOOKUPS
     return kind === 'host' ? this.caps.perHost : this.caps.perAddress
   }
 

@@ -195,7 +195,6 @@ export async function probePort(
   try {
     const invalid = validatePortRequest(request)
     if (invalid) throw invalid
-    releases.push(await ctx.limiter.acquire('process', '', deadline.signal))
     releases.push(await ctx.limiter.acquire('host', hostname.toLowerCase(), deadline.signal))
     const address = await checkedAddress({
       hostname,
@@ -207,6 +206,8 @@ export async function probePort(
     })
     state.phase = 'queue'
     releases.push(await ctx.limiter.acquire('address', address, deadline.signal))
+    // Last, so a probe queued behind a busy target never holds a process slot.
+    releases.push(await ctx.limiter.acquire('process', '', deadline.signal))
 
     state.phase = 'connect'
     const opened = await openOnce({

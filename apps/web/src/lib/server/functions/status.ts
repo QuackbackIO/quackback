@@ -104,6 +104,7 @@ import {
 import { monitorTestInputSchema } from '@/lib/shared/status-monitor-probe'
 import { monitorSettingsSchema } from '@/lib/shared/status-monitor-config'
 import { readResponseTimeSeries } from '@/lib/server/domains/status/status.response-time'
+import { redactUrl } from '@/lib/server/domains/status/monitor/probe-sample'
 import type { Actor } from '@/lib/server/policy/types'
 import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
@@ -232,13 +233,19 @@ export const listStatusComponentChoicesFn = createServerFn({ method: 'GET' }).ha
     listUngroupedStatusComponents(),
   ])
   // The Name on status page and checked URL let the maintenance editor find
-  // a monitor by either and show what visitors read.
+  // a monitor by either and show what visitors read. A publisher may not
+  // manage monitors, so the URL comes without credentials or query values.
   const choice = (c: {
     id: StatusComponentId
     name: string
     publicName: string | null
     checkConfig: { url?: string } | null
-  }) => ({ id: c.id, name: c.name, publicName: c.publicName, url: c.checkConfig?.url ?? null })
+  }) => ({
+    id: c.id,
+    name: c.name,
+    publicName: c.publicName,
+    url: c.checkConfig?.url ? redactUrl(c.checkConfig.url) || null : null,
+  })
   return {
     groups: groups.map((g) => ({ id: g.id, name: g.name, components: g.components.map(choice) })),
     ungrouped: ungrouped.map(choice),
@@ -388,6 +395,7 @@ export const setStatusComponentStatusFn = createServerFn({ method: 'POST' })
 const createStatusGroupSchema = z.object({
   name: z.string().min(1).max(200),
   collapsed: z.boolean().optional(),
+  shareIncident: z.boolean().optional(),
 })
 
 export const createStatusGroupFn = createServerFn({ method: 'POST' })
@@ -395,13 +403,18 @@ export const createStatusGroupFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     log.debug({ name: data.name }, 'create status group')
     await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
-    return await createStatusComponentGroup({ name: data.name, collapsed: data.collapsed })
+    return await createStatusComponentGroup({
+      name: data.name,
+      collapsed: data.collapsed,
+      shareIncident: data.shareIncident,
+    })
   })
 
 const updateStatusGroupSchema = z.object({
   id: z.string(),
   name: z.string().min(1).max(200).optional(),
   collapsed: z.boolean().optional(),
+  shareIncident: z.boolean().optional(),
 })
 
 export const updateStatusGroupFn = createServerFn({ method: 'POST' })
@@ -412,6 +425,7 @@ export const updateStatusGroupFn = createServerFn({ method: 'POST' })
     await updateStatusComponentGroup(data.id as StatusComponentGroupId, {
       name: data.name,
       collapsed: data.collapsed,
+      shareIncident: data.shareIncident,
     })
     return { success: true }
   })

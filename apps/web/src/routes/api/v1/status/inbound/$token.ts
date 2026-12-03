@@ -47,17 +47,22 @@ const STATUS = {
  *   lists;
  * - 400 when the body is not JSON, 401 when a required signature is missing
  *   or wrong, 404 for a token that names no Inbound alert monitor,
- *   malformed or not, 413 over 64 KiB, 429 over the token's rate (send it
+ *   malformed or not, 413 over 64 KiB, 429 over the token's rate or when
+ *   the sender has guessed too many tokens that name no monitor (send it
  *   again after `Retry-After` seconds).
  */
 async function receive(request: Request, token: string): Promise<Response> {
   const headers = { 'Cache-Control': 'no-store', 'Content-Type': 'application/json' }
   try {
-    const { acceptInboundAlert } = await import('@/lib/server/domains/status/status.inbound-alert')
+    const [{ acceptInboundAlert }, { getClientIp }] = await Promise.all([
+      import('@/lib/server/domains/status/status.inbound-alert'),
+      import('@/lib/server/domains/api/rate-limit'),
+    ])
     const outcome = await acceptInboundAlert({
       token,
       readBody: (maxBytes) => readCapped(request, maxBytes),
       header: (name) => request.headers.get(name),
+      clientIp: getClientIp(request),
     })
     const body =
       outcome.kind === 'accepted'

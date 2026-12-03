@@ -270,6 +270,37 @@ describe.each([
       expect(stub.queries.map((q) => q.name)).toEqual(['db.internal'])
     })
 
+    describe('in pooled mode', () => {
+      beforeEach(() => {
+        process.env.QUACKBACK_TENANCY = 'pooled'
+      })
+
+      it.each(['db', 'redis', 'db.lan', 'nas.home', 'repo.corp', 'api.test', 'x.invalid', 'a.b.1'])(
+        'refuses %s with the system resolver, before any lookup',
+        async (host) => {
+          const started = Date.now()
+          const result = await probeDns(ask(host, { resolver: null }), deps())
+          expect(result.cause).toBe('blocked_address')
+          expect(result.detail).toBe('internal_name')
+          expect(Date.now() - started).toBeLessThan(500)
+        }
+      )
+
+      it('reads a name with private answers like a name that does not exist', async () => {
+        stub.set('intranet.example.com', { records: { A: ['192.168.254.77'] } })
+        const hidden = await probeDns(ask('intranet.example.com'), deps())
+        const missing = await probeDns(ask('missing.example.com'), deps())
+        expect(missing.cause).toBe('dns_no_records')
+        expect(missing.detail).toBeNull()
+        expect({ cause: hidden.cause, detail: hidden.detail, answers: hidden.answers }).toEqual({
+          cause: missing.cause,
+          detail: missing.detail,
+          answers: missing.answers,
+        })
+        expect(hidden.sample.bodyExcerpt).toBe('')
+      })
+    })
+
     it.each(['http://acme.example.com', 'acme example.com', '93.184.216.34', 'a..b', ''])(
       'refuses the name %j as not valid',
       async (host) => {
@@ -289,6 +320,23 @@ describe.each([
       expect(second.outcome).toBe('not_checked')
       expect(second.cause).toBe('busy')
       expect((await first).cause).toBe('timeout')
+    })
+
+    it('a probe queued behind a busy resolver leaves the process slot to other names', async () => {
+      stub.set('slow.example.com', { drop: true })
+      stub.set('acme.example.com', { records: { A: ['93.184.216.34'] } })
+      const limiter = new ProbeLimiter({ perProcess: 2, perHost: 1, perAddress: 1 })
+      const first = probeDns(ask('slow.example.com', { timeoutMs: 400 }), deps({ limiter }))
+      const queued = probeDns(ask('slow.example.com', { timeoutMs: 600 }), deps({ limiter }))
+      await new Promise((resolve) => setTimeout(resolve, 20))
+      const other = await probeDns(
+        ask('acme.example.com', { timeoutMs: 150, resolver: '198.51.100.53' }),
+        deps({ limiter })
+      )
+      expect(other.outcome).toBe('up')
+      expect((await first).cause).toBe('timeout')
+      await queued
+      expect(limiter.inFlight('process', '')).toBe(0)
     })
   })
 })

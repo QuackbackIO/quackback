@@ -44,6 +44,7 @@ import {
 import { downtimeOutcome, isHttpCheck, isProbed, testInputFromStored } from './monitor-model'
 import { PingUrlDialog } from './monitor-ping-url'
 import { MonitorResponseChart } from './monitor-response-chart'
+import { MonitorLocationRows } from './monitor-location-rows'
 import { TestNowResult } from './monitor-test-now'
 import { alertRecipientsSummary, useAlertTeammates } from './monitor-alert-recipients'
 import { StatusCard as Card, StatusTile as Tile } from '../status-cards'
@@ -272,6 +273,8 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
           />
         )}
       </div>
+
+      {detail.locations && <MonitorLocationRows locations={detail.locations} />}
 
       {probed && (
         <Card

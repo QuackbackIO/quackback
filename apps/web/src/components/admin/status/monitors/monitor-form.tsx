@@ -77,6 +77,8 @@ import { TestNowResult } from './monitor-test-now'
 import { AlertRecipientsField, useAlertTeammates } from './monitor-alert-recipients'
 import { DnsCheckFields, PortCheckFields } from './monitor-check-fields'
 import { InboundAlertFields, inboundErrorMessage } from './monitor-inbound-fields'
+import { MonitorLocationsField } from './monitor-locations-field'
+import { initialCheckSources, locationsOffered } from './monitor-locations'
 
 const TYPES: MonitorType[] = ['http', 'keyword', 'port', 'dns', 'heartbeat', 'inbound', 'manual']
 const DOWN_STATUSES = ['major_outage', 'partial_outage', 'degraded_performance'] as const
@@ -135,9 +137,20 @@ export function MonitorForm({
   const testNow = useTestStatusMonitorNow()
   const teammates = useAlertTeammates()
   const floor = health?.limits.minIntervalSeconds ?? FALLBACK_FLOOR
-  const [values, setValues] = useState<MonitorFormValues>(() =>
-    original ? formFromComponent(original, floor) : emptyMonitorForm(floor, defaultGroupId)
-  )
+  const locations = health?.locations ?? []
+  const maxLocations = health?.limits.maxLocations ?? null
+  const offersLocations = locationsOffered(locations, maxLocations)
+  const [values, setValues] = useState<MonitorFormValues>(() => {
+    const start = original
+      ? formFromComponent(original, floor)
+      : emptyMonitorForm(floor, defaultGroupId)
+    return offersLocations
+      ? {
+          ...start,
+          checkSources: initialCheckSources(start.checkSources, locations, maxLocations),
+        }
+      : start
+  })
   const [submitted, setSubmitted] = useState(false)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [pingUrl, setPingUrl] = useState<{
@@ -172,7 +185,7 @@ export function MonitorForm({
     e.preventDefault()
     setSubmitted(true)
     if (errors.length > 0) return
-    const payload = toSavePayload(values, original, floor)
+    const payload = toSavePayload(values, original, floor, { locations: offersLocations })
     try {
       if (original) {
         showOrLeave(await update.mutateAsync({ id: original.id, ...payload }))
@@ -528,7 +541,17 @@ export function MonitorForm({
         </div>
       )}
 
-      {probed && (
+      {probed && offersLocations && (
+        <MonitorLocationsField
+          locations={locations}
+          maxLocations={maxLocations}
+          checkSources={values.checkSources}
+          downQuorum={values.downQuorum}
+          onChange={(next) => setValues((v) => ({ ...v, ...next }))}
+        />
+      )}
+
+      {probed && !offersLocations && (
         <p className="text-xs text-muted-foreground" data-checked-from="">
           {health?.locationLabel
             ? intl.formatMessage(

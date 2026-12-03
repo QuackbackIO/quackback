@@ -121,8 +121,9 @@ beforeEach(() => {
       }),
       h('s', 'paused'),
     ],
-    limits: { maxMonitors: 10, usedMonitors: 5, minIntervalSeconds: 60 },
+    limits: { maxMonitors: 10, usedMonitors: 5, minIntervalSeconds: 60, maxLocations: 1 },
     locationLabel: null,
+    locations: [],
     upgrade: null,
   }
 })
