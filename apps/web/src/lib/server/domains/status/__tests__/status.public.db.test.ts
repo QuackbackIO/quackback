@@ -39,6 +39,7 @@ import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import {
   getPublicStatusIncident,
   getStatusPageSnapshot,
+  listActiveStatusIncidents,
   listIncidentHistory,
   listStatusFeedItems,
   statusIncidentLastActivityAt,
@@ -330,6 +331,52 @@ describe.skipIf(!fixture.available)(
       )
       const ids = (await listStatusFeedItems(ANONYMOUS_ACTOR, 2)).map((i) => i.id)
       expect(ids).toContain(edited)
+    })
+
+    describe('active items (the messenger banner)', () => {
+      const insider: Actor = {
+        principalId: createId('principal') as PrincipalId,
+        role: 'user',
+        principalType: 'user',
+        segmentIds: new Set(['segment_nobody' as SegmentId]),
+      }
+
+      it('lists open incidents a visitor can see, never one on a hidden service', async () => {
+        const ids = (await listActiveStatusIncidents(ANONYMOUS_ACTOR)).map((i) => i.id)
+        expect(mine(ids)).toEqual([OPEN_INCIDENT])
+      })
+
+      it('lists an incident on a gated service to a visitor in that segment', async () => {
+        const ids = (await listActiveStatusIncidents(insider)).map((i) => i.id)
+        expect(mine(ids)).toEqual([GATED_INCIDENT, OPEN_INCIDENT])
+      })
+
+      it('lists maintenance once it is in progress, not while it is scheduled', async () => {
+        await testDb
+          .update(statusIncidents)
+          .set({ status: 'in_progress' })
+          .where(eq(statusIncidents.id, SCHEDULED_MAINTENANCE))
+        const ids = (await listActiveStatusIncidents(ANONYMOUS_ACTOR)).map((i) => i.id)
+        expect(mine(ids)).toEqual([OPEN_INCIDENT, SCHEDULED_MAINTENANCE])
+      })
+
+      it('matches what the page lists as active', async () => {
+        const snapshot = await getStatusPageSnapshot(ANONYMOUS_ACTOR, { pageDescription: null })
+        expect(await listActiveStatusIncidents(ANONYMOUS_ACTOR)).toEqual(snapshot.activeIncidents)
+      })
+
+      it('never shows a hidden monitor, or an incident only on one, even to its segment', async () => {
+        await testDb
+          .update(statusComponents)
+          .set({ visibility: 'hidden' })
+          .where(eq(statusComponents.id, GATED_COMPONENT))
+        expect(mine((await listActiveStatusIncidents(insider)).map((i) => i.id))).toEqual([
+          OPEN_INCIDENT,
+        ])
+        const snapshot = await getStatusPageSnapshot(insider, { pageDescription: null })
+        expect(JSON.stringify(snapshot)).not.toContain(GATED_COMPONENT)
+        expect(JSON.stringify(snapshot)).toContain(COMPONENT)
+      })
     })
 
     it('reads a link that is not an incident id as not found, not an error', async () => {

@@ -19,7 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Form } from '@/components/ui/form'
 import { ChangelogFormFields } from './changelog-form-fields'
 import { ChangelogMetadataSidebar } from './changelog-metadata-sidebar'
-import { useWorkspaceAnnouncesOnLauncher } from './use-workspace-announces'
+import { useWorkspaceLauncherUpdates } from './use-workspace-announces'
 import { ChangelogMetadataSidebarContent } from './changelog-metadata-sidebar-content'
 import { toPublishState, type PublishState } from '@/lib/shared/schemas/changelog'
 import {
@@ -51,7 +51,7 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
   const [featuredImageTouched, setFeaturedImageTouched] = useState(false)
   const [announceOnLauncher, setAnnounceOnLauncher] = useState(true)
   const [announceTouched, setAnnounceTouched] = useState(false)
-  const workspaceAnnounces = useWorkspaceAnnouncesOnLauncher()
+  const launcherUpdates = useWorkspaceLauncherUpdates()
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false)
   const [hasInitialized, setHasInitialized] = useState(false)
 
@@ -255,7 +255,7 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
             onDisplayDateClear={handleDisplayDateClear}
             featuredImageUrl={featuredImageUrl}
             onFeaturedImageChange={handleFeaturedImageChange}
-            workspaceAnnounces={workspaceAnnounces}
+            launcherUpdates={launcherUpdates}
             announceOnLauncher={announceOnLauncher}
             onAnnounceOnLauncherChange={handleAnnounceChange}
           />
@@ -303,7 +303,7 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
                   onDisplayDateClear={handleDisplayDateClear}
                   featuredImageUrl={featuredImageUrl}
                   onFeaturedImageChange={handleFeaturedImageChange}
-                  workspaceAnnounces={workspaceAnnounces}
+                  launcherUpdates={launcherUpdates}
                   announceOnLauncher={announceOnLauncher}
                   onAnnounceOnLauncherChange={handleAnnounceChange}
                 />

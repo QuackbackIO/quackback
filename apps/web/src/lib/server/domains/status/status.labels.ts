@@ -5,6 +5,7 @@
  */
 import type {
   StatusComponentStatus,
+  StatusIncidentImpact,
   StatusIncidentStatus,
   StatusMaintenanceStatus,
 } from './status.types'
@@ -29,6 +30,14 @@ export const STATUS_LIFECYCLE_LABELS: Record<
   in_progress: 'In progress',
   verifying: 'Verifying',
   completed: 'Completed',
+}
+
+export const STATUS_IMPACT_LABELS: Record<StatusIncidentImpact, string> = {
+  none: 'No impact',
+  minor: 'Minor impact',
+  major: 'Major impact',
+  critical: 'Critical impact',
+  maintenance: 'Maintenance',
 }
 
 /** A lifecycle status as display text; an unknown value passes through. */

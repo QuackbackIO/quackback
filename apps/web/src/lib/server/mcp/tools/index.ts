@@ -31,6 +31,15 @@
  * - settings.ts      get_settings, update_settings, get_email_switches,
  *                    set_email_switch, get_email_footer,
  *                    set_email_footer
+ * - ai-knowledge.ts  list_knowledge_documents, get_knowledge_document,
+ *                    upload_knowledge_document, update_knowledge_document,
+ *                    delete_knowledge_document, list_knowledge_snippets,
+ *                    get_knowledge_snippet, create_knowledge_snippet,
+ *                    update_knowledge_snippet, delete_knowledge_snippet
+ * - status.ts        list_monitors, get_monitor, list_status_incidents,
+ *                    post_status_incident, snooze_status_incident,
+ *                    dismiss_status_incident, add_status_incident_update,
+ *                    create_maintenance_window
  * - navigation.ts    navigate_workspace
  */
 
@@ -48,7 +57,9 @@ import { registerTicketTools } from './tickets'
 import { registerFileTools } from './files'
 import { registerWidgetTools } from './widget'
 import { registerSettingsTools } from './settings'
+import { registerAiKnowledgeTools } from './ai-knowledge'
 import { registerNavigationTools } from './navigation'
+import { registerStatusTools } from './status'
 
 export function registerTools(server: McpServer, auth: McpAuthContext) {
   registerSearchTools(server, auth)
@@ -63,5 +74,7 @@ export function registerTools(server: McpServer, auth: McpAuthContext) {
   registerFileTools(server, auth)
   registerWidgetTools(server, auth)
   registerSettingsTools(server, auth)
+  registerAiKnowledgeTools(server, auth)
+  registerStatusTools(server, auth)
   registerNavigationTools(server, auth)
 }
