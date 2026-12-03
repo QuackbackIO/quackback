@@ -38,10 +38,14 @@ import {
   sendPostMentionEmail,
   sendRecoveryCodeUsedEmail,
   sendSendingDomainAttentionEmail,
+  sendStatusDownAlertEmail,
+  sendStatusCertExpiringEmail,
   sendSignupNotAllowedEmail,
   sendStatusChangeEmail,
   sendStatusIncidentPublishedEmail,
   sendStatusMaintenanceScheduledEmail,
+  sendStatusIncidentUpdateEmail,
+  sendStatusSubscribeConfirmEmail,
   sendTicketEventEmail,
   sendVerifyAddressEmail,
 } from './index'
@@ -345,6 +349,21 @@ const SAMPLES: Record<string, Sample> = {
       ...common(ctx),
       ...from(ctx),
     }),
+  StatusIncidentUpdateEmail: (ctx) =>
+    sendStatusIncidentUpdateEmail({
+      to: ctx.to,
+      kind: 'resolved',
+      incidentTitle: 'Slow page loads in Europe',
+      impact: 'minor',
+      statusLabel: 'Resolved',
+      body: 'Pages are loading at normal speed again for visitors in Europe. Thanks for your patience.',
+      affectedComponents: [{ name: 'Website', status: 'Operational' }],
+      incidentUrl: links(ctx).status,
+      unsubscribeUrl: links(ctx).unsubscribe,
+      preferencesUrl: links(ctx).preferences,
+      ...common(ctx),
+      ...from(ctx),
+    }),
   StatusMaintenanceScheduledEmail: (ctx) =>
     sendStatusMaintenanceScheduledEmail({
       to: ctx.to,
@@ -413,6 +432,42 @@ const SAMPLES: Record<string, Sample> = {
       ...common(ctx),
     }),
 
+  StatusSubscribeConfirmEmail: (ctx) =>
+    sendStatusSubscribeConfirmEmail({
+      to: ctx.to,
+      scope: { kind: 'page' },
+      // A link that must not work: it would confirm nothing anyway.
+      confirmUrl: fakeLink(ctx, 'sample-status-confirm'),
+      ...common(ctx),
+      ...from(ctx),
+    }),
+  StatusDownAlertEmail: (ctx) =>
+    sendStatusDownAlertEmail({
+      to: recipient(ctx),
+      name: 'Checkout API health',
+      monitorName: 'Checkout API health',
+      posted: false,
+      hidden: false,
+      neverUp: false,
+      startedAt: '2026-11-30T09:41:00Z',
+      postAt: '2026-11-30T09:51:00Z',
+      now: '2026-11-30T09:46:00Z',
+      postedAt: null,
+      rootCause: 'HTTP 503 Service Unavailable',
+      statusPageShows: 'operational',
+      ifPosted: { status: 'major_outage', title: 'Checkout API is unavailable' },
+      incidentUrl: `${ctx.baseUrl}/admin/status`,
+      ...common(ctx),
+    }),
+  StatusCertExpiringEmail: (ctx) =>
+    sendStatusCertExpiringEmail({
+      to: recipient(ctx),
+      name: 'Checkout API health',
+      expiresAt: '2026-12-14T12:00:00Z',
+      daysLeft: 14,
+      monitorUrl: `${ctx.baseUrl}/admin/status/monitors`,
+      ...common(ctx),
+    }),
   SendingDomainAttentionEmail: (ctx) =>
     sendSendingDomainAttentionEmail({
       to: recipient(ctx),

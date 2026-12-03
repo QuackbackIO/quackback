@@ -15,6 +15,7 @@ import { logger } from '@/lib/server/logger'
 import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import { baseUrlOverride } from '@/lib/server/base-url-override'
 import { MAIL_DOMAIN_RE } from '@/lib/server/utils/mail-domain'
+import { isRemoteProber } from '@/lib/server/process-role'
 
 const log = logger.child({ component: 'config' })
 
@@ -127,6 +128,12 @@ const configSchema = z
     // throws rather than returning undefined so the ~5 single-workspace callers keep
     // their `string` type and a pooled misuse is loud.
     databaseUrl: z.string().min(1).optional(),
+    /**
+     * A prober in another place (`QUACKBACK_ROLE=prober` with
+     * `QUACKBACK_PROBER_API_URL`): it reaches the app over HTTP and needs no
+     * database, so `DATABASE_URL` may be unset.
+     */
+    remoteProber: z.boolean().default(false),
     dbPoolMax: envInt.pipe(z.number().int().min(1).max(100)).optional(),
     dbIdleTimeout: envInt.pipe(z.number().int().min(1).max(3600)).default(20),
 
@@ -387,7 +394,7 @@ const configSchema = z
     // Exactly one database story per mode. A pooled fleet with a stray
     // DATABASE_URL is the dangerous shape — a missing workspace scope would
     // silently connect somewhere real — so pooled mode refuses to boot with one.
-    if (cfg.tenancyMode === 'single' && !cfg.databaseUrl) {
+    if (cfg.tenancyMode === 'single' && !cfg.databaseUrl && !cfg.remoteProber) {
       ctx.addIssue({ code: 'custom', path: ['databaseUrl'], message: 'DATABASE_URL is required' })
     }
     if (cfg.tenancyMode === 'pooled') {
@@ -427,6 +434,7 @@ function buildConfigFromEnv(): unknown {
 
     // Database
     databaseUrl: env('DATABASE_URL'),
+    remoteProber: isRemoteProber(process.env),
     dbPoolMax: env('DB_POOL_MAX'),
     dbIdleTimeout: env('DB_IDLE_TIMEOUT'),
 
