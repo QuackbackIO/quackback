@@ -59,6 +59,45 @@ export async function readBodyWithLimit(
   return body
 }
 
+/**
+ * Read a large upload body (a file of up to tens of megabytes) holding it in
+ * memory once. With a declared Content-Length the buffer is allocated at that
+ * size and filled as chunks arrive; collecting chunks and joining them would
+ * hold the file twice. Returns null when the body passes `maxBytes` or sends
+ * more than it declared; a body shorter than declared is returned as read.
+ * Without a usable Content-Length it falls back to `readBodyWithLimit`.
+ */
+export async function readUploadBody(
+  request: Request,
+  maxBytes: number
+): Promise<Uint8Array<ArrayBuffer> | null> {
+  const declared = Number(request.headers.get('content-length'))
+  if (!request.headers.has('content-length') || !Number.isSafeInteger(declared) || declared < 0) {
+    return readBodyWithLimit(request, maxBytes)
+  }
+  if (declared > maxBytes) return null
+
+  const body = new Uint8Array(declared)
+  const reader = request.body?.getReader()
+  if (!reader) return body.subarray(0, 0)
+  let total = 0
+  try {
+    while (true) {
+      const { done, value } = await reader.read()
+      if (done) break
+      if (total + value.byteLength > declared) {
+        await reader.cancel()
+        return null
+      }
+      body.set(value, total)
+      total += value.byteLength
+    }
+  } finally {
+    reader.releaseLock()
+  }
+  return total === declared ? body : body.subarray(0, total)
+}
+
 // Text variant for handlers that verify signatures over the raw string body.
 export async function readTextBodyWithLimit(
   request: Request,

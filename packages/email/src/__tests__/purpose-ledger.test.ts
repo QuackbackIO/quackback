@@ -263,6 +263,22 @@ const singlePurpose: Record<string, Case> = {
         unsubscribeUrl: 'https://acme.test/u',
       }),
   ],
+  sendStatusIncidentUpdateEmail: [
+    'status.incident_or_maintenance',
+    () =>
+      email.sendStatusIncidentUpdateEmail({
+        to,
+        kind: 'resolved',
+        workspaceName: w,
+        incidentTitle: 'API errors',
+        impact: 'minor',
+        statusLabel: 'Resolved',
+        body: 'Fixed',
+        affectedComponents: [],
+        incidentUrl: 'https://acme.test/status/1',
+        unsubscribeUrl: 'https://acme.test/u',
+      }),
+  ],
   sendStatusMaintenanceScheduledEmail: [
     'status.incident_or_maintenance',
     () =>

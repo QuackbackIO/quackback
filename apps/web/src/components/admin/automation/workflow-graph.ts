@@ -771,6 +771,7 @@ export const TRIGGER_LABELS: Record<TriggerType, string> = {
   'conversation.priority_changed': 'Priority changed',
   'conversation.attribute_changed': 'Attribute changed',
   'conversation.csat_submitted': 'CSAT rating submitted',
+  'conversation.csat_changed': 'CSAT rating changed',
   'message.note_created': 'Internal note added',
   'conversation.customer_unresponsive': 'Customer stopped responding',
   'conversation.teammate_unresponsive': 'Teammate hasn’t responded',

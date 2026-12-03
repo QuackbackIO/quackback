@@ -57,7 +57,7 @@ import type { Actor } from '@/lib/server/policy/types'
 import {
   isConversationRated,
   isCsatAlreadyRequested,
-  isCsatRatedOrEmailed,
+  claimCloseEmailRatingAsk,
 } from '../csat-request.service'
 import { applyAction } from '@/lib/server/domains/workflows/action.executor'
 import { pruneEmailLog } from '@/lib/server/email/email-log.retention'
@@ -199,30 +199,31 @@ describe.skipIf(!fixture.available)('the close email and rating signals', () => 
   afterEach(fixture.rollback)
 
   it('ignores an unanswered csat block, which a visitor who left never saw', async () => {
-    const { conversationId, visitor } = await seedConversation()
+    const { conversationId, visitor } = await seedConversation('closed')
     await addBlock(conversationId, visitor, 'csat')
     expect(await isCsatAlreadyRequested(conversationId)).toBe(true)
-    expect(await isCsatRatedOrEmailed(conversationId)).toBe(false)
+    // A block from an earlier close: the close email still asks.
+    expect(await claimCloseEmailRatingAsk(conversationId)).not.toBeNull()
     expect(await isConversationRated(conversationId)).toBe(false)
   })
 
   it('counts a rating and a rating email', async () => {
-    const rated = await seedConversation()
+    const rated = await seedConversation('closed')
     await testDb
       .update(conversations)
       .set({ csatRating: 4, csatSubmittedAt: new Date() })
       .where(eq(conversations.id, rated.conversationId))
-    expect(await isCsatRatedOrEmailed(rated.conversationId)).toBe(true)
+    expect(await claimCloseEmailRatingAsk(rated.conversationId)).toBeNull()
     expect(await isConversationRated(rated.conversationId)).toBe(true)
 
-    const emailed = await seedConversation()
+    const emailed = await seedConversation('closed')
     await addEmailLog(emailed.conversationId, 'CsatRequestEmail')
-    expect(await isCsatRatedOrEmailed(emailed.conversationId)).toBe(true)
+    expect(await claimCloseEmailRatingAsk(emailed.conversationId)).toBeNull()
     expect(await isConversationRated(emailed.conversationId)).toBe(false)
   })
 
   it('JOB-27 forgets a rating email once the email log retention prunes it', async () => {
-    const { conversationId } = await seedConversation()
+    const { conversationId } = await seedConversation('closed')
     await addEmailLog(conversationId, 'CsatRequestEmail')
     // The ask went out 91 days ago: past the 90-day email log window.
     await testDb
@@ -234,7 +235,7 @@ describe.skipIf(!fixture.available)('the close email and rating signals', () => 
     expect(await pruneEmailLog()).toBeGreaterThanOrEqual(1)
 
     expect(await isCsatAlreadyRequested(conversationId)).toBe(false)
-    expect(await isCsatRatedOrEmailed(conversationId)).toBe(false)
+    expect(await claimCloseEmailRatingAsk(conversationId)).not.toBeNull()
   })
 })
 

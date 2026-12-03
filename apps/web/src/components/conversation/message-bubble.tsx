@@ -16,6 +16,7 @@
  * and fill live in one place so the two idioms cannot drift apart.
  */
 import { memo, useCallback, useRef, useState } from 'react'
+import { FormattedMessage } from 'react-intl'
 import {
   EllipsisVerticalIcon,
   TrashIcon,
@@ -344,6 +345,9 @@ interface AgentMessageBubbleProps {
   /** Internal-note only: act on the AI's `suggest_post` suggestion — opens the
    *  convert dialog seeded with the suggested board/title/content. */
   onTrackSuggestion?: (message: AgentConversationMessageDTO) => void
+  /** An AI agent reply only, for a teammate who can save a Q&A: open the Q&A
+   *  dialog prefilled from this reply. */
+  onImproveAnswer?: (message: AgentConversationMessageDTO) => void
   /** Open an embedded post in the inbox's in-place `?post=` modal (the host owns
    *  the route-bound navigation so the agent never leaves the conversation). */
   onOpenPost?: (postId: string) => void
@@ -523,6 +527,7 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
   onSharePost,
   onTrackAsPost,
   onTrackSuggestion,
+  onImproveAnswer,
   onOpenPost,
   highlighted = false,
   linkPreviews = false,
@@ -805,6 +810,15 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                         onAddFiles={() => fileInputRef.current?.click()}
                         onRemoveFile={(index, name) => onRemoveFile(message.id, index, name)}
                       />
+                    )}
+                    {onImproveAnswer && (
+                      <DropdownMenuItem onClick={() => onImproveAnswer(message)}>
+                        <LightBulbIcon className="h-4 w-4" />{' '}
+                        <FormattedMessage
+                          id="automation.knowledge.improveAnswer.action"
+                          defaultMessage="Improve answer"
+                        />
+                      </DropdownMenuItem>
                     )}
                     {canDelete && (
                       <DropdownMenuItem variant="destructive" onClick={() => onDelete(message.id)}>

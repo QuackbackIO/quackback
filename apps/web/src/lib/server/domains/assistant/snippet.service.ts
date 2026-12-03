@@ -9,11 +9,20 @@
  * synchronous (this is an admin-latency path, not a hot one) but never
  * blocks the write — a generation failure is caught and logged, leaving the
  * row saved with a null embedding rather than failing the CRUD call.
+ *
+ * Availability: a snippet is on the Agent, Copilot, both or neither. Writes
+ * set both flags and keep the legacy `audience` a never-wider mirror of them
+ * (`snippetAudienceFromAvailability`); a row from before the flags reads its
+ * availability from `audience` (`snippetAvailability`).
  */
 import { db, eq, desc, sql, assistantSnippets, type AssistantSnippet } from '@/lib/server/db'
 import type { AssistantSnippetId, PrincipalId } from '@quackback/ids'
 import { ValidationError } from '@/lib/shared/errors'
-import { CONTENT_AUDIENCE_RANK, type ContentAudience } from './audience'
+import {
+  snippetAudienceFromAvailability,
+  snippetAvailability,
+  type AssistantAvailability,
+} from '@/lib/shared/assistant/availability'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
 import { getEmbeddingModel } from '@/lib/server/domains/ai/models'
 import { logger } from '@/lib/server/logger'
@@ -26,8 +35,28 @@ const CONTENT_MAX_LENGTH = 2000
 export interface SnippetInput {
   title: string
   content: string
-  audience?: ContentAudience
+  availability: AssistantAvailability
   enabled?: boolean
+}
+
+/** A stored snippet with the assistants it is available to resolved. */
+export type AssistantSnippetWithAvailability = AssistantSnippet & {
+  availability: AssistantAvailability
+}
+
+/** Checks the caller may change a snippet available to `current`; throws to refuse. */
+export type SnippetAuthorizer = (current: AssistantAvailability) => void
+
+function withAvailability(row: AssistantSnippet): AssistantSnippetWithAvailability {
+  return { ...row, availability: snippetAvailability(row) }
+}
+
+function availabilityColumns(availability: AssistantAvailability) {
+  return {
+    availableToAgent: availability.agent,
+    availableToCopilot: availability.copilot,
+    audience: snippetAudienceFromAvailability(availability),
+  }
 }
 
 function validateSnippetInput(input: Partial<SnippetInput>): void {
@@ -50,9 +79,6 @@ function validateSnippetInput(input: Partial<SnippetInput>): void {
         `Content must be ${CONTENT_MAX_LENGTH} characters or fewer`
       )
     }
-  }
-  if (input.audience !== undefined && !(input.audience in CONTENT_AUDIENCE_RANK)) {
-    throw new ValidationError('VALIDATION_ERROR', `Unknown audience: ${input.audience}`)
   }
 }
 
@@ -93,52 +119,100 @@ async function embedSnippet(
 
 export async function createSnippet(
   input: SnippetInput & { createdById?: PrincipalId }
-): Promise<AssistantSnippet> {
+): Promise<AssistantSnippetWithAvailability> {
   validateSnippetInput(input)
   const [row] = await db
     .insert(assistantSnippets)
     .values({
       title: input.title.trim(),
       content: input.content.trim(),
-      audience: input.audience ?? 'team',
+      ...availabilityColumns(input.availability),
       enabled: input.enabled ?? true,
       createdById: input.createdById ?? null,
     })
     .returning()
   const embedded = await embedSnippet(row.id, row.title, row.content)
-  return embedded ?? row
+  return withAvailability(embedded ?? row)
 }
 
 /** All snippets, enabled or not — the admin list shows every snippet. */
-export async function listSnippets(): Promise<AssistantSnippet[]> {
-  return db.select().from(assistantSnippets).orderBy(desc(assistantSnippets.createdAt))
+export async function listSnippets(): Promise<AssistantSnippetWithAvailability[]> {
+  const rows = await db.select().from(assistantSnippets).orderBy(desc(assistantSnippets.createdAt))
+  return rows.map(withAvailability)
 }
 
+/** One snippet, or null. */
+export async function getSnippet(
+  id: AssistantSnippetId
+): Promise<AssistantSnippetWithAvailability | null> {
+  const [row] = await db.select().from(assistantSnippets).where(eq(assistantSnippets.id, id))
+  return row ? withAvailability(row) : null
+}
+
+/**
+ * Update a snippet. `authorize` sees its current availability, read under a
+ * row lock in the same transaction as the write.
+ */
 export async function updateSnippet(
   id: AssistantSnippetId,
-  patch: Partial<SnippetInput>
-): Promise<AssistantSnippet | null> {
+  patch: Partial<SnippetInput>,
+  authorize?: SnippetAuthorizer
+): Promise<AssistantSnippetWithAvailability | null> {
   validateSnippetInput(patch)
   const values: Partial<typeof assistantSnippets.$inferInsert> = { updatedAt: new Date() }
   if (patch.title !== undefined) values.title = patch.title.trim()
   if (patch.content !== undefined) values.content = patch.content.trim()
-  if (patch.audience !== undefined) values.audience = patch.audience
+  if (patch.availability !== undefined)
+    Object.assign(values, availabilityColumns(patch.availability))
   if (patch.enabled !== undefined) values.enabled = patch.enabled
 
-  const [row] = await db
-    .update(assistantSnippets)
-    .set(values)
-    .where(eq(assistantSnippets.id, id))
-    .returning()
+  const row = await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(assistantSnippets)
+      .where(eq(assistantSnippets.id, id))
+      .for('update')
+    if (!current) return null
+    authorize?.(snippetAvailability(current))
+    const [updated] = await tx
+      .update(assistantSnippets)
+      .set(values)
+      .where(eq(assistantSnippets.id, id))
+      .returning()
+    return updated ? { updated, textChanged: textChanged(current, updated) } : null
+  })
   if (!row) return null
 
-  if (patch.title !== undefined || patch.content !== undefined) {
-    const embedded = await embedSnippet(row.id, row.title, row.content)
-    return embedded ?? row
+  // Embedding waits on the model, so a save that only moves the switches
+  // (the dialog always sends the words) skips it unless none is stored yet.
+  const { updated } = row
+  if (row.textChanged || updated.embedding === null) {
+    const embedded = await embedSnippet(updated.id, updated.title, updated.content)
+    return withAvailability(embedded ?? updated)
   }
-  return row
+  return withAvailability(updated)
 }
 
-export async function deleteSnippet(id: AssistantSnippetId): Promise<void> {
-  await db.delete(assistantSnippets).where(eq(assistantSnippets.id, id))
+function textChanged(
+  before: Pick<AssistantSnippet, 'title' | 'content'>,
+  after: Pick<AssistantSnippet, 'title' | 'content'>
+): boolean {
+  return before.title !== after.title || before.content !== after.content
+}
+
+/** Delete a snippet. `authorize` sees its current availability, under a row lock. */
+export async function deleteSnippet(
+  id: AssistantSnippetId,
+  authorize?: SnippetAuthorizer
+): Promise<void> {
+  await db.transaction(async (tx) => {
+    const [current] = await tx
+      .select()
+      .from(assistantSnippets)
+      .where(eq(assistantSnippets.id, id))
+      .for('update')
+    if (!current) return
+    authorize?.(snippetAvailability(current))
+    await tx.delete(assistantSnippets).where(eq(assistantSnippets.id, id))
+  })
 }
