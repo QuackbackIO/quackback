@@ -607,7 +607,9 @@ export function PortalAccessGate({
     // No SSR catalog here (the error path has no loader data); useIntlSetup
     // fetches it client-side, which lands well before the form needs it.
     <PortalIntlProvider locale={locale ?? DEFAULT_LOCALE}>
-      <div className="relative min-h-screen">
+      {/* A visitor page outside the portal layout: its text reads in its own
+          direction like the portal's (the data-visitor rule in globals.css). */}
+      <div data-visitor="" className="relative min-h-screen">
         {/* Theme/custom CSS injected here too so the backdrop looks branded */}
         {themeStyles && (
           <style dangerouslySetInnerHTML={{ __html: escapeInlineStyle(themeStyles) }} />
