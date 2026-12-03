@@ -39,6 +39,7 @@
  * Each write ends with `onMonitorConfigChanged` on its transaction.
  */
 import { enqueueMonitorRegistrySync } from './status-monitor-registry-sync-queue'
+import { reloadProberAfterCommit } from './prober'
 import type { StatusComponentId } from '@quackback/ids'
 import {
   and,
@@ -108,6 +109,10 @@ export async function onMonitorConfigChanged(
   _componentId: StatusComponentId
 ): Promise<void> {
   await enqueueMonitorRegistrySync(tx)
+  // A prober in this process reads the workspace again once the write
+  // commits, so a pause or an edit stops the old check at once (one still
+  // running is discarded). A prober elsewhere reads it on its next reload.
+  await reloadProberAfterCommit()
 }
 
 function openSecrets(row: Pick<ComponentRecord, 'id' | 'checkSecretsEnc'>): CheckSecrets | null {

@@ -67,6 +67,8 @@ const MAIL_FROM_CLASS: Record<string, 'platform' | 'workspace-identity'> = {
   // A monitor's Down alert, to a teammate: about the workspace's own service,
   // never part of a customer thread.
   sendStatusDownAlertEmail: 'platform',
+  // A monitor's certificate expiry warning, to a teammate, like the Down alert.
+  sendStatusCertExpiringEmail: 'platform',
 
   // May leave as an address the workspace proved it owns, so the From is
   // guard-minted or absent. These are the mails that sit inside a thread a

@@ -1,7 +1,8 @@
 /**
  * Who hears about a monitor event, in the app and by email: the monitor's
  * Down alert or Up alert recipients (status.monitor-alert.ts). Every monitor
- * event rings the bell; only a confirmed Down sends the Down alert email.
+ * event rings the bell; a confirmed Down sends the Down alert email, and a
+ * certificate crossing a warning threshold the certificate expiry email.
  *
  * The alert is read once here and carried on each target, so the bell and the
  * email word the same moment. The bell respects each person's in-app
@@ -37,7 +38,7 @@ export async function getMonitorAlertTargets(
   const targets: HookTarget[] = [
     { type: 'notification', target: { principalIds }, config: { monitorAlert: alert } },
   ]
-  if (alert.kind !== 'down') return targets
+  if (alert.kind !== 'down' && alert.kind !== 'cert_expiring') return targets
 
   const { recipients: emailable, emailMap } = await resolveEligibleRecipients(
     principalIds,
@@ -48,6 +49,7 @@ export async function getMonitorAlertTargets(
     targets.push(
       emailTarget({ principalId: id as PrincipalId, email: emailMap.get(id)! }, '', {
         monitorAlert: alert,
+        // The incident page for a Down, the monitor page for a certificate.
         incidentUrl: base ? `${base}${alert.path}` : null,
         workspaceName: context.workspaceName,
         logoUrl: context.logoUrl ?? undefined,
