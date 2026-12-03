@@ -35,6 +35,10 @@ import {
   listStatusIncidentHistoryFn,
   listStatusNotPostedFn,
 } from '@/lib/server/functions/status-incidents'
+import {
+  getStatusMaintenanceWindowFn,
+  listStatusMaintenanceWindowsFn,
+} from '@/lib/server/functions/status-maintenance-windows'
 
 const STALE_TIME_SHORT = 15 * 1000
 const STALE_TIME_MEDIUM = 60 * 1000
@@ -77,6 +81,8 @@ export const statusKeys = {
     [...statusKeys.incidents(), 'list', params] as const,
   incidentDetail: (id: string) => [...statusKeys.incidents(), 'detail', id] as const,
   templates: () => [...statusKeys.all, 'templates'] as const,
+  maintenanceWindows: () => [...statusKeys.all, 'maintenance-windows'] as const,
+  maintenanceWindow: (id: string) => [...statusKeys.maintenanceWindows(), id] as const,
   subscribers: () => [...statusKeys.all, 'subscribers'] as const,
   subscriberList: (search?: string) => [...statusKeys.subscribers(), 'list', search] as const,
   subscriberCounts: () => [...statusKeys.subscribers(), 'counts'] as const,
@@ -90,6 +96,26 @@ export const statusKeys = {
     [...statusKeys.public(), 'uptime', [...componentIds].sort(), windowDays ?? 90] as const,
   publicHistory: (before?: string) => [...statusKeys.public(), 'history', before] as const,
   mySubscription: () => [...statusKeys.public(), 'my-subscription'] as const,
+}
+
+export type StatusMaintenanceWindowList = Awaited<ReturnType<typeof listStatusMaintenanceWindowsFn>>
+export type StatusMaintenanceWindow = StatusMaintenanceWindowList['windows'][number]
+export type StatusUnownedMaintenance = StatusMaintenanceWindowList['unowned'][number]
+
+/** The Maintenance page: windows and the maintenance incidents no window owns. */
+export const statusMaintenanceQueries = {
+  list: () =>
+    queryOptions({
+      queryKey: statusKeys.maintenanceWindows(),
+      queryFn: () => listStatusMaintenanceWindowsFn(),
+      staleTime: STALE_TIME_SHORT,
+    }),
+  detail: (id: string) =>
+    queryOptions({
+      queryKey: statusKeys.maintenanceWindow(id),
+      queryFn: () => getStatusMaintenanceWindowFn({ data: { id } }),
+      staleTime: STALE_TIME_SHORT,
+    }),
 }
 
 export type StatusUptimeSeriesAdmin = Awaited<ReturnType<typeof getStatusUptimeAdminFn>>[number]
