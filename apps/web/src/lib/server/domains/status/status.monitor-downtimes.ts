@@ -2,12 +2,23 @@
  * A monitor's downtimes for the team: every confirmed Down, Not posted,
  * posted or dismissed, newest first. A Not posted one carries its draft,
  * which visitors never see, so this read is for people who post on the
- * status page.
+ * status page. A downtime in a group's shared incident carries the group
+ * draft's decisions: when it posts, the Snooze and the draft.
  */
 import type { StatusComponentId } from '@quackback/ids'
-import { and, db, desc, eq, statusComponents, statusMonitorDowntimes } from '@/lib/server/db'
+import { getTableColumns } from 'drizzle-orm'
+import {
+  and,
+  db,
+  desc,
+  eq,
+  statusComponents,
+  statusGroupDrafts,
+  statusMonitorDowntimes,
+} from '@/lib/server/db'
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { NotFoundError } from '@/lib/shared/errors'
+import { decisionColumns, withGroupDraft } from './status.monitor-group'
 
 export type MonitorDowntimeRow = typeof statusMonitorDowntimes.$inferSelect
 
@@ -26,8 +37,9 @@ export async function listMonitorDowntimes(
     )
   }
   const rows = await db
-    .select()
+    .select({ ...getTableColumns(statusMonitorDowntimes), ...decisionColumns() })
     .from(statusMonitorDowntimes)
+    .leftJoin(statusGroupDrafts, withGroupDraft())
     .where(eq(statusMonitorDowntimes.componentId, componentId))
     .orderBy(desc(statusMonitorDowntimes.startedAt), desc(statusMonitorDowntimes.id))
     .offset(page.offset)

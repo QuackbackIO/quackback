@@ -76,10 +76,12 @@ test(
     expect(text).not.toContain(gated.id)
     expect(text).not.toContain(hidden.id)
 
-    // A signed-in reader's copy stays out of shared caches.
+    // A signed-in reader gets the same anonymous answer, so a shared copy is
+    // never a signed-in view.
     const signedIn = await admin.get('/api/v1/status/summary.json')
     expect(signedIn.status()).toBe(200)
-    expect(signedIn.headers()['cache-control']).toBe('private, max-age=60')
+    expect(signedIn.headers()['cache-control']).toBe(PUBLIC_CACHE)
+    expect(JSON.stringify((await signedIn.json()).data)).not.toContain(gated.id)
   }
 )
 

@@ -137,6 +137,7 @@ function outage(decision: Record<string, unknown> = {}) {
         downtimeId: 'dt1',
         componentId: 'c0',
         name: 'Checkout API health',
+        monitors: [],
         startedAt: ago(5),
         postAt: ahead(5),
         rootCause: 'HTTP 503',

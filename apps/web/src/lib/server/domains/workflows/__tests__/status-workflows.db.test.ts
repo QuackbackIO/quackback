@@ -1,0 +1,467 @@
+/**
+ * Status workflows against real Postgres, inside the fixture's rolled-back
+ * transaction: each status trigger, as the real status writes emit it,
+ * matched against live workflows and their monitor, group and impact
+ * filters, and run with no conversation.
+ *
+ * Real here: the status writes and their events, the dispatcher, the status
+ * steps and the rows. Stood in for: what lives outside this database (the
+ * fresh check before an unattended post, through the post harness's doubles).
+ */
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { createId, type PrincipalId, type StatusComponentId, type UserId } from '@quackback/ids'
+import { testDb } from '@/lib/server/__tests__/db-test-fixture'
+import {
+  and,
+  eq,
+  inAppNotifications,
+  principal,
+  statusComponentGroups,
+  statusComponents,
+  statusMonitorDowntimes,
+  user,
+  workflowRunEvents,
+  workflowRuns,
+  workflows,
+} from '@/lib/server/db'
+import type { EventData } from '@/lib/server/events/types'
+
+vi.mock('@/lib/server/db', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/db')>()),
+  db: (await import('@/lib/server/__tests__/db-test-fixture')).guardedTestDb,
+}))
+const EMAIL_CAP = 10
+vi.mock('@/lib/server/domains/settings/settings.status', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.status')>()),
+  getStatusSettings: async () => ({ emailsDisabled: false, autoPostEmailsPerDay: EMAIL_CAP }),
+}))
+vi.mock('@/lib/server/events/scheduler', () => ({
+  scheduleDispatch: vi.fn().mockResolvedValue(undefined),
+  cancelScheduledDispatch: vi.fn().mockResolvedValue(undefined),
+}))
+// The unattended post's fresh check and source reads come from the harness's
+// doubles, the way the escalation sweep's tests run it.
+vi.mock('@/lib/server/domains/status/status.monitor-requested-post', async (importOriginal) => {
+  const actual =
+    await importOriginal<
+      typeof import('@/lib/server/domains/status/status.monitor-requested-post')
+    >()
+  return {
+    ...actual,
+    // Read at call time: the harness imports this module too.
+    postDowntimeUnattended: async (id: Parameters<typeof actual.postDowntimeUnattended>[0]) => {
+      const { deps } = await import('../../status/__tests__/status-monitor-post-harness')
+      return actual.postDowntimeUnattended(id, deps)
+    },
+  }
+})
+
+import {
+  addMonitor,
+  beginPostTest,
+  downtime,
+  eventsOfType,
+  fixture,
+  goDown,
+  goUp,
+  incidents,
+  updatesOf,
+} from '../../status/__tests__/status-monitor-post-harness'
+import { dispatchWorkflowsForEvent } from '../event-trigger'
+import { toLegacyEvent } from '@/lib/server/events/to-legacy-event'
+
+let teammate: PrincipalId
+
+/** An event row as the workflow dispatch job receives it (the relay's toLegacyEvent). */
+function delivered(row: Awaited<ReturnType<typeof eventsOfType>>[number]): EventData {
+  return toLegacyEvent({
+    eventId: row.id,
+    type: row.type,
+    occurredAt: row.occurredAt,
+    actorType: row.actorType,
+    actorId: row.actorId ?? undefined,
+    payload: row.payload,
+    context: row.context,
+  } as unknown as Parameters<typeof toLegacyEvent>[0])
+}
+
+/** The newest event of a type, as delivered. */
+async function lastEvent(type: string): Promise<EventData> {
+  const row = (await eventsOfType(type)).at(-1)
+  expect(row).toBeDefined()
+  return delivered(row!)
+}
+
+async function addStatusWorkflow(
+  triggerType: string,
+  actions: Record<string, unknown>[],
+  status: Record<string, unknown> = {}
+) {
+  const nodes = [
+    { id: 'trigger', type: 'trigger' },
+    ...actions.map((action, i) => ({ id: `step${i}`, type: 'action', action })),
+  ]
+  const edges = nodes.slice(1).map((n, i) => ({ from: nodes[i].id, to: n.id }))
+  const [row] = await testDb
+    .insert(workflows)
+    .values({
+      name: `Status ${triggerType}`,
+      class: 'background',
+      status: 'live',
+      triggerType,
+      triggerSettings: Object.keys(status).length ? { status } : {},
+      graph: { nodes, edges },
+    })
+    .returning({ id: workflows.id })
+  return row.id
+}
+
+async function runsOf(workflowId: string) {
+  return testDb
+    .select()
+    .from(workflowRuns)
+    .where(eq(workflowRuns.workflowId, workflowId as never))
+}
+
+async function runEventKinds(runId: string) {
+  const rows = await testDb
+    .select({ kind: workflowRunEvents.kind })
+    .from(workflowRunEvents)
+    .where(eq(workflowRunEvents.runId, runId as never))
+  return rows.map((r) => r.kind)
+}
+
+async function bellsFor(principalId: PrincipalId) {
+  return testDb
+    .select()
+    .from(inAppNotifications)
+    .where(eq(inAppNotifications.principalId, principalId))
+}
+
+describe.skipIf(!fixture.available)('status workflows (real Postgres)', () => {
+  let monitor: StatusComponentId
+
+  beforeEach(async () => {
+    await beginPostTest()
+    monitor = await addMonitor()
+    const userId = createId('user') as UserId
+    teammate = createId('principal') as PrincipalId
+    await testDb
+      .insert(user)
+      .values({ id: userId, name: 'Robin', email: `robin-${teammate}@example.com` })
+    await testDb
+      .insert(principal)
+      .values({ id: teammate, userId, role: 'admin', type: 'user', createdAt: new Date() })
+  })
+  afterEach(() => fixture.rollback())
+  afterAll(() => fixture.close())
+
+  it('"Monitor went down" runs with no conversation: it rings the bell and snoozes the incident', async () => {
+    const wf = await addStatusWorkflow(
+      'status.monitor_down',
+      [
+        { type: 'notify_team', principalIds: [teammate] },
+        { type: 'snooze_status_incident', minutes: 30 },
+      ],
+      { monitorIds: [monitor] }
+    )
+    const dt = await goDown(monitor)
+    const before = Date.now()
+    await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+
+    const [run] = await runsOf(wf)
+    expect(run).toMatchObject({ conversationId: null, state: 'done', customerFacing: false })
+    expect(await runEventKinds(run.id)).toEqual(['started', 'completed'])
+
+    const [bell] = await bellsFor(teammate)
+    expect(bell).toMatchObject({ type: 'status_monitor_alert', title: 'Down: Acme API health' })
+
+    const snoozed = await downtime(dt.id)
+    expect(snoozed.snoozedBy).toBeNull()
+    expect(snoozed.snoozedUntil!.getTime()).toBeGreaterThanOrEqual(before + 29 * 60_000)
+    expect(snoozed.postAt!.getTime()).toBe(snoozed.snoozedUntil!.getTime())
+    expect(snoozed.state).toBe('not_posted')
+  })
+
+  it('runs only the workflows whose monitor, group and impact filters match', async () => {
+    const [group] = await testDb
+      .insert(statusComponentGroups)
+      .values({ name: 'Acme core' })
+      .returning({ id: statusComponentGroups.id })
+    await testDb
+      .update(statusComponents)
+      .set({ groupId: group.id })
+      .where(eq(statusComponents.id, monitor))
+    const other = await addMonitor({
+      name: 'Acme other',
+      checkConfig: { url: 'https://c.example.com' },
+    })
+    const notify = [{ type: 'notify_team', principalIds: [teammate] }]
+    const any = await addStatusWorkflow('status.monitor_down', notify)
+    const byMonitor = await addStatusWorkflow('status.monitor_down', notify, {
+      monitorIds: [monitor],
+    })
+    const byGroup = await addStatusWorkflow('status.monitor_down', notify, { groupIds: [group.id] })
+    // The monitor's incident is critical when posted (down shows as a major outage).
+    const byImpact = await addStatusWorkflow('status.monitor_down', notify, {
+      impacts: ['critical'],
+    })
+    const otherMonitor = await addStatusWorkflow('status.monitor_down', notify, {
+      monitorIds: [other],
+    })
+    const minorOnly = await addStatusWorkflow('status.monitor_down', notify, { impacts: ['minor'] })
+    const onUp = await addStatusWorkflow('status.monitor_up', notify)
+
+    await goDown(monitor)
+    await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+
+    for (const ran of [any, byMonitor, byGroup, byImpact]) expect(await runsOf(ran)).toHaveLength(1)
+    for (const skipped of [otherMonitor, minorOnly, onUp]) expect(await runsOf(skipped)).toEqual([])
+  })
+
+  it('"Post the incident" posts through the unattended guard, and "Incident posted" then runs', async () => {
+    const postWf = await addStatusWorkflow('status.monitor_down', [
+      { type: 'post_status_incident' },
+    ])
+    const onPosted = await addStatusWorkflow('status.incident_posted', [
+      {
+        type: 'add_status_incident_update',
+        status: 'identified',
+        body: 'We found the cause.',
+        notifySubscribers: false,
+      },
+    ])
+    const dt = await goDown(monitor)
+    await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+
+    expect(await runEventKinds((await runsOf(postWf))[0].id)).toEqual(['started', 'completed'])
+    const [incident] = await incidents()
+    expect(incident).toMatchObject({ kind: 'incident', createdBy: null })
+    expect(await downtime(dt.id)).toMatchObject({ state: 'posted', postedBy: null })
+    expect(await eventsOfType('status.monitor_auto_posted')).toHaveLength(1)
+
+    await dispatchWorkflowsForEvent(await lastEvent('status.incident_created'))
+    expect(await runsOf(onPosted)).toHaveLength(1)
+    const updates = await updatesOf(incident.id)
+    expect(updates.at(-1)).toMatchObject({ status: 'identified', body: 'We found the cause.' })
+  })
+
+  describe("an update step's email counts against the daily automatic email cap", () => {
+    async function postAndUpdate() {
+      await addStatusWorkflow('status.monitor_down', [{ type: 'post_status_incident' }])
+      await addStatusWorkflow('status.incident_posted', [
+        {
+          type: 'add_status_incident_update',
+          status: 'identified',
+          body: 'We found the cause.',
+          notifySubscribers: true,
+        },
+      ])
+      await goDown(monitor)
+      await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+      await dispatchWorkflowsForEvent(await lastEvent('status.incident_created'))
+      const [incident] = await incidents()
+      return (await updatesOf(incident.id)).at(-1)!
+    }
+
+    it('emails while there is room, and the email is counted against the cap', async () => {
+      expect((await postAndUpdate()).notifiedAt).not.toBeNull()
+      // The real event the update writes is what the cap counts.
+      const { countUnattendedEmails, EMAIL_CAP_WINDOW_MS } =
+        await import('@/lib/server/domains/status/status.monitor-autopost')
+      const since = Date.now() - EMAIL_CAP_WINDOW_MS
+      // The workflow's auto-post emailed once, and its update once more.
+      expect(await countUnattendedEmails(testDb as never, since)).toBe(2)
+    })
+
+    it('posts without the email once the cap is used up', async () => {
+      const cap = EMAIL_CAP
+      const other = await addMonitor({ name: 'Acme web health' })
+      const now = Date.now()
+      await testDb.insert(statusMonitorDowntimes).values(
+        Array.from({ length: cap }, (_, i) => ({
+          componentId: other,
+          startedAt: new Date(now - (i + 2) * 60_000),
+          endedAt: new Date(now - (i + 1) * 60_000),
+          endReason: 'recovered' as const,
+          state: 'posted' as const,
+          postedAt: new Date(now - (i + 1) * 60_000),
+          autoEmailed: true,
+        }))
+      )
+      const update = await postAndUpdate()
+      expect(update).toMatchObject({ status: 'identified', body: 'We found the cause.' })
+      expect(update.notifiedAt).toBeNull()
+    })
+  })
+
+  it('"Incident resolved" runs once, when an update resolves it, and not for a later one', async () => {
+    const onResolved = await addStatusWorkflow('status.incident_resolved', [
+      { type: 'notify_team', principalIds: [teammate] },
+    ])
+    await addStatusWorkflow('status.monitor_down', [{ type: 'post_status_incident' }])
+    await goDown(monitor)
+    await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+    const [incident] = await incidents()
+
+    const { postIncidentUpdate } = await import('@/lib/server/domains/status/status.service')
+    await postIncidentUpdate(
+      incident.id,
+      { status: 'resolved', body: 'All good.', notifySubscribers: false },
+      { principalId: teammate }
+    )
+    await dispatchWorkflowsForEvent(await lastEvent('status.incident_updated'))
+    expect(await runsOf(onResolved)).toHaveLength(1)
+    const bells = await bellsFor(teammate)
+    expect(bells.map((b) => b.title)).toContain('Resolved: Acme API is down')
+
+    await postIncidentUpdate(
+      incident.id,
+      { status: 'resolved', body: 'Still good.', notifySubscribers: false },
+      { principalId: teammate }
+    )
+    await dispatchWorkflowsForEvent(await lastEvent('status.incident_updated'))
+    expect(await runsOf(onResolved)).toHaveLength(1)
+  })
+
+  it('"Monitor recovered" runs when a monitor that was down is up again', async () => {
+    const onUp = await addStatusWorkflow('status.monitor_up', [
+      { type: 'notify_team', principalIds: [teammate] },
+    ])
+    await goDown(monitor)
+    await goUp(monitor)
+    await dispatchWorkflowsForEvent(await lastEvent('status.monitor_up'))
+    const [run] = await runsOf(onUp)
+    expect(run).toMatchObject({ conversationId: null, state: 'done' })
+    const [bell] = await bellsFor(teammate)
+    expect(bell.title).toBe('Up again: Acme API health')
+  })
+
+  it('a failing step is recorded and the next one still runs', async () => {
+    const wf = await addStatusWorkflow('status.monitor_down', [
+      // Not posted yet: there is no incident to update.
+      {
+        type: 'add_status_incident_update',
+        status: 'monitoring',
+        body: 'x',
+        notifySubscribers: false,
+      },
+      { type: 'notify_team', principalIds: [teammate] },
+    ])
+    await goDown(monitor)
+    await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+    const [run] = await runsOf(wf)
+    expect(await runEventKinds(run.id)).toEqual([
+      'started',
+      'action_failed:add_status_incident_update',
+      'completed',
+    ])
+    expect(await bellsFor(teammate)).toHaveLength(1)
+  })
+
+  it('notifies only teammates who still manage or publish the status page', async () => {
+    const viewerUser = createId('user') as UserId
+    const viewer = createId('principal') as PrincipalId
+    await testDb
+      .insert(user)
+      .values({ id: viewerUser, name: 'Sam', email: `sam-${viewer}@example.com` })
+    // A portal user holds no status permission.
+    await testDb
+      .insert(principal)
+      .values({ id: viewer, userId: viewerUser, role: 'user', type: 'user', createdAt: new Date() })
+    await addStatusWorkflow('status.monitor_down', [
+      { type: 'notify_team', principalIds: [teammate, viewer] },
+    ])
+    await goDown(monitor)
+    await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+    expect(await bellsFor(teammate)).toHaveLength(1)
+    expect(await bellsFor(viewer)).toEqual([])
+  })
+
+  it("a workflow's own updates never start a status workflow again", async () => {
+    // Reopen, then resolve again: without the rule this would run for ever.
+    const loop = await addStatusWorkflow('status.incident_resolved', [
+      {
+        type: 'add_status_incident_update',
+        status: 'monitoring',
+        body: 'Back on.',
+        notifySubscribers: false,
+      },
+      {
+        type: 'add_status_incident_update',
+        status: 'resolved',
+        body: 'Off again.',
+        notifySubscribers: false,
+      },
+    ])
+    await addStatusWorkflow('status.monitor_down', [{ type: 'post_status_incident' }])
+    await goDown(monitor)
+    await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+    const [incident] = await incidents()
+    const { postIncidentUpdate } = await import('@/lib/server/domains/status/status.service')
+    await postIncidentUpdate(
+      incident.id,
+      { status: 'resolved', body: 'All good.', notifySubscribers: false },
+      { principalId: teammate }
+    )
+    const seen = (await eventsOfType('status.incident_updated')).length
+    await dispatchWorkflowsForEvent(await lastEvent('status.incident_updated'))
+    expect(await runsOf(loop)).toHaveLength(1)
+
+    // Deliver every update the run wrote: none starts it again.
+    const written = (await eventsOfType('status.incident_updated')).slice(seen)
+    expect(written.map((e) => (e.payload as { status: string }).status)).toEqual([
+      'monitoring',
+      'resolved',
+    ])
+    for (const row of written) await dispatchWorkflowsForEvent(delivered(row))
+    expect(await runsOf(loop)).toHaveLength(1)
+    expect((await updatesOf(incident.id)).map((u) => u.status).slice(-3)).toEqual([
+      'resolved',
+      'monitoring',
+      'resolved',
+    ])
+  })
+
+  it('"Incident resolved" runs when a posted outage resolves itself on recovery', async () => {
+    const onResolved = await addStatusWorkflow('status.incident_resolved', [
+      { type: 'notify_team', principalIds: [teammate] },
+    ])
+    await addStatusWorkflow('status.monitor_down', [{ type: 'post_status_incident' }])
+    await goDown(monitor)
+    await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+    await goUp(monitor)
+    const [incident] = await incidents()
+    expect(incident.status).toBe('resolved')
+    await dispatchWorkflowsForEvent(await lastEvent('status.incident_updated'))
+    expect(await runsOf(onResolved)).toHaveLength(1)
+  })
+
+  it('"Post the incident" never posts a hidden monitor', async () => {
+    const hidden = await addMonitor({
+      name: 'Acme internal',
+      visibility: 'hidden',
+      checkConfig: { url: 'https://d.example.com/health' },
+    })
+    const wf = await addStatusWorkflow('status.monitor_down', [{ type: 'post_status_incident' }])
+    const dt = await goDown(hidden)
+    await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+    expect(await incidents()).toEqual([])
+    expect((await downtime(dt.id)).state).toBe('not_posted')
+    const [run] = await runsOf(wf)
+    expect(await runEventKinds(run.id)).toContain('action_failed:post_status_incident')
+  })
+
+  it('a paused or draft status workflow does not run', async () => {
+    const wf = await addStatusWorkflow('status.monitor_down', [
+      { type: 'notify_team', principalIds: [teammate] },
+    ])
+    await testDb
+      .update(workflows)
+      .set({ status: 'paused' })
+      .where(and(eq(workflows.id, wf)))
+    await goDown(monitor)
+    await dispatchWorkflowsForEvent(await lastEvent('status.monitor_down'))
+    expect(await runsOf(wf)).toEqual([])
+  })
+})

@@ -11,6 +11,10 @@
  * - `downAlertRecipients` and `upAlertRecipients` are the teammates who get
  *   the monitor's Down alerts and Up alerts. Null is the default, every
  *   teammate who manages the status page; an empty list turns that alert off.
+ * - `inbound` is an Inbound alert monitor's field mapping
+ *   (`status-inbound-alert.ts`), and `signingSecret` its shared secret for
+ *   signed alerts: sealed, never returned; left out on edit to keep the
+ *   stored one. Signing is on while the mapping names a `signatureHeader`.
  * - `secretHeaders` are request headers sent with each check, sealed apart
  *   from the config and never returned. On edit, leaving it out keeps the
  *   stored ones; a header sent without a value keeps the stored value of the
@@ -22,6 +26,7 @@
  */
 import { z } from 'zod'
 import { isValidTypeId } from '@quackback/ids'
+import { inboundAlertMappingSchema } from './status-inbound-alert'
 import {
   dnsProbeInputSchema,
   monitorProbeInputSchema,
@@ -36,6 +41,7 @@ export const MONITOR_CHECK_TYPES = [
   'heartbeat',
   'port',
   'dns',
+  'inbound',
 ] as const
 export const MONITOR_VISIBILITIES = ['everyone', 'segments', 'hidden'] as const
 export const MONITOR_PUBLISH_MODES = ['confirm_first', 'post_automatically'] as const
@@ -104,6 +110,8 @@ export const monitorSettingsSchema = z.object({
   checkType: z.enum(MONITOR_CHECK_TYPES).optional(),
   check: monitorCheckSchema.optional(),
   secretHeaders: z.array(monitorSecretHeaderSchema).max(20).optional(),
+  inbound: inboundAlertMappingSchema.optional(),
+  signingSecret: z.string().min(16).max(256).optional(),
   intervalSeconds: z.number().int().min(1).max(MAX_MONITOR_INTERVAL_SECONDS).optional(),
   graceSeconds: z
     .number()

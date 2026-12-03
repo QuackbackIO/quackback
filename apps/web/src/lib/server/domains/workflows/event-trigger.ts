@@ -72,6 +72,8 @@ import { logRunEvent } from './workflow-run-events'
 import { findWaitingCustomerFacingRun, readMessageBlockReply } from './dispatcher.guards'
 import { readCursor } from './workflow-wait-queue'
 import { keyActsAsPerson } from '@/lib/server/messages/reply-rule'
+import { statusEventToWorkflowTrigger } from './status-trigger'
+import { dispatchStatusWorkflows } from './status-dispatcher'
 
 /**
  * Placeholder conversationId returned ONLY when eventToWorkflowTrigger is
@@ -609,6 +611,13 @@ async function asTeammateWhenPersonalKey(event: EventData): Promise<EventData> {
  * other triggers for this same event still dispatch afterward.
  */
 export async function dispatchWorkflowsForEvent(received: EventData): Promise<void> {
+  // The status subject: keyed to a monitor or an incident, never a
+  // conversation, so it never reaches the conversation dispatch below.
+  const statusTrigger = statusEventToWorkflowTrigger(received)
+  if (statusTrigger) {
+    await dispatchStatusWorkflows(statusTrigger)
+    return
+  }
   const event = await asTeammateWhenPersonalKey(received)
   // The unresponsive pair routes to a single pre-selected workflow — see
   // dispatchWorkflowTrigger's `targetWorkflowId` doc — instead of the generic

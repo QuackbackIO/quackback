@@ -338,6 +338,7 @@ test.describe('status page events', () => {
               updateId: expect.stringMatching(/^status_update_/),
               kind: 'incident',
               status: 'monitoring',
+              previousStatus: 'investigating',
               body: `Fix deployed ${marker}`,
               notifySubscribers: false,
             })
