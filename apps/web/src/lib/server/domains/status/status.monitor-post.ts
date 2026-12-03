@@ -174,6 +174,25 @@ function publicNameOf(monitor: Pick<ComponentRow, 'name' | 'publicName'>): strin
   return monitor.publicName?.trim() || monitor.name
 }
 
+/** The title a Post gives a new incident: the draft's, or "<public name> is down". */
+export function postTitle(
+  draftTitle: string | null,
+  monitor: Pick<ComponentRow, 'name' | 'publicName'>
+): string {
+  return draftTitle?.trim() || `${publicNameOf(monitor)} is down`
+}
+
+/** The first update a Post gives a new incident: the draft's, or a holding line. */
+export function postBody(
+  draftBody: string | null,
+  monitor: Pick<ComponentRow, 'name' | 'publicName'>
+): string {
+  return (
+    draftBody?.trim() ||
+    `We are investigating an issue with ${publicNameOf(monitor)} and will share an update soon.`
+  )
+}
+
 /**
  * Run `fn` with the monitor's state row and then the downtime row locked.
  * Refuses with NOT_FOUND when either is gone.
@@ -262,14 +281,12 @@ export async function publishDowntime(
   }
 
   if (!incidentId) {
-    const name = publicNameOf(monitor)
     const created = await insertMonitorIncident(tx, {
       componentId,
-      title: downtime.draftTitle?.trim() || `${name} is down`,
+      title: postTitle(downtime.draftTitle, monitor),
       body: args.past
-        ? pastIncidentBody(name, downtime.startedAt, downtime.endedAt ?? now)
-        : downtime.draftBody?.trim() ||
-          `We are investigating an issue with ${name} and will share an update soon.`,
+        ? pastIncidentBody(publicNameOf(monitor), downtime.startedAt, downtime.endedAt ?? now)
+        : postBody(downtime.draftBody, monitor),
       componentStatus: monitor.downStatus,
       startedAt: downtime.startedAt,
       createdBy: postedBy,
