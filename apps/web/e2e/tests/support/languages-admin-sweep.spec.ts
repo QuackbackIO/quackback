@@ -129,6 +129,8 @@ const KEPT = [
   // and the CSV columns an import reads (the changelog subscriber import's
   // Email column among them).
   /\b(SDK|npm|Issues?|Alex|Inter|localhost)\b/g,
+  // The status badge's hint names a README and its ?uptime=30d option as typed.
+  /\bREADME\b|\?uptime=30d/g,
   /#[0-9a-f]{6}\b/gi,
   /(?<![\w-])(title|content|author_email|author_name|source_id|board|status|Email)(?![\w-])/g,
   // The kind of email as the activity log records it (VerifyAddressEmail).
@@ -158,6 +160,7 @@ async function writtenTexts(): Promise<string[]> {
     SELECT name AS text FROM boards WHERE deleted_at IS NULL
     UNION ALL SELECT description FROM boards WHERE deleted_at IS NULL
     UNION ALL SELECT name FROM post_statuses
+    UNION ALL SELECT name FROM ticket_statuses
     UNION ALL SELECT name FROM post_tags
     UNION ALL SELECT name FROM segments
     UNION ALL SELECT name FROM conversation_tags
