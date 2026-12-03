@@ -10,6 +10,7 @@ import type { EventData } from '@/lib/server/events/types'
 import { buildTeamsMessage } from '@/integrations/teams/server/message'
 import { logger } from '@/lib/server/logger'
 import { hookLinks } from '@/lib/server/integrations/message-utils'
+import { statusNoticeFor } from '@/lib/server/integrations/chat-status-notice'
 import type { SectionOrigins } from '@/lib/shared/section-links'
 
 const log = logger.child({ component: 'teams' })
@@ -38,7 +39,13 @@ export const teamsHook: IntegrationHook = {
 
     log.debug({ event_type: event.type, channel_id: channelId }, 'processing event')
 
-    const message = buildTeamsMessage(event, hookLinks({ rootUrl, links }))
+    // A status event posts only what the public status page shows.
+    const status = await statusNoticeFor(event)
+    const message = buildTeamsMessage(event, hookLinks({ rootUrl, links }), status)
+    if (!message) {
+      log.debug({ event_type: event.type }, 'event produces no teams message, skipping')
+      return { state: 'succeeded' }
+    }
 
     try {
       const response = await integrationFetch(

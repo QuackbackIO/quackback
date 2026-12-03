@@ -11,6 +11,7 @@ const {
   dispatchWorkflowTrigger,
   interruptWaitingRuns,
   resumeWorkflowRun,
+  resumeRunWaitingOnRating,
   logRunEvent,
   findWaitingCustomerFacingRun,
   readMessageBlockReply,
@@ -18,12 +19,17 @@ const {
   dispatchWorkflowTrigger: vi.fn(),
   interruptWaitingRuns: vi.fn(),
   resumeWorkflowRun: vi.fn(),
+  resumeRunWaitingOnRating: vi.fn(),
   logRunEvent: vi.fn(),
   findWaitingCustomerFacingRun: vi.fn(),
   readMessageBlockReply: vi.fn(),
 }))
 vi.mock('../dispatcher', () => ({ dispatchWorkflowTrigger }))
-vi.mock('../workflow.engine', () => ({ interruptWaitingRuns, resumeWorkflowRun }))
+vi.mock('../workflow.engine', () => ({
+  interruptWaitingRuns,
+  resumeWorkflowRun,
+  resumeRunWaitingOnRating,
+}))
 vi.mock('../workflow-run-events', () => ({ logRunEvent }))
 // No waiting run by default: every pre-existing test in this file exercises a
 // message with no parked customer-facing run to match against, so the
@@ -178,6 +184,28 @@ describe('dispatchWorkflowsForEvent', () => {
         subjectPrincipalId: null,
       })
     )
+  })
+
+  it('a rating, however it arrived, resumes the csat step waiting for it, then dispatches', async () => {
+    resumeRunWaitingOnRating.mockResolvedValue({ id: 'run_1', state: 'done' })
+    await dispatchWorkflowsForEvent({
+      ...base,
+      type: 'conversation.csat_submitted',
+      data: {
+        conversation: { id: 'conversation_1' },
+        rating: 2,
+        comment: null,
+        submittedAt: '2026-01-05T10:00:00.000Z',
+      },
+    } as unknown as EventData)
+    expect(resumeRunWaitingOnRating).toHaveBeenCalledWith('conversation_1', {
+      rating: 2,
+      comment: null,
+      submittedAt: new Date('2026-01-05T10:00:00.000Z'),
+    })
+    // A rating is not a reply: nothing else waiting is interrupted.
+    expect(interruptWaitingRuns).not.toHaveBeenCalled()
+    expect(dispatchWorkflowTrigger).toHaveBeenCalledTimes(1)
   })
 
   it('does nothing for a non-conversation event (no trigger, no interrupt)', async () => {

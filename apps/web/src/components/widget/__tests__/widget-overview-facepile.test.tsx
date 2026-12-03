@@ -17,6 +17,7 @@ vi.mock('../use-messenger-summary', () => ({
 vi.mock('../widget-resume-card', () => ({ WidgetResumeCard: () => null }))
 vi.mock('../widget-recent-tickets', () => ({ WidgetRecentTicketsCard: () => null }))
 vi.mock('../widget-changelog-teaser', () => ({ WidgetChangelogTeaser: () => null }))
+vi.mock('../widget-status-banner', () => ({ WidgetStatusBanner: () => null }))
 
 import { WidgetOverview } from '../widget-overview'
 

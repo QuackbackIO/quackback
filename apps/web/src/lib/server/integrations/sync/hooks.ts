@@ -56,6 +56,19 @@ export function hookSource(data: HookJobData) {
     conversation?: { id: string }
     message?: { id: string }
     messageId?: string
+    incident?: { id: string }
+    incidentId?: string
+    downtimeId?: string | null
+    componentId?: string
+  }
+  // Status events name what they are about: a monitor's downtime (so its
+  // alerts can find each other), an incident, or a service.
+  if (data.event.type.startsWith('status.')) {
+    if (content.downtimeId) return { sourceType: 'status_downtime', sourceId: content.downtimeId }
+    const incidentId = content.incident?.id ?? content.incidentId
+    if (incidentId) return { sourceType: 'status_incident', sourceId: incidentId }
+    if (content.componentId)
+      return { sourceType: 'status_component', sourceId: content.componentId }
   }
   if (content.message?.id) return { sourceType: 'message', sourceId: content.message.id }
   // A public reply on a ticket is the source of what is sent about it, so a
