@@ -54,6 +54,11 @@ export function typeLabel(intl: IntlShape, type: MonitorType): string {
         id: 'admin.status.monitors.type.heartbeat',
         defaultMessage: 'Heartbeat',
       })
+    case 'inbound':
+      return intl.formatMessage({
+        id: 'admin.status.monitors.type.inbound',
+        defaultMessage: 'Inbound alert',
+      })
     case 'manual':
       return intl.formatMessage({
         id: 'admin.status.monitors.type.manual',

@@ -25,6 +25,11 @@ import {
   monitorCheckSchema,
   monitorSettingsSchema,
 } from '@/lib/shared/status-monitor-config'
+import {
+  MAX_INBOUND_ALERT_BYTES,
+  inboundAlertMappingSchema,
+} from '@/lib/shared/status-inbound-alert'
+import { MAX_MONITOR_IMPORT_ROWS, monitorImportSchema } from '@/lib/shared/status-monitor-import'
 
 const ComponentStatusSchema = z
   .enum([
@@ -69,6 +74,17 @@ const MonitorCheckResponseSchema = monitorCheckSchema
       'What a checked monitor checks. Returned only to keys whose creator holds status_page.manage.',
   })
 
+const InboundAlertMappingResponseSchema = inboundAlertMappingSchema
+  .extend({
+    hasSigningSecret: z.boolean().meta({
+      description: 'Whether a signing secret is stored. The secret is never returned.',
+    }),
+  })
+  .meta({
+    description:
+      "An inbound alert monitor's field mapping. Returned only to keys whose creator holds status_page.manage.",
+  })
+
 const StatusComponentSchema = z.object({
   id: TypeIdSchema.meta({ example: 'status_component_01h455vb4pex5vsknk084sn02q' }),
   groupId: TypeIdSchema.nullable(),
@@ -80,7 +96,7 @@ const StatusComponentSchema = z.object({
   segmentIds: z.array(z.string()),
   checkType: z.enum(MONITOR_CHECK_TYPES).meta({
     description:
-      'manual: a person sets the status. http and keyword: an HTTP(S) request, checked on a schedule. port: a TCP connection to host:port, optionally with TLS, checked on a schedule. dns: a name resolved for a record type, optionally matching an expected answer, checked on a schedule. heartbeat: Down when no ping arrives within the period (intervalSeconds) plus the grace period.',
+      'manual: a person sets the status. http and keyword: an HTTP(S) request, checked on a schedule. port: a TCP connection to host:port, optionally with TLS, checked on a schedule. dns: a name resolved for a record type, optionally matching an expected answer, checked on a schedule. heartbeat: Down when no ping arrives within the period (intervalSeconds) plus the grace period. inbound: Down and Up come from alerts another tool POSTs to its webhook URL, read through its field mapping (inboundAlert).',
   }),
   visibility: z.enum(MONITOR_VISIBILITIES).meta({
     description:
@@ -112,6 +128,7 @@ const StatusComponentSchema = z.object({
       "A heartbeat monitor's grace period in seconds, the default filled in; null for other types",
   }),
   checkConfig: MonitorCheckResponseSchema.nullable().optional(),
+  inboundAlert: InboundAlertMappingResponseSchema.nullable().optional(),
   downAlertRecipients: z.array(z.string()).nullable().optional().meta({
     description:
       "Principal ids of the teammates who get the monitor's Down alerts; null is every teammate who manages the status page, [] turns them off. Returned to keys whose creator holds status_page.manage.",
@@ -124,13 +141,17 @@ const StatusComponentSchema = z.object({
     description:
       "A heartbeat monitor's ping URL. Returned only by the request that issued it (a create, a switch to heartbeat, or a rotate), to keys whose creator holds status_page.manage. It is never shown again.",
   }),
+  webhookUrl: z.string().optional().meta({
+    description:
+      "An inbound alert monitor's webhook URL. Returned only by the request that issued it (a create, a switch to inbound, or a rotate), to keys whose creator holds status_page.manage. It is never shown again.",
+  }),
 })
 
 const monitorSettingsFields = {
   ...monitorSettingsSchema.shape,
   checkType: monitorSettingsSchema.shape.checkType.meta({
     description:
-      'Manual (a person sets the status), HTTP(S), Keyword, Port, DNS or Heartbeat. Checked types need a plan that includes checked monitors. A new heartbeat monitor returns its ping URL once, as pingUrl.',
+      'Manual (a person sets the status), HTTP(S), Keyword, Port, DNS, Heartbeat or Inbound alert (inbound). Checked types need a plan that includes checked monitors. A new heartbeat monitor returns its ping URL once, as pingUrl; a new inbound alert monitor its webhook URL, as webhookUrl.',
   }),
   check: monitorSettingsSchema.shape.check.meta({
     description:
@@ -140,9 +161,17 @@ const monitorSettingsFields = {
     description:
       'Request headers sent with each HTTP(S) or Keyword check and never returned; a Port or DNS monitor takes none. Left out on update, the stored ones are kept; a header without a value keeps its stored value (not when the URL moves to another site); an empty list removes them.',
   }),
+  inbound: monitorSettingsSchema.shape.inbound.meta({
+    description:
+      'Inbound alert only: how an alert reads as Down or Up. statePath is the field that says the state, as a JSON Pointer (/data/state) or a dotted path (data.state, checks.0.state). downValues and upValues are its values meaning Down and Up, matched without regard to case; JSON true, false and numbers match their text. A delivery whose state is in neither list is ignored. messagePath names the field used as the root cause of a Down; alertIdPath the field that identifies an alert, so a repeat of the same alert and state only refreshes when it was last seen. signatureHeader turns on signed alerts (with signingSecret). staleMinutes (5 to 1440, default 30): an unattended post goes out only while the last Down alert is no older than this. Replaces the stored mapping as a whole.',
+  }),
+  signingSecret: monitorSettingsSchema.shape.signingSecret.meta({
+    description:
+      'Inbound alert only: the shared secret signed alerts are checked with (HMAC-SHA256 of the raw body, as hex, optionally prefixed sha256=, in the signatureHeader header). Never returned. Left out on update, the stored one is kept; required when signatureHeader is set and none is stored.',
+  }),
   intervalSeconds: monitorSettingsSchema.shape.intervalSeconds.meta({
     description:
-      'Monitoring interval; for a heartbeat, the period a ping is due in. Refused below the plan floor.',
+      'Monitoring interval; for a heartbeat, the period a ping is due in. Refused below the plan floor. An inbound alert monitor has none.',
   }),
   graceSeconds: monitorSettingsSchema.shape.graceSeconds.meta({
     description:
@@ -150,7 +179,7 @@ const monitorSettingsFields = {
   }),
   escalationMinutes: monitorSettingsSchema.shape.escalationMinutes.meta({
     description:
-      'Under confirm_first, how long to wait for a person before posting. At least 2 monitoring intervals (not for heartbeat monitors).',
+      'Under confirm_first, how long to wait for a person before posting. At least 2 monitoring intervals (not for heartbeat or inbound alert monitors).',
   }),
   checkSources: monitorSettingsSchema.shape.checkSources.meta({
     description:
@@ -199,7 +228,7 @@ const UpdateStatusComponentSchema = z
     segmentIds: z.array(z.string()).optional(),
     status: ComponentStatusSchema.optional().meta({
       description:
-        'Sets the status of a manual monitor, which the page shows unless an open incident or running maintenance is worse. It stays when they end. A checked monitor takes its status from its check and refuses this with 409 MONITOR_CONTROLLED.',
+        "Sets the status of a manual monitor, which the page shows unless an open incident or running maintenance is worse. It stays when they end. A checked monitor takes its status from its check and refuses this with 409 MONITOR_CONTROLLED. To set a monitor's state from another monitoring tool, use an inbound alert monitor and POST that tool's alerts to its webhook URL (/status/inbound/{token}).",
     }),
     paused: z.boolean().optional().meta({
       description:
@@ -512,6 +541,62 @@ registerPath('/status/heartbeat/{token}', {
   head: heartbeatPing('HEAD'),
 })
 
+// Register POST /status/inbound/{token}
+registerPath('/status/inbound/{token}', {
+  post: {
+    tags: ['Status'],
+    summary: 'Send an alert to an inbound alert monitor',
+    description: `Records an alert for the inbound alert monitor the token belongs to: the monitor's field mapping reads the JSON body as Down or Up. The token in the path is the only credential: no API key. When the monitor has signing on, the body must carry its HMAC-SHA256 signature in the named header. Bodies are capped at ${MAX_INBOUND_ALERT_BYTES / 1024} KiB. Deliveries are rate limited per token; over the limit the answer is 429 with Retry-After, and the alert should be sent again. Only the mapped message and a redacted excerpt of at most 1 KiB are stored, with a Down.`,
+    security: [],
+    parameters: [
+      {
+        name: 'token',
+        in: 'path' as const,
+        required: true,
+        schema: { type: 'string' as const, pattern: '^[0-9a-f]{64}$' },
+        description: "The token from the monitor's webhook URL",
+      },
+    ],
+    requestBody: {
+      required: true,
+      content: {
+        'application/json': {
+          schema: {
+            type: 'object' as const,
+            description: "Any JSON object; the monitor's field mapping says where its state is",
+          },
+        },
+      },
+    },
+    responses: {
+      200: {
+        description:
+          'Alert recorded. state is down or up; duplicate is true when it repeated the last alert (same alert id and state) and only refreshed when it was last seen.',
+        content: {
+          'application/json': {
+            schema: asSchema(
+              z.object({
+                accepted: z.literal(true),
+                state: z.enum(['down', 'up']),
+                duplicate: z.boolean(),
+              })
+            ),
+          },
+        },
+      },
+      202: { description: "Received, but its state is in neither of the monitor's lists; ignored" },
+      400: { description: 'The body is not JSON' },
+      401: { description: 'The monitor wants a signature, and it is missing or wrong' },
+      404: { description: 'No inbound alert monitor has this token' },
+      413: { description: 'The body is larger than the cap' },
+      429: {
+        description: 'Too many alerts for this token; send it again after Retry-After seconds',
+      },
+      503: { description: 'The alert could not be recorded; send it again' },
+    },
+  },
+})
+
 // Component/service shared response + param building blocks. `/status/services*`
 // is the current public naming (D4: the workspace's public wording is
 // "service"); `/status/components*` is the deprecated original path. Both
@@ -546,7 +631,7 @@ const MonitorControlledErrorSchema = z
   })
   .meta({
     description:
-      "MONITOR_CONTROLLED: a checked monitor's status comes from its check. STATUS_MONITOR_CHANGED: the monitor changed while the request was applied; try again.",
+      "MONITOR_CONTROLLED: a checked monitor's status comes from its check; to drive one from another tool, use an inbound alert monitor's webhook URL. STATUS_MONITOR_CHANGED: the monitor changed while the request was applied; try again.",
   })
 
 const TierLimitErrorSchema = z
@@ -741,6 +826,86 @@ registerPath('/status/monitors/{monitorId}/ping-url', {
       },
       401: componentUnauthorizedResponse,
       404: componentNotFoundResponse('monitor'),
+    },
+  },
+})
+
+// Register POST /status/monitors/{monitorId}/webhook-url
+registerPath('/status/monitors/{monitorId}/webhook-url', {
+  post: {
+    tags: ['Status'],
+    summary: "Rotate an inbound alert monitor's webhook URL",
+    description:
+      'Issues a new webhook URL for an inbound alert monitor and returns it this once. The old URL stops working at once. Requires status_page.manage.',
+    parameters: componentIdParam('monitorId', 'monitor'),
+    responses: {
+      200: {
+        description: 'The new webhook URL',
+        content: {
+          'application/json': {
+            schema: createItemResponseSchema(
+              z.object({ webhookUrl: z.string() }),
+              'Inbound alert webhook URL'
+            ),
+          },
+        },
+      },
+      401: componentUnauthorizedResponse,
+      404: componentNotFoundResponse('monitor'),
+    },
+  },
+})
+
+const MonitorImportRowSchema = z.object({
+  row: z.number().meta({
+    description:
+      "The row's number: its line in a CSV (2 is the first after the header), its position in JSON (from 1)",
+  }),
+  name: z.string(),
+  type: z.string(),
+  target: z.string().nullable().meta({ description: 'The url column' }),
+  intervalSeconds: z.number().nullable(),
+  group: z.string().nullable(),
+  newGroup: z.boolean().meta({ description: 'Whether the import creates this group' }),
+  visibility: z.enum(['everyone', 'hidden']),
+  errors: z
+    .array(z.string())
+    .meta({ description: 'What is wrong with the row; empty when it can be created' }),
+})
+
+// Register POST /status/monitors/import
+registerPath('/status/monitors/import', {
+  post: {
+    tags: ['Status'],
+    summary: 'Import status monitors',
+    description: `Checks a CSV or JSON file of monitors and, unless dryRun, creates them. Columns (CSV headers or JSON keys): name (required), type (manual, http, keyword, port or dns; empty is http with a url, manual without), url (the URL, host:port for port, the name for dns), interval (seconds), keyword, group (created when missing), public_name, visibility (everyone or hidden). JSON is a list of objects or { "monitors": [...] }. At most ${MAX_MONITOR_IMPORT_ROWS} rows. Each row is checked as a new monitor would be, a name already in use is refused, and the file is checked against the plan's monitor limits. Nothing is created unless every row and the limits pass. Requires status_page.manage.`,
+    requestBody: {
+      required: true,
+      content: { 'application/json': { schema: asSchema(monitorImportSchema) } },
+    },
+    responses: {
+      200: {
+        description:
+          'The rows as read, with what is wrong with each, and how many monitors were created',
+        content: {
+          'application/json': {
+            schema: createItemResponseSchema(
+              z.object({
+                dryRun: z.boolean(),
+                rows: z.array(MonitorImportRowSchema),
+                errors: z.array(z.string()).meta({
+                  description:
+                    'What stops the whole file: unreadable, too many rows, over a plan limit',
+                }),
+                created: z.number(),
+              }),
+              'Monitor import result'
+            ),
+          },
+        },
+      },
+      400: componentValidationErrorResponse,
+      401: componentUnauthorizedResponse,
     },
   },
 })

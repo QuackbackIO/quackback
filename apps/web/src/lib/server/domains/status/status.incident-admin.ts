@@ -29,7 +29,7 @@ import {
   integrationSyncOperations,
   isNotNull,
   isNull,
-  ne,
+  notInArray,
   or,
   principal,
   sql,
@@ -49,7 +49,7 @@ import { componentReadFilter } from '@/lib/server/policy/status'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
 import { draftBodyOf, draftTitleOf } from './status.monitor-draft'
 import { monitorPublicWords } from './status.monitor-words'
-import { HEARTBEAT_SOURCE_ID } from './status.monitor-sources'
+import { PUSH_SOURCE_IDS } from './status.monitor-sources'
 import { countActiveSubscribersForComponents } from './status.subscription'
 import type { StatusIncidentWithDetails } from './status.types'
 
@@ -323,7 +323,7 @@ async function lastLatencyOf(componentId: StatusComponentId): Promise<number | n
     .where(
       and(
         eq(statusMonitorSourceState.componentId, componentId),
-        ne(statusMonitorSourceState.sourceId, HEARTBEAT_SOURCE_ID)
+        notInArray(statusMonitorSourceState.sourceId, [...PUSH_SOURCE_IDS])
       )
     )
     .orderBy(sql`${statusMonitorSourceState.lastCheckedAt} DESC NULLS LAST`)
