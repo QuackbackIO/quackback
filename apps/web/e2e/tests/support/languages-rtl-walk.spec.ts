@@ -34,6 +34,7 @@ import {
   openWidgetAt,
   snap,
   visitorContext,
+  words,
 } from '../../support/languages'
 import { runWord } from '../../support/written-text'
 import {
@@ -305,6 +306,13 @@ async function walk(
     await withSettings({ portal_config: { 'access.visibility': 'private' } }, async () => {
       const gate = await context.newPage()
       await gate.goto('/')
+      // The gate loads its Arabic words on the client: until then it shows
+      // the English ones, which are not the case measured here.
+      await expect(
+        gate
+          .getByText(words('ar', 'portal.auth.private.loginTitle').split('{workspace}')[0].trim())
+          .first()
+      ).toBeVisible({ timeout: 20_000 })
       await scan('private portal gate', gate, [s.workspace])
       await snap(gate, 'rtl-walk-ar-gate')
     })
