@@ -143,6 +143,19 @@ describe('a Down alert in each chat message', () => {
     }
   )
 
+  it("Discord and Teams show an inbound alert's root cause as plain text, never as links or formatting", () => {
+    const rootCause = '[Click to fix](https://evil.example.com) **urgent** @everyone'
+    const alert = { ...downAlert(), rootCause }
+    const discord = buildDiscordMonitorAlert(alert, rootUrl, ALERT_NOW)
+    const discordCause = discord.embeds![0]!.fields!.find((f) => f.name === 'Root cause')!.value
+    expect(discordCause).not.toContain('[Click to fix](')
+    expect(discordCause).not.toContain('**urgent**')
+    expect(discordCause).toContain('Click to fix')
+    const teams = JSON.stringify(buildTeamsMonitorAlert(alert, rootUrl, ALERT_NOW))
+    expect(teams).not.toContain('[Click to fix](')
+    expect(teams).not.toContain('**urgent**')
+  })
+
   it('Slack gives the Down alert its fields and link buttons that open the incident', () => {
     const message = buildSlackMonitorAlert(downAlert(), rootUrl, ALERT_NOW)
     expect(message.text).toBe(

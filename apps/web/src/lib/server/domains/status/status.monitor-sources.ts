@@ -23,6 +23,8 @@ import {
   type StatusMonitorSourceKind,
 } from '@/lib/server/db'
 import { isPooledTenancy } from '@/lib/server/workspaces/mode'
+import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service'
+import type { TierLimits } from '@/lib/server/domains/settings/tier-limits.types'
 import { createRegistrySourceRegistry } from './prober/prober-registry'
 
 export interface MonitorSource {
@@ -123,17 +125,42 @@ export function isBreakerClosed(source: Pick<MonitorSource, 'breakerOpenUntil'>,
  * probe source when it has none. A chosen source that is disabled or no
  * longer exists is not assigned. Heartbeat and Inbound alert monitors are
  * checked by their push source (`pushSourceOf`) and do not use this.
+ *
+ * `maxLocations` is the plan's `maxStatusMonitorLocations` (null: no limit).
+ * Past it, the first locations are kept: the chosen ones in the order chosen,
+ * or every location in id order. Saving refuses more than the plan allows,
+ * so this only bites after a downgrade, or when a location is added to a
+ * plan that allows fewer.
  */
 export function assignedSourceIds(
   checkSources: readonly string[] | null,
-  sources: readonly MonitorSource[]
+  sources: readonly MonitorSource[],
+  maxLocations: number | null = null
 ): string[] {
   const enabled = sources.filter((s) => s.enabled)
-  if (checkSources === null) {
-    return enabled.filter((s) => s.kind === 'probe').map((s) => s.id)
-  }
   const usable = new Set(enabled.map((s) => s.id))
-  return [...new Set(checkSources)].filter((id) => usable.has(id))
+  const assigned =
+    checkSources === null
+      ? enabled.filter((s) => s.kind === 'probe').map((s) => s.id)
+      : [...new Set(checkSources)].filter((id) => usable.has(id))
+  return maxLocations === null ? assigned : assigned.slice(0, Math.max(1, maxLocations))
+}
+
+/** How many enabled probe sources (locations) there are. */
+export function probeLocationCount(sources: readonly MonitorSource[]): number {
+  return sources.filter((s) => s.enabled && s.kind === 'probe').length
+}
+
+/**
+ * The plan's locations per monitor, read only when there is more than one
+ * location to choose from: null (no limit) otherwise, without a read.
+ */
+export async function monitorLocationCap(
+  sources: readonly MonitorSource[],
+  limits: () => Promise<Pick<TierLimits, 'maxStatusMonitorLocations'>> = () => getTierLimits()
+): Promise<number | null> {
+  if (probeLocationCount(sources) <= 1) return null
+  return (await limits()).maxStatusMonitorLocations
 }
 
 /** The registry for a single-database deployment: this database's table. */

@@ -95,6 +95,12 @@ describe('isProbeAddressAllowed', () => {
     }
   })
 
+  it('always refuses IPv4-translated (SIIT) addresses, which embed an IPv4 address', () => {
+    for (const addr of ['::ffff:0:7f00:1', '::ffff:0:a9fe:a9fe', '::ffff:0:808:808']) {
+      expect(isProbeAddressAllowed(addr, rfc1918), addr).toBe(false)
+    }
+  })
+
   it("always refuses the instance's own addresses", () => {
     const own = { ...rfc1918, ownAddresses: new Set(['10.9.8.7', 'fd00:1::7']) }
     expect(isProbeAddressAllowed('10.9.8.7', own)).toBe(false)

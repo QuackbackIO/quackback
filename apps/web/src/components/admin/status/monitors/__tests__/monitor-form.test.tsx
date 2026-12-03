@@ -41,8 +41,15 @@ function health(
 ) {
   return {
     monitors: [],
-    limits: { maxMonitors: null, usedMonitors: 0, minIntervalSeconds: 30, ...limits },
+    limits: {
+      maxMonitors: null,
+      usedMonitors: 0,
+      minIntervalSeconds: 30,
+      maxLocations: null,
+      ...limits,
+    },
     locationLabel: null,
+    locations: [],
     upgrade,
   } as StatusMonitorHealthList
 }
@@ -239,5 +246,53 @@ describe('<MonitorForm>', () => {
     fireEvent.click(ada.querySelector('[role="checkbox"]')!)
     fireEvent.submit(container.querySelector('form')!)
     expect(screen.getByText('Choose at least one teammate, or turn these alerts off.')).toBeTruthy()
+  })
+
+  describe('locations', () => {
+    const NL = { id: 'builtin', label: 'Netherlands' }
+    const VA = { id: 'us-va', label: 'Virginia' }
+    const SG = { id: 'sg', label: 'Singapore' }
+    const withLocations = (
+      locations: Array<{ id: string; label: string }>,
+      maxLocations: number | null = null
+    ) => ({ ...health({ maxLocations }), locations }) as StatusMonitorHealthList
+
+    const box = (container: HTMLElement, label: string) =>
+      Array.from(container.querySelectorAll('[data-location-option]'))
+        .find((l) => l.textContent === label)!
+        .querySelector('[role="checkbox"]') as HTMLElement
+
+    it('says where checks run from while there is one location the plan allows', () => {
+      const { container } = renderForm(withLocations([NL, VA], 1))
+      expect(container.querySelector('[data-checked-from-locations]')).toBeNull()
+      expect(screen.getByText('Checked every 1 min from this server.')).toBeTruthy()
+    })
+
+    it('checks from every location by default, Down when a majority fail', () => {
+      const { container } = renderForm(withLocations([NL, VA, SG]))
+      expect(screen.getByText('Checked from')).toBeTruthy()
+      for (const name of ['Netherlands', 'Virginia', 'Singapore']) {
+        expect(box(container, name).getAttribute('aria-checked')).toBe('true')
+      }
+      expect(screen.getByText('of 3 locations fail')).toBeTruthy()
+      expect(screen.getByLabelText('Locations that must fail').textContent).toBe('2')
+      expect(screen.queryByText('Checked every 1 min from this server.')).toBeNull()
+
+      fireEvent.click(box(container, 'Singapore'))
+      expect(screen.getByText('of 2 locations fail')).toBeTruthy()
+      fireEvent.click(box(container, 'Virginia'))
+      // One location left: it cannot be unchecked, and there is no X to choose.
+      expect(box(container, 'Netherlands').getAttribute('data-disabled')).not.toBeNull()
+      expect(screen.queryByText(/locations fail/)).toBeNull()
+    })
+
+    it('starts with the locations the plan allows and holds the rest back', () => {
+      const { container } = renderForm(withLocations([NL, VA, SG], 2))
+      expect(box(container, 'Netherlands').getAttribute('aria-checked')).toBe('true')
+      expect(box(container, 'Virginia').getAttribute('aria-checked')).toBe('true')
+      expect(box(container, 'Singapore').getAttribute('aria-checked')).toBe('false')
+      expect(box(container, 'Singapore').getAttribute('data-disabled')).not.toBeNull()
+      expect(screen.getByText('Your plan checks each monitor from up to 2 locations.')).toBeTruthy()
+    })
   })
 })
