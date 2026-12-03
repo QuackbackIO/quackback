@@ -81,9 +81,9 @@ test.describe('the arrow keys follow the reader', () => {
     async ({ browser, newTeammate }) => {
       const { context, page } = await adminPage(browser, newTeammate, { chosen: 'ar' })
       try {
-        await openAdminIn(page, '/admin/settings/agent', 'ar')
+        await openAdminIn(page, '/admin/notifications', 'ar')
         const tabs = page.getByRole('tab')
-        await expect(tabs).toHaveCount(3)
+        await expect(tabs).toHaveCount(2)
         // Right to left the first tab is the rightmost.
         expect(await centre(tabs.nth(0))).toBeGreaterThan(await centre(tabs.nth(1)))
         await tabs.nth(0).focus()
@@ -92,11 +92,15 @@ test.describe('the arrow keys follow the reader', () => {
         await page.keyboard.press('ArrowRight')
         expect(await focusedText(page)).toBe(await tabs.nth(0).textContent())
 
-        await openAdminIn(page, '/admin/settings/connectors', 'ar')
-        const agents = page.getByRole('radiogroup', { name: ar['automation.builtinTools.agent'] })
-        const radios = agents.getByRole('radio')
-        await expect(radios).toHaveCount(2)
+        // Quackback AI's tone: three tiles in a row.
+        await openAdminIn(page, '/admin/settings/ai/setup', 'ar')
+        const tones = page.getByRole('radiogroup', { name: ar['automation.agent.voice.tone'] })
+        const radios = tones.getByRole('radio')
+        await expect(radios).toHaveCount(3)
         expect(await centre(radios.nth(0))).toBeGreaterThan(await centre(radios.nth(1)))
+        // Start from the first tile, whatever the workspace had chosen.
+        await radios.nth(0).click()
+        await expect(radios.nth(0)).toHaveAttribute('aria-checked', 'true')
         await radios.nth(0).focus()
         await page.keyboard.press('ArrowLeft')
         await expect(radios.nth(1)).toHaveAttribute('aria-checked', 'true')
@@ -212,8 +216,8 @@ test.describe('text that stays left to right', () => {
         await page.keyboard.press('Escape')
 
         // A web address field: the trailing slash stays at the end.
-        await openAdminIn(page, '/admin/settings/connectors', 'ar')
-        await page.getByRole('button', { name: ar['automation.connectors.add'] }).click()
+        await openAdminIn(page, '/admin/settings/ai/actions', 'ar')
+        await page.getByRole('button', { name: ar['automation.actions.newServer'] }).click()
         const url = page.getByPlaceholder('https://')
         await url.fill('https://acme.example/mcp/')
         expect(await url.evaluate((node) => getComputedStyle(node).direction)).toBe('ltr')
