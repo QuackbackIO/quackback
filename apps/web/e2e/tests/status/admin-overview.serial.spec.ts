@@ -103,7 +103,7 @@ test(
         `${marker} Checkout API is unavailable`
       )
       await expect(card.getByRole('button', { name: /^Post( and email [\d,]+)?$/ })).toBeVisible()
-      await expect(card.getByRole('button', { name: /^Snooze until / })).toBeVisible()
+      await expect(card.getByRole('button', { name: /^Snooze until \d/ })).toBeVisible()
 
       await card.getByRole('button', { name: 'Not an outage' }).click()
       await expect(card).toHaveCount(0)

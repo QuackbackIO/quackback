@@ -117,6 +117,8 @@ export type ActivityEntry =
       name: string
     }
   | { kind: 'will_post'; at: string }
+  /** An alert sent: to `count` teammates in the app (`via: 'team'`), or to `count` channels of a chat provider. */
+  | { kind: 'alert'; at: string; alert: string; via: string; count: number }
 
 type ActivitySource = Pick<
   StatusDowntimeIncident,
@@ -136,12 +138,13 @@ type ActivitySource = Pick<
   postedAt: string | null
   postedByName: string | null
   autoPosted: boolean
+  alerts?: Array<{ at: string; alert: string; via: string; count: number }>
 }
 
 /**
- * What happened to a monitor incident, in order: went Down, confirmed, who
- * snoozed it, dismissed or posted, how it ended, and, while it is Not posted
- * and ongoing, when it will post.
+ * What happened to a monitor incident, in order: went Down, confirmed, each
+ * alert sent, who snoozed it, dismissed or posted, how it ended, and, while
+ * it is Not posted and ongoing, when it will post.
  */
 export function downtimeActivity(d: ActivitySource): ActivityEntry[] {
   const timed: Array<Exclude<ActivityEntry, { kind: 'snoozed' }>> = [
@@ -155,6 +158,7 @@ export function downtimeActivity(d: ActivitySource): ActivityEntry[] {
   if (d.endedAt && d.endReason) {
     timed.push({ kind: 'ended', at: d.endedAt, reason: d.endReason, name: d.monitorName })
   }
+  for (const sent of d.alerts ?? []) timed.push({ kind: 'alert', ...sent })
   timed.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
   const out: ActivityEntry[] = [...timed]
   // When it was snoozed is not kept, only by whom and until when: it reads

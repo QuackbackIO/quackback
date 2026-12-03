@@ -40,6 +40,7 @@ const EVENT_PURPOSE: Record<string, EmailPurposeId> = {
   'status.maintenance_scheduled': 'status.incident_or_maintenance',
   'status.incident_updated': 'status.incident_or_maintenance',
   'status.monitor_down': 'status.down_alert',
+  'status.monitor_cert_expiring': 'status.down_alert',
 }
 
 /**

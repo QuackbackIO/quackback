@@ -6,9 +6,7 @@ let overview: unknown
 let overviewQuery: Record<string, unknown> = {}
 const refetch = vi.fn()
 let permissions: string[] = []
-const postFn = vi.fn()
-const snoozeFn = vi.fn()
-const dismissFn = vi.fn()
+const downtimeAction = vi.fn()
 const invalidateQueries = vi.fn()
 
 vi.mock('@tanstack/react-query', async () => {
@@ -60,11 +58,11 @@ vi.mock('@/lib/client/queries/status', () => ({
 }))
 vi.mock('@/lib/client/mutations/status', () => ({
   useStartStatusMaintenanceNow: () => ({ mutate: vi.fn(), isPending: false }),
-}))
-vi.mock('@/lib/server/functions/status', () => ({
-  postStatusDowntimeFn: (args: unknown) => postFn(args),
-  snoozeStatusDowntimeFn: (args: unknown) => snoozeFn(args),
-  dismissStatusDowntimeFn: (args: unknown) => dismissFn(args),
+  // The Overview's Post, Snooze and Not an outage are the shared ones.
+  useStatusDowntimeAction: () => ({
+    mutateAsync: (input: unknown) => downtimeAction(input),
+    isPending: false,
+  }),
 }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn() } }))
 vi.mock('../status-report-incident-dialog', () => ({
@@ -161,9 +159,7 @@ describe('<StatusOverviewView>', () => {
     overview = makeOverview()
     overviewQuery = {}
     refetch.mockReset()
-    postFn.mockReset().mockResolvedValue({ ok: true, incidentId: 'i1', emailed: true })
-    snoozeFn.mockReset().mockResolvedValue({ ok: true })
-    dismissFn.mockReset().mockResolvedValue({ ok: true })
+    downtimeAction.mockReset().mockResolvedValue({ ok: true, incidentId: 'i1', emailed: true })
     invalidateQueries.mockReset()
     permissions = ['status_page.publish', 'status_page.manage']
   })
@@ -297,27 +293,49 @@ describe('<StatusOverviewView>', () => {
       expect(screen.queryByRole('button', { name: /email/ })).toBeNull()
     })
 
-    it('posts in one click, emailing subscribers, and refreshes the overview', async () => {
+    it('posts in one click, emailing subscribers', async () => {
       overview = outage()
       renderOverview()
       fireEvent.click(screen.getByRole('button', { name: 'Post and email 1,284' }))
-      expect(postFn).toHaveBeenCalledWith({ data: { id: 'dt1', notifySubscribers: true } })
-      await waitFor(() => expect(invalidateQueries).toHaveBeenCalledWith({ queryKey: ['status'] }))
+      await waitFor(() =>
+        expect(downtimeAction).toHaveBeenCalledWith({
+          action: 'post',
+          id: 'dt1',
+          notifySubscribers: true,
+        })
+      )
+    })
+
+    it('shows a refusal under the buttons, as on Incidents', async () => {
+      overview = outage()
+      downtimeAction.mockResolvedValue({
+        ok: false,
+        code: 'ALREADY_POSTED',
+        message: 'Already posted',
+        postedAt: new Date().toISOString(),
+      })
+      const { container } = renderOverview()
+      fireEvent.click(screen.getByRole('button', { name: 'Post and email 1,284' }))
+      const card = container.querySelector('[data-decision-card]') as HTMLElement
+      await waitFor(() => expect(within(card).getByRole('alert').textContent).toMatch(/posted/i))
     })
 
     it('snoozes to the time the button names, and dismisses as Not an outage', async () => {
       overview = outage()
       renderOverview()
-      const snooze = screen.getByRole('button', { name: /^Snooze until / })
+      const snooze = screen.getByRole('button', { name: /^Snooze until \d/ })
       fireEvent.click(snooze)
-      const until = snoozeFn.mock.calls[0][0].data.until as Date
-      expect(until.getMinutes() % 15).toBe(0)
-      expect(until.getTime() - Date.now()).toBeGreaterThan(20 * MIN)
-      // The other actions wait while one is in flight.
-      const notAnOutage = screen.getByRole('button', { name: 'Not an outage' })
-      await waitFor(() => expect((notAnOutage as HTMLButtonElement).disabled).toBe(false))
-      fireEvent.click(notAnOutage)
-      await waitFor(() => expect(dismissFn).toHaveBeenCalledWith({ data: { id: 'dt1' } }))
+      await waitFor(() => expect(downtimeAction).toHaveBeenCalledTimes(1))
+      const input = downtimeAction.mock.calls[0][0] as { action: string; id: string; until: Date }
+      expect(input).toMatchObject({ action: 'snooze', id: 'dt1' })
+      expect(input.until.getMinutes() % 15).toBe(0)
+      expect(input.until.getTime() - Date.now()).toBeGreaterThan(20 * MIN)
+      // Another time is one click away, as on Incidents.
+      expect(screen.getByRole('button', { name: 'Snooze until another time' })).toBeTruthy()
+      fireEvent.click(screen.getByRole('button', { name: 'Not an outage' }))
+      await waitFor(() =>
+        expect(downtimeAction).toHaveBeenLastCalledWith({ action: 'dismiss', id: 'dt1' })
+      )
     })
 
     it('lists problems first and folds healthy monitors into one row', () => {
