@@ -197,12 +197,26 @@ function localizedAdminRoutes(): string[] {
     .map((id) => id.replace(/_(?=\/|$)/g, '').replace(/\/$/, ''))
 }
 
-/** Every route id the server reads in the teammate's language, as written there. */
-function localizedRouteIds(): Set<string> {
+/**
+ * Whether the server reads a route in the teammate's language: its id is
+ * listed, a layout it renders under is listed (the server checks every
+ * matched route), or it is a Quackback AI tab (AI_TABS).
+ */
+function isLocalizedRoute(id: string): boolean {
   const file = fileURLToPath(new URL('../../../src/lib/shared/document-locale.ts', import.meta.url))
   const source = readFileSync(file, 'utf8')
   const block = source.slice(source.indexOf('LOCALIZED_ROUTE_IDS'), source.indexOf('])'))
-  return new Set([...block.matchAll(/'(\/admin[^']*)'/g)].map(([, id]) => id!))
+  const listed = new Set([...block.matchAll(/'(\/admin[^']*)'/g)].map(([, listedId]) => listedId!))
+  const aiTabs = /const AI_TABS = '([^']+)'/.exec(source)?.[1]
+  if (aiTabs && id.startsWith(aiTabs)) return true
+  if (listed.has(id)) return true
+  // The layouts above it ('/admin/status' for '/admin/status/monitors/'), by
+  // their own ids, which never end in a slash ('/admin/' is the Home page).
+  const parts = id.replace(/\/$/, '').split('/')
+  for (let end = parts.length - 1; end > 1; end--) {
+    if (listed.has(parts.slice(0, end).join('/'))) return true
+  }
+  return false
 }
 
 /**
@@ -268,11 +282,10 @@ test.describe('the admin sweep list', () => {
     'LANG-SWEEP-ADMIN-2 no admin page is left untranslated: every admin route that renders a page is localized',
     { tag: '@core' },
     () => {
-      const localized = localizedRouteIds()
       const pages = adminPageRoutes()
       // The route files were read at all (an unreadable tree must not pass).
       expect(pages.length).toBeGreaterThan(50)
-      expect(pages.filter((id) => !localized.has(id))).toEqual([])
+      expect(pages.filter((id) => !isLocalizedRoute(id))).toEqual([])
     }
   )
 })
