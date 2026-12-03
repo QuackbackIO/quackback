@@ -124,7 +124,7 @@ export function TicketHeaderCard({
           closed={ticket.stage.closed}
           closedLabelId="portal.tickets.stage.closed"
         />
-        <span className="min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
+        <span className="written min-w-0 flex-1 truncate text-[13px] font-medium text-foreground">
           {ticket.title}
         </span>
         <span className="shrink-0 font-mono text-[11px] text-muted-foreground/70">
@@ -173,7 +173,9 @@ export function TicketHeaderCard({
         />
         <FormattedMessage id="portal.tickets.details.toggle" defaultMessage="Details" />
         {ticket.ticketType && (
-          <span className="text-muted-foreground/60">· {ticket.ticketType.name}</span>
+          <span className="text-muted-foreground/60">
+            · <span className="written">{ticket.ticketType.name}</span>
+          </span>
         )}
       </button>
 
@@ -187,8 +189,10 @@ export function TicketHeaderCard({
           </div>
           {answers.map(({ field, text }) => (
             <div key={field.key} className="text-xs">
-              <p className="text-muted-foreground">{field.label}</p>
-              <p className="mt-0.5 whitespace-pre-wrap break-words text-foreground">{text}</p>
+              <p className="written text-muted-foreground">{field.label}</p>
+              <p className="written mt-0.5 whitespace-pre-wrap break-words text-foreground">
+                {text}
+              </p>
             </div>
           ))}
         </div>

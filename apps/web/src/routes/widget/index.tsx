@@ -953,7 +953,7 @@ function WidgetPage() {
         <div className="flex min-w-0 items-center gap-2.5 ps-1">
           <Avatar src={assistant.avatarUrl} name={assistant.name} className="size-8 text-xs" />
           <div className="min-w-0">
-            <p className="truncate text-sm font-semibold leading-tight text-foreground">
+            <p className="written truncate text-sm font-semibold leading-tight text-foreground">
               {assistant.name}
             </p>
             <p className="truncate text-[11px] leading-tight text-muted-foreground">
@@ -1333,7 +1333,9 @@ function SuccessView({
             onClick={onOpenPost}
             className="flex-1 min-w-0 text-start cursor-pointer outline-none after:absolute after:inset-0 after:rounded-lg focus-visible:after:ring-2 focus-visible:after:ring-inset focus-visible:after:ring-ring/50"
           >
-            <h3 className="text-sm font-medium text-foreground line-clamp-2">{post.title}</h3>
+            <h3 className="written text-sm font-medium text-foreground line-clamp-2">
+              {post.title}
+            </h3>
             <div className="flex items-center gap-1.5 mt-0.5">
               {status && (
                 <span className="inline-flex items-center gap-0.5 text-xs text-muted-foreground">
@@ -1341,10 +1343,10 @@ function SuccessView({
                     className="size-1.5 rounded-full shrink-0"
                     style={{ backgroundColor: status.color }}
                   />
-                  {status.name}
+                  <span className="written">{status.name}</span>
                 </span>
               )}
-              <span className="text-xs text-muted-foreground/60">{post.board.name}</span>
+              <span className="written text-xs text-muted-foreground/60">{post.board.name}</span>
             </div>
           </button>
         </div>

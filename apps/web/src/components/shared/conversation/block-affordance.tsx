@@ -84,7 +84,7 @@ export function BlockButtonsRow({
               : 'cursor-pointer hover:border-primary/50 hover:bg-muted disabled:cursor-not-allowed disabled:opacity-60'
           )}
         >
-          {option.label}
+          <span className="written">{option.label}</span>
         </button>
       ))}
     </div>
@@ -207,7 +207,7 @@ export function BlockCollectField({
             <SelectContent>
               {(block.options ?? []).map((o) => (
                 <SelectItem key={o.id} value={o.id}>
-                  {o.label}
+                  <span className="written">{o.label}</span>
                 </SelectItem>
               ))}
             </SelectContent>

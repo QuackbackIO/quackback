@@ -24,6 +24,7 @@ import { hcArticlePath, hcCollectionPath } from '@/lib/shared/help-center-url'
 import { helpCenterHeadPortal } from '@/components/help-center/help-center-head'
 import {
   HelpCenterFallbackNotice,
+  contentBodyProps,
   contentLangProps,
 } from '@/components/help-center/help-center-category-grid'
 import type { JSONContent } from '@tiptap/react'
@@ -207,7 +208,7 @@ function ArticleDetailPage() {
                         defaultMessage="Written By {name}"
                         values={{
                           name: (
-                            <span className="font-semibold text-foreground">
+                            <span className="written font-semibold text-foreground">
                               {article.author.name}
                             </span>
                           ),
@@ -235,7 +236,10 @@ function ArticleDetailPage() {
               </div>
             )}
 
-            <div {...textLang} className="written prose prose-neutral dark:prose-invert max-w-none">
+            <div
+              {...contentBodyProps(article.locale, locale)}
+              className="written prose prose-neutral dark:prose-invert max-w-none"
+            >
               {article.contentJson && isRichTextContent(article.contentJson) ? (
                 <EmbedHydration>
                   <RichTextContent content={article.contentJson as JSONContent} />

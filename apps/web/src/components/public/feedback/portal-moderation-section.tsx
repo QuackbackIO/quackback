@@ -335,11 +335,13 @@ function PendingPostCard({
             </p>
           )}
           <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
-            <span className="text-muted-foreground">{post.authorName || authorFallback}</span>
+            <span className="written text-muted-foreground">
+              {post.authorName || authorFallback}
+            </span>
             {post.boardName && (
               <>
                 <span className="text-muted-foreground">·</span>
-                <span>{post.boardName}</span>
+                <span className="written">{post.boardName}</span>
               </>
             )}
             <span className="text-muted-foreground">·</span>

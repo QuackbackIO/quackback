@@ -108,7 +108,7 @@ export function StageTracker({
             />
             <span
               className={cn(
-                'mt-1.5 block text-[11px]',
+                'written mt-1.5 block text-[11px]',
                 current
                   ? 'font-semibold text-foreground'
                   : 'hidden text-muted-foreground/70 sm:block'

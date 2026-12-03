@@ -11,7 +11,7 @@ vi.mock('@tanstack/react-router', () => ({
   useRouter: () => undefined,
 }))
 
-import { HelpCenterCategoryGrid } from '../help-center-category-grid'
+import { HelpCenterCategoryGrid, contentBodyProps } from '../help-center-category-grid'
 
 afterEach(cleanup)
 
@@ -70,4 +70,12 @@ it('leaves collections unmarked when the visitor reads the main language', () =>
   const name = screen.getByRole('heading', { name: 'General' })
   expect(name).not.toHaveAttribute('lang')
   expect(name).not.toHaveAttribute('dir')
+})
+
+it('gives an article body in another language its own direction, so its tables and lists keep their order', () => {
+  expect(contentBodyProps('en', 'ar')).toEqual({ lang: 'en', dir: 'ltr' })
+  expect(contentBodyProps('ar', 'en')).toEqual({ lang: 'ar', dir: 'rtl' })
+  expect(contentBodyProps('pt-br', 'ar')).toEqual({ lang: 'pt-BR', dir: 'ltr' })
+  expect(contentBodyProps('ar', 'ar')).toEqual({})
+  expect(contentBodyProps(undefined, 'ar')).toEqual({})
 })

@@ -49,7 +49,9 @@ export function ConversationTeamHeader({
       {faces.length > 0 && <TeamFacepile faces={faces} ringClassName={ringClassName} />}
       <div className="min-w-0">
         {teamName && (
-          <p className="truncate text-sm font-semibold leading-tight text-foreground">{teamName}</p>
+          <p className="written truncate text-sm font-semibold leading-tight text-foreground">
+            {teamName}
+          </p>
         )}
         <p className="flex min-w-0 items-start gap-1.5 text-[11px] leading-tight text-muted-foreground">
           <span

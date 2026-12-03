@@ -371,7 +371,7 @@ export function PortalHeader({
             {!shownWide && (
               <span
                 title={orgName}
-                className="portal-header__name font-heading font-semibold hidden sm:block max-w-[18ch] truncate text-[var(--header-foreground)]"
+                className="portal-header__name written font-heading font-semibold hidden sm:block max-w-[18ch] truncate text-[var(--header-foreground)]"
               >
                 {orgName}
               </span>

@@ -4,7 +4,7 @@ import { getTopLevelCategories } from './help-center-utils'
 import { CategoryIcon } from './category-icon'
 import { useHelpCenterMainLanguage } from '@/lib/client/hooks/use-help-center-main-language'
 import { hcCollectionPath } from '@/lib/shared/help-center-url'
-import { DEFAULT_LOCALE, normalizeLocale } from '@/lib/shared/i18n'
+import { DEFAULT_LOCALE, isRtlLocale, normalizeLocale } from '@/lib/shared/i18n'
 
 interface SerializedCategory {
   id: string
@@ -125,6 +125,22 @@ export function contentLangProps(
   if (!contentLocale || contentLocale === pageLocale) return {}
   const [language, region] = contentLocale.split('-')
   return { lang: region ? `${language}-${region.toUpperCase()}` : language }
+}
+
+/**
+ * `lang` and `dir` for a whole article body in `contentLocale` on a page in
+ * `pageLocale`, or nothing when they match. A body lays out tables, lists and
+ * blocks, not only lines: an English table on an Arabic page keeps its first
+ * column on the left and its bullets before their items. Its paragraphs still
+ * take `written`, so a line in another script reads in its own direction.
+ */
+export function contentBodyProps(
+  contentLocale: string | undefined,
+  pageLocale: string
+): { lang?: string; dir?: 'ltr' | 'rtl' } {
+  const props = contentLangProps(contentLocale, pageLocale)
+  if (!props.lang || !contentLocale) return props
+  return { ...props, dir: isRtlLocale(contentLocale) ? 'rtl' : 'ltr' }
 }
 
 const LANGUAGE_NAMES: Record<string, { id: string; defaultMessage: string }> = {

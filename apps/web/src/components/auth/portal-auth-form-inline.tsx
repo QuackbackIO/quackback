@@ -768,7 +768,9 @@ export function PortalAuthFormInline({
               defaultMessage="Create your account to join {workspace}"
               values={{
                 workspace: (
-                  <span className="font-medium text-foreground">{invitation.workspaceName}</span>
+                  <span className="written font-medium text-foreground">
+                    {invitation.workspaceName}
+                  </span>
                 ),
               }}
             />
@@ -972,7 +974,9 @@ export function PortalAuthFormInline({
               defaultMessage="To keep your history and connect {provider} to it, confirm your email. We'll send you a sign-in link and code. Once confirmed, {provider} will work every time."
               values={{
                 provider: (
-                  <span className="font-medium text-foreground">{conflictProviderName}</span>
+                  <span className="written font-medium text-foreground">
+                    {conflictProviderName}
+                  </span>
                 ),
               }}
             />
@@ -1057,7 +1061,9 @@ export function PortalAuthFormInline({
                 id="portal.auth.sso.usesSSONamed"
                 defaultMessage="{workspace} uses single sign-on for your team domain."
                 values={{
-                  workspace: <span className="font-medium text-foreground">{workspaceName}</span>,
+                  workspace: (
+                    <span className="written font-medium text-foreground">{workspaceName}</span>
+                  ),
                 }}
               />
             ) : (
