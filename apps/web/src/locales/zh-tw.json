@@ -11022,5 +11022,12 @@
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "監控憑證即將到期",
   "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "當監控的憑證達到某個到期提醒時",
   "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "已變更 CSAT",
-  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "當訪客變更已提交的滿意度評分時"
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "當訪客變更已提交的滿意度評分時",
+  "admin.settings.widget.settingsPage.buttonPosition": "按鈕位置",
+  "admin.settings.widget.settingsPage.bottomRight": "右下角",
+  "admin.settings.widget.settingsPage.bottomLeft": "左下角",
+  "admin.settings.widget.settingsPage.buttonLabel": "按鈕文字",
+  "admin.settings.widget.settingsPage.eGChatWith": "例如：和我們聊聊",
+  "admin.settings.widget.settingsPage.launcherGreeting": "啟動按鈕問候語",
+  "admin.settings.widget.settingsPage.eGNeedA": "例如：需要幫忙嗎？"
 }
