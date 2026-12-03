@@ -446,6 +446,7 @@ went stale the moment a queue moved.
 | `status-monitor-retention`        | `25 * * * *`   | 1           | 3        | 60s   |
 | `status-heartbeat-sweep`          | `* * * * *`    | 1           | 3        | 60s   |
 | `monitor-registry-sync`           | —              | 1           | 5        | 60s   |
+| `status-linked-replies`           | —              | 1           | 3        | 300s  |
 | `workflow-sweep`                  | `*/5 * * * *`  | 1           | 3        | 60s   |
 | `workflow-retention`              | `0 4 * * *`    | 1           | 3        | 60s   |
 | `email-log-retention`             | `0 6 * * *`    | 1           | 3        | 60s   |

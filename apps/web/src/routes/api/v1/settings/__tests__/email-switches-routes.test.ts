@@ -96,7 +96,7 @@ describe('GET /settings/email/switches', () => {
     const response = await get()
     expect(response.status).toBe(200)
     const rows = (await response.json()).data as Array<{ id: string; canChange: boolean }>
-    expect(rows).toHaveLength(38)
+    expect(rows).toHaveLength(39)
     expect(rows.find((r) => r.id === 'changelog.new_entry')?.canChange).toBe(true)
     expect(rows.find((r) => r.id === 'tickets.resolved')?.canChange).toBe(false)
   })
