@@ -36,6 +36,7 @@ const ALL_TYPES: Record<NotificationType, true> = {
   sending_domain_live: true,
   sending_domain_needs_attention: true,
   domain_needs_attention: true,
+  status_monitor_alert: true,
 }
 
 describe('notification catalog bijection', () => {

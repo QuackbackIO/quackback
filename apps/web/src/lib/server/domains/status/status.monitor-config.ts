@@ -7,7 +7,8 @@
  *   config and the secret headers. A change to it (URL, method, expected
  *   codes, keyword, headers, body, redirects, timeout, or the type) resets
  *   the monitor (`checkChanged`). Names, visibility, publish settings, the
- *   interval, the locations and the certificate warning do not.
+ *   interval, the locations, the alert recipients and the certificate
+ *   warning do not.
  * - **Interval**: refused below the plan's floor when it is set, or when a
  *   monitor becomes checked. A stored interval under a floor that rose since
  *   (a downgrade) is left alone and raised at schedule time.
@@ -75,6 +76,9 @@ export interface StoredMonitorSettings {
   slowAsDegraded: boolean
   checkSources: string[] | null
   downQuorum: number | null
+  /** Who gets its Down and Up alerts; null is every teammate who manages the status page. */
+  downAlertRecipients: string[] | null
+  upAlertRecipients: string[] | null
 }
 
 /** A new monitor before its settings are applied: the column defaults. */
@@ -92,6 +96,8 @@ export const NEW_MONITOR_SETTINGS: StoredMonitorSettings = {
   slowAsDegraded: false,
   checkSources: null,
   downQuorum: null,
+  downAlertRecipients: null,
+  upAlertRecipients: null,
 }
 
 export interface MonitorSettingsContext {
@@ -288,6 +294,12 @@ function validateLocations(
   }
 }
 
+/** An alert's recipients after an edit: unchanged when not sent, each named once. */
+function recipients(edited: string[] | null | undefined, stored: string[] | null): string[] | null {
+  if (edited === undefined) return stored
+  return edited === null ? null : [...new Set(edited)]
+}
+
 /**
  * Apply an edit (or a new monitor's settings, against
  * `NEW_MONITOR_SETTINGS`) to the stored settings. Throws a
@@ -392,6 +404,8 @@ export function resolveMonitorSettings(
       slowAsDegraded: edit.slowAsDegraded ?? current.slowAsDegraded,
       checkSources: checkSources === null ? null : [...new Set(checkSources)],
       downQuorum,
+      downAlertRecipients: recipients(edit.downAlertRecipients, current.downAlertRecipients),
+      upAlertRecipients: recipients(edit.upAlertRecipients, current.upAlertRecipients),
     },
     secrets,
     wasChecked,

@@ -18,7 +18,7 @@ vi.mock('@/lib/client/mutations', () => ({
   useUpdateIntegration: () => ({ mutate, isPending: false, isError: false, error: null }),
 }))
 
-import { STATUS_EVENT_ROWS, useStatusEventConfigs } from '../status-events'
+import { MONITOR_ALERT_ROWS, STATUS_EVENT_ROWS, useStatusEventConfigs } from '../status-events'
 import { NtfyConfig } from '@/integrations/ntfy/ui/ntfy-config'
 
 function inLocale(locale: string, messages: Record<string, string>) {
@@ -37,12 +37,23 @@ describe('status events in the chat integrations', () => {
     expect(STATUS_EVENT_ROWS.map((row) => row.id)).toEqual([...STATUS_NOTICE_EVENT_TYPES])
   })
 
+  it('offers Down alerts and Up alerts as their own choices, after the public events', () => {
+    expect(MONITOR_ALERT_ROWS.map((row) => row.id)).toEqual([
+      'status.monitor_down',
+      'status.monitor_up',
+    ])
+    const { result } = renderHook(() => useStatusEventConfigs(), {
+      wrapper: inLocale('en', en),
+    })
+    expect(result.current.slice(-2).map((row) => row.label)).toEqual(['Down alerts', 'Up alerts'])
+  })
+
   it('groups them under Status, in English', () => {
     const { result } = renderHook(() => useStatusEventConfigs(), {
       wrapper: inLocale('en', en),
     })
     expect(result.current.map((row) => row.group)).toEqual(
-      STATUS_NOTICE_EVENT_TYPES.map(() => 'Status')
+      [...STATUS_NOTICE_EVENT_TYPES, ...MONITOR_ALERT_ROWS].map(() => 'Status')
     )
     expect(result.current[0]).toEqual({
       id: 'status.incident_created',
