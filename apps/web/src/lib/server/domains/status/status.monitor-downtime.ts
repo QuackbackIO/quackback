@@ -83,13 +83,15 @@ export async function reschedulePost(
   if (timingChanged && !open.snoozedUntil) {
     postAt = initialPostAt(after, open.startedAt, open.confirmedAt ?? open.startedAt)
   }
+  let holdUntil: Date | undefined
   if (before.visibility === 'hidden' && after.visibility !== 'hidden') {
-    postAt = new Date(Math.max(postAt?.getTime() ?? 0, now.getTime() + MIN_HOLD_MS))
+    holdUntil = new Date(now.getTime() + MIN_HOLD_MS)
+    postAt = new Date(Math.max(postAt?.getTime() ?? 0, holdUntil.getTime()))
   }
-  if (postAt?.getTime() === open.postAt?.getTime()) return
+  if (postAt?.getTime() === open.postAt?.getTime() && !holdUntil) return
   await tx
     .update(statusMonitorDowntimes)
-    .set({ postAt, updatedAt: now })
+    .set({ postAt, ...(holdUntil ? { holdUntil } : {}), updatedAt: now })
     .where(eq(statusMonitorDowntimes.id, open.id))
 }
 
@@ -200,12 +202,27 @@ export async function goDown(
       await tx
         .update(statusMonitorDowntimes)
         // Judged afresh: a hold from before it recovered (the First Up
-        // guard, which that recovery cleared) no longer applies.
-        .set({ endedAt: null, endReason: null, postBlockedReason: null, updatedAt: now })
+        // guard, which that recovery cleared) no longer applies, and the
+        // guard trusts the sources that confirmed it now, from now (a
+        // heartbeat's ping before this Down is not one after it).
+        .set({
+          endedAt: null,
+          endReason: null,
+          postBlockedReason: null,
+          confirmedAt: now,
+          confirmingSources: quorum.downSourceIds,
+          // One that left a posted group draft has no time of its own yet.
+          ...(latestDraft || latest.postAt
+            ? {}
+            : { postAt: initialPostAt(monitor, latest.startedAt, now) }),
+          updatedAt: now,
+        })
         .where(eq(statusMonitorDowntimes.id, latest.id))
-      downtime = latest
+      downtime = { ...latest, confirmedAt: now }
       resumed = true
-      postAt = latestDraft ? await settleDraftOnAttach(tx, latestDraft, now) : latest.postAt
+      postAt = latestDraft
+        ? await settleDraftOnAttach(tx, latestDraft, now)
+        : (latest.postAt ?? initialPostAt(monitor, latest.startedAt, now))
     }
   }
   const groupId = downtime ? null : await sharedGroupOf(tx, monitor)

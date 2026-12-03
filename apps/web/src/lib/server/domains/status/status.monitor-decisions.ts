@@ -195,6 +195,7 @@ export async function undoDismissDowntime(
             ? {}
             : {
                 postAt: new Date(Math.max(downtime.postAt?.getTime() ?? hold, hold)),
+                holdUntil: new Date(hold),
                 postBlockedReason: null,
               }),
           updatedAt: now,
@@ -230,7 +231,10 @@ export async function undoDismissDowntime(
       const hold = now.getTime() + MIN_HOLD_MS
       await tx
         .update(statusGroupDrafts)
-        .set({ postAt: new Date(Math.max(settled?.postAt?.getTime() ?? hold, hold)) })
+        .set({
+          postAt: new Date(Math.max(settled?.postAt?.getTime() ?? hold, hold)),
+          holdUntil: new Date(hold),
+        })
         .where(eq(statusGroupDrafts.id, live.id))
       return { ok: true as const }
     }

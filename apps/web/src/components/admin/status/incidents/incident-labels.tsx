@@ -63,6 +63,7 @@ type Blocked =
   | 'not_monitored'
   | 'config_changed'
   | 'hidden'
+  | 'maintenance'
   | 'never_up'
   | 'source_unavailable'
   | 'check_passed'
@@ -83,6 +84,12 @@ export function blockedLabel(intl: IntlShape, reason: Blocked): string {
       return intl.formatMessage({
         id: 'admin.status.incidents.blocked.neverUp',
         defaultMessage: 'Down since it was set up; check the URL. It will not post by itself.',
+      })
+    case 'maintenance':
+      return intl.formatMessage({
+        id: 'admin.status.incidents.blocked.maintenance',
+        defaultMessage:
+          'Maintenance is running on this monitor. It posts once the maintenance ends, if it is still down.',
       })
     case 'paused':
     case 'deleted':

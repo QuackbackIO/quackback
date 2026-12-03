@@ -7,14 +7,21 @@
  * - `mapInboundAlert`: the monitor's mapping applied to the body: Down, Up,
  *   or nothing (the state field is missing or holds neither list's value),
  *   with the root cause and alert id it carries.
- * - `verifyInboundSignature`: HMAC-SHA256 of the raw body under the shared
- *   secret, as hex, optionally prefixed `sha256=`, compared in constant time.
+ * - `verifyInboundSignature`: HMAC-SHA256 of the raw body (after the signed
+ *   timestamp and a dot, when the monitor wants one) under the shared secret,
+ *   as hex, optionally prefixed `sha256=`, compared in constant time;
+ *   `inboundTimestampFresh` checks that timestamp against now.
  * - `inboundAlertExcerpt`: the body as stored with a Down: values under keys
  *   that look secret replaced, then cut to 1 KiB.
  * - `InboundRateBudget`: deliveries a token may make, in memory.
+ * - `UnknownTokenLimiter`: lookups of tokens that name no monitor, per client
+ *   and per workspace, shared by heartbeat pings and inbound alerts.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto'
-import type { InboundAlertMapping } from '@/lib/shared/status-inbound-alert'
+import {
+  INBOUND_TIMESTAMP_TOLERANCE_SECONDS,
+  type InboundAlertMapping,
+} from '@/lib/shared/status-inbound-alert'
 
 export const MAX_PATH_SEGMENTS = 16
 /** The longest root cause taken from an alert. */
@@ -110,16 +117,29 @@ export function mapInboundAlert(
   }
 }
 
-/** HMAC-SHA256 of `body` under `secret`, as hex. */
-export function signInboundAlert(body: Uint8Array, secret: string): string {
-  return createHmac('sha256', secret).update(body).digest('hex')
+/**
+ * HMAC-SHA256 under `secret`, as hex: of `body`, or of `<timestamp>.<body>`
+ * when the alert carries a signed timestamp.
+ */
+export function signInboundAlert(body: Uint8Array, secret: string, timestamp?: string): string {
+  const hmac = createHmac('sha256', secret)
+  if (timestamp !== undefined) hmac.update(`${timestamp}.`)
+  return hmac.update(body).digest('hex')
 }
 
-/** Whether `header` is the body's signature under `secret`. */
+/** Whether a signed timestamp (Unix seconds) is within the tolerance of `now`. */
+export function inboundTimestampFresh(header: string | null, now: number): boolean {
+  if (!header || !/^[0-9]{1,12}$/.test(header.trim())) return false
+  const sentMs = Number(header.trim()) * 1000
+  return Math.abs(now - sentMs) <= INBOUND_TIMESTAMP_TOLERANCE_SECONDS * 1000
+}
+
+/** Whether `header` is the body's signature under `secret` (with `timestamp` when signed). */
 export function verifyInboundSignature(
   body: Uint8Array,
   secret: string,
-  header: string | null
+  header: string | null,
+  timestamp?: string
 ): boolean {
   if (!header) return false
   const given = header
@@ -127,7 +147,7 @@ export function verifyInboundSignature(
     .replace(/^sha256=/i, '')
     .toLowerCase()
   if (!/^[0-9a-f]{64}$/.test(given)) return false
-  const expected = Buffer.from(signInboundAlert(body, secret), 'hex')
+  const expected = Buffer.from(signInboundAlert(body, secret, timestamp), 'hex')
   return timingSafeEqual(expected, Buffer.from(given, 'hex'))
 }
 
@@ -174,12 +194,27 @@ export class InboundRateBudget {
     private readonly maxEntries = 10_000
   ) {}
 
-  /** Spend one delivery for `key`; false when it is over the budget. */
-  take(key: string, now: number): boolean {
+  /** What `key` holds at `now`. */
+  private available(key: string, now: number): number {
     const bucket = this.buckets.get(key)
-    const tokens = bucket
+    return bucket
       ? Math.min(this.capacity, bucket.tokens + Math.max(0, now - bucket.at) / this.refillMs)
       : this.capacity
+  }
+
+  /** Whether `key` has a delivery left, spending nothing. */
+  has(key: string, now: number): boolean {
+    return this.available(key, now) >= 1
+  }
+
+  /** Whether `key` has been spent from and not forgotten. */
+  knows(key: string): boolean {
+    return this.buckets.has(key)
+  }
+
+  /** Spend one delivery for `key`; false when it is over the budget. */
+  take(key: string, now: number): boolean {
+    const tokens = this.available(key, now)
     const allowed = tokens >= 1
     this.buckets.delete(key)
     this.buckets.set(key, { tokens: allowed ? tokens - 1 : tokens, at: now })
@@ -190,7 +225,66 @@ export class InboundRateBudget {
     return allowed
   }
 
+  /** Give back one delivery spent for `key`, up to the capacity. */
+  give(key: string, now: number): void {
+    const bucket = this.buckets.get(key)
+    if (bucket) {
+      this.buckets.set(key, {
+        tokens: Math.min(this.capacity, this.available(key, now) + 1),
+        at: now,
+      })
+    }
+  }
+
   clear(): void {
     this.buckets.clear()
+  }
+}
+
+/**
+ * Lookups of tokens that turn out to name no monitor, so a flood of guessed
+ * tokens costs a bounded number of reads: a few per client (by its address),
+ * and a few per workspace from every client together. A token known to name
+ * a monitor is never held back here; its own budget applies. Kept apart from
+ * the known tokens' state, so guesses never push a real token's throttle out.
+ */
+export class UnknownTokenLimiter {
+  private readonly byClient: InboundRateBudget
+  private readonly byWorkspace: InboundRateBudget
+
+  constructor(
+    limits: { perClient: number; perWorkspace: number; refillMs: number } = {
+      perClient: 10,
+      perWorkspace: 60,
+      refillMs: 2_000,
+    }
+  ) {
+    this.byClient = new InboundRateBudget(limits.perClient, limits.refillMs)
+    this.byWorkspace = new InboundRateBudget(limits.perWorkspace, limits.refillMs / 10)
+  }
+
+  /**
+   * Take a place for one lookup of a token not known to name a monitor, from
+   * the client's and the workspace's budgets, before the lookup runs, so
+   * guesses sent all at once are bounded as well. False when either is spent.
+   */
+  reserve(from: { client: string; workspace: string }, now: number): boolean {
+    if (!this.byClient.has(from.client, now) || !this.byWorkspace.has(from.workspace, now)) {
+      return false
+    }
+    this.byClient.take(from.client, now)
+    this.byWorkspace.take(from.workspace, now)
+    return true
+  }
+
+  /** The lookup found a monitor after all: give its place back. */
+  refund(from: { client: string; workspace: string }, now: number): void {
+    this.byClient.give(from.client, now)
+    this.byWorkspace.give(from.workspace, now)
+  }
+
+  clear(): void {
+    this.byClient.clear()
+    this.byWorkspace.clear()
   }
 }

@@ -25,6 +25,7 @@ import type { MonitorSettingsInput } from '@/lib/shared/status-monitor-config'
 import type { DnsRecordType, MonitorTestInput } from '@/lib/shared/status-monitor-probe'
 import {
   DEFAULT_INBOUND_SIGNATURE_HEADER,
+  DEFAULT_INBOUND_TIMESTAMP_HEADER,
   DEFAULT_INBOUND_STALE_MINUTES,
   INBOUND_ALERT_PRESETS,
   type InboundAlertMapping,
@@ -259,6 +260,9 @@ export interface InboundFormValues {
   staleMinutes: number
   signed: boolean
   signatureHeader: string
+  /** Signed alerts also carry a signed send time, so an old one sent again is refused. */
+  timestamped: boolean
+  timestampHeader: string
   /** A new shared secret as typed; empty keeps the stored one. */
   signingSecret: string
   /** Whether a secret is stored already. */
@@ -290,6 +294,8 @@ export function inboundFormFrom(
     staleMinutes: mapping.staleMinutes ?? DEFAULT_INBOUND_STALE_MINUTES,
     signed: Boolean(mapping.signatureHeader),
     signatureHeader: mapping.signatureHeader ?? DEFAULT_INBOUND_SIGNATURE_HEADER,
+    timestamped: Boolean(mapping.signatureHeader && mapping.timestampHeader),
+    timestampHeader: mapping.timestampHeader ?? DEFAULT_INBOUND_TIMESTAMP_HEADER,
     signingSecret: '',
     hasStoredSecret: mapping.hasSigningSecret ?? false,
   }
@@ -305,6 +311,7 @@ export function inboundMappingFromForm(values: InboundFormValues): InboundAlertM
   if (values.messagePath.trim()) mapping.messagePath = values.messagePath.trim()
   if (values.alertIdPath.trim()) mapping.alertIdPath = values.alertIdPath.trim()
   if (values.signed) mapping.signatureHeader = values.signatureHeader.trim()
+  if (values.signed && values.timestamped) mapping.timestampHeader = values.timestampHeader.trim()
   if (values.staleMinutes !== DEFAULT_INBOUND_STALE_MINUTES) {
     mapping.staleMinutes = values.staleMinutes
   }

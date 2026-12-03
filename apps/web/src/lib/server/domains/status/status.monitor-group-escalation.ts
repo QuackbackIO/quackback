@@ -13,11 +13,13 @@ import {
   and,
   db,
   eq,
-  gt,
   inArray,
   isNull,
+  lte,
+  or,
   sql,
   statusGroupDrafts,
+  statusMonitorDowntimes,
   statusMonitorState,
   type StatusPostBlockedReason,
   type Transaction,
@@ -27,7 +29,7 @@ import { statusMonitorAutoPosted, statusMonitorPostBlocked } from '@/lib/server/
 import { logger } from '@/lib/server/logger'
 import {
   EMAIL_CAP_WINDOW_MS,
-  countAutoPosts,
+  countUnattendedEmails,
   dampFlapping,
   guardMonitor,
   readEmailCap,
@@ -35,11 +37,13 @@ import {
   type EscalationDeps,
 } from './status.monitor-autopost'
 import {
+  LASTING_BLOCK_REASONS,
   checkPostPreconditions,
   evaluatePostGuard,
   type PostGuardFacts,
 } from './status.monitor-guard'
 import { heartbeatFreshCheck, ingestCoversDown } from './status.heartbeat'
+import { isHeldByMaintenance } from './status.maintenance-hold'
 import { inboundFreshCheck, inboundStaleMs } from './status.inbound-alert'
 import {
   readIngestAliveSince,
@@ -79,9 +83,11 @@ export function isDraftDue(draft: GroupDraftRow, now: Date): boolean {
  * guard, which runs for each of its monitors still down:
  *
  * - It posts when at least one passes the whole guard: the incident shows
- *   those monitors Down and names the ones that already recovered. Monitors
- *   the guard holds back are left out and stay Not posted; the sweep tries
- *   them again, and they join the incident once they pass.
+ *   those monitors Down, and only those. Monitors the guard holds back are
+ *   left out and stay Not posted; the sweep tries them again, and they join
+ *   the incident once they pass. Monitors that recovered before it posted
+ *   never passed the guard: they leave the draft as Not posted incidents of
+ *   their own, for a person to post as past incidents or dismiss.
  * - Once posted, a monitor that went Down later joins the open incident the
  *   same way ("This also affects X"). If that incident was resolved or
  *   deleted meanwhile, the monitors move to the group's live draft and are
@@ -105,6 +111,20 @@ export async function autoPostGroupDraft(
   const ingestAliveSince = seenPending.some((m) => pushSourceOf(m.monitor.checkType))
     ? await readIngestAliveSince(now, deps)
     : null
+  // The Down votes each monitor needs, so its fresh check follows its quorum.
+  const quorums = await db
+    .select({
+      componentId: statusMonitorState.componentId,
+      required: statusMonitorState.quorumRequired,
+    })
+    .from(statusMonitorState)
+    .where(
+      inArray(
+        statusMonitorState.componentId,
+        seenPending.map((m) => m.monitor.id)
+      )
+    )
+  const requiredOf = new Map(quorums.map((q) => [q.componentId as string, q.required]))
   const checks = new Map<string, MemberCheck>()
   await Promise.all(
     seenPending.map(async ({ downtime, monitor }) => {
@@ -132,11 +152,28 @@ export async function autoPostGroupDraft(
         monitor: guardMonitor(monitor),
         downtime,
         sourcesAvailable,
+        inMaintenance: await isHeldByMaintenance(db, monitor.id, now),
       })
       const probed =
-        pre.ok && !push ? await runFreshCheck(monitor, downtime.confirmingSources, deps) : null
+        pre.ok && !push
+          ? await runFreshCheck(
+              monitor,
+              downtime.confirmingSources,
+              deps,
+              requiredOf.get(monitor.id) ?? null
+            )
+          : null
       checks.set(downtime.id, {
-        sourcesAvailable,
+        // The probes may have waited: a source lost meanwhile is seen before the post.
+        sourcesAvailable:
+          probed === null
+            ? sourcesAvailable
+            : await readSourceAvailability(
+                downtime.confirmingSources,
+                new Date(),
+                deps,
+                pushAvailable
+              ),
         probed,
         preOk: pre.ok,
         configRevision: monitor.configRevision,
@@ -156,10 +193,11 @@ export async function autoPostGroupDraft(
     if (pending.length === 0) return 'skipped'
 
     // Monitors whose fresh check is still owed stay Not posted: the draft stays due.
-    const { verified, held } = await judgeMembers(tx, pending, checks, now)
+    const { verified, held, unsure } = await judgeMembers(tx, pending, checks, now)
+    const hold = draftHold(held, unsure)
     if (verified.length === 0) {
-      if (held.length === 0) return 'skipped'
-      await holdBackDraft(tx, draft, held[0].member, held[0].reason)
+      if (!hold) return 'skipped'
+      await holdBackDraft(tx, draft, hold.member, hold.reason)
       return 'blocked'
     }
     const postedAt = new Date()
@@ -177,7 +215,8 @@ export async function autoPostGroupDraft(
         postedBy: null,
         now: postedAt,
       })
-      if (held.length > 0) await holdBackDraft(tx, draft, held[0].member, held[0].reason)
+      await releaseRecovered(tx, members, postedAt)
+      if (hold) await holdBackDraft(tx, draft, hold.member, hold.reason)
       return 'posted'
     }
 
@@ -203,21 +242,21 @@ export async function autoPostGroupDraft(
 
     // One unattended post counts the cap at a time.
     await tx.execute(sql`select pg_advisory_xact_lock(hashtext('status-auto-post-email-cap'))`)
-    const sent = await countAutoPosts(tx, {
-      since: postedAt.getTime() - EMAIL_CAP_WINDOW_MS,
-      emailed: true,
-    })
-    const email = sent < emailCap
+    const sent = await countUnattendedEmails(tx, postedAt.getTime() - EMAIL_CAP_WINDOW_MS)
+    const capReached = sent >= emailCap
+    const email = !capReached && deps.allowEmail !== false
     const lead = verified[0]
+    // Only monitors that passed the guard are posted or named.
     const { incidentId, reopened, emailed } = await publishGroupDraft(tx, {
       draft,
       down: verified,
-      recovered: members.filter(isRecoveredUnposted),
+      recovered: [],
       stillPending,
       postedBy: null,
       notifySubscribers: email,
       now: postedAt,
     })
+    await releaseRecovered(tx, members, postedAt)
     await emit(tx, statusMonitorAutoPosted, {
       payload: {
         componentId: lead.monitor.id,
@@ -226,7 +265,7 @@ export async function autoPostGroupDraft(
         incidentId,
         reopened,
         emailed,
-        emailCapReached: !email,
+        emailCapReached: capReached,
         groupDraftId: draft.id,
         componentIds: verified.map((m) => m.monitor.id),
       },
@@ -235,33 +274,67 @@ export async function autoPostGroupDraft(
       context: { source: 'monitor' },
     })
     for (const m of verified) await dampFlapping(tx, m.monitor, postedAt)
-    if (held.length > 0) await holdBackDraft(tx, draft, held[0].member, held[0].reason)
+    if (hold) await holdBackDraft(tx, draft, hold.member, hold.reason)
     return 'posted'
   })
 }
 
 /**
- * A workflow's Post on a monitor of a group's shared incident: the draft
- * holds the time to post, so it comes forward to now and the whole group
- * posts through the guard (`autoPostGroupDraft`). A draft that will never
- * post without a person (no time to post) is left alone.
+ * A workflow's, API key's or AI assistant's Post on a monitor of a group's
+ * shared incident: the draft holds the time to post, so it comes forward to
+ * now and the whole group posts through the guard (`autoPostGroupDraft`).
+ * As for one monitor (`postDowntimeUnattended`), a person's Snooze still
+ * ahead keeps the time and a minimum hold (`hold_until`) is kept
+ * (`rescheduled`); a
+ * draft that will never post without a person (no time to post) is left
+ * alone.
  */
 export async function postGroupDraftUnattended(
   id: StatusGroupDraftId,
   now: Date,
   deps: EscalationDeps
 ): Promise<AutoPostOutcome> {
+  const earliest = sql`greatest(${now.toISOString()}::timestamptz, coalesce(${statusGroupDrafts.holdUntil}, ${now.toISOString()}::timestamptz))`
   await db
     .update(statusGroupDrafts)
-    .set({ postAt: now, updatedAt: now })
+    .set({ postAt: earliest, updatedAt: now })
     .where(
       and(
         eq(statusGroupDrafts.id, id),
         isNull(statusGroupDrafts.closedAt),
-        gt(statusGroupDrafts.postAt, now)
+        sql`${statusGroupDrafts.postAt} > ${earliest}`,
+        or(
+          isNull(statusGroupDrafts.snoozedBy),
+          isNull(statusGroupDrafts.snoozedUntil),
+          lte(statusGroupDrafts.snoozedUntil, now)
+        )
       )
     )
-  return autoPostGroupDraft(id, now, deps)
+  const outcome = await autoPostGroupDraft(id, now, deps)
+  if (outcome !== 'skipped') return outcome
+  const [draft] = await db
+    .select({ postAt: statusGroupDrafts.postAt })
+    .from(statusGroupDrafts)
+    .where(and(eq(statusGroupDrafts.id, id), isNull(statusGroupDrafts.closedAt)))
+  return draft?.postAt && draft.postAt.getTime() > now.getTime() ? 'rescheduled' : outcome
+}
+
+/**
+ * A posted draft's monitors that recovered before it posted leave it, each a
+ * recovered Not posted incident of its own that a person can post as a past
+ * incident or dismiss. Left in a posted draft, nothing could post them.
+ */
+async function releaseRecovered(
+  tx: Transaction,
+  members: readonly GroupMember[],
+  now: Date
+): Promise<void> {
+  const ids = members.filter(isRecoveredUnposted).map((m) => m.downtime.id)
+  if (ids.length === 0) return
+  await tx
+    .update(statusMonitorDowntimes)
+    .set({ groupDraftId: null, updatedAt: now })
+    .where(inArray(statusMonitorDowntimes.id, ids))
 }
 
 /**
@@ -330,6 +403,7 @@ async function judgeMembers(
       monitor: guardMonitor(monitor),
       downtime,
       sourcesAvailable: check.sourcesAvailable,
+      inMaintenance: await isHeldByMaintenance(tx, monitor.id, new Date()),
       freshCheck,
       // The email cap is the group's, counted once it posts.
       autoEmailsToday: 0,
@@ -349,6 +423,22 @@ async function judgeMembers(
     else held.push({ member, reason: guard.reason })
   }
   return { verified, held, unsure }
+}
+
+/**
+ * The reason a draft is held for, from its monitors the guard held. A reason
+ * that holds for good (`LASTING_BLOCK_REASONS`, which the sweep stops
+ * retrying) only when it holds every monitor still waiting; otherwise one
+ * that clears, so one monitor never Up does not strand the others.
+ */
+function draftHold(
+  held: ReadonlyArray<{ member: GroupMember; reason: StatusPostBlockedReason }>,
+  unsure: readonly GroupMember[]
+): { member: GroupMember; reason: StatusPostBlockedReason } | null {
+  if (held.length === 0) return null
+  const passing = held.find((h) => !LASTING_BLOCK_REASONS.includes(h.reason))
+  if (passing) return passing
+  return unsure.length > 0 ? { member: unsure[0], reason: 'not_checked' } : held[0]
 }
 
 /**

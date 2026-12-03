@@ -23,6 +23,7 @@ import {
   statusComponents,
   statusGroupDrafts,
   statusMonitorDowntimes,
+  type StatusPostBlockedReason,
   type Transaction,
 } from '@/lib/server/db'
 import { componentReadFilter } from '@/lib/server/policy/status'
@@ -52,9 +53,24 @@ export type DowntimeRefusal =
   | { ok: false; code: 'HIDDEN'; message: string }
   | { ok: false; code: 'INVALID_TIME'; message: string }
 
+/**
+ * A post asked for with no person looking (status.monitor-requested-post.ts)
+ * that the unattended post guard held back.
+ */
+export interface BlockedRefusal {
+  ok: false
+  code: 'BLOCKED'
+  /** Why the guard held it, or `scheduled`: it waits for its posting time. */
+  reason: StatusPostBlockedReason | 'scheduled'
+  /** When it posts with no person if the guard then passes; null when it waits for a person. */
+  postAt: Date | null
+  message: string
+}
+
 export type DowntimePostResult =
   { ok: true; incidentId: StatusIncidentId; emailed: boolean } | DowntimeRefusal
 export type DowntimeActionResult = { ok: true } | DowntimeRefusal
+export type GuardedPostResult = DowntimePostResult | BlockedRefusal
 
 export const refusals = {
   notFound: (): DowntimeRefusal => ({
@@ -98,6 +114,40 @@ export const refusals = {
     code: 'INVALID_TIME',
     message: 'Choose a time later today or in the next 7 days.',
   }),
+  blocked: (reason: BlockedRefusal['reason'], postAt: Date | null): BlockedRefusal => ({
+    ok: false,
+    code: 'BLOCKED',
+    reason,
+    postAt,
+    message: BLOCKED_MESSAGES[reason],
+  }),
+}
+
+/**
+ * What a BLOCKED refusal says. A post asked for with no person brings the
+ * posting time forward, so one held for a reason that can clear is tried
+ * again each minute and posts by itself once the guard passes.
+ */
+const RETRIED = ' It is tried again each minute and posts by itself once the checks pass.'
+const FOR_A_PERSON = ' It does not post by itself; a person can post it from the admin.'
+const BLOCKED_MESSAGES: Record<StatusPostBlockedReason | 'scheduled', string> = {
+  scheduled:
+    "Not posted yet: a person's Snooze or the minimum hold runs until its posting time. It then posts by itself if the monitor is still down and the checks pass.",
+  paused: 'Not posted: the monitor is paused.' + FOR_A_PERSON,
+  deleted: 'Not posted: the monitor was deleted.',
+  not_monitored: 'Not posted: the monitor has no automatic check.' + FOR_A_PERSON,
+  config_changed: 'Not posted: what the monitor checks changed since it went down.' + FOR_A_PERSON,
+  hidden: 'Not posted: the monitor is hidden from the status page.',
+  maintenance: 'Not posted: maintenance on the monitor is running.' + RETRIED,
+  never_up:
+    'Not posted: the monitor has not been up once since it was set up or its check changed, so the check itself may be wrong.' +
+    FOR_A_PERSON,
+  source_unavailable:
+    'Not posted: a location that confirmed the outage cannot be trusted right now.' + RETRIED,
+  check_passed: 'Not posted: a fresh check passed, so the monitor may be up again.' + RETRIED,
+  not_checked: 'Not posted: the fresh check could not run or is still owed.' + RETRIED,
+  not_verifiable: 'Not posted: this kind of monitor has no fresh check.' + FOR_A_PERSON,
+  alert_stale: 'Not posted: the last down alert is too old to trust.' + RETRIED,
 }
 
 // ============================================================================

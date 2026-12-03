@@ -218,7 +218,10 @@ export const updateWorkflowFn = createServerFn({ method: 'POST' })
         if (issue) throw new ValidationError('CLASS_RESTRICTED_NODE', issue)
       }
     }
-    if (data.triggerType || data.class || data.graph) {
+    {
+      // Every edit is checked against what the workflow does: a status
+      // workflow runs with the status page's authority, so even a filter or
+      // a name change needs the editor to hold its status permissions.
       const stored = await getWorkflow(data.id as WorkflowId)
       if (stored) {
         await assertWorkflowSubject(

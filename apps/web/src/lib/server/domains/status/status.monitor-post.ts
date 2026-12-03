@@ -99,13 +99,16 @@ export async function publishDowntime(
         id: statusIncidents.id,
         status: statusIncidents.status,
         notifySubscribers: statusIncidents.notifySubscribers,
+        autoResolve: statusIncidents.autoResolve,
       })
       .from(statusIncidents)
       .where(
         and(eq(statusIncidents.id, downtime.reopenIncidentId), isNull(statusIncidents.deletedAt))
       )
       .for('no key update')
-    if (previous?.status === 'resolved') {
+    // Only while it resolved on its own: one a person updated or edited since
+    // is theirs, and the Down gets an incident of its own.
+    if (previous?.status === 'resolved' && previous.autoResolve) {
       // Unattended, "The issue has returned" is emailed only to subscribers
       // who heard about the incident in the first place.
       if (postedBy === null) emailed &&= previous.notifySubscribers
@@ -337,9 +340,11 @@ export {
   updateDowntimeDraft,
 } from './status.monitor-decisions'
 export {
+  type BlockedRefusal,
   type ComponentRow,
   type DowntimeActionResult,
   type DowntimePostResult,
   type DowntimeRefusal,
   type DowntimeRow,
+  type GuardedPostResult,
 } from './status.monitor-locks'

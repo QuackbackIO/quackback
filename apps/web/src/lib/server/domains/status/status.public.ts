@@ -303,7 +303,12 @@ export async function getUptimeSeries(
   )
   if (visibleComponents.length === 0) return []
 
-  return readUptimeSeries(visibleComponents, windowDays, new Date())
+  return readUptimeSeries(
+    visibleComponents,
+    windowDays,
+    new Date(),
+    options.admin ? 'team' : 'public'
+  )
 }
 
 export async function listIncidentHistory(

@@ -21,7 +21,6 @@ import {
   db,
   eq,
   exists,
-  gt,
   isNotNull,
   isNull,
   lte,
@@ -31,6 +30,7 @@ import {
   statusComponents,
   statusGroupDrafts,
   statusMonitorDowntimes,
+  statusMonitorState,
   type StatusPostBlockedReason,
   type Transaction,
 } from '@/lib/server/db'
@@ -41,7 +41,7 @@ import { componentReadFilter } from '@/lib/server/policy/status'
 import { retryOnDeadlock } from '@/lib/server/utils'
 import {
   EMAIL_CAP_WINDOW_MS,
-  countAutoPosts,
+  countUnattendedEmails,
   dampFlapping,
   guardMonitor,
   readEmailCap,
@@ -61,9 +61,10 @@ import {
   readSourceAvailability,
   runFreshCheck,
 } from './status.monitor-guard-facts'
+import { isHeldByMaintenance } from './status.maintenance-hold'
 import { lockMonitorState } from './status.monitor'
 import { initialPostAt } from './status.monitor-timing'
-import { autoPostGroupDraft, postGroupDraftUnattended } from './status.monitor-group-escalation'
+import { autoPostGroupDraft } from './status.monitor-group-escalation'
 import { publishDowntime } from './status.monitor-post'
 import {
   lockDowntime,
@@ -262,9 +263,17 @@ export async function autoPostDowntime(
   deps: EscalationDeps = {}
 ): Promise<AutoPostOutcome> {
   const [snapshot] = await db
-    .select({ downtime: statusMonitorDowntimes, monitor: statusComponents })
+    .select({
+      downtime: statusMonitorDowntimes,
+      monitor: statusComponents,
+      quorumRequired: statusMonitorState.quorumRequired,
+    })
     .from(statusMonitorDowntimes)
     .innerJoin(statusComponents, eq(statusComponents.id, statusMonitorDowntimes.componentId))
+    .leftJoin(
+      statusMonitorState,
+      eq(statusMonitorState.componentId, statusMonitorDowntimes.componentId)
+    )
     .where(and(eq(statusMonitorDowntimes.id, id), componentReadFilter('team')))
   // One monitor of a group's shared incident posts with the group.
   if (snapshot?.downtime.groupDraftId) {
@@ -298,9 +307,18 @@ export async function autoPostDowntime(
     monitor: guardMonitor(seenMonitor),
     downtime: seen,
     sourcesAvailable,
+    inMaintenance: await isHeldByMaintenance(db, seen.componentId, now),
   })
   const probed =
-    pre.ok && !push ? await runFreshCheck(seenMonitor, seen.confirmingSources, deps) : null
+    pre.ok && !push
+      ? await runFreshCheck(seenMonitor, seen.confirmingSources, deps, snapshot.quorumRequired)
+      : null
+  // The probe may have waited up to `freshCheckWaitMs`: a source lost
+  // meanwhile is seen before the post, not after.
+  const sourcesNow =
+    probed === null
+      ? sourcesAvailable
+      : await readSourceAvailability(seen.confirmingSources, new Date(), deps, pushAvailable)
   const emailCap = pre.ok ? await readEmailCap(deps) : 0
 
   return retryOnDeadlock(() =>
@@ -333,7 +351,8 @@ export async function autoPostDowntime(
       const facts: PostGuardFacts = {
         monitor: monitor ? guardMonitor(monitor) : null,
         downtime,
-        sourcesAvailable,
+        sourcesAvailable: sourcesNow,
+        inMaintenance: await isHeldByMaintenance(tx, seen.componentId, new Date()),
         freshCheck,
         autoEmailsToday: null,
         emailCap,
@@ -355,10 +374,10 @@ export async function autoPostDowntime(
       // One unattended post counts the cap at a time, so two monitors posting
       // together never both send the last email under it.
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext('status-auto-post-email-cap'))`)
-      facts.autoEmailsToday = await countAutoPosts(tx, {
-        since: postedAt.getTime() - EMAIL_CAP_WINDOW_MS,
-        emailed: true,
-      })
+      facts.autoEmailsToday = await countUnattendedEmails(
+        tx,
+        postedAt.getTime() - EMAIL_CAP_WINDOW_MS
+      )
       const guard = evaluatePostGuard(facts)
       if (!guard.ok) {
         await holdBack(tx, downtime, monitor!, guard.reason)
@@ -387,7 +406,7 @@ export async function autoPostDowntime(
         downtime,
         monitor: monitor!,
         postedBy: null,
-        notifySubscribers: guard.email,
+        notifySubscribers: guard.email && deps.allowEmail !== false,
         now: postedAt,
       })
       await emit(tx, statusMonitorAutoPosted, {
@@ -408,44 +427,6 @@ export async function autoPostDowntime(
       return 'posted'
     })
   )
-}
-
-/**
- * Post a Not posted incident now with no person, as a workflow's Post step
- * does. It brings the time to post forward to now and makes the same guarded
- * post the sweep makes at that time: a post the guard holds back is retried
- * each minute and the team is told why, as for Post automatically. One that
- * will never post without a person (no time to post) is left alone. A
- * monitor in a group's shared incident posts with its group.
- */
-export async function postDowntimeUnattended(
-  id: StatusMonitorDowntimeId,
-  deps: EscalationDeps = {}
-): Promise<AutoPostOutcome> {
-  // A hidden monitor never posts: its outages are for the team only.
-  const [monitor] = await db
-    .select({
-      visibility: statusComponents.visibility,
-      groupDraftId: statusMonitorDowntimes.groupDraftId,
-    })
-    .from(statusMonitorDowntimes)
-    .innerJoin(statusComponents, eq(statusComponents.id, statusMonitorDowntimes.componentId))
-    .where(and(eq(statusMonitorDowntimes.id, id), componentReadFilter('team')))
-  if (!monitor || monitor.visibility === 'hidden') return 'skipped'
-  const now = new Date()
-  if (monitor.groupDraftId) return postGroupDraftUnattended(monitor.groupDraftId, now, deps)
-  await db
-    .update(statusMonitorDowntimes)
-    .set({ postAt: now, updatedAt: now })
-    .where(
-      and(
-        eq(statusMonitorDowntimes.id, id),
-        eq(statusMonitorDowntimes.state, 'not_posted'),
-        isNull(statusMonitorDowntimes.endedAt),
-        gt(statusMonitorDowntimes.postAt, now)
-      )
-    )
-  return autoPostDowntime(id, now, deps)
 }
 
 function isDue(downtime: DowntimeRow, now: Date): boolean {

@@ -11,9 +11,9 @@
  *
  * ## How the sweep asks
  *
- * - **In process**: when this process runs the prober and holds the live
- *   lease on the workspace's shard (`ProberRuntime.verifyNow`), the check runs
- *   at once.
+ * - **In process**: when this process runs the prober for the confirming
+ *   source and holds the live lease on the workspace's shard
+ *   (`ProberRuntime.verifyNow`), the check runs at once.
  * - **A handshake on the source's row** otherwise (a separate `prober`
  *   process, or another replica holding the lease). The sweep stamps
  *   `fresh_check_requested_at` and the config revision on the confirming
@@ -203,7 +203,8 @@ export interface FreshCheckDeps {
   inProcess?: (
     workspaceKey: string,
     componentId: StatusComponentId,
-    configRevision: number
+    configRevision: number,
+    sourceId: string
   ) => Promise<FreshCheckAnswer | null>
   timeoutMs?: number
   pollMs?: number
@@ -215,9 +216,9 @@ const sleepFor = (ms: number) => new Promise<void>((resolve) => setTimeout(resol
 
 /**
  * Ask a source's prober for one fresh check of a monitor and wait for the
- * answer: in process when this process holds the workspace, through the
- * source's row otherwise. `timed_out` when no answer came in time; the
- * guard reads it as `not_checked`.
+ * answer: in process when this process is that source's prober and holds
+ * the workspace, through the source's row otherwise. `timed_out` when no
+ * answer came in time; the guard reads it as `not_checked`.
  */
 export async function askProber(
   input: {
@@ -230,7 +231,12 @@ export async function askProber(
   },
   deps: FreshCheckDeps = {}
 ): Promise<FreshCheckAnswer | 'timed_out'> {
-  const local = await deps.inProcess?.(input.workspaceKey, input.componentId, input.configRevision)
+  const local = await deps.inProcess?.(
+    input.workspaceKey,
+    input.componentId,
+    input.configRevision,
+    input.sourceId
+  )
   if (local) return local
 
   const timeoutMs = deps.timeoutMs ?? freshCheckWaitMs(input.checkTimeoutMs)

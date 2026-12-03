@@ -313,6 +313,15 @@ export function InboundAlertFields({
             })}
           </span>
         </label>
+        {!inbound.signed && (
+          <p className="text-xs text-muted-foreground">
+            {intl.formatMessage({
+              id: 'admin.status.monitors.inbound.unsignedWarning',
+              defaultMessage:
+                'Anyone with the webhook URL can send alerts. Require a signature so only your monitoring tool can.',
+            })}
+          </p>
+        )}
         {inbound.signed && (
           <div className="grid gap-3 sm:grid-cols-2">
             <div className="space-y-1.5">
@@ -355,6 +364,43 @@ export function InboundAlertFields({
                 aria-invalid={!!errorFor('inboundSecret')}
               />
               {fieldError('inboundSecret')}
+            </div>
+          </div>
+        )}
+        {inbound.signed && (
+          <label className="flex items-center gap-2 text-sm">
+            <Checkbox
+              checked={inbound.timestamped}
+              onCheckedChange={(c) => set('timestamped', c === true)}
+              data-in-label
+            />
+            {intl.formatMessage({
+              id: 'admin.status.monitors.inbound.timestamped',
+              defaultMessage: 'Require a signed timestamp',
+            })}
+            <span className="text-xs text-muted-foreground">
+              {intl.formatMessage({
+                id: 'admin.status.monitors.inbound.timestampedHint',
+                defaultMessage: 'Refuses an alert sent again after 5 minutes',
+              })}
+            </span>
+          </label>
+        )}
+        {inbound.signed && inbound.timestamped && (
+          <div className="grid gap-3 sm:grid-cols-2">
+            <div className="space-y-1.5">
+              <Label htmlFor="inbound-timestamp-header">
+                {intl.formatMessage({
+                  id: 'admin.status.monitors.inbound.timestampHeader',
+                  defaultMessage: 'Timestamp header',
+                })}
+              </Label>
+              <Input
+                id="inbound-timestamp-header"
+                className="font-mono"
+                value={inbound.timestampHeader}
+                onChange={(e) => set('timestampHeader', e.target.value)}
+              />
             </div>
           </div>
         )}

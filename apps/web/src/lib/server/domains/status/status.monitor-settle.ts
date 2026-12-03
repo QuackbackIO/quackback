@@ -1,15 +1,14 @@
 /**
  * What a posted monitor incident does when its monitor comes back Up: it
  * resolves when it still resolves itself, and the page shows the monitor Up
- * again. A group's shared incident resolves only once every monitor of the
- * group is Up. Called by the Up transition (status.monitor-downtime.ts).
+ * again. A group's shared incident resolves only once every monitor it
+ * posted is Up. Called by the Up transition (status.monitor-downtime.ts).
  */
 import type { StatusComponentId, StatusGroupDraftId, StatusIncidentId } from '@quackback/ids'
 import {
   and,
   asc,
   eq,
-  inArray,
   isNull,
   statusComponents,
   statusGroupDrafts,
@@ -84,9 +83,9 @@ export async function settlePostedRecovery(
  * monitors recovering together decide one after the other, so the second
  * sees the first Up.
  *
- * - Every monitor of the draft is Up: settle it like a lone monitor's
+ * - Every monitor the draft posted is Up: settle it like a lone monitor's
  *   incident, which resolves when it still resolves itself, naming them all.
- * - Some are still down: the incident stays open, and while it still
+ * - Some posted ones are still down: the incident stays open, and while it still
  *   resolves itself this monitor's line on it returns to Operational, so the
  *   page shows it Up.
  */
@@ -116,7 +115,9 @@ export async function settleGroupRecovery(
     .where(
       and(
         eq(statusMonitorDowntimes.groupDraftId, draftId),
-        inArray(statusMonitorDowntimes.state, ['posted', 'not_posted']),
+        // The incident is about the monitors it posted: a Not posted one,
+        // still down or not, is not on it and never keeps it open.
+        eq(statusMonitorDowntimes.state, 'posted'),
         componentReadFilter('team', { includeDeleted: true })
       )
     )

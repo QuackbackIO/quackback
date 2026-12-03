@@ -58,8 +58,9 @@ Uptime checks fetch a URL that a workspace admin enters, so the app refuses any 
 | `QUACKBACK_MONITOR_ABUSE_CONTACT`  |                   `BASE_URL` | Contact named in the checks' User-Agent, such as `mailto:abuse@example.com`.                                                                           |
 | `QUACKBACK_MONITOR_MAX_IN_FLIGHT`  |                        `100` | Most checks one process runs at once.                                                                                                                  |
 | `QUACKBACK_MONITOR_MAX_PER_TARGET` |                          `2` | Most checks one process runs at once against one host name or one address.                                                                             |
+| `QUACKBACK_MONITOR_MAX_LOOKUPS`    |                          `2` | Most host name lookups one process runs at once.                                                                                                       |
 
-(\*) With `QUACKBACK_TENANCY=pooled` the default is none.
+(\*) With `QUACKBACK_TENANCY=pooled` the default is none. The default lets anyone who manages the status page check hosts on your private networks; set it to `none` if they should not.
 
 One process runs the checks at a time. While there is at least one checked monitor, it holds a lease in the database, renews it every 10 seconds and stops checking if it cannot renew, so two processes never check the same monitor. When it stops, it gives the lease up and another process takes over within about 10 seconds; if it crashes, within about 30 seconds.
 

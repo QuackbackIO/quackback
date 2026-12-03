@@ -70,6 +70,7 @@ export type StatusDowntimeEndReason = 'recovered' | 'check_changed' | 'paused' |
  *   no longer checked;
  * - `config_changed`: what it checks changed since the Down was confirmed;
  * - `hidden`: a hidden monitor has nobody to tell;
+ * - `maintenance`: maintenance on the monitor is running;
  * - `never_up`: the First Up guard (not Up once since it was set up or its
  *   check changed);
  * - `source_unavailable`: a confirming source's lease lapsed or its breaker
@@ -85,6 +86,7 @@ export type StatusPostBlockedReason =
   | 'not_monitored'
   | 'config_changed'
   | 'hidden'
+  | 'maintenance'
   | 'never_up'
   | 'source_unavailable'
   | 'check_passed'
@@ -609,6 +611,9 @@ export const statusGroupDrafts = pgTable(
     draftTitle: text('draft_title'),
     draftBody: text('draft_body'),
     postBlockedReason: text('post_blocked_reason').$type<StatusPostBlockedReason>(),
+    // The minimum hold a person's action gave it; no post asked for with no
+    // person comes before it.
+    holdUntil: timestamp('hold_until', { withTimezone: true }),
     // The resolved incident a Post reopens instead of opening another.
     reopenIncidentId: typeIdColumnNullable('status_incident')('reopen_incident_id'),
     // The incident it posted; null until Post.
@@ -690,6 +695,9 @@ export const statusMonitorDowntimes = pgTable(
     reopenIncidentId: typeIdColumnNullable('status_incident')('reopen_incident_id'),
     // Why the unattended post guard last held it back; null when it has not.
     postBlockedReason: text('post_blocked_reason').$type<StatusPostBlockedReason>(),
+    // The minimum hold a person's action gave it (a dismissal undone, the
+    // monitor shown); no post asked for with no person comes before it.
+    holdUntil: timestamp('hold_until', { withTimezone: true }),
     // The reply planned for the conversations linked before Post; Post
     // copies it to the incident.
     conversationReply: text('conversation_reply'),

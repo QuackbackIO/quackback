@@ -6,8 +6,9 @@
  *
  * The checks, in order, each one alone enough to hold the post back:
  *
- * 1. The monitor is still a live, unpaused, visible checked monitor, and
- *    `config_revision` is the one the Down was confirmed against.
+ * 1. The monitor is still a live, unpaused, visible checked monitor,
+ *    `config_revision` is the one the Down was confirmed against, and no
+ *    maintenance on it is running (read under the locks).
  * 2. The First Up guard: it has been Up once since it was set up or its check
  *    last changed. A wrong URL, a 401 or a firewall in front of the target
  *    therefore never reaches subscribers.
@@ -54,6 +55,8 @@ export interface PostGuardFacts {
   }
   /** Whether each source is available now, by id. A source left out is unavailable. */
   sourcesAvailable: Readonly<Record<string, boolean>>
+  /** Whether maintenance on the monitor is running now (`isHeldByMaintenance`). */
+  inMaintenance: boolean
   /** The fresh check; null before it has run (the cheap checks go first). */
   freshCheck: FreshCheckOutcome | null
   /** Unattended posts that emailed subscribers in the last 24 hours; null before it is counted. */
@@ -83,6 +86,7 @@ export function checkPostPreconditions(
     return { ok: false, reason: 'config_changed' }
   }
   if (monitor.hidden) return { ok: false, reason: 'hidden' }
+  if (facts.inMaintenance) return { ok: false, reason: 'maintenance' }
   // No fresh check for this type (check 4) means no unattended post at all.
   if (!monitor.verifiable) return { ok: false, reason: 'not_verifiable' }
   // 2. First Up guard.
