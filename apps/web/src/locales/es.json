@@ -11131,5 +11131,13 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "Cuando alguien se suscribe solo con una dirección de correo",
   "admin.settings.workspace.email.choice.update": "Actualización",
   "admin.settings.workspace.email.choice.downAlert": "Alerta de caída",
-  "admin.settings.workspace.email.choice.certificateExpiring": "Certificado por caducar"
+  "admin.settings.workspace.email.choice.certificateExpiring": "Certificado por caducar",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.label": "Monitor caído",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.description": "Cuando se confirma que un monitor está caído, antes o sin que se publique su incidente. Incluye monitores ocultos",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.label": "Monitor recuperado",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.description": "Cuando un monitor se recupera o funciona por primera vez",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "Certificado de monitor por caducar",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "Cuando el certificado de un monitor alcanza uno de sus avisos de caducidad",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "CSAT cambiado",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Cuando un visitante cambia una valoración de satisfacción que ya había enviado"
 }
