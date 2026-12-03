@@ -57,6 +57,37 @@ export interface MonitorSourceRegistry {
 export const HEARTBEAT_SOURCE_ID = 'heartbeat'
 export const HEARTBEAT_EPOCH = 0
 
+/**
+ * The push source every Inbound alert monitor is checked by: alerts POSTed
+ * to its webhook URL. Like the heartbeat source it holds no lease, its fence
+ * stays at `PUSH_EPOCH`, and it is available while ingest is alive.
+ */
+export const INBOUND_SOURCE_ID = 'inbound'
+/** The fence epoch of every push source. */
+export const PUSH_EPOCH = HEARTBEAT_EPOCH
+
+export const PUSH_SOURCE_IDS = [HEARTBEAT_SOURCE_ID, INBOUND_SOURCE_ID] as const
+
+/** Whether a source id is a push source's. */
+export function isPushSourceId(sourceId: string): boolean {
+  return (PUSH_SOURCE_IDS as readonly string[]).includes(sourceId)
+}
+
+/** Types checked by what is pushed to them (pings, alerts), not from locations. */
+export function isPushType(checkType: string): boolean {
+  return pushSourceOf(checkType) !== null
+}
+
+/**
+ * The push source a check type is checked by, or null when it is probed (or
+ * manual). A push-checked monitor is always 1 of 1.
+ */
+export function pushSourceOf(checkType: string): string | null {
+  if (checkType === 'heartbeat') return HEARTBEAT_SOURCE_ID
+  if (checkType === 'inbound') return INBOUND_SOURCE_ID
+  return null
+}
+
 /** A source is available when it can be trusted to confirm a Down. */
 export type SourceAvailability =
   /** A probe source: its lease is live and its circuit breaker is closed. */
@@ -90,8 +121,8 @@ export function isBreakerClosed(source: Pick<MonitorSource, 'breakerOpenUntil'>,
 /**
  * The sources a monitor is checked from: its chosen list, or every enabled
  * probe source when it has none. A chosen source that is disabled or no
- * longer exists is not assigned. Heartbeat monitors are checked by their push
- * source (`HEARTBEAT_SOURCE_ID`) and do not use this.
+ * longer exists is not assigned. Heartbeat and Inbound alert monitors are
+ * checked by their push source (`pushSourceOf`) and do not use this.
  */
 export function assignedSourceIds(
   checkSources: readonly string[] | null,

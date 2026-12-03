@@ -22,6 +22,7 @@ import type {
 import { isTypeId } from '@quackback/ids'
 import { NotFoundError } from '@/lib/shared/errors'
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { monitorImportSchema } from '@/lib/shared/status-monitor-import'
 import { EntityIdSchema, PageLimitSchema, ReorderIdsSchema } from '@/lib/shared/schemas/taxonomy'
 import { requireAuth, getOptionalAuth, policyActorFromAuth } from './auth-helpers'
 import { resolvePortalAccessForRequest } from './portal-access'
@@ -37,6 +38,8 @@ import {
   deleteStatusComponent,
   setStatusMonitorPaused,
   rotateHeartbeatPingUrl,
+  rotateInboundWebhookUrl,
+  importStatusMonitors,
   reorderStatusComponents,
   setManualStatus,
   createIncident,
@@ -242,7 +245,8 @@ export const listStatusComponentChoicesFn = createServerFn({ method: 'GET' }).ha
   }
 })
 
-// A component is a monitor: Manual, or checked (HTTP(S), Keyword, Heartbeat). Its
+// A component is a monitor: Manual, or checked (HTTP(S), Keyword, Port, DNS,
+// Heartbeat, Inbound alert). Its
 // settings (`monitor`) are optional: left out, it is a manual service.
 const createStatusComponentSchema = z.object({
   name: z.string().min(1).max(200),
@@ -319,6 +323,31 @@ export const rotateStatusHeartbeatPingUrlFn = createServerFn({ method: 'POST' })
     log.debug({ component_id: data.id }, 'rotate heartbeat ping url')
     await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
     return await rotateHeartbeatPingUrl(data.id as StatusComponentId)
+  })
+
+/**
+ * Issue a new webhook URL for an Inbound alert monitor; the old one stops
+ * working at once. The new URL is returned this once.
+ */
+export const rotateStatusInboundWebhookUrlFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: z.string() }))
+  .handler(async ({ data }) => {
+    log.debug({ component_id: data.id }, 'rotate inbound alert webhook url')
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    return await rotateInboundWebhookUrl(data.id as StatusComponentId)
+  })
+
+/**
+ * Import monitors from a CSV or JSON file: every row checked, then created
+ * unless it is a dry run or anything is wrong. What is wrong comes back in
+ * the result, by row.
+ */
+export const importStatusMonitorsFn = createServerFn({ method: 'POST' })
+  .validator(monitorImportSchema)
+  .handler(async ({ data }) => {
+    log.debug({ format: data.format, dry_run: data.dryRun ?? false }, 'import status monitors')
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    return await importStatusMonitors(data)
   })
 
 const idSchema = EntityIdSchema

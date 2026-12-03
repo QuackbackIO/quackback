@@ -2,7 +2,7 @@
  * What the unattended post guard (status.monitor-guard.ts) reads from
  * outside the monitor's own rows, before the escalation sweep takes its
  * locks: whether each confirming source can be trusted now, ingest liveness
- * for the heartbeat push source, and a probed monitor's fresh check, run by
+ * for the push sources (heartbeat pings, inbound alerts), and a probed monitor's fresh check, run by
  * the prober (`prober/prober-fresh-check.ts`). Each
  * fails closed: anything that can't be read holds the post back.
  */
@@ -14,8 +14,8 @@ import type { FreshCheckOutcome } from './status.monitor-guard'
 import type { ComponentRow } from './status.monitor-post'
 import { ingestLiveness, type IngestLivenessStore } from './status.ingest-liveness'
 import {
-  HEARTBEAT_SOURCE_ID,
   isBreakerClosed,
+  isPushSourceId,
   monitorSourceRegistry,
   type MonitorSourceRegistry,
 } from './status.monitor-sources'
@@ -32,9 +32,9 @@ export interface GuardFactDeps {
   registry?: MonitorSourceRegistry
   /** Probe sources holding a live lease now. */
   liveSourceIds?: () => Promise<Set<string>>
-  /** Whether heartbeat pings are being accepted (the push source's availability). */
+  /** Whether pings and alerts are being accepted (the push sources' availability). */
   ingestLiveness?: IngestLivenessStore
-  /** One fresh check of a probed monitor. A heartbeat's reads its state row instead. */
+  /** One fresh check of a probed monitor. A push-checked one's reads its state row instead. */
   freshCheck?: (monitor: ComponentRow) => Promise<FreshCheckOutcome>
   /** How the prober is asked for the fresh check: timings and the in-process seam. */
   prober?: FreshCheckDeps
@@ -47,8 +47,8 @@ export interface GuardFactDeps {
 
 /**
  * Whether each confirming source is available now: a probe source that is
- * enabled, holds a live lease and has its breaker closed; the heartbeat push
- * source as the caller found it (`pushAvailable`: ingest covers the Down). A
+ * enabled, holds a live lease and has its breaker closed; a push source as
+ * the caller found it (`pushAvailable`: ingest covers the Down). A
  * registry that can't be read makes every probe source unavailable: the post
  * waits, and the team is told.
  */
@@ -59,8 +59,8 @@ export async function readSourceAvailability(
   pushAvailable: boolean
 ): Promise<Record<string, boolean>> {
   const out: Record<string, boolean> = {}
-  const probeIds = sourceIds.filter((id) => id !== HEARTBEAT_SOURCE_ID)
-  if (probeIds.length < sourceIds.length) out[HEARTBEAT_SOURCE_ID] = pushAvailable
+  const probeIds = sourceIds.filter((id) => !isPushSourceId(id))
+  for (const id of sourceIds) if (isPushSourceId(id)) out[id] = pushAvailable
   if (probeIds.length === 0) return out
   try {
     const sources = await (deps.registry ?? monitorSourceRegistry()).listSources()
@@ -85,7 +85,7 @@ export async function readIngestAliveSince(now: Date, deps: GuardFactDeps): Prom
   try {
     return await (deps.ingestLiveness ?? ingestLiveness()).aliveSince(now)
   } catch (err) {
-    log.warn({ err }, 'could not read ingest liveness; holding unattended heartbeat posts')
+    log.warn({ err }, 'could not read ingest liveness; holding unattended push monitor posts')
     return null
   }
 }
@@ -115,7 +115,7 @@ export async function runFreshCheck(
   if (!(PROBED_CHECK_TYPES as readonly string[]).includes(monitor.checkType)) {
     return 'not_verifiable'
   }
-  const probes = sourceIds.filter((id) => id !== HEARTBEAT_SOURCE_ID)
+  const probes = sourceIds.filter((id) => !isPushSourceId(id))
   if (probes.length === 0) return 'not_checked'
   const workspaceKey = getCurrentWorkspace()?.workspaceKey ?? SINGLE_WORKSPACE_KEY
   try {
