@@ -76,10 +76,13 @@ export {
   createStatusComponent,
   updateStatusComponent,
   deleteStatusComponent,
+  setStatusMonitorPaused,
   reorderStatusComponents,
   writeStatusEvent,
   type StatusEventType,
 } from './status.components'
+
+export { onMonitorConfigChanged, findStatusComponentRow } from './status.monitors'
 
 // The one recompute of a service's public status, for every write that
 // changes what decides it (Post and auto-resolve included).

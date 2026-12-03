@@ -20,7 +20,11 @@ import type {
   StatusComponentEventSource,
   StatusSubscriptionScope,
   StatusSubscriptionSource,
+  StatusCheckType,
+  StatusComponentVisibility,
+  StatusPublishMode,
 } from '@/lib/server/db'
+import type { MonitorCheckInput, MonitorSettingsInput } from '@/lib/shared/status-monitor-config'
 
 export type {
   StatusComponentStatus,
@@ -57,6 +61,8 @@ export interface CreateStatusComponentInput {
   /** Who set a non-operational initial status, for its history row and
    *  `status.component_changed` event. Defaults to 'manual'. */
   source?: Extract<StatusComponentEventSource, 'manual' | 'api'>
+  /** The monitor's type, check and settings. Left out, it is a manual monitor. */
+  monitor?: MonitorSettingsInput
 }
 
 export interface UpdateStatusComponentInput {
@@ -65,6 +71,9 @@ export interface UpdateStatusComponentInput {
   groupId?: StatusComponentGroupId | null
   showUptime?: boolean
   segmentIds?: SegmentId[]
+  monitor?: MonitorSettingsInput
+  /** Who made the edit, for a status change it causes. Defaults to 'manual'. */
+  source?: Extract<StatusComponentEventSource, 'manual' | 'api'>
 }
 
 export interface StatusComponentGroupWithComponents {
@@ -84,6 +93,25 @@ export interface StatusComponentRow {
   position: number
   showUptime: boolean
   segmentIds: string[]
+  checkType: StatusCheckType
+  visibility: StatusComponentVisibility
+  /** The name visitors read; null shows `name`. */
+  publicName: string | null
+  pausedAt: Date | null
+  intervalSeconds: number | null
+  publishMode: StatusPublishMode
+  downStatus: StatusComponentStatus
+  escalationMinutes: number
+  slowThresholdMs: number | null
+  slowAsDegraded: boolean
+  checkSources: string[] | null
+  downQuorum: number | null
+  /**
+   * What the monitor checks, with no secret in it, and the names of its
+   * secret headers (never their values). Null for a monitor with no check.
+   * For people who manage the status page only.
+   */
+  checkConfig: (MonitorCheckInput & { secretHeaderNames: string[] }) | null
 }
 
 // ============================================================================

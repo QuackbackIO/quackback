@@ -1,0 +1,402 @@
+import { describe, expect, it } from 'vitest'
+import { ValidationError } from '@/lib/shared/errors'
+import {
+  NEW_MONITOR_SETTINGS,
+  resolveMonitorSettings,
+  type MonitorSettingsContext,
+  type StoredMonitorSettings,
+} from '../status.monitor-config'
+import type { MonitorSource } from '../status.monitor-sources'
+
+function source(id: string, overrides: Partial<MonitorSource> = {}): MonitorSource {
+  return {
+    id,
+    kind: 'probe',
+    label: null,
+    region: null,
+    enabled: true,
+    shardCount: 1,
+    breakerOpenUntil: null,
+    ...overrides,
+  }
+}
+
+const ONE = [source('builtin')]
+const THREE = [source('loc_a'), source('loc_b'), source('loc_c')]
+
+function ctx(overrides: Partial<MonitorSettingsContext> = {}): MonitorSettingsContext {
+  return {
+    limits: { minStatusMonitorIntervalSeconds: 60, maxStatusMonitorLocations: 1 },
+    sources: ONE,
+    storedSecrets: null,
+    ...overrides,
+  }
+}
+
+const HTTP: StoredMonitorSettings = {
+  ...NEW_MONITOR_SETTINGS,
+  checkType: 'http',
+  checkConfig: { url: 'https://example.com/health' },
+  intervalSeconds: 60,
+}
+
+function refusal(fn: () => unknown): string {
+  try {
+    fn()
+  } catch (error) {
+    expect(error).toBeInstanceOf(ValidationError)
+    return (error as Error).message
+  }
+  throw new Error('expected a refusal')
+}
+
+describe('resolveMonitorSettings: create', () => {
+  it('a manual monitor keeps the defaults and is not checked', () => {
+    const out = resolveMonitorSettings(NEW_MONITOR_SETTINGS, {}, ctx())
+    expect(out.checked).toBe(false)
+    expect(out.checkChanged).toBe(false)
+    expect(out.values.intervalSeconds).toBeNull()
+  })
+
+  it('an HTTP monitor gets the default interval and stores the check without secrets', () => {
+    const out = resolveMonitorSettings(
+      NEW_MONITOR_SETTINGS,
+      {
+        checkType: 'http',
+        check: {
+          url: 'https://example.com/health',
+          expectedStatus: ['2xx', 301],
+          certExpiryWarnDays: [3, 14, 3],
+        },
+        secretHeaders: [{ name: 'Authorization', value: 'Bearer s3cret' }],
+      },
+      ctx()
+    )
+    expect(out.checked).toBe(true)
+    expect(out.checkChanged).toBe(true)
+    expect(out.values.intervalSeconds).toBe(60)
+    expect(out.values.checkConfig).toEqual({
+      url: 'https://example.com/health',
+      expectedStatus: ['2xx', 301],
+      certExpiryWarnDays: [14, 3],
+    })
+    expect(JSON.stringify(out.values)).not.toContain('s3cret')
+    expect(out.secrets).toEqual({ headers: [{ name: 'Authorization', value: 'Bearer s3cret' }] })
+  })
+
+  it('a keyword match is case-insensitive unless told otherwise', () => {
+    const out = resolveMonitorSettings(
+      NEW_MONITOR_SETTINGS,
+      {
+        checkType: 'keyword',
+        check: { url: 'https://example.com', keyword: { text: 'OK', mode: 'present' } },
+      },
+      ctx()
+    )
+    expect(out.values.checkConfig?.keyword).toEqual({
+      text: 'OK',
+      mode: 'present',
+      caseInsensitive: true,
+    })
+  })
+
+  it('refuses a Keyword monitor without a keyword, a missing URL and a bad URL', () => {
+    expect(
+      refusal(() =>
+        resolveMonitorSettings(
+          NEW_MONITOR_SETTINGS,
+          { checkType: 'keyword', check: { url: 'https://example.com' } },
+          ctx()
+        )
+      )
+    ).toMatch(/needs a keyword/)
+    expect(
+      refusal(() => resolveMonitorSettings(NEW_MONITOR_SETTINGS, { checkType: 'http' }, ctx()))
+    ).toMatch(/Enter the URL/)
+    expect(
+      refusal(() =>
+        resolveMonitorSettings(
+          NEW_MONITOR_SETTINGS,
+          { checkType: 'http', check: { url: 'ftp://example.com' } },
+          ctx()
+        )
+      )
+    ).toMatch(/http:\/\/ or https:\/\//)
+    expect(
+      refusal(() =>
+        resolveMonitorSettings(
+          NEW_MONITOR_SETTINGS,
+          {
+            checkType: 'keyword',
+            check: {
+              url: 'https://example.com',
+              method: 'HEAD',
+              keyword: { text: 'x', mode: 'present' },
+            },
+          },
+          ctx()
+        )
+      )
+    ).toMatch(/HEAD/)
+  })
+
+  it('refuses an interval below the plan floor, naming it', () => {
+    expect(
+      refusal(() =>
+        resolveMonitorSettings(
+          NEW_MONITOR_SETTINGS,
+          { checkType: 'http', check: { url: 'https://example.com' }, intervalSeconds: 30 },
+          ctx()
+        )
+      )
+    ).toBe('The monitoring interval must be at least 60 seconds on your plan.')
+    const ok = resolveMonitorSettings(
+      NEW_MONITOR_SETTINGS,
+      { checkType: 'http', check: { url: 'https://example.com' }, intervalSeconds: 30 },
+      ctx({ limits: { minStatusMonitorIntervalSeconds: 30, maxStatusMonitorLocations: 1 } })
+    )
+    expect(ok.values.intervalSeconds).toBe(30)
+  })
+
+  it('refuses an escalation window shorter than 2 intervals', () => {
+    const edit = {
+      checkType: 'http' as const,
+      check: { url: 'https://example.com' },
+      intervalSeconds: 600,
+    }
+    expect(refusal(() => resolveMonitorSettings(NEW_MONITOR_SETTINGS, edit, ctx()))).toMatch(
+      /2 monitoring intervals \(20 minutes\)/
+    )
+    expect(
+      resolveMonitorSettings(NEW_MONITOR_SETTINGS, { ...edit, escalationMinutes: 20 }, ctx()).values
+        .escalationMinutes
+    ).toBe(20)
+  })
+})
+
+describe('resolveMonitorSettings: locations', () => {
+  it('with one location, sources and quorum are fixed', () => {
+    expect(
+      refusal(() => resolveMonitorSettings(HTTP, { checkSources: ['builtin'] }, ctx()))
+    ).toMatch(/one location/)
+    expect(refusal(() => resolveMonitorSettings(HTTP, { downQuorum: 2 }, ctx()))).toMatch(
+      /one location/
+    )
+    expect(resolveMonitorSettings(HTTP, { downQuorum: 1 }, ctx()).values.downQuorum).toBe(1)
+  })
+
+  it('three locations on a plan that allows one count as one', () => {
+    expect(
+      refusal(() =>
+        resolveMonitorSettings(HTTP, { checkSources: ['loc_a'] }, ctx({ sources: THREE }))
+      )
+    ).toMatch(/one location/)
+  })
+
+  it('with several locations, checks the list, the plan cap and the quorum', () => {
+    const many = ctx({
+      sources: [...THREE, source('loc_d', { enabled: false })],
+      limits: { minStatusMonitorIntervalSeconds: 60, maxStatusMonitorLocations: 2 },
+    })
+    expect(
+      resolveMonitorSettings(HTTP, { checkSources: ['loc_a', 'loc_b'], downQuorum: 2 }, many).values
+    ).toMatchObject({ checkSources: ['loc_a', 'loc_b'], downQuorum: 2 })
+    expect(refusal(() => resolveMonitorSettings(HTTP, { checkSources: [] }, many))).toMatch(
+      /at least one location/
+    )
+    expect(refusal(() => resolveMonitorSettings(HTTP, { checkSources: ['loc_d'] }, many))).toMatch(
+      /loc_d is not available/
+    )
+    // Every location (null) is three, over the plan's two.
+    expect(refusal(() => resolveMonitorSettings(HTTP, { checkSources: null }, many))).toMatch(
+      /at most 2 locations/
+    )
+    expect(
+      refusal(() =>
+        resolveMonitorSettings(HTTP, { checkSources: ['loc_a', 'loc_b'], downQuorum: 3 }, many)
+      )
+    ).toMatch(/between 1 and 2/)
+  })
+})
+
+describe('resolveMonitorSettings: what counts as a check change', () => {
+  it('names, visibility, publish settings, interval and certificate do not', () => {
+    const out = resolveMonitorSettings(
+      HTTP,
+      {
+        publicName: 'API',
+        visibility: 'hidden',
+        publishMode: 'post_automatically',
+        escalationMinutes: 30,
+        downStatus: 'partial_outage',
+        intervalSeconds: 120,
+        slowThresholdMs: 2000,
+        slowAsDegraded: true,
+        check: { url: 'https://example.com/health', certExpiryWarnDays: [7] },
+      },
+      ctx()
+    )
+    expect(out.checkChanged).toBe(false)
+  })
+
+  it.each([
+    ['the URL', { check: { url: 'https://example.com/other' } }],
+    ['the method', { check: { url: 'https://example.com/health', method: 'HEAD' as const } }],
+    ['the expected codes', { check: { url: 'https://example.com/health', expectedStatus: [204] } }],
+    ['the timeout', { check: { url: 'https://example.com/health', timeoutMs: 5000 } }],
+    [
+      'a plain header',
+      { check: { url: 'https://example.com/health', headers: [{ name: 'X-A', value: '1' }] } },
+    ],
+    ['a secret header', { secretHeaders: [{ name: 'Authorization', value: 'Bearer x' }] }],
+    ['the type', { checkType: 'manual' as const }],
+  ])('%s does', (_what, edit) => {
+    expect(resolveMonitorSettings(HTTP, edit, ctx()).checkChanged).toBe(true)
+  })
+
+  it('re-sending the same secret is not a change, and leaves the stored one sealed as it is', () => {
+    const stored = { headers: [{ name: 'Authorization', value: 'Bearer x' }] }
+    for (const header of [
+      { name: 'Authorization' },
+      { name: 'Authorization', value: 'Bearer x' },
+    ]) {
+      const out = resolveMonitorSettings(
+        HTTP,
+        { secretHeaders: [header] },
+        ctx({ storedSecrets: stored })
+      )
+      expect(out.checkChanged).toBe(false)
+      expect(out.secrets).toBeUndefined()
+    }
+    // Another spelling of the name is stored, but checks the same.
+    const renamed = resolveMonitorSettings(
+      HTTP,
+      { secretHeaders: [{ name: 'authorization' }] },
+      ctx({ storedSecrets: stored })
+    )
+    expect(renamed.checkChanged).toBe(false)
+    expect(renamed.secrets).toEqual({ headers: [{ name: 'authorization', value: 'Bearer x' }] })
+  })
+
+  it('a manual monitor edited while manual is not a check change', () => {
+    const manual = { ...HTTP, checkType: 'manual' as const }
+    expect(
+      resolveMonitorSettings(manual, { check: { url: 'https://example.com/x' } }, ctx())
+        .checkChanged
+    ).toBe(false)
+  })
+})
+
+describe('resolveMonitorSettings: secrets', () => {
+  const stored = { headers: [{ name: 'Authorization', value: 'Bearer x' }] }
+
+  it('leaving secrets out keeps them; an empty list removes them', () => {
+    expect(resolveMonitorSettings(HTTP, {}, ctx({ storedSecrets: stored })).secrets).toBeUndefined()
+    expect(
+      resolveMonitorSettings(HTTP, { secretHeaders: [] }, ctx({ storedSecrets: stored })).secrets
+    ).toBeNull()
+  })
+
+  it('a credential header sent as a plain header is refused', () => {
+    expect(
+      refusal(() =>
+        resolveMonitorSettings(
+          HTTP,
+          {
+            check: {
+              url: 'https://example.com/health',
+              headers: [{ name: 'authorization', value: 'Bearer x' }],
+            },
+          },
+          ctx()
+        )
+      )
+    ).toMatch(/Add authorization as a secret header/)
+  })
+
+  it('a header kept by name must exist', () => {
+    expect(
+      refusal(() => resolveMonitorSettings(HTTP, { secretHeaders: [{ name: 'X-Key' }] }, ctx()))
+    ).toMatch(/Enter a value for the secret header X-Key/)
+  })
+
+  it('moving the URL to another site needs the secrets entered again', () => {
+    const moved = { check: { url: 'https://attacker.example.net/' } }
+    expect(
+      refusal(() => resolveMonitorSettings(HTTP, moved, ctx({ storedSecrets: stored })))
+    ).toMatch(/another site/)
+    expect(
+      refusal(() =>
+        resolveMonitorSettings(
+          HTTP,
+          { ...moved, secretHeaders: [{ name: 'Authorization' }] },
+          ctx({ storedSecrets: stored })
+        )
+      )
+    ).toMatch(/another site/)
+    const reentered = resolveMonitorSettings(
+      HTTP,
+      { ...moved, secretHeaders: [{ name: 'Authorization', value: 'Bearer y' }] },
+      ctx({ storedSecrets: stored })
+    )
+    expect(reentered.secrets).toEqual({ headers: [{ name: 'Authorization', value: 'Bearer y' }] })
+    // The same site on another path keeps them.
+    expect(
+      resolveMonitorSettings(
+        HTTP,
+        { check: { url: 'https://example.com/other' } },
+        ctx({ storedSecrets: stored })
+      ).secrets
+    ).toBeUndefined()
+  })
+})
+
+describe('resolveMonitorSettings: visibility and segments', () => {
+  it('segments alone move between Everyone and Segments', () => {
+    expect(resolveMonitorSettings(HTTP, { segmentIds: ['seg_1'] }, ctx()).values).toMatchObject({
+      visibility: 'segments',
+      segmentIds: ['seg_1'],
+    })
+    const narrowed = { ...HTTP, visibility: 'segments' as const, segmentIds: ['seg_1'] }
+    expect(resolveMonitorSettings(narrowed, { segmentIds: [] }, ctx()).values).toMatchObject({
+      visibility: 'everyone',
+      segmentIds: [],
+    })
+  })
+
+  it('segments alone never unhide a hidden monitor', () => {
+    const hidden = { ...HTTP, visibility: 'hidden' as const, segmentIds: ['seg_1'] }
+    expect(resolveMonitorSettings(hidden, { segmentIds: [] }, ctx()).values).toMatchObject({
+      visibility: 'hidden',
+      segmentIds: [],
+    })
+  })
+
+  it('Everyone clears segments; Segments needs one', () => {
+    const narrowed = { ...HTTP, visibility: 'segments' as const, segmentIds: ['seg_1'] }
+    expect(
+      resolveMonitorSettings(narrowed, { visibility: 'everyone' }, ctx()).values.segmentIds
+    ).toEqual([])
+    expect(
+      refusal(() =>
+        resolveMonitorSettings(HTTP, { visibility: 'everyone', segmentIds: ['seg_1'] }, ctx())
+      )
+    ).toMatch(/Choose Segments/)
+    expect(refusal(() => resolveMonitorSettings(HTTP, { visibility: 'segments' }, ctx()))).toMatch(
+      /at least one segment/
+    )
+  })
+
+  it('an empty public name falls back to the friendly name', () => {
+    expect(resolveMonitorSettings(HTTP, { publicName: '  ' }, ctx()).values.publicName).toBeNull()
+  })
+})
+
+describe('resolveMonitorSettings: a stored interval under a risen floor', () => {
+  it('is left alone by an edit that does not set it', () => {
+    const fast = { ...HTTP, intervalSeconds: 30 }
+    expect(resolveMonitorSettings(fast, { publicName: 'API' }, ctx()).values.intervalSeconds).toBe(
+      30
+    )
+  })
+})

@@ -35,6 +35,7 @@ import {
   statusMonitorSourceState,
   statusMonitorState,
   type StatusCheckSample,
+  type StatusDowntimeEndReason,
   type Transaction,
 } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
@@ -123,8 +124,11 @@ async function readMonitor(
   return row
 }
 
-/** Insert the monitor's state row if it has none, then lock it. */
-async function lockMonitorState(tx: Transaction, componentId: StatusComponentId) {
+/**
+ * Insert the monitor's state row if it has none, then lock it. The first lock
+ * in the monitor lock order, so an edit takes it before the component row.
+ */
+export async function lockMonitorState(tx: Transaction, componentId: StatusComponentId) {
   await tx.insert(statusMonitorState).values({ componentId }).onConflictDoNothing()
   const [state] = await tx
     .select()
@@ -303,13 +307,18 @@ async function upsertSourceVerdict(tx: Transaction, input: RecordSourceVerdictIn
  * the monitoring index update (`enqueueMonitorRegistrySync`), so the prober
  * holding this workspace reloads it.
  *
+ * Pausing and deleting a monitor stop its check the same way, closing the
+ * downtime with their own `endReason`. A verdict taken before any of these
+ * is for an old revision and writes nothing.
+ *
  * Runs on the edit's transaction and must come before the edit writes the
  * component row, so the edit keeps the lock order (monitor state first,
  * components last).
  */
 export async function resetMonitorForCheckChange(
   componentId: StatusComponentId,
-  tx: Transaction
+  tx: Transaction,
+  endReason: StatusDowntimeEndReason = 'check_changed'
 ): Promise<{ configRevision: number; closedDowntimeId: StatusMonitorDowntimeId | null }> {
   const now = new Date()
   await lockMonitorState(tx, componentId)
@@ -339,7 +348,7 @@ export async function resetMonitorForCheckChange(
 
   const [closed] = await tx
     .update(statusMonitorDowntimes)
-    .set({ endedAt: now, endReason: 'check_changed', updatedAt: now })
+    .set({ endedAt: now, endReason, updatedAt: now })
     .where(
       and(
         eq(statusMonitorDowntimes.componentId, componentId),
