@@ -119,7 +119,7 @@ export interface ProberApiDeps {
   failures?: FailureBudget
   /** The caller's address; the deployment's trusted client address by default. */
   clientIp?: (request: Request) => string
-  /** Calls per authenticated source: a burst of 600, then 40 a second. */
+  /** Calls per authenticated source: a burst of 1,000, then 100 a second. */
   sourceBudget?: InboundRateBudget
   now?: () => number
 }
@@ -160,7 +160,7 @@ export function createProberApi(deps: ProberApiDeps): ProberApi {
   const { state } = deps
   const now = deps.now ?? Date.now
   const failures = deps.failures ?? new FailureBudget()
-  const sourceBudget = deps.sourceBudget ?? new InboundRateBudget(600, 25)
+  const sourceBudget = deps.sourceBudget ?? new InboundRateBudget(1_000, 10)
   let index: { at: number; rows: WorkspaceMonitoringRow[] } | null = null
 
   async function monitoredWorkspaces(fresh = false): Promise<WorkspaceMonitoringRow[]> {

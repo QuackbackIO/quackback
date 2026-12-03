@@ -49,6 +49,8 @@ import {
   statusMonitorState,
 } from '@/lib/server/db'
 import { SINGLE_WORKSPACE_KEY } from '@/lib/server/workspaces/after-commit'
+import { monitorLocationRows } from '../../status.monitor-locations'
+import { singleDatabaseSourceRegistry } from '../../status.monitor-sources'
 import { createInProcessBackend, type ProberBackend } from '../prober-backend'
 import { singleDatabaseDiscovery } from '../prober-discovery'
 import { singleDatabaseProberState } from '../prober-local'
@@ -173,6 +175,13 @@ describe.skipIf(!db.available)('two locations, one in process and one over HTTP'
       quorumRequired: 1,
       quorumTotal: 2,
     })
+    // The monitor page's rows: what each location says.
+    const rows = await monitorLocationRows(monitor, Date.now(), singleDatabaseSourceRegistry)
+    expect(rows?.map((r) => [r.sourceId, r.label, r.verdict])).toEqual([
+      ['loc_a', 'Netherlands', 'up'],
+      ['loc_b', 'Virginia', 'down'],
+    ])
+    expect(rows?.[0].series).toHaveLength(24)
     // Up again only once no location says Down.
     expect(await say(b, monitor, 'up')).toMatchObject({ transition: 'up' })
   })
@@ -210,5 +219,7 @@ describe.skipIf(!db.available)('two locations, one in process and one over HTTP'
     })
     expect(await say(b, monitor, 'down')).toMatchObject({ written: true, transition: 'down' })
     expect(await stateOf(monitor)).toMatchObject({ quorumRequired: 1, quorumTotal: 1 })
+    // Checked from one location: the page shows no location rows.
+    expect(await monitorLocationRows(monitor, Date.now(), singleDatabaseSourceRegistry)).toBeNull()
   })
 })
