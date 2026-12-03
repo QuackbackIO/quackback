@@ -83,6 +83,11 @@ export const notificationTypeConfigs: Record<NotificationType, NotificationTypeC
     iconClass: 'text-orange-500',
     bgClass: 'bg-orange-500/10',
   },
+  status_monitor_alert: {
+    icon: SignalIcon,
+    iconClass: 'text-red-500',
+    bgClass: 'bg-red-500/10',
+  },
   conversation_assigned: {
     icon: InboxArrowDownIcon,
     iconClass: 'text-cyan-500',

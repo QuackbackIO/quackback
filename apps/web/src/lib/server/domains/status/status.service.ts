@@ -11,7 +11,6 @@ import {
   isNotNull,
   desc,
   asc,
-  gte,
   ilike,
   inArray,
   lt,
@@ -1237,22 +1236,6 @@ export async function listStatusIncidents(
     nextCursor: hasMore && items.length > 0 ? items[items.length - 1].id : null,
     hasMore,
   }
-}
-
-/** Incidents (not maintenance) whose clock started since `date` — the
- *  overview's "incidents in the last 30 days" tile. */
-export async function countStatusIncidentsSince(date: Date): Promise<number> {
-  const [row] = await db
-    .select({ count: sql<number>`count(*)::int` })
-    .from(statusIncidents)
-    .where(
-      and(
-        eq(statusIncidents.kind, 'incident'),
-        isNull(statusIncidents.deletedAt),
-        gte(statusIncidents.startedAt, date)
-      )
-    )
-  return row?.count ?? 0
 }
 
 // ============================================================================

@@ -154,6 +154,8 @@ export const statusOverviewQueries = {
       // The on-call landing view: keep it fresh enough that returning to the
       // tab after an incident-state change shows current truth.
       staleTime: 15 * 1000,
+      // A Not posted incident can post itself or recover at any minute.
+      refetchInterval: 30 * 1000,
     }),
 }
 
