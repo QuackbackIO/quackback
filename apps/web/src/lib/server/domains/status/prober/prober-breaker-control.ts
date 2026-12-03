@@ -18,7 +18,8 @@
  * open breaker only holds Down confirmations.
  */
 import { logger } from '@/lib/server/logger'
-import type { ProbeRequest, ProbeResult } from '../monitor/probe-client'
+import type { ProbeResult } from '../monitor/probe-client'
+import type { MonitorProbe } from '../monitor/probe-monitor'
 import type { LagGuard, ProberClock } from './prober-lag'
 import {
   BREAKER_HOLD_MS,
@@ -59,7 +60,7 @@ export interface BreakerControlOptions<T> {
   sourceId: string
   clock: ProberClock
   store: BreakerStore
-  probe: (request: ProbeRequest) => Promise<ProbeResult>
+  probe: (probe: MonitorProbe) => Promise<ProbeResult>
   lag: LagGuard
   canaries: CanaryConfig | null
   /** Whether the runtime holds a live shard and is not stopping. */
@@ -254,7 +255,9 @@ export class BreakerControl<T> {
     try {
       const startedMono = this.o.clock.monotonic()
       const results = await Promise.all(
-        canaries.urls.map((url) => probeWithRetries(() => this.o.probe(canaryRequest(url))))
+        canaries.urls.map((url) =>
+          probeWithRetries(() => this.o.probe({ type: 'http', request: canaryRequest(url) }))
+        )
       )
       if (!this.o.active() || this.o.lag.stalledSince(startedMono)) return
       const failed = results.map((r) =>

@@ -93,7 +93,8 @@ export function checkRecord(
 /**
  * A failed check's root cause as the team reads it, in the alert email, the
  * chat alert, the incident page and the monitor page: "HTTP 503", "Timed
- * out", "Keyword not found". Stored as written, like a heartbeat's missed
+ * out", "Keyword not found", "Connection refused", "No records found".
+ * Stored as written, like a heartbeat's missed
  * ping, in the words Test now uses for the same cause.
  */
 export function probeRootCause(result: ProbeResult): string | null {
@@ -112,6 +113,14 @@ export function probeRootCause(result: ProbeResult): string | null {
       return 'Connection failed'
     case 'tls':
       return result.detail ? `Certificate problem (${result.detail})` : 'Certificate problem'
+    case 'tls_handshake':
+      return 'TLS handshake failed'
+    case 'dns_no_records':
+      return 'No records found'
+    case 'dns_server':
+      return 'DNS server failed'
+    case 'dns_mismatch':
+      return 'Answer did not match'
     case 'keyword_missing':
       return 'Keyword not found'
     case 'keyword_present':

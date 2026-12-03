@@ -40,7 +40,7 @@ import {
   percentLabel,
   typeLabel,
 } from './monitor-labels'
-import { downtimeOutcome, isProbed } from './monitor-model'
+import { downtimeOutcome, isHttpCheck, isProbed, testInputFromStored } from './monitor-model'
 import { PingUrlDialog } from './monitor-ping-url'
 import { MonitorResponseChart } from './monitor-response-chart'
 import { TestNowResult } from './monitor-test-now'
@@ -110,22 +110,14 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
   const { health } = detail
   const paused = health.state === 'paused'
   const probed = isProbed(component.checkType)
+  const http = isHttpCheck(component.checkType)
   const check = component.checkConfig
 
   const runTest = () => {
-    if (!check) return
+    const input = check ? testInputFromStored(component.checkType, check) : null
+    if (!input) return
     testNow.mutate(
-      {
-        url: check.url,
-        method: check.method,
-        headers: check.headers,
-        body: check.body,
-        expectedStatus: check.expectedStatus,
-        keyword: check.keyword,
-        followRedirects: check.followRedirects,
-        timeoutMs: check.timeoutMs,
-        monitorId: component.id,
-      },
+      { ...input, monitorId: component.id },
       { onError: (error) => toastError(error, failedLine(intl)) }
     )
   }
@@ -329,7 +321,7 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
               defaultMessage: 'Check',
             })}
             rows={[
-              check?.url
+              http && check?.url
                 ? [
                     intl.formatMessage({
                       id: 'admin.status.monitors.form.url',
@@ -338,6 +330,7 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
                     check.url,
                   ]
                 : null,
+              ...targetRows(intl, component.checkType, check),
               [
                 intl.formatMessage({
                   id: 'admin.status.monitors.page.type',
@@ -345,8 +338,8 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
                 }),
                 [
                   typeLabel(intl, component.checkType),
-                  probed ? (check?.method ?? 'GET') : null,
-                  probed
+                  http ? (check?.method ?? 'GET') : null,
+                  http
                     ? intl.formatMessage(
                         {
                           id: 'admin.status.monitors.page.expects',
@@ -386,7 +379,7 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
                     durationLabel(intl, check?.timeoutMs ?? 10_000),
                   ]
                 : null,
-              probed
+              http || (component.checkType === 'port' && check?.tls)
                 ? [
                     intl.formatMessage({
                       id: 'admin.status.monitors.page.certificate',
@@ -498,6 +491,23 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
                       }),
                       publishText(intl, component),
                     ],
+                    probed
+                      ? [
+                          intl.formatMessage({
+                            id: 'admin.status.monitors.page.responseTime',
+                            defaultMessage: 'Response time',
+                          }),
+                          component.showResponseTime
+                            ? intl.formatMessage({
+                                id: 'admin.status.monitors.page.responseTimeShown',
+                                defaultMessage: 'Shown on the status page',
+                              })
+                            : intl.formatMessage({
+                                id: 'admin.status.monitors.page.off',
+                                defaultMessage: 'Off',
+                              }),
+                        ]
+                      : null,
                   ]
             }
           />
@@ -559,6 +569,65 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
       <PingUrlDialog url={pingUrl} onClose={() => setPingUrl(null)} />
     </div>
   )
+}
+
+/** What a Port or DNS monitor checks, as rows of the Check list. */
+function targetRows(
+  intl: IntlShape,
+  type: StatusComponentAdmin['checkType'],
+  check: StatusComponentAdmin['checkConfig']
+): Array<[string, string] | null> {
+  if (!check?.host) return []
+  if (type === 'port') {
+    return [
+      [
+        intl.formatMessage({ id: 'admin.status.monitors.form.host', defaultMessage: 'Host' }),
+        [`${check.host}:${check.port ?? ''}`, check.tls ? 'TLS' : null].filter(Boolean).join(', '),
+      ],
+    ]
+  }
+  if (type !== 'dns') return []
+  const answer = check.expectedAnswer
+  return [
+    [
+      intl.formatMessage({
+        id: 'admin.status.monitors.form.dnsName',
+        defaultMessage: 'Domain name',
+      }),
+      `${check.recordType ?? 'A'} ${check.host}`,
+    ],
+    [
+      intl.formatMessage({
+        id: 'admin.status.monitors.form.dnsServer',
+        defaultMessage: 'DNS server',
+      }),
+      check.resolver ||
+        intl.formatMessage({
+          id: 'admin.status.monitors.form.dnsServerDefault',
+          defaultMessage: "This server's resolver",
+        }),
+    ],
+    answer
+      ? [
+          intl.formatMessage({
+            id: 'admin.status.monitors.form.dnsAnswer',
+            defaultMessage: 'Expected answer',
+          }),
+          answer.mode === 'equals'
+            ? intl.formatMessage(
+                { id: 'admin.status.monitors.page.answerIs', defaultMessage: 'is “{value}”' },
+                { value: answer.value }
+              )
+            : intl.formatMessage(
+                {
+                  id: 'admin.status.monitors.page.answerContains',
+                  defaultMessage: 'contains “{value}”',
+                },
+                { value: answer.value }
+              ),
+        ]
+      : null,
+  ]
 }
 
 function intervalText(intl: IntlShape, seconds: number): string {

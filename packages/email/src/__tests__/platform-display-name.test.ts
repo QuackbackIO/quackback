@@ -126,6 +126,13 @@ const workspaceSenders: Record<string, Drive> = {
   sendNewSignInEmail: (w) => email.sendNewSignInEmail({ to, workspaceName: w, occurredAt: 'now' }),
   sendVerifyAddressEmail: (w) =>
     email.sendVerifyAddressEmail({ to, code: '123456', workspaceName: w }),
+  sendStatusSubscribeConfirmEmail: (w) =>
+    email.sendStatusSubscribeConfirmEmail({
+      to,
+      workspaceName: w!,
+      scope: { kind: 'page' },
+      confirmUrl: 'https://acme.test/status/confirm?token=t',
+    }),
   sendStatusChangeEmail: (w, extra) =>
     email.sendStatusChangeEmail({
       to,

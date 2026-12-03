@@ -119,6 +119,28 @@ export type ActivityEntry =
   | { kind: 'will_post'; at: string }
   /** An alert sent: to `count` teammates in the app (`via: 'team'`), or to `count` channels of a chat provider. */
   | { kind: 'alert'; at: string; alert: string; via: string; count: number }
+  /** The first support conversation linked to it from the inbox. */
+  | { kind: 'linked'; at: string }
+  /** The planned reply went out to `count` linked conversations. */
+  | { kind: 'replied'; at: string; count: number }
+
+/** The linked conversations' part of the activity: when the first was linked and the replies went out. */
+export interface LinkActivity {
+  firstLinkedAt: string | null
+  repliedCount: number
+  firstRepliedAt: string | null
+}
+
+function linkEntries(
+  links: LinkActivity | null | undefined
+): Array<Extract<ActivityEntry, { kind: 'linked' | 'replied' }>> {
+  const out: Array<Extract<ActivityEntry, { kind: 'linked' | 'replied' }>> = []
+  if (links?.firstLinkedAt) out.push({ kind: 'linked', at: links.firstLinkedAt })
+  if (links?.firstRepliedAt && links.repliedCount > 0) {
+    out.push({ kind: 'replied', at: links.firstRepliedAt, count: links.repliedCount })
+  }
+  return out
+}
 
 type ActivitySource = Pick<
   StatusDowntimeIncident,
@@ -146,7 +168,7 @@ type ActivitySource = Pick<
  * alert sent, who snoozed it, dismissed or posted, how it ended, and, while
  * it is Not posted and ongoing, when it will post.
  */
-export function downtimeActivity(d: ActivitySource): ActivityEntry[] {
+export function downtimeActivity(d: ActivitySource, links?: LinkActivity | null): ActivityEntry[] {
   const timed: Array<Exclude<ActivityEntry, { kind: 'snoozed' }>> = [
     { kind: 'went_down', at: d.startedAt, rootCause: d.rootCause, name: d.monitorName },
   ]
@@ -159,6 +181,7 @@ export function downtimeActivity(d: ActivitySource): ActivityEntry[] {
     timed.push({ kind: 'ended', at: d.endedAt, reason: d.endReason, name: d.monitorName })
   }
   for (const sent of d.alerts ?? []) timed.push({ kind: 'alert', ...sent })
+  timed.push(...linkEntries(links))
   timed.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
   const out: ActivityEntry[] = [...timed]
   // When it was snoozed is not kept, only by whom and until when: it reads
@@ -194,13 +217,17 @@ export type ReportEntry =
 export function reportTimeline(
   incident: Pick<StatusIncidentAdmin, 'updates'>,
   downtimes: StatusReportDowntime[],
-  authorNames: Record<string, string>
+  authorNames: Record<string, string>,
+  links?: LinkActivity | null
 ): ReportEntry[] {
-  const internal: ReportEntry[] = downtimes.flatMap((d) =>
-    downtimeActivity(d)
-      .filter((e): e is Exclude<ActivityEntry, { at: null }> => e.at !== null)
-      .map((entry) => ({ type: 'internal' as const, at: entry.at, entry }))
-  )
+  const internal: ReportEntry[] = [
+    ...downtimes.flatMap((d) =>
+      downtimeActivity(d)
+        .filter((e): e is Exclude<ActivityEntry, { at: null }> => e.at !== null)
+        .map((entry) => ({ type: 'internal' as const, at: entry.at, entry }))
+    ),
+    ...linkEntries(links).map((entry) => ({ type: 'internal' as const, at: entry.at, entry })),
+  ]
   const updates: ReportEntry[] = incident.updates.map((u) => ({
     type: 'public' as const,
     at: u.createdAt,

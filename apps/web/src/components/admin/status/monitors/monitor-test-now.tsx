@@ -1,6 +1,8 @@
 /**
  * Test now's result as one inline line: "Up · 200 OK · 184 ms · certificate
- * valid 61 days", or Down with what went wrong, or why it did not run.
+ * valid 61 days", "Up · Connected · 12 ms" for a Port check, "Up ·
+ * 203.0.113.10 · 8 ms" for a DNS check, or Down with what went wrong, or why
+ * it did not run.
  */
 import { useIntl, type IntlShape } from 'react-intl'
 import type { useTestStatusMonitorNow } from '@/lib/client/mutations/status'
@@ -39,6 +41,26 @@ function causeLabel(intl: IntlShape, result: ProbeResult): string {
         id: 'admin.status.monitors.cause.tls',
         defaultMessage: 'Certificate problem',
       })
+    case 'tls_handshake':
+      return intl.formatMessage({
+        id: 'admin.status.monitors.cause.tlsHandshake',
+        defaultMessage: 'TLS handshake failed',
+      })
+    case 'dns_no_records':
+      return intl.formatMessage({
+        id: 'admin.status.monitors.cause.dnsNoRecords',
+        defaultMessage: 'No records found',
+      })
+    case 'dns_server':
+      return intl.formatMessage({
+        id: 'admin.status.monitors.cause.dnsServer',
+        defaultMessage: 'DNS server failed',
+      })
+    case 'dns_mismatch':
+      return intl.formatMessage({
+        id: 'admin.status.monitors.cause.dnsMismatch',
+        defaultMessage: 'Answer did not match',
+      })
     case 'keyword_missing':
       return intl.formatMessage({
         id: 'admin.status.monitors.cause.keywordMissing',
@@ -75,6 +97,23 @@ function causeLabel(intl: IntlShape, result: ProbeResult): string {
   }
 }
 
+/** At most three answers, then how many more. */
+function answersLine(answers: readonly string[] | undefined): string | null {
+  if (!answers || answers.length === 0) return null
+  const shown = answers.slice(0, 3).join(', ')
+  return answers.length > 3 ? `${shown} +${answers.length - 3}` : shown
+}
+
+/** What an Up check found: the HTTP status line, the DNS answers, or that a port connected. */
+function upLine(intl: IntlShape, result: ProbeResult): string | null {
+  if (result.statusLine) return result.statusLine
+  if (result.answers) return answersLine(result.answers)
+  return intl.formatMessage({
+    id: 'admin.status.monitors.test.connected',
+    defaultMessage: 'Connected',
+  })
+}
+
 export function TestNowResult({
   response,
   className,
@@ -105,7 +144,8 @@ export function TestNowResult({
   const r = response.result
   const up = r.outcome === 'up'
   const parts = [
-    up ? r.statusLine : causeLabel(intl, r),
+    up ? upLine(intl, r) : causeLabel(intl, r),
+    !up && r.cause === 'dns_mismatch' ? answersLine(r.answers) : null,
     latencyLabel(intl, r.latencyMs),
     r.certDaysLeft !== null
       ? intl.formatMessage(
