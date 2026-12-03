@@ -163,5 +163,25 @@ export function monitorAlertText(
           { count: alert.autoPosts ?? 3, minutes: alert.windowMinutes ?? 60 }
         ),
       }
+    case 'cert_expiring':
+      return {
+        title: intl.formatMessage(
+          { id: `${ID}.certExpiring`, defaultMessage: 'Certificate expiring: {name}' },
+          { name }
+        ),
+        body: alert.certExpiresAt
+          ? intl.formatMessage(
+              {
+                id: `${ID}.certExpiringBody`,
+                defaultMessage:
+                  'The certificate expires in {days, plural, one {# day} other {# days}}, on {date}. Renew it before then.',
+              },
+              {
+                days: alert.certDaysLeft ?? 0,
+                date: intl.formatDate(alert.certExpiresAt, { dateStyle: 'medium' }),
+              }
+            )
+          : null,
+      }
   }
 }
