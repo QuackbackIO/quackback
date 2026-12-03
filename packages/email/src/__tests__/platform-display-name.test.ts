@@ -211,6 +211,15 @@ const workspaceSenders: Record<string, Drive> = {
       incidentUrl: null,
       workspaceName: w,
     }),
+  sendStatusCertExpiringEmail: (w) =>
+    email.sendStatusCertExpiringEmail({
+      to,
+      name: 'Checkout API health',
+      expiresAt: '2026-12-15T12:00:00Z',
+      daysLeft: 14,
+      monitorUrl: null,
+      workspaceName: w,
+    }),
   sendNoteMentionEmail: (w) =>
     email.sendNoteMentionEmail({
       to,

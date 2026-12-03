@@ -8,6 +8,10 @@
  * - `QUACKBACK_MONITOR_CANARY_URLS`, `QUACKBACK_MONITOR_CANARY_INTERVAL`: the
  *   circuit breaker's canaries (`prober-breaker.ts`). None by default.
  *
+ * The running prober also answers the unattended post guard's fresh checks
+ * (`prober-verify.ts`): in process through `verifyInProcess`, and through
+ * the source's row every `FRESH_CHECK_POLL_MS`.
+ *
  * A single-database deployment keeps its sources, leases and epochs in the
  * app database and starts at once. A pooled deployment keeps them in the
  * registry database (`prober-registry.ts`) and finds its workspaces in the
@@ -19,9 +23,10 @@ import { hostname } from 'node:os'
 import { randomUUID } from 'node:crypto'
 import { config } from '@/lib/server/config'
 import { logger } from '@/lib/server/logger'
-import { SINGLE_WORKSPACE_KEY } from '@/lib/server/workspaces/after-commit'
+import { SINGLE_WORKSPACE_KEY, afterCommit } from '@/lib/server/workspaces/after-commit'
+import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import { withWorkspaceScopeById } from '@/lib/server/workspaces/fleet'
-import { createInProcessBackend } from './prober-backend'
+import { createInProcessBackend, type ProberBackend } from './prober-backend'
 import { canaryConfig } from './prober-breaker'
 import {
   createIndexDiscovery,
@@ -30,6 +35,8 @@ import {
   type IndexDiscovery,
 } from './prober-discovery'
 import { createDatabaseLeaseStore } from './prober-lease'
+import { FRESH_CHECK_POLL_MS, type FreshCheckAnswer } from './prober-fresh-check'
+import { FreshCheckResponder, verifyNow } from './prober-verify'
 import {
   createRegistryLeaseStore,
   createRegistrySourceRegistry,
@@ -62,6 +69,7 @@ function proberOwner(): string {
 
 let runtime: ProberRuntime | null = null
 let indexTimer: ReturnType<typeof setInterval> | null = null
+let freshCheckTimer: ReturnType<typeof setInterval> | null = null
 let preflightTimer: ReturnType<typeof setTimeout> | null = null
 /** Bumped by every start and stop, so a preflight that lands after a stop starts nothing. */
 let generation = 0
@@ -75,17 +83,25 @@ export function startProber(): void {
     void startPooled(generation)
     return
   }
-  runtime = new ProberRuntime({
-    backend: createInProcessBackend({
-      sourceId: proberSourceId(),
-      owner: proberOwner(),
-      leaseStore: createDatabaseLeaseStore({ stampWorkspaceKey: SINGLE_WORKSPACE_KEY }),
-      discovery: singleDatabaseDiscovery,
-      scoped: (_key, fn) => fn(),
-    }),
-    breaker: { canaries: canaryConfig() },
+  const backend = createInProcessBackend({
+    sourceId: proberSourceId(),
+    owner: proberOwner(),
+    leaseStore: createDatabaseLeaseStore({ stampWorkspaceKey: SINGLE_WORKSPACE_KEY }),
+    discovery: singleDatabaseDiscovery,
+    scoped: (_key, fn) => fn(),
   })
+  runtime = new ProberRuntime({ backend, breaker: { canaries: canaryConfig() } })
   runtime.start()
+  answerFreshChecks(runtime, backend)
+}
+
+/** Answer fresh check requests on the source's rows while `current` runs. */
+function answerFreshChecks(current: ProberRuntime, backend: ProberBackend): void {
+  const responder = new FreshCheckResponder(current, backend)
+  freshCheckTimer = setInterval(() => {
+    responder.poll().catch((err) => log.warn({ err }, 'could not answer fresh checks'))
+  }, FRESH_CHECK_POLL_MS)
+  freshCheckTimer.unref?.()
 }
 
 async function startPooled(attempt: number): Promise<void> {
@@ -114,19 +130,21 @@ async function startPooled(attempt: number): Promise<void> {
     list: () => listMonitoredWorkspaces(),
     onChanged: (key) => void runtime?.reloadWorkspace(key),
   })
+  const backend = createInProcessBackend({
+    sourceId: proberSourceId(),
+    owner: proberOwner(),
+    leaseStore: createRegistryLeaseStore(),
+    registry: createRegistrySourceRegistry(),
+    discovery,
+    scoped: (key, fn) => withWorkspaceScopeById(key, 'sweep', fn),
+  })
   runtime = new ProberRuntime({
-    backend: createInProcessBackend({
-      sourceId: proberSourceId(),
-      owner: proberOwner(),
-      leaseStore: createRegistryLeaseStore(),
-      registry: createRegistrySourceRegistry(),
-      discovery,
-      scoped: (key, fn) => withWorkspaceScopeById(key, 'sweep', fn),
-    }),
+    backend,
     breaker: { canaries: canaryConfig() },
     reloadMs: POOLED_FULL_RELOAD_MS,
   })
   runtime.start()
+  answerFreshChecks(runtime, backend)
   indexTimer = setInterval(() => {
     discovery.refresh().catch((err) => log.warn({ err }, 'could not read the monitoring index'))
   }, INDEX_REFRESH_MS)
@@ -139,8 +157,10 @@ export async function stopProber(): Promise<void> {
   generation++
   if (preflightTimer) clearTimeout(preflightTimer)
   if (indexTimer) clearInterval(indexTimer)
+  if (freshCheckTimer) clearInterval(freshCheckTimer)
   preflightTimer = null
   indexTimer = null
+  freshCheckTimer = null
   const current = runtime
   runtime = null
   await current?.stop()
@@ -149,4 +169,33 @@ export async function stopProber(): Promise<void> {
 /** Re-read one workspace's monitors now. No-op when the prober is not running here. */
 export async function reloadProberWorkspace(workspaceKey: string): Promise<void> {
   await runtime?.reloadWorkspace(workspaceKey)
+}
+
+/**
+ * One fresh check by this process's prober, for the unattended post guard
+ * (`prober-fresh-check.ts`). Null when no prober runs here, or it does not
+ * hold the workspace's shard live: the sweep then asks through the source's
+ * row.
+ */
+export async function verifyInProcess(
+  workspaceKey: string,
+  componentId: string,
+  configRevision: number
+): Promise<FreshCheckAnswer | null> {
+  return runtime ? verifyNow(runtime, workspaceKey, componentId, configRevision) : null
+}
+
+/**
+ * Once the current transaction commits, re-read the current workspace's
+ * monitors in this process's prober (no-op without one), so an edit, pause
+ * or delete stops the old check at once. A prober elsewhere reads it on its
+ * next reload.
+ */
+export async function reloadProberAfterCommit(): Promise<void> {
+  const workspaceKey = getCurrentWorkspace()?.workspaceKey ?? SINGLE_WORKSPACE_KEY
+  await afterCommit(() => {
+    reloadProberWorkspace(workspaceKey).catch((err) =>
+      log.warn({ err }, 'could not reload the prober after a monitor change')
+    )
+  })
 }

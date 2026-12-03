@@ -14,9 +14,12 @@ const http = vi.hoisted(() => ({
   setResponseHeader: vi.fn(),
 }))
 
-vi.mock('@tanstack/react-start', () => ({
-  createServerFn: () => ({ handler: <T>(fn: T) => fn }),
-}))
+vi.mock('@tanstack/react-start', () => {
+  // The routes' query modules declare server functions with and without a
+  // validator; both chains end in the handler itself.
+  const builder = { handler: <T>(fn: T) => fn, validator: () => builder }
+  return { createServerFn: () => builder }
+})
 vi.mock('@tanstack/react-start/server', () => ({
   getRequestHeaders: () => http.requestHeaders,
   setResponseHeader: http.setResponseHeader,
