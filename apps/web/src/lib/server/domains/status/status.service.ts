@@ -59,6 +59,7 @@ import type {
   StatusIncidentTemplateRow,
   ListStatusIncidentsParams,
   StatusIncidentListResult,
+  StatusComponentStatus,
 } from './status.types'
 
 const log = logger.child({ component: 'status-service' })
@@ -434,6 +435,105 @@ export async function createIncident(
   return getStatusIncidentById(incident.id)
 }
 
+/** What a monitor's Post writes as its incident. */
+export interface MonitorIncidentInput {
+  componentId: StatusComponentId
+  title: string
+  body: string
+  /** The status the monitor shows while the incident is open: its When down, show as. */
+  componentStatus: StatusComponentStatus
+  /** When the monitor went Down: every post is dated at detection. */
+  startedAt: Date
+  /** The person who posted it; null for an unattended post. */
+  createdBy: PrincipalId | null
+  notifySubscribers: boolean
+  autoResolve: boolean
+  /** Posted after it recovered: the incident is created resolved at this time. */
+  resolvedAt?: Date
+}
+
+/**
+ * Insert the incident a monitor's Not posted incident becomes when it is
+ * posted, on the Post transaction, which already holds the monitor's state
+ * and downtime rows. Claimed like `createIncident`: `notified_at` is stamped
+ * and the publish event written here, so the notify sweep never sees it
+ * unclaimed and nothing was public before this transaction.
+ *
+ * A past incident (`resolvedAt`) holds no service. Without the email it is a
+ * backfill, like a past incident logged by hand: never announced, and
+ * `notified_at` stays null. With it, the publish goes out quietly and its
+ * one update, the resolution, is the email ("Resolved"), never a "new
+ * incident" email for something already over.
+ *
+ * The caller recomputes the service (after setting what the check published).
+ */
+export async function insertMonitorIncident(
+  tx: Transaction,
+  input: MonitorIncidentInput
+): Promise<typeof statusIncidents.$inferSelect> {
+  const now = new Date()
+  const past = input.resolvedAt !== undefined
+  const backfilled = past && !input.notifySubscribers
+  const emailsPublish = !past && input.notifySubscribers
+  const emailsResolution = past && input.notifySubscribers
+  const [created] = await tx
+    .insert(statusIncidents)
+    .values({
+      kind: 'incident',
+      title: input.title.trim().slice(0, 200) || 'Service disruption',
+      status: past ? 'resolved' : 'investigating',
+      impact: deriveImpact([input.componentStatus]),
+      startedAt: input.startedAt,
+      resolvedAt: input.resolvedAt ?? null,
+      backfilled,
+      notifySubscribers: emailsPublish,
+      notifiedAt: backfilled ? null : now,
+      source: 'monitor',
+      autoResolve: input.autoResolve,
+      createdBy: input.createdBy,
+    })
+    .returning()
+  await tx.insert(statusIncidentComponents).values({
+    incidentId: created.id,
+    componentId: input.componentId,
+    componentStatus: input.componentStatus,
+  })
+  const [update] = await tx
+    .insert(statusIncidentUpdates)
+    .values({
+      incidentId: created.id,
+      status: created.status,
+      body: input.body,
+      createdBy: input.createdBy,
+      notifiedAt: emailsResolution ? now : null,
+      ...(input.resolvedAt ? { createdAt: input.resolvedAt } : {}),
+    })
+    .returning({ id: statusIncidentUpdates.id })
+  if (!backfilled) {
+    const actor: EventActor = input.createdBy
+      ? buildEventActor({ principalId: input.createdBy })
+      : { type: 'service', displayName: 'monitor' }
+    const { writeEventToOutbox } = await import('@/lib/server/events/outbox-dispatch')
+    await writeEventToOutbox(statusPublishEvent(created, [input.componentId], actor), tx)
+    if (emailsResolution) {
+      await writeStatusEvent(
+        'status.incident_updated',
+        actor,
+        {
+          incidentId: created.id,
+          updateId: update.id,
+          kind: created.kind,
+          status: created.status,
+          body: input.body,
+          notifySubscribers: true,
+        },
+        tx
+      )
+    }
+  }
+  return created
+}
+
 // ============================================================================
 // Update
 // ============================================================================
@@ -570,6 +670,17 @@ export async function updateIncident(
         }
       }
 
+      // A person's edit makes a monitor's incident theirs: its recovery then
+      // only tells the team. A save that changes nothing it shows (the
+      // editor's autosave) leaves it alone.
+      if (
+        existing.autoResolve &&
+        (detailsChanged ||
+          (updateData.impact !== undefined && updateData.impact !== existing.impact))
+      ) {
+        updateData.autoResolve = false
+      }
+
       await tx.update(statusIncidents).set(updateData).where(eq(statusIncidents.id, id))
       if (existing.kind === 'maintenance') await settleMaintenanceStart(id, tx)
 
@@ -638,11 +749,214 @@ export async function updateIncident(
 /**
  * Whether a person posted this incident, which lifts the hold on the Resolved
  * email of an incident shorter than SHORT_INCIDENT_MS. Every incident is
- * posted by someone, in the editor or through the API; an incident a monitor
- * opens on its own is the one the hold is for.
+ * posted by someone, in the editor or through the API, except one a monitor
+ * posted with no person (no `created_by`): that is the one the hold is for.
  */
-function postedByPerson(_incident: typeof statusIncidents.$inferSelect): boolean {
-  return true
+export function postedByPerson(incident: typeof statusIncidents.$inferSelect): boolean {
+  return incident.source !== 'monitor' || incident.createdBy !== null
+}
+
+/**
+ * The body of postIncidentUpdate, on the caller's transaction: lock the
+ * incident row, post the timeline row, move the status, recompute the
+ * services it moves and write the events. A monitor's recovery and reopen
+ * run it on the transaction that already holds the monitor's state and
+ * downtime rows, so the lock order stays monitor state, downtime, incident,
+ * services. The caller has checked the input against the row's kind.
+ *
+ * An update by a person (`author.principalId`) turns `auto_resolve` off: the
+ * incident is theirs now, and a monitor's recovery only tells the team.
+ */
+export async function applyIncidentUpdate(
+  tx: Transaction,
+  id: StatusIncidentId,
+  input: PostIncidentUpdateInput,
+  author: { principalId: PrincipalId | null },
+  actor: EventActor
+) {
+  const { body } = input
+  const existing = await lockIncident(id, tx)
+
+  const wasTerminal = existing.status === TERMINAL_STATUS[existing.kind]
+  const becomesTerminal = input.status === TERMINAL_STATUS[existing.kind]
+  // Moving a resolved incident or completed window back to an earlier
+  // stage reopens it: clearing resolvedAt takes it out of resolved history
+  // and puts it back in the open lists (and an incident in the public
+  // active list), and it holds its services again. Resolving it later
+  // stamps a fresh resolvedAt.
+  const reopens = wasTerminal && !becomesTerminal
+  // Posting 'in_progress' (or 'verifying') on a still-'scheduled' window
+  // is a real start: record it in started_at, apply component statuses,
+  // and re-arm the auto-complete job, the same effects as
+  // handleMaintenanceStart but with the admin's own words as the single
+  // timeline row instead of the scheduler's canned copy. The planned
+  // window stays as planned, so the public page keeps showing it and
+  // completion still fires at its end. A window the scheduler started
+  // first is no longer scheduled here, so the post is a plain update.
+  const startsMaintenance =
+    existing.kind === 'maintenance' &&
+    existing.status === 'scheduled' &&
+    holdsComponents(existing.kind, input.status)
+  const unschedulesMaintenance =
+    existing.kind === 'maintenance' &&
+    existing.status !== 'scheduled' &&
+    input.status === 'scheduled'
+  // A terminal update releases the services the row was holding; one
+  // that wasn't holding them (a window completed before it started, a
+  // note on a resolved incident) leaves them as they are. With the
+  // partial-recovery box ticked, the services keep the status this row
+  // applied (keepAppliedStatus). Any other move recomputes them only when it
+  // changes whether the row holds them (a start, a reopen, a window moved
+  // back to scheduled).
+  const heldBefore = holdsComponents(existing.kind, existing.status)
+  const recomputesComponents = becomesTerminal
+    ? heldBefore
+    : heldBefore !== holdsComponents(existing.kind, input.status)
+
+  const now = new Date()
+  const updateData: Record<string, unknown> = { status: input.status, updatedAt: now }
+  if (author.principalId && existing.autoResolve) updateData.autoResolve = false
+  if (becomesTerminal && (!wasTerminal || !existing.resolvedAt)) {
+    updateData.resolvedAt = now
+  }
+  if (reopens) {
+    updateData.resolvedAt = null
+  }
+  if (startsMaintenance) {
+    updateData.startedAt = now
+  }
+  // A window that isn't running holds its planned start in started_at.
+  // Moved back to scheduled, it takes the plan again; completed straight
+  // from scheduled, it keeps the plan as when it began (migration 0298
+  // dates old rows the same way), unless the plan is still ahead: it
+  // can't have started after it finished.
+  if (unschedulesMaintenance && existing.scheduledStartAt) {
+    updateData.startedAt = existing.scheduledStartAt
+  }
+  if (
+    existing.kind === 'maintenance' &&
+    existing.status === 'scheduled' &&
+    becomesTerminal &&
+    existing.startedAt > now
+  ) {
+    updateData.startedAt = now
+  }
+  // A window moved back across a boundary that has already passed would
+  // be pushed straight forward again by the scheduler's sweep
+  // (re-completed, or re-started). Switch that automation off; the admin
+  // moves it on from the editor instead.
+  if (existing.kind === 'maintenance' && (reopens || unschedulesMaintenance)) {
+    if (existing.autoComplete && existing.scheduledEndAt && existing.scheduledEndAt <= now) {
+      updateData.autoComplete = false
+    }
+    if (
+      input.status === 'scheduled' &&
+      existing.autoStart &&
+      existing.scheduledStartAt &&
+      existing.scheduledStartAt <= now
+    ) {
+      updateData.autoStart = false
+    }
+  }
+
+  // "Notify subscribers": the poster's choice, or the default for this
+  // move, within the limits. It is stamped on the update row in the
+  // transaction that writes the one event carrying it, so an update is
+  // announced to subscribers at most once.
+  const notifySubscribers = updateEmailAllowed({
+    requested:
+      input.notifySubscribers ??
+      defaultNotifyOnUpdate({
+        kind: existing.kind,
+        fromStatus: existing.status,
+        toStatus: input.status,
+        backfilled: existing.backfilled,
+        publishEmailed: existing.notifySubscribers,
+      }),
+    kind: existing.kind,
+    toStatus: input.status,
+    backfilled: existing.backfilled,
+    startedAt: (updateData.startedAt as Date | undefined) ?? existing.startedAt,
+    resolvedAt:
+      'resolvedAt' in updateData ? (updateData.resolvedAt as Date | null) : existing.resolvedAt,
+    postedByPerson: postedByPerson(existing),
+  })
+
+  const [posted] = await tx
+    .insert(statusIncidentUpdates)
+    .values({
+      incidentId: id,
+      status: input.status,
+      body,
+      createdBy: author.principalId,
+      templateId: input.templateId ?? null,
+      notifiedAt: notifySubscribers ? now : null,
+      // A start is dated at the instant it records in started_at.
+      ...(startsMaintenance ? { createdAt: now } : {}),
+    })
+    .returning({ id: statusIncidentUpdates.id })
+  await tx.update(statusIncidents).set(updateData).where(eq(statusIncidents.id, id))
+  if (existing.kind === 'maintenance') await settleMaintenanceStart(id, tx)
+
+  if (recomputesComponents) {
+    const links = await tx.query.statusIncidentComponents.findMany({
+      where: eq(statusIncidentComponents.incidentId, id),
+    })
+    if (becomesTerminal && input.skipRestore) await keepAppliedStatus(id, tx)
+    await recomputeComponents(
+      links.map((link) => link.componentId),
+      tx,
+      {
+        source: existing.kind === 'incident' ? 'incident' : 'maintenance',
+        incidentId: id,
+      }
+    )
+  }
+
+  await writeStatusEvent(
+    'status.incident_updated',
+    actor,
+    {
+      incidentId: id,
+      updateId: posted.id,
+      kind: existing.kind,
+      status: input.status,
+      body,
+      notifySubscribers,
+    },
+    tx
+  )
+  // The window's own transition events, which the scheduler writes when it
+  // makes the same move. Each path claims the move from the row's status
+  // under the same lock, so a transition is announced once whoever made it.
+  const completesMaintenance = existing.kind === 'maintenance' && becomesTerminal && !wasTerminal
+  const transition = startsMaintenance
+    ? 'status.maintenance_started'
+    : completesMaintenance
+      ? 'status.maintenance_completed'
+      : null
+  if (transition) {
+    const links = await tx.query.statusIncidentComponents.findMany({
+      where: eq(statusIncidentComponents.incidentId, id),
+      columns: { componentId: true },
+    })
+    await writeStatusEvent(
+      transition,
+      actor,
+      {
+        incidentId: id,
+        title: existing.title,
+        componentIds: links.map((l) => l.componentId),
+      },
+      tx
+    )
+  }
+  return {
+    existing,
+    startsMaintenance,
+    rearmsMaintenance: existing.kind === 'maintenance' && (reopens || unschedulesMaintenance),
+    updateData,
+  }
 }
 
 export async function postIncidentUpdate(
@@ -667,190 +981,7 @@ export async function postIncidentUpdate(
   // leave an incident marked resolved while some of its services were never
   // restored, or a status that moved with no event to say so.
   const { existing, startsMaintenance, rearmsMaintenance, updateData } = await retryOnDeadlock(() =>
-    db.transaction(async (tx) => {
-      const existing = await lockIncident(id, tx)
-
-      const wasTerminal = existing.status === TERMINAL_STATUS[existing.kind]
-      const becomesTerminal = input.status === TERMINAL_STATUS[existing.kind]
-      // Moving a resolved incident or completed window back to an earlier
-      // stage reopens it: clearing resolvedAt takes it out of resolved history
-      // and puts it back in the open lists (and an incident in the public
-      // active list), and it holds its services again. Resolving it later
-      // stamps a fresh resolvedAt.
-      const reopens = wasTerminal && !becomesTerminal
-      // Posting 'in_progress' (or 'verifying') on a still-'scheduled' window
-      // is a real start: record it in started_at, apply component statuses,
-      // and re-arm the auto-complete job, the same effects as
-      // handleMaintenanceStart but with the admin's own words as the single
-      // timeline row instead of the scheduler's canned copy. The planned
-      // window stays as planned, so the public page keeps showing it and
-      // completion still fires at its end. A window the scheduler started
-      // first is no longer scheduled here, so the post is a plain update.
-      const startsMaintenance =
-        existing.kind === 'maintenance' &&
-        existing.status === 'scheduled' &&
-        holdsComponents(existing.kind, input.status)
-      const unschedulesMaintenance =
-        existing.kind === 'maintenance' &&
-        existing.status !== 'scheduled' &&
-        input.status === 'scheduled'
-      // A terminal update releases the services the row was holding; one
-      // that wasn't holding them (a window completed before it started, a
-      // note on a resolved incident) leaves them as they are. With the
-      // partial-recovery box ticked, the services keep the status this row
-      // applied (keepAppliedStatus). Any other move recomputes them only when it
-      // changes whether the row holds them (a start, a reopen, a window moved
-      // back to scheduled).
-      const heldBefore = holdsComponents(existing.kind, existing.status)
-      const recomputesComponents = becomesTerminal
-        ? heldBefore
-        : heldBefore !== holdsComponents(existing.kind, input.status)
-
-      const now = new Date()
-      const updateData: Record<string, unknown> = { status: input.status, updatedAt: now }
-      if (becomesTerminal && (!wasTerminal || !existing.resolvedAt)) {
-        updateData.resolvedAt = now
-      }
-      if (reopens) {
-        updateData.resolvedAt = null
-      }
-      if (startsMaintenance) {
-        updateData.startedAt = now
-      }
-      // A window that isn't running holds its planned start in started_at.
-      // Moved back to scheduled, it takes the plan again; completed straight
-      // from scheduled, it keeps the plan as when it began (migration 0298
-      // dates old rows the same way), unless the plan is still ahead: it
-      // can't have started after it finished.
-      if (unschedulesMaintenance && existing.scheduledStartAt) {
-        updateData.startedAt = existing.scheduledStartAt
-      }
-      if (
-        existing.kind === 'maintenance' &&
-        existing.status === 'scheduled' &&
-        becomesTerminal &&
-        existing.startedAt > now
-      ) {
-        updateData.startedAt = now
-      }
-      // A window moved back across a boundary that has already passed would
-      // be pushed straight forward again by the scheduler's sweep
-      // (re-completed, or re-started). Switch that automation off; the admin
-      // moves it on from the editor instead.
-      if (existing.kind === 'maintenance' && (reopens || unschedulesMaintenance)) {
-        if (existing.autoComplete && existing.scheduledEndAt && existing.scheduledEndAt <= now) {
-          updateData.autoComplete = false
-        }
-        if (
-          input.status === 'scheduled' &&
-          existing.autoStart &&
-          existing.scheduledStartAt &&
-          existing.scheduledStartAt <= now
-        ) {
-          updateData.autoStart = false
-        }
-      }
-
-      // "Notify subscribers": the poster's choice, or the default for this
-      // move, within the limits. It is stamped on the update row in the
-      // transaction that writes the one event carrying it, so an update is
-      // announced to subscribers at most once.
-      const notifySubscribers = updateEmailAllowed({
-        requested:
-          input.notifySubscribers ??
-          defaultNotifyOnUpdate({
-            kind: existing.kind,
-            fromStatus: existing.status,
-            toStatus: input.status,
-            backfilled: existing.backfilled,
-            publishEmailed: existing.notifySubscribers,
-          }),
-        kind: existing.kind,
-        toStatus: input.status,
-        backfilled: existing.backfilled,
-        startedAt: (updateData.startedAt as Date | undefined) ?? existing.startedAt,
-        resolvedAt:
-          'resolvedAt' in updateData ? (updateData.resolvedAt as Date | null) : existing.resolvedAt,
-        postedByPerson: postedByPerson(existing),
-      })
-
-      const [posted] = await tx
-        .insert(statusIncidentUpdates)
-        .values({
-          incidentId: id,
-          status: input.status,
-          body,
-          createdBy: author.principalId,
-          templateId: input.templateId ?? null,
-          notifiedAt: notifySubscribers ? now : null,
-          // A start is dated at the instant it records in started_at.
-          ...(startsMaintenance ? { createdAt: now } : {}),
-        })
-        .returning({ id: statusIncidentUpdates.id })
-      await tx.update(statusIncidents).set(updateData).where(eq(statusIncidents.id, id))
-      if (existing.kind === 'maintenance') await settleMaintenanceStart(id, tx)
-
-      if (recomputesComponents) {
-        const links = await tx.query.statusIncidentComponents.findMany({
-          where: eq(statusIncidentComponents.incidentId, id),
-        })
-        if (becomesTerminal && input.skipRestore) await keepAppliedStatus(id, tx)
-        await recomputeComponents(
-          links.map((link) => link.componentId),
-          tx,
-          {
-            source: existing.kind === 'incident' ? 'incident' : 'maintenance',
-            incidentId: id,
-          }
-        )
-      }
-
-      await writeStatusEvent(
-        'status.incident_updated',
-        actor,
-        {
-          incidentId: id,
-          updateId: posted.id,
-          kind: existing.kind,
-          status: input.status,
-          body,
-          notifySubscribers,
-        },
-        tx
-      )
-      // The window's own transition events, which the scheduler writes when it
-      // makes the same move. Each path claims the move from the row's status
-      // under the same lock, so a transition is announced once whoever made it.
-      const completesMaintenance =
-        existing.kind === 'maintenance' && becomesTerminal && !wasTerminal
-      const transition = startsMaintenance
-        ? 'status.maintenance_started'
-        : completesMaintenance
-          ? 'status.maintenance_completed'
-          : null
-      if (transition) {
-        const links = await tx.query.statusIncidentComponents.findMany({
-          where: eq(statusIncidentComponents.incidentId, id),
-          columns: { componentId: true },
-        })
-        await writeStatusEvent(
-          transition,
-          actor,
-          {
-            incidentId: id,
-            title: existing.title,
-            componentIds: links.map((l) => l.componentId),
-          },
-          tx
-        )
-      }
-      return {
-        existing,
-        startsMaintenance,
-        rearmsMaintenance: existing.kind === 'maintenance' && (reopens || unschedulesMaintenance),
-        updateData,
-      }
-    })
+    db.transaction((tx) => applyIncidentUpdate(tx, id, { ...input, body }, author, actor))
   )
 
   if (startsMaintenance) {
