@@ -37,7 +37,8 @@ import {
 const OPEN_PAGES: Record<string, string> = {
   '/admin/settings': 'the settings layout and its index, which redirect to a page the viewer has',
   '/admin/settings/notifications': "the viewer's own notification preferences",
-  '/admin/settings/ai': 'moved: redirects to Agent',
+  '/admin/settings/$':
+    'catch-all: the Quackback AI hub and the retired AI pages redirect to a tab; anything else is not found',
   '/admin/settings/branding': 'moved: redirects to Portal',
   '/admin/settings/conversations': 'moved: redirects',
   '/admin/settings/feedback': "a module's hub: redirects to its first page the viewer has",

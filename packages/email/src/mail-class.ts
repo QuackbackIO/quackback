@@ -10,6 +10,7 @@ export const METERED_EMAIL_TYPES = [
   'ChangelogPublishedEmail',
   'StatusIncidentPublishedEmail',
   'StatusMaintenanceScheduledEmail',
+  'StatusIncidentUpdateEmail',
 ] as const
 
 export type MeteredEmailType = (typeof METERED_EMAIL_TYPES)[number]
@@ -18,6 +19,7 @@ export const EMAIL_BILLABLE: Record<string, boolean> = {
   ChangelogPublishedEmail: true,
   StatusIncidentPublishedEmail: true,
   StatusMaintenanceScheduledEmail: true,
+  StatusIncidentUpdateEmail: true,
 
   ConversationMessageEmail: false,
   ConversationReplyEmail: false,
@@ -74,6 +76,7 @@ export const EMAIL_TENANTED: Record<string, boolean> = {
   ChangelogPublishedEmail: true,
   StatusIncidentPublishedEmail: true,
   StatusMaintenanceScheduledEmail: true,
+  StatusIncidentUpdateEmail: true,
   ConversationMessageEmail: true,
   ConversationReplyEmail: true,
   ConversationClosedEmail: true,
@@ -136,6 +139,7 @@ export const EMAIL_VOICE: Record<string, EmailVoice> = {
   ChangelogPublishedEmail: 'workspace',
   StatusIncidentPublishedEmail: 'workspace',
   StatusMaintenanceScheduledEmail: 'workspace',
+  StatusIncidentUpdateEmail: 'workspace',
   ConversationClosedEmail: 'workspace',
   ConversationAutoAckEmail: 'workspace',
   CsatRequestEmail: 'workspace',

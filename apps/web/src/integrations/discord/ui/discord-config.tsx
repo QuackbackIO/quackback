@@ -14,6 +14,7 @@ import {
   type NotificationChannel,
   type EventConfig,
 } from '@/components/admin/settings/integrations/shared/notification-channel-router'
+import { useStatusEventConfigs } from '@/components/admin/settings/integrations/shared/status-events'
 
 interface EventMapping {
   id: string
@@ -103,6 +104,8 @@ export function DiscordConfig({
     error: channelError,
     refresh: refreshChannels,
   } = useDiscordChannels()
+  const statusEvents = useStatusEventConfigs()
+  const events = useMemo(() => [...DISCORD_EVENT_CONFIG, ...statusEvents], [statusEvents])
   const boardsQuery = useQuery(adminQueries.boards())
   const boards = useMemo(
     () => (boardsQuery.data ?? []).map((b) => ({ id: b.id, name: b.name })),
@@ -118,14 +121,14 @@ export function DiscordConfig({
     return [
       {
         channelId: initialConfig.channelId,
-        events: DISCORD_EVENT_CONFIG.map((e) => ({
+        events: events.map((e) => ({
           eventType: e.id,
           enabled: initialEventMappings.find((m) => m.eventType === e.id)?.enabled ?? false,
         })),
         boardIds: null,
       },
     ]
-  }, [initialChannels, initialConfig.channelId, initialEventMappings])
+  }, [initialChannels, initialConfig.channelId, initialEventMappings, events])
 
   const handleEnabledChange = (checked: boolean) => {
     setIntegrationEnabled(checked)
@@ -166,7 +169,7 @@ export function DiscordConfig({
         <NotificationChannelRouter<DiscordChannel>
           integrationId={integrationId}
           enabled={integrationEnabled}
-          events={DISCORD_EVENT_CONFIG}
+          events={events}
           channels={channels}
           notificationChannels={notificationChannels}
           boards={boards}

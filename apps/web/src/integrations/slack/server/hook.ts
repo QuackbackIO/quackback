@@ -11,6 +11,7 @@ import type { EventData } from '@/lib/server/events/types'
 import { buildSlackMessage } from '@/integrations/slack/server/message'
 import { logger } from '@/lib/server/logger'
 import { hookLinks } from '@/lib/server/integrations/message-utils'
+import { statusNoticeFor } from '@/lib/server/integrations/chat-status-notice'
 import type { SectionOrigins } from '@/lib/shared/section-links'
 
 const log = logger.child({ component: 'slack' })
@@ -139,7 +140,9 @@ export const slackHook: IntegrationHook = {
 
     log.debug({ event_type: event.type, channel_id: channelId }, 'processing hook event')
 
-    const message = buildSlackMessage(event, hookLinks({ rootUrl, links }))
+    // A status event posts only what the public status page shows.
+    const status = await statusNoticeFor(event)
+    const message = buildSlackMessage(event, hookLinks({ rootUrl, links }), status)
     if (!message) {
       log.debug({ event_type: event.type }, 'event produces no slack message, skipping')
       return { state: 'succeeded' }

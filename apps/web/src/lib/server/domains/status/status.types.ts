@@ -147,6 +147,10 @@ export interface PostIncidentUpdateInput {
   skipRestore?: boolean
   /** Provenance: the template this update was inserted from, if any. */
   templateId?: StatusIncidentTemplateId | null
+  /** Email this update to the incident's subscribers. Unset: on for the update
+   *  that resolves an incident whose publish was emailed, off otherwise
+   *  (`defaultNotifyOnUpdate`). */
+  notifySubscribers?: boolean
 }
 
 export interface StatusIncidentUpdateRow {
@@ -154,6 +158,8 @@ export interface StatusIncidentUpdateRow {
   status: StatusIncidentStatus | StatusMaintenanceStatus
   body: string
   createdBy: PrincipalId | null
+  /** When subscribers were emailed this update; null when it was not emailed. */
+  notifiedAt: Date | null
   createdAt: Date
 }
 
