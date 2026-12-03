@@ -137,6 +137,26 @@ const singlePurpose: Record<string, Case> = {
     'security.verify_address',
     () => email.sendVerifyAddressEmail({ to, code: '123456', workspaceName: w }),
   ],
+  sendStatusDownAlertEmail: [
+    'status.down_alert',
+    () =>
+      email.sendStatusDownAlertEmail({
+        to,
+        name: 'Checkout API health',
+        monitorName: 'Checkout API health',
+        posted: false,
+        hidden: false,
+        neverUp: false,
+        startedAt: null,
+        postAt: null,
+        postedAt: null,
+        rootCause: null,
+        statusPageShows: 'operational',
+        ifPosted: null,
+        incidentUrl: null,
+        workspaceName: w,
+      }),
+  ],
   sendSendingDomainAttentionEmail: [
     'notices.sending_domain_attention',
     () => email.sendSendingDomainAttentionEmail({ to, domain: 'acme.test', workspaceName: w }),

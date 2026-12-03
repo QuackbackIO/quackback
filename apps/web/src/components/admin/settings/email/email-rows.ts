@@ -185,6 +185,13 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
     purposes: ['status.incident_or_maintenance'],
     group: 'status',
   },
+  {
+    key: 'status-down-alert',
+    name: 'Down alert',
+    when: "To each monitor's Down alert recipients",
+    purposes: ['status.down_alert'],
+    group: 'status',
+  },
 ]
 
 /** What each sign-in and security email is called, in registry order. */

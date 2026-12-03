@@ -135,6 +135,11 @@ import {
   type SendingDomainAttentionProblem,
 } from './templates/sending-domain-attention'
 import { DomainAttentionEmail, domainAttentionTitle } from './templates/domain-attention'
+import {
+  StatusDownAlertEmail,
+  statusDownAlertSubject,
+  type StatusDownAlert,
+} from './templates/status-down-alert'
 import { NewSignInEmail } from './templates/new-sign-in'
 import {
   StatusIncidentPublishedEmail,
@@ -1305,6 +1310,42 @@ export async function sendSendingDomainAttentionEmail(
     }),
     emailType: 'SendingDomainAttentionEmail',
     preview: { domain },
+  })
+}
+
+// ============================================================================
+// Monitor Down alert
+// ============================================================================
+
+interface SendStatusDownAlertParams extends StatusDownAlert {
+  /** Carries no capability: its link opens a page that asks for sign-in. */
+  to: string
+  /** The incident page in the admin. */
+  incidentUrl: string | null
+  /** The moment "posts in N min" counts from, ISO; now without one. */
+  now?: string
+  workspaceName?: string
+  logoUrl?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
+}
+
+/**
+ * To a monitor's Down alert recipients when it is confirmed Down: the
+ * subject carries the story, and the one action opens the incident page.
+ */
+export async function sendStatusDownAlertEmail(
+  params: SendStatusDownAlertParams
+): Promise<EmailResult> {
+  const { to, incidentUrl, now, workspaceName, logoUrl, i18n = ENGLISH_EMAIL, ...alert } = params
+  log.debug('sending monitor down alert')
+  return sendEmail({
+    to,
+    workspaceName,
+    subject: statusDownAlertSubject(alert, i18n, now ? new Date(now) : new Date()),
+    react: StatusDownAlertEmail({ ...alert, incidentUrl, now, workspaceName, logoUrl, i18n }),
+    emailType: 'StatusDownAlertEmail',
+    preview: { monitor: alert.monitorName },
   })
 }
 
@@ -2730,6 +2771,12 @@ export {
   domainAttentionTitle,
 } from './templates/domain-attention'
 export { NewSignInEmail } from './templates/new-sign-in'
+export {
+  StatusDownAlertEmail,
+  statusDownAlertState,
+  statusDownAlertSubject,
+} from './templates/status-down-alert'
+export type { StatusDownAlert, StatusDownAlertComponentStatus } from './templates/status-down-alert'
 export { StatusIncidentPublishedEmail } from './templates/status-incident-published'
 export type { IncidentImpact } from './templates/status-incident-published'
 export { StatusMaintenanceScheduledEmail } from './templates/status-maintenance-scheduled'
