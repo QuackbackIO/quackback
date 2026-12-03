@@ -75,6 +75,8 @@ function proberOwner(): string {
 }
 
 let runtime: ProberRuntime | null = null
+/** The source the running prober checks for. */
+let runtimeSourceId: string | null = null
 let indexTimer: ReturnType<typeof setInterval> | null = null
 let freshCheckTimer: ReturnType<typeof setInterval> | null = null
 let preflightTimer: ReturnType<typeof setTimeout> | null = null
@@ -97,6 +99,7 @@ export function startProber(): void {
     discovery: singleDatabaseDiscovery,
     scoped: (_key, fn) => fn(),
   })
+  runtimeSourceId = backend.sourceId
   runtime = new ProberRuntime({
     backend,
     breaker: { canaries: canaryConfig() },
@@ -149,6 +152,7 @@ async function startPooled(attempt: number): Promise<void> {
     discovery,
     scoped: (key, fn) => withWorkspaceScopeById(key, 'sweep', fn),
   })
+  runtimeSourceId = backend.sourceId
   runtime = new ProberRuntime({
     backend,
     breaker: { canaries: canaryConfig() },
@@ -174,6 +178,7 @@ export async function stopProber(): Promise<void> {
   freshCheckTimer = null
   const current = runtime
   runtime = null
+  runtimeSourceId = null
   await current?.stop()
 }
 
@@ -184,16 +189,19 @@ export async function reloadProberWorkspace(workspaceKey: string): Promise<void>
 
 /**
  * One fresh check by this process's prober, for the unattended post guard
- * (`prober-fresh-check.ts`). Null when no prober runs here, or it does not
- * hold the workspace's shard live: the sweep then asks through the source's
- * row.
+ * (`prober-fresh-check.ts`). Null when no prober runs here, it checks for
+ * another source than the one asked (each source's check leaves from its own
+ * prober's addresses), or it does not hold the workspace's shard live: the
+ * sweep then asks through the source's row.
  */
 export async function verifyInProcess(
   workspaceKey: string,
   componentId: string,
-  configRevision: number
+  configRevision: number,
+  sourceId: string
 ): Promise<FreshCheckAnswer | null> {
-  return runtime ? verifyNow(runtime, workspaceKey, componentId, configRevision) : null
+  if (!runtime || sourceId !== runtimeSourceId) return null
+  return verifyNow(runtime, workspaceKey, componentId, configRevision)
 }
 
 /**
