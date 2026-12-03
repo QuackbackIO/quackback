@@ -31,6 +31,8 @@ export interface MonitorPublicWords {
   recovered(name: string): string
   /** The update of an incident posted after it recovered. */
   wasUnavailable(name: string, minutes: number): string
+  /** The default reply to the support conversations linked to an incident, sent when it resolves. */
+  linkedReply(): string
 }
 
 function wordsFrom(intl: IntlShape): MonitorPublicWords {
@@ -68,6 +70,12 @@ function wordsFrom(intl: IntlShape): MonitorPublicWords {
         },
         { name, minutes }
       ),
+    linkedReply: () =>
+      intl.formatMessage({
+        id: `${ID}.linkedReply`,
+        defaultMessage:
+          'Thanks for your patience. The issue you reported has been fixed, and everything is working normally again. If you still see a problem, reply here and we will take another look.',
+      }),
   }
 }
 
