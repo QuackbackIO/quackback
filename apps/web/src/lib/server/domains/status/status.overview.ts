@@ -11,22 +11,27 @@
  * - A hidden monitor's incident is never posted, so it is not a decision.
  * - `recipients` counts who Post emails: active subscribers to the whole page
  *   or to this service.
+ * - A group's shared incident is one decision, led by its first monitor to
+ *   go Down, listing every monitor a Post shows Down; its post time is the
+ *   group draft's.
  */
-import type { StatusComponentId, StatusIncidentId } from '@quackback/ids'
+import type { StatusComponentId, StatusGroupDraftId, StatusIncidentId } from '@quackback/ids'
 import {
   and,
   db,
   eq,
   inArray,
   isNull,
+  statusGroupDrafts,
   statusIncidents,
   statusMonitorDowntimes,
   statusMonitorState,
 } from '@/lib/server/db'
 import { deriveImpact } from '@/lib/shared/status-calc'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
-import { postBody, postTitle } from './status.monitor-post'
-import { monitorPublicWords } from './status.monitor-words'
+import { postBody, postTitle, publicNameOf } from './status.monitor-draft'
+import { draftMembers, draftPostWords, isPending } from './status.monitor-group'
+import { monitorPublicWords, type MonitorPublicWords } from './status.monitor-words'
 import { countActiveSubscribersForComponents } from './status.subscription'
 import type { StatusComponentRow } from './status.types'
 
@@ -49,6 +54,11 @@ export interface OverviewDecision {
   componentId: StatusComponentId
   /** The monitor's Friendly name, as the team sees it before Post. */
   name: string
+  /**
+   * A group's shared incident: the Friendly name of every monitor a Post
+   * shows Down. Empty for a monitor's own incident.
+   */
+  monitors: string[]
   startedAt: string
   postAt: string | null
   rootCause: string | null
@@ -113,6 +123,7 @@ export async function getOverviewMonitors(
         draftTitle: statusMonitorDowntimes.draftTitle,
         draftBody: statusMonitorDowntimes.draftBody,
         reopenIncidentId: statusMonitorDowntimes.reopenIncidentId,
+        groupDraftId: statusMonitorDowntimes.groupDraftId,
       })
       .from(statusMonitorDowntimes)
       .where(
@@ -144,13 +155,29 @@ export async function getOverviewMonitors(
   })
 
   const byId = new Map(components.map((c) => [c.id, c]))
+  const seenDrafts = new Set<string>()
   const waiting = open
     .filter((d) => d.state === 'not_posted' && byId.get(d.componentId)?.visibility !== 'hidden')
     .sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime())
+    // A group's shared incident once, led by its first monitor to go Down.
+    .filter((d) => {
+      if (!d.groupDraftId) return true
+      if (seenDrafts.has(d.groupDraftId)) return false
+      seenDrafts.add(d.groupDraftId)
+      return true
+    })
   const reopenIds = waiting
     .map((d) => d.reopenIncidentId)
     .filter((id): id is StatusIncidentId => id !== null)
-  const [reopenable, recipients, words] = await Promise.all([
+  const words = await monitorPublicWords()
+  const groups = new Map(
+    await Promise.all(
+      [...seenDrafts].map(
+        async (id) => [id, await groupDecision(id as StatusGroupDraftId, words)] as const
+      )
+    )
+  )
+  const [reopenable, recipients] = await Promise.all([
     reopenIds.length === 0
       ? []
       : db
@@ -163,18 +190,38 @@ export async function getOverviewMonitors(
               isNull(statusIncidents.deletedAt)
             )
           ),
-    Promise.all(waiting.map((d) => countActiveSubscribersForComponents([d.componentId]))),
-    monitorPublicWords(),
+    Promise.all(
+      waiting.map((d) =>
+        countActiveSubscribersForComponents(
+          (d.groupDraftId && groups.get(d.groupDraftId)?.componentIds) || [d.componentId]
+        )
+      )
+    ),
   ])
   const reopenTitle = new Map(reopenable.map((i) => [i.id, i.title]))
 
   const decisions = waiting.map((d, i): OverviewDecision => {
     const monitor = byId.get(d.componentId)!
+    const group = d.groupDraftId ? groups.get(d.groupDraftId) : undefined
+    if (group) {
+      return {
+        downtimeId: d.id,
+        componentId: d.componentId,
+        name: monitor.name,
+        monitors: group.names,
+        startedAt: toIsoString(d.startedAt),
+        postAt: toIsoStringOrNull(group.postAt),
+        rootCause: d.rootCause,
+        recipients: recipients[i],
+        preview: group.preview,
+      }
+    }
     const reopened = d.reopenIncidentId ? reopenTitle.get(d.reopenIncidentId) : undefined
     return {
       downtimeId: d.id,
       componentId: d.componentId,
       name: monitor.name,
+      monitors: [],
       startedAt: toIsoString(d.startedAt),
       postAt: toIsoStringOrNull(d.postAt),
       rootCause: d.rootCause,
@@ -190,4 +237,40 @@ export async function getOverviewMonitors(
   })
 
   return { monitors, decisions }
+}
+
+/**
+ * A group's shared incident as one decision: its monitors a Post shows Down,
+ * when the draft posts, and what a Post publishes: the draft's words, the
+ * resolved incident it reopens, or, once posted, the update adding the
+ * monitors that went Down since.
+ */
+async function groupDecision(draftId: StatusGroupDraftId, words: MonitorPublicWords) {
+  const [draft] = await db.select().from(statusGroupDrafts).where(eq(statusGroupDrafts.id, draftId))
+  if (!draft) return undefined
+  const members = await draftMembers(db, draftId)
+  const down = members.filter(isPending)
+  const incidentId = draft.incidentId ?? draft.reopenIncidentId
+  const [incident] = incidentId
+    ? await db
+        .select({ title: statusIncidents.title, status: statusIncidents.status })
+        .from(statusIncidents)
+        .where(and(eq(statusIncidents.id, incidentId), isNull(statusIncidents.deletedAt)))
+    : []
+  const joins = !!draft.incidentId && !!incident && incident.status !== 'resolved'
+  const reopens = !draft.incidentId && incident?.status === 'resolved'
+  const draftWords = await draftPostWords(draft, members, words)
+  const names = down.map((m) => publicNameOf(m.monitor))
+  return {
+    componentIds: down.map((m) => m.monitor.id),
+    names: down.map((m) => m.monitor.name),
+    postAt: draft.postAt,
+    preview: {
+      title: joins || reopens ? incident!.title : draftWords.title,
+      body: joins ? words.alsoAffecting(names) : reopens ? words.returned() : draftWords.body,
+      impact: deriveImpact(down.map((m) => m.monitor.downStatus)),
+      serviceName: words.list(names),
+      reopens,
+    },
+  }
 }

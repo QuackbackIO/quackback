@@ -53,6 +53,23 @@ export function monitorAlertLine(
   return monitorAlertStatusLine(alert, now, clock)
 }
 
+/**
+ * Text from outside the team (an inbound alert's message becomes the root
+ * cause) as plain text in Discord's markdown: every formatting character
+ * escaped, so it can never render as a link, a mention or emphasis.
+ */
+export function escapeDiscordMarkdown(text: string): string {
+  return text.replace(/[\\*_~`|>[\]()#<@:-]/g, (c) => `\\${c}`)
+}
+
+/**
+ * The same for Teams cards, whose markdown has no escape: a zero-width space
+ * after each formatting character breaks any link or emphasis it would make.
+ */
+export function plainTeamsText(text: string): string {
+  return text.replace(/[*_~`|>[\]()#]/g, (c) => `${c}\u200b`)
+}
+
 /** The facts under a Down alert: Down since, Root cause, Status page shows, If posted. */
 export function monitorAlertFields(
   alert: MonitorAlert,

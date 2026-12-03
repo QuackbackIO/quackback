@@ -175,7 +175,12 @@ describe.skipIf(!fixture.available)('public uptime bars (execution-level)', () =
     const TODAY = new Date(todayStart).toISOString().slice(0, 10)
 
     /** A running monitor, checked every hour today, down for the last 30 minutes. */
-    async function seed(state: 'not_posted' | 'posted', endedAt: Date | null) {
+    async function seed(
+      state: 'not_posted' | 'posted',
+      endedAt: Date | null,
+      endReason: 'recovered' | 'check_changed' | 'paused' | 'deleted' = 'recovered',
+      options: { admin?: boolean } = {}
+    ) {
       const created = new Date(todayStart - 10 * DAY)
       await testDb.insert(statusComponents).values({
         id: TODAY_MONITOR,
@@ -201,10 +206,10 @@ describe.skipIf(!fixture.available)('public uptime bars (execution-level)', () =
         // Inside today, however early the test runs.
         startedAt: new Date(Math.max(todayStart, now.getTime() - 30 * 60_000)),
         endedAt,
-        endReason: endedAt ? 'recovered' : null,
+        endReason: endedAt ? endReason : null,
         state,
       })
-      const [series] = await getUptimeSeries(ANONYMOUS_ACTOR, [TODAY_MONITOR], 7)
+      const [series] = await getUptimeSeries(ANONYMOUS_ACTOR, [TODAY_MONITOR], 7, options)
       return { day: series.days.find((d) => d.date === TODAY)!, uptime: series.uptime }
     }
 
@@ -225,6 +230,32 @@ describe.skipIf(!fixture.available)('public uptime bars (execution-level)', () =
     it('counts it once it has recovered unposted', async () => {
       const { day } = await seed('not_posted', new Date(now.getTime() - 60_000))
       expect(day.worstStatus).toBe('major_outage')
+      expect(day.uptimePct).toBeLessThan(100)
+    })
+
+    // Only a measured recovery is history: one closed because its check was
+    // edited, or it was paused or deleted, was never shown to be an outage.
+    for (const endReason of ['check_changed', 'paused', 'deleted'] as const) {
+      it(`leaves it out once it ended unposted as ${endReason}`, async () => {
+        const { day, uptime } = await seed(
+          'not_posted',
+          new Date(now.getTime() - 60_000),
+          endReason
+        )
+        expect(day).toMatchObject({ worstStatus: 'operational', uptimePct: 100 })
+        expect(uptime.h24).toBe(100)
+      })
+    }
+
+    it('counts a posted one that ended as check_changed', async () => {
+      const { day } = await seed('posted', new Date(now.getTime() - 60_000), 'check_changed')
+      expect(day.uptimePct).toBeLessThan(100)
+    })
+
+    it("the admin's own strips still count every ended one", async () => {
+      const { day } = await seed('not_posted', new Date(now.getTime() - 60_000), 'paused', {
+        admin: true,
+      })
       expect(day.uptimePct).toBeLessThan(100)
     })
   })

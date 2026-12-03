@@ -38,6 +38,22 @@ describe('handleRequestWithContext', () => {
     expect(JSON.stringify(records())).not.toContain(token)
   })
 
+  it('never logs the token of an inbound alert webhook URL', async () => {
+    const { log, records } = capture()
+    const token = 'cd'.repeat(32)
+    let seen: ReturnType<typeof getLogContext>
+    await handleRequestWithContext({
+      request: new Request(`http://localhost/api/v1/status/inbound/${token}`, { method: 'POST' }),
+      log,
+      next: async () => {
+        seen = getLogContext()
+        return { response: new Response(null, { status: 200 }) }
+      },
+    })
+    expect(seen?.route).toBe('POST /api/v1/status/inbound/:token')
+    expect(JSON.stringify(records())).not.toContain(token)
+  })
+
   it('runs next() inside an ALS scope carrying request_id and route', async () => {
     const { log } = capture()
     let seen: ReturnType<typeof getLogContext>

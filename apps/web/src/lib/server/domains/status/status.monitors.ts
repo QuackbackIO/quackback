@@ -24,6 +24,8 @@
  * - **Heartbeat**: becoming one issues a ping token, returned once as
  *   `pingUrl`; switching away forgets it. Resuming forgets the last ping, so
  *   the monitor waits for a new one.
+ * - **Inbound alert**: becoming one issues a webhook token, returned once as
+ *   `webhookUrl`; switching away forgets it (status.inbound-alert.ts).
  *
  * - **Publish mode and escalation window** edits move an open Not posted
  *   incident's posting time (`reschedulePost`), unless a person snoozed it;
@@ -57,14 +59,11 @@ import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service
 import { enforceCountLimit } from '@/lib/server/domains/settings/tier-enforce'
 import { statusMonitorLimitError } from '@/lib/server/domains/settings/status-monitor-limits'
 import { OSS_TIER_LIMITS, type TierLimits } from '@/lib/server/domains/settings/tier-limits.types'
-import { logger } from '@/lib/server/logger'
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { ConflictError, NotFoundError, ValidationError } from '@/lib/shared/errors'
-import type { MonitorCheckInput } from '@/lib/shared/status-monitor-config'
 import { assertTrimmedName, nextPosition, retryOnDeadlock } from '@/lib/server/utils'
 import {
   NEW_MONITOR_SETTINGS,
-  heartbeatGraceSeconds,
   isCheckedType,
   resolveMonitorSettings,
   type MonitorSettingsEdit,
@@ -72,25 +71,21 @@ import {
 } from './status.monitor-config'
 import { lockMonitorState, lockOpenDowntime, resetMonitorForCheckChange } from './status.monitor'
 import { reschedulePost } from './status.monitor-downtime'
-import { clearHeartbeatToken, heartbeatPingUrl, issueHeartbeatToken } from './status.heartbeat'
+import { clearHeartbeatToken, issueHeartbeatToken } from './status.heartbeat'
+import { openSecrets, toComponentRow, withPushUrl } from './status.monitor-row'
 import {
+  isPushType,
   singleDatabaseSourceRegistry,
   type MonitorSource,
   type MonitorSourceRegistry,
 } from './status.monitor-sources'
-import {
-  decodeCheckSecrets,
-  encodeCheckSecrets,
-  type CheckSecrets,
-} from './prober/prober-assignments'
+import { encodeCheckSecrets } from './prober/prober-assignments'
 import { recompute } from './status.recompute'
 import type {
   CreateStatusComponentInput,
   StatusComponentRow,
   UpdateStatusComponentInput,
 } from './status.types'
-
-const log = logger.child({ component: 'status-monitors' })
 
 type ComponentRecord = typeof statusComponents.$inferSelect
 
@@ -113,60 +108,6 @@ export async function onMonitorConfigChanged(
   // commits, so a pause or an edit stops the old check at once (one still
   // running is discarded). A prober elsewhere reads it on its next reload.
   await reloadProberAfterCommit()
-}
-
-function openSecrets(row: Pick<ComponentRecord, 'id' | 'checkSecretsEnc'>): CheckSecrets | null {
-  if (!row.checkSecretsEnc) return null
-  try {
-    return decodeCheckSecrets(row.checkSecretsEnc)
-  } catch (err) {
-    log.error({ err, componentId: row.id }, 'monitor secrets could not be opened')
-    return null
-  }
-}
-
-export function toComponentRow(row: ComponentRecord): StatusComponentRow {
-  const heartbeat = row.checkType === 'heartbeat'
-  // A heartbeat's config holds only its grace period, returned on its own;
-  // an HTTP check kept from before a switch to Heartbeat is not shown.
-  const { graceSeconds: _grace, ...check } = row.checkConfig ?? {}
-  return {
-    id: row.id,
-    groupId: row.groupId,
-    name: row.name,
-    description: row.description,
-    status: row.status,
-    position: row.position,
-    showUptime: row.showUptime,
-    segmentIds: row.segmentIds,
-    checkType: row.checkType,
-    visibility: row.visibility,
-    publicName: row.publicName,
-    pausedAt: row.pausedAt,
-    intervalSeconds: row.intervalSeconds,
-    publishMode: row.publishMode,
-    downStatus: row.downStatus,
-    escalationMinutes: row.escalationMinutes,
-    slowThresholdMs: row.slowThresholdMs,
-    slowAsDegraded: row.slowAsDegraded,
-    showResponseTime: row.showResponseTime,
-    checkSources: row.checkSources,
-    downQuorum: row.downQuorum,
-    downAlertRecipients: row.downAlertRecipients,
-    upAlertRecipients: row.upAlertRecipients,
-    checkConfig:
-      !heartbeat && row.checkConfig
-        ? {
-            ...(check as MonitorCheckInput),
-            secretHeaderNames: (openSecrets(row)?.headers ?? []).map((h) => h.name),
-          }
-        : null,
-    graceSeconds: heartbeat ? heartbeatGraceSeconds(row) : null,
-  }
-}
-
-function withPingUrl(row: StatusComponentRow, token: string | null): StatusComponentRow {
-  return token ? { ...row, pingUrl: heartbeatPingUrl(token) } : row
 }
 
 function validateName(name: string): string {
@@ -223,7 +164,9 @@ async function readContext(
 
 function sealed(secrets: ResolvedMonitorSettings['secrets']): string | null | undefined {
   if (secrets === undefined) return undefined
-  return secrets && (secrets.headers?.length ?? 0) > 0 ? encodeCheckSecrets(secrets) : null
+  return secrets && ((secrets.headers?.length ?? 0) > 0 || secrets.signingSecret)
+    ? encodeCheckSecrets(secrets)
+    : null
 }
 
 /** A checked monitor's status comes from its check; it is not set by hand. */
@@ -280,8 +223,9 @@ export async function createStatusComponent(
           checkSecretsEnc,
         })
         .returning()
-      const token =
-        resolved.values.checkType === 'heartbeat' ? await issueHeartbeatToken(tx, created.id) : null
+      const token = isPushType(resolved.values.checkType)
+        ? await issueHeartbeatToken(tx, created.id)
+        : null
       await recompute(created.id, tx, { source: input.source ?? 'manual' })
       await onMonitorConfigChanged(tx, created.id)
       return { row: await readComponent(tx, created.id), token }
@@ -289,7 +233,7 @@ export async function createStatusComponent(
   )
 
   await invalidatePlanLimits()
-  return withPingUrl(toComponentRow(component.row), component.token)
+  return withPushUrl(toComponentRow(component.row), component.token)
 }
 
 async function findComponentOrThrow(id: StatusComponentId): Promise<ComponentRecord> {
@@ -377,10 +321,16 @@ export async function updateStatusComponent(
       } else if (open?.state === 'not_posted') {
         await reschedulePost(tx, open, locked, resolved.values)
       }
-      const toHeartbeat = resolved.values.checkType === 'heartbeat'
+      // A new push type gets a new token, so a heartbeat's ping URL never
+      // takes alerts and an inbound alert's webhook URL never takes pings.
+      const pushChanged = resolved.values.checkType !== locked.checkType
       const token =
-        toHeartbeat && locked.checkType !== 'heartbeat' ? await issueHeartbeatToken(tx, id) : null
-      if (!toHeartbeat && locked.checkType === 'heartbeat') await clearHeartbeatToken(tx, id)
+        pushChanged && isPushType(resolved.values.checkType)
+          ? await issueHeartbeatToken(tx, id)
+          : null
+      if (pushChanged && !isPushType(resolved.values.checkType) && isPushType(locked.checkType)) {
+        await clearHeartbeatToken(tx, id)
+      }
 
       await tx
         .update(statusComponents)
@@ -407,7 +357,7 @@ export async function updateStatusComponent(
   ) {
     await invalidatePlanLimits()
   }
-  return withPingUrl(toComponentRow(row), token)
+  return withPushUrl(toComponentRow(row), token)
 }
 
 /**

@@ -110,6 +110,10 @@ export interface MonitorAlert {
   certDaysLeft: number | null
   /** The incident page in the admin, a path. */
   path: string
+  /** The group whose shared incident it is part of; null for a monitor's own incident. */
+  group?: string | null
+  /** A Down after another monitor of its group went Down: a follow-up to that alert. */
+  alsoDown?: boolean
 }
 
 /** The admin page of a monitor's incident, posted or not, by its downtime. */
@@ -163,7 +167,7 @@ export function deadlineLine(postAt: string, now: Date, clock: (iso: string) => 
 export function monitorAlertHeadline(alert: MonitorAlert): string {
   switch (alert.kind) {
     case 'down':
-      return `Down: ${alert.name}`
+      return alert.alsoDown ? `Also down: ${alert.name}` : `Down: ${alert.name}`
     case 'up':
       return `Up again: ${alert.name}`
     case 'posted':

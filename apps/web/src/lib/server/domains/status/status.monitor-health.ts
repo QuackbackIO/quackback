@@ -26,10 +26,12 @@ import {
   inArray,
   isNull,
   ne,
+  notInArray,
   or,
   principal,
   sql,
   statusComponents,
+  statusGroupDrafts,
   statusMonitorDowntimes,
   statusMonitorRollups,
   statusMonitorSourceState,
@@ -39,8 +41,11 @@ import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service
 import { monitorIntervalFloor } from '@/lib/server/domains/settings/status-monitor-limits'
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
+import { decisionColumns, withGroupDraft } from './status.monitor-group'
 import { heartbeatPingUrl } from './status.heartbeat'
-import { HEARTBEAT_SOURCE_ID, monitorSourceRegistry } from './status.monitor-sources'
+import { maskedInboundWebhookUrl } from './status.inbound-alert'
+import { PUSH_SOURCE_IDS, isPushType, monitorSourceRegistry } from './status.monitor-sources'
+import { locationOptions, monitorLocationRows } from './status.monitor-locations'
 import {
   checkUptime,
   downMs,
@@ -125,6 +130,7 @@ async function readRollups(
 
 async function readDowntimes(componentIds: StatusComponentId[], since: Date) {
   if (componentIds.length === 0) return []
+  const decision = decisionColumns()
   return db
     .select({
       id: statusMonitorDowntimes.id,
@@ -134,13 +140,14 @@ async function readDowntimes(componentIds: StatusComponentId[], since: Date) {
       endReason: statusMonitorDowntimes.endReason,
       state: statusMonitorDowntimes.state,
       rootCause: statusMonitorDowntimes.rootCause,
-      postAt: statusMonitorDowntimes.postAt,
-      snoozedUntil: statusMonitorDowntimes.snoozedUntil,
-      snoozedBy: statusMonitorDowntimes.snoozedBy,
+      postAt: decision.postAt,
+      snoozedUntil: decision.snoozedUntil,
+      snoozedBy: decision.snoozedBy,
       dismissedBy: statusMonitorDowntimes.dismissedBy,
       incidentId: statusMonitorDowntimes.incidentId,
     })
     .from(statusMonitorDowntimes)
+    .leftJoin(statusGroupDrafts, withGroupDraft())
     .where(
       and(
         inArray(statusMonitorDowntimes.componentId, componentIds),
@@ -164,7 +171,7 @@ async function readLastChecks(componentIds: StatusComponentId[]) {
     .where(
       and(
         inArray(statusMonitorSourceState.componentId, componentIds),
-        ne(statusMonitorSourceState.sourceId, HEARTBEAT_SOURCE_ID)
+        notInArray(statusMonitorSourceState.sourceId, [...PUSH_SOURCE_IDS])
       )
     )
     .orderBy(
@@ -182,6 +189,7 @@ async function readStates(componentIds: StatusComponentId[]) {
       state: statusMonitorState.state,
       stateChangedAt: statusMonitorState.stateChangedAt,
       lastPingAt: statusMonitorState.lastPingAt,
+      lastAlertAt: statusMonitorState.lastAlertAt,
     })
     .from(statusMonitorState)
     .where(inArray(statusMonitorState.componentId, componentIds))
@@ -204,7 +212,7 @@ function uptimeFor(
   now: number
 ): number | null {
   const spans = inputs.downtimes.filter((d) => d.componentId === component.id)
-  if (component.checkType === 'heartbeat') {
+  if (isPushType(component.checkType)) {
     return timeUptime(spans, inputs.firstUpAt.get(component.id) ?? null, windowStart, now)
   }
   let checks = 0
@@ -228,10 +236,9 @@ function healthOf(component: HealthComponent, inputs: HealthInputs, now: number)
   const firstUp = inputs.firstUpAt.get(component.id) ?? null
   const hours24h = Array.from({ length: 24 }, (_, i) => {
     const start = firstHour + i * HOUR_MS
-    const measured =
-      component.checkType === 'heartbeat'
-        ? firstUp !== null && firstUp.getTime() < start + HOUR_MS
-        : (hours?.get(start)?.checks ?? 0) > 0
+    const measured = isPushType(component.checkType)
+      ? firstUp !== null && firstUp.getTime() < start + HOUR_MS
+      : (hours?.get(start)?.checks ?? 0) > 0
     const down = downMs(spans, start, Math.min(start + HOUR_MS, now)) > 0
     return down ? true : measured ? false : null
   })
@@ -245,6 +252,7 @@ function healthOf(component: HealthComponent, inputs: HealthInputs, now: number)
     lastLatencyMs: last?.lastLatencyMs ?? null,
     lastError: last?.lastError ?? null,
     lastPingAt: toIsoStringOrNull(state?.lastPingAt ?? null),
+    lastAlertAt: toIsoStringOrNull(state?.lastAlertAt ?? null),
     openDowntime: open
       ? {
           id: open.id,
@@ -278,10 +286,13 @@ async function readHealthInputs(components: HealthComponent[], since: Date): Pro
   }
 }
 
-/** The location label checks run from: the first enabled probe source's. */
-async function locationLabel(): Promise<string | null> {
+/** The location label checks run from (the first enabled probe source's), and every location. */
+async function locations(): Promise<Pick<MonitorHealthList, 'locationLabel' | 'locations'>> {
   const sources = await monitorSourceRegistry().listSources()
-  return sources.find((s) => s.enabled && s.kind === 'probe')?.label ?? null
+  return {
+    locationLabel: sources.find((s) => s.enabled && s.kind === 'probe')?.label ?? null,
+    locations: locationOptions(sources),
+  }
 }
 
 /** Every checked monitor's health, the plan's monitor limits and the location label. */
@@ -295,10 +306,10 @@ export async function listMonitorHealth(now = new Date()): Promise<MonitorHealth
     })
     .from(statusComponents)
     .where(and(ne(statusComponents.checkType, 'manual'), componentReadFilter('team')))
-  const [inputs, limits, label] = await Promise.all([
+  const [inputs, limits, where] = await Promise.all([
     readHealthInputs(components, new Date(now.getTime() - DAY_MS)),
     getTierLimits(),
-    locationLabel(),
+    locations(),
   ])
   return {
     monitors: components.map((c) => healthOf(c, inputs, now.getTime())),
@@ -306,8 +317,9 @@ export async function listMonitorHealth(now = new Date()): Promise<MonitorHealth
       maxMonitors: limits.maxStatusMonitors,
       usedMonitors: components.length,
       minIntervalSeconds: monitorIntervalFloor(limits),
+      maxLocations: limits.maxStatusMonitorLocations,
     },
-    locationLabel: label,
+    ...where,
   }
 }
 
@@ -333,7 +345,10 @@ export async function getMonitorDetail(
     )
   if (!component) return null
   const nowMs = now.getTime()
-  const inputs = await readHealthInputs([component], new Date(nowMs - 30 * DAY_MS))
+  const [inputs, locationRows] = await Promise.all([
+    readHealthInputs([component], new Date(nowMs - 30 * DAY_MS)),
+    monitorLocationRows(component.id, nowMs),
+  ])
   const health = healthOf(component, inputs, nowMs)
 
   const hours = inputs.rollups.get(component.id)
@@ -394,5 +409,7 @@ export async function getMonitorDetail(
       incidentId: d.incidentId,
     })),
     maskedPingUrl: component.checkType === 'heartbeat' ? `${heartbeatPingUrl('')}••••••••` : null,
+    maskedWebhookUrl: component.checkType === 'inbound' ? maskedInboundWebhookUrl() : null,
+    locations: locationRows,
   }
 }

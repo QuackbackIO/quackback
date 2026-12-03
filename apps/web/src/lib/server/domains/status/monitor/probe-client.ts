@@ -166,8 +166,6 @@ export async function probeHttp(request: ProbeRequest, deps: ProbeDeps = {}): Pr
     let url = checkHopUrl(request.url, undefined, 'invalid_url')
     currentUrl = url.toString()
 
-    releases.push(await limiter.acquire('process', '', deadline.signal))
-
     let headers = new Map<string, ProbeHeader>()
     for (const header of request.headers ?? []) headers.set(header.name.toLowerCase(), header)
     const visited = new Set<string>([url.toString()])
@@ -196,6 +194,10 @@ export async function probeHttp(request: ProbeRequest, deps: ProbeDeps = {}): Pr
       state.phase = 'queue'
       const releaseAddress = await limiter.acquire('address', address, deadline.signal)
       releases.push(releaseAddress)
+      // The process slot is taken last and held only around the socket, so a
+      // probe queued behind a busy target never keeps one from other targets.
+      const releaseProcess = await limiter.acquire('process', '', deadline.signal)
+      releases.push(releaseProcess)
 
       const following = request.followRedirects !== false
       state.phase = 'connect'
@@ -221,6 +223,7 @@ export async function probeHttp(request: ProbeRequest, deps: ProbeDeps = {}): Pr
           else if (next === 'body') timings.firstByteMs = elapsed
         },
       })
+      releaseProcess()
       releaseHost()
       releaseAddress()
 

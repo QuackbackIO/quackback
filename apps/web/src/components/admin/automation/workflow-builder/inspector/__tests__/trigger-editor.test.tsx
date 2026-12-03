@@ -12,12 +12,22 @@
  */
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render as rtlRender, screen, within } from '@testing-library/react'
+import { IntlProvider } from 'react-intl'
+import type { ReactElement, ReactNode } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { WorkflowEntitiesProvider } from '../../entities'
 import { TriggerEditor } from '../trigger-editor'
 import type { TriggerSettingsDraft } from '../../use-workflow-builder'
 import type { WorkflowClassValue } from '../../../workflow-graph'
+
+/** The status trigger and action names are worded through react-intl. */
+const intlWrapper = ({ children }: { children: ReactNode }) => (
+  <IntlProvider locale="en" defaultLocale="en" onError={() => {}}>
+    {children}
+  </IntlProvider>
+)
+const render = (ui: ReactElement) => rtlRender(ui, { wrapper: intlWrapper })
 
 vi.mock('@/lib/client/hooks/use-team-members', () => ({
   useAdminTeamMembers: () => ({ data: [] }),
