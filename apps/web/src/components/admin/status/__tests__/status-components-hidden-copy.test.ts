@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { hiddenLine } from '../status-components-view'
+import { hiddenLine } from '../monitors/monitor-model'
 
 describe('the line over services the plan hides', () => {
   it('names the plan and says they come back', () => {

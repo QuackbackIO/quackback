@@ -32,6 +32,7 @@ vi.mock('@/lib/shared/i18n', async (importOriginal) => ({
 }))
 vi.mock('@/lib/server/functions/status', () => ({}))
 vi.mock('@/lib/server/functions/status-subscriptions', () => ({}))
+vi.mock('@/lib/server/functions/status-monitors', () => ({}))
 
 type Loader = (args: { context: unknown; params: Record<string, string> }) => Promise<unknown>
 
