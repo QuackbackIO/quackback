@@ -16,6 +16,8 @@ import {
   gt,
   inArray,
   isNull,
+  lte,
+  or,
   sql,
   statusGroupDrafts,
   statusMonitorState,
@@ -57,7 +59,7 @@ import {
 import { joinPostedIncident, moveToNewDraft, publishGroupDraft } from './status.monitor-group-post'
 import { withLockedDraft } from './status.monitor-locks'
 import { HEARTBEAT_SOURCE_ID, pushSourceOf } from './status.monitor-sources'
-import { initialPostAt, strictestMode } from './status.monitor-timing'
+import { MIN_HOLD_MS, initialPostAt, strictestMode } from './status.monitor-timing'
 
 const log = logger.child({ component: 'status-escalation' })
 
@@ -207,7 +209,8 @@ export async function autoPostGroupDraft(
       since: postedAt.getTime() - EMAIL_CAP_WINDOW_MS,
       emailed: true,
     })
-    const email = sent < emailCap
+    const capReached = sent >= emailCap
+    const email = !capReached && deps.allowEmail !== false
     const lead = verified[0]
     const { incidentId, reopened, emailed } = await publishGroupDraft(tx, {
       draft,
@@ -226,7 +229,7 @@ export async function autoPostGroupDraft(
         incidentId,
         reopened,
         emailed,
-        emailCapReached: !email,
+        emailCapReached: capReached,
         groupDraftId: draft.id,
         componentIds: verified.map((m) => m.monitor.id),
       },
@@ -241,10 +244,13 @@ export async function autoPostGroupDraft(
 }
 
 /**
- * A workflow's Post on a monitor of a group's shared incident: the draft
- * holds the time to post, so it comes forward to now and the whole group
- * posts through the guard (`autoPostGroupDraft`). A draft that will never
- * post without a person (no time to post) is left alone.
+ * A workflow's, API key's or AI assistant's Post on a monitor of a group's
+ * shared incident: the draft holds the time to post, so it comes forward to
+ * now and the whole group posts through the guard (`autoPostGroupDraft`).
+ * As for one monitor (`postDowntimeUnattended`), a person's Snooze still
+ * ahead and a minimum hold running out keep the time (`rescheduled`); a
+ * draft that will never post without a person (no time to post) is left
+ * alone.
  */
 export async function postGroupDraftUnattended(
   id: StatusGroupDraftId,
@@ -258,10 +264,21 @@ export async function postGroupDraftUnattended(
       and(
         eq(statusGroupDrafts.id, id),
         isNull(statusGroupDrafts.closedAt),
-        gt(statusGroupDrafts.postAt, now)
+        gt(statusGroupDrafts.postAt, new Date(now.getTime() + MIN_HOLD_MS)),
+        or(
+          isNull(statusGroupDrafts.snoozedBy),
+          isNull(statusGroupDrafts.snoozedUntil),
+          lte(statusGroupDrafts.snoozedUntil, now)
+        )
       )
     )
-  return autoPostGroupDraft(id, now, deps)
+  const outcome = await autoPostGroupDraft(id, now, deps)
+  if (outcome !== 'skipped') return outcome
+  const [draft] = await db
+    .select({ postAt: statusGroupDrafts.postAt })
+    .from(statusGroupDrafts)
+    .where(and(eq(statusGroupDrafts.id, id), isNull(statusGroupDrafts.closedAt)))
+  return draft?.postAt && draft.postAt.getTime() > now.getTime() ? 'rescheduled' : outcome
 }
 
 /**

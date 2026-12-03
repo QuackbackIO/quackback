@@ -51,6 +51,7 @@ import {
   type ComponentRow,
   type DowntimePostResult,
   type DowntimeRow,
+  type GuardedPostResult,
 } from './status.monitor-locks'
 import { recompute } from './status.recompute'
 import { applyIncidentUpdate, insertMonitorIncident } from './status.service'
@@ -337,9 +338,11 @@ export {
   updateDowntimeDraft,
 } from './status.monitor-decisions'
 export {
+  type BlockedRefusal,
   type ComponentRow,
   type DowntimeActionResult,
   type DowntimePostResult,
   type DowntimeRefusal,
   type DowntimeRow,
+  type GuardedPostResult,
 } from './status.monitor-locks'

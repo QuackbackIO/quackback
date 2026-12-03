@@ -149,7 +149,7 @@ export async function applyStatusAction(
       requirePublish(actor)
       const downtimeId = requireDowntime(ctx)
       const { postDowntimeUnattended } =
-        await import('@/lib/server/domains/status/status.monitor-escalation')
+        await import('@/lib/server/domains/status/status.monitor-requested-post')
       const outcome = await postDowntimeUnattended(downtimeId)
       if (outcome === 'skipped') throw new Error('The incident is not waiting to be posted')
       return outcome

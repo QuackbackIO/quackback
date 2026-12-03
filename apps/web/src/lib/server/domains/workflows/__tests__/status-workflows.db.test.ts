@@ -35,9 +35,11 @@ vi.mock('@/lib/server/events/scheduler', () => ({
 }))
 // The unattended post's fresh check and source reads come from the harness's
 // doubles, the way the escalation sweep's tests run it.
-vi.mock('@/lib/server/domains/status/status.monitor-escalation', async (importOriginal) => {
+vi.mock('@/lib/server/domains/status/status.monitor-requested-post', async (importOriginal) => {
   const actual =
-    await importOriginal<typeof import('@/lib/server/domains/status/status.monitor-escalation')>()
+    await importOriginal<
+      typeof import('@/lib/server/domains/status/status.monitor-requested-post')
+    >()
   return {
     ...actual,
     // Read at call time: the harness imports this module too.

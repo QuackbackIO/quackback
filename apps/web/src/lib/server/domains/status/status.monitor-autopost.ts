@@ -44,6 +44,8 @@ export interface EscalationDeps extends GuardFactDeps {
   emailCap?: () => Promise<number>
   /** Due rows worked on at once; default `SWEEP_CONCURRENCY`. */
   concurrency?: number
+  /** False: post without the email, as a caller that asked for none. */
+  allowEmail?: boolean
 }
 
 /**

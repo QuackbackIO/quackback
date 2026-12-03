@@ -18,7 +18,8 @@ import {
   statusMonitorDowntimes,
   statusMonitorState,
 } from '@/lib/server/db'
-import { postDowntimeUnattended } from '../status.monitor-escalation'
+import { postDowntimeUnattended } from '../status.monitor-requested-post'
+import { snoozeDowntime } from '../status.monitor-post'
 import { recordSourceVerdict } from '../status.monitor'
 import { createMaintenanceWindow } from '../status.maintenance-windows'
 import { runMaintenanceWindowSweep } from '../status.maintenance-occurrences'
@@ -53,6 +54,7 @@ import {
   goDown,
   incidents,
   openDowntime,
+  person,
   sweepAt,
   verdict,
 } from './status-monitor-post-harness'
@@ -107,6 +109,16 @@ describe.skipIf(!fixture.available)(
         expect(row.incidentId).toBe(incident.id)
         expect(row.postedBy).toBeNull()
       }
+    })
+
+    it("a person's Snooze on the group still ahead is kept: a workflow's Post waits for it", async () => {
+      const first = await goDown(a)
+      await goDown(b)
+      const until = new Date(Date.now() + 60 * MIN)
+      expect(await snoozeDowntime(first.id, person, until)).toEqual({ ok: true })
+      expect(await postDowntimeUnattended(first.id, deps)).toBe('rescheduled')
+      expect(await incidents()).toEqual([])
+      expect((await draftOf(first.id)).postAt!.getTime()).toBe(until.getTime())
     })
 
     it("a Down maintenance held back joins the group's draft when the window ends", async () => {
