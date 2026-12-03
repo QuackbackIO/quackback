@@ -2689,7 +2689,7 @@
   "admin.integrations.statusEvents.maintenanceCompleted.description": "When scheduled maintenance ends",
   "admin.integrations.statusEvents.componentChanged.label": "Service status changed",
   "admin.integrations.statusEvents.componentChanged.short": "Service",
-  "admin.integrations.statusEvents.componentChanged.description": "When someone sets a service status by hand or through the API",
+  "admin.integrations.statusEvents.componentChanged.description": "When a service's status changes: set by hand, through the API, or by its monitor",
   "portal.feedback.readOnly": "This board isn't taking new feedback right now.",
   "portal.postCard.vote.ariaClosed": "{count, plural, one {# vote} other {# votes}}, voting closed",
   "widget.voteButton.ariaClosed": "{count, plural, one {# vote} other {# votes}}, voting closed",

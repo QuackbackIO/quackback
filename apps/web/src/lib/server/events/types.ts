@@ -55,6 +55,11 @@ export const EVENT_TYPES = [
   'status.maintenance_started',
   'status.maintenance_completed',
   'status.component_changed',
+  // For the team: a monitor went Down or came back Up, or its certificate
+  // nears expiry. They name hidden monitors and unposted outages.
+  'status.monitor_down',
+  'status.monitor_up',
+  'status.monitor_cert_expiring',
   'conversation.created',
   'conversation.status_changed',
   'conversation.assigned',

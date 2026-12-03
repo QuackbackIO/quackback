@@ -550,6 +550,7 @@ describe.skipIf(!fixture.available)('monitor transitions (real Postgres)', () =>
 
       expect(down).toMatchObject({ type: 'status.monitor_down', entityType: 'status_component' })
       expect(down.payload).toEqual({
+        version: 1,
         componentId: monitor,
         componentName: 'Acme API',
         downtimeId: downtime.id,
@@ -570,6 +571,7 @@ describe.skipIf(!fixture.available)('monitor transitions (real Postgres)', () =>
 
       expect(up).toMatchObject({ type: 'status.monitor_up', entityType: 'status_component' })
       expect(up.payload).toEqual({
+        version: 1,
         componentId: monitor,
         componentName: 'Acme API',
         previousState: 'down',

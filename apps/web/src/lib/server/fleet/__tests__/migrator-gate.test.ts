@@ -419,6 +419,7 @@ describe('replayGateVerdict', () => {
       '0342_status_heartbeat',
       '0343_status_downtime_posting',
       '0344_status_alert_recipients',
+      '0345_status_cert_warnings',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)
