@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 825 surfaces
+### Server functions (`requireAuth`) — 831 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -724,6 +724,11 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/sso.ts`::getSsoLiveFn | auth.manage |
 | `lib/server/functions/sso.ts`::getProviderAccountCountFn | auth.manage |
 | `lib/server/functions/sso.ts`::listProviderAdminsFn | auth.manage |
+| `lib/server/functions/status-incidents.ts`::listStatusNotPostedFn | status_page.publish |
+| `lib/server/functions/status-incidents.ts`::countStatusIncidentsBadgeFn | status_page.publish |
+| `lib/server/functions/status-incidents.ts`::listStatusIncidentHistoryFn | status_page.publish |
+| `lib/server/functions/status-incidents.ts`::getStatusDowntimeIncidentFn | status_page.publish |
+| `lib/server/functions/status-incidents.ts`::getStatusIncidentReportFn | status_page.publish |
 | `lib/server/functions/status-monitors.ts`::listStatusMonitorHealthFn | status_page.manage |
 | `lib/server/functions/status-monitors.ts`::getStatusMonitorDetailFn | status_page.manage |
 | `lib/server/functions/status-subscriptions.ts`::getMyStatusSubscriptionFn | END_USER (any authenticated) |
@@ -757,6 +762,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/status.ts`::snoozeStatusDowntimeFn | status_page.publish |
 | `lib/server/functions/status.ts`::dismissStatusDowntimeFn | status_page.publish |
 | `lib/server/functions/status.ts`::undoDismissStatusDowntimeFn | status_page.publish |
+| `lib/server/functions/status.ts`::updateStatusDowntimeDraftFn | status_page.publish |
 | `lib/server/functions/status.ts`::getStatusIncidentAdminFn | status_page.publish |
 | `lib/server/functions/status.ts`::listStatusIncidentsAdminFn | status_page.publish |
 | `lib/server/functions/status.ts`::getStatusUptimeAdminFn | status_page.manage |
@@ -1213,7 +1219,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-258 of 1222 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+258 of 1228 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 

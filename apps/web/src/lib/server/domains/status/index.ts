@@ -93,6 +93,7 @@ export {
   snoozeDowntime,
   dismissDowntime,
   undoDismissDowntime,
+  updateDowntimeDraft,
   type DowntimePostResult,
   type DowntimeActionResult,
   type DowntimeRefusal,
