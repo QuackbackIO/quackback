@@ -23,6 +23,7 @@ import {
   ensureSupportTickets,
   eventsFor,
   fnOk,
+  fullMailTo,
   messagesOf,
   mintCsatToken,
   restAs,
@@ -633,6 +634,45 @@ function csatUrl(conversationId: string, principalId: string, ttlMs?: number) {
 }
 
 test.describe('ratings by email', () => {
+  test(
+    'CSAT-11 on an email conversation the ask is sent by email with rating links, once',
+    { tag: '@core' },
+    async ({ playwright, request, marker }) => {
+      test.setTimeout(90_000)
+      const admin = await apiAs(playwright, 'admin')
+      const customer = await seedPerson(marker, 'customer')
+      const conversation = await startEmailConversation(request, marker, {
+        customer,
+        subject: `Email help ${marker}`,
+      })
+      await withLiveWorkflow(admin, askOnClose(customer, marker), async () => {
+        await close(admin, conversation.id)
+        // One ask per close: the closing message's links, or the workflow's
+        // rating email if it asked first (EML-CSAT-13). Either way, by email.
+        const asks = async () =>
+          (await fullMailTo(customer.email)).filter((m) =>
+            linksIn(m).some((l) => l.includes('/csat?token='))
+          )
+        const mail = await waitForMailWhere(customer.email, 'the rating ask', (m) =>
+          linksIn(m).some((l) => l.includes('/csat?token='))
+        )
+        await new Promise((r) => setTimeout(r, 2_000))
+        expect(await asks()).toHaveLength(1)
+        expect(mail.Subject).toBe(`Re: Email help ${marker}`)
+        expect(mail.HTML).toContain('How did we do?')
+        const faces = linksIn(mail).filter((l) => l.includes('/csat?token='))
+        expect(faces.map((l) => new URL(l).searchParams.get('rating'))).toEqual([
+          '1',
+          '2',
+          '3',
+          '4',
+          '5',
+        ])
+      })
+      await admin.dispose()
+    }
+  )
+
   test(
     'CSAT-12 the close email has rating links unless the thread is rated or was asked by email',
     { tag: '@nightly' },

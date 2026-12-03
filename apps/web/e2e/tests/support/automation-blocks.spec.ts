@@ -14,6 +14,7 @@ import { supportDb, pollFor } from '../../support/db'
 import { sink } from '../../support/webhook-sink-client'
 import { expectSigned } from '../../support/webhooks'
 import { callServerFn, personApi } from '../../support/server-fns'
+import { linksIn } from '../../support/mailpit'
 import {
   attrChain,
   attributeOf,
@@ -586,6 +587,52 @@ test(
           const rows = await eventPayloads(conversationId, 'conversation.csat_submitted')
           return rows[0] ?? null
         })
+      }
+    )
+  }
+)
+
+test(
+  'WFL-52 CSAT block on an email conversation also mails one-click rating links',
+  { tag: '@nightly' },
+  async ({ request, asPerson, customerEmail, marker }) => {
+    const key = `e2e_scope_${Date.now().toString(36)}`
+    await withWorkflows(
+      [
+        {
+          name: `CSAT mail ${marker}`,
+          class: 'customer_facing',
+          triggerType: 'conversation.status_changed',
+          live: true,
+          graph: attrChain(key, marker, [
+            {
+              id: 'rate',
+              type: 'request_csat',
+              body: doc(`Rate us ${marker}`),
+              allowTypingInterrupt: false,
+            },
+          ]),
+        },
+      ],
+      async ([workflowId]) => {
+        const conversationId = await emailConversation(request, customerEmail, `Mail ${marker}`)
+        await setScopeAttribute(conversationId, key, marker)
+        await closeInInbox(await asPerson('admin'), conversationId)
+        await waitForRun(conversationId, workflowId, 'waiting')
+        const mail = await pollFor(
+          'a CSAT mail with rating links',
+          async () => {
+            const { mailTo, getMail } = await import('../../support/mailpit')
+            for (const summary of await mailTo(customerEmail)) {
+              const full = await getMail(summary.ID)
+              if (linksIn(full).some((l) => /csat|rat/i.test(l))) return full
+            }
+            return null
+          },
+          { timeoutMs: 45_000 }
+        )
+        const ratingLinks = linksIn(mail).filter((l) => /csat|rat/i.test(l))
+        expect(ratingLinks.length).toBeGreaterThanOrEqual(1)
       }
     )
   }
