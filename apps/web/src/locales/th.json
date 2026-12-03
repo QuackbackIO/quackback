@@ -10323,5 +10323,5 @@
   "admin.settings.tickets.statuses.cannotDeleteDefault": "ลบสถานะเริ่มต้นไม่ได้ ตั้งสถานะอื่นเป็นค่าเริ่มต้นก่อน",
   "admin.settings.tickets.statuses.cannotDeleteLast": "ลบสถานะสุดท้ายในหมวดหมู่ไม่ได้",
   "admin.shell.errorNotice.code.ticketTypeCategoryLocked": "เปลี่ยนหมวดหมู่ไม่ได้ เพราะมีคำร้องใช้ประเภทนี้ เก็บถาวรแล้วสร้างประเภทใหม่แทน",
-  "admin.shell.errorNotice.code.cannotUnsetDefault": "ยกเลิกค่าเริ่มต้นของหมวดหมู่ไม่ได้ ให้ตั้งประเภทอื่นเป็นค่าเริ่มต้นแทน"
+  "admin.shell.errorNotice.code.cannotUnsetDefault": "ยกเลิกค่าเริ่มต้นไม่ได้ ให้ตั้งรายการอื่นเป็นค่าเริ่มต้นแทน"
 }

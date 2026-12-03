@@ -213,7 +213,9 @@ function TypeRow({ type, onEdit, onArchive, onRestore }: TypeRowProps) {
           },
           {
             count: type.fields.length,
-            names: intl.formatList(type.fields.length > 5 ? [...names, '…'] : names),
+            names: `${intl.formatList(names, { type: 'unit', style: 'short' })}${
+              type.fields.length > 5 ? ', …' : ''
+            }`,
           }
         )
   const ticketCount =

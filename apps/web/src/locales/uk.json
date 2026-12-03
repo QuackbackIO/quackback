@@ -10323,5 +10323,5 @@
   "admin.settings.tickets.statuses.cannotDeleteDefault": "Не можна видалити статус за замовчуванням. Спершу зробіть основним інший статус.",
   "admin.settings.tickets.statuses.cannotDeleteLast": "Не можна видалити останній статус у категорії.",
   "admin.shell.errorNotice.code.ticketTypeCategoryLocked": "Не можна змінити категорію: цей тип використовують звернення. Архівуйте його та створіть новий тип.",
-  "admin.shell.errorNotice.code.cannotUnsetDefault": "Не можна зняти тип за замовчуванням для категорії. Натомість зробіть основним інший тип."
+  "admin.shell.errorNotice.code.cannotUnsetDefault": "Не можна зняти значення за замовчуванням. Натомість зробіть основним інший варіант."
 }

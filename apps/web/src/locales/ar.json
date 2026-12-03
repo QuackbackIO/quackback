@@ -10323,5 +10323,5 @@
   "admin.settings.tickets.statuses.cannotDeleteDefault": "لا يمكن حذف الحالة الافتراضية. اجعل حالة أخرى افتراضية أولًا.",
   "admin.settings.tickets.statuses.cannotDeleteLast": "لا يمكن حذف آخر حالة في فئتها.",
   "admin.shell.errorNotice.code.ticketTypeCategoryLocked": "لا يمكن تغيير الفئة: تستخدم تذاكر هذا النوع. أرشفه وأنشئ نوعًا جديدًا بدلًا منه.",
-  "admin.shell.errorNotice.code.cannotUnsetDefault": "لا يمكن إلغاء الافتراضي للفئة. اجعل نوعًا آخر افتراضيًا بدلًا من ذلك."
+  "admin.shell.errorNotice.code.cannotUnsetDefault": "لا يمكن إلغاء الافتراضي. اجعل عنصرًا آخر افتراضيًا بدلًا من ذلك."
 }

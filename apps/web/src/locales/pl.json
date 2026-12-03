@@ -10323,5 +10323,5 @@
   "admin.settings.tickets.statuses.cannotDeleteDefault": "Nie można usunąć statusu domyślnego. Najpierw ustaw inny status jako domyślny.",
   "admin.settings.tickets.statuses.cannotDeleteLast": "Nie można usunąć ostatniego statusu w kategorii.",
   "admin.shell.errorNotice.code.ticketTypeCategoryLocked": "Nie można zmienić kategorii: sprawy używają tego typu. Zarchiwizuj go i utwórz nowy typ.",
-  "admin.shell.errorNotice.code.cannotUnsetDefault": "Nie można wyłączyć typu domyślnego kategorii. Zamiast tego ustaw inny typ jako domyślny."
+  "admin.shell.errorNotice.code.cannotUnsetDefault": "Nie można wyłączyć elementu domyślnego. Zamiast tego ustaw inny jako domyślny."
 }

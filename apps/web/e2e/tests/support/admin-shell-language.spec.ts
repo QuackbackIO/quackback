@@ -55,7 +55,7 @@ async function expectNoSidewaysScroll(page: Page): Promise<void> {
 
 test.describe('the admin shell reads in the teammate language', () => {
   test(
-    'ADM-SHELL-1 a German teammate: notifications, notification settings and the last pages translated are German, lang="de"',
+    'ADM-SHELL-1 a German teammate: notifications, notification settings and Ticket types are German, lang="de"',
     { tag: '@core' },
     async ({ browser, newTeammate }) => {
       const de = catalogue('de')
@@ -92,7 +92,7 @@ test.describe('the admin shell reads in the teammate language', () => {
         await expectNoSidewaysScroll(page)
         await snap(page, 'shell-de-search')
 
-        // The last settings pages to be translated read in German too.
+        // Ticket types read in German too.
         await page.goto('/admin/settings/ticket-types')
         await expect(page.locator('[data-admin-rail]').getByText(de['admin.nav.home'])).toBeVisible(
           {

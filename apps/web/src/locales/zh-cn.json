@@ -10323,5 +10323,5 @@
   "admin.settings.tickets.statuses.cannotDeleteDefault": "无法删除默认状态。请先将其他状态设为默认。",
   "admin.settings.tickets.statuses.cannotDeleteLast": "无法删除其类别中的最后一个状态。",
   "admin.shell.errorNotice.code.ticketTypeCategoryLocked": "无法更改类别：有工单正在使用此类型。请归档它并新建一个类型。",
-  "admin.shell.errorNotice.code.cannotUnsetDefault": "无法取消该类别的默认类型。请改为将其他类型设为默认。"
+  "admin.shell.errorNotice.code.cannotUnsetDefault": "无法取消默认项。请改为将其他项设为默认。"
 }

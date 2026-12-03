@@ -10323,5 +10323,5 @@
   "admin.settings.tickets.statuses.cannotDeleteDefault": "Der Standardstatus kann nicht gelöscht werden. Lege zuerst einen anderen Status als Standard fest.",
   "admin.settings.tickets.statuses.cannotDeleteLast": "Der letzte Status einer Kategorie kann nicht gelöscht werden.",
   "admin.shell.errorNotice.code.ticketTypeCategoryLocked": "Kategorie kann nicht geändert werden: Tickets verwenden diesen Typ. Archiviere ihn und erstelle stattdessen einen neuen Typ.",
-  "admin.shell.errorNotice.code.cannotUnsetDefault": "Der Standard der Kategorie kann nicht aufgehoben werden. Lege stattdessen einen anderen Typ als Standard fest."
+  "admin.shell.errorNotice.code.cannotUnsetDefault": "Der Standard kann nicht aufgehoben werden. Lege stattdessen einen anderen als Standard fest."
 }

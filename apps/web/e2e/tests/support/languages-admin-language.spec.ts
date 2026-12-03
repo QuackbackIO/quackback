@@ -55,7 +55,7 @@ test.describe('the teammate language in admin', () => {
         ).toBeVisible()
 
         // Not translated yet: English document, French rail that says so.
-        // The last pages to be translated read in French too.
+        // Ticket types read in French too.
         await openAdminIn(page, '/admin/settings/ticket-types', 'fr')
         await expect(
           page.locator('[data-admin-rail]').getByRole('link', { name: fr['admin.nav.roadmap'] })

@@ -10323,5 +10323,5 @@
   "admin.settings.tickets.statuses.cannotDeleteDefault": "No se puede eliminar el estado predeterminado. Elige primero otro estado como predeterminado.",
   "admin.settings.tickets.statuses.cannotDeleteLast": "No se puede eliminar el último estado de su categoría.",
   "admin.shell.errorNotice.code.ticketTypeCategoryLocked": "No se puede cambiar la categoría: hay tickets que usan este tipo. Archívalo y crea un tipo nuevo.",
-  "admin.shell.errorNotice.code.cannotUnsetDefault": "No se puede quitar el predeterminado de la categoría. Elige otro tipo como predeterminado."
+  "admin.shell.errorNotice.code.cannotUnsetDefault": "No se puede quitar el predeterminado. Elige otro como predeterminado."
 }

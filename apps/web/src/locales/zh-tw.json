@@ -10323,5 +10323,5 @@
   "admin.settings.tickets.statuses.cannotDeleteDefault": "無法刪除預設狀態。請先將其他狀態設為預設。",
   "admin.settings.tickets.statuses.cannotDeleteLast": "無法刪除其類別中的最後一個狀態。",
   "admin.shell.errorNotice.code.ticketTypeCategoryLocked": "無法變更類別：有工單正在使用此類型。請封存它並建立新類型。",
-  "admin.shell.errorNotice.code.cannotUnsetDefault": "無法取消此類別的預設類型。請改為將其他類型設為預設。"
+  "admin.shell.errorNotice.code.cannotUnsetDefault": "無法取消預設項目。請改為將其他項目設為預設。"
 }

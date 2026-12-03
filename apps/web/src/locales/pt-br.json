@@ -10323,5 +10323,5 @@
   "admin.settings.tickets.statuses.cannotDeleteDefault": "Não é possível excluir o status padrão. Defina outro status como padrão primeiro.",
   "admin.settings.tickets.statuses.cannotDeleteLast": "Não é possível excluir o último status da categoria.",
   "admin.shell.errorNotice.code.ticketTypeCategoryLocked": "Não é possível mudar a categoria: há tickets que usam este tipo. Arquive-o e crie um novo tipo.",
-  "admin.shell.errorNotice.code.cannotUnsetDefault": "Não é possível remover o padrão da categoria. Defina outro tipo como padrão."
+  "admin.shell.errorNotice.code.cannotUnsetDefault": "Não é possível remover o padrão. Defina outro como padrão."
 }

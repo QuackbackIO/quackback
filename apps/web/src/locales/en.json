@@ -10323,5 +10323,5 @@
   "admin.settings.tickets.statuses.cannotDeleteDefault": "Cannot delete the default status. Set another status as default first.",
   "admin.settings.tickets.statuses.cannotDeleteLast": "Cannot delete the last status in its category.",
   "admin.shell.errorNotice.code.ticketTypeCategoryLocked": "Cannot change category: tickets use this type. Archive it and create a new type instead.",
-  "admin.shell.errorNotice.code.cannotUnsetDefault": "Cannot unset the category default. Set another type as default instead."
+  "admin.shell.errorNotice.code.cannotUnsetDefault": "Cannot unset the default. Set another one as default instead."
 }

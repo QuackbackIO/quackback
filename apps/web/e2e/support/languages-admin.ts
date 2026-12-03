@@ -48,8 +48,8 @@ export const NON_LATIN_LOCALES = new Set(['ar', 'ru', 'uk', 'th', 'zh-cn', 'zh-t
 
 /**
  * Admin pages whose every string is translated, so they carry the teammate's
- * `lang` and `dir` (src/lib/shared/document-locale.ts). Every other admin page
- * keeps `lang="en" dir="ltr"` with a translated rail.
+ * `lang` and `dir` (src/lib/shared/document-locale.ts): every admin page, by
+ * path prefix.
  */
 export const LOCALIZED_ADMIN_PATHS = [
   '/admin/notifications',

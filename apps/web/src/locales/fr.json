@@ -10323,5 +10323,5 @@
   "admin.settings.tickets.statuses.cannotDeleteDefault": "Impossible de supprimer le statut par défaut. Définissez d'abord un autre statut par défaut.",
   "admin.settings.tickets.statuses.cannotDeleteLast": "Impossible de supprimer le dernier statut de sa catégorie.",
   "admin.shell.errorNotice.code.ticketTypeCategoryLocked": "Impossible de changer la catégorie : des tickets utilisent ce type. Archivez-le et créez plutôt un nouveau type.",
-  "admin.shell.errorNotice.code.cannotUnsetDefault": "Impossible de retirer le type par défaut de la catégorie. Définissez plutôt un autre type par défaut."
+  "admin.shell.errorNotice.code.cannotUnsetDefault": "Impossible de retirer l'élément par défaut. Définissez-en plutôt un autre par défaut."
 }

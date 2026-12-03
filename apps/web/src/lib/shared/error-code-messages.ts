@@ -64,9 +64,11 @@ export const ERROR_CODE_MESSAGES = {
     defaultMessage:
       'Cannot change category: tickets use this type. Archive it and create a new type instead.',
   },
+  // Sent for a ticket type's category default and for the feedback default
+  // status; one sentence holds for both.
   CANNOT_UNSET_DEFAULT: {
     id: 'admin.shell.errorNotice.code.cannotUnsetDefault',
-    defaultMessage: 'Cannot unset the category default. Set another type as default instead.',
+    defaultMessage: 'Cannot unset the default. Set another one as default instead.',
   },
   MACRO_NOT_FOUND: {
     id: 'admin.shell.errorNotice.code.macroNotFound',

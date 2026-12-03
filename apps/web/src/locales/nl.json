@@ -10323,5 +10323,5 @@
   "admin.settings.tickets.statuses.cannotDeleteDefault": "De standaardstatus kan niet worden verwijderd. Maak eerst een andere status standaard.",
   "admin.settings.tickets.statuses.cannotDeleteLast": "De laatste status van een categorie kan niet worden verwijderd.",
   "admin.shell.errorNotice.code.ticketTypeCategoryLocked": "Categorie kan niet worden gewijzigd: tickets gebruiken dit type. Archiveer het en maak een nieuw type.",
-  "admin.shell.errorNotice.code.cannotUnsetDefault": "De standaard van de categorie kan niet worden uitgezet. Maak in plaats daarvan een ander type standaard."
+  "admin.shell.errorNotice.code.cannotUnsetDefault": "De standaard kan niet worden uitgezet. Maak in plaats daarvan een andere standaard."
 }
