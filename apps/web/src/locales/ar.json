@@ -8875,5 +8875,6 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "عندما يشترك شخص ما بعنوان بريد إلكتروني فقط",
   "admin.settings.workspace.email.choice.update": "تحديث",
   "admin.settings.workspace.email.choice.downAlert": "تنبيه التوقف",
-  "admin.settings.workspace.email.choice.certificateExpiring": "الشهادة على وشك الانتهاء"
+  "admin.settings.workspace.email.choice.certificateExpiring": "الشهادة على وشك الانتهاء",
+  "admin.status.admin.headerTitle": "الحالة"
 }

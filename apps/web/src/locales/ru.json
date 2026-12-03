@@ -8875,5 +8875,6 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "Когда кто-то подписывается, указав только адрес почты",
   "admin.settings.workspace.email.choice.update": "Обновление",
   "admin.settings.workspace.email.choice.downAlert": "Оповещение о сбое",
-  "admin.settings.workspace.email.choice.certificateExpiring": "Сертификат истекает"
+  "admin.settings.workspace.email.choice.certificateExpiring": "Сертификат истекает",
+  "admin.status.admin.headerTitle": "Статус"
 }

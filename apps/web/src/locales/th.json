@@ -8875,5 +8875,6 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "เมื่อมีคนติดตามด้วยที่อยู่อีเมลเพียงอย่างเดียว",
   "admin.settings.workspace.email.choice.update": "อัปเดต",
   "admin.settings.workspace.email.choice.downAlert": "การแจ้งเตือนเมื่อล่ม",
-  "admin.settings.workspace.email.choice.certificateExpiring": "ใบรับรองใกล้หมดอายุ"
+  "admin.settings.workspace.email.choice.certificateExpiring": "ใบรับรองใกล้หมดอายุ",
+  "admin.status.admin.headerTitle": "สถานะ"
 }

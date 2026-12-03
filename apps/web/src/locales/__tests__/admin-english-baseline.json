@@ -259,7 +259,6 @@
   "integrations/teams/ui/teams-connection-actions.tsx": 1,
   "integrations/trello/ui/trello-connection-actions.tsx": 1,
   "integrations/zapier/ui/zapier-connection-actions.tsx": 2,
-  "components/admin/status/status-admin.tsx": 1,
   "components/admin/ask/search-results-page.tsx": 5,
   "components/admin/automation/workflow-builder/inspector/csat-editor.tsx": 1,
   "components/admin/automation/workflow-builder/use-workflow-builder.ts": 1,

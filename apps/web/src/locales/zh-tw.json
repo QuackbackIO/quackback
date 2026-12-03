@@ -8875,5 +8875,6 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "有人只用電子郵件地址訂閱時",
   "admin.settings.workspace.email.choice.update": "更新",
   "admin.settings.workspace.email.choice.downAlert": "停機警示",
-  "admin.settings.workspace.email.choice.certificateExpiring": "憑證即將到期"
+  "admin.settings.workspace.email.choice.certificateExpiring": "憑證即將到期",
+  "admin.status.admin.headerTitle": "狀態"
 }

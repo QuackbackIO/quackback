@@ -8875,5 +8875,6 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "Коли хтось підписується лише з адресою пошти",
   "admin.settings.workspace.email.choice.update": "Оновлення",
   "admin.settings.workspace.email.choice.downAlert": "Сповіщення про збій",
-  "admin.settings.workspace.email.choice.certificateExpiring": "Сертифікат спливає"
+  "admin.settings.workspace.email.choice.certificateExpiring": "Сертифікат спливає",
+  "admin.status.admin.headerTitle": "Статус"
 }

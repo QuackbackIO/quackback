@@ -8875,5 +8875,6 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "有人仅用邮箱地址订阅时",
   "admin.settings.workspace.email.choice.update": "更新",
   "admin.settings.workspace.email.choice.downAlert": "宕机告警",
-  "admin.settings.workspace.email.choice.certificateExpiring": "证书即将过期"
+  "admin.settings.workspace.email.choice.certificateExpiring": "证书即将过期",
+  "admin.status.admin.headerTitle": "状态"
 }

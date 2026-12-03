@@ -8875,5 +8875,6 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "Als iemand zich aanmeldt met alleen een e-mailadres",
   "admin.settings.workspace.email.choice.update": "Nieuwe update",
   "admin.settings.workspace.email.choice.downAlert": "Uitvalmelding",
-  "admin.settings.workspace.email.choice.certificateExpiring": "Certificaat verloopt"
+  "admin.settings.workspace.email.choice.certificateExpiring": "Certificaat verloopt",
+  "admin.status.admin.headerTitle": "Status"
 }

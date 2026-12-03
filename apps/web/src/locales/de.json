@@ -8875,5 +8875,6 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "Wenn sich jemand nur mit einer E-Mail-Adresse anmeldet",
   "admin.settings.workspace.email.choice.update": "Aktualisierung",
   "admin.settings.workspace.email.choice.downAlert": "Ausfallwarnung",
-  "admin.settings.workspace.email.choice.certificateExpiring": "Zertifikat läuft ab"
+  "admin.settings.workspace.email.choice.certificateExpiring": "Zertifikat läuft ab",
+  "admin.status.admin.headerTitle": "Status"
 }

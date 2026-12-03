@@ -8875,5 +8875,6 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "Quando alguém se inscreve só com um endereço de e-mail",
   "admin.settings.workspace.email.choice.update": "Atualização",
   "admin.settings.workspace.email.choice.downAlert": "Alerta de queda",
-  "admin.settings.workspace.email.choice.certificateExpiring": "Certificado expirando"
+  "admin.settings.workspace.email.choice.certificateExpiring": "Certificado expirando",
+  "admin.status.admin.headerTitle": "Status"
 }
