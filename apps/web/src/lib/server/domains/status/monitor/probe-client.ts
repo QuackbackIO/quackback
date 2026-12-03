@@ -79,6 +79,8 @@ export interface ProbeResult {
   statusLine: string | null
   latencyMs: number
   certDaysLeft: number | null
+  /** When the certificate expires (epoch ms); null without one. */
+  certExpiresAt?: number | null
   redirects: number
   bodyTruncated: boolean
   timings: ProbeTimings
@@ -193,6 +195,7 @@ export async function probeHttp(request: ProbeRequest, deps: ProbeDeps = {}): Pr
       statusLine: response?.statusLine ?? null,
       latencyMs: totalMs,
       certDaysLeft: Number.isNaN(validTo) ? null : Math.floor((validTo - now()) / DAY_MS),
+      certExpiresAt: Number.isNaN(validTo) ? null : validTo,
       redirects,
       bodyTruncated: response?.truncated ?? false,
       timings: { ...timings, totalMs },

@@ -28,6 +28,13 @@ import {
   getStatusMonitorDetailFn,
   listStatusMonitorHealthFn,
 } from '@/lib/server/functions/status-monitors'
+import {
+  countStatusIncidentsBadgeFn,
+  getStatusDowntimeIncidentFn,
+  getStatusIncidentReportFn,
+  listStatusIncidentHistoryFn,
+  listStatusNotPostedFn,
+} from '@/lib/server/functions/status-incidents'
 
 const STALE_TIME_SHORT = 15 * 1000
 const STALE_TIME_MEDIUM = 60 * 1000
@@ -185,6 +192,86 @@ export const statusIncidentQueries = {
     queryOptions({
       queryKey: statusKeys.incidentDetail(id),
       queryFn: () => getStatusIncidentAdminFn({ data: { id } }),
+      staleTime: STALE_TIME_SHORT,
+    }),
+}
+
+export type StatusNotPostedList = Awaited<ReturnType<typeof listStatusNotPostedFn>>
+export type StatusNotPostedIncident = StatusNotPostedList['items'][number]
+export type StatusDowntimeIncident = NonNullable<
+  Awaited<ReturnType<typeof getStatusDowntimeIncidentFn>>
+>
+export type StatusIncidentReport = NonNullable<
+  Awaited<ReturnType<typeof getStatusIncidentReportFn>>
+>
+export type StatusReportDowntime = StatusIncidentReport['downtimes'][number]
+export type StatusHistoryPage = Awaited<ReturnType<typeof listStatusIncidentHistoryFn>>
+export type StatusHistoryItem = StatusHistoryPage['items'][number]
+export type StatusHistoryDowntime = Extract<StatusHistoryItem, { type: 'downtime' }>['downtime']
+
+export interface StatusHistoryParams {
+  filter: 'all' | 'posted' | 'not_posted'
+  search?: string
+  /** Days back from now; undefined is all time. */
+  days?: number
+}
+
+/**
+ * The Incidents screens' monitor reads, keyed under incidents() so every
+ * incident write refreshes them. Live items refetch on a short interval:
+ * a Not posted incident can post by itself at any minute.
+ */
+export const statusDowntimeQueries = {
+  notPosted: () =>
+    queryOptions({
+      queryKey: [...statusKeys.incidents(), 'not-posted'] as const,
+      queryFn: () => listStatusNotPostedFn(),
+      staleTime: STALE_TIME_SHORT,
+      refetchInterval: 30 * 1000,
+    }),
+
+  badge: () =>
+    queryOptions({
+      queryKey: [...statusKeys.incidents(), 'badge'] as const,
+      queryFn: () => countStatusIncidentsBadgeFn(),
+      staleTime: STALE_TIME_SHORT,
+      refetchInterval: 60 * 1000,
+    }),
+
+  history: (params: StatusHistoryParams) =>
+    infiniteQueryOptions({
+      queryKey: [...statusKeys.incidents(), 'history', params] as const,
+      queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
+        listStatusIncidentHistoryFn({
+          data: {
+            filter: params.filter,
+            search: params.search,
+            from:
+              params.days === undefined
+                ? undefined
+                : new Date(Date.now() - params.days * 86_400_000),
+            cursor: pageParam,
+            limit: 25,
+          },
+        }),
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+      staleTime: STALE_TIME_SHORT,
+      placeholderData: keepPreviousData,
+    }),
+
+  downtime: (id: string) =>
+    queryOptions({
+      queryKey: [...statusKeys.incidents(), 'downtime', id] as const,
+      queryFn: () => getStatusDowntimeIncidentFn({ data: { id } }),
+      staleTime: STALE_TIME_SHORT,
+      refetchInterval: 30 * 1000,
+    }),
+
+  report: (incidentId: string) =>
+    queryOptions({
+      queryKey: [...statusKeys.incidents(), 'report', incidentId] as const,
+      queryFn: () => getStatusIncidentReportFn({ data: { id: incidentId } }),
       staleTime: STALE_TIME_SHORT,
     }),
 }
