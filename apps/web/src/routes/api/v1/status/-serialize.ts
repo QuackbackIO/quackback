@@ -52,11 +52,13 @@ export function serializeStatusComponent(row: StatusComponentRow, viewer: { mana
     graceSeconds: row.graceSeconds,
     ...(viewer.manage && {
       checkConfig: row.checkConfig,
+      inboundAlert: row.inboundAlert,
       downAlertRecipients: row.downAlertRecipients,
       upAlertRecipients: row.upAlertRecipients,
     }),
-    // Issued by this request (create, a switch to Heartbeat); never shown again.
+    // Issued by this request (create, a switch to Heartbeat or Inbound alert); never shown again.
     ...(viewer.manage && row.pingUrl && { pingUrl: row.pingUrl }),
+    ...(viewer.manage && row.webhookUrl && { webhookUrl: row.webhookUrl }),
   }
 }
 

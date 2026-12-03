@@ -137,6 +137,22 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       "The per-token ping throttle. Each key is the request's workspaceKey() joined to the token's hash, so a hit is only ever for the same token in the same workspace, and it holds only a time and whether the token was known.",
   },
   {
+    file: 'apps/web/src/lib/server/domains/status/status.inbound-alert.ts',
+    name: 'budget',
+    category: 'workspace-scoped-key',
+    keyedBy: 'workspaceKey',
+    reason:
+      "The per-token inbound alert rate budget. Each key is the request's workspaceKey() joined to the token's hash, so a hit is only ever for the same token in the same workspace, and it holds only a count and a time.",
+  },
+  {
+    file: 'apps/web/src/lib/server/domains/status/status.inbound-alert.ts',
+    name: 'inFlight',
+    category: 'workspace-scoped-key',
+    keyedBy: 'workspaceKey',
+    reason:
+      "Deliveries for one monitor queued one at a time. Each key is the request's workspaceKey() joined to the monitor id, so a hit only ever waits behind the same monitor's own alert, and it holds only a promise that resolves to nothing.",
+  },
+  {
     file: 'apps/web/src/lib/server/domains/status/status.ingest-liveness.ts',
     name: 'stampTimer',
     category: 'process-lifetime',
