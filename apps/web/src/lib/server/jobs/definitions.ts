@@ -351,6 +351,20 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // Enqueued on the transaction that resolves an incident with linked
+    // support conversations. Each link is claimed and stamped on its own, so a
+    // retry sends only the replies the failed attempt did not. The lease is
+    // long because one run sends to every linked conversation.
+    name: 'status-linked-replies',
+    maxAttempts: 3,
+    concurrency: 1,
+    leaseMs: 5 * 60_000,
+    handler: () =>
+      import('@/lib/server/domains/status/status-linked-replies-queue').then(
+        (m) => m.runLinkedRepliesJob
+      ),
+  },
+  {
     name: 'workflow-sweep',
     cron: '*/5 * * * *',
     maxAttempts: 3,
