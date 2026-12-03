@@ -146,13 +146,15 @@ export async function seedWrittenEverywhere(
     const comment = `Same here, every evening ${word}.`
     const teamReply = `On our list for spring ${word}.`
     const teamMember = `Morgan ${word}.`
-    const [{ name: oldMember }] = await supportDb()<{ name: string }[]>`
-      SELECT name FROM "user" WHERE email = ${SUPPORT_PEOPLE.admin.email}`
-    await supportDb()`UPDATE "user" SET name = ${teamMember}
-      WHERE email = ${SUPPORT_PEOPLE.admin.email}`
+    // Comments show the principal's display name.
+    const [{ name: oldMember }] = await supportDb()<{ name: string | null }[]>`
+      SELECT p.display_name AS name FROM principal p JOIN "user" u ON u.id = p.user_id
+      WHERE u.email = ${SUPPORT_PEOPLE.admin.email}`
+    await supportDb()`UPDATE principal SET display_name = ${teamMember}
+      WHERE user_id = (SELECT id FROM "user" WHERE email = ${SUPPORT_PEOPLE.admin.email})`
     undo.push(
-      () => supportDb()`UPDATE "user" SET name = ${oldMember}
-        WHERE email = ${SUPPORT_PEOPLE.admin.email}`
+      () => supportDb()`UPDATE principal SET display_name = ${oldMember}
+        WHERE user_id = (SELECT id FROM "user" WHERE email = ${SUPPORT_PEOPLE.admin.email})`
     )
     await created(api, `/api/v1/posts/${postId}/comments`, {
       content: comment,
