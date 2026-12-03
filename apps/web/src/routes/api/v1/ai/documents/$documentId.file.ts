@@ -45,8 +45,10 @@ export const Route = createFileRoute('/api/v1/ai/documents/$documentId/file')({
 
           const file = await readUploadFile(request)
           if (file instanceof Response) return file
-          const { createAssistantDocumentFromBytes, listAssistantDocuments } =
+          const { createAssistantDocumentFromBytes } =
             await import('@/lib/server/domains/assistant/document.service')
+          const { listAssistantDocuments } =
+            await import('@/lib/server/domains/assistant/document-list')
           await createAssistantDocumentFromBytes({
             fileName: upload.fileName,
             mimeType: file.mimeType,

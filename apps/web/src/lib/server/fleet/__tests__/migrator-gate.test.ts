@@ -411,6 +411,7 @@ describe('replayGateVerdict', () => {
       '0334_assistant_availability_legacy_writes',
       '0335_assistant_websites',
       '0336_assistant_keyword_search',
+      '0337_assistant_document_pending_replacement',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)

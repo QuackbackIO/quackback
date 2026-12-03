@@ -19,6 +19,8 @@ function doc(over: Record<string, unknown>) {
     byteSize: 3.1 * 1024 * 1024,
     pageCount: 86,
     availability: { agent: true, copilot: true },
+    replacementFileName: null,
+    replacementFailure: null,
     createdAt: new Date('2026-11-28T10:00:00Z'),
     updatedAt: new Date('2026-11-28T10:00:00Z'),
     uploadedBy: { id: 'principal_1', name: 'Demo User' },
@@ -34,6 +36,7 @@ const listDocuments = vi.fn(async () => state.docs)
 const deleteDocument = vi.fn()
 const renameDocument = vi.fn()
 const setAvailability = vi.fn()
+const dismissReplacement = vi.fn()
 const upload = vi.fn()
 
 vi.mock('@/lib/client/hooks/use-permission', () => ({
@@ -44,6 +47,7 @@ vi.mock('@/lib/server/functions/assistant-documents', () => ({
   deleteAssistantDocumentFn: (input: unknown) => deleteDocument(input),
   renameAssistantDocumentFn: (input: unknown) => renameDocument(input),
   setAssistantDocumentAvailabilityFn: (input: unknown) => setAvailability(input),
+  dismissAssistantDocumentReplacementFn: (input: unknown) => dismissReplacement(input),
 }))
 vi.mock('@/lib/server/functions/assistant-snippets', () => ({ listSnippetsFn: vi.fn() }))
 vi.mock('@/lib/server/functions/assistant-web-sources', () => ({ listWebsitesFn: vi.fn() }))
@@ -85,6 +89,7 @@ afterEach(() => {
   deleteDocument.mockReset()
   renameDocument.mockReset()
   setAvailability.mockReset()
+  dismissReplacement.mockReset()
   upload.mockReset()
 })
 
@@ -131,10 +136,55 @@ describe('DocumentsView list', () => {
     await waitFor(() => expect(deleteDocument).toHaveBeenCalledWith({ data: { id: 'd2' } }))
   })
 
+  it('a failed replacement keeps the document working, says why, and Dismiss clears it', async () => {
+    state.docs = [
+      doc({
+        id: 'd1',
+        title: 'Warranty terms',
+        availability: { agent: false, copilot: true },
+        replacementFailure: 'password_protected',
+      }),
+    ]
+    dismissReplacement.mockResolvedValue({ ok: true })
+    renderView()
+    expect(await screen.findByText('Replacement failed: Password-protected PDF')).toBeTruthy()
+    // Still the working document: its title and type, not the failed file's name.
+    const row = document.querySelector<HTMLElement>('[data-slot="knowledge-row"]')!
+    expect(within(row).getByText('Warranty terms')).toBeTruthy()
+    expect(within(row).getByText('PDF')).toBeTruthy()
+    expect(within(row).queryByRole('button', { name: 'Remove' })).toBeNull()
+
+    listDocuments.mockClear()
+    await userEvent.click(within(row).getByRole('button', { name: 'Dismiss' }))
+    await waitFor(() => expect(dismissReplacement).toHaveBeenCalledWith({ data: { id: 'd1' } }))
+    await waitFor(() => expect(listDocuments).toHaveBeenCalled())
+  })
+
+  it('a replacement failure offers no Dismiss to someone who cannot change the document', async () => {
+    state.held = new Set(['ai.teammate.manage'])
+    state.docs = [doc({ id: 'd1', title: 'Agent FAQ', replacementFailure: 'no_text' })]
+    renderView()
+    expect(await screen.findByText('Replacement failed: No text to read')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull()
+  })
+
+  it('says Reading while a replacement file is read', async () => {
+    state.docs = [
+      doc({ id: 'd1', title: 'Warranty terms', replacementFileName: 'warranty-2027.pdf' }),
+    ]
+    renderView()
+    expect(await screen.findByText('Reading')).toBeTruthy()
+    expect(screen.getByText('Warranty terms')).toBeTruthy()
+  })
+
   it('rereads the list while any document is still being read, and stops after', () => {
     const options = assistantKnowledgeQueries.documents()
     const interval = options.refetchInterval as (query: { state: { data: unknown } }) => unknown
     expect(interval({ state: { data: [doc({ status: 'processing' })] } })).toBe(DOCUMENTS_POLL_MS)
+    expect(interval({ state: { data: [doc({ replacementFileName: 'next.pdf' })] } })).toBe(
+      DOCUMENTS_POLL_MS
+    )
+    expect(interval({ state: { data: [doc({ replacementFailure: 'no_text' })] } })).toBe(false)
     expect(
       interval({ state: { data: [doc({ status: 'ready' }), doc({ status: 'failed' })] } })
     ).toBe(false)

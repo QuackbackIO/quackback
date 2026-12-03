@@ -36,6 +36,15 @@ const AvailabilitySchema = z
   })
   .meta({ description: 'Which assistants may use it', example: { agent: true, copilot: true } })
 
+const FailureReasonSchema = z.enum([
+  'no_text',
+  'password_protected',
+  'too_large',
+  'unsupported_type',
+  'unreadable',
+  'upload_incomplete',
+])
+
 const DocumentSchema = z.object({
   id: TypeIdSchema.meta({ example: 'assistant_document_01h455vb4pex5vsknk084sn02q' }),
   title: z.string().meta({ example: 'Refund policy' }),
@@ -44,21 +53,29 @@ const DocumentSchema = z.object({
   status: z.enum(['processing', 'ready', 'failed']).meta({
     description: 'processing while the file is read, then ready, or failed',
   }),
-  failureReason: z
-    .enum([
-      'no_text',
-      'password_protected',
-      'too_large',
-      'unsupported_type',
-      'unreadable',
-      'upload_incomplete',
-    ])
-    .nullable()
-    .meta({ description: 'Why a failed document could not be read' }),
+  failureReason: FailureReasonSchema.nullable().meta({
+    description: 'Why a failed document could not be read',
+  }),
   failureMessage: z.string().nullable().meta({ example: 'Password-protected PDF' }),
   byteSize: z.number().nullable().meta({ example: 48213 }),
   pageCount: z.number().nullable().meta({ example: 12 }),
   availability: AvailabilitySchema,
+  replacementFileName: z.string().nullable().meta({
+    description:
+      'A replacement file being read. The document keeps answering from its current file (fileName) until the new one is read; null when none waits',
+    example: null,
+  }),
+  replacementFailure: z
+    .object({
+      reason: FailureReasonSchema,
+      message: z.string().meta({ example: 'No text to read' }),
+    })
+    .nullable()
+    .meta({
+      description:
+        'Why the last replacement file could not be read. The document still answers from its current file; replace the file again to retry. Null when the last replacement was read, or none was made',
+      example: null,
+    }),
   uploadedBy: z
     .object({ id: TypeIdSchema, name: z.string().nullable() })
     .nullable()
@@ -276,12 +293,12 @@ registerPath('/ai/documents/{documentId}/file', {
   put: {
     tags: [TAG],
     summary: "Replace a knowledge document's file",
-    description: `Replace the file only, sent as the request body like an upload. The document keeps its id, title and availability (a title, agent or copilot parameter is refused: change those with PATCH) and is read again in the background. ${CHANGE_RULE}`,
+    description: `Replace the file only, sent as the request body like an upload. The document keeps its id, title and availability (a title, agent or copilot parameter is refused: change those with PATCH). The new file is read in the background. A ready document keeps answering from its current file meanwhile: it stays ready with the new file in replacementFileName, then either takes the new file or keeps the current one and reports why in replacementFailure. A document that was still processing or failed is processing on the new file. ${CHANGE_RULE}`,
     parameters: [idParam('documentId', 'Document ID'), fileNameParam],
     requestBody: fileBody,
     responses: {
       200: {
-        description: 'The document, processing its new file',
+        description: 'The document, reading its new file',
         content: {
           'application/json': { schema: createItemResponseSchema(DocumentSchema, 'Document') },
         },

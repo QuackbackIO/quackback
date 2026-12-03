@@ -74,7 +74,7 @@ function snippetId(id: string): AssistantSnippetId {
 }
 
 async function findDocument(id: AssistantDocumentId) {
-  const { listAssistantDocuments } = await import('@/lib/server/domains/assistant/document.service')
+  const { listAssistantDocuments } = await import('@/lib/server/domains/assistant/document-list')
   const [document] = await listAssistantDocuments(new Date(), id)
   if (!document) throw new NotFoundError('NOT_FOUND', 'Document not found')
   return document
@@ -139,7 +139,7 @@ Examples: {}; {"limit":50}`,
     teamOnly: true,
     handler: guard('read', async ({ cursor, limit }) => {
       const { listAssistantDocuments } =
-        await import('@/lib/server/domains/assistant/document.service')
+        await import('@/lib/server/domains/assistant/document-list')
       const page = pageOf(await listAssistantDocuments(), cursor, limit ?? 20, 'assistant_document')
       return compactJsonResult({
         documents: page.items.map(knowledgeDocumentView),
@@ -175,7 +175,7 @@ Example: {"id":"assistant_document_01h455vb4pex5vsknk084sn02q"}`,
     name: 'upload_knowledge_document',
     title: 'Upload an AI knowledge document',
     permissions: anyAi,
-    description: `Add a document for Quackback AI to answer from, or replace one's file. Send either contentBase64 (a PDF or Word file, max ${UPLOAD_LIMIT} decoded) or text (plain text, saved as a Word document). The document is read in the background: it starts as processing; check it with get_knowledge_document. availability defaults to every assistant you manage; putting it on the Agent needs ai.customer.manage. With replace_id only the file is replaced: the document keeps its id, title and availability (title and availability are refused there; use update_knowledge_document). For a larger file use the REST API (POST /api/v1/ai/documents, up to 50 MB).
+    description: `Add a document for Quackback AI to answer from, or replace one's file. Send either contentBase64 (a PDF or Word file, max ${UPLOAD_LIMIT} decoded) or text (plain text, saved as a Word document). The document is read in the background: it starts as processing; check it with get_knowledge_document. availability defaults to every assistant you manage; putting it on the Agent needs ai.customer.manage. With replace_id only the file is replaced: the document keeps its id, title and availability (title and availability are refused there; use update_knowledge_document). A ready document keeps answering from its current file while the new one is read: it stays ready with replacementFileName set, then takes the new file, or keeps the current one and says why in replacementFailure. For a larger file use the REST API (POST /api/v1/ai/documents, up to 50 MB).
 Examples:
 {"name":"refund-policy.pdf","contentBase64":"JVBERi0xLjQK..."}
 {"name":"Shipping FAQ","text":"We ship worldwide.\\nOrders leave within 2 days.","availability":{"agent":true,"copilot":true}}`,

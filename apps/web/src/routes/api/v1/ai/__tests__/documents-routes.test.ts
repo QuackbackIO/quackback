@@ -19,6 +19,8 @@ interface Doc {
   byteSize: number | null
   pageCount: number | null
   availability: Sides
+  replacementFileName: string | null
+  replacementFailure: string | null
   createdAt: Date
   updatedAt: Date
   uploadedBy: { id: string; name: string | null } | null
@@ -66,6 +68,11 @@ vi.mock('@/lib/server/domains/assistant/document-availability', () => ({
   },
 }))
 
+vi.mock('@/lib/server/domains/assistant/document-list', () => ({
+  listAssistantDocuments: async (_now?: Date, only?: string) =>
+    state.docs.filter((d) => !only || d.id === only),
+}))
+
 vi.mock('@/lib/server/domains/assistant/document.service', () => {
   class DocumentIngestError extends Error {
     constructor(
@@ -83,8 +90,6 @@ vi.mock('@/lib/server/domains/assistant/document.service', () => {
   }
   return {
     DocumentIngestError,
-    listAssistantDocuments: async (_now?: Date, only?: string) =>
-      state.docs.filter((d) => !only || d.id === only),
     createAssistantDocumentFromBytes: async (input: {
       title?: string
       fileName: string
@@ -101,7 +106,12 @@ vi.mock('@/lib/server/domains/assistant/document.service', () => {
       if (input.replaceId) {
         const doc = locked(input.replaceId, input.authorize)
         state.writes.push({ op: 'replace', id: doc.id, input })
-        // As the real replace: file fields only; a title given here is never written.
+        // As the real replace: file fields only; a title given here is never
+        // written. A ready document keeps its file until the new one is read.
+        if (doc.status === 'ready') {
+          doc.replacementFileName = input.fileName
+          return { id: doc.id, title: doc.title, status: 'ready', fileVersion: 2 }
+        }
         doc.status = 'processing'
         doc.fileName = input.fileName
         return { id: doc.id, title: doc.title, status: 'processing', fileVersion: 2 }
@@ -116,6 +126,8 @@ vi.mock('@/lib/server/domains/assistant/document.service', () => {
         byteSize: input.bytes.byteLength,
         pageCount: null,
         availability: input.availability,
+        replacementFileName: null,
+        replacementFailure: null,
         createdAt: new Date('2026-12-01T00:00:00Z'),
         updatedAt: new Date('2026-12-01T00:00:00Z'),
         uploadedBy: { id: input.createdById, name: 'CI' },
@@ -191,6 +203,8 @@ function seed(availability: Sides, overrides: Partial<Doc> = {}): Doc {
     byteSize: 1200,
     pageCount: 3,
     availability,
+    replacementFileName: null,
+    replacementFailure: null,
     createdAt: new Date('2026-11-01T00:00:00Z'),
     updatedAt: new Date('2026-11-01T00:00:00Z'),
     uploadedBy: null,
@@ -280,12 +294,43 @@ describe('GET /ai/documents', () => {
         byteSize: 1200,
         pageCount: 3,
         availability: { agent: true, copilot: false },
+        replacementFileName: null,
+        replacementFailure: null,
         uploadedBy: null,
         createdAt: '2026-11-01T00:00:00.000Z',
         updatedAt: '2026-11-01T00:00:00.000Z',
       },
     ])
     expect(body.meta.pagination).toEqual({ cursor: null, hasMore: false, total: 1 })
+  })
+
+  it('shows a working document whose replacement file failed as ready, with why', async () => {
+    seed({ agent: true, copilot: true }, { replacementFailure: 'no_text' })
+    seed({ agent: true, copilot: true }, { replacementFileName: 'handbook-2027.pdf' })
+    const body = await (await collection.GET({ request: new Request(BASE) })).json()
+    expect(
+      body.data.map((d: Record<string, unknown>) => ({
+        status: d.status,
+        failureReason: d.failureReason,
+        replacementFileName: d.replacementFileName,
+        replacementFailure: d.replacementFailure,
+      }))
+    ).toEqual(
+      expect.arrayContaining([
+        {
+          status: 'ready',
+          failureReason: null,
+          replacementFileName: null,
+          replacementFailure: { reason: 'no_text', message: 'No text to read' },
+        },
+        {
+          status: 'ready',
+          failureReason: null,
+          replacementFileName: 'handbook-2027.pdf',
+          replacementFailure: null,
+        },
+      ])
+    )
   })
 
   it('lets a read-only teammate-AI key read; refuses without read:feedback or an AI permission', async () => {
@@ -513,7 +558,7 @@ describe('PATCH /ai/documents/:id', () => {
 })
 
 describe('PUT /ai/documents/:id/file', () => {
-  it('replaces the file, keeping the document and its availability', async () => {
+  it('replaces the file, keeping the document, its current file while the new one reads, and its availability', async () => {
     const doc = seed({ agent: true, copilot: false })
     const res = await file.PUT({
       request: upload({}, { method: 'PUT', fileName: 'handbook-v2.pdf' }),
@@ -522,8 +567,10 @@ describe('PUT /ai/documents/:id/file', () => {
     expect(res.status).toBe(200)
     expect((await res.json()).data).toMatchObject({
       id: doc.id,
-      status: 'processing',
-      fileName: 'handbook-v2.pdf',
+      status: 'ready',
+      fileName: 'handbook.pdf',
+      replacementFileName: 'handbook-v2.pdf',
+      replacementFailure: null,
       availability: { agent: true, copilot: false },
     })
     expect(state.writes[0]).toMatchObject({

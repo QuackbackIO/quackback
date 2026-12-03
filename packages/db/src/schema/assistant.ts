@@ -260,6 +260,20 @@ export const assistantDocuments = pgTable(
     pageCount: integer('page_count'),
     /** Bumped by Replace file; the ingest job writes only for the version it was queued for. */
     fileVersion: integer('file_version').notNull().default(1),
+    /**
+     * A replacement file waiting to be read, for a document that already
+     * works: the document keeps serving its current file until the ingest
+     * job swaps this one in. `pendingFileName` is set exactly while one waits.
+     */
+    pendingFileName: text('pending_file_name'),
+    pendingMimeType: text('pending_mime_type'),
+    /** Object-storage key of the waiting file; null when storage is unconfigured. */
+    pendingStorageKey: text('pending_storage_key'),
+    pendingByteSize: integer('pending_byte_size'),
+    /** Why the last replacement file could not be read; the current file still serves. */
+    replacementFailureReason: text('replacement_failure_reason', {
+      enum: ASSISTANT_DOCUMENT_FAILURE_REASONS,
+    }),
     /** Whether the customer-facing Agent may use it. Rows from before the flag serve both. */
     availableToAgent: boolean('available_to_agent').notNull().default(true),
     /** Whether Copilot (and the other teammate surfaces) may use it. */
@@ -284,6 +298,9 @@ export const assistantDocuments = pgTable(
     uniqueIndex('assistant_documents_storage_key_uidx')
       .on(table.storageKey)
       .where(sql`${table.storageKey} IS NOT NULL`),
+    uniqueIndex('assistant_documents_pending_storage_key_uidx')
+      .on(table.pendingStorageKey)
+      .where(sql`${table.pendingStorageKey} IS NOT NULL`),
   ]
 )
 

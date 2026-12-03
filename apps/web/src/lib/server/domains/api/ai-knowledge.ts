@@ -35,7 +35,7 @@ import {
   NotFoundError,
   ValidationError,
 } from '@/lib/shared/errors'
-import type { AssistantDocumentListItem } from '@/lib/server/domains/assistant/document.service'
+import type { AssistantDocumentListItem } from '@/lib/server/domains/assistant/document-list'
 import type { AssistantSnippetWithAvailability } from '@/lib/server/domains/assistant/snippet.service'
 
 /** The permissions a credential holds within its scopes (null scopes: a legacy key, every scope). */
@@ -96,6 +96,10 @@ export interface KnowledgeDocumentView {
   byteSize: number | null
   pageCount: number | null
   availability: AssistantAvailability
+  /** A replacement file being read; the current file answers meanwhile. */
+  replacementFileName: string | null
+  /** Why the last replacement file could not be read; the current file still answers. */
+  replacementFailure: { reason: KnowledgeDocumentFailureReason; message: string } | null
   uploadedBy: { id: string; name: string | null } | null
   createdAt: string
   updatedAt: string
@@ -115,6 +119,13 @@ export function knowledgeDocumentView(doc: AssistantDocumentListItem): Knowledge
     byteSize: doc.byteSize,
     pageCount: doc.pageCount,
     availability: { agent: doc.availability.agent, copilot: doc.availability.copilot },
+    replacementFileName: doc.replacementFileName,
+    replacementFailure: doc.replacementFailure
+      ? {
+          reason: doc.replacementFailure,
+          message: KNOWLEDGE_DOCUMENT_FAILURE_MESSAGES[doc.replacementFailure],
+        }
+      : null,
     uploadedBy: doc.uploadedBy ? { id: doc.uploadedBy.id, name: doc.uploadedBy.name } : null,
     createdAt: doc.createdAt.toISOString(),
     updatedAt: doc.updatedAt.toISOString(),

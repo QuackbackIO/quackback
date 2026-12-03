@@ -34,13 +34,17 @@ export const STALE_UPLOAD_PARTS_MS = 60 * 60 * 1000
 /** Pending uploads removed per run; the next run takes the rest. */
 const SWEEP_BATCH = 200
 
-/** Parts no document is waiting for: not processing, deleted, or another file version. */
+/**
+ * Parts no document is waiting for: deleted, another file version, or not
+ * being read (neither a first read nor a replacement waiting).
+ */
 function orphanParts(before: Date) {
   const p = assistantDocumentUploadParts
   const d = assistantDocuments
   return sql`${p.createdAt} < ${before.toISOString()}::timestamptz AND NOT EXISTS (
     SELECT 1 FROM ${d}
-    WHERE ${d.id} = ${p.documentId} AND ${d.status} = 'processing'
+    WHERE ${d.id} = ${p.documentId}
+      AND (${d.status} = 'processing' OR (${d.status} = 'ready' AND ${d.pendingFileName} IS NOT NULL))
       AND ${d.deletedAt} IS NULL AND ${d.fileVersion} = ${p.fileVersion}
   )`
 }

@@ -75,7 +75,9 @@ async function stepDocuments(tx: Transaction, range: BackfillRange): Promise<voi
   for (const { id } of candidates) {
     // Read again under the lock (a new statement sees what committed while
     // this step waited): a document replaced meanwhile is processing, or
-    // already has its new file's passages, and is left alone.
+    // already has its new file's passages, and is left alone. One whose
+    // replacement is still waiting serves its current text, which is chunked
+    // here; the swap rewrites the passages under the same lock.
     const [row] = await tx
       .select({ content: d.content })
       .from(d)
