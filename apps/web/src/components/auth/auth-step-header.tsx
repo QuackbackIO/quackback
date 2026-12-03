@@ -86,7 +86,7 @@ export function headerForStep(
         <FormattedMessage
           id="portal.auth.team.title"
           defaultMessage="Sign in to {workspace} admin"
-          values={{ workspace }}
+          values={{ workspace: <span className="written">{workspace}</span> }}
         />
       ) : (
         <FormattedMessage id="portal.auth.team.titleGeneric" defaultMessage="Team sign-in" />
@@ -95,7 +95,7 @@ export function headerForStep(
         <FormattedMessage
           id="portal.auth.team.description"
           defaultMessage="For the {workspace} team. You will go straight back to the page you opened."
-          values={{ workspace }}
+          values={{ workspace: <span className="written">{workspace}</span> }}
         />
       ) : (
         <FormattedMessage
@@ -117,7 +117,7 @@ export function headerForStep(
             <FormattedMessage
               id="portal.auth.private.loginTitle"
               defaultMessage="Sign in to access {workspace}"
-              values={{ workspace }}
+              values={{ workspace: <span className="written">{workspace}</span> }}
             />
           ) : (
             <FormattedMessage
@@ -129,7 +129,7 @@ export function headerForStep(
           <FormattedMessage
             id="portal.auth.private.signupTitle"
             defaultMessage="Create your {workspace} account"
-            values={{ workspace }}
+            values={{ workspace: <span className="written">{workspace}</span> }}
           />
         ) : (
           <FormattedMessage
