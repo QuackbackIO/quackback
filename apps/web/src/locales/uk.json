@@ -9630,5 +9630,6 @@
   "admin.settings.widget.settingsPage.buttonLabel": "Підпис кнопки",
   "admin.settings.widget.settingsPage.eGChatWith": "наприклад, Напишіть нам",
   "admin.settings.widget.settingsPage.launcherGreeting": "Привітання кнопки запуску",
-  "admin.settings.widget.settingsPage.eGNeedA": "наприклад, Потрібна допомога?"
+  "admin.settings.widget.settingsPage.eGNeedA": "наприклад, Потрібна допомога?",
+  "admin.status.admin.headerTitle": "Статус"
 }

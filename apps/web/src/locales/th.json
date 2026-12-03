@@ -9630,5 +9630,6 @@
   "admin.settings.widget.settingsPage.buttonLabel": "ข้อความบนปุ่ม",
   "admin.settings.widget.settingsPage.eGChatWith": "เช่น แชตกับเรา",
   "admin.settings.widget.settingsPage.launcherGreeting": "คำทักทายของปุ่มเปิด",
-  "admin.settings.widget.settingsPage.eGNeedA": "เช่น ต้องการความช่วยเหลือไหม"
+  "admin.settings.widget.settingsPage.eGNeedA": "เช่น ต้องการความช่วยเหลือไหม",
+  "admin.status.admin.headerTitle": "สถานะ"
 }
