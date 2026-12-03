@@ -10318,5 +10318,13 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "有人仅用邮箱地址订阅时",
   "admin.settings.workspace.email.choice.update": "更新",
   "admin.settings.workspace.email.choice.downAlert": "宕机告警",
-  "admin.settings.workspace.email.choice.certificateExpiring": "证书即将过期"
+  "admin.settings.workspace.email.choice.certificateExpiring": "证书即将过期",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.label": "监控宕机",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.description": "当监控被确认宕机时，无论事件是否已发布。包括隐藏的监控",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.label": "监控恢复",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.description": "当监控恢复正常或首次正常时",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "监控证书即将过期",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "当监控的证书达到某个过期提醒时",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "CSAT 已更改",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "当访客更改已提交的满意度评分时"
 }

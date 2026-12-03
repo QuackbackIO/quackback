@@ -10318,5 +10318,13 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "Als iemand zich aanmeldt met alleen een e-mailadres",
   "admin.settings.workspace.email.choice.update": "Nieuwe update",
   "admin.settings.workspace.email.choice.downAlert": "Uitvalmelding",
-  "admin.settings.workspace.email.choice.certificateExpiring": "Certificaat verloopt"
+  "admin.settings.workspace.email.choice.certificateExpiring": "Certificaat verloopt",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.label": "Monitor uitgevallen",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.description": "Wanneer een monitor bevestigd uitgevallen is, voor of zonder dat het incident gepubliceerd is. Ook verborgen monitors",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.label": "Monitor weer bereikbaar",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.description": "Wanneer een monitor weer werkt of voor het eerst werkt",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "Certificaat van monitor verloopt",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "Wanneer het certificaat van een monitor een van zijn verloopwaarschuwingen bereikt",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "CSAT gewijzigd",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "Wanneer een bezoeker een eerder gegeven tevredenheidsbeoordeling wijzigt"
 }

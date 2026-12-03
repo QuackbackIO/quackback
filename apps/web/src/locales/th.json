@@ -10318,5 +10318,13 @@
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "เมื่อมีคนติดตามด้วยที่อยู่อีเมลเพียงอย่างเดียว",
   "admin.settings.workspace.email.choice.update": "อัปเดต",
   "admin.settings.workspace.email.choice.downAlert": "การแจ้งเตือนเมื่อล่ม",
-  "admin.settings.workspace.email.choice.certificateExpiring": "ใบรับรองใกล้หมดอายุ"
+  "admin.settings.workspace.email.choice.certificateExpiring": "ใบรับรองใกล้หมดอายุ",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.label": "มอนิเตอร์ล่ม",
+  "admin.settings.developers.webhookEvents.statusMonitorDown.description": "เมื่อยืนยันว่ามอนิเตอร์ล่ม ก่อนหรือโดยไม่ได้เผยแพร่เหตุการณ์ รวมถึงมอนิเตอร์ที่ซ่อนอยู่",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.label": "มอนิเตอร์กลับมาทำงาน",
+  "admin.settings.developers.webhookEvents.statusMonitorUp.description": "เมื่อมอนิเตอร์กลับมาทำงานหรือทำงานเป็นครั้งแรก",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.label": "ใบรับรองของมอนิเตอร์ใกล้หมดอายุ",
+  "admin.settings.developers.webhookEvents.statusMonitorCertExpiring.description": "เมื่อใบรับรองของมอนิเตอร์ถึงเกณฑ์แจ้งเตือนการหมดอายุ",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.label": "เปลี่ยน CSAT แล้ว",
+  "admin.settings.developers.webhookEvents.conversationCsatChanged.description": "เมื่อผู้เยี่ยมชมเปลี่ยนคะแนนความพึงพอใจที่ให้ไว้แล้ว"
 }
