@@ -44,6 +44,7 @@ import { downtimeOutcome, isProbed } from './monitor-model'
 import { PingUrlDialog } from './monitor-ping-url'
 import { MonitorResponseChart } from './monitor-response-chart'
 import { TestNowResult } from './monitor-test-now'
+import { StatusCard as Card, StatusTile as Tile } from '../status-cards'
 
 const DAY_MS = 86_400_000
 const TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
@@ -633,55 +634,6 @@ function downIn24h(intl: IntlShape, detail: StatusMonitorDetail, now: number): s
   return intl.formatMessage(
     { id: 'admin.status.monitors.page.downFor', defaultMessage: '{duration} down' },
     { duration: durationLabel(intl, ms) }
-  )
-}
-
-function Tile({
-  label,
-  value,
-  sub,
-  alert,
-}: {
-  label: string
-  value: string
-  sub?: string | null
-  alert?: boolean
-}) {
-  return (
-    <div className="rounded-lg border border-border/60 bg-card px-3 py-2.5">
-      <p className="text-xs text-muted-foreground">{label}</p>
-      <p className="mt-0.5 min-h-6 text-lg font-semibold tabular-nums">{value}</p>
-      {sub && (
-        <p className={cn('truncate text-xs', alert ? 'text-destructive' : 'text-muted-foreground')}>
-          {sub}
-        </p>
-      )}
-    </div>
-  )
-}
-
-function Card({
-  title,
-  aside,
-  action,
-  flush,
-  children,
-}: {
-  title: string
-  aside?: string
-  action?: React.ReactNode
-  flush?: boolean
-  children: React.ReactNode
-}) {
-  return (
-    <section className="rounded-lg border border-border/60 bg-card">
-      <header className="flex items-center justify-between gap-3 border-b border-border/50 px-4 py-2.5">
-        <h2 className="text-sm font-semibold">{title}</h2>
-        {aside && <span className="text-xs text-muted-foreground">{aside}</span>}
-        {action}
-      </header>
-      <div className={flush ? '' : 'p-4'}>{children}</div>
-    </section>
   )
 }
 

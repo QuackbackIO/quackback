@@ -25,6 +25,7 @@
  * write runs in `retryOnDeadlock`. No call here touches the global `db`
  * inside a transaction.
  */
+import { postBody, postTitle, publicNameOf } from './status.monitor-draft'
 import type {
   PrincipalId,
   StatusComponentId,
@@ -169,30 +170,6 @@ export async function readMonitor(tx: Transaction, componentId: StatusComponentI
   return row ?? null
 }
 
-/** The name visitors read. */
-function publicNameOf(monitor: Pick<ComponentRow, 'name' | 'publicName'>): string {
-  return monitor.publicName?.trim() || monitor.name
-}
-
-/** The title a Post gives a new incident: the draft's, or "<public name> is down". */
-export function postTitle(
-  draftTitle: string | null,
-  monitor: Pick<ComponentRow, 'name' | 'publicName'>
-): string {
-  return draftTitle?.trim() || `${publicNameOf(monitor)} is down`
-}
-
-/** The first update a Post gives a new incident: the draft's, or a holding line. */
-export function postBody(
-  draftBody: string | null,
-  monitor: Pick<ComponentRow, 'name' | 'publicName'>
-): string {
-  return (
-    draftBody?.trim() ||
-    `We are investigating an issue with ${publicNameOf(monitor)} and will share an update soon.`
-  )
-}
-
 /**
  * Run `fn` with the monitor's state row and then the downtime row locked.
  * Refuses with NOT_FOUND when either is gone.
@@ -305,7 +282,7 @@ export async function publishDowntime(
       .update(statusComponents)
       .set({ publishedCheckState: 'down' })
       .where(eq(statusComponents.id, componentId))
-    await recompute(componentId, tx, { source: 'incident', incidentId })
+    await recompute(componentId, tx, { source: 'monitor', incidentId })
   }
 
   // Compare-and-set from Not posted. The caller decided under the row lock,
@@ -496,6 +473,25 @@ export async function dismissDowntime(
 }
 
 /**
+ * Edit a Not posted incident's draft title and message. Editing is not acting:
+ * the post time stays where it is. Refused once posted or dismissed.
+ */
+export async function updateDowntimeDraft(
+  id: StatusMonitorDowntimeId,
+  draft: { title: string; body: string }
+): Promise<DowntimeActionResult> {
+  return withLockedDowntime(id, async (tx, downtime) => {
+    const refused = refuseUnlessNotPosted(downtime)
+    if (refused) return refused
+    await tx
+      .update(statusMonitorDowntimes)
+      .set({ draftTitle: draft.title.trim(), draftBody: draft.body.trim(), updatedAt: new Date() })
+      .where(eq(statusMonitorDowntimes.id, downtime.id))
+    return { ok: true as const }
+  })
+}
+
+/**
  * Undo Not an outage. An ongoing one is Not posted again with a fresh
  * minimum hold, so undoing a dismissal never posts it on the next tick.
  */
@@ -525,3 +521,5 @@ export async function undoDismissDowntime(
     return { ok: true as const }
   })
 }
+
+export { postBody, postTitle }

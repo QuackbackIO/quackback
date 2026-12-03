@@ -125,6 +125,8 @@ export interface CheckRecord {
   statusCode: number | null
   rootCause: string | null
   sample: StatusCheckSample | null
+  /** When the target's certificate expires (epoch ms), for its expiry warning. */
+  certExpiresAt?: number | null
 }
 
 export interface FlushBatch {
@@ -138,6 +140,8 @@ export interface FlushBatch {
     checkedAt: Date
     latencyMs: number
     error: string | null
+    /** The certificate the last check saw expires then; null or absent without one. */
+    certExpiresAt?: Date | null
   }>
   failures: Array<Omit<CheckRecord, 'failed' | 'at'> & { checkedAt: Date }>
 }
@@ -189,6 +193,7 @@ export class FlushBuffer {
         checkedAt: new Date(c.at),
         latencyMs: Math.max(0, Math.round(c.latencyMs)),
         error: c.failed ? c.rootCause : null,
+        ...(c.certExpiresAt ? { certExpiresAt: new Date(c.certExpiresAt) } : {}),
       })),
       failures: [...this.failed.values()].flat().map((c) => ({
         componentId: c.componentId,
