@@ -13,9 +13,12 @@ export function PreviewToggleButton({
   icon: Icon,
   label,
   iconOnly,
+  describedBy,
 }: {
   active: boolean
   disabled?: boolean
+  /** Id of visible text that explains the segment, such as why it is disabled. */
+  describedBy?: string
   onClick: () => void
   /** Omit for a text-only segment. */
   icon?: typeof SunIcon
@@ -27,6 +30,7 @@ export function PreviewToggleButton({
       type="button"
       onClick={onClick}
       disabled={disabled}
+      aria-describedby={describedBy}
       title={label}
       className={cn(
         'flex items-center gap-1 rounded-md px-2 py-1 text-xs font-medium transition-colors',

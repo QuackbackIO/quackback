@@ -1219,6 +1219,8 @@
   "settings.widget.visitorTracking.pageViews.description": "Показує перегляди сторінок вашого сайту в розділі «Аналітика».",
   "settings.widget.visitorTracking.deviceId.label": "Розпізнавати відвідувачів, які повертаються",
   "settings.widget.visitorTracking.deviceId.description": "Зберігає ідентифікатор пристрою в браузері відвідувача. Банер згоди може призупинити відстеження за допомогою опції <code>tracking: false</code> у SDK.",
+  "settings.widget.preview.lightOnly": "Ваша тема лише світла",
+  "settings.widget.preview.darkOnly": "Ваша тема лише темна",
   "automation.builtinTools.title": "Вбудовані дії",
   "automation.builtinTools.reset": "Скинути до значень за замовчуванням",
   "automation.builtinTools.loadError": "Не вдалося завантажити каталог інструментів.",

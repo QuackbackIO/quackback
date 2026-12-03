@@ -1,6 +1,6 @@
 import { useRouter, useHydrated, Link, Outlet, useChildMatches } from '@tanstack/react-router'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { lazy, Suspense, useState, useTransition, useMemo } from 'react'
+import { lazy, Suspense, useId, useState, useTransition, useMemo } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useTheme } from 'next-themes'
 import { SparklesIcon, TrashIcon, ArrowRightIcon, PhotoIcon } from '@heroicons/react/24/solid'
@@ -18,6 +18,11 @@ import {
 import { HomeCardsList } from '@/components/admin/settings/widget/home-cards-list'
 import { WidgetPreview } from '@/components/admin/settings/widget/widget-preview'
 import { PreviewToggleButton } from '@/components/admin/settings/preview-toggle'
+import {
+  previewThemes,
+  resolvePreviewTheme,
+  type PreviewTheme,
+} from '@/components/admin/settings/widget/preview-theme'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
@@ -157,7 +162,7 @@ function WidgetSettingsPage() {
  * hydration, so the preview appearing re-renders this column alone rather
  * than every settings card beside it.
  */
-function WidgetPreviewColumn({
+export function WidgetPreviewColumn({
   position,
   label,
   greeting,
@@ -177,22 +182,53 @@ function WidgetPreviewColumn({
   // instead of flashing a light widget at dark users and reloading).
   const { resolvedTheme } = useTheme()
   const hydrated = useHydrated()
-  const [previewThemeOverride, setPreviewThemeOverride] = useState<'light' | 'dark' | null>(null)
-  const previewTheme =
-    previewThemeOverride ?? (hydrated && resolvedTheme === 'dark' ? 'dark' : 'light')
+  const [previewThemeOverride, setPreviewThemeOverride] = useState<PreviewTheme | null>(null)
+  // A theme with one mode shows that mode to every visitor, so the preview
+  // shows it too and the switch explains why the other side is off.
+  const themeMode = useWorkspaceSettings()?.brandingConfig?.themeMode
+  const allowedThemes = previewThemes(themeMode)
+  const singleMode = allowedThemes.length === 1 ? allowedThemes[0] : null
+  const previewTheme = resolvePreviewTheme(
+    previewThemeOverride ?? (hydrated && resolvedTheme === 'dark' ? 'dark' : 'light'),
+    themeMode
+  )
+  const intl = useIntl()
+  const singleModeNoteId = useId()
 
   return (
     <div className="xl:sticky xl:top-6 min-w-0 xl:h-[calc(100vh-7.5rem)] flex flex-col">
       <div className="mb-3 flex items-center gap-3">
         <span className="text-sm font-medium">Live preview</span>
-        <div className="ms-auto flex items-center gap-1 rounded-lg border border-border p-0.5">
+        {singleMode && (
+          <span id={singleModeNoteId} className="ms-auto text-xs text-muted-foreground">
+            {singleMode === 'light'
+              ? intl.formatMessage({
+                  id: 'settings.widget.preview.lightOnly',
+                  defaultMessage: 'Your theme is light only',
+                })
+              : intl.formatMessage({
+                  id: 'settings.widget.preview.darkOnly',
+                  defaultMessage: 'Your theme is dark only',
+                })}
+          </span>
+        )}
+        <div
+          className={cn(
+            'flex items-center gap-1 rounded-lg border border-border p-0.5',
+            !singleMode && 'ms-auto'
+          )}
+        >
           <PreviewToggleButton
             active={previewTheme === 'light'}
+            disabled={!allowedThemes.includes('light')}
+            describedBy={singleMode === 'dark' ? singleModeNoteId : undefined}
             onClick={() => setPreviewThemeOverride('light')}
             label="Light"
           />
           <PreviewToggleButton
             active={previewTheme === 'dark'}
+            disabled={!allowedThemes.includes('dark')}
+            describedBy={singleMode === 'light' ? singleModeNoteId : undefined}
             onClick={() => setPreviewThemeOverride('dark')}
             label="Dark"
           />

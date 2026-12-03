@@ -1219,6 +1219,8 @@
   "settings.widget.visitorTracking.pageViews.description": "Toont paginaweergaven van je site in Analyses.",
   "settings.widget.visitorTracking.deviceId.label": "Terugkerende bezoekers herkennen",
   "settings.widget.visitorTracking.deviceId.description": "Slaat een apparaat-ID op in de browser van de bezoeker. Een cookiebanner kan het tracken pauzeren met de optie <code>tracking: false</code> van de SDK.",
+  "settings.widget.preview.lightOnly": "Je thema is alleen licht",
+  "settings.widget.preview.darkOnly": "Je thema is alleen donker",
   "automation.builtinTools.title": "Ingebouwde acties",
   "automation.builtinTools.reset": "Standaard herstellen",
   "automation.builtinTools.loadError": "Toolcatalogus kon niet worden geladen.",

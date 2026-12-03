@@ -1219,6 +1219,8 @@
   "settings.widget.visitorTracking.pageViews.description": "Muestra las vistas de página de tu sitio en Análisis.",
   "settings.widget.visitorTracking.deviceId.label": "Recordar a los visitantes que vuelven",
   "settings.widget.visitorTracking.deviceId.description": "Guarda un identificador de dispositivo en el navegador del visitante. Un banner de consentimiento puede pausar el seguimiento con la opción <code>tracking: false</code> del SDK.",
+  "settings.widget.preview.lightOnly": "Tu tema es solo claro",
+  "settings.widget.preview.darkOnly": "Tu tema es solo oscuro",
   "automation.builtinTools.title": "Acciones integradas",
   "automation.builtinTools.reset": "Restablecer valores predeterminados",
   "automation.builtinTools.loadError": "No se pudo cargar el catálogo de herramientas.",
