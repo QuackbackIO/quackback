@@ -9,6 +9,7 @@ import {
   PROVIDER_WORDS,
 } from '@/components/admin/settings/integrations/provider-words'
 import { errorText } from '@/lib/client/error-text'
+import { useStatusEventConfigs } from '@/components/admin/settings/integrations/shared/status-events'
 
 interface EventMapping {
   id: string
@@ -32,10 +33,19 @@ const WORDS = {
 export function NtfyConfig({ integrationId, initialEventMappings, enabled }: NtfyConfigProps) {
   const intl = useIntl()
   const updateMutation = useUpdateIntegration()
+  const statusEvents = useStatusEventConfigs()
+  const events = [
+    ...FEEDBACK_EVENTS.map((event) => ({
+      id: event.id,
+      label: intl.formatMessage(event.label),
+      description: intl.formatMessage(event.description),
+    })),
+    ...statusEvents,
+  ]
   const [integrationEnabled, setIntegrationEnabled] = useState(enabled)
   const [eventSettings, setEventSettings] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(
-      FEEDBACK_EVENTS.map((event) => [
+      events.map((event) => [
         event.id,
         initialEventMappings.find((m) => m.eventType === event.id)?.enabled ?? false,
       ])
@@ -84,16 +94,14 @@ export function NtfyConfig({ integrationId, initialEventMappings, enabled }: Ntf
         <Label className="text-base font-medium">{intl.formatMessage(PROVIDER_WORDS.events)}</Label>
         <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.chooseEvents)}</p>
         <div className="space-y-3 pt-2">
-          {FEEDBACK_EVENTS.map((event) => (
+          {events.map((event) => (
             <div
               key={event.id}
               className="flex items-center justify-between rounded-lg border border-border/50 p-3"
             >
               <div>
-                <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
-                <div className="text-xs text-muted-foreground">
-                  {intl.formatMessage(event.description)}
-                </div>
+                <div className="font-medium text-sm">{event.label}</div>
+                <div className="text-xs text-muted-foreground">{event.description}</div>
               </div>
               <Switch
                 checked={eventSettings[event.id] ?? false}

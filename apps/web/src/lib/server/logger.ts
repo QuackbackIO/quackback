@@ -41,6 +41,8 @@ export function serviceNameForProcess(env: NodeJS.ProcessEnv = process.env): str
       return 'quackback-worker'
     case 'migrator':
       return 'quackback-migrator'
+    case 'prober':
+      return 'quackback-prober'
     default:
       return 'quackback-web'
   }

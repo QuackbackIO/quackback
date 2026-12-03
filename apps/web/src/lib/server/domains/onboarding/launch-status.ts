@@ -19,8 +19,8 @@ import {
   integrations,
   invitation,
   principal,
-  statusComponents,
 } from '@/lib/server/db'
+import { componentReadFilter } from '@/lib/server/policy/status'
 import { getWidgetConfig } from '@/lib/server/domains/settings/settings.widget'
 import { getSetupState } from '@/lib/shared/db-types'
 import { permissionsForLegacyRole } from '@/lib/server/policy/permissions'
@@ -111,7 +111,7 @@ export async function loadLaunchStatus(caller: LaunchStatusCaller) {
     }),
     db.query.statusComponents.findFirst({
       columns: { id: true },
-      where: isNull(statusComponents.deletedAt),
+      where: componentReadFilter('team'),
     }),
     getTierLimits(),
     hasEntitlement('aiAssistant'),

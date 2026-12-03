@@ -13,7 +13,14 @@ import {
   tickets,
   ticketExternalLinks,
 } from '@/lib/server/db'
-import type { IntegrationId, PostId, TicketId, PostCommentId, ChangelogId } from '@quackback/ids'
+import type {
+  IntegrationId,
+  PostId,
+  TicketId,
+  PostCommentId,
+  ChangelogId,
+  WorkflowId,
+} from '@quackback/ids'
 import type { HookJobData } from '@/lib/server/events/hook-job'
 import { getIntegration } from '../index'
 import { getExecuteRows } from '@/lib/server/utils/execute-rows'
@@ -30,6 +37,7 @@ import { refreshSyncActor } from './sources'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { isBoardScopedEvent } from '@/lib/shared/board-scoped-events'
 import { getSectionOrigins } from '@/lib/server/domains/settings/section-links'
+import { monitorAlertRoutingType } from '@/lib/shared/status-monitor-alert'
 
 export function hookSource(data: HookJobData) {
   const content = data.event.data as {
@@ -40,6 +48,19 @@ export function hookSource(data: HookJobData) {
     changelog?: { id: string }
     conversation?: { id: string }
     message?: { id: string }
+    incident?: { id: string }
+    incidentId?: string
+    downtimeId?: string | null
+    componentId?: string
+  }
+  // Status events name what they are about: a monitor's downtime (so its
+  // alerts can find each other), an incident, or a service.
+  if (data.event.type.startsWith('status.')) {
+    if (content.downtimeId) return { sourceType: 'status_downtime', sourceId: content.downtimeId }
+    const incidentId = content.incident?.id ?? content.incidentId
+    if (incidentId) return { sourceType: 'status_incident', sourceId: incidentId }
+    if (content.componentId)
+      return { sourceType: 'status_component', sourceId: content.componentId }
   }
   if (content.message?.id) return { sourceType: 'message', sourceId: content.message.id }
   if (content.conversation?.id)
@@ -52,9 +73,19 @@ export function hookSource(data: HookJobData) {
   return { sourceType: 'event', sourceId: data.event.id }
 }
 
+/**
+ * A workflow's chat step names its own workflow and step as the authority to
+ * send, in place of an event mapping. At delivery the workflow must still be
+ * live and still hold that step for the same integration and channel.
+ */
+export interface WorkflowChatAuthority {
+  workflowId: string
+  nodeId: string
+}
+
 /** Producers queue durable intent with a connection reference, never credentials. */
 export async function queueHookSync(
-  data: HookJobData,
+  data: HookJobData & { authority?: WorkflowChatAuthority },
   executor?: JobSqlExecutor,
   requestedBy?: string
 ): Promise<{ id: string; state: string } | null> {
@@ -117,11 +148,35 @@ export async function queueHookSync(
           hookType: data.hookType,
           event: source.sourceType === 'event' ? { ...data.event, data: {} } : data.event,
           target: data.target,
+          ...(data.authority ? { authority: data.authority } : {}),
         },
       },
     },
     executor
   )
+}
+
+/** Whether a live workflow still holds the chat step that queued this delivery. */
+export async function workflowChatStepAllows(
+  authority: WorkflowChatAuthority,
+  integrationId: string,
+  channel: unknown
+): Promise<boolean> {
+  const { getWorkflow } = await import('@/lib/server/domains/workflows/workflow.service')
+  const workflow = await getWorkflow(authority.workflowId as WorkflowId)
+  if (!workflow || workflow.status !== 'live') return false
+  const nodes = (workflow.graph as { nodes?: unknown }).nodes
+  if (!Array.isArray(nodes)) return false
+  return nodes.some((node: { id?: unknown; type?: unknown; action?: Record<string, unknown> }) => {
+    const action = node.action
+    return (
+      node.id === authority.nodeId &&
+      node.type === 'action' &&
+      action?.type === 'post_to_chat' &&
+      action.integrationId === integrationId &&
+      action.channelId === channel
+    )
+  })
 }
 
 export async function executeHookSync(
@@ -140,11 +195,12 @@ export async function executeHookSync(
     claim.operation.destinationKey
   )
     return { state: 'cancelled', errorCode: 'installation_changed' }
+  const authority = payload.authority as WorkflowChatAuthority | undefined
   // Resolve mappings afresh: cached routing or revoked board permission is not authority to send.
   const mappings = await db.query.integrationEventMappings.findMany({
     where: and(
       eq(integrationEventMappings.integrationId, integration.id),
-      eq(integrationEventMappings.eventType, event.type),
+      eq(integrationEventMappings.eventType, monitorAlertRoutingType(event.type)),
       eq(integrationEventMappings.enabled, true)
     ),
   })
@@ -160,7 +216,10 @@ export async function executeHookSync(
       })
     : null
   const channel = (target as { channelId?: unknown } | null)?.channelId
+  // A workflow's chat step, or a channel mapping (the two share one delivery
+  // when both name this channel), is the authority to send.
   if (
+    !(authority && (await workflowChatStepAllows(authority, integration.id, channel))) &&
     !mappings.some((m) => {
       const action = m.actionConfig as Record<string, unknown> | null
       const filters = m.filters as { boardIds?: string[] } | null

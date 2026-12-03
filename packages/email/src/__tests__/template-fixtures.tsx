@@ -23,6 +23,7 @@ import { SendingDomainAttentionEmail } from '../templates/sending-domain-attenti
 import { StatusChangeEmail } from '../templates/status-change'
 import { StatusIncidentPublishedEmail } from '../templates/status-incident-published'
 import { StatusMaintenanceScheduledEmail } from '../templates/status-maintenance-scheduled'
+import { StatusIncidentUpdateEmail } from '../templates/status-incident-update'
 import { TicketEventEmail } from '../templates/ticket-event'
 
 const URL = 'https://acme.example.com/p/1'
@@ -297,6 +298,24 @@ export const TEMPLATE_SAMPLES: TemplateSample[] = [
         statusLabel: 'Investigating',
         body: 'We are looking.',
         affectedComponents: [{ name: 'API', status: 'Degraded performance' }],
+        incidentUrl: URL,
+        unsubscribeUrl: UNSUB,
+      }),
+  },
+  {
+    name: 'status-incident-update',
+    button: true,
+    link: true,
+    accent: false,
+    element: () =>
+      StatusIncidentUpdateEmail({
+        kind: 'resolved',
+        workspaceName: 'Acme',
+        incidentTitle: 'API errors',
+        impact: 'major',
+        statusLabel: 'Resolved',
+        body: 'All fixed.',
+        affectedComponents: [{ name: 'API', status: 'Operational' }],
         incidentUrl: URL,
         unsubscribeUrl: UNSUB,
       }),

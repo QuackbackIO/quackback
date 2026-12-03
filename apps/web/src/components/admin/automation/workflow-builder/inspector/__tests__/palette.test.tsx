@@ -9,6 +9,8 @@ import { cleanup, fireEvent, screen } from '@testing-library/react'
 import { renderInEnglish } from '@/test/english-intl'
 import { StepPalette } from '../palette'
 
+const render = renderInEnglish
+
 afterEach(cleanup)
 
 describe('StepPalette', () => {
@@ -76,6 +78,44 @@ describe('StepPalette', () => {
 
     fireEvent.click(screen.getByText('Ask for a rating'))
     expect(onInsert).toHaveBeenLastCalledWith('request_csat')
+  })
+
+  it('offers a status trigger its own actions only: no blocks, logic or conversation actions', () => {
+    const onInsert = vi.fn()
+    render(
+      <StepPalette
+        onInsert={onInsert}
+        workflowClass="background"
+        triggerType="status.monitor_down"
+      />
+    )
+    for (const group of ['Send', 'Collect', 'Logic']) {
+      expect(screen.queryByText(group)).not.toBeInTheDocument()
+    }
+    expect(screen.queryByText('Set priority')).not.toBeInTheDocument()
+    for (const label of [
+      'Notify teammates',
+      'Post to a chat channel',
+      'Post the incident',
+      'Snooze the incident',
+      'Add an incident update',
+      'Send webhook',
+    ]) {
+      expect(screen.getByText(label)).toBeInTheDocument()
+    }
+    fireEvent.click(screen.getByText('Post the incident'))
+    expect(onInsert).toHaveBeenLastCalledWith('action', 'post_status_incident')
+  })
+
+  it('offers Post and Snooze on "Monitor went down" only, and no status action to a conversation', () => {
+    render(<StepPalette onInsert={vi.fn()} triggerType="status.incident_resolved" />)
+    expect(screen.getByText('Notify teammates')).toBeInTheDocument()
+    expect(screen.queryByText('Post the incident')).not.toBeInTheDocument()
+    expect(screen.queryByText('Snooze the incident')).not.toBeInTheDocument()
+    cleanup()
+    render(<StepPalette onInsert={vi.fn()} triggerType="conversation.created" />)
+    expect(screen.queryByText('Notify teammates')).not.toBeInTheDocument()
+    expect(screen.getByText('Set priority')).toBeInTheDocument()
   })
 
   it('disables Let the AI agent answer in a background workflow with the wait reason', () => {

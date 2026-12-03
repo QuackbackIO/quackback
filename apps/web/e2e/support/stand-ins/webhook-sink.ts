@@ -19,7 +19,7 @@ import { createServer as createHttpsServer } from 'node:https'
 import { createServer as createHttpServer, type IncomingMessage } from 'node:http'
 import { readFileSync } from 'node:fs'
 import { supportEnv } from '../env'
-import { ensureSinkCertificate } from './tls'
+import { ensureStandInCertificates } from './tls'
 
 export interface SinkDelivery {
   seq: number
@@ -57,7 +57,7 @@ function flatHeaders(req: IncomingMessage): Record<string, string> {
 
 if (import.meta.main) {
   const env = supportEnv()
-  ensureSinkCertificate(env.sinkCertPath, env.sinkKeyPath)
+  ensureStandInCertificates(env)
 
   const deliveries: SinkDelivery[] = []
   const channelStatus = new Map<string, number>()
