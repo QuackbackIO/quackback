@@ -163,7 +163,9 @@ test.describe('Settings > Ticket types in the teammate language', () => {
           await expectReads(page, locale, allow, 'ticket types')
           await snap(page, `ticket-types-${locale}`)
 
-          const dialog = page.getByRole('dialog').first()
+          const dialog = page.getByRole('dialog', {
+            name: w('admin.settings.tickets.typeDialog.newTitle'),
+          })
           await clickUntilVisible(
             page.getByRole('button', { name: w('admin.settings.tickets.types.newType') }),
             dialog
@@ -180,7 +182,9 @@ test.describe('Settings > Ticket types in the teammate language', () => {
 
           // A select field with no options is refused in the language.
           await dialog.getByRole('button', { name: w('admin.settings.tickets.fields.add') }).click()
-          const fieldDialog = page.getByRole('dialog').last()
+          const fieldDialog = page.getByRole('dialog', {
+            name: w('admin.settings.tickets.fields.add'),
+          })
           await expect(
             fieldDialog.getByText(w('admin.settings.tickets.fields.dialogDescription'))
           ).toBeVisible()
