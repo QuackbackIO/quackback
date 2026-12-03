@@ -28,8 +28,10 @@ vi.mock('@/lib/server/settings-utils', () => ({
 
 const { Route } = await import('../feed')
 
-type Handler = () => Promise<Response>
-const GET = (Route.options.server!.handlers as unknown as { GET: Handler }).GET
+type Handler = (ctx: { request: Request }) => Promise<Response>
+const handler = (Route.options.server!.handlers as unknown as { GET: Handler }).GET
+const GET = (headers: Record<string, string> = {}) =>
+  handler({ request: new Request('https://acme.example.com/status/feed', { headers }) })
 
 function item(overrides: Record<string, unknown>) {
   return {
@@ -365,5 +367,26 @@ describe('GET /status/feed', () => {
     )
     expect(xml).toContain('<link>https://status.acme.com/</link>')
     expect(xml).not.toContain('https://acme.example.com')
+  })
+})
+
+describe('caching', () => {
+  beforeEach(() => listStatusFeedFn.mockReset().mockResolvedValue([item({})]))
+
+  it("lets a CDN share an anonymous reader's feed and keep serving it through an outage", async () => {
+    const res = await GET()
+    expect(res.headers.get('Cache-Control')).toBe(
+      'public, s-maxage=60, stale-while-revalidate=600, stale-if-error=86400'
+    )
+    expect(res.headers.get('Vary')).toBe('Cookie')
+  })
+
+  it.each([
+    ['a session cookie', { cookie: 'session=abc' }],
+    ['a Bearer token', { authorization: 'Bearer abc' }],
+  ])('keeps the feed private for a reader with %s', async (_label, headers) => {
+    const res = await GET(headers)
+    expect(res.headers.get('Cache-Control')).toBe('private, max-age=300')
+    expect(res.headers.get('Vary')).toBe('Cookie')
   })
 })

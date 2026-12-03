@@ -577,6 +577,8 @@ describe('resolveWorkspaceAndContinue', () => {
     '/api/health/ready',
     '/api/internal/job-wake',
     '/api/internal/job-wake/',
+    '/api/internal/prober/lease',
+    '/api/internal/prober/verdict',
   ])('serves %s without resolving a workspace at all', async (path) => {
     // The platform hits these every couple of seconds, and on a wildcard
     // domain they arrive on a workspace hostname like everything else. Resolving

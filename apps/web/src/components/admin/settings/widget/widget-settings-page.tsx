@@ -1,6 +1,6 @@
-import { useRouter, useHydrated, Link, Outlet, useChildMatches } from '@tanstack/react-router'
+import { useRouter, useHydrated, Link } from '@tanstack/react-router'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { lazy, Suspense, useState, useTransition, useMemo, type ReactNode } from 'react'
+import { useId, useState, useTransition, useMemo, type ReactNode } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useTheme } from 'next-themes'
 import { SparklesIcon, TrashIcon, ArrowRightIcon, PhotoIcon } from '@heroicons/react/24/solid'
@@ -17,7 +17,19 @@ import {
 } from '@/components/admin/settings/widget/widget-connection-row'
 import { HomeCardsList } from '@/components/admin/settings/widget/home-cards-list'
 import { WidgetPreview } from '@/components/admin/settings/widget/widget-preview'
+import { LauncherCard } from '@/components/admin/settings/widget/launcher-card'
+import {
+  buildPreviewScene,
+  type LauncherUpdates,
+  type PreviewMoment,
+  type ReplyAlerts,
+} from '@/components/admin/settings/widget/preview-scene'
 import { PreviewToggleButton } from '@/components/admin/settings/preview-toggle'
+import {
+  previewThemes,
+  resolvePreviewTheme,
+  type PreviewTheme,
+} from '@/components/admin/settings/widget/preview-theme'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
@@ -47,21 +59,7 @@ import { useAdminBoards } from '@/lib/client/hooks/use-admin-catalogues'
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 
-// Its own chunk: the install page renders inside this module's gate and
-// never shows the card.
-const ReplyAlertsCard = lazy(() =>
-  import('@/components/admin/settings/widget/reply-alerts-card').then((m) => ({
-    default: m.ReplyAlertsCard,
-  }))
-)
-
-export function WidgetSettingsGate() {
-  const childMatches = useChildMatches()
-  if (childMatches.length > 0) return <Outlet />
-  return <WidgetSettingsPage />
-}
-
-function WidgetSettingsPage() {
+export function WidgetSettingsPage() {
   const widgetConfigQuery = useSuspenseQuery(settingsQueries.widgetConfig())
   const boardsQuery = useAdminBoards()
   // The install status the page was delivered with stays fresh for a few
@@ -91,6 +89,32 @@ function WidgetSettingsPage() {
   const [launcherLabel, setLauncherLabel] = useState(config.launcherLabel ?? '')
   const [launcherGreeting, setLauncherGreeting] = useState(config.launcherGreeting ?? '')
   const [homeDraft, setHomeDraft] = useState<WidgetHomeConfig>(config.home ?? {})
+  const [replyAlerts, setReplyAlerts] = useState<ReplyAlerts>(
+    config.messenger?.replyAlerts ?? 'preview'
+  )
+  const [updates, setUpdates] = useState<LauncherUpdates>(
+    config.changelog?.announceOnLauncher === true ? 'card' : 'dot'
+  )
+  const changelogTabOn = config.tabs?.changelog ?? true
+
+  // The preview: open as the visitor sees it after a click, or closed with
+  // one moment above the launcher. `replay` makes picking a moment again
+  // show it again, after a card in the preview was dismissed.
+  const [previewOpen, setPreviewOpen] = useState(true)
+  const [focus, setFocus] = useState<{ moment: PreviewMoment; replay: number }>({
+    moment: 'greeting',
+    replay: 0,
+  })
+  const moments: PreviewMoment[] = [
+    'greeting',
+    ...(supportInboxFlagEnabled ? (['reply'] as const) : []),
+    ...(changelogFlagEnabled && changelogTabOn ? (['update'] as const) : []),
+  ]
+  const moment = moments.includes(focus.moment) ? focus.moment : 'greeting'
+  const focusMoment = (next: PreviewMoment) => {
+    setPreviewOpen(false)
+    setFocus((current) => ({ moment: next, replay: current.replay + 1 }))
+  }
 
   // The preview iframe shows the persisted config; remount it whenever a save
   // lands. Keyed on content (not dataUpdatedAt) so refetches that return
@@ -114,7 +138,7 @@ function WidgetSettingsPage() {
             supportTicketsFlagEnabled={supportTicketsFlagEnabled}
           />
 
-          <LayoutCard
+          <LauncherCard
             config={config}
             position={position}
             onPositionChange={setPosition}
@@ -122,13 +146,15 @@ function WidgetSettingsPage() {
             onLabelChange={setLauncherLabel}
             launcherGreeting={launcherGreeting}
             onGreetingChange={setLauncherGreeting}
+            showReplies={supportInboxFlagEnabled}
+            replyAlerts={replyAlerts}
+            onReplyAlertsChange={setReplyAlerts}
+            showUpdates={changelogFlagEnabled}
+            changelogTabOn={changelogTabOn}
+            updates={updates}
+            onUpdatesChange={setUpdates}
+            onFocusMoment={focusMoment}
           />
-
-          {supportInboxFlagEnabled && (
-            <Suspense fallback={null}>
-              <ReplyAlertsCard config={config} />
-            </Suspense>
-          )}
 
           <VisitorTrackingCard config={config} />
 
@@ -144,8 +170,16 @@ function WidgetSettingsPage() {
         <WidgetPreviewColumn
           position={position}
           label={launcherLabel.trim() || undefined}
-          greeting={launcherGreeting.trim() || undefined}
+          greeting={launcherGreeting.trim()}
           refreshKey={previewRefreshKey}
+          open={previewOpen}
+          onOpenChange={setPreviewOpen}
+          moments={moments}
+          moment={moment}
+          replay={focus.replay}
+          onMomentChange={focusMoment}
+          replyAlerts={replyAlerts}
+          updates={updates}
         />
       </div>
     </SettingsPage>
@@ -157,16 +191,34 @@ function WidgetSettingsPage() {
  * hydration, so the preview appearing re-renders this column alone rather
  * than every settings card beside it.
  */
-function WidgetPreviewColumn({
+export function WidgetPreviewColumn({
   position,
   label,
   greeting,
   refreshKey,
+  open,
+  onOpenChange,
+  moments,
+  moment,
+  replay,
+  onMomentChange,
+  replyAlerts,
+  updates,
 }: {
   position: 'bottom-right' | 'bottom-left'
   label?: string
-  greeting?: string
+  greeting: string
   refreshKey: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** The moments the closed preview offers, in the launcher's order. */
+  moments: PreviewMoment[]
+  moment: PreviewMoment
+  /** Changes whenever a moment is picked, so it shows again. */
+  replay: number
+  onMomentChange: (moment: PreviewMoment) => void
+  replyAlerts: ReplyAlerts
+  updates: LauncherUpdates
 }) {
   const intl = useIntl()
   // The preview theme follows the admin's own theme until the toggle overrides
@@ -178,22 +230,121 @@ function WidgetPreviewColumn({
   // instead of flashing a light widget at dark users and reloading).
   const { resolvedTheme } = useTheme()
   const hydrated = useHydrated()
-  const [previewThemeOverride, setPreviewThemeOverride] = useState<'light' | 'dark' | null>(null)
-  const previewTheme =
-    previewThemeOverride ?? (hydrated && resolvedTheme === 'dark' ? 'dark' : 'light')
+  const [previewThemeOverride, setPreviewThemeOverride] = useState<PreviewTheme | null>(null)
+  // A theme with one mode shows that mode to every visitor, so the preview
+  // shows it too and the switch explains why the other side is off.
+  const themeMode = useWorkspaceSettings()?.brandingConfig?.themeMode
+  const allowedThemes = previewThemes(themeMode)
+  const singleMode = allowedThemes.length === 1 ? allowedThemes[0] : null
+  const previewTheme = resolvePreviewTheme(
+    previewThemeOverride ?? (hydrated && resolvedTheme === 'dark' ? 'dark' : 'light'),
+    themeMode
+  )
+  const singleModeNoteId = useId()
+  const teamName = useWorkspaceSettings()?.name ?? ''
+  const scene = useMemo(
+    () =>
+      buildPreviewScene(intl, {
+        moment,
+        greeting,
+        replyAlerts,
+        updates,
+        teamName,
+        now: new Date(),
+      }),
+    [intl, moment, greeting, replyAlerts, updates, teamName]
+  )
+  const momentLabels: Record<PreviewMoment, string> = {
+    greeting: intl.formatMessage({
+      id: 'settings.widget.preview.moment.greeting',
+      defaultMessage: 'Greeting',
+    }),
+    reply: intl.formatMessage({
+      id: 'settings.widget.preview.moment.reply',
+      defaultMessage: 'Reply',
+    }),
+    update: intl.formatMessage({
+      id: 'settings.widget.preview.moment.update',
+      defaultMessage: 'Update',
+    }),
+  }
 
   return (
     <div className="xl:sticky xl:top-6 min-w-0 xl:h-[calc(100vh-7.5rem)] flex flex-col">
-      <div className="mb-3 flex items-center gap-3">
+      <div className="mb-3 flex flex-wrap items-center gap-3">
         <span className="text-sm font-medium">
           <FormattedMessage
             id="admin.settings.widget.settingsPage.livePreview"
             defaultMessage="Live preview"
           />
         </span>
-        <div className="ms-auto flex items-center gap-1 rounded-lg border border-border p-0.5">
+        <div
+          role="group"
+          aria-label={intl.formatMessage({
+            id: 'settings.widget.preview.state',
+            defaultMessage: 'Widget state',
+          })}
+          className="flex items-center gap-1 rounded-lg border border-border p-0.5"
+        >
+          <PreviewToggleButton
+            active={!open}
+            onClick={() => onOpenChange(false)}
+            label={intl.formatMessage({
+              id: 'settings.widget.preview.closed',
+              defaultMessage: 'Closed',
+            })}
+          />
+          <PreviewToggleButton
+            active={open}
+            onClick={() => onOpenChange(true)}
+            label={intl.formatMessage({
+              id: 'settings.widget.preview.open',
+              defaultMessage: 'Open',
+            })}
+          />
+        </div>
+        {!open && moments.length > 1 && (
+          <div
+            role="group"
+            aria-label={intl.formatMessage({
+              id: 'settings.widget.preview.moments',
+              defaultMessage: 'Shown above the launcher',
+            })}
+            className="flex items-center gap-1 rounded-lg border border-border p-0.5"
+          >
+            {moments.map((m) => (
+              <PreviewToggleButton
+                key={m}
+                active={moment === m}
+                onClick={() => onMomentChange(m)}
+                label={momentLabels[m]}
+              />
+            ))}
+          </div>
+        )}
+        {singleMode && (
+          <span id={singleModeNoteId} className="ms-auto text-xs text-muted-foreground">
+            {singleMode === 'light'
+              ? intl.formatMessage({
+                  id: 'settings.widget.preview.lightOnly',
+                  defaultMessage: 'Your theme is light only',
+                })
+              : intl.formatMessage({
+                  id: 'settings.widget.preview.darkOnly',
+                  defaultMessage: 'Your theme is dark only',
+                })}
+          </span>
+        )}
+        <div
+          className={cn(
+            'flex items-center gap-1 rounded-lg border border-border p-0.5',
+            !singleMode && 'ms-auto'
+          )}
+        >
           <PreviewToggleButton
             active={previewTheme === 'light'}
+            disabled={!allowedThemes.includes('light')}
+            describedBy={singleMode === 'dark' ? singleModeNoteId : undefined}
             onClick={() => setPreviewThemeOverride('light')}
             label={intl.formatMessage({
               id: 'admin.settings.widget.settingsPage.light',
@@ -202,6 +353,8 @@ function WidgetPreviewColumn({
           />
           <PreviewToggleButton
             active={previewTheme === 'dark'}
+            disabled={!allowedThemes.includes('dark')}
+            describedBy={singleMode === 'light' ? singleModeNoteId : undefined}
             onClick={() => setPreviewThemeOverride('dark')}
             label={intl.formatMessage({
               id: 'admin.settings.widget.settingsPage.dark',
@@ -215,12 +368,24 @@ function WidgetPreviewColumn({
           <WidgetPreview
             position={position}
             label={label}
-            greeting={greeting}
+            scene={scene}
+            sceneKey={replay}
+            open={open}
+            onOpenChange={onOpenChange}
             theme={previewTheme}
             refreshKey={refreshKey}
           />
         )}
       </div>
+      {!open && moments.length > 1 && (
+        <p className="mt-2 text-xs text-muted-foreground">
+          {intl.formatMessage({
+            id: 'settings.widget.preview.caption',
+            defaultMessage:
+              'One shows at a time: a reply first, then an update, then your greeting.',
+          })}
+        </p>
+      )}
     </div>
   )
 }
@@ -334,7 +499,6 @@ export function TabsCard({
       tickets?: boolean
       home?: boolean
     }
-    changelog?: { announceOnLauncher?: boolean }
   }
   boards: { id: string; name: string; slug: string }[]
   helpCenterFlagEnabled: boolean
@@ -357,9 +521,6 @@ export function TabsCard({
     changelog: config.tabs?.changelog ?? true,
     help: config.tabs?.help ?? false,
   })
-  const [announceOnLauncher, setAnnounceOnLauncher] = useState(
-    config.changelog?.announceOnLauncher === true
-  )
 
   const showHelpToggle = helpCenterFlagEnabled
   const showMessagesToggle = supportInboxFlagEnabled
@@ -413,20 +574,6 @@ export function TabsCard({
       startTransition(() => router.invalidate())
     } catch {
       setTabs({ ...tabs, [key]: prev })
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  /** Persist the launcher announcement switch, reverting local state on error. */
-  async function saveAnnounce(checked: boolean) {
-    setAnnounceOnLauncher(checked)
-    setSaving(true)
-    try {
-      await updateWidgetConfig.mutateAsync({ changelog: { announceOnLauncher: checked } })
-      startTransition(() => router.invalidate())
-    } catch {
-      setAnnounceOnLauncher(!checked)
     } finally {
       setSaving(false)
     }
@@ -565,29 +712,6 @@ export function TabsCard({
             }}
           />
         )}
-
-        {changelogFlagEnabled && (
-          <SettingRow
-            label={intl.formatMessage({
-              id: 'admin.settings.widget.settingsPage.announceNewUpdatesAbove',
-              defaultMessage: 'Announce new updates above the launcher',
-            })}
-            description={intl.formatMessage({
-              id: 'admin.settings.widget.settingsPage.showsTheNewestUpdate',
-              defaultMessage: 'Shows the newest update to visitors who have not seen it.',
-            })}
-            htmlFor="changelog-announce"
-            disabled={!tabs.changelog}
-            control={
-              <Switch
-                id="changelog-announce"
-                checked={announceOnLauncher}
-                onCheckedChange={(checked) => void saveAnnounce(checked)}
-                disabled={isBusy || !tabs.changelog}
-              />
-            }
-          />
-        )}
       </SettingRows>
 
       {feedbackFlagEnabled && (
@@ -640,154 +764,6 @@ export function TabsCard({
           </p>
         </div>
       )}
-    </SettingsCard>
-  )
-}
-
-export function LayoutCard({
-  config,
-  position,
-  onPositionChange,
-  launcherLabel,
-  onLabelChange,
-  launcherGreeting,
-  onGreetingChange,
-}: {
-  config: {
-    launcherGreeting?: string
-    launcherLabel?: string
-  }
-  position: 'bottom-right' | 'bottom-left'
-  onPositionChange: (val: 'bottom-right' | 'bottom-left') => void
-  launcherLabel: string
-  onLabelChange: (val: string) => void
-  launcherGreeting: string
-  onGreetingChange: (val: string) => void
-}) {
-  const intl = useIntl()
-  const router = useRouter()
-  const updateWidgetConfig = useUpdateWidgetConfig()
-  const [isPending, startTransition] = useTransition()
-  const [saving, setSaving] = useState(false)
-  const isBusy = saving || isPending
-
-  async function save(updates: Parameters<typeof updateWidgetConfig.mutateAsync>[0]) {
-    setSaving(true)
-    try {
-      await updateWidgetConfig.mutateAsync(updates)
-      startTransition(() => router.invalidate())
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <SettingsCard
-      title={intl.formatMessage({
-        id: 'admin.settings.widget.settingsPage.layout',
-        defaultMessage: 'Layout',
-      })}
-      description={intl.formatMessage({
-        id: 'admin.settings.widget.settingsPage.whereTheLauncherSits',
-        defaultMessage: 'Where the launcher sits and what it says on your site.',
-      })}
-    >
-      <div className="space-y-2">
-        <Label htmlFor="widget-position" className="text-[13px] font-medium">
-          <FormattedMessage
-            id="admin.settings.widget.settingsPage.buttonPosition"
-            defaultMessage="Button position"
-          />
-        </Label>
-        <Select
-          value={position}
-          onValueChange={(val: 'bottom-right' | 'bottom-left') => {
-            onPositionChange(val)
-            void save({ position: val })
-          }}
-          disabled={isBusy}
-        >
-          <SelectTrigger id="widget-position" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="bottom-right">
-              <FormattedMessage
-                id="admin.settings.widget.settingsPage.bottomRight"
-                defaultMessage="Bottom right"
-              />
-            </SelectItem>
-            <SelectItem value="bottom-left">
-              <FormattedMessage
-                id="admin.settings.widget.settingsPage.bottomLeft"
-                defaultMessage="Bottom left"
-              />
-            </SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div className="mt-4 space-y-2">
-        <Label htmlFor="launcher-label" className="text-[13px] font-medium">
-          <FormattedMessage
-            id="admin.settings.widget.settingsPage.buttonLabel"
-            defaultMessage="Button label"
-          />
-        </Label>
-        <Input
-          id="launcher-label"
-          value={launcherLabel}
-          maxLength={60}
-          placeholder={intl.formatMessage({
-            id: 'admin.settings.widget.settingsPage.eGChatWith',
-            defaultMessage: 'e.g. Chat with us',
-          })}
-          disabled={isBusy}
-          onChange={(e) => onLabelChange(e.target.value)}
-          onBlur={(e) => {
-            const value = e.target.value.trim()
-            if (value === (config.launcherLabel ?? '')) return
-            void save({ launcherLabel: value })
-          }}
-        />
-        <p className="text-[13px] text-muted-foreground">
-          <FormattedMessage
-            id="admin.settings.widget.settingsPage.textNextToThe"
-            defaultMessage="Text next to the icon on the launcher button. Leave blank for the icon-only circle."
-          />
-        </p>
-      </div>
-
-      <div className="mt-4 space-y-2">
-        <Label htmlFor="launcher-greeting" className="text-[13px] font-medium">
-          <FormattedMessage
-            id="admin.settings.widget.settingsPage.launcherGreeting"
-            defaultMessage="Launcher greeting"
-          />
-        </Label>
-        <Input
-          id="launcher-greeting"
-          value={launcherGreeting}
-          maxLength={120}
-          placeholder={intl.formatMessage({
-            id: 'admin.settings.widget.settingsPage.eGNeedA',
-            defaultMessage: 'e.g. Need a hand?',
-          })}
-          disabled={isBusy}
-          onChange={(e) => onGreetingChange(e.target.value)}
-          onBlur={(e) => {
-            const value = e.target.value.trim()
-            if (value === (config.launcherGreeting ?? '')) return
-            void save({ launcherGreeting: value })
-          }}
-        />
-        <p className="text-[13px] text-muted-foreground">
-          <FormattedMessage
-            id="admin.settings.widget.settingsPage.shownInABubble"
-            defaultMessage="Shown in a bubble beside the launcher to invite a chat. Leave blank for none."
-          />
-        </p>
-      </div>
     </SettingsCard>
   )
 }
@@ -1436,13 +1412,13 @@ export function AssistantLinkCard({
 }) {
   const intl = useIntl()
   const off = assistant?.enabled === false
-  // Paused: switched on but not replying (the Agent page's Pause control).
+  // Paused: switched on but not replying (the Agent switch on Quackback AI Setup).
   const paused = !off && assistant?.respond === false
   return (
     <SettingsCard flush>
       <SettingsList>
         <SettingsListRow
-          to="/admin/settings/agent"
+          to="/admin/settings/ai/setup"
           leading={<RowIcon icon={SparklesIcon} />}
           title={intl.formatMessage({
             id: 'admin.settings.widget.settingsPage.aiAgent',

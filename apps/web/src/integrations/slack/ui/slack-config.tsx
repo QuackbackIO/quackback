@@ -18,6 +18,7 @@ import {
   routedEvents,
 } from '@/components/admin/settings/integrations/provider-words'
 import { errorText } from '@/lib/client/error-text'
+import { useStatusEventConfigs } from '@/components/admin/settings/integrations/shared/status-events'
 
 // ============================================
 // Types
@@ -98,7 +99,11 @@ export function SlackConfig({
   enabled,
 }: SlackConfigProps) {
   const intl = useIntl()
-  const events = useMemo(() => routedEvents(intl, [...SLACK_EVENTS]), [intl])
+  const statusEvents = useStatusEventConfigs()
+  const events = useMemo(
+    () => [...routedEvents(intl, [...SLACK_EVENTS]), ...statusEvents],
+    [intl, statusEvents]
+  )
   const updateMutation = useUpdateIntegration()
   const {
     channels,

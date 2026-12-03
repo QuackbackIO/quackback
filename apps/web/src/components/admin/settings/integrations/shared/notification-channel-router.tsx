@@ -49,6 +49,7 @@ import {
 } from '@/lib/client/mutations'
 import type { EventType } from '@/lib/server/events/types'
 import { errorText } from '@/lib/client/error-text'
+import type { MonitorAlertEventType } from '@/lib/shared/status-monitor-alert'
 
 // ============================================
 // Public types
@@ -68,7 +69,8 @@ export interface NotificationChannel {
 }
 
 export interface EventConfig {
-  id: EventType
+  /** An event type; a monitor's Down alerts and Up alerts are chosen by their own. */
+  id: EventType | MonitorAlertEventType
   label: string
   shortLabel: string
   description: string

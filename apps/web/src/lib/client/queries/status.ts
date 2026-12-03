@@ -17,6 +17,8 @@ import {
   listStatusIncidentTemplatesFn,
   listStatusSubscriptionsAdminFn,
   getStatusSubscriptionCountsFn,
+  listStatusIncidentFollowsAdminFn,
+  listStatusSubscriptionRequestsAdminFn,
   getStatusSettingsFn,
   getStatusPageFn,
   getStatusIncidentPublicFn,
@@ -24,6 +26,21 @@ import {
   listStatusHistoryFn,
 } from '@/lib/server/functions/status'
 import { getMyStatusSubscriptionFn } from '@/lib/server/functions/status-subscriptions'
+import {
+  getStatusMonitorDetailFn,
+  listStatusMonitorHealthFn,
+} from '@/lib/server/functions/status-monitors'
+import {
+  countStatusIncidentsBadgeFn,
+  getStatusDowntimeIncidentFn,
+  getStatusIncidentReportFn,
+  listStatusIncidentHistoryFn,
+  listStatusNotPostedFn,
+} from '@/lib/server/functions/status-incidents'
+import {
+  getStatusMaintenanceWindowFn,
+  listStatusMaintenanceWindowsFn,
+} from '@/lib/server/functions/status-maintenance-windows'
 
 const STALE_TIME_SHORT = 15 * 1000
 const STALE_TIME_MEDIUM = 60 * 1000
@@ -66,9 +83,13 @@ export const statusKeys = {
     [...statusKeys.incidents(), 'list', params] as const,
   incidentDetail: (id: string) => [...statusKeys.incidents(), 'detail', id] as const,
   templates: () => [...statusKeys.all, 'templates'] as const,
+  maintenanceWindows: () => [...statusKeys.all, 'maintenance-windows'] as const,
+  maintenanceWindow: (id: string) => [...statusKeys.maintenanceWindows(), id] as const,
   subscribers: () => [...statusKeys.all, 'subscribers'] as const,
   subscriberList: (search?: string) => [...statusKeys.subscribers(), 'list', search] as const,
   subscriberCounts: () => [...statusKeys.subscribers(), 'counts'] as const,
+  subscriberFollows: () => [...statusKeys.subscribers(), 'follows'] as const,
+  subscriberRequests: () => [...statusKeys.subscribers(), 'requests'] as const,
   settings: () => [...statusKeys.all, 'settings'] as const,
   // Public (portal-facing) reads — namespaced under 'public' so they never
   // collide with the admin cache entries above (different serialized shapes).
@@ -79,6 +100,26 @@ export const statusKeys = {
     [...statusKeys.public(), 'uptime', [...componentIds].sort(), windowDays ?? 90] as const,
   publicHistory: (before?: string) => [...statusKeys.public(), 'history', before] as const,
   mySubscription: () => [...statusKeys.public(), 'my-subscription'] as const,
+}
+
+export type StatusMaintenanceWindowList = Awaited<ReturnType<typeof listStatusMaintenanceWindowsFn>>
+export type StatusMaintenanceWindow = StatusMaintenanceWindowList['windows'][number]
+export type StatusUnownedMaintenance = StatusMaintenanceWindowList['unowned'][number]
+
+/** The Maintenance page: windows and the maintenance incidents no window owns. */
+export const statusMaintenanceQueries = {
+  list: () =>
+    queryOptions({
+      queryKey: statusKeys.maintenanceWindows(),
+      queryFn: () => listStatusMaintenanceWindowsFn(),
+      staleTime: STALE_TIME_SHORT,
+    }),
+  detail: (id: string) =>
+    queryOptions({
+      queryKey: statusKeys.maintenanceWindow(id),
+      queryFn: () => getStatusMaintenanceWindowFn({ data: { id } }),
+      staleTime: STALE_TIME_SHORT,
+    }),
 }
 
 export type StatusUptimeSeriesAdmin = Awaited<ReturnType<typeof getStatusUptimeAdminFn>>[number]
@@ -113,6 +154,29 @@ export const statusComponentQueries = {
     }),
 }
 
+export type StatusMonitorHealthList = Awaited<ReturnType<typeof listStatusMonitorHealthFn>>
+export type StatusMonitorHealth = StatusMonitorHealthList['monitors'][number]
+export type StatusMonitorDetail = NonNullable<Awaited<ReturnType<typeof getStatusMonitorDetailFn>>>
+
+/** The Monitors screens' reads, keyed under components() so every monitor write refreshes them. */
+export const statusMonitorQueries = {
+  health: () =>
+    queryOptions({
+      queryKey: [...statusKeys.components(), 'monitor-health'] as const,
+      queryFn: () => listStatusMonitorHealthFn(),
+      staleTime: STALE_TIME_SHORT,
+      refetchInterval: 30 * 1000,
+    }),
+
+  detail: (id: string) =>
+    queryOptions({
+      queryKey: [...statusKeys.components(), 'monitor-detail', id] as const,
+      queryFn: () => getStatusMonitorDetailFn({ data: { id } }),
+      staleTime: STALE_TIME_SHORT,
+      refetchInterval: 30 * 1000,
+    }),
+}
+
 export type StatusOverview = Awaited<ReturnType<typeof getStatusOverviewAdminFn>>
 /** The detail fn returns null for a deleted or unknown incident. */
 export type StatusIncidentAdminDetail = NonNullable<
@@ -127,6 +191,8 @@ export const statusOverviewQueries = {
       // The on-call landing view: keep it fresh enough that returning to the
       // tab after an incident-state change shows current truth.
       staleTime: 15 * 1000,
+      // A Not posted incident can post itself or recover at any minute.
+      refetchInterval: 30 * 1000,
     }),
 }
 
@@ -160,6 +226,86 @@ export const statusIncidentQueries = {
     }),
 }
 
+export type StatusNotPostedList = Awaited<ReturnType<typeof listStatusNotPostedFn>>
+export type StatusNotPostedIncident = StatusNotPostedList['items'][number]
+export type StatusDowntimeIncident = NonNullable<
+  Awaited<ReturnType<typeof getStatusDowntimeIncidentFn>>
+>
+export type StatusIncidentReport = NonNullable<
+  Awaited<ReturnType<typeof getStatusIncidentReportFn>>
+>
+export type StatusReportDowntime = StatusIncidentReport['downtimes'][number]
+export type StatusHistoryPage = Awaited<ReturnType<typeof listStatusIncidentHistoryFn>>
+export type StatusHistoryItem = StatusHistoryPage['items'][number]
+export type StatusHistoryDowntime = Extract<StatusHistoryItem, { type: 'downtime' }>['downtime']
+
+export interface StatusHistoryParams {
+  filter: 'all' | 'posted' | 'not_posted'
+  search?: string
+  /** Days back from now; undefined is all time. */
+  days?: number
+}
+
+/**
+ * The Incidents screens' monitor reads, keyed under incidents() so every
+ * incident write refreshes them. Live items refetch on a short interval:
+ * a Not posted incident can post by itself at any minute.
+ */
+export const statusDowntimeQueries = {
+  notPosted: () =>
+    queryOptions({
+      queryKey: [...statusKeys.incidents(), 'not-posted'] as const,
+      queryFn: () => listStatusNotPostedFn(),
+      staleTime: STALE_TIME_SHORT,
+      refetchInterval: 30 * 1000,
+    }),
+
+  badge: () =>
+    queryOptions({
+      queryKey: [...statusKeys.incidents(), 'badge'] as const,
+      queryFn: () => countStatusIncidentsBadgeFn(),
+      staleTime: STALE_TIME_SHORT,
+      refetchInterval: 60 * 1000,
+    }),
+
+  history: (params: StatusHistoryParams) =>
+    infiniteQueryOptions({
+      queryKey: [...statusKeys.incidents(), 'history', params] as const,
+      queryFn: ({ pageParam }: { pageParam: string | undefined }) =>
+        listStatusIncidentHistoryFn({
+          data: {
+            filter: params.filter,
+            search: params.search,
+            from:
+              params.days === undefined
+                ? undefined
+                : new Date(Date.now() - params.days * 86_400_000),
+            cursor: pageParam,
+            limit: 25,
+          },
+        }),
+      initialPageParam: undefined as string | undefined,
+      getNextPageParam: (lastPage) => lastPage.nextCursor ?? undefined,
+      staleTime: STALE_TIME_SHORT,
+      placeholderData: keepPreviousData,
+    }),
+
+  downtime: (id: string) =>
+    queryOptions({
+      queryKey: [...statusKeys.incidents(), 'downtime', id] as const,
+      queryFn: () => getStatusDowntimeIncidentFn({ data: { id } }),
+      staleTime: STALE_TIME_SHORT,
+      refetchInterval: 30 * 1000,
+    }),
+
+  report: (incidentId: string) =>
+    queryOptions({
+      queryKey: [...statusKeys.incidents(), 'report', incidentId] as const,
+      queryFn: () => getStatusIncidentReportFn({ data: { id: incidentId } }),
+      staleTime: STALE_TIME_SHORT,
+    }),
+}
+
 export const statusTemplateQueries = {
   list: () =>
     queryOptions({
@@ -187,6 +333,22 @@ export const statusSubscriberQueries = {
     queryOptions({
       queryKey: statusKeys.subscriberCounts(),
       queryFn: () => getStatusSubscriptionCountsFn(),
+      staleTime: STALE_TIME_MEDIUM,
+    }),
+
+  /** People following an incident that is still open. */
+  follows: () =>
+    queryOptions({
+      queryKey: statusKeys.subscriberFollows(),
+      queryFn: () => listStatusIncidentFollowsAdminFn(),
+      staleTime: STALE_TIME_MEDIUM,
+    }),
+
+  /** Email subscriptions waiting to be confirmed. */
+  requests: () =>
+    queryOptions({
+      queryKey: statusKeys.subscriberRequests(),
+      queryFn: () => listStatusSubscriptionRequestsAdminFn(),
       staleTime: STALE_TIME_MEDIUM,
     }),
 }
