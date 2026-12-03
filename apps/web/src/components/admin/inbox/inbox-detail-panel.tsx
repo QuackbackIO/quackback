@@ -80,6 +80,7 @@ import {
   SLA_CHIP,
   formatLabel,
 } from '@/components/admin/conversation/inbox-labels'
+import { StatusIncidentLinkSection } from './status-incident-link'
 
 const RESOLVED_META = {
   label: { id: 'admin.inbox.inboxDetailPanel.resolved', defaultMessage: 'Resolved' },
@@ -1099,6 +1100,9 @@ export const InboxDetailPanel = memo(function InboxDetailPanel({
               })}
             </Button>
           </div>
+        )}
+        {!isTicketItem && conversation && (
+          <StatusIncidentLinkSection conversationId={conversation.id} visible={isVisible} />
         )}
 
         {/* 6. Activity — the ticket's durable state-change timeline (created,

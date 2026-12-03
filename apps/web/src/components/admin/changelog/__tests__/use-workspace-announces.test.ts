@@ -7,21 +7,32 @@ vi.mock('@/lib/client/hooks/use-root-context', () => ({
   useWorkspaceSettings: () => settings.current,
 }))
 
-import { useWorkspaceAnnouncesOnLauncher } from '../use-workspace-announces'
+import { useWorkspaceLauncherUpdates } from '../use-workspace-announces'
 
-function announces(publicWidgetConfig: unknown): boolean {
+function launcherUpdates(publicWidgetConfig: unknown) {
   settings.current = { publicWidgetConfig }
-  return renderHook(() => useWorkspaceAnnouncesOnLauncher()).result.current
+  return renderHook(() => useWorkspaceLauncherUpdates()).result.current
 }
 
-describe('useWorkspaceAnnouncesOnLauncher', () => {
-  it('is on when the widget is on and announces new updates', () => {
-    expect(announces({ enabled: true, changelog: { announceOnLauncher: true } })).toBe(true)
+describe('useWorkspaceLauncherUpdates', () => {
+  it('is card when the widget is on and announces new updates', () => {
+    expect(launcherUpdates({ enabled: true, changelog: { announceOnLauncher: true } })).toBe('card')
   })
 
-  it('is off when the widget does not announce, or is off altogether', () => {
-    expect(announces({ enabled: true, changelog: { announceOnLauncher: false } })).toBe(false)
-    expect(announces({ enabled: false, changelog: { announceOnLauncher: true } })).toBe(false)
-    expect(announces(undefined)).toBe(false)
+  it('is dot when the widget is on and does not announce them', () => {
+    expect(launcherUpdates({ enabled: true, changelog: { announceOnLauncher: false } })).toBe('dot')
+    expect(launcherUpdates({ enabled: true })).toBe('dot')
+  })
+
+  it('is null when the widget is off or shows no Changelog tab', () => {
+    expect(launcherUpdates({ enabled: false, changelog: { announceOnLauncher: true } })).toBeNull()
+    expect(
+      launcherUpdates({
+        enabled: true,
+        tabs: { changelog: false },
+        changelog: { announceOnLauncher: false },
+      })
+    ).toBeNull()
+    expect(launcherUpdates(undefined)).toBeNull()
   })
 })

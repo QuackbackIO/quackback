@@ -57,6 +57,11 @@ export const assistantCopilotCapabilitiesUpdateSchema = z.object({
   capabilities: assistantCopilotCapabilitiesSchema,
 })
 
+export const assistantHandoffUpdateSchema = z.object({
+  expectedRevision: z.number().int().positive(),
+  handoff: z.boolean(),
+})
+
 export const assistantToolRulesUpdateSchema = z.object({
   expectedRevision: z.number().int().positive(),
   agent: z.enum(['agent', 'copilot']),
@@ -158,7 +163,11 @@ function changedLeafPaths(before: unknown, after: unknown, prefix = ''): string[
 function auditEventForPaths(paths: string[]): AuditEventType {
   const root = paths[0]?.split('.')[0]
   if (root === 'identity') return 'assistant.identity.changed'
-  if (paths.every((path) => path.startsWith('agents.copilot.capabilities'))) {
+  if (
+    paths.every(
+      (path) => path.startsWith('agents.copilot.capabilities') || path === 'agents.agent.handoff'
+    )
+  ) {
     return 'assistant.capabilities.changed'
   }
   if (paths.every((path) => path.includes('.toolRules'))) {
@@ -374,6 +383,22 @@ export function updateAssistantCopilotCapabilities(
     (current) => ({
       ...current,
       agents: { ...current.agents, copilot: { ...current.agents.copilot, capabilities } },
+    }),
+    actor
+  )
+}
+
+/** Turns the Agent's handoff to a teammate on or off. */
+export function updateAssistantHandoff(
+  expectedRevision: number,
+  handoff: boolean,
+  actor: AssistantConfigAuditActor
+): Promise<AssistantConfigState> {
+  return updateAssistantConfig(
+    expectedRevision,
+    (current) => ({
+      ...current,
+      agents: { ...current.agents, agent: { ...current.agents.agent, handoff } },
     }),
     actor
   )
