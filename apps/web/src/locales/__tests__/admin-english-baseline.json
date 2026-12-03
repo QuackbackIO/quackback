@@ -108,7 +108,6 @@
   "routes/admin/settings.office-hours.tsx": 36,
   "routes/admin/settings.sla.tsx": 53,
   "routes/admin/settings.ticket-types.tsx": 1,
-  "components/admin/settings/widget/launcher-card.tsx": 7,
   "components/admin/status/monitors/monitor-inbound-fields.tsx": 4,
   "components/integrations/zendesk/sidebar-suggestions.tsx": 1,
   "components/admin/plan-notice-banner.tsx": 4,
