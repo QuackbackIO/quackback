@@ -117,10 +117,11 @@ const KEPT = [
   /\bqb_[0-9a-f]+\b|\bqb_\b/g,
   // Developer and GitHub terms the catalogues keep in Latin letters, the
   // example teammate in the widget's tab title hint, a font name, hex codes
-  // and the CSV columns an import reads.
+  // and the CSV columns an import reads (the changelog subscriber import's
+  // Email column among them).
   /\b(SDK|npm|Issues?|Alex|Inter|localhost)\b/g,
   /#[0-9a-f]{6}\b/gi,
-  /(?<![\w-])(title|content|author_email|author_name|source_id|board|status)(?![\w-])/g,
+  /(?<![\w-])(title|content|author_email|author_name|source_id|board|status|Email)(?![\w-])/g,
   // The kind of email as the activity log records it (VerifyAddressEmail).
   /\b(?:[A-Z][a-z]+){2,}Email\b/g,
   // The messenger's starting texts, stored as written until the workspace edits them.
