@@ -1,5 +1,5 @@
 import { useState } from 'react'
-import { defineMessages, FormattedMessage, useIntl } from 'react-intl'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { Link } from '@tanstack/react-router'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -24,50 +24,25 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { INLINE_LINK } from '@/components/admin/settings/inline-link'
+import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { errorText } from '@/lib/client/error-text'
 import { slaOfficeHoursQuery } from './sla-queries'
-import { TARGET_KEYS, TARGET_LABELS, type TargetKey } from './sla-words'
+import {
+  NO_REMOVAL,
+  TARGET_KEYS,
+  TARGET_LABELS,
+  UNIT_LABELS,
+  UNIT_SECS,
+  toDraft,
+  toSecs,
+  type DurationDraft,
+  type DurationUnit,
+  type TargetKey,
+} from './sla-words'
 
 /** Which policy the editor dialog holds: a fresh one, a clone seed, or an edit. */
 export type EditorState =
   { mode: 'create'; seed: SlaPolicyDTO | null } | { mode: 'edit'; policy: SlaPolicyDTO } | null
-
-const NO_REMOVAL = {
-  id: 'admin.settings.sla.editor.noRemoval',
-  defaultMessage: 'Targets can be changed but not removed once set',
-}
-
-// ── Duration targets: integer + unit, stored as seconds ─────────────────────
-
-type DurationUnit = 'm' | 'h' | 'd'
-const UNIT_SECS: Record<DurationUnit, number> = { m: 60, h: 3600, d: 86400 }
-const UNIT_LABELS = defineMessages({
-  m: { id: 'admin.settings.sla.editor.minutes', defaultMessage: 'minutes' },
-  h: { id: 'admin.settings.sla.editor.hours', defaultMessage: 'hours' },
-  d: { id: 'admin.settings.sla.editor.days', defaultMessage: 'days' },
-})
-
-export interface DurationDraft {
-  value: string
-  unit: DurationUnit
-}
-
-/** Seconds → the largest exact unit, for editing ("14400" → 4 h). */
-export function toDraft(secs: number | null): DurationDraft {
-  if (!secs) return { value: '', unit: 'h' }
-  if (secs % 86400 === 0) return { value: String(secs / 86400), unit: 'd' }
-  if (secs % 3600 === 0) return { value: String(secs / 3600), unit: 'h' }
-  return { value: String(Math.max(1, Math.round(secs / 60))), unit: 'm' }
-}
-
-/** Draft → seconds; null = unset, undefined = invalid input. */
-export function toSecs(draft: DurationDraft): number | null | undefined {
-  const raw = draft.value.trim()
-  if (raw === '') return null
-  const n = Number(raw)
-  if (!Number.isInteger(n) || n <= 0) return undefined
-  return n * UNIT_SECS[draft.unit]
-}
 
 export function PolicyEditorDialog({
   editor,
@@ -299,59 +274,64 @@ export function PolicyEditorDialog({
             )}
           </div>
 
-          <div className="flex items-center justify-between py-1">
-            <div className="pe-4">
-              <Label htmlFor="sla-pause-on-snooze" className="text-sm font-medium cursor-pointer">
+          <SettingRows>
+            <SettingRow
+              label={
                 <FormattedMessage
                   id="admin.settings.sla.editor.pauseSnoozed"
                   defaultMessage="Pause while snoozed"
                 />
-              </Label>
-              <p className="mt-0.5 text-xs text-muted-foreground">
+              }
+              description={
                 <FormattedMessage
                   id="admin.settings.sla.editor.pauseSnoozedHint"
                   defaultMessage="Stop the clocks while the conversation is snoozed."
                 />
-              </p>
-            </div>
-            <Switch
-              id="sla-pause-on-snooze"
-              checked={pauseOnSnooze}
-              onCheckedChange={setPauseOnSnooze}
+              }
+              htmlFor="sla-pause-on-snooze"
+              control={
+                <Switch
+                  id="sla-pause-on-snooze"
+                  checked={pauseOnSnooze}
+                  onCheckedChange={setPauseOnSnooze}
+                />
+              }
             />
-          </div>
-
-          <div className="flex items-center justify-between py-1">
-            <div className="pe-4">
-              <Label htmlFor="sla-pause-on-pending" className="text-sm font-medium cursor-pointer">
+            <SettingRow
+              label={
                 <FormattedMessage
                   id="admin.settings.sla.editor.pausePending"
                   defaultMessage="Pause while pending"
                 />
-              </Label>
-              <p className="mt-0.5 text-xs text-muted-foreground">
-                <FormattedMessage
-                  id="admin.settings.sla.editor.pausePendingHint"
-                  defaultMessage="Stop a ticket's resolve clock while it waits in a pending status (on the customer or a third party)."
+              }
+              description={
+                <>
+                  <FormattedMessage
+                    id="admin.settings.sla.editor.pausePendingHint"
+                    defaultMessage="Stop a ticket's resolve clock while it waits in a pending status (on the customer or a third party)."
+                  />
+                  {!hasResolveTarget && (
+                    <>
+                      {' '}
+                      <FormattedMessage
+                        id="admin.settings.sla.editor.pausePendingInert"
+                        defaultMessage="Inert without a time-to-resolve target."
+                      />
+                    </>
+                  )}
+                </>
+              }
+              htmlFor="sla-pause-on-pending"
+              control={
+                <Switch
+                  id="sla-pause-on-pending"
+                  checked={pauseOnPending}
+                  onCheckedChange={setPauseOnPending}
+                  disabled={!hasResolveTarget}
                 />
-                {!hasResolveTarget && (
-                  <>
-                    {' '}
-                    <FormattedMessage
-                      id="admin.settings.sla.editor.pausePendingInert"
-                      defaultMessage="Inert without a time-to-resolve target."
-                    />
-                  </>
-                )}
-              </p>
-            </div>
-            <Switch
-              id="sla-pause-on-pending"
-              checked={pauseOnPending}
-              onCheckedChange={setPauseOnPending}
-              disabled={!hasResolveTarget}
+              }
             />
-          </div>
+          </SettingRows>
 
           <div className="space-y-1.5">
             <Label>

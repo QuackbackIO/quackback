@@ -184,18 +184,22 @@ export function SlaSettingsPage() {
         >
           <TabsList className="h-9">
             <TabsTrigger value="live" className="pb-2">
-              <FormattedMessage
-                id="admin.settings.sla.page.liveTab"
-                defaultMessage="{count, plural, =0 {Live} other {Live (#)}}"
-                values={{ count: live.length }}
-              />
+              {intl.formatMessage(
+                {
+                  id: 'admin.settings.sla.page.liveTab',
+                  defaultMessage: '{count, plural, =0 {Live} other {Live (#)}}',
+                },
+                { count: live.length }
+              )}
             </TabsTrigger>
             <TabsTrigger value="archived" className="pb-2">
-              <FormattedMessage
-                id="admin.settings.sla.page.archivedTab"
-                defaultMessage="{count, plural, =0 {Archived} other {Archived (#)}}"
-                values={{ count: archived.length }}
-              />
+              {intl.formatMessage(
+                {
+                  id: 'admin.settings.sla.page.archivedTab',
+                  defaultMessage: '{count, plural, =0 {Archived} other {Archived (#)}}',
+                },
+                { count: archived.length }
+              )}
             </TabsTrigger>
           </TabsList>
         </Tabs>

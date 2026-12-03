@@ -77,3 +77,41 @@ export function targetsSummary(
     ? parts.join(' · ')
     : intl.formatMessage({ id: 'admin.settings.sla.summary.none', defaultMessage: 'No targets' })
 }
+
+// ── Duration targets: integer + unit, stored as seconds ─────────────────────
+
+export type DurationUnit = 'm' | 'h' | 'd'
+export const UNIT_SECS: Record<DurationUnit, number> = { m: 60, h: 3600, d: 86400 }
+export const UNIT_LABELS = defineMessages({
+  m: { id: 'admin.settings.sla.editor.minutes', defaultMessage: 'minutes' },
+  h: { id: 'admin.settings.sla.editor.hours', defaultMessage: 'hours' },
+  d: { id: 'admin.settings.sla.editor.days', defaultMessage: 'days' },
+})
+
+export interface DurationDraft {
+  value: string
+  unit: DurationUnit
+}
+
+/** Seconds → the largest exact unit, for editing ("14400" → 4 h). */
+export function toDraft(secs: number | null): DurationDraft {
+  if (!secs) return { value: '', unit: 'h' }
+  if (secs % 86400 === 0) return { value: String(secs / 86400), unit: 'd' }
+  if (secs % 3600 === 0) return { value: String(secs / 3600), unit: 'h' }
+  return { value: String(Math.max(1, Math.round(secs / 60))), unit: 'm' }
+}
+
+/** Draft → seconds; null = unset, undefined = invalid input. */
+export function toSecs(draft: DurationDraft): number | null | undefined {
+  const raw = draft.value.trim()
+  if (raw === '') return null
+  const n = Number(raw)
+  if (!Number.isInteger(n) || n <= 0) return undefined
+  return n * UNIT_SECS[draft.unit]
+}
+
+/** The one refusal an edit meets: a target removed once set. */
+export const NO_REMOVAL = {
+  id: 'admin.settings.sla.editor.noRemoval',
+  defaultMessage: 'Targets can be changed but not removed once set',
+}
