@@ -86,6 +86,7 @@ export function checkRecord(
     statusCode: result.statusCode,
     rootCause: failed ? rootCause(result) : null,
     sample: failed ? result.sample : null,
+    certExpiresAt: result.certExpiresAt ?? null,
   }
 }
 
