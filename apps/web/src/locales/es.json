@@ -9265,5 +9265,6 @@
   "admin.settings.widget.settingsPage.buttonLabel": "Texto del botón",
   "admin.settings.widget.settingsPage.eGChatWith": "p. ej. Chatea con nosotros",
   "admin.settings.widget.settingsPage.launcherGreeting": "Saludo del lanzador",
-  "admin.settings.widget.settingsPage.eGNeedA": "p. ej. ¿Te echamos una mano?"
+  "admin.settings.widget.settingsPage.eGNeedA": "p. ej. ¿Te echamos una mano?",
+  "admin.status.admin.headerTitle": "Estado"
 }
