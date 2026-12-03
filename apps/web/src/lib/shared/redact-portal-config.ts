@@ -26,13 +26,17 @@ function redactPortalConfig(portalConfig: PortalConfig): RedactedPortalConfig {
 }
 
 /** Public status-page fields. Segment ids and email kill-switch stay server-side. */
-type PublicStatusConfig = Pick<StatusSettings, 'enabled' | 'audience' | 'pageDescription'>
+type PublicStatusConfig = Pick<
+  StatusSettings,
+  'enabled' | 'audience' | 'pageDescription' | 'messengerBanner'
+>
 
 function redactStatusConfig(statusConfig: StatusSettings): PublicStatusConfig {
   return {
     enabled: statusConfig.enabled,
     audience: statusConfig.audience,
     pageDescription: statusConfig.pageDescription,
+    messengerBanner: statusConfig.messengerBanner,
   }
 }
 

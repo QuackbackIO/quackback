@@ -1,68 +1,92 @@
 /**
  * Web sources — public pages an admin adds by URL for Quinn to ground
  * answers on, alongside the knowledge base and snippets (see
- * `./web-sources-retrieval` for the retrieval half). Adding a source fetches
- * the seed page at write time through the SSRF-guarded `safeFetch` (a URL
- * resolving to a private/loopback address never reaches the network); with
- * crawl enabled the seed's same-origin links are followed too, up to the page
- * cap and within the admin's include/exclude path filters. Each ingested page
- * stores its extracted title + readable text; the original URL is kept for
- * citations. Content is public by construction (the page was publicly
- * fetchable without credentials), so rows carry no audience tier.
+ * `./web-sources-retrieval` for the retrieval half). An admin adds a website
+ * (`assistant_websites`): a seed address, read alone or with its same-origin
+ * links followed up to the page cap within the include/exclude path filters.
+ * Its pages are rows of `assistant_web_sources`, each with its extracted
+ * title and readable text and the original URL for citations. Pages are read
+ * through the SSRF-guarded fetch (`./web-page-fetch`), at add time and again
+ * every week (`./website-sync`). Each page says whether the Agent, Copilot or
+ * both may use it; a website's new pages get the website's availability.
  */
-import { db, eq, desc, assistantWebSources, type AssistantWebSource } from '@/lib/server/db'
-import type { AssistantWebSourceId, PrincipalId } from '@quackback/ids'
+import { getTableColumns } from 'drizzle-orm'
+import {
+  db,
+  eq,
+  desc,
+  isNull,
+  isNotNull,
+  sql,
+  assistantWebSources,
+  assistantWebsites,
+  type AssistantWebSource,
+  type AssistantWebsiteMode,
+  type Transaction,
+  type WebPageFailureReason,
+} from '@/lib/server/db'
+import type { AssistantWebSourceId, AssistantWebsiteId, PrincipalId } from '@quackback/ids'
 import { ValidationError, NotFoundError } from '@/lib/shared/errors'
-import { safeFetch } from '@/lib/server/content/ssrf-guard'
 import { logger } from '@/lib/server/logger'
+import type { AssistantAvailability } from '@/lib/shared/assistant/availability'
+import { CRAWL_DEFAULT_MAX_PAGES, syncWebsite } from './website-sync'
+import {
+  claimWebsiteSync,
+  finishWebsiteSync,
+  syncInProgress,
+  websitesWithActiveSync,
+} from './website-sync-jobs'
+import { WebsiteReadError, canonicalPageUrl, readPage } from './web-page-fetch'
 
-const log = logger.child({ component: 'assistant-web-sources' })
+export { extractPage, extractPageBlocks, extractLinks, matchesPathFilters } from './web-page-fetch'
 
-/** Hard cap on the fetched page body — a page is grounding context, not a dump. */
-const FETCH_MAX_RESPONSE_BYTES = 1024 * 1024
-/** Cap on the stored extracted text; retrieval snippets slice within this. */
-const CONTENT_MAX_LENGTH = 20000
-const TITLE_MAX_LENGTH = 200
-/** Default and hard ceiling for pages ingested by one crawl-enabled source. */
-const CRAWL_DEFAULT_MAX_PAGES = 25
-const CRAWL_MAX_PAGES_CEILING = 100
+/** Checks the caller may change a page available to `current`; throws to refuse. */
+export type WebSourceAuthorizer = (current: AssistantAvailability) => void
 
-/** Decode the handful of named/numeric entities readable page text contains. */
-function decodeEntities(text: string): string {
-  return text
-    .replace(/&#(\d+);/g, (_, n) => String.fromCodePoint(Number(n)))
-    .replace(/&#x([0-9a-f]+);/gi, (_, n) => String.fromCodePoint(parseInt(n, 16)))
-    .replace(/&lt;/g, '<')
-    .replace(/&gt;/g, '>')
-    .replace(/&quot;/g, '"')
-    .replace(/&#39;|&apos;/g, "'")
-    .replace(/&nbsp;/g, ' ')
-    // Last, so `&amp;lt;` decodes to the literal `&lt;` instead of `<`.
-    .replace(/&amp;/g, '&')
+function availabilityOf(row: {
+  availableToAgent: boolean
+  availableToCopilot: boolean
+}): AssistantAvailability {
+  return { agent: row.availableToAgent, copilot: row.availableToCopilot }
 }
 
 /**
- * Reduce an HTML page to its readable text: drop script/style/noscript
- * subtrees, take the `<title>` for the title, strip every remaining tag, and
- * collapse whitespace. Deliberately a plain-text extraction, not a reader
- * mode — the model gets the page's words, not its chrome.
+ * Run `work` on a page with its row locked, after `authorize` has seen the
+ * page's current availability, so a concurrent change cannot slip between
+ * the check and the write.
  */
-export function extractPage(html: string): { title: string; content: string } {
-  const withoutSubtrees = html.replace(/<(script|style|noscript)\b[^>]*>[\s\S]*?<\/\1>/gi, ' ')
-  const titleMatch = /<title[^>]*>([\s\S]*?)<\/title>/i.exec(withoutSubtrees)
-  const title = decodeEntities(titleMatch?.[1] ?? '')
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, TITLE_MAX_LENGTH)
-  const content = decodeEntities(withoutSubtrees.replace(/<[^>]+>/g, ' '))
-    .replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, CONTENT_MAX_LENGTH)
-  return { title, content }
+async function withLockedWebSource<T>(
+  id: AssistantWebSourceId,
+  authorize: WebSourceAuthorizer | undefined,
+  work: (tx: Transaction) => Promise<T>
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    const [current] = await tx
+      .select({
+        availableToAgent: assistantWebSources.availableToAgent,
+        availableToCopilot: assistantWebSources.availableToCopilot,
+      })
+      .from(assistantWebSources)
+      .where(eq(assistantWebSources.id, id))
+      .for('update')
+    if (!current) throw new NotFoundError('NOT_FOUND', 'Web source not found')
+    authorize?.(availabilityOf(current))
+    return work(tx)
+  })
 }
+
+const log = logger.child({ component: 'assistant-web-sources' })
+
+/** Hard ceiling for pages ingested by one crawl-enabled source. */
+const CRAWL_MAX_PAGES_CEILING = 100
 
 export interface AddWebSourceInput {
   url: string
+  /**
+   * Which assistants may use the website's pages, now and as a sync finds
+   * more. A page another website already holds keeps its own.
+   */
+  availability: AssistantAvailability
   createdById?: PrincipalId
   /** Crawl same-origin pages linked from the seed URL instead of the seed alone. */
   crawl?: boolean
@@ -77,200 +101,393 @@ export interface AddWebSourceInput {
   maxPages?: number
 }
 
-/** Same-origin, hash-stripped, http(s)-only link targets found in a page. */
-export function extractLinks(html: string, baseUrl: string): string[] {
-  const links = new Set<string>()
-  const hrefRe = /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi
-  let match: RegExpExecArray | null
-  while ((match = hrefRe.exec(html)) !== null) {
-    const href = match[1] ?? match[2] ?? match[3] ?? ''
-    try {
-      const resolved = new URL(href, baseUrl)
-      if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') continue
-      resolved.hash = ''
-      links.add(resolved.toString())
-    } catch {
-      // A malformed href is not a crawl target.
-    }
-  }
-  return [...links]
-}
-
-/** Include-then-exclude glob matching against a URL path; `*` spans any run. */
-export function matchesPathFilters(
-  path: string,
-  includePaths: string[],
-  excludePaths: string[]
-): boolean {
-  const toRe = (glob: string) =>
-    new RegExp(`^${glob.replace(/[.*+?^${}()|[\]\\]/g, (c) => (c === '*' ? '.*' : `\\${c}`))}$`)
-  if (excludePaths.some((g) => toRe(g).test(path))) return false
-  if (includePaths.length > 0 && !includePaths.some((g) => toRe(g).test(path))) return false
-  return true
-}
-
-interface FetchedPage {
-  url: string
-  title: string
-  content: string
-  html: string
-}
-
-/** Fetch one page through the SSRF guard and validate it is readable HTML. */
-async function fetchPage(url: string): Promise<FetchedPage> {
-  const res = await safeFetch(url, {
-    method: 'GET',
-    headers: { accept: 'text/html,application/xhtml+xml' },
-    timeoutMs: 10000,
-    maxResponseBytes: FETCH_MAX_RESPONSE_BYTES,
-  })
-  if (res.status < 200 || res.status >= 300) {
-    throw new ValidationError('VALIDATION_ERROR', `URL returned status ${res.status}`)
-  }
-  const contentType = res.headers.get('content-type') ?? ''
-  if (!contentType.toLowerCase().includes('text/html')) {
-    throw new ValidationError('VALIDATION_ERROR', 'URL did not return an HTML page')
-  }
-  const html = await res.text()
-  const { title, content } = extractPage(html)
-  if (!content) {
-    throw new ValidationError('VALIDATION_ERROR', 'No readable text found on the page')
-  }
-  return { url, title, content, html }
-}
-
-async function insertPage(
-  page: FetchedPage,
-  fallbackTitle: string,
-  createdById: PrincipalId | undefined
-): Promise<AssistantWebSource | undefined> {
-  const [row] = await db
-    .insert(assistantWebSources)
-    .values({
-      url: page.url,
-      title: page.title || fallbackTitle,
-      content: page.content,
-      fetchedAt: new Date(),
-      createdById: createdById ?? null,
-    })
-    // A page already stored by an earlier source/crawl is left untouched.
-    .onConflictDoNothing({ target: assistantWebSources.url })
-    .returning()
-  return row
-}
-
 /**
- * Crawl a public URL and store it as a grounding source. Throws
- * `SsrfError` when the URL fails the SSRF guard (scheme, DNS, or a private
- * resolved address) and `ValidationError` when the response is not a
- * successful HTML page with extractable text — in every rejection path
- * nothing is stored.
+ * Add a website: read its address now and queue the rest. The address is read first, following up to
+ * `MAX_REDIRECTS` redirects (each hop through the SSRF guard), and the
+ * address it lands on is the website's seed: the crawl's host and path
+ * filters apply where the content lives, and the list shows that address.
+ * Throws `WebsiteReadError`, with the reason, when the address cannot be
+ * read (the SSRF guard refuses a hop, an error status, not an HTML page with
+ * extractable text); nothing is stored then.
  *
- * With `crawl` enabled the seed's same-origin links are followed breadth-first
- * up to the page cap, honoring the admin's include/exclude path filters. A
- * page that fails to fetch or extract mid-crawl is skipped, not fatal; only
- * the seed URL's failure rejects the whole add.
+ * The seed page is stored before this returns. With `crawl` enabled the
+ * rest of the site is read by a queued sync run (`assistant-website-sync`),
+ * which follows the seed's same-origin links breadth-first up to the page
+ * cap within the path filters; the website shows as syncing until it is done.
+ * A crawl can take minutes, longer than a request may. An address another
+ * website already holds stays with it, and a website that would hold no
+ * page of its own is not kept (a crawl's run removes it if it finds none).
+ * Returns the seed's page.
  */
 export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<AssistantWebSource> {
-  let parsed: URL
+  let requested: string
   try {
-    parsed = new URL(input.url)
+    // The seed is one page like any link to it: no query, fragment or trailing slash.
+    requested = canonicalPageUrl(input.url)
   } catch {
     throw new ValidationError('VALIDATION_ERROR', 'URL is not valid')
   }
+  const read = await readPage(requested, { redirects: 'any' })
+  if (!read.ok) {
+    log.info({ url: requested, reason: read.reason, err: read.error }, 'website not added')
+    throw new WebsiteReadError(read.reason, read.error)
+  }
+  const seedUrl = canonicalPageUrl(read.page.fetchedUrl)
+  const seed = { ...read.page, url: seedUrl }
 
-  if (!input.crawl) {
-    const page = await fetchPage(input.url)
-    const [row] = await db
-      .insert(assistantWebSources)
-      .values({
-        url: input.url,
-        title: page.title || parsed.hostname,
-        content: page.content,
-        fetchedAt: new Date(),
-        createdById: input.createdById ?? null,
-      })
-      .returning()
-    log.info({ id: row.id, url: input.url }, 'web source added')
-    return row
+  const requestedAt = new Date()
+  const [site] = await db
+    .insert(assistantWebsites)
+    .values({
+      seedUrl,
+      mode: input.crawl ? 'site' : 'page',
+      includePaths: input.crawl ? (input.includePaths ?? []) : [],
+      excludePaths: input.crawl ? (input.excludePaths ?? []) : [],
+      maxPages: input.crawl
+        ? Math.min(input.maxPages ?? CRAWL_DEFAULT_MAX_PAGES, CRAWL_MAX_PAGES_CEILING)
+        : 1,
+      availableToAgent: input.availability.agent,
+      availableToCopilot: input.availability.copilot,
+      status: 'syncing',
+      syncRequestedAt: requestedAt,
+      createdById: input.createdById ?? null,
+    })
+    .returning({ id: assistantWebsites.id })
+
+  const drop = () => db.delete(assistantWebsites).where(eq(assistantWebsites.id, site.id))
+  let result: Awaited<ReturnType<typeof syncWebsite>>
+  try {
+    // The seed alone, inline; a whole site's crawl is queued below.
+    result = await syncWebsite(site.id, requestedAt.toISOString(), { seed, followLinks: false })
+  } catch (err) {
+    await drop()
+    throw err
+  }
+  if (result?.seedFailure) {
+    await drop()
+    throw result.seedFailure.error
+  }
+  const added = result?.added ?? 0
+  if (result && !result.superseded) {
+    if (input.crawl) await db.transaction((tx) => claimWebsiteSync(tx, site.id))
+    else if (added > 0) await finishWebsiteSync(site.id, requestedAt, true)
+    else await drop()
   }
 
-  const maxPages = Math.min(input.maxPages ?? CRAWL_DEFAULT_MAX_PAGES, CRAWL_MAX_PAGES_CEILING)
-  const includePaths = input.includePaths ?? []
-  const excludePaths = input.excludePaths ?? []
-  const origin = parsed.origin
-
-  const queue = [input.url]
-  const seen = new Set(queue)
-  let stored = 0
-  let rootRow: AssistantWebSource | undefined
-
-  while (queue.length > 0 && stored < maxPages) {
-    const url = queue.shift()!
-    const isSeed = url === input.url
-    let page: FetchedPage
-    try {
-      page = await fetchPage(url)
-    } catch (err) {
-      if (isSeed) throw err
-      log.warn({ url, err }, 'crawl skipped a page that failed to fetch or extract')
-      continue
-    }
-
-    const row = await insertPage(page, parsed.hostname, input.createdById)
-    if (row) {
-      stored += 1
-      if (isSeed) rootRow = row
-      log.info({ id: row.id, url }, 'web source page ingested')
-    }
-
-    for (const link of extractLinks(page.html, url)) {
-      if (seen.has(link)) continue
-      seen.add(link)
-      let linkUrl: URL
-      try {
-        linkUrl = new URL(link)
-      } catch {
-        continue
-      }
-      if (linkUrl.origin !== origin) continue
-      if (!matchesPathFilters(linkUrl.pathname, includePaths, excludePaths)) continue
-      queue.push(link)
-    }
-  }
-
-  if (!rootRow) {
-    // The seed URL was already stored by an earlier add; return that row.
-    const [existing] = await db
-      .select()
-      .from(assistantWebSources)
-      .where(eq(assistantWebSources.url, input.url))
-    rootRow = existing
-  }
-  log.info({ url: input.url, pages: stored }, 'web source crawl finished')
-  return rootRow
+  const [seedPage] = await db
+    .select()
+    .from(assistantWebSources)
+    .where(eq(assistantWebSources.url, seedUrl))
+  if (!seedPage) throw new NotFoundError('NOT_FOUND', 'Web source not found')
+  log.info({ website_id: site.id, url: seedUrl, pages: added }, 'website added')
+  return seedPage
 }
 
-/** All web sources, enabled or not, newest first. */
-export async function listWebSources(): Promise<AssistantWebSource[]> {
-  return db.select().from(assistantWebSources).orderBy(desc(assistantWebSources.createdAt))
+/** A web source as the admin list shows it: everything but the stored page text. */
+export type WebSourceListItem = Omit<AssistantWebSource, 'content'>
+
+/**
+ * All web sources, enabled or not, newest first. The page text stays out:
+ * the list never shows it, and a crawl of long pages would make it large.
+ */
+export async function listWebSources(): Promise<WebSourceListItem[]> {
+  const { content: _content, ...columns } = getTableColumns(assistantWebSources)
+  return db.select(columns).from(assistantWebSources).orderBy(desc(assistantWebSources.createdAt))
 }
 
 export async function setWebSourceEnabled(
   id: AssistantWebSourceId,
-  enabled: boolean
+  enabled: boolean,
+  authorize?: WebSourceAuthorizer
 ): Promise<AssistantWebSource> {
-  const [row] = await db
-    .update(assistantWebSources)
-    .set({ enabled, updatedAt: new Date() })
-    .where(eq(assistantWebSources.id, id))
-    .returning()
-  if (!row) throw new NotFoundError('NOT_FOUND', 'Web source not found')
+  const row = await withLockedWebSource(id, authorize, async (tx) => {
+    const [updated] = await tx
+      .update(assistantWebSources)
+      .set({ enabled, updatedAt: new Date() })
+      .where(eq(assistantWebSources.id, id))
+      .returning()
+    return updated
+  })
   log.info({ id, enabled }, 'web source toggled')
   return row
 }
 
-export async function deleteWebSource(id: AssistantWebSourceId): Promise<void> {
-  await db.delete(assistantWebSources).where(eq(assistantWebSources.id, id))
+/** Set which assistants may use a page. */
+export async function setWebSourceAvailability(
+  id: AssistantWebSourceId,
+  availability: AssistantAvailability,
+  authorize?: WebSourceAuthorizer
+): Promise<AssistantWebSource> {
+  const row = await withLockedWebSource(id, authorize, async (tx) => {
+    const [updated] = await tx
+      .update(assistantWebSources)
+      .set({
+        availableToAgent: availability.agent,
+        availableToCopilot: availability.copilot,
+        updatedAt: new Date(),
+      })
+      .where(eq(assistantWebSources.id, id))
+      .returning()
+    return updated
+  })
+  log.info({ id, ...availability }, 'web source availability set')
+  return row
+}
+
+/** Delete a page. A page that is already gone is not an error. */
+export async function deleteWebSource(
+  id: AssistantWebSourceId,
+  authorize?: WebSourceAuthorizer
+): Promise<void> {
+  try {
+    await withLockedWebSource(id, authorize, (tx) =>
+      tx.delete(assistantWebSources).where(eq(assistantWebSources.id, id))
+    )
+  } catch (err) {
+    if (err instanceof NotFoundError) return
+    throw err
+  }
   log.info({ id }, 'web source deleted')
+}
+
+// ---------------------------------------------------------------- websites
+
+/** A page that failed its last read, as a website's row menu lists it. */
+export interface FailedWebPage {
+  id: AssistantWebSourceId
+  url: string
+  reason: WebPageFailureReason
+  failedAt: Date | null
+}
+
+/** One website as the Websites list shows it. */
+export interface WebsiteListItem {
+  /**
+   * Null for the pages of a host stored before websites existed, until the
+   * startup backfill gives them a website: shown, but not yet changeable.
+   */
+  id: AssistantWebsiteId | null
+  key: string
+  /** The host, with the seed's path unless it is a whole host of older pages. */
+  label: string
+  mode: AssistantWebsiteMode
+  pageCount: number
+  /**
+   * The page cap, when a whole-site website's last crawl stopped at it with
+   * links left unread. Null otherwise, and for a refresh-only website, which
+   * never adds pages.
+   */
+  pageLimit: number | null
+  failedPages: FailedWebPage[]
+  lastSyncedAt: Date | null
+  syncing: boolean
+  /** Every assistant the website or any of its pages is on: what a change to it touches. */
+  availability: AssistantAvailability
+  createdAt: Date
+}
+
+function hostOf(url: string): string {
+  try {
+    return new URL(url).host
+  } catch {
+    return url
+  }
+}
+
+function hostAndPath(url: string): string {
+  try {
+    const parsed = new URL(url)
+    return `${parsed.host}${parsed.pathname.replace(/\/+$/, '')}`
+  } catch {
+    return url
+  }
+}
+
+/** All websites, newest first, with their page counts and failed pages. */
+export async function listWebsites(): Promise<WebsiteListItem[]> {
+  const w = assistantWebsites
+  const p = assistantWebSources
+  const [sites, counts, failed, loose, active] = await Promise.all([
+    db.select().from(w),
+    db
+      .select({
+        websiteId: p.websiteId,
+        pages: sql<number>`count(*)::int`,
+        agent: sql<boolean>`bool_or(${p.availableToAgent})`,
+        copilot: sql<boolean>`bool_or(${p.availableToCopilot})`,
+      })
+      .from(p)
+      .where(isNotNull(p.websiteId))
+      .groupBy(p.websiteId),
+    db
+      .select({
+        id: p.id,
+        websiteId: p.websiteId,
+        url: p.url,
+        reason: p.failureReason,
+        failedAt: p.failedAt,
+      })
+      .from(p)
+      .where(isNotNull(p.failureReason))
+      .orderBy(p.url),
+    db
+      .select({
+        id: p.id,
+        url: p.url,
+        fetchedAt: p.fetchedAt,
+        createdAt: p.createdAt,
+        agent: p.availableToAgent,
+        copilot: p.availableToCopilot,
+      })
+      .from(p)
+      .where(isNull(p.websiteId)),
+    websitesWithActiveSync(),
+  ])
+  const countOf = new Map(counts.map((c) => [c.websiteId, c]))
+  const items: WebsiteListItem[] = sites.map((site) => {
+    const c = countOf.get(site.id)
+    const pageCount = c?.pages ?? 0
+    return {
+      id: site.id,
+      key: site.id,
+      label:
+        site.backfillKey && site.mode === 'site' ? hostOf(site.seedUrl) : hostAndPath(site.seedUrl),
+      mode: site.mode,
+      pageCount,
+      pageLimit:
+        site.mode === 'site' && !site.refreshOnly && site.pageLimitReached ? site.maxPages : null,
+      failedPages: failed
+        .filter((page) => page.websiteId === site.id)
+        .map((page) => ({
+          id: page.id,
+          url: page.url,
+          reason: page.reason!,
+          failedAt: page.failedAt,
+        })),
+      lastSyncedAt: site.lastSyncedAt,
+      syncing: syncInProgress(site, active),
+      availability: {
+        agent: site.availableToAgent || Boolean(c?.agent),
+        copilot: site.availableToCopilot || Boolean(c?.copilot),
+      },
+      createdAt: site.createdAt,
+    }
+  })
+
+  // Pages from before websites, by host, until the backfill reaches them.
+  const byHost = new Map<string, typeof loose>()
+  for (const page of loose) {
+    const host = hostOf(page.url)
+    byHost.set(host, [...(byHost.get(host) ?? []), page])
+  }
+  for (const [host, pages] of byHost) {
+    const single = pages.length === 1
+    items.push({
+      id: null,
+      key: `host:${host}`,
+      label: single ? hostAndPath(pages[0].url) : host,
+      mode: single ? 'page' : 'site',
+      pageCount: pages.length,
+      pageLimit: null,
+      failedPages: [],
+      lastSyncedAt: new Date(Math.max(...pages.map((page) => page.fetchedAt.getTime()))),
+      syncing: false,
+      availability: {
+        agent: pages.some((page) => page.agent),
+        copilot: pages.some((page) => page.copilot),
+      },
+      createdAt: new Date(Math.min(...pages.map((page) => page.createdAt.getTime()))),
+    })
+  }
+  return items.sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())
+}
+
+/**
+ * Run `work` on a website with its row locked, after `authorize` has seen
+ * every assistant the website or any of its pages is on.
+ */
+async function withLockedWebsite<T>(
+  id: AssistantWebsiteId,
+  authorize: WebSourceAuthorizer | undefined,
+  work: (tx: Transaction, current: AssistantAvailability) => Promise<T>
+): Promise<T> {
+  return db.transaction(async (tx) => {
+    const [site] = await tx
+      .select({
+        availableToAgent: assistantWebsites.availableToAgent,
+        availableToCopilot: assistantWebsites.availableToCopilot,
+      })
+      .from(assistantWebsites)
+      .where(eq(assistantWebsites.id, id))
+      .for('update')
+    if (!site) throw new NotFoundError('NOT_FOUND', 'Website not found')
+    const [pages] = await tx
+      .select({
+        agent: sql<boolean>`coalesce(bool_or(${assistantWebSources.availableToAgent}), false)`,
+        copilot: sql<boolean>`coalesce(bool_or(${assistantWebSources.availableToCopilot}), false)`,
+      })
+      .from(assistantWebSources)
+      .where(eq(assistantWebSources.websiteId, id))
+    const current = {
+      agent: site.availableToAgent || Boolean(pages?.agent),
+      copilot: site.availableToCopilot || Boolean(pages?.copilot),
+    }
+    authorize?.(current)
+    return work(tx, current)
+  })
+}
+
+/**
+ * Set who uses a website. Each side that differs from what the website shows
+ * now is set on the website and on every page; a side left alone stays as
+ * each page has it, so a Copilot-only page never lands on the Agent because a
+ * sibling is on it.
+ */
+export async function setWebsiteAvailability(
+  id: AssistantWebsiteId,
+  availability: AssistantAvailability,
+  authorize?: WebSourceAuthorizer
+): Promise<void> {
+  await withLockedWebsite(id, authorize, async (tx, current) => {
+    const sides: { availableToAgent?: boolean; availableToCopilot?: boolean } = {}
+    if (availability.agent !== current.agent) sides.availableToAgent = availability.agent
+    if (availability.copilot !== current.copilot) sides.availableToCopilot = availability.copilot
+    if (Object.keys(sides).length === 0) return
+    const now = new Date()
+    await tx
+      .update(assistantWebsites)
+      .set({ ...sides, updatedAt: now })
+      .where(eq(assistantWebsites.id, id))
+    await tx
+      .update(assistantWebSources)
+      .set({ ...sides, updatedAt: now })
+      .where(eq(assistantWebSources.websiteId, id))
+  })
+  log.info({ website_id: id, ...availability }, 'website availability set')
+}
+
+/** Delete a website and its pages. A website already gone is not an error. */
+export async function deleteWebsite(
+  id: AssistantWebsiteId,
+  authorize?: WebSourceAuthorizer
+): Promise<void> {
+  try {
+    await withLockedWebsite(id, authorize, (tx) =>
+      tx.delete(assistantWebsites).where(eq(assistantWebsites.id, id))
+    )
+  } catch (err) {
+    if (err instanceof NotFoundError) return
+    throw err
+  }
+  log.info({ website_id: id }, 'website deleted')
+}
+
+/** Sync now: queue a sync of the website unless one is in progress. */
+export async function requestWebsiteSync(
+  id: AssistantWebsiteId,
+  authorize?: WebSourceAuthorizer
+): Promise<{ queued: boolean }> {
+  const at = await withLockedWebsite(id, authorize, (tx) => claimWebsiteSync(tx, id))
+  log.info({ website_id: id, queued: at !== null }, 'website sync asked for')
+  return { queued: at !== null }
 }

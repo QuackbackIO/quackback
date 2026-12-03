@@ -64,6 +64,16 @@ export const MCP_TOOL_NAMES = [
   'set_email_switch',
   'get_email_footer',
   'set_email_footer',
+  'list_knowledge_documents',
+  'get_knowledge_document',
+  'upload_knowledge_document',
+  'update_knowledge_document',
+  'delete_knowledge_document',
+  'list_knowledge_snippets',
+  'get_knowledge_snippet',
+  'create_knowledge_snippet',
+  'update_knowledge_snippet',
+  'delete_knowledge_snippet',
   'navigate_workspace',
 ] as const
 

@@ -283,6 +283,18 @@ services:
       - 'traefik.http.routers.quackback.tls.certresolver=letsencrypt'
 ```
 
+### Caching the status page
+
+Your status page matters most when Quackback itself is down. For anonymous visitors, the status page (`/status`), its incident pages (`/status/<id>`) and its RSS feed (`/status/feed`) send:
+
+```
+Cache-Control: public, s-maxage=60, stale-while-revalidate=600, stale-if-error=86400
+```
+
+Put a caching CDN or proxy in front and turn caching on for these paths. It then serves the last good copy for up to a day while the app is unreachable or returning errors. Requests with a `Cookie` or `Authorization` header get no shared-cache header; if your CDN ignores `Vary: Cookie`, set it to bypass the cache for requests that carry either header.
+
+If you can, serve the status page from its own domain (for example `status.yourcompany.com`, added under Settings > Domains) and keep that domain's DNS and CDN separate from the infrastructure the app runs on, so an outage of the app does not also take down the page that reports it.
+
 ---
 
 ## Scaling Out
