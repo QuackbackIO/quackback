@@ -1,3 +1,5 @@
+import type { MonitorAlert } from '@/lib/shared/status-monitor-alert'
+
 /**
  * Metadata values a notification's English title and body were worded from.
  * The server sends them with each row so the bell can word the row again in
@@ -20,6 +22,8 @@ export interface NotificationTextParams {
   /** post_moderated: 'post' or 'comment'. */
   moderatedItem?: string
   isTeamMember?: boolean
+  /** status_monitor_alert: the alert the row tells. */
+  monitorAlert?: MonitorAlert
 }
 
 const TEXT_PARAM_KEYS = [
@@ -51,5 +55,9 @@ export function notificationTextParams(
     if (typeof value === 'string') params[key] = value
   }
   if (metadata.isTeamMember === true) params.isTeamMember = true
+  const alert = metadata.monitorAlert
+  if (alert && typeof alert === 'object' && typeof (alert as MonitorAlert).kind === 'string') {
+    params.monitorAlert = alert as MonitorAlert
+  }
   return params
 }

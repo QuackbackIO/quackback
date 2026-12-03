@@ -237,6 +237,13 @@ export const NOTIFICATION_CATALOG: readonly NotificationTypeMeta[] = [
     group: 'changelog',
     surfaces: ['admin', 'portal'],
   },
+  {
+    type: 'status_monitor_alert',
+    label: 'Monitor alerts',
+    description: 'A monitor you get alerts for goes down, comes back up, or its incident is posted',
+    group: 'changelog',
+    surfaces: ['admin'],
+  },
 ]
 
 /** Filters the catalog down to the rows a given settings surface should render. */

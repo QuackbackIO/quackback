@@ -36,6 +36,7 @@ export type NotificationType =
   | 'sending_domain_live'
   | 'sending_domain_needs_attention'
   | 'domain_needs_attention'
+  | 'status_monitor_alert'
 
 /**
  * Input for creating a single notification

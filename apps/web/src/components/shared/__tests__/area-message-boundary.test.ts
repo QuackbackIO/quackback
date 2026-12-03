@@ -41,7 +41,7 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
     importers: null,
   },
   notificationText: {
-    users: /^lib\/shared\/notifications\/notification-text\.ts$/,
+    users: /^lib\/shared\/notifications\/(notification|monitor-alert)-text\.ts$/,
     importers: null,
   },
   accessGate: {
