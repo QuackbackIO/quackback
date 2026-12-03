@@ -164,6 +164,11 @@ Example: \`post_01h455vb4pex5vsknk084sn02q\`
       { name: 'Files', description: 'Upload files to attach to conversations and tickets' },
       { name: 'Moderation', description: 'Review and moderate pending posts and comments' },
       {
+        name: 'AI Knowledge',
+        description:
+          'Manage the documents and snippets Quackback AI answers from, and which assistants use each',
+      },
+      {
         name: 'Status',
         description: 'Manage the status page: components, incidents, and maintenance',
       },

@@ -126,6 +126,13 @@ const workspaceSenders: Record<string, Drive> = {
   sendNewSignInEmail: (w) => email.sendNewSignInEmail({ to, workspaceName: w, occurredAt: 'now' }),
   sendVerifyAddressEmail: (w) =>
     email.sendVerifyAddressEmail({ to, code: '123456', workspaceName: w }),
+  sendStatusSubscribeConfirmEmail: (w) =>
+    email.sendStatusSubscribeConfirmEmail({
+      to,
+      workspaceName: w!,
+      scope: { kind: 'page' },
+      confirmUrl: 'https://acme.test/status/confirm?token=t',
+    }),
   sendStatusChangeEmail: (w, extra) =>
     email.sendStatusChangeEmail({
       to,
@@ -194,6 +201,32 @@ const workspaceSenders: Record<string, Drive> = {
       workspaceName: w!,
       ...extra,
     }),
+  sendStatusDownAlertEmail: (w) =>
+    email.sendStatusDownAlertEmail({
+      to,
+      name: 'Checkout API health',
+      monitorName: 'Checkout API health',
+      posted: false,
+      hidden: false,
+      neverUp: false,
+      startedAt: null,
+      postAt: null,
+      postedAt: null,
+      rootCause: null,
+      statusPageShows: 'operational',
+      ifPosted: null,
+      incidentUrl: null,
+      workspaceName: w,
+    }),
+  sendStatusCertExpiringEmail: (w) =>
+    email.sendStatusCertExpiringEmail({
+      to,
+      name: 'Checkout API health',
+      expiresAt: '2026-12-15T12:00:00Z',
+      daysLeft: 14,
+      monitorUrl: null,
+      workspaceName: w,
+    }),
   sendNoteMentionEmail: (w) =>
     email.sendNoteMentionEmail({
       to,
@@ -221,6 +254,20 @@ const workspaceSenders: Record<string, Drive> = {
       impact: 'minor',
       statusLabel: 'Investigating',
       body: 'Looking into it',
+      affectedComponents: [],
+      incidentUrl: 'https://acme.test/status/1',
+      unsubscribeUrl: 'https://acme.test/u',
+    }),
+  sendStatusIncidentUpdateEmail: (w, extra) =>
+    email.sendStatusIncidentUpdateEmail({
+      to,
+      workspaceName: w!,
+      ...extra,
+      kind: 'update',
+      incidentTitle: 'API errors',
+      impact: 'minor',
+      statusLabel: 'Identified',
+      body: 'Found it',
       affectedComponents: [],
       incidentUrl: 'https://acme.test/status/1',
       unsubscribeUrl: 'https://acme.test/u',
@@ -362,6 +409,7 @@ const NAMED_BY_CALLERS = [
   'sendChangelogPublishedEmail',
   'sendStatusIncidentPublishedEmail',
   'sendStatusMaintenanceScheduledEmail',
+  'sendStatusIncidentUpdateEmail',
   'sendTicketEventEmail',
 ] as const
 

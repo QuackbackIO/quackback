@@ -19,6 +19,7 @@ import {
   routedEvents,
 } from '@/components/admin/settings/integrations/provider-words'
 import { errorText } from '@/lib/client/error-text'
+import { useStatusEventConfigs } from '@/components/admin/settings/integrations/shared/status-events'
 
 interface EventMapping {
   id: string
@@ -66,7 +67,11 @@ export function DiscordConfig({
   enabled,
 }: DiscordConfigProps) {
   const intl = useIntl()
-  const events = useMemo(() => routedEvents(intl, [...DISCORD_EVENTS]), [intl])
+  const statusEvents = useStatusEventConfigs()
+  const events = useMemo(
+    () => [...routedEvents(intl, [...DISCORD_EVENTS]), ...statusEvents],
+    [intl, statusEvents]
+  )
   const updateMutation = useUpdateIntegration()
   const {
     channels,

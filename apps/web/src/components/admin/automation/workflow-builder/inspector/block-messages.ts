@@ -95,7 +95,7 @@ export const BLOCK_EDITOR_MESSAGES = {
   },
   assistantPlaceholder: {
     id: 'admin.automation.builder.blocks.assistantPlaceholder',
-    defaultMessage: 'e.g. Focus only on billing questions; hand off anything else.',
+    defaultMessage: 'e.g. Focus only on billing questions.',
   },
   assistantHint: {
     id: 'admin.automation.builder.blocks.assistantHint',

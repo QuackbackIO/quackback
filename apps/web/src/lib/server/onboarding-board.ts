@@ -7,6 +7,7 @@ import {
   type SetupState,
   type Transaction,
 } from '@/lib/server/db'
+import { componentReadFilter } from '@/lib/server/policy/status'
 import {
   flagsForGoals,
   resolveFeatureFlags,
@@ -210,10 +211,12 @@ async function seedGoalPages(
   }
   if (goals.includes('status_page')) {
     const anyService = await tx.query.statusComponents.findFirst({
-      where: isNull(statusComponents.deletedAt),
+      where: componentReadFilter('team'),
       columns: { id: true },
     })
-    if (!anyService) await tx.insert(statusComponents).values({ name: workspaceName })
+    if (!anyService) {
+      await tx.insert(statusComponents).values({ name: workspaceName, manualStatus: 'operational' })
+    }
   }
 }
 
