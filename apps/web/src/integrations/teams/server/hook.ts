@@ -11,6 +11,7 @@ import { buildTeamsMessage } from '@/integrations/teams/server/message'
 import { logger } from '@/lib/server/logger'
 import { hookLinks } from '@/lib/server/integrations/message-utils'
 import { statusNoticeFor } from '@/lib/server/integrations/chat-status-notice'
+import { monitorAlertFor } from '@/lib/server/integrations/chat-monitor-alert'
 import type { SectionOrigins } from '@/lib/shared/section-links'
 
 const log = logger.child({ component: 'teams' })
@@ -41,7 +42,9 @@ export const teamsHook: IntegrationHook = {
 
     // A status event posts only what the public status page shows.
     const status = await statusNoticeFor(event)
-    const message = buildTeamsMessage(event, hookLinks({ rootUrl, links }), status)
+    // A monitor event is a team alert, for a channel chosen for it.
+    const alert = await monitorAlertFor(event)
+    const message = buildTeamsMessage(event, hookLinks({ rootUrl, links }), status, alert)
     if (!message) {
       log.debug({ event_type: event.type }, 'event produces no teams message, skipping')
       return { state: 'succeeded' }

@@ -1879,7 +1879,7 @@ async function filterByEmailPreference(
  * needs both and neither depends on the other. Returning the map alongside the
  * list saves each caller re-deriving it.
  */
-async function resolveEligibleRecipients(
+export async function resolveEligibleRecipients(
   principalIds: PrincipalId[],
   matrixKey: string
 ): Promise<{ recipients: PrincipalId[]; emailMap: Map<PrincipalId, ContactEmail> }> {

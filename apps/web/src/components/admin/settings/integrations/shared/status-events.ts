@@ -110,12 +110,52 @@ export const STATUS_EVENT_ROWS: readonly StatusEventRow[] = [
   },
 ]
 
+/**
+ * A monitor's team alerts. A channel chosen for Down alerts also hears what
+ * follows one: the incident posted, held back, or switched to Confirm first.
+ * They name monitors and outages visitors do not see, so a channel gets them
+ * only when chosen for them.
+ */
+export const MONITOR_ALERT_ROWS: readonly StatusEventRow[] = [
+  {
+    id: 'status.monitor_down',
+    label: {
+      id: 'admin.integrations.statusEvents.monitorDown.label',
+      defaultMessage: 'Down alerts',
+    },
+    shortLabel: {
+      id: 'admin.integrations.statusEvents.monitorDown.short',
+      defaultMessage: 'Down',
+    },
+    description: {
+      id: 'admin.integrations.statusEvents.monitorDown.description',
+      defaultMessage:
+        'For the team: a monitor is down, and when its incident is posted. Includes monitors and incidents visitors do not see',
+    },
+  },
+  {
+    id: 'status.monitor_up',
+    label: {
+      id: 'admin.integrations.statusEvents.monitorUp.label',
+      defaultMessage: 'Up alerts',
+    },
+    shortLabel: {
+      id: 'admin.integrations.statusEvents.monitorUp.short',
+      defaultMessage: 'Up',
+    },
+    description: {
+      id: 'admin.integrations.statusEvents.monitorUp.description',
+      defaultMessage: 'For the team: a monitor that was down is up again',
+    },
+  },
+]
+
 /** The status events as event-list rows in the viewer's language, grouped under Status. */
 export function useStatusEventConfigs(): EventConfig[] {
   const intl = useIntl()
   return useMemo(() => {
     const group = intl.formatMessage(GROUP)
-    return STATUS_EVENT_ROWS.map((row) => ({
+    return [...STATUS_EVENT_ROWS, ...MONITOR_ALERT_ROWS].map((row) => ({
       id: row.id,
       label: intl.formatMessage(row.label),
       shortLabel: intl.formatMessage(row.shortLabel),
