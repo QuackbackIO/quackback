@@ -141,6 +141,16 @@ export const TOOL_OUTPUT_SCHEMAS: Readonly<Record<string, z.ZodType>> = {
       untrusted,
     })
     .describe('The settings areas, or one area’s settings with its revision'),
+  list_monitors: z.looseObject({
+    monitors: z.array(item).describe('Every monitor, with its state now'),
+    untrusted,
+  }),
+  get_monitor: z.looseObject({
+    monitor: item,
+    downtimes: z.array(item).describe('Downtimes in the last 30 days, newest first'),
+    untrusted,
+  }),
+  list_status_incidents: page('incidents', 'Status page incidents in the chosen view'),
   navigate_workspace: z.looseObject({
     navigation: z.looseObject({ href: z.string(), label: z.string() }),
     reason: z.string(),

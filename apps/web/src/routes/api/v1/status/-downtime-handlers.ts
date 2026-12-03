@@ -1,9 +1,11 @@
 /**
  * The REST surface of a monitor's incident before and around Post: list a
  * monitor's downtimes, and Post, Post as past incident, Snooze, Not an
- * outage and its undo. Each needs status_page.publish, like the admin. A
- * refusal (already posted, dismissed, recovered) is a 409 with its own code;
- * a time out of range is a 400.
+ * outage and its undo. Each needs status_page.publish, like the admin. No
+ * person is looking at the incident, so Post and Post as past incident go
+ * through the unattended post guard (status.monitor-agent-post.ts). A
+ * refusal (already posted, dismissed, recovered, BLOCKED by the guard with
+ * its reason) is a 409 with its own code; a time out of range is a 400.
  */
 import { z } from 'zod'
 import type { StatusComponentId, StatusMonitorDowntimeId } from '@quackback/ids'
@@ -22,7 +24,7 @@ import { parseTypeId } from '@/lib/server/domains/api/validation'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type {
   DowntimeActionResult,
-  DowntimePostResult,
+  GuardedPostResult,
   MonitorDowntimeRow,
 } from '@/lib/server/domains/status'
 
@@ -54,7 +56,7 @@ export function serializeDowntime(row: MonitorDowntimeRow) {
 }
 
 /** The HTTP answer to a person's action on a downtime. */
-function actionResponse(result: DowntimePostResult | DowntimeActionResult): Response {
+function actionResponse(result: GuardedPostResult | DowntimeActionResult): Response {
   if (result.ok) {
     return successResponse(
       'incidentId' in result ? { incidentId: result.incidentId, emailed: result.emailed } : {}
@@ -66,7 +68,11 @@ function actionResponse(result: DowntimePostResult | DowntimeActionResult): Resp
     result.code,
     result.message,
     409,
-    result.code === 'ALREADY_POSTED' ? { postedAt: iso(result.postedAt) } : undefined
+    result.code === 'ALREADY_POSTED'
+      ? { postedAt: iso(result.postedAt) }
+      : result.code === 'BLOCKED'
+        ? { reason: result.reason, postAt: iso(result.postAt) }
+        : undefined
   )
 }
 
@@ -106,7 +112,7 @@ async function parseBody<T>(request: Request, schema: z.ZodType<T>): Promise<T |
   return parsed.data
 }
 
-/** The person actions on a downtime, by the path word after its id. */
+/** The actions on a downtime, by the path word after its id. */
 export type DowntimeAction = 'post' | 'past-incident' | 'snooze' | 'dismiss' | 'undo-dismiss'
 
 export async function downtimeActionHandler(
@@ -123,8 +129,9 @@ export async function downtimeActionHandler(
       case 'past-incident': {
         const body = await parseBody(request, notifySchema)
         if (body instanceof Response) return body
-        const run = action === 'post' ? status.postDowntime : status.postDowntimeAsPastIncident
-        return actionResponse(await run(downtime, auth.principalId, body))
+        const run =
+          action === 'post' ? status.postDowntimeGuarded : status.postDowntimeAsPastIncidentGuarded
+        return actionResponse(await run(downtime, body))
       }
       case 'snooze': {
         const body = await parseBody(request, snoozeSchema)

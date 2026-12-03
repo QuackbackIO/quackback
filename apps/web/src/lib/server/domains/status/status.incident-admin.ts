@@ -11,10 +11,14 @@
  *   manage the status page. Everyone else gets the status line only.
  * - **N**, the people a Post would email, is the subscriber pool for the
  *   monitor, and 0 while status emails are switched off.
+ * - **A group's shared incident** is one item, led by its first monitor to
+ *   go Down and listing every monitor in it; its decisions are the group
+ *   draft's.
  */
 import type {
   PrincipalId,
   StatusComponentId,
+  StatusGroupDraftId,
   StatusIncidentId,
   StatusMonitorDowntimeId,
 } from '@quackback/ids'
@@ -24,16 +28,16 @@ import {
   db,
   eq,
   gte,
-  inAppNotifications,
   inArray,
-  integrationSyncOperations,
   isNotNull,
   isNull,
-  ne,
+  notInArray,
   or,
   principal,
   sql,
+  statusComponentGroups,
   statusComponents,
+  statusGroupDrafts,
   statusIncidents,
   statusMonitorDowntimes,
   statusMonitorSourceState,
@@ -48,10 +52,28 @@ import { getStatusSettings } from '@/lib/server/domains/settings/settings.status
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
 import { draftBodyOf, draftTitleOf } from './status.monitor-draft'
+import {
+  decisionColumns,
+  draftMembers,
+  draftPostWords,
+  withGroupDraft,
+} from './status.monitor-group'
 import { monitorPublicWords } from './status.monitor-words'
-import { HEARTBEAT_SOURCE_ID } from './status.monitor-sources'
+import { PUSH_SOURCE_IDS } from './status.monitor-sources'
 import { countActiveSubscribersForComponents } from './status.subscription'
 import type { StatusIncidentWithDetails } from './status.types'
+import { alertsSentFor, type DowntimeAlertSent } from './status.incident-alerts'
+import {
+  groupDownStatus,
+  oneByGroup,
+  postedComponentIds,
+  withMonitors,
+  type DowntimeGroup,
+  type DowntimeGroupMonitor,
+} from './status.incident-groups'
+
+export { alertsSentFor, type DowntimeAlertSent }
+export type { DowntimeGroup, DowntimeGroupMonitor }
 
 const DAY_MS = 86_400_000
 
@@ -77,6 +99,8 @@ export interface DowntimeSummary {
   dismissedAt: string | null
   dismissedByName: string | null
   incidentId: StatusIncidentId | null
+  /** The group's shared incident it is part of; null for a monitor's own. */
+  group: DowntimeGroup | null
 }
 
 /** An ongoing Not posted incident on the Open tab. */
@@ -86,19 +110,6 @@ export interface NotPostedIncident extends DowntimeSummary {
   downStatus: StatusComponentStatus
   /** How many people a Post would email. */
   subscriberCount: number
-}
-
-/**
- * An alert sent about a downtime, for its Activity: to the team in the app
- * (`via: 'team'`, `count` teammates) or to a chat channel (`via` the
- * provider, `count` channels). `alert` is the alert's kind (down, up,
- * posted, ...).
- */
-export interface DowntimeAlertSent {
-  at: string
-  alert: string
-  via: string
-  count: number
 }
 
 /** One Not posted (or ended) monitor incident's page. */
@@ -139,17 +150,12 @@ const downtimeColumns = {
   endedAt: statusMonitorDowntimes.endedAt,
   endReason: statusMonitorDowntimes.endReason,
   rootCause: statusMonitorDowntimes.rootCause,
-  postAt: statusMonitorDowntimes.postAt,
-  postBlockedReason: statusMonitorDowntimes.postBlockedReason,
-  snoozedUntil: statusMonitorDowntimes.snoozedUntil,
-  snoozedBy: statusMonitorDowntimes.snoozedBy,
+  ...decisionColumns(),
   dismissedAt: statusMonitorDowntimes.dismissedAt,
   dismissedBy: statusMonitorDowntimes.dismissedBy,
   incidentId: statusMonitorDowntimes.incidentId,
   postedAt: statusMonitorDowntimes.postedAt,
   postedBy: statusMonitorDowntimes.postedBy,
-  draftTitle: statusMonitorDowntimes.draftTitle,
-  draftBody: statusMonitorDowntimes.draftBody,
   sample: statusMonitorDowntimes.sample,
   monitorName: statusComponents.name,
   publicNameRaw: statusComponents.publicName,
@@ -157,6 +163,8 @@ const downtimeColumns = {
   publishMode: statusComponents.publishMode,
   downStatus: statusComponents.downStatus,
   checkType: statusComponents.checkType,
+  groupDraftId: statusMonitorDowntimes.groupDraftId,
+  groupName: statusComponentGroups.name,
 }
 
 /**
@@ -171,6 +179,8 @@ export function selectDowntimes(
     .select(downtimeColumns)
     .from(statusMonitorDowntimes)
     .innerJoin(statusComponents, eq(statusComponents.id, statusMonitorDowntimes.componentId))
+    .leftJoin(statusGroupDrafts, withGroupDraft())
+    .leftJoin(statusComponentGroups, eq(statusComponentGroups.id, statusGroupDrafts.groupId))
     .where(and(componentReadFilter('public', options), where))
 }
 
@@ -207,8 +217,43 @@ export function summaryOf(row: DowntimeRead, names: Map<string, string>): Downti
     dismissedAt: toIsoStringOrNull(row.dismissedAt),
     dismissedByName: row.dismissedBy ? (names.get(row.dismissedBy) ?? null) : null,
     incidentId: row.incidentId,
+    group: row.groupDraftId
+      ? { draftId: row.groupDraftId, name: row.groupName, monitors: [] }
+      : null,
   }
 }
+
+function groupMonitorOf(row: DowntimeRead): DowntimeGroupMonitor {
+  return {
+    downtimeId: row.id,
+    componentId: row.componentId,
+    monitorName: row.monitorName,
+    publicName: row.publicNameRaw?.trim() || row.monitorName,
+    state: row.state,
+    endedAt: toIsoStringOrNull(row.endedAt),
+    rootCause: row.rootCause,
+    downStatus: row.downStatus,
+  }
+}
+
+/** Every monitor of these group drafts, first to go Down first, by draft. */
+async function groupMonitorsOf(
+  draftIds: StatusGroupDraftId[]
+): Promise<Map<string, DowntimeGroupMonitor[]>> {
+  const out = new Map<string, DowntimeGroupMonitor[]>()
+  if (draftIds.length === 0) return out
+  const rows = await selectDowntimes(inArray(statusMonitorDowntimes.groupDraftId, draftIds))
+  rows.sort((a, b) => a.startedAt.getTime() - b.startedAt.getTime())
+  for (const row of rows) {
+    const list = out.get(row.groupDraftId!) ?? []
+    list.push(groupMonitorOf(row))
+    out.set(row.groupDraftId!, list)
+  }
+  return out
+}
+
+/** Counts a group's shared incident once. */
+const incidentKey = sql<number>`count(distinct coalesce(${statusMonitorDowntimes.groupDraftId}, ${statusMonitorDowntimes.id}))::int`
 
 /** The check sample a caller may read: all of it with manage, the status line without. */
 export function sampleFor(
@@ -220,17 +265,15 @@ export function sampleFor(
   return { method: sample.method, url: '', statusLine: sample.statusLine ?? null }
 }
 
-/** How many people a Post of this monitor's incident would email. */
-async function subscriberCountFor(
-  componentIds: StatusComponentId[]
-): Promise<Map<StatusComponentId, number>> {
-  const out = new Map<StatusComponentId, number>()
-  if (componentIds.length === 0) return out
+/** How many people a Post of each incident would email: subscribers to any of its monitors, each once. */
+async function subscriberCountFor(componentIdSets: StatusComponentId[][]): Promise<number[]> {
+  if (componentIdSets.length === 0) return []
   const { emailsDisabled } = await getStatusSettings()
-  for (const id of new Set(componentIds)) {
-    out.set(id, emailsDisabled ? 0 : await countActiveSubscribersForComponents([id]))
-  }
-  return out
+  return Promise.all(
+    componentIdSets.map((ids) =>
+      emailsDisabled ? 0 : countActiveSubscribersForComponents([...new Set(ids)])
+    )
+  )
 }
 
 // ============================================================================
@@ -256,10 +299,10 @@ export async function listOpenNotPosted(now = new Date()): Promise<{
   items: NotPostedIncident[]
   notPostedLast7d: number
 }> {
-  const [rows, [recent]] = await Promise.all([
+  const [allRows, [recent]] = await Promise.all([
     selectDowntimes(ongoingNotPosted),
     db
-      .select({ count: sql<number>`count(*)::int` })
+      .select({ count: incidentKey })
       .from(statusMonitorDowntimes)
       .innerJoin(statusComponents, eq(statusComponents.id, statusMonitorDowntimes.componentId))
       .where(
@@ -270,16 +313,19 @@ export async function listOpenNotPosted(now = new Date()): Promise<{
         )
       ),
   ])
-  const [names, counts] = await Promise.all([
+  const rows = oneByGroup(allRows)
+  const [names, monitors] = await Promise.all([
     namesOf(rows.map((r) => r.snoozedBy)),
-    subscriberCountFor(rows.map((r) => r.componentId)),
+    groupMonitorsOf(rows.flatMap((r) => (r.groupDraftId ? [r.groupDraftId] : []))),
   ])
+  const summaries = rows.map((row) => withMonitors(summaryOf(row, names), monitors))
+  const counts = await subscriberCountFor(summaries.map(postedComponentIds))
   const items = rows
-    .map((row) => ({
-      ...summaryOf(row, names),
+    .map((row, i) => ({
+      ...summaries[i],
       publishMode: row.publishMode,
-      downStatus: row.downStatus,
-      subscriberCount: counts.get(row.componentId) ?? 0,
+      downStatus: groupDownStatus(summaries[i]) ?? row.downStatus,
+      subscriberCount: counts[i],
     }))
     .sort((a, b) => postOrder(a) - postOrder(b))
   return { items, notPostedLast7d: recent?.count ?? 0 }
@@ -294,7 +340,7 @@ function postOrder(d: Pick<DowntimeSummary, 'postAt' | 'startedAt'>): number {
 export async function countIncidentsNeedingAttention(): Promise<number> {
   const [[notPosted], [open]] = await Promise.all([
     db
-      .select({ count: sql<number>`count(*)::int` })
+      .select({ count: incidentKey })
       .from(statusMonitorDowntimes)
       .innerJoin(statusComponents, eq(statusComponents.id, statusMonitorDowntimes.componentId))
       .where(and(componentReadFilter('public'), ongoingNotPosted)),
@@ -323,7 +369,7 @@ async function lastLatencyOf(componentId: StatusComponentId): Promise<number | n
     .where(
       and(
         eq(statusMonitorSourceState.componentId, componentId),
-        ne(statusMonitorSourceState.sourceId, HEARTBEAT_SOURCE_ID)
+        notInArray(statusMonitorSourceState.sourceId, [...PUSH_SOURCE_IDS])
       )
     )
     .orderBy(sql`${statusMonitorSourceState.lastCheckedAt} DESC NULLS LAST`)
@@ -340,92 +386,44 @@ export async function getDowntimeIncident(
     includeDeleted: true,
   })
   if (!row) return null
-  const [names, counts, lastLatencyMs, words, alerts] = await Promise.all([
+  const [names, monitors, lastLatencyMs, words] = await Promise.all([
     namesOf([row.snoozedBy, row.dismissedBy, row.postedBy]),
-    subscriberCountFor([row.componentId]),
+    groupMonitorsOf(row.groupDraftId ? [row.groupDraftId] : []),
     lastLatencyOf(row.componentId),
     monitorPublicWords(),
-    alertsSentFor([row.id]),
+  ])
+  const summary = withMonitors(summaryOf(row, names), monitors)
+  const [[subscriberCount], alerts, groupWords] = await Promise.all([
+    subscriberCountFor([postedComponentIds(summary)]),
+    alertsSentFor(summary.group ? summary.group.monitors.map((m) => m.downtimeId) : [row.id]),
+    row.groupDraftId ? groupDraftWords(row.groupDraftId, words) : null,
   ])
   const monitor = { name: row.monitorName, publicName: row.publicNameRaw }
   return {
-    ...summaryOf(row, names),
+    ...summary,
     publishMode: row.publishMode,
-    downStatus: row.downStatus,
-    subscriberCount: counts.get(row.componentId) ?? 0,
+    downStatus: groupDownStatus(summary) ?? row.downStatus,
+    subscriberCount,
     checkType: row.checkType,
-    draftTitle: draftTitleOf(row, monitor, words),
-    draftBody: draftBodyOf(row, monitor, words),
+    draftTitle: groupWords?.title ?? draftTitleOf(row, monitor, words),
+    draftBody: groupWords?.body ?? draftBodyOf(row, monitor, words),
     postedAt: toIsoStringOrNull(row.postedAt),
     postedByName: row.postedBy ? (names.get(row.postedBy) ?? null) : null,
     autoPosted: row.postedAt !== null && row.postedBy === null,
     lastLatencyMs,
     sample: sampleFor(row.sample, options.canManage),
-    alerts: alerts.get(row.id) ?? [],
+    alerts: [...alerts.values()].flat().sort((a, b) => Date.parse(a.at) - Date.parse(b.at)),
   }
 }
 
-/**
- * The alerts sent about each downtime, oldest first: one line per alert kind
- * to the team in the app (from the bell rows it rang, which carry the
- * downtime), and one per alert kind and chat provider (from the deliveries
- * the chat hooks recorded on the sync ledger).
- */
-export async function alertsSentFor(ids: string[]): Promise<Map<string, DowntimeAlertSent[]>> {
-  const out = new Map<string, DowntimeAlertSent[]>()
-  if (ids.length === 0) return out
-  const n = inAppNotifications
-  const downtimeOf = sql<string>`${n.metadata}->'monitorAlert'->>'downtimeId'`
-  const kindOf = sql<string>`${n.metadata}->'monitorAlert'->>'kind'`
-  const ops = integrationSyncOperations
-  const opKind = sql<string>`${ops.result}->>'alert'`
-  const [bells, chats] = await Promise.all([
-    db
-      .select({
-        downtimeId: downtimeOf,
-        alert: kindOf,
-        at: sql<Date | string>`min(${n.createdAt})`,
-        count: sql<number>`count(distinct ${n.principalId})::int`,
-      })
-      .from(n)
-      .where(and(eq(n.type, 'status_monitor_alert'), inArray(downtimeOf, ids)))
-      .groupBy(downtimeOf, kindOf),
-    db
-      .select({
-        downtimeId: ops.sourceId,
-        alert: opKind,
-        via: ops.provider,
-        at: sql<Date | string>`min(${ops.createdAt})`,
-        count: sql<number>`count(distinct ${ops.result}->>'channelId')::int`,
-      })
-      .from(ops)
-      .where(
-        and(
-          eq(ops.sourceType, 'status_downtime'),
-          inArray(ops.sourceId, ids),
-          eq(ops.state, 'succeeded'),
-          isNotNull(opKind)
-        )
-      )
-      .groupBy(ops.sourceId, opKind, ops.provider),
-  ])
-  const rows = [
-    ...bells.map((b) => ({ ...b, via: 'team' })),
-    ...chats.map((c) => ({ ...c, alert: c.alert, via: c.via })),
-  ]
-  for (const row of rows) {
-    if (!row.downtimeId || !row.alert) continue
-    const list = out.get(row.downtimeId) ?? []
-    list.push({
-      at: toIsoString(new Date(row.at)),
-      alert: row.alert,
-      via: row.via,
-      count: Number(row.count),
-    })
-    out.set(row.downtimeId, list)
-  }
-  for (const list of out.values()) list.sort((a, b) => Date.parse(a.at) - Date.parse(b.at))
-  return out
+/** What a Post of a group draft publishes now. */
+async function groupDraftWords(
+  draftId: StatusGroupDraftId,
+  words: Awaited<ReturnType<typeof monitorPublicWords>>
+) {
+  const [draft] = await db.select().from(statusGroupDrafts).where(eq(statusGroupDrafts.id, draftId))
+  if (!draft) return null
+  return draftPostWords(draft, await draftMembers(db, draftId), words)
 }
 
 /**

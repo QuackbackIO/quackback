@@ -46,7 +46,7 @@ import type postgres from 'postgres'
 import type { StatusMonitorSourceKind } from '@/lib/server/db'
 import { getControlSql } from '@/lib/server/workspaces/registry'
 import type { MonitorSource, MonitorSourceRegistry } from '../status.monitor-sources'
-import { LEASE_TTL_MS, type LeaseGrant, type ProberLeaseStore } from './prober-lease'
+import { LEASE_TTL_MS, matchHeld, type LeaseGrant, type ProberLeaseStore } from './prober-lease'
 
 /** The tables a pooled prober needs in the registry database. */
 export const PROBER_REGISTRY_TABLES = [
@@ -146,7 +146,36 @@ export function createRegistryLeaseStore(
         SELECT DISTINCT source_id FROM cp_monitor_prober_shards WHERE locked_until > now()`
       return new Set(rows.map((r) => r.source_id))
     },
+
+    async held(sourceId, grants) {
+      if (grants.length === 0) return []
+      const rows = await sql<{ shard: number; token: string; epoch: string; live: boolean }[]>`
+        SELECT shard, lease_token AS token, epoch, coalesce(locked_until > now(), false) AS live
+        FROM cp_monitor_prober_shards
+        WHERE source_id = ${sourceId} AND lease_token IN ${sql(grants.map((g) => g.token))}`
+      return matchHeld(grants, rows)
+    },
   }
+}
+
+/**
+ * Every source's HTTP interface key hash, with whether it may use it. Read
+ * on its own, never with the source list, so the hash stays out of
+ * everything else.
+ */
+export async function registrySourceKeys(
+  sql: postgres.Sql = getControlSql()
+): Promise<SourceKeyRow[]> {
+  const rows = await sql<{ id: string; key_hash: string | null; enabled: boolean; kind: string }[]>`
+    SELECT id, key_hash, enabled, kind FROM cp_monitor_sources`
+  return rows.map((r) => ({ id: r.id, keyHash: r.key_hash, enabled: r.enabled, kind: r.kind }))
+}
+
+export interface SourceKeyRow {
+  id: string
+  keyHash: string | null
+  enabled: boolean
+  kind: string
 }
 
 interface SourceRow {

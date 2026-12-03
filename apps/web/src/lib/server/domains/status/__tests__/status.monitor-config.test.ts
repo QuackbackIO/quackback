@@ -208,10 +208,19 @@ describe('resolveMonitorSettings: locations', () => {
     expect(refusal(() => resolveMonitorSettings(HTTP, { checkSources: ['loc_d'] }, many))).toMatch(
       /loc_d is not available/
     )
-    // Every location (null) is three, over the plan's two.
-    expect(refusal(() => resolveMonitorSettings(HTTP, { checkSources: null }, many))).toMatch(
-      /at most 2 locations/
-    )
+    // Every location (null) is the first two the plan allows, so a create
+    // that names no locations is never refused.
+    expect(
+      resolveMonitorSettings(HTTP, { checkSources: null, downQuorum: 2 }, many).values
+    ).toMatchObject({ checkSources: null, downQuorum: 2 })
+    expect(
+      refusal(() => resolveMonitorSettings(HTTP, { checkSources: null, downQuorum: 3 }, many))
+    ).toMatch(/between 1 and 2/)
+    expect(
+      refusal(() =>
+        resolveMonitorSettings(HTTP, { checkSources: ['loc_a', 'loc_b', 'loc_c'] }, many)
+      )
+    ).toMatch(/at most 2 locations/)
     expect(
       refusal(() =>
         resolveMonitorSettings(HTTP, { checkSources: ['loc_a', 'loc_b'], downQuorum: 3 }, many)
