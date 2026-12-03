@@ -29,11 +29,14 @@ A `prober` process sends no alerts itself. Keep a `worker` (or `all`) process ru
 | `QUACKBACK_MONITOR_ABUSE_CONTACT`   | `BASE_URL`                                         | The contact named in the checks' User-Agent.                                                         |
 | `QUACKBACK_MONITOR_MAX_IN_FLIGHT`   | `100`                                              | Checks running at once in one process.                                                               |
 | `QUACKBACK_MONITOR_MAX_PER_TARGET`  | `2`                                                | Checks running at once against one host or address.                                                  |
+| `QUACKBACK_MONITOR_MAX_LOOKUPS`     | `2`                                                | Host name lookups running at once in one process. A check that waits past its deadline is not Down.  |
 | `QUACKBACK_MONITOR_FLUSH_MINUTES`   | `15`                                               | How often check counts are saved (10 to 60). State changes are saved at once.                        |
 
 ### Private targets
 
 Whatever `QUACKBACK_MONITOR_PRIVATE_CIDRS` says, checks never reach loopback, unspecified, link-local (which holds the instance metadata address `169.254.169.254`) or other instance metadata addresses, multicast and reserved space, IPv6 forms that tunnel an IPv4 address, or the addresses of the server's own network interfaces. Every resolved address and every redirect hop is checked. In pooled mode the default list is empty.
+
+By default a self-hosted install lets checks reach the RFC 1918 ranges and `fc00::/7`, so you can monitor internal services. That also means anyone who holds `status_page.manage` can point a check (and Test now) at any host on those networks and read its status code, timing and a short excerpt of its answer. If the people who manage your status page should not reach your internal network, set `QUACKBACK_MONITOR_PRIVATE_CIDRS=none`, or list only the ranges they may check, such as `10.20.0.0/16`.
 
 ## Egress addresses
 
@@ -49,7 +52,9 @@ A monitor on Confirm first posts its incident at its posting time if nobody acte
 - Otherwise it writes a request on the monitor's source row in the database. The prober reads open requests every 3 seconds, runs the check and writes the answer.
 - With no answer in time (the check, its retries at the monitor's timeout and a little slack: about 45 seconds at the default 10 second timeout), nothing is posted, the team gets "Could not verify, not posted", and the sweep tries again the next minute. This also happens when the prober is stopped or cannot reach the database.
 
-If the fresh check passes, nothing is posted.
+If the fresh check passes, nothing is posted. Maintenance running on the monitor also holds the post until it ends.
+
+Post and Post as past incident from the REST API (an API key) or an AI assistant (MCP) are unattended posts too: they go through the same guard, and a post it holds back is refused with code `BLOCKED` and the reason (such as `never_up` or `check_passed`). Only a person posting from the admin skips the guard. Post as past incident with no person takes only a measured recovery: a downtime that ended because the monitor came back Up, on the check it still has, of a monitor that had been Up before it went down.
 
 ## The circuit breaker and canaries
 
@@ -64,6 +69,8 @@ A small install never reaches 20 hosts, so set `QUACKBACK_MONITOR_CANARY_URLS` t
 
 Your job calls the monitor's ping URL (`BASE_URL/api/v1/status/heartbeat/<token>`), so the `web` (or `all`) service must be reachable from the job at the address in `BASE_URL`. While no `web` or `all` process is accepting pings, a missed heartbeat is not marked Down.
 
+The URL takes `POST`, `HEAD` or `GET`. Prefer `POST` or `HEAD`: a chat app or email client that previews a pasted link fetches it with `GET`, and that fetch records a ping. A sender that guesses tokens is refused with `429` after a few unknown ones; a job pinging its own URL is never held back by that.
+
 ## Inbound alert monitors
 
 An Inbound alert monitor takes its Up and Down from another monitoring tool. The tool sends a `POST` with a JSON body to the monitor's webhook URL (`BASE_URL/api/v1/status/inbound/<token>`), so, as for heartbeats, the `web` (or `all`) service must be reachable from it at the address in `BASE_URL`. The URL is shown once, when the monitor is created; New webhook URL on the monitor page issues another and retires the old one at once.
@@ -77,9 +84,9 @@ The monitor's field mapping says how to read an alert:
 
 Three payload shapes are built in (`{"status": "down" | "up"}`, `{"state": "alerting" | "ok"}` and `{"is_up": false | true}`); pick one and edit the fields if your tool's payload differs.
 
-**Signing** is optional. With **Require a signature** on, every alert must carry an HMAC-SHA256 of the raw request body under the shared secret, as hex (optionally prefixed `sha256=`), in the header you name; anything else is answered `401`.
+**Signing** is optional, but without it anyone who has the webhook URL can send alerts, and the form says so. With **Require a signature** on, every alert must carry an HMAC-SHA256 of the raw request body under the shared secret, as hex (optionally prefixed `sha256=`), in the header you name; anything else is answered `401`. With **Require a signed timestamp** on as well, every alert also carries its send time in Unix seconds in the timestamp header you name, and the signature covers `<timestamp>.<body>`; an alert sent more than 5 minutes from now is answered `401`, so an old alert sent again does nothing.
 
-What the endpoint answers: `200` recorded (with `state` and `duplicate`), `202` ignored, `400` not JSON, `401` signature missing or wrong, `404` no monitor has this token, `413` body over 64 KiB, `429` too many alerts for this token (send it again after `Retry-After` seconds), `503` could not be stored (send it again). Each token may send a burst of 10 alerts, then one every 3 seconds, counted in each `web` process. Only the mapped message and a redacted excerpt of the body (at most 1 KiB, values under keys such as `token`, `secret` or `password` removed) are stored with a Down; the token never appears in logs.
+What the endpoint answers: `200` recorded (with `state` and `duplicate`), `202` ignored, `400` not JSON, `401` signature missing or wrong, `404` no monitor has this token, `413` body over 64 KiB, `429` too many alerts for this token, or too many guessed tokens from this sender (send it again after `Retry-After` seconds), `503` could not be stored (send it again). Each token may send a burst of 10 alerts, then one every 3 seconds, counted in each `web` process. Only the mapped message and a redacted excerpt of the body (at most 1 KiB, values under keys such as `token`, `secret` or `password` removed) are stored with a Down; the token never appears in logs.
 
 A Down opens a Not posted incident like any other monitor. Since there is nothing to check again, the unattended post guard (above) posts it only while the tool is still alerting: no Up has arrived since the Down, and the last Down alert is no older than the monitor's **Post only within** window (30 minutes by default, 5 minutes to a day). Tools that repeat an alert while it is open keep it fresh; past the window, nothing posts by itself, the team is told, and the sweep tries again each minute, so the next Down alert lets it post. Keep the monitor's escalation window shorter than that window: a tool that alerts only once would otherwise never post by itself under Confirm first. As for heartbeats, nothing posts while no `web` process is accepting alerts, and a monitor that has never been Up since it was set up waits for a person.
 
