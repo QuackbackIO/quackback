@@ -38,6 +38,8 @@ export const ID_PREFIXES = {
   status_incident: 'status_incident',
   status_update: 'status_update',
   status_sub: 'status_sub',
+  status_sub_req: 'status_sub_req',
+  status_inc_sub: 'status_inc_sub',
   status_tmpl: 'status_tmpl',
   status_downtime: 'status_downtime',
   status_failure: 'status_failure',

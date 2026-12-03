@@ -298,6 +298,7 @@ export const AREA_MESSAGE_PREFIXES = {
     'portal.status.incidentCard.',
     'portal.status.incidentDetail.',
     'portal.status.uptime.',
+    'portal.status.responseTime.',
     'portal.status.section.',
     'portal.status.history.',
     'portal.status.noRecentIncidents',

@@ -12,8 +12,8 @@ import {
   canaryConfig,
   canaryMajorityFailed,
   hostsLegTripped,
-  targetHost,
 } from '../prober-breaker'
+import { monitorProbeHost } from '../../monitor/probe-monitor'
 
 const T0 = 1_800_000_000_000
 const host = (i: number) => `h${i}.example.com`
@@ -96,9 +96,22 @@ describe('hosts leg', () => {
     expect(tracker.count(T0 - BREAKER_WINDOW_MS)).toEqual({ checked: 2, failing: 2 })
   })
 
-  it('reads the host from a target URL', () => {
-    expect(targetHost('https://API.Example.com:8443/health?x=1')).toBe('api.example.com')
-    expect(targetHost('not a url')).toBeNull()
+  it("reads the host from each check type's target", () => {
+    const http = (url: string) => monitorProbeHost({ type: 'http', request: { url } })
+    expect(http('https://API.Example.com:8443/health?x=1')).toBe('api.example.com')
+    expect(http('not a url')).toBeNull()
+    expect(
+      monitorProbeHost({ type: 'port', request: { host: 'DB.example.com', port: 5432 } })
+    ).toBe('db.example.com')
+    expect(
+      monitorProbeHost({ type: 'dns', request: { host: 'Example.com.', recordType: 'A' } })
+    ).toBe('example.com')
+    expect(
+      monitorProbeHost({
+        type: 'dns',
+        request: { host: 'example.com', recordType: 'A', resolver: '203.0.113.53' },
+      })
+    ).toBe('203.0.113.53')
   })
 })
 
