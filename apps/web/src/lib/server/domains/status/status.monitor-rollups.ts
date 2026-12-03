@@ -114,7 +114,15 @@ async function writeBatch(
     }
 
     const live = await liveComponents(tx, batch)
-    const rollups = batch.rollups.filter((row) => live.has(row.componentId))
+    // A check counts for a monitor that still exists, and, once it is
+    // paused, only from before the pause: a prober that had not yet read the
+    // pause may have checked it since.
+    const counts = (componentId: string, at: Date) => {
+      if (!live.has(componentId)) return false
+      const pausedAt = live.get(componentId)
+      return !pausedAt || at.getTime() < pausedAt.getTime()
+    }
+    const rollups = batch.rollups.filter((row) => counts(row.componentId, row.bucketStart))
     if (rollups.length > 0) {
       await tx
         .insert(r)
@@ -133,7 +141,7 @@ async function writeBatch(
         })
     }
 
-    const failures = batch.failures.filter((f) => live.has(f.componentId))
+    const failures = batch.failures.filter((f) => counts(f.componentId, f.checkedAt))
     if (failures.length > 0) {
       await tx.insert(statusMonitorFailures).values(
         failures.map((f) => ({
@@ -150,7 +158,7 @@ async function writeBatch(
     }
 
     const s = statusMonitorSourceState
-    const lastChecks = batch.lastChecks.filter((last) => live.has(last.componentId))
+    const lastChecks = batch.lastChecks.filter((last) => counts(last.componentId, last.checkedAt))
     if (lastChecks.length > 0) {
       await tx
         .insert(s)
@@ -186,22 +194,28 @@ async function writeBatch(
   })
 }
 
-/** The batch's monitors that still exist (not deleted), held against deletion until commit. */
-async function liveComponents(tx: Transaction, batch: FlushBatch): Promise<Set<string>> {
+/**
+ * The batch's monitors that still exist (not deleted), with when each was
+ * paused, held against deletion until commit.
+ */
+async function liveComponents(
+  tx: Transaction,
+  batch: FlushBatch
+): Promise<Map<string, Date | null>> {
   const ids = [
     ...new Set<StatusComponentId>([
       ...batch.rollups.map((row) => row.componentId),
       ...batch.lastChecks.map((row) => row.componentId),
     ]),
   ]
-  if (ids.length === 0) return new Set()
+  if (ids.length === 0) return new Map()
   const rows = await tx
-    .select({ id: statusComponents.id })
+    .select({ id: statusComponents.id, pausedAt: statusComponents.pausedAt })
     .from(statusComponents)
     .where(and(inArray(statusComponents.id, ids), componentReadFilter('team')))
     .orderBy(asc(statusComponents.id))
     .for('key share')
-  return new Set(rows.map((row) => row.id as string))
+  return new Map(rows.map((row) => [row.id as string, row.pausedAt]))
 }
 
 /** Keep each monitor's last `FAILURES_KEPT` failed checks; all monitors when `componentIds` is omitted. */

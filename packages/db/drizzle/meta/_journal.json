@@ -2262,6 +2262,13 @@
       "when": 1791008500000,
       "tag": "0345_status_cert_warnings",
       "breakpoints": true
+    },
+    {
+      "idx": 323,
+      "version": "7",
+      "when": 1791008600000,
+      "tag": "0346_status_fresh_check",
+      "breakpoints": true
     }
   ]
 }

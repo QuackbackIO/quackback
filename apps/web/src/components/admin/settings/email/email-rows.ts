@@ -399,6 +399,7 @@ export interface PreviewChoice {
 /** What tells the templates of one row apart, where a row has several. */
 const CHOICE_LABELS: Partial<Record<EmailPurposeId, readonly string[]>> = {
   'status.incident_or_maintenance': ['Incident', 'Maintenance', 'Update'],
+  'status.down_alert': ['Down alert', 'Certificate expiring'],
   'tickets.resolved': ['Customer'],
   'tickets.resolved_watching': ['Team'],
   'support.team_reply': ['Conversation', 'Ticket'],

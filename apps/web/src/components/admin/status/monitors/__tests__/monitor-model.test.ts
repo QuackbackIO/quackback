@@ -315,4 +315,51 @@ describe('the monitor form', () => {
     expect(toSavePayload(values, null, 60).segmentIds).toEqual([])
     expect(toSavePayload({ ...values, visibility: 'hidden' }, null, 60).segmentIds).toEqual(['s'])
   })
+
+  it('reads Down and Up alert recipients as everyone, chosen or off, and saves them back', () => {
+    const stored = component('api', {
+      downAlertRecipients: ['principal_a'],
+      upAlertRecipients: [],
+    })
+    const values = formFromComponent(stored, 60)
+    expect(values.downAlerts).toEqual({ mode: 'chosen', ids: ['principal_a'] })
+    expect(values.upAlerts).toEqual({ mode: 'off', ids: [] })
+    expect(formFromComponent(component('b'), 60).downAlerts).toEqual({ mode: 'everyone', ids: [] })
+
+    // Unchanged: nothing sent. Changed: the stored shape (null, [] or the list).
+    const same = toSavePayload(values, stored, 60).monitor
+    expect(same.downAlertRecipients).toBeUndefined()
+    expect(same.upAlertRecipients).toBeUndefined()
+    const changed = toSavePayload(
+      {
+        ...values,
+        downAlerts: { mode: 'everyone', ids: ['principal_a'] },
+        upAlerts: { mode: 'chosen', ids: ['principal_b'] },
+      },
+      stored,
+      60
+    ).monitor
+    expect(changed.downAlertRecipients).toBeNull()
+    expect(changed.upAlertRecipients).toEqual(['principal_b'])
+  })
+
+  it('sends no recipients for a new monitor left on everyone, and none for Manual', () => {
+    const fresh = { ...emptyMonitorForm(60), name: 'A', url: 'https://example.com' }
+    expect(toSavePayload(fresh, null, 60).monitor).not.toHaveProperty('downAlertRecipients')
+    const off = { ...fresh, downAlerts: { mode: 'off' as const, ids: [] } }
+    expect(toSavePayload(off, null, 60).monitor.downAlertRecipients).toEqual([])
+    const manual = { ...off, type: 'manual' as const }
+    expect(toSavePayload(manual, null, 60).monitor).not.toHaveProperty('downAlertRecipients')
+  })
+
+  it('asks for a teammate when alerts go to chosen teammates', () => {
+    const values = {
+      ...emptyMonitorForm(60),
+      name: 'A',
+      url: 'https://example.com',
+      upAlerts: { mode: 'chosen' as const, ids: [] },
+    }
+    expect(validateMonitorForm(values, 60)).toEqual([{ field: 'upAlerts', code: 'required' }])
+    expect(validateMonitorForm({ ...values, type: 'manual' }, 60)).toEqual([])
+  })
 })
