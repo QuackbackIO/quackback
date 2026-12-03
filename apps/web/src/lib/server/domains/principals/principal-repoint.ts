@@ -516,6 +516,8 @@ export const REPOINT_EXEMPTIONS: Record<string, string> = {
   'changelog_entries.principal_id': 'changelog authors are team members',
   'status_incidents.created_by':
     'incidents/maintenance windows are authored by team members with status_page.publish; the merge source is always anonymous',
+  'status_maintenance_windows.created_by':
+    'maintenance windows are scheduled by team members with status_page.publish (same reasoning as status_incidents.created_by)',
   'status_incident_updates.created_by':
     'incident updates are posted by team members with status_page.publish (same reasoning as status_incidents.created_by)',
   'status_monitor_downtimes.snoozed_by':
