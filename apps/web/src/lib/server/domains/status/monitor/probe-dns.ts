@@ -11,10 +11,13 @@
  * - With the system resolver, names that only resolve inside a network
  *   (`localhost`, `.local`, `.internal`, `.arpa`) are refused, so a check
  *   cannot read this server's own network's records. `localhost` is refused
- *   with any resolver.
+ *   with any resolver. In pooled mode the system resolver also asks only for
+ *   names of at least two labels under a public top-level domain, so no
+ *   workspace can read the fleet's internal names.
  * - A and AAAA answers are held to the address policy too: a name that
  *   resolves to an address a probe may not reach is refused, and its answers
- *   are not shown.
+ *   are not shown. In pooled mode it reads exactly like a name with no
+ *   records, so a check cannot tell an internal name from a missing one.
  * - One deadline (default 10 s) covers queueing and the lookup, which is
  *   cancelled when it passes; the process and per-target caps apply, the
  *   target being the named resolver or the name itself.
@@ -31,6 +34,7 @@
 import { Resolver } from 'node:dns/promises'
 import { isIP } from 'node:net'
 import { e2eDnsResolverServer } from '@/lib/server/e2e-harness/monitors'
+import { isPooledTenancy } from '@/lib/server/workspaces/mode'
 import {
   DNS_RECORD_TYPES,
   type DnsExpectedAnswer,
@@ -73,6 +77,33 @@ const MAX_ANSWER_CHARS = 255
 /** Names that only resolve inside a network, refused with the system resolver. */
 const INTERNAL_SUFFIXES = ['local', 'internal', 'arpa']
 
+/**
+ * Top-level names that are reserved or used only inside networks, refused
+ * with the system resolver in pooled mode.
+ */
+const PRIVATE_TLDS = new Set([
+  ...INTERNAL_SUFFIXES,
+  'localhost',
+  'localdomain',
+  'test',
+  'example',
+  'invalid',
+  'onion',
+  'lan',
+  'home',
+  'corp',
+  'intranet',
+  'private',
+])
+
+/** A public top-level name: letters only (or an IDN), and not reserved or internal. */
+function hasPublicTld(name: string): boolean {
+  const labels = name.split('.')
+  if (labels.length < 2) return false
+  const tld = labels[labels.length - 1]
+  return (/^[a-z]{2,63}$/.test(tld) || /^xn--[a-z0-9-]{1,59}$/.test(tld)) && !PRIVATE_TLDS.has(tld)
+}
+
 function plainName(host: string): string {
   return host.trim().toLowerCase().replace(/\.$/, '')
 }
@@ -82,7 +113,10 @@ function isLocalhost(name: string): boolean {
 }
 
 /** What a DNS check's request gets wrong, before any network; null when fine. */
-export function validateDnsRequest(request: DnsProbeRequest): ProbeFailure | null {
+export function validateDnsRequest(
+  request: DnsProbeRequest,
+  pooled = isPooledTenancy()
+): ProbeFailure | null {
   const name = plainName(request.host)
   if (!isProbeHostname(name) || isIP(name) !== 0) {
     return new ProbeFailure('invalid_request', 'host')
@@ -96,6 +130,9 @@ export function validateDnsRequest(request: DnsProbeRequest): ProbeFailure | nul
   }
   if (isLocalhost(name)) return new ProbeFailure('blocked_address', 'internal_name')
   if (!resolver && INTERNAL_SUFFIXES.some((s) => name === s || name.endsWith(`.${s}`))) {
+    return new ProbeFailure('blocked_address', 'internal_name')
+  }
+  if (!resolver && pooled && !hasPublicTld(name)) {
     return new ProbeFailure('blocked_address', 'internal_name')
   }
   return null
@@ -169,6 +206,7 @@ export async function probeDns(
 ): Promise<ProbeResult> {
   const startedAt = performance.now()
   const ctx = probeContext(deps)
+  const pooled = isPooledTenancy()
   const name = plainName(request.host)
   const resolverAddress = request.resolver?.trim().replace(/^\[|\]$/g, '') || null
   const timeoutMs = Math.min(
@@ -209,7 +247,7 @@ export async function probeDns(
   const cancel = () => resolver.cancel()
   deadline.signal.addEventListener('abort', cancel, { once: true })
   try {
-    const invalid = validateDnsRequest(request)
+    const invalid = validateDnsRequest(request, pooled)
     if (invalid) throw invalid
 
     let server: string | null = null
@@ -247,7 +285,10 @@ export async function probeDns(
       (request.recordType === 'A' || request.recordType === 'AAAA') &&
       !found.every((address) => isProbeAddressAllowed(address, ctx.policy))
     ) {
-      throw new ProbeFailure('blocked_address', 'private')
+      // Pooled: the same words as a missing name, so this is no existence oracle.
+      throw pooled
+        ? new ProbeFailure(causeOf('ENOTFOUND'), 'ENOTFOUND')
+        : new ProbeFailure('blocked_address', 'private')
     }
     answers = found.slice(0, MAX_ANSWERS).map((a) => a.slice(0, MAX_ANSWER_CHARS))
 

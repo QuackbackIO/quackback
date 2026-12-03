@@ -270,6 +270,36 @@ describe.each([
       expect(stub.queries.map((q) => q.name)).toEqual(['db.internal'])
     })
 
+    describe('in pooled mode', () => {
+      beforeEach(() => {
+        process.env.QUACKBACK_TENANCY = 'pooled'
+      })
+
+      it.each(['db', 'redis', 'db.lan', 'nas.home', 'repo.corp', 'api.test', 'x.invalid', 'a.b.1'])(
+        'refuses %s with the system resolver, before any lookup',
+        async (host) => {
+          const started = Date.now()
+          const result = await probeDns(ask(host, { resolver: null }), deps())
+          expect(result.cause).toBe('blocked_address')
+          expect(result.detail).toBe('internal_name')
+          expect(Date.now() - started).toBeLessThan(500)
+        }
+      )
+
+      it('reads a name with private answers like a name that does not exist', async () => {
+        stub.set('intranet.example.com', { records: { A: ['192.168.254.77'] } })
+        const hidden = await probeDns(ask('intranet.example.com'), deps())
+        const missing = await probeDns(ask('missing.example.com'), deps())
+        expect(missing.cause).toBe('dns_no_records')
+        expect({ cause: hidden.cause, detail: hidden.detail, answers: hidden.answers }).toEqual({
+          cause: missing.cause,
+          detail: missing.detail,
+          answers: missing.answers,
+        })
+        expect(hidden.sample.bodyExcerpt).toBe('')
+      })
+    })
+
     it.each(['http://acme.example.com', 'acme example.com', '93.184.216.34', 'a..b', ''])(
       'refuses the name %j as not valid',
       async (host) => {
