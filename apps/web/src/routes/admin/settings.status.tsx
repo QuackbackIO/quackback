@@ -27,10 +27,13 @@ export const Route = createFileRoute('/admin/settings/status')({
   },
   loader: async ({ context }) => {
     assertSettingsPageAccess(context.permissions, '/admin/settings/status')
-    // Loaded here, not imported above, so it stays out of every page's script.
-    const { surfaceSenderQuery } = await import('@/lib/client/queries/channel-accounts')
+    // Loaded here, not imported above, so they stay out of every page's script.
+    const [{ surfaceSenderQuery }, { statusSettingsQueries: settingsQueries }] = await Promise.all([
+      import('@/lib/client/queries/channel-accounts'),
+      import('@/lib/client/queries/status'),
+    ])
     await Promise.all([
-      context.queryClient.ensureQueryData(statusSettingsQueries.get()),
+      context.queryClient.ensureQueryData(settingsQueries.get()),
       // The Notifications card's "Sent from" line, so it renders from the document.
       warmQuery(context.queryClient, surfaceSenderQuery('status')),
     ])

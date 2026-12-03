@@ -33,8 +33,11 @@ export const Route = createFileRoute('/_portal/status/')({
     // The status page's strings stay out of the catalog every other page
     // seeds; the page reads them with its data.
     const messagesPromise = loadAreaMessages(context.visitorLocale ?? DEFAULT_LOCALE, 'statusPage')
+    // Loaded here, not imported above, so the status queries and their server
+    // functions stay out of every page's script.
+    const { publicStatusPageQueries: pageQueries } = await import('@/lib/client/queries/status')
     try {
-      await context.queryClient.ensureQueryData(publicStatusPageQueries.get())
+      await context.queryClient.ensureQueryData(pageQueries.get())
     } catch {
       // Gated out (disabled, feature flag off, or audience denies this
       // viewer) — mirrors `changelog.$entryId.tsx`'s try/catch -> notFound(),
