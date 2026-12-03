@@ -60,3 +60,13 @@ export function componentReadFilter(
   if (audience === 'public') return and(isNull(statusComponents.deletedAt), notHidden)!
   return isNull(statusComponents.deletedAt)
 }
+
+/**
+ * The name visitors and subscribers read: the component's Name on status page,
+ * or its Friendly name when that is blank. The SQL twin of `publicNameOf`
+ * (domains/status/status.monitor-draft.ts); every public read of a component's
+ * name selects this, never `statusComponents.name`. For core `select` queries.
+ */
+export function componentPublicName(): SQL<string> {
+  return sql<string>`coalesce(nullif(btrim(${statusComponents.publicName}), ''), ${statusComponents.name})`
+}

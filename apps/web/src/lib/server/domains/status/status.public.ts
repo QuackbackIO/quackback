@@ -18,11 +18,9 @@ import {
   asc,
   lt,
   ne,
-  lte,
   gte,
   statusComponentGroups,
   statusComponents,
-  statusComponentEvents,
   statusIncidents,
 } from '@/lib/server/db'
 import { isTypeId, type StatusComponentId, type StatusIncidentId } from '@quackback/ids'
@@ -33,7 +31,9 @@ import {
 } from '@/lib/server/policy/status'
 import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import type { StatusSettings } from '@/lib/shared/status-settings'
-import { deriveTopLevelStatus, deriveUptimeDays } from './status.calc'
+import { deriveTopLevelStatus } from './status.calc'
+import { readUptimeSeries } from './status.uptime'
+import { publicNameOf } from './status.monitor-draft'
 import {
   getComponentLinksForIncidents,
   groupLinksByIncident,
@@ -110,7 +110,7 @@ export async function getStatusPageSnapshot(
 
   const toPublicComponent = (c: (typeof visibleComponentRows)[number]): PublicStatusComponent => ({
     id: c.id,
-    name: c.name,
+    name: publicNameOf(c),
     description: c.description,
     status: c.status,
     showUptime: c.showUptime,
@@ -299,33 +299,7 @@ export async function getUptimeSeries(
   )
   if (visibleComponents.length === 0) return []
 
-  const now = new Date()
-  const visibleIds = visibleComponents.map((c) => c.id)
-  const events = await db.query.statusComponentEvents.findMany({
-    where: and(
-      inArray(statusComponentEvents.componentId, visibleIds),
-      lte(statusComponentEvents.createdAt, now)
-    ),
-    orderBy: [asc(statusComponentEvents.createdAt)],
-  })
-
-  const eventsByComponent = new Map<
-    StatusComponentId,
-    { status: (typeof events)[number]['status']; createdAt: Date }[]
-  >()
-  for (const e of events) {
-    const list = eventsByComponent.get(e.componentId) ?? []
-    list.push({ status: e.status, createdAt: e.createdAt })
-    eventsByComponent.set(e.componentId, list)
-  }
-
-  return visibleComponents.map((c) => ({
-    componentId: c.id,
-    // No recorded event before the window start defaults the baseline to
-    // 'operational' (the schema's own default), matching a component with
-    // no history at all.
-    days: deriveUptimeDays(eventsByComponent.get(c.id) ?? [], 'operational', windowDays, now),
-  }))
+  return readUptimeSeries(visibleComponents, windowDays, new Date())
 }
 
 export async function listIncidentHistory(

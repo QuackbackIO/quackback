@@ -137,6 +137,24 @@ describe.skipIf(!fixture.available)('monitor health (real Postgres)', () => {
     expect(await getMonitorDetail(manual, NOW)).toBeNull()
   })
 
+  it('does not count failed checks in hours a downtime dismissed as Not an outage covers', async () => {
+    const api = await monitor({ name: 'API' })
+    await testDb.insert(statusMonitorState).values({ componentId: api, state: 'up' })
+    await rollup(api, 3, 60, 20, 60 * 100)
+    await rollup(api, 1, 60, 6, 60 * 100)
+    await testDb.insert(statusMonitorDowntimes).values({
+      componentId: api,
+      startedAt: new Date(hourStart(3).getTime() + 10 * MINUTE),
+      confirmedAt: new Date(hourStart(3).getTime() + 11 * MINUTE),
+      endedAt: new Date(hourStart(3).getTime() + 30 * MINUTE),
+      state: 'dismissed',
+    })
+    const health = (await listMonitorHealth(NOW)).monitors.find((m) => m.componentId === api)!
+    // Only the 6 failures outside the dismissed downtime count.
+    expect(health.uptime24h).toBeCloseTo(114 / 120)
+    expect((await getMonitorDetail(api, NOW))!.uptime.d7).toBeCloseTo(114 / 120)
+  })
+
   it('reads Pending for a stored unknown and for a monitor with no state row', async () => {
     const fresh = await monitor({ name: 'Fresh' })
     const unsure = await monitor({ name: 'Unsure' })

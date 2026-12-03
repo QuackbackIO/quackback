@@ -78,8 +78,8 @@ export const EMAIL_CAP_WINDOW_MS = 24 * 60 * MINUTE_MS
 /** At most this many due rows per sweep tick; the rest wait for the next. */
 const SWEEP_BATCH = 50
 /**
- * Due rows worked on at once. Each may wait on a fresh check of up to half a
- * minute, so an outage that takes several monitors down together is posted
+ * Due rows worked on at once. Each may wait on the prober's fresh check for
+ * up to `freshCheckWaitMs`, so an outage that takes several monitors down together is posted
  * in a few rounds, not one after another.
  */
 const SWEEP_CONCURRENCY = 5
@@ -169,10 +169,12 @@ export async function runEscalationSweep(
     skipped: 0,
   }
   const queue = due.map((row) => row.id)
+  // A prober that did not answer once is not asked again this tick.
+  const tickDeps: EscalationDeps = { timedOutSources: new Set(), ...deps }
   const worker = async () => {
     for (let id = queue.shift(); id !== undefined; id = queue.shift()) {
       try {
-        counts[await autoPostDowntime(id, now, deps)]++
+        counts[await autoPostDowntime(id, now, tickDeps)]++
       } catch (err) {
         log.error(
           { err, downtimeId: id },
@@ -191,10 +193,12 @@ export async function runEscalationSweep(
  *
  * 1. Read the downtime and its monitor, and the sources and leases (they may
  *    live in the registry database), with no lock held.
- * 2. If checks 1 to 3 allow it, run one fresh check. A probe runs before any
- *    lock is taken: holding the monitor's rows through a network call of up
- *    to half a minute would hold back the Up verdict that should cancel the
- *    post. A heartbeat's is a read of its last ping, under the lock in step 3.
+ * 2. If checks 1 to 3 allow it, run one fresh check. A probe is asked of
+ *    the confirming source's prober, so it leaves from the prober's
+ *    addresses, and runs before any lock is taken: holding the monitor's rows
+ *    through a wait of up to `freshCheckWaitMs` would hold back the Up
+ *    verdict that should cancel the post. A heartbeat's is a read of its last
+ *    ping, under the lock in step 3.
  * 3. Lock the monitor's state row and the downtime row, re-read both, and
  *    decide: still Not posted, still due at the same `post_at`, the check
  *    still the one probed, then the whole guard. A post that passes posts;
@@ -233,7 +237,8 @@ export async function autoPostDowntime(
     downtime: seen,
     sourcesAvailable,
   })
-  const probed = pre.ok && !heartbeat ? await runFreshCheck(seenMonitor, deps) : null
+  const probed =
+    pre.ok && !heartbeat ? await runFreshCheck(seenMonitor, seen.confirmingSources, deps) : null
   const emailCap = pre.ok ? await readEmailCap(deps) : 0
 
   return retryOnDeadlock(() =>
