@@ -19,6 +19,7 @@
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { catalogue, snap } from '../../support/languages'
+import { supportDb } from '../../support/db'
 import { workspaceName } from '../../support/languages-people'
 import { ticketApi } from '../../support/tickets'
 import { waitForHydration } from '../../utils/helpers'
@@ -65,6 +66,17 @@ function sentenceAround(sentence: string): RegExp {
       .map((part) => escape(part.trim()))
       .join('.+')
   )
+}
+
+/**
+ * The workspace's feedback status names: the roadmap builder names its
+ * starting columns after them, inside its translated labels ("Planned nach
+ * links verschieben").
+ */
+async function statusNames(): Promise<string[]> {
+  const rows = await supportDb()<{ name: string }[]>`
+    SELECT name FROM post_statuses WHERE deleted_at IS NULL`
+  return rows.map((row) => row.name)
 }
 
 /**
@@ -198,7 +210,7 @@ test.describe('the product areas in the teammate language', () => {
         const words = catalogue(locale)
         const workspace = await workspaceName()
         const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
-        const allow = [workspace, mate.name, mate.email, TEAMMATE_NAMES]
+        const allow = [workspace, mate.name, mate.email, TEAMMATE_NAMES, ...(await statusNames())]
         try {
           await openAdminIn(page, '/admin/roadmap', locale)
           await expect(
