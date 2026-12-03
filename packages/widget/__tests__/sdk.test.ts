@@ -651,6 +651,30 @@ describe('sdk', () => {
     expect(handler).toHaveBeenLastCalledWith({ count: 1, messages: 0, changelog: 0, tickets: 1 })
     sdk.dispatch('destroy')
   })
+
+  it('the launcher counts replies and shows unread updates as a dot', () => {
+    stubIframe()
+    const sdk = createSDK()
+    sdk.dispatch('init', { instanceUrl: ORIGIN })
+    const send = (data: Record<string, unknown>) =>
+      window.dispatchEvent(
+        new MessageEvent('message', {
+          source: panelWindow(),
+          origin: ORIGIN,
+          data: { type: 'quackback:unread', ...data },
+        })
+      )
+    const btn = document.querySelector('button[aria-controls^="quackback-panel"]') as HTMLElement
+    const badge = btn.lastElementChild as HTMLElement
+    send({ count: 3, messages: 1, changelog: 2, tickets: 0 })
+    expect(badge.textContent).toBe('1')
+    expect(btn.getAttribute('aria-label')).toBe('Open help, 1 unread')
+    send({ count: 2, messages: 0, changelog: 2, tickets: 0 })
+    expect(badge.style.display).toBe('flex')
+    expect(badge.textContent).toBe('')
+    expect(btn.getAttribute('aria-label')).toBe('Open help, new updates')
+    sdk.dispatch('destroy')
+  })
 })
 
 describe('sdk server-driven launcher config', () => {
@@ -1384,7 +1408,24 @@ describe('sdk panel as a dialog', () => {
     expect(launcherEl()!.getAttribute('aria-expanded')).toBe('true')
   })
 
+  it('a launcher shown later keeps unread updates as a dot', () => {
+    stubIframe()
+    const sdk = createSDK()
+    sdk.dispatch('init', { instanceUrl: ORIGIN, launcher: false })
+    window.dispatchEvent(
+      new MessageEvent('message', {
+        source: panelWindow(),
+        origin: ORIGIN,
+        data: { type: 'quackback:unread', count: 1, messages: 0, changelog: 1, tickets: 0 },
+      })
+    )
+    sdk.dispatch('showLauncher')
+    expect(launcherEl()!.getAttribute('aria-label')).toBe('Open help, new updates')
+    sdk.dispatch('destroy')
+  })
+
   it('hideLauncher hides the greeting bubble too', () => {
+    vi.useFakeTimers()
     stubIframe()
     window.__QUACKBACK_CONFIG__ = { launcherGreeting: 'Need a hand?' }
     const sdk = createSDK()
@@ -1392,6 +1433,10 @@ describe('sdk panel as a dialog', () => {
     const bubble = Array.from(document.body.querySelectorAll('div')).find(
       (d) => d.textContent === 'Need a hand?×'
     ) as HTMLElement
+    // The greeting waits a moment before it shows.
+    expect(bubble.style.display).toBe('none')
+    vi.advanceTimersByTime(5000)
+    vi.useRealTimers()
     expect(bubble.style.display).toBe('flex')
     sdk.dispatch('hideLauncher')
     expect(launcherEl()!.style.display).toBe('none')

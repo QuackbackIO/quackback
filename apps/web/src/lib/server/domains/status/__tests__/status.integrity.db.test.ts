@@ -47,7 +47,7 @@ import {
   updateIncident,
   updateStatusIncidentTemplate,
 } from '../status.service'
-import { listStatusSubscriptions } from '../status.subscription'
+import { listStatusSubscriptions } from '../status.subscription-admin'
 import { getComponentLinksForIncidents } from '../status.projection'
 import { getVisitorTopLevelStatus } from '../status.public'
 import { getStatusSubscriberTargets } from '@/lib/server/events/targets'
