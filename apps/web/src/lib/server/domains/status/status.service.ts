@@ -931,6 +931,7 @@ export async function applyIncidentUpdate(
       updateId: posted.id,
       kind: existing.kind,
       status: input.status,
+      previousStatus: existing.status,
       body,
       notifySubscribers,
     },
@@ -972,7 +973,8 @@ export async function applyIncidentUpdate(
 export async function postIncidentUpdate(
   id: StatusIncidentId,
   input: PostIncidentUpdateInput,
-  author: { principalId: PrincipalId | null }
+  /** `via` names what wrote an update no person wrote (a workflow), on its event. */
+  author: { principalId: PrincipalId | null; via?: 'workflow' }
 ): Promise<StatusIncidentWithDetails> {
   // A row's kind and whether it was backfilled never change, so the input is
   // checked against them before the transaction opens. Everything else is
@@ -984,7 +986,9 @@ export async function postIncidentUpdate(
 
   const actor: EventActor = author.principalId
     ? buildEventActor({ principalId: author.principalId })
-    : { type: 'service', displayName: 'system' }
+    : author.via
+      ? { type: 'service', displayName: author.via, service: author.via }
+      : { type: 'service', displayName: 'system' }
 
   // The timeline row, the status change, the component statuses it moves and
   // the events announcing it commit together, so a failure part-way can't

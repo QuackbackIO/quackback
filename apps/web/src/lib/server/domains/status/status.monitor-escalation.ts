@@ -21,6 +21,7 @@ import {
   db,
   eq,
   exists,
+  gt,
   gte,
   isNull,
   lte,
@@ -339,6 +340,39 @@ export async function autoPostDowntime(
       return 'posted'
     })
   )
+}
+
+/**
+ * Post a Not posted incident now with no person, as a workflow's Post step
+ * does. It brings the time to post forward to now and makes the same guarded
+ * post the sweep makes at that time: a post the guard holds back is retried
+ * each minute and the team is told why, as for Post automatically. One that
+ * will never post without a person (no time to post) is left alone.
+ */
+export async function postDowntimeUnattended(
+  id: StatusMonitorDowntimeId,
+  deps: EscalationDeps = {}
+): Promise<AutoPostOutcome> {
+  // A hidden monitor never posts: its outages are for the team only.
+  const [monitor] = await db
+    .select({ visibility: statusComponents.visibility })
+    .from(statusMonitorDowntimes)
+    .innerJoin(statusComponents, eq(statusComponents.id, statusMonitorDowntimes.componentId))
+    .where(and(eq(statusMonitorDowntimes.id, id), componentReadFilter('team')))
+  if (!monitor || monitor.visibility === 'hidden') return 'skipped'
+  const now = new Date()
+  await db
+    .update(statusMonitorDowntimes)
+    .set({ postAt: now, updatedAt: now })
+    .where(
+      and(
+        eq(statusMonitorDowntimes.id, id),
+        eq(statusMonitorDowntimes.state, 'not_posted'),
+        isNull(statusMonitorDowntimes.endedAt),
+        gt(statusMonitorDowntimes.postAt, now)
+      )
+    )
+  return autoPostDowntime(id, now, deps)
 }
 
 function isDue(downtime: DowntimeRow, now: Date): boolean {
