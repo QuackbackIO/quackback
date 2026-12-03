@@ -45,7 +45,7 @@ const FIX: Record<Rule, string> = {
 
 const ALLOWLIST: Record<Rule, Record<string, string>> = {
   'default-locale-date': {
-    'routes/admin/settings.office-hours.tsx':
+    'components/admin/settings/office-hours/office-hours-page.tsx':
       'Reads the zone in the enable toggle handler; the "opens" label renders once an effect sets now.',
   },
   'default-locale-number': {},

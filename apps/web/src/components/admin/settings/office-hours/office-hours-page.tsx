@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
-import { useMutation, useQueryClient, useSuspenseQuery, queryOptions } from '@tanstack/react-query'
+import { useMutation, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
 import {
   isValidTimeZone,
   officeHoursScheduleSchema,
@@ -11,7 +11,8 @@ import {
   type OfficeHoursHoliday,
 } from '@/lib/shared/office-hours'
 import { AUTOSAVE } from '@/lib/client/autosave'
-import { fetchOfficeHoursFn, updateOfficeHoursFn } from '@/lib/server/functions/settings'
+import { updateOfficeHoursFn } from '@/lib/server/functions/settings'
+import { officeHoursQuery } from './office-hours-query'
 import { SettingsPage } from '@/components/admin/settings/settings-page'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
@@ -31,12 +32,6 @@ const TIME_ZONES: string[] = (() => {
     return ['UTC']
   }
 })()
-
-export const officeHoursQuery = queryOptions({
-  queryKey: ['settings', 'officeHours'],
-  queryFn: () => fetchOfficeHoursFn(),
-  staleTime: 5 * 60 * 1000,
-})
 
 /** Local timezone, used to seed a fresh schedule so times read sensibly. */
 function localTimeZone(): string {
