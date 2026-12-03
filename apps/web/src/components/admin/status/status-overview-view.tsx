@@ -42,7 +42,7 @@ import {
 } from '@/components/portal/status/status-colors'
 import { LifecycleBadge } from './status-incident-fields'
 import { ReportIncidentDialog } from './status-report-incident-dialog'
-import { ScheduleMaintenanceDialog } from './status-schedule-maintenance-dialog'
+import { ScheduleMaintenanceButton } from './maintenance/schedule-maintenance-button'
 import { useStatusAccess } from './status-access'
 import {
   COMPONENT_STATUS_COLORS,
@@ -216,7 +216,7 @@ export function StatusOverviewView() {
               )}
               {canPublish && (
                 <>
-                  <ScheduleMaintenanceDialog />
+                  <ScheduleMaintenanceButton />
                   <ReportIncidentDialog variant={outage ? 'outline' : 'default'} />
                 </>
               )}
