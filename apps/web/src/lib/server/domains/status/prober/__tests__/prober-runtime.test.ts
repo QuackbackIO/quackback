@@ -235,7 +235,7 @@ describe('prober runtime', () => {
       expect.objectContaining({
         verdict: 'down',
         firstFailedAt: new Date(firstCheckAt),
-        rootCause: 'status_code: 503',
+        rootCause: 'HTTP 503',
         sample: expect.objectContaining({ method: 'GET' }),
       }),
     ])
@@ -595,7 +595,7 @@ describe('prober runtime', () => {
       expect.objectContaining({
         componentId: MONITOR,
         statusCode: 503,
-        rootCause: 'status_code: 503',
+        rootCause: 'HTTP 503',
       }),
     ])
   })

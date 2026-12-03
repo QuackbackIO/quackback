@@ -26,6 +26,8 @@
  */
 import { lookup } from 'node:dns/promises'
 import { isIP } from 'node:net'
+import { isE2eMonitorTarget } from '@/lib/server/e2e-harness/monitors'
+import { isLoopbackAddress } from '@/lib/server/e2e-harness/webhook-sink'
 import { isProbeAddressAllowed, normalizeAddress, type Cidr } from './probe-address'
 import { monitorPrivateCidrs, monitorUserAgent, ownInterfaceAddresses } from './probe-config'
 import { getProbeLimiter, type ProbeLimiter } from './probe-limiter'
@@ -234,10 +236,14 @@ export async function probeHttp(request: ProbeRequest, deps: ProbeDeps = {}): Pr
       releases.push(releaseHost)
 
       // Resolve once and check every address; the connection goes to the first.
+      // The e2e fake target is reached on loopback and nowhere else.
+      const allowed = isE2eMonitorTarget(url)
+        ? (addr: string) => isLoopbackAddress(normalizeAddress(addr))
+        : (addr: string) => isProbeAddressAllowed(addr, policy)
       let address: string
       if (isIP(hostname)) {
         address = normalizeAddress(hostname)
-        if (!isProbeAddressAllowed(address, policy)) {
+        if (!allowed(address)) {
           throw new ProbeFailure('blocked_address', 'private')
         }
       } else {
@@ -252,7 +258,7 @@ export async function probeHttp(request: ProbeRequest, deps: ProbeDeps = {}): Pr
         }
         timings.dnsMs = Math.round(performance.now() - dnsStarted)
         if (addresses.length === 0) throw new ProbeFailure('dns', 'no_address')
-        if (!addresses.every((entry) => isProbeAddressAllowed(entry.address, policy))) {
+        if (!addresses.every((entry) => allowed(entry.address))) {
           throw new ProbeFailure('blocked_address', 'private')
         }
         address = normalizeAddress(addresses[0].address)
