@@ -39,6 +39,12 @@ import {
   undoDismissStatusDowntimeFn,
   updateStatusDowntimeDraftFn,
 } from '@/lib/server/functions/status'
+import {
+  createStatusMaintenanceWindowFn,
+  deleteStatusMaintenanceWindowFn,
+  setStatusMaintenanceWindowPausedFn,
+  updateStatusMaintenanceWindowFn,
+} from '@/lib/server/functions/status-maintenance-windows'
 import { statusKeys } from '@/lib/client/queries/status'
 import type { UpdateStatusSettingsInput } from '@/lib/shared/status-settings'
 import { settingsQueries } from '@/lib/client/queries/settings'
@@ -225,6 +231,54 @@ export function useDeleteStatusIncident() {
       queryClient.removeQueries({ queryKey: statusKeys.incidentDetail(id) })
       queryClient.invalidateQueries({ queryKey: statusKeys.incidents() })
       queryClient.invalidateQueries({ queryKey: statusKeys.overview() })
+    },
+  })
+}
+
+// ─── Maintenance windows ──────────────────────────────────────────────
+
+/** A window write can create, change or remove its occurrence's incident. */
+function invalidateMaintenance(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: statusKeys.maintenanceWindows() })
+  queryClient.invalidateQueries({ queryKey: statusKeys.incidents() })
+  queryClient.invalidateQueries({ queryKey: statusKeys.components() })
+  queryClient.invalidateQueries({ queryKey: statusKeys.overview() })
+}
+
+export function useCreateStatusMaintenanceWindow() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: Parameters<typeof createStatusMaintenanceWindowFn>[0]['data']) =>
+      createStatusMaintenanceWindowFn({ data: input }),
+    onSuccess: () => invalidateMaintenance(queryClient),
+  })
+}
+
+export function useUpdateStatusMaintenanceWindow() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: Parameters<typeof updateStatusMaintenanceWindowFn>[0]['data']) =>
+      updateStatusMaintenanceWindowFn({ data: input }),
+    onSuccess: () => invalidateMaintenance(queryClient),
+  })
+}
+
+export function useSetStatusMaintenanceWindowPaused() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { id: string; paused: boolean }) =>
+      setStatusMaintenanceWindowPausedFn({ data: input }),
+    onSuccess: () => invalidateMaintenance(queryClient),
+  })
+}
+
+export function useDeleteStatusMaintenanceWindow() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => deleteStatusMaintenanceWindowFn({ data: { id } }),
+    onSuccess: (_data, id) => {
+      queryClient.removeQueries({ queryKey: statusKeys.maintenanceWindow(id) })
+      invalidateMaintenance(queryClient)
     },
   })
 }
