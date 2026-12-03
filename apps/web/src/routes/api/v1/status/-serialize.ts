@@ -105,6 +105,7 @@ export function serializeIncidentDetails(incident: StatusIncidentWithDetails) {
       status: u.status,
       body: u.body,
       createdBy: u.createdBy,
+      notifiedAt: u.notifiedAt?.toISOString() ?? null,
       createdAt: u.createdAt.toISOString(),
     })),
   }

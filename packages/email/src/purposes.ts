@@ -259,6 +259,7 @@ export const EMAIL_PURPOSES = [
     templates: [
       { emailType: 'StatusIncidentPublishedEmail' },
       { emailType: 'StatusMaintenanceScheduledEmail' },
+      { emailType: 'StatusIncidentUpdateEmail' },
     ],
   },
 

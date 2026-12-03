@@ -5,7 +5,12 @@ import type { EventData } from '@/lib/server/events/types'
 import { stripHtml, truncate, formatStatus } from '@/lib/server/events/hook-utils'
 import { commentPlainText } from '@/lib/server/markdown-tiptap'
 import { buildPostUrl } from '@/lib/server/integrations/message-utils'
-import type { SectionOrigins } from '@/lib/shared/section-links'
+import { sectionUrl, type SectionOrigins } from '@/lib/shared/section-links'
+import {
+  isStatusNoticeEvent,
+  statusNoticeTag,
+  type StatusNotice,
+} from '@/lib/server/integrations/chat-status-notice'
 
 export interface NtfyPayload {
   topic: string
@@ -15,11 +20,35 @@ export interface NtfyPayload {
   tags?: string[]
 }
 
+/** A status page event as a push that opens the public incident page. */
+function statusPayload(notice: StatusNotice, topic: string, links: SectionOrigins): NtfyPayload {
+  const lines = [
+    [notice.state, notice.impact].filter(Boolean).join(' · '),
+    notice.update ? truncate(notice.update, 500) : null,
+    notice.window ? `Window: ${notice.window}` : null,
+    notice.services.length > 0 ? `Affected: ${notice.services.join(', ')}` : null,
+  ].filter((line): line is string => !!line)
+  return {
+    topic,
+    title: `${notice.headline}: ${notice.title}`,
+    message: lines.join('\n'),
+    click: sectionUrl('status', notice.path, links),
+    tags: [statusNoticeTag(notice)],
+  }
+}
+
+/**
+ * The push for an event, or null when it sends none. A status event sends one
+ * only with its notice (see loadStatusNotice).
+ */
 export function buildNtfyPayload(
   event: EventData,
   topic: string,
-  links: SectionOrigins
+  links: SectionOrigins,
+  status?: StatusNotice | null
 ): NtfyPayload | null {
+  if (isStatusNoticeEvent(event.type)) return status ? statusPayload(status, topic, links) : null
+
   switch (event.type) {
     case 'post.created': {
       const { post } = event.data

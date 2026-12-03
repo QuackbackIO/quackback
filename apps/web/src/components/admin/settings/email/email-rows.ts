@@ -42,6 +42,9 @@ export const GROUP_NAMES: Record<EmailGroupKey, string> = {
   status: 'Status',
 }
 
+/** The heading of Support's ticket emails. */
+export const TICKETS_NAME = 'Tickets'
+
 /** Settings-menu order. */
 const GROUP_ORDER: readonly EmailGroupKey[] = ['feedback', 'support', 'changelog', 'status']
 
@@ -315,10 +318,20 @@ function groupShown(group: EmailGroupKey, flags: Partial<FeatureFlags> | null | 
 const matches = (name: string, query: string) =>
   !query || name.toLowerCase().includes(query.trim().toLowerCase())
 
+/** Whether a row matches the search: by its name, or by its module heading. */
+function rowMatches(row: EmailRowDef, query: string): boolean {
+  return (
+    matches(row.name, query) ||
+    matches(GROUP_NAMES[row.group], query) ||
+    (row.tickets === true && matches(TICKETS_NAME, query))
+  )
+}
+
 /**
  * The groups the tab shows: modules that are off are hidden (the Tickets
  * sub-group with tickets), rows not matching the search are left out, and a
- * group with no rows left is hidden.
+ * group with no rows left is hidden. A search matching a module's heading
+ * (Changelog, Support, Tickets) shows every email of that module.
  */
 export function buildEmailGroups(input: {
   switches: readonly SwitchState[]
@@ -331,7 +344,7 @@ export function buildEmailGroups(input: {
   return GROUP_ORDER.filter((group) => groupShown(group, input.flags))
     .map((group) => {
       const rows = EMAIL_ROWS.filter(
-        (r) => r.group === group && matches(r.name, query) && (!r.tickets || ticketsOn)
+        (r) => r.group === group && rowMatches(r, query) && (!r.tickets || ticketsOn)
       ).map((r) => rowView(r, switches))
       return {
         key: group,
@@ -394,7 +407,7 @@ export interface PreviewChoice {
 
 /** What tells the templates of one row apart, where a row has several. */
 const CHOICE_LABELS: Partial<Record<EmailPurposeId, readonly string[]>> = {
-  'status.incident_or_maintenance': ['Incident', 'Maintenance'],
+  'status.incident_or_maintenance': ['Incident', 'Maintenance', 'Update'],
   'tickets.resolved': ['Customer'],
   'tickets.resolved_watching': ['Team'],
   'support.team_reply': ['Conversation', 'Ticket'],

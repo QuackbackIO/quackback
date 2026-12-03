@@ -54,6 +54,16 @@ export const TOOL_SCOPES: Readonly<Record<string, McpScope>> = {
   set_email_switch: 'write:settings',
   get_email_footer: 'read:settings',
   set_email_footer: 'write:settings',
+  list_knowledge_documents: 'read:feedback',
+  get_knowledge_document: 'read:feedback',
+  upload_knowledge_document: 'write:feedback',
+  update_knowledge_document: 'write:feedback',
+  delete_knowledge_document: 'write:feedback',
+  list_knowledge_snippets: 'read:feedback',
+  get_knowledge_snippet: 'read:feedback',
+  create_knowledge_snippet: 'write:feedback',
+  update_knowledge_snippet: 'write:feedback',
+  delete_knowledge_snippet: 'write:feedback',
 }
 
 export const RESOURCE_SCOPES: Readonly<Record<string, McpScope>> = {

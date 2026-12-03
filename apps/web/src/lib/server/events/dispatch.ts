@@ -528,6 +528,21 @@ export async function dispatchConversationCsatCommentAdded(
   })
 }
 
+export async function dispatchConversationCsatChanged(
+  actor: EventActor,
+  conversation: EventConversationRef,
+  rating: number,
+  previousRating: number,
+  submittedAt: string,
+  changedAt: string
+): Promise<void> {
+  await dispatchEvent({
+    ...eventEnvelope(actor),
+    type: 'conversation.csat_changed',
+    data: { conversation, rating, previousRating, submittedAt, changedAt },
+  })
+}
+
 export interface ConversationNoteMentionedInput {
   conversationId: string
   conversationMessageId: string

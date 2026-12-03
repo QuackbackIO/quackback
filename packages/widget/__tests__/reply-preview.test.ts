@@ -406,7 +406,7 @@ describe('launcher reply preview', () => {
   })
 
   it('goes ahead of the What’s new card and the greeting, which return after', () => {
-    const l = createLauncher({ placement: 'right', onClick: () => {} })
+    const l = createLauncher({ placement: 'right', onClick: () => {}, greetingDelayMs: 0 })
     l.setGreeting('Need a hand?')
     l.setWhatsNew(whatsNew)
     expect(whatsNewShown()).toBe(true)
@@ -420,7 +420,7 @@ describe('launcher reply preview', () => {
   })
 
   it('shows one card at a time: reply preview, then What\u2019s new, never the greeting after', () => {
-    const l = createLauncher({ placement: 'right', onClick: () => {} })
+    const l = createLauncher({ placement: 'right', onClick: () => {}, greetingDelayMs: 0 })
     l.setGreeting('Need a hand?')
     l.setWhatsNew(whatsNew)
     l.setReplyPreview(sample())
@@ -445,7 +445,7 @@ describe('launcher reply preview', () => {
   })
 
   it('keeps the greeting back for the page load after a dismiss', () => {
-    const l = createLauncher({ placement: 'right', onClick: () => {} })
+    const l = createLauncher({ placement: 'right', onClick: () => {}, greetingDelayMs: 0 })
     l.setGreeting('Need a hand?')
     l.setReplyPreview(sample())
     dismissBtn().click()

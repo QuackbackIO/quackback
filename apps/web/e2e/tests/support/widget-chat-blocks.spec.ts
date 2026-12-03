@@ -170,7 +170,7 @@ test.describe('widget blocks', () => {
         // A rating is only taken once the conversation is closed.
         { closeFirst: true }
       )
-      await widget.getByRole('button', { name: '4 of 5' }).click()
+      await widget.getByRole('button', { name: 'Good', exact: true }).click()
       await widget.getByRole('textbox', { name: 'Add a comment (optional)' }).fill(`${marker} fast`)
       await widget.getByRole('button', { name: 'Send feedback' }).click()
       await expect(widget.getByText('Thanks for your feedback!')).toBeVisible({ timeout: 15_000 })
@@ -197,7 +197,7 @@ test.describe('widget blocks', () => {
       await expect(widget.getByText('How was your conversation?')).toBeVisible({
         timeout: 15_000,
       })
-      await widget.getByRole('button', { name: 'Rate 5 of 5' }).click()
+      await widget.getByRole('button', { name: 'Great', exact: true }).click()
       await expect(widget.getByText('Thanks! Anything we could improve?')).toBeVisible()
       await widget
         .getByRole('textbox', { name: 'Add a comment (optional)' })

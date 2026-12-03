@@ -142,6 +142,12 @@ import {
 } from './templates/status-incident-published'
 import type { IncidentImpact } from './templates/status-incident-published'
 import { StatusMaintenanceScheduledEmail } from './templates/status-maintenance-scheduled'
+import {
+  StatusIncidentUpdateEmail,
+  statusUpdateEmailSubject,
+  type StatusUpdateEmailKind,
+  type StatusUpdateImpact,
+} from './templates/status-incident-update'
 import { CsatRequestEmail } from './templates/csat-request'
 import { VerifyAddressEmail, VERIFY_ADDRESS_MESSAGES } from './templates/verify-address'
 export { setEmailPoweredByResolver } from './powered-by'
@@ -2564,6 +2570,66 @@ export async function sendStatusMaintenanceScheduledEmail(
 }
 
 // ============================================================================
+// Status Incident Update Email
+// ============================================================================
+
+interface SendStatusIncidentUpdateParams {
+  to: string
+  /** `resolved` for the update that resolves an incident, `update` for any other. */
+  kind: StatusUpdateEmailKind
+  workspaceName: string
+  incidentTitle: string
+  impact: StatusUpdateImpact
+  statusLabel: string
+  body: string
+  affectedComponents: Array<{ name: string; status: string }>
+  incidentUrl: string
+  unsubscribeUrl: string
+  preferencesUrl?: string
+  logoUrl?: string
+  /** Send from the workspace's address for this kind of email, once verified.
+   *  Absent = the platform default (EMAIL_FROM). */
+  from?: SendingIdentity
+  /** Display name for the From header, on `from` or on the platform default. */
+  fromDisplayName?: string
+  /** The reader's language; English without one. */
+  i18n?: EmailLocale
+}
+
+/** Sent for an incident update posted with "Notify subscribers". */
+export async function sendStatusIncidentUpdateEmail(
+  params: SendStatusIncidentUpdateParams
+): Promise<EmailResult> {
+  const { to, kind, incidentUrl, unsubscribeUrl, from, fromDisplayName, workspaceName } = params
+  const i18n = params.i18n ?? ENGLISH_EMAIL
+
+  return sendEmail({
+    to,
+    subject: statusUpdateEmailSubject(kind, params.incidentTitle, i18n),
+    react: StatusIncidentUpdateEmail({
+      i18n,
+      kind,
+      workspaceName,
+      incidentTitle: params.incidentTitle,
+      impact: params.impact,
+      statusLabel: params.statusLabel,
+      body: params.body,
+      affectedComponents: params.affectedComponents,
+      incidentUrl,
+      unsubscribeUrl,
+      preferencesUrl: params.preferencesUrl,
+      logoUrl: params.logoUrl,
+    }),
+    extraHeaders: listUnsubscribeHeaders(unsubscribeUrl),
+    from,
+    fromDisplayName,
+    emailType: 'StatusIncidentUpdateEmail',
+    workspaceName,
+    preview: { incidentUrl },
+  })
+}
+
+// ============================================================================
 // CSAT-over-email request (support platform's CSAT-over-email extension)
 // ============================================================================
 
@@ -2667,6 +2733,8 @@ export { NewSignInEmail } from './templates/new-sign-in'
 export { StatusIncidentPublishedEmail } from './templates/status-incident-published'
 export type { IncidentImpact } from './templates/status-incident-published'
 export { StatusMaintenanceScheduledEmail } from './templates/status-maintenance-scheduled'
+export { StatusIncidentUpdateEmail } from './templates/status-incident-update'
+export type { StatusUpdateEmailKind, StatusUpdateImpact } from './templates/status-incident-update'
 export { CsatRequestEmail, CSAT_FACES as CSAT_REQUEST_EMAIL_FACES } from './templates/csat-request'
 export { ConversationReplyEmail } from './templates/conversation-reply'
 export { ConversationMessageEmail } from './templates/conversation-message'
