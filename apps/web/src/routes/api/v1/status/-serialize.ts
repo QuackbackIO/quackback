@@ -46,6 +46,7 @@ export function serializeStatusComponent(row: StatusComponentRow, viewer: { mana
     escalationMinutes: row.escalationMinutes,
     slowThresholdMs: row.slowThresholdMs,
     slowAsDegraded: row.slowAsDegraded,
+    showResponseTime: row.showResponseTime,
     checkSources: row.checkSources,
     downQuorum: row.downQuorum,
     graceSeconds: row.graceSeconds,

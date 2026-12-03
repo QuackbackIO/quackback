@@ -28,6 +28,7 @@ import {
   addStatusSubscriberFn,
   importStatusSubscribersFn,
   removeStatusSubscriberFn,
+  removeStatusSubscriptionRequestFn,
   updateStatusSettingsFn,
   setStatusMonitorPausedFn,
   rotateStatusHeartbeatPingUrlFn,
@@ -342,6 +343,15 @@ export function useRemoveStatusSubscriber() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (principalId: string) => removeStatusSubscriberFn({ data: { principalId } }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: statusKeys.subscribers() }),
+  })
+}
+
+/** Withdraw an email subscription waiting to be confirmed: its link stops working. */
+export function useRemoveStatusSubscriptionRequest() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => removeStatusSubscriptionRequestFn({ data: { id } }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: statusKeys.subscribers() }),
   })
 }

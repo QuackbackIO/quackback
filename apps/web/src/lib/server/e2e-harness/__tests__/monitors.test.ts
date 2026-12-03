@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { e2eMonitorClock, isE2eMonitorTarget } from '../monitors'
+import {
+  e2eDnsResolverServer,
+  e2eMonitorClock,
+  isE2eMonitorHost,
+  isE2eMonitorTarget,
+} from '../monitors'
 
 const ENV = {
   E2E_HARNESS: '1',
@@ -52,6 +57,39 @@ describe('isE2eMonitorTarget', () => {
     expect(target('https://example.com/', env)).toBe(false)
     expect(target('http://10.0.0.5/', env)).toBe(false)
     expect(target('http://127.0.0.1:4016/', env)).toBe(false)
+  })
+})
+
+describe('isE2eMonitorHost', () => {
+  it("matches a Port check's host and port the way a URL matches", () => {
+    expect(isE2eMonitorHost('monitor-target.localhost', 4016, ENV)).toBe(true)
+    expect(isE2eMonitorHost('h1.monitor-target.localhost.', 4017, ENV)).toBe(true)
+    expect(isE2eMonitorHost('monitor-target.localhost', 5432, ENV)).toBe(false)
+    expect(isE2eMonitorHost('127.0.0.1', 4016, ENV)).toBe(false)
+    expect(
+      isE2eMonitorHost('monitor-target.localhost', 4016, { ...ENV, E2E_HARNESS: undefined })
+    ).toBe(false)
+  })
+})
+
+describe('e2eDnsResolverServer', () => {
+  const DNS_ENV = { ...ENV, E2E_MONITOR_DNS_PORT: '4020' }
+
+  it('sends a DNS check whose server is 127.0.0.1 to the stub, behind the gate only', () => {
+    expect(e2eDnsResolverServer('127.0.0.1', DNS_ENV)).toBe('127.0.0.1:4020')
+    expect(e2eDnsResolverServer('127.0.0.1', { ...DNS_ENV, E2E_HARNESS: undefined })).toBeNull()
+    expect(
+      e2eDnsResolverServer('127.0.0.1', { ...DNS_ENV, BASE_URL: 'https://status.example.com' })
+    ).toBeNull()
+    expect(e2eDnsResolverServer('127.0.0.1', ENV)).toBeNull()
+  })
+
+  it('never redirects any other server, nor a bad port', () => {
+    expect(e2eDnsResolverServer('203.0.113.53', DNS_ENV)).toBeNull()
+    expect(e2eDnsResolverServer('::1', DNS_ENV)).toBeNull()
+    expect(e2eDnsResolverServer('127.0.0.2', DNS_ENV)).toBeNull()
+    expect(e2eDnsResolverServer('127.0.0.1', { ...DNS_ENV, E2E_MONITOR_DNS_PORT: '0' })).toBeNull()
+    expect(e2eDnsResolverServer('127.0.0.1', { ...DNS_ENV, E2E_MONITOR_DNS_PORT: 'x' })).toBeNull()
   })
 })
 

@@ -28,7 +28,9 @@ import { must, type Service } from './status'
 export type MonitorState = 'up' | 'down' | 'paused' | 'pending'
 
 export interface MonitorInput {
-  checkType?: 'http' | 'keyword' | 'heartbeat'
+  checkType?: 'http' | 'keyword' | 'heartbeat' | 'port' | 'dns'
+  /** A Port or DNS monitor's check, sent as it is (the target options are for HTTP). */
+  check?: Record<string, unknown>
   /** Friendly name; default `<marker> Checkout API health`. */
   name?: string
   /** Name on the status page; default `<marker> Checkout API`. */
@@ -77,16 +79,18 @@ export async function createMonitor(
       checkType,
       ...(checkType === 'heartbeat'
         ? {}
-        : {
-            check: {
-              url,
-              timeoutMs: input.timeoutMs ?? 2_000,
-              ...(input.keyword ? { keyword: input.keyword } : {}),
-              ...(input.certExpiryWarnDays !== undefined
-                ? { certExpiryWarnDays: input.certExpiryWarnDays }
-                : {}),
-            },
-          }),
+        : input.check
+          ? { check: { timeoutMs: input.timeoutMs ?? 2_000, ...input.check } }
+          : {
+              check: {
+                url,
+                timeoutMs: input.timeoutMs ?? 2_000,
+                ...(input.keyword ? { keyword: input.keyword } : {}),
+                ...(input.certExpiryWarnDays !== undefined
+                  ? { certExpiryWarnDays: input.certExpiryWarnDays }
+                  : {}),
+              },
+            }),
       intervalSeconds: input.intervalSeconds ?? 2,
       publicName,
       publishMode: input.publishMode ?? 'confirm_first',
