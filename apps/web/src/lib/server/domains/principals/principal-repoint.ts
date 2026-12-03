@@ -522,6 +522,8 @@ export const REPOINT_EXEMPTIONS: Record<string, string> = {
     'a Not posted incident is snoozed by a team member with status_page.publish (same reasoning as status_incidents.created_by)',
   'status_monitor_downtimes.dismissed_by':
     'a Not posted incident is dismissed by a team member with status_page.publish (same reasoning as status_incidents.created_by)',
+  'status_monitor_downtimes.posted_by':
+    'a Not posted incident is posted by a team member with status_page.publish, or by no one (null) when posted unattended (same reasoning as status_incidents.created_by)',
   'workflow_versions.created_by':
     'workflow versions are saved by authenticated team members; anonymous principals cannot author them',
   'assistant_events.principal_id':

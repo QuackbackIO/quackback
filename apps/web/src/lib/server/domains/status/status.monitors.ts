@@ -25,14 +25,18 @@
  *   `pingUrl`; switching away forgets it. Resuming forgets the last ping, so
  *   the monitor waits for a new one.
  *
- * Locks: the monitor's state row first, then the component (read under its
- * lock to decide the write), and only then, in a check reset, the source
- * rows and the downtime. That takes the component before the downtime,
- * unlike status.monitor.ts's order; it cannot deadlock with another monitor
- * path, since each takes the state row first and serialises there, and
- * every write retries on a deadlock. Reads on the global `db` (limits,
- * sources) happen before the transaction opens. Each write ends with
- * `onMonitorConfigChanged` on its transaction.
+ * - **Publish mode and escalation window** edits move an open Not posted
+ *   incident's posting time (`reschedulePost`), unless a person snoozed it;
+ *   unhiding a monitor mid-outage gives it the minimum hold.
+ *
+ * Locks, the order every monitor path takes (status.monitor.ts): the
+ * monitor's state row, then its open downtime, then the component (read
+ * under its lock to decide the write), then, in a check reset, the source
+ * rows. A Post (status.monitor-post.ts) takes the same first two in the same
+ * order, so an edit and a Post serialise on the state row and never wait on
+ * each other crosswise; every write still retries on a deadlock. Reads on
+ * the global `db` (limits, sources) happen before the transaction opens.
+ * Each write ends with `onMonitorConfigChanged` on its transaction.
  */
 import { enqueueMonitorRegistrySync } from './status-monitor-registry-sync-queue'
 import type { StatusComponentId } from '@quackback/ids'
@@ -65,7 +69,8 @@ import {
   type MonitorSettingsEdit,
   type ResolvedMonitorSettings,
 } from './status.monitor-config'
-import { lockMonitorState, resetMonitorForCheckChange } from './status.monitor'
+import { lockMonitorState, lockOpenDowntime, resetMonitorForCheckChange } from './status.monitor'
+import { reschedulePost } from './status.monitor-downtime'
 import { clearHeartbeatToken, heartbeatPingUrl, issueHeartbeatToken } from './status.heartbeat'
 import {
   singleDatabaseSourceRegistry,
@@ -342,7 +347,11 @@ export async function updateStatusComponent(
 
   const { row, resolved, token } = await retryOnDeadlock(() =>
     db.transaction(async (tx) => {
-      if (monitorWrite) await lockMonitorState(tx, id)
+      let open: Awaited<ReturnType<typeof lockOpenDowntime>> | null = null
+      if (monitorWrite) {
+        await lockMonitorState(tx, id)
+        open = await lockOpenDowntime(tx, id)
+      }
       const locked = await lockComponent(tx, id)
       if (!monitorWrite && isCheckedType(locked.checkType)) throw changedWhileSaving()
 
@@ -355,7 +364,11 @@ export async function updateStatusComponent(
       if (locked.visibility === 'hidden' && resolved.values.visibility !== 'hidden') {
         await assertPublicLineRoom(tx, ctx.limits)
       }
-      if (resolved.checkChanged) await resetMonitorForCheckChange(id, tx)
+      if (resolved.checkChanged) {
+        await resetMonitorForCheckChange(id, tx)
+      } else if (open?.state === 'not_posted') {
+        await reschedulePost(tx, open, locked, resolved.values)
+      }
       const toHeartbeat = resolved.values.checkType === 'heartbeat'
       const token =
         toHeartbeat && locked.checkType !== 'heartbeat' ? await issueHeartbeatToken(tx, id) : null
@@ -411,6 +424,7 @@ export async function setStatusMonitorPaused(
   const row = await retryOnDeadlock(() =>
     db.transaction(async (tx) => {
       await lockMonitorState(tx, id)
+      await lockOpenDowntime(tx, id)
       const locked = await lockComponent(tx, id)
       if (!isCheckedType(locked.checkType)) throw notChecked()
       if (paused === (locked.pausedAt !== null)) return locked
@@ -449,7 +463,10 @@ export async function deleteStatusComponent(id: StatusComponentId): Promise<void
   await retryOnDeadlock(() =>
     db.transaction(async (tx) => {
       const checked = isCheckedType(before.checkType)
-      if (checked) await lockMonitorState(tx, id)
+      if (checked) {
+        await lockMonitorState(tx, id)
+        await lockOpenDowntime(tx, id)
+      }
       const locked = await lockComponent(tx, id)
       if (!checked && isCheckedType(locked.checkType)) throw changedWhileSaving()
       if (checked) await resetMonitorForCheckChange(id, tx, 'deleted')
