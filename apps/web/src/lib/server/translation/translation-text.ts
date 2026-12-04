@@ -1,5 +1,7 @@
 /**
- * The text an article's AI translation works on, and the way back.
+ * The text an AI translation of a rich body works on, and the way back. Help
+ * center articles, feedback posts, changelog entries and workflow messages all
+ * translate through it.
  *
  * The model translates Markdown. Before it sees the body, everything that must
  * not be translated is swapped for a token it is told to keep:
@@ -12,7 +14,7 @@
  * - placeholders such as {{name}}.
  *
  * After the model answers, the tokens are put back. A token the model lost
- * shows up in the checks (help-center-translation-checks.ts) as missing code,
+ * shows up in the checks (translation-checks.ts) as missing code,
  * a missing link or a missing image.
  */
 import type { JSONContent } from '@tiptap/core'

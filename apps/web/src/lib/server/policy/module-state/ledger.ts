@@ -276,11 +276,12 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'instance built for someone else.',
   },
   {
-    file: 'apps/web/src/lib/server/domains/conversation/conversation-translation.service.ts',
+    file: 'apps/web/src/lib/server/domains/ai/translate-call.ts',
     name: 'overAllowanceWarned',
     category: 'workspace-keyed',
     reason:
-      'Remembers which allowance windows already logged the over-allowance warning. Window start ' +
+      'Remembers which allowance windows already logged the over-allowance warning, per translation ' +
+      'pipeline step. Window start ' +
       'times are shared by every workspace on calendar months, so a cross-workspace hit would ' +
       "silence another workspace's one warning for the period.",
   },
