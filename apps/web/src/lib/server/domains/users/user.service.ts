@@ -56,7 +56,7 @@ import type {
   PortalUserListItem,
   UserSegmentSummary,
 } from './user.types'
-import { PERSON_LANGUAGE_COLUMNS, personLanguageOf } from './person-language'
+import { personLanguageColumns, personLanguageOf } from './person-language'
 
 /**
  * Fetch segment summaries for a set of principal IDs in a single batch query.
@@ -377,7 +377,7 @@ export async function listPortalUsers(
           principalType: principal.type,
           contactEmail: principal.contactEmail,
           country: user.country,
-          language: PERSON_LANGUAGE_COLUMNS,
+          language: personLanguageColumns(),
           joinedAt: principal.createdAt,
           postCount: postCountExpr,
           commentCount: commentCountExpr,

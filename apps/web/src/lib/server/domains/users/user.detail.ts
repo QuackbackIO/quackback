@@ -47,7 +47,7 @@ import type {
   EngagementType,
   UserSegmentSummary,
 } from './user.types'
-import { PERSON_LANGUAGE_COLUMNS, personLanguageOf } from './person-language'
+import { personLanguageColumns, personLanguageOf } from './person-language'
 
 // ---------------------------------------------------------------------------
 // Internal helper: batch-fetch segments for a set of principal IDs
@@ -153,7 +153,7 @@ export async function getPortalUserDetail(
         hasSignedIn: hasSignedInSql(),
         contactEmail: principal.contactEmail,
         country: user.country,
-        language: PERSON_LANGUAGE_COLUMNS,
+        language: personLanguageColumns(),
         joinedAt: principal.createdAt,
         createdAt: user.createdAt,
       })
