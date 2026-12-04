@@ -13,10 +13,10 @@ const hoisted = vi.hoisted(() => ({
   mockCreateVerificationOTP: vi.fn(async () => '123456'),
   mockSendMagicLinkEmail: vi.fn(async () => undefined),
   settings: null as null | { name: string; logoKey: string | null },
-  recipientEmailLocale: vi.fn(async () => ({ lang: 'fr', dir: 'ltr' as const, t: () => '' })),
+  recipientEmailLocale: vi.fn(async () => ({ lang: 'nl', dir: 'ltr' as const, t: () => '' })),
 }))
 
-// The browser of the sign-in request, read for the email's language.
+// The sign-in request's browser asks for French, which the email must not follow.
 vi.mock('@tanstack/react-start/server', () => ({
   getRequestHeaders: () => new Headers({ 'accept-language': 'fr-FR,fr;q=0.9' }),
 }))
@@ -127,14 +127,11 @@ describe('requestEmailSignin — failed-verify redirect', () => {
 describe("requestEmailSignin: the email's language", () => {
   beforeEach(() => vi.clearAllMocks())
 
-  it("passes the address and the sign-in request's browser language", async () => {
+  it("writes the email in the address's language, never the sign-in request's browser language", async () => {
     await requestEmailSignin({ email: 'jess@example.com', callbackURL: '/' })
-    expect(hoisted.recipientEmailLocale).toHaveBeenCalledWith(
-      { email: 'jess@example.com' },
-      { acceptLanguage: 'fr-FR,fr;q=0.9' }
-    )
+    expect(hoisted.recipientEmailLocale.mock.calls).toEqual([[{ email: 'jess@example.com' }]])
     expect(hoisted.mockSendMagicLinkEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ i18n: expect.objectContaining({ lang: 'fr' }) })
+      expect.objectContaining({ i18n: expect.objectContaining({ lang: 'nl' }) })
     )
   })
 })
