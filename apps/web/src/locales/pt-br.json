@@ -11147,5 +11147,7 @@
   "admin.settings.widget.settingsPage.eGChatWith": "ex.: Fale com a gente",
   "admin.settings.widget.settingsPage.launcherGreeting": "Saudação do botão do widget",
   "admin.settings.widget.settingsPage.eGNeedA": "ex.: Precisa de ajuda?",
-  "admin.status.admin.headerTitle": "Status"
+  "admin.status.admin.headerTitle": "Status",
+  "admin.automation.builder.trigger.translateMessages": "Traduzir as mensagens para o idioma do cliente",
+  "admin.automation.builder.trigger.translateMessagesHint": "A IA traduz as mensagens e os botões. Seus colegas ainda podem ler o original."
 }

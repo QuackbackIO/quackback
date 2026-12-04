@@ -11147,5 +11147,7 @@
   "admin.settings.widget.settingsPage.eGChatWith": "наприклад, Напишіть нам",
   "admin.settings.widget.settingsPage.launcherGreeting": "Привітання кнопки запуску",
   "admin.settings.widget.settingsPage.eGNeedA": "наприклад, Потрібна допомога?",
-  "admin.status.admin.headerTitle": "Статус"
+  "admin.status.admin.headerTitle": "Статус",
+  "admin.automation.builder.trigger.translateMessages": "Перекладати повідомлення мовою клієнта",
+  "admin.automation.builder.trigger.translateMessagesHint": "ШІ перекладає повідомлення й кнопки. Колеги й надалі бачать оригінал."
 }
