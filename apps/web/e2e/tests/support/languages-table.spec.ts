@@ -33,6 +33,7 @@ const PICKER_ORDER: readonly SupportedLocale[] = [
   'ru',
   'th',
   'uk',
+  'ur',
   'zh-cn',
   'zh-tw',
 ]

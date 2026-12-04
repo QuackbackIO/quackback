@@ -47,7 +47,7 @@ test.describe.configure({ timeout: 90_000 })
 
 const WORKSPACE = 'Acme Corp'
 const ADMIN_NAME = 'Ada Admin'
-const RTL = new Set(['ar', 'he', 'fa'])
+const RTL = new Set(['ar', 'he', 'fa', 'ur'])
 
 /** `<html lang>` of an email in a product language. */
 function mailLang(locale: string): string {
