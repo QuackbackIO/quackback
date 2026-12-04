@@ -48,7 +48,7 @@ import { MonitorLocationRows } from './monitor-location-rows'
 import { TestNowResult } from './monitor-test-now'
 import { alertRecipientsSummary, useAlertTeammates } from './monitor-alert-recipients'
 import { StatusCard as Card, StatusTile as Tile } from '../status-cards'
-import { rootCauseLabel } from '@/lib/shared/status-root-cause'
+import { rootCauseLabel } from '@/components/admin/status/root-cause'
 
 const DAY_MS = 86_400_000
 const TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }

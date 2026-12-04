@@ -43,7 +43,7 @@ import {
 } from '@/lib/server/db'
 import { getBaseUrl } from '@/lib/server/config'
 import { logger } from '@/lib/server/logger'
-import { ROOT_CAUSE_MESSAGES } from '@/lib/shared/status-root-cause'
+import { ROOT_CAUSE_TEXT } from '@/lib/shared/status-root-cause'
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import { NotFoundError } from '@/lib/shared/errors'
@@ -67,7 +67,7 @@ export const PING_THROTTLE_MS = 10_000
 const THROTTLE_MAX_ENTRIES = 10_000
 
 /** What the root cause of a missed heartbeat says. */
-export const HEARTBEAT_MISSED_ROOT_CAUSE = ROOT_CAUSE_MESSAGES.heartbeatMissed.defaultMessage
+export const HEARTBEAT_MISSED_ROOT_CAUSE = ROOT_CAUSE_TEXT.heartbeatMissed
 
 /**
  * Recent pings of tokens that named a heartbeat monitor, by workspace and

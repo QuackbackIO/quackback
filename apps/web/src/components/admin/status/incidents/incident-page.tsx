@@ -42,7 +42,7 @@ import { NotPostedActions, PastIncidentAction } from './not-posted-actions'
 import { LinkedConversations } from './linked-conversations'
 import { statusLinkQueries } from '@/lib/client/queries/status-links'
 import { GroupAffectedMonitors, groupMonitorsLine } from './group-monitors'
-import { rootCauseLabel } from '@/lib/shared/status-root-cause'
+import { rootCauseLabel } from '@/components/admin/status/root-cause'
 
 export function IncidentPage({ incidentId }: { incidentId: string }) {
   const access = useStatusAccess()

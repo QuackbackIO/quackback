@@ -20,7 +20,7 @@ import {
 import { durationLabel } from '../monitors/monitor-labels'
 import { NotPostedActions } from '../incidents/not-posted-actions'
 import type { OverviewDecision } from './overview-model'
-import { rootCauseLabel } from '@/lib/shared/status-root-cause'
+import { rootCauseLabel } from '@/components/admin/status/root-cause'
 
 export function DecisionCard({
   decision,

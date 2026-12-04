@@ -5,7 +5,8 @@ import ar from '@/locales/ar.json'
 import { probeRootCause } from '@/lib/server/domains/status/prober/prober-check'
 import type { ProbeCause } from '@/lib/server/domains/status/monitor/probe-request'
 import { HEARTBEAT_MISSED_ROOT_CAUSE } from '@/lib/server/domains/status/status.heartbeat'
-import { rootCauseLabel } from '../status-root-cause'
+import { ROOT_CAUSE_TEXT } from '@/lib/shared/status-root-cause'
+import { ROOT_CAUSE_MESSAGES, rootCauseLabel } from '../root-cause'
 
 const en = createIntl({ locale: 'en', onError: () => {} })
 const german = createIntl({ locale: 'de', messages: de })
@@ -39,6 +40,13 @@ function stored(cause: ProbeCause, detail?: string): string {
 }
 
 describe('a stored root cause in the teammate language', () => {
+  it('words exactly the causes the server stores', () => {
+    expect(Object.keys(ROOT_CAUSE_MESSAGES).sort()).toEqual(Object.keys(ROOT_CAUSE_TEXT).sort())
+    for (const [key, text] of Object.entries(ROOT_CAUSE_TEXT)) {
+      expect(ROOT_CAUSE_MESSAGES[key as keyof typeof ROOT_CAUSE_MESSAGES].defaultMessage).toBe(text)
+    }
+  })
+
   it('keeps the stored English in English', () => {
     for (const cause of CAUSES) expect(rootCauseLabel(en, stored(cause))).toBe(stored(cause))
     expect(rootCauseLabel(en, HEARTBEAT_MISSED_ROOT_CAUSE)).toBe(HEARTBEAT_MISSED_ROOT_CAUSE)
