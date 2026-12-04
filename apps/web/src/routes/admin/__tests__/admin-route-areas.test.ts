@@ -111,8 +111,8 @@ const PAGES: Record<string, Expected> = {
 
   'settings.integrations.index.tsx': ['adminIntegrationSettings', 'adminIntegrationCatalog'],
   'settings/integrations/$type.tsx': ['adminIntegrationSettings', 'adminIntegrationCatalog'],
-  'settings.developers.tsx': ['adminIntegrationSettings'],
-  'settings.developers_.workspace-keys.new.tsx': ['adminIntegrationSettings'],
+  'settings.developers.tsx': ['adminDeveloperSettings'],
+  'settings.developers_.workspace-keys.new.tsx': ['adminDeveloperSettings'],
   'settings.imports.tsx': ['adminIntegrationSettings'],
   'settings.conversation-data.tsx': ['adminIntegrationSettings'],
   'settings.people.tsx': ['adminIntegrationSettings'],

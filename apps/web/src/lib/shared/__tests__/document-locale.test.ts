@@ -123,6 +123,14 @@ describe('documentLocale', () => {
       'de'
     )
   })
+  it('localizes the Developers page and the new workspace key page', () => {
+    for (const id of [
+      '/admin/settings/developers',
+      '/admin/settings/developers_/workspace-keys/new',
+    ]) {
+      expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'ar'), id).toBe('ar')
+    }
+  })
   it('keeps the other settings pages on the default', () => {
     for (const id of [
       '/admin/settings',

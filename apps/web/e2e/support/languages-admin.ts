@@ -80,6 +80,7 @@ export const LOCALIZED_ADMIN_PATHS = [
   '/admin/settings/widget',
   '/admin/settings/channels',
   '/admin/settings/portal',
+  '/admin/settings/developers',
 ] as const
 
 type NewTeammate = (opts: Omit<CreateTeammateOptions, 'marker'>) => Promise<TestTeammate>

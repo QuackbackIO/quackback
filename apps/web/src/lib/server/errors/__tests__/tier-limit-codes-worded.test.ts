@@ -10,12 +10,8 @@ import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createIntl } from 'react-intl'
 import de from '@/locales/de.json'
-import {
-  describeError,
-  ENGLISH_NOTICE_WORDS,
-  ERROR_CODE_MESSAGES,
-  ERROR_CODE_VALUE_NAMES,
-} from '@/lib/shared/describe-error'
+import { describeError, ENGLISH_NOTICE_WORDS } from '@/lib/shared/describe-error'
+import { ERROR_CODE_MESSAGES, ERROR_CODE_VALUE_NAMES } from '@/lib/shared/error-code-messages'
 import { TierLimitError } from '../tier-limit-error'
 import { typedErrorSerializationAdapter } from '@/lib/shared/typed-error-serialization'
 

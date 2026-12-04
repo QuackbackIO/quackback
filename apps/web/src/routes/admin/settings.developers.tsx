@@ -1,4 +1,5 @@
 import { lazy, Suspense } from 'react'
+import { useIntl } from 'react-intl'
 import { ClientOnly, createFileRoute, useNavigate } from '@tanstack/react-router'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
@@ -76,13 +77,14 @@ export const Route = createFileRoute('/admin/settings/developers')({
     return {
       webhooksEntitled: entitlements.webhooks,
       mcpEntitled: entitlements.mcpServer,
-      ...(await seedAdminAreas(context.personLocale, 'adminIntegrationSettings')),
+      ...(await seedAdminAreas(context.personLocale, 'adminDeveloperSettings')),
     }
   },
   component: ApiPage,
 })
 
 function ApiPage() {
+  const intl = useIntl()
   const search = Route.useSearch()
   const navigate = useNavigate()
   const canViewWebhooks = usePermission(PERMISSIONS.WEBHOOK_VIEW)
@@ -125,9 +127,28 @@ function ApiPage() {
         className="space-y-6"
       >
         <TabsList>
-          <TabsTrigger value="keys">Keys</TabsTrigger>
-          {canViewWebhooks && <TabsTrigger value="webhooks">Webhooks</TabsTrigger>}
-          {canManageMcp && <TabsTrigger value="mcp">MCP</TabsTrigger>}
+          <TabsTrigger value="keys">
+            {intl.formatMessage({
+              id: 'admin.settings.developers.page.tabKeys',
+              defaultMessage: 'Keys',
+            })}
+          </TabsTrigger>
+          {canViewWebhooks && (
+            <TabsTrigger value="webhooks">
+              {intl.formatMessage({
+                id: 'admin.settings.developers.page.tabWebhooks',
+                defaultMessage: 'Webhooks',
+              })}
+            </TabsTrigger>
+          )}
+          {canManageMcp && (
+            <TabsTrigger value="mcp">
+              {intl.formatMessage({
+                id: 'admin.settings.developers.page.tabMcp',
+                defaultMessage: 'MCP',
+              })}
+            </TabsTrigger>
+          )}
         </TabsList>
 
         <TabsContent value="keys" className="space-y-6">

@@ -2,13 +2,11 @@ import { useEffect } from 'react'
 import { useIntl } from 'react-intl'
 import {
   ENGLISH_NOTICE_WORDS,
-  ERROR_CODE_MESSAGES,
-  ERROR_CODE_VALUE_NAMES,
   ERROR_NOTICE_MESSAGES,
-  type ErrorCode,
   type ErrorNoticeWord,
   type ErrorNoticeWords,
 } from '@/lib/shared/describe-error'
+import type { ErrorCode } from '@/lib/shared/error-code-messages'
 import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
 
 function isEnglish(locale: string): boolean {
@@ -53,20 +51,36 @@ export function ErrorNoticeLanguage() {
         reason: '{reason}',
       })
     }
+    const release = setErrorNoticeWords({ ...words, codes: {} })
     // In English the server's sentence shows as written: a code can carry
     // more than one sentence ("Ticket 42 not found", "That email is taken"),
-    // and the catalogue holds only one of them.
-    const codes: Partial<Record<ErrorCode, string>> = {}
-    if (!isEnglish(intl.locale)) {
-      // A value the refusal names stays as its placeholder; describeError fills it.
-      const placeholders = Object.fromEntries(
-        ERROR_CODE_VALUE_NAMES.map((name) => [name, `{${name}}`])
-      )
-      for (const [code, message] of Object.entries(ERROR_CODE_MESSAGES)) {
-        codes[code as ErrorCode] = intl.formatMessage(message, placeholders)
-      }
+    // and the catalogue holds only one of them. In any other language the
+    // code words load on demand, so the chunk every page shares stays
+    // without them.
+    if (isEnglish(intl.locale)) return release
+    let left = false
+    let releaseWorded: (() => void) | null = null
+    void import('@/lib/shared/error-code-messages').then(
+      ({ ERROR_CODE_MESSAGES, ERROR_CODE_VALUE_NAMES }) => {
+        if (left) return
+        // A value the refusal names stays as its placeholder; describeError fills it.
+        const placeholders = Object.fromEntries(
+          ERROR_CODE_VALUE_NAMES.map((name) => [name, `{${name}}`])
+        )
+        const codes: Partial<Record<ErrorCode, string>> = {}
+        for (const [code, message] of Object.entries(ERROR_CODE_MESSAGES)) {
+          codes[code as ErrorCode] = intl.formatMessage(message, placeholders)
+        }
+        releaseWorded = setErrorNoticeWords({ ...words, codes })
+      },
+      // The notices keep the server's sentences until a reload brings the chunk.
+      () => {}
+    )
+    return () => {
+      left = true
+      releaseWorded?.()
+      release()
     }
-    return setErrorNoticeWords({ ...words, codes })
   }, [intl])
   return null
 }

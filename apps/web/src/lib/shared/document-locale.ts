@@ -85,6 +85,11 @@ const LOCALIZED_ROUTE_IDS = new Set([
   // workspace's names, tab labels, welcome message and links stay as written.
   '/admin/settings/portal',
   '/admin/settings_/portal/customise',
+  // The Developers page (API keys, webhooks, the MCP server) and the new
+  // workspace key page. Key names, webhook addresses, event ids, header names
+  // and the code samples stay as written.
+  '/admin/settings/developers',
+  '/admin/settings/developers_/workspace-keys/new',
   // The AI & Automation pages under settings (with every Quackback AI tab,
   // AI_TABS below). The settings layout and the other settings pages stay English.
   '/admin/settings/workflows',

@@ -334,6 +334,8 @@ export const AREA_MESSAGE_PREFIXES = {
   // sending addresses and domains they show are domain settings.
   adminChannelPages: ['admin.settings.channelPages.'],
   adminChannelSettings: ['admin.settings.channels.'],
+  // The Developers page: API keys, webhooks and the MCP server.
+  adminDeveloperSettings: ['admin.settings.developers.'],
   adminIntegrationSettings: ['admin.settings.integrations.'],
   adminIntegrationCatalog: ['admin.integrationCatalog.'],
   twoFactor: ['portal.auth.twoFactor.'],
