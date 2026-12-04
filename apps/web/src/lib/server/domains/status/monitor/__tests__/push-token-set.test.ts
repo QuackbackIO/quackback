@@ -248,6 +248,28 @@ describe('PushTokenSet', () => {
     expect(s.reads).toEqual(['w', 'g1', 'g2', 'g3'])
   })
 
+  it('keeps a token this process added during a guessed-at read, even with the cap full', async () => {
+    const s = store({ w: [], r1: ['b'], r2: ['c'] })
+    const set = setOf(s)
+    for (const [w, hash] of [
+      ['r1', 'b'],
+      ['r2', 'c'],
+    ]) {
+      s.as(w)
+      await set.has(w, hash, 0)
+    }
+    s.as('w')
+    const release = s.hold()
+    const reading = set.has('w', 'guess', 0)
+    // The workspace's first token, committed after the read began.
+    s.tokens.get('w')!.add('mine')
+    set.add('w', 'mine')
+    release()
+    expect(await reading).toBe('unknown')
+    expect(await set.has('w', 'mine', 1_000)).toBe('known')
+    expect(s.reads).toEqual(['r1', 'r2', 'w'])
+  })
+
   it('a guess every interval at a workspace never makes its valid token unsure', async () => {
     const s = store({ w: ['a'], g1: ['x'], g2: [] })
     const set = setOf(s)

@@ -81,9 +81,10 @@ export class PushTokenSet {
 
   /** A token this process issued, once its write has committed. */
   add(workspace: string, hash: string): void {
-    let tokens = this.workspaces.get(workspace) ?? this.pending.get(workspace)
+    let tokens = this.workspaces.get(workspace)
     if (!tokens) {
-      tokens = newTokens()
+      // Kept at once, also when pending, so a miss answered next cannot drop it.
+      tokens = this.pending.get(workspace) ?? newTokens()
       this.keepAsRecent(workspace, tokens)
     }
     tokens.hashes.add(hash)
