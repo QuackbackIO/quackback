@@ -36,7 +36,10 @@ import {
   getArticleSourceForTranslation,
   writePendingTranslationUpdate,
 } from './help-center-translation-versions.service'
-import { prepareTranslationText, restoreTranslationText } from '@/lib/server/translation/translation-text'
+import {
+  prepareTranslationText,
+  restoreTranslationText,
+} from '@/lib/server/translation/translation-text'
 import { checkTranslation } from '@/lib/server/translation/translation-checks'
 import {
   clearTranslationFailure,
