@@ -331,8 +331,8 @@ describe('the real corpus', () => {
     // block is absent, so a second run does nothing and never clears a value
     // saved afterwards, on an old row or a new one.
     // 0326 rebuilds kb_articles.search_vector only while its expression does
-    // not yet read the row's locale, as 0288 does for translations, so a
-    // second run changes nothing.
+    // not yet read the row's locale and search_vector_v2 has not replaced it,
+    // so a second run changes nothing.
     // 0327 adds kb_categories.locale and labels existing collections with the
     // main language only while the column is absent, so a second run never
     // relabels a collection that changed language since.

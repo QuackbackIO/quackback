@@ -10,8 +10,8 @@
 -- so the column and its GIN index are rebuilt in one transaction.
 ALTER TABLE "kb_articles" ADD COLUMN IF NOT EXISTS "locale" text NOT NULL DEFAULT 'en';
 
--- @replay: guarded-by the column's generation expression already reading locale; once rebuilt, a
--- second run finds it and does nothing.
+-- @replay: guarded-by the column's generation expression already reading locale, or
+-- search_vector_v2 having replaced the column (0359, 0360); a second run finds either and does nothing.
 DO $$
 BEGIN
   IF NOT EXISTS (
@@ -21,6 +21,9 @@ BEGIN
     WHERE a.attrelid = 'kb_articles'::regclass
       AND a.attname = 'search_vector'
       AND pg_get_expr(d.adbin, d.adrelid) LIKE '%CASE locale%'
+  ) AND NOT EXISTS (
+    SELECT 1 FROM pg_attribute
+    WHERE attrelid = 'kb_articles'::regclass AND attname = 'search_vector_v2' AND NOT attisdropped
   ) THEN
     ALTER TABLE "kb_articles" DROP COLUMN IF EXISTS "search_vector";
     ALTER TABLE "kb_articles" ADD COLUMN "search_vector" "tsvector" GENERATED ALWAYS AS (setweight(to_tsvector(CASE locale WHEN 'de' THEN 'german'::regconfig WHEN 'fr' THEN 'french'::regconfig WHEN 'es' THEN 'spanish'::regconfig WHEN 'ar' THEN 'arabic'::regconfig WHEN 'ru' THEN 'russian'::regconfig WHEN 'nl' THEN 'dutch'::regconfig WHEN 'pt-br' THEN 'portuguese'::regconfig WHEN 'zh-cn' THEN 'simple'::regconfig WHEN 'zh-tw' THEN 'simple'::regconfig ELSE 'english'::regconfig END, coalesce(title, '')), 'A') || setweight(to_tsvector(CASE locale WHEN 'de' THEN 'german'::regconfig WHEN 'fr' THEN 'french'::regconfig WHEN 'es' THEN 'spanish'::regconfig WHEN 'ar' THEN 'arabic'::regconfig WHEN 'ru' THEN 'russian'::regconfig WHEN 'nl' THEN 'dutch'::regconfig WHEN 'pt-br' THEN 'portuguese'::regconfig WHEN 'zh-cn' THEN 'simple'::regconfig WHEN 'zh-tw' THEN 'simple'::regconfig ELSE 'english'::regconfig END, coalesce(content, '')), 'B')) STORED;

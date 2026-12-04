@@ -237,16 +237,6 @@ export const REPLAY_OVERRIDES: readonly ReplayOverride[] = [
     stillFailsWith: /catalogue changed/,
   },
   {
-    tag: '0326_kb_articles_locale',
-    verdict: 'mutates',
-    why:
-      'Its guard rebuilds kb_articles.search_vector whenever no such column reads the locale, ' +
-      'and 0360_kb_drop_search_vector_v1 drops that column for good (search moved to ' +
-      'search_vector_v2 in 0359). A replay therefore finds no column and adds the old one back ' +
-      'with its index: it succeeds and writes.',
-    stillFailsWith: /catalogue changed/,
-  },
-  {
     tag: '0207_index_tuning',
     verdict: 'mutates',
     why:
