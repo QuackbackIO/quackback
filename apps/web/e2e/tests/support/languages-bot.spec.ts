@@ -144,11 +144,24 @@ test.describe('LANG-BOT workflow messages in the customer language', () => {
         await snap(page, 'lang-bot-1-widget-french')
         expect((await conversationRow(conversationId)).visitor_locale).toBe('fr')
 
+        // A teammate has the thread open while the run waits on its buttons.
+        const admin = await asPerson('admin')
+        await openInboxThread(admin, conversationId)
+        const toggles = admin.getByRole('button', { name: 'Translated to French · Show original' })
+        await expect(toggles).toHaveCount(1, { timeout: 15_000 })
+
         await widget.getByRole('button', { name: 'Facturation', exact: true }).click()
         await expect(
           widget.getByText(`L'équipe facturation s'en occupe bill-${marker}`).first()
         ).toBeVisible({ timeout: 30_000 })
         await waitForRun(conversationId, workflowId, 'done')
+
+        // The message the tap sent arrives live in the open thread, original included.
+        await expect(toggles).toHaveCount(2, { timeout: 15_000 })
+        await toggles.last().click()
+        await expect(
+          admin.getByText(`The billing team is on it bill-${marker}`).first()
+        ).toBeVisible({ timeout: 10_000 })
 
         const messages = await messagesOf(conversationId)
         // The tap is stored as its key, echoed in French; the other branch never ran.
@@ -178,7 +191,6 @@ test.describe('LANG-BOT workflow messages in the customer language', () => {
           { locale: 'fr', check_ok: true },
         ])
 
-        const admin = await asPerson('admin')
         await inboxShowsOriginal(admin, conversationId, `How can we help ask-${marker}?`)
         await snap(admin, 'lang-bot-1-inbox-original')
       })
