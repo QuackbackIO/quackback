@@ -1,6 +1,6 @@
 /**
  * Quackback AI in the teammate's language (area LANG-ADMIN-AI), Languages
- * plan step A12.
+ * plan phase 4, area A12.
  *
  * LANG-ADMIN-AI-1: Training's knowledge libraries (documents, websites and
  * Q&A) read in German, Arabic (right to left) and Traditional Chinese, with
