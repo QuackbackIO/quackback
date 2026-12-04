@@ -699,4 +699,6 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   ],
   // Product and technical names stay in Latin letters, as the conventions say.
   he: ['Messenger', 'Webhooks', 'Heartbeat', 'Quackback\nAPI\nwebhook', '{width} px · {scale}'],
+  // The chat surface keeps its product name, and the size label its units.
+  fa: ['Messenger', '{width} px · {scale}'],
 }

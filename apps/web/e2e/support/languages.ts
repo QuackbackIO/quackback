@@ -70,7 +70,7 @@ export function htmlLang(locale: string): string {
   return region ? `${language}-${region.toUpperCase()}` : language
 }
 
-export const RTL_LOCALES = new Set(['ar', 'he'])
+export const RTL_LOCALES = new Set(['ar', 'he', 'fa'])
 
 /** A right-to-left language the LANG-RTL specs read visitor pages in. */
 export interface RtlVisitorLanguage {
@@ -122,6 +122,18 @@ export const RTL_VISITOR_LANGUAGES: readonly RtlVisitorLanguage[] = [
       createKey: 'צרו מפתח חדש מההגדרות',
       slackLed: 'Slack שולח לכם התראה על כל תשובה',
       ownLed: 'על כל תשובה Slack שולח לכם התראה',
+    },
+  },
+  {
+    code: 'fa',
+    tag: 'fa-IR',
+    name: 'Persian',
+    words: {
+      billing: 'صورت‌حساب‌ها',
+      accessKeys: 'کلیدهای دسترسی',
+      createKey: 'از تنظیمات یک کلید تازه بسازید',
+      slackLed: 'Slack برای هر پاسخ به شما اعلان می‌دهد',
+      ownLed: 'برای هر پاسخ Slack به شما اعلان می‌دهد',
     },
   },
 ]
