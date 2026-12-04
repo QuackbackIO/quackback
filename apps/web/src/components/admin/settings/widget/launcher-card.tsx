@@ -16,6 +16,7 @@ import {
 import { useUpdateWidgetConfig } from '@/lib/client/mutations/settings'
 import { TILE_CLASS, TilePicture } from './launcher-tile'
 import type { LauncherUpdates, PreviewMoment, ReplyAlerts } from './preview-scene'
+import { useLatestSave } from './use-latest-save'
 
 // Its own chunk: only workspaces with the support inbox on show it.
 const ReplyAlertsSection = lazy(() =>
@@ -85,9 +86,6 @@ export function LauncherCard({
   // another still runs.
   const [saving, setSaving] = useState(0)
   const isBusy = saving > 0 || isPending
-  // The New updates tiles wait only for their own save, so a text field saving
-  // on blur never swallows the click that moved focus to them.
-  const [savingUpdates, setSavingUpdates] = useState(false)
   const updatesNoteId = useId()
 
   async function save(updates: Parameters<typeof updateWidgetConfig.mutateAsync>[0]) {
@@ -100,19 +98,15 @@ export function LauncherCard({
     }
   }
 
-  /** Persist Card or Dot, reverting the choice on error. */
-  async function chooseUpdates(next: LauncherUpdates) {
-    const previous = updates
-    onUpdatesChange(next)
+  // Card or Dot never locks, not for its own save nor for a text field saving
+  // on blur: the last pick is saved, and a failed save goes back to the last
+  // saved choice.
+  const saveUpdates = useLatestSave(updates, onUpdatesChange, (next: LauncherUpdates) =>
+    save({ changelog: { announceOnLauncher: next === 'card' } })
+  )
+  function chooseUpdates(next: LauncherUpdates) {
+    saveUpdates(next)
     onFocusMoment('update')
-    setSavingUpdates(true)
-    try {
-      await save({ changelog: { announceOnLauncher: next === 'card' } })
-    } catch {
-      onUpdatesChange(previous)
-    } finally {
-      setSavingUpdates(false)
-    }
   }
 
   const updatesTitle = intl.formatMessage({
@@ -250,8 +244,8 @@ export function LauncherCard({
             aria-label={updatesTitle}
             aria-describedby={changelogTabOn ? undefined : updatesNoteId}
             value={updates}
-            onValueChange={(next) => void chooseUpdates(next as LauncherUpdates)}
-            disabled={savingUpdates || !changelogTabOn}
+            onValueChange={(next) => chooseUpdates(next as LauncherUpdates)}
+            disabled={!changelogTabOn}
             className="grid-cols-3 gap-2.5"
           >
             {updateOptions.map((option) => (

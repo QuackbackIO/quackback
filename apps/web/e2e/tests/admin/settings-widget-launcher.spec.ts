@@ -1,6 +1,7 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { waitForHydration } from '../../utils/helpers'
 import { setWidgetSurfaces } from '../../utils/db-helpers'
+import { pickTile } from '../../utils/widget-settings'
 
 /**
  * The Launcher card's New updates choice: Card shows the What's new card in
@@ -16,13 +17,7 @@ async function openWidgetSettings(page: Page) {
 }
 
 /** Pick Dot or Card and wait for the save to land. */
-async function chooseUpdates(page: Page, name: 'Dot' | 'Card') {
-  const tile = page.getByRole('radio', { name })
-  await tile.click()
-  await expect(tile).toHaveAttribute('aria-checked', 'true')
-  // The tiles are disabled while the save is in flight.
-  await expect(tile).not.toHaveAttribute('data-disabled', '')
-}
+const chooseUpdates = (page: Page, name: 'Dot' | 'Card') => pickTile(page, name)
 
 async function openCreateEntry(page: Page): Promise<Locator> {
   await page.goto('/admin/changelog')
