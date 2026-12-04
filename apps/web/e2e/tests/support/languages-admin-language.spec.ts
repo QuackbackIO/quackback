@@ -79,8 +79,9 @@ test.describe('the teammate language in admin', () => {
         ['th-TH', 'th'],
         ['uk-UA', 'uk'],
         ['pt-BR', 'pt-br'],
-        // One Portuguese catalogue: a European tag reads Brazilian Portuguese.
-        ['pt-PT', 'pt-br'],
+        // Portugal has its own catalogue; another region reads Brazilian Portuguese.
+        ['pt-PT', 'pt-pt'],
+        ['pt-AO', 'pt-br'],
         ['zh-TW', 'zh-tw'],
         // Hong Kong writes Traditional characters; Singapore Simplified.
         ['zh-HK', 'zh-tw'],

@@ -225,8 +225,9 @@ const BROWSER_LANGUAGES: { tag: string; ui: string }[] = [
   { tag: 'zh-TW', ui: 'zh-tw' },
   { tag: 'pt-BR', ui: 'pt-br' },
   { tag: 'it-IT', ui: 'it' },
+  { tag: 'pt-PT', ui: 'pt-pt' },
   // Regional tags that map onto a catalogue of a sibling region or script.
-  { tag: 'pt-PT', ui: 'pt-br' },
+  { tag: 'pt-AO', ui: 'pt-br' },
   { tag: 'zh-HK', ui: 'zh-tw' },
   { tag: 'fr-CA', ui: 'fr' },
   // A language the widget has no words for: English menus, same articles.

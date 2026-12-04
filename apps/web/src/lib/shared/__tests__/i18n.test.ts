@@ -122,10 +122,10 @@ describe('normalizeLocale', () => {
     // British English arrives as "en-GB" and strips to "en", never to "uk".
     expect(normalizeLocale('en-GB')).toBe('en')
   })
-  it('maps every Portuguese tag to pt-br, the only Portuguese catalog', () => {
+  it('maps Portugal to pt-pt and every other Portuguese tag to pt-br', () => {
     expect(normalizeLocale('pt-BR')).toBe('pt-br')
     expect(normalizeLocale('pt')).toBe('pt-br')
-    expect(normalizeLocale('pt-PT')).toBe('pt-br')
+    expect(normalizeLocale('pt-PT')).toBe('pt-pt')
     expect(normalizeLocale('PT-ao')).toBe('pt-br')
   })
 })
@@ -178,7 +178,7 @@ describe('resolveLocale', () => {
   it('resolves Portuguese from the header', () => {
     expect(resolveLocale('pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7')).toBe('pt-br')
     expect(resolveLocale('pt,en;q=0.8')).toBe('pt-br')
-    expect(resolveLocale('pt-PT,pt;q=0.9,en;q=0.8')).toBe('pt-br')
+    expect(resolveLocale('pt-PT,pt;q=0.9,en;q=0.8')).toBe('pt-pt')
   })
   it('respects an explicit Chinese locale override', () => {
     expect(resolveLocale('en', 'zh-Hant')).toBe('zh-tw')

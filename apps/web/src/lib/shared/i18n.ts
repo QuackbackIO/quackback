@@ -17,6 +17,7 @@ export const SUPPORTED_LOCALES = [
   'th',
   'uk',
   'it',
+  'pt-pt',
 ] as const
 
 export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number]
@@ -29,8 +30,9 @@ const RTL_LOCALES = new Set(['ar', 'he', 'fa', 'ur'])
  * for Hebrew). Matched against the whole tag, then its base language.
  */
 const LOCALE_ALIASES: Readonly<Record<string, SupportedLocale>> = {
-  // Portuguese ships one catalogue, Brazilian, so a bare "pt" or a European
-  // tag ("pt-PT") reads it rather than falling back to English.
+  // A bare "pt" and the Portuguese regions without a catalogue of their own
+  // read Brazilian Portuguese rather than falling back to English; "pt-PT"
+  // has its own catalogue.
   pt: 'pt-br',
 }
 
