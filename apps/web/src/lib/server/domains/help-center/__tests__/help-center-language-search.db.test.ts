@@ -1,6 +1,6 @@
 /**
- * Help center keyword search in languages that English word rules got
- * wrong, against the real database (rolled back). Thai and Chinese put no
+ * Help center keyword search in languages that English word rules would
+ * get wrong, against the real database (rolled back). Thai and Chinese put no
  * spaces between words, so a word is found inside the text (substring);
  * Polish, Ukrainian and Thai are indexed with their words as written
  * ('simple'), not stemmed and stopword-filtered as English.
@@ -48,6 +48,8 @@ const { hybridSearchForLocale, searchArticleIdsRanked } =
   await import('../help-center-search.service')
 const { listArticles } = await import('../help-center.article.query')
 const { searchWorkspace } = await import('@/lib/server/domains/assistant/ask-search')
+const { retrieveKbArticles } = await import('@/lib/server/domains/assistant/retrieval')
+const { getRelatedArticles } = await import('../help-center-related.service')
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -127,6 +129,19 @@ describe.skipIf(!fixture.available)('help center search by language', () => {
 
     const found = await hybridSearchForLocale('密码', 'zh-cn', 10)
     expect(found.map((r) => [r.id, r.title])).toEqual([[id, '如何重置密码']])
+  })
+
+  it("finds a Thai article by a word inside it in the assistant's retrieval and in related articles", async () => {
+    useLanguages('th')
+    const source = await article('รหัสผ่าน', 'เปิดการตั้งค่า', 'th')
+    const id = await article('วิธีรีเซ็ตรหัสผ่านของคุณ', 'เลือกรีเซ็ต', 'th')
+    await article('การชำระเงิน', 'ดูใบแจ้งหนี้ของคุณ', 'th')
+
+    const retrieved = await retrieveKbArticles('รหัสผ่าน')
+    expect(retrieved.map((r) => r.id).sort()).toEqual([source, id].sort())
+    // The source has no embedding, so related articles match its title's words.
+    const related = await getRelatedArticles(source, 1)
+    expect(related.map((r) => r.id)).toEqual([id])
   })
 
   it('ranks a title hit above a body hit', async () => {
