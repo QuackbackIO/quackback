@@ -222,6 +222,16 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     regconfig: 'norwegian',
     search: 'words',
   },
+  fi: {
+    code: 'fi',
+    own: 'Suomi',
+    english: 'Finnish',
+    cldr: 'fi',
+    script: 'Latn',
+    dir: 'ltr',
+    regconfig: 'finnish',
+    search: 'words',
+  },
 }
 
 /** Every row, in table order. */
