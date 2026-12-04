@@ -495,7 +495,9 @@ function IncidentFollowsList({ onRemove }: { onRemove: (who: Removable) => void 
       {data.map((follow) => (
         <div key={follow.id} className="group flex items-center gap-3 px-4 py-3">
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium truncate">{subscriberName(intl, follow)}</div>
+            <div className="text-sm font-medium truncate" dir="auto">
+              {subscriberName(intl, follow)}
+            </div>
             <Written as="div" className="text-xs text-muted-foreground truncate">
               {follow.incidentTitle}
             </Written>
@@ -579,7 +581,9 @@ function PendingRequestsList() {
       {data.map((request) => (
         <div key={request.id} className="group flex items-center gap-3 px-4 py-3">
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium truncate">{request.email}</div>
+            <div className="text-sm font-medium truncate" dir="auto">
+              {request.email}
+            </div>
             <div className="text-xs text-muted-foreground truncate">
               {request.scope === 'incident' ? (
                 <Written>{request.incidentTitle}</Written>

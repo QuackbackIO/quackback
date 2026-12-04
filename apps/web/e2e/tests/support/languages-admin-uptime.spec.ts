@@ -52,6 +52,13 @@ const LOCALES = ['de', 'ar', 'fr'] as const
 /** Names this spec makes (the workspace's words, not product copy). */
 const MADE_NAMES = /(Teammate|Customer) [0-9a-z]{6,12}|(Uptime|Manual|Incident|Window) \S+/
 
+/**
+ * Text a test wrote (a title or an update carrying its marker), this spec's
+ * or another's still open: the workspace's words, which a status page shows
+ * as written.
+ */
+const WRITTEN_BY_TESTS = /^.*\be2e-[a-z0-9-]+.*$/
+
 /** Web and check terms the catalogue keeps in Latin letters in every language. */
 const KEPT_TERMS = ['GET', '2xx', 'HTTP', 'HTTPS', 'URL', 'DNS', 'TCP', 'RSS', 'README']
 
@@ -227,21 +234,31 @@ test.describe(
             })
           )
           await api.dispose()
-          // Someone follows the incident, and someone else asked for every
-          // update by email and has not opened the link yet.
-          const [follower] =
-            await sql`SELECT id FROM principal WHERE type = 'user' ORDER BY created_at LIMIT 1`
-          await sql`INSERT INTO status_incident_subscriptions (principal_id, incident_id, source)
-          VALUES (${follower.id}, ${toUuid(incidentId as `status_incident_${string}`)}, 'email')
-          ON CONFLICT DO NOTHING`
           const requested = `pending-${marker}@example.com`
-          await sql`INSERT INTO status_subscription_requests (email, token_hash, scope, expires_at)
-          VALUES (${requested}, ${`hash-${marker}`}, 'page', NOW() + INTERVAL '1 day')`
-
           const workspace = await workspaceName()
           const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
-          const allow = [workspace, mate.name, mate.email, MADE_NAMES, requested, ...KEPT_TERMS]
+          const allow = [
+            workspace,
+            mate.name,
+            mate.email,
+            WRITTEN_BY_TESTS,
+            MADE_NAMES,
+            requested,
+            ...KEPT_TERMS,
+          ]
           try {
+            // Someone follows the incident, and someone else asked for every
+            // update by email and has not opened the link yet.
+            const [follower] =
+              await sql`SELECT id FROM principal WHERE type = 'user' ORDER BY created_at LIMIT 1`
+            await sql`INSERT INTO status_incident_subscriptions (id, principal_id, incident_id, source)
+              VALUES (gen_random_uuid(), ${follower.id},
+                ${toUuid(incidentId as `status_incident_${string}`)}, 'email')
+              ON CONFLICT DO NOTHING`
+            await sql`INSERT INTO status_subscription_requests (id, email, token_hash, scope, expires_at)
+              VALUES (gen_random_uuid(), ${requested}, ${`hash-${marker}`}, 'page',
+                NOW() + INTERVAL '1 day')`
+
             for (const view of ['open', 'all', 'maintenance'] as const) {
               await openAdminIn(page, `/admin/status?view=${view}`, locale)
               if (view !== 'maintenance') {
@@ -378,7 +395,7 @@ test.describe(
           const context = await visitorContext(browser, locale)
           const page = await context.newPage()
           const workspace = await workspaceName()
-          const allow = [workspace, serviceName, MADE_NAMES, ...KEPT_TERMS]
+          const allow = [workspace, serviceName, WRITTEN_BY_TESTS, MADE_NAMES, ...KEPT_TERMS]
           const email = `visitor-${marker}@example.com`
           try {
             await page.goto('/status')
