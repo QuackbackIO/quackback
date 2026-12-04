@@ -1074,10 +1074,6 @@
       "jsKB": 428.2,
       "htmlTransferKB": 30.5,
       "componentRenders": 321
-    },
-    "sweep:doc:admin:/admin/settings/copilot": {
-      "dbQueries": 6,
-      "htmlKB": 68.7
     }
   },
   "$comment": "Ceilings for bun perf/bench.ts. Lowered with --update whenever a journey comes in under; raised only with --update --allow-increase, which a reviewer should question."
