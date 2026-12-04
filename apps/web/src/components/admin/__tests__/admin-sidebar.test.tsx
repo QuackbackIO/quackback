@@ -543,7 +543,7 @@ describe('AdminSidebar: help and the phone menu', () => {
     expect(screen.queryByRole('menuitem', { name: 'Star on GitHub' })).toBeNull()
   })
 
-  it('offers the Launch plan beside the tour while a step is open, and only then', async () => {
+  it('offers the Launch plan beside the tour in the launch window, and only then', async () => {
     const now = Date.now()
     mockLaunchStatus.current = {
       hasBoards: true,
@@ -569,7 +569,11 @@ describe('AdminSidebar: help and the phone menu', () => {
     expect(launchQueryEnabled.current).toBe(false)
     cleanup()
 
-    mockLaunchStatus.current = { ...(mockLaunchStatus.current as object), launchWindow: null }
+    mockLaunchStatus.current = {
+      ...(mockLaunchStatus.current as object),
+      launchWindow: null,
+      inLaunchWindow: false,
+    }
     renderSidebar('admin')
     await userEvent.setup().click(screen.getByRole('button', { name: 'Help' }))
     await screen.findByRole('menuitem', { name: 'Documentation' })

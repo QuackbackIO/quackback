@@ -160,7 +160,7 @@ export function LaunchPlanPage({
             id="launch-group-later"
             className="mb-1 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
           >
-            <FormattedMessage id="onboarding.launch.later" defaultMessage="Later" />
+            <FormattedMessage id="onboarding.launch.later" defaultMessage="Optional" />
           </h2>
           <ul>{path.later.map((task) => renderRow(task, false))}</ul>
         </section>

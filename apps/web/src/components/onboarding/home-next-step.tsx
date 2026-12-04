@@ -246,7 +246,7 @@ export function HomeNextStep({
           <p className="min-w-0">
             <FormattedMessage
               id="onboarding.home.later"
-              defaultMessage="Later: {items}"
+              defaultMessage="Optional: {items}"
               values={{ items: <LaterItems intl={intl} tasks={later} /> }}
             />
           </p>

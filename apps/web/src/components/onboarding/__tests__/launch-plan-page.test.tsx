@@ -125,11 +125,11 @@ describe('Launch plan page', () => {
     expect(
       within(row('Share your board link')).getByRole('button', { name: 'Copy board link' })
     ).toBeVisible()
-    expect(screen.getByRole('heading', { level: 2, name: 'Later' })).toBeVisible()
+    expect(screen.getByRole('heading', { level: 2, name: 'Optional' })).toBeVisible()
     // The finished brand step is on the path, never under Later.
     const brand = row('Make it look like your brand')
     expect(within(brand).getByText('Done')).toBeVisible()
-    const later = screen.getByRole('heading', { level: 2, name: 'Later' }).closest('section')!
+    const later = screen.getByRole('heading', { level: 2, name: 'Optional' }).closest('section')!
     expect(within(later).queryByText('Make it look like your brand')).toBeNull()
   })
 
@@ -202,7 +202,7 @@ describe('Launch plan page', () => {
       hoisted.status = { ...fresh, goals: ['product_feedback'], feedbackPrivate: true }
       mount()
       expect(screen.getByText('Step 2 of 3')).toBeVisible()
-      const later = screen.getByRole('heading', { level: 2, name: 'Later' }).closest('section')!
+      const later = screen.getByRole('heading', { level: 2, name: 'Optional' }).closest('section')!
       const brand = within(later).getByText('Make it look like your brand').closest('li')!
       expect(within(brand).getByRole('link', { name: 'Start' })).toHaveAttribute('href', EDITOR)
       expect(within(brand).getByRole('button', { name: /^Skip/ })).toBeVisible()

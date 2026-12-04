@@ -139,20 +139,24 @@ test(
       const before = Date.now()
       await land(api)
 
-      // Two jobs, deduped per kind and person; the nudge 48 hours after the welcome.
+      // Three jobs, deduped per kind and person: the nudge 48 hours after the
+      // welcome, and the last nudge on day ten.
       const jobs = await jobsFor(owner.principalId)
       expect(jobs.map((j) => j.dedupe_key)).toEqual([
         `onboarding-email:welcome:${owner.principalId}`,
         `onboarding-email:nudge:${owner.principalId}`,
+        `onboarding-email:stalled:${owner.principalId}`,
       ])
       expect(jobs.every((j) => j.max_attempts === 3)).toBe(true)
       const gap = jobs[1].run_at.getTime() - jobs[0].run_at.getTime()
       expect(Math.abs(gap - 48 * HOURS)).toBeLessThan(60_000)
+      const lastGap = jobs[2].run_at.getTime() - jobs[0].run_at.getTime()
+      expect(Math.abs(lastGap - 240 * HOURS)).toBeLessThan(60_000)
       expect(jobs[0].run_at.getTime()).toBeGreaterThanOrEqual(before - 60_000)
 
       // A second landing is not a first landing: nothing more is queued.
       await land(api)
-      expect(await jobsFor(owner.principalId)).toHaveLength(2)
+      expect(await jobsFor(owner.principalId)).toHaveLength(3)
 
       // The welcome: workspace name, the next step, the unsubscribe link.
       await runPlatformSweep(request, 'onboarding-email', { asOf: new Date() })
