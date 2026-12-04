@@ -6,7 +6,8 @@
  * - **Deliveries** (`acceptInboundAlert`, web), in this order: a malformed
  *   token is refused before anything else, and so is a token whose hash is
  *   not in this process's set of push tokens (`status.push-tokens.ts`),
- *   without a read; a sender of many tokens that name no monitor is answered
+ *   without a read (`throttled`, not `unknown`, while the set cannot rule it
+ *   out yet); a sender of many tokens that name no monitor is answered
  *   `throttled` (`UnknownTokenLimiter`); the monitor is read by token hash; each
  *   token spends from an in-memory rate budget, and a delivery over it is
  *   refused (never swallowed), so the sender retries; then the body is read
@@ -67,11 +68,7 @@ import {
 import { decodeCheckSecrets } from './prober/prober-assignments'
 import { issueHeartbeatToken } from './status.heartbeat'
 import { lockMonitorState, recordSourceVerdict } from './status.monitor'
-import {
-  __resetPushTokensForTests,
-  isKnownPushToken,
-  rememberPushToken,
-} from './status.push-tokens'
+import { __resetPushTokensForTests, checkPushToken, rememberPushToken } from './status.push-tokens'
 import type { FreshCheckOutcome } from './status.monitor-guard'
 import { INBOUND_SOURCE_ID, PUSH_EPOCH } from './status.monitor-sources'
 
@@ -121,7 +118,10 @@ export function inboundStaleMs(checkConfig: Record<string, unknown> | null): num
  * - `ignored`: well formed and signed, but its state is in neither list.
  * - `unknown`: a malformed token, or one that names no live Inbound alert
  *   monitor (including a rotated-out one).
- * - `throttled`: over the token's rate budget; send it again later.
+ * - `throttled`: send it again later: over the token's rate budget, from a
+ *   sender of many tokens that name no monitor, or a token not in this
+ *   process's set that it cannot read again yet (so a token issued by another
+ *   process a moment ago is never answered `unknown`).
  * - `too_large`: the body is over `MAX_INBOUND_ALERT_BYTES`.
  * - `unauthorized`: the monitor wants a signature and this one is missing
  *   or wrong.
@@ -178,7 +178,9 @@ export async function acceptInboundAlert(
   const miss = (): InboundAlertOutcome => ({
     kind: unknownTokens.miss(request.clientIp ?? 'unknown', at) ? 'unknown' : 'throttled',
   })
-  if (!(await isKnownPushToken(parsed.hash, at))) return miss()
+  const answer = await checkPushToken(parsed.hash, at)
+  if (answer === 'unsure') return { kind: 'throttled' }
+  if (answer === 'unknown') return miss()
 
   // The token first: a body is read only for a monitor that takes one.
   const [monitor] = await db

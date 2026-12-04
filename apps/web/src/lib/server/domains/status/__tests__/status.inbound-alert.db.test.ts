@@ -299,13 +299,17 @@ describe.skipIf(!fixture.available)('inbound alert monitors (real Postgres)', ()
     for (let i = 0; i < 400; i++) {
       outcomes.add((await deliverAt(guess(i), clientOf(i), t0 + 1_000)).kind)
     }
-    expect(outcomes).toEqual(new Set(['unknown']))
-    // Inside the interval since the set was read: no read at all.
+    // Inside the interval since the set was read: no read at all, and each
+    // is told to send again, as a token issued elsewhere just now would be.
+    expect(outcomes).toEqual(new Set(['throttled']))
     expect(monitorReads()).toBe(0)
+    const after: string[] = []
     for (let i = 0; i < 400; i++) {
-      outcomes.add((await deliverAt(guess(400 + i), clientOf(i), t0 + 6_000)).kind)
+      after.push((await deliverAt(guess(400 + i), clientOf(i), t0 + 6_000)).kind)
     }
-    expect(outcomes).toEqual(new Set(['unknown']))
+    // One read, and the guess it was read for is the one answered unknown.
+    expect(after[0]).toBe('unknown')
+    expect(new Set(after.slice(1))).toEqual(new Set(['throttled']))
     expect(monitorReads()).toBe(1)
     expect((await deliverAt(token, '1.2.3.4', t0 + 7_000)).kind).toBe('accepted')
   })
@@ -318,7 +322,10 @@ describe.skipIf(!fixture.available)('inbound alert monitors (real Postgres)', ()
     const outcomes = await Promise.all(
       Array.from({ length: 400 }, (_, i) => deliverAt(guess(i), clientOf(i), t0))
     )
-    expect(new Set(outcomes.map((o) => o.kind))).toEqual(new Set(['unknown']))
+    // The first started the read and is answered unknown; the rest joined a
+    // read that started before they arrived, so they are told to send again.
+    expect(outcomes.filter((o) => o.kind === 'unknown')).toHaveLength(1)
+    expect(outcomes.filter((o) => o.kind === 'throttled')).toHaveLength(399)
     expect(monitorReads()).toBe(1)
     // A real first delivery is still taken.
     expect((await deliverAt(token, '1.2.3.4', t0)).kind).toBe('accepted')
@@ -345,6 +352,21 @@ describe.skipIf(!fixture.available)('inbound alert monitors (real Postgres)', ()
     statements.length = 0
     expect((await deliverAt(issued.token, '1.2.3.4', t0 + 6_000)).kind).toBe('accepted')
     expect((await deliverAt(token, '1.2.3.4', t0 + 20_000)).kind).toBe('unknown')
+  })
+
+  it('a token issued elsewhere since the last read is told to try again, never that it does not exist', async () => {
+    const { id, token } = await inboundMonitor()
+    const t0 = Date.now()
+    expect((await deliverAt(token, '1.2.3.4', t0)).kind).toBe('accepted')
+    const issued = generateHeartbeatToken(id)
+    await testDb
+      .update(statusMonitorState)
+      .set({ heartbeatTokenHash: issued.hash })
+      .where(eq(statusMonitorState.componentId, id))
+    statements.length = 0
+    expect((await deliverAt(issued.token, '1.2.3.4', t0 + 1_000)).kind).toBe('throttled')
+    expect(monitorReads()).toBe(0)
+    expect((await deliverAt(issued.token, '1.2.3.4', t0 + 5_000)).kind).toBe('accepted')
   })
 
   it('a repeat of the same alert id and state only refreshes when it was last seen', async () => {

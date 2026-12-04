@@ -12,10 +12,13 @@ import {
   statusComponents,
   statusMonitorState,
 } from '@/lib/server/db'
+import { logger } from '@/lib/server/logger'
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import { hashHeartbeatToken } from './monitor/heartbeat-token'
-import { PushTokenSet } from './monitor/push-token-set'
+import { PushTokenSet, type TokenAnswer } from './monitor/push-token-set'
+
+const log = logger.child({ component: 'status-push-tokens' })
 
 async function loadPushTokenHashes(): Promise<string[]> {
   const rows = await db
@@ -32,14 +35,19 @@ async function loadPushTokenHashes(): Promise<string[]> {
   return rows.flatMap((r) => (r.hash ? [r.hash] : []))
 }
 
-const pushTokens = new PushTokenSet(loadPushTokenHashes)
+const pushTokens = new PushTokenSet(loadPushTokenHashes, (err) =>
+  log.warn({ err }, 'push token set could not be read; keeping the one held')
+)
 
 function workspaceKey(): string {
   return getCurrentWorkspace()?.workspaceKey ?? ''
 }
 
-/** Whether the token hash names a push monitor of the current workspace, as far as this process knows. */
-export function isKnownPushToken(hash: string, now: number): Promise<boolean> {
+/**
+ * Whether the token hash names a push monitor of the current workspace, as
+ * far as this process can tell now; `unsure` asks the sender to try again.
+ */
+export function checkPushToken(hash: string, now: number): Promise<TokenAnswer> {
   return pushTokens.has(workspaceKey(), hash, now)
 }
 

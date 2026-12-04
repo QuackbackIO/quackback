@@ -1,7 +1,9 @@
 /**
  * The per-workspace set of push token hashes: reads bounded by the reload
- * rate, single-flight reloads, tokens added by this process kept across a
- * read already in flight, the TTL, and the workspace cap.
+ * rate (also for a set never read or one whose reads fail), shared reads,
+ * `unknown` only from a read started for the ask, a failed read keeping the
+ * old set, tokens added by this process kept across a read already in
+ * flight, the TTL, and the workspace cap.
  */
 import { describe, expect, it } from 'vitest'
 import { PushTokenSet } from '../push-token-set'
@@ -10,11 +12,15 @@ import { PushTokenSet } from '../push-token-set'
 function store(initial: Record<string, string[]>) {
   const tokens = new Map(Object.entries(initial).map(([w, h]) => [w, new Set(h)]))
   let current = ''
+  let failing = false
   const reads: string[] = []
   let gate: Promise<void> | null = null
   return {
     tokens,
     reads,
+    fail(on: boolean) {
+      failing = on
+    },
     /** Hold reads until the returned function is called. */
     hold(): () => void {
       let release = () => {}
@@ -31,6 +37,7 @@ function store(initial: Record<string, string[]>) {
       const workspace = current
       reads.push(workspace)
       if (gate) await gate
+      if (failing) throw new Error('connection refused')
       return [...(tokens.get(workspace) ?? [])]
     },
   }
@@ -38,61 +45,107 @@ function store(initial: Record<string, string[]>) {
 
 const limits = { ttlMs: 60_000, missReloadMs: 5_000, maxWorkspaces: 2 }
 
+function setOf(s: ReturnType<typeof store>, failures: unknown[] = []) {
+  return new PushTokenSet(s.load, (err) => failures.push(err), limits)
+}
+
 describe('PushTokenSet', () => {
   it('reads a workspace once, then answers from memory', async () => {
     const s = store({ w: ['a', 'b'] })
-    const set = new PushTokenSet(s.load, limits)
+    const set = setOf(s)
     s.as('w')
-    expect(await set.has('w', 'a', 0)).toBe(true)
-    expect(await set.has('w', 'b', 1_000)).toBe(true)
+    expect(await set.has('w', 'a', 0)).toBe('known')
+    expect(await set.has('w', 'b', 1_000)).toBe('known')
     expect(s.reads).toEqual(['w'])
   })
 
   it('reads again on a miss at most once per interval, whatever is sent', async () => {
     const s = store({ w: ['a'] })
-    const set = new PushTokenSet(s.load, limits)
+    const set = setOf(s)
     s.as('w')
     await set.has('w', 'a', 0)
-    for (let i = 0; i < 1_000; i++) expect(await set.has('w', `guess${i}`, 1_000 + i)).toBe(false)
+    for (let i = 0; i < 1_000; i++) await set.has('w', `guess${i}`, 1_000 + i)
     expect(s.reads).toHaveLength(1)
-    expect(await set.has('w', 'guess', 5_000)).toBe(false)
+    expect(await set.has('w', 'guess', 5_000)).toBe('unknown')
     expect(s.reads).toHaveLength(2)
   })
 
-  it('misses that arrive together share one read', async () => {
+  it('answers unknown only when a read started for the ask lacks the hash', async () => {
     const s = store({ w: ['a'] })
-    const set = new PushTokenSet(s.load, limits)
+    const set = setOf(s)
+    s.as('w')
+    expect(await set.has('w', 'guess', 0)).toBe('unknown')
+    // Issued by another process after that read: not denied, only deferred.
+    s.tokens.get('w')!.add('new')
+    expect(await set.has('w', 'new', 1_000)).toBe('unsure')
+    expect(await set.has('w', 'guess', 1_000)).toBe('unsure')
+    expect(await set.has('w', 'new', 5_000)).toBe('known')
+  })
+
+  it('asks that join a read already in flight share it, and a hash it lacks is unsure', async () => {
+    const s = store({ w: ['a'] })
+    const set = setOf(s)
     s.as('w')
     const release = s.hold()
-    const asks = Array.from({ length: 200 }, (_, i) => set.has('w', `guess${i}`, 0))
+    const first = set.has('w', 'guess0', 0)
+    const joined = Array.from({ length: 199 }, (_, i) => set.has('w', `guess${i + 1}`, 0))
+    const real = set.has('w', 'a', 0)
     release()
-    expect(await Promise.all(asks)).toEqual(Array(200).fill(false))
+    expect(await first).toBe('unknown')
+    expect(new Set(await Promise.all(joined))).toEqual(new Set(['unsure']))
+    expect(await real).toBe('known')
     expect(s.reads).toHaveLength(1)
   })
 
-  it('takes a token issued elsewhere on the next read after a miss', async () => {
+  it('a set never read, whose reads fail, is read at most once per interval', async () => {
     const s = store({ w: ['a'] })
-    const set = new PushTokenSet(s.load, limits)
+    const failures: unknown[] = []
+    const set = setOf(s, failures)
+    s.as('w')
+    s.fail(true)
+    for (let i = 0; i < 100; i++) expect(await set.has('w', `guess${i}`, i)).toBe('unsure')
+    expect(s.reads).toHaveLength(1)
+    expect(failures).toHaveLength(1)
+    s.fail(false)
+    expect(await set.has('w', 'a', 5_000)).toBe('known')
+    expect(s.reads).toHaveLength(2)
+  })
+
+  it('a dropped workspace is not read again inside the interval', async () => {
+    const s = store({ w1: ['a'], w2: ['b'], w3: ['c'] })
+    const set = setOf(s)
+    for (const w of ['w1', 'w2', 'w3', 'w1', 'w2', 'w3']) {
+      s.as(w)
+      await set.has(w, 'guess', 0)
+    }
+    expect(s.reads).toEqual(['w1', 'w2', 'w3'])
+  })
+
+  it('keeps the old set when a read fails, so a hash in it is still known', async () => {
+    const s = store({ w: ['a'] })
+    const failures: unknown[] = []
+    const set = setOf(s, failures)
     s.as('w')
     await set.has('w', 'a', 0)
-    s.tokens.get('w')!.add('new')
-    expect(await set.has('w', 'new', 1_000)).toBe(false)
-    expect(await set.has('w', 'new', 5_000)).toBe(true)
+    s.fail(true)
+    expect(await set.has('w', 'a', 60_000)).toBe('known')
+    expect(await set.has('w', 'guess', 60_000)).toBe('unsure')
+    expect(failures).toHaveLength(1)
   })
 
   it('drops a token removed elsewhere once the set is TTL old', async () => {
     const s = store({ w: ['a'] })
-    const set = new PushTokenSet(s.load, limits)
+    const set = setOf(s)
     s.as('w')
     await set.has('w', 'a', 0)
     s.tokens.get('w')!.delete('a')
-    expect(await set.has('w', 'a', 59_999)).toBe(true)
-    expect(await set.has('w', 'a', 60_000)).toBe(false)
+    expect(await set.has('w', 'a', 59_999)).toBe('known')
+    expect(await set.has('w', 'a', 60_000)).toBe('unknown')
   })
 
   it('keeps a token this process added across a read that started before it', async () => {
     const s = store({ w: ['a'] })
-    const set = new PushTokenSet(s.load, limits)
+    const set = setOf(s)
     s.as('w')
     await set.has('w', 'a', 0)
     const release = s.hold()
@@ -101,21 +154,21 @@ describe('PushTokenSet', () => {
     set.add('w', 'mine')
     release()
     await reading
-    expect(await set.has('w', 'mine', 6_000)).toBe(true)
+    expect(await set.has('w', 'mine', 6_000)).toBe('known')
   })
 
   it('keeps at most the cap of workspaces, dropping the least recently asked about', async () => {
     const s = store({ w1: ['a'], w2: ['b'], w3: ['c'] })
-    const set = new PushTokenSet(s.load, limits)
+    const set = setOf(s)
     for (const w of ['w1', 'w2', 'w1', 'w3']) {
       s.as(w)
       await set.has(w, 'x', 0)
     }
     expect(s.reads).toEqual(['w1', 'w2', 'w3'])
     s.as('w1')
-    expect(await set.has('w1', 'a', 0)).toBe(true)
+    expect(await set.has('w1', 'a', 0)).toBe('known')
     s.as('w2')
-    expect(await set.has('w2', 'b', 0)).toBe(true)
+    expect(await set.has('w2', 'b', 5_000)).toBe('known')
     // w1 was kept; w2 was dropped for w3 and is read again.
     expect(s.reads).toEqual(['w1', 'w2', 'w3', 'w2'])
   })

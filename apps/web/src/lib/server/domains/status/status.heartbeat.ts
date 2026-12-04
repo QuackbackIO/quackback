@@ -6,7 +6,8 @@
  * - **Pings** (`acceptHeartbeatPing`, web): a malformed token is refused
  *   before any read, and so is a token whose hash is not in this process's
  *   set of push tokens (`status.push-tokens.ts`), which bounds the reads
- *   guesses cause whatever addresses send them. A client that sends many
+ *   guesses cause whatever addresses send them; a token the set cannot rule
+ *   out yet is answered `limited`, never `unknown`. A client that sends many
  *   tokens naming no monitor is answered `limited` (`UnknownTokenLimiter`),
  *   which only misses spend. Each known token is throttled in this process to
  *   one write per `PING_THROTTLE_MS`, below any allowed period, and a
@@ -58,11 +59,7 @@ import {
 import { UnknownTokenLimiter } from './monitor/inbound-alert'
 import { ingestLiveness, type IngestLivenessStore } from './status.ingest-liveness'
 import { lockMonitorState, recordSourceVerdict } from './status.monitor'
-import {
-  __resetPushTokensForTests,
-  isKnownPushToken,
-  rememberPushToken,
-} from './status.push-tokens'
+import { __resetPushTokensForTests, checkPushToken, rememberPushToken } from './status.push-tokens'
 import { heartbeatGraceSeconds } from './status.monitor-config'
 import type { FreshCheckOutcome } from './status.monitor-guard'
 import { HEARTBEAT_EPOCH, HEARTBEAT_SOURCE_ID } from './status.monitor-sources'
@@ -118,8 +115,10 @@ export type HeartbeatPingOutcome = 'accepted' | 'throttled' | 'unknown' | 'limit
 /**
  * Accept one ping. `unknown` covers a malformed token, a token that names no
  * live heartbeat monitor, and a rotated-out one; the caller answers all three
- * alike. `limited`: a token that names no monitor, from a client that has sent
- * too many of those lately.
+ * alike. `limited` (try again shortly): a token that names no monitor, from a
+ * client that has sent too many of those lately, or a token not in this
+ * process's set that it cannot read again yet (`unsure`), so a token issued
+ * by another process a moment ago is never answered `unknown`.
  */
 export async function acceptHeartbeatPing(
   rawToken: string,
@@ -135,7 +134,9 @@ export async function acceptHeartbeatPing(
   if (recent !== undefined && recent > now.getTime()) return 'throttled'
   const miss = (): HeartbeatPingOutcome =>
     unknownTokens.miss(clientIp, now.getTime()) ? 'unknown' : 'limited'
-  if (!(await isKnownPushToken(parsed.hash, now.getTime()))) return miss()
+  const answer = await checkPushToken(parsed.hash, now.getTime())
+  if (answer === 'unsure') return 'limited'
+  if (answer === 'unknown') return miss()
 
   const [row] = await db
     .update(statusMonitorState)

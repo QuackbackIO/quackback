@@ -190,8 +190,9 @@ describe.skipIf(!fixture.available)('heartbeat monitors (real Postgres)', () => 
   it('refuses malformed and unknown tokens', async () => {
     const { token } = await heartbeat()
     expect(await ping('not-a-token', 0)).toBe('unknown')
+    // Each a read apart, so the set is read again for it.
     expect(await ping(`${token.slice(0, 32)}${'0'.repeat(32)}`, 0)).toBe('unknown')
-    expect(await ping('0'.repeat(64), 0)).toBe('unknown')
+    expect(await ping('0'.repeat(64), 5_000)).toBe('unknown')
   })
 
   it('a flood of guesses from many addresses reads the token set at most once per interval and no monitor', async () => {
@@ -203,13 +204,17 @@ describe.skipIf(!fixture.available)('heartbeat monitors (real Postgres)', () => 
     for (let i = 0; i < 400; i++) {
       outcomes.add(await acceptHeartbeatPing(guess(i), at(1_000), clientOf(i)))
     }
-    expect(outcomes).toEqual(new Set(['unknown']))
-    // Inside the interval since the set was read: no read at all.
+    // Inside the interval since the set was read: no read at all, and each
+    // is told to try again, as a token issued elsewhere just now would be.
+    expect(outcomes).toEqual(new Set(['limited']))
     expect(monitorReads()).toBe(0)
+    const after: string[] = []
     for (let i = 0; i < 400; i++) {
-      outcomes.add(await acceptHeartbeatPing(guess(400 + i), at(6_000), clientOf(i)))
+      after.push(await acceptHeartbeatPing(guess(400 + i), at(6_000), clientOf(i)))
     }
-    expect(outcomes).toEqual(new Set(['unknown']))
+    // One read, and the guess it was read for is the one answered unknown.
+    expect(after[0]).toBe('unknown')
+    expect(new Set(after.slice(1))).toEqual(new Set(['limited']))
     expect(monitorReads()).toBe(1)
     // The real token is still remembered and keeps its throttle window.
     expect(await acceptHeartbeatPing(token, at(5_000), '1.2.3.4')).toBe('throttled')
@@ -223,20 +228,27 @@ describe.skipIf(!fixture.available)('heartbeat monitors (real Postgres)', () => 
     const outcomes = await Promise.all(
       Array.from({ length: 400 }, (_, i) => acceptHeartbeatPing(guess(i), at(0), clientOf(i)))
     )
-    expect(new Set(outcomes)).toEqual(new Set(['unknown']))
+    // The first started the read and is answered unknown; the rest joined a
+    // read that started before they arrived, so they are told to try again.
+    expect(outcomes.filter((o) => o === 'unknown')).toHaveLength(1)
+    expect(outcomes.filter((o) => o === 'limited')).toHaveLength(399)
     expect(monitorReads()).toBe(1)
   })
 
-  it("one client's guesses are answered limited once it has made a few", async () => {
-    const { token } = await heartbeat()
+  it("one client's tokens that name no monitor are answered limited once it has sent a few", async () => {
+    const { id, token } = await heartbeat()
+    expect(await acceptHeartbeatPing(token, at(0), '1.2.3.4')).toBe('accepted')
+    // Rotated here: the old hash stays in the set until it is read again, so
+    // each ping of it is looked up and names no monitor.
+    const { pingUrl } = await rotateHeartbeatPingUrl(id)
     const outcomes: string[] = []
     for (let i = 0; i < 40; i++) {
-      outcomes.push(await acceptHeartbeatPing(i.toString(16).padStart(64, 'f'), at(0), '9.9.9.9'))
+      outcomes.push(await acceptHeartbeatPing(token, at(20_000), '9.9.9.9'))
     }
     expect(outcomes.slice(0, 10).every((o) => o === 'unknown')).toBe(true)
     expect(outcomes.at(-1)).toBe('limited')
-    // Another client's real ping is untouched.
-    expect(await acceptHeartbeatPing(token, at(0), '1.2.3.4')).toBe('accepted')
+    // The same client's valid token is still taken.
+    expect(await acceptHeartbeatPing(tokenOf(pingUrl), at(20_000), '9.9.9.9')).toBe('accepted')
   })
 
   it('guesses never refuse a valid token, even from the address that sent them', async () => {
@@ -266,6 +278,21 @@ describe.skipIf(!fixture.available)('heartbeat monitors (real Postgres)', () => 
     // One read of the set, then the ping's own write.
     expect(monitorReads()).toBe(2)
     expect(await acceptHeartbeatPing(token, at(20_000))).toBe('unknown')
+  })
+
+  it('a token issued elsewhere since the last read is told to try again, never that it does not exist', async () => {
+    const { id, token } = await heartbeat()
+    expect(await acceptHeartbeatPing(token, at(0))).toBe('accepted')
+    const issued = generateHeartbeatToken(id)
+    await testDb
+      .update(statusMonitorState)
+      .set({ heartbeatTokenHash: issued.hash })
+      .where(eq(statusMonitorState.componentId, id))
+    statements.length = 0
+    // Inside the interval since the set was read: no read, and no 404.
+    expect(await acceptHeartbeatPing(issued.token, at(1_000))).toBe('limited')
+    expect(monitorReads()).toBe(0)
+    expect(await acceptHeartbeatPing(issued.token, at(5_000))).toBe('accepted')
   })
 
   it('a 1-minute heartbeat pinged every minute never goes Down', async () => {
