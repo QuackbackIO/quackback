@@ -15,6 +15,10 @@
  * settings) still reads by its first letter: LANG-RTL-7 holds that.
  *
  * Languages plan, P4.2 (right to left): the portal and widget mirror like admin.
+ *
+ * Each test runs once per right-to-left visitor language
+ * (RTL_VISITOR_LANGUAGES in support/languages.ts): Arabic keeps the bare test
+ * id, the others add their code (LANG-RTL-1-he).
  */
 import type { FrameLocator, Locator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
@@ -25,6 +29,8 @@ import {
   expectDocIn,
   hcLanguages,
   openWidgetAt,
+  rtlTestId,
+  RTL_VISITOR_LANGUAGES,
   seedArticle,
   seedCollection,
   snap,
@@ -87,111 +93,120 @@ test.describe('help center text in a known language', { tag: '@isolated' }, () =
     test.skip(!ISOLATED, ISOLATED_SKIP)
   })
 
-  test('LANG-RTL-10 an Arabic article whose title and paragraph open with a Latin word reads right to left', async ({
-    browser,
-    marker,
-  }) => {
-    test.setTimeout(240_000)
-    const word = runWord(marker)
-    const title = `API مفاتيح الوصول ${word}.`
-    const latinLed = `Slack يرسل لك إشعارًا عند كل رد ${word}.`
-    const arabicLed = `يرسل لك Slack إشعارًا عند كل رد ${word}.`
-    const sql = supportDb()
-    const widgetHelp = { widget_config: { 'tabs.help': true } }
+  for (const language of RTL_VISITOR_LANGUAGES) {
+    test(`${rtlTestId('LANG-RTL-10', language)} an article in ${language.name} whose title and paragraph open with a Latin word reads right to left`, async ({
+      browser,
+      marker,
+    }) => {
+      test.setTimeout(240_000)
+      const word = runWord(marker)
+      const title = `API ${language.words.accessKeys} ${word}.`
+      const latinLed = `${language.words.slackLed} ${word}.`
+      const ownLed = `${language.words.ownLed} ${word}.`
+      const sql = supportDb()
+      const widgetHelp = { widget_config: { 'tabs.help': true } }
 
-    // An Arabic help center.
-    await withSettings({ ...hcLanguages({ main: 'ar' }), ...widgetHelp }, async () => {
-      const collection = await seedCollection({ name: `الفوترة ${word}`, locale: 'ar' })
-      const article = await seedArticle(collection, { title, body: latinLed, locale: 'ar' })
-      await sql`UPDATE kb_articles SET content_json = ${sql.json({
-        type: 'doc',
-        content: [
-          { type: 'paragraph', content: [{ type: 'text', text: latinLed }] },
-          { type: 'paragraph', content: [{ type: 'text', text: arabicLed }] },
-        ],
-      })} WHERE id = ${article.uuid}`
-      const context = await visitorContext(browser, 'ar-SA')
-      try {
-        const page = await context.newPage()
-
-        // The article page: its title and both paragraphs.
-        await page.goto(article.path('ar'))
-        await expectDocIn(page, 'ar')
-        await expectRightToLeft(
-          'article title',
-          page.getByRole('heading', { level: 1, name: title }),
-          title
-        )
-        await expectRightToLeft(
-          'article paragraph opening with a Latin word',
-          page.locator('p', { hasText: latinLed }),
-          latinLed
-        )
-        await expectRightToLeft(
-          'article paragraph opening with Arabic',
-          page.locator('p', { hasText: arabicLed }),
-          arabicLed
-        )
-        await snap(page, 'e2e-ar-article-latin-led-title')
-
-        // The collection's list of articles.
-        await page.goto(`/hc/ar/collections/${collection.urlId}-${collection.slug}`)
-        await expectRightToLeft(
-          'article in the collection list',
-          page.getByText(title, { exact: true }),
-          title
-        )
-
-        // The Arabic widget: the collection's list, then the article.
-        const widget = await openWidgetAt(page, { view: 'help' })
-        await expect(widget.locator('html')).toHaveAttribute('dir', 'rtl', { timeout: 20_000 })
-        await widget.getByRole('button', { name: collection.name }).first().click()
-        await expectRightToLeft(
-          'widget collection list',
-          widget.getByRole('heading', { name: title }),
-          title
-        )
-        await widgetArticle(page, article.slug, title, latinLed)
-        await snap(page, 'e2e-ar-widget-article-latin-led-title')
-      } finally {
-        await context.close()
-        await sql`DELETE FROM kb_articles WHERE id = ${article.uuid}`
-        await sql`DELETE FROM kb_categories WHERE id = ${collection.uuid}`
-      }
-    })
-
-    // An English help center with an Arabic version of an article.
-    await withSettings(
-      { ...hcLanguages({ main: 'en', extra: ['ar'] }), ...widgetHelp },
-      async () => {
-        const collection = await seedCollection({ name: `Billing ${word}` })
-        const article = await seedArticle(collection, {
-          title: `API keys ${word}.`,
-          body: `Slack pings you on every reply ${word}.`,
+      // An Arabic help center.
+      await withSettings({ ...hcLanguages({ main: language.code }), ...widgetHelp }, async () => {
+        const collection = await seedCollection({
+          name: `${language.words.billing} ${word}`,
+          locale: language.code,
         })
-        await translateArticle(article, 'ar', { title, body: latinLed })
-        const context = await visitorContext(browser, 'ar-SA')
+        const article = await seedArticle(collection, {
+          title,
+          body: latinLed,
+          locale: language.code,
+        })
+        await sql`UPDATE kb_articles SET content_json = ${sql.json({
+          type: 'doc',
+          content: [
+            { type: 'paragraph', content: [{ type: 'text', text: latinLed }] },
+            { type: 'paragraph', content: [{ type: 'text', text: ownLed }] },
+          ],
+        })} WHERE id = ${article.uuid}`
+        const context = await visitorContext(browser, language.tag)
         try {
           const page = await context.newPage()
-          await page.goto(article.path('ar'))
-          await expectDocIn(page, 'ar')
+
+          // The article page: its title and both paragraphs.
+          await page.goto(article.path(language.code))
+          await expectDocIn(page, language.code)
           await expectRightToLeft(
-            'translated article title',
+            'article title',
             page.getByRole('heading', { level: 1, name: title }),
             title
           )
           await expectRightToLeft(
-            'translated article paragraph opening with a Latin word',
+            'article paragraph opening with a Latin word',
             page.locator('p', { hasText: latinLed }),
             latinLed
           )
+          await expectRightToLeft(
+            'article paragraph opening with its own script',
+            page.locator('p', { hasText: ownLed }),
+            ownLed
+          )
+          await snap(page, `e2e-${language.code}-article-latin-led-title`)
+
+          // The collection's list of articles.
+          await page.goto(`/hc/${language.code}/collections/${collection.urlId}-${collection.slug}`)
+          await expectRightToLeft(
+            'article in the collection list',
+            page.getByText(title, { exact: true }),
+            title
+          )
+
+          // The Arabic widget: the collection's list, then the article.
+          const widget = await openWidgetAt(page, { view: 'help' })
+          await expect(widget.locator('html')).toHaveAttribute('dir', 'rtl', { timeout: 20_000 })
+          await widget.getByRole('button', { name: collection.name }).first().click()
+          await expectRightToLeft(
+            'widget collection list',
+            widget.getByRole('heading', { name: title }),
+            title
+          )
           await widgetArticle(page, article.slug, title, latinLed)
+          await snap(page, `e2e-${language.code}-widget-article-latin-led-title`)
         } finally {
           await context.close()
           await sql`DELETE FROM kb_articles WHERE id = ${article.uuid}`
           await sql`DELETE FROM kb_categories WHERE id = ${collection.uuid}`
         }
-      }
-    )
-  })
+      })
+
+      // An English help center with an Arabic version of an article.
+      await withSettings(
+        { ...hcLanguages({ main: 'en', extra: [language.code] }), ...widgetHelp },
+        async () => {
+          const collection = await seedCollection({ name: `Billing ${word}` })
+          const article = await seedArticle(collection, {
+            title: `API keys ${word}.`,
+            body: `Slack pings you on every reply ${word}.`,
+          })
+          await translateArticle(article, language.code, { title, body: latinLed })
+          const context = await visitorContext(browser, language.tag)
+          try {
+            const page = await context.newPage()
+            await page.goto(article.path(language.code))
+            await expectDocIn(page, language.code)
+            await expectRightToLeft(
+              'translated article title',
+              page.getByRole('heading', { level: 1, name: title }),
+              title
+            )
+            await expectRightToLeft(
+              'translated article paragraph opening with a Latin word',
+              page.locator('p', { hasText: latinLed }),
+              latinLed
+            )
+            await widgetArticle(page, article.slug, title, latinLed)
+          } finally {
+            await context.close()
+            await sql`DELETE FROM kb_articles WHERE id = ${article.uuid}`
+            await sql`DELETE FROM kb_categories WHERE id = ${collection.uuid}`
+          }
+        }
+      )
+    })
+  }
 })

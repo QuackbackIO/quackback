@@ -19,6 +19,7 @@ export const SUPPORTED_LOCALES = [
   'ja',
   'ko',
   'vi',
+  'he',
 ] as const
 
 export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number]
@@ -34,6 +35,8 @@ const LOCALE_ALIASES: Readonly<Record<string, SupportedLocale>> = {
   // Portuguese ships one catalogue, Brazilian, so a bare "pt" or a European
   // tag ("pt-PT") reads it rather than falling back to English.
   pt: 'pt-br',
+  // An older code for Hebrew.
+  iw: 'he',
 }
 
 function ownValue<T>(table: Readonly<Record<string, T>>, key: string | undefined): T | undefined {
