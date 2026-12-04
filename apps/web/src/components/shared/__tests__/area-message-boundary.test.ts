@@ -199,7 +199,8 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
   // The connect and disconnect buttons: the integrations pages and the
   // GitHub channel page.
   adminIntegrationConnect: {
-    users: /^components\/admin\/settings\/integrations\/(oauth|webhook)-connection-actions\.tsx$/,
+    users:
+      /^components\/admin\/settings\/integrations\/((oauth|webhook)-connection-actions\.tsx|disconnect-words\.ts)$/,
     importers:
       /^(components\/admin\/settings\/integrations\/|integrations\/[a-z0-9_-]+\/ui\/|components\/admin\/settings\/github-channel-page\.tsx$|routes\/admin\/settings(\.integrations\.index|\/integrations\/\$type|\.channels_\.github)\.tsx$)/,
   },
@@ -213,9 +214,17 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
   },
   adminIntegrationCatalog: {
     users:
-      /^(integrations\/|routes\/admin\/settings(\.integrations\.index|\/integrations\/\$type)\.tsx$)/,
+      /^(integrations\/|components\/admin\/settings\/integrations\/catalogue-words\.ts$|routes\/admin\/settings(\.integrations\.index|\/integrations\/\$type)\.tsx$)/,
     importers:
       /^(integrations\/|components\/admin\/settings\/integrations\/|routes\/admin\/settings(\.integrations\.index|\/integrations\/\$type)\.tsx$)/,
+  },
+  // A provider's own page: the words live beside each provider's panel, with
+  // the shared ones in provider-words and provider-setup.
+  adminIntegrationProviders: {
+    users:
+      /^(integrations\/[a-z0-9_-]+\/ui\/|components\/admin\/settings\/integrations\/provider-(words\.ts|setup\.tsx)$)/,
+    importers:
+      /^(components\/admin\/settings\/integrations\/|integrations\/[a-z0-9_-]+\/ui\/|routes\/admin\/settings\/integrations\/\$type\.tsx$)/,
   },
   statusPage: {
     users:

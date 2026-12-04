@@ -1,5 +1,6 @@
 'use client'
 
+import { credentialFieldWord, credentialHelpWord } from './catalogue-words'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
@@ -104,7 +105,9 @@ export function PlatformCredentialsForm({
           <div className="space-y-3">
             {fields.map((field) => (
               <div key={field.key}>
-                <Label className="text-sm font-medium text-muted-foreground">{field.label}</Label>
+                <Label className="text-sm font-medium text-muted-foreground">
+                  {credentialFieldWord(intl, field.label)}
+                </Label>
                 <div className="mt-1 rounded-md border border-border/50 bg-muted/30 px-3 py-2 text-sm font-mono text-muted-foreground">
                   {maskedFields?.[field.key] ??
                     intl.formatMessage({
@@ -134,7 +137,9 @@ export function PlatformCredentialsForm({
         <div className="space-y-3">
           {fields.map((field) => (
             <div key={field.key}>
-              <Label className="text-sm font-medium text-muted-foreground">{field.label}</Label>
+              <Label className="text-sm font-medium text-muted-foreground">
+                {credentialFieldWord(intl, field.label)}
+              </Label>
               <div className="mt-1 rounded-md border border-border/50 bg-muted/30 px-3 py-2 text-sm font-mono text-muted-foreground">
                 {maskedFields?.[field.key] ??
                   intl.formatMessage({
@@ -182,7 +187,7 @@ export function PlatformCredentialsForm({
         {fields.map((field) => (
           <div key={field.key}>
             <Label htmlFor={`cred-${field.key}`} className="text-sm font-medium">
-              {field.label}
+              {credentialFieldWord(intl, field.label)}
               {field.required === false ? (
                 <span className="ms-1 font-normal text-muted-foreground">
                   <FormattedMessage
@@ -201,7 +206,9 @@ export function PlatformCredentialsForm({
               className="mt-1"
             />
             {field.helpText && (
-              <p className="mt-1 text-xs text-muted-foreground">{field.helpText}</p>
+              <p className="mt-1 text-xs text-muted-foreground" dir="auto">
+                {credentialHelpWord(intl, field.helpText)}
+              </p>
             )}
             {field.helpUrl && (
               <a

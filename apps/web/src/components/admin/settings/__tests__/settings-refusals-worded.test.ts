@@ -11,10 +11,17 @@ import { join, relative } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { createIntl } from 'react-intl'
 import de from '@/locales/de.json'
+import ar from '@/locales/ar.json'
 import { describeError, ENGLISH_NOTICE_WORDS } from '@/lib/shared/describe-error'
 import { ERROR_CODE_MESSAGES, ERROR_CODE_VALUE_NAMES } from '@/lib/shared/error-code-messages'
-import { ForbiddenError, ValidationError, withRefusalValues } from '@/lib/shared/errors'
+import {
+  ForbiddenError,
+  ServiceUnavailableError,
+  ValidationError,
+  withRefusalValues,
+} from '@/lib/shared/errors'
 import { typedErrorSerializationAdapter } from '@/lib/shared/typed-error-serialization'
+import { publicSyncResult, SyncRequestError } from '@/lib/server/integrations/sync/errors'
 
 const SRC = join(__dirname, '../../../..')
 
@@ -43,6 +50,22 @@ const SOURCES: Record<string, string[]> = {
     'lib/server/functions/company-attributes.ts',
     'lib/server/functions/user-attributes.ts',
   ],
+  // The integrations pages: each provider's server code, the shared calls and
+  // the integrations server code those calls reach. The Slack assistant card's
+  // revision conflict is thrown by the AI agent settings, worded already.
+  integrations: [
+    'integrations',
+    'lib/server/functions/integrations.ts',
+    'lib/server/functions/integration-destinations.ts',
+    'lib/server/functions/integration-sync.ts',
+    'lib/server/functions/segment-integration.ts',
+    'lib/server/functions/status-sync.ts',
+    'lib/server/functions/platform-credentials.ts',
+    'lib/server/functions/external-statuses.ts',
+    'lib/server/integrations/destination.ts',
+    'lib/server/integrations/sync',
+    'lib/server/integrations/webhook-registration.ts',
+  ],
 }
 
 /** Codes thrown there that no teammate reads as a sentence, and why. */
@@ -53,6 +76,9 @@ const NOT_WORDED: Record<string, string> = {
   NOT_FOUND:
     'Met only when another teammate deleted the record under the page. Every area shares the code with its own sentences, so its words belong to a pass over the whole shell.',
   FORBIDDEN: 'The page opens only for teammates who hold the permission the call checks.',
+  NOT_SUPPORTED:
+    'Status sync shows only for providers that support it; the code carries other sentences elsewhere.',
+  UNKNOWN_INTEGRATION_TYPE: "A provider's page exists only for a known provider type.",
 }
 
 function sourceFiles(path: string): string[] {
@@ -119,18 +145,21 @@ function valueNames(code: string): string[] {
 }
 
 const german = createIntl({ locale: 'de', messages: de as Record<string, string> })
+const arabic = createIntl({ locale: 'ar', messages: ar as Record<string, string> })
 const team = { team: true, online: true }
 
-function germanWords() {
+function wordsIn(intl: typeof german) {
   const placeholders = Object.fromEntries(ERROR_CODE_VALUE_NAMES.map((n) => [n, `{${n}}`]))
   const codes = Object.fromEntries(
     Object.entries(ERROR_CODE_MESSAGES).map(([code, message]) => [
       code,
-      german.formatMessage(message, placeholders),
+      intl.formatMessage(message, placeholders),
     ])
   )
   return { ...ENGLISH_NOTICE_WORDS, codes }
 }
+
+const germanWords = () => wordsIn(german)
 
 /** The error as the browser receives it, after the wire. */
 function overTheWire(error: Error): unknown {
@@ -210,6 +239,64 @@ describe('the settings pages’ refusals', () => {
     expect(describeError(overTheWire(kept), 'x', team, germanWords()).title).toBe(
       'Gespeicherte Optionen können nicht entfernt werden, weil Unterhaltungen sie verwenden können: Beta. Benenne sie stattdessen um.'
     )
+  })
+
+  it('read in German with the status and host the server sent', () => {
+    const failed = withRefusalValues(
+      new ValidationError('CONNECTION_TEST_FAILED', 'Webhook test failed: HTTP 404'),
+      { status: 404 }
+    )
+    expect(describeError(overTheWire(failed), 'x', team, germanWords()).title).toBe(
+      'Der Verbindungstest ist fehlgeschlagen (HTTP 404). Prüfe die Angaben und versuch es erneut.'
+    )
+    const host = withRefusalValues(
+      new ValidationError('INVALID_WEBHOOK_URL', 'Webhook URL must be a hooks.zapier.com URL'),
+      { host: 'hooks.zapier.com' }
+    )
+    expect(describeError(overTheWire(host), 'x', team, germanWords()).title).toBe(
+      'Die Webhook-URL muss eine hooks.zapier.com-URL sein'
+    )
+  })
+
+  it('read in German from a refusal on our side, a provider request that failed', () => {
+    const failed = withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        'Failed to list Linear teams: HTTP 502'
+      ),
+      { status: 502 }
+    )
+    expect(describeError(overTheWire(failed), 'x', team, germanWords()).title).toBe(
+      'Die Anfrage an den Anbieter ist fehlgeschlagen (HTTP 502). Versuch es erneut.'
+    )
+  })
+
+  it('read in German and Arabic in the sync history, each by its own code', async () => {
+    // Every refusal the history's own checks raise; SYNC_REQUEST_FAILED is a
+    // failure on our side, worded with the other shared codes.
+    const codes = thrownCodes(['lib/server/integrations/sync'])
+      .map((site) => site.code)
+      .filter((code) => code !== 'SYNC_REQUEST_FAILED')
+    expect(new Set(codes).size).toBe(12)
+    for (const code of new Set(codes)) {
+      const english = (ERROR_CODE_MESSAGES as Record<string, { defaultMessage: string }>)[code]!
+        .defaultMessage
+      const refused: Error = await publicSyncResult<never>(() => {
+        throw new SyncRequestError(code as SyncRequestError['code'], english)
+      }).catch((error: Error) => error)
+      for (const [intl, locale] of [
+        [german, 'de'],
+        [arabic, 'ar'],
+      ] as const) {
+        const title = describeError(overTheWire(refused), 'x', team, wordsIn(intl)).title
+        expect(title, `${locale} ${code}`).toBe(
+          intl.formatMessage(
+            (ERROR_CODE_MESSAGES as Record<string, { id: string; defaultMessage: string }>)[code]!
+          )
+        )
+        expect(title, `${locale} ${code}`).not.toBe(english)
+      }
+    }
   })
 
   it('stay off the chunk every page loads', () => {

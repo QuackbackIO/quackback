@@ -309,10 +309,149 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.credentialUrlNotPublic',
     defaultMessage: 'Enter a valid public URL.',
   },
+  SLACK_RECONNECT_REQUIRED: {
+    id: 'admin.shell.errorNotice.code.slackReconnectRequired',
+    defaultMessage: 'Reconnect Slack before enabling the assistant.',
+  },
+  SLACK_ROUTING_NOT_REGISTERED: {
+    id: 'admin.shell.errorNotice.code.slackRoutingNotRegistered',
+    defaultMessage: 'Register Slack routing before enabling the assistant.',
+  },
+  ASSISTANT_CONFIG_REVISION_CONFLICT: {
+    id: 'admin.shell.errorNotice.code.assistantConfigRevisionConflict',
+    defaultMessage:
+      'AI agent settings changed in another session. Reload the latest settings and try again.',
+  },
+  INTEGRATION_TARGET_REQUIRED: {
+    id: 'admin.shell.errorNotice.code.integrationTargetRequired',
+    defaultMessage: 'Choose a project or repository in the integration settings first.',
+  },
+  LINEAR_ADMIN_REQUIRED: {
+    id: 'admin.shell.errorNotice.code.linearAdminRequired',
+    defaultMessage:
+      'The connected Linear account must have admin permissions to create webhooks. Please reconnect with a workspace admin account.',
+  },
+  INVALID_WEBHOOK_URL: {
+    id: 'admin.shell.errorNotice.code.invalidWebhookUrl',
+    defaultMessage: 'Webhook URL must be a {host} URL',
+  },
+  CONNECTION_TEST_FAILED: {
+    id: 'admin.shell.errorNotice.code.connectionTestFailed',
+    defaultMessage: 'The connection test failed (HTTP {status}). Check the details and try again.',
+  },
+  PROVIDER_REQUEST_FAILED: {
+    id: 'admin.shell.errorNotice.code.providerRequestFailed',
+    defaultMessage: 'The request to the provider failed (HTTP {status}). Try again.',
+  },
+  INVALID_API_TOKEN: {
+    id: 'admin.shell.errorNotice.code.invalidApiToken',
+    defaultMessage: 'Invalid API token. Please check your Shortcut API token and try again.',
+  },
+  INVALID_NTFY_URL: {
+    id: 'admin.shell.errorNotice.code.invalidNtfyUrl',
+    defaultMessage:
+      'Enter a valid ntfy topic URL, e.g. https://ntfy.sh/my-topic (topics may only contain letters, numbers, - and _)',
+  },
+  INVALID_ORGANIZATION_URL: {
+    id: 'admin.shell.errorNotice.code.invalidOrganizationUrl',
+    defaultMessage:
+      'Invalid Azure DevOps URL. Use https://dev.azure.com/your-organization or https://your-organization.visualstudio.com',
+  },
+  INTEGRATION_NOT_CONNECTED: {
+    id: 'admin.shell.errorNotice.code.integrationNotConnected',
+    defaultMessage: 'This integration is not connected',
+  },
+  PLATFORM_CREDENTIALS_NOT_CONFIGURED: {
+    id: 'admin.shell.errorNotice.code.platformCredentialsNotConfigured',
+    defaultMessage:
+      'Platform credentials are not configured. Configure them in integration settings first.',
+  },
+  DISCORD_CHANNEL_NO_ACCESS: {
+    id: 'admin.shell.errorNotice.code.discordChannelNoAccess',
+    defaultMessage: 'Give the bot access to this channel in Discord, then try again.',
+  },
+  GITHUB_INBOX_UNAVAILABLE: {
+    id: 'admin.shell.errorNotice.code.githubInboxUnavailable',
+    defaultMessage: 'Connect or resume GitHub before turning on the inbox channel.',
+  },
+  ORG_MISMATCH: {
+    id: 'admin.shell.errorNotice.code.orgMismatch',
+    defaultMessage: 'Work item must belong to the connected organization ({organization})',
+  },
+  SITE_MISMATCH: {
+    id: 'admin.shell.errorNotice.code.siteMismatch',
+    defaultMessage: 'Issue must belong to the connected Jira site ({host})',
+  },
+  REPO_MISMATCH: {
+    id: 'admin.shell.errorNotice.code.repoMismatch',
+    defaultMessage: 'Issue must belong to the connected repository ({repository})',
+  },
+  SYNC_REQUEST_FAILED: {
+    id: 'admin.shell.errorNotice.code.syncRequestFailed',
+    defaultMessage: 'Could not complete this sync request. Refresh and try again.',
+  },
+  SYNC_ITEM_UNAVAILABLE: {
+    id: 'admin.shell.errorNotice.code.syncItemUnavailable',
+    defaultMessage: 'Sync item unavailable',
+  },
+  SYNC_NOT_PERMITTED: {
+    id: 'admin.shell.errorNotice.code.syncNotPermitted',
+    defaultMessage: 'Not permitted',
+  },
+  SYNC_ACTION_UNAVAILABLE: {
+    id: 'admin.shell.errorNotice.code.syncActionUnavailable',
+    defaultMessage: 'This action is no longer available',
+  },
+  SYNC_CONNECTION_UNAVAILABLE: {
+    id: 'admin.shell.errorNotice.code.syncConnectionUnavailable',
+    defaultMessage:
+      'The original connection is unavailable. Review the remote item directly; this request cannot run on a replacement connection.',
+  },
+  SYNC_REMOTE_UNCONFIRMED: {
+    id: 'admin.shell.errorNotice.code.syncRemoteUnconfirmed',
+    defaultMessage: 'Inspect and confirm the remote item first',
+  },
+  SYNC_INVALID_REQUEST: {
+    id: 'admin.shell.errorNotice.code.syncInvalidRequest',
+    defaultMessage: 'Invalid recovery request',
+  },
+  SYNC_CHANGED: {
+    id: 'admin.shell.errorNotice.code.syncChanged',
+    defaultMessage: 'This sync changed. Refresh and try again.',
+  },
+  SYNC_ORIGINAL_DATA_UNAVAILABLE: {
+    id: 'admin.shell.errorNotice.code.syncOriginalDataUnavailable',
+    defaultMessage: 'The original data is no longer available',
+  },
+  SYNC_REMOTE_CHECK_UNAVAILABLE: {
+    id: 'admin.shell.errorNotice.code.syncRemoteCheckUnavailable',
+    defaultMessage: 'Remote verification is unavailable for this connection',
+  },
+  SYNC_CONNECTION_CHANGED: {
+    id: 'admin.shell.errorNotice.code.syncConnectionChanged',
+    defaultMessage: 'The connection changed. This sync cannot use the new connection.',
+  },
+  SYNC_DESTINATION_CHANGED: {
+    id: 'admin.shell.errorNotice.code.syncDestinationChanged',
+    defaultMessage: 'The destination changed. This sync cannot use the new destination.',
+  },
+  SYNC_REMOTE_CHECK_FAILED: {
+    id: 'admin.shell.errorNotice.code.syncRemoteCheckFailed',
+    defaultMessage:
+      'Could not verify that item in the original destination. Check its reference and connection.',
+  },
 } as const
 
 /** The refusal values a code's words may name; each is kept as `{name}` until filled. */
-export const ERROR_CODE_VALUE_NAMES = ['max', 'event', 'names'] as const
+export const ERROR_CODE_VALUE_NAMES = [
+  'max',
+  'event',
+  'names',
+  'status',
+  'host',
+  'organization',
+  'repository',
+] as const
 
 export type ErrorCode = keyof typeof ERROR_CODE_MESSAGES
 

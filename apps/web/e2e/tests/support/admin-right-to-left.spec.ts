@@ -83,8 +83,9 @@ test.describe('admin mirrors right to left', () => {
         })
         expect(rtlCell.x + rtlCell.width - textRtl).toBeLessThan(rtlCell.width / 2)
 
-        // A chevron to the next page points the other way.
-        await page.goto('/admin/settings/integrations')
+        // A chevron to the next page points the other way, on a page still in
+        // English so the forced direction is the only one in play.
+        await page.goto('/admin/settings/email')
         await setDirection(page, 'rtl')
         const chevron = page.locator('svg[class*="rtl:-scale-x-100"]').first()
         await expect(chevron).toBeAttached({ timeout: 20_000 })

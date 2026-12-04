@@ -56,6 +56,10 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'AI',
   ],
   de: [
+    // A provider's own names for its containers (a ClickUp space, a code
+    // repository), as German UIs show them.
+    'Space',
+    'Repository',
     // The preview's size line: a number of pixels and a percent.
     '{width} px · {scale}',
     'Layout',
@@ -154,6 +158,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Workspace × {price}/{unit}',
     'Workflow',
     'Download',
+    'Support & CRM',
     'Training',
     'Websites',
     'Badges',
@@ -276,6 +281,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{name} (tag)',
     '{count, plural, one {# tag} other {# tags}}',
     'Notification',
+    'Secret',
     'Question',
     'Badges',
     'Heartbeat',
@@ -428,6 +434,11 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   'zh-cn': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL', 'Ping URL'],
   'zh-tw': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL', 'Ping URL'],
   nl: [
+    // A provider's own names for its containers (a ClickUp space, a code
+    // repository, a project), as Dutch UIs show them.
+    'Space',
+    'Repository',
+    'Project',
     // The preview's size line: a number of pixels and a percent.
     '{width} px · {scale}',
     'Changelog ›',
@@ -556,6 +567,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{name} (status)',
     '{name} (tag)',
     '{count, plural, one {# tag} other {# tags}}',
+    'Support & CRM',
     'Training',
     'Websites',
     'Badges',

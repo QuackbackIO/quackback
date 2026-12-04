@@ -4,6 +4,7 @@ import { toast } from 'sonner'
 import { SettingsPage } from '@/components/admin/settings/settings-page'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { IntegrationSetupCard } from './integration-setup-card'
+import { setupCopy } from './provider-setup'
 import { PlatformCredentialsDialog } from './platform-credentials-dialog'
 import { IntegrationHealthPanel, type IntegrationHealth } from './integration-health-panel'
 import type {
@@ -127,7 +128,7 @@ export function IntegrationDetail({
           },
           { workspace: workspaceName }
         )
-      : null) || catalog.description
+      : null) || intl.formatMessage(setup.summary)
 
   const connection = (
     <Suspense fallback={null}>
@@ -205,9 +206,7 @@ export function IntegrationDetail({
 
       {!integration && (
         <IntegrationSetupCard
-          title={setup.title}
-          description={setup.description}
-          steps={setup.steps}
+          {...setupCopy(intl, setup, catalog.name)}
           connectionForm={connectInSetup && showConnect ? connection : undefined}
         />
       )}
