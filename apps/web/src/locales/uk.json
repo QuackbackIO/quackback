@@ -11165,6 +11165,8 @@
   "admin.settings.widget.settingsPage.launcherGreeting": "Привітання кнопки запуску",
   "admin.settings.widget.settingsPage.eGNeedA": "наприклад, Потрібна допомога?",
   "admin.status.admin.headerTitle": "Статус",
+  "admin.automation.builder.trigger.translateMessages": "Перекладати повідомлення мовою клієнта",
+  "admin.automation.builder.trigger.translateMessagesHint": "ШІ перекладає повідомлення й кнопки. Колеги й надалі бачать оригінал.",
   "admin.settings.workspace.membersTab.justYou": "Поки що тут лише ви. Додайте учасника команди, щоб разом відповідати клієнтам і розбирати відгуки.",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Будь-який із двох дозволів на керування дає змогу переглядати всі знання ШІ, навіть елементи, які використовує лише один асистент. Щоб змінити елемент, потрібен дозвіл на керування кожним асистентом, який його використовує.",
   "admin.integrationProviders.trello.resyncStillPrevious": "Синхронізація статусів досі стежить за попередньою дошкою. Вимкніть і знову ввімкніть її, щоб вона стежила за цією.",
