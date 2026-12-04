@@ -28,6 +28,7 @@ const PANEL_TITLE: Record<string, string> = {
   fr: 'Aide',
   hr: 'Pomoć',
   lt: 'Pagalba',
+  lv: 'Palīdzība',
   nl: 'Hulp',
   pl: 'Pomoc',
   pt: 'Ajuda',
@@ -120,6 +121,12 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     close: 'Uždaryti pagalbą',
     unread: (n, c) => `${n}, neperskaitytų: ${c}`,
     updates: (n) => `${n}, naujienos`,
+  },
+  lv: {
+    open: 'Atvērt palīdzību',
+    close: 'Aizvērt palīdzību',
+    unread: (n, c) => `${n}, nelasītas: ${c}`,
+    updates: (n) => `${n}, jaunumi`,
   },
   nl: {
     open: 'Help openen',

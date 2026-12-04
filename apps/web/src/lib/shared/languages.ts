@@ -262,6 +262,16 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     regconfig: 'lithuanian',
     search: 'words',
   },
+  lv: {
+    code: 'lv',
+    own: 'Latviešu',
+    english: 'Latvian',
+    cldr: 'lv',
+    script: 'Latn',
+    dir: 'ltr',
+    regconfig: 'simple',
+    search: 'words',
+  },
 }
 
 /** Every row, in table order. */
