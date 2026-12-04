@@ -30,6 +30,7 @@ import { supportDb } from '../../support/db'
 import { catalogue, openWidgetAt, snap, visitorContext, words } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { ticketApi } from '../../support/tickets'
+import { SUPPORT_PEOPLE } from '../../support/people'
 import {
   apiAs,
   fnOk,
@@ -45,6 +46,9 @@ import {
 } from '../../support/languages-admin'
 
 const LOCALES = ['de', 'ar', 'fr'] as const
+
+/** The Messenger's away message as a workspace has it until it writes its own. */
+const AWAY_MESSAGE = "We're away right now. Leave a message and we'll get back to you by email."
 
 /** Product names the catalogue keeps in Latin letters in every language. */
 const PRODUCT_NAMES = ['Messenger', 'Markdown', 'SDK', 'Quackback']
@@ -226,6 +230,7 @@ test.describe('the launcher and the Messenger in each language', { tag: '@isolat
         )
         await api.dispose()
 
+        const workspace = await workspaceName()
         const visitor = await visitorContext(browser, locale)
         const page = await visitor.newPage()
         const admin = await apiAs(playwright, 'admin')
@@ -283,7 +288,17 @@ test.describe('the launcher and the Messenger in each language', { tag: '@isolat
             await expectReads(
               portal,
               locale,
-              [`Q ${marker}`, `Answer ${marker}`, customer.name, ...PRODUCT_NAMES],
+              [
+                `Q ${marker}`,
+                `Answer ${marker}`,
+                customer.name,
+                workspace,
+                // The teammate who replied.
+                SUPPORT_PEOPLE.admin.name,
+                // The workspace's away message, a Messenger setting it writes.
+                AWAY_MESSAGE,
+                ...PRODUCT_NAMES,
+              ],
               'rating faces',
               'main'
             )
