@@ -2,7 +2,7 @@ import { BuiltInToolsCard } from '@/components/admin/automation/builtin-tools-ca
 import { useState } from 'react'
 import { createFileRoute, Link } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
-import { useIntl } from 'react-intl'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { ChevronRightIcon, LinkIcon } from '@heroicons/react/24/outline'
 import { AddConnectorDialog } from '@/components/admin/automation/connectors/add-connector-dialog'
 import { UpdateBearerDialog } from '@/components/admin/automation/connectors/update-bearer-dialog'
@@ -110,13 +110,21 @@ function ConnectorsPage() {
               <ConnectorMark name={connector.name} />
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2 text-[13.5px] font-semibold">
-                  {connector.name}
+                  <span dir="auto">{connector.name}</span>
                   <ConnectorStatusBadge status={connector.status} />
                 </div>
                 <p className="truncate font-mono text-xs text-muted-foreground">
-                  {connector.status === 'error' && connector.lastError
-                    ? connector.lastError
-                    : `${connector.url} · ${connector.toolCount} tools`}
+                  {connector.status === 'error' && connector.lastError ? (
+                    <span dir="auto">{connector.lastError}</span>
+                  ) : (
+                    intl.formatMessage(
+                      {
+                        id: 'admin.automation.connectors.urlAndTools',
+                        defaultMessage: '{url} · {count, plural, one {# tool} other {# tools}}',
+                      },
+                      { url: <span dir="auto">{connector.url}</span>, count: connector.toolCount }
+                    )
+                  )}
                 </p>
               </div>
               {connector.status === 'error' && (
@@ -132,7 +140,13 @@ function ConnectorsPage() {
                         onSuccess: (result) => {
                           window.location.assign(result.authorizationUrl)
                         },
-                        onError: () => toast.error('Could not reconnect'),
+                        onError: () =>
+                          toast.error(
+                            intl.formatMessage({
+                              id: 'admin.automation.connectors.couldNotReconnect',
+                              defaultMessage: 'Could not reconnect',
+                            })
+                          ),
                       })
                       return
                     }
@@ -141,7 +155,13 @@ function ConnectorsPage() {
                       return
                     }
                     refresh.mutate(connector.id, {
-                      onError: () => toast.error('Could not refresh the connection. Try again.'),
+                      onError: () =>
+                        toast.error(
+                          intl.formatMessage({
+                            id: 'admin.automation.connectors.couldNotRefresh',
+                            defaultMessage: 'Could not refresh the connection. Try again.',
+                          })
+                        ),
                     })
                   }}
                 >
@@ -161,8 +181,19 @@ function ConnectorsPage() {
                         })}
                 </Button>
               )}
-              {connector.assignments.agent && <Badge size="sm">Agent</Badge>}
-              {connector.assignments.copilot && <Badge size="sm">Copilot</Badge>}
+              {connector.assignments.agent && (
+                <Badge size="sm">
+                  <FormattedMessage id="admin.automation.connectors.agent" defaultMessage="Agent" />
+                </Badge>
+              )}
+              {connector.assignments.copilot && (
+                <Badge size="sm">
+                  <FormattedMessage
+                    id="admin.automation.connectors.copilot"
+                    defaultMessage="Copilot"
+                  />
+                </Badge>
+              )}
               <ChevronRightIcon className="rtl:-scale-x-100 size-3.5 shrink-0 text-muted-foreground" />
             </Link>
           ))}

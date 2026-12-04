@@ -118,6 +118,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Port',
   ],
   fr: [
+    'Instructions',
+    'minutes',
     'Suggestions',
     'Segments',
     'Accent',
@@ -297,6 +299,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   'zh-cn': ['Ping URL'],
   'zh-tw': ['Ping URL'],
   nl: [
+    '{url} · {count, plural, one {# tool} other {# tools}}',
     'Single sign-on',
     'Webhooks',
     'Chat',

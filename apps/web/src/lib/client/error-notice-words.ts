@@ -46,8 +46,11 @@ export function ErrorNoticeLanguage() {
   useEffect(() => {
     const words = {} as ErrorNoticeWords
     for (const [word, message] of Object.entries(ERROR_NOTICE_MESSAGES)) {
-      // The reference keeps its placeholder; `referenceLabel` fills it in.
-      words[word as ErrorNoticeWord] = intl.formatMessage(message, { reference: '{reference}' })
+      // Placeholders stay in place; `referenceLabel` and the autosave toast fill them in.
+      words[word as ErrorNoticeWord] = intl.formatMessage(message, {
+        reference: '{reference}',
+        reason: '{reason}',
+      })
     }
     // In English the server's sentence shows as written: a code can carry
     // more than one sentence ("Ticket 42 not found", "That email is taken"),
