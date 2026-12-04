@@ -48,8 +48,8 @@ describe('normalizeLocale', () => {
     expect(normalizeLocale('ru-RU')).toBe('ru')
   })
   it('returns null for locales without message catalogs', () => {
-    expect(normalizeLocale('ja-JP')).toBeNull()
-    expect(normalizeLocale('it')).toBeNull()
+    expect(normalizeLocale('eo-001')).toBeNull()
+    expect(normalizeLocale('ga')).toBeNull()
   })
   it('returns null for unsupported locale', () => {
     expect(normalizeLocale('zz')).toBeNull()
@@ -521,9 +521,9 @@ describe('area strings', () => {
 
 describe('matchAcceptLanguage', () => {
   it('returns the first language the product has, or null', () => {
-    expect(matchAcceptLanguage('ja-JP,ja;q=0.9,de;q=0.5')).toBe('de')
+    expect(matchAcceptLanguage('eo-001,eo;q=0.9,de;q=0.5')).toBe('de')
     expect(matchAcceptLanguage('en-GB,en;q=0.9')).toBe('en')
-    expect(matchAcceptLanguage('ja-JP,ko;q=0.8')).toBeNull()
+    expect(matchAcceptLanguage('eo-001,ga;q=0.8')).toBeNull()
     expect(matchAcceptLanguage('de;q=0,ja')).toBeNull()
     expect(matchAcceptLanguage('')).toBeNull()
     expect(matchAcceptLanguage(null)).toBeNull()
@@ -568,7 +568,7 @@ describe('resolvePersonLocale', () => {
   })
 
   it('takes the main language, not English, when no step has a language', () => {
-    expect(resolvePersonLocale({ acceptLanguage: 'ja-JP', ...german })).toBe('de')
+    expect(resolvePersonLocale({ acceptLanguage: 'eo-001', ...german })).toBe('de')
     expect(resolvePersonLocale({ ...german })).toBe('de')
   })
 
@@ -578,9 +578,9 @@ describe('resolvePersonLocale', () => {
   })
 
   it('skips a step whose language the product does not have', () => {
-    expect(resolvePersonLocale({ chosen: 'ja', hostLocale: 'xx', acceptLanguage: 'fr' })).toBe('fr')
+    expect(resolvePersonLocale({ chosen: 'eo', hostLocale: 'xx', acceptLanguage: 'fr' })).toBe('fr')
     expect(resolvePersonLocale({ chosen: 'en-GB', ...german })).toBe('en')
-    expect(resolvePersonLocale({ detected: 'ja', accountLocale: 'uk-UA', ...german })).toBe('uk')
+    expect(resolvePersonLocale({ detected: 'eo', accountLocale: 'uk-UA', ...german })).toBe('uk')
   })
 })
 

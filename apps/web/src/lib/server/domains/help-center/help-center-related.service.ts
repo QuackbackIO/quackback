@@ -19,11 +19,7 @@ import {
   sql,
 } from '@/lib/server/db'
 import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
-import {
-  helpCenterVisibilityConditions,
-  orTermsTsQueryForArticles,
-  KEYWORD_RANK_FLOOR,
-} from './help-center-search.service'
+import { helpCenterVisibilityConditions, articleKeywordMatch } from './help-center-search.service'
 
 /**
  * Cosine-similarity floor for related-article candidates. Mirrors the
@@ -78,8 +74,9 @@ const relatedArticleColumns = {
  *    (cosine similarity above {@link RELATED_ARTICLE_SIMILARITY_FLOOR}). No
  *    embedding is generated here -- the article's stored vector is the query,
  *    so the article page never pays for an API call.
- * 2. Keyword: OR-of-terms tsquery built from the article title, with the same
- *    ts_rank floor search uses.
+ * 2. Keyword: the article title's terms, matched as help center search
+ *    matches them in each article's language (search vector or substring),
+ *    with the same floor.
  *
  * The article itself is always excluded, candidates come from the same public
  * visibility slice as search, and a scarce ranked pool is padded with the
@@ -119,14 +116,9 @@ export async function getRelatedArticles(
       AND 1 - (${helpCenterArticles.embedding} <=> ${vectorStr}::vector) > ${RELATED_ARTICLE_SIMILARITY_FLOOR}
     )`
   } else {
-    const tsQuery = orTermsTsQueryForArticles(source.title)
-    scoreExpr = sql<number>`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`.as(
-      'related_score'
-    )
-    matchCondition = sql`(
-      ${helpCenterArticles.searchVector} @@ ${tsQuery}
-      AND ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
-    )`
+    const keyword = articleKeywordMatch(source.title)
+    scoreExpr = keyword.score.as('related_score')
+    matchCondition = keyword.match
   }
 
   const ranked = await db
