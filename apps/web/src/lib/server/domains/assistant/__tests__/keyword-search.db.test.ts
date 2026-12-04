@@ -369,6 +369,13 @@ describe.skipIf(!fixture.available)('word search with no embedding model', () =>
       expect(ids(await retrieveAssistantDocuments(cases[0].question, 'public'))).toEqual([doc.id])
     })
 
+    it('matches a Chinese word in the document or page title', async () => {
+      const doc = await document('退款政策说明', 'Chapter one covers the basics.')
+      const page = await webPage('退款政策说明', 'Chapter one covers the basics.')
+      expect(ids(await retrieveAssistantDocuments('退款', 'public'))).toEqual([doc])
+      expect(ids(await retrieveWebSources('退款', 'public'))).toEqual([page])
+    })
+
     it('ranks the passage with more of the words first', async () => {
       const one = await document('Rules', 'パスワードは八文字以上です。')
       const three = await document(

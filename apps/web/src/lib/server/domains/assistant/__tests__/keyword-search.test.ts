@@ -92,6 +92,14 @@ describe('keywordTerms for languages written without spaces', () => {
     expect(keywordSearch('これはそれです')).toBeNull()
   })
 
+  it('leaves the substring words out on request, keeping the full-text ones', () => {
+    expect(keywordSearch('如何申请退款', { substrings: false })).toBeNull()
+    const mixed = keywordSearch('export CSV 如何导出文件', { substrings: false })
+    expect(mixed?.terms).toEqual(['export', 'csv'])
+    expect(mixed?.patterns).toEqual([])
+    expect(keywordSearch('export CSV 如何导出文件')?.patterns).toEqual(['%导出%', '%文件%'])
+  })
+
   it('keeps the longest words of a long question, the first among equals, in question order', () => {
     // Katakana loanwords of two to six characters: ten of four or more,
     // three of three, two of two.
