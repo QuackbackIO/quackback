@@ -75,7 +75,9 @@ async function eachWidgetVisitor(
   ) => Promise<void>
 ): Promise<void> {
   for (const [locale, browserTag] of visitors(language)) {
-    const context = await visitorContext(browser, browserTag)
+    // Its own client address: four languages times two visitors open the
+    // widget many times, which would otherwise share loopback's limits.
+    const context = await visitorContext(browser, browserTag, { ownAddress: true })
     try {
       const page = await context.newPage()
       const rtl = RTL_LOCALES.has(locale)
