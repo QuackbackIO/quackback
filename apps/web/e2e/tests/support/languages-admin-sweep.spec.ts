@@ -90,6 +90,9 @@ const SWEEP = [
   '/admin/settings/email',
   '/admin/settings/office-hours',
   '/admin/settings/sla',
+  '/admin/settings/macros',
+  '/admin/settings/moderation',
+  '/admin/settings/status',
 ] as const
 
 /**
@@ -119,7 +122,7 @@ const KEPT = [
   /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,
   /https?:\/\/\S+/g,
   /\b[\w-]+(\.[\w-]+)+\b/g,
-  /\b(JSON|CSV|ZIP|CDP|CRM|USD|EUR|GBP|AI|KB|MB|HTML|HMAC|SHA-256|Webhook|Webhooks|Messenger|Zapier|Make|n8n|VS Code|Cursor|Claude|ChatGPT|Windsurf|Bearer|POST|GET|HTTPS?|IMAP|DKIM|SPF|DMARC|MX|CSAT|SLA|BCP-47|en-US)\b/g,
+  /\b(JSON|CSV|ZIP|CDP|CRM|USD|EUR|GBP|AI|KB|MB|HTML|HMAC|SHA-256|RSS|Webhook|Webhooks|Messenger|Zapier|Make|n8n|VS Code|Cursor|Claude|ChatGPT|Windsurf|Bearer|POST|GET|HTTPS?|IMAP|DKIM|SPF|DMARC|MX|CSAT|SLA|BCP-47|en-US)\b/g,
   /\bqb_[0-9a-f]+\b|\bqb_\b/g,
   // Developer and GitHub terms the catalogues keep in Latin letters, the
   // example teammate in the widget's tab title hint, a font name, hex codes
@@ -239,13 +242,7 @@ test.describe('the admin sweep list', () => {
  * right under a rail in the teammate's language, so English text is never
  * mirrored right to left.
  */
-const ENGLISH_PAGES = [
-  '/admin/settings/macros',
-  '/admin/settings/moderation',
-  '/admin/settings/status',
-  '/admin/settings/ticket-statuses',
-  '/admin/settings/ticket-types',
-] as const
+const ENGLISH_PAGES = ['/admin/settings/ticket-statuses', '/admin/settings/ticket-types'] as const
 
 test.describe('the admin pages in the teammate language', { tag: '@isolated' }, () => {
   const baseline = isolatedSettingsBaseline()

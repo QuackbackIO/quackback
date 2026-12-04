@@ -164,6 +164,15 @@ describe('documentLocale', () => {
       expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'ar'), id).toBe('ar')
     }
   })
+  it('localizes Settings > Macros, Moderation and Status', () => {
+    for (const id of [
+      '/admin/settings/macros',
+      '/admin/settings/moderation',
+      '/admin/settings/status',
+    ]) {
+      expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'ar'), id).toBe('ar')
+    }
+  })
   it('keeps the other settings pages on the default', () => {
     for (const id of ['/admin/settings', '/admin/settings/agents']) {
       expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'zh-cn'), id).toBe('en')

@@ -64,6 +64,10 @@ const SOURCES: Record<string, string[]> = {
     'lib/server/functions/sla.ts',
     'lib/server/domains/settings/settings.office-hours.ts',
   ],
+  // Settings > Macros. Moderation and the status page settings save through
+  // the autosave toast, and clearing the incident history is worded on the
+  // page, so neither reads a sentence from its server code.
+  macros: ['lib/server/domains/macros/macro.service.ts', 'lib/server/functions/macros.ts'],
   // The integrations pages: each provider's server code, the shared calls and
   // the integrations server code those calls reach. The Slack assistant card's
   // revision conflict is thrown by the AI agent settings, worded already.
