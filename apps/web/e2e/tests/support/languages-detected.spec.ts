@@ -1,8 +1,9 @@
 /**
  * The detected language end to end (area LANG-DET): a sign-in records the
  * browser's language, never the location, only for a language the product
- * has; the sign-in link answers in the browser language of the request that
- * asked for it, after the person's own choice; the alert about a new sign-in
+ * has; the sign-in link and the password reset follow the person's chosen
+ * language, then their detected one, then the main language, never the
+ * browser of the request that asked for them; the alert about a new sign-in
  * leaves the detected language out; a widget identify records the host
  * page's locale and never a teammate's; and the REST identify records a
  * caller's language as detected only.
@@ -16,9 +17,9 @@ import { toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
 import { mailText } from '../../support/email-journeys'
-import { apiFor, clientIp, createKey, expectJson } from '../../support/api-client'
+import { apiFor, clientIp, createKey, expectJson, mcpCall } from '../../support/api-client'
 import { mintCustomer, openWidget, signSsoToken, widgetSecret } from '../../support/widget-portal'
-import { snap } from '../../support/languages'
+import { expectDocIn, snap } from '../../support/languages'
 import { enableMagicLinkMethod } from '../../utils/db-helpers'
 import {
   acceptLanguage,
@@ -26,6 +27,7 @@ import {
   literal,
   mailIds,
   newestMail,
+  personContext,
   requestPasswordReset,
   requestSignIn,
   setPersonLanguage,
@@ -75,19 +77,20 @@ test.describe('the language a sign-in records', () => {
   })
 
   test(
-    'LANG-DET-1 a Spanish request gets a Spanish sign-in link; a Ukrainian browser signing in from a German address is recorded as Ukrainian',
+    'LANG-DET-1 a Spanish request gets the sign-in link in the main language; a Ukrainian browser signing in from a German address is recorded as Ukrainian, and the next link reads Ukrainian',
     { tag: '@core' },
     async ({ browser, playwright, customerEmail }) => {
       const customer = await mintCustomer({ email: customerEmail })
       await requestSignIn(playwright, customerEmail, 'es-ES')
-      const mail = await newestMail(customerEmail, signInSubject('es'))
+      // No choice and nothing detected yet: the main language, English, and
+      // not the Spanish browser that asked.
+      const mail = await newestMail(customerEmail, signInSubject('en'))
       const text = mailText(mail)
       expect(text).toContain(
-        emailWords('es', 'email.magicLink.headingNamed', { workspace: WORKSPACE })
+        emailWords('en', 'email.magicLink.headingNamed', { workspace: WORKSPACE })
       )
-      expect(text).toContain(emailWords('es', 'email.magicLink.expiry'))
-      expect(text).not.toContain(emailWords('en', 'email.magicLink.expiry'))
-      expect(mail.HTML).toMatch(/<html[^>]*lang="es"/)
+      expect(text).not.toContain(emailWords('es', 'email.magicLink.expiry'))
+      expect(mail.HTML).toMatch(/<html[^>]*lang="en"/)
 
       const before = await storedLanguage(customer.userUuid)
       expect(before.detected).toBeNull()
@@ -101,6 +104,13 @@ test.describe('the language a sign-in records', () => {
       } finally {
         await context.close()
       }
+      // The next link, asked for from the Spanish browser again, reads in the
+      // detected Ukrainian.
+      const seen = await mailIds(customerEmail)
+      await requestSignIn(playwright, customerEmail, 'es-ES')
+      const ukrainian = await newestMail(customerEmail, signInSubject('uk'), seen)
+      expect(mailText(ukrainian)).toContain(emailWords('uk', 'email.magicLink.expiry'))
+      expect(ukrainian.HTML).toMatch(/<html[^>]*lang="uk"/)
     }
   )
 
@@ -132,7 +142,7 @@ test.describe('the language a sign-in records', () => {
   )
 
   test(
-    "LANG-DET-3 the sign-in link follows the person's own choice before the browser; the alert about a new device leaves the detected language out",
+    "LANG-DET-3 the sign-in link follows the person's own choice, then the detected language, never the browser; the alert about a new device leaves the detected language out",
     { tag: '@core' },
     async ({ browser, playwright, customerEmail }) => {
       const customer = await mintCustomer({ email: customerEmail })
@@ -158,10 +168,11 @@ test.describe('the language a sign-in records', () => {
       )
       expect(mailText(polish)).toContain(emailWords('pl', 'email.security.signInHeading'))
 
-      // No choice, detected French: the link answers the Thai request, and
-      // the alert skips the detected language for the main one, English.
+      // No choice, detected French: the link reads French whatever the Thai
+      // request asks, and the alert skips the detected language (the sign-in
+      // just recorded Thai) for the main one, English.
       await setPersonLanguage(customer.userUuid, { chosen: null, detected: 'fr' })
-      const before = await signIn('th-TH', 'th')
+      const before = await signIn('th-TH', 'fr')
       const english = await newestMail(
         customerEmail,
         literal(emailWords('en', 'email.security.signInSubject')),
@@ -172,7 +183,7 @@ test.describe('the language a sign-in records', () => {
     }
   )
   test(
-    'LANG-DET-6 a password reset asked for from a Dutch browser reads Dutch; a chosen Russian wins over the browser',
+    'LANG-DET-6 a password reset asked for from a Dutch browser reads the main language; a chosen Russian reads Russian',
     { tag: '@nightly' },
     async ({ playwright, customerEmail }) => {
       const customer = await mintCustomer({ email: customerEmail })
@@ -183,9 +194,9 @@ test.describe('the language a sign-in records', () => {
         await requestPasswordReset(playwright, customerEmail, tag)
         return seen
       }
-      const dutch = await newestMail(customerEmail, subject('nl'), await ask('nl-NL'))
-      expect(mailText(dutch)).toContain(emailWords('nl', 'email.passwordReset.cta'))
-      expect(dutch.HTML).toMatch(/<html[^>]*lang="nl"/)
+      const english = await newestMail(customerEmail, subject('en'), await ask('nl-NL'))
+      expect(mailText(english)).toContain(emailWords('en', 'email.passwordReset.cta'))
+      expect(english.HTML).toMatch(/<html[^>]*lang="en"/)
 
       await setPersonLanguage(customer.userUuid, { chosen: 'ru' })
       const russian = await newestMail(customerEmail, subject('ru'), await ask('nl-NL'))
@@ -257,7 +268,12 @@ test.describe('the language an identify records', () => {
         ).data
       try {
         const made = await identify({ name: 'Demo User', language: 'th-TH' }, 201)
-        expect(made.language).toEqual({ chosen: null, detected: 'th' })
+        expect(made.language).toEqual({
+          language: 'th',
+          source: 'detected',
+          chosen: null,
+          detected: 'th',
+        })
         const userUuid = (
           await supportDb()`SELECT id FROM "user" WHERE lower(email) = ${email.toLowerCase()}`
         )[0].id as string
@@ -269,17 +285,104 @@ test.describe('the language an identify records', () => {
 
         // An unknown tag is ignored; a chosen-language field is dropped.
         const unknown = await identify({ language: 'xx-YY', preferredLanguage: 'de' })
-        expect(unknown.language).toEqual({ chosen: null, detected: 'th' })
+        expect(unknown.language).toEqual({
+          language: 'th',
+          source: 'detected',
+          chosen: null,
+          detected: 'th',
+        })
 
         // The person's own choice stays when a caller sends another language.
         await setPersonLanguage(userUuid, { chosen: 'uk' })
         const kept = await identify({ language: 'zh-Hant-TW' })
-        expect(kept.language).toEqual({ chosen: 'uk', detected: 'zh-tw' })
+        expect(kept.language).toEqual({
+          language: 'uk',
+          source: 'chosen',
+          chosen: 'uk',
+          detected: 'zh-tw',
+        })
 
         const read = (await expectJson(await api.get(`/api/v1/users/${made.principalId}`), 200))
           .data
-        expect(read.language).toEqual({ chosen: 'uk', detected: 'zh-tw' })
+        expect(read.language).toEqual({
+          language: 'uk',
+          source: 'chosen',
+          chosen: 'uk',
+          detected: 'zh-tw',
+        })
       } finally {
+        await api.dispose()
+      }
+    }
+  )
+})
+
+test.describe('the language an API key or MCP sets', () => {
+  test(
+    "LANG-DET-7 REST sets a customer's language as chosen and the portal and the reset email read it; MCP clears it back to the detected language",
+    { tag: '@core' },
+    async ({ browser, playwright, baseURL, people, customerEmail }) => {
+      const customer = await mintCustomer({ email: customerEmail })
+      await setPersonLanguage(customer.userUuid, { chosen: null, detected: 'fr' })
+      const { key } = createKey({ creatorEmail: people.people.admin.email })
+      const api = await apiFor(playwright, baseURL, key)
+      const subject = (locale: string) =>
+        literal(emailWords(locale, 'email.passwordReset.subjectNamed', { workspace: WORKSPACE }))
+      const resetIn = async (locale: string) => {
+        const seen = await mailIds(customerEmail)
+        await requestPasswordReset(playwright, customerEmail, 'nl-NL')
+        const mail = await newestMail(customerEmail, subject(locale), seen)
+        expect(mailText(mail), locale).toContain(emailWords(locale, 'email.passwordReset.cta'))
+        expect(mail.HTML, locale).toMatch(new RegExp(`<html[^>]*lang="${locale}"`))
+      }
+      // A signed-in browser records its language as the detected one, so the
+      // portal is opened from the French browser that detected French.
+      const portal = await personContext(browser, customer, 'fr-FR')
+      const page = await portal.newPage()
+      const portalIn = async (locale: string) => {
+        await page.goto('/')
+        await expectDocIn(page, locale)
+      }
+      try {
+        await portalIn('fr')
+        const set = (
+          await expectJson(
+            await api.patch(`/api/v1/users/${customer.principalId}`, {
+              data: { language: 'de' },
+            }),
+            200
+          )
+        ).data
+        expect(set.language).toEqual({
+          language: 'de',
+          source: 'chosen',
+          chosen: 'de',
+          detected: 'fr',
+        })
+        expect((await storedLanguage(customer.userUuid)).chosen).toBe('de')
+        // German over the detected French, and never the Dutch browser asking.
+        await resetIn('de')
+        await portalIn('de')
+
+        // A tag the product does not have is refused, and changes nothing.
+        await expectJson(
+          await api.patch(`/api/v1/users/${customer.principalId}`, { data: { language: 'eo' } }),
+          400
+        )
+        expect((await storedLanguage(customer.userUuid)).chosen).toBe('de')
+
+        const cleared = await mcpCall(api, 'set_person_language', {
+          principalId: customer.principalId,
+          language: null,
+        })
+        expect(cleared.json).toEqual({
+          principalId: customer.principalId,
+          language: { language: 'fr', source: 'detected', chosen: null, detected: 'fr' },
+        })
+        await resetIn('fr')
+        await portalIn('fr')
+      } finally {
+        await portal.close()
         await api.dispose()
       }
     }

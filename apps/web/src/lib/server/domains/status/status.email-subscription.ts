@@ -105,7 +105,6 @@ export async function requestEmailSubscription(input: {
   email: string
   target: EmailSubscriptionTarget
   ip: string
-  acceptLanguage?: string | null
 }): Promise<void> {
   const email = normalizeSubscriberEmail(input.email)
   if (!realEmail(email)) {
@@ -169,7 +168,7 @@ export async function requestEmailSubscription(input: {
   })
 
   try {
-    await sendConfirmEmail(email, token, input.target, input.acceptLanguage ?? null)
+    await sendConfirmEmail(email, token, input.target)
   } catch (err) {
     // The answer must not depend on the send: an address that bounces would
     // otherwise read differently from one that does not.
@@ -180,8 +179,7 @@ export async function requestEmailSubscription(input: {
 async function sendConfirmEmail(
   email: string,
   token: string,
-  target: EmailSubscriptionTarget,
-  acceptLanguage: string | null
+  target: EmailSubscriptionTarget
 ): Promise<void> {
   const [{ sendStatusSubscribeConfirmEmail }, { buildHookContext }, { sectionUrl }] =
     await Promise.all([
@@ -201,7 +199,7 @@ async function sendConfirmEmail(
   )
   const [scope, i18n, sender] = await Promise.all([
     describeTarget(target),
-    recipientEmailLocale({ email }, { acceptLanguage }),
+    recipientEmailLocale({ email }),
     resolveSender({ surface: 'status' }),
   ])
   await sendStatusSubscribeConfirmEmail({

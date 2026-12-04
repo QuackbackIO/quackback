@@ -296,6 +296,7 @@ export const UNTRUSTED_TOOL_FIELDS = {
   suggest_post: NONE,
   share_post: NONE,
   set_conversation_status: NONE,
+  set_person_language: NONE,
 
   // Requesters, email intake and workflows title tickets as well as teammates.
   list_tickets: ['tickets[].title'],

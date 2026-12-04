@@ -301,7 +301,12 @@ test.describe('the visitor language an agent reads', () => {
           conversationId: conversation.id,
         })
         expect(read.isError, read.text).toBe(false)
-        expect(read.json.conversation.visitorLanguage).toEqual({ chosen: 'ar', detected: 'pt-br' })
+        expect(read.json.conversation.visitorLanguage).toEqual({
+          language: 'ar',
+          source: 'chosen',
+          chosen: 'ar',
+          detected: 'pt-br',
+        })
       } finally {
         await mcp.api.dispose()
       }
