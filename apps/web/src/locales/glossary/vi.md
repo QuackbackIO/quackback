@@ -1,6 +1,6 @@
 # Vietnamese (vi) conventions
 
-Use `glossary.json` for every product term. If a term is missing, pick one and use it the same way everywhere in your part.
+Use the glossary (`vi.json`) for every product term. If a term is missing, pick one and use it the same way everywhere.
 
 ## Register and address
 
