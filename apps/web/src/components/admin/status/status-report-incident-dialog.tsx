@@ -213,6 +213,7 @@ export function ReportIncidentDialog({
             </div>
             <Input
               id="report-title"
+              dir="auto"
               value={title}
               onChange={(e) => setTitle(e.target.value)}
               placeholder={intl.formatMessage({
@@ -233,6 +234,7 @@ export function ReportIncidentDialog({
             </Label>
             <Textarea
               id="report-body"
+              dir="auto"
               value={body}
               onChange={(e) => setBody(e.target.value)}
               placeholder={intl.formatMessage({

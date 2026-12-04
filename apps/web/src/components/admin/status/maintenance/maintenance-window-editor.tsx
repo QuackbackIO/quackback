@@ -12,6 +12,7 @@ import { useHydrated, useNavigate } from '@tanstack/react-router'
 import { useIntl } from 'react-intl'
 import { CalendarIcon, MagnifyingGlassIcon } from '@heroicons/react/16/solid'
 import { Button } from '@/components/ui/button'
+import { Written } from '@/components/shared/written'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -765,7 +766,7 @@ function AffectedMonitors({
                   }}
                   className="flex w-full flex-col items-start px-3 py-1.5 text-start hover:bg-muted"
                 >
-                  <span className="text-sm">{m.name}</span>
+                  <Written className="text-sm">{m.name}</Written>
                   {m.url && <span className="text-xs text-muted-foreground">{m.url}</span>}
                 </button>
               </li>
@@ -782,7 +783,9 @@ function AffectedMonitors({
               className="flex items-center gap-3 px-4 py-2.5"
             >
               <div className="min-w-0 flex-1">
-                <p className="truncate text-sm font-medium">{m.name}</p>
+                <Written as="p" className="truncate text-sm font-medium">
+                  {m.name}
+                </Written>
                 <p className="truncate text-xs text-muted-foreground">
                   {intl.formatMessage(
                     { id: 'admin.status.maintenance.shownAs', defaultMessage: 'Shown as {name}' },

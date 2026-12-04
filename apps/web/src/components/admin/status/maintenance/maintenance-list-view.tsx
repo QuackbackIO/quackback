@@ -16,6 +16,7 @@ import { EyeSlashIcon, GlobeAltIcon } from '@heroicons/react/16/solid'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader } from '@/components/shared/page-header'
+import { Written } from '@/components/shared/written'
 import { cn } from '@/lib/shared/utils'
 import { IMPACT_STYLE } from '@/components/portal/status/status-colors'
 import {
@@ -87,7 +88,7 @@ function WindowRow({ window: w }: { window: StatusMaintenanceWindow }) {
       <DateTile at={w.occurrenceStartAt ?? w.lastEndedAt} timeZone={w.timezone} />
       <div className="min-w-0 flex-1 space-y-1">
         <p className="flex items-center gap-2 text-sm font-semibold">
-          <span className="truncate">{w.title}</span>
+          <Written className="truncate">{w.title}</Written>
           {w.state === 'paused' && (
             <span className="rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground">
               {intl.formatMessage({
@@ -123,7 +124,9 @@ function UnownedRow({ item }: { item: StatusUnownedMaintenance }) {
     <li className="flex items-start gap-3 px-4 py-3">
       <DateTile at={item.scheduledStartAt} timeZone={timeZone} />
       <div className="min-w-0 flex-1 space-y-1">
-        <p className="truncate text-sm font-semibold">{item.title}</p>
+        <Written as="p" className="truncate text-sm font-semibold">
+          {item.title}
+        </Written>
         <p className="text-xs text-muted-foreground">
           {[
             ...(item.scheduledStartAt ? [zonedTime(intl, item.scheduledStartAt, timeZone)] : []),

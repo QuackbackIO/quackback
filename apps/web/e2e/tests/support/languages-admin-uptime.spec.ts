@@ -25,7 +25,9 @@
  * LANG-ADMIN-UPTIME-5: a monitor down on a missed ping, its Not posted
  * incident, the open incidents and the overview read in the language, and
  * the stored cause shows in the teammate's words; the post the monitor
- * drafts is the workspace's content, in its main language.
+ * drafts is the workspace's content, in its main language. A posted
+ * incident's report shows its title and update as written, each in its own
+ * direction.
  *
  * LANG-ADMIN-UPTIME-4: a visitor's status page in Arabic, German and French:
  * a checked service's uptime bars and its response time chart (turned on,
@@ -74,11 +76,27 @@ async function bidiOf(locator: Locator): Promise<string> {
 }
 
 /**
- * Text a test wrote (a title or an update carrying its marker), this spec's
- * or another's still open: the workspace's words, which a status page shows
- * as written.
+ * Text a test wrote (a title, an update, a window's message or a service name
+ * carrying its marker), this spec's or another's still open: the workspace's
+ * words, which a status page shows as written. Each is allowed as the exact
+ * value, so product words drawn beside it (an "Edit {title}" label, a
+ * sentence naming it) are still read.
  */
-const WRITTEN_BY_TESTS = /^.*\be2e-[a-z0-9-]+.*$/
+async function writtenByTests(): Promise<string[]> {
+  const sql = supportDb()
+  const rows = await sql`
+    SELECT title AS text FROM status_incidents WHERE deleted_at IS NULL AND title LIKE '%e2e-%'
+    UNION SELECT u.body FROM status_incident_updates u
+      JOIN status_incidents i ON i.id = u.incident_id
+      WHERE i.deleted_at IS NULL AND u.body LIKE '%e2e-%'
+    UNION SELECT title FROM status_maintenance_windows WHERE title LIKE '%e2e-%'
+    UNION SELECT message FROM status_maintenance_windows WHERE message LIKE '%e2e-%'
+    UNION SELECT name FROM status_components WHERE deleted_at IS NULL AND name LIKE '%e2e-%'
+    UNION SELECT public_name FROM status_components
+      WHERE deleted_at IS NULL AND public_name LIKE '%e2e-%'`
+  // The leftover scan reads text with its spaces collapsed.
+  return rows.map((r) => (r.text as string).replace(/\s+/g, ' ').trim()).filter(Boolean)
+}
 
 /** What a missed heartbeat stores as its root cause (the alert emails' words). */
 const HEARTBEAT_MISSED = 'No ping arrived within the period and grace period'
@@ -287,15 +305,7 @@ test.describe(
           const requested = `pending-${marker}@example.com`
           const workspace = await workspaceName()
           const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
-          const allow = [
-            workspace,
-            mate.name,
-            mate.email,
-            WRITTEN_BY_TESTS,
-            MADE_NAMES,
-            requested,
-            ...KEPT_TERMS,
-          ]
+          const allow = [workspace, mate.name, mate.email, MADE_NAMES, requested, ...KEPT_TERMS]
           try {
             // Someone follows the incident, and someone else asked for every
             // update by email and has not opened the link yet.
@@ -308,6 +318,7 @@ test.describe(
             await sql`INSERT INTO status_subscription_requests (id, email, token_hash, scope, expires_at)
               VALUES (gen_random_uuid(), ${requested}, ${`hash-${marker}`}, 'page',
                 NOW() + INTERVAL '1 day')`
+            allow.push(...(await writtenByTests()))
             // A follower's name is the person's own, shown as written.
             const followers = await sql`SELECT DISTINCT p.display_name FROM principal p
               JOIN status_incident_subscriptions s ON s.principal_id = p.id
@@ -463,6 +474,17 @@ test.describe(
                 await expect(page.locator('#np-title')).toHaveAttribute('dir', 'auto')
                 await expect(page.locator('#np-body')).toHaveAttribute('dir', 'auto')
               }
+              if (where === 'posted incident report') {
+                // The incident's title and its update are the workspace's
+                // words, each in its own direction, so the update's full stop
+                // stays at its end on a right-to-left page.
+                await expect(page.locator('[data-page-header] h1')).toHaveAttribute('dir', 'auto')
+                const update = page
+                  .locator('[data-timeline="public"] p')
+                  .filter({ hasText: `Checkout is down ${marker}.` })
+                await expect(update).toBeVisible()
+                expect(await bidiOf(update)).toBe('plaintext')
+              }
               if (where === 'overview') {
                 // So is its preview on the decision card, title and body.
                 const after = page.locator('[data-after-post]').filter({ hasText: monitorName })
@@ -564,7 +586,13 @@ test.describe(
           })
           const page = await context.newPage()
           const workspace = await workspaceName()
-          const allow = [workspace, serviceName, WRITTEN_BY_TESTS, MADE_NAMES, ...KEPT_TERMS]
+          const allow = [
+            workspace,
+            serviceName,
+            ...(await writtenByTests()),
+            MADE_NAMES,
+            ...KEPT_TERMS,
+          ]
           const email = `visitor-${marker}@example.com`
           try {
             await page.goto('/status')

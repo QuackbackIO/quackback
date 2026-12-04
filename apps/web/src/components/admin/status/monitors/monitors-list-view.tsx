@@ -43,6 +43,7 @@ import {
 } from '@heroicons/react/20/solid'
 import { ViewfinderCircleIcon } from '@heroicons/react/24/outline'
 import { Button } from '@/components/ui/button'
+import { Written } from '@/components/shared/written'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader } from '@/components/shared/page-header'
 import { NewButton } from '@/components/shared/new-button'
@@ -1116,7 +1117,7 @@ function MonitorRowView({
                       .catch((error) => toastError(error, failedLine(intl)))
                   }
                 >
-                  {g.name}
+                  <Written>{g.name}</Written>
                 </DropdownMenuItem>
               ))}
             </DropdownMenuSubContent>

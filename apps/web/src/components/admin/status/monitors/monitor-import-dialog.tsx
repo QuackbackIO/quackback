@@ -9,6 +9,7 @@ import { useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
 import { toast } from 'sonner'
 import { Button } from '@/components/ui/button'
+import { Written } from '@/components/shared/written'
 import {
   Dialog,
   DialogContent,
@@ -243,7 +244,9 @@ export default function MonitorImportDialog({
                     >
                       <td className="px-2 py-1.5 tabular-nums text-muted-foreground">{row.row}</td>
                       <td className="px-2 py-1.5">
-                        <div className="font-medium">{row.name}</div>
+                        <Written as="div" className="font-medium">
+                          {row.name}
+                        </Written>
                         {row.errors.map((error) => (
                           <div key={error} className="text-destructive">
                             {error}
