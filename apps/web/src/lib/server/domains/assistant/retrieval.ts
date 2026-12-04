@@ -4,7 +4,9 @@
  * The single retrieval module behind help-center Ask AI (and, later, the
  * assistant's search tool). Audience-scoped whole-article top-k:
  * semantic (pgvector cosine over kb_articles.embedding) when a query
- * embedding is available, keyword (tsvector) otherwise. Results below the
+ * embedding is available, keyword (tsvector) otherwise; a question's
+ * Chinese, Japanese or Thai words also match as substrings of the article
+ * (articleUnspacedScore), with or without an embedding. Results below the
  * similarity floor are simply absent, so an empty result means "no relevant
  * articles" and callers must NOT invoke a model for it.
  *
@@ -23,8 +25,14 @@ import {
   SEMANTIC_SIMILARITY_FLOOR,
   KEYWORD_RANK_FLOOR,
   orTermsTsQueryForArticles,
+  articleUnspacedScore,
   type HelpCenterAudience,
 } from '@/lib/server/domains/help-center/help-center-search.service'
+import {
+  keywordHitConditions,
+  orUnspacedHit,
+  withUnspacedScore,
+} from '@/lib/server/domains/help-center/help-center-unspaced-match'
 
 /**
  * A softer cosine floor for "related" near-misses. Below the answer floor, so
@@ -176,8 +184,12 @@ async function hybridQuery(
 ): Promise<RetrievalRow[]> {
   const vectorStr = `[${embedding.join(',')}]`
   const tsQuery = orTermsTsQueryForArticles(query)
+  const unspaced = articleUnspacedScore(query, rankFloor)
   const semantic = sql<number>`COALESCE(1 - (${helpCenterArticles.embedding} <=> ${vectorStr}::vector), 0)`
-  const keyword = sql<number>`COALESCE(ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}), 0)`
+  const keyword = withUnspacedScore(
+    sql`COALESCE(ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}), 0)`,
+    unspaced
+  )
   const combined = sql<number>`(${KEYWORD_WEIGHT} * ${keyword} + ${SEMANTIC_WEIGHT} * ${semantic})`
 
   return db
@@ -209,7 +221,7 @@ async function hybridQuery(
           (
             ${helpCenterArticles.searchVector} @@ ${tsQuery}
             AND ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${rankFloor}
-          )
+          )${orUnspacedHit(unspaced, rankFloor)}
           OR (
             ${helpCenterArticles.embedding} IS NOT NULL
             AND 1 - (${helpCenterArticles.embedding} <=> ${vectorStr}::vector) > ${minScore}
@@ -229,7 +241,11 @@ async function keywordQuery(
   rankFloor: number
 ): Promise<RetrievalRow[]> {
   const tsQuery = orTermsTsQueryForArticles(query)
-  const rank = sql<number>`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`
+  const unspaced = articleUnspacedScore(query, rankFloor)
+  const rank = withUnspacedScore(
+    sql`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`,
+    unspaced
+  )
 
   return db
     .select({
@@ -253,8 +269,7 @@ async function keywordQuery(
     .where(
       and(
         ...helpCenterVisibilityConditions(audience, viewer),
-        sql`${helpCenterArticles.searchVector} @@ ${tsQuery}`,
-        sql`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${rankFloor}`
+        ...keywordHitConditions(helpCenterArticles, tsQuery, unspaced, rankFloor)
       )
     )
     .orderBy(sql`score DESC`)
