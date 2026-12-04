@@ -138,6 +138,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'račun',
     },
   },
+  {
+    code: 'lt',
+    tag: 'lt-LT',
+    search: {
+      title: 'Pranešimų nustatymai',
+      body: 'Pranešimai keičiami nustatymuose.',
+      query: 'pranešimas',
+      miss: 'sąskaita',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */
