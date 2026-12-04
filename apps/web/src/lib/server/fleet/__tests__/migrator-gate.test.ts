@@ -429,6 +429,10 @@ describe('replayGateVerdict', () => {
       '0352_status_group_drafts',
       '0353_status_hardening',
       '0354_status_prober_keys',
+      '0355_ticket_due_dates',
+      '0356_ticket_sharing',
+      '0357_integration_destinations',
+      '0358_integration_user_mappings',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)
