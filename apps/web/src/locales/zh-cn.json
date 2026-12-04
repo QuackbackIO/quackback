@@ -3598,5 +3598,9 @@
   "admin.status.monitors.import.readyRows": "{count, plural, other {# 个监控已可导入}}。",
   "admin.status.monitors.import.row": "行",
   "admin.status.monitors.import.target": "URL 或主机",
-  "admin.status.monitors.import.run": "{count, plural, =0 {导入} other {导入 # 个监控}}"
+  "admin.status.monitors.import.run": "{count, plural, =0 {导入} other {导入 # 个监控}}",
+  "email.onboarding.stalled.subject": "{workspace} 距离第一位客户只差一步",
+  "email.onboarding.stalled.heading": "距离第一位客户只差一步",
+  "email.onboarding.stalled.waitingOn": "你的启动计划还差一步：{step}。",
+  "email.onboarding.stalled.reason": "你收到此邮件，是因为你最近设置了 {workspace}。"
 }

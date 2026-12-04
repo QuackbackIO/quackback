@@ -3598,5 +3598,9 @@
   "admin.status.monitors.import.readyRows": "{count, plural, one {# Monitor ist bereit} other {# Monitore sind bereit}} zum Import.",
   "admin.status.monitors.import.row": "Zeile",
   "admin.status.monitors.import.target": "URL oder Host",
-  "admin.status.monitors.import.run": "{count, plural, =0 {Importieren} one {# Monitor importieren} other {# Monitore importieren}}"
+  "admin.status.monitors.import.run": "{count, plural, =0 {Importieren} one {# Monitor importieren} other {# Monitore importieren}}",
+  "email.onboarding.stalled.subject": "Noch ein Schritt bis zum ersten Kunden in {workspace}",
+  "email.onboarding.stalled.heading": "Ein Schritt bis zum ersten Kunden",
+  "email.onboarding.stalled.waitingOn": "Dein Startplan wartet auf einen Schritt: {step}.",
+  "email.onboarding.stalled.reason": "Du erhältst diese E-Mail, weil du {workspace} vor Kurzem eingerichtet hast."
 }

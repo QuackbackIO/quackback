@@ -44,6 +44,7 @@ vi.mock('@quackback/email', async (importOriginal) => ({
 
 import {
   NUDGE_DELAY_MS,
+  STALLED_DELAY_MS,
   ONBOARDING_EMAIL_QUEUE,
   scheduleOnboardingEmails,
   sendOnboardingEmail,
@@ -197,6 +198,14 @@ describe.skipIf(!fixture.available)('setup emails (real DB)', () => {
     })
   })
 
+  it('sends the day-ten nudge with its own words', async () => {
+    expect(await sendOnboardingEmail('stalled', owner)).toEqual({ sent: true })
+    expect(mail.nudge.mock.calls[0][0]).toMatchObject({
+      subject: 'One step to your first customer in Acme',
+      cta: { label: 'Put Messenger on your site' },
+    })
+  })
+
   it('is armed by the first win, not by chores: a finished checklist still nudges', async () => {
     await seedWorkspace({ goals: ['product_feedback'] })
     await testDb.insert(boards).values({ name: 'Ideas', slug: createId('board') })
@@ -223,15 +232,18 @@ describe.skipIf(!fixture.available)('setup emails (real DB)', () => {
     })
   })
 
-  it('queues the welcome now and the nudge for day two', async () => {
+  it('queues the welcome now, the nudge for day two and the last nudge for day ten', async () => {
     const now = new Date()
     await scheduleOnboardingEmails(owner, now)
     const jobs = (await testDb.execute(
       sql`select payload, run_at from job_queue where queue = ${ONBOARDING_EMAIL_QUEUE} and payload->>'principalId' = ${owner} order by run_at`
     )) as unknown as { payload: { kind: string }; run_at: Date | string }[]
-    expect(jobs.map((job) => job.payload.kind)).toEqual(['welcome', 'nudge'])
+    expect(jobs.map((job) => job.payload.kind)).toEqual(['welcome', 'nudge', 'stalled'])
     expect(new Date(jobs[1].run_at).getTime() - new Date(jobs[0].run_at).getTime()).toBe(
       NUDGE_DELAY_MS
+    )
+    expect(new Date(jobs[2].run_at).getTime() - new Date(jobs[0].run_at).getTime()).toBe(
+      STALLED_DELAY_MS
     )
   })
 
@@ -281,6 +293,6 @@ describe.skipIf(!fixture.available)('setup emails (real DB)', () => {
     const jobs = (await testDb.execute(
       sql`select payload from job_queue where queue = ${ONBOARDING_EMAIL_QUEUE} and payload->>'principalId' = ${owner}`
     )) as unknown as { payload: { locale?: string } }[]
-    expect(jobs.map((job) => job.payload.locale)).toEqual(['fr', 'fr'])
+    expect(jobs.map((job) => job.payload.locale)).toEqual(['fr', 'fr', 'fr'])
   })
 })
