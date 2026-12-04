@@ -123,3 +123,25 @@ export function keywordMatchForLocale(
     match: sql`(${searchVector} @@ ${tsQuery} AND ts_rank(${searchVector}, ${tsQuery}) > ${floor})`,
   }
 }
+
+/**
+ * A plain text filter (no score, no floor) for rows whose language is the
+ * column `locale`: the search vector for a language with word breaks, a
+ * substring of the title or body for one without.
+ */
+export function textFilterByRowLocale(columns: {
+  locale: SQL | unknown
+  title: SQL | unknown
+  content: SQL | unknown
+  searchVector: SQL | unknown
+  tsQuery: SQL
+  patterns: readonly string[]
+}): SQL {
+  const { locale, title, content, searchVector, tsQuery, patterns } = columns
+  const bySubstring = isSubstringLocale(locale)
+  const substring =
+    patterns.length === 0
+      ? sql`false`
+      : sql`(${anyPattern(title, patterns)} OR ${anyPattern(content, patterns)})`
+  return sql`((NOT ${bySubstring} AND ${searchVector} @@ ${tsQuery}) OR (${bySubstring} AND ${substring}))`
+}

@@ -24,7 +24,7 @@ import {
   regconfigForLocale,
   localeRegconfigCaseSql,
 } from '@/lib/server/db'
-import type { SQL } from 'drizzle-orm'
+import type { AnyColumn, SQL } from 'drizzle-orm'
 import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
 import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import { segmentGateFilter } from '@/lib/server/policy/segment-gate'
@@ -38,6 +38,7 @@ import {
   unspacedWordScore,
   withUnspacedScore,
 } from './help-center-unspaced-match'
+import { substringPatterns, textFilterByRowLocale } from './help-center-keyword-match'
 
 export const KEYWORD_WEIGHT = 0.4
 export const SEMANTIC_WEIGHT = 0.6
@@ -97,6 +98,36 @@ function orTermsText(query: string): string {
 export function orTermsTsQueryForArticles(query: string) {
   const regconfig = sql.raw(localeRegconfigCaseSql('"kb_articles"."locale"'))
   return sql`websearch_to_tsquery(${regconfig}, ${orTermsText(query)})`
+}
+
+/**
+ * The text-search config of each row's language column `locale`, as SQL.
+ * Takes the column itself, so it also works where a query aliases the table.
+ */
+export function regconfigByLocale(locale: SQL | AnyColumn): SQL {
+  const [head, tail] = localeRegconfigCaseSql('\u0000').split('\u0000')
+  return sql`${sql.raw(head!)}${locale}${sql.raw(tail!)}`
+}
+
+/** The search as written (websearch syntax, every word required), each row in its own language. */
+export function websearchTsQueryByLocale(locale: SQL | AnyColumn, search: string) {
+  return sql`websearch_to_tsquery(${regconfigByLocale(locale)}, ${search})`
+}
+
+/**
+ * A plain text filter (no score) over main-language articles, each in its
+ * own language: its search vector, or a substring for a language without
+ * spaces between words.
+ */
+export function articleTextFilter(search: string): SQL {
+  return textFilterByRowLocale({
+    locale: helpCenterArticles.locale,
+    title: helpCenterArticles.title,
+    content: helpCenterArticles.content,
+    searchVector: helpCenterArticles.searchVector,
+    tsQuery: websearchTsQueryByLocale(helpCenterArticles.locale, search),
+    patterns: substringPatterns(search),
+  })
 }
 
 /**
