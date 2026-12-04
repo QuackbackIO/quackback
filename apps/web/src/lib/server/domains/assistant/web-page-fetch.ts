@@ -97,14 +97,42 @@ export function extractPageBlocks(html: string): string {
 }
 
 /**
- * A page's identity: the address without its query or fragment, and without a
- * trailing slash except on the root, so `/docs`, `/docs/` and `/docs?ref=nav`
- * are one page. The seed and every discovered link go through this.
+ * Query parameters that never change which page a site serves: campaign
+ * tracking, click ids and navigation breadcrumbs. Everything else (`?id=`,
+ * `?article=`, `?title=`, `?p=`) can select the page and stays in its identity.
+ */
+const NOISE_PARAMS = new Set([
+  'gclid',
+  'fbclid',
+  'msclkid',
+  'dclid',
+  'yclid',
+  'mc_cid',
+  'mc_eid',
+  'ref',
+  'ref_src',
+  '_ga',
+  '_gl',
+])
+
+function isNoiseParam(name: string): boolean {
+  const lower = name.toLowerCase()
+  return lower.startsWith('utm_') || NOISE_PARAMS.has(lower)
+}
+
+/**
+ * A page's identity: the address without its fragment, without tracking
+ * parameters, with the remaining query parameters sorted, and without a
+ * trailing slash except on the root. `/docs`, `/docs/` and `/docs?ref=nav`
+ * are one page; `/kb?article=1` and `/kb?article=2` are two. The seed and
+ * every discovered link go through this.
  */
 export function canonicalPageUrl(input: string | URL): string {
   const url = new URL(input.toString())
   url.hash = ''
-  url.search = ''
+  const kept = [...url.searchParams.entries()].filter(([name]) => !isNoiseParam(name))
+  kept.sort(([a, av], [b, bv]) => (a === b ? (av < bv ? -1 : av > bv ? 1 : 0) : a < b ? -1 : 1))
+  url.search = kept.length ? new URLSearchParams(kept).toString() : ''
   if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, '') || '/'
   return url.toString()
 }
