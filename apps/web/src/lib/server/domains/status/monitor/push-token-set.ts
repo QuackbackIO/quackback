@@ -21,9 +21,13 @@
  *   kept across a read that started before it.
  * - `known` is not proof: the caller still reads the monitor by token, so a
  *   token removed elsewhere is refused at once.
- * - At most `maxWorkspaces` sets are kept; the least recently asked about
- *   goes first. When each workspace's last read started is kept for ten
- *   times as many, so a dropped set is not read again sooner.
+ * - At most `maxWorkspaces` sets are kept, and only a `known` answer makes a
+ *   set the most recent or pushes the least recently known one out. A miss
+ *   never moves or pushes out a kept set: a new non-empty set read for a miss
+ *   is kept as the oldest while there is room, and an empty one is not kept,
+ *   so guessed tokens cannot push out the sets valid tokens are checked
+ *   against. When each workspace's last read started is kept for ten times
+ *   as many, so a dropped set is not read again sooner.
  */
 
 export type TokenAnswer = 'known' | 'unknown' | 'unsure'
@@ -37,6 +41,10 @@ interface WorkspaceTokens {
   inFlight: Promise<void> | null
 }
 
+function newTokens(): WorkspaceTokens {
+  return { hashes: new Set(), added: new Map(), loadedAt: null, inFlight: null }
+}
+
 export interface PushTokenSetLimits {
   ttlMs: number
   missReloadMs: number
@@ -44,7 +52,10 @@ export interface PushTokenSetLimits {
 }
 
 export class PushTokenSet {
+  /** Kept sets, oldest first. */
   private readonly workspaces = new Map<string, WorkspaceTokens>()
+  /** Sets not kept yet, held while an ask about them is answered so later asks share its read. */
+  private readonly pending = new Map<string, WorkspaceTokens>()
   /** When each workspace's last read started, kept past its set. */
   private readonly attempts = new Map<string, number>()
   private addSeq = 0
@@ -56,13 +67,51 @@ export class PushTokenSet {
     private readonly limits: PushTokenSetLimits = {
       ttlMs: 60_000,
       missReloadMs: 5_000,
-      maxWorkspaces: 1_000,
+      maxWorkspaces: 5_000,
     }
   ) {}
 
   /** Whether `hash` names a push monitor of `workspace`, as far as this process can tell now. */
   async has(workspace: string, hash: string, now: number): Promise<TokenAnswer> {
     const tokens = this.entry(workspace)
+    const answer = await this.answer(workspace, tokens, hash, now)
+    this.settle(workspace, tokens, answer)
+    return answer
+  }
+
+  /** A token this process issued, once its write has committed. */
+  add(workspace: string, hash: string): void {
+    let tokens = this.workspaces.get(workspace) ?? this.pending.get(workspace)
+    if (!tokens) {
+      tokens = newTokens()
+      this.keepAsRecent(workspace, tokens)
+    }
+    tokens.hashes.add(hash)
+    tokens.added.set(hash, ++this.addSeq)
+  }
+
+  clear(): void {
+    this.workspaces.clear()
+    this.pending.clear()
+    this.attempts.clear()
+  }
+
+  /** The workspace's set, kept or pending, or a new pending one; nothing moves. */
+  private entry(workspace: string): WorkspaceTokens {
+    let tokens = this.workspaces.get(workspace) ?? this.pending.get(workspace)
+    if (!tokens) {
+      tokens = newTokens()
+      this.pending.set(workspace, tokens)
+    }
+    return tokens
+  }
+
+  private async answer(
+    workspace: string,
+    tokens: WorkspaceTokens,
+    hash: string,
+    now: number
+  ): Promise<TokenAnswer> {
     const fresh = tokens.loadedAt !== null && now - tokens.loadedAt < this.limits.ttlMs
     if (fresh && tokens.hashes.has(hash)) return 'known'
     if (tokens.inFlight) {
@@ -79,32 +128,40 @@ export class PushTokenSet {
     return tokens.hashes.has(hash) ? 'known' : 'unsure'
   }
 
-  /** A token this process issued, once its write has committed. */
-  add(workspace: string, hash: string): void {
-    const tokens = this.workspaces.get(workspace)
-    if (!tokens) return
-    tokens.hashes.add(hash)
-    tokens.added.set(hash, ++this.addSeq)
-  }
-
-  clear(): void {
-    this.workspaces.clear()
-    this.attempts.clear()
-  }
-
-  private entry(workspace: string): WorkspaceTokens {
-    let tokens = this.workspaces.get(workspace)
-    if (tokens) {
-      this.workspaces.delete(workspace)
-    } else {
-      tokens = { hashes: new Set(), added: new Map(), loadedAt: null, inFlight: null }
+  /**
+   * Place the set once an ask is answered. Only a known token makes a set
+   * the most recent or pushes another out; a miss leaves a kept set where it
+   * is, keeps a new non-empty one as the oldest while there is room, and
+   * forgets an empty one.
+   */
+  private settle(workspace: string, tokens: WorkspaceTokens, answer: TokenAnswer): void {
+    if (this.pending.get(workspace) === tokens && !tokens.inFlight) {
+      this.pending.delete(workspace)
     }
+    if (answer === 'known') {
+      this.keepAsRecent(workspace, tokens)
+      return
+    }
+    const kept = this.workspaces.get(workspace) === tokens
+    if (tokens.hashes.size === 0) {
+      if (kept && !tokens.inFlight) this.workspaces.delete(workspace)
+      return
+    }
+    if (kept || this.workspaces.has(workspace)) return
+    if (this.workspaces.size >= this.limits.maxWorkspaces) return
+    const rest = [...this.workspaces]
+    this.workspaces.clear()
+    this.workspaces.set(workspace, tokens)
+    for (const [w, t] of rest) this.workspaces.set(w, t)
+  }
+
+  private keepAsRecent(workspace: string, tokens: WorkspaceTokens): void {
+    this.workspaces.delete(workspace)
     this.workspaces.set(workspace, tokens)
     for (const [oldest] of this.workspaces) {
       if (this.workspaces.size <= this.limits.maxWorkspaces) break
       this.workspaces.delete(oldest)
     }
-    return tokens
   }
 
   /** Read the set again; false when the read failed and the old set stays. */
