@@ -265,6 +265,38 @@ describe('AgentMessageBubble — inbox translation (P2-D.1)', () => {
   })
 })
 
+describe('AgentMessageBubble — a workflow message sent translated', () => {
+  const sent = baseMessage({
+    senderType: 'agent',
+    isAssistant: true,
+    content: 'Comment pouvons-nous aider ?',
+    contentJson: {
+      type: 'doc',
+      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Comment pouvons-nous aider ?' }] }],
+    },
+  })
+  const display = (showingOriginal: boolean) => ({
+    label: 'Translated to French',
+    translatedContent: sent.content,
+    originalContent: 'How can we help?',
+    showingOriginal,
+    onToggleOriginal: () => {},
+  })
+
+  it('shows its rich body as sent, with the toggle', () => {
+    render(<AgentMessageBubble message={sent} translation={display(false)} />)
+    expect(screen.getByText('Comment pouvons-nous aider ?')).toBeInTheDocument()
+    expect(screen.getByText('Translated to French · Show original')).toBeInTheDocument()
+  })
+
+  it('shows the original in place of the rich body once toggled', () => {
+    render(<AgentMessageBubble message={sent} translation={display(true)} />)
+    expect(screen.getByText('How can we help?')).toBeInTheDocument()
+    expect(screen.queryByText('Comment pouvons-nous aider ?')).not.toBeInTheDocument()
+    expect(screen.getByText('Show translation')).toBeInTheDocument()
+  })
+})
+
 describe('AgentMessageBubble — channel delivery ticks', () => {
   it('shows a sending tick on a pending GitHub reply', () => {
     render(
