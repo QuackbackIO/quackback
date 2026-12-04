@@ -115,9 +115,9 @@ describe('isActivitySignal', () => {
         })
       )
     ).toBe(false)
-    // Everything else is unchanged, the control plane's own pushes included.
+    // Everything else is unchanged.
     expect(
-      isActivitySignal(at('POST', 'https://1demo.example.test/api/internal/billing-projection'))
+      isActivitySignal(at('POST', 'https://1demo.example.test/api/internal/identity-projection'))
     ).toBe(true)
     expect(isActivitySignal(at('POST', 'https://1demo.example.test/api/v1/posts'))).toBe(true)
     expect(isActivitySignal(at('POST', 'https://1demo.example.test/api/tracking'))).toBe(true)
@@ -126,6 +126,15 @@ describe('isActivitySignal', () => {
         at('GET', 'https://1demo.example.test/admin', { cookie: 'better-auth.session_token=t' })
       )
     ).toBe(true)
+  })
+
+  it('does not count the control plane pushing the plan', async () => {
+    const { isActivitySignal } = await load()
+    const push = {
+      ...req('POST', { authorization: 'Bearer fleet-token' }),
+      url: 'https://1demo.example.test/api/internal/billing-projection',
+    }
+    expect(isActivitySignal(push)).toBe(false)
   })
 })
 

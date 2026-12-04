@@ -100,17 +100,21 @@ const SESSION_COOKIE_MARKER = 'better-auth.session_token'
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 /**
- * The anonymous page-view beacon, which every portal and widget page view
- * sends. It is a POST, but it is an anonymous read in all but method, which
- * this rule otherwise ignores, and it only inserts a page-view row: nothing
- * it does needs the job loop.
+ * POSTs that are not someone using the workspace.
  *
- * The control plane's own pushes (`/api/internal/*`) still count, on purpose
- * for now: a billing projection that lowers the plan relies on the wake it
- * causes to send the plan-limits reminders, which ride the hourly job slot
- * (`usage-report-queue.ts`) that a parked workspace does not run.
+ * - `/api/track`: the anonymous page-view beacon, which every portal and
+ *   widget page view sends. It is an anonymous read in all but method, which
+ *   this rule otherwise ignores, and it only inserts a page-view row.
+ * - `/api/internal/billing-projection`: the control plane pushing the plan,
+ *   which it does for every workspace at once. The plan limits work it can
+ *   start runs on the clock, and a parked workspace is woken for that
+ *   (`plan-limits.deadline.ts`); the write asks the worker to look again when
+ *   it moves that clock (`billing-projection.write.ts`).
+ *
+ * The identity push still counts: a custom domain it reports can change what
+ * the plan limits count, and nothing but the wake it causes runs detection.
  */
-const NOT_ACTIVITY_PATHS = new Set(['/api/track'])
+const NOT_ACTIVITY_PATHS = new Set(['/api/track', '/api/internal/billing-projection'])
 
 function pathOf(url: string | undefined): string | null {
   if (!url) return null
@@ -124,7 +128,7 @@ function pathOf(url: string | undefined): string | null {
 /**
  * Does this request count as someone using the workspace?
  *
- * Mutations do, except the page-view beacon. Reads do only when a session
+ * Mutations do, except the page-view beacon and the billing push. Reads do only when a session
  * cookie or bearer token identifies a caller — an anonymous read is what
  * crawlers and scanners send.
  */
