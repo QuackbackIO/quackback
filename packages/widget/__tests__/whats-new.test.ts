@@ -620,8 +620,8 @@ describe("sdk What's new card for visitors known on this device", () => {
     sdk.dispatch('init', { instanceUrl: ORIGIN })
     sdk.dispatch('logout')
     post({ type: 'quackback:ready' })
-    // The frame announces before it answers the anonymous identify, and has
-    // no new session to announce again for.
+    // The frame announced for the anonymous visitor before it answered the
+    // logout; that card is already theirs.
     announce(sample())
     expect(shown()).toBe(true)
     resolved(null)

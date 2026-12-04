@@ -214,8 +214,8 @@ export function createSDK(): SDK {
   // logout; it is dropped, so it never shows under the anonymous visitor.
   let logoutPending = false
   // Whether a visitor was signed in when that logout was sent. Only then can
-  // a What's new card in flight be theirs, and only then does the frame start
-  // a new session and send the anonymous visitor's card again.
+  // a What's new card in flight be theirs; with nobody signed in, the card in
+  // flight is already the anonymous visitor's and is kept.
   let logoutFromSignedIn = false
   function memory(): WhatsNewMemory {
     return (whatsNewMemory ??= createWhatsNewMemory(iframeOrigin()))
