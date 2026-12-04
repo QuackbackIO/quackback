@@ -818,6 +818,35 @@ describe('sdk reply preview', () => {
     sdk.dispatch('destroy')
   })
 
+  it('drops a reply preview that was in flight when the visitor logged out', () => {
+    stubFrame()
+    const sdk = createSDK()
+    sdk.dispatch('init', { instanceUrl: ORIGIN })
+    post({ type: 'quackback:ready' })
+    const handler = vi.fn()
+    sdk.dispatch('on', 'message', handler)
+    sdk.dispatch('identify', { ssoToken: 'token-a' })
+    resolved(userA)
+    preview(null) // nothing unread yet: this visitor's memory starts
+    preview(sample())
+    expect(shown()).toBe(true)
+    const heard = handler.mock.calls.length
+    sdk.dispatch('logout')
+    // The frame posted this for the signed-in visitor before it handled the logout.
+    preview(sample({ messages: [msg(7)], count: 1 }))
+    expect(shown()).toBe(false)
+    expect(handler).toHaveBeenCalledTimes(heard)
+    // The frame settles as anonymous: the stale preview does not come back.
+    resolved(null)
+    expect(shown()).toBe(false)
+    expect(handler).toHaveBeenCalledTimes(heard)
+    // The anonymous visitor's own preview shows normally.
+    preview(null)
+    preview(sample({ messages: [msg(9)], count: 1 }))
+    expect(shown()).toBe(true)
+    sdk.dispatch('destroy')
+  })
+
   it('hides the card when another tab dismisses it', () => {
     const sdk = createSDK()
     sdk.dispatch('init', { instanceUrl: ORIGIN })
