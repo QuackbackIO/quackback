@@ -5,8 +5,8 @@
  * changes live text; a person reviews and publishes.
  *
  * Before the model sees the body, code, link and image targets, placeholders
- * and rich nodes are swapped for tokens (help-center-translation-text.ts);
- * after it answers, the result is checked (help-center-translation-checks.ts)
+ * and rich nodes are swapped for tokens (lib/server/translation/translation-text.ts);
+ * after it answers, the result is checked (lib/server/translation/translation-checks.ts)
  * and the outcome stored with it. Queueing lives in
  * help-center-translation-upkeep.ts.
  */
@@ -34,8 +34,11 @@ import {
   getArticleSourceForTranslation,
   writePendingTranslationUpdate,
 } from './help-center-translation-versions.service'
-import { prepareTranslationText, restoreTranslationText } from './help-center-translation-text'
-import { checkTranslation } from './help-center-translation-checks'
+import {
+  prepareTranslationText,
+  restoreTranslationText,
+} from '@/lib/server/translation/translation-text'
+import { checkTranslation } from '@/lib/server/translation/translation-checks'
 import {
   announceTranslationUpdated,
   announceTranslationUpdateReady,
