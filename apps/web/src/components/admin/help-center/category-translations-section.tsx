@@ -12,7 +12,7 @@ import {
 } from '@/lib/server/functions/help-center-translations'
 import { cn } from '@/lib/shared/utils'
 import type { KbCategoryId } from '@quackback/ids'
-import type { SupportedLocale } from '@/lib/shared/i18n'
+import { isRtlLocale, type SupportedLocale } from '@/lib/shared/i18n'
 import { LanguageDot, languageName } from './article-language-bar'
 
 /**
@@ -91,6 +91,8 @@ export function CategoryTranslationsSection({ categoryId }: { categoryId: KbCate
   }
 
   const current = locale ? languageName(locale) : ''
+  // The name and description are written in the language on screen.
+  const textLang = locale ? { lang: locale, dir: isRtlLocale(locale) ? 'rtl' : 'ltr' } : {}
   return (
     <div className="space-y-2 rounded-lg border border-border/50 p-3">
       <Label>Other languages</Label>
@@ -119,12 +121,14 @@ export function CategoryTranslationsSection({ categoryId }: { categoryId: KbCate
         onChange={(e) => setName(e.target.value)}
         placeholder={`Name in ${current}`}
         aria-label={`Name in ${current}`}
+        {...textLang}
       />
       <Input
         value={description}
         onChange={(e) => setDescription(e.target.value)}
         placeholder={`Description in ${current} (optional)`}
         aria-label={`Description in ${current}`}
+        {...textLang}
       />
       <div className="flex justify-between">
         <Button

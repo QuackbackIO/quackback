@@ -7,6 +7,9 @@ interface TitleInputProps<T extends FieldValues = FieldValues> {
   name?: Path<T>
   placeholder?: string
   autoFocus?: boolean
+  /** The language the title is written in, and its direction. */
+  lang?: string
+  dir?: 'ltr' | 'rtl'
 }
 
 export function TitleInput<T extends FieldValues = FieldValues>({
@@ -14,6 +17,8 @@ export function TitleInput<T extends FieldValues = FieldValues>({
   name = 'title' as Path<T>,
   placeholder: placeholderProp,
   autoFocus = false,
+  lang,
+  dir,
 }: TitleInputProps<T>) {
   const intl = useOptionalIntl()
   const placeholder =
@@ -32,6 +37,8 @@ export function TitleInput<T extends FieldValues = FieldValues>({
               placeholder={placeholder}
               className="w-full text-lg sm:text-xl font-semibold bg-transparent border-0 outline-none placeholder:text-muted-foreground/50"
               autoFocus={autoFocus}
+              lang={lang}
+              dir={dir}
               {...field}
             />
           </FormControl>

@@ -248,6 +248,7 @@ function TranslationForm({
               contentJson={contentJson}
               onContentChange={handleContentChange}
               showDescription
+              locale={locale}
               error={actions.error ?? undefined}
             />
           </div>
