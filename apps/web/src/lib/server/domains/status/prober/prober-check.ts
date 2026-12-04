@@ -15,7 +15,7 @@ import type { ProberVerdict } from './prober-backend'
 import type { CheckRecord } from './prober-rollups'
 import type { LagGuard, ProberClock } from './prober-lag'
 import { probeWithRetries } from './prober-thresholds'
-import { ROOT_CAUSE_MESSAGES } from '@/lib/shared/status-root-cause'
+import { ROOT_CAUSE_TEXT } from '@/lib/shared/status-root-cause'
 
 const log = logger.child({ component: 'status-prober' })
 
@@ -99,47 +99,45 @@ export function checkRecord(
  * ping, in the words Test now uses for the same cause.
  */
 export function probeRootCause(result: ProbeResult): string | null {
-  const words = ROOT_CAUSE_MESSAGES
+  const words = ROOT_CAUSE_TEXT
   switch (result.cause) {
     case null:
       return null
     case 'status_code':
       return `HTTP ${result.statusCode ?? result.detail ?? ''}`.trimEnd()
     case 'timeout':
-      return words.timeout.defaultMessage
+      return words.timeout
     case 'dns':
-      return words.dns.defaultMessage
+      return words.dns
     case 'connection_refused':
-      return words.connectionRefused.defaultMessage
+      return words.connectionRefused
     case 'connection':
-      return words.connection.defaultMessage
+      return words.connection
     case 'tls':
-      return result.detail
-        ? words.tlsDetail.defaultMessage.replace('{detail}', result.detail)
-        : words.tls.defaultMessage
+      return result.detail ? words.tlsDetail.replace('{detail}', result.detail) : words.tls
     case 'tls_handshake':
-      return words.tlsHandshake.defaultMessage
+      return words.tlsHandshake
     case 'dns_no_records':
-      return words.dnsNoRecords.defaultMessage
+      return words.dnsNoRecords
     case 'dns_server':
-      return words.dnsServer.defaultMessage
+      return words.dnsServer
     case 'dns_mismatch':
-      return words.dnsMismatch.defaultMessage
+      return words.dnsMismatch
     case 'keyword_missing':
-      return words.keywordMissing.defaultMessage
+      return words.keywordMissing
     case 'keyword_present':
-      return words.keywordPresent.defaultMessage
+      return words.keywordPresent
     case 'blocked_address':
     case 'blocked_port':
-      return words.blocked.defaultMessage
+      return words.blocked
     case 'bad_redirect':
     case 'redirect_loop':
     case 'too_many_redirects':
-      return words.redirect.defaultMessage
+      return words.redirect
     case 'busy':
-      return words.busy.defaultMessage
+      return words.busy
     case 'invalid_url':
     case 'invalid_request':
-      return words.invalid.defaultMessage
+      return words.invalid
   }
 }

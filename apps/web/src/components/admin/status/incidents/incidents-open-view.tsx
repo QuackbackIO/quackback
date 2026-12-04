@@ -17,7 +17,7 @@ import { TIME, deadlineLine, notPostedLabel, notPostedTitle } from './incident-l
 import { useNow } from './incident-model'
 import { NotPostedActions } from './not-posted-actions'
 import { groupMonitorsLine } from './group-monitors'
-import { rootCauseLabel } from '@/lib/shared/status-root-cause'
+import { rootCauseLabel } from '@/components/admin/status/root-cause'
 
 export function IncidentsOpenView() {
   const intl = useIntl()

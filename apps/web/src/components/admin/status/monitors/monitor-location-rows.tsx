@@ -6,7 +6,7 @@ import { useIntl } from 'react-intl'
 import { useLocalDateFormatter } from '@/components/ui/local-date'
 import type { StatusMonitorDetail } from '@/lib/client/queries/status'
 import { MonitorStatePill, latencyLabel } from './monitor-labels'
-import { rootCauseLabel } from '@/lib/shared/status-root-cause'
+import { rootCauseLabel } from '@/components/admin/status/root-cause'
 
 const TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
 

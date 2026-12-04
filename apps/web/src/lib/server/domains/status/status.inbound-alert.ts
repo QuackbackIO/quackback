@@ -47,7 +47,7 @@ import {
 } from '@/lib/server/db'
 import { getBaseUrl } from '@/lib/server/config'
 import { logger } from '@/lib/server/logger'
-import { ROOT_CAUSE_MESSAGES } from '@/lib/shared/status-root-cause'
+import { ROOT_CAUSE_TEXT } from '@/lib/shared/status-root-cause'
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import { NotFoundError } from '@/lib/shared/errors'
@@ -313,8 +313,7 @@ async function record(
     observedAt: at,
     firstFailedAt: down ? at : null,
     rootCause: down
-      ? (alert.message ??
-        ROOT_CAUSE_MESSAGES.alertSaid.defaultMessage.replace('{state}', alert.state))
+      ? (alert.message ?? ROOT_CAUSE_TEXT.alertSaid.replace('{state}', alert.state))
       : null,
     sample,
     availability: PUSH_ALIVE,

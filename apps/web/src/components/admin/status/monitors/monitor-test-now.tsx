@@ -7,7 +7,7 @@
 import { useIntl, type IntlShape } from 'react-intl'
 import type { useTestStatusMonitorNow } from '@/lib/client/mutations/status'
 import { cn } from '@/lib/shared/utils'
-import { ROOT_CAUSE_MESSAGES } from '@/lib/shared/status-root-cause'
+import { ROOT_CAUSE_MESSAGES } from '@/components/admin/status/root-cause'
 import { latencyLabel } from './monitor-labels'
 
 export type TestNowResponse = NonNullable<ReturnType<typeof useTestStatusMonitorNow>['data']>

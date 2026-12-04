@@ -55,7 +55,7 @@ import {
 import { durationLabel, stateLabel } from './monitors/monitor-labels'
 import { DecisionCard } from './overview/decision-card'
 import { monitorCounts, problemMonitors, type OverviewMonitor } from './overview/overview-model'
-import { rootCauseLabel } from '@/lib/shared/status-root-cause'
+import { rootCauseLabel } from '@/components/admin/status/root-cause'
 
 type OverviewIncident = StatusOverview['activeIncidents'][number]
 

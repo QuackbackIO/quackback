@@ -9,7 +9,7 @@ import type { LocalDateFormatter } from '@/components/ui/local-date'
 import type { StatusDowntimeActionResult } from '@/lib/client/mutations/status'
 import { durationLabel } from '../monitors/monitor-labels'
 import type { ActivityEntry, NotPostedOutcome } from './incident-model'
-import { rootCauseLabel } from '@/lib/shared/status-root-cause'
+import { rootCauseLabel } from '@/components/admin/status/root-cause'
 
 export const TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
 
