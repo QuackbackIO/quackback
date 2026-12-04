@@ -1,7 +1,7 @@
 /**
  * The launcher, the Emails search, the Messenger's incident banner and its
  * rating faces in the teammate's or visitor's language (area
- * LANG-ADMIN-LAUNCHER), Languages plan step A12.
+ * LANG-ADMIN-LAUNCHER), Languages plan phase 4, area A12.
  *
  * LANG-ADMIN-LAUNCHER-1: the widget settings' Launcher card, then a new
  * changelog entry's On the launcher choice (Card or Dot, with its line) and,
