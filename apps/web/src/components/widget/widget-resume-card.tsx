@@ -70,7 +70,7 @@ export function WidgetResumeCard({
             className="text-xs text-muted-foreground/60 shrink-0"
           />
         </span>
-        <span className="written block text-xs text-muted-foreground truncate">
+        <span className="block text-xs text-muted-foreground truncate">
           {conversation.lastMessagePreview ?? (
             <FormattedMessage id="widget.messages.noPreview" defaultMessage="No messages yet" />
           )}

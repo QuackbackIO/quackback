@@ -232,7 +232,7 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
                     className="size-2 rounded-full shrink-0"
                     style={{ backgroundColor: status.color }}
                   />
-                  {status.name}
+                  <span>{status.name}</span>
                 </span>
               )}
             </div>
@@ -250,7 +250,7 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
               <span className="text-muted-foreground/30">&middot;</span>
               <span className="inline-flex items-center gap-0.5">
                 <Squares2X2Icon className="h-3 w-3 text-muted-foreground/40" />
-                {post.board.name}
+                <span>{post.board.name}</span>
               </span>
             </div>
           </div>
@@ -274,7 +274,7 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
                 defaultMessage="Official response"
               />
             </p>
-            <p className="written text-xs text-foreground/80 whitespace-pre-wrap leading-relaxed">
+            <p className="text-xs text-foreground/80 whitespace-pre-wrap leading-relaxed">
               {post.pinnedComment.content}
             </p>
             <p className="text-[11px] text-muted-foreground/60 mt-1">

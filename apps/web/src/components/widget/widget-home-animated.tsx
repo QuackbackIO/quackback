@@ -58,6 +58,7 @@ import {
 } from './widget-compose'
 import { shownName } from '@/lib/shared/greeting-name'
 import type { BoardCustomField } from '@/lib/shared/db-types'
+import { Written } from '@/components/shared/written'
 import { useBoardFieldAnswers, WidgetBoardFields } from './widget-board-fields'
 
 interface WidgetPost {
@@ -258,13 +259,13 @@ const WidgetPostRow = memo(
                   className="size-1.5 rounded-full shrink-0"
                   style={{ backgroundColor: status.color }}
                 />
-                {status.name}
+                <span>{status.name}</span>
               </span>
             )}
             {showBoard && post.board && (
               <span className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground/60">
                 <Squares2X2Icon className="h-2.5 w-2.5 text-muted-foreground/40" />
-                {post.board.name}
+                <span>{post.board.name}</span>
               </span>
             )}
             {post.commentCount > 0 && (
@@ -282,7 +283,7 @@ const WidgetPostRow = memo(
             )}
           </div>
           <p
-            className={`written font-medium text-foreground line-clamp-1 ${compact ? 'text-xs' : 'text-sm'}`}
+            className={`font-medium text-foreground line-clamp-1 ${compact ? 'text-xs' : 'text-sm'}`}
           >
             {post.title}
           </p>
@@ -1126,9 +1127,9 @@ export function WidgetHomeAnimated({
                         defaultMessage="Posting as {name}"
                         values={{
                           name: (
-                            <span className="font-medium text-foreground">
+                            <Written className="font-medium text-foreground">
                               {shownName(user.name, user.email)}
-                            </span>
+                            </Written>
                           ),
                         }}
                       />
@@ -1274,7 +1275,7 @@ export function WidgetHomeAnimated({
                           : 'bg-muted/50 text-muted-foreground hover:bg-muted'
                       }`}
                     >
-                      {board.name}
+                      <span>{board.name}</span>
                     </button>
                   ))}
                 </div>

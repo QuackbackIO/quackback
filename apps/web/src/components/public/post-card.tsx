@@ -499,7 +499,7 @@ export function PostCard({
           fallbackClassName="bg-muted text-xs"
         />
       )}
-      <span dir={writtenDir} className={showAvatar ? '' : 'text-muted-foreground'}>
+      <span dir={writtenDir} className={cn(writtenClass, !showAvatar && 'text-muted-foreground')}>
         {authorName || authorFallback}
       </span>
     </>

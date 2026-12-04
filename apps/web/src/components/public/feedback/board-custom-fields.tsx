@@ -82,7 +82,7 @@ function FieldControl({ field, values, onChange, error }: FieldControlProps) {
             {...invalid}
           />
           <Label htmlFor={id} className="text-sm font-normal cursor-pointer">
-            {field.label}
+            <span>{field.label}</span>
             {field.required && <span className="text-destructive ms-0.5">*</span>}
           </Label>
         </div>
@@ -94,7 +94,7 @@ function FieldControl({ field, values, onChange, error }: FieldControlProps) {
   return (
     <div className="space-y-1.5">
       <Label htmlFor={id} className="text-xs text-muted-foreground">
-        {field.label}
+        <span>{field.label}</span>
         {field.required && <span className="text-destructive ms-0.5">*</span>}
       </Label>
       {field.type === 'long_text' ? (

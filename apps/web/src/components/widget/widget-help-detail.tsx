@@ -10,6 +10,8 @@ import {
 import { generateOneTimeToken, getWidgetAuthHeaders } from '@/lib/client/widget-auth'
 import { appendWidgetOtt } from './build-portal-url'
 import { hcArticlePath } from '@/lib/shared/help-center-url'
+import { isRtlLocale } from '@/lib/shared/i18n'
+import { cn } from '@/lib/shared/utils'
 import { widgetQueryKeys, widgetQueryKeyPrefixEquals } from '@/lib/client/hooks/use-widget-vote'
 import { RichTextContent, isRichTextContent } from '@/components/ui/rich-text-content'
 import type { JSONContent } from '@tiptap/react'
@@ -100,7 +102,9 @@ export function WidgetHelpDetail({
   }
 
   const eyebrowClass = 'text-[11px] text-muted-foreground/60 uppercase tracking-wide'
-  // An article with no version in the visitor's language reads in its own.
+  // An article with no version in the visitor's language reads in its own:
+  // its body lays out tables and lists in that language's direction, while
+  // `written` keeps each line in its own.
   const untranslated = article.locale !== article.resolvedLocale
 
   return (
@@ -114,7 +118,7 @@ export function WidgetHelpDetail({
               onClick={() => onCategorySelect(article.category.id, article.category.name)}
               className={`${eyebrowClass} -ms-1 inline-flex items-center gap-0.5 rounded px-1 py-0.5 transition-colors hover:bg-muted/40 hover:text-muted-foreground`}
             >
-              {article.category.name}
+              <span>{article.category.name}</span>
               <ChevronRightIcon className="size-3 rtl:rotate-180" aria-hidden />
               <span className="sr-only">
                 <FormattedMessage
@@ -141,7 +145,17 @@ export function WidgetHelpDetail({
             </p>
           )}
 
-          <div className="written mt-3" lang={untranslated ? article.locale : undefined}>
+          <div
+            className={cn(!untranslated && 'written', 'mt-3')}
+            lang={untranslated ? article.locale : undefined}
+            dir={
+              untranslated && article.locale
+                ? isRtlLocale(article.locale)
+                  ? 'rtl'
+                  : 'ltr'
+                : undefined
+            }
+          >
             {article.contentJson && isRichTextContent(article.contentJson) ? (
               <RichTextContent
                 content={article.contentJson as JSONContent}

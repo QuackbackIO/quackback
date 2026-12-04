@@ -60,14 +60,14 @@ export function HelpCenterHero({ variant, title, description, children }: HelpCe
           <div className="animate-in fade-in slide-in-from-bottom-2 duration-300">
             <h1
               data-qb-edit="hc-home"
-              className="written text-4xl font-bold leading-[1.05] tracking-tight text-foreground sm:text-5xl lg:text-[3.5rem]"
+              className="text-4xl font-bold leading-[1.05] tracking-tight text-foreground sm:text-5xl lg:text-[3.5rem]"
             >
               {title}
             </h1>
             {description && (
               <p
                 data-qb-edit="hc-home"
-                className="written mt-4 max-w-xl text-lg leading-relaxed text-muted-foreground"
+                className="mt-4 max-w-xl text-lg leading-relaxed text-muted-foreground"
               >
                 {description}
               </p>

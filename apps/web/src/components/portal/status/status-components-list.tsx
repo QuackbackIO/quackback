@@ -111,7 +111,7 @@ function ComponentRow({
     >
       <div className="flex items-center justify-between gap-3">
         <span className="flex min-w-0 items-center gap-2 text-sm font-medium">
-          <span className="written truncate">{component.name}</span>
+          <span className="truncate">{component.name}</span>
           {component.description && (
             <Tooltip>
               <TooltipTrigger asChild>
@@ -123,7 +123,9 @@ function ComponentRow({
                   <span className="sr-only">{component.description}</span>
                 </button>
               </TooltipTrigger>
-              <TooltipContent>{component.description}</TooltipContent>
+              <TooltipContent>
+                <span>{component.description}</span>
+              </TooltipContent>
             </Tooltip>
           )}
           {showBar && <UptimePct uptime={uptime.uptime} days={uptime.days.length} />}
@@ -165,7 +167,7 @@ function ComponentGroupSection({
               open && 'rotate-90 rtl:-rotate-90'
             )}
           />
-          <span className="written min-w-0 truncate text-sm font-semibold">{group.name}</span>
+          <span className="min-w-0 truncate text-sm font-semibold">{group.name}</span>
           <span className="shrink-0 text-xs text-muted-foreground">
             {intl.formatMessage(
               {

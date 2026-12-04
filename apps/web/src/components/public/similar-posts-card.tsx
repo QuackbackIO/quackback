@@ -91,7 +91,7 @@ export const SimilarPostsCard = memo(function SimilarPostsCard({
                           className="size-1.5 rounded-full shrink-0"
                           style={{ backgroundColor: post.status.color }}
                         />
-                        {post.status.name}
+                        <span className="written">{post.status.name}</span>
                       </span>
                     )}
                     <p className="written text-sm font-semibold text-foreground line-clamp-1">

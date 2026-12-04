@@ -52,10 +52,10 @@ export function WidgetChangelogTeaser({ onOpenEntry, onSeeAll }: WidgetChangelog
           options={ENTRY_DATE}
           className="text-[11px] font-medium text-muted-foreground/60 uppercase tracking-wide"
         />
-        <h3 className="written mt-0.5 text-sm font-semibold text-foreground line-clamp-1 leading-snug">
+        <h3 className="mt-0.5 text-sm font-semibold text-foreground line-clamp-1 leading-snug">
           {latest.title}
         </h3>
-        <p className="written mt-0.5 text-xs text-muted-foreground/70 line-clamp-2 leading-relaxed">
+        <p className="mt-0.5 text-xs text-muted-foreground/70 line-clamp-2 leading-relaxed">
           {contentPreview(latest.content, 120)}
         </p>
       </button>

@@ -118,7 +118,7 @@ function StatusIncidentPage() {
         </BackLink>
 
         <div className="flex flex-wrap items-start justify-between gap-3">
-          <h1 className="written min-w-0 text-2xl font-bold leading-tight tracking-tight">
+          <h1 className="min-w-0 text-2xl font-bold leading-tight tracking-tight">
             {incident.title}
           </h1>
           <div className="flex flex-wrap items-center gap-2">

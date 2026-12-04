@@ -23,7 +23,7 @@ export function PinnedComment({ comment, workspaceName }: PinnedCommentProps) {
         />
         <div className="flex-1 min-w-0">
           <div className="flex items-center gap-2 mb-2 flex-wrap">
-            <span className="text-sm font-semibold text-foreground">
+            <span className="written text-sm font-semibold text-foreground">
               {comment.authorName || workspaceName}
             </span>
             <Badge className="text-[11px] px-1.5 py-0 bg-primary/15 text-primary-ink border-0">

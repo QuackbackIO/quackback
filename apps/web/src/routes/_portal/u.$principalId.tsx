@@ -160,7 +160,7 @@ function PublicProfilePage() {
             {teamContext.email && <span className="text-foreground">{teamContext.email}</span>}
             {teamContext.company && (
               <span className="text-foreground">
-                {teamContext.company.name}
+                <span>{teamContext.company.name}</span>
                 {teamContext.company.plan && (
                   <span className="text-muted-foreground"> · {teamContext.company.plan}</span>
                 )}
@@ -193,7 +193,7 @@ function PublicProfilePage() {
                       style={{ backgroundColor: segment.color }}
                       aria-hidden="true"
                     />
-                    {segment.name}
+                    <span>{segment.name}</span>
                   </span>
                 ))}
               </span>

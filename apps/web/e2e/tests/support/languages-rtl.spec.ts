@@ -136,6 +136,8 @@ test.describe('the help center home reads in the visitor language', { tag: '@iso
       await withSettings(hcLanguages({ main: 'en' }), async () => {
         const word = runWord(marker)
         const collection = await seedCollection({ name: `Guides ${word}.` })
+        const description = `Payments and invoices ${word}.`
+        await supportDb()`UPDATE kb_categories SET description = ${description} WHERE id = ${collection.uuid}`
         const article = await seedArticle(collection, {
           title: `Getting started ${word}.`,
           body: `Step one of the guide ${word}.`,
@@ -172,9 +174,10 @@ test.describe('the help center home reads in the visitor language', { tag: '@iso
               const name = page.getByRole('heading', { name: collection.name })
               const title = page.getByText(article.title, { exact: true })
               if (rtl) {
+                // Marked English, read in its own order, aligned with the page.
                 for (const text of [name, title]) {
                   await expect(text).toHaveAttribute('lang', 'en')
-                  await expect(text).toHaveAttribute('dir', 'ltr')
+                  await expect(text).not.toHaveAttribute('dir')
                 }
                 // The card follows the page: its icon at the start, right of the name.
                 const card = page.getByRole('link').filter({ has: name })
@@ -188,10 +191,14 @@ test.describe('the help center home reads in the visitor language', { tag: '@iso
                 rtl,
                 orderOnly: true,
               })
-              await expectReadsInOrder(`${locale} popular article`, title, article.title, {
-                rtl,
-                orderOnly: true,
-              })
+              // The title fills its row: flush with the page's side, so beside its icon.
+              await expectReadsInOrder(`${locale} popular article`, title, article.title, { rtl })
+              await expectReadsInOrder(
+                `${locale} collection description`,
+                page.getByText(description, { exact: true }),
+                description,
+                { rtl }
+              )
               if (rtl) await snap(page, 'rtl-ar-help-center-home-english')
             })
           }

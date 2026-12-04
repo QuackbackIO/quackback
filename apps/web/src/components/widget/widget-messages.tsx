@@ -109,7 +109,7 @@ export function WidgetMessages({
                       </span>
                       <span
                         className={cn(
-                          'written block truncate text-xs',
+                          'block truncate text-xs',
                           unread ? 'text-foreground/80' : 'text-muted-foreground'
                         )}
                       >

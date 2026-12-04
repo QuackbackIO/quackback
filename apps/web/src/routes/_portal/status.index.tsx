@@ -219,7 +219,7 @@ function StatusPage() {
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="written text-sm font-semibold">
+                        <h3 className="text-sm font-semibold">
                           <Link
                             to="/status/$incidentId"
                             params={{ incidentId: incident.id }}
@@ -238,7 +238,12 @@ function StatusPage() {
                           incident.scheduledEndAt,
                           intl.locale
                         )}
-                        {latestUpdate ? ` · ${latestUpdate.body}` : ''}
+                        {latestUpdate && (
+                          <>
+                            {' · '}
+                            <span>{latestUpdate.body}</span>
+                          </>
+                        )}
                       </p>
                       <div className="mt-2 flex flex-wrap items-center gap-1.5">
                         {incident.affectedComponents.map((component) => (
@@ -319,7 +324,7 @@ function StatusPage() {
                 <div className="flex flex-col gap-3.5">
                   {day.incidents.map((incident) => (
                     <div key={incident.id}>
-                      <h3 className="written text-sm font-semibold">
+                      <h3 className="text-sm font-semibold">
                         <Link
                           to="/status/$incidentId"
                           params={{ incidentId: incident.id }}
@@ -353,7 +358,7 @@ function StatusPage() {
                     timeZone: 'UTC',
                   })}
                 </p>
-                <h3 className="written text-sm font-semibold">
+                <h3 className="text-sm font-semibold">
                   <Link
                     to="/status/$incidentId"
                     params={{ incidentId: incident.id }}

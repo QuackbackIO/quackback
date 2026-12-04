@@ -277,7 +277,7 @@ function AddFilterButton({
                           closePopover()
                         }}
                       >
-                        {board.name}
+                        <span>{board.name}</span>
                       </CommandItem>
                     ))}
                   </CommandGroup>
@@ -294,7 +294,7 @@ function AddFilterButton({
                           closePopover()
                         }}
                       >
-                        {tag.name}
+                        <span>{tag.name}</span>
                       </CommandItem>
                     ))}
                   </CommandGroup>
@@ -315,7 +315,7 @@ function AddFilterButton({
                           className="h-2 w-2 rounded-full shrink-0"
                           style={{ backgroundColor: segment.color }}
                         />
-                        {segment.name}
+                        <span>{segment.name}</span>
                       </CommandItem>
                     ))}
                   </CommandGroup>

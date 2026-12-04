@@ -113,19 +113,35 @@ export function useInterfaceLocale(): string {
 }
 
 /**
- * `lang` and `dir` for text in `contentLocale` on a page in `pageLocale`, or
- * nothing when they match.
+ * `lang` for text in `contentLocale` on a page in `pageLocale`, or nothing
+ * when they match. The element also takes the `written` utility, which reads
+ * the text in its own direction while it keeps the page's alignment, so an
+ * English title on an Arabic page still sits beside its icon.
  */
 export function contentLangProps(
   contentLocale: string | undefined,
   pageLocale: string
-): { lang?: string; dir?: 'ltr' | 'rtl' } {
+): { lang?: string } {
   if (!contentLocale || contentLocale === pageLocale) return {}
   const [language, region] = contentLocale.split('-')
-  return {
-    lang: region ? `${language}-${region.toUpperCase()}` : language,
-    dir: isRtlLocale(contentLocale) ? 'rtl' : 'ltr',
-  }
+  return { lang: region ? `${language}-${region.toUpperCase()}` : language }
+}
+
+/**
+ * `lang` and `dir` for a whole article body in `contentLocale` on a page in
+ * `pageLocale`, or nothing when they match. A body lays out tables, lists and
+ * blocks, not only lines: an English table on an Arabic page keeps its first
+ * column on the left, and its lines and list items start on the left with
+ * their bullets beside them. Such a body takes no `written`, whose alignment
+ * follows the page around it.
+ */
+export function contentBodyProps(
+  contentLocale: string | undefined,
+  pageLocale: string
+): { lang?: string; dir?: 'ltr' | 'rtl' } {
+  const props = contentLangProps(contentLocale, pageLocale)
+  if (!props.lang || !contentLocale) return props
+  return { ...props, dir: isRtlLocale(contentLocale) ? 'rtl' : 'ltr' }
 }
 
 const LANGUAGE_NAMES: Record<string, { id: string; defaultMessage: string }> = {

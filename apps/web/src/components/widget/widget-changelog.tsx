@@ -18,6 +18,7 @@ import { NewspaperIcon } from '@heroicons/react/24/outline'
 import type { ChangelogCategoryId } from '@quackback/ids'
 import { WidgetChangelogListSkeleton, WidgetChangelogMoreSkeleton } from './widget-skeletons'
 import { ChangelogMetaRow } from './widget-changelog-meta'
+import { Written } from '@/components/shared/written'
 
 interface WidgetChangelogProps {
   /** Team label for the "From {team}" subline; omitted when unknown. */
@@ -194,7 +195,7 @@ export function WidgetChangelog({ teamName, onEntrySelect }: WidgetChangelogProp
               <FormattedMessage
                 id="widget.changelog.latestFrom"
                 defaultMessage="From {team}"
-                values={{ team: teamName }}
+                values={{ team: <Written>{teamName}</Written> }}
               />
             </p>
           )}
@@ -221,7 +222,7 @@ export function WidgetChangelog({ teamName, onEntrySelect }: WidgetChangelogProp
                 type="button"
                 onClick={() => setActiveCategoryId(category.id)}
                 aria-pressed={activeCategoryId === category.id}
-                className="rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors"
+                className="written rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors"
                 style={{
                   backgroundColor:
                     activeCategoryId === category.id ? category.color : category.color + '1a',
@@ -256,10 +257,10 @@ export function WidgetChangelog({ teamName, onEntrySelect }: WidgetChangelogProp
                   isNew={isNew(entry.publishedAt)}
                   className="mb-1"
                 />
-                <h3 className="written text-sm font-semibold text-foreground line-clamp-2 leading-snug">
+                <h3 className="text-sm font-semibold text-foreground line-clamp-2 leading-snug">
                   {entry.title}
                 </h3>
-                <p className="written text-xs text-muted-foreground/70 mt-1 line-clamp-2 leading-relaxed">
+                <p className="text-xs text-muted-foreground/70 mt-1 line-clamp-2 leading-relaxed">
                   {contentPreview(entry.content, 120)}
                 </p>
               </button>

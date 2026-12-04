@@ -11,7 +11,7 @@ vi.mock('@tanstack/react-router', () => ({
   useRouter: () => undefined,
 }))
 
-import { HelpCenterCategoryGrid } from '../help-center-category-grid'
+import { HelpCenterCategoryGrid, contentBodyProps } from '../help-center-category-grid'
 
 afterEach(cleanup)
 
@@ -52,8 +52,12 @@ it('marks main-language collections with their language on the home in another v
   )
   const name = screen.getByRole('heading', { name: 'General' })
   expect(name).toHaveAttribute('lang', 'en')
-  expect(name).toHaveAttribute('dir', 'ltr')
-  expect(screen.getByText('Getting started.')).toHaveAttribute('dir', 'ltr')
+  // Read in its own order, aligned with the page (the visitor pages' rule in
+  // globals.css): no fixed direction.
+  expect(name).not.toHaveAttribute('dir')
+  const description = screen.getByText('Getting started.')
+  expect(description).toHaveAttribute('lang', 'en')
+  expect(description).not.toHaveAttribute('dir')
 })
 
 it('leaves collections unmarked when the visitor reads the main language', () => {
@@ -65,4 +69,12 @@ it('leaves collections unmarked when the visitor reads the main language', () =>
   const name = screen.getByRole('heading', { name: 'General' })
   expect(name).not.toHaveAttribute('lang')
   expect(name).not.toHaveAttribute('dir')
+})
+
+it('gives an article body in another language its own direction, so its tables and lists keep their order', () => {
+  expect(contentBodyProps('en', 'ar')).toEqual({ lang: 'en', dir: 'ltr' })
+  expect(contentBodyProps('ar', 'en')).toEqual({ lang: 'ar', dir: 'rtl' })
+  expect(contentBodyProps('pt-br', 'ar')).toEqual({ lang: 'pt-BR', dir: 'ltr' })
+  expect(contentBodyProps('ar', 'ar')).toEqual({})
+  expect(contentBodyProps(undefined, 'ar')).toEqual({})
 })
