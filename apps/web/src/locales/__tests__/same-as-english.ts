@@ -655,4 +655,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   // Messenger is the product's name for the chat surface; the catalog keeps it
   // in Latin script in running text too.
   uk: ['help', 'Messenger', 'Realm', 'Heartbeat'],
+  // The chat surface keeps its product name, as the conventions say; the
+  // short technical labels read the same in Japanese software.
+  ja: ['Messenger', 'OK', 'OS', '{width} px · {scale}'],
 }

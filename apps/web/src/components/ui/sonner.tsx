@@ -28,6 +28,7 @@ const REGION_LABEL: Record<SupportedLocale, string> = {
   pl: 'Powiadomienia',
   th: 'การแจ้งเตือน',
   uk: 'Сповіщення',
+  ja: '通知',
 }
 
 // A surface whose language the document does not carry (the admin picks its
