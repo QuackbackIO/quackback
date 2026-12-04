@@ -9,6 +9,7 @@ import { SL } from './same-as-english/sl'
 import { LT } from './same-as-english/lt'
 import { LV } from './same-as-english/lv'
 import { ET } from './same-as-english/et'
+import { CA } from './same-as-english/ca'
 // English strings a locale legitimately keeps as-is: cognates ("Status" in
 // German), loanwords the catalog uses on purpose ("Roadmap" in pt-br) and
 // example emails. Anything else identical to English is a string someone
@@ -309,6 +310,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{count} min',
     '{count} s',
     'Port',
+    // The language's name, written as in English in French.
+    'Catalan',
   ],
   es: [
     // Settings > Ticket types: a field shown to customers, and a type's ticket count.
@@ -676,4 +679,5 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   lt: LT,
   lv: LV,
   et: ET,
+  ca: CA,
 }

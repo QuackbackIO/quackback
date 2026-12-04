@@ -21,6 +21,7 @@ const PANEL_TITLE: Record<string, string> = {
   ar: 'مساعدة',
   bg: 'Помощ',
   bs: 'Pomoć',
+  ca: 'Ajuda',
   cs: 'Nápověda',
   de: 'Hilfe',
   el: 'Βοήθεια',
@@ -80,6 +81,12 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     close: 'Zatvori pomoć',
     unread: (n, c) => `${n}, nepročitano: ${c}`,
     updates: (n) => `${n}, novosti`,
+  },
+  ca: {
+    open: 'Obre l’ajuda',
+    close: 'Tanca l’ajuda',
+    unread: (n, c) => `${n}, ${c} sense llegir`,
+    updates: (n) => `${n}, novetats`,
   },
   cs: {
     open: 'Otevřít nápovědu',
