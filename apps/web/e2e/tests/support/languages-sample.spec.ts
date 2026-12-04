@@ -37,8 +37,10 @@ function specFiles(dir: string): string[] {
 /** Array literals of quoted strings only, with the strings they hold. */
 function stringLists(source: string): string[][] {
   const lists: string[][] = []
-  for (const [, body] of source.matchAll(/\[((?:\s*'[^'\n]*'\s*,?)+)\]/g)) {
-    lists.push([...body.matchAll(/'([^'\n]*)'/g)].map(([, value]) => value))
+  for (const [, body] of source.matchAll(/\[([^[\]]*)\]/g)) {
+    const values = [...body.matchAll(/'([^'\n]*)'/g)].map(([, value]) => value)
+    // Only quoted strings, commas and white space: a list of strings.
+    if (values.length > 0 && /^[\s,]*$/.test(body.replace(/'[^'\n]*'/g, ''))) lists.push(values)
   }
   return lists
 }
