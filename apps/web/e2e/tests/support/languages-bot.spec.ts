@@ -153,7 +153,9 @@ test.describe('LANG-BOT workflow messages in the customer language', () => {
         const messages = await messagesOf(conversationId)
         // The tap is stored as its key, echoed in French; the other branch never ran.
         const tap = messages.find((m) => m.sender_type === 'visitor' && m.content === 'Facturation')
-        expect(tap?.metadata).toMatchObject({ blockReply: { kind: 'buttons', buttonKey: 'billing' } })
+        expect(tap?.metadata).toMatchObject({
+          blockReply: { kind: 'buttons', buttonKey: 'billing' },
+        })
         expect(messages.some((m) => m.content.includes(`bug-${marker}`))).toBe(false)
         const ask = messages.find((m) => m.content.includes(`ask-${marker}`))
         expect(ask?.metadata).toMatchObject({
@@ -235,9 +237,20 @@ test.describe('LANG-BOT workflow messages in the customer language', () => {
     "LANG-BOT-4 a person's chosen language wins over the Messenger's",
     { tag: '@core' },
     async ({ page, request, marker, customerEmail }) => {
-      await scriptTranslations(marker, 'de')
+      // The question goes out in French; the person then chooses German, and
+      // the run's next message, resolved when it resumes, is in German.
+      await fakeAi.script({
+        marker: `ask-${marker}`,
+        json: {
+          body: `Comment pouvons-nous vous aider ask-${marker} ?`,
+          labels: ['Facturation', 'Quelque chose ne marche plus'],
+        },
+      })
+      await fakeAi.script({
+        marker: `bill-${marker}`,
+        json: { body: `Das Abrechnungsteam kümmert sich darum bill-${marker}`, labels: [] },
+      })
       const customer = await mintCustomer({ email: customerEmail })
-      await setPersonLanguage(customer.userUuid, { chosen: 'de' })
       const ssoToken = signSsoToken(
         { id: customer.email, email: customer.email },
         await widgetSecret(request)
@@ -247,17 +260,19 @@ test.describe('LANG-BOT workflow messages in the customer language', () => {
         const widget = await openWidget(page, { ssoToken, locale: 'fr' })
         const conversationId = await startInWidget(widget, 'fr', `Salut ${marker}`)
         expect((await conversationRow(conversationId)).visitor_locale).toBe('fr')
+        await expect(
+          widget.getByText(`Comment pouvons-nous vous aider ask-${marker} ?`).first()
+        ).toBeVisible({ timeout: 30_000 })
+        await waitForRun(conversationId, workflowId, 'waiting')
 
-        await expect(widget.getByText(`Wie können wir helfen ask-${marker}?`).first()).toBeVisible({
-          timeout: 30_000,
-        })
-        await widget.getByRole('button', { name: 'Abrechnung', exact: true }).click()
+        await setPersonLanguage(customer.userUuid, { chosen: 'de' })
+        await widget.getByRole('button', { name: 'Facturation', exact: true }).click()
         await expect(
           widget.getByText(`Das Abrechnungsteam kümmert sich darum bill-${marker}`).first()
         ).toBeVisible({ timeout: 30_000 })
         await waitForRun(conversationId, workflowId, 'done')
         await snap(page, 'lang-bot-4-chosen-german')
-        expect((await blockTranslationRows(workflowId)).map((r) => r.locale)).toEqual(['de', 'de'])
+        expect((await blockTranslationRows(workflowId)).map((r) => r.locale)).toEqual(['fr', 'de'])
       })
     }
   )
