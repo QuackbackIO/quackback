@@ -119,6 +119,15 @@ function unmaskTemplateVariables(
   return walk(body as JSONContent) as TiptapContent
 }
 
+/**
+ * The longest translation of words the authoring schema puts no limit on (a
+ * select option's label, a token's fallback): room for a language that needs
+ * several times the characters, never less than a button label's limit.
+ */
+export function uncappedLabelMax(source: string): number {
+  return Math.max(MAX_BUTTON_LABEL, source.length * 4)
+}
+
 function optionsOf(block: TranslatableBlock): Array<{ key: string; label: string }> {
   if (block.kind === 'buttons') return block.options.map((o) => ({ key: o.key, label: o.label }))
   if (block.kind === 'collect' && block.fieldType === 'select') {
@@ -190,7 +199,9 @@ export function prepareBlock(block: TranslatableBlock): PreparedBlock {
   const slots: LabelSlot[] = []
   const labels: string[] = []
   for (const option of optionsOf(block)) {
-    slots.push({ kind: 'option', key: option.key, max: MAX_BUTTON_LABEL })
+    // Reply buttons have an authored limit; select options have none.
+    const max = block.kind === 'buttons' ? MAX_BUTTON_LABEL : uncappedLabelMax(option.label)
+    slots.push({ kind: 'option', key: option.key, max })
     labels.push(option.label)
   }
   if (block.kind === 'csat' && block.commentPrompt) {
@@ -199,7 +210,7 @@ export function prepareBlock(block: TranslatableBlock): PreparedBlock {
   }
   variables.forEach((v, index) => {
     if (v.fallback) {
-      slots.push({ kind: 'fallback', index, max: MAX_BUTTON_LABEL })
+      slots.push({ kind: 'fallback', index, max: uncappedLabelMax(v.fallback) })
       labels.push(v.fallback)
     }
   })
