@@ -14,9 +14,8 @@
  * - `inboundAlertExcerpt`: the body as stored with a Down: values under keys
  *   that look secret replaced, then cut to 1 KiB.
  * - `InboundRateBudget`: deliveries a token may make, in memory.
- * - `UnknownTokenLimiter`: lookups of tokens that name no monitor, per client
- *   and per workspace, shared by heartbeat pings and inbound alerts; only
- *   misses spend it, so a valid token is not refused for others' guesses.
+ * - `UnknownTokenLimiter`: tokens that name no monitor, per client, shared by
+ *   heartbeat pings and inbound alerts.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import {
@@ -182,9 +181,7 @@ export function inboundAlertExcerpt(body: unknown): string {
  * Deliveries per token, in this process: a bucket of `capacity` that refills
  * one every `refillMs`. A delivery over the budget is refused, never
  * swallowed, so the sender retries it and an Up right after a Down is not
- * lost. Unknown tokens spend from the same budget, so a flood of guesses
- * costs one read per refill. The oldest buckets are forgotten past
- * `maxEntries`.
+ * lost. The oldest buckets are forgotten past `maxEntries`.
  */
 export class InboundRateBudget {
   private readonly buckets = new Map<string, { tokens: number; at: number }>()
@@ -226,89 +223,33 @@ export class InboundRateBudget {
     return allowed
   }
 
-  /** Give back one delivery spent for `key`, up to the capacity. */
-  give(key: string, now: number): void {
-    const bucket = this.buckets.get(key)
-    if (bucket) {
-      this.buckets.set(key, {
-        tokens: Math.min(this.capacity, this.available(key, now) + 1),
-        at: now,
-      })
-    }
-  }
-
   clear(): void {
     this.buckets.clear()
   }
 }
 
 /**
- * Lookups of tokens that turn out to name no monitor, so a flood of guessed
- * tokens costs a bounded number of reads, while a token that names a monitor
- * is never refused because of guesses sent from other addresses.
- *
- * - Per client (by its address): a few lookups of tokens not known to name a
- *   monitor. Each takes its place before the lookup, so guesses sent all at
- *   once are bounded too, and gets it back when the token names a monitor;
- *   only the client's own misses keep it spent.
- * - Per workspace: misses from every client together. While they are spent,
- *   a client that missed lately is refused before the lookup; a client with
- *   no recent miss is still looked up, so a new address costs at most one
- *   read before its own miss shuts it out.
- *
- * A token known to name a monitor is never held back here; its own budget
- * applies. Kept apart from the known tokens' state, so guesses never push a
- * real token's throttle out.
+ * Tokens that name no monitor, per client (by its address): a client that
+ * sends more than a few is answered "slow down" rather than "not found" until
+ * it refills. Shared by heartbeat pings and inbound alerts. It guards no
+ * reads (a token not in `PushTokenSet` is refused without one) and is spent
+ * only by misses, so a token that names a monitor is never held back here.
  */
 export class UnknownTokenLimiter {
   private readonly byClient: InboundRateBudget
-  private readonly byWorkspace: InboundRateBudget
-  /** Clients that missed within the time a client's budget takes to refill. */
-  private readonly recentMisses: InboundRateBudget
 
   constructor(
-    limits: { perClient: number; perWorkspace: number; refillMs: number } = {
-      perClient: 10,
-      perWorkspace: 60,
-      refillMs: 2_000,
-    }
+    limits: { perClient: number; refillMs: number } = { perClient: 10, refillMs: 2_000 }
   ) {
     this.byClient = new InboundRateBudget(limits.perClient, limits.refillMs)
-    this.byWorkspace = new InboundRateBudget(limits.perWorkspace, limits.refillMs / 10)
-    this.recentMisses = new InboundRateBudget(1, limits.refillMs * limits.perClient)
   }
 
-  /**
-   * Take the client's place for one lookup of a token not known to name a
-   * monitor, before the lookup runs. False when the client's budget is spent,
-   * or when the workspace's misses are spent and this client missed lately.
-   */
-  reserve(from: { client: string; workspace: string }, now: number): boolean {
-    if (!this.byClient.has(from.client, now)) return false
-    if (!this.byWorkspace.has(from.workspace, now) && !this.recentMisses.has(from.client, now)) {
-      return false
-    }
-    this.byClient.take(from.client, now)
-    return true
-  }
-
-  /** The lookup found a monitor after all: give the client's place back. */
-  refund(from: { client: string; workspace: string }, now: number): void {
-    this.byClient.give(from.client, now)
-  }
-
-  /**
-   * The lookup found no monitor: the client's place stays spent, and the
-   * miss counts against its workspace.
-   */
-  miss(from: { client: string; workspace: string }, now: number): void {
-    this.recentMisses.take(from.client, now)
-    this.byWorkspace.take(from.workspace, now)
+  /** Count one token that named no monitor; false when the client is over its budget. */
+  miss(client: string, now: number): boolean {
+    return this.byClient.take(client, now)
   }
 
   clear(): void {
     this.byClient.clear()
-    this.byWorkspace.clear()
-    this.recentMisses.clear()
   }
 }

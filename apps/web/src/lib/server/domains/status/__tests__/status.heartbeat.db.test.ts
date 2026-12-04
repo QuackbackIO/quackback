@@ -52,8 +52,11 @@ import {
 } from '../status.heartbeat'
 import { databaseIngestLiveness, type IngestLivenessStore } from '../status.ingest-liveness'
 import { HEARTBEAT_EPOCH, HEARTBEAT_SOURCE_ID } from '../status.monitor-sources'
+import { generateHeartbeatToken } from '../monitor/heartbeat-token'
 import type { MonitorSourceRegistry } from '../status.monitor-sources'
 
+/** Every statement the suite sends, to count the monitor reads a flood causes. */
+const statements: string[] = []
 const fixture = await createDbTestFixture({
   probe: async (db) => {
     await db
@@ -61,7 +64,10 @@ const fixture = await createDbTestFixture({
       .from(statusIngestLiveness)
       .limit(0)
   },
+  logger: { logQuery: (query) => statements.push(query) },
 })
+/** Statements since the count was reset that read or write a monitor's token row. */
+const monitorReads = () => statements.filter((q) => q.includes('"status_monitor_state"')).length
 
 const registry: MonitorSourceRegistry = {
   listSources: async () => [
@@ -188,39 +194,40 @@ describe.skipIf(!fixture.available)('heartbeat monitors (real Postgres)', () => 
     expect(await ping('0'.repeat(64), 0)).toBe('unknown')
   })
 
-  it('a flood of guessed tokens is refused before a lookup, and never pushes out a real one', async () => {
+  it('a flood of guesses from many addresses reads the token set at most once per interval and no monitor', async () => {
     const { token } = await heartbeat()
     expect(await acceptHeartbeatPing(token, at(0), '1.2.3.4')).toBe('accepted')
     const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
-    const first = new Set<string>()
-    const again = new Set<string>()
+    statements.length = 0
+    const outcomes = new Set<string>()
     for (let i = 0; i < 400; i++) {
-      first.add(await acceptHeartbeatPing(guess(i), at(1_000), clientOf(i)))
+      outcomes.add(await acceptHeartbeatPing(guess(i), at(1_000), clientOf(i)))
     }
+    expect(outcomes).toEqual(new Set(['unknown']))
+    // Inside the interval since the set was read: no read at all.
+    expect(monitorReads()).toBe(0)
     for (let i = 0; i < 400; i++) {
-      again.add(await acceptHeartbeatPing(guess(i + 400), at(1_000), clientOf(i)))
+      outcomes.add(await acceptHeartbeatPing(guess(400 + i), at(6_000), clientOf(i)))
     }
-    // Each address was looked up once; with the workspace's misses spent,
-    // every address that missed is refused before a lookup.
-    expect(first).toEqual(new Set(['unknown']))
-    expect(again).toEqual(new Set(['limited']))
+    expect(outcomes).toEqual(new Set(['unknown']))
+    expect(monitorReads()).toBe(1)
     // The real token is still remembered and keeps its throttle window.
     expect(await acceptHeartbeatPing(token, at(5_000), '1.2.3.4')).toBe('throttled')
     expect(await acceptHeartbeatPing(token, at(10_000), '1.2.3.4')).toBe('accepted')
   })
 
-  it('guesses sent all at once are bounded too: each takes its place before the lookup', async () => {
+  it('guesses sent all at once from many addresses share one read of the token set', async () => {
     const { token } = await heartbeat()
     const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
+    statements.length = 0
     const outcomes = await Promise.all(
-      Array.from({ length: 400 }, (_, i) => acceptHeartbeatPing(guess(i), at(0), '9.9.9.9'))
+      Array.from({ length: 400 }, (_, i) => acceptHeartbeatPing(guess(i), at(0), clientOf(i)))
     )
-    // Only the client's budget of guesses was looked up.
-    expect(outcomes.filter((o) => o === 'unknown').length).toBeLessThanOrEqual(10)
-    expect(outcomes.filter((o) => o === 'limited').length).toBeGreaterThanOrEqual(390)
+    expect(new Set(outcomes)).toEqual(new Set(['unknown']))
+    expect(monitorReads()).toBe(1)
   })
 
-  it("one client's guesses are refused before a lookup once it has made a few", async () => {
+  it("one client's guesses are answered limited once it has made a few", async () => {
     const { token } = await heartbeat()
     const outcomes: string[] = []
     for (let i = 0; i < 40; i++) {
@@ -232,16 +239,33 @@ describe.skipIf(!fixture.available)('heartbeat monitors (real Postgres)', () => 
     expect(await acceptHeartbeatPing(token, at(0), '1.2.3.4')).toBe('accepted')
   })
 
-  it("other senders' guesses never refuse a valid token this process has not seen", async () => {
+  it('guesses never refuse a valid token, even from the address that sent them', async () => {
     const { token } = await heartbeat()
     const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
-    // Seven senders spend every guess the workspace has, and their own.
     for (let i = 0; i < 70; i++) {
       await acceptHeartbeatPing(guess(i), at(0), clientOf(Math.floor(i / 10)))
     }
     expect(await acceptHeartbeatPing(guess(999), at(0), clientOf(0))).toBe('limited')
-    // The real job's first ping since this process started is still taken.
-    expect(await acceptHeartbeatPing(token, at(0), '1.2.3.4')).toBe('accepted')
+    // The real job's first ping, from a guesser's address and a clean one.
+    expect(await acceptHeartbeatPing(token, at(0), clientOf(0))).toBe('accepted')
+    const other = await heartbeat()
+    expect(await acceptHeartbeatPing(other.token, at(0), '1.2.3.4')).toBe('accepted')
+  })
+
+  it('a token issued by another process is taken after one read; the one it replaced is refused', async () => {
+    const { id, token } = await heartbeat()
+    expect(await acceptHeartbeatPing(token, at(0))).toBe('accepted')
+    // Another process rotates the token.
+    const issued = generateHeartbeatToken(id)
+    await testDb
+      .update(statusMonitorState)
+      .set({ heartbeatTokenHash: issued.hash })
+      .where(eq(statusMonitorState.componentId, id))
+    statements.length = 0
+    expect(await acceptHeartbeatPing(issued.token, at(6_000))).toBe('accepted')
+    // One read of the set, then the ping's own write.
+    expect(monitorReads()).toBe(2)
+    expect(await acceptHeartbeatPing(token, at(20_000))).toBe('unknown')
   })
 
   it('a 1-minute heartbeat pinged every minute never goes Down', async () => {

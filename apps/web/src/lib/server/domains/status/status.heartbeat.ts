@@ -4,12 +4,13 @@
  * period.
  *
  * - **Pings** (`acceptHeartbeatPing`, web): a malformed token is refused
- *   before any read, and a token not known to name a monitor is looked up
- *   only while its client has guesses left and, once the workspace's misses
- *   are spent, has not missed lately (`UnknownTokenLimiter`; `limited`
- *   otherwise), so only misses spend guesses. Each known token is
- *   throttled in this process to one write per `PING_THROTTLE_MS`, below any
- *   allowed period, and a throttled ping is still answered as accepted. An accepted ping is one row update
+ *   before any read, and so is a token whose hash is not in this process's
+ *   set of push tokens (`status.push-tokens.ts`), which bounds the reads
+ *   guesses cause whatever addresses send them. A client that sends many
+ *   tokens naming no monitor is answered `limited` (`UnknownTokenLimiter`),
+ *   which only misses spend. Each known token is throttled in this process to
+ *   one write per `PING_THROTTLE_MS`, below any allowed period, and a
+ *   throttled ping is still answered as accepted. An accepted ping is one row update
  *   (`last_ping_at`). A ping to a monitor that is not Up (Pending since it
  *   was set up or reset, or Down), or to one whose miss maintenance held back,
  *   also records an Up verdict from the heartbeat source, so the first ping
@@ -57,6 +58,11 @@ import {
 import { UnknownTokenLimiter } from './monitor/inbound-alert'
 import { ingestLiveness, type IngestLivenessStore } from './status.ingest-liveness'
 import { lockMonitorState, recordSourceVerdict } from './status.monitor'
+import {
+  __resetPushTokensForTests,
+  isKnownPushToken,
+  rememberPushToken,
+} from './status.push-tokens'
 import { heartbeatGraceSeconds } from './status.monitor-config'
 import type { FreshCheckOutcome } from './status.monitor-guard'
 import { HEARTBEAT_EPOCH, HEARTBEAT_SOURCE_ID } from './status.monitor-sources'
@@ -74,8 +80,7 @@ export const HEARTBEAT_MISSED_ROOT_CAUSE = 'No ping arrived within the period an
 /**
  * Recent pings of tokens that named a heartbeat monitor, by workspace and
  * token hash: until when the token is throttled. Only known tokens are kept,
- * so guesses never push a real token out; guesses are bounded by
- * `unknownTokens`.
+ * so guesses never push a real token out.
  */
 const recentPings = new Map<string, number>()
 const unknownTokens = new UnknownTokenLimiter()
@@ -94,6 +99,7 @@ function remember(key: string, until: number): void {
 export function __resetHeartbeatThrottleForTests(): void {
   recentPings.clear()
   unknownTokens.clear()
+  __resetPushTokensForTests()
 }
 
 export function heartbeatPingUrl(token: string): string {
@@ -112,9 +118,8 @@ export type HeartbeatPingOutcome = 'accepted' | 'throttled' | 'unknown' | 'limit
 /**
  * Accept one ping. `unknown` covers a malformed token, a token that names no
  * live heartbeat monitor, and a rotated-out one; the caller answers all three
- * alike. `limited`: a token not known to name a monitor, from a client out of
- * guesses, or one that missed lately while its workspace is out of misses; it
- * was not looked up.
+ * alike. `limited`: a token that names no monitor, from a client that has sent
+ * too many of those lately.
  */
 export async function acceptHeartbeatPing(
   rawToken: string,
@@ -128,9 +133,9 @@ export async function acceptHeartbeatPing(
   const key = `${workspaceKey() ?? ''}:${parsed.hash}`
   const recent = recentPings.get(key)
   if (recent !== undefined && recent > now.getTime()) return 'throttled'
-  const from = { client: clientIp, workspace: workspaceKey() ?? '' }
-  const reserved = recent === undefined
-  if (reserved && !unknownTokens.reserve(from, now.getTime())) return 'limited'
+  const miss = (): HeartbeatPingOutcome =>
+    unknownTokens.miss(clientIp, now.getTime()) ? 'unknown' : 'limited'
+  if (!(await isKnownPushToken(parsed.hash, now.getTime()))) return miss()
 
   const [row] = await db
     .update(statusMonitorState)
@@ -151,11 +156,7 @@ export async function acceptHeartbeatPing(
       configRevision: statusComponents.configRevision,
       pausedAt: statusComponents.pausedAt,
     })
-  if (!row) {
-    if (reserved) unknownTokens.miss(from, now.getTime())
-    return 'unknown'
-  }
-  if (reserved) unknownTokens.refund(from, now.getTime())
+  if (!row) return miss()
   remember(key, now.getTime() + PING_THROTTLE_MS)
 
   // A miss maintenance held back leaves the monitor Up with a stored Down
@@ -354,7 +355,8 @@ export async function runHeartbeatSweep(
 /**
  * Issue a new ping token for a heartbeat monitor on the caller's
  * transaction, replacing any old one, and return it. Takes the monitor's
- * state row lock (first in the monitor lock order).
+ * state row lock (first in the monitor lock order). The caller passes the
+ * token to `rememberPushToken` once the transaction commits.
  */
 export async function issueHeartbeatToken(
   tx: Transaction,
@@ -402,5 +404,6 @@ export async function rotateHeartbeatPingUrl(
     }
     return issueHeartbeatToken(tx, componentId)
   })
+  rememberPushToken(token)
   return { pingUrl: heartbeatPingUrl(token) }
 }
