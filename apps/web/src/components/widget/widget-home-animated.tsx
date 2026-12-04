@@ -1288,7 +1288,7 @@ export function WidgetHomeAnimated({
                       defaultMessage: 'Scroll left',
                     })}
                   >
-                    <ChevronLeftIcon className="w-3 h-3 text-muted-foreground" />
+                    <ChevronLeftIcon className="rtl:-scale-x-100 w-3 h-3 text-muted-foreground" />
                   </button>
                 )}
                 {pills.canScrollRight && (
@@ -1301,7 +1301,7 @@ export function WidgetHomeAnimated({
                       defaultMessage: 'Scroll right',
                     })}
                   >
-                    <ChevronRightIcon className="w-3 h-3 text-muted-foreground" />
+                    <ChevronRightIcon className="rtl:-scale-x-100 w-3 h-3 text-muted-foreground" />
                   </button>
                 )}
               </div>

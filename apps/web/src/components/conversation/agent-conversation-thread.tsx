@@ -2041,10 +2041,10 @@ export function AgentConversationThread({
     <button
       type="button"
       onClick={onBack}
-      className="-ml-1 flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted md:hidden"
+      className="-ms-1 flex size-8 shrink-0 items-center justify-center rounded-md text-muted-foreground hover:bg-muted md:hidden"
       aria-label="Back to list"
     >
-      <ChevronLeftIcon className="h-5 w-5" />
+      <ChevronLeftIcon className="rtl:-scale-x-100 h-5 w-5" />
     </button>
   )
   const headerIconButtonClass =
@@ -2053,7 +2053,7 @@ export function AgentConversationThread({
   // The unified action bar's icon cluster + overflow + primary button —
   // identical JSX for both kinds, gated internally by `isTicket`/capabilities.
   const headerActions = (
-    <div className="ml-auto flex shrink-0 items-center gap-1">
+    <div className="ms-auto flex shrink-0 items-center gap-1">
       {/* Below the inline panel width the details open in a sheet. */}
       {!detailPanelShown && (conversation || ticket) && (
         <DetailsSheetTrigger
@@ -2213,7 +2213,7 @@ export function AgentConversationThread({
               {conversation?.csatRating != null && (
                 <CsatBadge
                   rating={conversation.csatRating}
-                  className="ml-1.5"
+                  className="ms-1.5"
                   wordClassName="hidden xl:inline"
                 />
               )}

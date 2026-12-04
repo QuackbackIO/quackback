@@ -672,7 +672,7 @@
     },
     "sweep:doc:admin:/admin/settings/macros": {
       "dbQueries": 7,
-      "htmlKB": 69.2
+      "htmlKB": 69.3
     },
     "sweep:ui:admin:/admin/settings/macros": {
       "dbQueries": 7,
@@ -965,7 +965,7 @@
       "serverRequests": 3,
       "requests": 97,
       "jsRequests": 91,
-      "jsKB": 428.0,
+      "jsKB": 428.2,
       "htmlTransferKB": 20.2,
       "componentRenders": 276
     },

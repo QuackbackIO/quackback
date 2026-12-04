@@ -106,7 +106,7 @@ function ComponentRow({
 
   return (
     <div
-      className={cn('flex flex-col gap-2.5 px-4 py-3.5 sm:px-5', indent && 'sm:pl-9')}
+      className={cn('flex flex-col gap-2.5 px-4 py-3.5 sm:px-5', indent && 'sm:ps-9')}
       data-status-service={component.id}
     >
       <div className="flex items-center justify-between gap-3">
@@ -156,13 +156,13 @@ function ComponentGroupSection({
       <CollapsibleTrigger asChild>
         <button
           type="button"
-          className="flex w-full items-center gap-2 bg-muted/30 px-4 py-2.5 text-left hover:bg-muted/50 sm:px-5"
+          className="flex w-full items-center gap-2 bg-muted/30 px-4 py-2.5 text-start hover:bg-muted/50 sm:px-5"
         >
           <ChevronRightIcon
             aria-hidden
             className={cn(
               'h-3.5 w-3.5 shrink-0 text-muted-foreground transition-transform duration-200 rtl:-scale-x-100',
-              open && 'rotate-90'
+              open && 'rotate-90 rtl:-rotate-90'
             )}
           />
           <span className="min-w-0 truncate text-sm font-semibold">{group.name}</span>

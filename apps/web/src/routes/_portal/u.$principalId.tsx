@@ -123,7 +123,7 @@ function PublicProfilePage() {
           </div>
 
           {/* Stats wrap below the name on mobile (flex-col parent). */}
-          <div className="flex items-center gap-8 sm:pr-2">
+          <div className="flex items-center gap-8 sm:pe-2">
             <ProfileStat
               value={profile.postCount}
               label={intl.formatMessage({
@@ -201,7 +201,7 @@ function PublicProfilePage() {
             <Link
               to="/admin/users"
               search={{ selected: profile.principalId }}
-              className="ml-auto inline-flex items-center gap-1 text-xs font-medium text-primary-ink hover:underline"
+              className="ms-auto inline-flex items-center gap-1 text-xs font-medium text-primary-ink hover:underline"
             >
               <FormattedMessage
                 id="portal.profile.teamStrip.openInAdmin"

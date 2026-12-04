@@ -50,6 +50,24 @@ function walkDir(dir: string, out: string[]): void {
   }
 }
 
+/**
+ * What visitors and customers see besides admin: the portal, help center,
+ * changelog, status pages, widget, sign-in, onboarding and every other page.
+ * The direction ratchet reads these as well, since the portal and widget show
+ * right-to-left languages too.
+ */
+export const VISITOR_SOURCE_DIRS = ['components', 'routes'] as const
+
+/** The admin and visitor source files, relative to `apps/web/src`, sorted. */
+export function directionSourceFiles(): string[] {
+  const out = adminSourceFiles()
+  for (const dir of VISITOR_SOURCE_DIRS) {
+    const path = join(SRC_ROOT, dir)
+    if (existsSync(path)) walkDir(path, out)
+  }
+  return [...new Set(out)].sort()
+}
+
 /** The admin source files, relative to `apps/web/src`, sorted. */
 export function adminSourceFiles(): string[] {
   const out: string[] = []

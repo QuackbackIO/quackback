@@ -314,7 +314,7 @@ function DisabledNotice() {
         <Button
           variant="outline"
           size="sm"
-          className="ml-auto shrink-0"
+          className="ms-auto shrink-0"
           onClick={() => void navigate({ to: '/admin/settings/status' })}
         >
           {intl.formatMessage(m.settings)}
@@ -406,7 +406,7 @@ function SummaryLine({ data }: { data: StatusOverview }) {
           </h2>
         )}
       </div>
-      <p className="text-xs text-muted-foreground mt-1 ml-5">{detail.join(' · ')}</p>
+      <p className="text-xs text-muted-foreground mt-1 ms-5">{detail.join(' · ')}</p>
     </section>
   )
 }
@@ -426,7 +426,7 @@ function CardShell({
     <section className="rounded-xl border border-border/50 bg-card shadow-sm overflow-hidden">
       <div className="flex items-center gap-2 px-4 py-3 border-b border-border/40">
         <h2 className="text-base font-semibold">{title}</h2>
-        <div className="ml-auto flex items-center gap-3 text-xs text-muted-foreground">
+        <div className="ms-auto flex items-center gap-3 text-xs text-muted-foreground">
           {action}
           {count !== undefined && <span className="tabular-nums">{count}</span>}
         </div>
@@ -506,7 +506,7 @@ function MonitorsCard({ monitors, now }: { monitors: OverviewMonitor[]; now: num
               type="button"
               aria-expanded={open}
               onClick={() => setOpen((o) => !o)}
-              className="w-full px-4 py-2.5 flex items-center gap-2.5 text-sm text-left hover:bg-muted/40"
+              className="w-full px-4 py-2.5 flex items-center gap-2.5 text-sm text-start hover:bg-muted/40"
             >
               <span
                 className="h-2 w-2 rounded-full shrink-0"
@@ -515,7 +515,7 @@ function MonitorsCard({ monitors, now }: { monitors: OverviewMonitor[]; now: num
               <span>{countsLine(intl, rest).join(' · ')}</span>
               <ChevronDownIcon
                 className={cn(
-                  'ml-auto h-4 w-4 text-muted-foreground transition-transform',
+                  'ms-auto h-4 w-4 text-muted-foreground transition-transform',
                   open && 'rotate-180'
                 )}
               />
@@ -524,14 +524,14 @@ function MonitorsCard({ monitors, now }: { monitors: OverviewMonitor[]; now: num
               rest.map((x) => (
                 <div
                   key={x.id}
-                  className="px-4 py-2 pl-9 flex items-center gap-2.5 text-sm border-t border-border/30"
+                  className="px-4 py-2 ps-9 flex items-center gap-2.5 text-sm border-t border-border/30"
                 >
                   <span
                     className="h-1.5 w-1.5 rounded-full shrink-0"
                     style={{ backgroundColor: stateColor(x) }}
                   />
                   <MonitorName monitor={x} />
-                  <span className="ml-auto text-xs text-muted-foreground shrink-0">
+                  <span className="ms-auto text-xs text-muted-foreground shrink-0">
                     {x.state === 'manual'
                       ? intl.formatMessage(
                           COMPONENT_STATUS_LABEL[x.status as StatusComponentStatus]
@@ -624,7 +624,7 @@ function AlsoOnStatusPageCard({ data }: { data: StatusOverview }) {
               <div className="min-w-0 flex-1">
                 <button
                   type="button"
-                  className="text-sm font-medium text-left hover:underline underline-offset-2 line-clamp-1"
+                  className="text-sm font-medium text-start hover:underline underline-offset-2 line-clamp-1"
                   onClick={() => goToIncident(item.id)}
                 >
                   {item.title}
@@ -736,7 +736,7 @@ function LiveRow({ item, meta }: { item: OverviewIncident; meta?: React.ReactNod
         <div className="flex-1 min-w-0">
           <button
             type="button"
-            className="font-semibold text-sm text-left hover:underline underline-offset-2 line-clamp-1"
+            className="font-semibold text-sm text-start hover:underline underline-offset-2 line-clamp-1"
             onClick={() => goToIncident(item.id)}
           >
             {item.title}
@@ -758,7 +758,7 @@ function LiveRow({ item, meta }: { item: OverviewIncident; meta?: React.ReactNod
         </Button>
       </div>
       {latest && (
-        <p className="text-xs text-muted-foreground border-l-2 border-border pl-2.5 ml-1 line-clamp-2">
+        <p className="text-xs text-muted-foreground border-s-2 border-border ps-2.5 ms-1 line-clamp-2">
           <span className="text-foreground/80 font-medium">
             {intl.formatMessage(m.latestUpdate)} <TimeAgo date={latest.createdAt} />:
           </span>{' '}
@@ -796,7 +796,7 @@ function UpcomingMaintenanceCard({ windows }: { windows: OverviewIncident[] }) {
               <div className="flex-1 min-w-0">
                 <button
                   type="button"
-                  className="text-sm font-medium text-left hover:underline underline-offset-2 line-clamp-1"
+                  className="text-sm font-medium text-start hover:underline underline-offset-2 line-clamp-1"
                   onClick={() => goToIncident(w.id)}
                 >
                   {w.title}
@@ -871,7 +871,7 @@ function UptimeCard({
     >
       <div className="flex items-baseline gap-2">
         <span className="text-xs text-muted-foreground">{intl.formatMessage(m.uptime)}</span>
-        <span className="ml-auto text-[15px] font-semibold tabular-nums">
+        <span className="ms-auto text-[15px] font-semibold tabular-nums">
           {uptime === null
             ? ''
             : `${intl.formatNumber(uptime, { maximumFractionDigits: 2, minimumFractionDigits: 2 })}%`}
@@ -909,12 +909,12 @@ function RecentIncidentsCard({ incidents }: { incidents: StatusOverview['recentI
           <div key={i.id} className="px-4 py-2.5 flex items-center gap-3">
             <button
               type="button"
-              className="min-w-0 truncate text-sm font-medium text-left hover:underline underline-offset-2"
+              className="min-w-0 truncate text-sm font-medium text-start hover:underline underline-offset-2"
               onClick={() => goToIncident(i.id)}
             >
               {i.title}
             </button>
-            <span className="ml-auto shrink-0 text-xs text-muted-foreground">
+            <span className="ms-auto shrink-0 text-xs text-muted-foreground">
               {intl.formatMessage(m.resolved)}
               {i.resolvedAt && (
                 <>

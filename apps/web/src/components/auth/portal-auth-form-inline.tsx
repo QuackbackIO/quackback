@@ -12,6 +12,7 @@ import {
   InformationCircleIcon,
   EnvelopeIcon,
   ArrowLeftIcon,
+  ArrowRightIcon,
   ShieldCheckIcon,
 } from '@heroicons/react/24/solid'
 import { AUTH_PROVIDER_ICON_MAP } from '@/components/icons/social-provider-icons'
@@ -880,8 +881,8 @@ export function PortalAuthFormInline({
                   <ArrowPathIcon className="h-4 w-4 animate-spin" />
                 ) : (
                   <>
-                    <FormattedMessage id="portal.auth.continue" defaultMessage="Continue" />{' '}
-                    <span aria-hidden="true">&rarr;</span>
+                    <FormattedMessage id="portal.auth.continue" defaultMessage="Continue" />
+                    <ArrowRightIcon className="rtl:-scale-x-100 h-4 w-4" aria-hidden />
                   </>
                 )}
               </Button>
@@ -1014,7 +1015,7 @@ export function PortalAuthFormInline({
               <ArrowPathIcon className="h-4 w-4 animate-spin" />
             ) : (
               <>
-                <EnvelopeIcon className="mr-2 h-4 w-4" />
+                <EnvelopeIcon className="me-2 h-4 w-4" />
                 <FormattedMessage
                   id="portal.auth.linkConflict.send"
                   defaultMessage="Email me a confirmation link"
@@ -1106,7 +1107,7 @@ export function PortalAuthFormInline({
             <ArrowPathIcon className="h-4 w-4 animate-spin" />
           ) : (
             <>
-              <ShieldCheckIcon className="mr-2 h-4 w-4" />
+              <ShieldCheckIcon className="me-2 h-4 w-4" />
               <FormattedMessage id="portal.auth.sso.continue" defaultMessage="Continue with SSO" />
             </>
           )}
@@ -1302,7 +1303,7 @@ export function PortalAuthFormInline({
           </div>
 
           {mode === 'login' && (
-            <div className="text-right">
+            <div className="text-end">
               <button
                 type="button"
                 onClick={() => {
@@ -1321,7 +1322,7 @@ export function PortalAuthFormInline({
 
           <Button type="submit" disabled={loadingAction !== null} className="w-full">
             {loadingAction === 'password' && (
-              <ArrowPathIcon className="mr-2 h-4 w-4 animate-spin" />
+              <ArrowPathIcon className="me-2 h-4 w-4 animate-spin" />
             )}
             {loadingAction === 'password' ? (
               mode === 'signup' ? (
@@ -1369,7 +1370,7 @@ export function PortalAuthFormInline({
           <Button type="submit" disabled={loadingAction !== null} className="w-full">
             {loadingAction === 'email' ? (
               <>
-                <ArrowPathIcon className="mr-2 h-4 w-4 animate-spin" />
+                <ArrowPathIcon className="me-2 h-4 w-4 animate-spin" />
                 <FormattedMessage id="portal.auth.sendingEmail" defaultMessage="Sending email…" />
               </>
             ) : (
@@ -1427,7 +1428,7 @@ export function PortalAuthFormInline({
             onClick={backToMethods}
             className="flex items-center text-sm text-muted-foreground hover:text-foreground"
           >
-            <ArrowLeftIcon className="mr-1 h-4 w-4" />
+            <ArrowLeftIcon className="rtl:-scale-x-100 me-1 h-4 w-4" />
             <FormattedMessage id="portal.auth.back" defaultMessage="Back" />
           </button>
 
@@ -1474,7 +1475,7 @@ export function PortalAuthFormInline({
           >
             {loadingAction === 'forgot' ? (
               <>
-                <ArrowPathIcon className="mr-2 h-4 w-4 animate-spin" />
+                <ArrowPathIcon className="me-2 h-4 w-4 animate-spin" />
                 <FormattedMessage
                   id="portal.auth.forgot.sending"
                   defaultMessage="Sending link..."
@@ -1494,7 +1495,7 @@ export function PortalAuthFormInline({
             onClick={backToMethods}
             className="flex items-center text-sm text-muted-foreground hover:text-foreground"
           >
-            <ArrowLeftIcon className="mr-1 h-4 w-4" />
+            <ArrowLeftIcon className="rtl:-scale-x-100 me-1 h-4 w-4" />
             <FormattedMessage id="portal.auth.back" defaultMessage="Back" />
           </button>
 
@@ -1526,7 +1527,7 @@ function BackToEmailLink({ onClick }: { onClick: () => void }) {
       onClick={onClick}
       className="flex items-center text-sm text-muted-foreground hover:text-foreground"
     >
-      <ArrowLeftIcon className="mr-1 h-4 w-4" />
+      <ArrowLeftIcon className="rtl:-scale-x-100 me-1 h-4 w-4" />
       <FormattedMessage id="portal.auth.useDifferentEmail" defaultMessage="Use a different email" />
     </button>
   )

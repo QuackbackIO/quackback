@@ -329,7 +329,7 @@ export function WidgetShell({
                 defaultMessage: 'Go back',
               })}
             >
-              <ArrowLeftIcon className="w-5 h-5 text-muted-foreground" />
+              <ArrowLeftIcon className="rtl:-scale-x-100 w-5 h-5 text-muted-foreground" />
             </button>
           )}
           {headerContent}

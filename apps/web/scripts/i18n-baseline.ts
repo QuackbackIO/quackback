@@ -15,7 +15,6 @@
 import { existsSync, writeFileSync } from 'node:fs'
 import { relative } from 'node:path'
 import {
-  adminSourceFiles,
   compareWithBaseline,
   countsOf,
   formatBaseline,
@@ -25,7 +24,6 @@ import {
 } from '../src/locales/__tests__/admin-ratchet'
 import { RATCHETS } from '../src/locales/__tests__/admin-ratchets'
 
-const files = adminSourceFiles()
 let failed = false
 
 /** The `--move <old> <new>` pairs, in order. */
@@ -43,7 +41,7 @@ function moves(args: readonly string[]): [string, string][] {
 const renames = moves(process.argv.slice(2))
 
 for (const ratchet of RATCHETS) {
-  const found = scanFiles(ratchet.scan, files)
+  const found = scanFiles(ratchet.scan, ratchet.files())
   const counts = countsOf(found)
   const path = relative(process.cwd(), ratchet.baselinePath)
   if (!existsSync(ratchet.baselinePath)) {

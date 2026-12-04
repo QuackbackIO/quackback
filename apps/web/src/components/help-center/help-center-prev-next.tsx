@@ -1,4 +1,5 @@
 import { Link } from '@tanstack/react-router'
+import { ArrowLeftIcon, ArrowRightIcon } from '@heroicons/react/16/solid'
 import { FormattedMessage } from 'react-intl'
 import { useHelpCenterMainLanguage } from '@/lib/client/hooks/use-help-center-main-language'
 import { hcArticlePath } from '@/lib/shared/help-center-url'
@@ -27,9 +28,10 @@ export function HelpCenterPrevNext({ prev, next, locale }: HelpCenterPrevNextPro
   return (
     <div className="mt-10 pt-8 border-t border-border/40 flex items-start justify-between gap-4">
       {prev ? (
-        <Link to={hrefFor(prev)} className="group text-left">
-          <span className="text-xs text-muted-foreground group-hover:text-foreground transition-colors">
-            &larr; <FormattedMessage id="portal.hc.prevNext.previous" defaultMessage="Previous" />
+        <Link to={hrefFor(prev)} className="group text-start">
+          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground group-hover:text-foreground transition-colors">
+            <ArrowLeftIcon className="rtl:-scale-x-100 size-3" aria-hidden />
+            <FormattedMessage id="portal.hc.prevNext.previous" defaultMessage="Previous" />
           </span>
           <p className="text-sm font-medium text-foreground group-hover:text-primary-ink transition-colors mt-0.5">
             {prev.title}
@@ -39,9 +41,10 @@ export function HelpCenterPrevNext({ prev, next, locale }: HelpCenterPrevNextPro
         <div />
       )}
       {next ? (
-        <Link to={hrefFor(next)} className="group text-right">
-          <span className="text-xs text-muted-foreground group-hover:text-foreground transition-colors">
-            <FormattedMessage id="portal.hc.prevNext.next" defaultMessage="Next" /> &rarr;
+        <Link to={hrefFor(next)} className="group text-end">
+          <span className="inline-flex items-center gap-1 text-xs text-muted-foreground group-hover:text-foreground transition-colors">
+            <FormattedMessage id="portal.hc.prevNext.next" defaultMessage="Next" />
+            <ArrowRightIcon className="rtl:-scale-x-100 size-3" aria-hidden />
           </span>
           <p className="text-sm font-medium text-foreground group-hover:text-primary-ink transition-colors mt-0.5">
             {next.title}

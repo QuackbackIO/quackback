@@ -58,7 +58,7 @@ export function HelpCenterArticleRow({
           />
         </span>
       )}
-      <ChevronRightIcon className="h-4 w-4 shrink-0 text-muted-foreground/40 group-hover:text-primary-ink transition-colors mt-0.5" />
+      <ChevronRightIcon className="rtl:-scale-x-100 h-4 w-4 shrink-0 text-muted-foreground/40 group-hover:text-primary-ink transition-colors mt-0.5" />
     </Link>
   )
 }
