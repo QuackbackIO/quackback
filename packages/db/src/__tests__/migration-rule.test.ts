@@ -120,19 +120,33 @@ function indexedColumns(specs: readonly ConcurrentIndexSpec[]): Map<string, Set<
   return out
 }
 
-/** The rule's violations in one migration file. */
+const CREATE_TABLE = new RegExp(
+  String.raw`^CREATE\s+(?:UNLOGGED\s+)?TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?${TABLE_NAME}`,
+  'i'
+)
+
+/** Every table a migration file creates, in any form. */
+function tablesCreatedIn(sqlText: string): string[] {
+  return statements(sqlText).flatMap((s) => s.match(CREATE_TABLE)?.[1] ?? [])
+}
+
+/**
+ * The rule's violations in one migration file. `createdEarlier` holds the tables
+ * earlier files in the lineage create: a CREATE TABLE IF NOT EXISTS of one of
+ * them is a no-op on a table that may already be large.
+ */
 function migrationRuleViolations(
   file: string,
   sqlText: string,
-  indexed: Map<string, Set<string>>
+  indexed: Map<string, Set<string>>,
+  createdEarlier: ReadonlySet<string> = new Set()
 ): Violation[] {
   const out: Violation[] = []
   const addedColumns = new Map<string, Set<string>>()
-  const createdTables = new Set<string>()
-  const createTable = new RegExp(
-    String.raw`^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?${TABLE_NAME}`,
-    'i'
-  )
+  // Tables this file creates empty and has not yet filled: an index on one
+  // builds over no rows.
+  const emptyTables = new Set<string>()
+  const filled = new RegExp(String.raw`^(?:INSERT\s+INTO|COPY)\s+${TABLE_NAME}`, 'i')
   const createIndex = new RegExp(
     String.raw`^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?"?([a-z0-9_]*)"?\s+ON\s+${TABLE_NAME}`,
     'i'
@@ -151,10 +165,18 @@ function migrationRuleViolations(
   for (const statement of statements(sqlText)) {
     // DO blocks and functions are split mid-body; the clause matchers below
     // still find an ALTER TABLE inside them.
-    const created = statement.match(createTable)
-    if (created) createdTables.add(created[1])
+    const created = statement.match(CREATE_TABLE)
+    if (
+      created &&
+      !createdEarlier.has(created[1]) &&
+      !/\bAS\s+(?:SELECT|TABLE|WITH)\b|\bPARTITION\s+OF\b/i.test(statement)
+    ) {
+      emptyTables.add(created[1])
+    }
+    const fill = statement.match(filled)
+    if (fill) emptyTables.delete(fill[1])
     const index = statement.match(createIndex)
-    if (index && isHot(index[3]) && !index[1] && !createdTables.has(index[3])) {
+    if (index && isHot(index[3]) && !index[1] && !emptyTables.has(index[3])) {
       out.push({ file, rule: 'hot-index', detail: `${index[3]} ${index[2]}` })
     }
     for (const match of statement.matchAll(update)) {
@@ -272,8 +294,12 @@ function key(v: Violation): string {
 
 const SPECS = [...CONCURRENT_INDEX_SPECS, ...DEFERRED_INDEX_SPECS]
 
-function check(sqlText: string, specs: readonly ConcurrentIndexSpec[] = SPECS): Violation[] {
-  return migrationRuleViolations('9999_sample.sql', sqlText, indexedColumns(specs))
+function check(
+  sqlText: string,
+  specs: readonly ConcurrentIndexSpec[] = SPECS,
+  createdEarlier: ReadonlySet<string> = new Set()
+): Violation[] {
+  return migrationRuleViolations('9999_sample.sql', sqlText, indexedColumns(specs), createdEarlier)
 }
 
 describe('the migration rule on the shipped migrations', () => {
@@ -281,9 +307,13 @@ describe('the migration rule on the shipped migrations', () => {
     .filter((f) => /^\d{4}_.*\.sql$/.test(f))
     .sort()
   const indexed = indexedColumns(SPECS)
-  const found = files.flatMap((file) =>
-    migrationRuleViolations(file, readFileSync(path.join(DRIZZLE_DIR, file), 'utf8'), indexed)
-  )
+  const found: Violation[] = []
+  const createdEarlier = new Set<string>()
+  for (const file of files) {
+    const sqlText = readFileSync(path.join(DRIZZLE_DIR, file), 'utf8')
+    found.push(...migrationRuleViolations(file, sqlText, indexed, createdEarlier))
+    for (const table of tablesCreatedIn(sqlText)) createdEarlier.add(table)
+  }
 
   it('reads every migration file', () => {
     const journal = JSON.parse(
@@ -327,6 +357,35 @@ describe('the migration rule on sample migrations', () => {
         `CREATE INDEX IF NOT EXISTS "email_log_x_idx" ON "email_log" ("x") WHERE "status" = 'sent';`
       )
     ).toEqual([{ file: '9999_sample.sql', rule: 'hot-index', detail: 'email_log email_log_x_idx' }])
+  })
+
+  it('refuses an index on a hot table an earlier migration created, after a no-op CREATE TABLE', () => {
+    const migration = `CREATE TABLE IF NOT EXISTS "email_log" ("id" uuid PRIMARY KEY, "x" text);
+CREATE INDEX "e_x" ON "email_log" ("x");`
+    expect(check(migration, SPECS, new Set(['email_log'])).map((v) => v.rule)).toEqual([
+      'hot-index',
+    ])
+  })
+
+  it('refuses an index on a hot table the same file creates already filled', () => {
+    expect(
+      check(`CREATE TABLE "events" AS SELECT * FROM old_events;
+CREATE INDEX "events_x_idx" ON "events" ("x");`).map((v) => v.rule)
+    ).toEqual(['hot-index'])
+    expect(
+      check(`CREATE TABLE "events" PARTITION OF events_all FOR VALUES IN ('a');
+CREATE INDEX "events_x_idx" ON "events" ("x");`).map((v) => v.rule)
+    ).toEqual(['hot-index'])
+    expect(
+      check(`CREATE TABLE "events" ("id" uuid PRIMARY KEY, "x" text);
+INSERT INTO "events" SELECT * FROM old_events;
+CREATE INDEX "events_x_idx" ON "events" ("x");`).map((v) => v.rule)
+    ).toEqual(['hot-index'])
+    expect(
+      check(`CREATE TABLE "events" ("id" uuid PRIMARY KEY, "x" text);
+COPY events FROM '/tmp/events.csv';
+CREATE INDEX "events_x_idx" ON "events" ("x");`).map((v) => v.rule)
+    ).toEqual(['hot-index'])
   })
 
   it('takes an index on a hot table in the file that creates the table', () => {

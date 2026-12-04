@@ -254,7 +254,8 @@ const EXEMPTIONS: { reason: string; pattern: RegExp; optional?: boolean }[] = [
     // built by the deferred-index-build job from DEFERRED_INDEX_SPECS after the
     // server listens, never by a migration (0330 adds only the column).
     reason: 'built by the deferred-index-build job (DEFERRED_INDEX_SPECS), not by a migration',
-    pattern: /^CREATE INDEX "email_log_purpose_sent_idx" ON "email_log"/,
+    pattern:
+      /^CREATE INDEX "email_log_purpose_sent_idx" ON "email_log" USING btree \("purpose","created_at"\) WHERE "purpose" IS NOT NULL AND "status" = 'sent';?$/,
   },
   {
     // Same empty text[] default false positive as invitation.magic_link_tokens
