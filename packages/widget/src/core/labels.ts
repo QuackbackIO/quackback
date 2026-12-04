@@ -25,6 +25,7 @@ const PANEL_TITLE: Record<string, string> = {
   de: 'Hilfe',
   el: 'Βοήθεια',
   es: 'Ayuda',
+  et: 'Abi',
   fr: 'Aide',
   hr: 'Pomoć',
   lt: 'Pagalba',
@@ -103,6 +104,12 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     close: 'Cerrar ayuda',
     unread: (n, c) => `${n}, ${c} sin leer`,
     updates: (n) => `${n}, novedades`,
+  },
+  et: {
+    open: 'Ava abi',
+    close: 'Sulge abi',
+    unread: (n, c) => `${n}, ${c} lugemata`,
+    updates: (n) => `${n}, uued uuendused`,
   },
   fr: {
     open: "Ouvrir l'aide",

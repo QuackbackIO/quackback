@@ -1,0 +1,27 @@
+// The English Estonian keeps as written: product words and loanwords its
+// interface uses, technical names, and examples.
+export const ET: readonly string[] = [
+  'Video',
+  'Segment',
+  'Segment:',
+  'Messenger',
+  'Agent',
+  'Test',
+  'Filter',
+  'OK',
+  'AI CSAT',
+  'OS',
+  'Scale',
+  'SaaS',
+  'JWKS URI',
+  'Userinfo',
+  'Logo',
+  'Import',
+  'Quackback\nAPI\nwebhook',
+  'Link',
+  '{width} px · {scale}',
+  '{count} min',
+  'Monitor',
+  'Port',
+  'Host',
+]

@@ -22,6 +22,7 @@ const PICKER_ORDER: readonly SupportedLocale[] = [
   'cs',
   'de',
   'es',
+  'et',
   'fr',
   'hr',
   'lt',
