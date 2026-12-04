@@ -20,6 +20,11 @@
  *
  * LANG-ADMIN-UPTIME-3: Settings > Status reads in the language.
  *
+ * LANG-ADMIN-UPTIME-5: a monitor down on a missed ping, its Not posted
+ * incident, the open incidents and the overview read in the language, and
+ * the stored cause shows in the teammate's words; the post the monitor
+ * drafts is the workspace's content, in its main language.
+ *
  * LANG-ADMIN-UPTIME-4: a visitor's status page in Arabic, German and French:
  * a checked service's uptime bars and response time chart, a scheduled
  * maintenance and the email-only Subscribe dialog read in the visitor's
@@ -30,7 +35,7 @@
  * E2E_GALLERY_DIR to save a screenshot of each page and dialog.
  */
 import type { APIRequestContext, Page } from '@playwright/test'
-import { toUuid } from '@quackback/ids'
+import { fromUuid, toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
@@ -58,6 +63,9 @@ const MADE_NAMES = /(Teammate|Customer) [0-9a-z]{6,12}|(Uptime|Manual|Incident|W
  * as written.
  */
 const WRITTEN_BY_TESTS = /^.*\be2e-[a-z0-9-]+.*$/
+
+/** What a missed heartbeat stores as its root cause (the alert emails' words). */
+const HEARTBEAT_MISSED = 'No ping arrived within the period and grace period'
 
 /** Web and check terms the catalogue keeps in Latin letters in every language. */
 const KEPT_TERMS = ['GET', '2xx', 'HTTP', 'HTTPS', 'URL', 'DNS', 'TCP', 'RSS', 'README']
@@ -320,6 +328,64 @@ test.describe(
             await sql`DELETE FROM status_incident_subscriptions WHERE incident_id = ${toUuid(incidentId as `status_incident_${string}`)}`
             await sql`UPDATE status_incidents SET deleted_at = NOW() WHERE id = ${toUuid(incidentId as `status_incident_${string}`)}`
             await dropComponents([serviceId])
+          }
+        }
+      )
+
+      test(
+        `LANG-ADMIN-UPTIME-5-${locale} a monitor that missed its ping, its Not posted incident, the open incidents and the overview read in ${locale}, with the cause worded`,
+        { tag: '@core' },
+        async ({ browser, newTeammate, marker, playwright }) => {
+          test.setTimeout(180_000)
+          const w = catalogue(locale)
+          const sql = supportDb()
+          const admin = await personApi(playwright, 'admin')
+          const monitorName = `Uptime ${marker}`
+          const monitorId = await heartbeatMonitor(admin, monitorName)
+          await admin.dispose()
+          const component = toUuid(monitorId as `status_component_${string}`)
+          // Down for ten minutes on a missed ping, its post still waiting.
+          const [row] = await sql`INSERT INTO status_monitor_downtimes
+              (id, component_id, started_at, state, root_cause, post_at)
+            VALUES (gen_random_uuid(), ${component}, NOW() - INTERVAL '10 minutes', 'not_posted',
+              ${HEARTBEAT_MISSED}, NOW() + INTERVAL '5 minutes')
+            RETURNING id`
+          await sql`UPDATE status_components SET status = 'major_outage' WHERE id = ${component}`
+          const downtimeId = fromUuid('status_downtime', row.id as string)
+          const cause = w['admin.status.monitors.cause.heartbeatMissed']
+          const workspace = await workspaceName()
+          const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
+          const allow = [
+            workspace,
+            mate.name,
+            mate.email,
+            // The post a monitor drafts is the workspace's content, in its
+            // main language (English here), not the teammate's.
+            words('en', 'status.monitor.public.isDown', { name: monitorName }),
+            words('en', 'status.monitor.public.investigating', { name: monitorName }),
+            WRITTEN_BY_TESTS,
+            MADE_NAMES,
+            ...KEPT_TERMS,
+          ]
+          try {
+            for (const [path, where] of [
+              [`/admin/status/monitors/${monitorId}`, 'down monitor page'],
+              [`/admin/status/incidents/${downtimeId}`, 'not posted incident'],
+              ['/admin/status?view=open', 'open incidents'],
+              ['/admin/status?view=overview', 'overview'],
+            ] as const) {
+              await openAdminIn(page, path, locale)
+              await expect(page.getByText(cause, { exact: false }).first()).toBeVisible({
+                timeout: 20_000,
+              })
+              await expect(page.getByText(HEARTBEAT_MISSED)).toHaveCount(0)
+              await expectReads(page, locale, allow, where)
+              await snap(page, `uptime-${locale}-${where.replace(/ /g, '-')}`)
+            }
+          } finally {
+            await context.close()
+            await sql`DELETE FROM status_monitor_downtimes WHERE id = ${row.id as string}`
+            await dropComponents([monitorId])
           }
         }
       )

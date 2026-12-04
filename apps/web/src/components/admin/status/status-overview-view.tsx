@@ -55,6 +55,7 @@ import {
 import { durationLabel, stateLabel } from './monitors/monitor-labels'
 import { DecisionCard } from './overview/decision-card'
 import { monitorCounts, problemMonitors, type OverviewMonitor } from './overview/overview-model'
+import { rootCauseLabel } from '@/lib/shared/status-root-cause'
 
 type OverviewIncident = StatusOverview['activeIncidents'][number]
 
@@ -492,7 +493,9 @@ function MonitorsCard({ monitors, now }: { monitors: OverviewMonitor[]; now: num
             <div className="min-w-0 flex-1">
               <MonitorName monitor={x} className="block text-sm font-medium" />
               {x.rootCause && (
-                <p className="text-xs text-muted-foreground truncate">{x.rootCause}</p>
+                <p className="text-xs text-muted-foreground truncate">
+                  {rootCauseLabel(intl, x.rootCause)}
+                </p>
               )}
             </div>
             <span className="text-xs font-medium shrink-0" style={{ color: stateColor(x) }}>

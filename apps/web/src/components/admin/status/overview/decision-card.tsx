@@ -20,6 +20,7 @@ import {
 import { durationLabel } from '../monitors/monitor-labels'
 import { NotPostedActions } from '../incidents/not-posted-actions'
 import type { OverviewDecision } from './overview-model'
+import { rootCauseLabel } from '@/lib/shared/status-root-cause'
 
 export function DecisionCard({
   decision,
@@ -79,7 +80,7 @@ export function DecisionCard({
                   time: time(startedAt),
                 }
               ),
-              decision.rootCause,
+              decision.rootCause && rootCauseLabel(intl, decision.rootCause),
               intl.formatMessage({
                 id: 'admin.status.overview.notPosted',
                 defaultMessage: 'Not posted',

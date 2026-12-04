@@ -17,6 +17,7 @@ import { TIME, deadlineLine, notPostedLabel, notPostedTitle } from './incident-l
 import { useNow } from './incident-model'
 import { NotPostedActions } from './not-posted-actions'
 import { groupMonitorsLine } from './group-monitors'
+import { rootCauseLabel } from '@/lib/shared/status-root-cause'
 
 export function IncidentsOpenView() {
   const intl = useIntl()
@@ -99,7 +100,7 @@ function NotPostedRow({ item }: { item: StatusNotPostedIncident }) {
               { id: 'admin.status.incidents.ifPosted', defaultMessage: '{impact} if posted' },
               { impact: componentStatusLabel(intl, item.downStatus) }
             ),
-            item.rootCause,
+            item.rootCause && rootCauseLabel(intl, item.rootCause),
           ]
             .filter(Boolean)
             .join(' · ')}

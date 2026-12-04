@@ -42,6 +42,7 @@ import { NotPostedActions, PastIncidentAction } from './not-posted-actions'
 import { LinkedConversations } from './linked-conversations'
 import { statusLinkQueries } from '@/lib/client/queries/status-links'
 import { GroupAffectedMonitors, groupMonitorsLine } from './group-monitors'
+import { rootCauseLabel } from '@/lib/shared/status-root-cause'
 
 export function IncidentPage({ incidentId }: { incidentId: string }) {
   const access = useStatusAccess()
@@ -113,7 +114,7 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
   const toReport = (incidentId: string) =>
     void navigate({ to: '/admin/status/incidents/$incidentId', params: { incidentId } })
   const description = [
-    d.rootCause,
+    d.rootCause && rootCauseLabel(intl, d.rootCause),
     ongoing
       ? intl.formatMessage(
           {
@@ -332,7 +333,7 @@ function Evidence({ d }: { d: StatusDowntimeIncident }) {
   if (d.rootCause) {
     rows.push([
       intl.formatMessage({ id: 'admin.status.incidents.rootCause', defaultMessage: 'Root cause' }),
-      d.rootCause,
+      rootCauseLabel(intl, d.rootCause),
     ])
   }
   if (d.confirmedAt) {

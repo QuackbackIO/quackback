@@ -7,93 +7,50 @@
 import { useIntl, type IntlShape } from 'react-intl'
 import type { useTestStatusMonitorNow } from '@/lib/client/mutations/status'
 import { cn } from '@/lib/shared/utils'
+import { ROOT_CAUSE_MESSAGES } from '@/lib/shared/status-root-cause'
 import { latencyLabel } from './monitor-labels'
 
 export type TestNowResponse = NonNullable<ReturnType<typeof useTestStatusMonitorNow>['data']>
 type ProbeResult = Extract<TestNowResponse, { ok: true }>['result']
 
 function causeLabel(intl: IntlShape, result: ProbeResult): string {
+  const words = ROOT_CAUSE_MESSAGES
   switch (result.cause) {
     case 'status_code':
       return result.statusLine ?? String(result.statusCode ?? '')
     case 'timeout':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.cause.timeout',
-        defaultMessage: 'Timed out',
-      })
+      return intl.formatMessage(words.timeout)
     case 'dns':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.cause.dns',
-        defaultMessage: 'Host not found',
-      })
+      return intl.formatMessage(words.dns)
     case 'connection_refused':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.cause.refused',
-        defaultMessage: 'Connection refused',
-      })
+      return intl.formatMessage(words.connectionRefused)
     case 'connection':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.cause.connection',
-        defaultMessage: 'Connection failed',
-      })
+      return intl.formatMessage(words.connection)
     case 'tls':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.cause.tls',
-        defaultMessage: 'Certificate problem',
-      })
+      return intl.formatMessage(words.tls)
     case 'tls_handshake':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.cause.tlsHandshake',
-        defaultMessage: 'TLS handshake failed',
-      })
+      return intl.formatMessage(words.tlsHandshake)
     case 'dns_no_records':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.cause.dnsNoRecords',
-        defaultMessage: 'No records found',
-      })
+      return intl.formatMessage(words.dnsNoRecords)
     case 'dns_server':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.cause.dnsServer',
-        defaultMessage: 'DNS server failed',
-      })
+      return intl.formatMessage(words.dnsServer)
     case 'dns_mismatch':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.cause.dnsMismatch',
-        defaultMessage: 'Answer did not match',
-      })
+      return intl.formatMessage(words.dnsMismatch)
     case 'keyword_missing':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.cause.keywordMissing',
-        defaultMessage: 'Keyword not found',
-      })
+      return intl.formatMessage(words.keywordMissing)
     case 'keyword_present':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.cause.keywordPresent',
-        defaultMessage: 'Keyword found',
-      })
+      return intl.formatMessage(words.keywordPresent)
     case 'blocked_address':
     case 'blocked_port':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.cause.blocked',
-        defaultMessage: 'This address cannot be checked',
-      })
+      return intl.formatMessage(words.blocked)
     case 'bad_redirect':
     case 'redirect_loop':
     case 'too_many_redirects':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.cause.redirect',
-        defaultMessage: 'Redirect problem',
-      })
+      return intl.formatMessage(words.redirect)
     case 'busy':
-      return intl.formatMessage({
-        id: 'admin.status.monitors.cause.busy',
-        defaultMessage: 'Not checked, try again',
-      })
+      return intl.formatMessage(words.busy)
     default:
-      return intl.formatMessage({
-        id: 'admin.status.monitors.cause.invalid',
-        defaultMessage: 'The check settings are not valid',
-      })
+      return intl.formatMessage(words.invalid)
   }
 }
 
