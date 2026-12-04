@@ -51,7 +51,8 @@ wording keeps the key.
 - Use ICU messages for counts and values:
   `{count, plural, one {# conversation} other {# conversations}}`. Never build a
   sentence by joining strings in code; word order differs between languages.
-- No em dashes, in any language.
+- No em dash, en dash or horizontal bar, in any language: a sentence takes a
+  full stop, comma or colon, and a range takes words ("from {start} to {end}").
 - Keep each language's own words for the product's parts. Read the existing
   catalogue first and reuse its terms. Some conventions:
   - German uses "du" and keeps "Board".
@@ -240,12 +241,17 @@ Ukrainian, Brazilian Portuguese for European Portuguese) and the
 language's glossary and conventions. Every draft must pass the checks the
 catalogue tests run (`locales/tooling/checks.ts`): it parses as an ICU
 message, keeps the English's placeholders and tags, has every plural
-branch the language needs, uses no long dash and is in the language's
-script. A draft that fails goes back once with its problems; one that
-fails again is listed for review (`--review <file>`) and not written.
-Drafts that pass are written; longer than 1.6 times the English, a missed
+branch the language needs, uses no long dash, is in the language's
+script and is not the English copied over. A draft that fails goes back
+once with its problems; one that fails again is listed for review
+(`--review <file>`) and not written.
+
+Drafts that pass are written. Longer than 1.6 times the English, a missed
 glossary word, or the same English translated two ways is printed as a
-warning.
+warning beside the draft, not refused: a language that changes a word's
+ending (German, Polish, Russian, Arabic) uses the glossary word in a form
+the check does not find, and two translations of one English can both be
+right in different places. Read the warnings when you review the drafts.
 
 The model is any OpenAI-compatible chat API: set `OPENAI_API_KEY`,
 `OPENAI_BASE_URL` and `I18N_TRANSLATE_MODEL` (or `AI_CHAT_MODEL`).
@@ -274,7 +280,7 @@ TMPDIR=~/.cache/vt-tmp npx vitest run src/locales src/components/shared/__tests_
 - `search-regconfig.db.test.ts` (help center): every search config a
   language maps to exists in Postgres.
 - `default-messages.test.ts`: the English in code equals `en.json`.
-- `locale-vocabulary.test.ts`: no em dashes, one word per product.
+- `locale-vocabulary.test.ts`: no long dashes, one word per product.
 - `admin-english-ratchet.test.ts`: admin code does not gain English.
 - `admin-direction-ratchet.test.ts`: admin, portal and widget code does not
   gain left/right classes, direction icons that do not turn round, sideways

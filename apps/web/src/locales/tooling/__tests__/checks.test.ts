@@ -25,6 +25,20 @@ describe('translation checks', () => {
     expect(errors('de', 'k', 'Read <b>this</b>', 'Lies das')[0]).toMatch(/tags differ/)
   })
 
+  it('refuses the English copied over, unless the language keeps it as written', () => {
+    expect(errors('de', 'k', 'Save changes', 'Save changes')).toEqual(['identical to the English'])
+    expect(errors('ru', 'k', 'Save changes', 'Save changes')).toContain('identical to the English')
+    expect(errors('de', 'k', 'API', 'API')).toEqual([])
+    expect(errors('de', 'k', 'Status', 'Status')).toEqual([])
+    expect(errors('fr', 'k', '{from} → {to}', '{from} → {to}')).toEqual([])
+  })
+
+  it('refuses an en dash as it does an em dash', () => {
+    expect(errors('ru', 'k', '{start} to {end}', '{start} – {end}')).toEqual([
+      'uses a long dash (em dash, en dash or bar)',
+    ])
+  })
+
   it('refuses long dashes and letters from another script', () => {
     expect(errors('de', 'k', 'Save', 'Speichern — jetzt')).toEqual([
       'uses a long dash (em dash, en dash or bar)',

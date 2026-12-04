@@ -765,7 +765,7 @@
   "portal.status.incidentDetail.notFound.title": "Інцидент не знайдено",
   "portal.status.incidentDetail.notFound.description": "Можливо, цей інцидент видалено, або у вас немає доступу до нього.",
   "portal.status.incidentDetail.notFound.backLink": "Статус",
-  "portal.status.incidentDetail.resolvedRange": "{start} – {end} UTC · тривало {duration}",
+  "portal.status.incidentDetail.resolvedRange": "З {start} до {end} UTC · тривало {duration}",
   "portal.status.incidentDetail.posted": "опубліковано о {time} UTC",
   "portal.status.incidentDetail.affectedHeading": "Зачеплені сервіси",
   "portal.status.componentStatus.operational": "Працює",
