@@ -35,7 +35,9 @@ vi.mock('@/lib/server/realtime/conversation-channels', () => ({
   publishConversationUpdate: vi.fn(),
 }))
 vi.mock('@/lib/server/domains/conversation/conversation.query', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/server/domains/conversation/conversation.query')>()),
+  ...(await importOriginal<
+    typeof import('@/lib/server/domains/conversation/conversation.query')
+  >()),
   conversationToDTO: vi.fn(async (row: { id: string; status: string }) => ({
     id: row.id,
     status: row.status,
