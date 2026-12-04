@@ -107,18 +107,6 @@ proved by a separate test that is not quarantined. Every entry has review by:
   into SQL as a parameter list instead of an array: 500 "malformed array
   literal" (`domains/users/user.identify.ts:81`, `:257`).
 
-### Product suite: API MCP
-
-Each test asserts the right behaviour; the working part of each journey is
-proved by a separate test that is not quarantined where one exists.
-
-- API-M-73 · fix: #812
-  `platform/mcp-content.spec.ts` › API-M-73 publishing an already published
-  entry keeps its date. Product bug: `update_changelog({ publish: true })`
-  resets `publishedAt` to now (`apps/web/src/lib/server/mcp/tools/changelog.ts`
-  update_changelog maps `publish: true` to `{ type: 'published' }`). Fixed by
-  open PR #812. review by: 2026-12-03.
-
 ### Product suite: FBP feed, submit and voting
 
 - FBP-V-14 · fix: #1241
