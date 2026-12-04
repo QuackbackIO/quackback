@@ -87,6 +87,9 @@ const SWEEP = [
   '/admin/settings/conversation-data',
   '/admin/settings/integrations',
   '/admin/settings/changelog',
+  '/admin/settings/email',
+  '/admin/settings/office-hours',
+  '/admin/settings/sla',
 ] as const
 
 /**
@@ -237,9 +240,6 @@ test.describe('the admin sweep list', () => {
  * mirrored right to left.
  */
 const ENGLISH_PAGES = [
-  '/admin/settings/email',
-  '/admin/settings/office-hours',
-  '/admin/settings/sla',
   '/admin/settings/macros',
   '/admin/settings/moderation',
   '/admin/settings/status',

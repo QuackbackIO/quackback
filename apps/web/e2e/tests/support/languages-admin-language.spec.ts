@@ -55,11 +55,11 @@ test.describe('the teammate language in admin', () => {
         ).toBeVisible()
 
         // Not translated yet: English document, French rail that says so.
-        await openAdminIn(page, '/admin/settings/office-hours', 'fr')
+        await openAdminIn(page, '/admin/settings/ticket-types', 'fr')
         await expect(
           page.locator('[data-admin-rail]').getByRole('link', { name: fr['admin.nav.roadmap'] })
         ).toBeVisible()
-        await snap(page, 'adm-fr-office-hours-english-page-french-rail')
+        await snap(page, 'adm-fr-ticket-types-english-page-french-rail')
       } finally {
         await context.close()
       }
@@ -141,9 +141,9 @@ test.describe('the teammate language in admin', () => {
         return box.x + box.width / 2 > page.viewportSize()!.width / 2
       }
       try {
-        await openAdminIn(page, '/admin/settings/office-hours', 'ar')
+        await openAdminIn(page, '/admin/settings/ticket-types', 'ar')
         expect(await railRight()).toBe(false)
-        await snap(page, 'adm-ar-office-hours-ltr-arabic-rail')
+        await snap(page, 'adm-ar-ticket-types-ltr-arabic-rail')
 
         await page.evaluate(() => {
           ;(window as { sameDocument?: boolean }).sameDocument = true
@@ -169,10 +169,15 @@ test.describe('the teammate language in admin', () => {
         await expectAdminIn(page, 'ar', true)
         await expect.poll(railRight).toBe(true)
 
-        // Settings > Email is not translated yet: back to left to right.
-        const email = page.getByRole('link', { name: ar['admin.shell.settingsNav.email'] }).first()
-        await clickUntil(email, () =>
-          expect(page).toHaveURL(/\/admin\/settings\/email/, { timeout: 3_000 })
+        // Ticket types are not translated yet: back to left to right.
+        // Through Support's settings (right to left) to its Ticket types tab.
+        await clickUntil(page.locator('a[href="/admin/settings/channels"]').first(), () =>
+          expect(page).toHaveURL(/\/admin\/settings\/channels/, { timeout: 3_000 })
+        )
+        await expectAdminIn(page, 'ar', true)
+        const types = page.locator('a[href="/admin/settings/ticket-types"]').first()
+        await clickUntil(types, () =>
+          expect(page).toHaveURL(/\/admin\/settings\/ticket-types/, { timeout: 3_000 })
         )
         await expectAdminIn(page, 'ar', false)
         await expect.poll(railRight).toBe(false)

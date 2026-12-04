@@ -47,7 +47,7 @@ const ALLOWLIST: Record<Rule, Record<string, string>> = {
   'default-locale-date': {
     'components/admin/status/maintenance/maintenance-window-editor.tsx':
       'Reads the zone for a new window, whose editor mounts only after hydration.',
-    'routes/admin/settings.office-hours.tsx':
+    'components/admin/settings/office-hours/office-hours-page.tsx':
       'Reads the zone in the enable toggle handler; the "opens" label renders once an effect sets now.',
   },
   'default-locale-number': {},

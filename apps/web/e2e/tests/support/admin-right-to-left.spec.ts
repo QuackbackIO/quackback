@@ -30,6 +30,12 @@ async function setDirection(page: Page, dir: 'ltr' | 'rtl'): Promise<void> {
   }, dir)
 }
 
+/** The teammate chooses English, so every admin page reads left to right. */
+async function readsEnglish(userId: string): Promise<void> {
+  await supportDb()`UPDATE "user" SET preferred_language = 'en'
+    WHERE id = ${toUuid(userId as `user_${string}`)}`
+}
+
 /** Where a box sits across the page: its left and right edges. */
 async function edges(page: Page, selector: string): Promise<{ left: number; right: number }> {
   const box = await page.locator(selector).first().boundingBox()
@@ -83,8 +89,10 @@ test.describe('admin mirrors right to left', () => {
         })
         expect(rtlCell.x + rtlCell.width - textRtl).toBeLessThan(rtlCell.width / 2)
 
-        // A chevron to the next page points the other way, on a page still in
-        // English so the forced direction is the only one in play.
+        // A chevron to the next page points the other way, on a page in
+        // English (the teammate switched to English) so the forced direction
+        // is the only one in play.
+        await readsEnglish(mate.userId)
         await page.goto('/admin/settings/email')
         await setDirection(page, 'rtl')
         const chevron = page.locator('svg[class*="rtl:-scale-x-100"]').first()
@@ -139,7 +147,9 @@ test.describe('admin mirrors right to left', () => {
         for (const result of rtl)
           expect(result).toEqual({ ...result, inside: true, atEnd: result.on })
 
-        // A page still in English reads left to right, then mirrored.
+        // A page in English (the teammate switched to English) reads left to
+        // right, then mirrored.
+        await readsEnglish(mate.userId)
         await page.goto('/admin/settings/email')
         await expect(page.locator('html')).toHaveAttribute('dir', 'ltr', { timeout: 20_000 })
         await expect(page.locator('[data-slot="switch"]').first()).toBeVisible({ timeout: 20_000 })
