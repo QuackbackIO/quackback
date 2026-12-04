@@ -170,7 +170,7 @@ describe.skipIf(!fixture.available)('the workspace languages', () => {
     // German rules stem it, as a German search for "Einstellung" does.
     expect(await vectorOf(articleId)).toContain("'einstell'")
     const [{ hit }] = await testDb.execute<{ hit: boolean }>(sql`
-      SELECT search_vector @@ websearch_to_tsquery('german', 'Einstellung') AS hit
+      SELECT search_vector_v2 @@ websearch_to_tsquery('german', 'Einstellung') AS hit
       FROM kb_articles WHERE id = ${toUuid(articleId)}`)
     expect(hit).toBe(true)
   })
@@ -287,7 +287,7 @@ async function seedArticle(title: string, content: string): Promise<KbArticleId>
 
 async function vectorOf(articleId: KbArticleId): Promise<string> {
   const [row] = await testDb.execute<{ v: string }>(
-    sql`SELECT search_vector::text AS v FROM kb_articles WHERE id = ${toUuid(articleId)}`
+    sql`SELECT search_vector_v2::text AS v FROM kb_articles WHERE id = ${toUuid(articleId)}`
   )
   return row.v
 }
