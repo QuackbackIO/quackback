@@ -79,12 +79,8 @@ describe('prepareBlock + acceptBlockTranslation', () => {
     const prepared = prepareBlock(buttons)
     const labels = ['Facturation', 'Panne', 'vous']
     expect(acceptBlockTranslation(prepared, { body: 'Bonjour ⟦V0⟧', labels })).toBeNull()
-    expect(
-      acceptBlockTranslation(prepared, { body: 'Bonjour ⟦V0⟧ ⟦V0⟧ ⟦V1⟧', labels })
-    ).toBeNull()
-    expect(
-      acceptBlockTranslation(prepared, { body: 'Bonjour ⟦V0⟧ ⟦V1⟧ ⟦V2⟧', labels })
-    ).toBeNull()
+    expect(acceptBlockTranslation(prepared, { body: 'Bonjour ⟦V0⟧ ⟦V0⟧ ⟦V1⟧', labels })).toBeNull()
+    expect(acceptBlockTranslation(prepared, { body: 'Bonjour ⟦V0⟧ ⟦V1⟧ ⟦V2⟧', labels })).toBeNull()
   })
 
   it('refuses a label over the button limit, an empty one, or a fallback with braces', () => {

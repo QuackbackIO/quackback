@@ -35,7 +35,10 @@ import {
 import { templateTokenPattern } from '@/lib/shared/workflows/interpolate'
 import { callTranslationModel } from '@/lib/server/domains/ai/translate-call'
 import { wrapUntrustedText } from '@/lib/server/domains/assistant/injection-guard'
-import { prepareTranslationText, restoreTranslationText } from '@/lib/server/translation/translation-text'
+import {
+  prepareTranslationText,
+  restoreTranslationText,
+} from '@/lib/server/translation/translation-text'
 import { checkTranslation } from '@/lib/server/translation/translation-checks'
 import { MAX_BUTTON_LABEL, MAX_CSAT_COMMENT_PROMPT } from './workflow.schemas'
 import type { BlockSendSpec } from './action.executor'
