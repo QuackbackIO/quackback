@@ -108,10 +108,6 @@ function failureLabel(intl: IntlShape, reason: WebsiteFailureReason): string {
   }
 }
 
-/**
- * A website's page count and last sync. A website whose last crawl stopped
- * at its cap says so, so a missing page is not a mystery.
- */
 /** An add refused because another website already holds the page. */
 type AlreadyAdded = Extract<
   Awaited<ReturnType<typeof addWebSourceFn>>,
@@ -135,7 +131,7 @@ function alreadyAddedLabel(intl: IntlShape, { url, website }: AlreadyAdded): str
     return intl.formatMessage(
       {
         id: 'automation.knowledge.websites.alreadyInSite',
-        defaultMessage: '{page} is already part of {site}. Change its availability there.',
+        defaultMessage: '{page} is already part of {site}. Change who uses it there.',
       },
       { page, site: website.label }
     )
@@ -144,7 +140,7 @@ function alreadyAddedLabel(intl: IntlShape, { url, website }: AlreadyAdded): str
     return intl.formatMessage(
       {
         id: 'automation.knowledge.websites.alreadyAddedPage',
-        defaultMessage: '{page} is already added. Change its availability in the list.',
+        defaultMessage: '{page} is already added. Change who uses it in the list.',
       },
       { page }
     )
@@ -158,6 +154,10 @@ function alreadyAddedLabel(intl: IntlShape, { url, website }: AlreadyAdded): str
   )
 }
 
+/**
+ * A website's page count and last sync. A website whose last crawl stopped
+ * at its cap says so, so a missing page is not a mystery.
+ */
 function websiteMeta(intl: IntlShape, site: WebsiteRow): string {
   const ago = site.lastSyncedAt ? getTimeAgo(new Date(site.lastSyncedAt), intl.locale) : null
   if (site.pageLimit !== null) {

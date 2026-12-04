@@ -267,12 +267,13 @@ describe('WebsitesView', () => {
     )
   })
 
-  async function addAndFail(outcome: () => void) {
+  async function addAndFail(outcome: () => void, scope: 'site' | 'page' = 'site') {
     outcome()
     renderView()
     await userEvent.click(await screen.findByRole('button', { name: 'Add website' }))
     const dialog = await screen.findByRole('dialog')
     await userEvent.type(within(dialog).getByLabelText('Address'), 'https://acme.com/docs')
+    if (scope === 'page') await userEvent.click(within(dialog).getByText('Just this page'))
     await userEvent.click(within(dialog).getByRole('button', { name: 'Add website' }))
     return (await within(dialog).findByRole('alert')).textContent
   }
@@ -292,7 +293,7 @@ describe('WebsitesView', () => {
   it.each([
     [
       { id: 'w1', seedUrl: 'https://acme.com/', mode: 'site', label: 'acme.com' },
-      'acme.com/docs/intro is already part of acme.com. Change its availability there.',
+      'acme.com/docs/intro is already part of acme.com. Change who uses it there.',
     ],
     [
       {
@@ -301,19 +302,24 @@ describe('WebsitesView', () => {
         mode: 'page',
         label: 'acme.com/docs/intro',
       },
-      'acme.com/docs/intro is already added. Change its availability in the list.',
+      'acme.com/docs/intro is already added. Change who uses it in the list.',
     ],
     [null, 'acme.com/docs/intro is already added.'],
   ])('a page already added is refused, naming where it lives (%#)', async (website, text) => {
     state.sites = []
-    const alert = await addAndFail(() =>
-      addWebSource.mockResolvedValue({
-        ok: false,
-        reason: 'already_added',
-        url: 'https://acme.com/docs/intro',
-        website,
-      })
+    const alert = await addAndFail(
+      () =>
+        addWebSource.mockResolvedValue({
+          ok: false,
+          reason: 'already_added',
+          url: 'https://acme.com/docs/intro',
+          website,
+        }),
+      'page'
     )
+    expect(addWebSource).toHaveBeenCalledWith({
+      data: expect.objectContaining({ url: 'https://acme.com/docs', crawl: false }),
+    })
     expect(alert).toBe(text)
     expect(screen.getByRole('dialog')).toBeTruthy()
     expect(screen.getByLabelText('Address')).toHaveProperty('value', 'https://acme.com/docs')
