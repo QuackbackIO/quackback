@@ -42,7 +42,7 @@ test.describe(
       { tag: '@core' },
       async ({ page, marker }) => {
         for (const [main, name] of [
-          ['pt-br', 'Brazilian Portuguese'],
+          ['pt-br', 'Portuguese (Brazil)'],
           ['th', 'Thai'],
         ] as const) {
           const ask = `${marker}-${main}`
