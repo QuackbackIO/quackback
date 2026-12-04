@@ -47,7 +47,10 @@ import {
 
 const LOCALES = ['de', 'ar', 'fr'] as const
 
-/** The Messenger's away message as a workspace has it until it writes its own. */
+/**
+ * The Messenger's starting away message, stored as written until the
+ * workspace edits it (as LANG-SWEEP-ADMIN and LANG-ADMIN-CHANNELS treat it).
+ */
 const AWAY_MESSAGE = "We're away right now. Leave a message and we'll get back to you by email."
 
 /** Product names the catalogue keeps in Latin letters in every language. */
@@ -295,7 +298,7 @@ test.describe('the launcher and the Messenger in each language', { tag: '@isolat
                 workspace,
                 // The teammate who replied.
                 SUPPORT_PEOPLE.admin.name,
-                // The workspace's away message, a Messenger setting it writes.
+                // The Messenger's away message, a stored setting.
                 AWAY_MESSAGE,
                 ...PRODUCT_NAMES,
               ],
