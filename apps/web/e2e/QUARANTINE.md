@@ -68,15 +68,6 @@ job leaves it out, so it cannot hide new failures.
 
 ### Product suite: people (users and companies)
 
-- PPL-U-64 · fix: #1240
-  `people/users-api.spec.ts` › REST /api/v1/users › PPL-U-64 an unknown or
-  teammate id is refused as a missing user, not a "Member". Product bug:
-  `removePortalUser` throws `MEMBER_NOT_FOUND`, which `handleDomainError` maps
-  to "Member not found" (`apps/web/src/lib/server/domains/api/responses.ts:182`),
-  so DELETE /api/v1/users/:id on an unknown portal user talks about a member.
-  Fix: throw a `USER_NOT_FOUND` (or a portal-user code) from
-  `removePortalUser` (`user.service.ts:476`), or map the error in the route.
-  review by: 2026-12-03.
 - PPL-U-60 PPL-U-61 PPL-U-66 · fix: #1193 (issue #886)
   `people/users-api.spec.ts` › REST /api/v1/users › PPL-U-60 PATCH merges
   coerced attributes, unsets null keys and sets the external id; PPL-U-61

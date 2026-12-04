@@ -322,14 +322,7 @@ test.describe('REST /api/v1/users', () => {
 
   test(
     'PPL-U-64 an unknown or teammate id is refused as a missing user, not a "Member"',
-    {
-      tag: ['@core', '@quarantine'],
-      annotation: {
-        type: 'quarantine',
-        description:
-          'removePortalUser throws MEMBER_NOT_FOUND, which handleDomainError names "Member not found" on the users endpoint; see QUARANTINE.md',
-      },
-    },
+    { tag: '@core' },
     async ({ playwright, people }) => {
       const rest = await restAdmin(playwright)
       for (const id of [generateId('principal'), people.people.agentB.principalId]) {
