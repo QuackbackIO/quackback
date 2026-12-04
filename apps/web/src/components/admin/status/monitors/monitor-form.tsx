@@ -379,6 +379,7 @@ export function MonitorForm({
             </Label>
             <Input
               id="monitor-keyword"
+              dir="auto"
               value={values.keywordText}
               onChange={(e) => set('keywordText', e.target.value)}
               aria-invalid={!!errorFor('keywordText')}
@@ -461,6 +462,7 @@ export function MonitorForm({
           </Label>
           <Input
             id="monitor-name"
+            dir="auto"
             value={values.name}
             onChange={(e) => set('name', e.target.value)}
             aria-invalid={!!errorFor('name')}
@@ -1196,6 +1198,7 @@ function StatusPageCard({
               </Label>
               <Input
                 id="monitor-public-name"
+                dir="auto"
                 placeholder={values.name}
                 value={values.publicName}
                 onChange={(e) => set('publicName', e.target.value)}
@@ -1276,6 +1279,7 @@ function StatusPageCard({
               </Label>
               <Input
                 id="monitor-description"
+                dir="auto"
                 placeholder={intl.formatMessage({
                   id: 'admin.status.monitors.form.descriptionHint',
                   defaultMessage: 'Optional, shown as a tooltip',

@@ -80,6 +80,7 @@ import {
   useUpdateStatusComponent,
 } from '@/lib/client/mutations/status'
 import { componentStatusOptions, type StatusComponentStatus } from '../status-admin-colors'
+import { rootCauseLabel } from '../root-cause'
 import { StatusNoAccess, useStatusAccess } from '../status-access'
 import { GroupNameDialog } from './monitor-group-dialog'
 import { MonitorIncidentLine } from './monitor-incident-line'
@@ -1022,7 +1023,7 @@ function MonitorRowView({
                 )
               : ''
             : state === 'down' && health?.lastError
-              ? health.lastError
+              ? rootCauseLabel(intl, health.lastError)
               : latencyLabel(intl, health?.lastLatencyMs ?? null)}
       </div>
 
