@@ -102,11 +102,11 @@ describe.skipIf(!fixture.available)('a person language on reads (real DB, rolled
     expect((await readPersonLanguage(detected))?.source).toBe('detected')
     // A chosen tag the product lacks falls through to the detected one, as
     // it does for emails.
-    const inboxOnly = await seed('user', 'ja', 'uk')
+    const inboxOnly = await seed('user', 'eo', 'uk')
     expect(await readPersonLanguage(inboxOnly)).toEqual({
       language: 'uk',
       source: 'detected',
-      chosen: 'ja',
+      chosen: 'eo',
       detected: 'uk',
     })
     const unknown = await seed('user', null, null, 'xh-ZA')

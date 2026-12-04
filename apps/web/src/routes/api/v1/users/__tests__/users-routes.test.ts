@@ -144,7 +144,7 @@ describe('PATCH /api/v1/users/:principalId language', () => {
   })
 
   it('refuses a language the product does not have, or a regional tag', async () => {
-    for (const language of ['ja', 'de-DE']) {
+    for (const language of ['eo', 'de-DE']) {
       const res = await patch({ language })
       expect(res.status).toBe(400)
     }

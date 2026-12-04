@@ -19,7 +19,7 @@ import { supportDb } from '../../support/db'
 import { mailText } from '../../support/email-journeys'
 import { apiFor, clientIp, createKey, expectJson, mcpCall } from '../../support/api-client'
 import { mintCustomer, openWidget, signSsoToken, widgetSecret } from '../../support/widget-portal'
-import { snap } from '../../support/languages'
+import { expectDocIn, snap } from '../../support/languages'
 import { enableMagicLinkMethod } from '../../utils/db-helpers'
 import {
   acceptLanguage,
@@ -27,6 +27,7 @@ import {
   literal,
   mailIds,
   newestMail,
+  personContext,
   requestPasswordReset,
   requestSignIn,
   setPersonLanguage,
@@ -318,9 +319,9 @@ test.describe('the language an identify records', () => {
 
 test.describe('the language an API key or MCP sets', () => {
   test(
-    "LANG-DET-7 REST sets a customer's language as chosen and the reset email reads it over the detected one; MCP clears it back to the detected language",
+    "LANG-DET-7 REST sets a customer's language as chosen and the portal and the reset email read it; MCP clears it back to the detected language",
     { tag: '@core' },
-    async ({ playwright, baseURL, people, customerEmail }) => {
+    async ({ browser, playwright, baseURL, people, customerEmail }) => {
       const customer = await mintCustomer({ email: customerEmail })
       await setPersonLanguage(customer.userUuid, { chosen: null, detected: 'fr' })
       const { key } = createKey({ creatorEmail: people.people.admin.email })
@@ -334,7 +335,16 @@ test.describe('the language an API key or MCP sets', () => {
         expect(mailText(mail), locale).toContain(emailWords(locale, 'email.passwordReset.cta'))
         expect(mail.HTML, locale).toMatch(new RegExp(`<html[^>]*lang="${locale}"`))
       }
+      // A signed-in browser records its language as the detected one, so the
+      // portal is opened from the French browser that detected French.
+      const portal = await personContext(browser, customer, 'fr-FR')
+      const page = await portal.newPage()
+      const portalIn = async (locale: string) => {
+        await page.goto('/')
+        await expectDocIn(page, locale)
+      }
       try {
+        await portalIn('fr')
         const set = (
           await expectJson(
             await api.patch(`/api/v1/users/${customer.principalId}`, {
@@ -352,10 +362,11 @@ test.describe('the language an API key or MCP sets', () => {
         expect((await storedLanguage(customer.userUuid)).chosen).toBe('de')
         // German over the detected French, and never the Dutch browser asking.
         await resetIn('de')
+        await portalIn('de')
 
         // A tag the product does not have is refused, and changes nothing.
         await expectJson(
-          await api.patch(`/api/v1/users/${customer.principalId}`, { data: { language: 'ja' } }),
+          await api.patch(`/api/v1/users/${customer.principalId}`, { data: { language: 'eo' } }),
           400
         )
         expect((await storedLanguage(customer.userUuid)).chosen).toBe('de')
@@ -369,7 +380,9 @@ test.describe('the language an API key or MCP sets', () => {
           language: { language: 'fr', source: 'detected', chosen: null, detected: 'fr' },
         })
         await resetIn('fr')
+        await portalIn('fr')
       } finally {
+        await portal.close()
         await api.dispose()
       }
     }
