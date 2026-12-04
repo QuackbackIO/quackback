@@ -524,7 +524,7 @@ describe('matchAcceptLanguage', () => {
     expect(matchAcceptLanguage('eo-001,eo;q=0.9,de;q=0.5')).toBe('de')
     expect(matchAcceptLanguage('en-GB,en;q=0.9')).toBe('en')
     expect(matchAcceptLanguage('eo-001,ga;q=0.8')).toBeNull()
-    expect(matchAcceptLanguage('de;q=0,ja')).toBeNull()
+    expect(matchAcceptLanguage('de;q=0,eo')).toBeNull()
     expect(matchAcceptLanguage('')).toBeNull()
     expect(matchAcceptLanguage(null)).toBeNull()
   })
@@ -576,5 +576,15 @@ describe('plainList', () => {
     const items = ['Vote', 'Comment', 'Submit posts']
     expect(plainList(createIntl({ locale: 'en' }), items)).toBe('Vote, Comment, Submit posts')
     expect(plainList(createIntl({ locale: 'de' }), items)).toBe('Vote, Comment und Submit posts')
+  })
+})
+
+describe('an added language from its tags', () => {
+  it.each([
+    ['ja', 'ja'],
+    ['ja-JP', 'ja'],
+  ])('reads the tag %s as %s', (tag, code) => {
+    expect(normalizeLocale(tag)).toBe(code)
+    expect(matchAcceptLanguage(`${tag},en;q=0.5`)).toBe(code)
   })
 })

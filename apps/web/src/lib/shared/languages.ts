@@ -172,6 +172,16 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     regconfig: 'simple',
     search: 'words',
   },
+  ja: {
+    code: 'ja',
+    own: '日本語',
+    english: 'Japanese',
+    cldr: 'ja',
+    script: 'Jpan',
+    dir: 'ltr',
+    regconfig: 'simple',
+    search: 'substring',
+  },
 }
 
 /** Every row, in table order. */

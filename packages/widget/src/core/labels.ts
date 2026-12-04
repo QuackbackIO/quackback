@@ -22,6 +22,7 @@ const PANEL_TITLE: Record<string, string> = {
   de: 'Hilfe',
   es: 'Ayuda',
   fr: 'Aide',
+  ja: 'ヘルプ',
   nl: 'Hulp',
   pl: 'Pomoc',
   pt: 'Ajuda',
@@ -75,6 +76,12 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     close: "Fermer l'aide",
     unread: (n, c) => `${n}, ${c} non lus`,
     updates: (n) => `${n}, nouveautés`,
+  },
+  ja: {
+    open: 'ヘルプを開く',
+    close: 'ヘルプを閉じる',
+    unread: (n, c) => `${n}、未読${c}件`,
+    updates: (n) => `${n}、新しい更新があります`,
   },
   nl: {
     open: 'Help openen',
