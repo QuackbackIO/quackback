@@ -127,7 +127,7 @@ describe("Home's launch plan card", () => {
     expect(screen.getAllByText(/acme\.example\.com/)).toHaveLength(1)
   })
 
-  it('names every picked goal’s open step under Later, then the polish, as the plan page does', () => {
+  it('names every picked goal’s open step under Optional, then the polish, as the plan page does', () => {
     const goals: LaunchStatus = {
       ...status,
       goals: ['product_feedback', 'customer_support', 'help_center'],
@@ -143,9 +143,9 @@ describe("Home's launch plan card", () => {
       'Invite your team',
       'Connect an integration',
     ])
-    const later = screen.getByText(/^Later:/)
+    const later = screen.getByText(/^Optional:/)
     expect(later.textContent).toBe(
-      'Later: Put Messenger on your site, publish your first article, publish your first update, and 2 more'
+      'Optional: Put Messenger on your site, publish your first article, publish your first update, and 2 more'
     )
     expect(within(later).getByRole('link', { name: 'Put Messenger on your site' })).toHaveAttribute(
       'href',
@@ -169,7 +169,7 @@ describe("Home's launch plan card", () => {
         },
       },
     })
-    expect(screen.getByText(/^Later:/).textContent).toBe('Later: Connect an integration')
+    expect(screen.getByText(/^Optional:/).textContent).toBe('Optional: Connect an integration')
   })
 
   it('offers sharing the board again once only the first win is left', () => {
@@ -267,7 +267,7 @@ describe("Home's launch plan card", () => {
     expect(card.className).not.toMatch(/shadow-/)
   })
 
-  it('joins the Later line the way each language does', () => {
+  it('joins the Optional line the way each language does', () => {
     cleanup()
     const client = new QueryClient()
     const short: LaunchStatus = {
@@ -286,11 +286,11 @@ describe("Home's launch plan card", () => {
       </IntlProvider>
     )
     // German keeps its capitals and joins with "und".
-    expect(screen.getByText(/^Später:/).textContent).toBe(
-      'Später: Erstes Update veröffentlichen und Lass es nach deiner Marke aussehen'
+    expect(screen.getByText(/^Optional:/).textContent).toBe(
+      'Optional: Erstes Update veröffentlichen und Lass es nach deiner Marke aussehen'
     )
     // The region says which language it is in; the admin document stays English.
-    expect(screen.getByText(/^Später:/).closest('[lang]')).toHaveAttribute('lang', 'de')
+    expect(screen.getByText(/^Optional:/).closest('[lang]')).toHaveAttribute('lang', 'de')
   })
 
   describe('the brand step', () => {
@@ -317,7 +317,7 @@ describe("Home's launch plan card", () => {
       // Home never offers Skip, the old logo offer or the Find logo form.
       expect(within(step).queryByRole('button')).toBeNull()
       expect(card).not.toHaveTextContent(/Skip|Use the logo|Find logo/)
-      expect(screen.getByText(/^Later:/).textContent).not.toMatch(/brand/i)
+      expect(screen.getByText(/^Optional:/).textContent).not.toMatch(/brand/i)
     })
 
     it('asks for the website after a personal email, with Import off until one is typed', () => {
@@ -342,12 +342,12 @@ describe("Home's launch plan card", () => {
       )
     })
 
-    it('stays in the Later line, under its new name, for a team-only board', () => {
+    it('stays in the Optional line, under its new name, for a team-only board', () => {
       mount({ ...fresh, goals: ['product_feedback'], feedbackPrivate: true })
       const card = screen.getByRole('region', { name: 'Invite your team' })
       expect(card).toHaveTextContent('Launch plan · Step 2 of 3')
       expect(rows(card).map((row) => row.step)).not.toContain('Make it look like your brand')
-      const later = screen.getByText(/^Later:/)
+      const later = screen.getByText(/^Optional:/)
       expect(
         within(later).getByRole('link', { name: /make it look like your brand/i })
       ).toHaveAttribute('href', EDITOR)

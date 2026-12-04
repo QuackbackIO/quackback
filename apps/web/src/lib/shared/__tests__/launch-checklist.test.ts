@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { buildLaunchTasks, launchPlanLeadsHome, normalizeOutcome } from '../launch-checklist'
+import {
+  buildLaunchTasks,
+  launchPlanShown,
+  launchPlanLeadsHome,
+  normalizeOutcome,
+} from '../launch-checklist'
 import type { LaunchStatus } from '../launch-checklist'
 
 const base: LaunchStatus = {
@@ -301,5 +306,30 @@ describe('launchPlanLeadsHome', () => {
     expect(launchPlanLeadsHome({ ...open, hasFirstWin: true })).toBe(false)
     expect(launchPlanLeadsHome({ ...open, inLaunchWindow: false })).toBe(false)
     expect(launchPlanLeadsHome(undefined)).toBe(false)
+  })
+})
+
+describe('launchPlanShown', () => {
+  const AT = '2026-10-03T10:00:00.000Z'
+  const inWindow = { ...base, hasBoards: true, inLaunchWindow: true }
+  const won = { ...inWindow, hasFirstWin: true }
+
+  it('shows in the launch window until the person dismisses the first win', () => {
+    expect(launchPlanShown(inWindow, {})).toBe(true)
+    expect(launchPlanShown(inWindow, undefined)).toBe(true)
+    // After the win, until it is dismissed.
+    expect(launchPlanShown(won, {})).toBe(true)
+    expect(launchPlanShown(won, { firstWinShownAt: AT })).toBe(false)
+  })
+
+  it('never shows outside the window, win or not', () => {
+    expect(launchPlanShown({ ...inWindow, inLaunchWindow: false }, {})).toBe(false)
+    expect(launchPlanShown({ ...won, inLaunchWindow: false }, {})).toBe(false)
+    expect(launchPlanShown({ ...base }, {})).toBe(false)
+  })
+
+  it('ignores optional steps still open', () => {
+    const optionalOpen = { ...won, hasIntegration: false, hasPublishedChangelog: false }
+    expect(launchPlanShown(optionalOpen, { firstWinShownAt: AT })).toBe(false)
   })
 })

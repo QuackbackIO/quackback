@@ -272,14 +272,35 @@ const helpProbe = (
 const offered = () => screen.queryByText('offered') !== null
 
 describe('the Launch plan in Help', () => {
-  it('is offered while any step of the plan is open, the win included', async () => {
+  it('is offered until the plan is ended, and optional steps do not keep it', async () => {
     mount({ status: open }, helpProbe)
     expect(await screen.findByText('offered')).toBeTruthy()
     cleanup()
 
-    // After the win, the optional steps still open keep it there.
-    mount({ status: { ...resolved, hasIntegration: false } }, helpProbe)
+    // After the win, until it is dismissed.
+    const optionalOpen = { ...resolved, hasIntegration: false }
+    mount({ status: optionalOpen, progress: {} }, helpProbe)
     expect(await screen.findByText('offered')).toBeTruthy()
+    cleanup()
+
+    // Dismissing the win ends the plan, an optional step still open or not.
+    mount(
+      { status: optionalOpen, progress: { firstWinShownAt: new Date().toISOString() } },
+      helpProbe
+    )
+    await settle()
+    expect(offered()).toBe(false)
+  })
+
+  it('goes when the launch window closes, win or not, exactly as the dock does', async () => {
+    mount({ status: { ...open, inLaunchWindow: false }, progress: {} }, helpProbe)
+    await settle()
+    expect(offered()).toBe(false)
+    cleanup()
+
+    mount({ status: { ...resolved, inLaunchWindow: false }, progress: {} }, helpProbe)
+    await settle()
+    expect(offered()).toBe(false)
   })
 
   it('never loads the launch status itself, and remembers the last answer for other pages', async () => {
@@ -292,8 +313,8 @@ describe('the Launch plan in Help', () => {
     expect(hoisted.fetches).toBe(0)
   })
 
-  it('goes once every step is done or skipped, and never comes for a teammate', async () => {
-    mount({ status: resolved }, helpProbe)
+  it('goes once the win is dismissed, and never comes for a teammate', async () => {
+    mount({ status: resolved, progress: { firstWinShownAt: new Date().toISOString() } }, helpProbe)
     await settle()
     expect(offered()).toBe(false)
     cleanup()
