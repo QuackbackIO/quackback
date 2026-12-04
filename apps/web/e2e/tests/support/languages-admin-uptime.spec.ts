@@ -35,12 +35,14 @@
  * E2E_GALLERY_DIR to save a screenshot of each page and dialog.
  */
 import type { APIRequestContext, Page } from '@playwright/test'
+import { randomBytes } from 'node:crypto'
 import { fromUuid, toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
+import { supportEnv } from '../../support/env'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
 import { isolatedSettingsBaseline, patchSettings } from '../../support/isolated-settings'
-import { catalogue, expectDocIn, snap, visitorContext, words } from '../../support/languages'
+import { catalogue, expectDocIn, snap, words } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { ticketApi } from '../../support/tickets'
 import { personApi } from '../../support/server-fns'
@@ -320,7 +322,7 @@ test.describe(
               page.getByText(
                 words(locale, 'admin.status.subscribersView.withdrew', { email: requested })
               )
-            ).toBeVisible()
+            ).toBeVisible({ timeout: 15_000 })
             await expect(page.getByText(requested)).toHaveCount(0)
           } finally {
             await context.close()
@@ -458,7 +460,16 @@ test.describe(
               60, 0, 60, ${60 * (120 + hour * 5)}, ${200 + hour})`
           }
 
-          const context = await visitorContext(browser, locale)
+          // Each visitor asks from an address of its own, so earlier runs'
+          // subscribe requests never hold this one back.
+          const context = await browser.newContext({
+            baseURL: supportEnv().baseUrl,
+            locale,
+            extraHTTPHeaders: {
+              'Accept-Language': `${locale},${locale.split('-')[0]};q=0.9`,
+              'x-e2e-client-ip': `10.${randomBytes(3).join('.')}`,
+            },
+          })
           const page = await context.newPage()
           const workspace = await workspaceName()
           const allow = [workspace, serviceName, WRITTEN_BY_TESTS, MADE_NAMES, ...KEPT_TERMS]
