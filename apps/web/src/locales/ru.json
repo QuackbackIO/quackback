@@ -765,7 +765,7 @@
   "portal.status.incidentDetail.notFound.title": "Инцидент не найден",
   "portal.status.incidentDetail.notFound.description": "Возможно, этот инцидент был удалён, или у вас нет доступа к нему.",
   "portal.status.incidentDetail.notFound.backLink": "Статус",
-  "portal.status.incidentDetail.resolvedRange": "{start} – {end} UTC · длилось {duration}",
+  "portal.status.incidentDetail.resolvedRange": "С {start} до {end} UTC · длилось {duration}",
   "portal.status.incidentDetail.posted": "опубликовано в {time} UTC",
   "portal.status.incidentDetail.affectedHeading": "Затронутые сервисы",
   "portal.status.componentStatus.operational": "Работает",
