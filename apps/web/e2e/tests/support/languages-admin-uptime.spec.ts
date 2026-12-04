@@ -1,6 +1,6 @@
 /**
  * Uptime monitoring and the status page in the teammate's or visitor's
- * language (area LANG-ADMIN-UPTIME), Languages plan step A12.
+ * language (area LANG-ADMIN-UPTIME), Languages plan phase 4, area A12.
  *
  * LANG-ADMIN-UPTIME-1: the monitors list (a checked monitor and a service set
  * by hand, with its status menu), a monitor's page, its edit form with the
@@ -337,14 +337,39 @@ test.describe(
       test(
         `LANG-ADMIN-UPTIME-5-${locale} a monitor that missed its ping, its Not posted incident, the open incidents and the overview read in ${locale}, with the cause worded`,
         { tag: '@core' },
-        async ({ browser, newTeammate, marker, playwright }) => {
+        async ({ browser, newTeammate, marker, playwright, baseURL }) => {
           test.setTimeout(180_000)
           const w = catalogue(locale)
           const sql = supportDb()
           const admin = await personApi(playwright, 'admin')
           const monitorName = `Uptime ${marker}`
           const monitorId = await heartbeatMonitor(admin, monitorName)
+          // A second monitor whose downtime was posted as an incident.
+          const postedName = `Uptime ${marker}p`
+          const postedMonitorId = await heartbeatMonitor(admin, postedName)
           await admin.dispose()
+          const api = await ticketApi(playwright, baseURL)
+          const incidentId = await created(
+            await api.post('/api/v1/status/incidents', {
+              data: {
+                kind: 'incident',
+                title: `Incident ${marker}`,
+                status: 'investigating',
+                affectedComponents: [
+                  { componentId: postedMonitorId, componentStatus: 'major_outage' },
+                ],
+                body: `Checkout is down ${marker}.`,
+                notifySubscribers: false,
+              },
+            })
+          )
+          await api.dispose()
+          const [posted] = await sql`INSERT INTO status_monitor_downtimes
+              (id, component_id, started_at, state, root_cause, incident_id, posted_at)
+            VALUES (gen_random_uuid(), ${toUuid(postedMonitorId as `status_component_${string}`)},
+              NOW() - INTERVAL '20 minutes', 'posted', ${HEARTBEAT_MISSED},
+              ${toUuid(incidentId as `status_incident_${string}`)}, NOW() - INTERVAL '15 minutes')
+            RETURNING id`
           const component = toUuid(monitorId as `status_component_${string}`)
           // Down for ten minutes on a missed ping, its post still waiting.
           const [row] = await sql`INSERT INTO status_monitor_downtimes
@@ -365,7 +390,8 @@ test.describe(
             // main language (English here), not the teammate's.
             words('en', 'status.monitor.public.isDown', { name: monitorName }),
             words('en', 'status.monitor.public.investigating', { name: monitorName }),
-            WRITTEN_BY_TESTS,
+            // The posted incident's update, as the workspace wrote it.
+            `Checkout is down ${marker}.`,
             MADE_NAMES,
             ...KEPT_TERMS,
           ]
@@ -373,6 +399,7 @@ test.describe(
             for (const [path, where] of [
               [`/admin/status/monitors/${monitorId}`, 'down monitor page'],
               [`/admin/status/incidents/${downtimeId}`, 'not posted incident'],
+              [`/admin/status/incidents/${incidentId}`, 'posted incident report'],
               ['/admin/status?view=open', 'open incidents'],
               ['/admin/status?view=overview', 'overview'],
             ] as const) {
@@ -391,8 +418,9 @@ test.describe(
             }
           } finally {
             await context.close()
-            await sql`DELETE FROM status_monitor_downtimes WHERE id = ${row.id as string}`
-            await dropComponents([monitorId])
+            await sql`DELETE FROM status_monitor_downtimes WHERE id IN (${row.id as string}, ${posted.id as string})`
+            await sql`UPDATE status_incidents SET deleted_at = NOW() WHERE id = ${toUuid(incidentId as `status_incident_${string}`)}`
+            await dropComponents([monitorId, postedMonitorId])
           }
         }
       )
