@@ -26,6 +26,7 @@ export type SettingsColumn =
   | 'metadata'
   | 'developer_config'
   | 'language_config'
+  | 'branding_config'
 
 /** Dotted path -> value, per column. A value of `undefined` deletes the key. */
 export type SettingsPatch = Partial<Record<SettingsColumn, Record<string, unknown>>>
