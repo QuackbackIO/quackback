@@ -244,25 +244,98 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
         ?.config
     ).toMatchObject({ externalWebhookId: 'left-behind', statusSyncEnabled: true })
   })
-  it('reports a Trello duplicate it cannot find as an existing webhook', async () => {
-    const integration = await seed('trello', 'trello-token', {
-      apiKey: 'trello-key',
-      boardId: 'board-1',
-    })
-    vi.mocked(fetch).mockImplementation(async (_input, init) =>
-      init?.method === 'POST'
-        ? new Response('A webhook with that callback, model, and token already exists', {
-            status: 400,
-          })
-        : Response.json([{ id: 'other-board', idModel: 'board-2', callbackURL: 'x' }])
+  const TRELLO_CALLBACK = 'https://tenant.example/api/integrations/trello/webhook'
+  const DUPLICATE = 'A webhook with that callback, model, and token already exists'
+  async function seedTrello() {
+    return seed('trello', 'trello-token', { apiKey: 'trello-key', boardId: 'board-1' })
+  }
+  async function enableTrello(id: string) {
+    return enableStatusSyncFn({ data: { integrationId: id, integrationType: 'trello' } }).then(
+      (): Error & { code?: string } => new Error('status sync was enabled'),
+      (e: unknown) => e as Error & { code?: string }
     )
-    await expect(
-      enableStatusSyncFn({ data: { integrationId: integration.id, integrationType: 'trello' } })
-    ).rejects.toMatchObject({ code: 'STATUS_SYNC_WEBHOOK_EXISTS' })
-    expect(
-      (await testDb.query.integrations.findFirst({ where: eq(integrations.id, integration.id) }))
-        ?.config
-    ).not.toHaveProperty('statusSyncEnabled')
+  }
+  async function savedRow(id: string) {
+    return testDb.query.integrations.findFirst({ where: eq(integrations.id, id as never) })
+  }
+  it('reports a Trello duplicate it cannot find as an existing webhook', async () => {
+    const integration = await seedTrello()
+    const listed: string[] = []
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      if (init?.method === 'POST') return new Response(DUPLICATE, { status: 400 })
+      listed.push(String(input))
+      return Response.json([
+        { id: 'other-board', idModel: 'board-2', callbackURL: TRELLO_CALLBACK, active: true },
+        { id: 'other-url', idModel: 'board-1', callbackURL: 'https://x.example/', active: true },
+        { id: 'inactive', idModel: 'board-1', callbackURL: TRELLO_CALLBACK, active: false },
+        null,
+      ])
+    })
+    const error = await enableTrello(integration.id)
+    expect(error).toMatchObject({ code: 'STATUS_SYNC_WEBHOOK_EXISTS' })
+    expect(listed).toHaveLength(1)
+    expect(new URL(listed[0]).pathname).toBe('/1/tokens/trello-token/webhooks')
+    expect((await savedRow(integration.id))?.config).not.toHaveProperty('statusSyncEnabled')
+  })
+  it.each([
+    ['answers with an error', async () => new Response('boom', { status: 500 })],
+    [
+      'cannot be reached',
+      async () => {
+        throw Object.assign(new TypeError('fetch failed'), { code: 'ECONNRESET' })
+      },
+    ],
+  ])(
+    'reports a Trello duplicate as an existing webhook when the webhook list %s',
+    async (_label, listResponse) => {
+      const integration = await seedTrello()
+      vi.mocked(fetch).mockImplementation(async (input, init) =>
+        init?.method === 'POST' ? new Response(DUPLICATE, { status: 400 }) : listResponse()
+      )
+      expect(await enableTrello(integration.id)).toMatchObject({
+        code: 'STATUS_SYNC_WEBHOOK_EXISTS',
+      })
+    }
+  )
+  it('never reports or logs the Trello token or key', async () => {
+    const { logger } = await import('@/lib/server/logger')
+    const logged: unknown[] = []
+    const capture = (...args: unknown[]) => void logged.push(args)
+    vi.spyOn(logger, 'child').mockReturnValue({
+      info: capture,
+      warn: capture,
+      error: capture,
+      debug: capture,
+    } as never)
+    const integration = await seedTrello()
+    vi.mocked(fetch).mockResolvedValue(
+      new Response(`invalid key trello-key for token trello-token ${'x'.repeat(2000)}`, {
+        status: 401,
+      })
+    )
+    const refused = await enableTrello(integration.id)
+    const leak = /trello-token|trello-key/
+    expect(refused.message).not.toMatch(leak)
+    expect(refused.message.length).toBeLessThan(700)
+    expect(refused.message).toContain('[token]')
+    const stored = (await savedRow(integration.id))?.lastError ?? ''
+    expect(stored).toContain('[key]')
+    expect(stored).not.toMatch(leak)
+    expect(logged.length).toBeGreaterThan(0)
+    expect(JSON.stringify(logged)).not.toMatch(leak)
+
+    vi.mocked(fetch).mockRejectedValue(
+      Object.assign(new TypeError('fetch failed'), {
+        code: 'ECONNREFUSED',
+        path: 'https://api.trello.com/1/tokens/trello-token/webhooks?key=trello-key',
+      })
+    )
+    const unreachable = await enableTrello(integration.id)
+    expect(unreachable.message).toContain('Trello request failed: ECONNREFUSED')
+    expect(unreachable.message).not.toMatch(leak)
+    expect(JSON.stringify(unreachable, Object.getOwnPropertyNames(unreachable))).not.toMatch(leak)
+    expect(String((unreachable.cause as Error | undefined)?.message ?? '')).not.toMatch(leak)
+    expect((await savedRow(integration.id))?.lastError ?? '').not.toMatch(leak)
   })
   it('deletes the Trello webhook and forgets the callback URL when status sync is turned off', async () => {
     const integration = await seed('trello', 'trello-token', {
