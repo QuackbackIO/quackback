@@ -153,6 +153,22 @@ export const EMAIL_ROWS: readonly EmailRowDef[] = [
     group: 'support',
     tickets: true,
   },
+  {
+    key: 'ticket-due-soon',
+    name: 'Ticket due soon',
+    when: 'Within a day of its due date',
+    purposes: ['tickets.due_soon'],
+    group: 'support',
+    tickets: true,
+  },
+  {
+    key: 'ticket-overdue',
+    name: 'Ticket overdue',
+    when: 'When it is still open past its due date',
+    purposes: ['tickets.overdue'],
+    group: 'support',
+    tickets: true,
+  },
 
   // Changelog
   {

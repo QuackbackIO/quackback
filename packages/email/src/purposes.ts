@@ -34,7 +34,7 @@ export type EmailPurposeAudience = 'customers' | 'team' | 'both' | 'subscribers'
  */
 export type EmailPurposeMode = 'switch' | 'always' | 'workflow' | 'personal' | 'on_request'
 
-/** The seven copies the ticket email renders. */
+/** The nine copies the ticket email renders. */
 export const TICKET_EMAIL_KINDS = [
   'created',
   'reply',
@@ -43,6 +43,8 @@ export const TICKET_EMAIL_KINDS = [
   'assigned_team',
   'sla_warning',
   'sla_breach',
+  'due_soon',
+  'overdue',
 ] as const
 
 export type TicketEmailKind = (typeof TICKET_EMAIL_KINDS)[number]
@@ -222,6 +224,21 @@ export const EMAIL_PURPOSES = [
       { emailType: 'TicketEventEmail', kind: 'assigned' },
       { emailType: 'TicketEventEmail', kind: 'assigned_team' },
     ],
+  },
+  {
+    // A ticket's due date is within 24 hours, sent to whoever answers for it.
+    id: 'tickets.due_soon',
+    module: 'tickets',
+    audience: 'team',
+    mode: 'switch',
+    templates: [{ emailType: 'TicketEventEmail', kind: 'due_soon' }],
+  },
+  {
+    id: 'tickets.overdue',
+    module: 'tickets',
+    audience: 'team',
+    mode: 'switch',
+    templates: [{ emailType: 'TicketEventEmail', kind: 'overdue' }],
   },
 
   // Changelog
