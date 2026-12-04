@@ -91,7 +91,7 @@ function orTermsText(query: string): string {
 /**
  * {@link orTermsTsQuery} for main-language help center articles: each row is
  * matched with its own language's text-search config, the one its
- * search_vector was built with (kb_articles.locale, the workspace's main
+ * search_vector_v2 was built with (kb_articles.locale, the workspace's main
  * language). The query must run against `kb_articles` unaliased.
  */
 export function orTermsTsQueryForArticles(query: string) {
@@ -102,7 +102,7 @@ export function orTermsTsQueryForArticles(query: string) {
 /**
  * Same OR-of-terms construction as {@link orTermsTsQuery}, but keyed off a
  * locale's regconfig (domains/languages §2) instead of hardcoded 'english' --
- * used against kb_article_translations.search_vector, which is itself
+ * used against kb_article_translations.search_vector_v2, which is itself
  * generated with the same per-locale config (see LOCALE_TO_REGCONFIG /
  * localeRegconfigCaseSql in packages/db/src/schema/kb.ts).
  */
