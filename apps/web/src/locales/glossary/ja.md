@@ -1,6 +1,6 @@
 # Japanese (ja) conventions
 
-Read with `glossary.json` (one Japanese word per product term; use it even where zh-cn differs). The source of meaning is `en.json`; use zh-cn only to tell apart two senses of the same English (it lacks about 950 keys), never for wording or punctuation.
+Read with the glossary (`ja.json`) (one Japanese word per product term; use it even where zh-cn differs). The source of meaning is `en.json`; use zh-cn only to tell apart two senses of the same English, never for wording or punctuation.
 
 ## Register and form of address
 
