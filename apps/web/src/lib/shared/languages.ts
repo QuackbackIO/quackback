@@ -192,6 +192,16 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     regconfig: 'simple',
     search: 'words',
   },
+  el: {
+    code: 'el',
+    own: 'Ελληνικά',
+    english: 'Greek',
+    cldr: 'el',
+    script: 'Grek',
+    dir: 'ltr',
+    regconfig: 'greek',
+    search: 'words',
+  },
 }
 
 /** Every row, in table order. */
