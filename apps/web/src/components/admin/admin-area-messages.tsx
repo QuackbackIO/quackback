@@ -1,8 +1,9 @@
 /**
  * Hands each admin route the strings of its areas. A route's loader spreads
  * `seedAdminAreas` into its data (`areaMessages`), and this wraps the page the layout
- * renders, so the route and everything inside it read them; the shell around
- * it (rail, menus, the entity modals) never does. See `AREA_MESSAGE_PREFIXES`.
+ * renders and the entity modals (a post, a changelog entry, an article) it opens
+ * over that page, so the route, everything inside it and those modals read them;
+ * the shell around them (rail, menus) never does. See `AREA_MESSAGE_PREFIXES`.
  */
 import { useMemo, type ReactNode } from 'react'
 import { IntlProvider, useIntl } from 'react-intl'

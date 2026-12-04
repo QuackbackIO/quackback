@@ -1,3 +1,4 @@
+import { AreaMessages } from '@/components/shared/area-messages'
 import { lazy, Suspense, useState, type ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { FormattedMessage, useIntl } from 'react-intl'
@@ -45,21 +46,23 @@ function WriteArticleButton({ variant }: { variant: 'default' | 'outline' }) {
       </Button>
       {open ? (
         <Suspense fallback={null}>
-          <CreateArticleDialog
-            open
-            onOpenChange={setOpen}
-            onPublished={() => {
-              toast.success(
-                intl.formatMessage({
-                  id: 'onboarding.launch.articlePublished',
-                  defaultMessage: 'Article published',
-                })
-              )
-              void queryClient.invalidateQueries({ queryKey: ['admin', 'onboarding'] })
-              // The article is real data: Home's counts catch up too.
-              void queryClient.invalidateQueries({ queryKey: ['admin', 'overview'] })
-            }}
-          />
+          <AreaMessages area="adminHelpCenter">
+            <CreateArticleDialog
+              open
+              onOpenChange={setOpen}
+              onPublished={() => {
+                toast.success(
+                  intl.formatMessage({
+                    id: 'onboarding.launch.articlePublished',
+                    defaultMessage: 'Article published',
+                  })
+                )
+                void queryClient.invalidateQueries({ queryKey: ['admin', 'onboarding'] })
+                // The article is real data: Home's counts catch up too.
+                void queryClient.invalidateQueries({ queryKey: ['admin', 'overview'] })
+              }}
+            />
+          </AreaMessages>
         </Suspense>
       ) : null}
     </>

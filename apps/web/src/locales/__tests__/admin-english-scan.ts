@@ -1,8 +1,10 @@
 /**
  * Finds English written in admin code rather than in the catalog: text
- * between tags, the props people read (labels, placeholders, titles,
- * descriptions, aria-labels and the like), the same fields on plain objects,
- * toast messages, including each text a choice or a fallback can show
+ * between tags and templates shown there, the props people read (labels,
+ * placeholders, titles, descriptions, aria-labels and the like, and any prop
+ * named like one, `submitLabel`), the same fields on plain objects, variables
+ * named like one, toast messages and the fallback words of an error helper,
+ * including each text a choice or a fallback can show
  * (`busy ? 'Saving…' : 'Save'`, `name ?? 'Unnamed'`), the default value of
  * a parameter or prop that holds copy (`cancelLabel = 'Cancel'`), and copy a
  * function returns (`return 'Empty message'`). A message's
@@ -29,7 +31,17 @@ export const READ_PROPS = new Set([
   'subtitle',
   'emptyMessage',
   'actionLabel',
+  'searchPlaceholder',
+  'srTitle',
+  'hintAction',
 ])
+
+/**
+ * Props that hold either copy or a value: a section a header names
+ * (`section="Incidents"`) or a key (`section="overview"`). Only a text that
+ * starts with a capital counts.
+ */
+const CAPITALISED_READ_PROPS = new Set(['section'])
 
 /**
  * A parameter or destructured prop whose default a person reads: a read prop,
@@ -44,6 +56,9 @@ export function readsBinding(name: string): boolean {
 
 /** Calls whose first argument a person reads: toasts and the browser's own dialogs. */
 const READ_CALLS = /^(toast(\.(success|error|info|warning|message|loading))?|alert|confirm)$/
+
+/** Calls whose second argument is the words shown when an error has none of its own. */
+const FALLBACK_CALLS = /^(errorText|unplannedErrorText|toastError)$/
 
 /** A message key or a path: lowercase parts joined by dots, colons or slashes. */
 const KEY_OR_PATH = /^[a-z0-9_-]+([.:/#][a-z0-9_-]+)+$/
@@ -157,10 +172,14 @@ export function scanEnglish(source: string, file: string): Finding[] {
         add(node, node.value as string, undefined, true)
         return
       case 'JSXExpressionContainer': {
-        // `{busy ? 'Saving…' : 'Save'}` between tags shows one of its texts.
+        // `{busy ? 'Saving…' : 'Save'}` between tags shows one of its texts,
+        // and `{`${n} services`}` shows its template's words.
         const child = parent?.type === 'JSXElement' || parent?.type === 'JSXFragment'
         if (child && isBranching(node)) {
           for (const text of branchLiterals(node)) add(node, text, undefined, true)
+        } else if (child && (node.expression as Node).type === 'TemplateLiteral') {
+          const text = literal(node)
+          if (text !== null) add(node, text, undefined, true)
         }
         return
       }
@@ -170,20 +189,28 @@ export function scanEnglish(source: string, file: string): Finding[] {
         return
       }
       case 'JSXAttribute': {
+        // A read prop, or any prop named like one (`submitLabel`, `emptyTitle`).
         const name = jsxName(node.name as Node)
-        if (!READ_PROPS.has(name)) return
+        const capitalisedOnly = CAPITALISED_READ_PROPS.has(name)
+        if (!readsBinding(name) && !capitalisedOnly) return
         const value = node.value as Node
         const texts = isBranching(value) ? branchLiterals(value) : [literal(value)]
-        for (const text of texts) if (text !== null) add(node, text, (t) => `${name}="${t}"`, true)
+        for (const text of texts) {
+          if (text === null || (capitalisedOnly && !/^[A-Z]/.test(text))) continue
+          add(node, text, (t) => `${name}="${t}"`, true)
+        }
         return
       }
       case 'CallExpression': {
         const callee = calleeName(node.callee as Node)
         if (/(^|\.)(formatMessage|defineMessages?)$/.test(callee)) return false
-        if (!READ_CALLS.test(callee)) return
-        const first = (node.arguments as Node[])[0]
-        const texts = isBranching(first) ? branchLiterals(first) : [literal(first)]
-        for (const text of texts) if (text !== null) add(node, text, (t) => `${callee}("${t}")`)
+        const fallback = FALLBACK_CALLS.test(callee)
+        if (!READ_CALLS.test(callee) && !fallback) return
+        const shown = (node.arguments as Node[])[fallback ? 1 : 0]
+        const texts = isBranching(shown) ? branchLiterals(shown) : [literal(shown)]
+        for (const text of texts) {
+          if (text !== null) add(node, text, (t) => `${callee}(${fallback ? '…, ' : ''}"${t}")`)
+        }
         return
       }
       case 'AssignmentPattern': {
@@ -213,12 +240,24 @@ export function scanEnglish(source: string, file: string): Finding[] {
         }
         return
       }
+      case 'VariableDeclarator': {
+        // `const description = canPublish ? 'Running incidents needs…' : '…'`:
+        // a variable named like a read prop holds what it is handed to.
+        const id = node.id as Node
+        if (id.type !== 'Identifier' || !readsBinding(id.name as string)) return
+        const init = node.init as Node | null
+        const texts = isBranching(init) ? branchLiterals(init) : [literal(init)]
+        for (const text of texts) {
+          if (text !== null && /^[A-Z]/.test(text)) add(node, text, (t) => `${id.name} = "${t}"`)
+        }
+        return
+      }
       case 'ObjectExpression':
         if (isMessageDescriptor(node)) return false
         return
       case 'ObjectProperty': {
         const name = keyName(node)
-        if (!name || !READ_PROPS.has(name)) return
+        if (!name || !readsBinding(name)) return
         const value = node.value as Node
         const texts = isBranching(value) ? branchLiterals(value) : [literal(value)]
         // A field that starts with a capital reads as copy; a lowercase one

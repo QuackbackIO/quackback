@@ -26,7 +26,7 @@ import {
 import { LifecycleBadge } from '../status-incident-fields'
 import {
   COMPONENT_STATUS_LABELS,
-  IMPACT_LABELS,
+  impactLabel,
   type StatusIncidentLifecycle,
 } from '../status-admin-colors'
 import { useStatusAccess } from '../status-access'
@@ -79,7 +79,7 @@ function ReportBody({
 
   const description = [
     first?.monitorName,
-    IMPACT_LABELS[incident.impact],
+    impactLabel(intl, incident.impact),
     datedFrom
       ? intl.formatMessage(
           {

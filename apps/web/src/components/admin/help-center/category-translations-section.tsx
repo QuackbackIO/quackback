@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Button } from '@/components/ui/button'
@@ -21,6 +22,7 @@ import { LanguageDot, languageName } from './article-language-bar'
  * publish state per language: a name in a language is its version there.
  */
 export function CategoryTranslationsSection({ categoryId }: { categoryId: KbCategoryId }) {
+  const intl = useIntl()
   const [locale, setLocale] = useState<string | null>(null)
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
@@ -95,8 +97,20 @@ export function CategoryTranslationsSection({ categoryId }: { categoryId: KbCate
   const textLang = locale ? { lang: locale, dir: isRtlLocale(locale) ? 'rtl' : 'ltr' } : {}
   return (
     <div className="space-y-2 rounded-lg border border-border/50 p-3">
-      <Label>Other languages</Label>
-      <div role="tablist" aria-label="Collection languages" className="flex flex-wrap gap-1">
+      <Label>
+        <FormattedMessage
+          id="admin.helpCenter.categoryTranslationsSection.otherLanguages"
+          defaultMessage="Other languages"
+        />
+      </Label>
+      <div
+        role="tablist"
+        aria-label={intl.formatMessage({
+          id: 'admin.helpCenter.categoryTranslationsSection.collectionLanguages',
+          defaultMessage: 'Collection languages',
+        })}
+        className="flex flex-wrap gap-1"
+      >
         {statuses.map((s) => (
           <button
             key={s.locale}
@@ -119,15 +133,39 @@ export function CategoryTranslationsSection({ categoryId }: { categoryId: KbCate
       <Input
         value={name}
         onChange={(e) => setName(e.target.value)}
-        placeholder={`Name in ${current}`}
-        aria-label={`Name in ${current}`}
+        placeholder={intl.formatMessage(
+          {
+            id: 'admin.helpCenter.categoryTranslationsSection.nameIn',
+            defaultMessage: 'Name in {language}',
+          },
+          { language: current }
+        )}
+        aria-label={intl.formatMessage(
+          {
+            id: 'admin.helpCenter.categoryTranslationsSection.nameIn',
+            defaultMessage: 'Name in {language}',
+          },
+          { language: current }
+        )}
         {...textLang}
       />
       <Input
         value={description}
         onChange={(e) => setDescription(e.target.value)}
-        placeholder={`Description in ${current} (optional)`}
-        aria-label={`Description in ${current}`}
+        placeholder={intl.formatMessage(
+          {
+            id: 'admin.helpCenter.categoryTranslationsSection.descriptionInOptional',
+            defaultMessage: 'Description in {language} (optional)',
+          },
+          { language: current }
+        )}
+        aria-label={intl.formatMessage(
+          {
+            id: 'admin.helpCenter.categoryTranslationsSection.descriptionIn',
+            defaultMessage: 'Description in {language}',
+          },
+          { language: current }
+        )}
         {...textLang}
       />
       <div className="flex justify-between">
@@ -138,11 +176,18 @@ export function CategoryTranslationsSection({ categoryId }: { categoryId: KbCate
           disabled={saving || !translated}
           onClick={handleDelete}
         >
-          Clear
+          <FormattedMessage
+            id="admin.helpCenter.categoryTranslationsSection.clear"
+            defaultMessage="Clear"
+          />
         </Button>
         <Button type="button" size="sm" disabled={saving || !name.trim()} onClick={handleSave}>
           <InlineSpinner visible={saving} />
-          Save {current} name
+          <FormattedMessage
+            id="admin.helpCenter.categoryTranslationsSection.saveName"
+            defaultMessage={'Save {language} name'}
+            values={{ language: current }}
+          />
         </Button>
       </div>
     </div>

@@ -35,7 +35,7 @@ import {
 } from '@/lib/client/queries/status'
 import { ReportIncidentDialog } from '../status-report-incident-dialog'
 import { LifecycleBadge } from '../status-incident-fields'
-import { IMPACT_COLORS, IMPACT_LABELS, type StatusIncidentLifecycle } from '../status-admin-colors'
+import { IMPACT_COLORS, impactLabel, type StatusIncidentLifecycle } from '../status-admin-colors'
 import { durationLabel } from '../monitors/monitor-labels'
 import { notPostedLabel, notPostedTitle, outcomeLabel, snoozedByLine } from './incident-labels'
 import { historySections, notPostedOutcome, useNow } from './incident-model'
@@ -289,7 +289,7 @@ function PostedRow({ incident, now }: { incident: StatusIncidentAdmin; now: numb
         <p className="truncate text-xs text-muted-foreground">
           {[
             incident.affectedComponents.map((c) => c.name).join(', '),
-            IMPACT_LABELS[incident.impact],
+            impactLabel(intl, incident.impact),
             incident.resolvedAt
               ? intl.formatMessage(
                   { id: 'admin.status.incidents.lasted', defaultMessage: 'lasted {duration}' },

@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
 import { Button } from '@/components/ui/button'
 import { StatusBadge } from '@/components/ui/status-badge'
 import { TimeAgo } from '@/components/ui/time-ago'
@@ -13,11 +14,14 @@ import type { KbArticleId } from '@quackback/ids'
 import { stripMarkdownPreview } from '@/lib/shared/utils'
 import { LanguageDot, languageName, type LanguageDotState } from './article-language-bar'
 
-const LANGUAGE_STATE_LABEL: Record<LanguageDotState, string> = {
-  published: 'published',
-  needs_update: 'needs update',
-  draft: 'draft',
-  missing: 'not translated',
+const LANGUAGE_STATE_LABEL: Record<LanguageDotState, MessageDescriptor> = {
+  published: { id: 'admin.helpCenter.listItem.statePublished', defaultMessage: 'published' },
+  needs_update: {
+    id: 'admin.helpCenter.listItem.stateNeedsUpdate',
+    defaultMessage: 'needs update',
+  },
+  draft: { id: 'admin.helpCenter.listItem.stateDraft', defaultMessage: 'draft' },
+  missing: { id: 'admin.helpCenter.listItem.stateMissing', defaultMessage: 'not translated' },
 }
 
 interface HelpCenterListItemProps {
@@ -52,10 +56,23 @@ export function HelpCenterListItem({
   onEdit,
   onDelete,
 }: HelpCenterListItemProps) {
+  const intl = useIntl()
   const isPublished = !!publishedAt
   const statusConfig = isPublished
-    ? { label: 'Published', color: '#22c55e' }
-    : { label: 'Draft', color: '#a1a1aa' }
+    ? {
+        label: intl.formatMessage({
+          id: 'admin.helpCenter.listItem.published2',
+          defaultMessage: 'Published',
+        }),
+        color: '#22c55e',
+      }
+    : {
+        label: intl.formatMessage({
+          id: 'admin.helpCenter.listItem.draft',
+          defaultMessage: 'Draft',
+        }),
+        color: '#a1a1aa',
+      }
 
   const contentPreview = description || stripMarkdownPreview(content)
 
@@ -67,51 +84,94 @@ export function HelpCenterListItem({
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 mb-1">
           <StatusBadge name={statusConfig.label} color={statusConfig.color} />
-          <span className="text-xs text-muted-foreground/50 font-medium">{category.name}</span>
+          <span className="text-xs text-muted-foreground/50 font-medium">
+            <span dir="auto">{category.name}</span>
+          </span>
         </div>
 
-        <h3 className="font-semibold text-base text-foreground line-clamp-1">{title}</h3>
-        <p className="text-sm text-muted-foreground/60 line-clamp-1 mt-1">{contentPreview}</p>
+        <h3 className="font-semibold text-base text-foreground line-clamp-1" dir="auto">
+          {title}
+        </h3>
+        <p className="text-sm text-muted-foreground/60 line-clamp-1 mt-1" dir="auto">
+          {contentPreview}
+        </p>
 
         <div className="flex items-center text-muted-foreground gap-2 text-xs mt-2.5">
           {author && (
             <>
-              <span className="text-foreground/80">{author.name}</span>
+              <span className="text-foreground/80" dir="auto">
+                <span dir="auto">{author.name}</span>
+              </span>
               <span className="text-muted-foreground/40">&middot;</span>
             </>
           )}
           <span className="text-muted-foreground/70">
             {isPublished ? (
               <>
-                Published <TimeAgo date={publishedAt!} locale="en" />
+                <FormattedMessage
+                  id="admin.helpCenter.listItem.published"
+                  defaultMessage="Published {time}"
+                  values={{ time: <TimeAgo date={publishedAt!} /> }}
+                />
               </>
             ) : (
               <>
-                Created <TimeAgo date={createdAt} locale="en" />
+                <FormattedMessage
+                  id="admin.helpCenter.listItem.created"
+                  defaultMessage="Created {time}"
+                  values={{ time: <TimeAgo date={createdAt} /> }}
+                />
               </>
             )}
           </span>
           {viewCount > 0 && (
             <>
               <span className="text-muted-foreground/40">&middot;</span>
-              <span className="text-muted-foreground/50">{viewCount} views</span>
+              <span className="text-muted-foreground/50">
+                <FormattedMessage
+                  id="admin.helpCenter.listItem.views"
+                  defaultMessage={'{count, plural, one {# view} other {# views}}'}
+                  values={{ count: viewCount }}
+                />
+              </span>
             </>
           )}
           {helpfulCount > 0 && (
             <>
               <span className="text-muted-foreground/40">&middot;</span>
-              <span className="text-muted-foreground/50">{helpfulCount} helpful</span>
+              <span className="text-muted-foreground/50">
+                <FormattedMessage
+                  id="admin.helpCenter.listItem.helpful"
+                  defaultMessage={'{count} helpful'}
+                  values={{ count: helpfulCount }}
+                />
+              </span>
             </>
           )}
           {languages && languages.length > 0 ? (
             <>
               <span className="text-muted-foreground/40">&middot;</span>
-              <span className="flex items-center gap-2" aria-label="Languages">
+              <span
+                className="flex items-center gap-2"
+                aria-label={intl.formatMessage({
+                  id: 'admin.helpCenter.listItem.languages',
+                  defaultMessage: 'Languages',
+                })}
+              >
                 {languages.map((l) => (
                   <span
                     key={l.locale}
                     className="flex items-center gap-1 text-muted-foreground/70"
-                    title={`${languageName(l.locale)}: ${LANGUAGE_STATE_LABEL[l.state]}`}
+                    title={intl.formatMessage(
+                      {
+                        id: 'admin.helpCenter.listItem.languageState',
+                        defaultMessage: '{language}: {state}',
+                      },
+                      {
+                        language: languageName(l.locale),
+                        state: intl.formatMessage(LANGUAGE_STATE_LABEL[l.state]),
+                      }
+                    )}
                   >
                     {l.locale.toUpperCase()}
                     <LanguageDot state={l.state} />
@@ -136,7 +196,7 @@ export function HelpCenterListItem({
           <DropdownMenuContent align="end">
             <DropdownMenuItem onClick={() => onEdit?.(id)}>
               <PencilIcon className="me-2 h-4 w-4" />
-              Edit
+              <FormattedMessage id="admin.helpCenter.listItem.edit" defaultMessage="Edit" />
             </DropdownMenuItem>
             <DropdownMenuSeparator />
             <DropdownMenuItem
@@ -144,7 +204,7 @@ export function HelpCenterListItem({
               className="text-destructive focus:text-destructive"
             >
               <TrashIcon className="me-2 h-4 w-4" />
-              Delete
+              <FormattedMessage id="admin.helpCenter.listItem.delete" defaultMessage="Delete" />
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

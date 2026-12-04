@@ -40,6 +40,8 @@ const TRANSLATED = [
   ['changelog', '/admin/changelog'],
   ['analytics', '/admin/analytics?section=support'],
   ['people', '/admin/users'],
+  ['help-center', '/admin/help-center'],
+  ['status', '/admin/status'],
 ] as const
 
 async function documentOf(context: BrowserContext, path: string): Promise<string> {
@@ -78,7 +80,7 @@ test.describe('the admin scan for leftovers', () => {
 test.describe('translated admin pages in every language', () => {
   for (const locale of OTHER_LOCALES) {
     test(
-      `LANG-ADA-2-${locale} notifications, search, notification settings, the inbox, the product areas and people read wholly in ${locale}`,
+      `LANG-ADA-2-${locale} notifications, search, notification settings, the inbox, the product areas, people, the help center and status read wholly in ${locale}`,
       { tag: locale === 'ar' || locale === 'zh-tw' ? '@core' : '@nightly' },
       async ({ browser, newTeammate }) => {
         test.setTimeout(90_000)

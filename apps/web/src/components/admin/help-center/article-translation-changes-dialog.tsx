@@ -1,3 +1,4 @@
+import { FormattedMessage } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { InlineSpinner } from '@/components/admin/settings/inline-spinner'
@@ -71,7 +72,12 @@ export function ArticleTranslationChangesDialog({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-3xl">
         <DialogHeader>
-          <DialogTitle>Changes</DialogTitle>
+          <DialogTitle>
+            <FormattedMessage
+              id="admin.helpCenter.articleTranslationChangesDialog.changes"
+              defaultMessage="Changes"
+            />
+          </DialogTitle>
         </DialogHeader>
         {!data ? (
           <div className="flex justify-center py-8">
@@ -81,7 +87,12 @@ export function ArticleTranslationChangesDialog({
           <div className="space-y-5">
             {data.update ? (
               <section className="space-y-2">
-                <h3 className="text-sm font-medium">The AI update, compared with the live text</h3>
+                <h3 className="text-sm font-medium">
+                  <FormattedMessage
+                    id="admin.helpCenter.articleTranslationChangesDialog.theAiUpdateCompared"
+                    defaultMessage="The AI update, compared with the live text"
+                  />
+                </h3>
                 <Diff
                   lines={lineDiff(asLines(data.update.live), asLines(data.update.pending))}
                   locale={locale}
@@ -90,7 +101,11 @@ export function ArticleTranslationChangesDialog({
             ) : null}
             <section className="space-y-2">
               <h3 className="text-sm font-medium">
-                The {languageName(ownLocale)} article since this translation was made
+                <FormattedMessage
+                  id="admin.helpCenter.articleTranslationChangesDialog.sourceSince"
+                  defaultMessage={'The {language} article since this translation was made'}
+                  values={{ language: languageName(ownLocale) }}
+                />
               </h3>
               {data.source.before ? (
                 <Diff
@@ -99,7 +114,10 @@ export function ArticleTranslationChangesDialog({
                 />
               ) : (
                 <p className="text-sm text-muted-foreground">
-                  The earlier text is not on record for this translation.
+                  <FormattedMessage
+                    id="admin.helpCenter.articleTranslationChangesDialog.theEarlierTextIs"
+                    defaultMessage="The earlier text is not on record for this translation."
+                  />
                 </p>
               )}
             </section>
