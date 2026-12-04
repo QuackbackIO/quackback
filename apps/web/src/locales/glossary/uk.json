@@ -1,0 +1,94 @@
+[
+  {
+    "en": "posts",
+    "uk": "Дописи",
+    "note": "Feedback posts (the Posts tab)."
+  },
+  {
+    "en": "board",
+    "uk": "Дошка",
+    "note": "Feedback board."
+  },
+  {
+    "en": "roadmap",
+    "uk": "Дорожня карта"
+  },
+  {
+    "en": "changelog",
+    "uk": "Журнал змін",
+    "note": "Product updates page and its entries."
+  },
+  {
+    "en": "feedback",
+    "uk": "Відгуки"
+  },
+  {
+    "en": "vote (action)",
+    "uk": "Голосування",
+    "note": "Upvoting a post."
+  },
+  {
+    "en": "votes",
+    "uk": "Голоси"
+  },
+  {
+    "en": "comments",
+    "uk": "Коментарі"
+  },
+  {
+    "en": "help center",
+    "uk": "Центр довідки",
+    "note": "The public help center."
+  },
+  {
+    "en": "article",
+    "uk": "Стаття",
+    "note": "Help center article."
+  },
+  {
+    "en": "conversation",
+    "uk": "Розмова",
+    "note": "Support conversation in the inbox."
+  },
+  {
+    "en": "ticket",
+    "uk": "Звернення",
+    "note": "Support ticket."
+  },
+  {
+    "en": "workspace",
+    "uk": "Робочий простір"
+  },
+  {
+    "en": "teammate",
+    "uk": "Колега",
+    "note": "A member of the support team."
+  },
+  {
+    "en": "portal",
+    "uk": "Портал",
+    "note": "The customer-facing feedback site."
+  },
+  {
+    "en": "status",
+    "uk": "Статус",
+    "note": "A post status."
+  },
+  {
+    "en": "subscribe",
+    "uk": "Підписатися"
+  },
+  {
+    "en": "merge",
+    "uk": "Об’єднати",
+    "note": "Merge duplicate posts."
+  },
+  {
+    "en": "settings",
+    "uk": "Налаштування"
+  },
+  {
+    "en": "customer",
+    "uk": "Клієнтські"
+  }
+]

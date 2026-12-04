@@ -1049,7 +1049,7 @@
   "automation.agent.guidance.search": "البحث في الإرشادات...",
   "automation.agent.guidance.emptyTitle": "أضف إرشادًا لموقف محدد",
   "automation.agent.guidance.emptyDescription": "مثال: عندما يسأل العميل عن المبالغ المستردة، اشرح سياسة الـ 30 يومًا قبل مشاركة مقالة مركز المساعدة ذات الصلة.",
-  "automation.agent.guidance.noResults": "No guidance matches {query}.",
+  "automation.agent.guidance.noResults": "لا توجد إرشادات تطابق \"{query}\".",
   "automation.agent.guidance.alwaysOn": "مفعّل دائمًا",
   "automation.agent.guidance.agentOnly": "Agent فقط",
   "automation.agent.guidance.copilotOnly": "Copilot فقط",
