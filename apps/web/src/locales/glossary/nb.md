@@ -4,7 +4,7 @@ Read with `nb.json` in this folder. The glossary wins for product words; this fi
 
 ## Register and form of address
 
-- Address the reader as **du** (dere only when the text clearly speaks to a whole team). Never De. This is the norm in Norwegian software (Microsoft, Apple, Google).
+- Address the reader as **du** (dere only when the text clearly speaks to a whole team). Never De. This is the norm in Norwegian software.
 - Same register everywhere: admin, portal, widget, help center, emails, status page. Friendly and plain, not stiff, not chatty.
 - Possessives after the noun: "innstillingene dine", "teamet ditt", not "dine innstillinger" (allowed only for emphasis).
 - The company speaks as **vi** ("Vi har sendt deg en lenke").
