@@ -36,6 +36,15 @@ export const AUDIT_RECORDS = [
 ]
 
 /**
+ * One-word codes a log's own rows show as recorded: a sign-in method after the
+ * actor's role ("Member · oauth") and a record id or kind that is a cell's
+ * whole text (a settings section such as "languages", an email kind such as
+ * "reply"). Only the scans of the audit log and the email log take these, so
+ * a lowercase English word elsewhere still fails.
+ */
+export const AUDIT_ONE_WORD_CODES = [/· [a-z]+$/g, /^[a-z]+$/g]
+
+/**
  * Written by the workspace or by other tests: the seeded teammates' names, a
  * team other suites make ("support e2e"), and the DNS record values a domain
  * is proven with.
@@ -48,6 +57,9 @@ export const WORKSPACE_DATA = [
   /_quackback|quackback-domain-verification=[0-9a-f]+/g,
   // Identity provider domains other specs make, on a domain only tests use.
   /[\w.-]+\.e2e-sso\.com/g,
+  // People and clients other specs make, named after their test, with the one
+  // trailing word a recorded name has been seen with ("e2e-lang-api-2-... settings").
+  /\be2e-[a-z0-9-]+(?: settings)?/g,
 ]
 
 /** Labels that must not wrap past two lines (tabs, menu items, table headers). */

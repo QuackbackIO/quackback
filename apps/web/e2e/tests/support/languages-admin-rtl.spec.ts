@@ -14,6 +14,8 @@ import { test, expect } from '../../support/fixtures'
 import { catalogue, snap } from '../../support/languages'
 import { composer, seedConversation } from '../../support/inbox'
 import { mintCustomer } from '../../support/widget-portal'
+import { clickUntilVisible } from '../../support/tickets'
+import { clientIpFor } from '../../support/webhooks'
 import { personContext, setPersonLanguage } from '../../support/languages-people'
 import {
   LOCALIZED_ADMIN_PATHS,
@@ -323,7 +325,10 @@ test.describe('an email field with a written placeholder', () => {
     async ({ browser, marker }) => {
       const customer = await mintCustomer({ email: `${marker}@customers.example` })
       await setPersonLanguage(customer.userUuid, { chosen: 'ar' })
-      const context = await personContext(browser, customer, 'ar')
+      // Its own address: "Change" sends a code, limited per address an hour.
+      const context = await personContext(browser, customer, 'ar', {
+        clientIp: clientIpFor(marker),
+      })
       try {
         const page = await context.newPage()
         await page.goto('/settings/profile')
@@ -336,11 +341,12 @@ test.describe('an email field with a written placeholder', () => {
         await expect(current).toHaveValue(customer.email)
         expect(await direction(current)).toBe('ltr')
 
-        await page
-          .getByRole('button', { name: ar['portal.settings.email.change'], exact: true })
-          .click()
         const next = page.getByRole('textbox', { name: ar['portal.settings.email.newAddress'] })
-        await expect(next).toBeVisible()
+        // The page is server-rendered: a click before hydration opens nothing.
+        await clickUntilVisible(
+          page.getByRole('button', { name: ar['portal.settings.email.change'], exact: true }),
+          next
+        )
         // Empty, its Arabic placeholder takes the page's direction...
         expect(await direction(next)).toBe('rtl')
         await snap(page, 'adr-ar-portal-email-placeholder')

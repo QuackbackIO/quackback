@@ -24,6 +24,7 @@ import { catalogue } from './languages'
 import { getMail, linksIn, mailTo, type MailpitMessage } from './mailpit'
 import { mintSessionToken, type MintedCustomer } from './widget-portal'
 import { fnOk, startEmailConversation, type SeededPerson } from './sla-csat'
+import { CLIENT_IP_HEADER } from './webhooks'
 
 export interface StoredLanguage {
   chosen: string | null
@@ -79,7 +80,8 @@ export function acceptLanguage(tag: string): string {
 export async function personContext(
   browser: Browser,
   person: Pick<MintedCustomer, 'userUuid'>,
-  tag: string
+  tag: string,
+  opts: { clientIp?: string } = {}
 ): Promise<BrowserContext> {
   const env = supportEnv()
   const token = await mintSessionToken(person.userUuid)
@@ -87,7 +89,11 @@ export async function personContext(
   const context = await browser.newContext({
     baseURL: env.baseUrl,
     locale: tag,
-    extraHTTPHeaders: { 'Accept-Language': acceptLanguage(tag) },
+    extraHTTPHeaders: {
+      'Accept-Language': acceptLanguage(tag),
+      // Its own address for per-address limits (TRUSTED_CLIENT_IP_HEADER).
+      ...(opts.clientIp ? { [CLIENT_IP_HEADER]: opts.clientIp } : {}),
+    },
   })
   await context.addCookies([
     {

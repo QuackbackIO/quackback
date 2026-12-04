@@ -128,7 +128,7 @@ export function WorkflowBuilderTopBar({
   // The bar sizes its words to its own width, so it fits whatever the window
   // and sidebar leave it in every language. Under 1220px of room the issues pill shows
   // its count and the Visual/JSON toggle and History show their icons (each
-  // keeps its words as its name and hover title); under 1380px the back button
+  // keeps its words as its name and hover title); under 1480px the back button
   // stands for the "Workflows /" breadcrumb and the class pill shows the class
   // alone. The name gives way down to 5rem; the pills and buttons never shrink.
   return (
@@ -166,7 +166,7 @@ export function WorkflowBuilderTopBar({
       </Button>
       <div className="h-5 w-px bg-border" />
 
-      <span className="hidden shrink-0 whitespace-nowrap text-xs text-muted-foreground @min-[1380px]:inline">
+      <span className="hidden shrink-0 whitespace-nowrap text-xs text-muted-foreground @min-[1480px]:inline">
         {intl.formatMessage({ id: 'automation.workflows.title', defaultMessage: 'Workflows' })} /
       </span>
       <NameField value={name} onChange={onChangeName} />
@@ -196,7 +196,7 @@ export function WorkflowBuilderTopBar({
           className="hidden h-5.5 shrink-0 items-center whitespace-nowrap rounded-full bg-primary/10 px-2.5 text-[11px] font-medium text-primary sm:inline-flex"
         >
           {intl.formatMessage(classMessages.label)}
-          <span className="hidden @min-[1380px]:inline">
+          <span className="hidden @min-[1480px]:inline">
             &nbsp;· {intl.formatMessage(classMessages.mode)}
           </span>
         </span>

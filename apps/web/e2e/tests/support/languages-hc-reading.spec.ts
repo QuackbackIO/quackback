@@ -310,12 +310,17 @@ test.describe('the help center in each language it offers', () => {
             'placeholder',
             catalogue('fr')['portal.hc.search.placeholder']
           )
-          await box.fill(marker)
           const hit = page
             .getByRole('search')
             .getByRole('button', { name: new RegExp(frTitle) })
             .first()
-          await expect(hit).toBeVisible({ timeout: 15_000 })
+          // The box is server rendered: what is typed before hydration is not
+          // searched, so type again until the results answer.
+          await expect(async () => {
+            await box.fill('')
+            await box.fill(marker)
+            await expect(hit).toBeVisible({ timeout: 5_000 })
+          }).toPass({ timeout: 30_000 })
           await snap(page, 'hc-fr-search')
           await hit.click()
           await expect(page).toHaveURL(new RegExp(`/hc/fr/articles/${article.urlId}-`))

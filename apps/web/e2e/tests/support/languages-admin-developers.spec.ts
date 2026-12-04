@@ -20,6 +20,7 @@ import { workspaceName } from '../../support/languages-people'
 import { adminPage, openAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
 import { supportDb } from '../../support/db'
+import { clickUntilVisible } from '../../support/tickets'
 
 const LOCALES = ['de', 'ar', 'fr'] as const
 
@@ -93,8 +94,12 @@ test.describe('Developers page in the teammate language', () => {
 
           // The new workspace key page, with its access picker (left without saving).
           await openAdminIn(page, '/admin/settings/developers/workspace-keys/new', locale)
+          // A hidden copy of the access picker can be on the page while it settles.
           await expect(
-            page.getByText(w('admin.settings.developers.scope.chatDescription'), { exact: true })
+            page
+              .getByText(w('admin.settings.developers.scope.chatDescription'), { exact: true })
+              .filter({ visible: true })
+              .first()
           ).toBeVisible({ timeout: 20_000 })
           await expectReads(page, locale, allow, 'new workspace key')
           await snap(page, `developers-${locale}-new-workspace-key`)
@@ -292,7 +297,11 @@ test.describe('Developers page in the teammate language', () => {
           page.getByText('Receive an HTTP POST when events happen in your workspace.')
         ).toBeVisible({ timeout: 20_000 })
         await expect(page.locator('html')).toHaveAttribute('lang', 'en')
-        await page.getByRole('button', { name: 'New webhook' }).first().click()
+        // The page is server rendered: a click before hydration opens nothing.
+        await clickUntilVisible(
+          page.getByRole('button', { name: 'New webhook' }).first(),
+          page.getByRole('dialog')
+        )
         await expect(
           page.getByRole('checkbox', { name: 'Subscribe to New Post Created events' })
         ).toBeVisible()

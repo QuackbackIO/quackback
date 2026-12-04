@@ -18,7 +18,12 @@ import { test, expect } from '../../support/fixtures'
 import { catalogue, snap } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, openAdminIn } from '../../support/languages-admin'
-import { AUDIT_RECORDS, MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
+import {
+  AUDIT_ONE_WORD_CODES,
+  AUDIT_RECORDS,
+  MADE_NAMES,
+  expectReads,
+} from '../../support/languages-admin-workspace'
 import { supportDb } from '../../support/db'
 
 const LOCALES = ['de', 'ar', 'fr'] as const
@@ -94,7 +99,8 @@ test.describe('support channel settings in the teammate language', () => {
             })
           ).toBeVisible({ timeout: 20_000 })
           await expect(page.locator('html')).toHaveAttribute('lang', locale)
-          await expectReads(page, locale, allow, 'email channel')
+          // The email log shows each record's kind as recorded ("reply").
+          await expectReads(page, locale, [...allow, ...AUDIT_ONE_WORD_CODES], 'email channel')
           await snap(page, `channels-${locale}-email`)
 
           // A trusted sender that is not an address or a domain is refused in
@@ -113,7 +119,13 @@ test.describe('support channel settings in the teammate language', () => {
             await expect(
               page.getByText(words['admin.settings.channelPages.trustedSenders.invalid']!)
             ).toBeVisible()
-            await expectReads(page, locale, [...allow, 'not a sender'], 'trusted sender check')
+            // The email log is still on the page, so its kinds ("reply") are allowed here too.
+            await expectReads(
+              page,
+              locale,
+              [...allow, ...AUDIT_ONE_WORD_CODES, 'not a sender'],
+              'trusted sender check'
+            )
             await snap(page, `channels-${locale}-trusted-sender-check`)
           }
 
