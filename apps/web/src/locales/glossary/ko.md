@@ -1,6 +1,6 @@
 # Korean (ko) conventions
 
-Use `glossary.json` for every product term, spelled and spaced exactly as written there. If a term is missing, pick one and use it the same way everywhere in your part.
+Use the glossary (`ko.json`) for every product term, spelled and spaced exactly as written there. If a term is missing, pick one and use it the same way everywhere.
 
 ## Register and address
 
@@ -66,7 +66,7 @@ A placeholder's last sound is unknown, so 을/를, 이/가, 은/는, 와/과 and
 
 ## Words that stay in English
 
-Quackback, Quackback AI, Copilot, AI, API, SSO, SAML, OIDC, SLA, CSAT, CSV, JSON, HTML, URL, ID, RSS, DNS, SPF, DKIM, MCP, Zap, and third-party product names (Slack, GitHub, Jira, Linear, Stripe, Zapier, HubSpot, Intercom…). Never transliterate Quackback. Everything else is translated.
+Quackback, Quackback AI, Copilot, AI, API, SSO, SAML, OIDC, SLA, CSAT, CSV, JSON, HTML, URL, ID, RSS, DNS, SPF, DKIM, MCP, Zap, and third-party product names (Slack, GitHub, Jira, Linear, Stripe, Zapier, HubSpot…). Never transliterate Quackback. Everything else is translated.
 
 The validator flags a value identical to English. For a label that is only one of the names above (Copilot, Quackback AI, CSAT), the flag is expected and can be ignored; do not add Korean just to silence it. Mixed labels still get Korean: "Webhooks" = "웹훅", "Webhook URL" = "웹훅 URL".
 
