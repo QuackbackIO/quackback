@@ -78,6 +78,7 @@ import {
   type AgentConversationMessageDTO,
   type ConversationMessageDTO,
   type ConversationAuthorDTO,
+  asAgentMessage,
 } from '@/lib/shared/conversation/types'
 import {
   applyVisitorReopenStatus,
@@ -2697,6 +2698,21 @@ export async function appendAssistantReply(
     { conversationUpdated: true },
     conversationScopeOf(txResult.conversation)
   )
+  // A translated workflow message carries the original it was translated
+  // from. Like a teammate's translated reply, an open inbox thread gets it on
+  // an inbox-only message_updated event, so "Show original" appears live and
+  // the visitor's channel never sees it.
+  const translatedFrom = txResult.message.metadata?.translatedFrom
+  if (translatedFrom) {
+    publishAgentConversationEvent(
+      {
+        kind: 'message_updated',
+        conversationId: txResult.conversation.id,
+        message: { ...asAgentMessage(messageDTO), translatedFrom },
+      },
+      conversationScopeOf(txResult.conversation)
+    )
+  }
   // isFirstMessage only matters for a VISITOR message — this is Quinn's own
   // reply, so false.
   void emitMessageCreated(
