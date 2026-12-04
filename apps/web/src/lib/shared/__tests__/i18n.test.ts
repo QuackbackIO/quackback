@@ -596,6 +596,8 @@ describe('an added language from its tags', () => {
     ['fa-IR', 'fa'],
     ['ur', 'ur'],
     ['ur-PK', 'ur'],
+    ['hi', 'hi'],
+    ['hi-IN', 'hi'],
   ])('reads the tag %s as %s', (tag, code) => {
     expect(normalizeLocale(tag)).toBe(code)
     expect(matchAcceptLanguage(`${tag},en;q=0.5`)).toBe(code)

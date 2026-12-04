@@ -173,6 +173,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Port',
     // The language's name reads as in English.
     'Urdu',
+    'Hindi',
   ],
   fr: [
     // Settings > Ticket types: a field shown to customers, and a type's ticket count.
@@ -301,6 +302,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{count} min',
     '{count} s',
     'Port',
+    'Hindi',
   ],
   es: [
     // Settings > Ticket types: a field shown to customers, and a type's ticket count.
@@ -370,6 +372,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Host',
     // The language's name reads as in English.
     'Urdu',
+    'Hindi',
   ],
   // Keycloak's own name for a tenant, shown only for that provider.
   ar: ['help@yourcompany.com', 'Realm', 'support@yourcompany.com'],
@@ -452,6 +455,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Host',
     // The language's name reads as in English.
     'Urdu',
+    'Hindi',
   ],
   'zh-cn': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL', 'Ping URL'],
   'zh-tw': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL', 'Ping URL'],
@@ -609,6 +613,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Host',
     // The language's name reads as in English.
     'Urdu',
+    'Hindi',
   ],
   pl: [
     // The preview's size line: a number of pixels and a percent.
@@ -661,6 +666,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Port',
     // The language's name reads as in English.
     'Urdu',
+    'Hindi',
   ],
   // Messenger is the product's name for the chat surface; the catalog keeps it
   // in Latin script in running text too.
@@ -713,4 +719,6 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   fa: ['Messenger', '{width} px · {scale}'],
   // The chat surface keeps its product name; OS and the size label read as written.
   ur: ['Messenger', 'OS', '{width} px · {scale}'],
+  // OS and the size label read as written in Hindi software.
+  hi: ['OS', '{width} px · {scale}'],
 }
