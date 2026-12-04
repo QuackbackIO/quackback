@@ -48,6 +48,7 @@ import { MonitorLocationRows } from './monitor-location-rows'
 import { TestNowResult } from './monitor-test-now'
 import { alertRecipientsSummary, useAlertTeammates } from './monitor-alert-recipients'
 import { StatusCard as Card, StatusTile as Tile } from '../status-cards'
+import { rootCauseLabel } from '@/lib/shared/status-root-cause'
 
 const DAY_MS = 86_400_000
 const TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
@@ -263,7 +264,9 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
             sub={
               health.lastCheckedAt
                 ? [
-                    health.state === 'down' ? health.lastError : null,
+                    health.state === 'down' && health.lastError
+                      ? rootCauseLabel(intl, health.lastError)
+                      : null,
                     latencyLabel(intl, health.lastLatencyMs),
                   ]
                     .filter(Boolean)
@@ -759,7 +762,10 @@ function summaryLine(
     cause && health.openDowntime
       ? intl.formatMessage(
           { id: 'admin.status.monitors.page.causeSince', defaultMessage: '{cause} since {time}' },
-          { cause, time: formatDate(new Date(health.openDowntime.startedAt), TIME) }
+          {
+            cause: rootCauseLabel(intl, cause),
+            time: formatDate(new Date(health.openDowntime.startedAt), TIME),
+          }
         )
       : null,
     c.visibility === 'hidden'
@@ -901,7 +907,7 @@ function DowntimeRow({
     }
   })()
   const detailLine = [
-    d.rootCause,
+    d.rootCause && rootCauseLabel(intl, d.rootCause),
     d.snoozedUntil && d.snoozedByName
       ? intl.formatMessage(
           {
