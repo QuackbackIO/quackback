@@ -40,11 +40,8 @@ test.describe('Widget settings launcher updates', () => {
     await openWidgetSettings(page)
     await chooseUpdates(page, 'Card')
 
-    const moments = page.getByRole('group', { name: 'Shown above the launcher' })
-    await expect(moments.getByRole('button', { name: 'Update' })).toHaveAttribute(
-      'aria-pressed',
-      'true'
-    )
+    // The preview follows the pick: closed, with the update above the launcher.
+    await expect(page.locator('iframe[src^="/widget"]')).toBeHidden()
     const card = page.locator('[data-quackback-whats-new]')
     await expect(card).toBeVisible()
     await expect(card).toContainText('Your next update')
