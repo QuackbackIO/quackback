@@ -147,6 +147,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'factură',
     },
   },
+  {
+    code: 'hu',
+    tag: 'hu-HU',
+    search: {
+      title: 'Értesítések beállítása',
+      body: 'Nyisd meg a beállításokat, és válaszd ki, mit kapj.',
+      query: 'értesítés',
+      miss: 'számla',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */
