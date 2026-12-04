@@ -94,8 +94,12 @@ test.describe('Developers page in the teammate language', () => {
 
           // The new workspace key page, with its access picker (left without saving).
           await openAdminIn(page, '/admin/settings/developers/workspace-keys/new', locale)
+          // A hidden copy of the access picker can be on the page while it settles.
           await expect(
-            page.getByText(w('admin.settings.developers.scope.chatDescription'), { exact: true })
+            page
+              .getByText(w('admin.settings.developers.scope.chatDescription'), { exact: true })
+              .filter({ visible: true })
+              .first()
           ).toBeVisible({ timeout: 20_000 })
           await expectReads(page, locale, allow, 'new workspace key')
           await snap(page, `developers-${locale}-new-workspace-key`)
