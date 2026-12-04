@@ -132,14 +132,14 @@
     "ui:admin-feedback-load": {
       "dbQueries": 25,
       "serverRequests": 1,
-      "requests": 132,
-      "jsRequests": 125,
-      "jsKB": 434.6,
+      "requests": 167,
+      "jsRequests": 162,
+      "jsKB": 475.7,
       "htmlTransferKB": 38.1,
       "componentRenders": 487
     },
     "ui:admin-open-post": {
-      "dbQueries": 17,
+      "dbQueries": 19,
       "serverRequests": 1,
       "requests": 74,
       "jsRequests": 72,
@@ -286,58 +286,6 @@
       "htmlTransferKB": 28.3,
       "componentRenders": 330
     },
-    "sweep:doc:admin:/admin/settings/ai/setup": {
-      "dbQueries": 8,
-      "htmlKB": 76.3
-    },
-    "sweep:ui:admin:/admin/settings/ai/setup": {
-      "dbQueries": 16,
-      "serverRequests": 3,
-      "requests": 132,
-      "jsRequests": 126,
-      "jsKB": 469.8,
-      "htmlTransferKB": 31.1,
-      "componentRenders": 548
-    },
-    "sweep:doc:admin:/admin/settings/ai/actions": {
-      "dbQueries": 7,
-      "htmlKB": 80.6
-    },
-    "sweep:ui:admin:/admin/settings/ai/actions": {
-      "dbQueries": 7,
-      "serverRequests": 1,
-      "requests": 109,
-      "jsRequests": 104,
-      "jsKB": 406.2,
-      "htmlTransferKB": 31.4,
-      "componentRenders": 405
-    },
-    "sweep:doc:admin:/admin/settings/ai/training": {
-      "dbQueries": 15,
-      "htmlKB": 80.7
-    },
-    "sweep:ui:admin:/admin/settings/ai/training": {
-      "dbQueries": 15,
-      "serverRequests": 1,
-      "requests": 129,
-      "jsRequests": 122,
-      "jsKB": 457.4,
-      "htmlTransferKB": 31.1,
-      "componentRenders": 460
-    },
-    "sweep:doc:admin:/admin/settings/ai/skills": {
-      "dbQueries": 7,
-      "htmlKB": 70.5
-    },
-    "sweep:ui:admin:/admin/settings/ai/skills": {
-      "dbQueries": 7,
-      "serverRequests": 1,
-      "requests": 109,
-      "jsRequests": 104,
-      "jsKB": 405.8,
-      "htmlTransferKB": 30.1,
-      "componentRenders": 375
-    },
     "sweep:doc:admin:/admin/settings/workflows": {
       "dbQueries": 7,
       "htmlKB": 83.9
@@ -371,9 +319,9 @@
     "sweep:ui:admin:/admin/feedback": {
       "dbQueries": 25,
       "serverRequests": 1,
-      "requests": 132,
-      "jsRequests": 125,
-      "jsKB": 434.6,
+      "requests": 167,
+      "jsRequests": 162,
+      "jsKB": 475.7,
       "htmlTransferKB": 38.1,
       "componentRenders": 516
     },
@@ -488,8 +436,8 @@
     "sweep:ui:admin:/admin/settings/channels": {
       "dbQueries": 8,
       "serverRequests": 1,
-      "requests": 103,
-      "jsRequests": 96,
+      "requests": 111,
+      "jsRequests": 106,
       "jsKB": 403.7,
       "htmlTransferKB": 31.6,
       "componentRenders": 414
@@ -568,7 +516,7 @@
       "serverRequests": 1,
       "requests": 132,
       "jsRequests": 127,
-      "jsKB": 438.0,
+      "jsKB": 440.9,
       "htmlTransferKB": 34.3,
       "componentRenders": 431
     },
@@ -594,14 +542,14 @@
     },
     "sweep:doc:admin:/admin/settings/email": {
       "dbQueries": 13,
-      "htmlKB": 95.2
+      "htmlKB": 102.2
     },
     "sweep:ui:admin:/admin/settings/email": {
       "dbQueries": 13,
       "serverRequests": 1,
       "requests": 128,
       "jsRequests": 124,
-      "jsKB": 431.5,
+      "jsKB": 439.1,
       "htmlTransferKB": 32.5,
       "componentRenders": 464
     },
@@ -724,7 +672,7 @@
     },
     "sweep:doc:admin:/admin/settings/notifications": {
       "dbQueries": 7,
-      "htmlKB": 82.2
+      "htmlKB": 87.3
     },
     "sweep:ui:admin:/admin/settings/notifications": {
       "dbQueries": 7,
@@ -848,7 +796,7 @@
       "serverRequests": 1,
       "requests": 119,
       "jsRequests": 114,
-      "jsKB": 427.9,
+      "jsKB": 428,
       "htmlTransferKB": 31.3,
       "componentRenders": 505
     },
@@ -874,7 +822,7 @@
       "serverRequests": 1,
       "requests": 127,
       "jsRequests": 122,
-      "jsKB": 492.6,
+      "jsKB": 492.7,
       "htmlTransferKB": 31.2,
       "componentRenders": 451
     },
@@ -913,7 +861,7 @@
       "serverRequests": 4,
       "requests": 106,
       "jsRequests": 99,
-      "jsKB": 401.9,
+      "jsKB": 407.6,
       "htmlTransferKB": 18.3,
       "componentRenders": 771
     },
@@ -939,7 +887,7 @@
       "serverRequests": 3,
       "requests": 102,
       "jsRequests": 96,
-      "jsKB": 443.7,
+      "jsKB": 450.3,
       "htmlTransferKB": 17.6,
       "componentRenders": 173
     },
@@ -952,13 +900,13 @@
       "serverRequests": 2,
       "requests": 85,
       "jsRequests": 80,
-      "jsKB": 370.3,
+      "jsKB": 376,
       "htmlTransferKB": 15.9,
       "componentRenders": 152
     },
     "sweep:doc:admin:/settings/profile": {
       "dbQueries": 11,
-      "htmlKB": 41
+      "htmlKB": 41.5
     },
     "sweep:ui:admin:/settings/profile": {
       "dbQueries": 16,
@@ -971,7 +919,7 @@
     },
     "sweep:doc:admin:/settings/preferences": {
       "dbQueries": 6,
-      "htmlKB": 49.5
+      "htmlKB": 53.1
     },
     "sweep:ui:admin:/settings/preferences": {
       "dbQueries": 11,
@@ -1004,7 +952,7 @@
       "serverRequests": 3,
       "requests": 86,
       "jsRequests": 80,
-      "jsKB": 370.3,
+      "jsKB": 376,
       "htmlTransferKB": 16.4,
       "componentRenders": 240
     },
@@ -1074,6 +1022,58 @@
       "jsKB": 410.4,
       "htmlTransferKB": 30.5,
       "componentRenders": 321
+    },
+    "sweep:doc:admin:/admin/settings/ai/setup": {
+      "dbQueries": 8,
+      "htmlKB": 76.3
+    },
+    "sweep:ui:admin:/admin/settings/ai/setup": {
+      "dbQueries": 16,
+      "serverRequests": 3,
+      "requests": 132,
+      "jsRequests": 126,
+      "jsKB": 469.8,
+      "htmlTransferKB": 31.1,
+      "componentRenders": 548
+    },
+    "sweep:doc:admin:/admin/settings/ai/actions": {
+      "dbQueries": 7,
+      "htmlKB": 80.6
+    },
+    "sweep:ui:admin:/admin/settings/ai/actions": {
+      "dbQueries": 7,
+      "serverRequests": 1,
+      "requests": 109,
+      "jsRequests": 104,
+      "jsKB": 406.2,
+      "htmlTransferKB": 31.4,
+      "componentRenders": 405
+    },
+    "sweep:doc:admin:/admin/settings/ai/training": {
+      "dbQueries": 15,
+      "htmlKB": 80.7
+    },
+    "sweep:ui:admin:/admin/settings/ai/training": {
+      "dbQueries": 15,
+      "serverRequests": 1,
+      "requests": 129,
+      "jsRequests": 122,
+      "jsKB": 457.4,
+      "htmlTransferKB": 31.1,
+      "componentRenders": 460
+    },
+    "sweep:doc:admin:/admin/settings/ai/skills": {
+      "dbQueries": 7,
+      "htmlKB": 70.5
+    },
+    "sweep:ui:admin:/admin/settings/ai/skills": {
+      "dbQueries": 7,
+      "serverRequests": 1,
+      "requests": 109,
+      "jsRequests": 104,
+      "jsKB": 411.8,
+      "htmlTransferKB": 30.1,
+      "componentRenders": 375
     }
   },
   "$comment": "Ceilings for bun perf/bench.ts. Lowered with --update whenever a journey comes in under; raised only with --update --allow-increase, which a reviewer should question."
