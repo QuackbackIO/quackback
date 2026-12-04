@@ -33,6 +33,7 @@ import {
   type StatusHistoryParams,
   type StatusIncidentAdmin,
 } from '@/lib/client/queries/status'
+import { Written } from '@/components/shared/written'
 import { ReportIncidentDialog } from '../status-report-incident-dialog'
 import { LifecycleBadge } from '../status-incident-fields'
 import { IMPACT_COLORS, impactLabel, type StatusIncidentLifecycle } from '../status-admin-colors'
@@ -285,7 +286,9 @@ function PostedRow({ incident, now }: { incident: StatusIncidentAdmin; now: numb
         style={{ backgroundColor: IMPACT_COLORS[incident.impact] }}
       />
       <div className="min-w-0">
-        <h3 className="truncate font-medium">{incident.title}</h3>
+        <Written as="h3" className="truncate font-medium">
+          {incident.title}
+        </Written>
         <p className="truncate text-xs text-muted-foreground">
           {[
             incident.affectedComponents.map((c) => c.name).join(', '),

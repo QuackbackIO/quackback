@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useIntl, type IntlShape } from 'react-intl'
 import { Button } from '@/components/ui/button'
+import { Written } from '@/components/shared/written'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader } from '@/components/shared/page-header'
 import { EmptyState } from '@/components/shared/empty-state'
@@ -831,9 +832,7 @@ function SettingsList({
           .map(([k, v, written]) => (
             <div key={k} className="contents">
               <dt className="text-muted-foreground">{k}</dt>
-              <dd dir={written ? 'auto' : undefined} className="min-w-0 break-words">
-                {v}
-              </dd>
+              <dd className="min-w-0 break-words">{written ? <Written>{v}</Written> : v}</dd>
             </div>
           ))}
       </dl>

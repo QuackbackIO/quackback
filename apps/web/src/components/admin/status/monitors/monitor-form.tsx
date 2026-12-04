@@ -23,6 +23,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { useIntl, type IntlShape } from 'react-intl'
 import { ChevronDownIcon, ChevronRightIcon, XMarkIcon } from '@heroicons/react/20/solid'
 import { Button } from '@/components/ui/button'
+import { Written } from '@/components/shared/written'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -1233,7 +1234,7 @@ function StatusPageCard({
                   </SelectItem>
                   {groups.map((g) => (
                     <SelectItem key={g.id} value={g.id}>
-                      {g.name}
+                      <Written>{g.name}</Written>
                     </SelectItem>
                   ))}
                 </SelectContent>

@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { CollapsibleSection } from '@/components/ui/collapsible'
 import { useLocalDateFormatter } from '@/components/ui/local-date'
 import { PageHeader } from '@/components/shared/page-header'
+import { Written } from '@/components/shared/written'
 import { cn } from '@/lib/shared/utils'
 import {
   statusDowntimeQueries,
@@ -122,6 +123,7 @@ function ReportBody({
     <div className="max-w-5xl w-full flex flex-col gap-4 px-6 pt-4 pb-10">
       <PageHeader
         title={incident.title}
+        writtenTitle
         crumbs={[
           {
             label: intl.formatMessage({
@@ -285,7 +287,7 @@ function ReportBody({
                 return (
                   <li key={c.componentId} className="flex items-start justify-between gap-3">
                     <span>
-                      {own?.monitorName ?? c.name}
+                      <Written>{own?.monitorName ?? c.name}</Written>
                       <span className="block text-xs text-muted-foreground">
                         {[
                           own && own.publicName !== own.monitorName
@@ -431,10 +433,13 @@ function Timeline({ entries }: { entries: ReportEntry[] }) {
                         id: 'admin.status.incidents.summary.autoPosted',
                         defaultMessage: 'auto-posted',
                       })
-                    : e.authorName}
+                    : e.authorName && <Written>{e.authorName}</Written>}
                 </span>
               </div>
-              <p className="mt-1.5 whitespace-pre-wrap">{e.body}</p>
+              {/* The update is the workspace's words, in its own direction. */}
+              <Written as="p" className="mt-1.5 whitespace-pre-wrap">
+                {e.body}
+              </Written>
               {e.emailed && (
                 <p className="mt-1.5 text-xs text-muted-foreground">
                   {intl.formatMessage({

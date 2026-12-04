@@ -453,6 +453,7 @@ function MonitorName({ monitor, className }: { monitor: OverviewMonitor; classNa
     <Link
       to="/admin/status/monitors/$monitorId"
       params={{ monitorId: monitor.id }}
+      dir="auto"
       className={cn('truncate hover:underline underline-offset-2', className)}
     >
       {monitor.name}
