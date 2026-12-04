@@ -73,6 +73,7 @@ import { lockMonitorState, lockOpenDowntime, resetMonitorForCheckChange } from '
 import { reschedulePost } from './status.monitor-downtime'
 import { clearHeartbeatToken, issueHeartbeatToken } from './status.heartbeat'
 import { openSecrets, toComponentRow, withPushUrl } from './status.monitor-row'
+import { rememberPushToken } from './status.push-tokens'
 import {
   isPushType,
   singleDatabaseSourceRegistry,
@@ -232,6 +233,7 @@ export async function createStatusComponent(
     })
   )
 
+  if (component.token) rememberPushToken(component.token)
   await invalidatePlanLimits()
   return withPushUrl(toComponentRow(component.row), component.token)
 }
@@ -351,6 +353,7 @@ export async function updateStatusComponent(
     })
   )
 
+  if (token) rememberPushToken(token)
   if (
     resolved.checked !== resolved.wasChecked ||
     before.visibility !== resolved.values.visibility
