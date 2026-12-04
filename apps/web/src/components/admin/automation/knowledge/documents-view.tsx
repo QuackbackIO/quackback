@@ -239,7 +239,8 @@ export function DocumentsView({ head: sectionHead }: { head: TrainingSectionHead
         dropPending(entry.key)
         return
       }
-      // The server said no: in its words, and only a passing problem offers Retry.
+      // The server said no: its refusal code, worded in the teammate's language, and
+      // only a passing problem offers Retry.
       patchPending(entry.key, uploadRefusal(result.code))
       return
     } catch {
