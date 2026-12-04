@@ -69,7 +69,66 @@ export function htmlLang(locale: string): string {
   return region ? `${language}-${region.toUpperCase()}` : language
 }
 
-export const RTL_LOCALES = new Set(['ar'])
+export const RTL_LOCALES = new Set(['ar', 'he'])
+
+/** A right-to-left language the LANG-RTL specs read visitor pages in. */
+export interface RtlVisitorLanguage {
+  code: string
+  /** A browser tag for it, region included. */
+  tag: string
+  /** Its name in English, for test titles. */
+  name: string
+  /** Phrases written in it for seeded articles and collections. */
+  words: {
+    /** A collection: "Billing". */
+    billing: string
+    /** An article title: "Access keys". */
+    accessKeys: string
+    /** An article body: "Create a new key from Settings". */
+    createKey: string
+    /** "Slack pings you on every reply", written so that it opens with "Slack". */
+    slackLed: string
+    /** The same sentence written so that it opens with its own script, "Slack" inside. */
+    ownLed: string
+  }
+}
+
+/**
+ * The right-to-left visitor languages, Arabic first. Each LANG-RTL test runs
+ * once per language; Arabic keeps the bare test id (LANG-RTL-1), the others
+ * add their code (LANG-RTL-1-he).
+ */
+export const RTL_VISITOR_LANGUAGES: readonly RtlVisitorLanguage[] = [
+  {
+    code: 'ar',
+    tag: 'ar-SA',
+    name: 'Arabic',
+    words: {
+      billing: 'الفوترة',
+      accessKeys: 'مفاتيح الوصول',
+      createKey: 'أنشئ مفتاحًا جديدًا من الإعدادات',
+      slackLed: 'Slack يرسل لك إشعارًا عند كل رد',
+      ownLed: 'يرسل لك Slack إشعارًا عند كل رد',
+    },
+  },
+  {
+    code: 'he',
+    tag: 'he-IL',
+    name: 'Hebrew',
+    words: {
+      billing: 'חיובים',
+      accessKeys: 'מפתחות גישה',
+      createKey: 'צרו מפתח חדש מההגדרות',
+      slackLed: 'Slack שולח לכם התראה על כל תשובה',
+      ownLed: 'על כל תשובה Slack שולח לכם התראה',
+    },
+  },
+]
+
+/** The id suffix of a LANG-RTL test in this language: none for Arabic, `-he` for Hebrew. */
+export function rtlTestId(id: string, language: RtlVisitorLanguage): string {
+  return language.code === 'ar' ? id : `${id}-${language.code}`
+}
 
 /**
  * The languages that page-walking specs open pages in: English, Arabic (right

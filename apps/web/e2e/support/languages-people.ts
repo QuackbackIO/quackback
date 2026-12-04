@@ -20,7 +20,7 @@ import {
 } from '@playwright/test'
 import { pollFor, supportDb } from './db'
 import { supportEnv } from './env'
-import { catalogue } from './languages'
+import { catalogue, RTL_LOCALES } from './languages'
 import { getMail, linksIn, mailTo, type MailpitMessage } from './mailpit'
 import { mintSessionToken, type MintedCustomer } from './widget-portal'
 import { fnOk, startEmailConversation, type SeededPerson } from './sla-csat'
@@ -141,7 +141,7 @@ export function expectMailIn(mail: MailpitMessage, locale: string): void {
   const [language, region] = locale.split('-')
   const lang = region ? `${language}-${region.toUpperCase()}` : language!
   expect(mail.HTML, locale).toMatch(new RegExp(`<html[^>]*lang="${lang}"`))
-  if (locale === 'ar') expect(mail.HTML, locale).toMatch(/<html[^>]*dir="rtl"/)
+  if (RTL_LOCALES.has(locale)) expect(mail.HTML, locale).toMatch(/<html[^>]*dir="rtl"/)
   else expect(mail.HTML, locale).not.toMatch(/<html[^>]*dir="rtl"/)
 }
 
