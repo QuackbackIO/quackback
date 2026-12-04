@@ -36,7 +36,7 @@ import {
   syncInProgress,
   websitesWithActiveSync,
 } from './website-sync-jobs'
-import { WebsiteReadError, canonicalPageUrl, readPage } from './web-page-fetch'
+import { WebsiteReadError, canonicalPageUrl, readPage, seedQueryParams } from './web-page-fetch'
 
 export { extractPage, extractPageBlocks, extractLinks, matchesPathFilters } from './web-page-fetch'
 
@@ -121,18 +121,21 @@ export interface AddWebSourceInput {
  */
 export async function addWebSourceFromUrl(input: AddWebSourceInput): Promise<AssistantWebSource> {
   let requested: string
+  let requestedParams: string[]
   try {
-    // The seed is one page like any link to it: no query, fragment or trailing slash.
-    requested = canonicalPageUrl(input.url)
+    // The seed is one page like any link to it: its own page-selecting query
+    // is kept; its fragment and trailing slash are not.
+    requestedParams = seedQueryParams(input.url)
+    requested = canonicalPageUrl(input.url, requestedParams)
   } catch {
     throw new ValidationError('VALIDATION_ERROR', 'URL is not valid')
   }
-  const read = await readPage(requested, { redirects: 'any' })
+  const read = await readPage(requested, { redirects: 'any', keepParams: requestedParams })
   if (!read.ok) {
     log.info({ url: requested, reason: read.reason, err: read.error }, 'website not added')
     throw new WebsiteReadError(read.reason, read.error)
   }
-  const seedUrl = canonicalPageUrl(read.page.fetchedUrl)
+  const seedUrl = canonicalPageUrl(read.page.fetchedUrl, seedQueryParams(read.page.fetchedUrl))
   const seed = { ...read.page, url: seedUrl }
 
   const requestedAt = new Date()
