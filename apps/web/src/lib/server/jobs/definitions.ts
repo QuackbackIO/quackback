@@ -280,6 +280,22 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       ),
   },
   {
+    // Ticket due-date alerts. Per-minute like the two sweeps above and gated the
+    // same way: a workspace with no open ticket whose alert is still to come
+    // never ticks, and one that has gets its alert within a minute.
+    name: 'ticket-due-sweep',
+    cron: '* * * * *',
+    maxAttempts: 3,
+    handler: () =>
+      import('@/lib/server/domains/tickets/ticket-due-sweep-queue').then(
+        (m) => m.runTicketDueSweep
+      ),
+    cronEnabled: () =>
+      import('@/lib/server/domains/tickets/ticket-due-sweep-queue').then((m) =>
+        m.isTicketDueSweepDue()
+      ),
+  },
+  {
     // Posts monitor incidents nobody acted on, through the unattended post
     // guard. Per-minute, gated on the earliest due `post_at`, the same shape
     // as snooze-sweep. At most once per tick: each row posts under its own

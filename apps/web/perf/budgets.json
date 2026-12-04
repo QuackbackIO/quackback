@@ -594,7 +594,7 @@
     },
     "sweep:doc:admin:/admin/settings/email": {
       "dbQueries": 13,
-      "htmlKB": 95.2
+      "htmlKB": 96.4
     },
     "sweep:ui:admin:/admin/settings/email": {
       "dbQueries": 13,
@@ -724,7 +724,7 @@
     },
     "sweep:doc:admin:/admin/settings/notifications": {
       "dbQueries": 7,
-      "htmlKB": 82.2
+      "htmlKB": 86.4
     },
     "sweep:ui:admin:/admin/settings/notifications": {
       "dbQueries": 7,
@@ -952,7 +952,7 @@
       "serverRequests": 2,
       "requests": 85,
       "jsRequests": 80,
-      "jsKB": 370.3,
+      "jsKB": 370.9,
       "htmlTransferKB": 15.9,
       "componentRenders": 152
     },
@@ -1004,7 +1004,7 @@
       "serverRequests": 3,
       "requests": 86,
       "jsRequests": 80,
-      "jsKB": 370.3,
+      "jsKB": 370.9,
       "htmlTransferKB": 16.4,
       "componentRenders": 240
     },
