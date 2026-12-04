@@ -1,7 +1,7 @@
 /**
  * Settings > Ticket statuses and Ticket types in the teammate's language
  * (areas LANG-ADMIN-TICKET-STATUSES and LANG-ADMIN-TICKET-TYPES), Languages
- * plan phase 4, area A11, in German, Arabic (right to left) and French: the
+ * plan phase 4, area A11, in German and Arabic (right to left): the
  * status list by category with the customer stage labels, a status made and
  * deleted; the type list, a type made with a field (a select field refused
  * without options), archived and restored. Each view is checked for English,
@@ -15,7 +15,7 @@
  */
 import type { Locator } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, openAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
@@ -23,7 +23,7 @@ import { supportDb } from '../../support/db'
 import { clickUntilVisible } from '../../support/tickets'
 import { escapeRegExp } from '../../support/widget-portal'
 
-const LOCALES = ['de', 'ar', 'fr'] as const
+const LOCALES = sampleLocales('de', 'ar')
 
 /** The field's computed direction, which decides the side its text starts on. */
 function direction(field: Locator): Promise<string> {

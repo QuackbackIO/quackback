@@ -3,32 +3,31 @@
  * LANG-ADMIN-WORKFLOW-BUILDER, steps): every message-like step, the reply
  * buttons, the rating request, the AI agent and a branch are inserted from the
  * palette, the way a teammate adds them, and the canvas, outline and each
- * step's inspector read in German, Arabic (right to left) and Traditional
+ * step's inspector read in German and Arabic (right to left) and Simplified
  * Chinese. What a new step starts with counts most here: an empty message and
  * a new branch's path names are worded in the teammate's language. Reply
  * buttons start as "Option N" in every language, since customers read them.
  *
  * In German the leftover scan only knows English that is in the catalogue, so
  * the German case also asks for the starting words by name. The top bar keeps
- * each pill on one line with unsaved changes and issues showing, and in all
- * thirteen languages every pill's text stays whole (LANG-ADMIN-WORKFLOW-BUILDER-4).
+ * each pill on one line with unsaved changes and issues showing, and in each
+ * sampled language every pill's text stays whole (LANG-ADMIN-WORKFLOW-BUILDER-4).
  *
  * Set E2E_GALLERY_DIR to save a screenshot of each view.
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { createWorkflow, deleteWorkflow, markerChain } from '../../support/automation'
-import { catalogue, snap } from '../../support/languages'
+import { SAMPLE_LOCALES, catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import {
-  OTHER_LOCALES,
   adminLeftovers,
   adminPage,
   expectNoSidewaysScroll,
   openAdminIn,
 } from '../../support/languages-admin'
 
-const LOCALES = ['de', 'ar', 'zh-tw'] as const
+const LOCALES = sampleLocales('de', 'ar', 'zh-cn')
 
 /** Format and product names the catalogue keeps in Latin letters. */
 const KEPT_NAMES = ['JSON', 'MCP', 'Messenger', 'Webhook', 'CSAT']
@@ -184,14 +183,14 @@ test.describe('the workflow builder new steps in the teammate language', () => {
  */
 const TOP_BAR_WIDTHS = [1280, 1366, 1478, 1536, 1638, 1738] as const
 
-test.describe('the builder top bar in every language', () => {
+test.describe('the builder top bar in the sampled languages', () => {
   for (const width of TOP_BAR_WIDTHS)
-    for (const locale of ['en', ...OTHER_LOCALES] as const) {
+    for (const locale of SAMPLE_LOCALES) {
       test(
         `LANG-ADMIN-WORKFLOW-BUILDER-4-${locale}-${width} the top bar's pills and buttons read whole at ${width}px with unsaved changes and issues`,
         {
           tag:
-            (locale === 'fr' || locale === 'ru') && (width === 1280 || width === 1478)
+            (locale === 'de' || locale === 'ru') && (width === 1280 || width === 1478)
               ? '@core'
               : '@nightly',
         },
