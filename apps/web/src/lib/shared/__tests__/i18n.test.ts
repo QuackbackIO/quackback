@@ -583,6 +583,8 @@ describe('an added language from its tags', () => {
   it.each([
     ['ja', 'ja'],
     ['ja-JP', 'ja'],
+    ['ko', 'ko'],
+    ['ko-KR', 'ko'],
   ])('reads the tag %s as %s', (tag, code) => {
     expect(normalizeLocale(tag)).toBe(code)
     expect(matchAcceptLanguage(`${tag},en;q=0.5`)).toBe(code)
