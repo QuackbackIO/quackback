@@ -2,14 +2,16 @@
  * Uptime monitoring and the status page in the teammate's or visitor's
  * language (area LANG-ADMIN-UPTIME), Languages plan phase 4, area A12.
  *
- * LANG-ADMIN-UPTIME-1: the monitors list (a checked monitor and a service set
+ * LANG-ADMIN-UPTIME-1: the monitors list (a checked monitor, a checked monitor
+ * that is down with its stored cause worded in the language, and a service set
  * by hand, with its status menu), a monitor's page, its edit form with the
  * When down choices and the New monitor form read in German, Arabic (right to
  * left) and French: no English from the catalogue, no raw message ids, no
  * unfilled placeholders and, in Arabic, no stray Latin words; the page
  * carries the teammate's lang and dir and never scrolls sideways. Monitor
  * and service names are the workspace's words, marked to keep their own
- * direction. Pausing a monitor still works and its state reads in the
+ * direction, on the list, the page and the edit form's name fields. Pausing a
+ * monitor still works and its state reads in the
  * language.
  *
  * LANG-ADMIN-UPTIME-2: the incidents (open and history), maintenance, new
@@ -26,7 +28,8 @@
  * drafts is the workspace's content, in its main language.
  *
  * LANG-ADMIN-UPTIME-4: a visitor's status page in Arabic, German and French:
- * a checked service's uptime bars and response time chart, a scheduled
+ * a checked service's uptime bars and its response time chart (turned on,
+ * with each hour's latency measured), a scheduled
  * maintenance and the email-only Subscribe dialog read in the visitor's
  * language, the maintenance title the workspace wrote keeps its own order,
  * and subscribing by email says so in the language.
@@ -68,6 +71,9 @@ const WRITTEN_BY_TESTS = /^.*\be2e-[a-z0-9-]+.*$/
 
 /** What a missed heartbeat stores as its root cause (the alert emails' words). */
 const HEARTBEAT_MISSED = 'No ping arrived within the period and grace period'
+
+/** What a checked monitor stores as the cause of a timed out check (the prober's words). */
+const TIMED_OUT = 'Timed out'
 
 /** Web and check terms the catalogue keeps in Latin letters in every language. */
 const KEPT_TERMS = ['GET', '2xx', 'HTTP', 'HTTPS', 'URL', 'DNS', 'TCP', 'RSS', 'README']
@@ -142,7 +148,21 @@ test.describe(
           const manualId = await created(
             await api.post('/api/v1/status/services', { data: { name: `Manual ${marker}` } })
           )
+          // A checked monitor that is down, its last check timed out. It is
+          // made a checked monitor in the database, so no prober has it to check.
+          const downName = `Uptime ${marker}d`
+          const downId = await created(
+            await api.post('/api/v1/status/services', { data: { name: downName } })
+          )
           await api.dispose()
+          const sql = supportDb()
+          const down = toUuid(downId as `status_component_${string}`)
+          await sql`UPDATE status_components SET check_type = 'http' WHERE id = ${down}`
+          await sql`INSERT INTO status_monitor_state (component_id, state, state_changed_at)
+            VALUES (${down}, 'down', NOW() - INTERVAL '2 minutes')`
+          await sql`INSERT INTO status_monitor_source_state
+              (component_id, source_id, verdict, last_error, last_checked_at)
+            VALUES (${down}, 'builtin', 'down', ${TIMED_OUT}, NOW())`
           const workspace = await workspaceName()
           const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
           const allow = [workspace, mate.name, mate.email, MADE_NAMES, ...KEPT_TERMS]
@@ -155,6 +175,10 @@ test.describe(
               'dir',
               'auto'
             )
+            // The down monitor's stored cause reads in the teammate's words.
+            const downRow = page.locator(`[data-monitor-row="${downName}"]`)
+            await expect(downRow).toContainText(w['admin.status.monitors.cause.timeout'])
+            await expect(downRow).not.toContainText(TIMED_OUT)
             await expectReads(page, locale, allow, 'monitors list')
             await snap(page, `uptime-${locale}-monitors`)
 
@@ -203,6 +227,10 @@ test.describe(
               'dir',
               'auto'
             )
+            // The names typed into the form keep their own direction too.
+            for (const field of ['#monitor-name', '#monitor-public-name']) {
+              await expect(page.locator(field)).toHaveAttribute('dir', 'auto')
+            }
             await expectReads(page, locale, allow, 'edit monitor form')
             await snap(page, `uptime-${locale}-edit-monitor`)
 
@@ -215,7 +243,7 @@ test.describe(
           } finally {
             await context.close()
             await admin.dispose()
-            await dropComponents([monitorId, manualId])
+            await dropComponents([monitorId, manualId, downId])
           }
         }
       )
@@ -479,20 +507,21 @@ test.describe(
           )
           await api.dispose()
           // A checked monitor, paused so no prober checks it, measured every
-          // hour of the last day with a response time.
+          // hour of the last day with a response time, its chart turned on.
           const id = toUuid(serviceId as `status_component_${string}`)
           const start = new Date(Date.now() - 26 * 3_600_000)
           start.setUTCMinutes(0, 0, 0)
           await sql`UPDATE status_components
           SET check_type = 'http', public_name = ${serviceName}, first_up_at = ${start},
-              paused_at = NOW(), created_at = ${start}
+              paused_at = NOW(), created_at = ${start}, show_response_time = true
           WHERE id = ${id}`
           for (let hour = 0; hour < 24; hour++) {
             await sql`INSERT INTO status_monitor_rollups
               (component_id, source_id, granularity, bucket_start, checks, failures,
-               latency_count, latency_sum_ms, latency_max_ms)
+               latency_count, latency_sum_ms, latency_max_ms, latency_buckets)
             VALUES (${id}, 'builtin', 'hour', ${new Date(start.getTime() + hour * 3_600_000)},
-              60, 0, 60, ${60 * (120 + hour * 5)}, ${200 + hour})`
+              60, 0, 60, ${60 * (120 + hour * 5)}, ${200 + hour},
+              '{0,0,60,0,0,0,0,0,0,0,0,0,0}'::int[])`
           }
 
           // Each visitor asks from an address of its own, so earlier runs'
@@ -514,6 +543,12 @@ test.describe(
             await expectDocIn(page, locale)
             await expect(page.getByText(serviceName).first()).toBeVisible({ timeout: 20_000 })
             await expect(page.getByText(windowTitle).first()).toBeVisible()
+            // The service's response time chart, its figure worded in the language.
+            const chart = page.locator('[data-response-time]')
+            await expect(chart).toBeVisible()
+            await expect(chart).toContainText(
+              w['portal.status.responseTime.label'].replace('{ms}', '').trim()
+            )
             await expectReads(page, locale, allow, 'status page', 'main')
             await snap(page, `uptime-${locale}-status-page`)
 
