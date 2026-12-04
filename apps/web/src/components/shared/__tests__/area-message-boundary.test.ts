@@ -134,9 +134,9 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
   },
   adminWorkspaceSettings: {
     users:
-      /^(components\/admin\/settings\/(billing|security|team|teams|auth-shared|portal-auth|email)\/|components\/admin\/settings\/(workspace-[a-z-]+|logo-uploader)\.tsx$|components\/admin\/settings\/product-words\.ts$|lib\/client\/permission-labels\.ts$|routes\/admin\/settings\.(general|members|billing|security|domains|labs|email)[.a-zA-Z_$]*\.tsx$)/,
+      /^(components\/admin\/settings\/(billing|security|team|teams|auth-shared|portal-auth|email)\/|components\/admin\/settings\/(workspace-[a-z-]+|logo-uploader|portal-privacy-dialog)\.tsx$|components\/admin\/settings\/product-words\.ts$|lib\/client\/permission-labels\.ts$|routes\/admin\/settings\.(general|members|billing|security|domains|labs|email)[.a-zA-Z_$]*\.tsx$)/,
     importers:
-      /^(components\/admin\/settings\/(billing|security|team|teams|auth-shared|portal-auth|email)\/|components\/admin\/settings\/(workspace-[a-z-]+|logo-uploader)\.tsx$|components\/admin\/settings\/product-words\.ts$|lib\/client\/permission-labels\.ts$|routes\/admin\/settings\.(general|members|billing|security|domains|labs|email)[.a-zA-Z_$]*\.tsx$)/,
+      /^(components\/admin\/settings\/(billing|security|team|teams|auth-shared|portal-auth|email)\/|components\/admin\/settings\/(workspace-[a-z-]+|logo-uploader|portal-privacy-dialog)\.tsx$|components\/admin\/settings\/product-words\.ts$|lib\/client\/permission-labels\.ts$|routes\/admin\/settings\.(general|members|billing|security|domains|labs|email)[.a-zA-Z_$]*\.tsx$)/,
   },
   adminDomainSettings: {
     users:
@@ -156,6 +156,13 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
     users: /^(components\/admin\/settings\/widget\/|routes\/admin\/settings\.widget[.a-z]*\.tsx$)/,
     importers:
       /^(components\/admin\/settings\/widget\/|routes\/admin\/settings\.widget[.a-z]*\.tsx$)/,
+  },
+  // Settings > Portal and its Customise editor.
+  adminPortalSettings: {
+    users:
+      /^(components\/admin\/settings\/(portal-customise|branding)\/|components\/admin\/settings\/portal-custom-domains-tab\.tsx$|routes\/admin\/settings_?\.portal[.a-z]*\.tsx$)/,
+    importers:
+      /^(components\/admin\/settings\/(portal-customise|branding)\/|components\/admin\/settings\/portal-custom-domains-tab\.tsx$|routes\/admin\/settings_?\.portal[.a-z]*\.tsx$)/,
   },
   // The support channel pages.
   adminChannelPages: {
