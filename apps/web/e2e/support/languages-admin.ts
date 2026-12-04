@@ -54,6 +54,8 @@ export const NON_LATIN_LOCALES = new Set([
   'ja',
   'ko',
   'he',
+  ,
+  'fa',
 ])
 
 /**

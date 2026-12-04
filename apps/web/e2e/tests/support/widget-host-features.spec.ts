@@ -226,7 +226,7 @@ const BROWSER_LANGUAGES: { tag: string; ui: string }[] = [
   { tag: 'xh-ZA', ui: 'en' },
 ]
 
-const RTL = new Set(['ar', 'he'])
+const RTL = new Set(['ar', 'he', 'fa'])
 
 /** A host page in a browser set to one language, opened on the Help tab. */
 async function helpInLanguage(
