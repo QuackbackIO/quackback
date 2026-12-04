@@ -113,15 +113,6 @@ const EXEMPTIONS: { reason: string; pattern: RegExp; optional?: boolean }[] = [
     optional: true,
   },
   {
-    // 0359 adds search_vector_v2 beside the help center's first search
-    // columns, which stay one release so a server on the previous release
-    // keeps reading them during a rollout; 0360 drops them. The TS schema
-    // declares only search_vector_v2.
-    reason: 'kb search_vector stays one release beside search_vector_v2 (0359); 0360 drops it',
-    pattern:
-      /^(?:DROP INDEX "kb_(?:articles|article_translations)_search_vector_idx"|ALTER TABLE "kb_(?:articles|article_translations)" DROP COLUMN "search_vector")/,
-  },
-  {
     // page_views is declaratively day-partitioned (0137); drizzle-kit's
     // introspection does not see partitioned parents (relkind 'p'), so the
     // diff wants to create the table and its indexes from scratch. The

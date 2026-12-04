@@ -331,14 +331,17 @@ describe('the real corpus', () => {
     // block is absent, so a second run does nothing and never clears a value
     // saved afterwards, on an old row or a new one.
     // 0326 rebuilds kb_articles.search_vector only while its expression does
-    // not yet read the row's locale, as 0288 does for translations, so a
-    // second run changes nothing.
+    // not yet read the row's locale and search_vector_v2 has not replaced it,
+    // so a second run changes nothing.
     // 0327 adds kb_categories.locale and labels existing collections with the
     // main language only while the column is absent, so a second run never
     // relabels a collection that changed language since.
     // 0338 adds status_components.visibility and manual_status, each with its
     // backfill, only while the column is absent, so a second run never
     // overwrites a value set since.
+    // 0360 drops kb_articles.search_vector and kb_article_translations.
+    // search_vector only while each still exists, so a second run finds
+    // nothing to drop.
     const vouching = files.filter(
       (f) => assessReplaySafety(f, readFileSync(join(MIGRATIONS_DIR, f), 'utf8')).vouched.length > 0
     )
@@ -375,6 +378,7 @@ describe('the real corpus', () => {
       '0326_kb_articles_locale.sql',
       '0327_kb_categories_locale.sql',
       '0338_status_monitoring_schema.sql',
+      '0360_kb_drop_search_vector_v1.sql',
     ])
   })
 

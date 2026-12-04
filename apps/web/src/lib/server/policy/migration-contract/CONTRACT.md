@@ -6,11 +6,11 @@ Regenerate with `bunx vitest run apps/web/src/lib/server/policy/migration-contra
 
 ## Summary
 
-Migrations scanned: 333. Migrations with destructive DDL: 42.
+Migrations scanned: 334. Migrations with destructive DDL: 43.
 
 | Kind | Occurrences |
 | --- | --- |
-| DROP COLUMN | 24 |
+| DROP COLUMN | 26 |
 | DROP TABLE | 21 |
 | DROP CONSTRAINT | 22 |
 | RENAME COLUMN | 15 |
@@ -65,6 +65,7 @@ Migrations scanned: 333. Migrations with destructive DDL: 42.
 | 0320_roadmap_slug_live_only.sql | DROP CONSTRAINT roadmaps.roadmaps_slug_unique | annotated (safe-after 0.15.0) |
 | 0321_live_taxonomy_unique.sql | DROP CONSTRAINT boards.boards_slug_unique; DROP CONSTRAINT post_statuses.post_statuses_slug_unique; DROP CONSTRAINT post_tags.post_tags_name_unique | annotated (safe-after 0.15.0) |
 | 0326_kb_articles_locale.sql | DROP COLUMN kb_articles.search_vector | annotated (safe-after 0.16.1) |
+| 0360_kb_drop_search_vector_v1.sql | DROP COLUMN kb_articles.search_vector; DROP COLUMN kb_article_translations.search_vector | annotated (safe-after 0.17.0) |
 
 ## Grandfathered (29)
 
