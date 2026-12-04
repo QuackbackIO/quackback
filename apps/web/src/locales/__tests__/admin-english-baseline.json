@@ -156,7 +156,5 @@
   "lib/client/hooks/use-agui-turn.ts": 1,
   "lib/client/hooks/use-comments-query.ts": 1,
   "lib/client/hooks/use-conversation-composer-attachments.ts": 1,
-  "lib/client/utils/http-error.ts": 1,
-  "components/admin/automation/knowledge/documents-view.tsx": 8,
-  "components/admin/automation/knowledge/knowledge-library.ts": 5
+  "lib/client/utils/http-error.ts": 1
 }
