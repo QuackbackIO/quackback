@@ -19,6 +19,7 @@ import {
   expectDocIn,
   hcLanguages,
   htmlLang,
+  RTL_LOCALES,
   seedArticle,
   seedCollection,
   snap,
@@ -68,7 +69,7 @@ test.describe('the language a visitor reads in', () => {
           for (const path of ['/hc', '/']) {
             expect(await langOf(browser, c.tag, path), `${c.tag} on ${path}`).toEqual({
               lang: htmlLang(c.expect),
-              dir: c.expect === 'ar' ? 'rtl' : 'ltr',
+              dir: RTL_LOCALES.has(c.expect) ? 'rtl' : 'ltr',
             })
           }
         }

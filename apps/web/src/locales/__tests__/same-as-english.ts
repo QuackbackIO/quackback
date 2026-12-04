@@ -696,4 +696,6 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Quackback\nAPI\nwebhook',
     '{width} px · {scale}',
   ],
+  // Product and technical names stay in Latin letters, as the conventions say.
+  he: ['Messenger', 'Webhooks', 'Heartbeat', 'Quackback\nAPI\nwebhook', '{width} px · {scale}'],
 }

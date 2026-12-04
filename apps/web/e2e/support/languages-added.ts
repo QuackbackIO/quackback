@@ -136,9 +136,8 @@ export function addedLanguageTests(language: AddedLanguage): void {
       { tag: '@core' },
       async ({ browser, newTeammate, marker }) => {
         await withSettings(VISITOR_PAGES, async () => {
-          const collection = await seedCollection({
-            name: `${language.article.collection} ${marker}`,
-          })
+          // An English collection: the help center's main language is English.
+          const collection = await seedCollection({ name: `Getting started ${marker}` })
           await seedArticle(collection, { title: `Start here ${marker}`, body: 'Open Settings.' })
           const context = await visitorContext(browser, tag)
           try {
@@ -234,9 +233,8 @@ export function addedLanguageTests(language: AddedLanguage): void {
       { tag: '@core' },
       async ({ browser, marker }) => {
         await withSettings(VISITOR_PAGES, async () => {
-          const collection = await seedCollection({
-            name: `${language.article.collection} ${marker}`,
-          })
+          // An English collection: the help center's main language is English.
+          const collection = await seedCollection({ name: `Getting started ${marker}` })
           await seedArticle(collection, { title: `Start here ${marker}`, body: 'Open Settings.' })
           for (const viewport of [
             { width: 1280, height: 800 },

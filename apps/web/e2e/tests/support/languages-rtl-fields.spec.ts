@@ -21,6 +21,10 @@
  * right once an English title is typed.
  *
  * Languages plan, P4.2 (right to left): the portal and widget mirror like admin.
+ *
+ * Each test runs once per right-to-left visitor language
+ * (RTL_VISITOR_LANGUAGES in support/languages.ts): Arabic keeps the bare test
+ * id, the others add their code (LANG-RTL-1-he).
  */
 import type { FrameLocator, Locator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
@@ -28,6 +32,8 @@ import {
   expectDocIn,
   hcLanguages,
   openWidgetAt,
+  rtlTestId,
+  RTL_VISITOR_LANGUAGES,
   seedArticle,
   seedCollection,
   snap,
@@ -88,136 +94,154 @@ async function typeEnglish(
 }
 
 test.describe('what a visitor types reads in its own direction', () => {
-  test(
-    'LANG-RTL-8 in Arabic, an English title and details typed into a new post read left to right',
-    { tag: '@core' },
-    async ({ browser, marker }) => {
-      const word = runWord(marker)
-      const context = await visitorContext(browser, 'ar-SA')
-      try {
-        const page = await context.newPage()
-        await page.goto('/')
-        await expectDocIn(page, 'ar')
-        const title = page.getByRole('textbox', {
-          name: words('ar', 'portal.feedback.header.titleLabel'),
-        })
-        // The header is server rendered: focus opens it once it has hydrated.
-        await clickUntilVisible(title, page.locator('.tiptap[contenteditable="true"]').first())
-        await typeEnglish('portal', page, title, word)
-        await snap(page, 'rtl-ar-portal-compose-english')
+  for (const language of RTL_VISITOR_LANGUAGES) {
+    test(
+      `${rtlTestId('LANG-RTL-8', language)} in ${language.name}, an English title and details typed into a new post read left to right`,
+      { tag: '@core' },
+      async ({ browser, marker }) => {
+        const word = runWord(marker)
+        const context = await visitorContext(browser, language.tag)
+        try {
+          const page = await context.newPage()
+          await page.goto('/')
+          await expectDocIn(page, language.code)
+          const title = page.getByRole('textbox', {
+            name: words(language.code, 'portal.feedback.header.titleLabel'),
+          })
+          // The header is server rendered: focus opens it once it has hydrated.
+          await clickUntilVisible(title, page.locator('.tiptap[contenteditable="true"]').first())
+          await typeEnglish('portal', page, title, word)
+          await snap(page, `rtl-${language.code}-portal-compose-english`)
 
-        const widget = await openWidgetAt(page, { view: 'feedback' })
-        await expect(widget.locator('html')).toHaveAttribute('dir', 'rtl', { timeout: 20_000 })
-        const widgetTitle = widget.getByRole('textbox', {
-          name: words('ar', 'widget.home.input.label'),
-        })
-        // The widget opens its details once a title is typed.
-        await widgetTitle.click({ timeout: 20_000 })
-        await typeEnglish('widget', widget, widgetTitle, word)
-        await snap(page, 'rtl-ar-widget-compose-english')
-      } finally {
-        await context.close()
+          const widget = await openWidgetAt(page, { view: 'feedback' })
+          await expect(widget.locator('html')).toHaveAttribute('dir', 'rtl', { timeout: 20_000 })
+          const widgetTitle = widget.getByRole('textbox', {
+            name: words(language.code, 'widget.home.input.label'),
+          })
+          // The widget opens its details once a title is typed.
+          await widgetTitle.click({ timeout: 20_000 })
+          await typeEnglish('widget', widget, widgetTitle, word)
+          await snap(page, `rtl-${language.code}-widget-compose-english`)
+        } finally {
+          await context.close()
+        }
       }
-    }
-  )
+    )
+  }
 })
 
 test.describe('what a visitor types into comments and edits reads in its own direction', () => {
-  test(
-    'LANG-RTL-9 in Arabic, English typed into a comment, a comment edit, a post edit and a widget reply reads left to right',
-    { tag: '@core' },
-    async ({ browser, playwright, baseURL, marker }) => {
-      test.setTimeout(120_000)
-      const word = runWord(marker)
-      const api = await ticketApi(playwright, baseURL)
-      const created = async (path: string, data: Record<string, unknown>) => {
-        const res = await api.post(path, { data })
-        const text = await res.text()
-        expect(res.ok(), `${path}: ${text}`).toBe(true)
-        return (JSON.parse(text) as { data: { id: string } }).data.id
-      }
-      const slug = `fields-${word}`
-      const boardId = await created('/api/v1/boards', { name: `Fields ${word}`, slug })
-      const postId = await created('/api/v1/posts', {
-        boardId,
-        title: `Typed ${word}`,
-        content: `Typed ${word}`,
-      })
-      const author = await mintCustomer({ email: `typist-${word}@customers.example` })
-      await supportDb()`UPDATE posts SET principal_id = ${author.principalUuid}
+  for (const language of RTL_VISITOR_LANGUAGES) {
+    test(
+      `${rtlTestId('LANG-RTL-9', language)} in ${language.name}, English typed into a comment, a comment edit, a post edit and a widget reply reads left to right`,
+      { tag: '@core' },
+      async ({ browser, playwright, baseURL, marker }) => {
+        test.setTimeout(120_000)
+        const word = runWord(marker)
+        const api = await ticketApi(playwright, baseURL)
+        const created = async (path: string, data: Record<string, unknown>) => {
+          const res = await api.post(path, { data })
+          const text = await res.text()
+          expect(res.ok(), `${path}: ${text}`).toBe(true)
+          return (JSON.parse(text) as { data: { id: string } }).data.id
+        }
+        const slug = `fields-${word}`
+        const boardId = await created('/api/v1/boards', { name: `Fields ${word}`, slug })
+        const postId = await created('/api/v1/posts', {
+          boardId,
+          title: `Typed ${word}`,
+          content: `Typed ${word}`,
+        })
+        const author = await mintCustomer({ email: `typist-${word}@customers.example` })
+        await supportDb()`UPDATE posts SET principal_id = ${author.principalUuid}
         WHERE id = ${toUuid(postId as `post_${string}`)}`
-      const page = await signedInAs(browser, author.userId, {
-        locale: 'ar-SA',
-        extraHTTPHeaders: { 'Accept-Language': 'ar-SA,ar;q=0.9' },
-      })
-      const editor = page.locator('.tiptap[contenteditable="true"]')
-      try {
-        await page.goto(`/b/${slug}/posts/${postId}`)
-        await expectDocIn(page, 'ar')
-
-        // The comment form, then the comment it posts, edited.
-        const standIn = page.getByRole('textbox', {
-          name: words('ar', 'portal.commentForm.placeholder'),
+        const page = await signedInAs(browser, author.userId, {
+          locale: language.tag,
+          extraHTTPHeaders: { 'Accept-Language': `${language.tag},${language.code};q=0.9` },
         })
-        await clickUntilVisible(standIn, editor.first())
-        const comment = `Works for me ${word}.`
-        await typeSentence('portal comment form', editor.first(), comment)
-        await snap(page, 'rtl-ar-portal-comment-english')
-        await page.getByRole('button', { name: words('ar', 'portal.commentForm.submit') }).click()
-        await expect(page.locator('.tiptap').getByText(comment)).toHaveCount(0, { timeout: 20_000 })
-        await page
-          .getByRole('button', { name: words('ar', 'portal.commentThread.edit'), exact: true })
-          .first()
-          .click()
-        await typeSentence('portal comment edit', editor.first(), `Edited ${word}.`)
-        await snap(page, 'rtl-ar-portal-comment-edit-english')
-        await page.keyboard.press('Escape')
+        const editor = page.locator('.tiptap[contenteditable="true"]')
+        try {
+          await page.goto(`/b/${slug}/posts/${postId}`)
+          await expectDocIn(page, language.code)
 
-        // The author's own post, edited: its title field and its details.
-        await page.reload()
-        await expectDocIn(page, 'ar')
-        await clickUntilVisible(
-          page.getByRole('button', {
-            name: words('ar', 'portal.postDetail.postActions.ariaLabel'),
-          }),
-          page.getByRole('menuitem', { name: words('ar', 'portal.postDetail.postActions.edit') })
-        )
-        await page
-          .getByRole('menuitem', { name: words('ar', 'portal.postDetail.postActions.edit') })
-          .click()
-        const title = page.getByRole('textbox', {
-          name: words('ar', 'portal.postDetail.edit.titleLabel'),
-        })
-        await expect(title).toBeVisible({ timeout: 20_000 })
-        await title.fill('')
-        expect(await direction(title), 'post edit: an empty title').toBe('rtl')
-        await title.fill(`Dark mode ${word}?`)
-        expect(await direction(title), 'post edit: an English title').toBe('ltr')
-        await typeSentence('portal post edit details', editor.first(), `Would pay extra ${word}.`)
-        await snap(page, 'rtl-ar-portal-post-edit-english')
+          // The comment form, then the comment it posts, edited.
+          const standIn = page.getByRole('textbox', {
+            name: words(language.code, 'portal.commentForm.placeholder'),
+          })
+          await clickUntilVisible(standIn, editor.first())
+          const comment = `Works for me ${word}.`
+          await typeSentence('portal comment form', editor.first(), comment)
+          await snap(page, `rtl-${language.code}-portal-comment-english`)
+          await page
+            .getByRole('button', { name: words(language.code, 'portal.commentForm.submit') })
+            .click()
+          await expect(page.locator('.tiptap').getByText(comment)).toHaveCount(0, {
+            timeout: 20_000,
+          })
+          await page
+            .getByRole('button', {
+              name: words(language.code, 'portal.commentThread.edit'),
+              exact: true,
+            })
+            .first()
+            .click()
+          await typeSentence('portal comment edit', editor.first(), `Edited ${word}.`)
+          await snap(page, `rtl-${language.code}-portal-comment-edit-english`)
+          await page.keyboard.press('Escape')
 
-        // The widget's reply form under that comment, as the same customer.
-        const widget = await openWidgetAt(page, { postId })
-        await expect(widget.locator('html')).toHaveAttribute('dir', 'rtl', { timeout: 20_000 })
-        const reply = widget
-          .getByTestId('widget-reply-editor')
-          .locator('.tiptap[contenteditable="true"]')
-        await clickUntilVisible(
-          widget
-            .getByRole('button', { name: words('ar', 'widget.commentList.reply'), exact: true })
-            .first(),
-          reply
-        )
-        await typeSentence('widget reply form', reply, `Same here ${word}.`)
-        await snap(page, 'rtl-ar-widget-comment-english')
-      } finally {
-        await page.context().close()
-        await api.delete(`/api/v1/posts/${postId}`)
-        await api.delete(`/api/v1/boards/${boardId}`)
-        await api.dispose()
+          // The author's own post, edited: its title field and its details.
+          await page.reload()
+          await expectDocIn(page, language.code)
+          await clickUntilVisible(
+            page.getByRole('button', {
+              name: words(language.code, 'portal.postDetail.postActions.ariaLabel'),
+            }),
+            page.getByRole('menuitem', {
+              name: words(language.code, 'portal.postDetail.postActions.edit'),
+            })
+          )
+          await page
+            .getByRole('menuitem', {
+              name: words(language.code, 'portal.postDetail.postActions.edit'),
+            })
+            .click()
+          const title = page.getByRole('textbox', {
+            name: words(language.code, 'portal.postDetail.edit.titleLabel'),
+          })
+          await expect(title).toBeVisible({ timeout: 20_000 })
+          await title.fill('')
+          expect(await direction(title), 'post edit: an empty title').toBe('rtl')
+          await title.fill(`Dark mode ${word}?`)
+          expect(await direction(title), 'post edit: an English title').toBe('ltr')
+          await typeSentence('portal post edit details', editor.first(), `Would pay extra ${word}.`)
+          await snap(page, `rtl-${language.code}-portal-post-edit-english`)
+
+          // The widget's reply form under that comment, as the same customer.
+          const widget = await openWidgetAt(page, { postId })
+          await expect(widget.locator('html')).toHaveAttribute('dir', 'rtl', { timeout: 20_000 })
+          const reply = widget
+            .getByTestId('widget-reply-editor')
+            .locator('.tiptap[contenteditable="true"]')
+          await clickUntilVisible(
+            widget
+              .getByRole('button', {
+                name: words(language.code, 'widget.commentList.reply'),
+                exact: true,
+              })
+              .first(),
+            reply
+          )
+          await typeSentence('widget reply form', reply, `Same here ${word}.`)
+          await snap(page, `rtl-${language.code}-widget-comment-english`)
+        } finally {
+          await page.context().close()
+          await api.delete(`/api/v1/posts/${postId}`)
+          await api.delete(`/api/v1/boards/${boardId}`)
+          await api.dispose()
+        }
       }
-    }
-  )
+    )
+  }
 })
 
 /**
@@ -232,80 +256,90 @@ async function typeIntoField(where: string, field: Locator, text: string): Promi
 }
 
 test.describe('what a visitor types into forms reads in its own direction', () => {
-  test(
-    'LANG-RTL-11 in Arabic, English typed into a ticket form, article feedback and a rating comment reads left to right',
-    { tag: '@isolated' },
-    async ({ browser, request, marker }) => {
-      test.skip(!ISOLATED, ISOLATED_SKIP)
-      test.setTimeout(120_000)
-      const word = runWord(marker)
-      await enableTicketSurfaces()
-      const customer = await mintCustomer({ email: `forms-${word}@customers.example` })
-      const { conversation } = await visitorSend(
-        request,
-        await mintSessionToken(customer.userUuid),
-        `Forms ${word}`
-      )
-      await seedBlockMessage(conversation.id, `Tell us more ${word}`, { kind: 'ticketForm' })
-      await withSettings(hcLanguages({ main: 'ar' }), async () => {
-        const collection = await seedCollection({ name: `الفوترة ${word}`, locale: 'ar' })
-        const article = await seedArticle(collection, {
-          title: `مفاتيح الوصول ${word}`,
-          body: `أنشئ مفتاحًا جديدًا من الإعدادات ${word}.`,
-          locale: 'ar',
-        })
-        const page = await signedInAs(browser, customer.userId, {
-          locale: 'ar-SA',
-          extraHTTPHeaders: { 'Accept-Language': 'ar-SA,ar;q=0.9' },
-        })
-        try {
-          // The ticket form a conversation offers.
-          await page.goto(`/support/${conversation.id}`)
-          await expectDocIn(page, 'ar')
-          await typeIntoField(
-            'ticket form subject',
-            page.getByLabel(words('ar', 'widget.tickets.new.subject')),
-            `Lost my invoices ${word}?`
-          )
-          await typeIntoField(
-            'ticket form details',
-            page.getByLabel(words('ar', 'widget.tickets.new.details')),
-            `All of them since Tuesday ${word}.`
-          )
-          await snap(page, 'e2e-ar-ticket-form-english')
+  for (const language of RTL_VISITOR_LANGUAGES) {
+    test(
+      `${rtlTestId('LANG-RTL-11', language)} in ${language.name}, English typed into a ticket form, article feedback and a rating comment reads left to right`,
+      { tag: '@isolated' },
+      async ({ browser, request, marker }) => {
+        test.skip(!ISOLATED, ISOLATED_SKIP)
+        test.setTimeout(120_000)
+        const word = runWord(marker)
+        await enableTicketSurfaces()
+        const customer = await mintCustomer({ email: `forms-${word}@customers.example` })
+        const { conversation } = await visitorSend(
+          request,
+          await mintSessionToken(customer.userUuid),
+          `Forms ${word}`
+        )
+        await seedBlockMessage(conversation.id, `Tell us more ${word}`, { kind: 'ticketForm' })
+        await withSettings(hcLanguages({ main: language.code }), async () => {
+          const collection = await seedCollection({
+            name: `${language.words.billing} ${word}`,
+            locale: language.code,
+          })
+          const article = await seedArticle(collection, {
+            title: `${language.words.accessKeys} ${word}`,
+            body: `${language.words.createKey} ${word}.`,
+            locale: language.code,
+          })
+          const page = await signedInAs(browser, customer.userId, {
+            locale: language.tag,
+            extraHTTPHeaders: { 'Accept-Language': `${language.tag},${language.code};q=0.9` },
+          })
+          try {
+            // The ticket form a conversation offers.
+            await page.goto(`/support/${conversation.id}`)
+            await expectDocIn(page, language.code)
+            await typeIntoField(
+              'ticket form subject',
+              page.getByLabel(words(language.code, 'widget.tickets.new.subject')),
+              `Lost my invoices ${word}?`
+            )
+            await typeIntoField(
+              'ticket form details',
+              page.getByLabel(words(language.code, 'widget.tickets.new.details')),
+              `All of them since Tuesday ${word}.`
+            )
+            await snap(page, `e2e-${language.code}-ticket-form-english`)
 
-          // The feedback box under a help center article, after a "No".
-          await page.goto(article.path('ar'))
-          await expectDocIn(page, 'ar')
-          await page
-            .getByRole('button', { name: words('ar', 'portal.hc.articleFeedback.no'), exact: true })
-            .click()
-          await typeIntoField(
-            'article feedback reason',
-            page.getByLabel(words('ar', 'portal.hc.articleFeedback.reasonPrompt')),
-            `I wanted the old keys ${word}.`
-          )
-          await snap(page, 'e2e-ar-article-feedback-english')
+            // The feedback box under a help center article, after a "No".
+            await page.goto(article.path(language.code))
+            await expectDocIn(page, language.code)
+            await page
+              .getByRole('button', {
+                name: words(language.code, 'portal.hc.articleFeedback.no'),
+                exact: true,
+              })
+              .click()
+            await typeIntoField(
+              'article feedback reason',
+              page.getByLabel(words(language.code, 'portal.hc.articleFeedback.reasonPrompt')),
+              `I wanted the old keys ${word}.`
+            )
+            await snap(page, `e2e-${language.code}-article-feedback-english`)
 
-          // The rating page, once the conversation is closed and rated.
-          await supportDb()`UPDATE conversations SET status = 'closed'
+            // The rating page, once the conversation is closed and rated.
+            await supportDb()`UPDATE conversations SET status = 'closed'
             WHERE id = ${toUuid(conversation.id as `conversation_${string}`)}`
-          const token = mintCsatToken(conversation.id, customer.principalId)
-          await page.goto(`/csat?token=${encodeURIComponent(token)}&rating=4`)
-          await expectDocIn(page, 'ar')
-          await page.getByRole('button', { name: words('ar', 'ratingPage.send') }).click()
-          await typeIntoField(
-            'rating comment',
-            page.getByLabel(words('ar', 'ratingPage.commentLabel')),
-            `Quick and kind ${word}.`
-          )
-          await snap(page, 'e2e-ar-csat-comment-english')
-        } finally {
-          await page.context().close()
-          await supportDb()`DELETE FROM kb_articles WHERE id = ${article.uuid}`
-          await supportDb()`DELETE FROM kb_categories WHERE id = ${collection.uuid}`
-        }
-      })
-    }
-  )
+            const token = mintCsatToken(conversation.id, customer.principalId)
+            await page.goto(`/csat?token=${encodeURIComponent(token)}&rating=4`)
+            await expectDocIn(page, language.code)
+            await page
+              .getByRole('button', { name: words(language.code, 'ratingPage.send') })
+              .click()
+            await typeIntoField(
+              'rating comment',
+              page.getByLabel(words(language.code, 'ratingPage.commentLabel')),
+              `Quick and kind ${word}.`
+            )
+            await snap(page, `e2e-${language.code}-csat-comment-english`)
+          } finally {
+            await page.context().close()
+            await supportDb()`DELETE FROM kb_articles WHERE id = ${article.uuid}`
+            await supportDb()`DELETE FROM kb_categories WHERE id = ${collection.uuid}`
+          }
+        })
+      }
+    )
+  }
 })
