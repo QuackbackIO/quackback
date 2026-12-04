@@ -68,6 +68,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'faktura',
     },
   },
+  {
+    code: 'sk',
+    tag: 'sk-SK',
+    search: {
+      title: 'Zmena hesla',
+      body: 'Heslo sa mení v nastaveniach profilu.',
+      query: 'hesla',
+      miss: 'faktúra',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */

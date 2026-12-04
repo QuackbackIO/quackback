@@ -182,6 +182,16 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     regconfig: 'simple',
     search: 'words',
   },
+  sk: {
+    code: 'sk',
+    own: 'Slovenčina',
+    english: 'Slovak',
+    cldr: 'sk',
+    script: 'Latn',
+    dir: 'ltr',
+    regconfig: 'simple',
+    search: 'words',
+  },
 }
 
 /** Every row, in table order. */
