@@ -10,6 +10,7 @@ import { WorkspaceEmailPage } from '@/components/admin/settings/workspace-email-
 import { readBatch } from '@/lib/client/queries/read-batch'
 import { warmQuery } from '@/lib/client/queries/warm-query'
 import { adminPageHead } from '@/lib/client/admin-head'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 const searchSchema = z.object({
   // Emails (the switches, the default) or Sender (the addresses).
@@ -69,7 +70,11 @@ export const Route = createFileRoute('/admin/settings/email')({
         warmQuery(ensure, channels.emailStatus()),
       ])
     }
-    return { tabs, tab }
+    return {
+      tabs,
+      tab,
+      ...(await seedAdminAreas(context.personLocale, 'adminWorkspaceSettings')),
+    }
   },
   component: EmailSettingsRoute,
 })

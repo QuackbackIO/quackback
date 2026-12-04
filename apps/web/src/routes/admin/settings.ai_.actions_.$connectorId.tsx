@@ -27,6 +27,7 @@ import {
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import type { ConnectorToolDTO, ConnectorToolPolicy } from '@/lib/shared/assistant/connectors'
 import { useState } from 'react'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 // Trailing underscores escape nesting under the hub and the Actions tab, which
 // have no Outlet. The URL is /admin/settings/ai/actions/:connectorId.
@@ -36,6 +37,7 @@ export const Route = createFileRoute('/admin/settings/ai_/actions_/$connectorId'
   },
   loader: async ({ context, params }) => {
     await context.queryClient.ensureQueryData(connectorQueries.detail(params.connectorId))
+    return seedAdminAreas(context.personLocale, 'adminAutomation')
   },
   errorComponent: ({ error, reset }) => (
     <DefaultErrorPage error={error} reset={reset} fullPage={false} />
