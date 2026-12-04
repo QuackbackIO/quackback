@@ -3,6 +3,7 @@
 import * as React from 'react'
 import { ChevronLeftIcon, ChevronRightIcon } from '@heroicons/react/24/outline'
 import { IntlContext, type MessageDescriptor } from 'react-intl'
+import { useDirection } from '@base-ui/react/direction-provider'
 import { DayFlag, DayPicker, SelectionState, UI } from 'react-day-picker'
 
 import { cn } from '@/lib/shared/utils'
@@ -56,6 +57,9 @@ function useCalendarLanguage(): Pick<CalendarProps, 'formatters' | 'labels'> {
 
 function Calendar({ className, classNames, showOutsideDays = true, ...props }: CalendarProps) {
   const language = useCalendarLanguage()
+  // The day grid's arrow keys follow the page's direction: right to left,
+  // Left goes to the next day.
+  const dir = useDirection()
   return (
     <DayPicker
       {...language}
@@ -97,6 +101,7 @@ function Calendar({ className, classNames, showOutsideDays = true, ...props }: C
         [DayFlag.hidden]: 'invisible',
         ...classNames,
       }}
+      dir={dir}
       components={{
         Chevron: ({ orientation }) => {
           if (orientation === 'left') {

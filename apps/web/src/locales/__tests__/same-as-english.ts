@@ -112,6 +112,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Port',
   ],
   fr: [
+    'Suggestions',
     'Segments',
     'Accent',
     'Actions',

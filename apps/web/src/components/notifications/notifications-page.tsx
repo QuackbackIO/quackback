@@ -137,7 +137,7 @@ export function NotificationsPage() {
                 />
                 {unreadCount > 0 && (
                   <span className="ms-1.5 text-xs tabular-nums text-muted-foreground">
-                    {unreadCount}
+                    {intl.formatNumber(unreadCount)}
                   </span>
                 )}
               </TabsTrigger>

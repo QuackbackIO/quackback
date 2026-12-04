@@ -705,6 +705,7 @@
   "ui.combobox.placeholder": "选择…",
   "ui.combobox.search": "搜索…",
   "ui.combobox.empty": "未找到结果。",
+  "ui.command.suggestions": "建议",
   "portal.header.nav.support": "支持",
   "portal.header.nav.status": "状态",
   "portal.header.nav.help": "帮助中心",

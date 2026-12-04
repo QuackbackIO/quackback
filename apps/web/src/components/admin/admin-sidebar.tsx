@@ -41,6 +41,7 @@ import {
 import { signOut } from '@/lib/client/auth-client'
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from '@/components/ui/sheet'
 import { NotificationBell } from '@/components/notifications'
+import { OwnDirection } from '@/components/ui/own-direction'
 import { cn } from '@/lib/shared/utils'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import type { LatestVersionResult } from '@/lib/server/functions/version'
@@ -376,7 +377,9 @@ export function AdminSidebar({
   })
   const pendingModeration = reviewEnabled ? (moderation?.pendingCount ?? 0) : 0
   const itemBadge = (item: RailItem) =>
-    item.href === '/admin/feedback' && pendingModeration > 0 ? pendingModeration : null
+    item.href === '/admin/feedback' && pendingModeration > 0
+      ? intl.formatNumber(pendingModeration)
+      : null
   const itemBadgeLabel = (item: RailItem) =>
     itemBadge(item)
       ? intl.formatMessage(
@@ -635,11 +638,13 @@ export function AdminSidebar({
                       )}
                     </span>
                     <span className="min-w-0 flex-1 truncate text-start">
-                      {name ||
-                        intl.formatMessage({
-                          id: 'admin.shell.accountMenu.account',
-                          defaultMessage: 'Account',
-                        })}
+                      <OwnDirection>
+                        {name ||
+                          intl.formatMessage({
+                            id: 'admin.shell.accountMenu.account',
+                            defaultMessage: 'Account',
+                          })}
+                      </OwnDirection>
                     </span>
                   </button>
                 </DropdownMenuTrigger>
@@ -648,8 +653,12 @@ export function AdminSidebar({
                     <div className="flex items-center gap-2">
                       <Avatar className="h-8 w-8 shrink-0" src={avatarUrl} name={name} />
                       <div className="flex min-w-0 flex-col gap-0.5">
-                        <p className="text-sm font-medium truncate">{name}</p>
-                        <p className="text-xs text-muted-foreground truncate">{email}</p>
+                        <p className="text-sm font-medium truncate">
+                          <OwnDirection>{name}</OwnDirection>
+                        </p>
+                        <p className="text-xs text-muted-foreground truncate">
+                          <OwnDirection>{email}</OwnDirection>
+                        </p>
                       </div>
                     </div>
                   </DropdownMenuLabel>
@@ -892,8 +901,12 @@ export function AdminSidebar({
                 <div className="flex items-center gap-2">
                   <Avatar className="h-8 w-8 shrink-0" src={avatarUrl} name={name} />
                   <div className="flex min-w-0 flex-col gap-0.5">
-                    <p className="text-sm font-medium truncate">{name}</p>
-                    <p className="text-xs text-muted-foreground truncate">{email}</p>
+                    <p className="text-sm font-medium truncate">
+                      <OwnDirection>{name}</OwnDirection>
+                    </p>
+                    <p className="text-xs text-muted-foreground truncate">
+                      <OwnDirection>{email}</OwnDirection>
+                    </p>
                   </div>
                 </div>
               </DropdownMenuLabel>

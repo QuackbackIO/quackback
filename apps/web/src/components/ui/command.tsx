@@ -5,6 +5,7 @@ import { Command as CommandPrimitive } from 'cmdk'
 import { MagnifyingGlassIcon } from '@heroicons/react/24/outline'
 
 import { cn } from '@/lib/shared/utils'
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 
 function Command({ className, ...props }: React.ComponentProps<typeof CommandPrimitive>) {
   return (
@@ -43,9 +44,12 @@ function CommandInput({
 }
 
 function CommandList({ className, ...props }: React.ComponentProps<typeof CommandPrimitive.List>) {
+  const intl = useOptionalIntl()
   return (
     <CommandPrimitive.List
       data-slot="command-list"
+      // The list's name for screen readers, in the page's language.
+      label={intl.formatMessage({ id: 'ui.command.suggestions', defaultMessage: 'Suggestions' })}
       className={cn('max-h-[300px] overflow-y-auto overflow-x-hidden', className)}
       {...props}
     />

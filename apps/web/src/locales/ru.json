@@ -705,6 +705,7 @@
   "ui.combobox.placeholder": "Выберите…",
   "ui.combobox.search": "Поиск…",
   "ui.combobox.empty": "Ничего не найдено.",
+  "ui.command.suggestions": "Подсказки",
   "portal.header.nav.support": "Поддержка",
   "portal.header.nav.status": "Статус",
   "portal.header.nav.help": "Помощь",

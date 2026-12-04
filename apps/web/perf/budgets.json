@@ -535,7 +535,7 @@
     },
     "sweep:doc:admin:/admin/settings/companies": {
       "dbQueries": 7,
-      "htmlKB": 78.4
+      "htmlKB": 78.5
     },
     "sweep:ui:admin:/admin/settings/companies": {
       "dbQueries": 7,
