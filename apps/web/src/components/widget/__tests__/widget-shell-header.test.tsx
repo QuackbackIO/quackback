@@ -102,6 +102,24 @@ describe('WidgetShell header', () => {
     expect(screen.getByRole('button', { name: 'Close feedback widget' })).toBeTruthy()
     expect(document.querySelectorAll('.size-7').length).toBe(0)
   })
+
+  it('stacks the header above the body so the user menu opens over the content', () => {
+    authState.user = { name: 'Ada Example', email: 'ada@example.com', avatarUrl: null }
+    authState.isIdentified = true
+    renderHome()
+
+    const zOf = (el: Element | null) => {
+      const m = el?.className.match(/(?:^|\s)z-(\d+)(?:\s|$)/)
+      return m ? Number(m[1]) : 0
+    }
+    const menuButton = screen.getByRole('button', { name: 'User menu' })
+    // The header row is the nearest ancestor that sets a z-index.
+    let header: Element | null = menuButton.parentElement
+    while (header && !zOf(header)) header = header.parentElement
+    const body = screen.getByText('home')
+
+    expect(zOf(header)).toBeGreaterThan(zOf(body))
+  })
 })
 
 describe('WidgetShell edges', () => {
