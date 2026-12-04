@@ -55,34 +55,43 @@ import {
 /** The English source of each failure reason is KNOWLEDGE_DOCUMENT_FAILURE_MESSAGES. */
 const FAILURE_MESSAGES: Record<
   KnowledgeDocumentFailureReason | UploadProblem,
-  { id: string; text: string }
+  { id: string; defaultMessage: string }
 > = {
-  no_text: { id: 'automation.knowledge.documents.failure.noText', text: 'No text to read' },
+  no_text: {
+    id: 'automation.knowledge.documents.failure.noText',
+    defaultMessage: 'No text to read',
+  },
   password_protected: {
     id: 'automation.knowledge.documents.failure.passwordProtected',
-    text: 'Password-protected PDF',
+    defaultMessage: 'Password-protected PDF',
   },
-  too_large: { id: 'automation.knowledge.documents.failure.tooLarge', text: 'File is too large' },
+  too_large: {
+    id: 'automation.knowledge.documents.failure.tooLarge',
+    defaultMessage: 'File is too large',
+  },
   unsupported_type: {
     id: 'automation.knowledge.documents.failure.unsupportedType',
-    text: 'Not a PDF or Word file',
+    defaultMessage: 'Not a PDF or Word file',
   },
   unreadable: {
     id: 'automation.knowledge.documents.failure.unreadable',
-    text: "Couldn't read this file",
+    defaultMessage: "Couldn't read this file",
   },
   upload_incomplete: {
     id: 'automation.knowledge.documents.failure.uploadIncomplete',
-    text: "Upload didn't finish",
+    defaultMessage: "Upload didn't finish",
   },
-  empty: { id: 'automation.knowledge.documents.failure.empty', text: 'The file is empty' },
+  empty: {
+    id: 'automation.knowledge.documents.failure.empty',
+    defaultMessage: 'The file is empty',
+  },
   document_gone: {
     id: 'automation.knowledge.documents.failure.documentGone',
-    text: 'This document was deleted',
+    defaultMessage: 'This document was deleted',
   },
   access_denied: {
     id: 'automation.knowledge.documents.failure.accessDenied',
-    text: "You can't change this document",
+    defaultMessage: "You can't change this document",
   },
 }
 
@@ -91,7 +100,7 @@ function failureText(
   reason: KnowledgeDocumentFailureReason | UploadProblem | null
 ): string {
   const message = FAILURE_MESSAGES[reason ?? 'unreadable'] ?? FAILURE_MESSAGES.unreadable
-  return intl.formatMessage({ id: message.id, defaultMessage: message.text })
+  return intl.formatMessage(message)
 }
 
 /** A failed Replace file, in words: the document still works on its current file. */
@@ -231,7 +240,7 @@ export function DocumentsView({ head: sectionHead }: { head: TrainingSectionHead
         return
       }
       // The server said no: in its words, and only a passing problem offers Retry.
-      patchPending(entry.key, uploadRefusal(result.error))
+      patchPending(entry.key, uploadRefusal(result.code))
       return
     } catch {
       // A dropped connection: the file can be tried again.
@@ -588,7 +597,7 @@ function PendingRow({
             >
               <div className="h-full bg-foreground/55" style={{ width: `${percent}%` }} />
             </div>
-            <span className="w-8 text-right text-[12px] text-muted-foreground tabular-nums">
+            <span className="w-8 text-end text-[12px] text-muted-foreground tabular-nums">
               {intl.formatNumber(entry.progress, { style: 'percent' })}
             </span>
           </>
@@ -820,7 +829,9 @@ function DocumentSheetBody({
     <>
       <div className="flex h-14 items-center gap-2 border-b border-border/50 px-6 pe-12">
         <DocumentTextIcon className="size-4 shrink-0 text-muted-foreground" />
-        <SheetTitle className="truncate text-base">{doc.title}</SheetTitle>
+        <SheetTitle dir="auto" className="truncate text-base">
+          {doc.title}
+        </SheetTitle>
       </div>
       <div className="flex-1 space-y-5 overflow-auto px-6 py-5">
         {doc.replacementFailure && (
@@ -939,7 +950,7 @@ function DetailRow({ label, value }: { label: string; value: string }) {
   return (
     <div className="flex items-baseline justify-between gap-4 py-2">
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="text-right text-foreground wrap-anywhere">{value}</dd>
+      <dd className="text-end text-foreground wrap-anywhere">{value}</dd>
     </div>
   )
 }

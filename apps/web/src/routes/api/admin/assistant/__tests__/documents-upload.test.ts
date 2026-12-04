@@ -22,7 +22,8 @@ vi.mock('@/lib/server/functions/auth-helpers', async () => {
 class FakeIngestError extends Error {
   constructor(
     message: string,
-    readonly statusCode = 400
+    readonly statusCode = 400,
+    readonly code: string | null = null
   ) {
     super(message)
   }
@@ -228,6 +229,7 @@ describe('POST /api/admin/assistant/documents/upload', () => {
       request: request(PDF_BYTES, { type: 'image/png' }),
     })
     expect(res.status).toBe(415)
+    expect(await res.json()).toMatchObject({ ok: false, code: 'unsupported_type' })
     expect(mockCreate).not.toHaveBeenCalled()
   })
 
@@ -236,10 +238,14 @@ describe('POST /api/admin/assistant/documents/upload', () => {
     expect(res.status).toBe(400)
   })
 
-  it("passes the service's refusal through as words", async () => {
-    mockCreate.mockRejectedValue(new FakeIngestError('Document not found.', 404))
+  it("passes the service's refusal through as words and a code", async () => {
+    mockCreate.mockRejectedValue(new FakeIngestError('Document not found.', 404, 'document_gone'))
     const res = await handleDocumentUpload({ request: request(PDF_BYTES) })
     expect(res.status).toBe(404)
-    expect(await res.json()).toEqual({ ok: false, error: 'Document not found.' })
+    expect(await res.json()).toEqual({
+      ok: false,
+      error: 'Document not found.',
+      code: 'document_gone',
+    })
   })
 })
