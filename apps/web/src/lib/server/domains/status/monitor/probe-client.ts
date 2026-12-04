@@ -24,11 +24,14 @@
  * certificate's days to expiry and a sample (`probe-sample.ts`) that never
  * holds request headers.
  */
-import { lookup } from 'node:dns/promises'
-import { isIP } from 'node:net'
-import { isProbeAddressAllowed, normalizeAddress, type Cidr } from './probe-address'
-import { monitorPrivateCidrs, monitorUserAgent, ownInterfaceAddresses } from './probe-config'
-import { getProbeLimiter, type ProbeLimiter } from './probe-limiter'
+import {
+  DeadlineReached,
+  TLS_CODE,
+  checkedAddress,
+  errorCode,
+  probeContext,
+  type ProbeDeps,
+} from './probe-target'
 import {
   BODY_HEADERS,
   CREDENTIAL_HEADERS,
@@ -50,6 +53,7 @@ import {
 import { buildProbeSample, type ProbeSample } from './probe-sample'
 import { sendOnce, type HopResponse, type Phase } from './probe-transport'
 
+export type { ProbeDeps } from './probe-target'
 export type {
   ProbeCause,
   ProbeHeader,
@@ -83,71 +87,17 @@ export interface ProbeResult {
   certExpiresAt?: number | null
   redirects: number
   bodyTruncated: boolean
+  /** A DNS check's answers, as compared with the expected value; absent for other types. */
+  answers?: string[]
   timings: ProbeTimings
   sample: ProbeSample
 }
 
-export interface ProbeDeps {
-  /** DNS resolution. Default `dns.lookup` with `all: true`. */
-  resolve?: (host: string) => Promise<Array<{ address: string; family: number }>>
-  /**
-   * Where to open the socket for a checked address. Default: that address.
-   * Tests carry checked addresses to local servers through it.
-   */
-  connectTo?: (address: string, port: number) => { host: string; port: number }
-  /** Extra trusted CA certificates (tests only). */
-  ca?: string | Buffer
-  now?: () => number
-  limiter?: ProbeLimiter
-  privateCidrs?: readonly Cidr[]
-  ownAddresses?: ReadonlySet<string>
-  userAgent?: string
-}
-
-class DeadlineReached extends Error {}
-
-const defaultResolve = (host: string) => lookup(host, { all: true, verbatim: true })
-
-function raceSignal<T>(promise: Promise<T>, signal: AbortSignal): Promise<T> {
-  if (signal.aborted) return Promise.reject(signal.reason)
-  return new Promise<T>((resolve, reject) => {
-    const onAbort = () => reject(signal.reason)
-    signal.addEventListener('abort', onAbort, { once: true })
-    promise.then(
-      (value) => {
-        signal.removeEventListener('abort', onAbort)
-        resolve(value)
-      },
-      (error: unknown) => {
-        signal.removeEventListener('abort', onAbort)
-        reject(error)
-      }
-    )
-  })
-}
-
-function errorCode(error: unknown): string | null {
-  if (error && typeof error === 'object' && 'code' in error) {
-    const code = (error as { code: unknown }).code
-    if (typeof code === 'string') return code
-  }
-  return null
-}
-
-const TLS_CODE = /^(CERT_|ERR_TLS_|ERR_SSL_|DEPTH_ZERO_|SELF_SIGNED_|UNABLE_TO_|HOSTNAME_)/
-
 /** Probe one URL. Never throws: every failure becomes a result. */
 export async function probeHttp(request: ProbeRequest, deps: ProbeDeps = {}): Promise<ProbeResult> {
   const startedAt = performance.now()
-  const now = deps.now ?? Date.now
-  const resolve = deps.resolve ?? defaultResolve
-  const connectTo = deps.connectTo ?? ((address: string, port: number) => ({ host: address, port }))
-  const limiter = deps.limiter ?? getProbeLimiter()
-  const policy = {
-    privateCidrs: deps.privateCidrs ?? monitorPrivateCidrs(),
-    ownAddresses: deps.ownAddresses ?? ownInterfaceAddresses(),
-  }
-  const userAgent = deps.userAgent ?? monitorUserAgent()
+  const ctx = probeContext(deps)
+  const { limiter, connectTo, userAgent } = ctx
   const timeoutMs = Math.min(
     Math.max(request.timeoutMs ?? DEFAULT_PROBE_TIMEOUT_MS, 1),
     MAX_PROBE_TIMEOUT_MS
@@ -194,7 +144,7 @@ export async function probeHttp(request: ProbeRequest, deps: ProbeDeps = {}): Pr
       statusCode: response?.statusCode ?? null,
       statusLine: response?.statusLine ?? null,
       latencyMs: totalMs,
-      certDaysLeft: Number.isNaN(validTo) ? null : Math.floor((validTo - now()) / DAY_MS),
+      certDaysLeft: Number.isNaN(validTo) ? null : Math.floor((validTo - ctx.now()) / DAY_MS),
       certExpiresAt: Number.isNaN(validTo) ? null : validTo,
       redirects,
       bodyTruncated: response?.truncated ?? false,
@@ -216,8 +166,6 @@ export async function probeHttp(request: ProbeRequest, deps: ProbeDeps = {}): Pr
     let url = checkHopUrl(request.url, undefined, 'invalid_url')
     currentUrl = url.toString()
 
-    releases.push(await limiter.acquire('process', '', deadline.signal))
-
     let headers = new Map<string, ProbeHeader>()
     for (const header of request.headers ?? []) headers.set(header.name.toLowerCase(), header)
     const visited = new Set<string>([url.toString()])
@@ -234,33 +182,22 @@ export async function probeHttp(request: ProbeRequest, deps: ProbeDeps = {}): Pr
       releases.push(releaseHost)
 
       // Resolve once and check every address; the connection goes to the first.
-      let address: string
-      if (isIP(hostname)) {
-        address = normalizeAddress(hostname)
-        if (!isProbeAddressAllowed(address, policy)) {
-          throw new ProbeFailure('blocked_address', 'private')
-        }
-      } else {
-        state.phase = 'dns'
-        const dnsStarted = performance.now()
-        let addresses: Array<{ address: string; family: number }>
-        try {
-          addresses = await raceSignal(resolve(hostname), deadline.signal)
-        } catch (error) {
-          if (deadline.signal.aborted) throw error
-          throw new ProbeFailure('dns', errorCode(error) ?? 'lookup')
-        }
-        timings.dnsMs = Math.round(performance.now() - dnsStarted)
-        if (addresses.length === 0) throw new ProbeFailure('dns', 'no_address')
-        if (!addresses.every((entry) => isProbeAddressAllowed(entry.address, policy))) {
-          throw new ProbeFailure('blocked_address', 'private')
-        }
-        address = normalizeAddress(addresses[0].address)
-      }
+      const address = await checkedAddress({
+        hostname,
+        port,
+        ctx,
+        signal: deadline.signal,
+        onPhase: (next) => (state.phase = next),
+        onDnsMs: (ms) => (timings.dnsMs = ms),
+      })
 
       state.phase = 'queue'
       const releaseAddress = await limiter.acquire('address', address, deadline.signal)
       releases.push(releaseAddress)
+      // The process slot is taken last and held only around the socket, so a
+      // probe queued behind a busy target never keeps one from other targets.
+      const releaseProcess = await limiter.acquire('process', '', deadline.signal)
+      releases.push(releaseProcess)
 
       const following = request.followRedirects !== false
       state.phase = 'connect'
@@ -273,7 +210,7 @@ export async function probeHttp(request: ProbeRequest, deps: ProbeDeps = {}): Pr
         headers: [...headers.values()],
         body,
         userAgent,
-        ca: deps.ca,
+        ca: ctx.ca,
         connectTimeoutMs,
         maxBodyBytes,
         signal: deadline.signal,
@@ -286,6 +223,7 @@ export async function probeHttp(request: ProbeRequest, deps: ProbeDeps = {}): Pr
           else if (next === 'body') timings.firstByteMs = elapsed
         },
       })
+      releaseProcess()
       releaseHost()
       releaseAddress()
 

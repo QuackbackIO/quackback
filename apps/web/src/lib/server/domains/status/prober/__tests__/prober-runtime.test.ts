@@ -33,7 +33,7 @@ function assignment(
     componentId: id,
     configRevision: 0,
     intervalMs: 60_000,
-    request: { url: `https://example.com/${id}` },
+    probe: { type: 'http', request: { url: `https://example.com/${id}` } },
     fingerprint: `${id}:v1`,
     ...overrides,
   }
@@ -181,7 +181,7 @@ describe('prober runtime', () => {
     expect(h.runtime.snapshot().workspaces).toEqual({ ws_acme: [OTHER, MONITOR].sort() })
 
     const seen: Array<[string, number]> = []
-    h.probe.mockImplementation(async (request: { url: string }) => {
+    h.probe.mockImplementation(async ({ request }: { request: { url: string } }) => {
       seen.push([request.url, Date.now()])
       return result('up')
     })
@@ -235,7 +235,7 @@ describe('prober runtime', () => {
       expect.objectContaining({
         verdict: 'down',
         firstFailedAt: new Date(firstCheckAt),
-        rootCause: 'status_code: 503',
+        rootCause: 'HTTP 503',
         sample: expect.objectContaining({ method: 'GET' }),
       }),
     ])
@@ -595,7 +595,7 @@ describe('prober runtime', () => {
       expect.objectContaining({
         componentId: MONITOR,
         statusCode: 503,
-        rootCause: 'status_code: 503',
+        rootCause: 'HTTP 503',
       }),
     ])
   })

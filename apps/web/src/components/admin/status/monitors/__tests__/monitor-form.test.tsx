@@ -41,8 +41,15 @@ function health(
 ) {
   return {
     monitors: [],
-    limits: { maxMonitors: null, usedMonitors: 0, minIntervalSeconds: 30, ...limits },
+    limits: {
+      maxMonitors: null,
+      usedMonitors: 0,
+      minIntervalSeconds: 30,
+      maxLocations: null,
+      ...limits,
+    },
     locationLabel: null,
+    locations: [],
     upgrade,
   } as StatusMonitorHealthList
 }
@@ -79,6 +86,68 @@ describe('<MonitorForm>', () => {
     expect(screen.queryByLabelText('URL')).toBeNull()
     expect(screen.getByText('Your ping URL is shown when you save.')).toBeTruthy()
     expect(screen.getByLabelText('Grace period')).toBeTruthy()
+  })
+
+  it('swaps the URL for a host and port on Port, with the certificate warning only for TLS', () => {
+    const { container } = renderForm()
+    fireEvent.click(tile(container, 'port'))
+    expect(screen.queryByLabelText('URL')).toBeNull()
+    expect(screen.queryByText('Advanced')).toBeNull()
+    expect(screen.getByLabelText('Host')).toBeTruthy()
+    expect(screen.getByLabelText('Port')).toBeTruthy()
+    expect(screen.getByRole('button', { name: 'Test now' })).toBeTruthy()
+    expect(screen.queryByText('Certificate expiry warning')).toBeNull()
+    expect(screen.getByText('Use TLS and check the certificate')).toBeTruthy()
+    fireEvent.submit(container.querySelector('form')!)
+    expect(screen.getByText('Enter the host to check.')).toBeTruthy()
+    expect(screen.getByText('Enter a port from 1 to 65535.')).toBeTruthy()
+    expect(createMutate).not.toHaveBeenCalled()
+  })
+
+  it('shows a saved TLS Port check with its certificate warning', () => {
+    const original = {
+      id: 'status_comp_db',
+      groupId: null,
+      name: 'Mail',
+      description: null,
+      status: 'operational',
+      position: 0,
+      showUptime: true,
+      segmentIds: [],
+      checkType: 'port',
+      visibility: 'everyone',
+      publicName: null,
+      pausedAt: null,
+      intervalSeconds: 60,
+      publishMode: 'confirm_first',
+      downStatus: 'major_outage',
+      escalationMinutes: 10,
+      checkConfig: {
+        host: 'mail.example.com',
+        port: 994,
+        tls: true,
+        certExpiryWarnDays: [14, 3],
+        secretHeaderNames: [],
+      },
+      graceSeconds: null,
+      downAlertRecipients: null,
+      upAlertRecipients: null,
+    } as unknown as StatusComponentAdmin
+    renderForm(health(), original)
+    expect((screen.getByLabelText('Host') as HTMLInputElement).value).toBe('mail.example.com')
+    expect((screen.getByLabelText('Port') as HTMLInputElement).value).toBe('994')
+    expect(screen.getByText('Certificate expiry warning')).toBeTruthy()
+  })
+
+  it('asks for a domain name, record type and DNS server on DNS', () => {
+    const { container } = renderForm()
+    fireEvent.click(tile(container, 'dns'))
+    expect(screen.queryByLabelText('URL')).toBeNull()
+    expect(screen.getByLabelText('Domain name')).toBeTruthy()
+    expect(screen.getByLabelText('Record type')).toBeTruthy()
+    expect(screen.getByLabelText('DNS server')).toBeTruthy()
+    expect(screen.queryByText('Certificate expiry warning')).toBeNull()
+    expect(screen.getByText('Checked every 1 min from this server.')).toBeTruthy()
   })
 
   it('collapses to the names, group and visibility on Manual', () => {
@@ -177,5 +246,53 @@ describe('<MonitorForm>', () => {
     fireEvent.click(ada.querySelector('[role="checkbox"]')!)
     fireEvent.submit(container.querySelector('form')!)
     expect(screen.getByText('Choose at least one teammate, or turn these alerts off.')).toBeTruthy()
+  })
+
+  describe('locations', () => {
+    const NL = { id: 'builtin', label: 'Netherlands' }
+    const VA = { id: 'us-va', label: 'Virginia' }
+    const SG = { id: 'sg', label: 'Singapore' }
+    const withLocations = (
+      locations: Array<{ id: string; label: string }>,
+      maxLocations: number | null = null
+    ) => ({ ...health({ maxLocations }), locations }) as StatusMonitorHealthList
+
+    const box = (container: HTMLElement, label: string) =>
+      Array.from(container.querySelectorAll('[data-location-option]'))
+        .find((l) => l.textContent === label)!
+        .querySelector('[role="checkbox"]') as HTMLElement
+
+    it('says where checks run from while there is one location the plan allows', () => {
+      const { container } = renderForm(withLocations([NL, VA], 1))
+      expect(container.querySelector('[data-checked-from-locations]')).toBeNull()
+      expect(screen.getByText('Checked every 1 min from this server.')).toBeTruthy()
+    })
+
+    it('checks from every location by default, Down when a majority fail', () => {
+      const { container } = renderForm(withLocations([NL, VA, SG]))
+      expect(screen.getByText('Checked from')).toBeTruthy()
+      for (const name of ['Netherlands', 'Virginia', 'Singapore']) {
+        expect(box(container, name).getAttribute('aria-checked')).toBe('true')
+      }
+      expect(screen.getByText('of 3 locations fail')).toBeTruthy()
+      expect(screen.getByLabelText('Locations that must fail').textContent).toBe('2')
+      expect(screen.queryByText('Checked every 1 min from this server.')).toBeNull()
+
+      fireEvent.click(box(container, 'Singapore'))
+      expect(screen.getByText('of 2 locations fail')).toBeTruthy()
+      fireEvent.click(box(container, 'Virginia'))
+      // One location left: it cannot be unchecked, and there is no X to choose.
+      expect(box(container, 'Netherlands').getAttribute('data-disabled')).not.toBeNull()
+      expect(screen.queryByText(/locations fail/)).toBeNull()
+    })
+
+    it('starts with the locations the plan allows and holds the rest back', () => {
+      const { container } = renderForm(withLocations([NL, VA, SG], 2))
+      expect(box(container, 'Netherlands').getAttribute('aria-checked')).toBe('true')
+      expect(box(container, 'Virginia').getAttribute('aria-checked')).toBe('true')
+      expect(box(container, 'Singapore').getAttribute('aria-checked')).toBe('false')
+      expect(box(container, 'Singapore').getAttribute('data-disabled')).not.toBeNull()
+      expect(screen.getByText('Your plan checks each monitor from up to 2 locations.')).toBeTruthy()
+    })
   })
 })

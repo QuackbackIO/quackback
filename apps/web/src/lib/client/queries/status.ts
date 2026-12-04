@@ -17,6 +17,8 @@ import {
   listStatusIncidentTemplatesFn,
   listStatusSubscriptionsAdminFn,
   getStatusSubscriptionCountsFn,
+  listStatusIncidentFollowsAdminFn,
+  listStatusSubscriptionRequestsAdminFn,
   getStatusSettingsFn,
   getStatusPageFn,
   getStatusIncidentPublicFn,
@@ -35,6 +37,10 @@ import {
   listStatusIncidentHistoryFn,
   listStatusNotPostedFn,
 } from '@/lib/server/functions/status-incidents'
+import {
+  getStatusMaintenanceWindowFn,
+  listStatusMaintenanceWindowsFn,
+} from '@/lib/server/functions/status-maintenance-windows'
 
 const STALE_TIME_SHORT = 15 * 1000
 const STALE_TIME_MEDIUM = 60 * 1000
@@ -77,9 +83,13 @@ export const statusKeys = {
     [...statusKeys.incidents(), 'list', params] as const,
   incidentDetail: (id: string) => [...statusKeys.incidents(), 'detail', id] as const,
   templates: () => [...statusKeys.all, 'templates'] as const,
+  maintenanceWindows: () => [...statusKeys.all, 'maintenance-windows'] as const,
+  maintenanceWindow: (id: string) => [...statusKeys.maintenanceWindows(), id] as const,
   subscribers: () => [...statusKeys.all, 'subscribers'] as const,
   subscriberList: (search?: string) => [...statusKeys.subscribers(), 'list', search] as const,
   subscriberCounts: () => [...statusKeys.subscribers(), 'counts'] as const,
+  subscriberFollows: () => [...statusKeys.subscribers(), 'follows'] as const,
+  subscriberRequests: () => [...statusKeys.subscribers(), 'requests'] as const,
   settings: () => [...statusKeys.all, 'settings'] as const,
   // Public (portal-facing) reads — namespaced under 'public' so they never
   // collide with the admin cache entries above (different serialized shapes).
@@ -90,6 +100,26 @@ export const statusKeys = {
     [...statusKeys.public(), 'uptime', [...componentIds].sort(), windowDays ?? 90] as const,
   publicHistory: (before?: string) => [...statusKeys.public(), 'history', before] as const,
   mySubscription: () => [...statusKeys.public(), 'my-subscription'] as const,
+}
+
+export type StatusMaintenanceWindowList = Awaited<ReturnType<typeof listStatusMaintenanceWindowsFn>>
+export type StatusMaintenanceWindow = StatusMaintenanceWindowList['windows'][number]
+export type StatusUnownedMaintenance = StatusMaintenanceWindowList['unowned'][number]
+
+/** The Maintenance page: windows and the maintenance incidents no window owns. */
+export const statusMaintenanceQueries = {
+  list: () =>
+    queryOptions({
+      queryKey: statusKeys.maintenanceWindows(),
+      queryFn: () => listStatusMaintenanceWindowsFn(),
+      staleTime: STALE_TIME_SHORT,
+    }),
+  detail: (id: string) =>
+    queryOptions({
+      queryKey: statusKeys.maintenanceWindow(id),
+      queryFn: () => getStatusMaintenanceWindowFn({ data: { id } }),
+      staleTime: STALE_TIME_SHORT,
+    }),
 }
 
 export type StatusUptimeSeriesAdmin = Awaited<ReturnType<typeof getStatusUptimeAdminFn>>[number]
@@ -303,6 +333,22 @@ export const statusSubscriberQueries = {
     queryOptions({
       queryKey: statusKeys.subscriberCounts(),
       queryFn: () => getStatusSubscriptionCountsFn(),
+      staleTime: STALE_TIME_MEDIUM,
+    }),
+
+  /** People following an incident that is still open. */
+  follows: () =>
+    queryOptions({
+      queryKey: statusKeys.subscriberFollows(),
+      queryFn: () => listStatusIncidentFollowsAdminFn(),
+      staleTime: STALE_TIME_MEDIUM,
+    }),
+
+  /** Email subscriptions waiting to be confirmed. */
+  requests: () =>
+    queryOptions({
+      queryKey: statusKeys.subscriberRequests(),
+      queryFn: () => listStatusSubscriptionRequestsAdminFn(),
       staleTime: STALE_TIME_MEDIUM,
     }),
 }

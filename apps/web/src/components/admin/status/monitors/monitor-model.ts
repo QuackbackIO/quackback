@@ -13,13 +13,25 @@
  * - **Form to save.** An edit sends only what the form owns. A check keeps
  *   the stored fields the form does not show (body, redirects, keyword case),
  *   and is left out when nothing in it changed. Secret headers are sent only
- *   when touched, since an empty list removes them all. A Heartbeat or
- *   Manual monitor sends no check, and only a Heartbeat sends a grace period.
+ *   when touched, since an empty list removes them all, and only for an
+ *   HTTP(S) or Keyword check. A Port check sends its host, port and TLS; a
+ *   DNS check its name, record type, DNS server and expected answer. A
+ *   Heartbeat or Manual monitor sends no check, and only a Heartbeat sends a
+ *   grace period. An Inbound alert monitor sends its field mapping (when it
+ *   changed), no interval, and its signing secret only when one is typed.
  */
 import type { StatusComponentAdmin, StatusMonitorHealth } from '@/lib/client/queries/status'
 import type { MonitorSettingsInput } from '@/lib/shared/status-monitor-config'
+import type { DnsRecordType, MonitorTestInput } from '@/lib/shared/status-monitor-probe'
+import {
+  DEFAULT_INBOUND_SIGNATURE_HEADER,
+  DEFAULT_INBOUND_TIMESTAMP_HEADER,
+  DEFAULT_INBOUND_STALE_MINUTES,
+  INBOUND_ALERT_PRESETS,
+  type InboundAlertMapping,
+} from '@/lib/shared/status-inbound-alert'
 
-export type MonitorType = 'http' | 'keyword' | 'heartbeat' | 'manual'
+export type MonitorType = 'http' | 'keyword' | 'port' | 'dns' | 'heartbeat' | 'inbound' | 'manual'
 export type MonitorState = 'up' | 'down' | 'paused' | 'pending'
 export type MonitorVisibility = 'everyone' | 'segments' | 'hidden'
 
@@ -66,7 +78,8 @@ function problemRank(row: MonitorRow): number {
 function matches(row: MonitorRow, term: string): boolean {
   if (term === '') return true
   const c = row.component
-  return [c.name, c.publicName ?? '', c.description ?? '', c.checkConfig?.url ?? '']
+  const check = c.checkConfig
+  return [c.name, c.publicName ?? '', c.description ?? '', check?.url ?? '', check?.host ?? '']
     .join('\n')
     .toLowerCase()
     .includes(term)
@@ -207,19 +220,106 @@ export interface MonitorFormValues {
   secretHeadersTouched: boolean
   keywordText: string
   keywordMode: 'present' | 'absent'
+  /** A Port or DNS check's host name or address (the name to resolve, for DNS). */
+  host: string
+  /** A Port check's port, as typed. */
+  port: string
+  tls: boolean
+  recordType: DnsRecordType
+  /** A DNS server's IP address; empty uses this server's resolver. */
+  resolver: string
+  /** Up whenever the name resolves, or only when an answer matches. */
+  answerMode: 'any' | 'contains' | 'equals'
+  answerValue: string
   certWarn: boolean
   downAlerts: AlertRecipients
   upAlerts: AlertRecipients
   graceMinutes: number | null
+  inbound: InboundFormValues
   visibility: MonitorVisibility
   segmentIds: string[]
   publicName: string
   description: string
   groupId: string | null
   showUptime: boolean
+  /** Chart the response time on the public page (probed types only). */
+  showResponseTime: boolean
   downStatus: 'major_outage' | 'partial_outage' | 'degraded_performance'
   publishMode: 'confirm_first' | 'post_automatically'
   escalationMinutes: number
+  /** Checked from these locations; null is every location (`monitor-locations.ts`). */
+  checkSources: string[] | null
+  /** Down when this many locations fail; null is a majority. */
+  downQuorum: number | null
+}
+
+/** An Inbound alert monitor's field mapping and signing, as the form edits them. */
+export interface InboundFormValues {
+  statePath: string
+  /** Values meaning Down, as typed: comma-separated. */
+  downValues: string
+  upValues: string
+  messagePath: string
+  alertIdPath: string
+  staleMinutes: number
+  signed: boolean
+  signatureHeader: string
+  /** Signed alerts also carry a signed send time, so an old one sent again is refused. */
+  timestamped: boolean
+  timestampHeader: string
+  /** A new shared secret as typed; empty keeps the stored one. */
+  signingSecret: string
+  /** Whether a secret is stored already. */
+  hasStoredSecret: boolean
+}
+
+/** The shortest signing secret the server takes. */
+export const MIN_SIGNING_SECRET_LENGTH = 16
+
+/** Comma-separated values as a list, each once. */
+export function splitValues(text: string): string[] {
+  const seen = new Set<string>()
+  return text
+    .split(',')
+    .map((v) => v.trim())
+    .filter((v) => v && !seen.has(v.toLowerCase()) && seen.add(v.toLowerCase()))
+}
+
+/** The form's mapping fields for a preset or a stored mapping. */
+export function inboundFormFrom(
+  mapping: Partial<InboundAlertMapping> & { hasSigningSecret?: boolean }
+): InboundFormValues {
+  return {
+    statePath: mapping.statePath ?? '',
+    downValues: (mapping.downValues ?? []).join(', '),
+    upValues: (mapping.upValues ?? []).join(', '),
+    messagePath: mapping.messagePath ?? '',
+    alertIdPath: mapping.alertIdPath ?? '',
+    staleMinutes: mapping.staleMinutes ?? DEFAULT_INBOUND_STALE_MINUTES,
+    signed: Boolean(mapping.signatureHeader),
+    signatureHeader: mapping.signatureHeader ?? DEFAULT_INBOUND_SIGNATURE_HEADER,
+    timestamped: Boolean(mapping.signatureHeader && mapping.timestampHeader),
+    timestampHeader: mapping.timestampHeader ?? DEFAULT_INBOUND_TIMESTAMP_HEADER,
+    signingSecret: '',
+    hasStoredSecret: mapping.hasSigningSecret ?? false,
+  }
+}
+
+/** The mapping the form describes. */
+export function inboundMappingFromForm(values: InboundFormValues): InboundAlertMapping {
+  const mapping: InboundAlertMapping = {
+    statePath: values.statePath.trim(),
+    downValues: splitValues(values.downValues),
+    upValues: splitValues(values.upValues),
+  }
+  if (values.messagePath.trim()) mapping.messagePath = values.messagePath.trim()
+  if (values.alertIdPath.trim()) mapping.alertIdPath = values.alertIdPath.trim()
+  if (values.signed) mapping.signatureHeader = values.signatureHeader.trim()
+  if (values.signed && values.timestamped) mapping.timestampHeader = values.timestampHeader.trim()
+  if (values.staleMinutes !== DEFAULT_INBOUND_STALE_MINUTES) {
+    mapping.staleMinutes = values.staleMinutes
+  }
+  return mapping
 }
 
 /**
@@ -272,19 +372,30 @@ export function emptyMonitorForm(
     secretHeadersTouched: false,
     keywordText: '',
     keywordMode: 'present',
+    host: '',
+    port: '',
+    tls: false,
+    recordType: 'A',
+    resolver: '',
+    answerMode: 'any',
+    answerValue: '',
     certWarn: true,
     downAlerts: { mode: 'everyone', ids: [] },
     upAlerts: { mode: 'everyone', ids: [] },
     graceMinutes: null,
+    inbound: inboundFormFrom(INBOUND_ALERT_PRESETS.status_up_down),
     visibility: 'everyone',
     segmentIds: [],
     publicName: '',
     description: '',
     groupId,
     showUptime: true,
+    showResponseTime: false,
     downStatus: 'major_outage',
     publishMode: 'confirm_first',
     escalationMinutes: 10,
+    checkSources: null,
+    downQuorum: null,
   }
 }
 
@@ -315,21 +426,32 @@ export function formFromComponent(
     })),
     keywordText: check?.keyword?.text ?? '',
     keywordMode: check?.keyword?.mode ?? 'present',
+    host: check?.host ?? '',
+    port: check?.port ? String(check.port) : '',
+    tls: check?.tls ?? false,
+    recordType: check?.recordType ?? 'A',
+    resolver: check?.resolver ?? '',
+    answerMode: check?.expectedAnswer?.mode ?? 'any',
+    answerValue: check?.expectedAnswer?.value ?? '',
     certWarn: check ? (check.certExpiryWarnDays?.length ?? 0) > 0 : true,
     downAlerts: alertRecipientsFromStored(c.downAlertRecipients),
     upAlerts: alertRecipientsFromStored(c.upAlertRecipients),
     graceMinutes: c.graceSeconds ? Math.round(c.graceSeconds / 60) : null,
+    inbound: c.inboundAlert ? inboundFormFrom(c.inboundAlert) : base.inbound,
     visibility: c.visibility,
     segmentIds: c.segmentIds,
     publicName: c.publicName ?? '',
     description: c.description ?? '',
     showUptime: c.showUptime,
+    showResponseTime: c.showResponseTime,
     downStatus:
       c.downStatus === 'partial_outage' || c.downStatus === 'degraded_performance'
         ? c.downStatus
         : 'major_outage',
     publishMode: c.publishMode,
     escalationMinutes: c.escalationMinutes,
+    checkSources: c.checkSources ?? null,
+    downQuorum: c.downQuorum ?? null,
   }
 }
 
@@ -355,15 +477,99 @@ export type MonitorFormError =
   | { field: 'name'; code: 'required' }
   | { field: 'url'; code: 'required' | 'invalid' }
   | { field: 'keywordText'; code: 'required' }
+  | { field: 'host'; code: 'required' | 'invalid' }
+  | { field: 'port'; code: 'invalid' }
+  | { field: 'resolver'; code: 'invalid' }
+  | { field: 'answerValue'; code: 'required' }
   | { field: 'expectedStatus'; code: 'invalid' }
   | { field: 'escalationMinutes'; code: 'too_short'; minimum: number }
   | { field: 'segmentIds'; code: 'required' }
   | { field: 'secretHeaders'; code: 'value_required'; name: string }
   | { field: 'downAlerts' | 'upAlerts'; code: 'required' }
+  | { field: 'inboundStatePath'; code: 'required' }
+  | { field: 'inboundValues'; code: 'required' | 'overlap' }
+  | { field: 'inboundSignatureHeader'; code: 'required' }
+  | { field: 'inboundSecret'; code: 'required' | 'too_short' }
 
-/** Probed types: checked from locations with an HTTP request. */
+/** Probed types: checked from locations on a schedule. */
 export function isProbed(type: MonitorType): boolean {
+  return type === 'http' || type === 'keyword' || type === 'port' || type === 'dns'
+}
+
+/** Types whose check is an HTTP request: a URL, headers and the Advanced settings. */
+export function isHttpCheck(type: MonitorType): boolean {
   return type === 'http' || type === 'keyword'
+}
+
+/** Whether the check reads a certificate: HTTP(S), Keyword, and Port with TLS. */
+export function readsCertificate(values: Pick<MonitorFormValues, 'type' | 'tls'>): boolean {
+  return isHttpCheck(values.type) || (values.type === 'port' && values.tls)
+}
+
+const HOST_NAME = /^(?!-)[a-z0-9_-]{1,63}(?<!-)(\.(?!-)[a-z0-9_-]{1,63}(?<!-))*\.?$/i
+const IP_ADDRESS = /^(\d{1,3}(\.\d{1,3}){3}|\[?[0-9a-f:.]*:[0-9a-f:.]*\]?)$/i
+
+/** A host name or IP address as typed for a Port or DNS check, before the server checks it. */
+export function looksLikeHost(text: string): boolean {
+  const host = text.trim()
+  return host.length > 0 && host.length <= 253 && (HOST_NAME.test(host) || IP_ADDRESS.test(host))
+}
+
+/** A Port check's port as typed, or null when it is not a whole number from 1 to 65535. */
+export function parsePort(text: string): number | null {
+  if (!/^\d{1,5}$/.test(text.trim())) return null
+  const port = Number(text.trim())
+  return port >= 1 && port <= 65_535 ? port : null
+}
+
+/** Test now's input for a saved monitor's stored check, or null when it has none. */
+export function testInputFromStored(
+  type: MonitorType,
+  check: NonNullable<StatusComponentAdmin['checkConfig']>
+): MonitorTestInput | null {
+  const { host, port, timeoutMs } = check
+  if (type === 'port') return host && port ? { type, host, port, tls: check.tls, timeoutMs } : null
+  if (type === 'dns') {
+    const { recordType, resolver, expectedAnswer } = check
+    return host && recordType
+      ? { type, host, recordType, resolver, expectedAnswer, timeoutMs }
+      : null
+  }
+  if (!isHttpCheck(type) || !check.url) return null
+  return {
+    url: check.url,
+    method: check.method,
+    headers: check.headers,
+    body: check.body,
+    expectedStatus: check.expectedStatus,
+    keyword: check.keyword,
+    followRedirects: check.followRedirects,
+    timeoutMs,
+  }
+}
+
+/** Test now's input for the check the form describes, or null when it is not filled in yet. */
+export function testInputFromForm(values: MonitorFormValues): MonitorTestInput | null {
+  const timeoutMs = values.timeoutSeconds * 1000
+  if (values.type === 'port') {
+    const port = parsePort(values.port)
+    if (!looksLikeHost(values.host) || port === null) return null
+    return { type: 'port', host: values.host.trim(), port, tls: values.tls, timeoutMs }
+  }
+  if (values.type === 'dns') {
+    if (!looksLikeHost(values.host)) return null
+    const value = values.answerValue.trim()
+    return {
+      type: 'dns',
+      host: values.host.trim(),
+      recordType: values.recordType,
+      resolver: values.resolver.trim() || null,
+      expectedAnswer:
+        values.answerMode !== 'any' && value ? { mode: values.answerMode, value } : null,
+      timeoutMs,
+    }
+  }
+  return null
 }
 
 /** The shortest escalation the server accepts: 2 monitoring intervals, in minutes. */
@@ -386,7 +592,21 @@ export function validateMonitorForm(
 ): MonitorFormError[] {
   const errors: MonitorFormError[] = []
   if (!values.name.trim()) errors.push({ field: 'name', code: 'required' })
-  if (isProbed(values.type)) {
+  if (values.type === 'port' || values.type === 'dns') {
+    if (!values.host.trim()) errors.push({ field: 'host', code: 'required' })
+    else if (!looksLikeHost(values.host)) errors.push({ field: 'host', code: 'invalid' })
+  }
+  if (values.type === 'port' && parsePort(values.port) === null) {
+    errors.push({ field: 'port', code: 'invalid' })
+  }
+  if (values.type === 'dns') {
+    const resolver = values.resolver.trim()
+    if (resolver && !IP_ADDRESS.test(resolver)) errors.push({ field: 'resolver', code: 'invalid' })
+    if (values.answerMode !== 'any' && !values.answerValue.trim()) {
+      errors.push({ field: 'answerValue', code: 'required' })
+    }
+  }
+  if (isHttpCheck(values.type)) {
     const url = values.url.trim()
     if (!url) errors.push({ field: 'url', code: 'required' })
     else if (!/^https?:\/\/[^\s/]+/i.test(url)) errors.push({ field: 'url', code: 'invalid' })
@@ -402,6 +622,7 @@ export function validateMonitorForm(
       }
     }
   }
+  if (values.type === 'inbound') errors.push(...validateInbound(values.inbound))
   if (escalationShown(values)) {
     const minimum = minimumEscalationMinutes(values.intervalSeconds, floorSeconds)
     if (values.escalationMinutes < minimum) {
@@ -421,10 +642,66 @@ export function validateMonitorForm(
   return errors
 }
 
+function validateInbound(inbound: InboundFormValues): MonitorFormError[] {
+  const errors: MonitorFormError[] = []
+  if (!inbound.statePath.trim()) errors.push({ field: 'inboundStatePath', code: 'required' })
+  const down = splitValues(inbound.downValues)
+  const up = splitValues(inbound.upValues)
+  if (down.length === 0 || up.length === 0) {
+    errors.push({ field: 'inboundValues', code: 'required' })
+  } else if (up.some((v) => down.some((d) => d.toLowerCase() === v.toLowerCase()))) {
+    errors.push({ field: 'inboundValues', code: 'overlap' })
+  }
+  if (inbound.signed) {
+    if (!inbound.signatureHeader.trim()) {
+      errors.push({ field: 'inboundSignatureHeader', code: 'required' })
+    }
+    const secret = inbound.signingSecret
+    if (!secret && !inbound.hasStoredSecret) {
+      errors.push({ field: 'inboundSecret', code: 'required' })
+    } else if (secret && secret.length < MIN_SIGNING_SECRET_LENGTH) {
+      errors.push({ field: 'inboundSecret', code: 'too_short' })
+    }
+  }
+  return errors
+}
+
 type StoredCheck = NonNullable<StatusComponentAdmin['checkConfig']>
+
+/** A Port or DNS check as the form describes it, over the stored one. */
+function hostCheckFromForm(values: MonitorFormValues, stored: StoredCheck | null) {
+  const timeoutMs = stored?.timeoutMs
+  const warn = values.certWarn
+    ? stored?.certExpiryWarnDays && stored.certExpiryWarnDays.length > 0
+      ? stored.certExpiryWarnDays
+      : DEFAULT_CERT_WARN_DAYS
+    : null
+  const check: Record<string, unknown> =
+    values.type === 'port'
+      ? {
+          host: values.host.trim(),
+          port: parsePort(values.port) ?? 0,
+          tls: values.tls || undefined,
+          certExpiryWarnDays: values.tls ? warn : undefined,
+          timeoutMs,
+        }
+      : {
+          host: values.host.trim(),
+          recordType: values.recordType,
+          resolver: values.resolver.trim() || undefined,
+          expectedAnswer:
+            values.answerMode !== 'any'
+              ? { mode: values.answerMode, value: values.answerValue.trim() }
+              : undefined,
+          timeoutMs,
+        }
+  for (const key of Object.keys(check)) if (check[key] === undefined) delete check[key]
+  return check as NonNullable<MonitorSettingsInput['check']>
+}
 
 /** The check the form describes, over the stored one so fields it does not show are kept. */
 function checkFromForm(values: MonitorFormValues, stored: StoredCheck | null) {
+  if (!isHttpCheck(values.type)) return hostCheckFromForm(values, stored)
   const { secretHeaderNames: _names, ...kept } = stored ?? ({} as Partial<StoredCheck>)
   const expected = parseExpectedStatus(values.expectedStatus) ?? []
   const keyword =
@@ -488,7 +765,9 @@ export interface MonitorSavePayload {
 export function toSavePayload(
   values: MonitorFormValues,
   original: StatusComponentAdmin | null,
-  floorSeconds: number
+  floorSeconds: number,
+  /** Whether the form offered Checked from; the locations are sent only then. */
+  options: { locations?: boolean } = {}
 ): MonitorSavePayload {
   const monitor: MonitorSettingsInput = {
     checkType: values.type,
@@ -500,7 +779,8 @@ export function toSavePayload(
   // interval under a floor that rose since never refuses an unrelated save.
   const same = original !== null && original.checkType === values.type ? original : null
   if (values.type !== 'manual') {
-    if (!same || values.intervalSeconds !== same.intervalSeconds) {
+    // An Inbound alert monitor is checked by its alerts: it has no interval.
+    if (values.type !== 'inbound' && (!same || values.intervalSeconds !== same.intervalSeconds)) {
       monitor.intervalSeconds = values.intervalSeconds
     }
     monitor.downStatus = values.downStatus
@@ -521,17 +801,38 @@ export function toSavePayload(
     const up = alertRecipientsToStored(values.upAlerts)
     if (!sameJson(up, original?.upAlertRecipients ?? null)) monitor.upAlertRecipients = up
   }
+  // Only a probed check measures a response time to chart.
+  const showResponseTime = isProbed(values.type) && values.showResponseTime
+  if (showResponseTime !== (original?.showResponseTime ?? false)) {
+    monitor.showResponseTime = showResponseTime
+  }
   if (isProbed(values.type)) {
     const stored = original?.checkConfig ?? null
     const check = checkFromForm(values, stored)
     const { secretHeaderNames: _names, ...storedCheck } = stored ?? ({} as Partial<StoredCheck>)
     const typeChanged = original !== null && original.checkType !== values.type
     if (!original || typeChanged || !sameJson(check, storedCheck)) monitor.check = check
-    if (values.secretHeadersTouched || !original) {
+    if (isHttpCheck(values.type) && (values.secretHeadersTouched || !original)) {
       const secrets = values.secretHeaders
         .filter((h) => h.name.trim())
         .map((h) => (h.value ? { name: h.name.trim(), value: h.value } : { name: h.name.trim() }))
       if (original || secrets.length > 0) monitor.secretHeaders = secrets
+    }
+    if (options.locations) {
+      if (!sameJson(values.checkSources, original?.checkSources ?? null)) {
+        monitor.checkSources = values.checkSources
+      }
+      if (values.downQuorum !== (original?.downQuorum ?? null)) {
+        monitor.downQuorum = values.downQuorum
+      }
+    }
+  }
+  if (values.type === 'inbound') {
+    const mapping = inboundMappingFromForm(values.inbound)
+    const { hasSigningSecret: _stored, ...storedMapping } = same?.inboundAlert ?? {}
+    if (!same || !sameJson(mapping, storedMapping)) monitor.inbound = mapping
+    if (values.inbound.signed && values.inbound.signingSecret) {
+      monitor.signingSecret = values.inbound.signingSecret
     }
   }
   if (values.type === 'heartbeat') {

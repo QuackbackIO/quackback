@@ -42,6 +42,7 @@ import { componentReadFilter } from '@/lib/server/policy/status'
 import { defaultNotifyOnUpdate, updateEmailAllowed } from '@/lib/shared/status-update-notify'
 import { holdsComponents, keepAppliedStatus, recomputeComponents } from './status.recompute'
 import { writeStatusEvent } from './status.components'
+import { scheduleLinkedReplies } from './status.linked-replies'
 import { retryOnDeadlock } from '@/lib/server/utils'
 import {
   enqueueMaintenanceJobs,
@@ -244,9 +245,14 @@ async function lockIncident(id: StatusIncidentId, tx: Transaction) {
 
 export async function createIncident(
   input: CreateStatusIncidentInput,
-  author: { principalId: PrincipalId }
+  author: { principalId: PrincipalId | null }
 ): Promise<StatusIncidentWithDetails> {
   const title = validateTitle(input.title)
+  // A repeating maintenance window's next occurrence is created by the
+  // scheduler, with no person.
+  const actor: EventActor = author.principalId
+    ? buildEventActor({ principalId: author.principalId })
+    : { type: 'service', displayName: 'status-maintenance-scheduler' }
   const body = validateBody(input.body)
   assertStatusMatchesKind(input.kind, input.status)
   if (input.affectedComponents.length === 0) {
@@ -395,7 +401,7 @@ export async function createIncident(
           statusPublishEvent(
             created,
             input.affectedComponents.map((c) => c.componentId),
-            buildEventActor({ principalId: author.principalId })
+            actor
           ),
           tx
         )
@@ -410,7 +416,7 @@ export async function createIncident(
           created.status === 'completed'
             ? 'status.maintenance_completed'
             : 'status.maintenance_started',
-          buildEventActor({ principalId: author.principalId }),
+          actor,
           {
             incidentId: created.id,
             title: created.title,
@@ -436,11 +442,13 @@ export async function createIncident(
 
 /** What a monitor's Post writes as its incident. */
 export interface MonitorIncidentInput {
-  componentId: StatusComponentId
+  /**
+   * The monitors it lists, each with the status it shows while the incident
+   * is open: its When down, show as. Several for a group's shared incident.
+   */
+  components: Array<{ componentId: StatusComponentId; componentStatus: StatusComponentStatus }>
   title: string
   body: string
-  /** The status the monitor shows while the incident is open: its When down, show as. */
-  componentStatus: StatusComponentStatus
   /** When the monitor went Down: every post is dated at detection. */
   startedAt: Date
   /** The person who posted it; null for an unattended post. */
@@ -481,7 +489,7 @@ export async function insertMonitorIncident(
       kind: 'incident',
       title: input.title.trim().slice(0, 200) || 'Service disruption',
       status: past ? 'resolved' : 'investigating',
-      impact: deriveImpact([input.componentStatus]),
+      impact: deriveImpact(input.components.map((c) => c.componentStatus)),
       startedAt: input.startedAt,
       resolvedAt: input.resolvedAt ?? null,
       backfilled,
@@ -492,11 +500,9 @@ export async function insertMonitorIncident(
       createdBy: input.createdBy,
     })
     .returning()
-  await tx.insert(statusIncidentComponents).values({
-    incidentId: created.id,
-    componentId: input.componentId,
-    componentStatus: input.componentStatus,
-  })
+  await tx
+    .insert(statusIncidentComponents)
+    .values(input.components.map((c) => ({ incidentId: created.id, ...c })))
   const [update] = await tx
     .insert(statusIncidentUpdates)
     .values({
@@ -513,7 +519,14 @@ export async function insertMonitorIncident(
       ? buildEventActor({ principalId: input.createdBy })
       : { type: 'service', displayName: 'monitor' }
     const { writeEventToOutbox } = await import('@/lib/server/events/outbox-dispatch')
-    await writeEventToOutbox(statusPublishEvent(created, [input.componentId], actor), tx)
+    await writeEventToOutbox(
+      statusPublishEvent(
+        created,
+        input.components.map((c) => c.componentId),
+        actor
+      ),
+      tx
+    )
     if (emailsResolution) {
       await writeStatusEvent(
         'status.incident_updated',
@@ -896,6 +909,11 @@ export async function applyIncidentUpdate(
     .returning({ id: statusIncidentUpdates.id })
   await tx.update(statusIncidents).set(updateData).where(eq(statusIncidents.id, id))
   if (existing.kind === 'maintenance') await settleMaintenanceStart(id, tx)
+  // Resolving sends the planned reply to the linked support conversations,
+  // once per resolve: the update's id names it.
+  if (existing.kind === 'incident' && becomesTerminal && !wasTerminal) {
+    await scheduleLinkedReplies(tx, { incidentId: id }, { key: posted.id })
+  }
 
   if (recomputesComponents) {
     const links = await tx.query.statusIncidentComponents.findMany({
@@ -920,6 +938,7 @@ export async function applyIncidentUpdate(
       updateId: posted.id,
       kind: existing.kind,
       status: input.status,
+      previousStatus: existing.status,
       body,
       notifySubscribers,
     },
@@ -961,7 +980,8 @@ export async function applyIncidentUpdate(
 export async function postIncidentUpdate(
   id: StatusIncidentId,
   input: PostIncidentUpdateInput,
-  author: { principalId: PrincipalId | null }
+  /** `via` names what wrote an update no person wrote (a workflow), on its event. */
+  author: { principalId: PrincipalId | null; via?: 'workflow' }
 ): Promise<StatusIncidentWithDetails> {
   // A row's kind and whether it was backfilled never change, so the input is
   // checked against them before the transaction opens. Everything else is
@@ -973,7 +993,9 @@ export async function postIncidentUpdate(
 
   const actor: EventActor = author.principalId
     ? buildEventActor({ principalId: author.principalId })
-    : { type: 'service', displayName: 'system' }
+    : author.via
+      ? { type: 'service', displayName: author.via, service: author.via }
+      : { type: 'service', displayName: 'system' }
 
   // The timeline row, the status change, the component statuses it moves and
   // the events announcing it commit together, so a failure part-way can't

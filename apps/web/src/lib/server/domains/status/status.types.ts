@@ -7,6 +7,8 @@ import type {
   StatusIncidentId,
   StatusUpdateId,
   StatusSubscriptionId,
+  StatusSubscriptionRequestId,
+  StatusIncidentSubscriptionId,
   StatusIncidentTemplateId,
   PrincipalId,
   SegmentId,
@@ -20,11 +22,13 @@ import type {
   StatusComponentEventSource,
   StatusSubscriptionScope,
   StatusSubscriptionSource,
+  StatusSubscriptionRequestScope,
   StatusCheckType,
   StatusComponentVisibility,
   StatusPublishMode,
 } from '@/lib/server/db'
 import type { MonitorCheckInput, MonitorSettingsInput } from '@/lib/shared/status-monitor-config'
+import type { InboundAlertMapping } from '@/lib/shared/status-inbound-alert'
 
 export type {
   StatusComponentStatus,
@@ -35,6 +39,7 @@ export type {
   StatusComponentEventSource,
   StatusSubscriptionScope,
   StatusSubscriptionSource,
+  StatusSubscriptionRequestScope,
 }
 
 // ============================================================================
@@ -44,11 +49,14 @@ export type {
 export interface CreateStatusComponentGroupInput {
   name: string
   collapsed?: boolean
+  /** Monitors in the group that go Down together share one incident; on by default. */
+  shareIncident?: boolean
 }
 
 export interface UpdateStatusComponentGroupInput {
   name?: string
   collapsed?: boolean
+  shareIncident?: boolean
 }
 
 export interface CreateStatusComponentInput {
@@ -81,6 +89,8 @@ export interface StatusComponentGroupWithComponents {
   name: string
   position: number
   collapsed: boolean
+  /** Monitors in the group that go Down together share one incident. */
+  shareIncident: boolean
   components: StatusComponentRow[]
 }
 
@@ -104,6 +114,8 @@ export interface StatusComponentRow {
   escalationMinutes: number
   slowThresholdMs: number | null
   slowAsDegraded: boolean
+  /** Whether the public page charts its response time. */
+  showResponseTime: boolean
   checkSources: string[] | null
   downQuorum: number | null
   /** Who gets its Down and Up alerts; null is every teammate who manages the status page. */
@@ -118,10 +130,21 @@ export interface StatusComponentRow {
   /** A Heartbeat monitor's grace period in seconds, the default filled in; null for other types. */
   graceSeconds: number | null
   /**
+   * An Inbound alert monitor's field mapping, and whether a signing secret is
+   * stored (never the secret). Null for other types. For people who manage
+   * the status page only.
+   */
+  inboundAlert: (InboundAlertMapping & { hasSigningSecret: boolean }) | null
+  /**
    * A Heartbeat monitor's ping URL, present only on the write that issued
    * it (create, a switch to Heartbeat, or rotate). It is never shown again.
    */
   pingUrl?: string
+  /**
+   * An Inbound alert monitor's webhook URL, present only on the write that
+   * issued it (create, a switch to Inbound alert, or rotate).
+   */
+  webhookUrl?: string
 }
 
 // ============================================================================
@@ -334,11 +357,36 @@ export interface StatusSubscriptionCsvImportResult {
 export interface StatusSubscriptionExportRow {
   displayName: string | null
   email: string | null
-  scope: StatusSubscriptionScope
+  /** `incident`: a follow of one incident, named by `incidentTitle`. */
+  scope: StatusSubscriptionScope | 'incident'
   componentCount: number
+  incidentTitle: string | null
   source: StatusSubscriptionSource
   createdAt: Date
   unsubscribedAt: Date | null
+}
+
+/** One active follow of an open incident, for the admin's Incident followers list. */
+export interface StatusIncidentFollowAdminRow {
+  id: StatusIncidentSubscriptionId
+  principalId: PrincipalId
+  incidentId: StatusIncidentId
+  incidentTitle: string
+  source: StatusSubscriptionSource
+  createdAt: Date
+  displayName: string | null
+  email: string | null
+}
+
+/** An email subscription still waiting for its owner to confirm it. */
+export interface StatusSubscriptionRequestAdminRow {
+  id: StatusSubscriptionRequestId
+  email: string
+  scope: StatusSubscriptionRequestScope
+  componentCount: number
+  incidentTitle: string | null
+  createdAt: Date
+  expiresAt: Date
 }
 
 // ============================================================================
@@ -351,6 +399,8 @@ export interface PublicStatusComponent {
   description: string | null
   status: StatusComponentStatus
   showUptime: boolean
+  /** Whether the page charts its response time (turned on, and a probed check). */
+  showResponseTime: boolean
 }
 
 export interface PublicStatusComponentGroup {

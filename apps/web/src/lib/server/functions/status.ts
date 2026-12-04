@@ -7,6 +7,7 @@
  * status audience ladder (§4) + the `statusPage` feature flag.
  */
 import { createServerFn, createServerOnlyFn } from '@tanstack/react-start'
+import { getRequestHeaders } from '@tanstack/react-start/server'
 import { z } from 'zod'
 import type {
   PrincipalId,
@@ -15,10 +16,13 @@ import type {
   StatusIncidentId,
   StatusIncidentTemplateId,
   StatusMonitorDowntimeId,
+  StatusSubscriptionRequestId,
   SegmentId,
 } from '@quackback/ids'
+import { isTypeId } from '@quackback/ids'
 import { NotFoundError } from '@/lib/shared/errors'
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { monitorImportSchema } from '@/lib/shared/status-monitor-import'
 import { EntityIdSchema, PageLimitSchema, ReorderIdsSchema } from '@/lib/shared/schemas/taxonomy'
 import { requireAuth, getOptionalAuth, policyActorFromAuth } from './auth-helpers'
 import { resolvePortalAccessForRequest } from './portal-access'
@@ -34,6 +38,8 @@ import {
   deleteStatusComponent,
   setStatusMonitorPaused,
   rotateHeartbeatPingUrl,
+  rotateInboundWebhookUrl,
+  importStatusMonitors,
   reorderStatusComponents,
   setManualStatus,
   createIncident,
@@ -56,6 +62,10 @@ import {
   importStatusSubscribersFromEmails,
   removeStatusSubscriberByAdmin,
   listAllStatusSubscribersForExport,
+  listOpenIncidentFollows,
+  listPendingSubscriptionRequests,
+  countPendingSubscriptionRequests,
+  deletePendingSubscriptionRequest,
   countActiveSubscribersForComponents,
   isStatusAudienceGranted,
   getStatusPageSnapshot,
@@ -91,12 +101,14 @@ import {
   isStatusPagePublished,
   type StatusSettings,
 } from '@/lib/shared/status-settings'
-import { monitorProbeInputSchema } from '@/lib/shared/status-monitor-probe'
+import { monitorTestInputSchema } from '@/lib/shared/status-monitor-probe'
 import { monitorSettingsSchema } from '@/lib/shared/status-monitor-config'
+import { readResponseTimeSeries } from '@/lib/server/domains/status/status.response-time'
+import { redactUrl } from '@/lib/server/domains/status/monitor/probe-sample'
 import type { Actor } from '@/lib/server/policy/types'
 import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
 import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
-import { actorFromAuth } from '@/lib/server/audit/log'
+import { actorFromAuth, recordAuditEvent } from '@/lib/server/audit/log'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'status' })
@@ -220,14 +232,28 @@ export const listStatusComponentChoicesFn = createServerFn({ method: 'GET' }).ha
     listStatusComponentGroupsWithComponents(),
     listUngroupedStatusComponents(),
   ])
-  const choice = (c: { id: StatusComponentId; name: string }) => ({ id: c.id, name: c.name })
+  // The Name on status page and checked URL let the maintenance editor find
+  // a monitor by either and show what visitors read. A publisher may not
+  // manage monitors, so the URL comes without credentials or query values.
+  const choice = (c: {
+    id: StatusComponentId
+    name: string
+    publicName: string | null
+    checkConfig: { url?: string } | null
+  }) => ({
+    id: c.id,
+    name: c.name,
+    publicName: c.publicName,
+    url: c.checkConfig?.url ? redactUrl(c.checkConfig.url) || null : null,
+  })
   return {
     groups: groups.map((g) => ({ id: g.id, name: g.name, components: g.components.map(choice) })),
     ungrouped: ungrouped.map(choice),
   }
 })
 
-// A component is a monitor: Manual, or checked (HTTP(S), Keyword, Heartbeat). Its
+// A component is a monitor: Manual, or checked (HTTP(S), Keyword, Port, DNS,
+// Heartbeat, Inbound alert). Its
 // settings (`monitor`) are optional: left out, it is a manual service.
 const createStatusComponentSchema = z.object({
   name: z.string().min(1).max(200),
@@ -306,6 +332,31 @@ export const rotateStatusHeartbeatPingUrlFn = createServerFn({ method: 'POST' })
     return await rotateHeartbeatPingUrl(data.id as StatusComponentId)
   })
 
+/**
+ * Issue a new webhook URL for an Inbound alert monitor; the old one stops
+ * working at once. The new URL is returned this once.
+ */
+export const rotateStatusInboundWebhookUrlFn = createServerFn({ method: 'POST' })
+  .validator(z.object({ id: z.string() }))
+  .handler(async ({ data }) => {
+    log.debug({ component_id: data.id }, 'rotate inbound alert webhook url')
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    return await rotateInboundWebhookUrl(data.id as StatusComponentId)
+  })
+
+/**
+ * Import monitors from a CSV or JSON file: every row checked, then created
+ * unless it is a dry run or anything is wrong. What is wrong comes back in
+ * the result, by row.
+ */
+export const importStatusMonitorsFn = createServerFn({ method: 'POST' })
+  .validator(monitorImportSchema)
+  .handler(async ({ data }) => {
+    log.debug({ format: data.format, dry_run: data.dryRun ?? false }, 'import status monitors')
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    return await importStatusMonitors(data)
+  })
+
 const idSchema = EntityIdSchema
 const reorderIdsSchema = ReorderIdsSchema
 
@@ -344,6 +395,7 @@ export const setStatusComponentStatusFn = createServerFn({ method: 'POST' })
 const createStatusGroupSchema = z.object({
   name: z.string().min(1).max(200),
   collapsed: z.boolean().optional(),
+  shareIncident: z.boolean().optional(),
 })
 
 export const createStatusGroupFn = createServerFn({ method: 'POST' })
@@ -351,13 +403,18 @@ export const createStatusGroupFn = createServerFn({ method: 'POST' })
   .handler(async ({ data }) => {
     log.debug({ name: data.name }, 'create status group')
     await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
-    return await createStatusComponentGroup({ name: data.name, collapsed: data.collapsed })
+    return await createStatusComponentGroup({
+      name: data.name,
+      collapsed: data.collapsed,
+      shareIncident: data.shareIncident,
+    })
   })
 
 const updateStatusGroupSchema = z.object({
   id: z.string(),
   name: z.string().min(1).max(200).optional(),
   collapsed: z.boolean().optional(),
+  shareIncident: z.boolean().optional(),
 })
 
 export const updateStatusGroupFn = createServerFn({ method: 'POST' })
@@ -368,6 +425,7 @@ export const updateStatusGroupFn = createServerFn({ method: 'POST' })
     await updateStatusComponentGroup(data.id as StatusComponentGroupId, {
       name: data.name,
       collapsed: data.collapsed,
+      shareIncident: data.shareIncident,
     })
     return { success: true }
   })
@@ -639,7 +697,8 @@ export const getStatusIncidentAdminFn = createServerFn({ method: 'GET' })
     let notifiedSubscriberCount: number | null = null
     if (incident.notifySubscribers && incident.notifiedAt && !incident.backfilled) {
       notifiedSubscriberCount = await countActiveSubscribersForComponents(
-        incident.affectedComponents.map((c) => c.componentId)
+        incident.affectedComponents.map((c) => c.componentId),
+        incident.id
       )
     }
 
@@ -692,13 +751,14 @@ export const getStatusUptimeAdminFn = createServerFn({ method: 'GET' })
 // ============================================================================
 
 /**
- * Test now on the monitor form: probes the URL once, inline, and returns the
- * result for display. Writes nothing. On a saved monitor's form, `monitorId`
- * adds its stored secret headers (same site only). Refusals (plan, rate
+ * Test now on the monitor form: runs the check once (a URL, a host and port,
+ * or a DNS name), inline, and returns the result for display. Writes
+ * nothing. On a saved HTTP(S) monitor's form, `monitorId` adds its stored
+ * secret headers (same site only). Refusals (plan, rate
  * limit) come back as values; see `domains/status/monitor/test-now.ts`.
  */
 export const testStatusMonitorNowFn = createServerFn({ method: 'POST' })
-  .validator(monitorProbeInputSchema.extend({ monitorId: z.string().optional() }))
+  .validator(monitorTestInputSchema.and(z.object({ monitorId: z.string().optional() })))
   .handler(async ({ data }) => {
     const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
     const { runTestNow } = await import('@/lib/server/domains/status/monitor/test-now')
@@ -912,7 +972,11 @@ export const listStatusSubscriptionsAdminFn = createServerFn({ method: 'GET' })
 
 export const getStatusSubscriptionCountsFn = createServerFn({ method: 'GET' }).handler(async () => {
   await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
-  return await getStatusSubscriptionCounts()
+  const [counts, pending] = await Promise.all([
+    getStatusSubscriptionCounts(),
+    countPendingSubscriptionRequests(),
+  ])
+  return { ...counts, pending }
 })
 
 const addStatusSubscriberSchema = z.object({ email: z.string().trim().email() })
@@ -947,15 +1011,60 @@ export const importStatusSubscribersFn = createServerFn({ method: 'POST' })
 
 const removeStatusSubscriberSchema = z.object({ principalId: z.string().min(1) })
 
-/** Admin Remove on one subscriber (the list row action). Keeps the row and sets
- *  the opt-out, so `removed: false` means the person had already opted out. */
+/** Admin Remove on one subscriber (the list row action). Keeps the rows and
+ *  sets the opt-out on the person's subscription and incident follows, so
+ *  `removed: false` means the person had already opted out. */
 export const removeStatusSubscriberFn = createServerFn({ method: 'POST' })
   .validator(removeStatusSubscriberSchema)
   .handler(async ({ data }) => {
     log.debug({ principal_id: data.principalId }, 'remove status subscriber')
-    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
     const { removed } = await removeStatusSubscriberByAdmin(data.principalId as PrincipalId)
+    if (removed) {
+      await recordAuditEvent({
+        event: 'status.subscriber.removed',
+        actor: actorFromAuth(auth),
+        headers: getRequestHeaders(),
+        target: { type: 'principal', id: data.principalId },
+      })
+    }
     return { success: true, removed }
+  })
+
+/** The people following an incident that is still open, for the admin. */
+export const listStatusIncidentFollowsAdminFn = createServerFn({ method: 'GET' }).handler(
+  async () => {
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    const rows = await listOpenIncidentFollows()
+    return rows.map((r) => ({ ...r, createdAt: toIsoString(r.createdAt) }))
+  }
+)
+
+/** Email subscriptions still waiting for their owner to confirm them. */
+export const listStatusSubscriptionRequestsAdminFn = createServerFn({ method: 'GET' }).handler(
+  async () => {
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    const rows = await listPendingSubscriptionRequests()
+    return rows.map((r) => ({
+      ...r,
+      createdAt: toIsoString(r.createdAt),
+      expiresAt: toIsoString(r.expiresAt),
+    }))
+  }
+)
+
+const removeStatusSubscriptionRequestSchema = z.object({ id: z.string().min(1) })
+
+/** Withdraw an email subscription that is waiting to be confirmed: its link stops working. */
+export const removeStatusSubscriptionRequestFn = createServerFn({ method: 'POST' })
+  .validator(removeStatusSubscriptionRequestSchema)
+  .handler(async ({ data }) => {
+    await requireAuth({ permission: PERMISSIONS.STATUS_PAGE_MANAGE })
+    if (!isTypeId(data.id, 'status_sub_req')) return { success: true, removed: false }
+    return {
+      success: true,
+      ...(await deletePendingSubscriptionRequest(data.id as StatusSubscriptionRequestId)),
+    }
   })
 
 /** Full unpaginated subscriber set for the client-side CSV export. The
@@ -1047,6 +1156,35 @@ export const resolveStatusPageGate = createServerOnlyFn(async function resolveSt
 })
 
 /**
+ * `resolveStatusPageGate` for a visitor with no session, whoever the request
+ * is from: what an embedded status badge may show. A private portal turns
+ * every anonymous visitor away; a portal whose settings cannot be read
+ * fails closed, except on a fresh install with no settings row, which the
+ * portal treats as public. Never throws.
+ */
+export const resolveAnonymousStatusPageGate = createServerOnlyFn(
+  async function resolveAnonymousStatusPageGate(): Promise<boolean> {
+    try {
+      const { getPortalConfig, isFeatureEnabled } =
+        await import('@/lib/server/domains/settings/settings.service')
+      const portal = await getPortalConfig().catch((err: unknown) => {
+        if (err instanceof NotFoundError) return null
+        throw err
+      })
+      if (portal?.access?.visibility === 'private') return false
+      const settings = await getStatusSettings()
+      return (
+        isStatusPagePublished({ statusPage: await isFeatureEnabled('statusPage') }, settings) &&
+        isStatusAudienceGranted(ANONYMOUS_ACTOR, settings)
+      )
+    } catch (err) {
+      log.error({ err }, 'anonymous status page gate failed, failing closed')
+      return false
+    }
+  }
+)
+
+/**
  * The messenger's status banner for the widget's caller: the active incidents
  * and in-progress maintenance they can see on the status page that the
  * workspace's banner setting shows, most severe first (the widget leads with
@@ -1080,15 +1218,18 @@ export const getStatusPageFn = createServerFn({ method: 'GET' }).handler(async (
   // Uptime bars ship in the page payload (not a separate client fetch): the
   // series is small (90 days × visible components), so folding it in here
   // SSRs the bars with no request waterfall and no client-side flash.
-  const uptimeComponentIds = [
+  const components = [
     ...snapshot.ungroupedComponents,
     ...snapshot.groups.flatMap((g) => g.components),
   ]
-    .filter((c) => c.showUptime)
-    .map((c) => c.id)
-  const uptime = uptimeComponentIds.length
-    ? await getUptimeSeries(gate.actor, uptimeComponentIds)
-    : []
+  const uptimeComponentIds = components.filter((c) => c.showUptime).map((c) => c.id)
+  // Response time only for the monitors whose chart is turned on (off by
+  // default), so a page without one carries nothing extra.
+  const chartedIds = components.filter((c) => c.showResponseTime).map((c) => c.id)
+  const [uptime, responseTime] = await Promise.all([
+    uptimeComponentIds.length ? getUptimeSeries(gate.actor, uptimeComponentIds) : [],
+    chartedIds.length ? readResponseTimeSeries(chartedIds) : [],
+  ])
 
   return {
     snapshot: serializeSnapshot(snapshot),
@@ -1097,6 +1238,7 @@ export const getStatusPageFn = createServerFn({ method: 'GET' }).handler(async (
       audience: gate.settings.audience,
     },
     uptime,
+    responseTime,
   }
 })
 

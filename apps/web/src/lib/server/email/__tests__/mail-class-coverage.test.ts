@@ -52,6 +52,10 @@ const MAIL_CLASS: Record<string, 'account' | 'sealed' | 'contact' | 'unused'> = 
   // A monitor's certificate expiry warning, to its Down alert recipients. Its
   // one link opens the monitor page, which asks for sign-in.
   sendStatusCertExpiringEmail: 'contact',
+  // A status subscription link, to an address a visitor typed. Following it
+  // subscribes that address to status emails, the same mail it could already
+  // get; it opens no account and grants nothing else.
+  sendStatusSubscribeConfirmEmail: 'contact',
   // Proves control of an address someone is claiming. The code confirms the
   // address; it grants nothing on its own, so it is not a capability.
   sendVerifyAddressEmail: 'contact',

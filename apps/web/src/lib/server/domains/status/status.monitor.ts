@@ -44,12 +44,14 @@ import { componentReadFilter } from '@/lib/server/policy/status'
 import { evaluateQuorum } from './status.quorum'
 import { enqueueMonitorRegistrySync } from './status-monitor-registry-sync-queue'
 import { goDown, goUp, type MonitorRow } from './status.monitor-downtime'
+import { isHeldByMaintenance } from './status.maintenance-hold'
 import {
-  HEARTBEAT_SOURCE_ID,
   assignedSourceIds,
   countsUpVote,
   isSourceAvailable,
+  monitorLocationCap,
   monitorSourceRegistry,
+  pushSourceOf,
   type MonitorSourceRegistry,
   type SourceAvailability,
 } from './status.monitor-sources'
@@ -119,6 +121,8 @@ const monitorColumns = {
   configRevision: statusComponents.configRevision,
   firstUpAt: statusComponents.firstUpAt,
   pausedAt: statusComponents.pausedAt,
+  groupId: statusComponents.groupId,
+  visibility: statusComponents.visibility,
 }
 
 async function readMonitor(
@@ -200,8 +204,9 @@ export async function recordSourceVerdict(
   // a checked monitor leaves no row behind.
   const before = await readMonitor(db, input.componentId)
   if (!before) return { written: false, reason: 'not_monitored' }
-  // A heartbeat is checked by its push source alone, whatever the registry lists.
-  const sources = before.checkType === 'heartbeat' ? [] : await registry.listSources()
+  // A push-checked monitor is checked by its push source alone, whatever the registry lists.
+  const sources = pushSourceOf(before.checkType) ? [] : await registry.listSources()
+  const maxLocations = await monitorLocationCap(sources)
 
   const result = await db.transaction(async (tx): Promise<RecordSourceVerdictResult> => {
     const [claim] = await tx
@@ -217,10 +222,8 @@ export async function recordSourceVerdict(
     if (monitor.configRevision !== input.configRevision) {
       return { written: false, reason: 'stale_config' }
     }
-    const heartbeat = monitor.checkType === 'heartbeat'
-    const assigned = heartbeat
-      ? [HEARTBEAT_SOURCE_ID]
-      : assignedSourceIds(monitor.checkSources, sources)
+    const push = pushSourceOf(monitor.checkType)
+    const assigned = push ? [push] : assignedSourceIds(monitor.checkSources, sources, maxLocations)
     if (!assigned.includes(input.sourceId)) {
       return { written: false, reason: 'source_not_assigned' }
     }
@@ -254,17 +257,39 @@ export async function recordSourceVerdict(
         available: isSourceAvailable(input.availability[sourceId]),
         countsUp: countsUpVote(input.availability[sourceId]),
       })),
-      heartbeat ? null : monitor.downQuorum
+      push ? null : monitor.downQuorum
     )
 
     const now = new Date()
     if (quorum.outcome === 'down' && state.state !== 'down') {
+      // Maintenance holds the Down back: no downtime and no alert until the
+      // hold lifts (`releaseMaintenanceHold`).
+      if (await isHeldByMaintenance(tx, input.componentId, now)) {
+        if (!state.maintenanceHeldAt) await setMaintenanceHeld(tx, input.componentId, now)
+        // Kept as the source's last error, the root cause the Down opens with.
+        if (input.rootCause) {
+          await tx
+            .update(statusMonitorSourceState)
+            .set({ lastError: input.rootCause })
+            .where(
+              and(
+                eq(statusMonitorSourceState.componentId, input.componentId),
+                eq(statusMonitorSourceState.sourceId, input.sourceId)
+              )
+            )
+        }
+        return { written: true, transition: null, downtimeId: null }
+      }
       const firstFailures = quorum.downSourceIds
         .map((id) => bySource.get(id)?.firstFailedAt)
         .filter((d): d is Date => d instanceof Date)
         .map((d) => d.getTime())
-      // Never after the confirmation, whatever a source's clock said.
-      const startedAt = new Date(Math.min(now.getTime(), ...firstFailures))
+      // Never after the confirmation, whatever a source's clock said. A Down
+      // maintenance held back starts when the hold lifted, so no part of the
+      // window counts as down.
+      const startedAt = state.maintenanceHeldAt
+        ? now
+        : new Date(Math.min(now.getTime(), ...firstFailures))
       const downtimeId = await goDown(tx, {
         monitor,
         quorum,
@@ -278,6 +303,9 @@ export async function recordSourceVerdict(
     if (quorum.outcome === 'up' && state.state !== 'up') {
       const downtimeId = await goUp(tx, { monitor, quorum, previousState: state.state, now })
       return { written: true, transition: 'up', downtimeId }
+    }
+    if (quorum.outcome === 'up' && state.maintenanceHeldAt) {
+      await setMaintenanceHeld(tx, input.componentId, null)
     }
     return { written: true, transition: null, downtimeId: null }
   })
@@ -305,6 +333,82 @@ export async function recordSourceVerdict(
     )
   }
   return result
+}
+
+async function setMaintenanceHeld(
+  tx: Transaction,
+  componentId: StatusComponentId,
+  heldAt: Date | null
+): Promise<void> {
+  await tx
+    .update(statusMonitorState)
+    .set({ maintenanceHeldAt: heldAt, updatedAt: new Date() })
+    .where(eq(statusMonitorState.componentId, componentId))
+}
+
+/**
+ * Open the Down maintenance held back on a monitor, once nothing holds it
+ * any more: a Not posted incident starting now, under the monitor's publish
+ * mode, as if the Down were confirmed at this moment. Sources write only when
+ * their verdict flips, so nothing else would re-send it. The quorum is read
+ * from the stored verdicts; a monitor that recovered, was paused, deleted or
+ * edited since, or is already Down, only has its mark cleared.
+ */
+export async function releaseMaintenanceHold(
+  componentId: StatusComponentId,
+  registry: MonitorSourceRegistry = monitorSourceRegistry()
+): Promise<'opened' | 'cleared' | 'held' | 'none'> {
+  const before = await readMonitor(db, componentId)
+  const sources = before && !pushSourceOf(before.checkType) ? await registry.listSources() : []
+  const maxLocations = await monitorLocationCap(sources)
+  return db.transaction(async (tx) => {
+    const [state] = await tx
+      .select()
+      .from(statusMonitorState)
+      .where(eq(statusMonitorState.componentId, componentId))
+      .for('update')
+    if (!state?.maintenanceHeldAt) return 'none'
+    const now = new Date()
+    if (await isHeldByMaintenance(tx, componentId, now)) return 'held'
+
+    const monitor = await readMonitor(tx, componentId)
+    if (!monitor || state.state === 'down') {
+      await setMaintenanceHeld(tx, componentId, null)
+      return 'cleared'
+    }
+    const push = pushSourceOf(monitor.checkType)
+    const assigned = push ? [push] : assignedSourceIds(monitor.checkSources, sources, maxLocations)
+    const stored = await tx
+      .select({
+        sourceId: statusMonitorSourceState.sourceId,
+        verdict: statusMonitorSourceState.verdict,
+        lastError: statusMonitorSourceState.lastError,
+      })
+      .from(statusMonitorSourceState)
+      .where(
+        and(
+          eq(statusMonitorSourceState.componentId, componentId),
+          inArray(statusMonitorSourceState.sourceId, assigned)
+        )
+      )
+    const bySource = new Map(stored.map((row) => [row.sourceId, row]))
+    const quorum = evaluateQuorum(
+      assigned.map((sourceId) => ({
+        sourceId,
+        verdict: bySource.get(sourceId)?.verdict ?? null,
+        available: true,
+      })),
+      push ? null : monitor.downQuorum
+    )
+    if (quorum.outcome !== 'down') {
+      await setMaintenanceHeld(tx, componentId, null)
+      return 'cleared'
+    }
+    const rootCause =
+      quorum.downSourceIds.map((id) => bySource.get(id)?.lastError).find((e) => !!e) ?? null
+    await goDown(tx, { monitor, quorum, startedAt: now, now, rootCause, sample: null })
+    return 'opened'
+  })
 }
 
 async function upsertSourceVerdict(tx: Transaction, input: RecordSourceVerdictInput) {
@@ -339,7 +443,8 @@ async function upsertSourceVerdict(tx: Transaction, input: RecordSourceVerdictIn
 /**
  * What a monitor checks changed (URL, method, expected codes, keyword,
  * headers, type): bump `config_revision`, set the monitor Pending, forget
- * every source's verdict and a heartbeat's last ping, clear the First Up
+ * every source's verdict, a heartbeat's last ping and an inbound alert
+ * monitor's last alert, clear the First Up
  * stamp, and close an open Not
  * posted downtime as "check changed". A posted downtime stays open; its
  * incident is the team's to resolve. On a pooled deployment it also queues
@@ -370,8 +475,13 @@ export async function resetMonitorForCheckChange(
       quorumRequired: null,
       quorumTotal: null,
       quorumSourceIds: [],
-      // A heartbeat waits for its first ping again.
+      // A heartbeat waits for its first ping again, an inbound alert monitor
+      // for its first alert.
       lastPingAt: null,
+      maintenanceHeldAt: null,
+      lastAlertAt: null,
+      lastAlertVerdict: null,
+      lastAlertId: null,
       updatedAt: now,
     })
     .where(eq(statusMonitorState.componentId, componentId))

@@ -34,6 +34,7 @@ import type { StatusSettings } from '@/lib/shared/status-settings'
 import { deriveTopLevelStatus } from './status.calc'
 import { readUptimeSeries } from './status.uptime'
 import { publicNameOf } from './status.monitor-draft'
+import { PROBED_CHECK_TYPES } from './prober/prober-assignments'
 import {
   getComponentLinksForIncidents,
   groupLinksByIncident,
@@ -114,6 +115,9 @@ export async function getStatusPageSnapshot(
     description: c.description,
     status: c.status,
     showUptime: c.showUptime,
+    // Only a probed check measures a response time to chart.
+    showResponseTime:
+      c.showResponseTime && (PROBED_CHECK_TYPES as readonly string[]).includes(c.checkType),
   })
 
   const componentsByGroup = new Map<string, PublicStatusComponent[]>()
@@ -299,7 +303,12 @@ export async function getUptimeSeries(
   )
   if (visibleComponents.length === 0) return []
 
-  return readUptimeSeries(visibleComponents, windowDays, new Date())
+  return readUptimeSeries(
+    visibleComponents,
+    windowDays,
+    new Date(),
+    options.admin ? 'team' : 'public'
+  )
 }
 
 export async function listIncidentHistory(

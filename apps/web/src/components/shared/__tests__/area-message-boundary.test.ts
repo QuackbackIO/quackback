@@ -65,9 +65,10 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
     importers: null,
   },
   statusPage: {
-    users: /^(components\/portal\/status\/|routes\/_portal\/status\.(index|\$incidentId)\.tsx$)/,
+    users:
+      /^(components\/portal\/status\/|routes\/_portal\/status\.(index|confirm|\$incidentId)\.tsx$)/,
     importers:
-      /^(components\/portal\/status\/|routes\/_portal\/status\.(index|\$incidentId)\.tsx$)/,
+      /^(components\/portal\/status\/|routes\/_portal\/status\.(index|confirm|\$incidentId)\.tsx$)/,
   },
 }
 

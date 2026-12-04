@@ -7,12 +7,15 @@
  * key, and the plan is the workspace's). Reads only.
  *
  * Stored shape:
- * - `check_config` is a `MonitorProbeInput` (the Test now input) without
- *   secrets: URL, method, plain headers, body, expected codes, keyword,
- *   redirects, timeout.
+ * - `check_config` is the type's Test now input without secrets: for HTTP(S)
+ *   and Keyword a `MonitorProbeInput` (URL, method, plain headers, body,
+ *   expected codes, keyword, redirects, timeout), for Port a
+ *   `PortProbeInput`, for DNS a `DnsProbeInput`.
  * - `check_secrets_enc` is `encodeCheckSecrets({ headers })`, sealed under
  *   `CHECK_SECRETS_PURPOSE`. Its headers are sent marked secret, so they are
- *   dropped on a cross-origin redirect and scrubbed from samples.
+ *   dropped on a cross-origin redirect and scrubbed from samples. An Inbound
+ *   alert monitor keeps its shared signing secret there instead
+ *   (`signingSecret`).
  */
 import { createHash } from 'node:crypto'
 import { z } from 'zod'
@@ -27,10 +30,16 @@ import {
   monitorIntervalWithinPlan,
 } from '@/lib/server/domains/settings/status-monitor-limits'
 import type { TierLimits } from '@/lib/server/domains/settings/tier-limits.types'
-import { monitorProbeInputSchema } from '@/lib/shared/status-monitor-probe'
+import {
+  dnsProbeInputSchema,
+  monitorProbeInputSchema,
+  portProbeInputSchema,
+} from '@/lib/shared/status-monitor-probe'
 import type { ProbeRequest } from '../monitor/probe-client'
+import type { MonitorProbe } from '../monitor/probe-monitor'
 import {
   assignedSourceIds,
+  monitorLocationCap,
   monitorSourceRegistry,
   type MonitorSourceRegistry,
 } from '../status.monitor-sources'
@@ -44,13 +53,20 @@ export const CHECK_SECRETS_PURPOSE = 'status-monitor-check-secrets'
 export const DEFAULT_INTERVAL_SECONDS = 60
 
 /** The check types the prober runs. Manual monitors have no check; heartbeats are pushed. */
-export const PROBED_CHECK_TYPES = ['http', 'keyword'] as const satisfies readonly StatusCheckType[]
+export const PROBED_CHECK_TYPES = [
+  'http',
+  'keyword',
+  'port',
+  'dns',
+] as const satisfies readonly StatusCheckType[]
 
 const checkSecretsSchema = z.object({
   headers: z
     .array(z.object({ name: z.string().min(1).max(128), value: z.string().max(4096) }))
     .max(20)
     .optional(),
+  /** An Inbound alert monitor's shared secret for signed deliveries. */
+  signingSecret: z.string().min(1).max(256).optional(),
 })
 
 export type CheckSecrets = z.infer<typeof checkSecretsSchema>
@@ -67,16 +83,42 @@ export interface MonitorAssignment {
   componentId: StatusComponentId
   configRevision: number
   intervalMs: number
-  request: ProbeRequest
+  probe: MonitorProbe
   /** Changes whenever anything above changes; holds no secret. */
   fingerprint: string
 }
 
 /**
- * The probe request for a stored check, or null when the stored config does
- * not describe one (the monitor is then skipped and logged, never guessed).
+ * The probe for a stored check, or null when the stored config does not
+ * describe one for the type (the monitor is then skipped and logged, never
+ * guessed). Secrets are sent only with an HTTP(S) or Keyword check.
  */
-export function buildProbeRequest(
+export function buildMonitorProbe(
+  checkType: StatusCheckType,
+  checkConfig: unknown,
+  secrets: CheckSecrets | null
+): MonitorProbe | null {
+  switch (checkType) {
+    case 'http':
+    case 'keyword': {
+      const request = buildProbeRequest(checkType, checkConfig, secrets)
+      return request && { type: 'http', request }
+    }
+    case 'port': {
+      const parsed = portProbeInputSchema.safeParse(checkConfig)
+      return parsed.success ? { type: 'port', request: parsed.data } : null
+    }
+    case 'dns': {
+      const parsed = dnsProbeInputSchema.safeParse(checkConfig)
+      return parsed.success ? { type: 'dns', request: parsed.data } : null
+    }
+    default:
+      return null
+  }
+}
+
+/** The HTTP request for a stored HTTP(S) or Keyword check, or null. */
+function buildProbeRequest(
   checkType: StatusCheckType,
   checkConfig: unknown,
   secrets: CheckSecrets | null
@@ -124,7 +166,7 @@ export interface LoadAssignmentsDeps {
 
 /**
  * The checked monitors this source checks in the current database: live,
- * unpaused HTTP and Keyword monitors assigned to `sourceId`, at their plan
+ * unpaused HTTP, Keyword, Port and DNS monitors assigned to `sourceId`, at their plan
  * interval. Empty when the plan has no checked monitors.
  */
 export async function loadCheckedMonitors(
@@ -134,6 +176,7 @@ export async function loadCheckedMonitors(
   const limits = await (deps.limits ?? (() => getTierLimits()))()
   if (!checkedMonitorsAllowed(limits)) return []
   const sources = await (deps.registry ?? monitorSourceRegistry()).listSources()
+  const maxLocations = await monitorLocationCap(sources, async () => limits)
 
   const rows = await db
     .select({
@@ -150,7 +193,8 @@ export async function loadCheckedMonitors(
 
   const out: MonitorAssignment[] = []
   for (const row of rows) {
-    if (!assignedSourceIds(row.checkSources, sources).includes(sourceId)) continue
+    const assigned = assignedSourceIds(row.checkSources, sources, maxLocations)
+    if (!assigned.includes(sourceId)) continue
     let secrets: CheckSecrets | null = null
     if (row.checkSecretsEnc) {
       try {
@@ -160,8 +204,8 @@ export async function loadCheckedMonitors(
         continue
       }
     }
-    const request = buildProbeRequest(row.checkType, row.checkConfig, secrets)
-    if (!request) {
+    const probe = buildMonitorProbe(row.checkType, row.checkConfig, secrets)
+    if (!probe) {
       log.warn({ componentId: row.id }, 'monitor check config is not usable; not checked')
       continue
     }
@@ -171,7 +215,7 @@ export async function loadCheckedMonitors(
       componentId: row.id,
       configRevision: row.configRevision,
       intervalMs,
-      request,
+      probe,
       fingerprint: fingerprintOf([
         row.configRevision,
         intervalMs,

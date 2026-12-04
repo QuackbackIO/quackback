@@ -46,6 +46,8 @@ export type {
   StatusSubscriptionCounts,
   StatusSubscriptionCsvImportResult,
   StatusSubscriptionExportRow,
+  StatusIncidentFollowAdminRow,
+  StatusSubscriptionRequestAdminRow,
   PublicStatusComponent,
   PublicStatusComponentGroup,
   PublicStatusIncidentUpdate,
@@ -84,9 +86,12 @@ export {
 
 export { onMonitorConfigChanged, findStatusComponentRow } from './status.monitors'
 export { rotateHeartbeatPingUrl } from './status.heartbeat'
+export { rotateInboundWebhookUrl } from './status.inbound-alert'
+export { importStatusMonitors } from './status.monitor-import'
 
 // A monitor's Not posted incident: Post, Post as past incident, Snooze and
-// Not an outage. Unattended posting runs in the escalation sweep.
+// Not an outage. Unattended posting runs in the escalation sweep; the REST
+// API and MCP post through the same guard.
 export {
   postDowntime,
   postDowntimeAsPastIncident,
@@ -96,8 +101,13 @@ export {
   updateDowntimeDraft,
   type DowntimePostResult,
   type DowntimeActionResult,
+  type GuardedPostResult,
   type DowntimeRefusal,
 } from './status.monitor-post'
+export {
+  postDowntimeGuarded,
+  postDowntimeAsPastIncidentGuarded,
+} from './status.monitor-requested-post'
 export { listMonitorDowntimes, type MonitorDowntimeRow } from './status.monitor-downtimes'
 
 // The Overview's monitors and the decisions waiting on the team.
@@ -144,6 +154,21 @@ export {
   reconcileMaintenanceWindows,
 } from './status.maintenance'
 
+export {
+  createMaintenanceWindow,
+  updateMaintenanceWindow,
+  setMaintenanceWindowPaused,
+  deleteMaintenanceWindow,
+  getMaintenanceWindow,
+  listMaintenanceWindows,
+  MAINTENANCE_REPEATS,
+  type MaintenanceWindowInput,
+  type MaintenanceWindowView,
+  type MaintenanceWindowList,
+  type MaintenanceWindowState,
+  type UnownedMaintenance,
+} from './status.maintenance-windows'
+
 export { isStatusAudienceGranted } from './status.audience'
 
 export {
@@ -164,13 +189,27 @@ export {
   unsubscribe,
   resubscribe,
   getMySubscription,
-  listStatusSubscriptions,
-  getStatusSubscriptionCounts,
   getActiveSubscribersForComponents,
   getActiveSubscriptionsForComponents,
   countActiveSubscribersForComponents,
   addStatusSubscriberByEmail,
   importStatusSubscribersFromEmails,
   removeStatusSubscriberByAdmin,
-  listAllStatusSubscribersForExport,
+  countStatusSubscriberSlots,
 } from './status.subscription'
+
+export {
+  listStatusSubscriptions,
+  getStatusSubscriptionCounts,
+  listAllStatusSubscribersForExport,
+  listOpenIncidentFollows,
+} from './status.subscription-admin'
+
+export {
+  requestEmailSubscription,
+  previewConfirmLink,
+  confirmEmailSubscription,
+  listPendingSubscriptionRequests,
+  countPendingSubscriptionRequests,
+  deletePendingSubscriptionRequest,
+} from './status.email-subscription'

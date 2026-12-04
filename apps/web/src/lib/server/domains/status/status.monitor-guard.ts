@@ -6,18 +6,22 @@
  *
  * The checks, in order, each one alone enough to hold the post back:
  *
- * 1. The monitor is still a live, unpaused, visible checked monitor, and
- *    `config_revision` is the one the Down was confirmed against.
+ * 1. The monitor is still a live, unpaused, visible checked monitor,
+ *    `config_revision` is the one the Down was confirmed against, and no
+ *    maintenance on it is running (read under the locks).
  * 2. The First Up guard: it has been Up once since it was set up or its check
  *    last changed. A wrong URL, a 401 or a firewall in front of the target
  *    therefore never reaches subscribers.
  * 3. Every source that confirmed the Down is available now: its lease is live
  *    and its breaker is closed, or for a heartbeat, ingest is alive and has
- *    been since the Down was confirmed or for a whole period and grace; read
- *    at post time.
- * 4. One fresh check, run by the posting process, still fails: a probe, or
- *    for a heartbeat, no ping stored since the Down was judged. A Down that
- *    ended while its source was not looking is never announced.
+ *    been since the Down was confirmed or for a whole period and grace, or
+ *    for an inbound alert, ingest is alive; read at post time.
+ * 4. One fresh check, run by the posting process, still fails: a probe; for
+ *    a heartbeat, no ping stored since the Down was judged; for an inbound
+ *    alert, still alerting (no Up since the Down, and the last Down alert no
+ *    older than the monitor's staleness window; older holds it as
+ *    `alert_stale`). A Down that ended while its source was not looking is
+ *    never announced.
  * 5. The daily auto-post email cap. Over it the incident still posts, without
  *    the email (`email: false`).
  *
@@ -26,8 +30,11 @@
  */
 import type { StatusCheckType, StatusPostBlockedReason } from '@/lib/server/db'
 
-/** What one fresh check said: still failing, passing, or not run. */
-export type FreshCheckOutcome = 'down' | 'up' | 'not_checked' | 'not_verifiable'
+/**
+ * What one fresh check said: still failing, passing, or not run. `stale`:
+ * an inbound alert monitor's last Down alert is too old to trust.
+ */
+export type FreshCheckOutcome = 'down' | 'up' | 'not_checked' | 'not_verifiable' | 'stale'
 
 export interface PostGuardFacts {
   /** The monitor as it stands now; null when it no longer exists for the team. */
@@ -48,6 +55,8 @@ export interface PostGuardFacts {
   }
   /** Whether each source is available now, by id. A source left out is unavailable. */
   sourcesAvailable: Readonly<Record<string, boolean>>
+  /** Whether maintenance on the monitor is running now (`isHeldByMaintenance`). */
+  inMaintenance: boolean
   /** The fresh check; null before it has run (the cheap checks go first). */
   freshCheck: FreshCheckOutcome | null
   /** Unattended posts that emailed subscribers in the last 24 hours; null before it is counted. */
@@ -77,6 +86,7 @@ export function checkPostPreconditions(
     return { ok: false, reason: 'config_changed' }
   }
   if (monitor.hidden) return { ok: false, reason: 'hidden' }
+  if (facts.inMaintenance) return { ok: false, reason: 'maintenance' }
   // No fresh check for this type (check 4) means no unattended post at all.
   if (!monitor.verifiable) return { ok: false, reason: 'not_verifiable' }
   // 2. First Up guard.
@@ -102,6 +112,8 @@ export function evaluatePostGuard(facts: PostGuardFacts): PostGuardResult {
       return { ok: false, reason: 'check_passed' }
     case 'not_verifiable':
       return { ok: false, reason: 'not_verifiable' }
+    case 'stale':
+      return { ok: false, reason: 'alert_stale' }
     default:
       return { ok: false, reason: 'not_checked' }
   }

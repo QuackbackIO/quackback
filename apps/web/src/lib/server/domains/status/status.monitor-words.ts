@@ -29,8 +29,18 @@ export interface MonitorPublicWords {
   returned(): string
   /** The update that resolves an incident when its monitor recovers. */
   recovered(name: string): string
+  /** The update that resolves a group's incident when its monitors recover. */
+  recoveredAll(names: readonly string[]): string
   /** The update of an incident posted after it recovered. */
   wasUnavailable(name: string, minutes: number): string
+  /** The default reply to the support conversations linked to an incident, sent when it resolves. */
+  linkedReply(): string
+  /** Names joined into one phrase: "A, B and C". */
+  list(names: readonly string[]): string
+  /** The update when another monitor in the group joins a posted incident. */
+  alsoAffecting(names: readonly string[]): string
+  /** The line naming monitors of a group incident that recovered before it posted. */
+  alreadyRecovered(names: readonly string[]): string
 }
 
 function wordsFrom(intl: IntlShape): MonitorPublicWords {
@@ -67,6 +77,36 @@ function wordsFrom(intl: IntlShape): MonitorPublicWords {
             '{name} was unavailable for {minutes, plural, one {# minute} other {# minutes}} and has recovered.',
         },
         { name, minutes }
+      ),
+    linkedReply: () =>
+      intl.formatMessage({
+        id: `${ID}.linkedReply`,
+        defaultMessage:
+          'Thanks for your patience. The issue you reported has been fixed, and everything is working normally again. If you still see a problem, reply here and we will take another look.',
+      }),
+    recoveredAll: (names) =>
+      intl.formatMessage(
+        {
+          id: `${ID}.recoveredAll`,
+          defaultMessage:
+            '{count, plural, one {{names} is} other {{names} are}} working normally again. This incident has been resolved.',
+        },
+        { names: intl.formatList(names, { type: 'conjunction' }), count: names.length }
+      ),
+    list: (names) => intl.formatList(names, { type: 'conjunction' }),
+    alsoAffecting: (names) =>
+      intl.formatMessage(
+        { id: `${ID}.alsoAffecting`, defaultMessage: 'This also affects {names}.' },
+        { names: intl.formatList(names, { type: 'conjunction' }) }
+      ),
+    alreadyRecovered: (names) =>
+      intl.formatMessage(
+        {
+          id: `${ID}.alreadyRecovered`,
+          defaultMessage:
+            '{count, plural, one {{names} is} other {{names} are}} working normally again.',
+        },
+        { names: intl.formatList(names, { type: 'conjunction' }), count: names.length }
       ),
   }
 }

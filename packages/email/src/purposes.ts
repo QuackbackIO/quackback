@@ -269,6 +269,14 @@ export const EMAIL_PURPOSES = [
     mode: 'switch',
     templates: [{ emailType: 'StatusDownAlertEmail' }, { emailType: 'StatusCertExpiringEmail' }],
   },
+  {
+    // The confirmation a visitor asks for when subscribing with just an address.
+    id: 'status.subscribe_confirm',
+    module: 'status',
+    audience: 'subscribers',
+    mode: 'always',
+    templates: [{ emailType: 'StatusSubscribeConfirmEmail' }],
+  },
 
   // Sign-in and security
   {

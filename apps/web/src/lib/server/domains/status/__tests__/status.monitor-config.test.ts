@@ -208,10 +208,19 @@ describe('resolveMonitorSettings: locations', () => {
     expect(refusal(() => resolveMonitorSettings(HTTP, { checkSources: ['loc_d'] }, many))).toMatch(
       /loc_d is not available/
     )
-    // Every location (null) is three, over the plan's two.
-    expect(refusal(() => resolveMonitorSettings(HTTP, { checkSources: null }, many))).toMatch(
-      /at most 2 locations/
-    )
+    // Every location (null) is the first two the plan allows, so a create
+    // that names no locations is never refused.
+    expect(
+      resolveMonitorSettings(HTTP, { checkSources: null, downQuorum: 2 }, many).values
+    ).toMatchObject({ checkSources: null, downQuorum: 2 })
+    expect(
+      refusal(() => resolveMonitorSettings(HTTP, { checkSources: null, downQuorum: 3 }, many))
+    ).toMatch(/between 1 and 2/)
+    expect(
+      refusal(() =>
+        resolveMonitorSettings(HTTP, { checkSources: ['loc_a', 'loc_b', 'loc_c'] }, many)
+      )
+    ).toMatch(/at most 2 locations/)
     expect(
       refusal(() =>
         resolveMonitorSettings(HTTP, { checkSources: ['loc_a', 'loc_b'], downQuorum: 3 }, many)
@@ -233,11 +242,15 @@ describe('resolveMonitorSettings: what counts as a check change', () => {
         intervalSeconds: 120,
         slowThresholdMs: 2000,
         slowAsDegraded: true,
+        showResponseTime: true,
         check: { url: 'https://example.com/health', certExpiryWarnDays: [7] },
       },
       ctx()
     )
     expect(out.checkChanged).toBe(false)
+    expect(out.values.showResponseTime).toBe(true)
+    // Left out of an edit, the stored choice stays.
+    expect(resolveMonitorSettings(HTTP, {}, ctx()).values.showResponseTime).toBe(false)
   })
 
   it.each([
@@ -533,5 +546,146 @@ describe('resolveMonitorSettings: alert recipients', () => {
   it('does not reset the monitor', () => {
     const out = resolveMonitorSettings(HTTP, { downAlertRecipients: [avery] }, ctx())
     expect(out.checkChanged).toBe(false)
+  })
+})
+
+describe('resolveMonitorSettings: Port and DNS monitors', () => {
+  const PORT: StoredMonitorSettings = {
+    ...NEW_MONITOR_SETTINGS,
+    checkType: 'port',
+    checkConfig: { host: 'db.example.com', port: 5432 },
+    intervalSeconds: 60,
+  }
+
+  it('stores only the Port fields, and the certificate warning only with TLS', () => {
+    const out = resolveMonitorSettings(
+      NEW_MONITOR_SETTINGS,
+      {
+        checkType: 'port',
+        check: {
+          host: 'mail.example.com',
+          port: 993 + 1,
+          tls: true,
+          url: 'https://example.com/',
+          recordType: 'A',
+          certExpiryWarnDays: [3, 14],
+        },
+      },
+      ctx()
+    )
+    expect(out.checked).toBe(true)
+    expect(out.values.checkConfig).toEqual({
+      host: 'mail.example.com',
+      port: 994,
+      tls: true,
+      certExpiryWarnDays: [14, 3],
+    })
+    const plain = resolveMonitorSettings(
+      NEW_MONITOR_SETTINGS,
+      {
+        checkType: 'port',
+        check: { host: 'db.example.com', port: 5432, tls: false, certExpiryWarnDays: [14] },
+      },
+      ctx()
+    )
+    expect(plain.values.checkConfig).toEqual({ host: 'db.example.com', port: 5432 })
+  })
+
+  it('refuses a Port check without a host and port or with a URL for a host, and accepts mail ports', () => {
+    const create = (check: Record<string, unknown>) =>
+      refusal(() =>
+        resolveMonitorSettings(NEW_MONITOR_SETTINGS, { checkType: 'port', check }, ctx())
+      )
+    expect(create({ host: 'db.example.com' })).toBe('Enter the host and port to check.')
+    expect(() =>
+      resolveMonitorSettings(
+        NEW_MONITOR_SETTINGS,
+        { checkType: 'port', check: { host: 'mail.example.com', port: 25 } },
+        ctx()
+      )
+    ).not.toThrow()
+    expect(create({ host: 'https://db.example.com', port: 5432 })).toBe(
+      'Enter a host name or IP address, without http://.'
+    )
+  })
+
+  it('refuses switching an HTTP monitor to Port without a new check, in words', () => {
+    expect(refusal(() => resolveMonitorSettings(HTTP, { checkType: 'port' }, ctx()))).toBe(
+      'Enter the host and port to check.'
+    )
+  })
+
+  it('drops stored secret headers when an HTTP monitor becomes a Port monitor', () => {
+    const stored = { headers: [{ name: 'Authorization', value: 'Bearer s3cret' }] }
+    const out = resolveMonitorSettings(
+      HTTP,
+      { checkType: 'port', check: { host: 'db.example.com', port: 5432 } },
+      ctx({ storedSecrets: stored })
+    )
+    expect(out.secrets).toBeNull()
+    expect(out.checkChanged).toBe(true)
+    expect(
+      refusal(() =>
+        resolveMonitorSettings(
+          PORT,
+          { secretHeaders: [{ name: 'Authorization', value: 'x' }] },
+          ctx()
+        )
+      )
+    ).toBe('Only an HTTP(S) or Keyword check sends headers.')
+  })
+
+  it('resets on a host, port or TLS change, and not on a rename', () => {
+    const changed = (check: Record<string, unknown>) =>
+      resolveMonitorSettings(PORT, { check: check as never }, ctx()).checkChanged
+    expect(changed({ host: 'db.example.com', port: 5432 })).toBe(false)
+    expect(changed({ host: 'db2.example.com', port: 5432 })).toBe(true)
+    expect(changed({ host: 'db.example.com', port: 6543 })).toBe(true)
+    expect(changed({ host: 'db.example.com', port: 5432, tls: true })).toBe(true)
+    expect(resolveMonitorSettings(PORT, { publicName: 'Database' }, ctx()).checkChanged).toBe(false)
+  })
+
+  it('keeps the two-interval escalation rule for Port and DNS', () => {
+    expect(refusal(() => resolveMonitorSettings(PORT, { escalationMinutes: 1 }, ctx()))).toMatch(
+      /at least 2 monitoring intervals/
+    )
+  })
+
+  it('stores only the DNS fields and refuses what cannot be resolved', () => {
+    const out = resolveMonitorSettings(
+      NEW_MONITOR_SETTINGS,
+      {
+        checkType: 'dns',
+        check: {
+          host: 'example.com',
+          recordType: 'MX',
+          resolver: '203.0.113.53',
+          expectedAnswer: { mode: 'contains', value: 'mail.example.com' },
+          port: 53,
+          certExpiryWarnDays: [14],
+        },
+      },
+      ctx()
+    )
+    expect(out.values.checkConfig).toEqual({
+      host: 'example.com',
+      recordType: 'MX',
+      resolver: '203.0.113.53',
+      expectedAnswer: { mode: 'contains', value: 'mail.example.com' },
+    })
+    const create = (check: Record<string, unknown>) =>
+      refusal(() =>
+        resolveMonitorSettings(NEW_MONITOR_SETTINGS, { checkType: 'dns', check }, ctx())
+      )
+    expect(create({ host: 'example.com' })).toBe('Enter the name to resolve and the record type.')
+    expect(create({ host: 'https://example.com', recordType: 'A' })).toBe(
+      'Enter a domain name, without http://.'
+    )
+    expect(create({ host: 'example.com', recordType: 'A', resolver: 'dns.example.com' })).toBe(
+      'Enter the DNS server as an IP address.'
+    )
+    expect(create({ host: 'postgres.service.internal', recordType: 'A' })).toBe(
+      'This name only resolves inside a network, so it cannot be checked.'
+    )
   })
 })

@@ -73,6 +73,12 @@ export type StatusUpdateId = TypeId<'status_update'>
 /** Status page subscription ID - e.g., status_sub_01h455vb4pex5vsknk084sn02q */
 export type StatusSubscriptionId = TypeId<'status_sub'>
 
+/** Email subscription waiting for its confirmation - e.g., status_sub_req_01h455vb4pex5vsknk084sn02q */
+export type StatusSubscriptionRequestId = TypeId<'status_sub_req'>
+
+/** Follow of one incident's updates - e.g., status_inc_sub_01h455vb4pex5vsknk084sn02q */
+export type StatusIncidentSubscriptionId = TypeId<'status_inc_sub'>
+
 /** Status incident template ID - e.g., status_tmpl_01h455vb4pex5vsknk084sn02q */
 export type StatusIncidentTemplateId = TypeId<'status_tmpl'>
 
@@ -81,6 +87,15 @@ export type StatusMonitorDowntimeId = TypeId<'status_downtime'>
 
 /** Monitor failed-check ID - e.g., status_failure_01h455vb4pex5vsknk084sn02q */
 export type StatusMonitorFailureId = TypeId<'status_failure'>
+
+/** Maintenance window ID - e.g., status_window_01h455vb4pex5vsknk084sn02q */
+export type StatusMaintenanceWindowId = TypeId<'status_window'>
+
+/** Inbox conversation linked to a status incident - e.g., status_link_01h455vb4pex5vsknk084sn02q */
+export type StatusIncidentConversationId = TypeId<'status_link'>
+
+/** Group incident draft ID - e.g., status_group_draft_01h455vb4pex5vsknk084sn02q */
+export type StatusGroupDraftId = TypeId<'status_group_draft'>
 
 /** Support-inbox conversation ID - e.g., conversation_01h455vb4pex5vsknk084sn02q */
 export type ConversationId = TypeId<'conversation'>
@@ -512,9 +527,14 @@ export interface EntityIdMap {
   status_incident: StatusIncidentId
   status_update: StatusUpdateId
   status_sub: StatusSubscriptionId
+  status_sub_req: StatusSubscriptionRequestId
+  status_inc_sub: StatusIncidentSubscriptionId
   status_tmpl: StatusIncidentTemplateId
   status_downtime: StatusMonitorDowntimeId
   status_failure: StatusMonitorFailureId
+  status_window: StatusMaintenanceWindowId
+  status_link: StatusIncidentConversationId
+  status_group_draft: StatusGroupDraftId
   conversation: ConversationId
   conversation_message: ConversationMessageId
   conversation_tag: ConversationTagId

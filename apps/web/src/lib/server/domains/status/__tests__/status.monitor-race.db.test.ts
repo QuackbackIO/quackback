@@ -36,6 +36,12 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 
 const mockEmit = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/server/events/emit', () => ({ emit: mockEmit }))
+// Two locations make the verdict read the plan's locations per monitor; the
+// scratch schema has no settings table, so the plan is the open-source one.
+vi.mock('@/lib/server/domains/settings/tier-limits.service', async () => {
+  const { OSS_TIER_LIMITS } = await import('@/lib/server/domains/settings/tier-limits.types')
+  return { getTierLimits: async () => OSS_TIER_LIMITS }
+})
 
 import {
   eq,
@@ -62,6 +68,9 @@ const TABLES = [
   'status_monitor_state',
   'status_monitor_source_state',
   'status_monitor_downtimes',
+  // A Down reads whether maintenance holds the monitor.
+  'status_maintenance_windows',
+  'status_incident_components',
 ]
 
 let admin: postgres.Sql | null = null

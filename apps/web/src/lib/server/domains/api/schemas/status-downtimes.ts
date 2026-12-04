@@ -178,7 +178,7 @@ registerPath('/status/downtimes/{downtimeId}/post', {
   post: {
     tags: ['Status'],
     summary: 'Post a Not posted incident',
-    description: `Publishes the monitor's ongoing Not posted incident now, in one call, under its drafted title. It skips the unattended post guard. Posting twice, or after it posted on its own, is refused with ALREADY_POSTED.${REQUIRES}`,
+    description: `Publishes the monitor's ongoing Not posted incident under its drafted title, the way an automatic post does: through the unattended post guard (the monitor was up once since it was set up, the locations that confirmed the outage are trusted, a fresh check run now still fails), resolving itself on recovery, its email within the daily automatic email cap. A post the guard holds back is refused with BLOCKED, its \`reason\` (such as never_up, check_passed, source_unavailable, or scheduled while a person's Snooze or the minimum hold runs) and \`postAt\`. Nothing is posted or emailed then, but the request stands: unless the reason holds until a person acts (such as never_up, paused or config_changed), it is tried again each minute and posts by itself once the checks pass. A person can always post it from the admin. Posting twice, or after it posted on its own, is refused with ALREADY_POSTED.${REQUIRES}`,
     parameters: downtimeParam,
     requestBody: notifyBody(true),
     responses: postedResponse('Posted'),
@@ -189,7 +189,7 @@ registerPath('/status/downtimes/{downtimeId}/past-incident', {
   post: {
     tags: ['Status'],
     summary: 'Post a recovered Not posted incident as a past incident',
-    description: `Publishes a Not posted incident that already recovered as a resolved incident, dated from when it went Down to when it came back. Refused while it is dismissed.${REQUIRES}`,
+    description: `Publishes a Not posted incident that already recovered as a resolved incident, dated from when it went Down to when it came back, through the unattended post guard: only a measured recovery of a monitor that was up before it went down, on the check it still has. Otherwise it is refused with BLOCKED and its \`reason\` (such as never_up, paused or config_changed). An email asked for counts against the daily automatic email cap. Refused while it is dismissed.${REQUIRES}`,
     parameters: downtimeParam,
     requestBody: notifyBody(false),
     responses: postedResponse('Posted as a past incident'),

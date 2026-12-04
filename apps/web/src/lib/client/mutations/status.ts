@@ -28,9 +28,12 @@ import {
   addStatusSubscriberFn,
   importStatusSubscribersFn,
   removeStatusSubscriberFn,
+  removeStatusSubscriptionRequestFn,
   updateStatusSettingsFn,
   setStatusMonitorPausedFn,
   rotateStatusHeartbeatPingUrlFn,
+  rotateStatusInboundWebhookUrlFn,
+  importStatusMonitorsFn,
   testStatusMonitorNowFn,
   postStatusDowntimeFn,
   postStatusDowntimeAsPastIncidentFn,
@@ -39,6 +42,12 @@ import {
   undoDismissStatusDowntimeFn,
   updateStatusDowntimeDraftFn,
 } from '@/lib/server/functions/status'
+import {
+  createStatusMaintenanceWindowFn,
+  deleteStatusMaintenanceWindowFn,
+  setStatusMaintenanceWindowPausedFn,
+  updateStatusMaintenanceWindowFn,
+} from '@/lib/server/functions/status-maintenance-windows'
 import { statusKeys } from '@/lib/client/queries/status'
 import type { UpdateStatusSettingsInput } from '@/lib/shared/status-settings'
 import { settingsQueries } from '@/lib/client/queries/settings'
@@ -116,6 +125,29 @@ export function useSetStatusMonitorPaused() {
 export function useRotateHeartbeatPingUrl() {
   return useMutation({
     mutationFn: (id: string) => rotateStatusHeartbeatPingUrlFn({ data: { id } }),
+  })
+}
+
+/** Issue a new webhook URL for an Inbound alert monitor; the response carries it this once. */
+export function useRotateInboundWebhookUrl() {
+  return useMutation({
+    mutationFn: (id: string) => rotateStatusInboundWebhookUrlFn({ data: { id } }),
+  })
+}
+
+/**
+ * Check a file of monitors and, unless it is a dry run, create them. What is
+ * wrong comes back in the result, by row; the list is read again once
+ * anything was created.
+ */
+export function useImportStatusMonitors() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: Parameters<typeof importStatusMonitorsFn>[0]['data']) =>
+      importStatusMonitorsFn({ data: input }),
+    onSuccess: (result) => {
+      if (result.created > 0) void queryClient.invalidateQueries({ queryKey: statusKeys.all })
+    },
   })
 }
 
@@ -229,6 +261,54 @@ export function useDeleteStatusIncident() {
   })
 }
 
+// ─── Maintenance windows ──────────────────────────────────────────────
+
+/** A window write can create, change or remove its occurrence's incident. */
+function invalidateMaintenance(queryClient: ReturnType<typeof useQueryClient>) {
+  queryClient.invalidateQueries({ queryKey: statusKeys.maintenanceWindows() })
+  queryClient.invalidateQueries({ queryKey: statusKeys.incidents() })
+  queryClient.invalidateQueries({ queryKey: statusKeys.components() })
+  queryClient.invalidateQueries({ queryKey: statusKeys.overview() })
+}
+
+export function useCreateStatusMaintenanceWindow() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: Parameters<typeof createStatusMaintenanceWindowFn>[0]['data']) =>
+      createStatusMaintenanceWindowFn({ data: input }),
+    onSuccess: () => invalidateMaintenance(queryClient),
+  })
+}
+
+export function useUpdateStatusMaintenanceWindow() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: Parameters<typeof updateStatusMaintenanceWindowFn>[0]['data']) =>
+      updateStatusMaintenanceWindowFn({ data: input }),
+    onSuccess: () => invalidateMaintenance(queryClient),
+  })
+}
+
+export function useSetStatusMaintenanceWindowPaused() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (input: { id: string; paused: boolean }) =>
+      setStatusMaintenanceWindowPausedFn({ data: input }),
+    onSuccess: () => invalidateMaintenance(queryClient),
+  })
+}
+
+export function useDeleteStatusMaintenanceWindow() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => deleteStatusMaintenanceWindowFn({ data: { id } }),
+    onSuccess: (_data, id) => {
+      queryClient.removeQueries({ queryKey: statusKeys.maintenanceWindow(id) })
+      invalidateMaintenance(queryClient)
+    },
+  })
+}
+
 /** Danger-zone: clear resolved incidents + uptime history. Invalidates both
  *  the incident lists and component queries (uptime bars reset). */
 export function useClearStatusHistory() {
@@ -288,6 +368,15 @@ export function useRemoveStatusSubscriber() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (principalId: string) => removeStatusSubscriberFn({ data: { principalId } }),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: statusKeys.subscribers() }),
+  })
+}
+
+/** Withdraw an email subscription waiting to be confirmed: its link stops working. */
+export function useRemoveStatusSubscriptionRequest() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (id: string) => removeStatusSubscriptionRequestFn({ data: { id } }),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: statusKeys.subscribers() }),
   })
 }

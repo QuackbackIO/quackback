@@ -18,7 +18,8 @@
  * open breaker only holds Down confirmations.
  */
 import { logger } from '@/lib/server/logger'
-import type { ProbeRequest, ProbeResult } from '../monitor/probe-client'
+import type { ProbeResult } from '../monitor/probe-client'
+import type { MonitorProbe } from '../monitor/probe-monitor'
 import type { LagGuard, ProberClock } from './prober-lag'
 import {
   BREAKER_HOLD_MS,
@@ -26,6 +27,7 @@ import {
   BREAKER_WINDOW_MS,
   HostFailureTracker,
   canaryMajorityFailed,
+  breakerReading,
   canaryRequest,
   hostsLegTripped,
   type CanaryConfig,
@@ -48,10 +50,15 @@ export interface BreakerStore {
   openUntil(): Promise<Date | null>
 }
 
-/** A held monitor's fresh check: what the hosts leg needs, and how to count it afterwards. */
-export interface Recheck {
+/** One check as the hosts leg sees it: the target's host, its workspace and its result. */
+export interface BreakerCheck {
   host: string | null
-  failed: boolean
+  workspace: string
+  result: Pick<ProbeResult, 'outcome' | 'cause'>
+}
+
+/** A held monitor's fresh check: what the hosts leg needs, and how to count it afterwards. */
+export interface Recheck extends BreakerCheck {
   count: () => Promise<void>
 }
 
@@ -59,9 +66,11 @@ export interface BreakerControlOptions<T> {
   sourceId: string
   clock: ProberClock
   store: BreakerStore
-  probe: (request: ProbeRequest) => Promise<ProbeResult>
+  probe: (probe: MonitorProbe) => Promise<ProbeResult>
   lag: LagGuard
   canaries: CanaryConfig | null
+  /** Pooled mode: the hosts leg's pooled rules (`prober-breaker.ts`). */
+  pooled?: boolean
   /** Whether the runtime holds a live shard and is not stopping. */
   active: () => boolean
   /** The hosts of the monitors loaded now. */
@@ -75,7 +84,7 @@ export interface BreakerControlOptions<T> {
 }
 
 export class BreakerControl<T> {
-  private readonly tracker = new HostFailureTracker()
+  private readonly tracker: HostFailureTracker
   private readonly heldItems = new Set<T>()
   private hostsStale = true
   private trippedAt: number | null = null
@@ -95,9 +104,17 @@ export class BreakerControl<T> {
   constructor(private readonly o: BreakerControlOptions<T>) {
     this.holdMs = o.holdMs ?? BREAKER_HOLD_MS
     this.renewMs = o.renewMs ?? BREAKER_RENEW_MS
+    this.tracker = new HostFailureTracker({ pooled: o.pooled })
   }
 
   start(): void {
+    if (this.o.pooled && !this.o.canaries) {
+      log.warn(
+        { sourceId: this.o.sourceId },
+        'pooled monitor checks run without canaries: set QUACKBACK_MONITOR_CANARY_URLS, so the ' +
+          'circuit breaker notices our own network failing without waiting on many workspaces'
+      )
+    }
     if (!this.o.canaries || this.canaryTimer) return
     this.canaryTimer = setInterval(() => void this.runCanaries(), this.o.canaries.intervalMs)
     this.canaryTimer.unref?.()
@@ -138,13 +155,23 @@ export class BreakerControl<T> {
   }
 
   /**
-   * One counted check. A failure re-evaluates the breaker (at most once per
-   * `EVALUATE_GAP_MS`); a pass cannot open it, and closing waits for the
-   * lease tick. `fresh` starts the host's failing run over
+   * One counted check, read by `breakerReading`; a check that says nothing
+   * about our network is left out. A failure re-evaluates the breaker (at
+   * most once per `EVALUATE_GAP_MS`); a pass cannot open it, and closing
+   * waits for the lease tick. `fresh` starts the host's failing run over
    * (`HostFailureTracker`).
    */
-  noteCheck(host: string | null, failed: boolean, fresh = false): void {
-    if (host) this.tracker.record(host, failed, this.o.clock.now(), fresh)
+  noteCheck(check: BreakerCheck, fresh = false): void {
+    const reading = breakerReading(check.result)
+    if (!reading) return
+    const failed = reading !== 'pass'
+    if (check.host) {
+      this.tracker.record(check.host, failed, this.o.clock.now(), {
+        fresh,
+        workspace: check.workspace,
+        dns: reading === 'fail_dns',
+      })
+    }
     if (!failed || fresh) return
     const since = this.lastEvaluated === null ? null : this.o.clock.monotonic() - this.lastEvaluated
     if (since === null || since >= EVALUATE_GAP_MS) this.evaluate()
@@ -238,7 +265,7 @@ export class BreakerControl<T> {
   private async recheckAll(held: T[]): Promise<void> {
     try {
       const checks = await Promise.all(held.map((item) => this.o.recheck(item)))
-      for (const check of checks) if (check) this.noteCheck(check.host, check.failed, true)
+      for (const check of checks) if (check) this.noteCheck(check, true)
       this.evaluate()
       await Promise.all(checks.map((check) => check?.count()))
     } catch (err) {
@@ -254,7 +281,9 @@ export class BreakerControl<T> {
     try {
       const startedMono = this.o.clock.monotonic()
       const results = await Promise.all(
-        canaries.urls.map((url) => probeWithRetries(() => this.o.probe(canaryRequest(url))))
+        canaries.urls.map((url) =>
+          probeWithRetries(() => this.o.probe({ type: 'http', request: canaryRequest(url) }))
+        )
       )
       if (!this.o.active() || this.o.lag.stalledSince(startedMono)) return
       const failed = results.map((r) =>

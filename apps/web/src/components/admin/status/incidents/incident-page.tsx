@@ -39,6 +39,9 @@ import { downtimeActivity, useNow, type ActivityEntry } from './incident-model'
 import { IncidentNotFound, IncidentPageSkeleton } from './incident-empty'
 import { IncidentReport } from './incident-report'
 import { NotPostedActions, PastIncidentAction } from './not-posted-actions'
+import { LinkedConversations } from './linked-conversations'
+import { statusLinkQueries } from '@/lib/client/queries/status-links'
+import { GroupAffectedMonitors, groupMonitorsLine } from './group-monitors'
 
 export function IncidentPage({ incidentId }: { incidentId: string }) {
   const access = useStatusAccess()
@@ -76,6 +79,7 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
   const [body, setBody] = useState(d.draftBody)
   const [notify, setNotify] = useState(d.subscriberCount > 0)
   const [draftRefusal, setDraftRefusal] = useState<string | null>(null)
+  const { data: links } = useQuery(statusLinkQueries.incident(d.id))
 
   const ongoing = d.endedAt === null
   const editable = d.state === 'not_posted'
@@ -157,7 +161,9 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
             {notPostedLabel(intl)}
           </span>
         }
-        description={description}
+        description={[description, groupMonitorsLine(intl, d.group, d.id)]
+          .filter(Boolean)
+          .join(' · ')}
         actions={
           deadline ? (
             <span
@@ -225,9 +231,15 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
                 })}
               </dt>
               <dd>
-                {d.publicName}
-                {d.publicName !== d.monitorName && (
-                  <span className="block text-xs text-muted-foreground">{d.monitorName}</span>
+                {d.group ? (
+                  <GroupAffectedMonitors group={d.group} />
+                ) : (
+                  <>
+                    {d.publicName}
+                    {d.publicName !== d.monitorName && (
+                      <span className="block text-xs text-muted-foreground">{d.monitorName}</span>
+                    )}
+                  </>
                 )}
               </dd>
             </dl>
@@ -304,10 +316,11 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
               defaultMessage: 'Activity',
             })}
           >
-            <ActivityList entries={downtimeActivity(d)} />
+            <ActivityList entries={downtimeActivity(d, links)} />
           </StatusCard>
         </div>
       </div>
+      <LinkedConversations targetId={d.id} />
     </div>
   )
 }

@@ -2274,7 +2274,63 @@
       "idx": 324,
       "version": "7",
       "when": 1791008700000,
-      "tag": "0347_ticket_due_dates",
+      "tag": "0347_status_maintenance_windows",
+      "breakpoints": true
+    },
+    {
+      "idx": 325,
+      "version": "7",
+      "when": 1791008800000,
+      "tag": "0348_status_email_subscribers",
+      "breakpoints": true
+    },
+    {
+      "idx": 326,
+      "version": "7",
+      "when": 1791008900000,
+      "tag": "0349_status_response_time_chart",
+      "breakpoints": true
+    },
+    {
+      "idx": 327,
+      "version": "7",
+      "when": 1791009000000,
+      "tag": "0350_status_incident_conversations",
+      "breakpoints": true
+    },
+    {
+      "idx": 328,
+      "version": "7",
+      "when": 1791009100000,
+      "tag": "0351_status_inbound_alerts",
+      "breakpoints": true
+    },
+    {
+      "idx": 329,
+      "version": "7",
+      "when": 1791009200000,
+      "tag": "0352_status_group_drafts",
+      "breakpoints": true
+    },
+    {
+      "idx": 330,
+      "version": "7",
+      "when": 1791009300000,
+      "tag": "0353_status_hardening",
+      "breakpoints": true
+    },
+    {
+      "idx": 331,
+      "version": "7",
+      "when": 1791009400000,
+      "tag": "0354_status_prober_keys",
+      "breakpoints": true
+    },
+    {
+      "idx": 332,
+      "version": "7",
+      "when": 1791009500000,
+      "tag": "0355_ticket_due_dates",
       "breakpoints": true
     }
   ]

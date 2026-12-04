@@ -3,17 +3,21 @@
  * and what the edit changed out. Pure, so every rule is checked against the
  * merged state (what is stored plus what is sent), never the edit alone.
  *
- * - **What is checked** is the probe request built from the type, the check
- *   config and the secret headers. A change to it (URL, method, expected
- *   codes, keyword, headers, body, redirects, timeout, or the type) resets
- *   the monitor (`checkChanged`). Names, visibility, publish settings, the
- *   interval, the locations, the alert recipients and the certificate
- *   warning do not.
+ * - **What is checked** is the probe built from the type, the check config
+ *   and the secret headers. A change to it (URL, method, expected codes,
+ *   keyword, headers, body, redirects, timeout; a Port check's host, port or
+ *   TLS; a DNS check's name, record type, resolver or expected answer; or
+ *   the type) resets the monitor (`checkChanged`). Names, visibility,
+ *   publish settings, the interval, the locations, the alert recipients and
+ *   the certificate warning do not.
+ * - **The check config** keeps only the type's fields. Port and DNS checks
+ *   send no headers, so a monitor that becomes one drops its secret headers.
  * - **Interval**: refused below the plan's floor when it is set, or when a
  *   monitor becomes checked. A stored interval under a floor that rose since
  *   (a downgrade) is left alone and raised at schedule time.
  * - **Escalation**: at least 2 monitoring intervals.
- * - **Locations**: enabled probe sources, at most `maxStatusMonitorLocations`.
+ * - **Locations**: enabled probe sources, at most `maxStatusMonitorLocations`;
+ *   every location (null) is the first ones the plan allows.
  *   While only one location can be used, they are fixed: every location, and
  *   Down when it fails.
  * - **Visibility** and `segment_ids` stay in step: Everyone has no segments,
@@ -27,6 +31,13 @@
  *   two-interval escalation rule does not apply: Down already waits the
  *   period and the grace. Switching to Heartbeat keeps a stored HTTP check,
  *   so switching back restores it.
+ * - **Inbound alert** monitors are checked by alerts POSTed to their webhook
+ *   URL. They have no interval and no locations; their field mapping is
+ *   stored as `check_config.inbound` and needs a state path and Down and Up
+ *   values that do not overlap. Editing the mapping does not reset the
+ *   monitor. Signing is on while the mapping names a `signatureHeader`, and
+ *   then needs a shared secret, sealed with the other secrets; turning it
+ *   off or switching type drops the secret.
  * - **Secrets** stay tied to the site they were entered for: when the URL
  *   moves to another origin, stored secret headers are not carried over and
  *   have to be entered again.
@@ -47,19 +58,17 @@ import {
   MIN_HEARTBEAT_GRACE_SECONDS,
   type MonitorSettingsInput,
 } from '@/lib/shared/status-monitor-config'
-import {
-  CREDENTIAL_HEADERS,
-  checkHopUrl,
-  validateRequest,
-  type ProbeRequest,
-} from './monitor/probe-request'
+import * as inboundConfig from './status.monitor-config-inbound'
+import { CREDENTIAL_HEADERS, checkHopUrl, validateRequest } from './monitor/probe-request'
+import { validateDnsRequest } from './monitor/probe-dns'
+import { validatePortRequest } from './monitor/probe-port'
 import {
   DEFAULT_INTERVAL_SECONDS,
   PROBED_CHECK_TYPES,
-  buildProbeRequest,
+  buildMonitorProbe,
   type CheckSecrets,
 } from './prober/prober-assignments'
-import type { MonitorSource } from './status.monitor-sources'
+import { isPushType, type MonitorSource } from './status.monitor-sources'
 
 /** The stored settings an edit is applied to. */
 export interface StoredMonitorSettings {
@@ -74,6 +83,7 @@ export interface StoredMonitorSettings {
   downStatus: StatusComponentStatus
   slowThresholdMs: number | null
   slowAsDegraded: boolean
+  showResponseTime: boolean
   checkSources: string[] | null
   downQuorum: number | null
   /** Who gets its Down and Up alerts; null is every teammate who manages the status page. */
@@ -94,6 +104,7 @@ export const NEW_MONITOR_SETTINGS: StoredMonitorSettings = {
   downStatus: 'major_outage',
   slowThresholdMs: null,
   slowAsDegraded: false,
+  showResponseTime: false,
   checkSources: null,
   downQuorum: null,
   downAlertRecipients: null,
@@ -150,9 +161,40 @@ function invalid(message: string): ValidationError {
   return new ValidationError('VALIDATION_ERROR', message)
 }
 
-/** The check as stored: keyword matching is case-insensitive unless told otherwise. */
-function normalizeCheck(check: NonNullable<MonitorSettingsInput['check']>) {
-  const { keyword, certExpiryWarnDays, ...rest } = check
+/** Whether a type's check is an HTTP request, which alone sends headers and secrets. */
+function isHttpType(type: StatusCheckType): boolean {
+  return type === 'http' || type === 'keyword'
+}
+
+type CheckEdit = NonNullable<MonitorSettingsInput['check']>
+
+/** The fields a type's check stores; the rest of what was sent is dropped. */
+function storedFields(type: StatusCheckType, check: CheckEdit): CheckEdit {
+  const {
+    host,
+    port,
+    tls,
+    recordType,
+    resolver,
+    expectedAnswer,
+    timeoutMs,
+    certExpiryWarnDays,
+    ...http
+  } = check
+  if (type === 'port') return { host, port, tls: tls || undefined, timeoutMs, certExpiryWarnDays }
+  if (type === 'dns') {
+    return { host, recordType, resolver: resolver || undefined, expectedAnswer, timeoutMs }
+  }
+  return { ...http, timeoutMs, certExpiryWarnDays }
+}
+
+/**
+ * The check as stored: only the type's fields, keyword matching
+ * case-insensitive unless told otherwise, and the certificate warning kept
+ * only where there is a certificate to read.
+ */
+function normalizeCheck(type: StatusCheckType, check: CheckEdit) {
+  const { keyword, certExpiryWarnDays, ...rest } = storedFields(type, check)
   // Plain headers are stored and shown, so credentials belong in secret headers.
   const credential = rest.headers?.find((h) => CREDENTIAL_HEADERS.has(h.name.toLowerCase()))
   if (credential) {
@@ -160,10 +202,11 @@ function normalizeCheck(check: NonNullable<MonitorSettingsInput['check']>) {
   }
   const out: Record<string, unknown> = { ...rest }
   if (keyword) out.keyword = { ...keyword, caseInsensitive: keyword.caseInsensitive ?? true }
-  if (certExpiryWarnDays && certExpiryWarnDays.length > 0) {
+  const hasCertificate = type !== 'dns' && (type !== 'port' || rest.tls === true)
+  if (hasCertificate && certExpiryWarnDays && certExpiryWarnDays.length > 0) {
     out.certExpiryWarnDays = [...new Set(certExpiryWarnDays)].sort((a, b) => b - a)
   }
-  for (const key of Object.keys(out)) if (out[key] === undefined) delete out[key]
+  for (const key of Object.keys(out)) if (out[key] == null) delete out[key]
   return out
 }
 
@@ -200,22 +243,24 @@ function resolveSecrets(
   return { headers }
 }
 
-/** The probe request a checked monitor runs, or a refusal saying what is wrong. */
-function checkedRequest(
+/** Check what a probed monitor runs, or refuse in words saying what is wrong. */
+function validateCheck(
   type: StatusCheckType,
   config: Record<string, unknown> | null,
   secrets: CheckSecrets | null
-): ProbeRequest {
+): void {
+  if (type === 'port') return validatePortCheck(config)
+  if (type === 'dns') return validateDnsCheck(config)
   if (!config || typeof config.url !== 'string') throw invalid('Enter the URL to check.')
   if (type === 'keyword' && !config.keyword) throw invalid('A Keyword monitor needs a keyword.')
-  const request = buildProbeRequest(type, config, secrets)
-  if (!request) throw invalid('The check settings are not valid.')
+  const probe = buildMonitorProbe(type, config, secrets)
+  if (probe?.type !== 'http') throw invalid('The check settings are not valid.')
   try {
-    checkHopUrl(request.url, undefined, 'invalid_url')
+    checkHopUrl(probe.request.url, undefined, 'invalid_url')
   } catch {
     throw invalid('Enter a full http:// or https:// URL on an allowed port.')
   }
-  const failure = validateRequest(request)
+  const failure = validateRequest(probe.request)
   if (failure) {
     const what: Record<string, string> = {
       method: 'Choose GET, HEAD or POST.',
@@ -226,7 +271,26 @@ function checkedRequest(
     }
     throw invalid(what[failure.detail ?? ''] ?? 'The check settings are not valid.')
   }
-  return request
+}
+
+function validatePortCheck(config: Record<string, unknown> | null): void {
+  const probe = buildMonitorProbe('port', config, null)
+  if (probe?.type !== 'port') throw invalid('Enter the host and port to check.')
+  const failure = validatePortRequest(probe.request)
+  if (failure?.cause === 'blocked_port') throw invalid('This port cannot be checked.')
+  if (failure) throw invalid('Enter a host name or IP address, without http://.')
+}
+
+function validateDnsCheck(config: Record<string, unknown> | null): void {
+  const probe = buildMonitorProbe('dns', config, null)
+  if (probe?.type !== 'dns') throw invalid('Enter the name to resolve and the record type.')
+  const failure = validateDnsRequest(probe.request)
+  if (!failure) return
+  if (failure.detail === 'resolver') throw invalid('Enter the DNS server as an IP address.')
+  if (failure.cause === 'blocked_address') {
+    throw invalid('This name only resolves inside a network, so it cannot be checked.')
+  }
+  throw invalid('Enter a domain name, without http://.')
 }
 
 /** What a monitor checks, for comparing before and after an edit. */
@@ -236,10 +300,11 @@ function checkIdentity(
   secrets: CheckSecrets | null
 ): string {
   if (!isProbedType(type)) return JSON.stringify([type])
-  const request = buildProbeRequest(type, config, secrets)
+  const probe = buildMonitorProbe(type, config, secrets)
+  if (probe?.type !== 'http') return JSON.stringify([type, probe?.request ?? null])
   // Header names are case-insensitive on the wire.
-  const headers = request?.headers?.map((h) => ({ ...h, name: h.name.toLowerCase() }))
-  return JSON.stringify([type, request && { ...request, headers }])
+  const headers = probe.request.headers?.map((h) => ({ ...h, name: h.name.toLowerCase() }))
+  return JSON.stringify([type, { ...probe.request, headers }])
 }
 
 function resolveVisibility(
@@ -280,14 +345,16 @@ function validateLocations(
     }
     return
   }
-  const assigned = checkSources === null ? probes : [...new Set(checkSources)]
+  // Every location (null) is checked from the first ones the plan allows
+  // (`assignedSourceIds`), so it is always within the plan.
+  const assigned = checkSources === null ? probes.slice(0, usable) : [...new Set(checkSources)]
   if (checkSources !== null) {
     if (assigned.length === 0) throw invalid('Choose at least one location.')
     const unknown = assigned.find((id) => !probes.includes(id))
     if (unknown) throw invalid(`Location ${unknown} is not available.`)
-  }
-  if (max !== null && assigned.length > max) {
-    throw invalid(`Your plan checks each monitor from at most ${max} locations.`)
+    if (max !== null && assigned.length > max) {
+      throw invalid(`Your plan checks each monitor from at most ${max} locations.`)
+    }
   }
   if (downQuorum !== null && downQuorum > assigned.length) {
     throw invalid(`Down needs between 1 and ${assigned.length} locations to fail.`)
@@ -315,6 +382,8 @@ export function resolveMonitorSettings(
   const checked = isCheckedType(checkType)
   const becameChecked = checked && !wasChecked
   const heartbeat = checkType === 'heartbeat'
+  const inbound = checkType === 'inbound'
+  const push = isPushType(checkType)
   if (edit.graceSeconds !== undefined && !heartbeat) {
     throw invalid('Only a Heartbeat monitor has a grace period.')
   }
@@ -325,23 +394,35 @@ export function resolveMonitorSettings(
       : current.checkType === 'heartbeat'
         ? (current.checkConfig?.graceSeconds as number | undefined)
         : null
-  const checkConfig = withGrace(
-    edit.check ? normalizeCheck(edit.check) : current.checkConfig,
-    grace
+  const mapping = inboundConfig.resolveInboundMapping(checkType, current, edit)
+  const checkConfig = inboundConfig.withInbound(
+    withGrace(edit.check ? normalizeCheck(checkType, edit.check) : current.checkConfig, grace),
+    mapping
   )
 
+  // Only an HTTP(S) or Keyword check sends headers: a Port or DNS monitor
+  // takes no secrets and drops any stored ones.
+  const sendsHeaders = !isProbedType(checkType) || isHttpType(checkType)
+  if (!sendsHeaders && (edit.secretHeaders?.length ?? 0) > 0) {
+    throw invalid('Only an HTTP(S) or Keyword check sends headers.')
+  }
   const sameOrigin = originOf(checkConfig) === originOf(current.checkConfig)
-  const resolvedSecrets = resolveSecrets(edit, ctx.storedSecrets, sameOrigin)
+  const resolvedSecrets = sendsHeaders
+    ? resolveSecrets(edit, ctx.storedSecrets, sameOrigin)
+    : ctx.storedSecrets
+      ? null
+      : undefined
   // Sealing uses a fresh IV, so re-sealing the same secrets would look like a
   // new check to the prober: keep the stored ones when nothing differs.
-  const secrets =
+  const headerSecrets =
     resolvedSecrets !== undefined &&
     JSON.stringify(resolvedSecrets?.headers ?? []) ===
       JSON.stringify(ctx.storedSecrets?.headers ?? [])
       ? undefined
       : resolvedSecrets
+  const secrets = inboundConfig.withSigningSecret(headerSecrets, ctx.storedSecrets, edit, mapping)
   const nextSecrets = secrets === undefined ? ctx.storedSecrets : secrets
-  if (isProbedType(checkType)) checkedRequest(checkType, checkConfig, nextSecrets)
+  if (isProbedType(checkType)) validateCheck(checkType, checkConfig, nextSecrets)
 
   const checkChanged =
     (wasChecked || checked) &&
@@ -349,8 +430,8 @@ export function resolveMonitorSettings(
       checkIdentity(checkType, checkConfig, nextSecrets)
 
   const floor = monitorIntervalFloor(ctx.limits)
-  let intervalSeconds = edit.intervalSeconds ?? current.intervalSeconds
-  if (checked) {
+  let intervalSeconds = inbound ? null : (edit.intervalSeconds ?? current.intervalSeconds)
+  if (checked && !inbound) {
     intervalSeconds ??= Math.max(DEFAULT_INTERVAL_SECONDS, floor)
     if ((edit.intervalSeconds !== undefined || becameChecked) && intervalSeconds < floor) {
       throw invalid(`The monitoring interval must be at least ${floor} seconds on your plan.`)
@@ -360,7 +441,7 @@ export function resolveMonitorSettings(
   const escalationMinutes = edit.escalationMinutes ?? current.escalationMinutes
   if (
     checked &&
-    !heartbeat &&
+    !push &&
     (edit.escalationMinutes !== undefined || edit.intervalSeconds !== undefined || becameChecked)
   ) {
     const minimum = Math.ceil((2 * monitorIntervalWithinPlan(intervalSeconds!, ctx.limits)) / 60)
@@ -373,9 +454,12 @@ export function resolveMonitorSettings(
 
   let checkSources = edit.checkSources === undefined ? current.checkSources : edit.checkSources
   let downQuorum = edit.downQuorum === undefined ? current.downQuorum : edit.downQuorum
-  if (heartbeat) {
+  if (push) {
     if ((edit.checkSources ?? null) !== null || (edit.downQuorum ?? 1) !== 1) {
-      throw invalid('A Heartbeat monitor is checked by its pings, so locations cannot be chosen.')
+      const by = heartbeat
+        ? 'A Heartbeat monitor is checked by its pings'
+        : 'An Inbound alert monitor is checked by its alerts'
+      throw invalid(`${by}, so locations cannot be chosen.`)
     }
     checkSources = null
     downQuorum = null
@@ -402,6 +486,7 @@ export function resolveMonitorSettings(
       slowThresholdMs:
         edit.slowThresholdMs === undefined ? current.slowThresholdMs : edit.slowThresholdMs,
       slowAsDegraded: edit.slowAsDegraded ?? current.slowAsDegraded,
+      showResponseTime: edit.showResponseTime ?? current.showResponseTime,
       checkSources: checkSources === null ? null : [...new Set(checkSources)],
       downQuorum,
       downAlertRecipients: recipients(edit.downAlertRecipients, current.downAlertRecipients),

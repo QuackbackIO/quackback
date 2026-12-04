@@ -327,6 +327,17 @@ export const UNTRUSTED_TOOL_FIELDS = {
   create_knowledge_snippet: NONE,
   update_knowledge_snippet: NONE,
   delete_knowledge_snippet: NONE,
+  // Status page monitors and incidents are written by the team. A root cause
+  // can be outside text: an Inbound alert monitor's is the message the
+  // monitoring tool sent to its webhook.
+  list_monitors: ['monitors[].openDowntime.rootCause'],
+  get_monitor: ['openDowntime.rootCause', 'downtimes[].rootCause'],
+  list_status_incidents: ['incidents[].rootCause'],
+  post_status_incident: NONE,
+  snooze_status_incident: NONE,
+  dismiss_status_incident: NONE,
+  add_status_incident_update: NONE,
+  create_maintenance_window: NONE,
   navigate_workspace: NONE,
 } satisfies Record<McpToolName, UntrustedSpec>
 

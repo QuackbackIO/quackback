@@ -614,12 +614,12 @@ a pooled fleet the prober keeps its state in the registry database instead
 (`prober-registry.ts`), in four tables this app writes, like
 `cp_workspace_activity`. The registry database's own migrations create them:
 
-| Table                      | What it holds                                                                                                                                        |
-| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `cp_monitor_sources`       | One row per check location (`QUACKBACK_PROBER_SOURCE`, default `builtin`): kind, label, region, enabled, `shard_count`, `breaker_open_until`         |
-| `cp_monitor_prober_shards` | One lease per (source, shard): owner, lease token, epoch, `locked_until`                                                                             |
-| `cp_monitor_epochs`        | One counter per source; every granted shard takes the next epoch. Never reset it: each workspace's fence refuses an epoch lower than one it has seen |
-| `cp_workspace_monitoring`  | One row per workspace that has had a monitor: checked and heartbeat counts, shortest interval, `config_revision`                                     |
+| Table                      | What it holds                                                                                                                                            |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `cp_monitor_sources`       | One row per check location (`QUACKBACK_PROBER_SOURCE`, default `builtin`): kind, label, region, enabled, `shard_count`, `breaker_open_until`, `key_hash` |
+| `cp_monitor_prober_shards` | One lease per (source, shard): owner, lease token, epoch, `locked_until`                                                                                 |
+| `cp_monitor_epochs`        | One counter per source; every granted shard takes the next epoch. Never reset it: each workspace's fence refuses an epoch lower than one it has seen     |
+| `cp_workspace_monitoring`  | One row per workspace that has had a monitor: checked and heartbeat counts, shortest interval, `config_revision`                                         |
 
 Probers read `cp_workspace_monitoring` every 15 s rather than opening each
 workspace's database to ask. Every monitor change queues `monitor-registry-sync`
@@ -631,6 +631,19 @@ epoch fence stays in each workspace's own `status_monitor_prober_claims`.
 A pooled prober checks for the four tables when it starts. If any is
 missing, it logs an error once and checks nothing until the registry
 migration has run and the process restarts.
+
+A check location in another region runs a `prober` with
+`QUACKBACK_PROBER_API_URL` and no database access at all
+(`prober-http-backend.ts`). It calls `/api/internal/prober/*` on any web
+address of the fleet; those paths resolve no workspace from the host
+(`request-scope.ts`), and each request opens only the workspace it names,
+which must be in `cp_workspace_monitoring`. The request authenticates with the
+location's key, whose SHA-256 is `cp_monitor_sources.key_hash` (a nullable
+text column the registry migration adds; a row without it refuses every
+request). To add a location: insert the `cp_monitor_sources` row (`kind`
+`probe`, `label`, `key_hash`) and deploy the prober with its id and key, as in
+`deploy/self-hosted/UPTIME-MONITORING.md`. Workspaces check from every enabled
+location their plan allows (`maxStatusMonitorLocations`).
 
 Heartbeat pings arrive at the web tier, which every workspace shares, so
 whether it is accepting them (ingest liveness, `status.ingest-liveness.ts`)
