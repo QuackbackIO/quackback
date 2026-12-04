@@ -42,6 +42,7 @@ const REGION_LABEL: Record<SupportedLocale, string> = {
   ca: 'Notificacions',
   sw: 'Arifa',
   mn: 'Мэдэгдэл',
+  uz: 'Bildirishnomalar',
 }
 
 // A surface whose language the document does not carry (the admin picks its

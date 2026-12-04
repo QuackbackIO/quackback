@@ -312,6 +312,16 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     regconfig: 'simple',
     search: 'words',
   },
+  uz: {
+    code: 'uz',
+    own: 'Oʻzbekcha',
+    english: 'Uzbek',
+    cldr: 'uz',
+    script: 'Latn',
+    dir: 'ltr',
+    regconfig: 'simple',
+    search: 'words',
+  },
 }
 
 /** Every row, in table order. */

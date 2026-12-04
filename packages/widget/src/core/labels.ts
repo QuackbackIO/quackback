@@ -42,6 +42,7 @@ const PANEL_TITLE: Record<string, string> = {
   sw: 'Usaidizi',
   th: 'ความช่วยเหลือ',
   uk: 'Допомога',
+  uz: 'Yordam',
   zh: '帮助',
   'zh-tw': '說明',
 }
@@ -209,6 +210,12 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     close: 'Закрити допомогу',
     unread: (n, c) => `${n}, непрочитаних: ${c}`,
     updates: (n) => `${n}, є оновлення`,
+  },
+  uz: {
+    open: 'Yordamni ochish',
+    close: 'Yordamni yopish',
+    unread: (n, c) => `${n}, ${c} ta oʻqilmagan`,
+    updates: (n) => `${n}, yangiliklar`,
   },
   zh: {
     open: '打开帮助',
