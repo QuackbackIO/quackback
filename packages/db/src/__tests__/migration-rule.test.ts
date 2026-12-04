@@ -1,12 +1,13 @@
 /**
  * The migration rule (MIGRATIONS.md), enforced on every numbered migration.
  *
- * `conversations`, `tickets`, `conversation_messages` and `events` grow large,
- * and the whole lineage runs in one transaction, so a statement that scans or
+ * `conversations`, `tickets`, `conversation_messages`, `events` and `email_log`
+ * grow large, and the whole lineage runs in one transaction, so a statement that scans or
  * rewrites one of them holds its lock, and every lock taken before it, for as
  * long as the scan takes. On those tables a migration may not:
  *
- * - build an index (it goes in `CONCURRENT_INDEX_SPECS` or `DEFERRED_INDEX_SPECS`);
+ * - build an index (it goes in `CONCURRENT_INDEX_SPECS` or `DEFERRED_INDEX_SPECS`),
+ *   except in the file that creates the table, where it is still empty;
  * - update rows (a backfill is a startup backfill, `apps/web/src/lib/server/backfills`);
  * - add a foreign key or a check that is validated at once (add it `NOT VALID`, or
  *   write the foreign key inline on a new column);
@@ -32,7 +33,13 @@ import {
   type ConcurrentIndexSpec,
 } from '../schema-ops'
 
-const HOT_TABLES = ['conversations', 'tickets', 'conversation_messages', 'events'] as const
+const HOT_TABLES = [
+  'conversations',
+  'tickets',
+  'conversation_messages',
+  'events',
+  'email_log',
+] as const
 const DRIZZLE_DIR = path.resolve(__dirname, '../../drizzle')
 
 type Rule =
@@ -121,6 +128,11 @@ function migrationRuleViolations(
 ): Violation[] {
   const out: Violation[] = []
   const addedColumns = new Map<string, Set<string>>()
+  const createdTables = new Set<string>()
+  const createTable = new RegExp(
+    String.raw`^CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?${TABLE_NAME}`,
+    'i'
+  )
   const createIndex = new RegExp(
     String.raw`^CREATE\s+(?:UNIQUE\s+)?INDEX\s+(CONCURRENTLY\s+)?(?:IF\s+NOT\s+EXISTS\s+)?"?([a-z0-9_]*)"?\s+ON\s+${TABLE_NAME}`,
     'i'
@@ -139,8 +151,10 @@ function migrationRuleViolations(
   for (const statement of statements(sqlText)) {
     // DO blocks and functions are split mid-body; the clause matchers below
     // still find an ALTER TABLE inside them.
+    const created = statement.match(createTable)
+    if (created) createdTables.add(created[1])
     const index = statement.match(createIndex)
-    if (index && isHot(index[3]) && !index[1]) {
+    if (index && isHot(index[3]) && !index[1] && !createdTables.has(index[3])) {
       out.push({ file, rule: 'hot-index', detail: `${index[3]} ${index[2]}` })
     }
     for (const match of statement.matchAll(update)) {
@@ -199,9 +213,6 @@ function migrationRuleViolations(
 
 /** Violations that predate the rule. This list only ever shrinks. */
 const KNOWN_EXCEPTIONS: readonly string[] = [
-  '0085_live_chat.sql hot-index conversations conversations_assigned_agent_idx',
-  '0085_live_chat.sql hot-index conversations conversations_status_last_message_idx',
-  '0085_live_chat.sql hot-index conversations conversations_visitor_principal_idx',
   '0098_normalize_snoozed_conversations.sql hot-update conversations',
   '0124_conversation_channel_messenger.sql hot-update conversations',
   '0139_conversation_lifecycle.sql hot-index conversations conversations_last_message_at_id_idx',
@@ -211,12 +222,6 @@ const KNOWN_EXCEPTIONS: readonly string[] = [
   '0145_teams.sql hot-validated-constraint conversations FOREIGN KEY',
   '0148_conversation_views.sql hot-index conversations conversations_created_at_id_idx',
   '0148_conversation_views.sql hot-index conversations conversations_waiting_since_id_idx',
-  '0150_tickets.sql hot-index tickets tickets_assignee_principal_id_idx',
-  '0150_tickets.sql hot-index tickets tickets_company_id_idx',
-  '0150_tickets.sql hot-index tickets tickets_number_uq',
-  '0150_tickets.sql hot-index tickets tickets_requester_principal_id_idx',
-  '0150_tickets.sql hot-index tickets tickets_status_id_idx',
-  '0150_tickets.sql hot-index tickets tickets_type_status_id_idx',
   '0150_tickets.sql hot-validated-constraint tickets FOREIGN KEY',
   '0151_message_polymorphism.sql hot-index conversation_messages conversation_messages_search_vector_idx',
   '0151_message_polymorphism.sql hot-index conversation_messages conversation_messages_ticket_created_idx',
@@ -231,11 +236,6 @@ const KNOWN_EXCEPTIONS: readonly string[] = [
   '0177_unified_inbox.sql separate-check-on-new-column assistant_pending_actions.ticket_id',
   '0186_conversations_sla_applied_idx.sql hot-index conversations conversations_sla_applied_idx',
   '0187_conversations_sla_unsettled_idx.sql hot-index conversations conversations_sla_unsettled_idx',
-  '0192_events_outbox.sql hot-index events events_dedupe_idx',
-  '0192_events_outbox.sql hot-index events events_entity_idx',
-  '0192_events_outbox.sql hot-index events events_event_id_idx',
-  '0192_events_outbox.sql hot-index events events_type_idx',
-  '0192_events_outbox.sql hot-index events events_unpublished_idx',
   '0196_assistant_config_v2.sql separate-check-on-new-column assistant_guidance_rules.applies_when',
   '0196_assistant_config_v2.sql separate-check-on-new-column assistant_guidance_rules.roles',
   '0198_roadmap_views.sql separate-check-on-new-column roadmaps.base_filter',
@@ -319,6 +319,25 @@ describe('the migration rule on sample migrations', () => {
       )
     ).toHaveLength(1)
     expect(check('CREATE INDEX posts_x_idx ON posts (x);')).toEqual([])
+  })
+
+  it('refuses an index built inside the migration on email_log', () => {
+    expect(
+      check(
+        `CREATE INDEX IF NOT EXISTS "email_log_x_idx" ON "email_log" ("x") WHERE "status" = 'sent';`
+      )
+    ).toEqual([{ file: '9999_sample.sql', rule: 'hot-index', detail: 'email_log email_log_x_idx' }])
+  })
+
+  it('takes an index on a hot table in the file that creates the table', () => {
+    expect(
+      check(`CREATE TABLE IF NOT EXISTS "email_log" ("id" uuid PRIMARY KEY, "x" text);
+CREATE INDEX IF NOT EXISTS "email_log_x_idx" ON "email_log" ("x");`)
+    ).toEqual([])
+    expect(
+      check(`CREATE TABLE "tickets" ("id" uuid PRIMARY KEY);
+CREATE INDEX IF NOT EXISTS "conversations_x_idx" ON "conversations" ("x");`).map((v) => v.rule)
+    ).toEqual(['hot-index'])
   })
 
   it('refuses an update of a hot table', () => {
