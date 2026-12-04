@@ -212,6 +212,36 @@ describe('resolveCustomerLanguage', () => {
     expect(detect.calls).toBe(0)
   })
 
+  it('keeps a Traditional Chinese visitor in zh-tw before and after detection answers "zh"', async () => {
+    detect.answer = 'zh'
+    const id = await send('你好', { visitorLocale: 'zh-TW' })
+    await expect(resolveCustomerLanguage(id)).resolves.toMatchObject({
+      locale: 'zh-tw',
+      source: 'visitor_locale',
+    })
+    await testDb
+      .update(conversations)
+      .set({ detectedCustomerLanguage: 'zh' })
+      .where(eq(conversations.id, id))
+    // The same target (and so the same cached translation) once detection is stored.
+    await expect(resolveCustomerLanguage(id)).resolves.toMatchObject({
+      locale: 'zh-tw',
+      source: 'conversation',
+    })
+  })
+
+  it('takes the Messenger variant when detection runs at send time', async () => {
+    detect.answer = 'pt'
+    const id = await send('Olá, tenho uma pergunta sobre a minha fatura', {
+      visitorLocale: 'pt-BR',
+    })
+    await expect(resolveCustomerLanguage(id)).resolves.toMatchObject({
+      locale: 'pt-br',
+      source: 'conversation',
+    })
+    expect(detect.calls).toBe(1)
+  })
+
   it('sends in the main language when nothing else is known', async () => {
     main.language = 'de'
     const id = await send('Hi')
