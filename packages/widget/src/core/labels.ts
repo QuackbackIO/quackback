@@ -31,6 +31,7 @@ const PANEL_TITLE: Record<string, string> = {
   pt: 'Ajuda',
   ru: 'Помощь',
   sk: 'Pomoc',
+  sr: 'Помоћ',
   th: 'ความช่วยเหลือ',
   uk: 'Допомога',
   zh: '帮助',
@@ -134,6 +135,12 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     close: 'Zavrieť pomoc',
     unread: (n, c) => `${n}, neprečítané: ${c}`,
     updates: (n) => `${n}, novinky`,
+  },
+  sr: {
+    open: 'Отвори помоћ',
+    close: 'Затвори помоћ',
+    unread: (n, c) => `${n}, непрочитано: ${c}`,
+    updates: (n) => `${n}, новости`,
   },
   th: {
     open: 'เปิดความช่วยเหลือ',

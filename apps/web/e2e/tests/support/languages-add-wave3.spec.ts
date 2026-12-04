@@ -108,6 +108,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'faktura',
     },
   },
+  {
+    code: 'sr',
+    tag: 'sr-RS',
+    search: {
+      title: 'Промена лозинке',
+      body: 'Лозинка се мења у подешавањима профила.',
+      query: 'лозинку',
+      miss: 'фактура',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */

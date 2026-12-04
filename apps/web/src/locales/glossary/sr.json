@@ -1,0 +1,1008 @@
+[
+  {
+    "en": "post (noun, feedback item)",
+    "sr": "предлог",
+    "note": "m.: # предлог / # предлога / # предлога. \"New post\" = \"Нови предлог\". Never \"пост\" or \"објава\" (објава = changelog entry)"
+  },
+  {
+    "en": "post (verb, submit)",
+    "sr": "објави",
+    "note": "Button \"Post\" = \"Објави\". \"Posted\" = \"Објављено\". \"Posting…\" = \"Објављивање…\""
+  },
+  {
+    "en": "feedback",
+    "sr": "повратне информације",
+    "note": "f. pl. only: \"ваше повратне информације\". Never \"фидбек\""
+  },
+  {
+    "en": "board",
+    "sr": "табла",
+    "note": "f.: # табла / # табле / # табли. Locative \"на табли {board}\". Never \"категорија\" (that is category)"
+  },
+  {
+    "en": "roadmap",
+    "sr": "план развоја",
+    "note": "m.: \"на плану развоја\", pl. \"планови развоја\". Never \"мапа пута\""
+  },
+  {
+    "en": "changelog",
+    "sr": "Новости",
+    "note": "section name, capitalised, pl. only: \"у Новостима\". Never \"дневник измена\""
+  },
+  {
+    "en": "changelog entry",
+    "sr": "објава",
+    "note": "f.: # објава / # објаве / # објава. \"New entry\" = \"Нова објава\""
+  },
+  {
+    "en": "idea",
+    "sr": "идеја",
+    "note": "f.: # идеја / # идеје / # идеја"
+  },
+  {
+    "en": "vote (noun)",
+    "sr": "глас",
+    "note": "m.: # глас / # гласа / # гласова"
+  },
+  {
+    "en": "vote / upvote (verb, button)",
+    "sr": "гласај",
+    "note": "Button \"Upvote\" = \"Гласај\"; \"Voted\" = \"Гласано\"; \"Remove vote\" = \"Повуци глас\""
+  },
+  {
+    "en": "upvote (noun)",
+    "sr": "глас",
+    "note": "same as vote; never \"лајк\""
+  },
+  {
+    "en": "proxy vote",
+    "sr": "глас у име корисника",
+    "note": "\"Vote on behalf of\" = \"Гласај у име\""
+  },
+  {
+    "en": "comment",
+    "sr": "коментар",
+    "note": "m.: # коментар / # коментара / # коментара"
+  },
+  {
+    "en": "reply",
+    "sr": "одговор",
+    "note": "m.: # одговор / # одговора / # одговора. Button \"Reply\" = \"Одговори\""
+  },
+  {
+    "en": "follower",
+    "sr": "пратилац",
+    "note": "m.: # пратилац / # пратиоца / # пратилаца"
+  },
+  {
+    "en": "subscriber",
+    "sr": "претплатник",
+    "note": "m.: # претплатник / # претплатника / # претплатника"
+  },
+  {
+    "en": "subscribe",
+    "sr": "претплати се",
+    "note": "\"Subscribed\" = \"Претплаћени сте\" (ви form, gender-neutral)"
+  },
+  {
+    "en": "unsubscribe",
+    "sr": "откажи претплату"
+  },
+  {
+    "en": "merge",
+    "sr": "споји",
+    "note": "\"Merged into {post}\" = \"Спојено са предлогом {post}\""
+  },
+  {
+    "en": "duplicate",
+    "sr": "дупликат",
+    "note": "m."
+  },
+  {
+    "en": "suggestion",
+    "sr": "препорука",
+    "note": "f.: # препорука / # препоруке / # препорука. AI or duplicate suggestions. Never \"предлог\" (= post)"
+  },
+  {
+    "en": "triage",
+    "sr": "тријажа",
+    "note": "f.; verb \"разврстај\""
+  },
+  {
+    "en": "pinned",
+    "sr": "закачено",
+    "note": "verb \"Закачи\" / \"Откачи\""
+  },
+  {
+    "en": "moderation",
+    "sr": "модерација",
+    "note": "f."
+  },
+  {
+    "en": "anonymous",
+    "sr": "анониман",
+    "note": "\"Post anonymously\" = \"Објави анонимно\""
+  },
+  {
+    "en": "trending / top / new (sort)",
+    "sr": "Популарно сада / Најбоље / Најновије"
+  },
+  {
+    "en": "help center",
+    "sr": "центар за помоћ",
+    "note": "m.; capital only at the start of a label: \"Центар за помоћ\""
+  },
+  {
+    "en": "help (tab, link)",
+    "sr": "Помоћ"
+  },
+  {
+    "en": "article",
+    "sr": "чланак",
+    "note": "m.: # чланак / # чланка / # чланака"
+  },
+  {
+    "en": "collection",
+    "sr": "колекција",
+    "note": "f.: # колекција / # колекције / # колекција"
+  },
+  {
+    "en": "category",
+    "sr": "категорија",
+    "note": "f.: # категорија / # категорије / # категорија"
+  },
+  {
+    "en": "section",
+    "sr": "одељак",
+    "note": "m.: # одељак / # одељка / # одељака"
+  },
+  {
+    "en": "knowledge base",
+    "sr": "база знања",
+    "note": "f."
+  },
+  {
+    "en": "inbox",
+    "sr": "пријемно сандуче",
+    "note": "n.: \"у пријемном сандучету\". The admin area and any named inbox (\"Support inbox\" = \"пријемно сандуче Support\"). Never \"инбокс\""
+  },
+  {
+    "en": "conversation",
+    "sr": "разговор",
+    "note": "m.: # разговор / # разговора / # разговора. Status adjectives masc.: отворен, затворен, решен, одложен"
+  },
+  {
+    "en": "message",
+    "sr": "порука",
+    "note": "f.: # порука / # поруке / # порука"
+  },
+  {
+    "en": "ticket",
+    "sr": "тикет",
+    "note": "m.: # тикет / # тикета / # тикета. Status adjectives masc.: отворен, решен"
+  },
+  {
+    "en": "requester",
+    "sr": "подносилац захтева",
+    "note": "m.; pl. подносиоци захтева"
+  },
+  {
+    "en": "assign",
+    "sr": "додели",
+    "note": "\"Assign to me\" = \"Додели мени\""
+  },
+  {
+    "en": "assignee",
+    "sr": "извршилац",
+    "note": "m.; label \"Извршилац\""
+  },
+  {
+    "en": "unassigned",
+    "sr": "недодељено",
+    "note": "filter or label; with a noun agree: \"недодељени разговори\""
+  },
+  {
+    "en": "assignment",
+    "sr": "додела",
+    "note": "f."
+  },
+  {
+    "en": "routing",
+    "sr": "усмеравање",
+    "note": "n."
+  },
+  {
+    "en": "snooze",
+    "sr": "одложи",
+    "note": "\"Snoozed\" = \"Одложено\"; \"Snooze until {date}\" = \"Одложи до {date}\""
+  },
+  {
+    "en": "open (status)",
+    "sr": "отворено",
+    "note": "agrees with noun: отворен разговор/тикет, отворена објава"
+  },
+  {
+    "en": "closed",
+    "sr": "затворено",
+    "note": "agrees: затворен разговор"
+  },
+  {
+    "en": "resolved",
+    "sr": "решено",
+    "note": "agrees: решен тикет"
+  },
+  {
+    "en": "resolve",
+    "sr": "реши"
+  },
+  {
+    "en": "reopen",
+    "sr": "поново отвори"
+  },
+  {
+    "en": "pending",
+    "sr": "на чекању",
+    "note": "invariable"
+  },
+  {
+    "en": "priority",
+    "sr": "приоритет",
+    "note": "m."
+  },
+  {
+    "en": "due",
+    "sr": "рок",
+    "note": "m.: \"Due {date}\" = \"Рок: {date}\"; \"Overdue\" = \"Рок је истекао\""
+  },
+  {
+    "en": "SLA",
+    "sr": "SLA",
+    "note": "Latin, invariable: \"SLA правило\", \"рок по SLA\""
+  },
+  {
+    "en": "first response",
+    "sr": "први одговор"
+  },
+  {
+    "en": "business hours / office hours",
+    "sr": "радно време",
+    "note": "n.; both English terms"
+  },
+  {
+    "en": "note / internal note",
+    "sr": "белешка / интерна белешка",
+    "note": "f.: # белешка / # белешке / # белешки"
+  },
+  {
+    "en": "mention",
+    "sr": "помињање",
+    "note": "n.; verb \"помени\"; \"You were mentioned\" = \"Неко вас је поменуо\""
+  },
+  {
+    "en": "macro",
+    "sr": "макро",
+    "note": "m.: # макро / # макроа / # макроа"
+  },
+  {
+    "en": "snippet",
+    "sr": "исечак",
+    "note": "m.: # исечак / # исечка / # исечака"
+  },
+  {
+    "en": "spam",
+    "sr": "спам",
+    "note": "m.; \"Mark as spam\" = \"Означи као спам\""
+  },
+  {
+    "en": "trash",
+    "sr": "отпад",
+    "note": "m.; \"Move to trash\" = \"Премести у отпад\""
+  },
+  {
+    "en": "archive (verb)",
+    "sr": "архивирај",
+    "note": "\"Archived\" = \"Архивирано\"; the place = \"архива\" (f.)"
+  },
+  {
+    "en": "handoff / hand off",
+    "sr": "предаја колеги",
+    "note": "f.; verb \"предај колеги\" (AI hands to a human)"
+  },
+  {
+    "en": "escalate / escalation",
+    "sr": "ескалирај / ескалација"
+  },
+  {
+    "en": "CSAT",
+    "sr": "CSAT",
+    "note": "Latin, invariable"
+  },
+  {
+    "en": "rating",
+    "sr": "оцена",
+    "note": "f.: # оцена / # оцене / # оцена"
+  },
+  {
+    "en": "survey",
+    "sr": "анкета",
+    "note": "f."
+  },
+  {
+    "en": "channel",
+    "sr": "канал",
+    "note": "m."
+  },
+  {
+    "en": "email",
+    "sr": "имејл",
+    "note": "m. (имејла, имејлом); \"email address\" = \"имејл адреса\". Never \"е-пошта\" in labels, never \"мејл\""
+  },
+  {
+    "en": "chat",
+    "sr": "ћаскање",
+    "note": "n."
+  },
+  {
+    "en": "activity",
+    "sr": "активност",
+    "note": "f."
+  },
+  {
+    "en": "history",
+    "sr": "историја",
+    "note": "f."
+  },
+  {
+    "en": "teammate",
+    "sr": "колега",
+    "note": "m.: # колега / # колеге / # колега; pl. \"колеге\". Human only, never for AI"
+  },
+  {
+    "en": "team",
+    "sr": "тим",
+    "note": "m.: # тим / # тима / # тимова"
+  },
+  {
+    "en": "member",
+    "sr": "члан",
+    "note": "m.: # члан / # члана / # чланова"
+  },
+  {
+    "en": "role",
+    "sr": "улога",
+    "note": "f."
+  },
+  {
+    "en": "owner (workspace role)",
+    "sr": "власник",
+    "note": "m."
+  },
+  {
+    "en": "owner (of a post or item)",
+    "sr": "одговорна особа",
+    "note": "f."
+  },
+  {
+    "en": "admin",
+    "sr": "администратор",
+    "note": "short label \"Админ\""
+  },
+  {
+    "en": "workspace",
+    "sr": "радни простор",
+    "note": "m.: \"у радном простору\". Never \"простор\" alone"
+  },
+  {
+    "en": "contact",
+    "sr": "контакт",
+    "note": "m.: # контакт / # контакта / # контаката"
+  },
+  {
+    "en": "company",
+    "sr": "компанија",
+    "note": "f.: # компанија / # компаније / # компанија"
+  },
+  {
+    "en": "customer",
+    "sr": "клијент",
+    "note": "m.: # клијент / # клијента / # клијената"
+  },
+  {
+    "en": "user",
+    "sr": "корисник",
+    "note": "m.: # корисник / # корисника / # корисника"
+  },
+  {
+    "en": "person / people",
+    "sr": "особа / људи",
+    "note": "\"People\" nav = \"Људи\""
+  },
+  {
+    "en": "visitor",
+    "sr": "посетилац",
+    "note": "m.: # посетилац / # посетиоца / # посетилаца"
+  },
+  {
+    "en": "lead",
+    "sr": "лид",
+    "note": "m.: # лид / # лида / # лидова"
+  },
+  {
+    "en": "segment",
+    "sr": "сегмент",
+    "note": "m."
+  },
+  {
+    "en": "audience",
+    "sr": "циљна група",
+    "note": "f."
+  },
+  {
+    "en": "tag",
+    "sr": "ознака",
+    "note": "f.: # ознака / # ознаке / # ознака"
+  },
+  {
+    "en": "label (changelog or color label)",
+    "sr": "етикета",
+    "note": "f."
+  },
+  {
+    "en": "label (text of a field, button or link)",
+    "sr": "натпис",
+    "note": "m."
+  },
+  {
+    "en": "attribute",
+    "sr": "атрибут",
+    "note": "m."
+  },
+  {
+    "en": "property",
+    "sr": "својство",
+    "note": "n."
+  },
+  {
+    "en": "custom field",
+    "sr": "прилагођено поље",
+    "note": "n."
+  },
+  {
+    "en": "status",
+    "sr": "статус",
+    "note": "m."
+  },
+  {
+    "en": "workflow",
+    "sr": "радни ток",
+    "note": "m.: # радни ток / # радна тока / # радних токова"
+  },
+  {
+    "en": "rule",
+    "sr": "правило",
+    "note": "n."
+  },
+  {
+    "en": "trigger",
+    "sr": "окидач",
+    "note": "m."
+  },
+  {
+    "en": "action",
+    "sr": "радња",
+    "note": "f."
+  },
+  {
+    "en": "condition",
+    "sr": "услов",
+    "note": "m."
+  },
+  {
+    "en": "run (of a workflow)",
+    "sr": "покретање",
+    "note": "n.; verb \"покрени\""
+  },
+  {
+    "en": "AI",
+    "sr": "AI",
+    "note": "Latin, as Serbian software writes it: \"AI агент\", \"AI одговор\". Never \"ВИ\" or \"ИИ\""
+  },
+  {
+    "en": "Quackback AI",
+    "sr": "Quackback AI",
+    "note": "name, never translated, never declined: \"агент Quackback AI\""
+  },
+  {
+    "en": "AI agent",
+    "sr": "AI агент",
+    "note": "m."
+  },
+  {
+    "en": "agent",
+    "sr": "агент",
+    "note": "m. AI only. A human is \"колега\""
+  },
+  {
+    "en": "Copilot",
+    "sr": "Copilot",
+    "note": "product name, Latin, invariable"
+  },
+  {
+    "en": "assistant",
+    "sr": "асистент",
+    "note": "m."
+  },
+  {
+    "en": "knowledge",
+    "sr": "знање",
+    "note": "n."
+  },
+  {
+    "en": "knowledge source",
+    "sr": "извор знања",
+    "note": "m."
+  },
+  {
+    "en": "source",
+    "sr": "извор",
+    "note": "m."
+  },
+  {
+    "en": "guidance",
+    "sr": "смернице",
+    "note": "f. pl. only"
+  },
+  {
+    "en": "skill",
+    "sr": "вештина",
+    "note": "f.: # вештина / # вештине / # вештина. \"procedure\" in descriptions = \"поступак\""
+  },
+  {
+    "en": "connector",
+    "sr": "конектор",
+    "note": "m."
+  },
+  {
+    "en": "tool",
+    "sr": "алатка",
+    "note": "f."
+  },
+  {
+    "en": "integration",
+    "sr": "интеграција",
+    "note": "f."
+  },
+  {
+    "en": "webhook",
+    "sr": "вебхук",
+    "note": "m."
+  },
+  {
+    "en": "API key",
+    "sr": "API кључ",
+    "note": "m.; pl. API кључеви"
+  },
+  {
+    "en": "token / secret",
+    "sr": "токен / тајни кључ"
+  },
+  {
+    "en": "provider",
+    "sr": "провајдер",
+    "note": "m."
+  },
+  {
+    "en": "sync",
+    "sr": "синхронизација",
+    "note": "verb \"синхронизуј\""
+  },
+  {
+    "en": "issue (Jira, GitHub)",
+    "sr": "задатак",
+    "note": "m."
+  },
+  {
+    "en": "status page",
+    "sr": "страница статуса",
+    "note": "f."
+  },
+  {
+    "en": "incident",
+    "sr": "инцидент",
+    "note": "m.: # инцидент / # инцидента / # инцидената"
+  },
+  {
+    "en": "monitor",
+    "sr": "монитор",
+    "note": "m.: # монитор / # монитора / # монитора"
+  },
+  {
+    "en": "maintenance",
+    "sr": "одржавање",
+    "note": "n.; \"Scheduled maintenance\" = \"Планирано одржавање\""
+  },
+  {
+    "en": "uptime",
+    "sr": "доступност",
+    "note": "f.: \"{pct}% доступности\""
+  },
+  {
+    "en": "outage",
+    "sr": "прекид рада",
+    "note": "\"Partial outage\" = \"Делимичан прекид рада\"; \"Major outage\" = \"Велики прекид рада\""
+  },
+  {
+    "en": "degraded performance",
+    "sr": "смањене перформансе"
+  },
+  {
+    "en": "operational",
+    "sr": "ради нормално",
+    "note": "component state"
+  },
+  {
+    "en": "component",
+    "sr": "компонента",
+    "note": "f."
+  },
+  {
+    "en": "service",
+    "sr": "сервис",
+    "note": "m."
+  },
+  {
+    "en": "settings",
+    "sr": "подешавања",
+    "note": "n. pl."
+  },
+  {
+    "en": "preferences",
+    "sr": "поставке",
+    "note": "f. pl."
+  },
+  {
+    "en": "profile",
+    "sr": "профил",
+    "note": "m."
+  },
+  {
+    "en": "account",
+    "sr": "налог",
+    "note": "m."
+  },
+  {
+    "en": "sign in / log in",
+    "sr": "пријави се",
+    "note": "\"Sign in to continue\" = \"Пријавите се да бисте наставили\"; noun \"пријава\""
+  },
+  {
+    "en": "sign out / log out",
+    "sr": "одјави се"
+  },
+  {
+    "en": "sign up",
+    "sr": "региструј се",
+    "note": "noun \"регистрација\""
+  },
+  {
+    "en": "single sign-on (SSO)",
+    "sr": "јединствена пријава (SSO)",
+    "note": "short label \"SSO\""
+  },
+  {
+    "en": "two-factor authentication",
+    "sr": "двофакторска потврда идентитета",
+    "note": "short label \"2FA\""
+  },
+  {
+    "en": "magic link",
+    "sr": "линк за пријаву",
+    "note": "m."
+  },
+  {
+    "en": "password",
+    "sr": "лозинка",
+    "note": "f."
+  },
+  {
+    "en": "verify / verification",
+    "sr": "потврди / потврда",
+    "note": "\"Verified\" = \"Потврђено\""
+  },
+  {
+    "en": "claim (OIDC/SSO)",
+    "sr": "тврдња",
+    "note": "f."
+  },
+  {
+    "en": "invite",
+    "sr": "позови",
+    "note": "noun \"позивница\" (f.)"
+  },
+  {
+    "en": "portal",
+    "sr": "портал",
+    "note": "m."
+  },
+  {
+    "en": "widget",
+    "sr": "виџет",
+    "note": "m."
+  },
+  {
+    "en": "Messenger",
+    "sr": "Messenger",
+    "note": "module name, Latin, invariable"
+  },
+  {
+    "en": "launcher",
+    "sr": "дугме за покретање",
+    "note": "n."
+  },
+  {
+    "en": "home (tab)",
+    "sr": "Почетна"
+  },
+  {
+    "en": "header / footer",
+    "sr": "заглавље / подножје",
+    "note": "n."
+  },
+  {
+    "en": "tour",
+    "sr": "обилазак",
+    "note": "m."
+  },
+  {
+    "en": "onboarding",
+    "sr": "први кораци",
+    "note": "pl."
+  },
+  {
+    "en": "domain",
+    "sr": "домен",
+    "note": "m."
+  },
+  {
+    "en": "custom domain",
+    "sr": "прилагођени домен"
+  },
+  {
+    "en": "sending domain",
+    "sr": "домен за слање"
+  },
+  {
+    "en": "branding",
+    "sr": "брендирање",
+    "note": "n."
+  },
+  {
+    "en": "theme",
+    "sr": "тема",
+    "note": "f."
+  },
+  {
+    "en": "billing",
+    "sr": "наплата",
+    "note": "f.; \"Plan & billing\" = \"Пакет и наплата\""
+  },
+  {
+    "en": "invoice",
+    "sr": "рачун",
+    "note": "m."
+  },
+  {
+    "en": "plan",
+    "sr": "пакет",
+    "note": "m.: \"пакет Pro\""
+  },
+  {
+    "en": "seat",
+    "sr": "место",
+    "note": "n.: # место / # места / # места"
+  },
+  {
+    "en": "trial",
+    "sr": "пробни период",
+    "note": "m."
+  },
+  {
+    "en": "upgrade",
+    "sr": "надогради",
+    "note": "noun \"надоградња\""
+  },
+  {
+    "en": "audit log",
+    "sr": "дневник ревизије",
+    "note": "m."
+  },
+  {
+    "en": "notification",
+    "sr": "обавештење",
+    "note": "n.: # обавештење / # обавештења / # обавештења"
+  },
+  {
+    "en": "language",
+    "sr": "језик",
+    "note": "m."
+  },
+  {
+    "en": "translation",
+    "sr": "превод",
+    "note": "m."
+  },
+  {
+    "en": "search",
+    "sr": "претрага",
+    "note": "button \"Претражи\""
+  },
+  {
+    "en": "filter",
+    "sr": "филтер",
+    "note": "m.; verb \"филтрирај\""
+  },
+  {
+    "en": "view (saved view)",
+    "sr": "приказ",
+    "note": "m."
+  },
+  {
+    "en": "views (count)",
+    "sr": "прегледи",
+    "note": "m. pl.: # преглед / # прегледа / # прегледа"
+  },
+  {
+    "en": "analytics",
+    "sr": "аналитика",
+    "note": "f."
+  },
+  {
+    "en": "report",
+    "sr": "извештај",
+    "note": "m."
+  },
+  {
+    "en": "dashboard",
+    "sr": "контролни панел",
+    "note": "m. Never \"табла\" (= board)"
+  },
+  {
+    "en": "draft",
+    "sr": "нацрт",
+    "note": "m."
+  },
+  {
+    "en": "publish",
+    "sr": "објави",
+    "note": "\"Published\" = \"Објављено\""
+  },
+  {
+    "en": "unpublish",
+    "sr": "повуци објаву"
+  },
+  {
+    "en": "schedule / scheduled",
+    "sr": "закажи / заказано"
+  },
+  {
+    "en": "upload",
+    "sr": "отпреми"
+  },
+  {
+    "en": "attachment",
+    "sr": "прилог",
+    "note": "m."
+  },
+  {
+    "en": "file",
+    "sr": "датотека",
+    "note": "f.: # датотека / # датотеке / # датотека"
+  },
+  {
+    "en": "template",
+    "sr": "шаблон",
+    "note": "m."
+  },
+  {
+    "en": "embed",
+    "sr": "угради",
+    "note": "noun \"уграђени садржај\""
+  },
+  {
+    "en": "link",
+    "sr": "линк",
+    "note": "m."
+  },
+  {
+    "en": "preview",
+    "sr": "преглед",
+    "note": "m."
+  },
+  {
+    "en": "page",
+    "sr": "страница",
+    "note": "f."
+  },
+  {
+    "en": "import / export",
+    "sr": "увези / извези",
+    "note": "nouns \"увоз\" / \"извоз\""
+  },
+  {
+    "en": "save",
+    "sr": "Сачувај"
+  },
+  {
+    "en": "cancel",
+    "sr": "Откажи"
+  },
+  {
+    "en": "delete",
+    "sr": "Обриши",
+    "note": "\"Delete {name}?\" = \"Обрисати {name}?\""
+  },
+  {
+    "en": "remove",
+    "sr": "Уклони"
+  },
+  {
+    "en": "edit",
+    "sr": "Измени"
+  },
+  {
+    "en": "done",
+    "sr": "Готово"
+  },
+  {
+    "en": "close",
+    "sr": "Затвори"
+  },
+  {
+    "en": "continue",
+    "sr": "Настави"
+  },
+  {
+    "en": "back",
+    "sr": "Назад"
+  },
+  {
+    "en": "copy",
+    "sr": "Копирај",
+    "note": "\"Copied\" = \"Копирано\""
+  },
+  {
+    "en": "learn more",
+    "sr": "Сазнајте више"
+  },
+  {
+    "en": "try again",
+    "sr": "Покушајте поново"
+  },
+  {
+    "en": "loading…",
+    "sr": "Учитавање…"
+  },
+  {
+    "en": "mute",
+    "sr": "Искључи обавештења"
+  },
+  {
+    "en": "away",
+    "sr": "Одсутно",
+    "note": "presence state"
+  },
+  {
+    "en": "online",
+    "sr": "На мрежи",
+    "note": "presence state"
+  },
+  {
+    "en": "avatar",
+    "sr": "аватар",
+    "note": "m."
+  },
+  {
+    "en": "Powered by {brand}",
+    "sr": "Покреће {brand}"
+  }
+]
