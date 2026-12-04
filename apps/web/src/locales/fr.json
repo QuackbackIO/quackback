@@ -8870,7 +8870,7 @@
   "admin.settings.workspace.billing.cap.statusMonitors": "Sondes avec vérification",
   "admin.planLimits.paused.statusMonitors": "{count, plural, one {# sonde avec vérification est en pause} other {# sondes avec vérification sont en pause}}.",
   "admin.settings.workspace.email.rows.downAlert": "Alerte de panne",
-  "admin.settings.workspace.email.rows.downAlertWhen": "Aux destinataires des alertes de panne de chaque moniteur",
+  "admin.settings.workspace.email.rows.downAlertWhen": "Aux destinataires des alertes de panne de chaque sonde",
   "admin.settings.workspace.email.rows.subscribeConfirm": "Confirmation d'abonnement",
   "admin.settings.workspace.email.rows.subscribeConfirmWhen": "Quand quelqu'un s'abonne avec une simple adresse e-mail",
   "admin.settings.workspace.email.choice.update": "Mise à jour",
