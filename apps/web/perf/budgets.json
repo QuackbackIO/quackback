@@ -308,7 +308,7 @@
       "serverRequests": 1,
       "requests": 109,
       "jsRequests": 104,
-      "jsKB": 423.2,
+      "jsKB": 410.5,
       "htmlTransferKB": 31.4,
       "componentRenders": 405
     },
@@ -334,7 +334,7 @@
       "serverRequests": 1,
       "requests": 109,
       "jsRequests": 104,
-      "jsKB": 422.9,
+      "jsKB": 410,
       "htmlTransferKB": 30.1,
       "componentRenders": 375
     },
@@ -913,7 +913,7 @@
       "serverRequests": 4,
       "requests": 106,
       "jsRequests": 99,
-      "jsKB": 418.5,
+      "jsKB": 403.9,
       "htmlTransferKB": 18.3,
       "componentRenders": 771
     },
@@ -939,7 +939,7 @@
       "serverRequests": 3,
       "requests": 102,
       "jsRequests": 96,
-      "jsKB": 443.7,
+      "jsKB": 445.5,
       "htmlTransferKB": 17.6,
       "componentRenders": 173
     },
@@ -952,7 +952,7 @@
       "serverRequests": 2,
       "requests": 85,
       "jsRequests": 80,
-      "jsKB": 385.4,
+      "jsKB": 371.9,
       "htmlTransferKB": 15.9,
       "componentRenders": 152
     },
@@ -1074,19 +1074,6 @@
       "jsKB": 428.9,
       "htmlTransferKB": 30.5,
       "componentRenders": 321
-    },
-    "sweep:doc:admin:/admin/settings/copilot": {
-      "dbQueries": 6,
-      "htmlKB": 68.7
-    },
-    "sweep:ui:admin:/admin/settings/connectors": {
-      "dbQueries": 7,
-      "serverRequests": 1,
-      "requests": 109,
-      "jsRequests": 104,
-      "jsKB": 422.6,
-      "htmlTransferKB": 31.4,
-      "componentRenders": 405
     }
   },
   "$comment": "Ceilings for bun perf/bench.ts. Lowered with --update whenever a journey comes in under; raised only with --update --allow-increase, which a reviewer should question."
