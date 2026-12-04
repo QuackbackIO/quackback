@@ -98,6 +98,35 @@ describe('isActivitySignal', () => {
     )
     expect(isActivitySignal(req('GET', { authorization: 'Bearer qb_key' }))).toBe(true)
   })
+
+  it('does not count the page-view beacon', async () => {
+    const { isActivitySignal } = await load()
+    const at = (method: string, url: string, headers: Record<string, string> = {}) => ({
+      ...req(method, headers),
+      url,
+    })
+    expect(isActivitySignal(at('POST', 'https://1demo.example.test/api/track'))).toBe(false)
+    expect(isActivitySignal(at('POST', 'https://1demo.example.test/api/track/'))).toBe(false)
+    // A signed-in reader's beacon is still not the stamp: their other requests are.
+    expect(
+      isActivitySignal(
+        at('POST', 'https://1demo.example.test/api/track', {
+          cookie: 'better-auth.session_token=t',
+        })
+      )
+    ).toBe(false)
+    // Everything else is unchanged, the control plane's own pushes included.
+    expect(
+      isActivitySignal(at('POST', 'https://1demo.example.test/api/internal/billing-projection'))
+    ).toBe(true)
+    expect(isActivitySignal(at('POST', 'https://1demo.example.test/api/v1/posts'))).toBe(true)
+    expect(isActivitySignal(at('POST', 'https://1demo.example.test/api/tracking'))).toBe(true)
+    expect(
+      isActivitySignal(
+        at('GET', 'https://1demo.example.test/admin', { cookie: 'better-auth.session_token=t' })
+      )
+    ).toBe(true)
+  })
 })
 
 describe('noteWorkspaceActivity', () => {
