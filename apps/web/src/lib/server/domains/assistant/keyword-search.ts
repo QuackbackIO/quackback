@@ -97,9 +97,7 @@ export function keywordSearch(
   query: string,
   options: { substrings?: boolean } = {}
 ): KeywordSearch | null {
-  const words = keywordSearchTerms(query).filter(
-    (term) => term.kind === 'word' || options.substrings !== false
-  )
+  const words = keywordSearchTerms(query, options)
   if (words.length === 0) return null
   const tests = words.map((term): KeywordWordTest =>
     term.kind === 'word'
@@ -127,6 +125,23 @@ export function keywordMatch(search: KeywordSearch | null, tsvector: SQL, text: 
   if (search.anyTerm) parts.push(sql`${tsvector} @@ ${search.anyTerm}`)
   for (const pattern of search.patterns) parts.push(sql`${text} LIKE ${pattern}`)
   return sql`(${sql.join(parts, sql` OR `)})`
+}
+
+/**
+ * `keywordMatch` as one test per arm: the full-text words (answered by the
+ * GIN index) and the substring words (a scan). A caller that needs the index
+ * writes one SELECT per arm and UNIONs them: under one `OR` the planner
+ * cannot use the index and parses every row's text.
+ */
+export function keywordMatchArms(search: KeywordSearch | null, tsvector: SQL, text: SQL): SQL[] {
+  if (!search) return []
+  const arms: SQL[] = []
+  if (search.anyTerm) arms.push(sql`${tsvector} @@ ${search.anyTerm}`)
+  if (search.patterns.length > 0) {
+    const likes = search.patterns.map((pattern) => sql`${text} LIKE ${pattern}`)
+    arms.push(sql`(${sql.join(likes, sql` OR `)})`)
+  }
+  return arms
 }
 
 /** Whether `matched` of the question's words reach `KEYWORD_MIN_COVERAGE`. */

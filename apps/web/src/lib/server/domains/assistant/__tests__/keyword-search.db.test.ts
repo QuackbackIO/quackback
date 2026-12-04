@@ -369,6 +369,21 @@ describe.skipIf(!fixture.available)('word search with no embedding model', () =>
       expect(ids(await retrieveAssistantDocuments(cases[0].question, 'public'))).toEqual([doc.id])
     })
 
+    it('finds passages by either kind of word in a mixed Latin and Chinese question', async () => {
+      const latinDoc = await document('Exports', 'Export every zephyrine record as CSV.')
+      const chineseDoc = await document('导出', '您可以在设置页面导出文件。')
+      const latinPage = await webPage('Exports', 'Export every zephyrine record as CSV.')
+      const chinesePage = await webPage('导出', '您可以在设置页面导出文件。')
+      const question = 'export CSV 如何导出文件'
+
+      expect(ids(await retrieveAssistantDocuments(question, 'public')).sort()).toEqual(
+        [latinDoc, chineseDoc].sort()
+      )
+      expect(ids(await retrieveWebSources(question, 'public')).sort()).toEqual(
+        [latinPage, chinesePage].sort()
+      )
+    })
+
     it('matches a Chinese word in the document or page title', async () => {
       const doc = await document('退款政策说明', 'Chapter one covers the basics.')
       const page = await webPage('退款政策说明', 'Chapter one covers the basics.')

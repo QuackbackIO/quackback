@@ -63,15 +63,51 @@ const STOPWORDS = new Set(
 const UNSPACED_STOPWORDS = new Set(
   [
     // Chinese
-    '什么 怎么 怎样 如何 为什么 哪里 哪个 多少 我的 你的 我们 你们 他们 这个 那个 这些 那些 可以 能否 因为 所以 但是 如果 还是 或者 以及 已经 没有 一个 请问',
+    '什么 什么时候 怎么 怎样 如何 为什么 哪里 哪个 哪些 多少 我的 你的 我要 我们 你们 他们 这个 那个 这些 那些 可以 能否 不能 不到 不了 因为 所以 但是 如果 还是 或者 以及 已经 没有 一个 请问',
+    // Chinese, Traditional
+    '什麼 怎麼 怎麼辦 怎樣 為什麼 哪裡 哪個 我們 你們 他們 這個 那個 這些 那些 因為 還是 已經 沒有 一個 請問',
     // Japanese
     'について どうして しょう',
     // Thai
-    'ของ การ และ ที่ ใน ได้ เป็น มี ให้ ไม่ อย่างไร ยังไง ไหม คือ จะ กับ แล้ว นี้ ว่า หรือ ความ ต้อง',
+    'ขอ ของ การ และ ที่ ใน ได้ เป็น มี ให้ ไม่ อย่างไร ยังไง ไหม คือ จะ กับ แล้ว นี้ ว่า หรือ ความ ต้อง',
   ]
     .join(' ')
     .split(' ')
 )
+
+/**
+ * Han characters that are words of their own (particles, pronouns, common
+ * verbs), Simplified and Traditional. A run of single-character segments is
+ * cut at one of these when joined (`joinSingleHan`).
+ */
+const HAN_FUNCTION_CHARS = new Set(
+  '的了是在我你他她它们吗呢吧啊呀和与或也都就很不没有要会能请把被给对从到让想帮还又再才这那哪个么着过得地之以及为办看們嗎這個麼沒會請對從讓幫還與著過為辦'
+)
+
+const ONE_HAN = /^\p{Script=Han}$/u
+const KANA = /[\p{Script=Hiragana}\p{Script=Katakana}]/u
+
+/**
+ * Adjacent one-character Han segments joined into one word, cut at
+ * `HAN_FUNCTION_CHARS`: the segmenter's dictionary lacks many common Chinese
+ * words (重置, 客服, 退货) and returns them one character at a time. A run
+ * of one stays a single character, which `meaningful` drops.
+ */
+function joinSingleHan(segments: string[]): string[] {
+  const out: string[] = []
+  let run = ''
+  for (const segment of segments) {
+    if (ONE_HAN.test(segment) && !HAN_FUNCTION_CHARS.has(segment)) {
+      run += segment
+      continue
+    }
+    if (run) out.push(run)
+    run = ''
+    out.push(segment)
+  }
+  if (run) out.push(run)
+  return out
+}
 
 /** A word worth searching on: three or more characters, or two outside ASCII (CJK, Korean). */
 function meaningful(word: string): boolean {
@@ -101,15 +137,17 @@ function questionWords(query: string): KeywordTerm[] {
   if (!pieces.some((piece) => UNSPACED_SCRIPT.test(piece))) {
     return pieces.map((text) => ({ text, kind: 'word' }))
   }
+  // Japanese words are well covered by the dictionary, and a lone kanji
+  // there is often a word of its own: single characters join only in Chinese.
+  const join = !KANA.test(query)
   const segmenter = new Intl.Segmenter(undefined, { granularity: 'word' })
   return pieces.flatMap((piece): KeywordTerm[] => {
     if (!UNSPACED_SCRIPT.test(piece)) return [{ text: piece, kind: 'word' }]
-    return [...segmenter.segment(piece)]
-      .filter((s) => s.isWordLike)
-      .map((s) => ({
-        text: s.segment,
-        kind: UNSPACED_SCRIPT.test(s.segment) ? 'substring' : 'word',
-      }))
+    const segments = [...segmenter.segment(piece)].filter((s) => s.isWordLike).map((s) => s.segment)
+    return (join ? joinSingleHan(segments) : segments).map((text) => ({
+      text,
+      kind: UNSPACED_SCRIPT.test(text) ? 'substring' : 'word',
+    }))
   })
 }
 
@@ -130,11 +168,17 @@ function longest(terms: KeywordTerm[]): KeywordTerm[] {
  * When only common words are left, the question's full-text words are
  * searched after all; its unspaced-script function words never are. At most
  * `KEYWORD_MAX_TERMS`: the first ones, or for a question with unspaced
- * script (whose words are many and short) the longest ones.
+ * script (whose words are many and short) the longest ones. With
+ * `substrings: false` the substring words are left out before the cap, so
+ * the full-text words are the ones kept.
  */
-export function keywordSearchTerms(query: string): KeywordTerm[] {
+export function keywordSearchTerms(
+  query: string,
+  options: { substrings?: boolean } = {}
+): KeywordTerm[] {
   const seen = new Set<string>()
   const words = questionWords(query).filter((term) => {
+    if (term.kind === 'substring' && options.substrings === false) return false
     if (seen.has(term.text)) return false
     seen.add(term.text)
     return true

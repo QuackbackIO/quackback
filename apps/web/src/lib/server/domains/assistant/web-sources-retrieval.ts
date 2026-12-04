@@ -38,6 +38,7 @@ import {
   KEYWORD_PASSAGE_SHORTLIST,
   keywordCoverageMet,
   keywordMatch,
+  keywordMatchArms,
   keywordScore,
   keywordScoreFromCount,
   keywordSearch,
@@ -92,15 +93,17 @@ function webWordHits(search: KeywordSearch | null): SQL {
   const c = assistantKnowledgeChunks
   const w = assistantWebSources
   if (!search) return sql`false`
-  return sql`${c.id} IN (
-    SELECT ${c.id} FROM ${c}
-    WHERE ${c.webSourceId} IS NOT NULL AND ${keywordMatch(search, sql`to_tsvector('simple', ${c.content})`, sql`${c.content}`)}
-    UNION
-    SELECT ${c.id} FROM ${c}
-    WHERE ${c.webSourceId} IN (
-      SELECT ${w.id} FROM ${w} WHERE ${keywordMatch(search, sql`to_tsvector('simple', ${w.title})`, sql`${w.title}`)}
-    )
-  )`
+  // One SELECT per arm, so the full-text arm keeps its index.
+  const selects = [
+    ...keywordMatchArms(search, sql`to_tsvector('simple', ${c.content})`, sql`${c.content}`).map(
+      (arm) => sql`SELECT ${c.id} FROM ${c} WHERE ${c.webSourceId} IS NOT NULL AND ${arm}`
+    ),
+    ...keywordMatchArms(search, sql`to_tsvector('simple', ${w.title})`, sql`${w.title}`).map(
+      (arm) =>
+        sql`SELECT ${c.id} FROM ${c} WHERE ${c.webSourceId} IN (SELECT ${w.id} FROM ${w} WHERE ${arm})`
+    ),
+  ]
+  return sql`${c.id} IN (${sql.join(selects, sql` UNION `)})`
 }
 
 /**
