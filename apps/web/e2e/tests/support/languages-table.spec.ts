@@ -2,15 +2,35 @@
  * The language table end to end (area LANG-TOOL): the lists a person sees
  * come from the one table in src/lib/shared/languages.ts, so a language
  * added there reaches them with no other list to edit.
- *
- * Language tooling, PR 4a.
  */
 import { test, expect } from '../../support/fixtures'
 import { mintCustomer } from '../../support/widget-portal'
 import { words } from '../../support/languages'
 import { personContext } from '../../support/languages-people'
 import { waitForHydration } from '../../utils/helpers'
-import { pickerLanguages } from '../../../src/lib/shared/languages'
+import { LANGUAGES } from '../../../src/lib/shared/languages'
+import type { SupportedLocale } from '../../../src/lib/shared/i18n'
+
+/**
+ * The picker's order, written out rather than computed so a wrong order
+ * fails: English, the Latin-script languages by code, then the others by
+ * code. A new language is added here by hand.
+ */
+const PICKER_ORDER: readonly SupportedLocale[] = [
+  'en',
+  'de',
+  'es',
+  'fr',
+  'nl',
+  'pl',
+  'pt-br',
+  'ar',
+  'ru',
+  'th',
+  'uk',
+  'zh-cn',
+  'zh-tw',
+]
 
 test.describe('the language table', () => {
   test(
@@ -33,7 +53,9 @@ test.describe('the language table', () => {
         }).toPass({ timeout: 15_000 })
 
         // The first item is Automatic; each language follows in table order.
-        const expected = pickerLanguages().map((language) =>
+        expect([...PICKER_ORDER].sort()).toEqual(Object.keys(LANGUAGES).sort())
+        const languages = PICKER_ORDER.map((code) => LANGUAGES[code])
+        const expected = languages.map((language) =>
           language.code === 'en' ? language.own : `${language.own}${language.english}`
         )
         await expect(items).toHaveCount(expected.length + 1)
@@ -41,7 +63,7 @@ test.describe('the language table', () => {
         const texts = (await items.allTextContents()).slice(1)
         expect(texts).toEqual(expected)
         // Each own name is marked with its language, for screen readers.
-        for (const [i, language] of pickerLanguages().entries()) {
+        for (const [i, language] of languages.entries()) {
           await expect(
             items
               .nth(i + 1)
