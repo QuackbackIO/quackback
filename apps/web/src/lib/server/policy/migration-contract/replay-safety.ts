@@ -199,7 +199,7 @@ export interface ReplayOverride {
 }
 
 /**
- * The corrected verdicts. Both entries are the same defect — a file judged
+ * The corrected verdicts. Every entry is the same defect — a file judged
  * against the schema it expects rather than the schema the lineage produced —
  * and both were measured, not reasoned about.
  *
@@ -225,6 +225,26 @@ export const REPLAY_OVERRIDES: readonly ReplayOverride[] = [
       'conversation_tag_assignments happens to depend on it, and that is luck rather than a ' +
       'property of the classifier.',
     stillFailsWith: /conversation_tags/,
+  },
+  {
+    tag: '0288_kb_translations_dutch_search',
+    verdict: 'mutates',
+    why:
+      'Its guard rebuilds kb_article_translations.search_vector whenever no such column names ' +
+      "'dutch', and 0360_kb_drop_search_vector_v1 drops that column for good (search moved to " +
+      'search_vector_v2 in 0359). A replay therefore finds no column and adds the old one back ' +
+      'with its index: it succeeds and writes.',
+    stillFailsWith: /catalogue changed/,
+  },
+  {
+    tag: '0326_kb_articles_locale',
+    verdict: 'mutates',
+    why:
+      'Its guard rebuilds kb_articles.search_vector whenever no such column reads the locale, ' +
+      'and 0360_kb_drop_search_vector_v1 drops that column for good (search moved to ' +
+      'search_vector_v2 in 0359). A replay therefore finds no column and adds the old one back ' +
+      'with its index: it succeeds and writes.',
+    stillFailsWith: /catalogue changed/,
   },
   {
     tag: '0207_index_tuning',

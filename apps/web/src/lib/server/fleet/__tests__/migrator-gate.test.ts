@@ -430,6 +430,7 @@ describe('replayGateVerdict', () => {
       '0353_status_hardening',
       '0354_status_prober_keys',
       '0359_kb_search_vector_v2',
+      '0360_kb_drop_search_vector_v1',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)
