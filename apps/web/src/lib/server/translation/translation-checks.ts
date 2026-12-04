@@ -143,13 +143,33 @@ export function checkTranslation(input: TranslationCheckInput): TranslationCheck
   return { ok: problems.length === 0, problems }
 }
 
-/** Web addresses written as text, trailing punctuation dropped. */
-const WEB_ADDRESS = /\b(?:https?:\/\/|www\.)[^\s<>()]+/gi
+/** The characters a web address may carry (RFC 3986). */
+const ADDRESS_CHARS = "[\\w\\-.~:/?#[\\]@!$&'*+,;=%]+"
+/** Web addresses written as text. */
+const WEB_ADDRESS = new RegExp(`\\b(?:https?:\\/\\/|www\\.)${ADDRESS_CHARS}`, 'gi')
+const ADDRESS_START = new RegExp(`^(?:https?:\\/\\/|www\\.)${ADDRESS_CHARS}`, 'i')
+/** An address whose host is closed by a path, query or fragment. */
+const HOST_CLOSED = /^(?:https?:\/\/|www\.)[^/?#]+[/?#]/i
+const TRAILING_PUNCTUATION = /[.,;:!?']+$/u
+
+/**
+ * A link target or written address as compared. Languages written without
+ * spaces (Chinese, Japanese, Thai) put the next word right after an address,
+ * and the Markdown round trip links the two together; such an address is cut
+ * where its characters end, but only once a path, query or fragment has
+ * closed its host, so the cut can never change where the link goes.
+ */
+function addressOf(target: string): string {
+  const start = target.match(ADDRESS_START)?.[0]
+  if (!start) return target
+  if (start !== target && !HOST_CLOSED.test(start)) return target
+  return start.replace(TRAILING_PUNCTUATION, '')
+}
 
 function targetsOf(body: TiptapContent | null): Set<string> {
   const parts = partsOf(body)
-  const written = (parts.text.match(WEB_ADDRESS) ?? []).map((u) => u.replace(/[.,;:!?'"»]+$/u, ''))
-  return new Set([...parts.links, ...parts.images, ...parts.embeds, ...written])
+  const addresses = [...parts.links, ...(parts.text.match(WEB_ADDRESS) ?? [])].map(addressOf)
+  return new Set([...addresses, ...parts.images, ...parts.embeds])
 }
 
 /**
