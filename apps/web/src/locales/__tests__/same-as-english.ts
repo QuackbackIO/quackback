@@ -31,6 +31,11 @@ export const SAME_AS_ENGLISH_EVERYWHERE = [
   'Webhook',
   'MCP',
   'OAuth',
+  '{totals}.',
+  '{size} B',
+  '{size} KB',
+  '{size} MB',
+  '"{label}": {description}',
   'Word',
   'URL',
   'HTTP(S)',
@@ -40,6 +45,7 @@ export const SAME_AS_ENGLISH_EVERYWHERE = [
   'Markdown',
 ]
 export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
+  // Example addresses and the local part `help` stay as typed.
   th: [
     'Heartbeat',
     'Ping URL',
@@ -47,6 +53,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'help',
     'help@yourcompany.com',
     'support@yourcompany.com',
+    'AI',
   ],
   de: [
     // The preview's size line: a number of pixels and a percent.
@@ -145,6 +152,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Scopes',
     'Upgrade',
     'Workspace × {price}/{unit}',
+    'Workflow',
+    'Download',
     'Training',
     'Websites',
     'Badges',
@@ -261,6 +270,11 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Scopes',
     'Webhooks',
     'claim',
+    'Workflow',
+    'Options',
+    '{count, plural, one {# conversation} other {# conversations}}',
+    '{name} (tag)',
+    '{count, plural, one {# tag} other {# tags}}',
     'Question',
     'Badges',
     'Heartbeat',
@@ -397,6 +411,11 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'claim',
     'Endpoint',
     '<b>Endpoint:</b> {url}',
+    'Workflow',
+    'Download',
+    '{name} (status)',
+    '{name} (tag)',
+    '{count, plural, one {# tag} other {# tags}}',
     'Heartbeat',
     'Monitor',
     '{count} d',
@@ -532,6 +551,10 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'claim',
     'Endpoint',
     '<b>Endpoint:</b> {url}',
+    'Workflow',
+    '{name} (status)',
+    '{name} (tag)',
+    '{count, plural, one {# tag} other {# tags}}',
     'Training',
     'Websites',
     'Badges',
@@ -585,6 +608,9 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'claim',
     'Endpoint',
     '<b>Endpoint:</b> {url}',
+    '{name} (status)',
+    '{name} (tag)',
+    'Import',
     'Heartbeat',
     'Monitor',
     '{count} d',
@@ -596,5 +622,4 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   // Messenger is the product's name for the chat surface; the catalog keeps it
   // in Latin script in running text too.
   uk: ['help', 'Messenger', 'Realm', 'Heartbeat'],
-  // Example addresses and the local part `help` stay as typed.
 }

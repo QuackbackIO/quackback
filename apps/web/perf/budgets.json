@@ -535,7 +535,7 @@
     },
     "sweep:doc:admin:/admin/settings/companies": {
       "dbQueries": 7,
-      "htmlKB": 78.6
+      "htmlKB": 84.4
     },
     "sweep:ui:admin:/admin/settings/companies": {
       "dbQueries": 7,
@@ -555,7 +555,7 @@
       "serverRequests": 1,
       "requests": 125,
       "jsRequests": 120,
-      "jsKB": 433.6,
+      "jsKB": 451.7,
       "htmlTransferKB": 32.6,
       "componentRenders": 423
     },

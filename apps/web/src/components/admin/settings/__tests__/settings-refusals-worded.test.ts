@@ -29,12 +29,30 @@ const SOURCES: Record<string, string[]> = {
     'lib/server/domains/webhooks/webhook-event-access.ts',
     'lib/server/functions/webhooks.ts',
   ],
+  // The data fields pages. CSV import refusals keep the API's English, with
+  // the parser's detail (see routes/api/import).
+  data: [
+    'lib/server/domains/conversation-attributes/conversation-attribute.service.ts',
+    'lib/server/domains/conversation-attributes/attribute-description-draft.service.ts',
+    'lib/server/domains/conversation-attributes/attribute-preview.service.ts',
+    'lib/server/domains/conversation-attributes/attribute-value-counts.service.ts',
+    'lib/server/domains/attribute-definitions/attribute-definition.service.ts',
+    'lib/server/domains/conversation/conversation-tag.service.ts',
+    'lib/server/functions/conversation-attributes.ts',
+    'lib/server/functions/conversation-tags.ts',
+    'lib/server/functions/company-attributes.ts',
+    'lib/server/functions/user-attributes.ts',
+  ],
 }
 
 /** Codes thrown there that no teammate reads as a sentence, and why. */
 const NOT_WORDED: Record<string, string> = {
   VALIDATION_ERROR:
-    'The catch-all for input the forms check before sending (a URL, an event, a name); its sentence differs at each site.',
+    'The catch-all for input the forms check before sending (a URL, an event, a name, an option label); its sentence differs at each site. A refusal a form cannot check first gets its own code.',
+  DATABASE_ERROR: 'A failure on our side: the page shows the unexpected-error words.',
+  NOT_FOUND:
+    'Met only when another teammate deleted the record under the page. Every area shares the code with its own sentences, so its words belong to a pass over the whole shell.',
+  FORBIDDEN: 'The page opens only for teammates who hold the permission the call checks.',
 }
 
 function sourceFiles(path: string): string[] {
@@ -171,6 +189,26 @@ describe('the settings pages’ refusals', () => {
     )
     expect(describeError(overTheWire(event), 'x', team, germanWords()).title).toBe(
       'Um ticket.created zu abonnieren, brauchst du Zugriff, den du nicht hast'
+    )
+  })
+
+  it("read in German with the automations' own names", () => {
+    const inUse = withRefusalValues(
+      new ValidationError('TAG_IN_USE', 'This tag is used by workflow "Route VIPs".'),
+      { names: '"Route VIPs"' }
+    )
+    expect(describeError(overTheWire(inUse), 'x', team, germanWords()).title).toBe(
+      'Dieser Tag wird von diesen Automatisierungen verwendet: "Route VIPs". Passe sie zuerst an.'
+    )
+  })
+
+  it('read in German with the saved options the server named', () => {
+    const kept = withRefusalValues(
+      new ValidationError('OPTIONS_CANNOT_BE_REMOVED', 'Saved options cannot be removed'),
+      { names: 'Beta' }
+    )
+    expect(describeError(overTheWire(kept), 'x', team, germanWords()).title).toBe(
+      'Gespeicherte Optionen können nicht entfernt werden, weil Unterhaltungen sie verwenden können: Beta. Benenne sie stattdessen um.'
     )
   })
 

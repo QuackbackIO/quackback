@@ -242,10 +242,44 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.webhookNotFound',
     defaultMessage: 'Webhook not found',
   },
+  DUPLICATE_KEY: {
+    id: 'admin.shell.errorNotice.code.duplicateKey',
+    defaultMessage: 'An attribute with that key already exists',
+  },
+  ATTRIBUTE_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.attributeNotFound',
+    defaultMessage: 'Attribute not found',
+  },
+  OPTIONS_CANNOT_BE_REMOVED: {
+    id: 'admin.shell.errorNotice.code.optionsCannotBeRemoved',
+    defaultMessage:
+      'Saved options cannot be removed because conversations may use them: {names}. Rename them instead.',
+  },
+  TAG_IN_USE: {
+    id: 'admin.shell.errorNotice.code.tagInUse',
+    defaultMessage:
+      'This tag is used by these automations: {names}. Update those automations first.',
+  },
+  TAG_NAME_TAKEN: {
+    id: 'admin.shell.errorNotice.code.tagNameTaken',
+    defaultMessage: 'A tag with that name already exists',
+  },
+  TAG_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.tagNotFound',
+    defaultMessage: 'Tag not found',
+  },
+  AI_NOT_CONFIGURED: {
+    id: 'admin.shell.errorNotice.code.aiNotConfigured',
+    defaultMessage: 'AI is not configured',
+  },
+  AI_UNEXPECTED_RESPONSE: {
+    id: 'admin.shell.errorNotice.code.aiUnexpectedResponse',
+    defaultMessage: 'The model returned an unexpected response shape',
+  },
 } as const
 
 /** The refusal values a code's words may name; each is kept as `{name}` until filled. */
-export const ERROR_CODE_VALUE_NAMES = ['max', 'event'] as const
+export const ERROR_CODE_VALUE_NAMES = ['max', 'event', 'names'] as const
 
 export type ErrorCode = keyof typeof ERROR_CODE_MESSAGES
 

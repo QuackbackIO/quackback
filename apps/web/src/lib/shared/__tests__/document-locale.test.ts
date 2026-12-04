@@ -131,6 +131,16 @@ describe('documentLocale', () => {
       expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'ar'), id).toBe('ar')
     }
   })
+  it('localizes Imports & exports and the data field pages', () => {
+    for (const id of [
+      '/admin/settings/imports',
+      '/admin/settings/people',
+      '/admin/settings/companies',
+      '/admin/settings/conversation-data',
+    ]) {
+      expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'ar'), id).toBe('ar')
+    }
+  })
   it('keeps the other settings pages on the default', () => {
     for (const id of [
       '/admin/settings',

@@ -127,7 +127,10 @@ export async function draftAttributeDescriptions(
   })
 
   if (!object.options) {
-    throw new ValidationError('VALIDATION_ERROR', 'The model returned an unexpected response shape')
+    throw new ValidationError(
+      'AI_UNEXPECTED_RESPONSE',
+      'The model returned an unexpected response shape'
+    )
   }
 
   const attributeDescription = object.attributeDescription?.trim() ?? ''

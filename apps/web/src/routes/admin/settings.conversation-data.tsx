@@ -1,4 +1,5 @@
 import { z } from 'zod'
+import { useIntl } from 'react-intl'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { createFileRoute, useNavigate, redirect } from '@tanstack/react-router'
 import { isProductEnabled } from '@/lib/shared/types/settings'
@@ -26,12 +27,13 @@ export const Route = createFileRoute('/admin/settings/conversation-data')({
   loader: async ({ context }) => {
     assertSettingsPageAccess(context.permissions, '/admin/settings/conversation-data')
     await context.queryClient.ensureQueryData(conversationAttributeQueries.registry())
-    return seedAdminAreas(context.personLocale, 'adminIntegrationSettings')
+    return seedAdminAreas(context.personLocale, 'adminDataFieldSettings')
   },
   component: ConversationDataPage,
 })
 
 function ConversationDataPage() {
+  const intl = useIntl()
   const search = Route.useSearch()
   const tab: ConversationDataTab = search.tab ?? 'attributes'
   const navigate = useNavigate()
@@ -52,8 +54,18 @@ function ConversationDataPage() {
         className="space-y-6"
       >
         <TabsList>
-          <TabsTrigger value="attributes">Attributes</TabsTrigger>
-          <TabsTrigger value="tags">Tags</TabsTrigger>
+          <TabsTrigger value="attributes">
+            {intl.formatMessage({
+              id: 'admin.settings.dataFields.attributeList.title',
+              defaultMessage: 'Attributes',
+            })}
+          </TabsTrigger>
+          <TabsTrigger value="tags">
+            {intl.formatMessage({
+              id: 'admin.settings.dataFields.tags.title',
+              defaultMessage: 'Tags',
+            })}
+          </TabsTrigger>
         </TabsList>
         <TabsContent value="attributes" className="space-y-6">
           <ConversationAttributesList />

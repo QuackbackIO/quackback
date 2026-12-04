@@ -184,11 +184,23 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
     importers:
       /^(components\/admin\/settings\/(api-keys|webhooks|mcp)\/|routes\/admin\/settings\.developers[a-z._-]*\.tsx$)/,
   },
+  // Data > Imports & exports.
+  adminImportSettings: {
+    users: /^(components\/admin\/settings\/imports\/|routes\/admin\/settings\.imports\.tsx$)/,
+    importers: /^(components\/admin\/settings\/imports\/|routes\/admin\/settings\.imports\.tsx$)/,
+  },
+  // User, company and conversation attributes and the conversation tags.
+  adminDataFieldSettings: {
+    users:
+      /^(components\/admin\/settings\/(conversation-data|user-attributes|company-attributes)\/|components\/admin\/settings\/(scalar-)?attribute-list\.tsx$|routes\/admin\/settings\.(conversation-data|people|companies)\.tsx$)/,
+    importers:
+      /^(components\/admin\/settings\/(conversation-data|user-attributes|company-attributes)\/|components\/admin\/settings\/(scalar-)?attribute-list\.tsx$|routes\/admin\/settings\.(conversation-data|people|companies)\.tsx$)/,
+  },
   adminIntegrationSettings: {
     users:
-      /^(components\/admin\/settings\/(api-keys|integrations|webhooks|mcp|imports|conversation-data|user-attributes|company-attributes)\/|routes\/admin\/settings(\.(integrations\.index|developers[a-z._-]*|imports|conversation-data|people|companies)|\/integrations\/\$type)\.tsx$)/,
+      /^(components\/admin\/settings\/integrations\/|routes\/admin\/settings(\.integrations\.index|\/integrations\/\$type)\.tsx$)/,
     importers:
-      /^(components\/admin\/settings\/(api-keys|integrations|webhooks|mcp|imports|conversation-data|user-attributes|company-attributes)\/|routes\/admin\/settings(\.(integrations\.index|developers[a-z._-]*|imports|conversation-data|people|companies)|\/integrations\/\$type)\.tsx$)/,
+      /^(components\/admin\/settings\/integrations\/|routes\/admin\/settings(\.integrations\.index|\/integrations\/\$type)\.tsx$)/,
   },
   adminIntegrationCatalog: {
     users:
