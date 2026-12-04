@@ -9,7 +9,7 @@
  * actions still work in another language: adding and deleting a skill, the
  * Add connector dialog's checks and the server's refusal of an address, and
  * setting a connector tool's permission. Training's document, website and
- * Q&A libraries are left to their own translation step.
+ * Q&A libraries are not read here.
  *
  * A connector's name, address and tools come from an outside server, and a
  * skill's name and when-to-use line are written by the workspace: the admin
