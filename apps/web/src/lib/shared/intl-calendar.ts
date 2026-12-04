@@ -61,14 +61,12 @@ const NATIVE = {
 
 type Locales = string | Intl.Locale | readonly (string | Intl.Locale)[] | undefined
 
-let runtimeDefault: string | null = null
+/** The runtime's own locale (the browser's language), for a formatter given none. */
+const RUNTIME_DEFAULT = new NATIVE.DateTimeFormat().resolvedOptions().locale
+const PINNED_DEFAULT = pinnedTag(RUNTIME_DEFAULT)
 
 function pinnedLocales(locales: Locales): Locales {
-  if (locales === undefined) {
-    runtimeDefault ??= new NATIVE.DateTimeFormat().resolvedOptions().locale
-    const pinned = pinnedTag(runtimeDefault)
-    return pinned === runtimeDefault ? undefined : pinned
-  }
+  if (locales === undefined) return PINNED_DEFAULT === RUNTIME_DEFAULT ? undefined : PINNED_DEFAULT
   if (typeof locales === 'string') return pinnedTag(locales)
   if (locales instanceof Intl.Locale) return pinnedTag(locales.toString())
   return locales.map((locale) => pinnedTag(locale.toString()))
