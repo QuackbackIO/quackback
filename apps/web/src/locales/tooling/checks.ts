@@ -6,6 +6,7 @@
 import { parse, TYPE, type MessageFormatElement } from '@formatjs/icu-messageformat-parser'
 import { LANGUAGES, type Language } from '@/lib/shared/languages'
 import type { SupportedLocale } from '@/lib/shared/i18n'
+import { SAME_AS_ENGLISH, SAME_AS_ENGLISH_EVERYWHERE } from '../__tests__/same-as-english'
 
 /** What a message is built from, apart from its words. */
 export interface MessageShape {
@@ -183,7 +184,12 @@ export function checkScript(locale: SupportedLocale, english: string, value: str
   return { foreign, noOwnScript }
 }
 
-/** Dashes no catalogue may use: em dash, en dash, horizontal bar. */
+/**
+ * Dashes no catalogue may use: em dash, en dash, horizontal bar. A dash
+ * between clauses reads as machine-written in every language, so a
+ * sentence takes a full stop, comma or colon, and a range takes words
+ * ("from {start} to {end}").
+ */
 export const FORBIDDEN_DASHES = /[–—―]/
 
 export interface Problem {
@@ -201,11 +207,26 @@ export interface GlossaryTerm {
 }
 
 /**
+ * Whether `value` is `english` copied over untranslated: the same text, with
+ * words to translate once placeholders are removed, and not a string the
+ * language keeps as written (`SAME_AS_ENGLISH`).
+ */
+export function isCopiedEnglish(locale: string, english: string, value: string): boolean {
+  if (value !== english) return false
+  if (!/[A-Za-z]{2,}/.test(english.replace(/\{[^{}]*\}/g, ''))) return false
+  return (
+    !SAME_AS_ENGLISH_EVERYWHERE.includes(english) && !SAME_AS_ENGLISH[locale]?.includes(english)
+  )
+}
+
+/**
  * Every problem with `value` as `locale`'s translation of `english`: it
  * must parse, keep the English's placeholders and tags, have each plural
- * branch the language needs, use no long dash and be in the language's
- * script. Over 1.6 times the English length, or a glossary word in the
- * English whose translation is missing, is a warning.
+ * branch the language needs, use no long dash, be in the language's
+ * script and not be the English copied over. Over 1.6 times the English
+ * length, or a glossary word in the English whose translation is missing, is
+ * a warning: a language that inflects uses the glossary word in a form a
+ * substring test misses, so refusing would retry and review correct drafts.
  */
 export function checkTranslation(
   locale: SupportedLocale,
@@ -249,6 +270,7 @@ export function checkTranslation(
   for (const problem of pluralProblems(locale, value)) error(`plural ${problem}`)
   if (FORBIDDEN_DASHES.test(value)) error('uses a long dash (em dash, en dash or bar)')
   if (locale !== 'en') {
+    if (isCopiedEnglish(locale, english, value)) error('identical to the English')
     const script = checkScript(locale, english, value)
     if (script.foreign.length > 0) error(`letters from another script: ${script.foreign.join(' ')}`)
     if (script.noOwnScript && value !== english) {
