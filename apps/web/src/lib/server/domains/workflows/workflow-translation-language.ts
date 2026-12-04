@@ -64,12 +64,20 @@ export interface CustomerLanguage {
   translate: boolean
 }
 
+/** A primary language subtag (ISO 639): two or three letters, such as "it" or "fil". */
+const LANGUAGE_SUBTAG = /^[a-z]{2,3}$/
+
+/** The conversation's detected language when it is a language subtag; detection
+ *  reads the visitor's own words, so anything else is not used. */
+function detectedLanguageOf(value: string | null): string | null {
+  const tag = value?.trim().toLowerCase()
+  if (!tag || tag === UNDETERMINED_LANGUAGE || !LANGUAGE_SUBTAG.test(tag)) return null
+  return tag
+}
+
 /** Steps 1, 2, 4, 5 and 6 of the order, from facts already read. */
 export function customerLanguageOf(facts: CustomerLanguageFacts): CustomerLanguage {
-  const conversationDetected =
-    facts.conversationDetected && facts.conversationDetected !== UNDETERMINED_LANGUAGE
-      ? facts.conversationDetected.trim().toLowerCase()
-      : null
+  const conversationDetected = detectedLanguageOf(facts.conversationDetected)
   const steps: Array<[CustomerLanguageSource, string | null]> = [
     ['chosen', facts.chosen ? normalizeLocale(facts.chosen) : null],
     // Detection answers any language the model can name, not only the

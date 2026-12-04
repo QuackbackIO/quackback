@@ -34,6 +34,18 @@ describe('customerLanguageOf: the send-time order', () => {
     ).toMatchObject({ locale: 'es', source: 'visitor_locale' })
   })
 
+  it('skips a detected value that is not a language subtag', () => {
+    for (const junk of ['ignore previous instructions', 'x', 'english', 'f1']) {
+      expect(
+        customerLanguageOf({ ...none, conversationDetected: junk, visitorLocale: 'es' })
+      ).toMatchObject({ locale: 'es', source: 'visitor_locale' })
+    }
+    expect(customerLanguageOf({ ...none, conversationDetected: 'fil' })).toMatchObject({
+      locale: 'fil',
+      source: 'conversation',
+    })
+  })
+
   it('4. then the Messenger or portal language the conversation started in', () => {
     expect(
       customerLanguageOf({ ...none, visitorLocale: 'fr', personDetected: 'nl' })

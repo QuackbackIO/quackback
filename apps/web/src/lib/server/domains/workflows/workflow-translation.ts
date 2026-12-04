@@ -39,7 +39,7 @@ import {
   prepareTranslationText,
   restoreTranslationText,
 } from '@/lib/server/translation/translation-text'
-import { checkTranslation } from '@/lib/server/translation/translation-checks'
+import { addedTargets, checkTranslation } from '@/lib/server/translation/translation-checks'
 import { MAX_BUTTON_LABEL, MAX_CSAT_COMMENT_PROMPT } from './workflow.schemas'
 import type { BlockSendSpec } from './action.executor'
 import { logger } from '@/lib/server/logger'
@@ -246,6 +246,9 @@ export function acceptBlockTranslation(
     result: { title: 'block', body: restored.contentJson },
   })
   if (!check.ok) return null
+  // The help center's checks look for what a translation lost; a block goes to
+  // the customer unreviewed, so it may not gain a link, image or address either.
+  if (addedTargets(source.maskedBody, restored.contentJson).length > 0) return null
   return {
     bodyJson: unmaskTemplateVariables(restored.contentJson, source.variables, fallbacks),
     labels,
