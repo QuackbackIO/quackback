@@ -44,7 +44,8 @@ import { detectFirstWin } from '@/lib/server/activation-wins'
 import { getCloudConfig } from '@/lib/server/domains/settings/cloud/cloud.service'
 import { PLAN_CATALOGUE } from '@/lib/server/domains/settings/cloud/cloud.types'
 import { sendOnboardingNudgeEmail, sendOnboardingWelcomeEmail } from '@quackback/email'
-import { resolvePersonLocale, type SupportedLocale } from '@/lib/shared/i18n'
+import type { SupportedLocale } from '@/lib/shared/i18n'
+import { emailLocaleOf } from '@/lib/server/email/email-locale'
 import { getMainLanguage } from '@/lib/server/domains/settings/settings.service'
 import type { OnboardingOutcome } from '@/lib/shared/db-types'
 import {
@@ -77,16 +78,14 @@ export type OnboardingEmailSkip =
 
 /**
  * Queue the welcome now, the nudge for day two and the last nudge for day ten;
- * each job decides at run time whether it is still due.
- * `locale` is the language the owner's browser asked for when they landed,
- * used when they have not chosen one of their own. Pass the transaction that
- * marks setup handed off as `executor`, so the jobs commit with it or not at
- * all: a stamp without its jobs would never be retried.
+ * each job decides at run time whether it is still due, language included.
+ * Pass the transaction that marks setup handed off as `executor`, so the jobs
+ * commit with it or not at all: a stamp without its jobs would never be
+ * retried.
  */
 export async function scheduleOnboardingEmails(
   ownerPrincipalId: PrincipalId,
   now = new Date(),
-  locale?: SupportedLocale,
   executor?: JobSqlExecutor
 ): Promise<void> {
   for (const [kind, runAt] of [
@@ -96,7 +95,7 @@ export async function scheduleOnboardingEmails(
   ] as const) {
     await enqueueJob({
       queue: ONBOARDING_EMAIL_QUEUE,
-      payload: { kind, principalId: ownerPrincipalId, ...(locale ? { locale } : {}) },
+      payload: { kind, principalId: ownerPrincipalId },
       dedupeKey: `${ONBOARDING_EMAIL_QUEUE}:${kind}:${ownerPrincipalId}`,
       runAt,
       maxAttempts: 3,
@@ -125,8 +124,7 @@ interface EmailContext {
 export async function onboardingEmailContext(
   kind: OnboardingEmailKind,
   principalId: PrincipalId,
-  now = new Date(),
-  requestLocale?: string
+  now = new Date()
 ): Promise<{ ok: true; context: EmailContext } | { ok: false; reason: OnboardingEmailSkip }> {
   const [org] = await db.select().from(settings).limit(1)
   if (!org) return { ok: false, reason: 'no-workspace' }
@@ -143,7 +141,6 @@ export async function onboardingEmailContext(
       userName: user.name,
       preferredLanguage: user.preferredLanguage,
       detectedLocale: user.detectedLocale,
-      accountLocale: user.locale,
     })
     .from(principal)
     .innerJoin(user, eq(user.id, principal.userId))
@@ -193,14 +190,9 @@ export async function onboardingEmailContext(
       ? (steps.find((task) => !task.isReady && isOpenLaunchStep(task)) ?? null)
       : path.next
   const name = (person.userName || person.displayName || '').trim().split(/\s+/)[0] || null
-  // A teammate's email order: their own choice, the browser of the request
-  // that sent it (when one did), the detected and sign-in provider's
-  // languages, then the main language.
-  const locale = resolvePersonLocale({
+  const locale = emailLocaleOf({
     chosen: person.preferredLanguage,
-    acceptLanguage: requestLocale,
     detected: person.detectedLocale,
-    accountLocale: person.accountLocale,
     mainLanguage: await getMainLanguage(),
   })
   return {
@@ -274,10 +266,9 @@ async function unsubscribeUrl(principalId: PrincipalId, base: string): Promise<s
 export async function sendOnboardingEmail(
   kind: OnboardingEmailKind,
   principalId: PrincipalId,
-  now = new Date(),
-  requestLocale?: string
+  now = new Date()
 ): Promise<{ sent: true } | { sent: false; reason: OnboardingEmailSkip }> {
-  const result = await onboardingEmailContext(kind, principalId, now, requestLocale)
+  const result = await onboardingEmailContext(kind, principalId, now)
   if (!result.ok) {
     log.info({ kind, principal_id: principalId, reason: result.reason }, 'onboarding email skipped')
     return { sent: false, reason: result.reason }
@@ -356,16 +347,10 @@ export async function runOnboardingEmailJob(job: {
 }): Promise<void> {
   const kind = job.payload.kind
   const principalId = job.payload.principalId
-  const locale = typeof job.payload.locale === 'string' ? job.payload.locale : undefined
   if (
     !ONBOARDING_EMAIL_KINDS.includes(kind as OnboardingEmailKind) ||
     typeof principalId !== 'string'
   )
     return
-  await sendOnboardingEmail(
-    kind as OnboardingEmailKind,
-    principalId as PrincipalId,
-    new Date(),
-    locale
-  )
+  await sendOnboardingEmail(kind as OnboardingEmailKind, principalId as PrincipalId, new Date())
 }

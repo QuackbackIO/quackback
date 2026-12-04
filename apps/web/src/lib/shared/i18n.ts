@@ -115,40 +115,34 @@ export function matchAcceptLanguage(
 }
 
 /**
- * The language for one person, page or email: the first step that names one
- * of the product's languages wins, and a step with no value or with a
- * language the product does not have falls through to the next.
+ * The language of a page for one person: the first step that names one of the
+ * product's languages wins, and a step with no value or with a language the
+ * product does not have falls through to the next.
  *
  * 1. `chosen`: the language the person chose in Preferences
  * 2. `hostLocale`: the host page's widget `locale` (widget only)
- * 3. `acceptLanguage`: the browser language of the request (pages, and
- *    emails that answer a request)
- * 4. `detected`, then `accountLocale`: the language recorded at the latest
- *    sign-in, then the sign-in provider's (emails only)
- * 5. `mainLanguage`, then English
+ * 3. `acceptLanguage`: the browser language of the request
+ * 4. `mainLanguage`, then English
  *
  * The main language is only a default: it never comes before a language the
- * person chose or their browser's.
+ * person chose or their browser's. Emails have their own, shorter order
+ * (`emailLocaleOf` in lib/server/email/email-locale.ts).
  */
 export function resolvePersonLocale(input: {
   hostLocale?: string | null
   chosen?: string | null
   acceptLanguage?: string | null
-  detected?: string | null
-  accountLocale?: string | null
   mainLanguage?: string | null
 }): SupportedLocale {
   for (const candidate of [input.chosen, input.hostLocale]) {
     const locale = candidate ? normalizeLocale(candidate) : null
     if (locale) return locale
   }
-  const fromBrowser = matchAcceptLanguage(input.acceptLanguage)
-  if (fromBrowser) return fromBrowser
-  for (const candidate of [input.detected, input.accountLocale, input.mainLanguage]) {
-    const locale = candidate ? normalizeLocale(candidate) : null
-    if (locale) return locale
-  }
-  return DEFAULT_LOCALE
+  return (
+    matchAcceptLanguage(input.acceptLanguage) ??
+    (input.mainLanguage ? normalizeLocale(input.mainLanguage) : null) ??
+    DEFAULT_LOCALE
+  )
 }
 
 /**

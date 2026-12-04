@@ -110,7 +110,7 @@ const PORTAL_USER: PortalUserDetail = {
   contactEmail: null,
   lastSeenAt: null,
   country: null,
-  language: { chosen: null, detected: null },
+  language: { language: null, source: null, chosen: null, detected: null },
   teamRole: null,
   hasSignedIn: true,
   engagedPosts: [],

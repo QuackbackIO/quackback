@@ -5,6 +5,7 @@
  */
 
 import type { PrincipalId, PostStatusId, SegmentId } from '@quackback/ids'
+import type { SupportedLocale } from '@/lib/shared/i18n'
 
 // ============================================
 // Segment summary (embedded in user records)
@@ -45,16 +46,26 @@ export interface PortalUserListItem {
   lastSeenAt: Date | null
   /** ISO-3166-1 alpha-2 country code captured at sign-up; null when no geo-aware proxy header was present. */
   country: string | null
-  /** The language the person chose, and the one their browser last asked for. */
+  /** The person's language, where it came from, and the facts behind it. */
   language: PersonLanguage
 }
 
+/** Where a person's language came from. */
+export type PersonLanguageSource = 'chosen' | 'detected' | 'identity_provider'
+
 /**
- * A person's language: `chosen` in Preferences (null for "Automatic"), and
- * `detected`, the one their browser or the host page's widget locale asked
- * for at their latest sign-in or widget identify (null until one does).
+ * A person's language, as one product language with its source: the language
+ * they chose (in Preferences, or set for them through the API or MCP), else
+ * the one detected at their latest sign-in or widget identify, else the one
+ * their sign-in provider gave. Emails use it when its source is `chosen` or
+ * `detected`, else the main language.
+ *
+ * `chosen` (null for "Automatic") and `detected` are the two facts behind it,
+ * as stored.
  */
 export interface PersonLanguage {
+  language: string | null
+  source: PersonLanguageSource | null
   chosen: string | null
   detected: string | null
 }
@@ -268,6 +279,12 @@ export interface UpdatePortalUserInput {
   /** Customer-provided external user ID (e.g. from your own system) */
   externalId?: string | null
   attributes?: Record<string, unknown>
+  /**
+   * The person's language, set for them: stored as their chosen language, so
+   * it beats the detected one in pages and emails. Null clears it back to
+   * Automatic.
+   */
+  language?: SupportedLocale | null
 }
 
 /**

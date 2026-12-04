@@ -44,6 +44,7 @@ import {
 import { assertSeatsAvailable, lockSeatLedger } from './seat-limit'
 import { assertCanChangeTeamRole } from '@/lib/server/domains/roles/role.grants'
 import { cacheDel } from '@/lib/server/cache'
+import { PERSON_LANGUAGE_COLUMNS, personLanguageOf } from '../users/person-language'
 
 const log = logger.child({ component: 'principals' })
 
@@ -133,8 +134,7 @@ export async function listTeamMembers(): Promise<TeamMember[]> {
         role: principal.role,
         createdAt: principal.createdAt,
         lastSignInAt: sql<Date | string | null>`${lastSession.lastSignInAt}`,
-        preferredLanguage: user.preferredLanguage,
-        detectedLocale: user.detectedLocale,
+        language: PERSON_LANGUAGE_COLUMNS,
       })
       .from(principal)
       .innerJoin(user, eq(principal.userId, user.id))
@@ -146,14 +146,12 @@ export async function listTeamMembers(): Promise<TeamMember[]> {
     // normalise to Date for the TeamMember type. Different shape from
     // the server-fn boundary (which wants string), so we use a Date
     // constructor directly rather than going through toIsoStringOrNull.
-    return rawMembers.map(
-      ({ image, imageKey, lastSignInAt, preferredLanguage, detectedLocale, ...m }) => ({
-        ...m,
-        image: resolveUserAvatarUrl({ userImage: image, userImageKey: imageKey }),
-        lastSignInAt: lastSignInAt == null ? null : new Date(lastSignInAt),
-        language: { chosen: preferredLanguage, detected: detectedLocale },
-      })
-    )
+    return rawMembers.map(({ image, imageKey, lastSignInAt, language, ...m }) => ({
+      ...m,
+      image: resolveUserAvatarUrl({ userImage: image, userImageKey: imageKey }),
+      lastSignInAt: lastSignInAt == null ? null : new Date(lastSignInAt),
+      language: personLanguageOf(language),
+    }))
   } catch (error) {
     log.error({ err: error }, 'failed to list team members')
     throw new InternalError('DATABASE_ERROR', 'Failed to list team members', error)
