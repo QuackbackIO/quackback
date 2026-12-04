@@ -89,6 +89,11 @@ describe('documentLocale', () => {
       expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'ar'), id).toBe('ar')
     }
   })
+  it('localizes the help center settings', () => {
+    expect(
+      documentLocale(['__root__', '/admin', '/admin/settings', '/admin/settings/help-center'], 'de')
+    ).toBe('de')
+  })
   it('keeps the other settings pages on the default', () => {
     for (const id of [
       '/admin/settings',

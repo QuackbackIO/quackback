@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { HeaderLinksCard } from '../header-links-card'
 
 const { mutate } = vi.hoisted(() => ({ mutate: vi.fn() }))
@@ -21,13 +22,13 @@ afterEach(() => {
 
 describe('HeaderLinksCard', () => {
   it('shows a muted empty line and no Save links button', () => {
-    render(<HeaderLinksCard links={[]} />)
+    renderInEnglish(<HeaderLinksCard links={[]} />)
     expect(screen.getByText('No header links yet.')).toBeTruthy()
     expect(screen.queryByText('Save links')).toBeNull()
   })
 
   it('does not save when a blank row is added', () => {
-    render(<HeaderLinksCard links={[]} />)
+    renderInEnglish(<HeaderLinksCard links={[]} />)
     fireEvent.click(screen.getByRole('button', { name: /Add link/ }))
     act(() => {
       vi.advanceTimersByTime(2000)
@@ -37,7 +38,7 @@ describe('HeaderLinksCard', () => {
   })
 
   it('autosaves the cleaned links after typing, dropping incomplete rows', () => {
-    render(<HeaderLinksCard links={[{ label: 'Docs', url: '/docs' }]} />)
+    renderInEnglish(<HeaderLinksCard links={[{ label: 'Docs', url: '/docs' }]} />)
     fireEvent.click(screen.getByRole('button', { name: /Add link/ }))
     fireEvent.change(screen.getByLabelText('Link 1 label'), { target: { value: ' Blog ' } })
     expect(mutate).not.toHaveBeenCalled()
@@ -49,7 +50,7 @@ describe('HeaderLinksCard', () => {
   })
 
   it('asks before removing a saved link, then saves right away', async () => {
-    render(
+    renderInEnglish(
       <HeaderLinksCard
         links={[
           { label: 'Docs', url: '/docs' },
@@ -65,7 +66,7 @@ describe('HeaderLinksCard', () => {
   })
 
   it('keeps the link when the removal is cancelled', () => {
-    render(<HeaderLinksCard links={[{ label: 'Docs', url: '/docs' }]} />)
+    renderInEnglish(<HeaderLinksCard links={[{ label: 'Docs', url: '/docs' }]} />)
     fireEvent.click(screen.getByRole('button', { name: 'Remove link 1' }))
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
     expect(mutate).not.toHaveBeenCalled()
@@ -73,7 +74,7 @@ describe('HeaderLinksCard', () => {
   })
 
   it('removes a blank row without asking', () => {
-    render(<HeaderLinksCard links={[]} />)
+    renderInEnglish(<HeaderLinksCard links={[]} />)
     fireEvent.click(screen.getByRole('button', { name: /Add link/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Remove link 1' }))
     expect(screen.queryByText('Delete link?')).toBeNull()
@@ -81,7 +82,9 @@ describe('HeaderLinksCard', () => {
   })
 
   it('does not save a URL the server would reject, and says so on that row', () => {
-    const { unmount } = render(<HeaderLinksCard links={[{ label: 'Docs', url: '/docs' }]} />)
+    const { unmount } = renderInEnglish(
+      <HeaderLinksCard links={[{ label: 'Docs', url: '/docs' }]} />
+    )
     const url = screen.getByLabelText('Link 1 URL')
     fireEvent.change(url, { target: { value: 'example.com' } })
     fireEvent.blur(url)
@@ -95,7 +98,7 @@ describe('HeaderLinksCard', () => {
   })
 
   it('saves every valid edit once the invalid row is fixed', () => {
-    render(
+    renderInEnglish(
       <HeaderLinksCard
         links={[
           { label: 'Docs', url: '/docs' },

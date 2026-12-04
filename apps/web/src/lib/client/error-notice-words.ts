@@ -3,6 +3,7 @@ import { useIntl } from 'react-intl'
 import {
   ENGLISH_NOTICE_WORDS,
   ERROR_CODE_MESSAGES,
+  ERROR_CODE_VALUE_NAMES,
   ERROR_NOTICE_MESSAGES,
   type ErrorCode,
   type ErrorNoticeWord,
@@ -57,8 +58,12 @@ export function ErrorNoticeLanguage() {
     // and the catalogue holds only one of them.
     const codes: Partial<Record<ErrorCode, string>> = {}
     if (!isEnglish(intl.locale)) {
+      // A value the refusal names stays as its placeholder; describeError fills it.
+      const placeholders = Object.fromEntries(
+        ERROR_CODE_VALUE_NAMES.map((name) => [name, `{${name}}`])
+      )
       for (const [code, message] of Object.entries(ERROR_CODE_MESSAGES)) {
-        codes[code as ErrorCode] = intl.formatMessage(message)
+        codes[code as ErrorCode] = intl.formatMessage(message, placeholders)
       }
     }
     return setErrorNoticeWords({ ...words, codes })

@@ -1,4 +1,4 @@
-import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
+import { FormattedMessage, defineMessages, useIntl, type MessageDescriptor } from 'react-intl'
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useInfiniteScroll } from '@/lib/client/hooks/use-infinite-scroll'
 import { useDebouncedSearch } from '@/lib/client/hooks/use-debounced-search'
@@ -31,8 +31,16 @@ function preloadStatusDialog() {
     .then((m) => m.preloadChangeStatusDialog())
     .catch(() => {})
 }
-const BULK_BAR_LOAD_ERROR = "Couldn't load bulk actions"
-const STATUS_DIALOG_LOAD_ERROR = "Couldn't open Change status"
+const loadErrors = defineMessages({
+  bulkBar: {
+    id: 'admin.feedback.list.bulkActionsLoadError',
+    defaultMessage: "Couldn't load bulk actions",
+  },
+  statusDialog: {
+    id: 'admin.feedback.list.changeStatusLoadError',
+    defaultMessage: "Couldn't open Change status",
+  },
+})
 import type { PostListItem, PostStatusEntity, Board, PostTag } from '@/lib/shared/db-types'
 import type { TeamMember } from '@/lib/shared/types'
 import type { SegmentListItem } from '@/lib/client/hooks/use-segments-queries'
@@ -220,6 +228,7 @@ export function FeedbackTableView({
   onToggleSegment,
   searchMode,
 }: FeedbackTableViewProps): React.ReactElement {
+  const intl = useIntl()
   const loadMoreRef = useInfiniteScroll({
     hasMore,
     isFetching: isLoading || isLoadingMore,
@@ -462,7 +471,7 @@ export function FeedbackTableView({
           onError={(error) => {
             bulkBar = loadBulkBar()
             barFailed.current = true
-            toastError(error, BULK_BAR_LOAD_ERROR)
+            toastError(error, intl.formatMessage(loadErrors.bulkBar))
           }}
         >
           <Suspense fallback={null}>
@@ -484,7 +493,7 @@ export function FeedbackTableView({
             // Closed, with a fresh loader: the next status pick tries again.
             statusDialog = loadStatusDialog()
             setBulkStatus({ open: false, statusId: null })
-            toastError(error, STATUS_DIALOG_LOAD_ERROR)
+            toastError(error, intl.formatMessage(loadErrors.statusDialog))
           }}
         >
           <Suspense fallback={null}>

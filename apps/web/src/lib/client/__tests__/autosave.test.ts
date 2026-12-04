@@ -281,3 +281,53 @@ describe('autosave toasts in the page language', () => {
     )
   })
 })
+
+describe('autosave toasts for plan refusals', () => {
+  // A plan refusal reaches the client as a plain Error carrying the server's
+  // sentence and its code. Its code is worded, so the toast names the reason
+  // instead of asking to try again; a page with its own upgrade prompt owns it.
+  const planRefusal = () =>
+    Object.assign(new Error('Help center languages are limited to 2 on your plan.'), {
+      code: 'TIER_LIMIT_EXCEEDED',
+    })
+
+  it('names the plan refusal in English, even when the mutation does not ask for server reasons', async () => {
+    const client = clientWithHandler()
+    const mutation = client.getMutationCache().build(client, {
+      meta: AUTOSAVE,
+      mutationFn: async () => Promise.reject(planRefusal()),
+    })
+    await expect(mutation.execute(undefined)).rejects.toThrow()
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    expect(toastError).toHaveBeenCalledWith(
+      "Couldn't save. Help center languages are limited to 2 on your plan."
+    )
+  })
+
+  it.each(['CUSTOM_ROLES_LOCKED', 'INTEGRATIONS_PAUSED', 'HC_LOCALE_LIMIT'])(
+    'names the %s refusal instead of asking to try again',
+    async (code) => {
+      const client = clientWithHandler()
+      const mutation = client.getMutationCache().build(client, {
+        meta: AUTOSAVE,
+        mutationFn: async () => Promise.reject(Object.assign(new Error('Plan says no.'), { code })),
+      })
+      await expect(mutation.execute(undefined)).rejects.toThrow()
+      await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+      expect(toastError).toHaveBeenCalledWith("Couldn't save. Plan says no.")
+    }
+  )
+
+  it('stays silent when the page shows its own upgrade prompt for the refusal', async () => {
+    // The portal publish owns plan refusals this way and opens its upgrade prompt.
+    const { isPlanRefusal } = await import('@/lib/shared/describe-upgrade')
+    const client = clientWithHandler()
+    const mutation = client.getMutationCache().build(client, {
+      meta: { ...AUTOSAVE, showServerMessage: true, ownsError: isPlanRefusal },
+      mutationFn: async () => Promise.reject(Object.assign(planRefusal(), { statusCode: 402 })),
+    })
+    await expect(mutation.execute(undefined)).rejects.toThrow()
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    expect(toastError).not.toHaveBeenCalled()
+  })
+})

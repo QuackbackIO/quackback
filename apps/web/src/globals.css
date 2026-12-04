@@ -481,7 +481,7 @@
      the list). One short class per row keeps the list's markup small. */
   .qb-row-select {
     position: absolute;
-    left: 0.75rem;
+    inset-inline-start: 0.75rem;
     top: 50%;
     translate: 0 -50%;
     width: 1rem;

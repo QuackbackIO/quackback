@@ -1,4 +1,4 @@
-import { FormattedMessage } from 'react-intl'
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
 import { memo } from 'react'
 import { PostCard } from '@/components/public/post-card'
 import { Square2StackIcon } from '@heroicons/react/24/outline'
@@ -6,8 +6,8 @@ import type { PostListItem, PostStatusEntity } from '@/lib/shared/db-types'
 
 /** The words a row adds to its card. */
 const messages = {
-  select: (title: string) => `Select ${title}`,
-} as const
+  select: { id: 'admin.feedback.row.select', defaultMessage: 'Select {title}' },
+} satisfies Record<string, MessageDescriptor>
 
 interface FeedbackRowProps {
   post: PostListItem
@@ -36,12 +36,13 @@ export const FeedbackRow = memo(function FeedbackRow({
   onSelectChange,
   onSelectIntent,
 }: FeedbackRowProps) {
+  const intl = useIntl()
   // The select box is always there, first in the row, and hidden by opacity
   // only (globals.css .qb-row-select): keyboard and screen reader users reach
   // it in order. Its space is the row's left padding.
   return (
     <div
-      className={onSelectChange ? 'relative flex items-center pl-9' : 'relative flex items-center'}
+      className={onSelectChange ? 'relative flex items-center ps-9' : 'relative flex items-center'}
     >
       {onSelectChange && (
         <input
@@ -51,7 +52,7 @@ export const FeedbackRow = memo(function FeedbackRow({
           onChange={(e) => onSelectChange(post, e.target.checked)}
           onPointerEnter={onSelectIntent}
           onFocus={onSelectIntent}
-          aria-label={messages.select(post.title)}
+          aria-label={intl.formatMessage(messages.select, { title: post.title })}
         />
       )}
       <div className="relative flex-1 min-w-0">

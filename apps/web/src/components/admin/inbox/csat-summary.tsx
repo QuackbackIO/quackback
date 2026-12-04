@@ -55,10 +55,10 @@ export function CsatSummary({ rating, comment }: { rating: number; comment?: str
     <div className="min-w-0 space-y-1">
       <span className="text-sm font-medium text-foreground">
         <CsatBadge rating={rating} />
-        <span className="ml-1 text-xs font-normal text-muted-foreground">{rating}/5</span>
+        <span className="ms-1 text-xs font-normal text-muted-foreground">{rating}/5</span>
       </span>
       {comment ? (
-        <blockquote className="whitespace-pre-wrap break-words border-l-2 border-border pl-2 text-sm text-muted-foreground">
+        <blockquote className="whitespace-pre-wrap break-words border-s-2 border-border ps-2 text-sm text-muted-foreground">
           {comment}
         </blockquote>
       ) : null}

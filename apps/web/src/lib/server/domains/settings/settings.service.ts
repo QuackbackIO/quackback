@@ -979,6 +979,7 @@ export async function enableHelpCenterLocale(input: {
       if (enabled >= limit) {
         throw new TierLimitError({
           limit: 'maxHelpCenterLocales',
+          code: 'HC_LOCALE_LIMIT',
           current: enabled,
           max: limit,
           message: `You've reached your plan's help center languages limit (${limit}). Upgrade to add more.`,

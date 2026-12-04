@@ -64,6 +64,10 @@ const LOCALIZED_ROUTE_IDS = new Set([
   '/admin/settings/boards/$slug',
   '/admin/settings/statuses',
   '/admin/settings/tags',
+  // The help center settings: homepage, header links, redirects, indexing,
+  // languages and automatic translation. Link labels, paths and article and
+  // collection names stay as written.
+  '/admin/settings/help-center',
   // The AI & Automation pages under settings (with every Quackback AI tab,
   // AI_TABS below). The settings layout and the other settings pages stay English.
   '/admin/settings/workflows',

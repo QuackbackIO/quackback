@@ -78,9 +78,9 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
   },
   adminProduct: {
     users:
-      /^(components\/admin\/(feedback|changelog|analytics|roadmap)\/|components\/admin\/(roadmap-[a-z-]+\.tsx|use-roadmap-selection\.ts)$|routes\/admin\/(feedback|roadmap|changelog|analytics)(\.[a-z]+)?\.tsx$)/,
+      /^(components\/admin\/(feedback|changelog|analytics|roadmap)\/|components\/admin\/(roadmap-[a-z-]+\.tsx|use-roadmap-selection\.ts|held-status-toast\.tsx|use-held-notice-add-comment\.ts)$|routes\/admin\/(feedback|roadmap|changelog|analytics)(\.[a-z]+)?\.tsx$)/,
     importers:
-      /^(components\/admin\/(feedback|changelog|analytics|roadmap)\/|components\/admin\/(roadmap-[a-z-]+\.tsx|use-roadmap-selection\.ts)$|routes\/admin\/(feedback|roadmap|changelog|analytics)(\.[a-z]+)?\.tsx$)/,
+      /^(components\/admin\/(feedback|changelog|analytics|roadmap)\/|components\/admin\/(roadmap-[a-z-]+\.tsx|use-roadmap-selection\.ts|held-status-toast\.tsx|use-held-notice-add-comment\.ts)$|routes\/admin\/(feedback|roadmap|changelog|analytics)(\.[a-z]+)?\.tsx$)/,
   },
   adminPeople: {
     users: /^(components\/admin\/(users|segments)\/|routes\/admin\/users\.tsx$)/,
@@ -134,9 +134,9 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
   },
   adminWorkspaceSettings: {
     users:
-      /^(components\/admin\/settings\/(billing|security|team|teams|auth-shared|portal-auth)\/|components\/admin\/settings\/(workspace-[a-z-]+|logo-uploader)\.tsx$|components\/admin\/settings\/product-words\.ts$|lib\/client\/permission-labels\.ts$|routes\/admin\/settings\.(general|members|billing|security|domains|labs|email)[.a-zA-Z_$]*\.tsx$)/,
+      /^(components\/admin\/settings\/(billing|security|team|teams|auth-shared|portal-auth|email)\/|components\/admin\/settings\/(workspace-[a-z-]+|logo-uploader)\.tsx$|components\/admin\/settings\/product-words\.ts$|lib\/client\/permission-labels\.ts$|routes\/admin\/settings\.(general|members|billing|security|domains|labs|email)[.a-zA-Z_$]*\.tsx$)/,
     importers:
-      /^(components\/admin\/settings\/(billing|security|team|teams|auth-shared|portal-auth)\/|components\/admin\/settings\/(workspace-[a-z-]+|logo-uploader)\.tsx$|components\/admin\/settings\/product-words\.ts$|lib\/client\/permission-labels\.ts$|routes\/admin\/settings\.(general|members|billing|security|domains|labs|email)[.a-zA-Z_$]*\.tsx$)/,
+      /^(components\/admin\/settings\/(billing|security|team|teams|auth-shared|portal-auth|email)\/|components\/admin\/settings\/(workspace-[a-z-]+|logo-uploader)\.tsx$|components\/admin\/settings\/product-words\.ts$|lib\/client\/permission-labels\.ts$|routes\/admin\/settings\.(general|members|billing|security|domains|labs|email)[.a-zA-Z_$]*\.tsx$)/,
   },
   adminDomainSettings: {
     users:
