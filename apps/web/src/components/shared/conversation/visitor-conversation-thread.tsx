@@ -1079,6 +1079,8 @@ export function VisitorConversationThread({
           contentJson: doc,
           attachments: hasAttachments ? pendingAttachments : undefined,
           blockReply,
+          // A new conversation records the language this surface speaks.
+          locale: conversationId ? undefined : intl.locale,
         },
         headers: getAuthHeaders(),
       })
@@ -1136,6 +1138,7 @@ export function VisitorConversationThread({
     blockStates,
     composerLock.disabled,
     sendThrottle,
+    intl,
   ])
 
   // Enter-to-send routes through the editor's keymap, whose closure is baked in
