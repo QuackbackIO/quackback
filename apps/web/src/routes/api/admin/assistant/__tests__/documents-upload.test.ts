@@ -121,6 +121,8 @@ describe('POST /api/admin/assistant/documents/upload', () => {
     const req = request(body)
     const res = await handleDocumentUpload({ request: req })
     expect(res.status).toBe(403)
+    // Coded, so the uploader's row says why and offers no Retry.
+    expect(await res.json()).toMatchObject({ ok: false, code: 'access_denied' })
     expect(req.bodyUsed).toBe(false)
     // The stream pulls once on its own to fill its queue; reading would pull again.
     expect(pulled).toBeLessThanOrEqual(1)
@@ -131,6 +133,7 @@ describe('POST /api/admin/assistant/documents/upload', () => {
     const req = request(PDF_BYTES, { query: 'fileName=manual.pdf&replaceId=not-an-id' })
     const res = await handleDocumentUpload({ request: req })
     expect(res.status).toBe(404)
+    expect(await res.json()).toMatchObject({ ok: false, code: 'document_gone' })
     expect(req.bodyUsed).toBe(false)
     expect(mockCreate).not.toHaveBeenCalled()
   })
@@ -139,6 +142,7 @@ describe('POST /api/admin/assistant/documents/upload', () => {
     mockRequireAuth.mockRejectedValue(new Error('Authentication required'))
     const res = await handleDocumentUpload({ request: request(PDF_BYTES) })
     expect(res.status).toBe(403)
+    expect(await res.json()).toMatchObject({ ok: false, code: 'access_denied' })
   })
 
   it('stores a file and answers with the processing document', async () => {

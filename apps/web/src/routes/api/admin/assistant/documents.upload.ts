@@ -54,12 +54,18 @@ export async function handleDocumentUpload({ request }: { request: Request }): P
   try {
     ctx = await requireAuth()
   } catch {
-    return Response.json({ ok: false, error: 'Access denied' }, { status: 403 })
+    return Response.json(
+      { ok: false, error: 'Access denied', code: 'access_denied' },
+      { status: 403 }
+    )
   }
   const replaceId = (url.searchParams.get('replaceId') || undefined) as
     AssistantDocumentId | undefined
   if (replaceId && !isValidTypeId(replaceId, 'assistant_document')) {
-    return Response.json({ ok: false, error: 'Document not found.' }, { status: 404 })
+    return Response.json(
+      { ok: false, error: 'Document not found.', code: 'document_gone' },
+      { status: 404 }
+    )
   }
   const requested = availabilityParam(url)
   if (requested === 'invalid') {
@@ -72,7 +78,10 @@ export async function handleDocumentUpload({ request }: { request: Request }): P
   try {
     availability = await authorizeDocumentUpload(ctx, replaceId, requested)
   } catch {
-    return Response.json({ ok: false, error: 'Access denied' }, { status: 403 })
+    return Response.json(
+      { ok: false, error: 'Access denied', code: 'access_denied' },
+      { status: 403 }
+    )
   }
   const auth = ctx
 
