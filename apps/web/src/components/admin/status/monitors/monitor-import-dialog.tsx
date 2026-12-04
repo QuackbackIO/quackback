@@ -154,7 +154,7 @@ export default function MonitorImportDialog({
             type="button"
             variant="link"
             size="sm"
-            className="ml-auto"
+            className="ms-auto"
             onClick={downloadTemplate}
           >
             {intl.formatMessage({
@@ -203,7 +203,7 @@ export default function MonitorImportDialog({
             )}
             <div className="max-h-80 overflow-auto rounded-md border border-border/60">
               <table className="w-full text-xs">
-                <thead className="sticky top-0 bg-muted/60 text-left text-muted-foreground">
+                <thead className="sticky top-0 bg-muted/60 text-start text-muted-foreground">
                   <tr>
                     <th className="px-2 py-1.5 font-medium">
                       {intl.formatMessage({

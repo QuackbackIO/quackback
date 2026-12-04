@@ -120,7 +120,7 @@ function NotPostedRow({ item }: { item: StatusNotPostedIncident }) {
         <p>{formatDate(new Date(item.startedAt), TIME)}</p>
         <TimeAgo date={item.startedAt} className="text-muted-foreground" />
       </div>
-      <div className="basis-full pl-6" onClick={(e) => e.stopPropagation()}>
+      <div className="basis-full ps-6" onClick={(e) => e.stopPropagation()}>
         <NotPostedActions incident={item} />
       </div>
     </li>

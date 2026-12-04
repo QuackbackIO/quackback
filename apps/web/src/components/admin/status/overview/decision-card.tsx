@@ -153,7 +153,7 @@ export function DecisionCard({
           </div>
         </div>
         <ArrowRightIcon
-          className="hidden h-4 w-4 self-center text-muted-foreground/60 md:block md:mt-6"
+          className="rtl:-scale-x-100 hidden h-4 w-4 self-center text-muted-foreground/60 md:block md:mt-6"
           aria-hidden="true"
         />
         <div className="min-w-0">

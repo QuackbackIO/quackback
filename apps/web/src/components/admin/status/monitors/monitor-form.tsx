@@ -320,7 +320,7 @@ export function MonitorForm({
                   />
                   <span className="text-sm font-semibold">{typeLabel(intl, type)}</span>
                   {locked && checkedLocked && health?.upgrade?.planName && (
-                    <span className="ml-auto rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground">
+                    <span className="ms-auto rounded-full bg-muted px-1.5 text-[11px] font-medium text-muted-foreground">
                       {health.upgrade.planName}
                     </span>
                   )}
@@ -894,12 +894,12 @@ function AdvancedSection({
         type="button"
         onClick={onToggle}
         aria-expanded={shown}
-        className="flex w-full items-start gap-2 px-3 py-2.5 text-left"
+        className="flex w-full items-start gap-2 px-3 py-2.5 text-start"
       >
         {shown ? (
           <ChevronDownIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
         ) : (
-          <ChevronRightIcon className="mt-0.5 size-4 shrink-0 text-muted-foreground" />
+          <ChevronRightIcon className="rtl:-scale-x-100 mt-0.5 size-4 shrink-0 text-muted-foreground" />
         )}
         <span className="min-w-0">
           <span className="block text-sm font-medium">

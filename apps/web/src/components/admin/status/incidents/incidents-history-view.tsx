@@ -167,7 +167,7 @@ export function IncidentsHistoryView() {
           </div>
         }
         action={
-          <div className="ml-auto">
+          <div className="ms-auto">
             <ReportIncidentDialog />
           </div>
         }
@@ -313,7 +313,7 @@ function PostedRow({ incident, now }: { incident: StatusIncidentAdmin; now: numb
       <span className="hidden text-xs text-muted-foreground md:block">
         {formatDate(new Date(incident.startedAt), DAY_TIME)}
       </span>
-      <span className="text-right">
+      <span className="text-end">
         <button
           type="button"
           className="text-xs font-medium underline underline-offset-2"
@@ -365,7 +365,7 @@ function NotPostedRow({ downtime: d, now }: { downtime: StatusHistoryDowntime; n
       <span className="hidden text-xs text-muted-foreground md:block">
         {formatDate(new Date(d.startedAt), DAY_TIME)}
       </span>
-      <span className="text-right">
+      <span className="text-end">
         <PastIncidentAction downtime={d} onPosted={open} />
       </span>
     </li>

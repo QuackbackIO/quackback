@@ -52,7 +52,7 @@ export function GroupAffectedMonitors({ group }: { group: Group }) {
         <li key={m.downtimeId}>
           {m.publicName}
           {m.endedAt !== null && (
-            <span className="ml-1.5 text-xs text-muted-foreground">
+            <span className="ms-1.5 text-xs text-muted-foreground">
               {intl.formatMessage({
                 id: 'admin.status.incidents.upAgain',
                 defaultMessage: 'Up again',
