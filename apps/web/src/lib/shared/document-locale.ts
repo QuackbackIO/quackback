@@ -73,6 +73,13 @@ const LOCALIZED_ROUTE_IDS = new Set([
   // agent prompt are code and stay as they are.
   '/admin/settings/widget/',
   '/admin/settings/widget/install',
+  // The support channels: the hub, the email channel with its sending
+  // addresses and domains, the messenger and GitHub. Addresses, domains, DNS
+  // values, repository names and what the workspace wrote stay as written.
+  '/admin/settings/channels',
+  '/admin/settings/channels_/email',
+  '/admin/settings/channels_/messenger',
+  '/admin/settings/channels_/github',
   // The AI & Automation pages under settings (with every Quackback AI tab,
   // AI_TABS below). The settings layout and the other settings pages stay English.
   '/admin/settings/workflows',

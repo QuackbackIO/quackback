@@ -38,7 +38,14 @@ export const SAME_AS_ENGLISH_EVERYWHERE = [
   'Markdown',
 ]
 export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
-  th: ['Heartbeat', 'Ping URL', 'Webhook URL'],
+  th: [
+    'Heartbeat',
+    'Ping URL',
+    'Webhook URL',
+    'help',
+    'help@yourcompany.com',
+    'support@yourcompany.com',
+  ],
   de: [
     'Layout',
     'Link',
@@ -147,6 +154,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   fr: [
     'Invitation',
     '(service)',
+    'Transport',
     'URL',
     '{count, plural, one {# minute} other {# minutes}}',
     'Condition',
@@ -314,8 +322,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Host',
   ],
   // Keycloak's own name for a tenant, shown only for that provider.
-  ar: ['Realm'],
-  ru: ['Realm', 'Heartbeat'],
+  ar: ['help@yourcompany.com', 'Realm', 'support@yourcompany.com'],
+  ru: ['help', 'Realm', 'Heartbeat'],
   'pt-br': [
     'Link',
     'URL',
@@ -379,14 +387,17 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{count} s',
     'Host',
   ],
-  'zh-cn': ['Ping URL'],
-  'zh-tw': ['Ping URL'],
+  'zh-cn': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Ping URL'],
+  'zh-tw': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Ping URL'],
   nl: [
+    'help',
+    'Inbox',
     'Update: {body}',
     'is',
     'Link',
     'parallel',
     'Tabs',
+    'Transport',
     'Trigger',
     'Live',
     'URL',
@@ -532,6 +543,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Tag',
     'Tag:',
     'Test',
+    'Transport',
     'URL',
     'Widget',
     'AI',
@@ -556,5 +568,6 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   ],
   // Messenger is the product's name for the chat surface; the catalog keeps it
   // in Latin script in running text too.
-  uk: ['Messenger', 'Realm', 'Heartbeat'],
+  uk: ['help', 'Messenger', 'Realm', 'Heartbeat'],
+  // Example addresses and the local part `help` stay as typed.
 }

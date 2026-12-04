@@ -140,7 +140,7 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
   },
   adminDomainSettings: {
     users:
-      /^(components\/shared\/dns-record-table\.tsx|components\/admin\/settings\/(domain-words\.ts|(domain-view|domains-cards|domains-overview|section-domain[a-z-]*|add-custom-domain-dialog|add-domain-dialog|verified-domain-picker)\.tsx))$/,
+      /^(components\/shared\/dns-record-table\.tsx|components\/admin\/channels\/[a-z-]+\.tsx?|components\/admin\/settings\/(domain-words\.ts|(domain-view|domains-cards|domains-overview|section-domain[a-z-]*|add-custom-domain-dialog|add-domain-dialog|verified-domain-picker)\.tsx))$/,
     importers:
       /^(components\/shared\/dns-record-table\.tsx|components\/admin\/channels\/|components\/admin\/settings\/(security\/|help-center\/|domain-words\.ts$|(domain-view|domains-cards|domains-overview|section-domain[a-z-]*|add-custom-domain-dialog|add-domain-dialog|verified-domain-picker|portal-custom-domains-tab|channels-hub-page|email-channel-page|workspace-email-page|email\/sender-tab)\.tsx$)|routes\/admin\/settings_?\.(domains|security|portal|status|help-center|channels|email)[.a-zA-Z_$-]*\.tsx$)/,
   },
@@ -156,6 +156,13 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
     users: /^(components\/admin\/settings\/widget\/|routes\/admin\/settings\.widget[.a-z]*\.tsx$)/,
     importers:
       /^(components\/admin\/settings\/widget\/|routes\/admin\/settings\.widget[.a-z]*\.tsx$)/,
+  },
+  // The support channel pages.
+  adminChannelPages: {
+    users:
+      /^(components\/admin\/settings\/(channels-hub-page|email-channel-page|github-channel-page|messenger-channel-page|trusted-senders-card)\.tsx|routes\/admin\/settings\.channels[a-z_.]*\.tsx)$/,
+    importers:
+      /^(components\/admin\/settings\/(channels-hub-page|email-channel-page|github-channel-page|messenger-channel-page|trusted-senders-card)\.tsx|routes\/admin\/settings\.channels[a-z_.]*\.tsx)$/,
   },
   adminChannelSettings: {
     users:
