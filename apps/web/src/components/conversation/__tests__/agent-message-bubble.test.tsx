@@ -272,7 +272,9 @@ describe('AgentMessageBubble — a workflow message sent translated', () => {
     content: 'Comment pouvons-nous aider ?',
     contentJson: {
       type: 'doc',
-      content: [{ type: 'paragraph', content: [{ type: 'text', text: 'Comment pouvons-nous aider ?' }] }],
+      content: [
+        { type: 'paragraph', content: [{ type: 'text', text: 'Comment pouvons-nous aider ?' }] },
+      ],
     },
   })
   const display = (showingOriginal: boolean) => ({
