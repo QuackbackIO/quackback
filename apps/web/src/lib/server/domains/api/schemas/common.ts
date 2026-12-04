@@ -29,7 +29,7 @@ export const PersonLanguageSchema = z
     }),
     chosen: z.string().nullable().meta({
       description:
-        "The language tag the person chose, or null for Automatic. Usually one of the product languages, picked in Preferences or set with PATCH /users/{principalId}; a teammate's inbox translation setting can store another tag (such as ja).",
+        "The language tag the person chose, or null for Automatic. Usually one of the product languages, picked in Preferences or set with PATCH /users/{principalId}; a teammate's inbox translation setting can store another tag (such as eo).",
       example: 'de',
     }),
     detected: z.string().nullable().meta({
