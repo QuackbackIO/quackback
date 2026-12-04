@@ -8,12 +8,17 @@ import { normalizeLocale } from '@/lib/shared/i18n'
 import { db, eq, principal, user } from '@/lib/server/db'
 import type { PersonLanguage } from './user.types'
 
-/** The user columns a person's language is read from. */
-export const PERSON_LANGUAGE_COLUMNS = {
-  chosen: user.preferredLanguage,
-  detected: user.detectedLocale,
-  identityProvider: user.locale,
-} as const
+/**
+ * The user columns a person's language is read from, for a select. A
+ * function, so importing this module reads no table (tests mock the db).
+ */
+export function personLanguageColumns() {
+  return {
+    chosen: user.preferredLanguage,
+    detected: user.detectedLocale,
+    identityProvider: user.locale,
+  }
+}
 
 /**
  * A person's one language and its source: the first of the chosen, the
@@ -42,7 +47,7 @@ export function personLanguageOf(facts: {
 /** The language of the person behind a principal, or null when it has no user. */
 export async function readPersonLanguage(principalId: PrincipalId): Promise<PersonLanguage | null> {
   const [row] = await db
-    .select(PERSON_LANGUAGE_COLUMNS)
+    .select(personLanguageColumns())
     .from(principal)
     .innerJoin(user, eq(user.id, principal.userId))
     .where(eq(principal.id, principalId))
