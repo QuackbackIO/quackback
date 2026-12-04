@@ -1108,7 +1108,7 @@ export const resendInvitationFn = createServerFn({ method: 'POST' })
         inviteLink,
         copy: await (
           await import('@/lib/server/domains/onboarding/onboarding-email-copy')
-        ).invitationCopyForRequest(auth.user.name, invitationRecord.name, auth.settings.name),
+        ).invitationCopyInMainLanguage(auth.user.name, invitationRecord.name, auth.settings.name),
       })
     } catch (sendError) {
       // The new link never went out — drop it from the set and revoke it.

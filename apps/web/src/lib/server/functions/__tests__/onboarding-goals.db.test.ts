@@ -349,7 +349,6 @@ describe('wizard goals read and write', () => {
     expect(scheduleOnboardingEmails).toHaveBeenCalledWith(
       owner!.id,
       expect.any(Date),
-      undefined,
       expect.anything()
     )
 
@@ -359,28 +358,19 @@ describe('wizard goals read and write', () => {
     expect(scheduleOnboardingEmails).toHaveBeenCalledTimes(1)
   })
 
-  // The emails follow the person's own language steps; the browser's step
-  // speaks only when it asked for a language the product has.
-  it("queues the emails in the browser's language, and leaves later steps to decide when it asked for none the product has", async () => {
+  // The jobs carry no language: each email reads the owner's chosen or
+  // detected language, then the main language, when it runs.
+  it("queues the emails without the setup request's browser language", async () => {
     scheduleOnboardingEmails.mockClear()
-    acceptLanguage.current = 'ja-JP,ja;q=0.9'
-    await saveWorkspaceAndGoalFn({ data: { workspaceName: 'Acme', goals: ['product_feedback'] } })
-    expect(scheduleOnboardingEmails).toHaveBeenLastCalledWith(
-      expect.anything(),
-      expect.any(Date),
-      undefined,
-      expect.anything()
-    )
-
     await testDb.delete(settings)
     acceptLanguage.current = 'de-DE,de;q=0.9'
     await saveWorkspaceAndGoalFn({ data: { workspaceName: 'Acme', goals: ['product_feedback'] } })
-    expect(scheduleOnboardingEmails).toHaveBeenLastCalledWith(
+    expect(scheduleOnboardingEmails.mock.calls.at(-1)).toEqual([
       expect.anything(),
       expect.any(Date),
-      'de',
-      expect.anything()
-    )
+      expect.anything(),
+    ])
+    expect(scheduleOnboardingEmails.mock.calls.at(-1)).not.toContain('de')
     acceptLanguage.current = null
   })
 

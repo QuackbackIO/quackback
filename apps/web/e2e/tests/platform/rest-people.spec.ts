@@ -360,11 +360,21 @@ test.describe('REST portal users', () => {
         { language: 'de-DE', preferredLanguage: 'fr' },
         200
       )
-      expect(withLanguage.language).toEqual({ chosen: null, detected: 'de' })
+      expect(withLanguage.language).toEqual({
+        language: 'de',
+        source: 'detected',
+        chosen: null,
+        detected: 'de',
+      })
       const listed = (
         await expectJson(await admin.api.get(`/api/v1/users/${created.principalId}`), 200)
       ).data
-      expect(listed.language).toEqual({ chosen: null, detected: 'de' })
+      expect(listed.language).toEqual({
+        language: 'de',
+        source: 'detected',
+        chosen: null,
+        detected: 'de',
+      })
 
       const nameless = await identify(admin.api, `${marker}-nameless@customers.example`)
       expect(nameless.name).toBe(`${marker}-nameless`)

@@ -280,26 +280,25 @@ async function landFrom(
 }
 
 test(
-  'LANG-EMO-1 an owner with no language of their own gets the welcome and the nudge in the language their browser asked for when they landed',
+  'LANG-EMO-1 an owner with no chosen language gets the welcome in the language detected from the browser they landed from, and the nudge in the one detected when it goes out',
   { tag: ['@nightly', '@isolated'] },
   async ({ marker, newTeammate, playwright, request }) => {
     await asFirstLanding({ marker, newTeammate, playwright }, async ({ owner, workspace }) => {
-      await setPersonLanguage(userUuid(owner), {
-        chosen: null,
-        detected: null,
-      })
-      await landFrom(playwright, owner, 'fr-FR')
+      await setPersonLanguage(userUuid(owner), { chosen: null, detected: null })
+      // The landing's session records German as the detected language.
+      await landFrom(playwright, owner, 'de-DE')
       await runPlatformSweep(request, 'onboarding-email', { asOf: new Date() })
       const name = owner.name.split(' ')[0]
-      const subject = emailWords('fr', 'email.onboarding.ready.subject', { workspace, name })
+      const subject = emailWords('de', 'email.onboarding.ready.subject', { workspace, name })
       const welcome = await waitForMail({ to: owner.email, subject, timeoutMs: 20_000 })
       expect(welcome.Subject).toBe(subject)
-      expect(mailText(welcome)).toContain(emailWords('fr', 'email.onboarding.unsubscribe'))
+      expect(mailText(welcome)).toContain(emailWords('de', 'email.onboarding.unsubscribe'))
       expect(mailText(welcome)).not.toContain(emailWords('en', 'email.onboarding.unsubscribe'))
-      expectMailIn(welcome, 'fr')
+      expectMailIn(welcome, 'de')
 
-      // The nudge, sent by a job two days later with no request of its own,
-      // keeps the language the landing asked for.
+      // The nudge, sent by a job two days later, reads the person when it
+      // runs: a French detected since then wins over the landing's German.
+      await setPersonLanguage(userUuid(owner), { detected: 'fr' })
       await runNudge(request, owner.principalId)
       const nudgeSubject = emailWords('fr', 'email.onboarding.nudge.subject', { workspace })
       const nudge = await waitForMail({ to: owner.email, subject: nudgeSubject })

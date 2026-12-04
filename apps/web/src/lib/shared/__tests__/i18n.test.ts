@@ -553,20 +553,6 @@ describe('resolvePersonLocale', () => {
     expect(resolvePersonLocale({ acceptLanguage: 'fr-FR', ...german })).toBe('fr')
   })
 
-  it('takes the browser language before the detected and sign-in provider languages', () => {
-    expect(
-      resolvePersonLocale({ acceptLanguage: 'fr-FR,fr;q=0.9', detected: 'nl', accountLocale: 'pl' })
-    ).toBe('fr')
-  })
-
-  it('takes the detected language before the sign-in provider language', () => {
-    expect(resolvePersonLocale({ detected: 'nl', accountLocale: 'pl', ...german })).toBe('nl')
-  })
-
-  it('takes the sign-in provider language before the main language', () => {
-    expect(resolvePersonLocale({ accountLocale: 'pl-PL', ...german })).toBe('pl')
-  })
-
   it('takes the main language, not English, when no step has a language', () => {
     expect(resolvePersonLocale({ acceptLanguage: 'ja-JP', ...german })).toBe('de')
     expect(resolvePersonLocale({ ...german })).toBe('de')
@@ -580,7 +566,6 @@ describe('resolvePersonLocale', () => {
   it('skips a step whose language the product does not have', () => {
     expect(resolvePersonLocale({ chosen: 'ja', hostLocale: 'xx', acceptLanguage: 'fr' })).toBe('fr')
     expect(resolvePersonLocale({ chosen: 'en-GB', ...german })).toBe('en')
-    expect(resolvePersonLocale({ detected: 'ja', accountLocale: 'uk-UA', ...german })).toBe('uk')
   })
 })
 
