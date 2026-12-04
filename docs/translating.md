@@ -169,6 +169,46 @@ as admin: they show Arabic to visitors already.
 To see a page right to left before its area is translated, set `dir="rtl"`
 on the page's `<html>` element in the browser's developer tools.
 
+## Add a language
+
+Everything the app knows about a language, apart from its catalogue, is one
+row in the language table, `apps/web/src/lib/shared/languages.ts`: its code,
+its name in itself, its English name, the CLDR tag its names come from, its
+script and its direction. The pickers, the help center language switcher,
+the Copilot translate menu, the Messenger translation picker, the API and
+MCP descriptions and the model prompts all read the table.
+
+1. Add the code to `SUPPORTED_LOCALES` in `apps/web/src/lib/shared/i18n.ts`,
+   and the row to the end of `LANGUAGES` in `languages.ts`. A right-to-left
+   language also goes in `RTL_LOCALES` there. A language known by an older
+   or second code (`iw` for Hebrew, `no` for Norwegian, `tl` for Filipino)
+   adds it to `LOCALE_ALIASES`.
+2. Add the language's catalogue, `apps/web/src/locales/<code>.json`, with
+   every key `en.json` has.
+3. Generate the language's name in every catalogue, and every language's
+   name in the new one:
+
+   ```sh
+   bun run i18n:language-names
+   ```
+
+   The names come from the Unicode CLDR data and are written once: a name a
+   catalogue already has is never replaced, so fix a wrong one in the
+   catalogue by hand. The script lists names that read the same as English
+   (German writes "Thai" too); check each and add the right ones to
+   `SAME_AS_ENGLISH`.
+
+4. Add the words the language keeps in English to `SAME_AS_ENGLISH` in
+   `locales/__tests__/same-as-english.ts`.
+5. Add the language to the widget SDK, which cannot import the app:
+   `WIDGET_LOCALES` in `packages/widget/src/types.ts`, its labels in
+   `packages/widget/src/core/labels.ts`, and the list in
+   `packages/widget/README.md`. The toast region's word for
+   "Notifications" in `apps/web/src/components/ui/sonner.tsx` follows the
+   same rule.
+6. Run the [tests](#tests). TypeScript names any list still missing the new
+   code.
+
 ## Tests
 
 Run these from `apps/web`:
@@ -177,7 +217,7 @@ Run these from `apps/web`:
 TMPDIR=~/.cache/vt-tmp npx vitest run src/locales src/components/shared/__tests__/area-message-boundary.test.ts src/routes/admin/__tests__/admin-route-areas.test.ts
 ```
 
-- `locale-parity.test.ts`: all 13 catalogues have the same keys, with no empty
+- `locale-parity.test.ts`: every catalogue has the same keys, with no empty
   values and no copied English.
 - `default-messages.test.ts`: the English in code equals `en.json`.
 - `locale-vocabulary.test.ts`: no em dashes, one word per product.

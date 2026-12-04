@@ -5,6 +5,7 @@ import { CategoryIcon } from './category-icon'
 import { useHelpCenterMainLanguage } from '@/lib/client/hooks/use-help-center-main-language'
 import { hcCollectionPath } from '@/lib/shared/help-center-url'
 import { contentLangProps } from '@/lib/shared/i18n'
+import { languageNameDescriptor } from '@/lib/shared/languages'
 
 interface SerializedCategory {
   id: string
@@ -101,27 +102,11 @@ export function HelpCenterCategoryGrid({ categories, locale }: HelpCenterCategor
 // (contentLangProps in lib/shared/i18n) so screen readers, spelling and
 // right-to-left layout follow the text rather than the page.
 
-const LANGUAGE_NAMES: Record<string, { id: string; defaultMessage: string }> = {
-  en: { id: 'portal.hc.language.en', defaultMessage: 'English' },
-  de: { id: 'portal.hc.language.de', defaultMessage: 'German' },
-  fr: { id: 'portal.hc.language.fr', defaultMessage: 'French' },
-  es: { id: 'portal.hc.language.es', defaultMessage: 'Spanish' },
-  ar: { id: 'portal.hc.language.ar', defaultMessage: 'Arabic' },
-  ru: { id: 'portal.hc.language.ru', defaultMessage: 'Russian' },
-  'pt-br': { id: 'portal.hc.language.pt-br', defaultMessage: 'Portuguese (Brazil)' },
-  'zh-cn': { id: 'portal.hc.language.zh-cn', defaultMessage: 'Chinese (Simplified)' },
-  'zh-tw': { id: 'portal.hc.language.zh-tw', defaultMessage: 'Chinese (Traditional)' },
-  nl: { id: 'portal.hc.language.nl', defaultMessage: 'Dutch' },
-  pl: { id: 'portal.hc.language.pl', defaultMessage: 'Polish' },
-  th: { id: 'portal.hc.language.th', defaultMessage: 'Thai' },
-  uk: { id: 'portal.hc.language.uk', defaultMessage: 'Ukrainian' },
-}
-
 /** A language's name in the page's language; its code for a language the product does not have. */
 export function useLanguageName(): (locale: string) => string {
   const intl = useIntl()
   return (locale) => {
-    const name = LANGUAGE_NAMES[locale]
+    const name = languageNameDescriptor('portal.hc.language.', locale)
     return name ? intl.formatMessage(name) : locale
   }
 }
