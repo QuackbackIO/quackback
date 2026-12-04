@@ -392,6 +392,8 @@ test.describe(
             words('en', 'status.monitor.public.investigating', { name: monitorName }),
             // The posted incident's update, as the workspace wrote it.
             `Checkout is down ${marker}.`,
+            // Who posted it: the API key the test posted with, by its name.
+            /support e2e (personal|workspace) key \d+/,
             MADE_NAMES,
             ...KEPT_TERMS,
           ]
