@@ -1,5 +1,6 @@
 'use client'
 
+import { useIntl, FormattedMessage } from 'react-intl'
 import { Suspense, memo, useState, useCallback } from 'react'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { CustomerContextPanel } from '@/components/admin/feedback/customer-context-panel'
@@ -96,6 +97,7 @@ export const PostModalContent = memo(function PostModalContent({
   onNavigateToPost,
   onClose,
 }: PostModalContentProps) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
 
   // Queries
@@ -183,11 +185,25 @@ export const PostModalContent = memo(function PostModalContent({
   const unpinComment = useUnpinComment({ postId: post.id as PostId })
   const deleteCommentMutation = useDeleteComment({
     postId: post.id as PostId,
-    onError: (error) => toastError(error, 'Failed to delete comment'),
+    onError: (error) =>
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.feedback.postModal.failedToDeleteComment',
+          defaultMessage: 'Failed to delete comment',
+        })
+      ),
   })
   const restoreCommentMutation = useRestoreComment({
     postId: post.id as PostId,
-    onError: (error) => toastError(error, 'Failed to restore comment'),
+    onError: (error) =>
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.feedback.postModal.failedToRestoreComment',
+          defaultMessage: 'Failed to restore comment',
+        })
+      ),
   })
   const toggleCommentsLock = useToggleCommentsLock()
   const deletePost = useDeletePost()
@@ -200,13 +216,29 @@ export const PostModalContent = memo(function PostModalContent({
     onSuccess: (result) => {
       toast.success(
         result.needsAttention
-          ? 'Some syncs need review. Open Sync history in integration settings.'
+          ? intl.formatMessage({
+              id: 'admin.feedback.postModal.someSyncsNeedReview',
+              defaultMessage: 'Some syncs need review. Open Sync history in integration settings.',
+            })
           : result.queued
-            ? 'Integration sync queued'
-            : 'No new sync work to queue'
+            ? intl.formatMessage({
+                id: 'admin.feedback.postModal.syncQueued',
+                defaultMessage: 'Integration sync queued',
+              })
+            : intl.formatMessage({
+                id: 'admin.feedback.postModal.noSyncWork',
+                defaultMessage: 'No new sync work to queue',
+              })
       )
     },
-    onError: (error) => toastError(error, 'Failed to retry integrations'),
+    onError: (error) =>
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.feedback.postModal.failedToRetryIntegrations',
+          defaultMessage: 'Failed to retry integrations',
+        })
+      ),
   })
 
   // External links for cascade delete
@@ -254,9 +286,20 @@ export const PostModalContent = memo(function PostModalContent({
     setIsUpdating(true)
     try {
       await changePostBoard.mutateAsync({ postId: post.id as PostId, boardId })
-      toast.success('Board updated')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.feedback.postModal.boardUpdated',
+          defaultMessage: 'Board updated',
+        })
+      )
     } catch (err) {
-      toastError(err, 'Failed to update board')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.feedback.postModal.failedToUpdateBoard',
+          defaultMessage: 'Failed to update board',
+        })
+      )
     } finally {
       setIsUpdating(false)
     }
@@ -267,9 +310,25 @@ export const PostModalContent = memo(function PostModalContent({
       // The mutation applies the change optimistically and invalidates the
       // inbox detail/list caches, matching the other sidebar callbacks here.
       await updateOwner.mutateAsync({ postId: post.id as PostId, ownerId })
-      toast.success(ownerId ? 'Owner assigned' : 'Owner unassigned')
+      toast.success(
+        ownerId
+          ? intl.formatMessage({
+              id: 'admin.feedback.postModal.ownerAssigned',
+              defaultMessage: 'Owner assigned',
+            })
+          : intl.formatMessage({
+              id: 'admin.feedback.postModal.ownerUnassigned',
+              defaultMessage: 'Owner unassigned',
+            })
+      )
     } catch (err) {
-      toastError(err, 'Failed to update owner')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.feedback.postModal.failedToUpdateOwner',
+          defaultMessage: 'Failed to update owner',
+        })
+      )
     }
   }
 
@@ -278,9 +337,25 @@ export const PostModalContent = memo(function PostModalContent({
     try {
       await setPostEtaFn({ data: { id: post.id, eta } })
       queryClient.invalidateQueries({ queryKey: inboxKeys.detail(post.id as PostId) })
-      toast.success(eta ? 'ETA updated' : 'ETA cleared')
+      toast.success(
+        eta
+          ? intl.formatMessage({
+              id: 'admin.feedback.postModal.etaUpdated',
+              defaultMessage: 'ETA updated',
+            })
+          : intl.formatMessage({
+              id: 'admin.feedback.postModal.etaCleared',
+              defaultMessage: 'ETA cleared',
+            })
+      )
     } catch (err) {
-      toastError(err, 'Failed to update ETA')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.feedback.postModal.failedToUpdateEta',
+          defaultMessage: 'Failed to update ETA',
+        })
+      )
     } finally {
       setIsUpdating(false)
     }
@@ -293,7 +368,12 @@ export const PostModalContent = memo(function PostModalContent({
 
   const handleSubmit = async () => {
     if (!title.trim()) {
-      toast.error('Title is required')
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.feedback.postModal.titleIsRequired',
+          defaultMessage: 'Title is required',
+        })
+      )
       return
     }
 
@@ -304,10 +384,21 @@ export const PostModalContent = memo(function PostModalContent({
         content: contentMarkdown,
         contentJson: contentJson ?? null,
       })
-      toast.success('Post updated')
+      toast.success(
+        intl.formatMessage({
+          id: 'admin.feedback.postModal.postUpdated',
+          defaultMessage: 'Post updated',
+        })
+      )
       onClose()
     } catch (err) {
-      toastError(err, 'Failed to update post')
+      toastError(
+        err,
+        intl.formatMessage({
+          id: 'admin.feedback.postModal.failedToUpdatePost',
+          defaultMessage: 'Failed to update post',
+        })
+      )
     }
   }
 
@@ -343,10 +434,21 @@ export const PostModalContent = memo(function PostModalContent({
     onRestore: async () => {
       try {
         await restorePostMutation.mutateAsync(post.id as PostId)
-        toast.success('Post restored')
+        toast.success(
+          intl.formatMessage({
+            id: 'admin.feedback.postModal.postRestored',
+            defaultMessage: 'Post restored',
+          })
+        )
         onClose()
       } catch (err) {
-        toastError(err, 'Failed to restore post')
+        toastError(
+          err,
+          intl.formatMessage({
+            id: 'admin.feedback.postModal.failedToRestorePost',
+            defaultMessage: 'Failed to restore post',
+          })
+        )
       }
     },
     isDeleted: !!post.deletedAt,
@@ -359,7 +461,10 @@ export const PostModalContent = memo(function PostModalContent({
     <div className="flex flex-col h-full">
       {/* Header */}
       <ModalHeader
-        section="Feedback"
+        section={intl.formatMessage({
+          id: 'admin.feedback.postModal.section',
+          defaultMessage: 'Feedback',
+        })}
         title={post.title}
         onClose={onClose}
         viewUrl={`/b/${post.board.slug}/posts/${post.id}`}
@@ -434,7 +539,10 @@ export const PostModalContent = memo(function PostModalContent({
                 type="text"
                 value={title}
                 onChange={(e) => setTitle(e.target.value)}
-                placeholder="What's the feedback about?"
+                placeholder={intl.formatMessage({
+                  id: 'admin.feedback.postModal.whatsTheFeedbackAbout',
+                  defaultMessage: "What's the feedback about?",
+                })}
                 maxLength={200}
                 autoFocus
                 disabled={updatePost.isPending}
@@ -445,7 +553,10 @@ export const PostModalContent = memo(function PostModalContent({
               <RichTextEditor
                 value={contentJson || ''}
                 onDocumentChange={handleContentChange}
-                placeholder="Add more details… Type / for commands"
+                placeholder={intl.formatMessage({
+                  id: 'admin.feedback.postModal.addMoreDetailsType',
+                  defaultMessage: 'Add more details… Type / for commands',
+                })}
                 minHeight="200px"
                 disabled={updatePost.isPending}
                 borderless
@@ -512,7 +623,15 @@ export const PostModalContent = memo(function PostModalContent({
                         : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
-                    {tab === 'comments' ? 'Comments' : 'Activity'}
+                    {tab === 'comments'
+                      ? intl.formatMessage({
+                          id: 'admin.feedback.postModal.tabComments',
+                          defaultMessage: 'Comments',
+                        })
+                      : intl.formatMessage({
+                          id: 'admin.feedback.postModal.tabActivity',
+                          defaultMessage: 'Activity',
+                        })}
                   </button>
                 ))}
               </div>
@@ -607,7 +726,17 @@ export const PostModalContent = memo(function PostModalContent({
       {/* Footer */}
       <ModalFooter
         onCancel={onClose}
-        submitLabel={updatePost.isPending ? 'Saving…' : 'Save changes'}
+        submitLabel={
+          updatePost.isPending
+            ? intl.formatMessage({
+                id: 'admin.feedback.postModal.saving',
+                defaultMessage: 'Saving…',
+              })
+            : intl.formatMessage({
+                id: 'admin.feedback.postModal.saveChanges',
+                defaultMessage: 'Save changes',
+              })
+        }
         isPending={updatePost.isPending}
         submitType="button"
         onSubmit={handleSubmit}
@@ -624,10 +753,13 @@ export const PostModalContent = memo(function PostModalContent({
         isLoadingLinks={externalLinksQuery.isLoading}
         isErrorLinks={externalLinksQuery.isError}
         description={
-          <>
-            This will delete &ldquo;{post.title}&rdquo; from the portal. You can restore it within
-            30 days, after which it will be permanently deleted.
-          </>
+          <FormattedMessage
+            id="admin.feedback.postModal.deleteDescription"
+            defaultMessage={
+              'This will delete “{title}” from the portal. You can restore it within 30 days, after which it will be permanently deleted.'
+            }
+            values={{ title: post.title }}
+          />
         }
         onConfirm={async (cascadeChoices: CascadeChoice[]) => {
           try {
@@ -635,23 +767,54 @@ export const PostModalContent = memo(function PostModalContent({
               postId: post.id as PostId,
               cascadeChoices,
             })
-            toast.success('Post deleted')
+            toast.success(
+              intl.formatMessage({
+                id: 'admin.feedback.postModal.postDeleted',
+                defaultMessage: 'Post deleted',
+              })
+            )
             // Show warnings for failed cascade operations
             if (result.cascadeResults) {
               if (result.cascadeResults.some((r) => r.success))
-                toast.message('Archive requests saved', {
-                  description: 'Review and finish them in each integration’s Sync history.',
-                })
+                toast.message(
+                  intl.formatMessage({
+                    id: 'admin.feedback.postModal.archiveRequestsSaved',
+                    defaultMessage: 'Archive requests saved',
+                  }),
+                  {
+                    description: intl.formatMessage({
+                      id: 'admin.feedback.postModal.archiveRequestsHint',
+                      defaultMessage: 'Review and finish them in each integration’s Sync history.',
+                    }),
+                  }
+                )
               for (const r of result.cascadeResults) {
                 if (!r.success) {
-                  toast.warning(`Failed to close ${r.integrationType} issue: ${r.error}`)
+                  toast.warning(
+                    intl.formatMessage(
+                      {
+                        id: 'admin.feedback.postModal.closeIssueFailed',
+                        defaultMessage: 'Failed to close {integration} issue: {error}',
+                      },
+                      {
+                        integration: r.integrationType,
+                        error: r.error,
+                      }
+                    )
+                  )
                 }
               }
             }
             setShowDeleteDialog(false)
             onClose()
           } catch (err) {
-            toastError(err, 'Failed to delete post')
+            toastError(
+              err,
+              intl.formatMessage({
+                id: 'admin.feedback.postModal.failedToDeletePost',
+                defaultMessage: 'Failed to delete post',
+              })
+            )
           }
         }}
       />

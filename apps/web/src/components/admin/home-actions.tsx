@@ -1,5 +1,6 @@
 import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import { Fragment, Suspense, lazy, useState } from 'react'
+import { AreaMessages } from '@/components/shared/area-messages'
 import { useNavigate, useRouteContext } from '@tanstack/react-router'
 import { useQuery } from '@tanstack/react-query'
 import { ChevronDownIcon } from '@heroicons/react/24/solid'
@@ -91,7 +92,9 @@ export function HomeActions({ flags }: { flags: Partial<FeatureFlags> | undefine
         <Suspense fallback={null}>
           {action === 'new-post' ? <HomeCreatePost onClose={close} /> : null}
           {action === 'new-changelog' ? (
-            <CreateChangelogDialog open onOpenChange={(open) => !open && close()} />
+            <AreaMessages area="adminProduct">
+              <CreateChangelogDialog open onOpenChange={(open) => !open && close()} />
+            </AreaMessages>
           ) : null}
           {action === 'new-conversation' ? (
             <NewConversationDialog open onOpenChange={(open) => !open && close()} />
@@ -118,19 +121,22 @@ function HomeCreatePost({ onClose }: { onClose: () => void }) {
 
   if (!user || !principal || !boards.data || !tags.data || !statuses.data) return null
 
+  // Home has no product strings of its own; the dialog loads them as it opens.
   return (
-    <CreatePostDialog
-      open
-      onOpenChange={(open) => !open && onClose()}
-      boards={boards.data}
-      tags={tags.data}
-      statuses={statuses.data}
-      currentUser={{
-        name: user.name,
-        email: user.email ?? '',
-        principalId: principal.id,
-      }}
-    />
+    <AreaMessages area="adminProduct">
+      <CreatePostDialog
+        open
+        onOpenChange={(open) => !open && onClose()}
+        boards={boards.data}
+        tags={tags.data}
+        statuses={statuses.data}
+        currentUser={{
+          name: user.name,
+          email: user.email ?? '',
+          principalId: principal.id,
+        }}
+      />
+    </AreaMessages>
   )
 }
 

@@ -1,3 +1,4 @@
+import { FormattedMessage } from 'react-intl'
 import { memo } from 'react'
 import { PostCard } from '@/components/public/post-card'
 import { Square2StackIcon } from '@heroicons/react/24/outline'
@@ -75,7 +76,11 @@ export const FeedbackRow = memo(function FeedbackRow({
         {duplicateCount != null && duplicateCount > 0 && (
           <span className="absolute top-3 end-3 inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[11px] font-medium border text-muted-foreground bg-muted/40 border-border/40">
             <Square2StackIcon className="h-3.5 w-3.5" />
-            {duplicateCount === 1 ? '1 duplicate' : `${duplicateCount} duplicates`}
+            <FormattedMessage
+              id="admin.feedback.row.duplicates"
+              defaultMessage={'{count, plural, one {# duplicate} other {# duplicates}}'}
+              values={{ count: duplicateCount }}
+            />
           </span>
         )}
       </div>

@@ -72,7 +72,7 @@ test.describe('admin pages load their own strings', () => {
       try {
         const page = await context.newPage()
         await page.goto('/admin/roadmap')
-        await expect(page.locator('html')).toHaveAttribute('lang', 'en', { timeout: 20_000 })
+        await expect(page.locator('html')).toHaveAttribute('lang', 'de', { timeout: 20_000 })
         // The rail is server-rendered; a click before React attaches its
         // handlers loads a new document, so wait for the link to hydrate.
         const people = page.getByRole('link', { name: de['admin.nav.users'] }).first()

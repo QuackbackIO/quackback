@@ -140,6 +140,51 @@ describe('in German', () => {
     german.unmount()
   })
 
+  it("words the product area's refusals in German, merge refusals included", () => {
+    const refusals: [string, string, string][] = [
+      [
+        'ALREADY_MERGED',
+        'This post was just merged elsewhere. Refresh and try again.',
+        'alreadyMerged',
+      ],
+      [
+        'INVALID_MERGE_TARGET',
+        'A canonical post with merged children cannot itself be merged.',
+        'invalidMergeTarget',
+      ],
+      [
+        'ARCHIVE_SELECTION_UNAVAILABLE',
+        'An archive selection is no longer available',
+        'archiveSelectionUnavailable',
+      ],
+      ['INVALID_ROADMAP_FILTER', 'Roadmap base filter is invalid', 'invalidRoadmapFilter'],
+      ['NOT_DELETED', 'Comment is not deleted', 'notDeleted'],
+      [
+        'RESTORE_EXPIRED',
+        'Posts can only be restored within 30 days of deletion',
+        'restoreExpired',
+      ],
+      [
+        'STATUS_CHANGE_FORBIDDEN',
+        'You do not have permission to change the status of this post',
+        'statusChangeForbidden',
+      ],
+      ['CANNOT_PIN', 'Only root-level comments can be pinned', 'cannotPin'],
+      ['DUPLICATE_NAME', 'A category named "Fixes" already exists', 'duplicateName'],
+      ['DUPLICATE_SLUG', 'A roadmap with slug "next" already exists', 'duplicateSlug'],
+    ]
+    const german = render(wrap(<ErrorNoticeLanguage />))
+    for (const [code, sentence, word] of refusals) {
+      const refusal = Object.assign(new Error(sentence), { code, statusCode: 400 })
+      const title = describeError(refusal, 'x', team, errorNoticeWords()).title
+      expect(title, code).toBe(
+        (de as Record<string, string>)[`admin.shell.errorNotice.code.${word}`]
+      )
+      expect(title, code).not.toContain('—')
+    }
+    german.unmount()
+  })
+
   it('keeps every notice word in the catalogue', () => {
     for (const message of [
       ...Object.values(ERROR_NOTICE_MESSAGES),

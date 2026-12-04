@@ -144,6 +144,70 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.supportInboxNotEnabled',
     defaultMessage: 'Support inbox is not enabled',
   },
+  POST_NOT_PENDING: {
+    id: 'admin.shell.errorNotice.code.postNotPending',
+    defaultMessage: 'Post is not awaiting review',
+  },
+  COMMENT_NOT_PENDING: {
+    id: 'admin.shell.errorNotice.code.commentNotPending',
+    defaultMessage: 'Comment is not awaiting review',
+  },
+  INVALID_MERGE: {
+    id: 'admin.shell.errorNotice.code.invalidMerge',
+    defaultMessage: 'A post cannot be merged into itself',
+  },
+  NOT_MERGED: {
+    id: 'admin.shell.errorNotice.code.notMerged',
+    defaultMessage: 'This post is not currently merged into another post',
+  },
+  INVALID_OWNER: {
+    id: 'admin.shell.errorNotice.code.invalidOwner',
+    defaultMessage: 'A post owner must be a teammate',
+  },
+  INVALID_ROADMAP_BUCKET: {
+    id: 'admin.shell.errorNotice.code.invalidRoadmapBucket',
+    defaultMessage: 'Invalid roadmap date bucket',
+  },
+  ALREADY_MERGED: {
+    id: 'admin.shell.errorNotice.code.alreadyMerged',
+    defaultMessage: 'This post is already merged into another post. Reload and try again.',
+  },
+  INVALID_MERGE_TARGET: {
+    id: 'admin.shell.errorNotice.code.invalidMergeTarget',
+    defaultMessage: 'These posts cannot be merged this way. Reload and try again.',
+  },
+  ARCHIVE_SELECTION_UNAVAILABLE: {
+    id: 'admin.shell.errorNotice.code.archiveSelectionUnavailable',
+    defaultMessage: 'An issue chosen for archiving is no longer linked. Reload and try again.',
+  },
+  INVALID_ROADMAP_FILTER: {
+    id: 'admin.shell.errorNotice.code.invalidRoadmapFilter',
+    defaultMessage: "The roadmap's filter is not valid",
+  },
+  NOT_DELETED: {
+    id: 'admin.shell.errorNotice.code.notDeleted',
+    defaultMessage: 'Comment is not deleted',
+  },
+  RESTORE_EXPIRED: {
+    id: 'admin.shell.errorNotice.code.restoreExpired',
+    defaultMessage: 'Posts can only be restored within 30 days of deletion',
+  },
+  STATUS_CHANGE_FORBIDDEN: {
+    id: 'admin.shell.errorNotice.code.statusChangeForbidden',
+    defaultMessage: "You do not have permission to change this post's status",
+  },
+  CANNOT_PIN: {
+    id: 'admin.shell.errorNotice.code.cannotPin',
+    defaultMessage: 'This comment cannot be pinned',
+  },
+  DUPLICATE_NAME: {
+    id: 'admin.shell.errorNotice.code.duplicateName',
+    defaultMessage: 'That name is already in use',
+  },
+  DUPLICATE_SLUG: {
+    id: 'admin.shell.errorNotice.code.duplicateSlug',
+    defaultMessage: 'That name or URL is already in use',
+  },
 } as const
 
 export type ErrorNoticeWord = keyof typeof ERROR_NOTICE_MESSAGES

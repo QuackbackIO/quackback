@@ -1,3 +1,6 @@
+import { errorText } from '@/lib/client/error-text'
+import { CHANGELOG_SAVE_LABELS } from './changelog-status-labels'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState, useCallback, useEffect } from 'react'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { ModalFooter } from '@/components/shared/modal-footer'
@@ -34,6 +37,7 @@ interface ChangelogModalContentProps {
 }
 
 export function ChangelogModalContent({ entryId, onClose }: ChangelogModalContentProps) {
+  const intl = useIntl()
   const [contentJson, setContentJson] = useState<JSONContent | null>(null)
   const [linkedPostIds, setLinkedPostIds] = useState<PostId[]>([])
   const [categoryIds, setCategoryIds] = useState<ChangelogCategoryId[]>([])
@@ -166,15 +170,19 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
 
   const getSubmitButtonText = () => {
     if (updateChangelogMutation.isPending) {
-      return publishState.type === 'published' ? 'Publishing…' : 'Saving…'
+      return intl.formatMessage(
+        publishState.type === 'published'
+          ? CHANGELOG_SAVE_LABELS.publishing
+          : CHANGELOG_SAVE_LABELS.saving
+      )
     }
     switch (publishState.type) {
       case 'draft':
-        return 'Save draft'
+        return intl.formatMessage(CHANGELOG_SAVE_LABELS.saveDraft)
       case 'scheduled':
-        return 'Save schedule'
+        return intl.formatMessage(CHANGELOG_SAVE_LABELS.saveSchedule)
       case 'published':
-        return 'Update and publish'
+        return intl.formatMessage(CHANGELOG_SAVE_LABELS.updateAndPublish)
     }
   }
 
@@ -191,8 +199,17 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
       <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} className="flex flex-col h-full">
         {/* Header */}
         <ModalHeader
-          section="Changelog"
-          title={entry?.title || 'Edit entry'}
+          section={intl.formatMessage({
+            id: 'admin.changelog.modal.section',
+            defaultMessage: 'Changelog',
+          })}
+          title={
+            entry?.title ||
+            intl.formatMessage({
+              id: 'admin.changelog.modal.editEntry',
+              defaultMessage: 'Edit entry',
+            })
+          }
           onClose={onClose}
           viewUrl={entry?.status === 'published' ? `/changelog/${entryId}` : null}
         />
@@ -206,7 +223,15 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
               contentJson={contentJson}
               onContentChange={handleContentChange}
               error={
-                updateChangelogMutation.isError ? updateChangelogMutation.error.message : undefined
+                updateChangelogMutation.isError
+                  ? errorText(
+                      updateChangelogMutation.error,
+                      intl.formatMessage({
+                        id: 'admin.changelog.modal.saveFailed',
+                        defaultMessage: "Couldn't save the entry",
+                      })
+                    )
+                  : undefined
               }
             />
           </div>
@@ -247,12 +272,17 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
             <SheetTrigger asChild>
               <Button type="button" variant="outline" size="sm" className="lg:hidden">
                 <Cog6ToothIcon className="h-4 w-4 me-1.5" />
-                Settings
+                <FormattedMessage id="admin.changelog.modal.settings" defaultMessage="Settings" />
               </Button>
             </SheetTrigger>
             <SheetContent side="bottom" className="h-[70vh]">
               <SheetHeader>
-                <SheetTitle>Entry settings</SheetTitle>
+                <SheetTitle>
+                  <FormattedMessage
+                    id="admin.changelog.modal.entrySettings"
+                    defaultMessage="Entry settings"
+                  />
+                </SheetTitle>
               </SheetHeader>
               <div className="py-4 overflow-y-auto">
                 <ChangelogMetadataSidebarContent

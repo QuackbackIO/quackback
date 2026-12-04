@@ -1,3 +1,4 @@
+import { FormattedMessage } from 'react-intl'
 import { usePageLocale } from '@/components/ui/local-date'
 import {
   ChartContainer,
@@ -38,7 +39,10 @@ export function AnalyticsAreaChart({ data, dataKey, label, metric }: AnalyticsAr
           CHART_HEIGHT_CLASS
         )}
       >
-        No data for this period
+        <FormattedMessage
+          id="admin.analytics.charts.noDataForThis"
+          defaultMessage="No data for this period"
+        />
       </div>
     )
   }

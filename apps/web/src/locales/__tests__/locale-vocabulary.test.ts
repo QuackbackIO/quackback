@@ -50,6 +50,22 @@ describe('one word per label in the inbox', () => {
   })
 })
 
+describe('one word per meaning in the product area', () => {
+  it.each(catalogues)(
+    '$locale names an activity with no person behind it as the inbox does',
+    ({ messages }) => {
+      // "System" as the actor of a sentence, not the theme option that follows the system.
+      expect(messages['admin.feedback.activity.system']).toBe(
+        messages['admin.ticketActivity.system']
+      )
+    }
+  )
+
+  it.each(catalogues)("$locale asks for a voter's name as for a new person's", ({ messages }) => {
+    expect(messages['admin.feedback.voters.name']).toBe(messages['admin.people.new.nameLabel'])
+  })
+})
+
 describe('punctuation', () => {
   it.each(catalogues)('$locale has no em dashes', ({ messages }) => {
     const dashed = Object.entries(messages)

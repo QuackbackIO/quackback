@@ -23,6 +23,15 @@ const LOCALIZED_ROUTE_IDS = new Set([
   // server words it cannot word by value (a snooze notice's time, an external
   // issue's provider, older notices with no structured event), stay as stored.
   '/admin/inbox',
+  // Feedback (the list and the moderation queue), roadmap, changelog and
+  // analytics. Board, status, tag, segment and roadmap names, and what people
+  // wrote, stay as written.
+  '/admin/feedback',
+  '/admin/feedback/',
+  '/admin/feedback/moderation',
+  '/admin/roadmap',
+  '/admin/changelog',
+  '/admin/analytics',
   // The AI & Automation pages under settings (with every Quackback AI tab,
   // AI_TABS below). The settings layout and the other settings pages stay English.
   '/admin/settings/workflows',

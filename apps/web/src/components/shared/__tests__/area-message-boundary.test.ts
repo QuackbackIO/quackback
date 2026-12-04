@@ -78,9 +78,9 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
   },
   adminProduct: {
     users:
-      /^(components\/admin\/(feedback|changelog|analytics|roadmap)\/|components\/admin\/roadmap-[a-z-]+\.tsx$|routes\/admin\/(feedback|roadmap|changelog|analytics)(\.[a-z]+)?\.tsx$)/,
+      /^(components\/admin\/(feedback|changelog|analytics|roadmap)\/|components\/admin\/(roadmap-[a-z-]+\.tsx|use-roadmap-selection\.ts)$|routes\/admin\/(feedback|roadmap|changelog|analytics)(\.[a-z]+)?\.tsx$)/,
     importers:
-      /^(components\/admin\/(feedback|changelog|analytics|roadmap)\/|components\/admin\/roadmap-[a-z-]+\.tsx$|routes\/admin\/(feedback|roadmap|changelog|analytics)(\.[a-z]+)?\.tsx$)/,
+      /^(components\/admin\/(feedback|changelog|analytics|roadmap)\/|components\/admin\/(roadmap-[a-z-]+\.tsx|use-roadmap-selection\.ts)$|routes\/admin\/(feedback|roadmap|changelog|analytics)(\.[a-z]+)?\.tsx$)/,
   },
   adminPeople: {
     users: /^(components\/admin\/(users|segments)\/|routes\/admin\/users\.tsx$)/,

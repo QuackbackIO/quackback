@@ -1,28 +1,18 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { usePageLocale } from '@/components/ui/local-date'
-import {
-  ChartContainer,
-  ChartTooltip,
-  ChartTooltipContent,
-  type ChartConfig,
-} from '@/components/ui/chart'
+import { ChartContainer, ChartTooltip, ChartTooltipContent } from '@/components/ui/chart'
 import { AreaChart, Area, XAxis, YAxis, CartesianGrid } from 'recharts'
 import { cn } from '@/lib/shared/utils'
-import { CHART_HEIGHT_CLASS, formatResponseTime, formatBucketDay } from './analytics-constants'
+import {
+  CHART_HEIGHT_CLASS,
+  formatAxisMinutes,
+  formatResponseTime,
+  formatBucketDay,
+} from './analytics-constants'
 import type { FirstResponseDay } from '@/lib/server/domains/analytics/first-response'
 
 interface AnalyticsFirstResponseChartProps {
   days: FirstResponseDay[]
-}
-
-/** Compact axis variant: whole hours/days only, so ticks stay short. */
-function formatAxisMinutes(minutes: number): string {
-  if (minutes < 60) return `${Math.round(minutes)}m`
-  if (minutes < 1440) return `${Math.round(minutes / 60)}h`
-  return `${Math.round(minutes / 1440)}d`
-}
-
-const chartConfig: ChartConfig = {
-  medianMinutes: { label: 'Median first response', color: 'var(--chart-1)' },
 }
 
 /** Median first-response time per day. Days with no answered conversation are
@@ -30,6 +20,7 @@ const chartConfig: ChartConfig = {
  *  was answered", not "instant replies". */
 export function AnalyticsFirstResponseChart({ days }: AnalyticsFirstResponseChartProps) {
   const locale = usePageLocale()
+  const intl = useIntl()
   if (days.every((d) => d.medianMinutes == null)) {
     return (
       <div
@@ -38,13 +29,27 @@ export function AnalyticsFirstResponseChart({ days }: AnalyticsFirstResponseChar
           CHART_HEIGHT_CLASS
         )}
       >
-        No responses for this period
+        <FormattedMessage
+          id="admin.analytics.charts.noResponsesForThis"
+          defaultMessage="No responses for this period"
+        />
       </div>
     )
   }
 
   return (
-    <ChartContainer config={chartConfig} className={cn('aspect-auto w-full', CHART_HEIGHT_CLASS)}>
+    <ChartContainer
+      config={{
+        medianMinutes: {
+          label: intl.formatMessage({
+            id: 'admin.analytics.charts.medianFirstResponse',
+            defaultMessage: 'Median first response',
+          }),
+          color: 'var(--chart-1)',
+        },
+      }}
+      className={cn('aspect-auto w-full', CHART_HEIGHT_CLASS)}
+    >
       <AreaChart data={days} margin={{ top: 4, right: 4, bottom: 0, left: 0 }}>
         <CartesianGrid vertical={false} stroke="var(--border)" strokeOpacity={0.4} />
         <XAxis
@@ -60,14 +65,14 @@ export function AnalyticsFirstResponseChart({ days }: AnalyticsFirstResponseChar
           axisLine={false}
           tickMargin={8}
           tick={{ fontSize: 11, fill: 'var(--muted-foreground)' }}
-          tickFormatter={formatAxisMinutes}
+          tickFormatter={(minutes: number) => formatAxisMinutes(minutes, locale)}
           width={40}
         />
         <ChartTooltip
           content={
             <ChartTooltipContent
               labelFormatter={(label) => formatBucketDay(String(label), locale)}
-              formatter={(value) => formatResponseTime(Number(value))}
+              formatter={(value) => formatResponseTime(Number(value), locale)}
             />
           }
         />

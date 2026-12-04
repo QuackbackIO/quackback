@@ -139,7 +139,7 @@ export function StatusSelect({ value, options, onChange, disabled = false }: Sta
             className="size-1.5 shrink-0 rounded-full"
             style={{ backgroundColor: currentOption?.color }}
           />
-          {currentOption?.label}
+          <span dir="auto">{currentOption?.label}</span>
         </button>
       </PopoverTrigger>
       <PopoverContent align="start" className="w-44 p-1">
@@ -158,7 +158,9 @@ export function StatusSelect({ value, options, onChange, disabled = false }: Sta
               className="h-2 w-2 rounded-full shrink-0"
               style={{ backgroundColor: option.color }}
             />
-            <span className="flex-1 text-start truncate">{option.label}</span>
+            <span dir="auto" className="flex-1 text-start truncate">
+              {option.label}
+            </span>
             {value === option.value && <CheckIcon className="h-3.5 w-3.5 text-primary shrink-0" />}
           </button>
         ))}

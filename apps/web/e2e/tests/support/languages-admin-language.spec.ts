@@ -55,11 +55,11 @@ test.describe('the teammate language in admin', () => {
         ).toBeVisible()
 
         // Not translated yet: English document, French rail that says so.
-        await openAdminIn(page, '/admin/feedback', 'fr')
+        await openAdminIn(page, '/admin/users', 'fr')
         await expect(
           page.locator('[data-admin-rail]').getByRole('link', { name: fr['admin.nav.roadmap'] })
         ).toBeVisible()
-        await snap(page, 'adm-fr-feedback-english-page-french-rail')
+        await snap(page, 'adm-fr-users-english-page-french-rail')
       } finally {
         await context.close()
       }
@@ -141,9 +141,9 @@ test.describe('the teammate language in admin', () => {
         return box.x + box.width / 2 > page.viewportSize()!.width / 2
       }
       try {
-        await openAdminIn(page, '/admin/feedback', 'ar')
+        await openAdminIn(page, '/admin/users', 'ar')
         expect(await railRight()).toBe(false)
-        await snap(page, 'adm-ar-feedback-ltr-arabic-rail')
+        await snap(page, 'adm-ar-users-ltr-arabic-rail')
 
         await page.evaluate(() => {
           ;(window as { sameDocument?: boolean }).sameDocument = true
@@ -159,12 +159,10 @@ test.describe('the teammate language in admin', () => {
         await expectNoSidewaysScroll(page)
         await snap(page, 'adm-ar-inbox-after-move')
 
-        const feedback = page
+        const users = page
           .locator('[data-admin-rail]')
-          .getByRole('link', { name: ar['admin.nav.feedback'] })
-        await clickUntil(feedback, () =>
-          expect(page).toHaveURL(/\/admin\/feedback/, { timeout: 3_000 })
-        )
+          .getByRole('link', { name: ar['admin.nav.users'] })
+        await clickUntil(users, () => expect(page).toHaveURL(/\/admin\/users/, { timeout: 3_000 }))
         await expectAdminIn(page, 'ar', false)
         await expect.poll(railRight).toBe(false)
         // Both moves stayed in the same document.

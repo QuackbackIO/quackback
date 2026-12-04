@@ -6,6 +6,7 @@
  * summary. Mirrors the conversation inbox's bulk-action bar shape so both
  * inboxes read as one product.
  */
+import { FormattedMessage, useIntl } from 'react-intl'
 import { XMarkIcon, ChevronUpIcon } from '@heroicons/react/24/solid'
 import { useIsMutating } from '@tanstack/react-query'
 import { BULK_POST_STATUS_MUTATION_KEY } from '@/lib/client/mutations/posts'
@@ -18,15 +19,6 @@ import {
   DropdownMenuLabel,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-
-/** The words the bar shows. */
-const messages = {
-  toolbar: 'Bulk actions',
-  clear: 'Clear selection',
-  selected: (count: number) => `${count} selected`,
-  status: 'Status',
-  setStatus: 'Set status',
-} as const
 
 export interface FeedbackBulkActionBarProps {
   /** Number of posts the action targets. */
@@ -54,6 +46,7 @@ export function FeedbackBulkActionBar({
   onChangeStatus,
   onStatusIntent,
 }: FeedbackBulkActionBarProps) {
+  const intl = useIntl()
   // A batch in flight keeps the status control off, so a second cannot start.
   const running = useIsMutating({ mutationKey: BULK_POST_STATUS_MUTATION_KEY }) > 0
   // One change covers at most STATUS_CHANGE_MAX_POSTS posts.
@@ -63,19 +56,29 @@ export function FeedbackBulkActionBar({
     <div className="pointer-events-none fixed inset-x-0 bottom-4 z-40 flex justify-center px-4">
       <div
         role="toolbar"
-        aria-label={messages.toolbar}
+        aria-label={intl.formatMessage({
+          id: 'admin.feedback.bulkActions.bulkActions',
+          defaultMessage: 'Bulk actions',
+        })}
         className="pointer-events-auto flex items-center gap-0.5 rounded-full border border-border bg-background/95 px-2 py-1.5 shadow-lg backdrop-blur"
       >
         <button
           type="button"
           onClick={onClear}
-          aria-label={messages.clear}
+          aria-label={intl.formatMessage({
+            id: 'admin.feedback.bulkActions.clearSelection',
+            defaultMessage: 'Clear selection',
+          })}
           className="flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
           <XMarkIcon className="size-4" />
         </button>
         <span className="px-1.5 text-xs font-semibold whitespace-nowrap">
-          {messages.selected(count)}
+          <FormattedMessage
+            id="admin.feedback.bulkActions.selected"
+            defaultMessage={'{count} selected'}
+            values={{ count }}
+          />
         </span>
         {tooMany && (
           <span className="px-1.5 text-xs whitespace-nowrap text-muted-foreground">
@@ -94,13 +97,16 @@ export function FeedbackBulkActionBar({
               onPointerEnter={onStatusIntent}
               onFocus={onStatusIntent}
             >
-              {messages.status}
+              <FormattedMessage id="admin.feedback.bulkActions.status" defaultMessage="Status" />
               <ChevronUpIcon className="size-3" />
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="center" side="top" className="max-h-72 overflow-y-auto">
             <DropdownMenuLabel className="text-muted-foreground">
-              {messages.setStatus}
+              <FormattedMessage
+                id="admin.feedback.bulkActions.setStatus"
+                defaultMessage="Set status"
+              />
             </DropdownMenuLabel>
             {statuses.map((s) => (
               <DropdownMenuItem

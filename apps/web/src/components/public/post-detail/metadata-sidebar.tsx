@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useIntl, FormattedMessage } from 'react-intl'
+import { AreaMessages } from '@/components/shared/area-messages'
 import { useQuery } from '@tanstack/react-query'
 import {
   ArrowPathIcon,
@@ -508,16 +509,18 @@ export function MetadataSidebar({
                 </span>
               </div>
               {showVoters && (
-                <VotersAvatarStack
-                  postId={postId}
-                  voteCount={voteCount}
-                  votersAdditionalPostIds={votersAdditionalPostIds}
-                  votersReadonly={votersReadonly}
-                  votersQuery={votersQuery}
-                  canAddVoter={votersCanAddVoter}
-                  canCreateUser={votersCanCreateUser}
-                  onVotersInvalidate={onVotersInvalidate}
-                />
+                <AreaMessages area="adminProduct">
+                  <VotersAvatarStack
+                    postId={postId}
+                    voteCount={voteCount}
+                    votersAdditionalPostIds={votersAdditionalPostIds}
+                    votersReadonly={votersReadonly}
+                    votersQuery={votersQuery}
+                    canAddVoter={votersCanAddVoter}
+                    canCreateUser={votersCanCreateUser}
+                    onVotersInvalidate={onVotersInvalidate}
+                  />
+                </AreaMessages>
               )}
             </div>
           ) : (
@@ -544,16 +547,18 @@ export function MetadataSidebar({
                 />
               </div>
               {showVoters && (
-                <VotersAvatarStack
-                  postId={postId}
-                  voteCount={voteCount}
-                  votersAdditionalPostIds={votersAdditionalPostIds}
-                  votersReadonly={votersReadonly}
-                  votersQuery={votersQuery}
-                  canAddVoter={votersCanAddVoter}
-                  canCreateUser={votersCanCreateUser}
-                  onVotersInvalidate={onVotersInvalidate}
-                />
+                <AreaMessages area="adminProduct">
+                  <VotersAvatarStack
+                    postId={postId}
+                    voteCount={voteCount}
+                    votersAdditionalPostIds={votersAdditionalPostIds}
+                    votersReadonly={votersReadonly}
+                    votersQuery={votersQuery}
+                    canAddVoter={votersCanAddVoter}
+                    canCreateUser={votersCanCreateUser}
+                    onVotersInvalidate={onVotersInvalidate}
+                  />
+                </AreaMessages>
               )}
             </div>
           ))}
@@ -660,7 +665,7 @@ export function MetadataSidebar({
                     'disabled:opacity-50 disabled:cursor-not-allowed'
                   )}
                 >
-                  {board.name}
+                  <span dir="auto">{board.name}</span>
                 </button>
               </PopoverTrigger>
               <PopoverContent className="w-48 p-1" align="end" sideOffset={4}>
@@ -687,7 +692,7 @@ export function MetadataSidebar({
               </PopoverContent>
             </Popover>
           ) : (
-            <span className="text-sm font-medium text-foreground text-end max-w-[60%]">
+            <span dir="auto" className="text-sm font-medium text-foreground text-end max-w-[60%]">
               {board.name}
             </span>
           )}
@@ -924,7 +929,10 @@ export function MetadataSidebar({
                   name={authorName}
                   fallbackClassName="text-xs"
                 />
-                <span className="text-sm font-medium text-foreground underline decoration-muted-foreground/30 underline-offset-2">
+                <span
+                  dir="auto"
+                  className="text-sm font-medium text-foreground underline decoration-muted-foreground/30 underline-offset-2"
+                >
                   {authorName ||
                     intl.formatMessage({
                       id: 'portal.postDetail.metadata.authorFallback',

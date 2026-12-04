@@ -1,4 +1,5 @@
-import { Suspense, useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
+import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { useInfiniteScroll } from '@/lib/client/hooks/use-infinite-scroll'
 import { useDebouncedSearch } from '@/lib/client/hooks/use-debounced-search'
 import { Spinner } from '@/components/shared/spinner'
@@ -69,19 +70,34 @@ interface FeedbackTableViewProps {
   searchMode?: WidenedSearch
 }
 
-const SORT_OPTIONS = [
-  { value: 'newest', label: 'Newest' },
-  { value: 'oldest', label: 'Oldest' },
-  { value: 'votes', label: 'Top votes' },
-  { value: 'priority', label: 'Priority' },
+const SORT_OPTIONS: { value: string; label: MessageDescriptor }[] = [
+  { value: 'newest', label: { id: 'admin.feedback.list.sort.newest', defaultMessage: 'Newest' } },
+  { value: 'oldest', label: { id: 'admin.feedback.list.sort.oldest', defaultMessage: 'Oldest' } },
+  { value: 'votes', label: { id: 'admin.feedback.list.sort.votes', defaultMessage: 'Top votes' } },
+  {
+    value: 'priority',
+    label: { id: 'admin.feedback.list.sort.priority', defaultMessage: 'Priority' },
+  },
 ]
 
 /** Best match leads the options while searching; it has nothing to rank otherwise. */
-const SEARCH_SORT_OPTIONS = [{ value: 'relevance', label: 'Best match' }, ...SORT_OPTIONS]
+const SEARCH_SORT_OPTIONS = [
+  {
+    value: 'relevance',
+    label: { id: 'admin.feedback.list.sort.relevance', defaultMessage: 'Best match' },
+  },
+  ...SORT_OPTIONS,
+]
 
-const WIDENED_SEARCH_NOTES: Record<WidenedSearch, string> = {
-  most: 'No post has all your words. Showing posts with most of them.',
-  similar: 'No exact matches. Showing posts with a similar spelling.',
+const WIDENED_SEARCH_NOTES: Record<WidenedSearch, MessageDescriptor> = {
+  most: {
+    id: 'admin.feedback.list.widened.most',
+    defaultMessage: 'No post has all your words. Showing posts with most of them.',
+  },
+  similar: {
+    id: 'admin.feedback.list.widened.similar',
+    defaultMessage: 'No exact matches. Showing posts with a similar spelling.',
+  },
 }
 
 interface FeedbackListHeaderProps {
@@ -105,9 +121,20 @@ function FeedbackListHeader({
   action,
   children,
 }: FeedbackListHeaderProps) {
+  const intl = useIntl()
   const handleSortChange = useCallback(
     (value: string) => onFiltersChange({ sort: value as InboxFilters['sort'] }),
     [onFiltersChange]
+  )
+  // One list per search state and language, so typing renders no sort menu.
+  const searching = !!search
+  const sortOptions = useMemo(
+    () =>
+      (searching ? SEARCH_SORT_OPTIONS : SORT_OPTIONS).map((option) => ({
+        value: option.value,
+        label: intl.formatMessage(option.label),
+      })),
+    [searching, intl]
   )
   const { value: searchValue, setValue: setSearchValue } = useDebouncedSearch({
     externalValue: search,
@@ -118,8 +145,11 @@ function FeedbackListHeader({
     <AdminListHeader
       searchValue={searchValue}
       onSearchChange={setSearchValue}
-      searchPlaceholder="Search posts…"
-      sortOptions={search ? SEARCH_SORT_OPTIONS : SORT_OPTIONS}
+      searchPlaceholder={intl.formatMessage({
+        id: 'admin.feedback.list.search',
+        defaultMessage: 'Search posts…',
+      })}
+      sortOptions={sortOptions}
       activeSort={sort === 'relevance' && !search ? 'newest' : sort}
       onSortChange={handleSortChange}
       filters={filters}
@@ -361,7 +391,12 @@ export function FeedbackTableView({
         {headerContent}
         <div className="px-3 py-12 flex flex-col items-center justify-center gap-3 text-sm text-muted-foreground">
           <Spinner />
-          <p>Searching for posts with duplicate suggestions…</p>
+          <p>
+            <FormattedMessage
+              id="admin.feedback.list.searchingForPostsWith"
+              defaultMessage="Searching for posts with duplicate suggestions…"
+            />
+          </p>
         </div>
       </div>
     )
@@ -373,7 +408,7 @@ export function FeedbackTableView({
 
       {searchMode && (
         <p className="px-6 pt-3 text-sm text-muted-foreground">
-          {WIDENED_SEARCH_NOTES[searchMode]}
+          <FormattedMessage {...WIDENED_SEARCH_NOTES[searchMode]} />
         </p>
       )}
 
@@ -415,7 +450,7 @@ export function FeedbackTableView({
               onClick={onLoadMore}
               className="text-muted-foreground"
             >
-              Load more
+              <FormattedMessage id="admin.feedback.list.loadMore" defaultMessage="Load more" />
             </Button>
           )}
         </div>
