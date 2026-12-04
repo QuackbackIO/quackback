@@ -188,6 +188,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'ankara',
     },
   },
+  {
+    code: 'mn',
+    tag: 'mn-MN',
+    search: {
+      title: 'Нууц үг солих',
+      body: 'Нууц үгийг профайлын тохиргооноос солино.',
+      query: 'нууц',
+      miss: 'нэхэмжлэх',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */

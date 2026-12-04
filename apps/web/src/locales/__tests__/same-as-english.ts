@@ -11,6 +11,7 @@ import { LV } from './same-as-english/lv'
 import { ET } from './same-as-english/et'
 import { CA } from './same-as-english/ca'
 import { SW } from './same-as-english/sw'
+import { MN } from './same-as-english/mn'
 // English strings a locale legitimately keeps as-is: cognates ("Status" in
 // German), loanwords the catalog uses on purpose ("Roadmap" in pt-br) and
 // example emails. Anything else identical to English is a string someone
@@ -686,4 +687,5 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   et: ET,
   ca: CA,
   sw: SW,
+  mn: MN,
 }
