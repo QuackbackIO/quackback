@@ -1,3 +1,4 @@
+import { IT } from './same-as-english/it'
 // English strings a locale legitimately keeps as-is: cognates ("Status" in
 // German), loanwords the catalog uses on purpose ("Roadmap" in pt-br) and
 // example emails. Anything else identical to English is a string someone
@@ -654,4 +655,5 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   // Messenger is the product's name for the chat surface; the catalog keeps it
   // in Latin script in running text too.
   uk: ['help', 'Messenger', 'Realm', 'Heartbeat'],
+  it: IT,
 }

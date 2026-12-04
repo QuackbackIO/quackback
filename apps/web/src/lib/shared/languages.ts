@@ -172,6 +172,16 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     regconfig: 'simple',
     search: 'words',
   },
+  it: {
+    code: 'it',
+    own: 'Italiano',
+    english: 'Italian',
+    cldr: 'it',
+    script: 'Latn',
+    dir: 'ltr',
+    regconfig: 'italian',
+    search: 'words',
+  },
 }
 
 /** Every row, in table order. */
