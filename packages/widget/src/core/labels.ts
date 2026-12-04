@@ -38,6 +38,7 @@ const PANEL_TITLE: Record<string, string> = {
   sk: 'Pomoc',
   sl: 'Pomoč',
   sr: 'Помоћ',
+  sw: 'Usaidizi',
   th: 'ความช่วยเหลือ',
   uk: 'Допомога',
   zh: '帮助',
@@ -183,6 +184,12 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     close: 'Затвори помоћ',
     unread: (n, c) => `${n}, непрочитано: ${c}`,
     updates: (n) => `${n}, новости`,
+  },
+  sw: {
+    open: 'Fungua usaidizi',
+    close: 'Funga usaidizi',
+    unread: (n, c) => `${n}, ${c} hazijasomwa`,
+    updates: (n) => `${n}, masasisho mapya`,
   },
   th: {
     open: 'เปิดความช่วยเหลือ',

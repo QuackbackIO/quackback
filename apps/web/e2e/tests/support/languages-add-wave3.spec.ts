@@ -178,6 +178,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'factura',
     },
   },
+  {
+    code: 'sw',
+    tag: 'sw-KE',
+    search: {
+      title: 'Kubadilisha nenosiri',
+      body: 'Nenosiri hubadilishwa katika mipangilio ya wasifu.',
+      query: 'nenosiri',
+      miss: 'ankara',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */
