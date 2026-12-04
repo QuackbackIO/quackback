@@ -24,6 +24,7 @@
 - The SDK only accepts messages from the panel iframe on the page now. Before, a message from another window on the same origin, such as a removed panel's last reply, could change `getUser()`, the unread count or open a link in a new tab.
 - `useQuackbackInit` calls `logout()` when `identity` goes back to `undefined`, so signing out of your app signs out of the widget. A visitor who was never identified keeps their anonymous session.
 - New "Signing out and switching users" section in this README.
+- The "What's new" card goes only to the page hosting the widget, like reply previews, so another site cannot read which entries a visitor can see. A host page with no web origin (a sandboxed iframe, a `file://` page or some app webviews) no longer gets the card, as it already gets no reply previews or identify results. A card the panel sent for a visitor who then calls `logout()` is not shown to the signed-out visitor.
 
 ## 0.1.6 - 2026-11-23
 
