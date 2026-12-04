@@ -76,8 +76,8 @@ async function bidiOf(locator: Locator): Promise<string> {
 }
 
 /**
- * Text a test wrote (a title, an update, a window's message or a service name
- * carrying its marker), this spec's or another's still open: the workspace's
+ * Text a test wrote (a title, an update, a window's message, a service's or
+ * group's name carrying its marker), this spec's or another's still open: the workspace's
  * words, which a status page shows as written. Each is allowed as the exact
  * value, so product words drawn beside it (an "Edit {title}" label, a
  * sentence naming it) are still read.
@@ -93,9 +93,17 @@ async function writtenByTests(): Promise<string[]> {
     UNION SELECT message FROM status_maintenance_windows WHERE message LIKE '%e2e-%'
     UNION SELECT name FROM status_components WHERE deleted_at IS NULL AND name LIKE '%e2e-%'
     UNION SELECT public_name FROM status_components
-      WHERE deleted_at IS NULL AND public_name LIKE '%e2e-%'`
-  // The leftover scan reads text with its spaces collapsed.
-  return rows.map((r) => (r.text as string).replace(/\s+/g, ' ').trim()).filter(Boolean)
+      WHERE deleted_at IS NULL AND public_name LIKE '%e2e-%'
+    UNION SELECT description FROM status_components
+      WHERE deleted_at IS NULL AND description LIKE '%e2e-%'
+    UNION SELECT name FROM status_component_groups WHERE name LIKE '%e2e-%'`
+  // The leftover scan reads text with its spaces collapsed, and cuts allowed
+  // values in order: longest first, so a name that starts another ("Uptime
+  // <marker>" and "Uptime <marker>p") never leaves a piece of it behind.
+  return rows
+    .map((r) => (r.text as string).replace(/\s+/g, ' ').trim())
+    .filter(Boolean)
+    .sort((a, b) => b.length - a.length)
 }
 
 /** What a missed heartbeat stores as its root cause (the alert emails' words). */

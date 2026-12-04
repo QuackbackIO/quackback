@@ -19,6 +19,7 @@ import { Switch } from '@/components/ui/switch'
 import { Textarea } from '@/components/ui/textarea'
 import { useLocalDateFormatter } from '@/components/ui/local-date'
 import { PageHeader } from '@/components/shared/page-header'
+import { Written } from '@/components/shared/written'
 import { cn } from '@/lib/shared/utils'
 import { toastError } from '@/lib/client/error-notice'
 import { useStatusDowntimeAction } from '@/lib/client/mutations/status'
@@ -239,9 +240,11 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
                   <GroupAffectedMonitors group={d.group} />
                 ) : (
                   <>
-                    {d.publicName}
+                    <Written>{d.publicName}</Written>
                     {d.publicName !== d.monitorName && (
-                      <span className="block text-xs text-muted-foreground">{d.monitorName}</span>
+                      <Written as="div" className="text-xs text-muted-foreground">
+                        {d.monitorName}
+                      </Written>
                     )}
                   </>
                 )}
