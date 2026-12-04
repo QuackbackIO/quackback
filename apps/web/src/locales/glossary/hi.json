@@ -1,0 +1,1102 @@
+[
+  {
+    "en": "post (noun, feedback)",
+    "hi": "पोस्ट",
+    "note": "Feminine: \"नई पोस्ट\". Invariant: \"12 पोस्ट\". (gender: f)"
+  },
+  {
+    "en": "post (verb, button)",
+    "hi": "पोस्ट करें"
+  },
+  {
+    "en": "posted",
+    "hi": "पोस्ट किया गया",
+    "note": "\"Posted by {name}\" = \"{name} ने पोस्ट किया\"."
+  },
+  {
+    "en": "board",
+    "hi": "बोर्ड",
+    "note": "\"Board name\" = \"बोर्ड का नाम\". (gender: m)"
+  },
+  {
+    "en": "roadmap",
+    "hi": "रोडमैप",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "changelog",
+    "hi": "अपडेट",
+    "note": "The product updates feed. Heading \"Changelog\" = \"अपडेट\". Never \"चेंजलॉग\". (gender: m)"
+  },
+  {
+    "en": "changelog entry",
+    "hi": "अपडेट",
+    "note": "\"New entry\" = \"नया अपडेट\". (gender: m)"
+  },
+  {
+    "en": "feedback",
+    "hi": "फ़ीडबैक",
+    "note": "Never \"प्रतिक्रिया\" (that is reaction). (gender: m)"
+  },
+  {
+    "en": "idea",
+    "hi": "आइडिया",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "suggestion",
+    "hi": "सुझाव",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "vote (noun)",
+    "hi": "वोट",
+    "note": "\"{count} वोट\". (gender: m)"
+  },
+  {
+    "en": "vote / upvote (verb)",
+    "hi": "वोट करें",
+    "note": "\"Remove vote\" = \"वोट हटाएं\"."
+  },
+  {
+    "en": "voter",
+    "hi": "वोटर",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "comment (noun)",
+    "hi": "टिप्पणी",
+    "note": "Plural टिप्पणियां. (gender: f)"
+  },
+  {
+    "en": "comment (verb)",
+    "hi": "टिप्पणी करें"
+  },
+  {
+    "en": "merge",
+    "hi": "मर्ज करें",
+    "note": "\"Merged into\" = \"... में मर्ज किया गया\"."
+  },
+  {
+    "en": "duplicate",
+    "hi": "डुप्लिकेट",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "moderation",
+    "hi": "मॉडरेशन",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "ETA",
+    "hi": "अनुमानित समय",
+    "note": "Expected delivery date on a post. (gender: m)"
+  },
+  {
+    "en": "planned",
+    "hi": "योजना में",
+    "note": "Post status."
+  },
+  {
+    "en": "under review",
+    "hi": "समीक्षा में",
+    "note": "Post status."
+  },
+  {
+    "en": "in progress",
+    "hi": "प्रगति पर"
+  },
+  {
+    "en": "completed / complete",
+    "hi": "पूरा हुआ",
+    "note": "Button \"Complete\" = \"पूरा करें\"."
+  },
+  {
+    "en": "help center",
+    "hi": "सहायता केंद्र",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "help (nav tab)",
+    "hi": "सहायता",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "article",
+    "hi": "लेख",
+    "note": "Plural लेख. (gender: m)"
+  },
+  {
+    "en": "collection",
+    "hi": "कलेक्शन",
+    "note": "Help center collection. Not \"संग्रह\" (avoids clash with archive). (gender: m)"
+  },
+  {
+    "en": "category",
+    "hi": "श्रेणी",
+    "note": "Plural श्रेणियां. (gender: f)"
+  },
+  {
+    "en": "inbox",
+    "hi": "इनबॉक्स",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "conversation",
+    "hi": "बातचीत",
+    "note": "Invariant: \"3 बातचीत\". \"New conversation\" = \"नई बातचीत\". (gender: f)"
+  },
+  {
+    "en": "message (noun)",
+    "hi": "मैसेज",
+    "note": "\"Send a message\" = \"मैसेज भेजें\". (gender: m)"
+  },
+  {
+    "en": "chat",
+    "hi": "चैट",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "ticket",
+    "hi": "टिकट",
+    "note": "\"New ticket\" = \"नया टिकट\". (gender: m)"
+  },
+  {
+    "en": "ticket type",
+    "hi": "टिकट का प्रकार",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "reply (noun)",
+    "hi": "जवाब",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "reply (verb)",
+    "hi": "जवाब दें"
+  },
+  {
+    "en": "send",
+    "hi": "भेजें"
+  },
+  {
+    "en": "note",
+    "hi": "नोट",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "internal note",
+    "hi": "आंतरिक नोट",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "mention",
+    "hi": "मेंशन करें",
+    "note": "\"{name} mentioned you\" = \"{name} ने आपको मेंशन किया\"."
+  },
+  {
+    "en": "reaction",
+    "hi": "प्रतिक्रिया",
+    "note": "Emoji reaction. (gender: f)"
+  },
+  {
+    "en": "attachment",
+    "hi": "अटैचमेंट",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "assign",
+    "hi": "असाइन करें",
+    "note": "\"Assign to me\" = \"मुझे असाइन करें\"."
+  },
+  {
+    "en": "assignee",
+    "hi": "ज़िम्मेदार व्यक्ति",
+    "note": "Short column label: \"ज़िम्मेदार\". (gender: m)"
+  },
+  {
+    "en": "assigned to",
+    "hi": "को असाइन किया गया",
+    "note": "\"Assigned to {name}\" = \"{name} को असाइन किया गया\"."
+  },
+  {
+    "en": "unassigned",
+    "hi": "असाइन नहीं"
+  },
+  {
+    "en": "snooze",
+    "hi": "स्नूज़ करें"
+  },
+  {
+    "en": "snoozed",
+    "hi": "स्नूज़ किया गया"
+  },
+  {
+    "en": "open (state)",
+    "hi": "खुला",
+    "note": "Agrees with noun: \"खुली बातचीत\", \"खुले टिकट\"."
+  },
+  {
+    "en": "closed",
+    "hi": "बंद"
+  },
+  {
+    "en": "resolved",
+    "hi": "हल हो गया",
+    "note": "State label. \"Resolve\" = \"हल करें\"."
+  },
+  {
+    "en": "done (button)",
+    "hi": "हो गया"
+  },
+  {
+    "en": "pending",
+    "hi": "लंबित"
+  },
+  {
+    "en": "waiting on customer",
+    "hi": "ग्राहक के जवाब का इंतज़ार"
+  },
+  {
+    "en": "priority",
+    "hi": "प्राथमिकता",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "escalate",
+    "hi": "एस्केलेट करें"
+  },
+  {
+    "en": "hand off",
+    "hi": "सौंपें",
+    "note": "\"Hand off to a teammate\" = \"टीम सदस्य को सौंपें\"."
+  },
+  {
+    "en": "transcript",
+    "hi": "ट्रांसक्रिप्ट",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "rating",
+    "hi": "रेटिंग",
+    "note": "CSAT rating. (gender: f)"
+  },
+  {
+    "en": "CSAT",
+    "hi": "CSAT"
+  },
+  {
+    "en": "SLA",
+    "hi": "SLA"
+  },
+  {
+    "en": "office hours",
+    "hi": "कार्यालय समय",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "business hours",
+    "hi": "कामकाजी घंटे",
+    "note": "Plural noun. (gender: m)"
+  },
+  {
+    "en": "queue",
+    "hi": "कतार",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "round robin",
+    "hi": "बारी-बारी से"
+  },
+  {
+    "en": "online",
+    "hi": "ऑनलाइन"
+  },
+  {
+    "en": "away",
+    "hi": "दूर",
+    "note": "Presence."
+  },
+  {
+    "en": "channel",
+    "hi": "चैनल",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "view (saved inbox view)",
+    "hi": "व्यू",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "view (verb)",
+    "hi": "देखें"
+  },
+  {
+    "en": "unread",
+    "hi": "बिना पढ़ा",
+    "note": "Agrees: \"बिना पढ़ी बातचीत\"."
+  },
+  {
+    "en": "spam",
+    "hi": "स्पैम",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "block",
+    "hi": "ब्लॉक करें"
+  },
+  {
+    "en": "teammate",
+    "hi": "टीम सदस्य",
+    "note": "A person on the workspace team. (gender: m)"
+  },
+  {
+    "en": "team",
+    "hi": "टीम",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "workspace",
+    "hi": "वर्कस्पेस",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "contact",
+    "hi": "संपर्क",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "company",
+    "hi": "कंपनी",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "customer",
+    "hi": "ग्राहक",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "user",
+    "hi": "उपयोगकर्ता",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "people",
+    "hi": "लोग",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "person",
+    "hi": "व्यक्ति",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "visitor",
+    "hi": "विज़िटर",
+    "note": "Anonymous widget or portal visitor. (gender: m)"
+  },
+  {
+    "en": "lead",
+    "hi": "लीड",
+    "note": "People type in the CRM sense. (gender: f)"
+  },
+  {
+    "en": "member",
+    "hi": "सदस्य",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "role",
+    "hi": "भूमिका",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "permission",
+    "hi": "अनुमति",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "owner",
+    "hi": "मालिक",
+    "note": "Workspace owner. (gender: m)"
+  },
+  {
+    "en": "admin",
+    "hi": "एडमिन",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "author",
+    "hi": "लेखक",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "segment",
+    "hi": "सेगमेंट",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "tag (noun)",
+    "hi": "टैग",
+    "note": "\"Add tag\" = \"टैग जोड़ें\". (gender: m)"
+  },
+  {
+    "en": "attribute",
+    "hi": "एट्रिब्यूट",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "custom field",
+    "hi": "कस्टम फ़ील्ड",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "field",
+    "hi": "फ़ील्ड",
+    "note": "Form field. (gender: f)"
+  },
+  {
+    "en": "status",
+    "hi": "स्थिति",
+    "note": "State of a post, ticket or conversation. The status page is \"स्टेटस पेज\"; its nav tab \"Status\" = \"स्टेटस\". (gender: f)"
+  },
+  {
+    "en": "automation",
+    "hi": "ऑटोमेशन",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "workflow",
+    "hi": "वर्कफ़्लो",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "macro",
+    "hi": "मैक्रो",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "assistant",
+    "hi": "असिस्टेंट",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "AI agent",
+    "hi": "AI एजेंट",
+    "note": "The automated support agent. (gender: m)"
+  },
+  {
+    "en": "agent (human)",
+    "hi": "एजेंट",
+    "note": "A support teammate in the inbox. (gender: m)"
+  },
+  {
+    "en": "Quackback AI",
+    "hi": "Quackback AI",
+    "note": "Product name, never translate. (gender: m)"
+  },
+  {
+    "en": "copilot",
+    "hi": "Copilot",
+    "note": "Name of the inbox helper; Latin script. (gender: m)"
+  },
+  {
+    "en": "knowledge",
+    "hi": "जानकारी",
+    "note": "Tab \"Knowledge\" = \"जानकारी\". (gender: f)"
+  },
+  {
+    "en": "knowledge base",
+    "hi": "नॉलेज बेस",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "knowledge source",
+    "hi": "जानकारी का स्रोत",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "source",
+    "hi": "स्रोत",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "snippet (knowledge)",
+    "hi": "स्निपेट",
+    "note": "Saved answer text used by AI and teammates. (gender: m)"
+  },
+  {
+    "en": "snippet (install code)",
+    "hi": "कोड स्निपेट",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "guidance",
+    "hi": "मार्गदर्शन",
+    "note": "AI agent guidance. Distinct from instructions. (gender: m)"
+  },
+  {
+    "en": "instructions",
+    "hi": "निर्देश",
+    "note": "Plural noun. (gender: m)"
+  },
+  {
+    "en": "procedure",
+    "hi": "प्रक्रिया",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "training",
+    "hi": "ट्रेनिंग",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "audience",
+    "hi": "ऑडियंस",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "answer",
+    "hi": "जवाब",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "question",
+    "hi": "सवाल",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "trigger",
+    "hi": "ट्रिगर",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "action",
+    "hi": "कार्रवाई",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "condition",
+    "hi": "शर्त",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "rule",
+    "hi": "नियम",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "template",
+    "hi": "टेम्पलेट",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "preview",
+    "hi": "प्रीव्यू",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "test (verb)",
+    "hi": "टेस्ट करें"
+  },
+  {
+    "en": "incident",
+    "hi": "इंसिडेंट",
+    "note": "Status page incident. (gender: m)"
+  },
+  {
+    "en": "monitor",
+    "hi": "मॉनिटर",
+    "note": "Status page check. Monitoring = \"निगरानी\". (gender: m)"
+  },
+  {
+    "en": "status page",
+    "hi": "स्टेटस पेज",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "component",
+    "hi": "कंपोनेंट",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "service",
+    "hi": "सेवा",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "uptime",
+    "hi": "अपटाइम",
+    "note": "\"{pct}% uptime\" = \"{pct}% अपटाइम\". (gender: m)"
+  },
+  {
+    "en": "operational",
+    "hi": "सामान्य रूप से चालू"
+  },
+  {
+    "en": "degraded performance",
+    "hi": "धीमा प्रदर्शन",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "partial outage",
+    "hi": "आंशिक रुकावट",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "major outage",
+    "hi": "बड़ी रुकावट",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "maintenance",
+    "hi": "रखरखाव",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "scheduled maintenance",
+    "hi": "निर्धारित रखरखाव",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "subscribe",
+    "hi": "सब्सक्राइब करें",
+    "note": "\"Subscribe to updates\" = \"अपडेट के लिए सब्सक्राइब करें\"."
+  },
+  {
+    "en": "unsubscribe",
+    "hi": "अनसब्सक्राइब करें"
+  },
+  {
+    "en": "subscriber",
+    "hi": "सब्सक्राइबर",
+    "note": "Never \"ग्राहक\" (that is customer). (gender: m)"
+  },
+  {
+    "en": "follow",
+    "hi": "फ़ॉलो करें",
+    "note": "\"Following\" = \"फ़ॉलो कर रहे हैं\"."
+  },
+  {
+    "en": "follower",
+    "hi": "फ़ॉलोअर",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "portal",
+    "hi": "पोर्टल",
+    "note": "The public feedback portal. (gender: m)"
+  },
+  {
+    "en": "widget",
+    "hi": "विजेट",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "Messenger",
+    "hi": "Messenger",
+    "note": "Product surface name; Latin script. (gender: m)"
+  },
+  {
+    "en": "launcher",
+    "hi": "लॉन्चर",
+    "note": "Messenger launcher button. (gender: m)"
+  },
+  {
+    "en": "settings",
+    "hi": "सेटिंग",
+    "note": "Invariant plural: \"वर्कस्पेस सेटिंग\". (gender: f)"
+  },
+  {
+    "en": "preferences",
+    "hi": "प्राथमिकताएं",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "profile",
+    "hi": "प्रोफ़ाइल",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "account",
+    "hi": "खाता",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "notifications",
+    "hi": "सूचनाएं",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "appearance",
+    "hi": "रूप-रंग",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "language",
+    "hi": "भाषा",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "translation",
+    "hi": "अनुवाद",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "theme",
+    "hi": "थीम",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "light / dark",
+    "hi": "लाइट / डार्क"
+  },
+  {
+    "en": "branding / brand",
+    "hi": "ब्रैंडिंग / ब्रैंड",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "customise",
+    "hi": "कस्टमाइज़ करें"
+  },
+  {
+    "en": "layout",
+    "hi": "लेआउट",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "page",
+    "hi": "पेज",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "section",
+    "hi": "सेक्शन",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "home",
+    "hi": "होम",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "title",
+    "hi": "शीर्षक",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "description",
+    "hi": "विवरण",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "content",
+    "hi": "सामग्री",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "private / public",
+    "hi": "निजी / सार्वजनिक"
+  },
+  {
+    "en": "visibility",
+    "hi": "दृश्यता",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "analytics",
+    "hi": "एनालिटिक्स",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "dashboard",
+    "hi": "डैशबोर्ड",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "report",
+    "hi": "रिपोर्ट",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "integration",
+    "hi": "इंटीग्रेशन",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "connect / disconnect",
+    "hi": "कनेक्ट करें / डिस्कनेक्ट करें"
+  },
+  {
+    "en": "sync",
+    "hi": "सिंक करें",
+    "note": "Noun: \"सिंक\"."
+  },
+  {
+    "en": "webhook",
+    "hi": "webhook",
+    "note": "Latin script. (gender: m)"
+  },
+  {
+    "en": "API key",
+    "hi": "API कुंजी",
+    "note": "(gender: f)"
+  },
+  {
+    "en": "token",
+    "hi": "टोकन",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "scope",
+    "hi": "स्कोप",
+    "note": "OAuth / API key scope. (gender: m)"
+  },
+  {
+    "en": "audit log",
+    "hi": "ऑडिट लॉग",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "tracker",
+    "hi": "ट्रैकर",
+    "note": "Issue tracker (Jira, Linear). (gender: m)"
+  },
+  {
+    "en": "issue (tracker)",
+    "hi": "इश्यू",
+    "note": "A tracker issue. A problem = \"समस्या\". (gender: m)"
+  },
+  {
+    "en": "domain",
+    "hi": "डोमेन",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "custom domain",
+    "hi": "कस्टम डोमेन",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "sending domain",
+    "hi": "भेजने वाला डोमेन",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "email",
+    "hi": "ईमेल",
+    "note": "Never \"ई-पत्र\". (gender: m)"
+  },
+  {
+    "en": "link",
+    "hi": "लिंक",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "magic link",
+    "hi": "साइन-इन लिंक",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "sign in",
+    "hi": "साइन इन करें",
+    "note": "Short tab/heading: \"साइन इन\"."
+  },
+  {
+    "en": "sign out",
+    "hi": "साइन आउट करें"
+  },
+  {
+    "en": "sign up",
+    "hi": "साइन अप करें"
+  },
+  {
+    "en": "single sign-on",
+    "hi": "सिंगल साइन-ऑन (SSO)",
+    "note": "Then \"SSO\"."
+  },
+  {
+    "en": "password",
+    "hi": "पासवर्ड",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "verification code",
+    "hi": "पुष्टि कोड",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "invite",
+    "hi": "आमंत्रित करें",
+    "note": "Noun: \"आमंत्रण\" (m)."
+  },
+  {
+    "en": "plan",
+    "hi": "प्लान",
+    "note": "Billing plan. (gender: m)"
+  },
+  {
+    "en": "billing",
+    "hi": "बिलिंग",
+    "note": "\"Plan & billing\" = \"प्लान और बिलिंग\". (gender: f)"
+  },
+  {
+    "en": "seat",
+    "hi": "सीट",
+    "note": "Paid seat. (gender: f)"
+  },
+  {
+    "en": "trial",
+    "hi": "ट्रायल",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "upgrade / downgrade",
+    "hi": "अपग्रेड करें / डाउनग्रेड करें"
+  },
+  {
+    "en": "draft",
+    "hi": "ड्राफ़्ट",
+    "note": "(gender: m)"
+  },
+  {
+    "en": "publish",
+    "hi": "प्रकाशित करें",
+    "note": "Published = \"प्रकाशित\"."
+  },
+  {
+    "en": "unpublish",
+    "hi": "अप्रकाशित करें"
+  },
+  {
+    "en": "archive",
+    "hi": "आर्काइव करें",
+    "note": "Archived = \"आर्काइव किया गया\". A .zip archive = \"आर्काइव फ़ाइल\"."
+  },
+  {
+    "en": "pin",
+    "hi": "पिन करें",
+    "note": "Pinned = \"पिन किया गया\"."
+  },
+  {
+    "en": "embed",
+    "hi": "एम्बेड करें"
+  },
+  {
+    "en": "import / export",
+    "hi": "इंपोर्ट करें / एक्सपोर्ट करें"
+  },
+  {
+    "en": "upload / download",
+    "hi": "अपलोड करें / डाउनलोड करें"
+  },
+  {
+    "en": "anonymous",
+    "hi": "गुमनाम"
+  },
+  {
+    "en": "untitled",
+    "hi": "बिना शीर्षक"
+  },
+  {
+    "en": "save",
+    "hi": "सेव करें",
+    "note": "\"Save changes\" = \"बदलाव सेव करें\"."
+  },
+  {
+    "en": "cancel",
+    "hi": "रद्द करें"
+  },
+  {
+    "en": "delete",
+    "hi": "मिटाएं",
+    "note": "Permanent deletion."
+  },
+  {
+    "en": "remove",
+    "hi": "हटाएं",
+    "note": "Taking something out of a list, team or segment."
+  },
+  {
+    "en": "edit",
+    "hi": "बदलाव करें",
+    "note": "Short label \"Edit\" = \"बदलें\"."
+  },
+  {
+    "en": "add",
+    "hi": "जोड़ें"
+  },
+  {
+    "en": "create",
+    "hi": "बनाएं"
+  },
+  {
+    "en": "close (button)",
+    "hi": "बंद करें"
+  },
+  {
+    "en": "confirm",
+    "hi": "पुष्टि करें"
+  },
+  {
+    "en": "copy / copied",
+    "hi": "कॉपी करें / कॉपी किया गया"
+  },
+  {
+    "en": "back / next",
+    "hi": "वापस / आगे"
+  },
+  {
+    "en": "turn on / turn off",
+    "hi": "चालू करें / बंद करें"
+  },
+  {
+    "en": "enabled / disabled",
+    "hi": "चालू / बंद"
+  },
+  {
+    "en": "search",
+    "hi": "खोजें",
+    "note": "Noun: \"खोज\" (f)."
+  },
+  {
+    "en": "filter",
+    "hi": "फ़िल्टर",
+    "note": "Verb: \"फ़िल्टर करें\". (gender: m)"
+  },
+  {
+    "en": "sort",
+    "hi": "क्रम से लगाएं",
+    "note": "Label \"Sort\" = \"क्रम\"."
+  },
+  {
+    "en": "try again",
+    "hi": "फिर से कोशिश करें"
+  },
+  {
+    "en": "loading…",
+    "hi": "लोड हो रहा है…"
+  },
+  {
+    "en": "saving…",
+    "hi": "सेव हो रहा है…"
+  },
+  {
+    "en": "optional / required",
+    "hi": "वैकल्पिक / ज़रूरी"
+  },
+  {
+    "en": "today / yesterday / tomorrow",
+    "hi": "आज / कल / कल",
+    "note": "Both are \"कल\"; context decides."
+  },
+  {
+    "en": "learn more",
+    "hi": "ज़्यादा जानें"
+  },
+  {
+    "en": "something went wrong",
+    "hi": "कुछ गड़बड़ हो गई"
+  }
+]

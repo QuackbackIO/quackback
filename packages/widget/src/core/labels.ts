@@ -24,6 +24,7 @@ const PANEL_TITLE: Record<string, string> = {
   fa: 'راهنما',
   fr: 'Aide',
   he: 'עזרה',
+  hi: 'सहायता',
   ja: 'ヘルプ',
   ko: '도움말',
   nl: 'Hulp',
@@ -93,6 +94,12 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     close: 'סגירת העזרה',
     unread: (n, c) => `${n}, ${c} שלא נקראו`,
     updates: (n) => `${n}, עדכונים חדשים`,
+  },
+  hi: {
+    open: 'सहायता खोलें',
+    close: 'सहायता बंद करें',
+    unread: (n, c) => `${n}, ${c} अपठित`,
+    updates: (n) => `${n}, नए अपडेट`,
   },
   ja: {
     open: 'ヘルプを開く',
