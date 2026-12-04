@@ -61,8 +61,10 @@ async function expectReads(
 
 /** A connector of this run's own, with one read tool and one write tool. */
 async function seedConnector(marker: string): Promise<{ id: string; uuid: string; name: string }> {
-  const name = `Tools ${marker}`.slice(0, 40)
-  const slug = `t${marker}`.replace(/[^a-z0-9]/gi, '').slice(0, 20)
+  // Names and slugs are unique; the marker's end is what differs between
+  // runs and languages.
+  const name = `Tools ${marker.slice(-24)}`
+  const slug = `t${marker}`.replace(/[^a-z0-9]/gi, '').slice(-20)
   const tools = [
     {
       name: `lookup_${marker}`,
@@ -195,8 +197,13 @@ test.describe('the AI pages in the teammate language', () => {
           await page.keyboard.press('Escape')
           await expect(again).toBeHidden()
 
-          // Delete it again, through the editor and the confirmation.
-          await page.getByRole('button', { name: words['automation.skills.edit'] }).first().click()
+          // Delete it again, through its own row's editor and the
+          // confirmation (other languages' runs list their skills too).
+          await page
+            .locator('[data-slot="setting-row"]')
+            .filter({ hasText: skillName })
+            .getByRole('button', { name: words['automation.skills.edit'] })
+            .click()
           await page
             .getByRole('dialog')
             .getByRole('button', { name: words['admin.automation.skills.deleteSkill'] })

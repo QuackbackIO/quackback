@@ -261,7 +261,7 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
           <PostContent
             content={post.content}
             contentJson={post.contentJson}
-            className="text-[13px] text-foreground/80 leading-relaxed"
+            className="written text-[13px] text-foreground/80 leading-relaxed"
           />
         )}
 
@@ -274,7 +274,7 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
                 defaultMessage="Official response"
               />
             </p>
-            <p className="text-xs text-foreground/80 whitespace-pre-wrap leading-relaxed">
+            <p className="written text-xs text-foreground/80 whitespace-pre-wrap leading-relaxed">
               {post.pinnedComment.content}
             </p>
             <p className="text-[11px] text-muted-foreground/60 mt-1">

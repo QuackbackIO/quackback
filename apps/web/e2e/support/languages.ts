@@ -342,6 +342,18 @@ export const WIDGET_FRAME = 'iframe.quackback-widget-iframe'
  * `locale` is the host page's own `locale` init option.
  */
 export async function openHelpWidget(page: Page, opts: { locale?: string } = {}) {
+  return openWidgetAt(page, { view: 'help' }, opts)
+}
+
+/**
+ * A host page that loads the real SDK and opens the widget with `target`, the
+ * SDK's `open` argument (a view, a post or a changelog entry).
+ */
+export async function openWidgetAt(
+  page: Page,
+  target: Record<string, string>,
+  opts: { locale?: string } = {}
+) {
   const env = supportEnv()
   const path = `/e2e/host-${randomBytes(6).toString('hex')}`
   const init = { instanceUrl: env.baseUrl, ...(opts.locale ? { locale: opts.locale } : {}) }
@@ -354,7 +366,7 @@ export async function openHelpWidget(page: Page, opts: { locale?: string } = {})
   (function () {
     var Q = window.Quackback
     Q('init', ${JSON.stringify(init)})
-    Q('open', { view: 'help' })
+    Q('open', ${JSON.stringify(target)})
   })()
 </script></body></html>`
   await page.route(`${env.baseUrl}${path}`, (route) =>

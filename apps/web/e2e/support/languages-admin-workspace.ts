@@ -32,7 +32,7 @@ export const AUDIT_RECORDS = [
   /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,
   /\b[a-z]+(?:[._][a-z]+)+\b/g,
   /\b[a-z_]+_[0-9a-z]{26}\b/g,
-  /support e2e personal key \d+/g,
+  /support e2e (personal|workspace) key \d+/g,
 ]
 
 /**

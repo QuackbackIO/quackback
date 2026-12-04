@@ -79,7 +79,7 @@ export function WidgetChangelogDetail({ entryId }: WidgetChangelogDetailProps) {
           <ChangelogMetaRow publishedAt={entry.publishedAt} categories={entry.categories} long />
           <WidgetPortalTitle title={entry.title} onClick={handleViewOnPortal} />
 
-          <div className="mt-3">
+          <div className="written mt-3">
             {entry.contentJson && isRichTextContent(entry.contentJson) ? (
               <EmbedHydration>
                 <RichTextContent

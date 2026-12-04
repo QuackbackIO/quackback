@@ -181,6 +181,8 @@ test.describe("a provider's page in the teammate language", () => {
       `LANG-ADMIN-PROVIDERS-3-${locale} a refused connect reads in ${locale}`,
       { tag: '@core' },
       async ({ browser, newTeammate }) => {
+        // Two page loads and a refused save: more than the 30 s default on a busy machine.
+        test.setTimeout(90_000)
         const words = catalogue(locale)
         const w = (key: string) => {
           const value = words[key]

@@ -3,6 +3,7 @@ import { FormattedMessage } from 'react-intl'
 import { DocumentTextIcon, ChevronRightIcon } from '@heroicons/react/24/outline'
 import { useHelpCenterMainLanguage } from '@/lib/client/hooks/use-help-center-main-language'
 import { hcArticlePath } from '@/lib/shared/help-center-url'
+import { contentLangProps, useInterfaceLocale } from './help-center-category-grid'
 
 export interface PopularArticle {
   id: string
@@ -19,6 +20,8 @@ interface HelpCenterPopularArticlesProps {
 
 export function HelpCenterPopularArticles({ articles }: HelpCenterPopularArticlesProps) {
   const mainLanguage = useHelpCenterMainLanguage()
+  // The articles are in the main language; the list around them is in the visitor's.
+  const textLang = contentLangProps(mainLanguage, useInterfaceLocale())
   if (articles.length === 0) return null
 
   return (
@@ -40,8 +43,13 @@ export function HelpCenterPopularArticles({ articles }: HelpCenterPopularArticle
             className="group flex items-center gap-4 px-6 py-5 transition-colors hover:bg-primary/[0.04] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
           >
             <DocumentTextIcon className="size-5 shrink-0 text-primary" />
-            <span className="flex-1 text-base font-medium text-foreground">{article.title}</span>
-            <span className="shrink-0 whitespace-nowrap text-xs text-muted-foreground">
+            <span {...textLang} className="flex-1 text-base font-medium text-foreground">
+              {article.title}
+            </span>
+            <span
+              {...textLang}
+              className="shrink-0 whitespace-nowrap text-xs text-muted-foreground"
+            >
               {article.categoryName}
             </span>
             <ChevronRightIcon className="rtl:-scale-x-100 size-4 shrink-0 text-muted-foreground/60 transition-colors group-hover:text-primary-ink" />

@@ -180,14 +180,14 @@ export function HelpCenterHeroSearch({ askAiEnabled = false, locale }: HelpCente
                       selectedIndex === idx + askRowOffset ? 'bg-accent' : 'hover:bg-accent'
                     }`}
                   >
-                    <div className="text-sm font-medium text-foreground">
+                    <div className="written text-sm font-medium text-foreground">
                       <HighlightedText text={result.title} query={query} />
                     </div>
-                    <div className="text-xs text-muted-foreground mt-0.5">
+                    <div className="written text-xs text-muted-foreground mt-0.5">
                       {result.category.name}
                     </div>
                     {result.content && (
-                      <div className="text-xs text-muted-foreground/70 mt-1 line-clamp-2">
+                      <div className="written text-xs text-muted-foreground/70 mt-1 line-clamp-2">
                         <HighlightedText text={contentPreview(result.content, 150)} query={query} />
                       </div>
                     )}

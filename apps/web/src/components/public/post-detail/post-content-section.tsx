@@ -269,7 +269,9 @@ export function PostContentSection({
         </div>
       </div>
 
-      <h1 className="text-xl sm:text-2xl font-semibold text-foreground mb-4">{post.title}</h1>
+      <h1 className="written text-xl sm:text-2xl font-semibold text-foreground mb-4">
+        {post.title}
+      </h1>
 
       {post.moderationState === 'pending' && (
         <InlineModerationActions
@@ -286,7 +288,7 @@ export function PostContentSection({
       <PostContent
         content={post.content}
         contentJson={post.contentJson}
-        className="prose prose-sm prose-neutral dark:prose-invert max-w-none text-foreground"
+        className="written prose prose-sm prose-neutral dark:prose-invert max-w-none text-foreground"
       />
 
       {!isEditing && (

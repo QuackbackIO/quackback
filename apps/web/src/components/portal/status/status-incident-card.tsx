@@ -80,7 +80,7 @@ export function StatusIncidentCard({ incident, className }: StatusIncidentCardPr
           impactStyle.solid
         )}
       >
-        <h3 className="text-sm font-semibold">{incident.title}</h3>
+        <h3 className="written text-sm font-semibold">{incident.title}</h3>
         <span className="text-[11px] font-semibold tracking-wide uppercase">
           {intl.formatMessage(LIFECYCLE_LABEL[incident.status])}
         </span>
@@ -89,7 +89,7 @@ export function StatusIncidentCard({ incident, className }: StatusIncidentCardPr
         {/* Bodies are plain text typed into a textarea: keep the author's
             line breaks, still within the two-line clamp. */}
         {latestUpdate && (
-          <p className="line-clamp-2 max-w-[75ch] text-[13px] whitespace-pre-line text-muted-foreground">
+          <p className="written line-clamp-2 max-w-[75ch] text-[13px] whitespace-pre-line text-muted-foreground">
             {latestUpdate.body}
           </p>
         )}
@@ -116,7 +116,7 @@ export function StatusIncidentCard({ incident, className }: StatusIncidentCardPr
           {incident.affectedComponents.map((component) => (
             <span
               key={component.id}
-              className="inline-flex items-center gap-1.5 rounded-full bg-muted/60 px-2 py-0.5 font-medium"
+              className="written inline-flex items-center gap-1.5 rounded-full bg-muted/60 px-2 py-0.5 font-medium"
             >
               {component.name}
             </span>

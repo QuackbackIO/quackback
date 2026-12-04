@@ -841,7 +841,7 @@ function CommentItem({
             <CommentContent
               content={comment.content}
               contentJson={comment.contentJson ?? null}
-              className="text-sm mt-1.5 ms-10 text-foreground leading-relaxed"
+              className="written text-sm mt-1.5 ms-10 text-foreground leading-relaxed"
             />
           )}
           {comment.moderationState === 'pending' && (
