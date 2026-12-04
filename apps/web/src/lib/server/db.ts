@@ -310,6 +310,7 @@ export {
   workflowRuns,
   workflowRunEvents,
   workflowVersions,
+  workflowBlockTranslations,
   // Schema tables - integrations
   integrationEventMappings,
   integrationEventMappingsRelations,
@@ -690,6 +691,8 @@ export type {
   WorkflowRun,
   WorkflowRunEvent,
   WorkflowVersion,
+  WorkflowBlockTranslation,
+  WorkflowBlockTranslatedLabels,
   WorkflowClass,
   WorkflowStatus,
   WorkflowRunState,
