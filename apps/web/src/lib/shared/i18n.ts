@@ -23,6 +23,7 @@ export const SUPPORTED_LOCALES = [
   'fa',
   'ur',
   'hi',
+  'bn',
 ] as const
 
 export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number]
