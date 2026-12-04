@@ -142,6 +142,7 @@ import { syncConversationMessageMentions } from './sync-conversation-mentions'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
 import type { TiptapContent } from '@/lib/shared/db-types'
 import { CSAT_WORDS } from '@/lib/shared/csat-words'
+import { normalizeLocale } from '@/lib/shared/i18n'
 import type {
   ConversationAuthorInput,
   SendVisitorMessageInput,
@@ -461,6 +462,8 @@ export async function sendVisitorMessage(
           channel: 'messenger',
           status: fixedSpamSignal ? 'closed' : 'open',
           subject: preview(singleLineSubject(content) || fallbackLabel, attachments),
+          // In the insert, so a workflow the creation fires already sees it.
+          visitorLocale: input.visitorLocale ? normalizeLocale(input.visitorLocale) : null,
           ...(testOwner ? { assignedAgentPrincipalId: testOwner } : {}),
           // The Spam-view shape autoFileConversationAsSpam writes, in the
           // insert so the thread is never open.
