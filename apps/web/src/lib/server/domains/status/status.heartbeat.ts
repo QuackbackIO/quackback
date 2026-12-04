@@ -10,9 +10,11 @@
  *   throttled in this process to one write per `PING_THROTTLE_MS`, below any
  *   allowed period, and a throttled ping is still answered as accepted. An accepted ping is one row update
  *   (`last_ping_at`). A ping to a monitor that is not Up (Pending since it
- *   was set up or reset, or Down) also records an Up verdict from the
- *   heartbeat source, so the first ping brings a new monitor Up and a late
- *   one recovers it. A paused monitor's pings are stored and nothing else.
+ *   was set up or reset, or Down), or to one whose miss maintenance held back,
+ *   also records an Up verdict from the heartbeat source, so the first ping
+ *   brings a new monitor Up, a late one recovers it, and a held miss never
+ *   opens a Down once the hold lifts. A paused monitor's pings are stored and
+ *   nothing else.
  * - **Misses** (`runHeartbeatSweep`, worker, `status-heartbeat-sweep`): a
  *   monitor is missed when `last_ping_at + period + grace` has passed. The
  *   Down is confirmed only when ingest (`status.ingest-liveness.ts`) was
@@ -143,6 +145,7 @@ export async function acceptHeartbeatPing(
     )
     .returning({
       state: statusMonitorState.state,
+      maintenanceHeldAt: statusMonitorState.maintenanceHeldAt,
       configRevision: statusComponents.configRevision,
       pausedAt: statusComponents.pausedAt,
     })
@@ -150,7 +153,11 @@ export async function acceptHeartbeatPing(
   if (reserved) unknownTokens.refund(from, now.getTime())
   remember(key, now.getTime() + PING_THROTTLE_MS)
 
-  if (row.state !== 'up' && !row.pausedAt) {
+  // A miss maintenance held back leaves the monitor Up with a stored Down
+  // verdict, so the ping records the Up that clears it: otherwise the hold's
+  // release would open a Down from the stale verdict. The row lock the update
+  // takes orders this read after any sweep that marked the hold.
+  if ((row.state !== 'up' || row.maintenanceHeldAt) && !row.pausedAt) {
     try {
       await recordSourceVerdict({
         workspace: workspaceKey(),
