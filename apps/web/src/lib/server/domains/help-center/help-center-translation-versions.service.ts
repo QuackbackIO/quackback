@@ -149,6 +149,8 @@ export interface ArticleTranslationOverview {
   draftCheck: TranslationCheckResult | null
   /** Auto-translation is waiting for AI allowance before it runs. */
   autoTranslatePaused: boolean
+  /** The latest automatic AI translation at the article's current text failed. */
+  autoTranslateFailed: boolean
 }
 
 type TranslationRow = HelpCenterArticleTranslation
@@ -158,7 +160,8 @@ export function overviewOf(
   locale: string,
   row: TranslationRow | undefined,
   articleRevision: number,
-  paused: boolean
+  paused: boolean,
+  failed = false
 ): ArticleTranslationOverview {
   if (!row) {
     return {
@@ -170,6 +173,7 @@ export function overviewOf(
       pendingUpdate: null,
       draftCheck: null,
       autoTranslatePaused: paused,
+      autoTranslateFailed: failed,
     }
   }
   const hasPending = row.pendingTitle !== null && row.pendingSourceRevision !== null
@@ -189,6 +193,7 @@ export function overviewOf(
       : null,
     draftCheck: hasPending ? null : row.checkResult,
     autoTranslatePaused: paused,
+    autoTranslateFailed: failed,
   }
 }
 
@@ -196,7 +201,8 @@ export function overviewOf(
 export async function getArticleTranslationOverview(
   articleId: KbArticleId,
   locales: readonly string[],
-  pausedLocales: readonly string[] = []
+  pausedLocales: readonly string[] = [],
+  failedLocales: readonly string[] = []
 ): Promise<ArticleTranslationOverview[]> {
   const [source, rows] = await Promise.all([
     getArticleSource(articleId),
@@ -207,8 +213,15 @@ export async function getArticleTranslationOverview(
   if (!source) throw new NotFoundError('ARTICLE_NOT_FOUND', `Article ${articleId} not found`)
   const byLocale = new Map(rows.map((r) => [r.locale, r]))
   const paused = new Set(pausedLocales)
+  const failed = new Set(failedLocales)
   return locales.map((locale) =>
-    overviewOf(locale, byLocale.get(locale), source.revision, paused.has(locale))
+    overviewOf(
+      locale,
+      byLocale.get(locale),
+      source.revision,
+      paused.has(locale),
+      failed.has(locale)
+    )
   )
 }
 

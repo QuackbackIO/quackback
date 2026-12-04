@@ -212,6 +212,7 @@
   "admin.inbox.filesSectionTitle": "Файлы",
   "admin.inbox.linkedTicketHidden": "Связанный тикет, который вы не можете открыть",
   "admin.inbox.translationOverAllowance": "Использование ИИ за этот период исчерпано. Перевод продолжает работать. Перейдите на более высокий тариф, чтобы получить больше.",
+  "admin.helpCenter.autoTranslateFailed": "ИИ не удалось перевести это",
   "admin.helpCenter.autoTranslatePaused": "Приостановлено: использование ИИ за этот период исчерпано. Перейдите на более высокий тариф, чтобы получить больше.",
   "admin.billing.aiResets": "Сброс {date}",
   "admin.billing.emailsPausedUntilReset": "Рассылка журнала изменений и страницы статуса приостановлена до сброса лимита. Письма для входа и поддержки по-прежнему отправляются.",

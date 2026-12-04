@@ -38,6 +38,9 @@ vi.mock('@/lib/server/domains/plan-limits/plan-limits.locales', () => ({
 vi.mock('@/lib/server/domains/help-center/help-center-translate-queue', () => ({
   listPausedTranslationLocales: async () => [],
 }))
+vi.mock('@/lib/server/domains/help-center/help-center-translation-failures', () => ({
+  listFailedTranslationLocales: async () => [],
+}))
 vi.mock('@/lib/server/domains/help-center/help-center-translations.service', async (original) => {
   const real =
     await original<

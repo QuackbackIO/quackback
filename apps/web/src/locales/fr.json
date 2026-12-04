@@ -212,6 +212,7 @@
   "admin.inbox.filesSectionTitle": "Fichiers",
   "admin.inbox.linkedTicketHidden": "Ticket lié que vous ne pouvez pas ouvrir",
   "admin.inbox.translationOverAllowance": "L’utilisation de l’IA pour cette période est épuisée. La traduction continue de fonctionner. Passez à une offre supérieure pour en avoir davantage.",
+  "admin.helpCenter.autoTranslateFailed": "L’IA n’a pas pu traduire ceci",
   "admin.helpCenter.autoTranslatePaused": "En pause : utilisation de l’IA épuisée pour cette période. Passez à une offre supérieure pour en avoir davantage.",
   "admin.billing.aiResets": "Réinitialisation le {date}",
   "admin.billing.emailsPausedUntilReset": "Les e-mails des nouveautés et de la page d'état sont suspendus jusqu'à la réinitialisation de votre quota. Les e-mails de connexion et d'assistance continuent d'être envoyés.",

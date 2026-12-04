@@ -212,6 +212,7 @@
   "admin.inbox.filesSectionTitle": "الملفات",
   "admin.inbox.linkedTicketHidden": "تذكرة مرتبطة لا يمكنك فتحها",
   "admin.inbox.translationOverAllowance": "تم استهلاك استخدام الذكاء الاصطناعي لهذه الفترة. تستمر الترجمة في العمل. قم بترقية خطتك للحصول على المزيد.",
+  "admin.helpCenter.autoTranslateFailed": "تعذّر على الذكاء الاصطناعي ترجمة هذا",
   "admin.helpCenter.autoTranslatePaused": "متوقف مؤقتًا: تم استهلاك استخدام الذكاء الاصطناعي لهذه الفترة. قم بترقية خطتك للحصول على المزيد.",
   "admin.billing.aiResets": "يُعاد التعيين في {date}",
   "admin.billing.emailsPausedUntilReset": "رسائل آخر المستجدات وصفحة الحالة متوقفة مؤقتًا حتى تتم إعادة تعيين حصتك. رسائل تسجيل الدخول والدعم ما زالت تُرسل.",

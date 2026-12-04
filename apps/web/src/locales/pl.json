@@ -212,6 +212,7 @@
   "admin.inbox.filesSectionTitle": "Pliki",
   "admin.inbox.linkedTicketHidden": "Powiązane zgłoszenie, którego nie możesz otworzyć",
   "admin.inbox.translationOverAllowance": "Wykorzystanie AI w tym okresie zostało wyczerpane. Tłumaczenie nadal działa. Ulepsz swój plan, aby uzyskać więcej.",
+  "admin.helpCenter.autoTranslateFailed": "AI nie udało się tego przetłumaczyć",
   "admin.helpCenter.autoTranslatePaused": "Wstrzymano: wykorzystanie AI w tym okresie zostało wyczerpane. Ulepsz swój plan, aby uzyskać więcej.",
   "admin.billing.aiResets": "Odnowienie {date}",
   "admin.billing.emailsPausedUntilReset": "E-maile z listy zmian i ze strony statusu są wstrzymane do czasu odnowienia limitu. E-maile logowania i wsparcia nadal są wysyłane.",

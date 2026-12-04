@@ -15,6 +15,7 @@ import {
   helpCenterArticleTranslations,
   helpCenterArticles,
   helpCenterCategories,
+  helpCenterTranslationFailures,
   inArray,
   principal,
   sql,
@@ -30,20 +31,24 @@ const state = vi.hoisted(() => ({
   enabled: true,
   modelCalls: 0,
   additional: ['de', 'fr'],
+  fail: false,
+  held: [] as string[],
+  model: 'test-model' as string | null,
+  exhausted: false,
 }))
 
 vi.mock('@/lib/server/domains/ai/ai-budget', () => ({
   getAiBudgetStatus: async () => ({
     cap: 1000,
     used: 0,
-    exhausted: false,
+    exhausted: state.exhausted,
     window: { kind: 'month', start: new Date(0), end: new Date(Date.now() + 86_400_000) },
   }),
 }))
 vi.mock('@/lib/server/config', () => ({
   config: { openaiApiKey: 'test-key', openaiBaseUrl: 'http://127.0.0.1:9/v1' },
 }))
-vi.mock('@/lib/server/domains/ai/models', () => ({ getChatModel: () => 'test-model' }))
+vi.mock('@/lib/server/domains/ai/models', () => ({ getChatModel: () => state.model }))
 vi.mock('@/lib/server/domains/ai/usage-middleware', () => ({
   createUsageLoggingMiddleware: () => ({ name: 'ai-usage-logging' }),
 }))
@@ -51,6 +56,7 @@ vi.mock('@tanstack/ai-openai/compatible', () => ({ openaiCompatibleText: () => (
 vi.mock('@tanstack/ai', () => ({
   chat: async () => {
     state.modelCalls++
+    if (state.fail) throw new Error('model returned nothing usable')
     return { title: 'Erstattungen (KI)', content: 'Wie Erstattungen jetzt funktionieren.' }
   },
 }))
@@ -58,7 +64,7 @@ vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', () => ({
   isFeatureLive: async () => true,
 }))
 vi.mock('@/lib/server/domains/plan-limits/plan-limits.locales', () => ({
-  heldHelpCenterLocales: async () => [],
+  heldHelpCenterLocales: async () => state.held,
 }))
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
   getHelpCenterConfig: async () => ({
@@ -75,10 +81,12 @@ vi.mock('@/lib/server/content/rehost-images', () => ({
 const { updateArticle } = await import('../help-center.article.service')
 const { runHelpCenterTranslate, HELP_CENTER_TRANSLATE_QUEUE } =
   await import('../help-center-translate-queue')
-const { queueTranslationUpkeep, runTranslationCatchUp } =
+const { automaticTranslationOn, queueTranslationUpkeep, runTranslationCatchUp } =
   await import('../help-center-translation-upkeep')
-const { discardPendingTranslationUpdate } =
+const { discardPendingTranslationUpdate, getArticleTranslationOverview } =
   await import('../help-center-translation-versions.service')
+const { listFailedTranslationLocales } = await import('../help-center-translation-failures')
+const { deleteArticleTranslation } = await import('../help-center-translations.service')
 const { runArticleTranslation } = await import('../help-center-auto-translate.service')
 
 const fixture = await createDbTestFixture({
@@ -88,6 +96,7 @@ const fixture = await createDbTestFixture({
       .select({ r: helpCenterArticleTranslations.pendingSourceRevision })
       .from(helpCenterArticleTranslations)
       .limit(0)
+    await db.select().from(helpCenterTranslationFailures).limit(0)
   },
 })
 
@@ -167,6 +176,10 @@ describe.skipIf(!fixture.available)('automatic translation upkeep', () => {
     state.enabled = true
     state.modelCalls = 0
     state.additional = ['de', 'fr']
+    state.fail = false
+    state.held = []
+    state.model = 'test-model'
+    state.exhausted = false
     author = createId('principal') as PrincipalId
     await testDb.insert(principal).values({ id: author, createdAt: new Date() })
   })
@@ -353,6 +366,274 @@ describe.skipIf(!fixture.available)('automatic translation upkeep', () => {
         kind: 'skipped',
         reason: 'own_language',
       })
+    })
+  })
+
+  describe('a failed automatic translation', () => {
+    const DAY = 86_400_000
+    const day0 = Date.UTC(2026, 10, 1, 3, 40)
+    const at = (d: number) => new Date(day0 + d * DAY)
+
+    beforeEach(() => {
+      vi.useFakeTimers({ toFake: ['Date'] })
+      vi.setSystemTime(at(0))
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    /** Run every queued translate job once, as the worker would. */
+    async function drain() {
+      const result = await testDb.execute(sql`
+        DELETE FROM job_queue
+        WHERE queue = ${HELP_CENTER_TRANSLATE_QUEUE} AND status = 'pending'
+        RETURNING payload
+      `)
+      const rows = Array.from(result as unknown as Iterable<{ payload: Record<string, unknown> }>)
+      for (const row of rows) await runHelpCenterTranslate(job(row.payload))
+    }
+
+    /** The days of `days` on which the catch-up and its jobs made a model call. */
+    async function daysWithCalls(days: number[]): Promise<number[]> {
+      const called: number[] = []
+      for (const d of days) {
+        vi.setSystemTime(at(d))
+        const before = state.modelCalls
+        await runTranslationCatchUp(at(d))
+        await drain()
+        if (state.modelCalls > before) called.push(d)
+      }
+      return called
+    }
+
+    async function failure(articleId: KbArticleId, locale: string) {
+      const [row] = await testDb
+        .select()
+        .from(helpCenterTranslationFailures)
+        .where(
+          and(
+            eq(helpCenterTranslationFailures.articleId, articleId),
+            eq(helpCenterTranslationFailures.locale, locale)
+          )
+        )
+      return row
+    }
+
+    /** A published article at revision 2 whose German translation is at 1; upkeep ran on day 0. */
+    async function behindAndFailedOnDay0(): Promise<KbArticleId> {
+      state.additional = ['de']
+      state.fail = true
+      const id = await seedArticle()
+      await translate(id, 'de')
+      await testDb
+        .update(helpCenterArticles)
+        .set({ textRevision: 2 })
+        .where(eq(helpCenterArticles.id, id))
+      await queueTranslationUpkeep({ id, locale: 'en', textRevision: 2, publishedAt: new Date() })
+      await drain()
+      expect(state.modelCalls).toBe(1)
+      return id
+    }
+
+    it('an update is retried 1, 3 and 7 days after its failures, not every day', async () => {
+      const id = await behindAndFailedOnDay0()
+      expect(await daysWithCalls([1, 2, 3, 4, 5, 11, 12])).toEqual([1, 4, 11])
+      expect(await failure(id, 'de')).toMatchObject({ sourceRevision: 2, failures: 4 })
+      expect((await failure(id, 'de')).nextRetryAt).toEqual(new Date(Date.UTC(2026, 10, 12 + 30)))
+    })
+
+    it('a failed first draft is retried on the same schedule and written once the AI recovers', async () => {
+      state.additional = ['de']
+      state.fail = true
+      const id = await seedArticle()
+      await queueTranslationUpkeep({ id, locale: 'en', textRevision: 1, publishedAt: new Date() })
+      await drain()
+      expect(state.modelCalls).toBe(1)
+      expect(await translation(id, 'de')).toBeUndefined()
+
+      expect(await daysWithCalls([1, 2, 3, 4])).toEqual([1, 4])
+      expect(await translation(id, 'de')).toBeUndefined()
+
+      state.fail = false
+      expect(await daysWithCalls([5, 10, 11])).toEqual([11])
+      expect(await translation(id, 'de')).toMatchObject({
+        status: 'draft',
+        title: 'Erstattungen (KI)',
+      })
+      expect(await failure(id, 'de')).toBeUndefined()
+    })
+
+    it('still never queues a language that was never attempted', async () => {
+      const id = await seedArticle()
+      expect(await runTranslationCatchUp(at(1))).toBe(0)
+      expect(await queuedFor(id)).toEqual([])
+    })
+
+    it('a new article revision is tried at once and counts its failures from 1', async () => {
+      const id = await behindAndFailedOnDay0()
+      expect(await daysWithCalls([1, 4])).toEqual([1, 4])
+      expect(await failure(id, 'de')).toMatchObject({ sourceRevision: 2, failures: 3 })
+
+      await testDb
+        .update(helpCenterArticles)
+        .set({ textRevision: 3 })
+        .where(eq(helpCenterArticles.id, id))
+      expect(await daysWithCalls([5])).toEqual([5])
+      expect(await failure(id, 'de')).toMatchObject({ sourceRevision: 3, failures: 1 })
+      expect((await failure(id, 'de')).nextRetryAt).toEqual(new Date(Date.UTC(2026, 10, 7)))
+    })
+
+    it('a translation a person deletes is not drafted again', async () => {
+      const id = await behindAndFailedOnDay0()
+      await deleteArticleTranslation(id, 'de')
+      expect(await runTranslationCatchUp(at(1))).toBe(0)
+      expect(await queuedFor(id)).toEqual([])
+    })
+
+    it('items waiting for their retry do not keep an older item out of the batch', async () => {
+      const categoryId = createId('kb_category')
+      await testDb
+        .insert(helpCenterCategories)
+        .values({ id: categoryId as never, slug: `c-${categoryId}`, name: 'General' })
+      const waiting = Array.from({ length: 200 }, () => createId('kb_article') as KbArticleId)
+      await testDb.insert(helpCenterArticles).values(
+        waiting.map((id) => ({
+          id,
+          categoryId: categoryId as never,
+          slug: `a-${id}`,
+          title: 'Refunds',
+          content: 'How refunds work.',
+          principalId: author,
+          publishedAt: new Date(),
+          textRevision: 2,
+        })) as never
+      )
+      await testDb.insert(helpCenterArticleTranslations).values(
+        waiting.map((articleId) => ({
+          articleId,
+          locale: 'de',
+          title: 'Erstattungen',
+          content: 'Von Hand.',
+          sourceRevision: 1,
+        }))
+      )
+      await testDb.insert(helpCenterTranslationFailures).values(
+        waiting.map((articleId) => ({
+          articleId,
+          locale: 'de',
+          sourceRevision: 2,
+          failures: 2,
+          nextRetryAt: at(3),
+        }))
+      )
+      const older = await seedArticle()
+      await translate(older, 'de')
+      await testDb
+        .update(helpCenterArticles)
+        .set({ textRevision: 2, updatedAt: new Date(day0 - 30 * DAY) })
+        .where(eq(helpCenterArticles.id, older))
+
+      expect(await runTranslationCatchUp(at(1))).toBe(1)
+      expect(await queuedFor(older)).toHaveLength(1)
+    })
+
+    it('a person asking for a translation ignores the schedule and is not counted', async () => {
+      const id = await behindAndFailedOnDay0()
+      const recorded = await failure(id, 'de')
+      expect(recorded).toMatchObject({ failures: 1 })
+
+      expect(await runArticleTranslation(id, 'de', { mode: 'request' })).toMatchObject({
+        kind: 'skipped',
+        reason: 'failed',
+      })
+      expect(state.modelCalls).toBe(2)
+      expect(await failure(id, 'de')).toEqual(recorded)
+
+      state.fail = false
+      expect(await runArticleTranslation(id, 'de', { mode: 'request' })).toMatchObject({
+        kind: 'update',
+      })
+      expect(await failure(id, 'de')).toBeUndefined()
+    })
+
+    it('two failing jobs on one day count as one failure', async () => {
+      const id = await behindAndFailedOnDay0()
+      await runHelpCenterTranslate(job({ type: 'translate-article', articleId: id, locale: 'de' }))
+      expect(state.modelCalls).toBe(2)
+      expect(await failure(id, 'de')).toMatchObject({ failures: 1 })
+      expect((await failure(id, 'de')).nextRetryAt).toEqual(new Date(Date.UTC(2026, 10, 2)))
+    })
+
+    it('a job that makes no AI call records no failure', async () => {
+      state.additional = ['de', 'fr']
+      state.held = ['fr']
+      const id = await seedArticle()
+      const run = (locale: string) =>
+        runHelpCenterTranslate(job({ type: 'translate-article', articleId: id, locale }))
+
+      await run('fr')
+      state.model = null
+      await run('de')
+      state.model = 'test-model'
+      state.exhausted = true
+      await run('de')
+      state.exhausted = false
+      state.enabled = false
+      await run('de')
+
+      expect(state.modelCalls).toBe(0)
+      expect(await failure(id, 'fr')).toBeUndefined()
+      expect(await failure(id, 'de')).toBeUndefined()
+    })
+
+    it('the catch-up queues nothing in a held language or without an AI model', async () => {
+      state.additional = ['de', 'fr']
+      state.held = ['fr']
+      const id = await seedArticle()
+      await translate(id, 'fr')
+      await testDb
+        .update(helpCenterArticles)
+        .set({ textRevision: 2 })
+        .where(eq(helpCenterArticles.id, id))
+      expect(await runTranslationCatchUp(at(1))).toBe(0)
+
+      await translate(id, 'de')
+      state.model = null
+      expect(await runTranslationCatchUp(at(1))).toBe(0)
+      expect(await automaticTranslationOn()).toBe(false)
+      expect(await queuedFor(id)).toEqual([])
+    })
+
+    it('the editor shows the failure only at the current revision and until a translation is written', async () => {
+      const id = await behindAndFailedOnDay0()
+      const failed = async () =>
+        (
+          await getArticleTranslationOverview(
+            id,
+            ['de'],
+            [],
+            await listFailedTranslationLocales(id)
+          )
+        )[0].autoTranslateFailed
+      expect(await failed()).toBe(true)
+
+      await testDb
+        .update(helpCenterArticles)
+        .set({ textRevision: 3 })
+        .where(eq(helpCenterArticles.id, id))
+      expect(await failed()).toBe(false)
+
+      vi.setSystemTime(at(1))
+      await runTranslationCatchUp(at(1))
+      await drain()
+      expect(await failed()).toBe(true)
+
+      state.fail = false
+      vi.setSystemTime(at(2))
+      await runTranslationCatchUp(at(2))
+      await drain()
+      expect(await failed()).toBe(false)
+      expect(await failure(id, 'de')).toBeUndefined()
     })
   })
 })

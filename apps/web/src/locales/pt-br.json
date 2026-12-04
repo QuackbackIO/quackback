@@ -212,6 +212,7 @@
   "admin.inbox.filesSectionTitle": "Arquivos",
   "admin.inbox.linkedTicketHidden": "Ticket vinculado que você não pode abrir",
   "admin.inbox.translationOverAllowance": "O uso de IA deste período acabou. A tradução continua funcionando. Faça upgrade do seu plano para ter mais.",
+  "admin.helpCenter.autoTranslateFailed": "A IA não conseguiu traduzir isto",
   "admin.helpCenter.autoTranslatePaused": "Pausado: o uso de IA deste período acabou. Faça upgrade do seu plano para ter mais.",
   "admin.billing.aiResets": "Reinicia em {date}",
   "admin.billing.emailsPausedUntilReset": "Os e-mails de changelog e da página de status estão pausados até que sua cota seja redefinida. Os e-mails de login e de suporte continuam sendo enviados.",

@@ -39,6 +39,10 @@ import {
 import { prepareTranslationText, restoreTranslationText } from './help-center-translation-text'
 import { checkTranslation } from './help-center-translation-checks'
 import {
+  clearTranslationFailure,
+  recordTranslationFailure,
+} from './help-center-translation-failures'
+import {
   announceTranslationUpdated,
   announceTranslationUpdateReady,
 } from './help-center-translation-events'
@@ -272,6 +276,15 @@ export async function runArticleTranslation(
     fixedTranslations,
   })
 
+  // A failed automatic run waits longer before the catch-up tries it again;
+  // a person asking is never held back and never counted.
+  const failed = async (): Promise<ArticleTranslationOutcome> => {
+    if (opts.mode !== 'request') {
+      await recordTranslationFailure(articleId, locale, source.revision, new Date())
+    }
+    return { kind: 'skipped', reason: 'failed' }
+  }
+
   let parsed: z.infer<typeof TranslationResultSchema>
   try {
     parsed = await chat({
@@ -295,11 +308,11 @@ export async function runArticleTranslation(
     })
   } catch (err) {
     log.error({ err, article_id: articleId, locale }, 'auto-translate: unparseable AI response')
-    return { kind: 'skipped', reason: 'failed' }
+    return failed()
   }
   if (!parsed.title || !parsed.content) {
     log.error({ article_id: articleId, locale }, 'auto-translate: incomplete AI response')
-    return { kind: 'skipped', reason: 'failed' }
+    return failed()
   }
 
   const restored = restoreTranslationText(parsed.content, prepared)
@@ -330,6 +343,7 @@ export async function runArticleTranslation(
       return { kind: 'skipped', reason: 'current' }
     }
     log.info({ article_id: articleId, locale, ok: check.ok }, 'auto-translate: update waiting')
+    await clearTranslationFailure(articleId, locale)
     void announceTranslationUpdateReady(articleId, locale, source.revision, check)
     return { kind: 'update', check }
   }
@@ -350,6 +364,7 @@ export async function runArticleTranslation(
     return { kind: 'skipped', reason: 'changed' }
   }
   log.info({ article_id: articleId, locale, ok: check.ok }, 'auto-translate: draft written')
+  await clearTranslationFailure(articleId, locale)
   void announceTranslationUpdated(articleId, locale, result.title, 'draft')
   return { kind: 'draft', check }
 }

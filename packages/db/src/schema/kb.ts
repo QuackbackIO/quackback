@@ -6,6 +6,7 @@ import {
   boolean,
   index,
   uniqueIndex,
+  primaryKey,
   jsonb,
   uuid,
   customType,
@@ -379,6 +380,26 @@ export const helpCenterCategoryTranslations = pgTable(
     uniqueIndex('kb_category_translations_unique_idx').on(table.categoryId, table.locale),
     index('kb_category_translations_locale_idx').on(table.locale),
   ]
+)
+
+/**
+ * An automatic AI translation of an article that failed at the article's
+ * text_revision `sourceRevision`. The daily catch-up retries it no earlier
+ * than `nextRetryAt`; any translation written for the language deletes the row.
+ */
+export const helpCenterTranslationFailures = pgTable(
+  'kb_translation_failures',
+  {
+    articleId: typeIdColumn('article')('article_id')
+      .notNull()
+      .references(() => helpCenterArticles.id, { onDelete: 'cascade' }),
+    locale: text('locale').notNull(),
+    sourceRevision: integer('source_revision').notNull(),
+    failures: integer('failures').notNull().default(1),
+    lastFailedAt: timestamp('last_failed_at', { withTimezone: true }).defaultNow().notNull(),
+    nextRetryAt: timestamp('next_retry_at', { withTimezone: true }).notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.articleId, table.locale] })]
 )
 
 // ============================================

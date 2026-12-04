@@ -779,8 +779,9 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
   },
   {
     // Daily: queues again the help center translations still behind their
-    // article (a failed AI call, a paused allowance). Inert unless automatic
-    // translation is on.
+    // article (a failed AI call, a paused allowance), spacing out the retries
+    // of failed ones. Inert unless automatic translation is on and an AI model
+    // is set up.
     name: 'help-center-translate-catch-up',
     cron: '40 3 * * *',
     maxAttempts: 1,

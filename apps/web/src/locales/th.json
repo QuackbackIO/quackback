@@ -228,6 +228,7 @@
   "admin.inbox.filesSectionTitle": "ไฟล์",
   "admin.inbox.linkedTicketHidden": "ทิกเก็ตที่ลิงก์ไว้ซึ่งคุณเปิดไม่ได้",
   "admin.inbox.translationOverAllowance": "การใช้ AI ของรอบนี้หมดแล้ว แต่ยังแปลภาษาได้ต่อ อัปเกรดแพ็กเกจของคุณเพื่อใช้งานเพิ่ม",
+  "admin.helpCenter.autoTranslateFailed": "AI แปลส่วนนี้ไม่ได้",
   "admin.helpCenter.autoTranslatePaused": "หยุดชั่วคราว: การใช้ AI ของรอบนี้หมดแล้ว อัปเกรดแพ็กเกจของคุณเพื่อใช้งานเพิ่ม",
   "admin.billing.aiResets": "รีเซ็ต {date}",
   "admin.billing.emailsPausedUntilReset": "อีเมลจากบันทึกการเปลี่ยนแปลงและหน้าสถานะจะหยุดชั่วคราวจนกว่าโควตาจะรีเซ็ต อีเมลสำหรับเข้าสู่ระบบและฝ่ายสนับสนุนยังคงส่งตามปกติ",

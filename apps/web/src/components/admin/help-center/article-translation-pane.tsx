@@ -25,7 +25,7 @@ import { HelpCenterFormFields } from './help-center-form-fields'
 import { ArticleTranslationChangesDialog } from './article-translation-changes-dialog'
 import { LanguageDot, languageName } from './article-language-bar'
 import { translationKey, useLanguageActions } from './article-language-actions'
-import { MissingLanguage, PausedNote, SharedRows } from './article-missing-language'
+import { FailedNote, MissingLanguage, PausedNote, SharedRows } from './article-missing-language'
 import { TranslationStrip } from './article-translation-strip'
 import type { ArticleLanguageEntry } from './article-languages'
 
@@ -238,6 +238,11 @@ function TranslationForm({
             {entry.autoTranslatePaused ? (
               <div className="px-4 sm:px-6">
                 <PausedNote />
+              </div>
+            ) : null}
+            {entry.autoTranslateFailed ? (
+              <div className="px-4 sm:px-6">
+                <FailedNote />
               </div>
             ) : null}
             {actions.notice ? (
