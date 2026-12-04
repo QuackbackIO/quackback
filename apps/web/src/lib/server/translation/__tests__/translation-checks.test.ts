@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { TiptapContent } from '@/lib/server/db'
-import { checkTranslation } from '../help-center-translation-checks'
-import { prepareTranslationText, restoreTranslationText } from '../help-center-translation-text'
+import { checkTranslation } from '../translation-checks'
+import { prepareTranslationText, restoreTranslationText } from '../translation-text'
 
 const text = (t: string, marks?: unknown[]) => ({
   type: 'text',
