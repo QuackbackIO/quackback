@@ -1,0 +1,126 @@
+import type { SupportedLocale } from './i18n'
+
+/**
+ * One row per product language: everything the app knows about a language
+ * apart from its catalogue. Lists of languages elsewhere (pickers, prompts,
+ * API text, the generated name keys) derive from this table.
+ *
+ * The codes themselves stay in `SUPPORTED_LOCALES` (i18n.ts), which every
+ * page loads; this table carries names and is only loaded where a list of
+ * languages is shown. See docs/translating.md, "Add a language".
+ */
+export interface Language {
+  /** The product's code, as in `SUPPORTED_LOCALES`. */
+  code: SupportedLocale
+  /** Its name in itself, for a person who cannot read the page's language. */
+  own: string
+  /** Its name in English: en.json's name keys, English pickers and model prompts. */
+  english: string
+  /** The BCP 47 tag the Unicode CLDR data knows it by, for generated names. */
+  cldr: string
+  /** The ISO 15924 script its text is written in. */
+  script: string
+  /** Its writing direction; agrees with `isRtlLocale`. */
+  dir: 'ltr' | 'rtl'
+}
+
+/**
+ * The table. Rows are in the order languages were added; pickers sort them
+ * (see {@link pickerLanguages}). A new language appends its row at the end.
+ */
+export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
+  en: { code: 'en', own: 'English', english: 'English', cldr: 'en', script: 'Latn', dir: 'ltr' },
+  de: { code: 'de', own: 'Deutsch', english: 'German', cldr: 'de', script: 'Latn', dir: 'ltr' },
+  fr: { code: 'fr', own: 'Français', english: 'French', cldr: 'fr', script: 'Latn', dir: 'ltr' },
+  es: { code: 'es', own: 'Español', english: 'Spanish', cldr: 'es', script: 'Latn', dir: 'ltr' },
+  ar: { code: 'ar', own: 'العربية', english: 'Arabic', cldr: 'ar', script: 'Arab', dir: 'rtl' },
+  ru: { code: 'ru', own: 'Русский', english: 'Russian', cldr: 'ru', script: 'Cyrl', dir: 'ltr' },
+  'pt-br': {
+    code: 'pt-br',
+    own: 'Português (Brasil)',
+    english: 'Portuguese (Brazil)',
+    cldr: 'pt-BR',
+    script: 'Latn',
+    dir: 'ltr',
+  },
+  'zh-cn': {
+    code: 'zh-cn',
+    own: '简体中文',
+    english: 'Chinese (Simplified)',
+    cldr: 'zh-Hans',
+    script: 'Hans',
+    dir: 'ltr',
+  },
+  'zh-tw': {
+    code: 'zh-tw',
+    own: '繁體中文',
+    english: 'Chinese (Traditional)',
+    cldr: 'zh-Hant',
+    script: 'Hant',
+    dir: 'ltr',
+  },
+  nl: { code: 'nl', own: 'Nederlands', english: 'Dutch', cldr: 'nl', script: 'Latn', dir: 'ltr' },
+  pl: { code: 'pl', own: 'Polski', english: 'Polish', cldr: 'pl', script: 'Latn', dir: 'ltr' },
+  th: { code: 'th', own: 'ภาษาไทย', english: 'Thai', cldr: 'th', script: 'Thai', dir: 'ltr' },
+  uk: {
+    code: 'uk',
+    own: 'Українська',
+    english: 'Ukrainian',
+    cldr: 'uk',
+    script: 'Cyrl',
+    dir: 'ltr',
+  },
+}
+
+/** Every row, in table order. */
+export const LANGUAGE_LIST: readonly Language[] = Object.values(LANGUAGES)
+
+/**
+ * The languages in the order a person picks one: English, then the
+ * Latin-script languages, then the others, each group by code.
+ */
+export function pickerLanguages(): Language[] {
+  const rank = (l: Language) => (l.code === 'en' ? 0 : l.script === 'Latn' ? 1 : 2)
+  return [...LANGUAGE_LIST].sort((a, b) => rank(a) - rank(b) || a.code.localeCompare(b.code))
+}
+
+/** A language's row, or undefined for a code the product does not have. */
+export function languageOf(code: string | null | undefined): Language | undefined {
+  if (!code) return undefined
+  return Object.prototype.hasOwnProperty.call(LANGUAGES, code)
+    ? LANGUAGES[code as SupportedLocale]
+    : undefined
+}
+
+/** Each language named in itself, keyed by code. */
+export const LOCALE_NATIVE_NAMES: { readonly [code in SupportedLocale]: string } =
+  Object.fromEntries(LANGUAGE_LIST.map((l) => [l.code, l.own])) as {
+    [code in SupportedLocale]: string
+  }
+
+/** Each language named in English, keyed by code. */
+export const LOCALE_ENGLISH_NAMES: { readonly [code in SupportedLocale]: string } =
+  Object.fromEntries(LANGUAGE_LIST.map((l) => [l.code, l.english])) as {
+    [code in SupportedLocale]: string
+  }
+
+/**
+ * Catalogue key prefixes whose keys name each language in the page's
+ * language (`<prefix><code>`). Generated from CLDR data by
+ * `bun run i18n:language-names`; en.json's values are the table's English.
+ */
+export const LANGUAGE_NAME_KEY_PREFIXES = [
+  'portal.hc.language.',
+  'admin.settings.language.name.',
+] as const
+
+/** The message descriptor naming `code` under one of the name key prefixes. */
+export function languageNameDescriptor(
+  prefix: (typeof LANGUAGE_NAME_KEY_PREFIXES)[number],
+  code: string
+): { id: string; defaultMessage: string } | undefined {
+  const language = languageOf(code)
+  return language
+    ? { id: `${prefix}${language.code}`, defaultMessage: language.english }
+    : undefined
+}
