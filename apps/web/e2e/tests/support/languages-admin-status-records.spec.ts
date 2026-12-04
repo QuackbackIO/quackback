@@ -2,7 +2,7 @@
  * The status page admin in the teammate's language with real records (area
  * LANG-ADMIN-STATUS), Languages plan phase 4, area A5: with an open incident
  * and a scheduled maintenance, the overview, the incident and maintenance
- * lists, both editors, the Schedule maintenance dialog, the New template form
+ * lists, both editors, the new maintenance window page, the New template form
  * with its impact choices and the Add subscriber form read in German and
  * Arabic, with no English from the catalogue, no raw message ids, no unfilled
  * placeholders and, in Arabic, no stray Latin words. The update text the
@@ -14,7 +14,7 @@
 import type { APIRequestContext, Page } from '@playwright/test'
 import { toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, words as say } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { ticketApi } from '../../support/tickets'
 import { supportDb } from '../../support/db'
@@ -147,17 +147,18 @@ test.describe(
               await expect(editor).toBeHidden()
             }
 
+            // Schedule maintenance on the overview opens the new window's page.
             await openAdminIn(page, '/admin/status?view=overview', locale)
             await page
-              .getByRole('button', {
-                name: words['admin.status.scheduleMaintenanceDialog.scheduleMaintenance'],
-              })
+              .getByRole('link', { name: say(locale, 'admin.status.maintenance.scheduleButton') })
               .first()
               .click({ timeout: 15_000 })
-            await expect(page.getByRole('dialog').first()).toBeVisible({ timeout: 10_000 })
-            await expectReads(page, locale, allow, 'schedule maintenance', '[role="dialog"]')
+            await expect(page).toHaveURL(/\/admin\/status\/maintenance\/new/, { timeout: 15_000 })
+            await expect(
+              page.getByText(say(locale, 'admin.status.maintenance.new')).first()
+            ).toBeVisible({ timeout: 20_000 })
+            await expectReads(page, locale, allow, 'schedule maintenance')
             await snap(page, `status-${locale}-schedule-maintenance`)
-            await page.keyboard.press('Escape')
 
             // The New template form, then its impact choices.
             await openAdminIn(page, '/admin/status?view=templates', locale)
