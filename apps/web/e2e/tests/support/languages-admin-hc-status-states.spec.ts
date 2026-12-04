@@ -116,7 +116,7 @@ test.describe(
             await expect(row.locator('[data-slot="badge"]').first()).toHaveText(ONE_SERVICE[locale])
             await page.waitForLoadState('networkidle')
             const found = await adminLeftovers(page, locale, {
-              // main's own English in the subscribers view's tabs: A12 to translate.
+              // The subscribers view's tab labels are typed in English, outside the catalogue.
               allow: [
                 workspace,
                 mate.name,
