@@ -127,6 +127,7 @@ function StepCard({
   onSelect: (id: string) => void
   onRemove: (id: string) => void
 }) {
+  const intl = useIntl()
   const [confirmOpen, setConfirmOpen] = useState(false)
   const Icon = ICONS[data.icon]
 
@@ -200,7 +201,13 @@ function StepCard({
       {data.deletable && (
         <button
           type="button"
-          aria-label={`Delete ${data.eyebrow.toLowerCase()} step`}
+          aria-label={intl.formatMessage(
+            {
+              id: 'admin.automation.builder.canvas.deleteStep',
+              defaultMessage: 'Delete step “{name}”',
+            },
+            { name: data.title }
+          )}
           onClick={() => (data.nestedCount ? setConfirmOpen(true) : onRemove(data.stepId))}
           className="pointer-events-none absolute -top-1.5 -end-1.5 flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground opacity-0 shadow-xs transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 hover:text-destructive focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
@@ -416,6 +423,7 @@ export function StepList({
   const stepDoc = useMemo(
     () =>
       walkStepList({
+        intl,
         tree,
         triggerLabel,
         triggerChannels,
@@ -428,6 +436,7 @@ export function StepList({
         assistantEscalateMinutes,
       }),
     [
+      intl,
       tree,
       triggerLabel,
       triggerChannels,
@@ -459,7 +468,10 @@ export function StepList({
   return (
     <div
       role="region"
-      aria-label="Workflow steps"
+      aria-label={intl.formatMessage({
+        id: 'admin.automation.builder.stepList.label',
+        defaultMessage: 'Workflow steps',
+      })}
       className="flex min-h-0 flex-1 justify-center overflow-y-auto bg-background"
     >
       <div className="flex w-full max-w-xl flex-col items-center px-4 pt-10 pb-16">

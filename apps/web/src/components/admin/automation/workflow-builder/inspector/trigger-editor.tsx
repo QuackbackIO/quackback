@@ -4,7 +4,7 @@
  * background/parallel — support platform §4.6's dispatcher split).
  */
 import { CheckIcon } from '@heroicons/react/24/outline'
-import { useIntl } from 'react-intl'
+import { useIntl, type MessageDescriptor } from 'react-intl'
 import { isStatusTriggerType } from '@/lib/shared/workflow-trigger-types'
 import { StatusTriggerFields, statusTriggerLabel } from './status-steps'
 import { cn } from '@/lib/shared/utils'
@@ -20,26 +20,29 @@ import {
 import type { TriggerSettingsDraft } from '../use-workflow-builder'
 import { ClampedIntInput, Field, MinutesField, setDroppableSetting } from './shared'
 import { RuleGroupBuilder } from './rule-group-builder'
+import { TRIGGER_EDITOR_MESSAGES as T } from './messages'
 import {
   DEFAULT_BREACH_LEAD_MINUTES,
   DEFAULT_INACTIVITY_MINUTES,
-  FREQUENCY_CAP_LABELS,
+  CONDITION_OPTION_MESSAGES,
+  FREQUENCY_CAP_MESSAGES,
   FREQUENCY_CAP_TYPES,
   MAX_BREACH_LEAD_MINUTES,
   MAX_FREQUENCY_CAP_COUNT,
   MAX_FREQUENCY_CAP_DAYS,
   MAX_INACTIVITY_MINUTES,
-  SEND_WINDOW_LABELS,
+  SEND_WINDOW_MESSAGES,
   SEND_WINDOW_TYPES,
   STATUS_TRIGGER_TYPES,
-  TICKET_STATUS_CATEGORY_LABELS,
+  TICKET_STATUS_CATEGORY_MESSAGES,
   TICKET_STATUS_CATEGORY_TYPES,
   TRIGGER_CHANNELS,
-  TRIGGER_DESCRIPTIONS,
-  TRIGGER_LABELS,
+  TRIGGER_DESCRIPTION_MESSAGES,
+  TRIGGER_MESSAGES,
   TRIGGER_TYPES,
   UNRESPONSIVE_TRIGGER_TYPES,
   WORKFLOW_CLASSES,
+  WORKFLOW_CLASS_MESSAGES,
   audienceUnreachableFieldWarning,
   defaultFrequencyCap,
   type FrequencyCap,
@@ -55,9 +58,6 @@ import {
  *  read-only notice, never blocking) but points at removing/replacing it
  *  here rather than "use JSON mode", which doesn't exist for trigger
  *  settings. */
-const AUDIENCE_ADVANCED_FALLBACK =
-  'This audience condition is nested more deeply than this editor supports. It still applies as configured. Remove it here to replace it.'
-
 export function TriggerEditor({
   triggerType,
   onChangeTriggerType,
@@ -74,6 +74,7 @@ export function TriggerEditor({
   onChangeClass: (v: WorkflowClassValue) => void
 }) {
   const intl = useIntl()
+  const t = (message: MessageDescriptor) => intl.formatMessage(message)
   const isStatusTrigger = isStatusTriggerType(triggerType)
   // A status workflow runs in the background: nothing to hold exclusively.
   const changeTriggerType = (next: string) => {
@@ -137,7 +138,7 @@ export function TriggerEditor({
       next,
       Object.keys(next).length === 0
     )
-  const audienceWarning = audienceUnreachableFieldWarning(triggerType, audience)
+  const audienceWarning = audienceUnreachableFieldWarning(intl, triggerType, audience)
 
   // The timer-driven triggers' own per-workflow threshold (support platform
   // §4.6): workflow-sweep.ts / sla.service.ts read these straight off the
@@ -173,9 +174,11 @@ export function TriggerEditor({
       next === 'any'
     )
 
+  const triggerHint = TRIGGER_DESCRIPTION_MESSAGES[triggerType as (typeof TRIGGER_TYPES)[number]]
+
   return (
     <div className="space-y-4">
-      <Field label="When this happens">
+      <Field label={t(T.whenThisHappens)}>
         <Select value={triggerType} onValueChange={changeTriggerType}>
           <SelectTrigger size="sm" className="w-full">
             <SelectValue />
@@ -190,7 +193,7 @@ export function TriggerEditor({
               </SelectLabel>
               {TRIGGER_TYPES.map((t) => (
                 <SelectItem key={t} value={t}>
-                  {TRIGGER_LABELS[t]}
+                  {intl.formatMessage(TRIGGER_MESSAGES[t])}
                 </SelectItem>
               ))}
             </SelectGroup>
@@ -209,9 +212,9 @@ export function TriggerEditor({
             </SelectGroup>
           </SelectContent>
         </Select>
-        {TRIGGER_DESCRIPTIONS[triggerType as (typeof TRIGGER_TYPES)[number]] && (
+        {triggerHint && (
           <p className="mt-1 text-[11px] text-muted-foreground">
-            {TRIGGER_DESCRIPTIONS[triggerType as (typeof TRIGGER_TYPES)[number]]}
+            {intl.formatMessage(triggerHint, { field: 'conversation.attr.<key>' })}
           </p>
         )}
       </Field>
@@ -233,9 +236,9 @@ export function TriggerEditor({
       <>
         {isUnresponsiveTrigger && (
           <MinutesField
-            label="Silence threshold"
-            prefix="After"
-            suffix="minutes of silence"
+            label={t(T.silenceThreshold)}
+            prefix={t(T.after)}
+            suffix={t(T.minutesOfSilence)}
             value={inactivityMinutes}
             max={MAX_INACTIVITY_MINUTES}
             onCommit={setInactivityMinutes}
@@ -245,43 +248,37 @@ export function TriggerEditor({
         {isApproachingBreachTrigger && (
           <>
             <MinutesField
-              label="Lead time"
-              prefix="Warn"
-              suffix="minutes before the deadline"
+              label={t(T.leadTime)}
+              prefix={t(T.warn)}
+              suffix={t(T.minutesBeforeDeadline)}
               value={breachLeadMinutes}
               max={MAX_BREACH_LEAD_MINUTES}
               onCommit={setBreachLeadMinutes}
             />
-            <p className="text-[11px] text-muted-foreground">
-              With several live workflows on this trigger, the widest lead time governs, so all of
-              them fire together at that earliest point.
-            </p>
+            <p className="text-[11px] text-muted-foreground">{t(T.leadTimeHint)}</p>
           </>
         )}
 
         {isTicketStatusChangedTrigger && (
-          <Field label="Status category filter">
+          <Field label={t(T.statusFilter)}>
             <Select value={ticketStatusCategory} onValueChange={setTicketStatusCategory}>
               <SelectTrigger size="sm" className="w-full">
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="any">Any status change</SelectItem>
+                <SelectItem value="any">{t(T.anyStatusChange)}</SelectItem>
                 {TICKET_STATUS_CATEGORY_TYPES.map((c) => (
                   <SelectItem key={c} value={c}>
-                    {TICKET_STATUS_CATEGORY_LABELS[c]}
+                    {t(TICKET_STATUS_CATEGORY_MESSAGES[c])}
                   </SelectItem>
                 ))}
               </SelectContent>
             </Select>
-            <p className="mt-1 text-[11px] text-muted-foreground">
-              Fires only when the ticket enters this status category. Only fires for a ticket with a
-              linked conversation.
-            </p>
+            <p className="mt-1 text-[11px] text-muted-foreground">{t(T.statusFilterHint)}</p>
           </Field>
         )}
 
-        <Field label="Channels">
+        <Field label={t(T.channels)}>
           <div className="space-y-1.5">
             {TRIGGER_CHANNELS.map((channel) => {
               const checked = triggerSettings.channels.includes(channel.value)
@@ -299,17 +296,17 @@ export function TriggerEditor({
                     onChange={(e) => toggleChannel(channel.value, e.target.checked)}
                     className="size-3.5 accent-primary"
                   />
-                  {channel.label}
+                  {CONDITION_OPTION_MESSAGES[`conversation.channel:${channel.value}`]
+                    ? t(CONDITION_OPTION_MESSAGES[`conversation.channel:${channel.value}`]!)
+                    : channel.label}
                 </label>
               )
             })}
           </div>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            No channels selected runs the workflow for every channel.
-          </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">{t(T.channelsHint)}</p>
         </Field>
 
-        <Field label="Frequency cap">
+        <Field label={t(T.frequencyCap)}>
           <Select
             value={frequencyCap.type}
             onValueChange={(v) => setFrequencyCapType(v as FrequencyCapType)}
@@ -320,14 +317,14 @@ export function TriggerEditor({
             <SelectContent>
               {FREQUENCY_CAP_TYPES.map((t) => (
                 <SelectItem key={t} value={t}>
-                  {FREQUENCY_CAP_LABELS[t]}
+                  {intl.formatMessage(FREQUENCY_CAP_MESSAGES[t])}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
           {frequencyCap.type === 'once_per_days' && (
             <div className="mt-1.5 flex items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">Every</span>
+              <span className="text-xs text-muted-foreground">{t(T.every)}</span>
               <ClampedIntInput
                 value={frequencyCap.days}
                 min={1}
@@ -335,12 +332,12 @@ export function TriggerEditor({
                 onCommit={setFrequencyCapDays}
                 className="h-8 w-20 text-sm"
               />
-              <span className="text-xs text-muted-foreground">days</span>
+              <span className="text-xs text-muted-foreground">{t(T.days)}</span>
             </div>
           )}
           {frequencyCap.type === 'n_total' && (
             <div className="mt-1.5 flex items-center gap-1.5">
-              <span className="text-xs text-muted-foreground">At most</span>
+              <span className="text-xs text-muted-foreground">{t(T.atMost)}</span>
               <ClampedIntInput
                 value={frequencyCap.count}
                 min={1}
@@ -348,15 +345,13 @@ export function TriggerEditor({
                 onCommit={setFrequencyCapCount}
                 className="h-8 w-20 text-sm"
               />
-              <span className="text-xs text-muted-foreground">times</span>
+              <span className="text-xs text-muted-foreground">{t(T.times)}</span>
             </div>
           )}
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Limits how many times this workflow can run for the same user.
-          </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">{t(T.frequencyCapHint)}</p>
         </Field>
 
-        <Field label="Send window">
+        <Field label={t(T.sendWindow)}>
           <Select value={sendWindow} onValueChange={(v) => setSendWindow(v as SendWindow)}>
             <SelectTrigger size="sm" className="w-full">
               <SelectValue />
@@ -364,32 +359,26 @@ export function TriggerEditor({
             <SelectContent>
               {SEND_WINDOW_TYPES.map((t) => (
                 <SelectItem key={t} value={t}>
-                  {SEND_WINDOW_LABELS[t]}
+                  {intl.formatMessage(SEND_WINDOW_MESSAGES[t])}
                 </SelectItem>
               ))}
             </SelectContent>
           </Select>
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Restricts this trigger to fire only inside or outside the workspace&apos;s office hours.
-          </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">{t(T.sendWindowHint)}</p>
         </Field>
 
-        <Field label="Audience">
+        <Field label={t(T.audience)}>
           <RuleGroupBuilder
-            subject="Only run for"
+            subject={t(T.onlyRunFor)}
             condition={audience}
             onChange={setAudience}
-            advancedFallback={AUDIENCE_ADVANCED_FALLBACK}
+            advancedFallback={t(T.audienceAdvanced)}
           />
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Limits this trigger to conversations, users, and companies matching these rules. No
-            rules runs for everyone. Use this for a deterministic gate; use guidance rules when the
-            AI agent should interpret the situation.
-          </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">{t(T.audienceHint)}</p>
           {audienceWarning && <p className="mt-1 text-[11px] text-warning">{audienceWarning}</p>}
         </Field>
 
-        <Field label="Workflow class">
+        <Field label={t(T.workflowClass)}>
           <div className="space-y-1.5">
             {WORKFLOW_CLASSES.map((c) => {
               const selected = workflowClass === c.value
@@ -403,8 +392,12 @@ export function TriggerEditor({
                     selected ? 'border-primary bg-primary/5' : 'hover:bg-muted/40'
                   )}
                 >
-                  <div className="text-xs font-medium">{c.label}</div>
-                  <div className="mt-0.5 text-[11px] text-muted-foreground">{c.description}</div>
+                  <div className="text-xs font-medium">
+                    {t(WORKFLOW_CLASS_MESSAGES[c.value].label)}
+                  </div>
+                  <div className="mt-0.5 text-[11px] text-muted-foreground">
+                    {t(WORKFLOW_CLASS_MESSAGES[c.value].description)}
+                  </div>
                   {selected && <CheckIcon className="absolute top-2 end-2 size-3.5 text-primary" />}
                 </button>
               )

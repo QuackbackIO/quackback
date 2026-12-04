@@ -33,6 +33,9 @@ export const SAME_AS_ENGLISH_EVERYWHERE = [
 export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   th: ['Heartbeat', 'Ping URL', 'Webhook URL'],
   de: [
+    'Update: {body}',
+    'Neutral',
+    'parallel',
     'Live',
     'Webhooks',
     'Chat',
@@ -119,6 +122,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Port',
   ],
   fr: [
+    '{count, plural, one {# minute} other {# minutes}}',
     'Condition',
     'Message',
     'Instructions',
@@ -209,6 +213,9 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Port',
   ],
   es: [
+    'Neutral',
+    'no',
+    'Visual',
     'Chat',
     'Audio',
     'Color {color}',
@@ -252,6 +259,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   ar: [],
   ru: ['Heartbeat'],
   'pt-br': [
+    'Visual',
     'Chat',
     'Admin',
     'Avatar',
@@ -302,6 +310,10 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   'zh-cn': ['Ping URL'],
   'zh-tw': ['Ping URL'],
   nl: [
+    'Update: {body}',
+    'is',
+    'parallel',
+    'Trigger',
     'Live',
     '{url} · {count, plural, one {# tool} other {# tools}}',
     'Single sign-on',

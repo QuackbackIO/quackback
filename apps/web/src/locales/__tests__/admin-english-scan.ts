@@ -3,8 +3,9 @@
  * between tags, the props people read (labels, placeholders, titles,
  * descriptions, aria-labels and the like), the same fields on plain objects,
  * toast messages, including each text a choice or a fallback can show
- * (`busy ? 'Saving…' : 'Save'`, `name ?? 'Unnamed'`), and the default value of
- * a parameter or prop that holds copy (`cancelLabel = 'Cancel'`). A message's
+ * (`busy ? 'Saving…' : 'Save'`, `name ?? 'Unnamed'`), the default value of
+ * a parameter or prop that holds copy (`cancelLabel = 'Cancel'`), and copy a
+ * function returns (`return 'Empty message'`). A message's
  * English beside its id (`defaultMessage`, `<FormattedMessage>`) is the
  * catalog's own and is not counted.
  */
@@ -59,6 +60,9 @@ export function hasWords(text: string, loose = false): boolean {
   if (loose ? KEY_OR_PATH.test(trimmed) : /^[a-z0-9_\-./:#@{}$]+$/.test(trimmed)) return false
   return !/^(https?:|\/|#|var\(|[a-z-]+:)/.test(trimmed)
 }
+
+/** A returned text that reads as copy: a capital, then a lowercase letter (`Empty message`, `Untitled`), not a constant (`GET`) or a value. */
+const READS_AS_COPY = /^[A-Z][a-z]/
 
 /** Where a value goes into a template's text. */
 const VALUE = '{…}'
@@ -195,6 +199,18 @@ export function scanEnglish(source: string, file: string): Finding[] {
         if (!name || !readsBinding(name)) return
         const text = literal(node.right as Node)
         if (text !== null) add(node, text, (t) => `${name} = "${t}"`, true)
+        return
+      }
+      case 'ReturnStatement':
+      case 'ArrowFunctionExpression': {
+        // `return 'Empty message'` or `() => 'Untitled'`: a function that
+        // hands back a sentence or a capitalised word is handing back copy.
+        const value = (node.type === 'ReturnStatement' ? node.argument : node.body) as Node | null
+        if (!value || value.type === 'BlockStatement') return
+        const texts = isBranching(value) ? branchLiterals(value) : [literal(value)]
+        for (const text of texts) {
+          if (text !== null && READS_AS_COPY.test(text)) add(node, text, (t) => `return "${t}"`)
+        }
         return
       }
       case 'ObjectExpression':

@@ -56,7 +56,7 @@ const PAGES: Record<string, Expected> = {
   'settings.ai_.actions.tsx': ['adminAutomation'],
   'settings.ai_.actions_.$connectorId.tsx': ['adminAutomation'],
   'settings.workflows.tsx': ['adminAutomation'],
-  'settings_.workflows.$workflowId.tsx': ['adminAutomation'],
+  'settings_.workflows.$workflowId.tsx': ['adminAutomation', 'adminWorkflowBuilder'],
 
   'settings.general.tsx': ['adminWorkspaceSettings'],
   'settings.members.tsx': ['adminWorkspaceSettings'],

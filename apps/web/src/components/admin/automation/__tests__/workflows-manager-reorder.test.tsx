@@ -207,7 +207,7 @@ describe('WorkflowsManager class list', () => {
 
   it('badges a branch with unset options as needs setup', async () => {
     let tree = newTree()
-    const branch = createStep(tree, 'branch')
+    const branch = createStep(tree, 'branch', ENGLISH)
     tree = insertStepAt(tree, ROOT_LOCATION, 0, branch)
     hoisted.listWorkflowsFn.mockResolvedValue([
       workflow('workflow_route', 'Route by issue type', {

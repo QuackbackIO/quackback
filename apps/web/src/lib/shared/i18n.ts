@@ -295,6 +295,9 @@ export const AREA_MESSAGE_PREFIXES = {
     'admin.status.incidents.notPosted',
   ],
   adminHelpCenter: ['admin.helpCenter.', 'admin.status.'],
+  // The workflow builder's own strings, ahead of the automation area so the
+  // AI and workflows list pages leave them out.
+  adminWorkflowBuilder: ['admin.automation.builder.'],
   adminAutomation: ['admin.automation.'],
   adminWorkspaceSettings: ['admin.settings.workspace.'],
   adminChannelSettings: ['admin.settings.channels.'],

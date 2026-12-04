@@ -5,7 +5,7 @@ import ru from '@/locales/ru.json'
 import { needsSetupBadgeText, workflowStepSummary } from '../workflows-manager'
 import { humanizeRunEventKind } from '../workflow-runs-sheet'
 import { TEMPLATE_CHIP_MESSAGES } from '../workflow-templates'
-import { AUTHORABLE_TRIGGER_MESSAGES, triggerLabel } from '../workflow-graph'
+import { AUTHORABLE_TRIGGER_MESSAGES, pathLabel, triggerLabel } from '../workflow-graph'
 import { AUTHORABLE_TRIGGER_TYPES } from '@/lib/shared/workflow-trigger-types'
 
 const german = createIntl({ locale: 'de', messages: de })
@@ -64,5 +64,19 @@ describe('the workflows list in the page language', () => {
       )
     }
     expect(triggerLabel('page.visited')).toBe('Visitor viewed a page')
+  })
+
+  it('words the fixed paths by key and keeps a path name a teammate wrote', () => {
+    const assistant = { kind: 'let_assistant_answer' as const }
+    expect(
+      pathLabel(german, assistant, { key: 'escalated', label: 'If escalated to a human' })
+    ).toBe(de['admin.automation.graph.path.escalated'])
+    expect(
+      pathLabel(german, { kind: 'request_csat' }, { key: '1', label: '😞 Very unhappy' })
+    ).toBe(`😞 ${de['admin.automation.graph.rating.veryUnhappy']}`)
+    // A branch path's key is the name a teammate gave it; it is never reworded.
+    expect(pathLabel(german, { kind: 'branch' }, { key: 'continue', label: 'continue' })).toBe(
+      'continue'
+    )
   })
 })

@@ -98,6 +98,12 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
     importers:
       /^(components\/admin\/(help-center|status)\/|routes\/admin\/(help-center|status)[.a-zA-Z$_-]*\.tsx$)/,
   },
+  adminWorkflowBuilder: {
+    users:
+      /^(components\/admin\/automation\/workflow-builder\/|routes\/admin\/settings_\.workflows\.\$workflowId\.tsx$)/,
+    importers:
+      /^(components\/admin\/automation\/workflow-builder\/|routes\/admin\/settings_\.workflows\.\$workflowId\.tsx$)/,
+  },
   adminAutomation: {
     users:
       /^(components\/admin\/automation\/|routes\/admin\/settings_?\.(ai|workflows)[.a-zA-Z_$]*\.tsx$)/,
