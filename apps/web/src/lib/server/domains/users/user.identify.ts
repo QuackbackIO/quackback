@@ -233,7 +233,7 @@ export async function updatePortalUser(
 
   if (principalRecord.length === 0 || !principalRecord[0].userId) {
     throw new NotFoundError(
-      'MEMBER_NOT_FOUND',
+      'USER_NOT_FOUND',
       `Portal user with principal ID ${principalId} not found`
     )
   }
@@ -247,7 +247,7 @@ export async function updatePortalUser(
     columns: USER_COLUMNS,
   })
   if (!userRecord) {
-    throw new NotFoundError('MEMBER_NOT_FOUND', 'User record not found')
+    throw new NotFoundError('USER_NOT_FOUND', 'User record not found')
   }
 
   const userUpdates: Record<string, unknown> = {}
