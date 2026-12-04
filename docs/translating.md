@@ -191,7 +191,9 @@ TMPDIR=~/.cache/vt-tmp npx vitest run src/locales src/components/shared/__tests_
 `admin-english-ratchet.test.ts` reads the admin source files with a TypeScript
 parser and counts the English in code in each one: text between tags; the
 `label`, `placeholder`, `title`, `description`, `aria-label` and similar
-props; the same fields on plain objects; and toast messages. Text between tags
+props; the same fields on plain objects; toast messages; and the default of a
+parameter or prop that holds copy (`cancelLabel = 'Cancel'`, a name ending in
+`Label`, `Message`, `Title`, `Placeholder` and the like). Text between tags
 and in those props counts even when it is one lowercase word (`{n} members`),
 and a message built with values (``toast.error(`Could not save ${name}`)``)
 counts too. It compares each count with `admin-english-baseline.json` beside

@@ -2,8 +2,10 @@
  * Finds English written in admin code rather than in the catalog: text
  * between tags, the props people read (labels, placeholders, titles,
  * descriptions, aria-labels and the like), the same fields on plain objects,
- * and toast messages. A message's English beside its id (`defaultMessage`,
- * `<FormattedMessage>`) is the catalog's own and is not counted.
+ * toast messages, and the default value of a parameter or prop that holds
+ * copy (`cancelLabel = 'Cancel'`). A message's English beside its id
+ * (`defaultMessage`, `<FormattedMessage>`) is the catalog's own and is not
+ * counted.
  */
 import { parseSource, walk, type Finding, type Node } from './admin-ratchet'
 
@@ -26,6 +28,17 @@ export const READ_PROPS = new Set([
   'emptyMessage',
   'actionLabel',
 ])
+
+/**
+ * A parameter or destructured prop whose default a person reads: a read prop,
+ * `children`, or a name ending in one (`warningTitle`, `loadingMessage`,
+ * `hintAction`). Other defaults (`variant = 'outline'`, a class list) are values.
+ */
+const READ_BINDING = /[a-z](Label|Message|Title|Description|Placeholder|Text|Hint|Heading|Action)$/
+
+export function readsBinding(name: string): boolean {
+  return READ_PROPS.has(name) || name === 'children' || READ_BINDING.test(name)
+}
 
 /** Calls whose first argument a person reads: toasts and the browser's own dialogs. */
 const READ_CALLS = /^(toast(\.(success|error|info|warning|message|loading))?|alert|confirm)$/
@@ -108,7 +121,7 @@ export function scanEnglish(source: string, file: string): Finding[] {
     findings.push({ line: node.loc?.start.line ?? 0, text: show(collapsed) })
   }
 
-  walk(program, (node) => {
+  walk(program, (node, parent) => {
     switch (node.type) {
       case 'JSXText':
         add(node, node.value as string, undefined, true)
@@ -131,6 +144,21 @@ export function scanEnglish(source: string, file: string): Finding[] {
         if (!READ_CALLS.test(callee)) return
         const text = literal((node.arguments as Node[])[0])
         if (text !== null) add(node, text, (t) => `${callee}("${t}")`)
+        return
+      }
+      case 'AssignmentPattern': {
+        // `{ cancelLabel = 'Cancel' }` or `'aria-label': ariaLabel = '…'`: the
+        // name a caller sets is the prop's key when there is one.
+        const left = node.left as Node
+        const name =
+          parent?.type === 'ObjectProperty' && parent.value === node
+            ? keyName(parent)
+            : left.type === 'Identifier'
+              ? (left.name as string)
+              : null
+        if (!name || !readsBinding(name)) return
+        const text = literal(node.right as Node)
+        if (text !== null) add(node, text, (t) => `${name} = "${t}"`, true)
         return
       }
       case 'ObjectExpression':

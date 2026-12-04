@@ -43,6 +43,7 @@ const SAME_AS_ENGLISH_EVERYWHERE = [
   'GitHub',
   'Copilot.',
   'Quackback AI.',
+  'YouTube',
   'URL',
   'HTTP(S)',
   '{ms} ms',
@@ -53,6 +54,7 @@ const SAME_AS_ENGLISH_EVERYWHERE = [
 const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   th: ['Heartbeat', 'Ping URL', 'Webhook URL'],
   de: [
+    'Webhooks',
     'Training',
     'Websites',
     'Badges',
@@ -115,6 +117,7 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Widget',
     'Workflows',
     'Workspace',
+    'Workspaces',
     'Zoom',
     'Heartbeat',
     'Monitor',
@@ -124,6 +127,7 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Port',
   ],
   fr: [
+    'Segments',
     'Question',
     'Badges',
     'Accent',
@@ -193,6 +197,8 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   es: [
     'Chat',
     'Audio',
+    'Color {color}',
+    'Error',
     'Avatar',
     'ETA',
     'Feedback',
@@ -250,6 +256,8 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Tickets',
     'Widget',
     'Workflows',
+    'Workspace',
+    'Workspaces',
     'Zoom',
     'via {workflowName}',
     '{count, plural, one {# post} other {# posts}}',
@@ -264,6 +272,8 @@ const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   'zh-cn': ['Ping URL'],
   'zh-tw': ['Ping URL'],
   nl: [
+    'Single sign-on',
+    'Webhooks',
     'Training',
     'Websites',
     'Badges',

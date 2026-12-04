@@ -1,5 +1,6 @@
 import type { Control, FieldValues, Path } from 'react-hook-form'
 import { FormControl, FormField, FormItem, FormMessage } from '@/components/ui/form'
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 
 interface TitleInputProps<T extends FieldValues = FieldValues> {
   control: Control<T, unknown, any>
@@ -11,9 +12,13 @@ interface TitleInputProps<T extends FieldValues = FieldValues> {
 export function TitleInput<T extends FieldValues = FieldValues>({
   control,
   name = 'title' as Path<T>,
-  placeholder = 'Title',
+  placeholder: placeholderProp,
   autoFocus = false,
 }: TitleInputProps<T>) {
+  const intl = useOptionalIntl()
+  const placeholder =
+    placeholderProp ??
+    intl.formatMessage({ id: 'ui.titleInput.placeholder', defaultMessage: 'Title' })
   return (
     <FormField
       control={control}
