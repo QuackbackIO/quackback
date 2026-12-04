@@ -94,7 +94,11 @@ const ctx = () =>
 const targets = () =>
   applyAction.mock.calls
     .filter(([action]) => (action as { type: string }).type === 'send_block')
-    .map(([, wctx]) => (wctx as { resolvedBlockDeps?: { translation?: unknown } }).resolvedBlockDeps?.translation ?? null)
+    .map(
+      ([, wctx]) =>
+        (wctx as { resolvedBlockDeps?: { translation?: unknown } }).resolvedBlockDeps
+          ?.translation ?? null
+    )
 
 beforeEach(async () => {
   expect(fixture.available).toBe(true)

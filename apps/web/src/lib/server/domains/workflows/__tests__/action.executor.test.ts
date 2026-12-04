@@ -1224,7 +1224,7 @@ describe('applyAction', () => {
   })
 })
 
-describe('send_block in the customer\'s language', () => {
+describe("send_block in the customer's language", () => {
   const body = { type: 'doc', content: [{ type: 'text', text: 'Hi {first_name}! Pick one' }] }
   const block = {
     kind: 'buttons' as const,
@@ -1300,7 +1300,10 @@ describe('send_block in the customer\'s language', () => {
   it('does not translate a run with no translation target', async () => {
     await applyAction(
       { type: 'send_block', nodeId: 'n1', block },
-      { ...translating, resolvedBlockDeps: { ...translating.resolvedBlockDeps!, translation: null } }
+      {
+        ...translating,
+        resolvedBlockDeps: { ...translating.resolvedBlockDeps!, translation: null },
+      }
     )
     expect(translateBlockForSend).not.toHaveBeenCalled()
   })

@@ -119,7 +119,10 @@ describe('translateBlockForSend', () => {
 
   it('makes a separate row per language', async () => {
     mockChat.mockResolvedValueOnce(answer)
-    mockChat.mockResolvedValueOnce({ body: 'Wie können wir helfen?', labels: ['Rechnung', 'Fehler'] })
+    mockChat.mockResolvedValueOnce({
+      body: 'Wie können wir helfen?',
+      labels: ['Rechnung', 'Fehler'],
+    })
     await send(block, 'fr')
     await send(block, 'de')
     expect((await rows()).map((r) => r.locale).sort()).toEqual(['de', 'fr'])
