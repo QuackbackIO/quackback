@@ -21,6 +21,7 @@ import type { Page } from '@playwright/test'
 import { fromUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
+import { createWorkflow, deleteWorkflow } from '../../support/automation'
 import { catalogue, snap } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import {
@@ -343,4 +344,152 @@ test.describe('the AI pages in the teammate language', () => {
       }
     }
   )
+})
+
+test.describe('the workflows list in the teammate language', () => {
+  for (const locale of LOCALES) {
+    test(
+      `LANG-ADMIN-AUTOMATION-5-${locale} the workflows list, its filters, templates, run history and delete confirmation read in ${locale}`,
+      { tag: '@core' },
+      async ({ browser, newTeammate, marker }) => {
+        test.setTimeout(120_000)
+        const words = catalogue(locale)
+        const name = `Language workflow ${marker}`
+        // A draft background workflow never runs; it only fills a list row.
+        const id = await createWorkflow({
+          name,
+          class: 'background',
+          triggerType: 'conversation.created',
+          live: false,
+          graph: {
+            nodes: [
+              { id: 'trigger', type: 'trigger' },
+              {
+                id: 'scope',
+                type: 'condition',
+                condition: { field: 'message.body', op: 'contains', value: marker },
+              },
+              { id: 'act', type: 'action', action: { type: 'set_priority', priority: 'high' } },
+            ],
+            edges: [
+              { from: 'trigger', to: 'scope' },
+              { from: 'scope', to: 'act' },
+            ],
+          },
+        })
+        const workspace = await workspaceName()
+        const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
+        const allow = [workspace, mate.name, mate.email, ...PRODUCT_NAMES]
+        try {
+          await openAdminIn(page, '/admin/settings/workflows', locale)
+          const row = page.getByRole('button').filter({ hasText: name })
+          await expect(row).toBeVisible({ timeout: 20_000 })
+          // The row names its trigger, its steps and its status in the language.
+          await expect(row).toContainText(
+            words['admin.automation.graph.trigger.conversationCreated']
+          )
+          await expect(row).toContainText(words['admin.automation.graph.field.messageBody'])
+          await expect(row).toContainText(words['admin.automation.graph.action.setPriority'])
+          await expect(row).toContainText(words['admin.automation.workflows.draft'])
+          await expect(
+            page.getByText(words['admin.automation.abandonedJourneys.title'], { exact: true })
+          ).toBeVisible()
+          await expectReads(page, locale, allow, 'workflows')
+          await snap(page, `automation-${locale}-workflows`)
+
+          // The Filter control offers the status and type filters.
+          await page
+            .getByRole('button', { name: words['admin.shell.filterAdd.filter'], exact: true })
+            .first()
+            .click()
+          await expect(
+            page
+              .getByRole('dialog')
+              .getByText(words['admin.automation.workflowFilters.status'], { exact: true })
+          ).toBeVisible({ timeout: 10_000 })
+          await expectReads(page, locale, allow, 'workflow filters')
+          await page.keyboard.press('Escape')
+
+          // The template gallery.
+          await page
+            .getByRole('button', { name: words['automation.workflows.new'] })
+            .first()
+            .click()
+          await page
+            .getByRole('menuitem', { name: words['automation.workflows.fromTemplate'] })
+            .click()
+          const gallery = page.getByRole('dialog').first()
+          await expect(
+            gallery.getByText(words['admin.automation.templates.frontDoorTriageBot.title'], {
+              exact: true,
+            })
+          ).toBeVisible({ timeout: 15_000 })
+          await expectReads(page, locale, allow, 'template gallery', '[role="dialog"]')
+          // Long trigger names wrap inside their card instead of running past it.
+          const overflowing = await gallery.locator('button').evaluateAll((cards) =>
+            cards.flatMap((card) => {
+              const box = card.getBoundingClientRect()
+              return [...card.querySelectorAll('[data-slot="badge"]')]
+                .filter((chip) => {
+                  const own = chip.getBoundingClientRect()
+                  return own.right > box.right + 1 || own.left < box.left - 1
+                })
+                .map((chip) => chip.textContent ?? '')
+            })
+          )
+          expect(overflowing, `${locale} template chips past their card`).toEqual([])
+          await snap(page, `automation-${locale}-template-gallery`)
+          await page.keyboard.press('Escape')
+          await expect(gallery).toBeHidden()
+
+          // Run history, from the row's menu.
+          await row.getByRole('button', { name }).click()
+          await page
+            .getByRole('menuitem', { name: words['admin.automation.workflows.viewRuns'] })
+            .click()
+          const sheet = page.getByRole('dialog').first()
+          await expect(
+            sheet.getByText(words['admin.automation.runs.noRunsYet'], { exact: true })
+          ).toBeVisible({ timeout: 15_000 })
+          await expectReads(page, locale, [...allow, name], 'run history', '[role="dialog"]')
+          await snap(page, `automation-${locale}-run-history`)
+          await page.keyboard.press('Escape')
+          await expect(sheet).toBeHidden()
+
+          // Delete, through the confirmation.
+          await row.getByRole('button', { name }).click()
+          await page
+            .getByRole('menuitem', { name: words['admin.automation.workflows.delete'] })
+            .click()
+          const confirm = page.getByRole('alertdialog').first()
+          await expect(
+            confirm.getByRole('button', {
+              name: words['admin.automation.workflows.deleteWorkflowConfirm'],
+            })
+          ).toBeVisible()
+          await expectReads(
+            page,
+            locale,
+            [...allow, name],
+            'delete workflow',
+            '[role="alertdialog"]'
+          )
+          await snap(page, `automation-${locale}-workflow-delete`)
+          await confirm
+            .getByRole('button', {
+              name: words['admin.automation.workflows.deleteWorkflowConfirm'],
+            })
+            .click()
+          await expect(row).toBeHidden({ timeout: 15_000 })
+        } finally {
+          try {
+            deleteWorkflow(id)
+          } catch {
+            // Already deleted through the page.
+          }
+          await context.close()
+        }
+      }
+    )
+  }
 })

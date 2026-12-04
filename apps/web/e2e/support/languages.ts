@@ -25,6 +25,19 @@ export async function snap(page: Page, name: string): Promise<void> {
   const dir = process.env.E2E_GALLERY_DIR
   if (!dir) return
   mkdirSync(dir, { recursive: true })
+  // Let opening dialogs and sheets finish their transitions so the picture
+  // shows the settled layout; looping animations (spinners) are not awaited.
+  await page.evaluate(() =>
+    Promise.race([
+      Promise.all(
+        document
+          .getAnimations()
+          .filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity)
+          .map((animation) => animation.finished.catch(() => undefined))
+      ),
+      new Promise((resolve) => setTimeout(resolve, 2_000)),
+    ])
+  )
   await page.screenshot({ path: join(dir, `${name}.png`), fullPage: false })
 }
 
