@@ -195,6 +195,57 @@ describe('widget-bridge', () => {
     })
   })
 
+  describe('reply previews', () => {
+    const preview = {
+      type: 'quackback:reply-preview',
+      replyPreview: { messages: [{ id: 'm1', text: 'Private reply text' }] },
+    }
+    const clear = { type: 'quackback:reply-preview', replyPreview: null }
+
+    it('go only to the host origin, never to any origin', async () => {
+      const { sendToHost } = await import('../widget-bridge')
+      sendToHost(preview)
+      expect(window.parent.postMessage).toHaveBeenCalledWith(preview, 'https://host.example')
+      expect(window.parent.postMessage).not.toHaveBeenCalledWith(preview, '*')
+    })
+
+    it('are held until the host origin is known, then delivered targeted', async () => {
+      setEmbedder({})
+      const { sendToHost } = await import('../widget-bridge')
+      sendToHost(preview)
+      expect(window.parent.postMessage).not.toHaveBeenCalled()
+      postFromParent('https://host.example')
+      expect(window.parent.postMessage).toHaveBeenCalledWith(preview, 'https://host.example')
+    })
+
+    it('are never posted to a host on an opaque origin', async () => {
+      setEmbedder({})
+      const { sendToHost } = await import('../widget-bridge')
+      postFromParent('null')
+      sendToHost(preview)
+      expect(window.parent.postMessage).not.toHaveBeenCalled()
+    })
+
+    it('deliver a clear to the host origin once it is known', async () => {
+      setEmbedder({})
+      const { sendToHost } = await import('../widget-bridge')
+      sendToHost(clear)
+      postFromParent('https://host.example')
+      expect(window.parent.postMessage).toHaveBeenCalledWith(clear, 'https://host.example')
+    })
+
+    it('keep only the latest held preview', async () => {
+      setEmbedder({})
+      const { sendToHost } = await import('../widget-bridge')
+      sendToHost(preview)
+      sendToHost(clear)
+      postFromParent('https://host.example')
+      expect(vi.mocked(window.parent.postMessage).mock.calls).toEqual([
+        [clear, 'https://host.example'],
+      ])
+    })
+  })
+
   describe('the same-origin parent', () => {
     it('receives user data when the referrer is the frame and the parent is readably on that origin', async () => {
       const own = window.location.origin
