@@ -46,6 +46,48 @@ describe('customerLanguageOf: the send-time order', () => {
     })
   })
 
+  describe('a detected language takes the variant the visitor is known to read', () => {
+    it('Traditional Chinese from the Messenger language, not bare "zh"', () => {
+      expect(
+        customerLanguageOf({ ...none, conversationDetected: 'zh', visitorLocale: 'zh-tw' })
+      ).toMatchObject({ locale: 'zh-tw', source: 'conversation', translate: true })
+    })
+
+    it('Brazilian Portuguese from the Messenger language, not bare "pt"', () => {
+      expect(
+        customerLanguageOf({ ...none, conversationDetected: 'pt', visitorLocale: 'pt-BR' })
+      ).toMatchObject({ locale: 'pt-br', source: 'conversation' })
+    })
+
+    it('the variant from the sign-in language when the Messenger language is another', () => {
+      expect(
+        customerLanguageOf({
+          ...none,
+          conversationDetected: 'zh',
+          visitorLocale: 'en',
+          personDetected: 'zh-Hant-HK',
+        })
+      ).toMatchObject({ locale: 'zh-tw', source: 'conversation' })
+    })
+
+    it('a different detected language keeps its own tag', () => {
+      expect(
+        customerLanguageOf({ ...none, conversationDetected: 'de', visitorLocale: 'zh-tw' })
+      ).toMatchObject({ locale: 'de', source: 'conversation' })
+    })
+
+    it('a chosen language still wins over the detected language and its variant', () => {
+      expect(
+        customerLanguageOf({
+          ...none,
+          chosen: 'zh-CN',
+          conversationDetected: 'zh',
+          visitorLocale: 'zh-tw',
+        })
+      ).toMatchObject({ locale: 'zh-cn', source: 'chosen' })
+    })
+  })
+
   it('4. then the Messenger or portal language the conversation started in', () => {
     expect(
       customerLanguageOf({ ...none, visitorLocale: 'fr', personDetected: 'nl' })
