@@ -182,6 +182,16 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     regconfig: 'simple',
     search: 'substring',
   },
+  ko: {
+    code: 'ko',
+    own: '한국어',
+    english: 'Korean',
+    cldr: 'ko',
+    script: 'Kore',
+    dir: 'ltr',
+    regconfig: 'simple',
+    search: 'substring',
+  },
 }
 
 /** Every row, in table order. */

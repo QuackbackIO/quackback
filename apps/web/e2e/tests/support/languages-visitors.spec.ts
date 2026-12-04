@@ -59,9 +59,9 @@ test.describe('the language a visitor reads in', () => {
         { tag: 'zh-CN', expect: 'zh-cn' },
         { tag: 'zh-TW', expect: 'zh-tw' },
         { tag: 'zh-HK', expect: 'zh-tw' },
-        // No catalogue for Swahili or Korean: the main language, not English.
+        // No catalogue for Swahili or Esperanto: the main language, not English.
         { tag: 'sw-KE', expect: 'de' },
-        { tag: 'ko-KR', expect: 'de' },
+        { tag: 'eo', expect: 'de' },
       ]
       await withSettings(hcLanguages({ main: 'de' }), async () => {
         for (const c of cases) {
