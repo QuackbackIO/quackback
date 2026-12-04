@@ -17,6 +17,7 @@ import {
   isNull,
   statusComponents,
   statusIngestLiveness,
+  statusMaintenanceWindows,
   statusMonitorDowntimes,
   statusMonitorState,
 } from '@/lib/server/db'
@@ -39,7 +40,7 @@ import {
   updateStatusComponent,
   type MonitorWriteDeps,
 } from '../status.monitors'
-import { recordSourceVerdict } from '../status.monitor'
+import { recordSourceVerdict, releaseMaintenanceHold } from '../status.monitor'
 import {
   HEARTBEAT_MISSED_ROOT_CAUSE,
   __resetHeartbeatThrottleForTests,
@@ -297,6 +298,82 @@ describe.skipIf(!fixture.available)('heartbeat monitors (real Postgres)', () => 
     })
     expect(result).toEqual({ written: false, reason: 'stale_ping' })
     expect((await state(id)).state).toBe('up')
+  })
+
+  describe('a miss while a maintenance window runs', () => {
+    /** A silent one-off window over the monitor, running now (maintenance holds use the real clock). */
+    async function runningWindow(id: StatusComponentId) {
+      const start = new Date(Date.now() - 5 * MINUTE)
+      const [row] = await testDb
+        .insert(statusMaintenanceWindows)
+        .values({
+          title: 'Backup server patching',
+          componentIds: [id],
+          postOnStatusPage: false,
+          startsOn: start.toISOString().slice(0, 10),
+          startTime: start.toISOString().slice(11, 16),
+          durationMinutes: 30,
+          occurrenceStartAt: start,
+          occurrenceEndAt: new Date(start.getTime() + 30 * MINUTE),
+        })
+        .returning({ id: statusMaintenanceWindows.id })
+      return row.id
+    }
+
+    async function endWindow(windowId: string) {
+      await testDb
+        .update(statusMaintenanceWindows)
+        .set({ occurrenceEndAt: new Date(Date.now() - MINUTE) })
+        .where(eq(statusMaintenanceWindows.id, windowId as never))
+    }
+
+    it('a ping during the hold clears it, so the window ending opens no Down', async () => {
+      const { id, token } = await heartbeat({ intervalSeconds: 60 })
+      await ping(token, 0)
+      const windowId = await runningWindow(id)
+
+      // The miss is confirmed but held: the monitor stays Up and is marked.
+      expect(await sweep(2 * MINUTE)).toEqual({ down: 0, held: 0 })
+      expect((await state(id)).state).toBe('up')
+      expect((await state(id)).maintenanceHeldAt).toBeInstanceOf(Date)
+
+      // The job recovers and pings while the window still runs.
+      expect(await ping(token, 3 * MINUTE)).toBe('accepted')
+      expect((await state(id)).maintenanceHeldAt).toBeNull()
+
+      await endWindow(windowId)
+      expect(await releaseMaintenanceHold(id)).toBe('none')
+      expect((await state(id)).state).toBe('up')
+      expect(await openDowntime(id)).toBeUndefined()
+      expect(await sweep(3 * MINUTE + 30_000)).toEqual({ down: 0, held: 0 })
+    })
+
+    it('a ping after the window ends, before the hold is released, opens no Down', async () => {
+      const { id, token } = await heartbeat({ intervalSeconds: 60 })
+      await ping(token, 0)
+      const windowId = await runningWindow(id)
+      expect(await sweep(2 * MINUTE)).toEqual({ down: 0, held: 0 })
+      expect((await state(id)).maintenanceHeldAt).toBeInstanceOf(Date)
+
+      await endWindow(windowId)
+      expect(await ping(token, 3 * MINUTE)).toBe('accepted')
+      expect(await releaseMaintenanceHold(id)).toBe('none')
+      expect((await state(id)).state).toBe('up')
+      expect(await openDowntime(id)).toBeUndefined()
+    })
+
+    it('a heartbeat still missing when the window ends goes Down', async () => {
+      const { id, token } = await heartbeat({ intervalSeconds: 60 })
+      await ping(token, 0)
+      const windowId = await runningWindow(id)
+      expect(await sweep(2 * MINUTE)).toEqual({ down: 0, held: 0 })
+      expect((await state(id)).maintenanceHeldAt).toBeInstanceOf(Date)
+
+      await endWindow(windowId)
+      expect(await releaseMaintenanceHold(id)).toBe('opened')
+      expect((await state(id)).state).toBe('down')
+      expect((await openDowntime(id)).rootCause).toBe(HEARTBEAT_MISSED_ROOT_CAUSE)
+    })
   })
 
   it('a monitor that has never pinged stays Pending', async () => {
