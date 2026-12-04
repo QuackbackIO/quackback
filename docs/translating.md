@@ -221,7 +221,11 @@ MCP descriptions and the model prompts all read the table.
    ```
 
    See [the translation pipeline](#the-translation-pipeline). Review the
-   drafts it lists, then read the catalogue through as a native reader.
+   drafts it lists, then read the catalogue through as a native reader. A
+   new language has no `SAME_AS_ENGLISH` list yet, so a word it keeps in
+   English (a product name, "Webhook") comes back for review as "identical
+   to the English": add the right ones to its list (step 5) and run the
+   pipeline again.
 
 4. Generate the language's name in every catalogue, and every language's
    name in the new one:
@@ -244,9 +248,27 @@ MCP descriptions and the model prompts all read the table.
    `packages/widget/README.md`. The toast region's word for
    "Notifications" in `apps/web/src/components/ui/sonner.tsx` follows the
    same rule.
-7. Run the [tests](#tests). TypeScript names any list still missing the new
+7. Add the language to the end-to-end lists, which name languages on
+   purpose rather than read the table: `NON_LATIN_LOCALES` in
+   `apps/web/e2e/support/languages-admin.ts` for a language not written in
+   Latin letters, `BROWSER_LANGUAGES` in
+   `e2e/tests/support/widget-host-features.spec.ts` (a browser tag and the
+   widget language it gets), and `PICKER_ORDER` in
+   `e2e/tests/support/languages-table.spec.ts`.
+8. Run the [tests](#tests). TypeScript names any list still missing the new
    code. A test that uses the new language as its example of one the product
    lacks needs another example (Esperanto, `eo`, is one no plan adds).
+9. Pass the quality gate before the language ships, and record the result in
+   the pull request: an independent read as a native reader of every key
+   visitors see and at least a fifth of each admin area's keys (all of them
+   for a language with little text online), a back-translation of a sample
+   of 200 keys, and a check that the glossary words and one register are
+   used throughout. Then read the pages in the new language for layout:
+   sideways scroll, wrapping and clipped tall letters.
+10. Name the language in the release notes.
+
+There is no command that adds a language: each step above is one command
+or a line in a file, and a wrapper would hide which files changed.
 
 ## The translation pipeline
 
