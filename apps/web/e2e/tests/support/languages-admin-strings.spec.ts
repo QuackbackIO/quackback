@@ -12,7 +12,7 @@
  */
 import type { BrowserContext } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
-import { SAMPLE_LOCALES, catalogue, snap } from '../../support/languages'
+import { SAMPLE_LOCALES, catalogue, sampleLocales, snap } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { clickUntil } from '../../support/inbox'
 import {
@@ -122,10 +122,10 @@ test.describe('each admin page carries its own area', () => {
   const SHELL_KEY = 'admin.shell.notifications.title'
 
   test(
-    'LANG-ADA-3 French and Simplified Chinese: the inbox and People carry only their own strings, the shell pages neither, English pages none',
+    'LANG-ADA-3 German and Simplified Chinese: the inbox and People carry only their own strings, the shell pages neither, English pages none',
     { tag: '@core' },
     async ({ browser, newTeammate }) => {
-      for (const locale of ['fr', 'zh-cn'] as const) {
+      for (const locale of sampleLocales('de', 'zh-cn')) {
         const { context } = await adminPage(browser, newTeammate, { chosen: locale })
         try {
           const inbox = await documentOf(context, '/admin/inbox')
