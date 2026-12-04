@@ -4,7 +4,7 @@ Use these with `da.json` in this folder. The glossary decides every product term
 
 ## Register
 
-- Address the reader as **du** (dig, din, dit, dine), as Danish software does (Microsoft, Google, Apple). Never "De".
+- Address the reader as **du** (dig, din, dit, dine), as Danish software usually does. Never "De".
 - Tone: friendly, plain and direct, like a helpful colleague. Not stiff, not slangy, no exclamation marks unless English has one.
 - Customer-facing text (portal, widget, help center, emails) uses the same "du" form.
 - Write "vi" for the workspace team where English says "we".
@@ -19,7 +19,7 @@ Use these with `da.json` in this folder. The glossary decides every product term
 
 ## Buttons and labels
 
-- Buttons use the imperative, without accent: Gem, Slet, Annuller, Opret, Rediger, Importer, Arkiver, Filtrer, Opgrader (Microsoft Danish style).
+- Buttons use the imperative, without accent: Gem, Slet, Annuller, Opret, Rediger, Importer, Arkiver, Filtrer, Opgrader.
 - Keep labels as short as the English. Drop articles and "venligst".
 - Verb vs noun pairs: "Log ind" (verb) vs "login" (noun); "Svar" (verb and noun); "Kommenter" (verb) vs "kommentar" (noun).
 - Agree ny/nyt/nye and adjectives with the noun's gender from the glossary: "Nyt opslag", "Ny samtale", "Nye sager".
