@@ -39,6 +39,7 @@ const PANEL_TITLE: Record<string, string> = {
   tr: 'Yardım',
   id: 'Bantuan',
   in: 'Bantuan',
+  ro: 'Ajutor',
 }
 
 export function panelTitle(locale: string | undefined): string {
@@ -186,6 +187,12 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     close: 'Tutup bantuan',
     unread: (n, c) => `${n}, ${c} belum dibaca`,
     updates: (n) => `${n}, pembaruan baru`,
+  },
+  ro: {
+    open: 'Deschideți ajutorul',
+    close: 'Închideți ajutorul',
+    unread: (n, c) => `${n}, necitite: ${c}`,
+    updates: (n) => `${n}, noutăți`,
   },
 }
 

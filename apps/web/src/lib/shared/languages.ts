@@ -252,6 +252,16 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     regconfig: 'indonesian',
     search: 'words',
   },
+  ro: {
+    code: 'ro',
+    own: 'Română',
+    english: 'Romanian',
+    cldr: 'ro',
+    script: 'Latn',
+    dir: 'ltr',
+    regconfig: 'romanian',
+    search: 'words',
+  },
 }
 
 /** Every row, in table order. */
