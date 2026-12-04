@@ -1,6 +1,6 @@
 # Malay (ms) conventions for Quackback
 
-Read with `glossary.json` (fixed terms) and `../src/translating.md`. Write standard Malaysian
+Read with the glossary (`ms.json`) (fixed terms) and `docs/translating.md`. Write standard Malaysian
 Malay (Bahasa Melayu, DBP spelling) the way Google, Microsoft and Malaysian apps write UI:
 natural, short, not a word-by-word rendering.
 
@@ -99,7 +99,7 @@ Quackback, Quackback AI, Copilot, Messenger, and all product, brand and protocol
 acronyms (AI, API, SSO, SAML, OIDC, SLA, CSAT, CSV, PDF, URL, DNS, HTML, JSON, MCP, OAuth);
 the loanwords Malay software already uses as-is: `portal`, `widget`, `webhook`, `token`, `tag`,
 `label`, `status`, `domain`, `idea`, `Edit`, `Import`, `Markdown`; code, URLs, keys, header
-names and HTTP methods. Everything else is Malay (see `glossary.json`). Do not leave a whole
+names and HTTP methods. Everything else is Malay (see the glossary (`ms.json`)). Do not leave a whole
 English sentence or label untranslated: the catalogue tests reject values copied from English
 unless the word really is the same in Malay.
 
@@ -118,9 +118,8 @@ unless the word really is the same in Malay.
 - Never translate placeholder names, `<tag>` names, keys, URLs or code. Keep every tag pair.
 - Keep short labels short; Malay runs 20-30% longer than English, so prefer the shorter
   natural word.
-- Validate each chunk: `bun ../validate.mjs ms <draft.json> <source-chunk.json>`.
 
 ## From the glossary
 
 - register: anda (lowercase mid-sentence)
-- note: Fixed term choices. Lowercase entries are lowercased mid-sentence and capitalised at the start of a label. Standard Malaysian Malay, not Indonesian. See conventions.md.
+- note: Fixed term choices. Lowercase entries are lowercased mid-sentence and capitalised at the start of a label. Standard Malaysian Malay, not Indonesian. See this file.
