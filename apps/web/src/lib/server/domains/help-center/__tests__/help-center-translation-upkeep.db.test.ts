@@ -542,6 +542,7 @@ describe.skipIf(!fixture.available)('automatic translation upkeep', () => {
       const recorded = await failure(id, 'de')
       expect(recorded).toMatchObject({ failures: 1 })
 
+      // Not due yet: the request still calls the model.
       expect(await runArticleTranslation(id, 'de', { mode: 'request' })).toMatchObject({
         kind: 'skipped',
         reason: 'failed',
@@ -549,10 +550,31 @@ describe.skipIf(!fixture.available)('automatic translation upkeep', () => {
       expect(state.modelCalls).toBe(2)
       expect(await failure(id, 'de')).toEqual(recorded)
 
+      // Due: a failed automatic run would count here; a request does not.
+      vi.setSystemTime(at(1))
+      expect(await runArticleTranslation(id, 'de', { mode: 'request' })).toMatchObject({
+        kind: 'skipped',
+        reason: 'failed',
+      })
+      expect(state.modelCalls).toBe(3)
+      expect(await failure(id, 'de')).toEqual(recorded)
+
       state.fail = false
       expect(await runArticleTranslation(id, 'de', { mode: 'request' })).toMatchObject({
         kind: 'update',
       })
+      expect(await failure(id, 'de')).toBeUndefined()
+    })
+
+    it('a failed "Translate with AI" on a missing language records no failure', async () => {
+      state.additional = ['de']
+      state.fail = true
+      const id = await seedArticle()
+      expect(await runArticleTranslation(id, 'de', { mode: 'request' })).toMatchObject({
+        kind: 'skipped',
+        reason: 'failed',
+      })
+      expect(state.modelCalls).toBe(1)
       expect(await failure(id, 'de')).toBeUndefined()
     })
 

@@ -78,7 +78,9 @@ export async function recordTranslationFailure(
           failures: count,
           sourceRevision: sql`excluded.source_revision`,
           lastFailedAt: sql`excluded.last_failed_at`,
-          nextRetryAt: sql`${day.toISOString()}::timestamptz + make_interval(days => ${retryDaysSql(count)})`,
+          // Day arithmetic in UTC, so a session time zone with daylight
+          // saving cannot move the retry by an hour.
+          nextRetryAt: sql`((date_trunc('day', ${now.toISOString()}::timestamptz AT TIME ZONE 'UTC') + make_interval(days => ${retryDaysSql(count)})) AT TIME ZONE 'UTC')`,
         },
         setWhere: or(
           newer,
@@ -105,9 +107,19 @@ export async function clearTranslationFailure(articleId: string, locale: string)
 
 /**
  * Languages of `articleId` whose latest automatic translation at the
- * article's current text failed and that are still behind it.
+ * article's current text failed and that are still behind it. Best effort:
+ * on an error (such as a database not migrated yet) the editor shows none.
  */
 export async function listFailedTranslationLocales(articleId: string): Promise<string[]> {
+  try {
+    return await failedLocalesOf(articleId)
+  } catch (err) {
+    log.error({ err, article_id: articleId }, 'failed to list failed translations')
+    return []
+  }
+}
+
+async function failedLocalesOf(articleId: string): Promise<string[]> {
   const f = helpCenterTranslationFailures
   const a = helpCenterArticles
   const t = helpCenterArticleTranslations
