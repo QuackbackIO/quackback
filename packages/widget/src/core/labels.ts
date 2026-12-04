@@ -28,6 +28,7 @@ const PANEL_TITLE: Record<string, string> = {
   hi: 'सहायता',
   ja: 'ヘルプ',
   ko: '도움말',
+  ms: 'Bantuan',
   nl: 'Hulp',
   pl: 'Pomoc',
   pt: 'Ajuda',
@@ -119,6 +120,12 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     close: '도움말 닫기',
     unread: (n, c) => `${n}, 읽지 않음 ${c}개`,
     updates: (n) => `${n}, 새 업데이트`,
+  },
+  ms: {
+    open: 'Buka bantuan',
+    close: 'Tutup bantuan',
+    unread: (n, c) => `${n}, ${c} belum dibaca`,
+    updates: (n) => `${n}, kemas kini baharu`,
   },
   nl: {
     open: 'Help openen',

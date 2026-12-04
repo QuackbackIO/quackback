@@ -616,6 +616,8 @@ describe('an added language from its tags', () => {
     ['bn', 'bn'],
     ['bn-BD', 'bn'],
     ['bn-IN', 'bn'],
+    ['ms', 'ms'],
+    ['ms-MY', 'ms'],
   ])('reads the tag %s as %s', (tag, code) => {
     expect(normalizeLocale(tag)).toBe(code)
     expect(matchAcceptLanguage(`${tag},en;q=0.5`)).toBe(code)
