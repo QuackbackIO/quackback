@@ -21,6 +21,7 @@ import { durationLabel } from '../monitors/monitor-labels'
 import { NotPostedActions } from '../incidents/not-posted-actions'
 import type { OverviewDecision } from './overview-model'
 import { rootCauseLabel } from '@/components/admin/status/root-cause'
+import { Written } from '@/components/shared/written'
 
 export function DecisionCard({
   decision,
@@ -165,10 +166,16 @@ export function DecisionCard({
             })}
           </p>
           <div data-after-post="" className="rounded-lg border border-border px-3 py-2.5">
-            <p className="text-sm font-semibold">{preview.title}</p>
-            <p className="mt-1 text-xs leading-relaxed text-muted-foreground line-clamp-3">
+            {/* The post is the workspace's words, in its own direction. */}
+            <Written as="p" className="text-sm font-semibold">
+              {preview.title}
+            </Written>
+            <Written
+              as="p"
+              className="mt-1 text-xs leading-relaxed text-muted-foreground line-clamp-3"
+            >
               {preview.body}
-            </p>
+            </Written>
             <div className="mt-2 flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
               <span
                 className="inline-flex items-center gap-1.5 rounded-full px-2 py-0.5 font-medium"

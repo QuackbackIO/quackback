@@ -37,7 +37,7 @@
  * All four turn the status page on, so they run in support-isolated. Set
  * E2E_GALLERY_DIR to save a screenshot of each page and dialog.
  */
-import type { APIRequestContext, Page } from '@playwright/test'
+import type { APIRequestContext, Locator, Page } from '@playwright/test'
 import { randomBytes } from 'node:crypto'
 import { fromUuid, toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
@@ -59,8 +59,19 @@ import {
 
 const LOCALES = ['de', 'ar', 'fr'] as const
 
-/** Names this spec makes (the workspace's words, not product copy). */
-const MADE_NAMES = /(Teammate|Customer) [0-9a-z]{6,12}|(Uptime|Manual|Incident|Window) \S+/
+/**
+ * Names this spec makes (the workspace's words, not product copy): a
+ * teammate's or customer's made name, and a service, incident or window named
+ * with a test's marker, so a leftover of product copy that opens with one of
+ * those words still fails.
+ */
+const MADE_NAMES =
+  /(Teammate|Customer) [0-9a-z]{6,12}|(Uptime|Manual|Incident|Window) e2e-[a-z0-9-]+/
+
+/** The computed bidi of `locator`: plaintext when it reads in its own direction. */
+async function bidiOf(locator: Locator): Promise<string> {
+  return locator.evaluate((el) => getComputedStyle(el).unicodeBidi)
+}
 
 /**
  * Text a test wrote (a title or an update carrying its marker), this spec's
@@ -297,6 +308,11 @@ test.describe(
             await sql`INSERT INTO status_subscription_requests (id, email, token_hash, scope, expires_at)
               VALUES (gen_random_uuid(), ${requested}, ${`hash-${marker}`}, 'page',
                 NOW() + INTERVAL '1 day')`
+            // A follower's name is the person's own, shown as written.
+            const followers = await sql`SELECT DISTINCT p.display_name FROM principal p
+              JOIN status_incident_subscriptions s ON s.principal_id = p.id
+              WHERE p.display_name IS NOT NULL`
+            allow.push(...followers.map((r) => r.display_name as string))
 
             for (const view of ['open', 'all', 'maintenance'] as const) {
               await openAdminIn(page, `/admin/status?view=${view}`, locale)
@@ -325,8 +341,10 @@ test.describe(
               .click()
             const follow = page.getByText(`Incident ${marker}`).first()
             await expect(follow).toBeVisible()
-            // The incident's title is the workspace's words.
+            // The incident's title and the follower's name are the
+            // workspace's and the person's words, each on the page's side.
             await expect(follow).toHaveClass(/\bwritten\b/)
+            await expect(follow.locator('xpath=preceding-sibling::*[1]')).toHaveClass(/\bwritten\b/)
             await expectReads(page, locale, allow, 'following an incident')
             await snap(page, `uptime-${locale}-subscribers-following`)
 
@@ -334,6 +352,7 @@ test.describe(
               .getByRole('tab', { name: w['admin.status.subscribersView.awaitingConfirmation'] })
               .click()
             await expect(page.getByText(requested)).toBeVisible()
+            await expect(page.getByText(requested)).toHaveClass(/\bwritten\b/)
             await expect(
               page.getByText(w['admin.status.subscribersView.allUpdates'], { exact: true })
             ).toBeVisible()
@@ -444,6 +463,14 @@ test.describe(
                 await expect(page.locator('#np-title')).toHaveAttribute('dir', 'auto')
                 await expect(page.locator('#np-body')).toHaveAttribute('dir', 'auto')
               }
+              if (where === 'overview') {
+                // So is its preview on the decision card, title and body.
+                const after = page.locator('[data-after-post]').filter({ hasText: monitorName })
+                await expect(after).toContainText(monitorName)
+                for (const part of [after.locator('p').nth(0), after.locator('p').nth(1)]) {
+                  expect(await bidiOf(part)).toBe('plaintext')
+                }
+              }
               await expectReads(page, locale, allow, where)
               await snap(page, `uptime-${locale}-${where.replace(/ /g, '-')}`)
             }
@@ -544,6 +571,8 @@ test.describe(
             await expectDocIn(page, locale)
             await expect(page.getByText(serviceName).first()).toBeVisible({ timeout: 20_000 })
             await expect(page.getByText(windowTitle).first()).toBeVisible()
+            // The title the workspace wrote reads in its own direction.
+            expect(await bidiOf(page.getByText(windowTitle).first())).toBe('plaintext')
             // The service's response time chart, its figure worded in the language.
             const chart = page.locator('[data-response-time]')
             await expect(chart).toBeVisible()
