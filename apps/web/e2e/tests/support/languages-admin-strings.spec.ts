@@ -1,6 +1,6 @@
 /**
  * Admin strings end to end (area LANG-ADA), Languages plan phase 4: every
- * translated admin page reads wholly in each of the twelve languages, with no
+ * translated admin page reads wholly in each sampled language (SAMPLE_LOCALES), with no
  * English from the catalogue, no raw message ids, no unfilled placeholders,
  * and (in Arabic, Russian, Ukrainian, Thai and Chinese) no stray Latin words;
  * each admin page's document carries its own area's strings and no other's.
@@ -12,11 +12,10 @@
  */
 import type { BrowserContext } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { SAMPLE_LOCALES, catalogue, snap } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { clickUntil } from '../../support/inbox'
 import {
-  OTHER_LOCALES,
   adminLeftovers,
   adminPage,
   expectAdminIn,
@@ -88,11 +87,11 @@ test.describe('the admin scan for leftovers', () => {
   )
 })
 
-test.describe('translated admin pages in every language', () => {
-  for (const locale of OTHER_LOCALES) {
+test.describe('translated admin pages in the sampled languages', () => {
+  for (const locale of SAMPLE_LOCALES.filter((l) => l !== 'en')) {
     test(
       `LANG-ADA-2-${locale} notifications, search, notification settings, the inbox, the product areas, people, the help center and status read wholly in ${locale}`,
-      { tag: locale === 'ar' || locale === 'zh-tw' ? '@core' : '@nightly' },
+      { tag: locale === 'ar' || locale === 'zh-cn' ? '@core' : '@nightly' },
       async ({ browser, newTeammate }) => {
         test.setTimeout(90_000)
         const workspace = await workspaceName()

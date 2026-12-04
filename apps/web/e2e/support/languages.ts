@@ -72,6 +72,25 @@ export function htmlLang(locale: string): string {
 export const RTL_LOCALES = new Set(['ar'])
 
 /**
+ * The languages that page-walking specs open pages in: English, Arabic (right
+ * to left), German (long words), Simplified Chinese (no spaces between words,
+ * the stand-in for the CJK languages) and Russian (Cyrillic). A spec that
+ * walks pages per language loops over these, or over a few of them picked
+ * with {@link sampleLocales}, never over every language: each added language
+ * would add a walk to every run. Every language's words are still checked in
+ * full by the catalogue unit tests (parity, ICU syntax, placeholders, email
+ * words), which need no browser.
+ */
+export const SAMPLE_LOCALES = ['en', 'ar', 'de', 'zh-cn', 'ru'] as const
+
+export type SampleLocale = (typeof SAMPLE_LOCALES)[number]
+
+/** A few of the sampled languages, for a spec that walks fewer than all five. */
+export function sampleLocales<const L extends readonly SampleLocale[]>(...locales: L): L {
+  return locales
+}
+
+/**
  * The settings patch for a help center with these languages: the help center
  * on, and its main and extra languages. Always names both `help_center_config`
  * and `language_config`, so `withSettings` puts both back.

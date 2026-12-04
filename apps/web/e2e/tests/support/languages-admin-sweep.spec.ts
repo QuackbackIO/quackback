@@ -1,7 +1,7 @@
 /**
  * The admin sweep (area LANG-SWEEP-ADMIN), Languages plan final end-to-end
  * step: every translated admin page, as each area opens it with no record
- * chosen, in all thirteen languages. Each page carries the teammate's `lang`
+ * chosen, in the sampled languages (SAMPLE_LOCALES). Each page carries the teammate's `lang`
  * and `dir`, shows no English from the catalogue, no raw message ids, no
  * unfilled placeholders and (in a non-Latin script) no stray Latin words, never
  * scrolls sideways, and keeps its tabs, menu items and table headers within
@@ -27,7 +27,7 @@ import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
 import { isolatedSettingsBaseline, patchSettings } from '../../support/isolated-settings'
-import { RTL_LOCALES, catalogue, snap } from '../../support/languages'
+import { RTL_LOCALES, SAMPLE_LOCALES, catalogue, snap } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { PROVIDER_NAMES, PROVIDER_TERMS } from '../../support/languages-admin-integrations'
 import {
@@ -35,13 +35,7 @@ import {
   MADE_NAMES,
   WORKSPACE_DATA,
 } from '../../support/languages-admin-workspace'
-import {
-  OTHER_LOCALES,
-  adminLeftovers,
-  adminPage,
-  lineCounts,
-  openAdminIn,
-} from '../../support/languages-admin'
+import { adminLeftovers, adminPage, lineCounts, openAdminIn } from '../../support/languages-admin'
 
 /** Every translated admin page reachable with no record in its URL. */
 const SWEEP = [
@@ -303,7 +297,7 @@ test.describe('the admin pages in the teammate language', { tag: '@isolated' }, 
   })
   test.afterEach(() => baseline.restore())
 
-  for (const locale of ['en', ...OTHER_LOCALES] as const) {
+  for (const locale of SAMPLE_LOCALES) {
     test(
       `LANG-SWEEP-ADMIN-1-${locale} every translated admin page reads in ${locale}`,
       { tag: locale === 'ar' ? '@core' : '@nightly' },
