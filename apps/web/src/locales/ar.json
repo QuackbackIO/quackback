@@ -5939,7 +5939,7 @@
   "admin.status.subscribersView.tabSubscribers": "المشتركون",
   "admin.status.subscribersView.tabFollowing": "يتابعون حادثة",
   "admin.status.subscribersView.noFollows": "لا أحد يتابع حادثة مفتوحة",
-  "admin.status.subscribersView.following": "يتابع منذ {time}",
+  "admin.status.subscribersView.following": "بدأ المتابعة {time}",
   "admin.status.subscribersView.noRequests": "لا شيء بانتظار التأكيد",
   "admin.status.subscribersView.withdrew": "تم سحب الرابط المرسل إلى {email}.",
   "admin.status.subscribersView.failedToWithdraw": "تعذّر سحب الرابط",

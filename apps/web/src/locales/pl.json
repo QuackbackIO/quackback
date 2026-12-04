@@ -5939,7 +5939,7 @@
   "admin.status.subscribersView.tabSubscribers": "Subskrybenci",
   "admin.status.subscribersView.tabFollowing": "Obserwują incydent",
   "admin.status.subscribersView.noFollows": "Nikt nie obserwuje otwartego incydentu",
-  "admin.status.subscribersView.following": "Obserwuje od {time}",
+  "admin.status.subscribersView.following": "Zaczął obserwować {time}",
   "admin.status.subscribersView.noRequests": "Nic nie czeka na potwierdzenie",
   "admin.status.subscribersView.withdrew": "Wycofano link wysłany do {email}.",
   "admin.status.subscribersView.failedToWithdraw": "Nie udało się wycofać linku",

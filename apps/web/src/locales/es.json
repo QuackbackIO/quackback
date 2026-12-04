@@ -5939,7 +5939,7 @@
   "admin.status.subscribersView.tabSubscribers": "Suscriptores",
   "admin.status.subscribersView.tabFollowing": "Siguen un incidente",
   "admin.status.subscribersView.noFollows": "Nadie sigue un incidente abierto",
-  "admin.status.subscribersView.following": "Lo sigue desde {time}",
+  "admin.status.subscribersView.following": "Empezó a seguirlo {time}",
   "admin.status.subscribersView.noRequests": "No hay nada pendiente de confirmar",
   "admin.status.subscribersView.withdrew": "Se retiró el enlace enviado a {email}.",
   "admin.status.subscribersView.failedToWithdraw": "No se pudo retirar el enlace",

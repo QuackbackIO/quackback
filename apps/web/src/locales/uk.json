@@ -5939,7 +5939,7 @@
   "admin.status.subscribersView.tabSubscribers": "Підписники",
   "admin.status.subscribersView.tabFollowing": "Стежать за інцидентом",
   "admin.status.subscribersView.noFollows": "Ніхто не стежить за відкритим інцидентом",
-  "admin.status.subscribersView.following": "Стежить з {time}",
+  "admin.status.subscribersView.following": "Почав стежити {time}",
   "admin.status.subscribersView.noRequests": "Ніщо не чекає на підтвердження",
   "admin.status.subscribersView.withdrew": "Посилання, надіслане на {email}, відкликано.",
   "admin.status.subscribersView.failedToWithdraw": "Не вдалося відкликати посилання",

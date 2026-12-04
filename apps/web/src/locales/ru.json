@@ -5939,7 +5939,7 @@
   "admin.status.subscribersView.tabSubscribers": "Подписчики",
   "admin.status.subscribersView.tabFollowing": "Следят за инцидентом",
   "admin.status.subscribersView.noFollows": "Никто не следит за открытым инцидентом",
-  "admin.status.subscribersView.following": "Следит с {time}",
+  "admin.status.subscribersView.following": "Начал следить {time}",
   "admin.status.subscribersView.noRequests": "Нет ничего, что ждёт подтверждения",
   "admin.status.subscribersView.withdrew": "Ссылка, отправленная на {email}, отозвана.",
   "admin.status.subscribersView.failedToWithdraw": "Не удалось отозвать ссылку",
