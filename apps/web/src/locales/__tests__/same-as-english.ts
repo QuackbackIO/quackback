@@ -303,6 +303,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{count} s',
     'Port',
     'Hindi',
+    'Bengali',
   ],
   es: [
     // Settings > Ticket types: a field shown to customers, and a type's ticket count.
@@ -456,6 +457,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     // The language's name reads as in English.
     'Urdu',
     'Hindi',
+    'Bengali',
   ],
   'zh-cn': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL', 'Ping URL'],
   'zh-tw': ['help', 'help@yourcompany.com', 'support@yourcompany.com', 'Webhook URL', 'Ping URL'],
@@ -721,4 +723,6 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   ur: ['Messenger', 'OS', '{width} px · {scale}'],
   // OS and the size label read as written in Hindi software.
   hi: ['OS', '{width} px · {scale}'],
+  // ETA, OS and the size label read as written in Bengali software.
+  bn: ['ETA', 'OS', '{width} px · {scale}'],
 }

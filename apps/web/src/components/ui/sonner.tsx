@@ -35,6 +35,7 @@ const REGION_LABEL: Record<SupportedLocale, string> = {
   fa: 'اعلان‌ها',
   ur: 'اطلاعات',
   hi: 'सूचनाएं',
+  bn: 'বিজ্ঞপ্তি',
 }
 
 // A surface whose language the document does not carry (the admin picks its
