@@ -15,7 +15,8 @@
  *   that look secret replaced, then cut to 1 KiB.
  * - `InboundRateBudget`: deliveries a token may make, in memory.
  * - `UnknownTokenLimiter`: lookups of tokens that name no monitor, per client
- *   and per workspace, shared by heartbeat pings and inbound alerts.
+ *   and per workspace, shared by heartbeat pings and inbound alerts; only
+ *   misses spend it, so a valid token is not refused for others' guesses.
  */
 import { createHmac, timingSafeEqual } from 'node:crypto'
 import {
@@ -243,14 +244,27 @@ export class InboundRateBudget {
 
 /**
  * Lookups of tokens that turn out to name no monitor, so a flood of guessed
- * tokens costs a bounded number of reads: a few per client (by its address),
- * and a few per workspace from every client together. A token known to name
- * a monitor is never held back here; its own budget applies. Kept apart from
- * the known tokens' state, so guesses never push a real token's throttle out.
+ * tokens costs a bounded number of reads, while a token that names a monitor
+ * is never refused because of guesses sent from other addresses.
+ *
+ * - Per client (by its address): a few lookups of tokens not known to name a
+ *   monitor. Each takes its place before the lookup, so guesses sent all at
+ *   once are bounded too, and gets it back when the token names a monitor;
+ *   only the client's own misses keep it spent.
+ * - Per workspace: misses from every client together. While they are spent,
+ *   a client that missed lately is refused before the lookup; a client with
+ *   no recent miss is still looked up, so a new address costs at most one
+ *   read before its own miss shuts it out.
+ *
+ * A token known to name a monitor is never held back here; its own budget
+ * applies. Kept apart from the known tokens' state, so guesses never push a
+ * real token's throttle out.
  */
 export class UnknownTokenLimiter {
   private readonly byClient: InboundRateBudget
   private readonly byWorkspace: InboundRateBudget
+  /** Clients that missed within the time a client's budget takes to refill. */
+  private readonly recentMisses: InboundRateBudget
 
   constructor(
     limits: { perClient: number; perWorkspace: number; refillMs: number } = {
@@ -261,30 +275,40 @@ export class UnknownTokenLimiter {
   ) {
     this.byClient = new InboundRateBudget(limits.perClient, limits.refillMs)
     this.byWorkspace = new InboundRateBudget(limits.perWorkspace, limits.refillMs / 10)
+    this.recentMisses = new InboundRateBudget(1, limits.refillMs * limits.perClient)
   }
 
   /**
-   * Take a place for one lookup of a token not known to name a monitor, from
-   * the client's and the workspace's budgets, before the lookup runs, so
-   * guesses sent all at once are bounded as well. False when either is spent.
+   * Take the client's place for one lookup of a token not known to name a
+   * monitor, before the lookup runs. False when the client's budget is spent,
+   * or when the workspace's misses are spent and this client missed lately.
    */
   reserve(from: { client: string; workspace: string }, now: number): boolean {
-    if (!this.byClient.has(from.client, now) || !this.byWorkspace.has(from.workspace, now)) {
+    if (!this.byClient.has(from.client, now)) return false
+    if (!this.byWorkspace.has(from.workspace, now) && !this.recentMisses.has(from.client, now)) {
       return false
     }
     this.byClient.take(from.client, now)
-    this.byWorkspace.take(from.workspace, now)
     return true
   }
 
-  /** The lookup found a monitor after all: give its place back. */
+  /** The lookup found a monitor after all: give the client's place back. */
   refund(from: { client: string; workspace: string }, now: number): void {
     this.byClient.give(from.client, now)
-    this.byWorkspace.give(from.workspace, now)
+  }
+
+  /**
+   * The lookup found no monitor: the client's place stays spent, and the
+   * miss counts against its workspace.
+   */
+  miss(from: { client: string; workspace: string }, now: number): void {
+    this.recentMisses.take(from.client, now)
+    this.byWorkspace.take(from.workspace, now)
   }
 
   clear(): void {
     this.byClient.clear()
     this.byWorkspace.clear()
+    this.recentMisses.clear()
   }
 }

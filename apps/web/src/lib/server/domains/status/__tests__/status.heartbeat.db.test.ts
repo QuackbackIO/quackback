@@ -192,12 +192,18 @@ describe.skipIf(!fixture.available)('heartbeat monitors (real Postgres)', () => 
     const { token } = await heartbeat()
     expect(await acceptHeartbeatPing(token, at(0), '1.2.3.4')).toBe('accepted')
     const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
-    const outcomes = new Set<string>()
+    const first = new Set<string>()
+    const again = new Set<string>()
     for (let i = 0; i < 400; i++) {
-      outcomes.add(await acceptHeartbeatPing(guess(i), at(1_000), clientOf(i)))
+      first.add(await acceptHeartbeatPing(guess(i), at(1_000), clientOf(i)))
     }
-    // Every client guessed once, yet the workspace's guesses ran out.
-    expect(outcomes).toEqual(new Set(['unknown', 'limited']))
+    for (let i = 0; i < 400; i++) {
+      again.add(await acceptHeartbeatPing(guess(i + 400), at(1_000), clientOf(i)))
+    }
+    // Each address was looked up once; with the workspace's misses spent,
+    // every address that missed is refused before a lookup.
+    expect(first).toEqual(new Set(['unknown']))
+    expect(again).toEqual(new Set(['limited']))
     // The real token is still remembered and keeps its throttle window.
     expect(await acceptHeartbeatPing(token, at(5_000), '1.2.3.4')).toBe('throttled')
     expect(await acceptHeartbeatPing(token, at(10_000), '1.2.3.4')).toBe('accepted')
@@ -207,11 +213,11 @@ describe.skipIf(!fixture.available)('heartbeat monitors (real Postgres)', () => 
     const { token } = await heartbeat()
     const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
     const outcomes = await Promise.all(
-      Array.from({ length: 400 }, (_, i) => acceptHeartbeatPing(guess(i), at(0), clientOf(i)))
+      Array.from({ length: 400 }, (_, i) => acceptHeartbeatPing(guess(i), at(0), '9.9.9.9'))
     )
-    // Only the workspace's budget of guesses was looked up.
-    expect(outcomes.filter((o) => o === 'unknown').length).toBeLessThanOrEqual(60)
-    expect(outcomes.filter((o) => o === 'limited').length).toBeGreaterThanOrEqual(340)
+    // Only the client's budget of guesses was looked up.
+    expect(outcomes.filter((o) => o === 'unknown').length).toBeLessThanOrEqual(10)
+    expect(outcomes.filter((o) => o === 'limited').length).toBeGreaterThanOrEqual(390)
   })
 
   it("one client's guesses are refused before a lookup once it has made a few", async () => {
@@ -223,6 +229,18 @@ describe.skipIf(!fixture.available)('heartbeat monitors (real Postgres)', () => 
     expect(outcomes.slice(0, 10).every((o) => o === 'unknown')).toBe(true)
     expect(outcomes.at(-1)).toBe('limited')
     // Another client's real ping is untouched.
+    expect(await acceptHeartbeatPing(token, at(0), '1.2.3.4')).toBe('accepted')
+  })
+
+  it("other senders' guesses never refuse a valid token this process has not seen", async () => {
+    const { token } = await heartbeat()
+    const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
+    // Seven senders spend every guess the workspace has, and their own.
+    for (let i = 0; i < 70; i++) {
+      await acceptHeartbeatPing(guess(i), at(0), clientOf(Math.floor(i / 10)))
+    }
+    expect(await acceptHeartbeatPing(guess(999), at(0), clientOf(0))).toBe('limited')
+    // The real job's first ping since this process started is still taken.
     expect(await acceptHeartbeatPing(token, at(0), '1.2.3.4')).toBe('accepted')
   })
 

@@ -200,11 +200,36 @@ describe('UnknownTokenLimiter', () => {
     expect(take('1.2.3.4', 1_000)).toBe(true)
   })
 
-  it('bounds the guesses of every client together, per workspace', () => {
+  it('bounds the misses of every client together, per workspace, for clients that missed', () => {
     const limiter = new UnknownTokenLimiter({ perClient: 100, perWorkspace: 3, refillMs: 1_000 })
-    for (let i = 0; i < 3; i++) limiter.reserve({ client: `10.0.0.${i}`, workspace: 'w' }, 0)
-    expect(limiter.reserve({ client: '10.0.0.9', workspace: 'w' }, 0)).toBe(false)
-    expect(limiter.reserve({ client: '10.0.0.9', workspace: 'other' }, 0)).toBe(true)
+    const guess = (client: string, workspace = 'w') => {
+      const from = { client, workspace }
+      if (!limiter.reserve(from, 0)) return false
+      limiter.miss(from, 0)
+      return true
+    }
+    for (let i = 0; i < 3; i++) expect(guess(`10.0.0.${i}`)).toBe(true)
+    // The workspace's misses are spent: a client that missed is refused.
+    expect(guess('10.0.0.0')).toBe(false)
+    // A new address is looked up once, then its own miss shuts it out.
+    expect(guess('10.0.0.9')).toBe(true)
+    expect(guess('10.0.0.9')).toBe(false)
+    expect(guess('10.0.0.9', 'other')).toBe(true)
+  })
+
+  it('never spends the workspace on lookups that found a monitor', () => {
+    const limiter = new UnknownTokenLimiter({ perClient: 2, perWorkspace: 1, refillMs: 60_000 })
+    for (let i = 0; i < 20; i++) {
+      const from = { client: `10.0.1.${i}`, workspace: 'w' }
+      expect(limiter.reserve(from, 0)).toBe(true)
+      limiter.refund(from, 0)
+    }
+    const spender = { client: '9.9.9.9', workspace: 'w' }
+    expect(limiter.reserve(spender, 0)).toBe(true)
+    limiter.miss(spender, 0)
+    expect(limiter.reserve(spender, 0)).toBe(false)
+    // A sender with no misses of its own is still looked up.
+    expect(limiter.reserve({ client: '10.0.1.0', workspace: 'w' }, 0)).toBe(true)
   })
 
   it('gives a place back when the token named a monitor after all', () => {

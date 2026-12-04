@@ -5,8 +5,9 @@
  *
  * - **Deliveries** (`acceptInboundAlert`, web), in this order: a malformed
  *   token is refused before anything else; a token not known to name a
- *   monitor is looked up only while its sender and workspace have guesses
- *   left (`UnknownTokenLimiter`); the monitor is read by token hash; each
+ *   monitor is looked up only while its sender has guesses left and, once
+ *   the workspace's misses are spent, has not missed lately
+ *   (`UnknownTokenLimiter`); the monitor is read by token hash; each
  *   token spends from an in-memory rate budget, and a delivery over it is
  *   refused (never swallowed), so the sender retries; then the body is read
  *   up to `MAX_INBOUND_ALERT_BYTES`, the signature checked when the monitor
@@ -188,7 +189,10 @@ export async function acceptInboundAlert(
         componentReadFilter('team')
       )
     )
-  if (!monitor) return { kind: 'unknown' }
+  if (!monitor) {
+    if (reserved) unknownTokens.miss(from, at)
+    return { kind: 'unknown' }
+  }
   if (reserved) unknownTokens.refund(from, at)
   if (!budget.take(key, at)) return { kind: 'throttled' }
 

@@ -5,8 +5,9 @@
  *
  * - **Pings** (`acceptHeartbeatPing`, web): a malformed token is refused
  *   before any read, and a token not known to name a monitor is looked up
- *   only while its client and workspace have guesses left
- *   (`UnknownTokenLimiter`; `limited` otherwise). Each known token is
+ *   only while its client has guesses left and, once the workspace's misses
+ *   are spent, has not missed lately (`UnknownTokenLimiter`; `limited`
+ *   otherwise), so only misses spend guesses. Each known token is
  *   throttled in this process to one write per `PING_THROTTLE_MS`, below any
  *   allowed period, and a throttled ping is still answered as accepted. An accepted ping is one row update
  *   (`last_ping_at`). A ping to a monitor that is not Up (Pending since it
@@ -111,8 +112,9 @@ export type HeartbeatPingOutcome = 'accepted' | 'throttled' | 'unknown' | 'limit
 /**
  * Accept one ping. `unknown` covers a malformed token, a token that names no
  * live heartbeat monitor, and a rotated-out one; the caller answers all three
- * alike. `limited`: a token not known to name a monitor, from a client or
- * workspace out of guesses; it was not looked up.
+ * alike. `limited`: a token not known to name a monitor, from a client out of
+ * guesses, or one that missed lately while its workspace is out of misses; it
+ * was not looked up.
  */
 export async function acceptHeartbeatPing(
   rawToken: string,
@@ -149,7 +151,10 @@ export async function acceptHeartbeatPing(
       configRevision: statusComponents.configRevision,
       pausedAt: statusComponents.pausedAt,
     })
-  if (!row) return 'unknown'
+  if (!row) {
+    if (reserved) unknownTokens.miss(from, now.getTime())
+    return 'unknown'
+  }
   if (reserved) unknownTokens.refund(from, now.getTime())
   remember(key, now.getTime() + PING_THROTTLE_MS)
 

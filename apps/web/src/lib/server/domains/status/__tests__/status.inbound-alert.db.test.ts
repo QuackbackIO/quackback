@@ -274,17 +274,21 @@ describe.skipIf(!fixture.available)('inbound alert monitors (real Postgres)', ()
     const { token } = await inboundMonitor()
     expect((await send(token, { status: 'up' })).kind).toBe('accepted')
     const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
-    const outcomes = new Set<string>()
-    for (let i = 0; i < 400; i++) {
-      const outcome = await acceptInboundAlert({
-        token: guess(i),
-        readBody: async () => encoder.encode('{}'),
-        header: () => null,
-        clientIp: clientOf(i),
-      })
-      outcomes.add(outcome.kind)
+    const outcomes = [new Set<string>(), new Set<string>()]
+    for (const [wave, seen] of outcomes.entries()) {
+      for (let i = 0; i < 400; i++) {
+        const outcome = await acceptInboundAlert({
+          token: guess(wave * 400 + i),
+          readBody: async () => encoder.encode('{}'),
+          header: () => null,
+          clientIp: clientOf(i),
+        })
+        seen.add(outcome.kind)
+      }
     }
-    expect(outcomes).toEqual(new Set(['unknown', 'throttled']))
+    // Each address was looked up once; with the workspace's misses spent,
+    // every address that missed is refused before a lookup.
+    expect(outcomes).toEqual([new Set(['unknown']), new Set(['throttled'])])
     expect((await send(token, { status: 'up' })).kind).toBe('accepted')
   })
 
@@ -297,15 +301,36 @@ describe.skipIf(!fixture.available)('inbound alert monitors (real Postgres)', ()
           token: guess(i),
           readBody: async () => encoder.encode('{}'),
           header: () => null,
-          clientIp: clientOf(i),
+          clientIp: '9.9.9.9',
         })
       )
     )
-    expect(outcomes.filter((o) => o.kind === 'unknown').length).toBeLessThanOrEqual(60)
+    expect(outcomes.filter((o) => o.kind === 'unknown').length).toBeLessThanOrEqual(10)
     // A real first delivery still gets its own place back afterwards.
     expect((await send(token, { status: 'up' }, { at: new Date(Date.now() + 60_000) })).kind).toBe(
       'accepted'
     )
+  })
+
+  it("other senders' guesses never refuse a valid token this process has not seen", async () => {
+    const { token } = await inboundMonitor()
+    const now = new Date()
+    const deliver = (t: string, clientIp: string) =>
+      acceptInboundAlert(
+        {
+          token: t,
+          readBody: async () => encoder.encode(JSON.stringify({ status: 'up' })),
+          header: () => null,
+          clientIp,
+        },
+        () => now
+      )
+    const guess = (i: number) => `${token.slice(0, 32)}${i.toString(16).padStart(32, '0')}`
+    // Seven senders spend every guess the workspace has, and their own.
+    for (let i = 0; i < 70; i++) await deliver(guess(i), clientOf(Math.floor(i / 10)))
+    expect((await deliver(guess(999), clientOf(0))).kind).toBe('throttled')
+    // The real tool's first alert since this process started is still taken.
+    expect((await deliver(token, '1.2.3.4')).kind).toBe('accepted')
   })
 
   it('a repeat of the same alert id and state only refreshes when it was last seen', async () => {
