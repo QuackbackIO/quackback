@@ -77,6 +77,8 @@ import { logger } from '@/lib/server/logger'
 import { isProductEnabled, type ProductId } from '@/lib/shared/types/settings'
 import { NotFoundError } from '@/lib/shared/errors'
 import { isTestEvent } from './test-event'
+import { emailPurposeOfTarget } from './email-switch-filter'
+import { isEmailPurposeOn } from '@/lib/server/domains/settings/settings.email-switches'
 import { loadApiKeyFeedbackAuthors } from '@/lib/server/domains/principals/principal-display'
 import { DELETED_USER_PRINCIPAL_ID } from '@/lib/server/domains/principals/deleted-user-principal'
 import { isBlockedCustomer } from '@/lib/server/domains/principals/blocking'
@@ -356,7 +358,7 @@ async function statusChangeReach(
   const event = statusChangeEventFor(postId, actor)
   const audience = await subscribersToTell(event, postId, 'status_change')
   const [recipients, prefsMap] = await Promise.all([
-    emailRecipientsOf(event.type, audience),
+    statusEmailRecipientsOf(audience),
     batchGetNotificationPreferences(audience.map((s) => s.principalId)),
   ])
   return {
@@ -498,9 +500,26 @@ export async function statusEmailRecipientIds(
 ): Promise<PrincipalId[]> {
   const event = statusChangeEventFor(postId, { type: 'user', principalId: actorPrincipalId })
   const audience = await subscribersToTell(event, postId, 'status_change')
-  return (await emailRecipientsOf(event.type, audience)).map(
+  return (await statusEmailRecipientsOf(audience)).map(
     (r) => r.subscriber.principalId as PrincipalId
   )
+}
+
+/**
+ * The status email's recipients among these followers. None when the status
+ * email is not sent at all: the Feedback product is off, or the workspace
+ * turned the status update email off (the same switch the fan-out applies).
+ */
+async function statusEmailRecipientsOf(
+  audience: Subscriber[]
+): Promise<Array<{ subscriber: Subscriber; to: ContactEmail }>> {
+  if (audience.length === 0) return []
+  const [productOn, purposeOn] = await Promise.all([
+    isProductOn('feedback'),
+    isEmailPurposeOn(emailPurposeOfTarget('post.status_changed', {})),
+  ])
+  if (!productOn || !purposeOn) return []
+  return emailRecipientsOf('post.status_changed', audience)
 }
 
 /**
