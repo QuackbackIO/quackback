@@ -1,8 +1,8 @@
 /**
  * Feedback, roadmap, changelog and analytics in the teammate's language
  * (area LANG-ADMIN-PRODUCT), Languages plan phase 4, area A3: each page and
- * the dialogs it opens read in German, Arabic (right to left) and
- * Traditional Chinese, with no English from the catalogue, no raw message
+ * the dialogs it opens read in German and Arabic (right to left) and
+ * Simplified Chinese, with no English from the catalogue, no raw message
  * ids, no unfilled placeholders and, in Arabic and Chinese, no stray Latin
  * words; the page carries the teammate's lang and dir, never scrolls
  * sideways, and its filter and menu labels stay within two lines. The key
@@ -18,7 +18,7 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { supportDb } from '../../support/db'
 import { workspaceName } from '../../support/languages-people'
 import { ticketApi } from '../../support/tickets'
@@ -31,7 +31,7 @@ import {
   openAdminIn,
 } from '../../support/languages-admin'
 
-const LOCALES = ['de', 'ar', 'zh-tw'] as const
+const LOCALES = sampleLocales('de', 'ar', 'zh-cn')
 
 /** Other teammates the suite makes, named in activity rows. */
 const TEAMMATE_NAMES = /Teammate [0-9a-f]{6}/

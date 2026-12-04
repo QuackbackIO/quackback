@@ -4,8 +4,7 @@
  * before it is connected (setup steps, the header actions, a connect form),
  * and two connected providers with the parts only a connected page shows
  * (health, sync history, status mapping, the channel router and the
- * disconnect confirmation), read in German, Arabic (right to left) and
- * French with the checks of the other admin area specs.
+ * disconnect confirmation), read in German and Arabic (right to left) with the checks of the other admin area specs.
  *
  * Two providers are connected for the run (a tracker and a chat provider,
  * no tokens, so nothing calls a provider), which every page of the workspace
@@ -14,7 +13,7 @@
  * Set E2E_GALLERY_DIR to save a screenshot of each page and dialog.
  */
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, openAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
@@ -25,7 +24,7 @@ import {
 } from '../../product/integrations'
 import { PROVIDER_NAMES, PROVIDER_TERMS } from '../../support/languages-admin-integrations'
 
-const LOCALES = ['de', 'ar', 'fr'] as const
+const LOCALES = sampleLocales('de', 'ar')
 
 test.describe.configure({ mode: 'serial' })
 

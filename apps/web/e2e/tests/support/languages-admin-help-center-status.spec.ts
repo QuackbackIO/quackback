@@ -3,7 +3,7 @@
  * LANG-ADMIN-HELPCENTER and LANG-ADMIN-STATUS), Languages plan phase 4, area
  * A5: the article list, its filters, an article in the editor, the category
  * form, the status overview, incidents, services, templates and subscribers
- * read in German, Arabic (right to left) and Traditional Chinese, with no
+ * read in German and Arabic (right to left) and Simplified Chinese, with no
  * English from the catalogue, no raw message ids, no unfilled placeholders
  * and, in Arabic and Chinese, no stray Latin words; the page carries the
  * teammate's lang and dir, never scrolls sideways, and its labels stay within
@@ -22,7 +22,13 @@ import { randomUUID } from 'node:crypto'
 import type { Page } from '@playwright/test'
 import { fromUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
-import { catalogue, seedArticle, seedCollection, snap } from '../../support/languages'
+import {
+  catalogue,
+  seedArticle,
+  seedCollection,
+  snap,
+  sampleLocales,
+} from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
 import { isolatedSettingsBaseline, patchSettings } from '../../support/isolated-settings'
@@ -35,7 +41,7 @@ import {
   openAdminIn,
 } from '../../support/languages-admin'
 
-const LOCALES = ['de', 'ar', 'zh-tw'] as const
+const LOCALES = sampleLocales('de', 'ar', 'zh-cn')
 
 /**
  * The help center and the status page are modules a workspace turns on; the

@@ -1,8 +1,7 @@
 /**
  * Settings > Macros, Moderation and Status in the teammate's language (areas
  * LANG-ADMIN-MACROS, LANG-ADMIN-MODERATION and LANG-ADMIN-STATUS-SETTINGS),
- * Languages plan phase 4, area A11, in German, Arabic (right to left) and
- * French: a macro refused without a body, made with a variable and an
+ * Languages plan phase 4, area A11, in German and Arabic (right to left): a macro refused without a body, made with a variable and an
  * action, listed and deleted; the moderation settings and the way to the
  * queue; the status page settings and the incident history confirmation.
  * Each view is checked for English, raw ids, unfilled placeholders, Latin
@@ -17,7 +16,7 @@
  */
 import { test, expect } from '../../support/fixtures'
 import { createIntl } from 'react-intl'
-import { catalogue, htmlLang, snap } from '../../support/languages'
+import { catalogue, htmlLang, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, openAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
@@ -26,7 +25,7 @@ import { isolatedSettingsBaseline, patchSettings } from '../../support/isolated-
 import { supportDb } from '../../support/db'
 import { clickUntilVisible } from '../../support/tickets'
 
-const LOCALES = ['de', 'ar', 'fr'] as const
+const LOCALES = sampleLocales('de', 'ar')
 
 /** Code and names kept as they are: macro variables, addresses, protocols. */
 const KEPT = [

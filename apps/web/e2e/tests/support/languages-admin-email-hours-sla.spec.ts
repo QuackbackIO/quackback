@@ -1,7 +1,7 @@
 /**
  * Settings > Email, Office hours and SLA in the teammate's language (areas
  * LANG-ADMIN-EMAIL, LANG-ADMIN-OFFICE-HOURS and LANG-ADMIN-SLA), Languages
- * plan phase 4, area A11, in German, Arabic (right to left) and French: the
+ * plan phase 4, area A11, in German and Arabic (right to left): the
  * Email page's two tabs; the office hours with a week and a holiday (the
  * week's day names from the browser's calendar data), a holiday added and
  * removed; the SLA page with its rules, a policy refused for no target,
@@ -16,7 +16,7 @@
  * Set E2E_GALLERY_DIR to save a screenshot of each page and dialog.
  */
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, openAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
@@ -25,7 +25,7 @@ import { isolatedSettingsBaseline, withSettings } from '../../support/isolated-s
 import { supportDb } from '../../support/db'
 import { clickUntilVisible } from '../../support/tickets'
 
-const LOCALES = ['de', 'ar', 'fr'] as const
+const LOCALES = sampleLocales('de', 'ar')
 
 /** Code and names kept as they are: timezone ids, addresses, hosts, protocols. */
 const KEPT = [

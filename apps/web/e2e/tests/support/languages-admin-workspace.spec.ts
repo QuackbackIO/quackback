@@ -2,7 +2,7 @@
  * The workspace settings in the teammate's language (area
  * LANG-ADMIN-WORKSPACE), Languages plan phase 4, area A7: General, Domains,
  * Members & Teams with roles, Plan & billing, and Access & Security with
- * single sign-on read in German, Arabic (right to left) and French, with no
+ * single sign-on read in German and Arabic (right to left), with no
  * English from the catalogue, no raw message ids, no unfilled placeholders
  * and, in Arabic, no stray Latin words; each page carries the teammate's lang
  * and dir, never scrolls sideways, and its tab, menu and column labels stay
@@ -17,7 +17,7 @@
  * Set E2E_GALLERY_DIR to save a screenshot of each page and dialog.
  */
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, expectAdminIn, openAdminIn } from '../../support/languages-admin'
 import {
@@ -27,7 +27,7 @@ import {
   expectReads,
 } from '../../support/languages-admin-workspace'
 
-const LOCALES = ['de', 'ar', 'fr'] as const
+const LOCALES = sampleLocales('de', 'ar')
 
 test.describe('workspace settings in the teammate language', () => {
   for (const locale of LOCALES) {

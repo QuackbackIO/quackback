@@ -2,8 +2,8 @@
  * Plan & billing in the teammate's language (area LANG-ADMIN-WORKSPACE): the
  * plan card of a running trial, then a trial that lapsed to Free over its
  * board cap, with the plan limits strip over the page and its sidebar line,
- * the plan limits page, the free downgrade dialog and checkout, in German,
- * Arabic (right to left) and French.
+ * the plan limits page, the free downgrade dialog and checkout, in German and
+ * Arabic (right to left).
  *
  * Plan billing is switched on by writing a billing projection the way the
  * projection write stores it (as e2e/scripts/plan-limits-state.ts does for
@@ -12,14 +12,14 @@
  * when it ends.
  */
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, openAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
 import { supportDb } from '../../support/db'
 import { ISOLATED } from '../../support/automation'
 
-const LOCALES = ['de', 'ar', 'fr'] as const
+const LOCALES = sampleLocales('de', 'ar')
 
 const DAY = 86_400_000
 

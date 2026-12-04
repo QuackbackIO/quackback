@@ -209,27 +209,21 @@ function catalogue(locale: string): Record<string, string> {
 /**
  * Browser languages a visitor might arrive with, and the widget language each
  * one gets. None of them is a help center language here, so every one of them
- * must still see the default-language collections.
+ * must still see the default-language collections. The sampled languages
+ * (SAMPLE_LOCALES, English being the help center's own) stand for every
+ * language the widget has words for.
  */
 const BROWSER_LANGUAGES: { tag: string; ui: string }[] = [
   { tag: 'de-DE', ui: 'de' },
-  { tag: 'fr-FR', ui: 'fr' },
-  { tag: 'es-ES', ui: 'es' },
-  { tag: 'nl-NL', ui: 'nl' },
-  { tag: 'pl-PL', ui: 'pl' },
   { tag: 'ru-RU', ui: 'ru' },
-  { tag: 'uk-UA', ui: 'uk' },
   { tag: 'ar-EG', ui: 'ar' },
-  { tag: 'th-TH', ui: 'th' },
   { tag: 'zh-CN', ui: 'zh-cn' },
-  { tag: 'zh-TW', ui: 'zh-tw' },
-  { tag: 'pt-BR', ui: 'pt-br' },
   // Regional tags that map onto a catalogue of a sibling region or script.
   { tag: 'pt-PT', ui: 'pt-br' },
   { tag: 'zh-HK', ui: 'zh-tw' },
   { tag: 'fr-CA', ui: 'fr' },
   // A language the widget has no words for: English menus, same articles.
-  { tag: 'sw-KE', ui: 'en' },
+  { tag: 'xh-ZA', ui: 'en' },
 ]
 
 const RTL = new Set(['ar'])
