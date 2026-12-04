@@ -5929,7 +5929,7 @@
   "admin.status.subscribersView.tabSubscribers": "Abonnees",
   "admin.status.subscribersView.tabFollowing": "Volgen een incident",
   "admin.status.subscribersView.noFollows": "Niemand volgt een open incident",
-  "admin.status.subscribersView.following": "Volgt sinds {time}",
+  "admin.status.subscribersView.following": "Begon {time} te volgen",
   "admin.status.subscribersView.noRequests": "Er wacht niets op bevestiging",
   "admin.status.subscribersView.withdrew": "De link naar {email} is ingetrokken.",
   "admin.status.subscribersView.failedToWithdraw": "Intrekken mislukt",

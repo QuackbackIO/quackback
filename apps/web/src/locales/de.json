@@ -5929,7 +5929,7 @@
   "admin.status.subscribersView.tabSubscribers": "Abonnenten",
   "admin.status.subscribersView.tabFollowing": "Folgen einem Vorfall",
   "admin.status.subscribersView.noFollows": "Niemand folgt einem offenen Vorfall",
-  "admin.status.subscribersView.following": "Folgt seit {time}",
+  "admin.status.subscribersView.following": "Begann {time} zu folgen",
   "admin.status.subscribersView.noRequests": "Nichts wartet auf Bestätigung",
   "admin.status.subscribersView.withdrew": "Der Link an {email} wurde zurückgezogen.",
   "admin.status.subscribersView.failedToWithdraw": "Zurückziehen fehlgeschlagen",
