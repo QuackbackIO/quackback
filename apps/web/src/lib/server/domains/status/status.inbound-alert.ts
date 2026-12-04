@@ -45,6 +45,7 @@ import {
 } from '@/lib/server/db'
 import { getBaseUrl } from '@/lib/server/config'
 import { logger } from '@/lib/server/logger'
+import { ROOT_CAUSE_TEXT, fillRootCause } from '@/lib/shared/status-root-cause'
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import { NotFoundError } from '@/lib/shared/errors'
@@ -301,7 +302,9 @@ async function record(
     configRevision: component.configRevision,
     observedAt: at,
     firstFailedAt: down ? at : null,
-    rootCause: down ? (alert.message ?? `The alert said ${alert.state}`) : null,
+    rootCause: down
+      ? (alert.message ?? fillRootCause(ROOT_CAUSE_TEXT.alertSaid, 'state', alert.state))
+      : null,
     sample,
     availability: PUSH_ALIVE,
   })

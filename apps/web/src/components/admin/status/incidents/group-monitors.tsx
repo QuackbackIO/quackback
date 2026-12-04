@@ -6,6 +6,7 @@
 import type { IntlShape } from 'react-intl'
 import { useIntl } from 'react-intl'
 import type { StatusNotPostedIncident } from '@/lib/client/queries/status'
+import { Written } from '@/components/shared/written'
 
 type Group = NonNullable<StatusNotPostedIncident['group']>
 type GroupMonitor = Group['monitors'][number]
@@ -50,9 +51,9 @@ export function GroupAffectedMonitors({ group }: { group: Group }) {
     <ul data-group-monitors="" className="space-y-1">
       {listed.map((m) => (
         <li key={m.downtimeId}>
-          {m.publicName}
+          <Written>{m.publicName}</Written>
           {m.endedAt !== null && (
-            <span className="ml-1.5 text-xs text-muted-foreground">
+            <span className="ms-1.5 text-xs text-muted-foreground">
               {intl.formatMessage({
                 id: 'admin.status.incidents.upAgain',
                 defaultMessage: 'Up again',

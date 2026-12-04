@@ -33,6 +33,7 @@ import {
   type StatusHistoryParams,
   type StatusIncidentAdmin,
 } from '@/lib/client/queries/status'
+import { Written } from '@/components/shared/written'
 import { ReportIncidentDialog } from '../status-report-incident-dialog'
 import { LifecycleBadge } from '../status-incident-fields'
 import { IMPACT_COLORS, impactLabel, type StatusIncidentLifecycle } from '../status-admin-colors'
@@ -167,7 +168,7 @@ export function IncidentsHistoryView() {
           </div>
         }
         action={
-          <div className="ml-auto">
+          <div className="ms-auto">
             <ReportIncidentDialog />
           </div>
         }
@@ -285,7 +286,9 @@ function PostedRow({ incident, now }: { incident: StatusIncidentAdmin; now: numb
         style={{ backgroundColor: IMPACT_COLORS[incident.impact] }}
       />
       <div className="min-w-0">
-        <h3 className="truncate font-medium">{incident.title}</h3>
+        <Written as="h3" className="truncate font-medium">
+          {incident.title}
+        </Written>
         <p className="truncate text-xs text-muted-foreground">
           {[
             incident.affectedComponents.map((c) => c.name).join(', '),
@@ -313,7 +316,7 @@ function PostedRow({ incident, now }: { incident: StatusIncidentAdmin; now: numb
       <span className="hidden text-xs text-muted-foreground md:block">
         {formatDate(new Date(incident.startedAt), DAY_TIME)}
       </span>
-      <span className="text-right">
+      <span className="text-end">
         <button
           type="button"
           className="text-xs font-medium underline underline-offset-2"
@@ -365,7 +368,7 @@ function NotPostedRow({ downtime: d, now }: { downtime: StatusHistoryDowntime; n
       <span className="hidden text-xs text-muted-foreground md:block">
         {formatDate(new Date(d.startedAt), DAY_TIME)}
       </span>
-      <span className="text-right">
+      <span className="text-end">
         <PastIncidentAction downtime={d} onPosted={open} />
       </span>
     </li>

@@ -16,6 +16,7 @@ import { Button } from '@/components/ui/button'
 import { CollapsibleSection } from '@/components/ui/collapsible'
 import { useLocalDateFormatter } from '@/components/ui/local-date'
 import { PageHeader } from '@/components/shared/page-header'
+import { Written } from '@/components/shared/written'
 import { cn } from '@/lib/shared/utils'
 import {
   statusDowntimeQueries,
@@ -25,7 +26,7 @@ import {
 } from '@/lib/client/queries/status'
 import { LifecycleBadge } from '../status-incident-fields'
 import {
-  COMPONENT_STATUS_LABELS,
+  componentStatusLabel,
   impactLabel,
   type StatusIncidentLifecycle,
 } from '../status-admin-colors'
@@ -37,6 +38,7 @@ import { reportTimeline, useNow, type ReportEntry } from './incident-model'
 import { IncidentNotFound, IncidentPageSkeleton } from './incident-empty'
 import { LinkedConversations } from './linked-conversations'
 import { statusLinkQueries } from '@/lib/client/queries/status-links'
+import { rootCauseLabel } from '../root-cause'
 
 export function IncidentReport({ incidentId }: { incidentId: string }) {
   const incident = useQuery(statusIncidentQueries.detail(incidentId))
@@ -121,6 +123,7 @@ function ReportBody({
     <div className="max-w-5xl w-full flex flex-col gap-4 px-6 pt-4 pb-10">
       <PageHeader
         title={incident.title}
+        writtenTitle
         crumbs={[
           {
             label: intl.formatMessage({
@@ -253,7 +256,7 @@ function ReportBody({
                 id: 'admin.status.incidents.rootCause',
                 defaultMessage: 'Root cause',
               })}
-              value={first?.rootCause ?? ''}
+              value={first?.rootCause ? rootCauseLabel(intl, first.rootCause) : ''}
             />
           </div>
 
@@ -284,7 +287,7 @@ function ReportBody({
                 return (
                   <li key={c.componentId} className="flex items-start justify-between gap-3">
                     <span>
-                      {own?.monitorName ?? c.name}
+                      <Written>{own?.monitorName ?? c.name}</Written>
                       <span className="block text-xs text-muted-foreground">
                         {[
                           own && own.publicName !== own.monitorName
@@ -296,7 +299,7 @@ function ReportBody({
                                 { name: own.publicName }
                               )
                             : null,
-                          COMPONENT_STATUS_LABELS[c.componentStatus],
+                          componentStatusLabel(intl, c.componentStatus),
                         ]
                           .filter(Boolean)
                           .join(' · ')}
@@ -424,16 +427,19 @@ function Timeline({ entries }: { entries: ReportEntry[] }) {
                   })}
                 </span>
                 <LifecycleBadge status={e.status as StatusIncidentLifecycle} />
-                <span className="ml-auto text-muted-foreground">
+                <span className="ms-auto text-muted-foreground">
                   {e.auto
                     ? intl.formatMessage({
                         id: 'admin.status.incidents.summary.autoPosted',
                         defaultMessage: 'auto-posted',
                       })
-                    : e.authorName}
+                    : e.authorName && <Written>{e.authorName}</Written>}
                 </span>
               </div>
-              <p className="mt-1.5 whitespace-pre-wrap">{e.body}</p>
+              {/* The update is the workspace's words, in its own direction. */}
+              <Written as="p" className="mt-1.5 whitespace-pre-wrap">
+                {e.body}
+              </Written>
               {e.emailed && (
                 <p className="mt-1.5 text-xs text-muted-foreground">
                   {intl.formatMessage({

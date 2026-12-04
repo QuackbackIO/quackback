@@ -9,6 +9,7 @@ import type { LocalDateFormatter } from '@/components/ui/local-date'
 import type { StatusDowntimeActionResult } from '@/lib/client/mutations/status'
 import { durationLabel } from '../monitors/monitor-labels'
 import type { ActivityEntry, NotPostedOutcome } from './incident-model'
+import { rootCauseLabel } from '@/components/admin/status/root-cause'
 
 export const TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
 
@@ -283,7 +284,7 @@ export function activityLabel(
               id: 'admin.status.incidents.activity.wentDownCause',
               defaultMessage: '{name} went Down: {cause}',
             },
-            { name: entry.name, cause: entry.rootCause }
+            { name: entry.name, cause: rootCauseLabel(intl, entry.rootCause) }
           )
         : intl.formatMessage(
             { id: 'admin.status.incidents.activity.wentDown', defaultMessage: '{name} went Down' },

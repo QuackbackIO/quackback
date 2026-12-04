@@ -16,6 +16,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { FormattedMessage, useIntl, type IntlShape, type MessageDescriptor } from 'react-intl'
 import { toast } from 'sonner'
 import {
+  ArrowRightIcon,
   ArrowTopRightOnSquareIcon,
   ChevronDownIcon,
   ExclamationTriangleIcon,
@@ -25,6 +26,7 @@ import { PageHeader } from '@/components/shared/page-header'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { TimeAgo } from '@/components/ui/time-ago'
+import { Written } from '@/components/shared/written'
 import { useLocalDateFormatter, type LocalDateFormatter } from '@/components/ui/local-date'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
 import { EmptyState } from '@/components/shared/empty-state'
@@ -53,6 +55,7 @@ import {
 import { durationLabel, stateLabel } from './monitors/monitor-labels'
 import { DecisionCard } from './overview/decision-card'
 import { monitorCounts, problemMonitors, type OverviewMonitor } from './overview/overview-model'
+import { rootCauseLabel } from '@/components/admin/status/root-cause'
 
 type OverviewIncident = StatusOverview['activeIncidents'][number]
 
@@ -440,12 +443,17 @@ function CardShell({
 function MonitorName({ monitor, className }: { monitor: OverviewMonitor; className?: string }) {
   const { canManage } = useStatusAccess()
   if (!canManage || monitor.state === 'manual') {
-    return <span className={cn('truncate', className)}>{monitor.name}</span>
+    return (
+      <span dir="auto" className={cn('truncate', className)}>
+        {monitor.name}
+      </span>
+    )
   }
   return (
     <Link
       to="/admin/status/monitors/$monitorId"
       params={{ monitorId: monitor.id }}
+      dir="auto"
       className={cn('truncate hover:underline underline-offset-2', className)}
     >
       {monitor.name}
@@ -486,7 +494,9 @@ function MonitorsCard({ monitors, now }: { monitors: OverviewMonitor[]; now: num
             <div className="min-w-0 flex-1">
               <MonitorName monitor={x} className="block text-sm font-medium" />
               {x.rootCause && (
-                <p className="text-xs text-muted-foreground truncate">{x.rootCause}</p>
+                <p className="text-xs text-muted-foreground truncate">
+                  {rootCauseLabel(intl, x.rootCause)}
+                </p>
               )}
             </div>
             <span className="text-xs font-medium shrink-0" style={{ color: stateColor(x) }}>
@@ -548,7 +558,8 @@ function MonitorsCard({ monitors, now }: { monitors: OverviewMonitor[]; now: num
               to="/admin/status/monitors"
               className="text-xs text-muted-foreground hover:text-foreground"
             >
-              {intl.formatMessage(m.allMonitors)} →
+              {intl.formatMessage(m.allMonitors)}
+              <ArrowRightIcon className="ms-1 inline size-3 rtl:-scale-x-100" aria-hidden="true" />
             </Link>
           </div>
         )}
@@ -624,6 +635,7 @@ function AlsoOnStatusPageCard({ data }: { data: StatusOverview }) {
               <div className="min-w-0 flex-1">
                 <button
                   type="button"
+                  dir="auto"
                   className="text-sm font-medium text-start hover:underline underline-offset-2 line-clamp-1"
                   onClick={() => goToIncident(item.id)}
                 >
@@ -647,7 +659,16 @@ function AlsoOnStatusPageCard({ data }: { data: StatusOverview }) {
   )
 }
 
-function ViewAllLink({ view, label }: { view: 'open' | 'maintenance' | 'all'; label: string }) {
+function ViewAllLink({
+  view,
+  label,
+  arrow = false,
+}: {
+  view: 'open' | 'maintenance' | 'all'
+  label: string
+  /** An arrow after the label, pointing the way the page reads. */
+  arrow?: boolean
+}) {
   const navigate = useNavigate({ from: Route.fullPath })
   return (
     <button
@@ -656,6 +677,9 @@ function ViewAllLink({ view, label }: { view: 'open' | 'maintenance' | 'all'; la
       className="text-xs text-muted-foreground hover:text-foreground transition-colors"
     >
       {label}
+      {arrow && (
+        <ArrowRightIcon className="ms-1 inline size-3 rtl:-scale-x-100" aria-hidden="true" />
+      )}
     </button>
   )
 }
@@ -736,6 +760,7 @@ function LiveRow({ item, meta }: { item: OverviewIncident; meta?: React.ReactNod
         <div className="flex-1 min-w-0">
           <button
             type="button"
+            dir="auto"
             className="font-semibold text-sm text-start hover:underline underline-offset-2 line-clamp-1"
             onClick={() => goToIncident(item.id)}
           >
@@ -745,7 +770,9 @@ function LiveRow({ item, meta }: { item: OverviewIncident; meta?: React.ReactNod
             <LifecycleBadge status={lifecycle} />
             {meta}
             {item.affectedComponents.slice(0, 3).map((c) => (
-              <span key={c.componentId}>{c.name}</span>
+              <span key={c.componentId} dir="auto">
+                {c.name}
+              </span>
             ))}
             <span className="text-muted-foreground/50">·</span>
             <span>
@@ -762,7 +789,7 @@ function LiveRow({ item, meta }: { item: OverviewIncident; meta?: React.ReactNod
           <span className="text-foreground/80 font-medium">
             {intl.formatMessage(m.latestUpdate)} <TimeAgo date={latest.createdAt} />:
           </span>{' '}
-          {latest.body}
+          <Written>{latest.body}</Written>
         </p>
       )}
     </div>
@@ -796,6 +823,7 @@ function UpcomingMaintenanceCard({ windows }: { windows: OverviewIncident[] }) {
               <div className="flex-1 min-w-0">
                 <button
                   type="button"
+                  dir="auto"
                   className="text-sm font-medium text-start hover:underline underline-offset-2 line-clamp-1"
                   onClick={() => goToIncident(w.id)}
                 >
@@ -902,13 +930,14 @@ function RecentIncidentsCard({ incidents }: { incidents: StatusOverview['recentI
   return (
     <CardShell
       title={intl.formatMessage(m.recentIncidents)}
-      action={<ViewAllLink view="all" label={`${intl.formatMessage(m.allIncidents)} →`} />}
+      action={<ViewAllLink view="all" label={intl.formatMessage(m.allIncidents)} arrow />}
     >
       <div className="divide-y divide-border/40">
         {incidents.map((i) => (
           <div key={i.id} className="px-4 py-2.5 flex items-center gap-3">
             <button
               type="button"
+              dir="auto"
               className="min-w-0 truncate text-sm font-medium text-start hover:underline underline-offset-2"
               onClick={() => goToIncident(i.id)}
             >

@@ -10,6 +10,7 @@ import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useIntl, type IntlShape } from 'react-intl'
 import { Button } from '@/components/ui/button'
+import { Written } from '@/components/shared/written'
 import { Skeleton } from '@/components/ui/skeleton'
 import { PageHeader } from '@/components/shared/page-header'
 import { EmptyState } from '@/components/shared/empty-state'
@@ -30,7 +31,7 @@ import {
   useSetStatusMonitorPaused,
   useTestStatusMonitorNow,
 } from '@/lib/client/mutations/status'
-import { COMPONENT_STATUS_LABELS } from '../status-admin-colors'
+import { componentStatusLabel } from '../status-admin-colors'
 import { StatusNoAccess, useStatusAccess } from '../status-access'
 import { MonitorIncidentLine } from './monitor-incident-line'
 import {
@@ -48,6 +49,7 @@ import { MonitorLocationRows } from './monitor-location-rows'
 import { TestNowResult } from './monitor-test-now'
 import { alertRecipientsSummary, useAlertTeammates } from './monitor-alert-recipients'
 import { StatusCard as Card, StatusTile as Tile } from '../status-cards'
+import { rootCauseLabel } from '@/components/admin/status/root-cause'
 
 const DAY_MS = 86_400_000
 const TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
@@ -142,6 +144,7 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
     <div className="max-w-5xl w-full flex flex-col gap-4 px-6 pt-4 pb-10">
       <PageHeader
         title={component.name}
+        writtenTitle
         crumbs={[
           {
             label: intl.formatMessage({
@@ -150,7 +153,7 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
             }),
             to: '/admin/status/monitors',
           },
-          ...(groupName ? [{ label: groupName }] : []),
+          ...(groupName ? [{ label: groupName, written: true }] : []),
         ]}
         badge={<MonitorStatePill state={health.state} since={health.since} now={now} />}
         description={summaryLine(intl, formatDate, component, detail, groupName)}
@@ -262,7 +265,9 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
             sub={
               health.lastCheckedAt
                 ? [
-                    health.state === 'down' ? health.lastError : null,
+                    health.state === 'down' && health.lastError
+                      ? rootCauseLabel(intl, health.lastError)
+                      : null,
                     latencyLabel(intl, health.lastLatencyMs),
                   ]
                     .filter(Boolean)
@@ -473,6 +478,7 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
                         defaultMessage: 'Shown as',
                       }),
                       component.publicName ?? component.name,
+                      true,
                     ],
                     [
                       intl.formatMessage({
@@ -505,7 +511,7 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
                         id: 'admin.status.monitors.page.whenDown',
                         defaultMessage: 'When down',
                       }),
-                      COMPONENT_STATUS_LABELS[component.downStatus],
+                      componentStatusLabel(intl, component.downStatus),
                     ],
                     [
                       intl.formatMessage({
@@ -552,7 +558,7 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
             <Button
               variant="outline"
               size="sm"
-              className="ml-auto"
+              className="ms-auto"
               onClick={() => setConfirmRotate(true)}
             >
               {pushKind === 'webhook'
@@ -757,7 +763,10 @@ function summaryLine(
     cause && health.openDowntime
       ? intl.formatMessage(
           { id: 'admin.status.monitors.page.causeSince', defaultMessage: '{cause} since {time}' },
-          { cause, time: formatDate(new Date(health.openDowntime.startedAt), TIME) }
+          {
+            cause: rootCauseLabel(intl, cause),
+            time: formatDate(new Date(health.openDowntime.startedAt), TIME),
+          }
         )
       : null,
     c.visibility === 'hidden'
@@ -811,18 +820,19 @@ function SettingsList({
   rows,
 }: {
   heading: string
-  rows: Array<[string, string] | null>
+  /** Each row's label and value; a third `true` marks a value the workspace wrote (a name). */
+  rows: Array<[string, string] | [string, string, true] | null>
 }) {
   return (
     <div>
       <h3 className="mb-2 text-xs font-medium">{heading}</h3>
       <dl className="grid grid-cols-[7rem_1fr] gap-x-3 gap-y-1.5 text-sm">
         {rows
-          .filter((r): r is [string, string] => r !== null)
-          .map(([k, v]) => (
+          .filter((r) => r !== null)
+          .map(([k, v, written]) => (
             <div key={k} className="contents">
               <dt className="text-muted-foreground">{k}</dt>
-              <dd className="min-w-0 break-words">{v}</dd>
+              <dd className="min-w-0 break-words">{written ? <Written>{v}</Written> : v}</dd>
             </div>
           ))}
       </dl>
@@ -896,7 +906,7 @@ function DowntimeRow({
     }
   })()
   const detailLine = [
-    d.rootCause,
+    d.rootCause && rootCauseLabel(intl, d.rootCause),
     d.snoozedUntil && d.snoozedByName
       ? intl.formatMessage(
           {
@@ -936,7 +946,7 @@ function DowntimeRow({
           <span className="block truncate text-xs text-muted-foreground">{detailLine}</span>
         )}
       </span>
-      <span className="col-span-2 md:col-span-1 text-right">
+      <span className="col-span-2 md:col-span-1 text-end">
         {d.incidentId && (
           <button
             type="button"

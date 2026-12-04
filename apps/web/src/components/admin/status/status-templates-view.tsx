@@ -293,6 +293,7 @@ function TemplateFormDialog({
             </Label>
             <Input
               id="template-name"
+              dir="auto"
               value={values.name}
               onChange={(e) => setValues((v) => ({ ...v, name: e.target.value }))}
               placeholder={intl.formatMessage(M.eGApiDegradation)}
@@ -306,6 +307,7 @@ function TemplateFormDialog({
             </Label>
             <Input
               id="template-title"
+              dir="auto"
               value={values.title}
               onChange={(e) => setValues((v) => ({ ...v, title: e.target.value }))}
               required
@@ -317,6 +319,7 @@ function TemplateFormDialog({
             </Label>
             <Textarea
               id="template-body"
+              dir="auto"
               value={values.body}
               onChange={(e) => setValues((v) => ({ ...v, body: e.target.value }))}
               className="min-h-24"

@@ -23,6 +23,7 @@ import { EmptyState } from '@/components/shared/empty-state'
 import { NewButton } from '@/components/shared/new-button'
 import { AdminListHeader } from '@/components/admin/admin-list-header'
 import { TimeAgo } from '@/components/ui/time-ago'
+import { Written } from '@/components/shared/written'
 import {
   Dialog,
   DialogContent,
@@ -280,7 +281,10 @@ export function StatusSubscribersView() {
                 value: formatNumber(countsQuery.data?.unsubscribed ?? 0),
               },
               {
-                label: 'Awaiting confirmation',
+                label: intl.formatMessage({
+                  id: 'admin.status.subscribersView.awaitingConfirmation',
+                  defaultMessage: 'Awaiting confirmation',
+                }),
                 value: formatNumber(countsQuery.data?.pending ?? 0),
               },
             ]}
@@ -289,9 +293,24 @@ export function StatusSubscribersView() {
 
         <Tabs value={tab} onValueChange={(v) => setTab(v as typeof tab)}>
           <TabsList>
-            <TabsTrigger value="subscribers">Subscribers</TabsTrigger>
-            <TabsTrigger value="follows">Following an incident</TabsTrigger>
-            <TabsTrigger value="requests">Awaiting confirmation</TabsTrigger>
+            <TabsTrigger value="subscribers">
+              <FormattedMessage
+                id="admin.status.subscribersView.tabSubscribers"
+                defaultMessage="Subscribers"
+              />
+            </TabsTrigger>
+            <TabsTrigger value="follows">
+              <FormattedMessage
+                id="admin.status.subscribersView.tabFollowing"
+                defaultMessage="Following an incident"
+              />
+            </TabsTrigger>
+            <TabsTrigger value="requests">
+              <FormattedMessage
+                id="admin.status.subscribersView.awaitingConfirmation"
+                defaultMessage="Awaiting confirmation"
+              />
+            </TabsTrigger>
           </TabsList>
         </Tabs>
 
@@ -326,13 +345,13 @@ export function StatusSubscribersView() {
             {items.map((sub) => (
               <div key={sub.id} className="group flex items-center gap-3 px-4 py-3">
                 <div className="min-w-0 flex-1">
-                  <div className="text-sm font-medium truncate" dir="auto">
+                  <Written as="div" className="text-sm font-medium truncate">
                     {subscriberName(intl, sub)}
-                  </div>
+                  </Written>
                   {sub.email && sub.displayName && (
-                    <div className="text-xs text-muted-foreground truncate" dir="auto">
+                    <Written as="div" className="text-xs text-muted-foreground truncate">
                       {sub.email}
-                    </div>
+                    </Written>
                   )}
                 </div>
                 {scopeLabel(intl, sub) && (
@@ -461,7 +480,14 @@ function IncidentFollowsList({ onRemove }: { onRemove: (who: Removable) => void 
   if (isLoading) return <Skeleton className="h-14 w-full rounded-xl" />
   if (!data || data.length === 0) {
     return (
-      <EmptyState icon={UsersIcon} title="Nobody is following an open incident" className="h-48" />
+      <EmptyState
+        icon={UsersIcon}
+        title={intl.formatMessage({
+          id: 'admin.status.subscribersView.noFollows',
+          defaultMessage: 'Nobody is following an open incident',
+        })}
+        className="h-48"
+      />
     )
   }
   return (
@@ -469,23 +495,37 @@ function IncidentFollowsList({ onRemove }: { onRemove: (who: Removable) => void 
       {data.map((follow) => (
         <div key={follow.id} className="group flex items-center gap-3 px-4 py-3">
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium truncate">{subscriberName(intl, follow)}</div>
-            <div className="text-xs text-muted-foreground truncate">{follow.incidentTitle}</div>
+            <Written as="div" className="text-sm font-medium truncate">
+              {subscriberName(intl, follow)}
+            </Written>
+            <Written as="div" className="text-xs text-muted-foreground truncate">
+              {follow.incidentTitle}
+            </Written>
           </div>
           {SOURCE_LABELS[follow.source] && (
             <Badge variant="outline" size="sm">
               {intl.formatMessage(SOURCE_LABELS[follow.source]!)}
             </Badge>
           )}
-          <div className="text-xs text-muted-foreground text-right shrink-0 whitespace-nowrap">
-            Following <TimeAgo date={follow.createdAt} locale="en" />
+          <div className="text-xs text-muted-foreground text-end shrink-0 whitespace-nowrap">
+            <FormattedMessage
+              id="admin.status.subscribersView.following"
+              defaultMessage="Following {time}"
+              values={{ time: <TimeAgo date={follow.createdAt} /> }}
+            />
           </div>
           <Button
             variant="ghost"
             size="icon"
             className="h-7 w-7 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-            title="Remove subscriber"
-            aria-label={`Remove ${subscriberName(intl, follow)}`}
+            title={intl.formatMessage({
+              id: 'admin.status.subscribersView.removeSubscriber',
+              defaultMessage: 'Remove subscriber',
+            })}
+            aria-label={intl.formatMessage(
+              { id: 'admin.status.subscribersView.removeName', defaultMessage: 'Remove {name}' },
+              { name: subscriberName(intl, follow) }
+            )}
             onClick={() => onRemove(follow)}
           >
             <UserMinusIcon className="h-4 w-4" />
@@ -498,20 +538,42 @@ function IncidentFollowsList({ onRemove }: { onRemove: (who: Removable) => void 
 
 /** Email subscriptions waiting for their owner to open the link. */
 function PendingRequestsList() {
+  const intl = useIntl()
   const { data, isLoading } = useQuery(statusSubscriberQueries.requests())
   const withdraw = useRemoveStatusSubscriptionRequest()
   if (isLoading) return <Skeleton className="h-14 w-full rounded-xl" />
   if (!data || data.length === 0) {
     return (
-      <EmptyState icon={UsersIcon} title="Nothing is waiting to be confirmed" className="h-48" />
+      <EmptyState
+        icon={UsersIcon}
+        title={intl.formatMessage({
+          id: 'admin.status.subscribersView.noRequests',
+          defaultMessage: 'Nothing is waiting to be confirmed',
+        })}
+        className="h-48"
+      />
     )
   }
   async function handleWithdraw(id: string, email: string) {
     try {
       await withdraw.mutateAsync(id)
-      toast.success(`Withdrew the link sent to ${email}.`)
+      toast.success(
+        intl.formatMessage(
+          {
+            id: 'admin.status.subscribersView.withdrew',
+            defaultMessage: 'Withdrew the link sent to {email}.',
+          },
+          { email }
+        )
+      )
     } catch (error) {
-      toastError(error, 'Failed to withdraw')
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.status.subscribersView.failedToWithdraw',
+          defaultMessage: 'Failed to withdraw',
+        })
+      )
     }
   }
   return (
@@ -519,24 +581,50 @@ function PendingRequestsList() {
       {data.map((request) => (
         <div key={request.id} className="group flex items-center gap-3 px-4 py-3">
           <div className="min-w-0 flex-1">
-            <div className="text-sm font-medium truncate">{request.email}</div>
+            <Written as="div" className="text-sm font-medium truncate">
+              {request.email}
+            </Written>
             <div className="text-xs text-muted-foreground truncate">
-              {request.scope === 'incident'
-                ? request.incidentTitle
-                : request.scope === 'components'
-                  ? `${request.componentCount} service${request.componentCount === 1 ? '' : 's'}`
-                  : 'All updates'}
+              {request.scope === 'incident' ? (
+                <Written>{request.incidentTitle}</Written>
+              ) : request.scope === 'components' ? (
+                intl.formatMessage(
+                  {
+                    id: 'admin.status.subscribersView.servicesCount',
+                    defaultMessage: '{count, plural, one {# service} other {# services}}',
+                  },
+                  { count: request.componentCount }
+                )
+              ) : (
+                intl.formatMessage({
+                  id: 'admin.status.subscribersView.allUpdates',
+                  defaultMessage: 'All updates',
+                })
+              )}
             </div>
           </div>
-          <div className="text-xs text-muted-foreground text-right shrink-0 whitespace-nowrap">
-            Link sent <TimeAgo date={request.createdAt} locale="en" />
+          <div className="text-xs text-muted-foreground text-end shrink-0 whitespace-nowrap">
+            <FormattedMessage
+              id="admin.status.subscribersView.linkSent"
+              defaultMessage="Link sent {time}"
+              values={{ time: <TimeAgo date={request.createdAt} /> }}
+            />
           </div>
           <Button
             variant="ghost"
             size="icon"
             className="h-7 w-7 shrink-0 opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100"
-            title="Withdraw"
-            aria-label={`Withdraw the link sent to ${request.email}`}
+            title={intl.formatMessage({
+              id: 'admin.status.subscribersView.withdraw',
+              defaultMessage: 'Withdraw',
+            })}
+            aria-label={intl.formatMessage(
+              {
+                id: 'admin.status.subscribersView.withdrawLink',
+                defaultMessage: 'Withdraw the link sent to {email}',
+              },
+              { email: request.email }
+            )}
             disabled={withdraw.isPending}
             onClick={() => handleWithdraw(request.id, request.email)}
           >
