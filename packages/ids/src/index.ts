@@ -166,6 +166,7 @@ export type {
   WorkflowRunId,
   WorkflowRunEventId,
   WorkflowVersionId,
+  WorkflowBlockTranslationId,
   // Feedback aggregation entities
   FeedbackSourceId,
   RawFeedbackItemId,
