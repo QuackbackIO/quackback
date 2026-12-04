@@ -119,7 +119,13 @@ test.describe('support channel settings in the teammate language', () => {
             await expect(
               page.getByText(words['admin.settings.channelPages.trustedSenders.invalid']!)
             ).toBeVisible()
-            await expectReads(page, locale, [...allow, 'not a sender'], 'trusted sender check')
+            // The email log is still on the page, so its kinds ("reply") are allowed here too.
+            await expectReads(
+              page,
+              locale,
+              [...allow, ...AUDIT_ONE_WORD_CODES, 'not a sender'],
+              'trusted sender check'
+            )
             await snap(page, `channels-${locale}-trusted-sender-check`)
           }
 
