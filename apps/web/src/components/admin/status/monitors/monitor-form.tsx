@@ -52,7 +52,7 @@ import {
   useTestStatusMonitorNow,
   useUpdateStatusComponent,
 } from '@/lib/client/mutations/status'
-import { COMPONENT_STATUS_COLORS, COMPONENT_STATUS_LABELS } from '../status-admin-colors'
+import { COMPONENT_STATUS_COLORS, componentStatusLabel } from '../status-admin-colors'
 import { StatusNoAccess, useStatusAccess } from '../status-access'
 import { PlanLine } from './monitors-list-view'
 import { durationLabel, failedLine, typeLabel } from './monitor-labels'
@@ -276,6 +276,7 @@ export function MonitorForm({
             ? [
                 {
                   label: original.name,
+                  written: true,
                   to:
                     original.checkType === 'manual'
                       ? undefined
@@ -1257,7 +1258,7 @@ function StatusPageCard({
                           className="size-2 rounded-full"
                           style={{ backgroundColor: COMPONENT_STATUS_COLORS[s] }}
                         />
-                        {COMPONENT_STATUS_LABELS[s]}
+                        {componentStatusLabel(intl, s)}
                       </SelectItem>
                     ))}
                   </SelectContent>

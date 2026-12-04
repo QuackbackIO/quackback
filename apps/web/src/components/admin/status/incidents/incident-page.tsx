@@ -23,7 +23,7 @@ import { cn } from '@/lib/shared/utils'
 import { toastError } from '@/lib/client/error-notice'
 import { useStatusDowntimeAction } from '@/lib/client/mutations/status'
 import { statusDowntimeQueries, type StatusDowntimeIncident } from '@/lib/client/queries/status'
-import { COMPONENT_STATUS_LABELS } from '../status-admin-colors'
+import { componentStatusLabel } from '../status-admin-colors'
 import { StatusNoAccess, useStatusAccess } from '../status-access'
 import { StatusCard } from '../status-cards'
 import { durationLabel, failedLine, latencyLabel } from '../monitors/monitor-labels'
@@ -223,7 +223,7 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
                   defaultMessage: 'Impact',
                 })}
               </dt>
-              <dd>{COMPONENT_STATUS_LABELS[d.downStatus]}</dd>
+              <dd>{componentStatusLabel(intl, d.downStatus)}</dd>
               <dt className="text-muted-foreground">
                 {intl.formatMessage({
                   id: 'admin.status.incidents.affected',

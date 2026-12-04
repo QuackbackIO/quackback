@@ -79,7 +79,7 @@ import {
   useSetStatusMonitorPaused,
   useUpdateStatusComponent,
 } from '@/lib/client/mutations/status'
-import { COMPONENT_STATUS_OPTIONS, type StatusComponentStatus } from '../status-admin-colors'
+import { componentStatusOptions, type StatusComponentStatus } from '../status-admin-colors'
 import { StatusNoAccess, useStatusAccess } from '../status-access'
 import { GroupNameDialog } from './monitor-group-dialog'
 import { MonitorIncidentLine } from './monitor-incident-line'
@@ -324,7 +324,7 @@ function MonitorsList() {
         )}
         {data.planHidden && (
           <p className="text-xs text-muted-foreground">
-            {hiddenLine(data.planHidden.ids.length, data.planHidden.planName)}
+            {hiddenLine(intl, data.planHidden.ids.length, data.planHidden.planName)}
           </p>
         )}
       </div>
@@ -955,7 +955,7 @@ function MonitorRowView({
       )}
       <div className="min-w-0">
         <div className="flex min-w-0 flex-wrap items-center gap-x-2 gap-y-0.5">
-          <Link {...href} className="truncate text-sm font-medium hover:underline">
+          <Link {...href} dir="auto" className="truncate text-sm font-medium hover:underline">
             {component.name}
           </Link>
           {state ? (
@@ -964,7 +964,7 @@ function MonitorRowView({
             <span className="rounded-full border border-border/60 px-2 py-0.5">
               <StatusSelect
                 value={component.status}
-                options={COMPONENT_STATUS_OPTIONS.map((o) => ({ ...o, color: '#9ca3af' }))}
+                options={componentStatusOptions(intl).map((o) => ({ ...o, color: '#9ca3af' }))}
                 onChange={(v) =>
                   setStatus
                     .mutateAsync({ id: component.id, status: v as StatusComponentStatus })

@@ -28,6 +28,5 @@
   "components/admin/status/monitors/monitor-page.tsx": 2,
   "components/admin/status/monitors/monitors-list-view.tsx": 7,
   "components/admin/status/overview/decision-card.tsx": 1,
-  "components/admin/status/status-overview-view.tsx": 2,
-  "components/admin/status/status-subscribers-view.tsx": 2
+  "components/admin/status/status-overview-view.tsx": 2
 }

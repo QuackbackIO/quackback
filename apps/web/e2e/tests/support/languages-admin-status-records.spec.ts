@@ -51,9 +51,6 @@ async function created(res: Awaited<ReturnType<APIRequestContext['post']>>): Pro
   return (JSON.parse(text) as { data: { id: string } }).data.id
 }
 
-/** Incident editor labels typed in English in the code, outside the catalogue. */
-const UNCATALOGUED_EDITOR_LABELS = ['Notify subscribers', 'Emailed subscribers']
-
 test.describe(
   'the status page admin with records in the teammate language',
   { tag: '@isolated' },
@@ -114,10 +111,8 @@ test.describe(
             mate.name,
             mate.email,
             MADE_NAMES,
-            // The incident's own update, as written, which the overview
-            // shows without a written-text mark.
+            // The incident's own update, as the workspace wrote it.
             `Checkout requests fail for some people ${marker}`,
-            ...UNCATALOGUED_EDITOR_LABELS,
           ]
           try {
             for (const [view, title] of [
