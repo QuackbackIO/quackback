@@ -36,6 +36,7 @@ const REGION_LABEL: Record<SupportedLocale, string> = {
   ur: 'اطلاعات',
   hi: 'सूचनाएं',
   bn: 'বিজ্ঞপ্তি',
+  ms: 'Pemberitahuan',
 }
 
 // A surface whose language the document does not carry (the admin picks its
