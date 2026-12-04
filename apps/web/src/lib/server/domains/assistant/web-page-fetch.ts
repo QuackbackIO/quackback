@@ -120,6 +120,17 @@ function isNoiseParam(name: string): boolean {
   return lower.startsWith('utm_') || NOISE_PARAMS.has(lower)
 }
 
+/** Whether a raw `name=value` query segment is a noise parameter; undecodable names are kept. */
+function isNoiseSegment(segment: string): boolean {
+  const eq = segment.indexOf('=')
+  const rawName = eq === -1 ? segment : segment.slice(0, eq)
+  try {
+    return isNoiseParam(decodeURIComponent(rawName.replace(/\+/g, ' ')))
+  } catch {
+    return false
+  }
+}
+
 /**
  * A page's identity: the address without its fragment, without tracking
  * parameters, with the remaining query parameters sorted, and without a
@@ -130,9 +141,14 @@ function isNoiseParam(name: string): boolean {
 export function canonicalPageUrl(input: string | URL): string {
   const url = new URL(input.toString())
   url.hash = ''
-  const kept = [...url.searchParams.entries()].filter(([name]) => !isNoiseParam(name))
-  kept.sort(([a, av], [b, bv]) => (a === b ? (av < bv ? -1 : av > bv ? 1 : 0) : a < b ? -1 : 1))
-  url.search = kept.length ? new URLSearchParams(kept).toString() : ''
+  // The raw segments are sorted and rejoined untouched: re-encoding could
+  // address a different page on a server that reads the bytes literally.
+  const kept = url.search
+    .slice(1)
+    .split('&')
+    .filter((segment) => segment !== '' && !isNoiseSegment(segment))
+    .sort()
+  url.search = kept.join('&')
   if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, '') || '/'
   return url.toString()
 }

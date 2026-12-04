@@ -34,6 +34,19 @@ describe('canonicalPageUrl', () => {
     )
   })
 
+  it('keeps the remaining query bytes exactly as the site wrote them', () => {
+    expect(canonicalPageUrl('https://x.example.com/w?title=Foo%20Bar')).toBe(
+      'https://x.example.com/w?title=Foo%20Bar'
+    )
+    expect(canonicalPageUrl('https://x.example.com/w?print')).toBe('https://x.example.com/w?print')
+    expect(canonicalPageUrl('https://x.example.com/w?a=1&utm_source=x')).toBe(
+      'https://x.example.com/w?a=1'
+    )
+    expect(canonicalPageUrl('https://x.example.com/w?p=a%2Fb~c&&')).toBe(
+      'https://x.example.com/w?p=a%2Fb~c'
+    )
+  })
+
   it('drops the fragment, an empty query and a trailing slash', () => {
     expect(canonicalPageUrl('https://x.example.com/docs/?#top')).toBe('https://x.example.com/docs')
     expect(canonicalPageUrl('https://x.example.com/docs/#top')).toBe('https://x.example.com/docs')
