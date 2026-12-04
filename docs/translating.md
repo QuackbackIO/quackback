@@ -120,6 +120,15 @@ breaks hydration):
 - `useFormatNumber()` for numbers and money.
 - `<TimeAgo date={...} />` for relative times ("3 days ago").
 
+Every language shows the Gregorian calendar and Latin digits (0-9). Some
+languages default to another calendar or to their own digits in the Unicode
+data (Thai counts Buddhist years, Persian uses the Persian calendar, Bengali
+writes Bengali digits), and runtimes disagree on some of them, which would
+also break hydration. `lib/shared/intl-calendar.ts` pins both for the
+languages in `PINNED_LANGUAGES`, for every formatter the server and the
+browser create; a locale that names its own calendar (`th-u-ca-buddhist`)
+keeps it.
+
 `locales/__tests__/admin-formats.test.tsx` fails on a format pinned to
 `'en-US'` or left to the runtime default in admin code.
 
@@ -183,7 +192,10 @@ MCP descriptions and the model prompts all read the table.
    and the row to the end of `LANGUAGES` in `languages.ts`. A right-to-left
    language also goes in `RTL_LOCALES` there. A language known by an older
    or second code (`iw` for Hebrew, `no` for Norwegian, `tl` for Filipino)
-   adds it to `LOCALE_ALIASES`.
+   adds it to `LOCALE_ALIASES`. A language whose Unicode default is another
+   calendar or other digits goes in `PINNED_LANGUAGES`
+   (`lib/shared/intl-calendar.ts`); `intl-calendar.test.tsx` fails until it
+   does.
 2. Write the language's glossary, `apps/web/src/locales/glossary/<code>.json`:
    an array of `{ "en": "board", "<code>": "<its word>", "note": "..." }`
    for the product's words (post, board, roadmap, changelog, help center,
@@ -277,6 +289,8 @@ TMPDIR=~/.cache/vt-tmp npx vitest run src/locales src/components/shared/__tests_
   `locale-plurals-baseline.json`, which may only shrink.
 - `locale-script.test.ts`: each catalogue is in its language's script, with
   no letters from another one.
+- `components/ui/__tests__/intl-calendar.test.tsx`: every language formats
+  dates in Gregorian years and numbers in 0-9.
 - `search-regconfig.db.test.ts` (help center): every search config a
   language maps to exists in Postgres.
 - `default-messages.test.ts`: the English in code equals `en.json`.
