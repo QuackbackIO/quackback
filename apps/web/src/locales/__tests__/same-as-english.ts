@@ -657,4 +657,6 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   // The chat surface keeps its product name, as the conventions say; the
   // short technical labels read the same in Japanese software.
   ja: ['Messenger', 'OK', 'OS', '{width} px · {scale}'],
+  // Korean software writes these labels in Latin letters.
+  ko: ['AI CSAT', 'OS', '{width} px · {scale}'],
 }
