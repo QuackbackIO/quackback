@@ -9,6 +9,5 @@
   "components/ui/alert-dialog.tsx": 1,
   "components/ui/dialog.tsx": 1,
   "components/ui/sheet.tsx": 4,
-  "components/widget/widget-shell.tsx": 3,
-  "components/admin/automation/knowledge/documents-view.tsx": 2
+  "components/widget/widget-shell.tsx": 3
 }
