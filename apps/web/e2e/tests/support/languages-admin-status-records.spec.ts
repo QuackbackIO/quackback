@@ -51,8 +51,8 @@ async function created(res: Awaited<ReturnType<APIRequestContext['post']>>): Pro
   return (JSON.parse(text) as { data: { id: string } }).data.id
 }
 
-/** Status admin words main added in English, for the A12 translation step. */
-const MAIN_ENGLISH_A12 = ['Notify subscribers', 'Emailed subscribers']
+/** Incident editor labels typed in English in the code, outside the catalogue. */
+const UNCATALOGUED_EDITOR_LABELS = ['Notify subscribers', 'Emailed subscribers']
 
 test.describe(
   'the status page admin with records in the teammate language',
@@ -114,11 +114,10 @@ test.describe(
             mate.name,
             mate.email,
             MADE_NAMES,
-            // The incident's own update, as written, which main's overview
+            // The incident's own update, as written, which the overview
             // shows without a written-text mark.
             `Checkout requests fail for some people ${marker}`,
-            // main's own English in the incident editor: A12 to translate.
-            ...MAIN_ENGLISH_A12,
+            ...UNCATALOGUED_EDITOR_LABELS,
           ]
           try {
             for (const [view, title] of [
