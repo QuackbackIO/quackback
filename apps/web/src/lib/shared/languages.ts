@@ -192,6 +192,16 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     regconfig: 'simple',
     search: 'substring',
   },
+  vi: {
+    code: 'vi',
+    own: 'Tiếng Việt',
+    english: 'Vietnamese',
+    cldr: 'vi',
+    script: 'Latn',
+    dir: 'ltr',
+    regconfig: 'simple',
+    search: 'words',
+  },
 }
 
 /** Every row, in table order. */

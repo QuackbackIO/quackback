@@ -30,6 +30,7 @@ const PANEL_TITLE: Record<string, string> = {
   ru: 'Помощь',
   th: 'ความช่วยเหลือ',
   uk: 'Допомога',
+  vi: 'Trợ giúp',
   zh: '帮助',
   'zh-tw': '說明',
 }
@@ -125,6 +126,12 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     close: 'Закрити допомогу',
     unread: (n, c) => `${n}, непрочитаних: ${c}`,
     updates: (n) => `${n}, є оновлення`,
+  },
+  vi: {
+    open: 'Mở trợ giúp',
+    close: 'Đóng trợ giúp',
+    unread: (n, c) => `${n}, ${c} chưa đọc`,
+    updates: (n) => `${n}, có cập nhật mới`,
   },
   zh: {
     open: '打开帮助',
