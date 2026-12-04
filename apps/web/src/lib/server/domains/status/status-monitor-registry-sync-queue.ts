@@ -16,9 +16,10 @@
  * writes and writes again until the count it reads back is the count it wrote.
  * The last write to land is checked against a count taken after it, so the
  * index settles on the workspace as it is. A count that keeps moving fails the
- * attempt and the job retries. Retries stretch over about seven hours
- * (`hookRetryDelayMs`), so a registry outage delays the update rather than
- * losing it.
+ * attempt and the job retries. Retries ramp from seconds to minutes and then
+ * back off hourly over about seven hours
+ * (`status-monitor-registry-sync-retry.ts`), so a registry blip costs minutes
+ * and a long outage delays the update rather than losing it.
  *
  * A single-database deployment has no index: the prober reads the app
  * database directly, so nothing is enqueued and the handler does nothing.
@@ -30,13 +31,10 @@ import { isPooledTenancy } from '@/lib/server/workspaces/mode'
 import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import { componentReadFilter } from '@/lib/server/policy/status'
 import { DEFAULT_INTERVAL_SECONDS, PROBED_CHECK_TYPES } from './prober/prober-assignments'
-import { HOOK_RETRY_ATTEMPTS } from '@/lib/server/events/retry-schedule'
+import { MONITOR_REGISTRY_SYNC_ATTEMPTS } from './status-monitor-registry-sync-retry'
 import { writeWorkspaceMonitoring, type WorkspaceMonitoringCounts } from './prober/prober-registry'
 
 export const MONITOR_REGISTRY_SYNC_QUEUE = 'monitor-registry-sync'
-
-/** Attempts per job, spread by `hookRetryDelayMs`: a registry outage must not lose the update. */
-export const MONITOR_REGISTRY_SYNC_ATTEMPTS = HOOK_RETRY_ATTEMPTS
 
 /** Writes per attempt before a count that keeps moving fails it for a retry. */
 const MAX_WRITES_PER_ATTEMPT = 5

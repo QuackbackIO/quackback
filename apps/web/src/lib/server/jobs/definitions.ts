@@ -13,6 +13,10 @@
  * the job worker actually runs.
  */
 import { HOOK_RETRY_ATTEMPTS, hookRetryDelayMs } from '@/lib/server/events/retry-schedule'
+import {
+  MONITOR_REGISTRY_SYNC_ATTEMPTS,
+  monitorRegistrySyncRetryDelayMs,
+} from '@/lib/server/domains/status/status-monitor-registry-sync-retry'
 import { logger } from '@/lib/server/logger'
 import type { ClaimedJob } from './job-queue'
 
@@ -65,9 +69,10 @@ export interface JobDefinition {
    * `events` is the reason this exists: its BullMQ `backoffStrategy` runs two
    * fast retries in seconds and then three jittered hourly ones, so an endpoint
    * in a real outage still receives the delivery ~7 hours later. A geometric
-   * curve from 5s reaches 40s and calls it dead.
+   * curve from 5s reaches 40s and calls it dead. `random` is the jitter draw,
+   * passed through so tests can pin it.
    */
-  backoffMs?: (attemptsMade: number) => number
+  backoffMs?: (attemptsMade: number, random: () => number) => number
   /**
    * How many jobs from this queue may run at once, in this process.
    *
@@ -342,11 +347,11 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     // deployment; writes the workspace's line in the registry database's
     // monitoring index. The handler counts after each write and writes again
     // until the two agree, so runs on several replicas settle on the latest
-    // counts. Retries stretch over hours so a registry outage cannot lose the
-    // update.
+    // counts. Retries ramp from seconds to minutes, then back off hourly, so
+    // a blip costs minutes and a long registry outage cannot lose the update.
     name: 'monitor-registry-sync',
-    maxAttempts: HOOK_RETRY_ATTEMPTS,
-    backoffMs: (attemptsMade) => hookRetryDelayMs(attemptsMade),
+    maxAttempts: MONITOR_REGISTRY_SYNC_ATTEMPTS,
+    backoffMs: (attemptsMade, random) => monitorRegistrySyncRetryDelayMs(attemptsMade, random),
     concurrency: 1,
     handler: () =>
       import('@/lib/server/domains/status/status-monitor-registry-sync-queue').then(
@@ -586,7 +591,7 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     name: 'events',
     concurrency: 5,
     maxAttempts: HOOK_RETRY_ATTEMPTS,
-    backoffMs: (attemptsMade) => hookRetryDelayMs(attemptsMade),
+    backoffMs: (attemptsMade, random) => hookRetryDelayMs(attemptsMade, random),
     retentionMs: DAY_MS,
     failedRetentionMs: 30 * DAY_MS,
     handler: () => import('@/lib/server/events/hook-job').then((m) => m.runHookJob),
@@ -598,7 +603,7 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     concurrency: 5,
     leaseMs: 90_000,
     maxAttempts: 6,
-    backoffMs: (attemptsMade) => hookRetryDelayMs(attemptsMade),
+    backoffMs: (attemptsMade, random) => hookRetryDelayMs(attemptsMade, random),
     handler: () => import('@/lib/server/integrations/sync/queue').then((m) => m.runIntegrationSync),
     onFailure: (job, error, permanent) =>
       import('@/lib/server/integrations/sync/worker').then((m) =>
@@ -1126,7 +1131,7 @@ export function retryBackoffMs(
   attemptsMade: number,
   random: () => number = Math.random
 ): number {
-  if (def.backoffMs) return def.backoffMs(attemptsMade)
+  if (def.backoffMs) return def.backoffMs(attemptsMade, random)
   const base = def.retryBackoffMs ?? DEFAULT_RETRY_BACKOFF_MS
   const delay = base * Math.pow(2, Math.max(0, attemptsMade - 1))
   // Jobs that fail together (a database restart fails every running job at
