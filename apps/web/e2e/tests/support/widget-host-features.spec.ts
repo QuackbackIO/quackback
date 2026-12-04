@@ -224,6 +224,7 @@ const BROWSER_LANGUAGES: { tag: string; ui: string }[] = [
   { tag: 'zh-CN', ui: 'zh-cn' },
   { tag: 'zh-TW', ui: 'zh-tw' },
   { tag: 'pt-BR', ui: 'pt-br' },
+  { tag: 'ur-PK', ui: 'ur' },
   { tag: 'fa-IR', ui: 'fa' },
   { tag: 'he-IL', ui: 'he' },
   { tag: 'vi-VN', ui: 'vi' },
@@ -237,7 +238,7 @@ const BROWSER_LANGUAGES: { tag: string; ui: string }[] = [
   { tag: 'sw-KE', ui: 'en' },
 ]
 
-const RTL = new Set(['ar', 'he', 'fa'])
+const RTL = new Set(['ar', 'he', 'fa', 'ur'])
 
 /** A host page in a browser set to one language, opened on the Help tab. */
 async function helpInLanguage(
