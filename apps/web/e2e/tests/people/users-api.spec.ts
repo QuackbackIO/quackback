@@ -177,7 +177,7 @@ test.describe('removing people: refusals', () => {
       ]
       for (const principalId of refusals) {
         const res = await refusedCall(admin, 'deletePortalUserFn', { principalId })
-        expect(res.code, principalId).toBe('MEMBER_NOT_FOUND')
+        expect(res.code, principalId).toBe('USER_NOT_FOUND')
       }
       const [mateRow] = await sql`SELECT role FROM principal WHERE user_id =
         (SELECT id FROM "user" WHERE email = ${mate.email})`
@@ -188,7 +188,7 @@ test.describe('removing people: refusals', () => {
       const again = await refusedCall(admin, 'deletePortalUserFn', {
         principalId: person.principalId,
       })
-      expect(again.code).toBe('MEMBER_NOT_FOUND')
+      expect(again.code).toBe('USER_NOT_FOUND')
 
       // An anonymous lead can be removed; its synthetic user row stays.
       const lead = await seedLead(marker, { contactEmail: `${marker}-lead@customers.example` })

@@ -620,7 +620,7 @@ test.describe('REST portal users', () => {
       const mate = await newTeammate({ roleKey: 'manager' })
       for (const id of [user.principalId, mate.principalId]) {
         const again = await expectJson(await admin.api.delete(`/api/v1/users/${id}`), 404)
-        expect(again.error).toEqual({ code: 'NOT_FOUND', message: 'Member not found' })
+        expect(again.error).toEqual({ code: 'NOT_FOUND', message: 'User not found' })
       }
       expect(await principalRole(mate.principalId)).toBe('member')
       await admin.api.dispose()
