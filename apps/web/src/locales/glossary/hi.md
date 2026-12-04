@@ -1,6 +1,6 @@
 # Hindi (hi) conventions for Quackback
 
-Read with `glossary.json` (fixed terms, with gender) and `../src/translating.md`. Write the
+Read with the glossary (`hi.json`) (fixed terms, with gender) and `docs/translating.md`. Write the
 everyday Hindi that Google, Paytm or Flipkart use in their apps: Devanagari script, common
 English loanwords written in Devanagari where Indians actually say them (`सेटिंग`, `पोस्ट`,
 `साइन इन`), and plain Hindi words where they are just as natural (`बातचीत`, `जवाब`,
@@ -77,7 +77,7 @@ Quackback, Quackback AI, Copilot, Messenger; all product, brand and protocol nam
 GitHub, Jira, Linear, Google, Microsoft, Stripe, Zapier); acronyms (AI, API, SSO, SAML, OIDC,
 SLA, CSAT, CSV, PDF, URL, DNS, HTML, JSON, MCP, OAuth, ID); `webhook`; Markdown; code, URLs,
 keys, header names and HTTP methods. Every other loanword is written in Devanagari as fixed in
-`glossary.json` (`ईमेल`, `विजेट`, `पोर्टल`, `रोडमैप`, `टैग`).
+the glossary (`hi.json`) (`ईमेल`, `विजेट`, `पोर्टल`, `रोडमैप`, `टैग`).
 
 ## Plurals
 
@@ -99,9 +99,8 @@ keys, header names and HTTP methods. Every other loanword is written in Devanaga
   tags may move with word order.
 - Keep short labels short; Hindi runs longer than English. Prefer `सेव करें` over a longer
   sentence on a button; on a tight icon button a single word (`बदलें`, `जोड़ें`) is fine.
-- Validate each chunk: `bun ../validate.mjs hi <draft.json> <source-chunk.json>`.
 
 ## From the glossary
 
 - register: आप
-- note: Fixed term choices. Gender (m/f) matters for adjective and verb agreement. Imperative ends in -एं (anusvara, not chandrabindu). See conventions.md.
+- note: Fixed term choices. Gender (m/f) matters for adjective and verb agreement. Imperative ends in -एं (anusvara, not chandrabindu). See this file.
