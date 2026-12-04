@@ -749,7 +749,7 @@ function AffectedMonitors({
         {matches.length > 0 && (
           <ul
             role="listbox"
-            className="absolute left-3 right-3 top-full z-10 mt-1 rounded-md border border-border/60 bg-popover py-1 shadow-md"
+            className="absolute left-3 right-3 top-full z-50 mt-1 rounded-md border border-border/60 bg-popover py-1 shadow-md"
           >
             {matches.map((m) => (
               <li key={m.id}>
