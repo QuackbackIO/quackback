@@ -19,6 +19,7 @@ import {
   statusIngestLiveness,
   statusMaintenanceWindows,
   statusMonitorDowntimes,
+  statusMonitorSourceState,
   statusMonitorState,
 } from '@/lib/server/db'
 
@@ -360,6 +361,36 @@ describe.skipIf(!fixture.available)('heartbeat monitors (real Postgres)', () => 
       expect(await releaseMaintenanceHold(id)).toBe('none')
       expect((await state(id)).state).toBe('up')
       expect(await openDowntime(id)).toBeUndefined()
+    })
+
+    it('a ping stored but not yet recorded as Up when the hold is released opens no Down', async () => {
+      const { id, token } = await heartbeat({ intervalSeconds: 60 })
+      await ping(token, 0)
+      const windowId = await runningWindow(id)
+      expect(await sweep(2 * MINUTE)).toEqual({ down: 0, held: 0 })
+      const heldAt = (await state(id)).maintenanceHeldAt
+      expect(heldAt).toBeInstanceOf(Date)
+
+      await endWindow(windowId)
+      // The ping's row update has landed; its Up verdict has not been recorded yet.
+      await testDb
+        .update(statusMonitorState)
+        .set({ lastPingAt: new Date(heldAt!.getTime() + 1_000) })
+        .where(eq(statusMonitorState.componentId, id))
+      expect(await releaseMaintenanceHold(id)).toBe('cleared')
+      expect((await state(id)).state).toBe('up')
+      expect((await state(id)).maintenanceHeldAt).toBeNull()
+      expect(await openDowntime(id)).toBeUndefined()
+      const [source] = await testDb
+        .select({ verdict: statusMonitorSourceState.verdict })
+        .from(statusMonitorSourceState)
+        .where(
+          and(
+            eq(statusMonitorSourceState.componentId, id),
+            eq(statusMonitorSourceState.sourceId, HEARTBEAT_SOURCE_ID)
+          )
+        )
+      expect(source.verdict).toBe('up')
     })
 
     it('a heartbeat still missing when the window ends goes Down', async () => {
