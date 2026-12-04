@@ -39,11 +39,12 @@ import { cn } from '@/lib/shared/utils'
 import { toastError } from '@/lib/client/error-notice'
 
 /**
- * Reading AI knowledge takes either AI permission; changing an item takes the
- * permission of every assistant it is on (lib/shared/ai-permissions.ts).
+ * Reading AI knowledge takes either AI manage permission (copilot.use is not
+ * one); changing an item takes the manage permission of every assistant it is
+ * on (lib/shared/ai-permissions.ts).
  */
 const AI_KNOWLEDGE_NOTE =
-  'Either AI permission can view all AI knowledge, even items only one assistant uses. Changing an item needs the permission for every assistant it is on.'
+  'Either manage permission can view all AI knowledge, even items only one assistant uses. Changing an item needs the manage permission for every assistant that uses it.'
 
 type RoleWithMeta = Awaited<ReturnType<typeof listRolesFn>>['roles'][number]
 
