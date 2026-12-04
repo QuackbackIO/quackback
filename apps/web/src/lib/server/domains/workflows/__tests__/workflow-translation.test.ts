@@ -124,6 +124,29 @@ describe('prepareBlock + acceptBlockTranslation', () => {
     expect(kept).not.toBeNull()
   })
 
+  it('refuses a body that adds a link, an image or a web address', () => {
+    const prepared = prepareBlock({ kind: 'message', body: doc('Read the guide') })
+    for (const body of [
+      'Lisez [le guide](https://elsewhere.example/guide)',
+      'Lisez le guide ![](https://elsewhere.example/pixel.png)',
+      'Lisez le guide sur https://elsewhere.example',
+      'Lisez le guide sur www.elsewhere.example',
+    ]) {
+      expect(acceptBlockTranslation(prepared, { body, labels: [] })).toBeNull()
+    }
+    expect(acceptBlockTranslation(prepared, { body: 'Lisez le guide', labels: [] })).not.toBeNull()
+  })
+
+  it('keeps a web address the original already has', () => {
+    const prepared = prepareBlock({
+      kind: 'message',
+      body: doc('See https://example.com/help.'),
+    })
+    expect(
+      acceptBlockTranslation(prepared, { body: 'Voir https://example.com/help', labels: [] })
+    ).not.toBeNull()
+  })
+
   it('translates a rating comment prompt and a select option by its id', () => {
     const csat: TranslatableBlock = {
       kind: 'csat',
