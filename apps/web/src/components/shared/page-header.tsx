@@ -9,6 +9,8 @@ export interface PageCrumb {
   to?: string
   params?: Record<string, string>
   search?: Record<string, unknown>
+  /** The label is a workspace's own words (a monitor or group name), so it keeps its own direction. */
+  written?: boolean
 }
 
 interface PageHeaderProps {
@@ -28,6 +30,8 @@ interface PageHeaderProps {
   className?: string
   /** The title and description are a workspace's own words (a roadmap's name), so they keep their own direction. */
   written?: boolean
+  /** Only the title is a workspace's own words (a monitor's name); the description is worded by the product. */
+  writtenTitle?: boolean
 }
 
 export function PageHeader({
@@ -41,8 +45,10 @@ export function PageHeader({
   actions,
   className,
   written,
+  writtenTitle,
 }: PageHeaderProps) {
   const intl = useOptionalIntl()
+  const titleDir = written || writtenTitle ? 'auto' : undefined
   return (
     <div data-page-header="" className={cn('space-y-1.5', className)}>
       {crumbs && crumbs.length > 0 && (
@@ -60,19 +66,22 @@ export function PageHeader({
                   to={crumb.to}
                   params={crumb.params}
                   search={crumb.search}
+                  dir={crumb.written ? 'auto' : undefined}
                   className="text-muted-foreground transition-colors hover:text-foreground"
                 >
                   {crumb.label}
                 </Link>
               ) : (
-                <span className="text-muted-foreground">{crumb.label}</span>
+                <span dir={crumb.written ? 'auto' : undefined} className="text-muted-foreground">
+                  {crumb.label}
+                </span>
               )}
               <span aria-hidden="true" className="text-muted-foreground/60">
                 /
               </span>
             </Fragment>
           ))}
-          <span aria-current="page" className="text-foreground">
+          <span aria-current="page" dir={titleDir} className="text-foreground">
             {title}
           </span>
         </nav>
@@ -87,14 +96,17 @@ export function PageHeader({
           {logo || badge ? (
             <div className="flex flex-wrap items-center gap-x-2.5 gap-y-1">
               {logo}
-              <Heading className="text-xl font-semibold tracking-tight text-foreground">
+              <Heading
+                dir={titleDir}
+                className="text-xl font-semibold tracking-tight text-foreground"
+              >
                 {title}
               </Heading>
               {badge}
             </div>
           ) : (
             <Heading
-              dir={written ? 'auto' : undefined}
+              dir={titleDir}
               className="text-xl font-semibold tracking-tight text-foreground"
             >
               {title}

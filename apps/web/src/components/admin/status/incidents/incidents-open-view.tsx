@@ -11,7 +11,7 @@ import { ClockIcon } from '@heroicons/react/24/outline'
 import { useLocalDateFormatter } from '@/components/ui/local-date'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { statusDowntimeQueries, type StatusNotPostedIncident } from '@/lib/client/queries/status'
-import { COMPONENT_STATUS_LABELS } from '../status-admin-colors'
+import { componentStatusLabel } from '../status-admin-colors'
 import { StatusIncidentList } from '../status-incident-list'
 import { TIME, deadlineLine, notPostedLabel, notPostedTitle } from './incident-labels'
 import { useNow } from './incident-model'
@@ -97,7 +97,7 @@ function NotPostedRow({ item }: { item: StatusNotPostedIncident }) {
             item.publicName,
             intl.formatMessage(
               { id: 'admin.status.incidents.ifPosted', defaultMessage: '{impact} if posted' },
-              { impact: COMPONENT_STATUS_LABELS[item.downStatus] }
+              { impact: componentStatusLabel(intl, item.downStatus) }
             ),
             item.rootCause,
           ]

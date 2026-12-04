@@ -25,7 +25,7 @@ import {
 } from '@/lib/client/queries/status'
 import { LifecycleBadge } from '../status-incident-fields'
 import {
-  COMPONENT_STATUS_LABELS,
+  componentStatusLabel,
   impactLabel,
   type StatusIncidentLifecycle,
 } from '../status-admin-colors'
@@ -296,7 +296,7 @@ function ReportBody({
                                 { name: own.publicName }
                               )
                             : null,
-                          COMPONENT_STATUS_LABELS[c.componentStatus],
+                          componentStatusLabel(intl, c.componentStatus),
                         ]
                           .filter(Boolean)
                           .join(' · ')}

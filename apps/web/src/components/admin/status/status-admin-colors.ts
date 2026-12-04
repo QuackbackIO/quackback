@@ -46,20 +46,6 @@ export const COMPONENT_STATUS_COLORS: Record<StatusComponentStatus, string> = {
   under_maintenance: COMPONENT_STATUS_STYLE.under_maintenance.hex,
 }
 
-export const COMPONENT_STATUS_LABELS: Record<StatusComponentStatus, string> = {
-  operational: COMPONENT_STATUS_LABEL.operational.defaultMessage,
-  degraded_performance: COMPONENT_STATUS_LABEL.degraded_performance.defaultMessage,
-  partial_outage: COMPONENT_STATUS_LABEL.partial_outage.defaultMessage,
-  major_outage: COMPONENT_STATUS_LABEL.major_outage.defaultMessage,
-  under_maintenance: COMPONENT_STATUS_LABEL.under_maintenance.defaultMessage,
-}
-
-export const COMPONENT_STATUS_OPTIONS = COMPONENT_STATUS_VALUES.map((value) => ({
-  value,
-  label: COMPONENT_STATUS_LABELS[value],
-  color: COMPONENT_STATUS_COLORS[value],
-}))
-
 /** The public hero's headline copy, keyed by derived top-level status — the
  *  admin Overview banner shows exactly what visitors currently see. */
 export const TOP_LEVEL_HEADLINES: Record<StatusComponentStatus, string> = {
@@ -159,8 +145,9 @@ export function topLevelHeadline(intl: IntlShape, status: StatusComponentStatus)
 
 /** The service status choices, worded in the page language. */
 export function componentStatusOptions(intl: IntlShape) {
-  return COMPONENT_STATUS_OPTIONS.map((option) => ({
-    ...option,
-    label: componentStatusLabel(intl, option.value),
+  return COMPONENT_STATUS_VALUES.map((value) => ({
+    value,
+    label: componentStatusLabel(intl, value),
+    color: COMPONENT_STATUS_COLORS[value],
   }))
 }

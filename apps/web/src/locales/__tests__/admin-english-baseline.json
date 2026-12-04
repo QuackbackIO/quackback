@@ -17,8 +17,6 @@
   "components/admin/settings/section-domain-dialog.tsx": 1,
   "components/admin/settings/security/identity-providers/sso-upgrade-notice.tsx": 1,
   "components/admin/settings/webhooks/webhook-verification-guide.tsx": 10,
-  "components/admin/status/status-incident-editor.tsx": 2,
-  "components/admin/status/status-subscribers-view.tsx": 16,
   "components/admin/upgrade/upgrade-offer.tsx": 14,
   "components/admin/users/company-detail.tsx": 1,
   "components/admin/users/invite-people-dialog.tsx": 1,
@@ -160,6 +158,5 @@
   "lib/client/hooks/use-conversation-composer-attachments.ts": 1,
   "lib/client/utils/http-error.ts": 1,
   "components/admin/automation/knowledge/documents-view.tsx": 8,
-  "components/admin/automation/knowledge/knowledge-library.ts": 5,
-  "components/admin/status/monitors/monitor-model.ts": 3
+  "components/admin/automation/knowledge/knowledge-library.ts": 5
 }

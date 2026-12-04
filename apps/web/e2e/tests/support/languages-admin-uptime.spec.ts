@@ -1,0 +1,418 @@
+/**
+ * Uptime monitoring and the status page in the teammate's or visitor's
+ * language (area LANG-ADMIN-UPTIME), Languages plan step A12.
+ *
+ * LANG-ADMIN-UPTIME-1: the monitors list (a checked monitor and a service set
+ * by hand, with its status menu), a monitor's page, its edit form with the
+ * When down choices and the New monitor form read in German, Arabic (right to
+ * left) and French: no English from the catalogue, no raw message ids, no
+ * unfilled placeholders and, in Arabic, no stray Latin words; the page
+ * carries the teammate's lang and dir and never scrolls sideways. Monitor
+ * and service names are the workspace's words, marked to keep their own
+ * direction. Pausing a monitor still works and its state reads in the
+ * language.
+ *
+ * LANG-ADMIN-UPTIME-2: the incidents (open and history), maintenance, new
+ * maintenance window and subscribers views, the last with its Following and
+ * Awaiting confirmation tabs holding a real follow and a real emailed
+ * request: their tabs, rows, times and buttons read in the language, and
+ * withdrawing the request says so in the language.
+ *
+ * LANG-ADMIN-UPTIME-3: Settings > Status reads in the language.
+ *
+ * LANG-ADMIN-UPTIME-4: a visitor's status page in Arabic, German and French:
+ * a checked service's uptime bars and response time chart, a scheduled
+ * maintenance and the email-only Subscribe dialog read in the visitor's
+ * language, the maintenance title the workspace wrote keeps its own order,
+ * and subscribing by email says so in the language.
+ *
+ * All four turn the status page on, so they run in support-isolated. Set
+ * E2E_GALLERY_DIR to save a screenshot of each page and dialog.
+ */
+import type { APIRequestContext, Page } from '@playwright/test'
+import { toUuid } from '@quackback/ids'
+import { test, expect } from '../../support/fixtures'
+import { supportDb } from '../../support/db'
+import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
+import { isolatedSettingsBaseline, patchSettings } from '../../support/isolated-settings'
+import { catalogue, expectDocIn, snap, visitorContext, words } from '../../support/languages'
+import { workspaceName } from '../../support/languages-people'
+import { ticketApi } from '../../support/tickets'
+import { personApi } from '../../support/server-fns'
+import { must } from '../../product/status'
+import {
+  adminLeftovers,
+  adminPage,
+  expectNoSidewaysScroll,
+  openAdminIn,
+} from '../../support/languages-admin'
+
+const LOCALES = ['de', 'ar', 'fr'] as const
+
+/** Names this spec makes (the workspace's words, not product copy). */
+const MADE_NAMES = /(Teammate|Customer) [0-9a-z]{6,12}|(Uptime|Manual|Incident|Window) \S+/
+
+/** Web and check terms the catalogue keeps in Latin letters in every language. */
+const KEPT_TERMS = ['GET', '2xx', 'HTTP', 'HTTPS', 'URL', 'DNS', 'TCP', 'RSS', 'README']
+
+async function expectReads(
+  page: Page,
+  locale: string,
+  allow: (string | RegExp)[],
+  where: string,
+  scope?: string
+): Promise<void> {
+  await page.waitForLoadState('networkidle')
+  const found = await adminLeftovers(page, locale, { allow, scope })
+  expect(found, `${locale} ${where}`).toEqual([])
+  await expectNoSidewaysScroll(page)
+}
+
+async function created(res: Awaited<ReturnType<APIRequestContext['post']>>): Promise<string> {
+  const text = await res.text()
+  expect(res.ok(), text).toBe(true)
+  return (JSON.parse(text) as { data: { id: string } }).data.id
+}
+
+/** A heartbeat monitor (no prober checks it), made the way the admin makes one. */
+async function heartbeatMonitor(api: APIRequestContext, name: string): Promise<string> {
+  const service = await must<{ id: string }>(api, 'createStatusComponentFn', {
+    name,
+    monitor: {
+      checkType: 'heartbeat',
+      intervalSeconds: 300,
+      publicName: name,
+      publishMode: 'confirm_first',
+      visibility: 'everyone',
+    },
+  })
+  return service.id
+}
+
+async function dropComponents(ids: string[]): Promise<void> {
+  const sql = supportDb()
+  for (const id of ids) {
+    await sql`UPDATE status_components SET deleted_at = NOW() WHERE id = ${toUuid(id as `status_component_${string}`)}`
+  }
+}
+
+test.describe(
+  'uptime monitoring and the status page in each language',
+  { tag: '@isolated' },
+  () => {
+    const baseline = isolatedSettingsBaseline()
+    test.beforeEach(async () => {
+      test.skip(!ISOLATED, ISOLATED_SKIP)
+      await baseline.apply()
+      await patchSettings({
+        feature_flags: { statusPage: true },
+        metadata: { 'statusSettings.enabled': true, 'statusSettings.audience': 'public' },
+      })
+    })
+    test.afterEach(() => baseline.restore())
+
+    for (const locale of LOCALES) {
+      test(
+        `LANG-ADMIN-UPTIME-1-${locale} the monitors list, a monitor's page, its edit form and the New monitor form read in ${locale}, and pausing works`,
+        { tag: '@core' },
+        async ({ browser, newTeammate, marker, playwright, baseURL }) => {
+          test.setTimeout(240_000)
+          const w = catalogue(locale)
+          const admin = await personApi(playwright, 'admin')
+          const monitorName = `Uptime ${marker}`
+          const monitorId = await heartbeatMonitor(admin, monitorName)
+          const api = await ticketApi(playwright, baseURL)
+          const manualId = await created(
+            await api.post('/api/v1/status/services', { data: { name: `Manual ${marker}` } })
+          )
+          await api.dispose()
+          const workspace = await workspaceName()
+          const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
+          const allow = [workspace, mate.name, mate.email, MADE_NAMES, ...KEPT_TERMS]
+          try {
+            await openAdminIn(page, '/admin/status/monitors', locale)
+            const row = page.locator(`[data-monitor-row="${monitorName}"]`)
+            await expect(row).toBeVisible({ timeout: 20_000 })
+            // The monitor's name is the workspace's: it keeps its own direction.
+            await expect(row.getByRole('link', { name: monitorName })).toHaveAttribute(
+              'dir',
+              'auto'
+            )
+            await expectReads(page, locale, allow, 'monitors list')
+            await snap(page, `uptime-${locale}-monitors`)
+
+            // A service set by hand: its status menu names each status in the language.
+            const manualRow = page.locator(`[data-monitor-row="Manual ${marker}"]`)
+            await manualRow
+              .getByRole('button', { name: w['portal.status.componentStatus.operational'] })
+              .click()
+            const menu = page.locator('[data-slot="popover-content"]')
+            await expect(menu).toBeVisible()
+            for (const key of [
+              'portal.status.componentStatus.operational',
+              'portal.status.componentStatus.majorOutage',
+            ]) {
+              await expect(menu.getByText(w[key], { exact: true })).toBeVisible()
+            }
+            await expectReads(
+              page,
+              locale,
+              allow,
+              'service status menu',
+              '[data-slot="popover-content"]'
+            )
+            await snap(page, `uptime-${locale}-service-status-menu`)
+            await page.keyboard.press('Escape')
+
+            // A monitor's page, then pause it: the state pill says Paused in the language.
+            await openAdminIn(page, `/admin/status/monitors/${monitorId}`, locale)
+            await expect(
+              page.getByRole('heading', { level: 1, name: monitorName })
+            ).toHaveAttribute('dir', 'auto')
+            await expectReads(page, locale, allow, 'monitor page')
+            await snap(page, `uptime-${locale}-monitor-page`)
+            await page.getByRole('button', { name: w['admin.status.monitors.pause'] }).click()
+            await expect(
+              page.getByRole('button', { name: w['admin.status.monitors.resume'] })
+            ).toBeVisible({ timeout: 20_000 })
+            await expect(
+              page.getByText(w['admin.status.monitors.state.paused'], { exact: true }).first()
+            ).toBeVisible()
+            await expectReads(page, locale, allow, 'paused monitor page')
+
+            // Its edit form, with the When down choices open.
+            await openAdminIn(page, `/admin/status/monitors/${monitorId}/edit`, locale)
+            await expect(page.getByRole('link', { name: monitorName })).toHaveAttribute(
+              'dir',
+              'auto'
+            )
+            await expectReads(page, locale, allow, 'edit monitor form')
+            await snap(page, `uptime-${locale}-edit-monitor`)
+
+            await openAdminIn(page, '/admin/status/monitors/new', locale)
+            await expect(
+              page.getByRole('heading', { level: 1, name: w['admin.status.monitors.new'] })
+            ).toBeVisible()
+            await expectReads(page, locale, allow, 'new monitor form')
+            await snap(page, `uptime-${locale}-new-monitor`)
+          } finally {
+            await context.close()
+            await admin.dispose()
+            await dropComponents([monitorId, manualId])
+          }
+        }
+      )
+
+      test(
+        `LANG-ADMIN-UPTIME-2-${locale} incidents, maintenance and subscribers with a follow and an emailed request read in ${locale}, and withdrawing works`,
+        { tag: '@core' },
+        async ({ browser, newTeammate, marker, playwright, baseURL }) => {
+          test.setTimeout(240_000)
+          const w = catalogue(locale)
+          const sql = supportDb()
+          const api = await ticketApi(playwright, baseURL)
+          const serviceId = await created(
+            await api.post('/api/v1/status/services', { data: { name: `Manual ${marker}` } })
+          )
+          const incidentId = await created(
+            await api.post('/api/v1/status/incidents', {
+              data: {
+                kind: 'incident',
+                title: `Incident ${marker}`,
+                status: 'investigating',
+                affectedComponents: [{ componentId: serviceId, componentStatus: 'major_outage' }],
+                body: `Checkout requests fail for some people ${marker}`,
+                notifySubscribers: false,
+              },
+            })
+          )
+          await api.dispose()
+          // Someone follows the incident, and someone else asked for every
+          // update by email and has not opened the link yet.
+          const [follower] =
+            await sql`SELECT id FROM principal WHERE type = 'user' ORDER BY created_at LIMIT 1`
+          await sql`INSERT INTO status_incident_subscriptions (principal_id, incident_id, source)
+          VALUES (${follower.id}, ${toUuid(incidentId as `status_incident_${string}`)}, 'email')
+          ON CONFLICT DO NOTHING`
+          const requested = `pending-${marker}@example.com`
+          await sql`INSERT INTO status_subscription_requests (email, token_hash, scope, expires_at)
+          VALUES (${requested}, ${`hash-${marker}`}, 'page', NOW() + INTERVAL '1 day')`
+
+          const workspace = await workspaceName()
+          const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
+          const allow = [workspace, mate.name, mate.email, MADE_NAMES, requested, ...KEPT_TERMS]
+          try {
+            for (const view of ['open', 'all', 'maintenance'] as const) {
+              await openAdminIn(page, `/admin/status?view=${view}`, locale)
+              if (view !== 'maintenance') {
+                await expect(page.getByText(`Incident ${marker}`).first()).toBeVisible({
+                  timeout: 20_000,
+                })
+              }
+              await expectReads(page, locale, allow, `status ${view}`)
+              await snap(page, `uptime-${locale}-${view}`)
+            }
+            await openAdminIn(page, '/admin/status/maintenance/new', locale)
+            await expectReads(page, locale, allow, 'new maintenance window')
+            await snap(page, `uptime-${locale}-maintenance-new`)
+
+            await openAdminIn(page, '/admin/status?view=subscribers', locale)
+            const tabs = page.getByRole('tablist')
+            await expect(
+              tabs.getByRole('tab', { name: w['admin.status.subscribersView.tabSubscribers'] })
+            ).toBeVisible({ timeout: 20_000 })
+            await expectReads(page, locale, allow, 'subscribers')
+            await snap(page, `uptime-${locale}-subscribers`)
+
+            await tabs
+              .getByRole('tab', { name: w['admin.status.subscribersView.tabFollowing'] })
+              .click()
+            const follow = page.getByText(`Incident ${marker}`).first()
+            await expect(follow).toBeVisible()
+            // The incident's title is the workspace's words.
+            await expect(follow).toHaveClass(/\bwritten\b/)
+            await expectReads(page, locale, allow, 'following an incident')
+            await snap(page, `uptime-${locale}-subscribers-following`)
+
+            await tabs
+              .getByRole('tab', { name: w['admin.status.subscribersView.awaitingConfirmation'] })
+              .click()
+            await expect(page.getByText(requested)).toBeVisible()
+            await expect(
+              page.getByText(w['admin.status.subscribersView.allUpdates'], { exact: true })
+            ).toBeVisible()
+            await expectReads(page, locale, allow, 'awaiting confirmation')
+            await snap(page, `uptime-${locale}-subscribers-awaiting`)
+
+            await page
+              .getByRole('button', {
+                name: words(locale, 'admin.status.subscribersView.withdrawLink', {
+                  email: requested,
+                }),
+              })
+              .click()
+            await expect(
+              page.getByText(
+                words(locale, 'admin.status.subscribersView.withdrew', { email: requested })
+              )
+            ).toBeVisible()
+            await expect(page.getByText(requested)).toHaveCount(0)
+          } finally {
+            await context.close()
+            await sql`DELETE FROM status_subscription_requests WHERE email = ${requested}`
+            await sql`DELETE FROM status_incident_subscriptions WHERE incident_id = ${toUuid(incidentId as `status_incident_${string}`)}`
+            await sql`UPDATE status_incidents SET deleted_at = NOW() WHERE id = ${toUuid(incidentId as `status_incident_${string}`)}`
+            await dropComponents([serviceId])
+          }
+        }
+      )
+
+      test(`LANG-ADMIN-UPTIME-3-${locale} Settings > Status reads in ${locale}`, async ({
+        browser,
+        newTeammate,
+      }) => {
+        const workspace = await workspaceName()
+        const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
+        try {
+          await openAdminIn(page, '/admin/settings/status', locale)
+          await expectReads(
+            page,
+            locale,
+            // The badge snippet's query (?uptime=30d) is typed as it is.
+            [workspace, mate.name, mate.email, '?uptime=30d', ...KEPT_TERMS],
+            'status settings'
+          )
+          await snap(page, `uptime-${locale}-status-settings`)
+        } finally {
+          await context.close()
+        }
+      })
+
+      test(
+        `LANG-ADMIN-UPTIME-4-${locale} a visitor's status page with uptime bars, response times, a maintenance and the email Subscribe dialog reads in ${locale}`,
+        { tag: '@core' },
+        async ({ browser, marker, playwright, baseURL }) => {
+          test.setTimeout(180_000)
+          const w = catalogue(locale)
+          const sql = supportDb()
+          const api = await ticketApi(playwright, baseURL)
+          const serviceName = `Uptime ${marker}`
+          const serviceId = await created(
+            await api.post('/api/v1/status/services', { data: { name: serviceName } })
+          )
+          const windowTitle = `Window ${marker} for the database upgrade.`
+          const maintenanceId = await created(
+            await api.post('/api/v1/status/incidents', {
+              data: {
+                kind: 'maintenance',
+                title: windowTitle,
+                status: 'scheduled',
+                affectedComponents: [
+                  { componentId: serviceId, componentStatus: 'under_maintenance' },
+                ],
+                body: `Database upgrade ${marker}.`,
+                scheduledStartAt: new Date(Date.now() + 86_400_000).toISOString(),
+                scheduledEndAt: new Date(Date.now() + 90_000_000).toISOString(),
+                notifySubscribers: false,
+              },
+            })
+          )
+          await api.dispose()
+          // A checked monitor, paused so no prober checks it, measured every
+          // hour of the last day with a response time.
+          const id = toUuid(serviceId as `status_component_${string}`)
+          const start = new Date(Date.now() - 26 * 3_600_000)
+          start.setUTCMinutes(0, 0, 0)
+          await sql`UPDATE status_components
+          SET check_type = 'http', public_name = ${serviceName}, first_up_at = ${start},
+              paused_at = NOW(), created_at = ${start}
+          WHERE id = ${id}`
+          for (let hour = 0; hour < 24; hour++) {
+            await sql`INSERT INTO status_monitor_rollups
+              (component_id, source_id, granularity, bucket_start, checks, failures,
+               latency_count, latency_sum_ms, latency_max_ms)
+            VALUES (${id}, 'builtin', 'hour', ${new Date(start.getTime() + hour * 3_600_000)},
+              60, 0, 60, ${60 * (120 + hour * 5)}, ${200 + hour})`
+          }
+
+          const context = await visitorContext(browser, locale)
+          const page = await context.newPage()
+          const workspace = await workspaceName()
+          const allow = [workspace, serviceName, MADE_NAMES, ...KEPT_TERMS]
+          const email = `visitor-${marker}@example.com`
+          try {
+            await page.goto('/status')
+            await expectDocIn(page, locale)
+            await expect(page.getByText(serviceName).first()).toBeVisible({ timeout: 20_000 })
+            await expect(page.getByText(windowTitle).first()).toBeVisible()
+            await expectReads(page, locale, allow, 'status page', 'main')
+            await snap(page, `uptime-${locale}-status-page`)
+
+            // The visitor subscribes by email alone.
+            await page.getByRole('button', { name: w['portal.status.subscribe.cta'] }).click()
+            const dialog = page.getByRole('dialog')
+            await expect(
+              dialog.getByRole('heading', { name: w['portal.status.subscribeDialog.title'] })
+            ).toBeVisible()
+            await expectReads(page, locale, allow, 'subscribe dialog', '[role="dialog"]')
+            await snap(page, `uptime-${locale}-subscribe-dialog`)
+            await dialog.getByRole('textbox').fill(email)
+            await dialog
+              .getByRole('button', { name: w['portal.status.subscribeDialog.submit'] })
+              .click()
+            await expect(
+              dialog.getByText(w['portal.status.subscribeEmail.sentTitle'])
+            ).toBeVisible()
+            await expectReads(page, locale, [...allow, email], 'subscribe sent', '[role="dialog"]')
+            await snap(page, `uptime-${locale}-subscribe-sent`)
+          } finally {
+            await context.close()
+            await sql`DELETE FROM status_subscription_requests WHERE email = ${email}`
+            await sql`UPDATE status_incidents SET deleted_at = NOW() WHERE id = ${toUuid(maintenanceId as `status_incident_${string}`)}`
+            await dropComponents([serviceId])
+          }
+        }
+      )
+    }
+  }
+)

@@ -639,7 +639,10 @@ function StatusIncidentEditorContent({
                         onCheckedChange={(c) => setNotifyChoice(c === true)}
                         data-in-label
                       />
-                      Notify subscribers
+                      <FormattedMessage
+                        id="admin.status.incidentEditor.notifySubscribers"
+                        defaultMessage="Notify subscribers"
+                      />
                     </label>
                   )}
                 </div>
@@ -1139,7 +1142,10 @@ function IncidentTimeline({ incident }: { incident: StatusIncidentAdminDetail })
               {!isPublishRow && u.notifiedAt && (
                 <span className="inline-flex items-center gap-1.5 mt-2 rounded-full bg-muted px-2 py-0.5 text-[11px] font-medium text-muted-foreground">
                   <EnvelopeIcon className="h-3 w-3" />
-                  Emailed subscribers
+                  <FormattedMessage
+                    id="admin.status.incidentEditor.emailedSubscribers"
+                    defaultMessage="Emailed subscribers"
+                  />
                 </span>
               )}
               {isPublishRow && incident.backfilled && (

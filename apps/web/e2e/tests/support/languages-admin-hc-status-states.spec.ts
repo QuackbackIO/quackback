@@ -116,16 +116,7 @@ test.describe(
             await expect(row.locator('[data-slot="badge"]').first()).toHaveText(ONE_SERVICE[locale])
             await page.waitForLoadState('networkidle')
             const found = await adminLeftovers(page, locale, {
-              // The subscribers view's tab labels are typed in English, outside the catalogue.
-              allow: [
-                workspace,
-                mate.name,
-                mate.email,
-                MADE_NAMES,
-                'Subscribers',
-                'Following an incident',
-                'Awaiting confirmation',
-              ],
+              allow: [workspace, mate.name, mate.email, MADE_NAMES],
             })
             expect(found, `${locale} subscribers with a service badge`).toEqual([])
             await snap(page, `status-${locale}-subscriber-service-badge`)
