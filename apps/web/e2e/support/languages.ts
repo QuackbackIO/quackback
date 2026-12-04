@@ -18,6 +18,7 @@ import { generateId, toUuid } from '@quackback/ids'
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { supportDb } from './db'
 import { supportEnv } from './env'
+import { clientIp } from './api-client'
 import type { SettingsPatch } from './isolated-settings'
 
 /** Save a screenshot for the evidence folder when E2E_GALLERY_DIR is set. */
@@ -181,12 +182,24 @@ export function hcLanguages(opts: {
   }
 }
 
-/** A browser context in one language (its locale and its Accept-Language). */
-export async function visitorContext(browser: Browser, tag: string): Promise<BrowserContext> {
+/**
+ * A browser context in one language (its locale and its Accept-Language).
+ * `ownAddress` gives it a client address of its own, so the widget's
+ * per-address limits (identify, visitor sessions) are not shared with every
+ * other test on loopback.
+ */
+export async function visitorContext(
+  browser: Browser,
+  tag: string,
+  opts: { ownAddress?: boolean } = {}
+): Promise<BrowserContext> {
   return browser.newContext({
     baseURL: supportEnv().baseUrl,
     locale: tag,
-    extraHTTPHeaders: { 'Accept-Language': `${tag},${tag.split('-')[0]};q=0.9` },
+    extraHTTPHeaders: {
+      'Accept-Language': `${tag},${tag.split('-')[0]};q=0.9`,
+      ...(opts.ownAddress ? { 'x-e2e-client-ip': clientIp() } : {}),
+    },
   })
 }
 
