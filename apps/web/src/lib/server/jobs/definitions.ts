@@ -515,6 +515,7 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     name: 'analytics',
     cron: '0 * * * *',
     fleetConcurrency: 4,
+    leaseMs: 120_000,
     maxAttempts: 3,
     // Past a database restart's recovery, not inside it. The next slot is an
     // hour away, so a late retry costs nothing.

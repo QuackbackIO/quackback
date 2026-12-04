@@ -106,13 +106,18 @@ const DIMENSION_COLUMNS: Record<string, string> = {
 }
 
 /** Top-N labels per dimension for one (period, surface) scope, visitor-ranked. */
-async function computeTopStats(db: Database, fromDate: string, surface: string): Promise<TopRow[]> {
+export async function computeTopStats(
+  db: Database,
+  fromDate: string,
+  toDate: string,
+  surface: string
+): Promise<TopRow[]> {
   const surfaceFilter = surface === 'all' ? '' : `AND surface = '${surface}'`
   const blocks = Object.entries(DIMENSION_COLUMNS).map(
     ([dimension, column]) => `(
       SELECT '${dimension}' AS dimension, ${column} AS label, count(DISTINCT visitor_hash)::int AS visitors
       FROM page_views
-      WHERE occurred_at >= '${fromDate}'::date AND ${column} IS NOT NULL ${surfaceFilter}
+      WHERE occurred_at >= '${fromDate}'::date AND occurred_at < '${toDate}'::date AND ${column} IS NOT NULL ${surfaceFilter}
       GROUP BY ${column}
       ORDER BY visitors DESC, label ASC
       LIMIT ${TOP_N}
@@ -130,81 +135,80 @@ async function computeTopStats(db: Database, fromDate: string, surface: string):
 export async function refreshVisitorAnalytics(db: Database, opts?: { now?: Date }): Promise<void> {
   const now = opts?.now ?? new Date()
 
-  // Daily rows: both days recompute concurrently, one multi-row upsert each.
-  await Promise.all(
-    [-1, 0].map(async (offset) => {
-      const date = utcDay(now, offset)
-      const stats = await computeDayStats(db, date)
-      const rows = VISITOR_SURFACES.map((surface) => {
-        const row = stats.find((s) => s.surface === surface)
-        return {
-          date,
-          surface,
-          uniqueVisitors: row?.uniqueVisitors ?? 0,
-          pageviews: row?.pageviews ?? 0,
-          visits: row?.visits ?? 0,
-          computedAt: new Date(),
-        }
-        // Days with no traffic get zero rows only while recomputed (today or
-        // yesterday); truly empty historical days simply have no row.
-      }).filter((row) => !(offset === -1 && row.pageviews === 0))
-      if (rows.length === 0) return
-      await db
-        .insert(visitorStatsDaily)
-        .values(rows)
-        .onConflictDoUpdate({
-          target: [visitorStatsDaily.date, visitorStatsDaily.surface],
-          set: {
-            uniqueVisitors: sql`excluded.unique_visitors`,
-            pageviews: sql`excluded.pageviews`,
-            visits: sql`excluded.visits`,
-            computedAt: sql`excluded.computed_at`,
-          },
-        })
-    })
-  )
-
-  // Top snapshots: all (period, surface) scans are independent reads, so they
-  // run concurrently (bounded by the pool); each period then swaps its
-  // snapshot rows in one transaction.
-  await Promise.all(
-    Object.entries(VISITOR_PERIODS).map(async ([period, days]) => {
-      const fromDate = utcDay(now, -days)
-      const perSurface = await Promise.all(
-        VISITOR_SURFACES.map(async (surface) => ({
-          surface,
-          rows: await computeTopStats(db, fromDate, surface),
-        }))
-      )
-
-      const snapshots: (typeof visitorTopStats.$inferInsert)[] = []
-      for (const { surface, rows } of perSurface) {
-        let currentDimension = ''
-        let rank = 0
-        for (const row of rows) {
-          if (row.dimension !== currentDimension) {
-            currentDimension = row.dimension
-            rank = 0
-          }
-          rank += 1
-          snapshots.push({
-            period,
-            surface,
-            dimension: row.dimension,
-            rank,
-            label: row.label,
-            count: row.visitors,
-            computedAt: new Date(),
-          })
-        }
+  // Daily rows: recompute sequentially so at most one DB connection is held at
+  // a time (avoiding pool/lock exhaustion under PlanetScale PS-5 limits).
+  for (const offset of [-1, 0]) {
+    const date = utcDay(now, offset)
+    const stats = await computeDayStats(db, date)
+    const rows = VISITOR_SURFACES.map((surface) => {
+      const row = stats.find((s) => s.surface === surface)
+      return {
+        date,
+        surface,
+        uniqueVisitors: row?.uniqueVisitors ?? 0,
+        pageviews: row?.pageviews ?? 0,
+        visits: row?.visits ?? 0,
+        computedAt: new Date(),
       }
-
-      await db.transaction(async (tx) => {
-        await tx.delete(visitorTopStats).where(sql`period = ${period}`)
-        if (snapshots.length > 0) {
-          await tx.insert(visitorTopStats).values(snapshots)
-        }
+      // Days with no traffic get zero rows only while recomputed (today or
+      // yesterday); truly empty historical days simply have no row.
+    }).filter((row) => !(offset === -1 && row.pageviews === 0))
+    if (rows.length === 0) continue
+    await db
+      .insert(visitorStatsDaily)
+      .values(rows)
+      .onConflictDoUpdate({
+        target: [visitorStatsDaily.date, visitorStatsDaily.surface],
+        set: {
+          uniqueVisitors: sql`excluded.unique_visitors`,
+          pageviews: sql`excluded.pageviews`,
+          visits: sql`excluded.visits`,
+          computedAt: sql`excluded.computed_at`,
+        },
       })
+  }
+
+  // Top snapshots: run (period, surface) scans strictly sequentially so at
+  // most one DB connection is used at a time, bounded by toDate = utcDay(now, 2)
+  // to prune future empty page_views_* partitions.
+  const toDate = utcDay(now, 2)
+  for (const [period, days] of Object.entries(VISITOR_PERIODS)) {
+    const fromDate = utcDay(now, -days)
+    const perSurface: Array<{ surface: string; rows: TopRow[] }> = []
+    for (const surface of VISITOR_SURFACES) {
+      perSurface.push({
+        surface,
+        rows: await computeTopStats(db, fromDate, toDate, surface),
+      })
+    }
+
+    const snapshots: (typeof visitorTopStats.$inferInsert)[] = []
+    for (const { surface, rows } of perSurface) {
+      let currentDimension = ''
+      let rank = 0
+      for (const row of rows) {
+        if (row.dimension !== currentDimension) {
+          currentDimension = row.dimension
+          rank = 0
+        }
+        rank += 1
+        snapshots.push({
+          period,
+          surface,
+          dimension: row.dimension,
+          rank,
+          label: row.label,
+          count: row.visitors,
+          computedAt: new Date(),
+        })
+      }
+    }
+
+    await db.transaction(async (tx) => {
+      await tx.delete(visitorTopStats).where(sql`period = ${period}`)
+      if (snapshots.length > 0) {
+        await tx.insert(visitorTopStats).values(snapshots)
+      }
     })
-  )
+  }
 }
