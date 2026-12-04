@@ -232,6 +232,16 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     regconfig: 'simple',
     search: 'words',
   },
+  hi: {
+    code: 'hi',
+    own: 'हिन्दी',
+    english: 'Hindi',
+    cldr: 'hi',
+    script: 'Deva',
+    dir: 'ltr',
+    regconfig: 'hindi',
+    search: 'words',
+  },
 }
 
 /** Every row, in table order. */

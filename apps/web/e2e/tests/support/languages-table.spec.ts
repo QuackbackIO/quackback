@@ -28,6 +28,7 @@ const PICKER_ORDER: readonly SupportedLocale[] = [
   'ar',
   'fa',
   'he',
+  'hi',
   'ja',
   'ko',
   'ru',
