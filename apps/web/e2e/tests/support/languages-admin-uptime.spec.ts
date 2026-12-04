@@ -149,7 +149,8 @@ test.describe(
             await api.post('/api/v1/status/services', { data: { name: `Manual ${marker}` } })
           )
           // A checked monitor that is down, its last check timed out. It is
-          // made a checked monitor in the database, so no prober has it to check.
+          // made a checked monitor in the database with no check settings, so
+          // the prober skips it and never replaces the stored cause.
           const downName = `Uptime ${marker}d`
           const downId = await created(
             await api.post('/api/v1/status/services', { data: { name: downName } })
