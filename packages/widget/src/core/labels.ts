@@ -33,6 +33,8 @@ const PANEL_TITLE: Record<string, string> = {
   'zh-tw': '說明',
   sv: 'Hjälp',
   da: 'Hjælp',
+  nb: 'Hjelp',
+  no: 'Hjelp',
 }
 
 export function panelTitle(locale: string | undefined): string {
@@ -144,6 +146,18 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     close: 'Luk hjælp',
     unread: (n, c) => `${n}, ${c} ulæste`,
     updates: (n) => `${n}, nyheder`,
+  },
+  nb: {
+    open: 'Åpne hjelp',
+    close: 'Lukk hjelp',
+    unread: (n, c) => `${n}, ${c} uleste`,
+    updates: (n) => `${n}, nyheter`,
+  },
+  no: {
+    open: 'Åpne hjelp',
+    close: 'Lukk hjelp',
+    unread: (n, c) => `${n}, ${c} uleste`,
+    updates: (n) => `${n}, nyheter`,
   },
 }
 

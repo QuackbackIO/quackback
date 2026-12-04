@@ -97,6 +97,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'faktura',
     },
   },
+  {
+    code: 'nb',
+    tag: 'nb-NO',
+    search: {
+      title: 'Endre passordet for kontoen',
+      body: 'Åpne innstillingene og velg et nytt.',
+      query: 'konto',
+      miss: 'faktura',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */
