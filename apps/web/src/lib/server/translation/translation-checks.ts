@@ -142,3 +142,22 @@ export function checkTranslation(input: TranslationCheckInput): TranslationCheck
 
   return { ok: problems.length === 0, problems }
 }
+
+/** Web addresses written as text, trailing punctuation dropped. */
+const WEB_ADDRESS = /\b(?:https?:\/\/|www\.)[^\s<>()]+/gi
+
+function targetsOf(body: TiptapContent | null): Set<string> {
+  const parts = partsOf(body)
+  const written = (parts.text.match(WEB_ADDRESS) ?? []).map((u) => u.replace(/[.,;:!?'"»]+$/u, ''))
+  return new Set([...parts.links, ...parts.images, ...parts.embeds, ...written])
+}
+
+/**
+ * The link, image and embed targets, and web addresses written as text, that
+ * the result has and the source does not. A translation sent without a
+ * person's review must add none.
+ */
+export function addedTargets(source: TiptapContent | null, result: TiptapContent | null): string[] {
+  const kept = targetsOf(source)
+  return [...targetsOf(result)].filter((target) => !kept.has(target))
+}
