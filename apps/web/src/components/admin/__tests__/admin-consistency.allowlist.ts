@@ -54,7 +54,6 @@ export const ALLOWLIST: Record<RuleName, string[]> = {
     // Also edited by the open portal builder stack; fixed after it merges.
     'components/admin/conversation/copilot-panel.tsx',
     'components/admin/feedback/voters-avatar-stack.tsx',
-    'components/admin/settings/boards/create-board-dialog.tsx',
   ],
   exclamation: [],
   uppercase: [

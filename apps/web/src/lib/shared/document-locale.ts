@@ -58,6 +58,12 @@ const LOCALIZED_ROUTE_IDS = new Set([
   '/admin/settings/security/sso_/$providerId',
   '/admin/settings/security/sso_/new',
   '/admin/settings/labs',
+  // The feedback settings: boards with their access, moderation and data,
+  // statuses and tags. Board, status, tag and segment names stay as written.
+  '/admin/settings/boards/',
+  '/admin/settings/boards/$slug',
+  '/admin/settings/statuses',
+  '/admin/settings/tags',
   // The AI & Automation pages under settings (with every Quackback AI tab,
   // AI_TABS below). The settings layout and the other settings pages stay English.
   '/admin/settings/workflows',

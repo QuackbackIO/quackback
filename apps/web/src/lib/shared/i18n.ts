@@ -1,3 +1,5 @@
+import type { IntlShape } from 'react-intl'
+
 export const DEFAULT_LOCALE = 'en' as const
 
 export const SUPPORTED_LOCALES = [
@@ -320,6 +322,10 @@ export const AREA_MESSAGE_PREFIXES = {
   // Domains, custom domains and the DNS record table: the Domains pages and
   // every settings page that shows a custom domain or a record to publish.
   adminDomainSettings: ['admin.settings.domains.'],
+  // The New board dialog, which Home's and the Launch plan's board task open
+  // too (`loadLaunchMessages` adds it to their strings). Ahead of the channel
+  // settings that hold the rest of its prefix.
+  adminCreateBoard: ['admin.settings.channels.createBoard.'],
   adminChannelSettings: ['admin.settings.channels.'],
   adminIntegrationSettings: ['admin.settings.integrations.'],
   adminIntegrationCatalog: ['admin.integrationCatalog.'],
@@ -546,7 +552,8 @@ export function isLaunchMessage(key: string): boolean {
 }
 
 /**
- * Home's and the Launch plan page's strings in a locale. None in English, which
+ * Home's and the Launch plan page's strings in a locale, with the New board
+ * dialog their board task opens. None in English, which
  * these admin pages render from the code (see {@link loadAdminMessages}).
  */
 export async function loadLaunchMessages(locale: SupportedLocale): Promise<Record<string, string>> {
@@ -554,7 +561,8 @@ export async function loadLaunchMessages(locale: SupportedLocale): Promise<Recor
   const all = await loadMessages(locale)
   const subset: Record<string, string> = {}
   for (const [key, value] of Object.entries(all)) {
-    if (isLaunchMessage(key)) subset[key] = value
+    // The board task opens the New board dialog, so its area rides along.
+    if (isLaunchMessage(key) || messageArea(key) === 'adminCreateBoard') subset[key] = value
   }
   return subset
 }
@@ -730,4 +738,13 @@ export async function loadPortalMessages(locale: SupportedLocale): Promise<Recor
     if (PORTAL_MESSAGE_PREFIXES.some((prefix) => key.startsWith(prefix))) subset[key] = value
   }
   return subset
+}
+
+/**
+ * Items as a plain list: "A, B, C" in English, as admin pages have always
+ * listed names; each other language joins them its own way.
+ */
+export function plainList(intl: IntlShape, items: readonly string[]): string {
+  if (intl.locale.split('-')[0]!.toLowerCase() === 'en') return items.join(', ')
+  return intl.formatList(items, { type: 'conjunction' })
 }

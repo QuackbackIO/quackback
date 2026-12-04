@@ -55,11 +55,11 @@ test.describe('the teammate language in admin', () => {
         ).toBeVisible()
 
         // Not translated yet: English document, French rail that says so.
-        await openAdminIn(page, '/admin/settings/tags', 'fr')
+        await openAdminIn(page, '/admin/settings/developers', 'fr')
         await expect(
           page.locator('[data-admin-rail]').getByRole('link', { name: fr['admin.nav.roadmap'] })
         ).toBeVisible()
-        await snap(page, 'adm-fr-tag-settings-english-page-french-rail')
+        await snap(page, 'adm-fr-developer-settings-english-page-french-rail')
       } finally {
         await context.close()
       }
@@ -141,9 +141,9 @@ test.describe('the teammate language in admin', () => {
         return box.x + box.width / 2 > page.viewportSize()!.width / 2
       }
       try {
-        await openAdminIn(page, '/admin/settings/tags', 'ar')
+        await openAdminIn(page, '/admin/settings/developers', 'ar')
         expect(await railRight()).toBe(false)
-        await snap(page, 'adm-ar-tag-settings-ltr-arabic-rail')
+        await snap(page, 'adm-ar-developer-settings-ltr-arabic-rail')
 
         await page.evaluate(() => {
           ;(window as { sameDocument?: boolean }).sameDocument = true

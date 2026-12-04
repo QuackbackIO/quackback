@@ -79,6 +79,16 @@ describe('documentLocale', () => {
       expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'ar'), id).toBe('ar')
     }
   })
+  it('localizes the feedback settings: boards, statuses and tags', () => {
+    for (const id of [
+      '/admin/settings/boards/',
+      '/admin/settings/boards/$slug',
+      '/admin/settings/statuses',
+      '/admin/settings/tags',
+    ]) {
+      expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'ar'), id).toBe('ar')
+    }
+  })
   it('keeps the other settings pages on the default', () => {
     for (const id of [
       '/admin/settings',
