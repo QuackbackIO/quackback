@@ -153,6 +153,31 @@ describe('prepareBlock + acceptBlockTranslation', () => {
     }
   })
 
+  it('cuts a link that runs on into Chinese or Thai words back to the original address', () => {
+    const prepared = prepareBlock({
+      kind: 'message',
+      body: doc('Visit https://example.com/help for help'),
+    })
+    // Each linked piece of text, with where its link goes.
+    const linksOf = (d: TiptapContent): Array<[string, unknown]> => [
+      ...(d.marks ?? []).flatMap((m): Array<[string, unknown]> =>
+        m.type === 'link' ? [[d.text ?? '', m.attrs?.href]] : []
+      ),
+      ...(d.content ?? []).flatMap(linksOf),
+    ]
+    for (const body of [
+      '访问https://example.com/help获取帮助',
+      'ดูที่https://example.com/helpเพื่อขอความช่วยเหลือ',
+    ]) {
+      const accepted = acceptBlockTranslation(prepared, { body, labels: [] })
+      expect(accepted).not.toBeNull()
+      expect(linksOf(accepted!.bodyJson)).toEqual([
+        ['https://example.com/help', 'https://example.com/help'],
+      ])
+      expect(textOf(accepted!.bodyJson)).toBe(body)
+    }
+  })
+
   it('refuses a written address whose host runs on into the next word', () => {
     // A full stop such as 。 can act as a dot in a host name.
     const prepared = prepareBlock({ kind: 'message', body: doc('See https://example.com.') })
