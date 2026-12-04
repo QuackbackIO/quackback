@@ -18,6 +18,7 @@ import type { SupportedLocale } from '../../../src/lib/shared/i18n'
  */
 const PICKER_ORDER: readonly SupportedLocale[] = [
   'en',
+  'cs',
   'de',
   'es',
   'fr',

@@ -241,7 +241,8 @@ MCP descriptions and the model prompts all read the table.
    `SAME_AS_ENGLISH`.
 
 5. Add the words the language keeps in English to `SAME_AS_ENGLISH` in
-   `locales/__tests__/same-as-english.ts`.
+   `locales/__tests__/same-as-english.ts`. A long list goes in its own file,
+   `locales/__tests__/same-as-english/<code>.ts`, imported there.
 6. Add the language to the widget SDK, which cannot import the app:
    `WIDGET_LOCALES` in `packages/widget/src/types.ts`, its labels in
    `packages/widget/src/core/labels.ts`, and the list in
