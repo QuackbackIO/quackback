@@ -155,10 +155,10 @@ describe.skipIf(!fixture.available)('widget identify language (real DB, rolled b
   })
 
   it('keeps the stored language when the request names none the product has', async () => {
-    const email = `ja-${suffix()}@example.com`
+    const email = `eo-${suffix()}@example.com`
     const userId = await seedPerson({ email, externalId: null })
     await testDb.update(user).set({ detectedLocale: 'fr' }).where(eq(user.id, userId))
-    await identify({ sub: `ext-${suffix()}`, email }, { acceptLanguage: 'ja-JP' })
+    await identify({ sub: `ext-${suffix()}`, email }, { acceptLanguage: 'eo' })
     expect((await loadUser({ id: userId }))?.detectedLocale).toBe('fr')
   })
 

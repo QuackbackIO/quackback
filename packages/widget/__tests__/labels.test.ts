@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { launcherLabels, panelTitle } from '../src/core/labels'
+import { WIDGET_LOCALES } from '../src/types'
 
 describe('labels for a locale', () => {
   it.each(['constructor', 'toString', '__proto__', 'hasOwnProperty'])(
@@ -27,6 +28,15 @@ describe('labels for a locale', () => {
     'gives %s the simplified Chinese names',
     (locale) => {
       expect(launcherLabels(locale).open).toBe('打开帮助')
+    }
+  )
+
+  it.each(WIDGET_LOCALES.filter((locale) => locale !== 'en'))(
+    'names the launcher and panel in %s, not in English',
+    (locale) => {
+      expect(launcherLabels(locale).open).not.toBe('Open help')
+      expect(launcherLabels(locale).close).not.toBe('Close help')
+      expect(panelTitle(locale)).not.toBe('Help')
     }
   )
 })
