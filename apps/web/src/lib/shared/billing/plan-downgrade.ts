@@ -194,7 +194,7 @@ const PLAN_FEATURES: ReadonlyArray<{
   },
   {
     key: 'aiTranslation',
-    lost: 'AI article translation pauses after 7 days. Published translations stay.',
+    lost: 'AI translation pauses after 7 days. Published translations stay.',
     plans: ['business', 'enterprise'],
   },
   {

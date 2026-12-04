@@ -35,10 +35,10 @@ export const PLAN_FEATURE_NAMES: Record<string, { name: Descriptor; plural: bool
     name: { id: 'common.errorPage.feature.aiDrafts', defaultMessage: 'AI drafts' },
     plural: true,
   },
-  'AI article translation': {
+  'AI translation': {
     name: {
       id: 'common.errorPage.feature.aiArticleTranslation',
-      defaultMessage: 'AI article translation',
+      defaultMessage: 'AI translation',
     },
     plural: false,
   },
