@@ -340,10 +340,13 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
   {
     // Enqueued on the transaction of every monitor change in a pooled
     // deployment; writes the workspace's line in the registry database's
-    // monitoring index. One at a time per process; the handler counts at run
-    // time, so a later run corrects an earlier one.
+    // monitoring index. The handler counts after each write and writes again
+    // until the two agree, so runs on several replicas settle on the latest
+    // counts. Retries stretch over hours so a registry outage cannot lose the
+    // update.
     name: 'monitor-registry-sync',
-    maxAttempts: 5,
+    maxAttempts: HOOK_RETRY_ATTEMPTS,
+    backoffMs: (attemptsMade) => hookRetryDelayMs(attemptsMade),
     concurrency: 1,
     handler: () =>
       import('@/lib/server/domains/status/status-monitor-registry-sync-queue').then(

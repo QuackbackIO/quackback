@@ -50,3 +50,17 @@ describe('the analytics refresh', () => {
     expect(retryBackoffMs(def!, 1, () => 0)).toBeGreaterThanOrEqual(60_000)
   })
 })
+
+describe('the monitoring index sync', () => {
+  it('keeps retrying through a registry outage of several hours', () => {
+    // A workspace whose update is lost drops out of the index, and its
+    // monitors go unchecked until the next monitor change.
+    const def = findJobDefinition('monitor-registry-sync')
+    expect(def).toBeDefined()
+    let span = 0
+    for (let attempt = 1; attempt < def!.maxAttempts!; attempt++) {
+      span += retryBackoffMs(def!, attempt, () => 0)
+    }
+    expect(span).toBeGreaterThanOrEqual(6 * 60 * 60_000)
+  })
+})
