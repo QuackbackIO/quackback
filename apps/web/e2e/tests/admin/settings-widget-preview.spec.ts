@@ -1,5 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { waitForHydration } from '../../utils/helpers'
+import { pickTile } from '../../utils/widget-settings'
 import { setSupportSurfaces, setThemeMode, setWidgetSurfaces } from '../../utils/db-helpers'
 
 /**
@@ -62,14 +63,6 @@ async function openWidgetSettings(page: Page) {
   await page.goto('/admin/settings/widget')
   await waitForHydration(page.getByRole('radio', { name: 'Card' }))
   await expect(launcher(page)).toBeVisible()
-}
-
-/** Pick a tile and wait for its save to land (tiles lock while saving). */
-async function pickTile(page: Page, name: string) {
-  const tile = page.getByRole('radio', { name, exact: true })
-  await tile.click()
-  await expect(tile).toHaveAttribute('aria-checked', 'true')
-  await expect(tile).not.toHaveAttribute('data-disabled', '', { timeout: 15_000 })
 }
 
 async function setGreeting(page: Page, value: string) {

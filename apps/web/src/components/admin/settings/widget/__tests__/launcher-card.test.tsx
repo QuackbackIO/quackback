@@ -148,6 +148,35 @@ describe('LauncherCard', () => {
     finishGreeting()
   })
 
+  it('takes a second pick while Card is still saving, and saves the last pick', async () => {
+    let finishFirst: () => void = () => {}
+    mutateAsync.mockImplementationOnce(
+      () => new Promise<object>((resolve) => (finishFirst = () => resolve({})))
+    )
+    renderCard()
+    fireEvent.click(tile('Card'))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
+    expect(tile('Dot').hasAttribute('data-disabled')).toBe(false)
+    fireEvent.click(tile('Dot'))
+    expect(tile('Dot').getAttribute('aria-checked')).toBe('true')
+    finishFirst()
+    await waitFor(() =>
+      expect(mutateAsync).toHaveBeenLastCalledWith({ changelog: { announceOnLauncher: false } })
+    )
+    expect(mutateAsync).toHaveBeenCalledTimes(2)
+    expect(tile('Dot').getAttribute('aria-checked')).toBe('true')
+  })
+
+  it('goes back to the last saved choice when a later save fails', async () => {
+    renderCard()
+    fireEvent.click(tile('Card'))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(1))
+    mutateAsync.mockRejectedValueOnce(new Error('save failed'))
+    fireEvent.click(tile('Dot'))
+    await waitFor(() => expect(mutateAsync).toHaveBeenCalledTimes(2))
+    await waitFor(() => expect(tile('Card').getAttribute('aria-checked')).toBe('true'))
+  })
+
   it('disables the tiles and says why while the Changelog tab is off', () => {
     renderCard({ changelogTabOn: false })
     const group = screen.getByRole('radiogroup', { name: 'New updates' })
