@@ -22,6 +22,8 @@ import {
   principal,
   sql,
 } from '@/lib/server/db'
+import { ALL_PERMISSIONS } from '@/lib/shared/permissions'
+import type { Actor } from '@/lib/server/policy/types'
 
 vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
@@ -44,6 +46,8 @@ vi.mock('../help-center-embedding.service', () => ({
 
 const { hybridSearchForLocale, searchArticleIdsRanked } =
   await import('../help-center-search.service')
+const { listArticles } = await import('../help-center.article.query')
+const { searchWorkspace } = await import('@/lib/server/domains/assistant/ask-search')
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -138,6 +142,36 @@ describe.skipIf(!fixture.available)('help center search by language', () => {
     await article('รีเซ็ตรหัสผ่าน', 'เปิดการตั้งค่า', 'th')
     expect(await hybridSearchForLocale('%', 'th', 10)).toEqual([])
     expect(await hybridSearchForLocale('_', 'th', 10)).toEqual([])
+  })
+
+  it("filters the article list by each article's own language: a Polish word English would stem, a Thai word by substring", async () => {
+    useLanguages('pl')
+    // English stems "faktury" to "fakturi", which a Polish index never holds.
+    const polish = await article('Twoje faktury', 'Pobierz faktury z ustawień.', 'pl')
+    const thai = await article('รีเซ็ตรหัสผ่าน', 'เปิดการตั้งค่า', 'th')
+    const keyword = { searchMode: 'keyword' as const }
+    const ids = async (search: string) =>
+      (await listArticles({ search }, keyword)).items.map((item) => item.id)
+    expect(await ids('faktury')).toEqual([polish])
+    expect(await ids('รหัสผ่าน')).toEqual([thai])
+  })
+
+  it("finds a Polish article in workspace search by a word in its body, read in the article's language", async () => {
+    const polish = await article('Rozliczenia', 'Pobierz swoje faktury z ustawień konta.', 'pl')
+    const admin: Actor = {
+      principalId: author,
+      principalType: 'user',
+      role: 'admin',
+      permissions: new Set(ALL_PERMISSIONS),
+      segmentIds: new Set(),
+    }
+    const { results } = await searchWorkspace(
+      'faktury',
+      admin,
+      { helpCenter: true },
+      { kind: 'article' }
+    )
+    expect(results.map((result) => result.id)).toContain(polish)
   })
 
   it('indexes Polish, Ukrainian and Thai words as written, not with English rules', async () => {

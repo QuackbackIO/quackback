@@ -39,9 +39,9 @@ const vector = customType<{ data: number[] }>({
  * rest) fall back to 'simple' (whitespace/punctuation tokens, no stemming,
  * no stopwords), never to English, whose stemming and stopwords mangle
  * another language's words. Codes the product has no catalogue for yet are
- * listed so a new language needs no migration; configs Postgres added in 16
- * or later (catalan, hindi, serbian, estonian) are left out until the oldest
- * supported Postgres has them.
+ * listed so a new language needs no migration. Every config here ships with
+ * Postgres 15 and later; estonian, which needs Postgres 17, is left out
+ * until the oldest supported Postgres has it.
  *
  * This is the single source of truth: {@link localeRegconfigCaseSql}
  * generates the migration's GENERATED column expression from it, and the
@@ -69,6 +69,9 @@ export const LOCALE_TO_REGCONFIG: Record<string, string> = {
   ro: 'romanian',
   sv: 'swedish',
   tr: 'turkish',
+  ca: 'catalan',
+  hi: 'hindi',
+  sr: 'serbian',
 }
 
 /** The regconfig for a language with no stemmer: words as written. */
