@@ -1,6 +1,6 @@
 # Filipino (fil) conventions for Quackback
 
-Read with `glossary.json` (fixed terms) and `../src/translating.md`. Write the everyday
+Read with the glossary (`fil.json`) (fixed terms) and `docs/translating.md`. Write the everyday
 Filipino of Philippine software (Google, Facebook, GCash in Filipino): natural Taglish
 where tech words are English loans, Filipino grammar around them. Never deep or archaic
 Tagalog coinages (`sulatroniko`, `kompyuter` style), never word-by-word English.
@@ -91,7 +91,7 @@ pagbabago`). This is the Google and Facebook Filipino norm.
 
 Quackback, Quackback AI, Copilot, Messenger and all brand, product and protocol names;
 acronyms (AI, API, SSO, SAML, OIDC, SLA, CSAT, CSV, PDF, URL, DNS, HTML, JSON, MCP, OAuth);
-code, URLs, keys, header names, HTTP methods. Loanwords fixed in `glossary.json` (post,
+code, URLs, keys, header names, HTTP methods. Loanwords fixed in the glossary (`fil.json`) (post,
 board, roadmap, changelog, help center, inbox, ticket, workspace, contact, tag, status,
 workflow, macro, snippet, subscriber, monitor, maintenance, email, link, settings via
 `Mga setting`, and others). Everything else is Filipino.
@@ -118,9 +118,8 @@ Avoid a value that is exactly the English when Filipino has a natural form: writ
 - Never translate placeholder names, `<tag>` names, keys, URLs or code. Keep every tag pair.
 - Filipino runs about 20-40% longer than English. Keep short labels short: drop `ang`,
   `mo` and `mga` where the label is still clear (`Bagong post`, `I-save`).
-- Validate each chunk: `bun ../validate.mjs fil <draft.json> <source-chunk.json>`.
 
 ## From the glossary
 
 - register: ikaw / mo (no po)
-- note: Fixed term choices. Lowercase entries are lowercase mid-sentence and capitalised at the start of a label. Pair with conventions.md.
+- note: Fixed term choices. Lowercase entries are lowercase mid-sentence and capitalised at the start of a label. Pair with this file.
