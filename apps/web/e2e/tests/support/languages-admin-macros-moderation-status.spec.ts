@@ -35,7 +35,7 @@ const KEPT = [
   /\b[A-Z][\w&.' -]{0,40} <[\w.+-]+@[\w-]+(?:\.[\w-]+)+>/g,
   /[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g,
   /\b[\w-]+(\.[\w-]+)+\b/g,
-  // main's status badge hint names a README and its ?uptime=30d option as typed.
+  // The status badge hint names a README and its ?uptime=30d option as typed.
   /\bREADME\b|\?uptime=30d/g,
 ]
 
