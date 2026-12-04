@@ -4,6 +4,7 @@
  * search. They call the same service functions as the editor and the REST API.
  */
 import { PERMISSIONS } from '@/lib/shared/permissions'
+import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
 import { z } from 'zod'
 import type { McpServer } from '@modelcontextprotocol/server'
 import type { CallToolResult } from '@modelcontextprotocol/server'
@@ -28,8 +29,7 @@ import {
 import type { McpAuthContext } from '../types'
 import { registerTool, jsonResult, errorResult, WRITE, articleResult } from './helpers'
 
-export const LOCALE_DESCRIBE =
-  'A product language code (en, de, fr, es, ar, ru, pt-br, zh-cn, zh-tw, nl, pl, th, uk).'
+export const LOCALE_DESCRIBE = `A product language code (${SUPPORTED_LOCALES.join(', ')}).`
 
 const translateArticleSchema = {
   articleId: z.string().describe('Article TypeID'),
