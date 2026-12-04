@@ -618,6 +618,11 @@ describe('an added language from its tags', () => {
     ['bn-IN', 'bn'],
     ['ms', 'ms'],
     ['ms-MY', 'ms'],
+    ['fil', 'fil'],
+    ['fil-PH', 'fil'],
+    // Tagalog, the language Filipino is based on, by its own code.
+    ['tl', 'fil'],
+    ['tl-PH', 'fil'],
   ])('reads the tag %s as %s', (tag, code) => {
     expect(normalizeLocale(tag)).toBe(code)
     expect(matchAcceptLanguage(`${tag},en;q=0.5`)).toBe(code)
