@@ -37,6 +37,7 @@ import { reportTimeline, useNow, type ReportEntry } from './incident-model'
 import { IncidentNotFound, IncidentPageSkeleton } from './incident-empty'
 import { LinkedConversations } from './linked-conversations'
 import { statusLinkQueries } from '@/lib/client/queries/status-links'
+import { rootCauseLabel } from '../root-cause'
 
 export function IncidentReport({ incidentId }: { incidentId: string }) {
   const incident = useQuery(statusIncidentQueries.detail(incidentId))
@@ -253,7 +254,7 @@ function ReportBody({
                 id: 'admin.status.incidents.rootCause',
                 defaultMessage: 'Root cause',
               })}
-              value={first?.rootCause ?? ''}
+              value={first?.rootCause ? rootCauseLabel(intl, first.rootCause) : ''}
             />
           </div>
 
