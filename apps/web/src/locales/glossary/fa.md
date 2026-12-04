@@ -1,6 +1,6 @@
 # Persian (fa) conventions
 
-Read with `glossary.json`. Glossary terms win over your own preference, in every chunk. Persian reads right to left; write the text in natural Persian order and let the page handle direction.
+Read with the glossary (`fa.json`). Glossary terms win over your own preference, everywhere. Persian reads right to left; write the text in natural Persian order and let the page handle direction.
 
 ## Register: "شما"
 
@@ -53,7 +53,7 @@ Read with `glossary.json`. Glossary terms win over your own preference, in every
 
 ## Words that stay in English
 
-Quackback, Quackback AI, Copilot, Messenger, and every brand or provider name (GitHub, Slack, Jira, Linear, Zendesk, Intercom, Freshdesk, Stripe, Google, Microsoft, ntfy, OpenRouter).
+Quackback, Quackback AI, Copilot, Messenger, and every brand or provider name (GitHub, Slack, Jira, Linear, Stripe, Google, Microsoft, ntfy, OpenRouter).
 Acronyms in Latin letters: SSO, SLA, CSAT, API, URL, DNS, SPF, DKIM, DMARC, MCP, OIDC, SAML, HTML, CSS, JSON, CSV, PDF, OIDC `claim`.
 Persian loanwords written in Persian letters (not Latin): پست، تیکت، ویجت، پورتال، لینک، فایل، ایمیل، چت، فیلتر، داشبورد، وب‌هوک، پلن، آنلاین، آواتار، لانچر، سگمنت.
 Code, keys, URLs, HTTP header names, CLI commands, env variables, placeholder names and `<tags>` stay exactly as written. A Latin word inside a Persian sentence needs no special marks; leave spacing normal.
