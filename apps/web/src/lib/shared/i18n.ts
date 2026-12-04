@@ -341,6 +341,10 @@ export const AREA_MESSAGE_PREFIXES = {
   // The data field pages: user, company and conversation attributes and the
   // conversation tags.
   adminDataFieldSettings: ['admin.settings.dataFields.'],
+  // An integration's connect and disconnect buttons, which the GitHub channel
+  // page shows too. Ahead of the integration settings that hold the rest of
+  // their prefix.
+  adminIntegrationConnect: ['admin.settings.integrations.oauthConnectionActions.'],
   adminIntegrationSettings: ['admin.settings.integrations.'],
   adminIntegrationCatalog: ['admin.integrationCatalog.'],
   twoFactor: ['portal.auth.twoFactor.'],

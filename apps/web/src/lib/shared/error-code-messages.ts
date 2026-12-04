@@ -276,6 +276,39 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.aiUnexpectedResponse',
     defaultMessage: 'The model returned an unexpected response shape',
   },
+  INTEGRATION_NOT_FOUND: {
+    id: 'admin.shell.errorNotice.code.integrationNotFound',
+    defaultMessage: 'Integration not found',
+  },
+  INTEGRATION_NOT_ACTIVE: {
+    id: 'admin.shell.errorNotice.code.integrationNotActive',
+    defaultMessage: 'Integration must be active',
+  },
+  INTEGRATION_RECONNECTED: {
+    id: 'admin.shell.errorNotice.code.integrationReconnected',
+    defaultMessage: 'Integration was reconnected. Reload before disconnecting.',
+  },
+  INTEGRATION_RECONNECT_REQUIRED: {
+    id: 'admin.shell.errorNotice.code.integrationReconnectRequired',
+    defaultMessage: 'Reconnect the integration and try again.',
+  },
+  INTEGRATION_UNAVAILABLE: {
+    id: 'admin.shell.errorNotice.code.integrationUnavailable',
+    defaultMessage: 'Connect the integration first',
+  },
+  INVALID_DESTINATION: {
+    id: 'admin.shell.errorNotice.code.invalidDestination',
+    defaultMessage: 'Choose a destination in the connected account',
+  },
+  STATUS_SYNC_WEBHOOK_EXISTS: {
+    id: 'admin.shell.errorNotice.code.statusSyncWebhookExists',
+    defaultMessage:
+      'A status-sync webhook is already registered with this provider for this workspace. Turn status sync off, then on again to replace it, or remove the existing webhook in the provider first.',
+  },
+  CREDENTIAL_URL_NOT_PUBLIC: {
+    id: 'admin.shell.errorNotice.code.credentialUrlNotPublic',
+    defaultMessage: 'Enter a valid public URL.',
+  },
 } as const
 
 /** The refusal values a code's words may name; each is kept as `{name}` until filled. */

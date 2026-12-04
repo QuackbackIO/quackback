@@ -52,11 +52,10 @@ export const Route = createFileRoute('/admin/settings/integrations/$type')({
       await import('@/components/admin/settings/integrations/integration-settings-registry')
     if (!getIntegrationSettingsEntry(type)) throw notFound()
     await context.queryClient.ensureQueryData(adminQueries.integrationByType(type))
-    return seedAdminAreas(
-      context.personLocale,
-      'adminIntegrationSettings',
-      'adminIntegrationCatalog'
-    )
+    // A provider's setup copy and settings panel are written in English, so
+    // the page seeds none of the shared parts' words: a teammate reads one
+    // language on it rather than a mix.
+    return seedAdminAreas(context.personLocale, 'adminIntegrationCatalog')
   },
   component: IntegrationSettingsPage,
 })

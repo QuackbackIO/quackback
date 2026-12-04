@@ -196,11 +196,20 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
     importers:
       /^(components\/admin\/settings\/(conversation-data|user-attributes|company-attributes)\/|components\/admin\/settings\/(scalar-)?attribute-list\.tsx$|routes\/admin\/settings\.(conversation-data|people|companies)\.tsx$)/,
   },
+  // The connect and disconnect buttons: the integrations pages and the
+  // GitHub channel page.
+  adminIntegrationConnect: {
+    users: /^components\/admin\/settings\/integrations\/(oauth|webhook)-connection-actions\.tsx$/,
+    importers:
+      /^(components\/admin\/settings\/integrations\/|integrations\/[a-z0-9_-]+\/ui\/|components\/admin\/settings\/github-channel-page\.tsx$|routes\/admin\/settings(\.integrations\.index|\/integrations\/\$type|\.channels_\.github)\.tsx$)/,
+  },
   adminIntegrationSettings: {
     users:
       /^(components\/admin\/settings\/integrations\/|routes\/admin\/settings(\.integrations\.index|\/integrations\/\$type)\.tsx$)/,
+    // The providers' settings panels (integrations/<provider>/ui) render inside the
+    // integrations pages.
     importers:
-      /^(components\/admin\/settings\/integrations\/|routes\/admin\/settings(\.integrations\.index|\/integrations\/\$type)\.tsx$)/,
+      /^(components\/admin\/settings\/integrations\/|integrations\/[a-z0-9_-]+\/ui\/|routes\/admin\/settings(\.integrations\.index|\/integrations\/\$type)\.tsx$)/,
   },
   adminIntegrationCatalog: {
     users:

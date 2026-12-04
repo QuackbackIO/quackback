@@ -136,7 +136,7 @@ export const enableStatusSyncFn = createServerFn({ method: 'POST' })
           throw new ConflictError(
             'STATUS_SYNC_WEBHOOK_EXISTS',
             'A status-sync webhook is already registered with this provider for this workspace. ' +
-              'Turn status sync off, then on again to replace it — or remove the existing webhook in the provider first.',
+              'Turn status sync off, then on again to replace it, or remove the existing webhook in the provider first.',
             error
           )
         }
