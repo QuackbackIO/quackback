@@ -24,3 +24,12 @@ export const ROOT_CAUSE_TEXT = {
   heartbeatMissed: 'No ping arrived within the period and grace period',
   alertSaid: 'The alert said {state}',
 } as const
+
+/**
+ * A stored cause with its one placeholder filled: `fillRootCause(ROOT_CAUSE_TEXT.alertSaid,
+ * 'state', alert.state)`. The value goes in as given, so a value that holds a
+ * replacement pattern (`$&`, `$'`) is stored as sent, not expanded.
+ */
+export function fillRootCause(text: string, name: string, value: string): string {
+  return text.replace(`{${name}}`, () => value)
+}
