@@ -41,6 +41,8 @@ export interface ConversationExportRow {
   channel: string
   createdAt: string
   visitorEmail: string | null
+  /** The interface language the visitor started the conversation in, if recorded. */
+  visitorLocale: string | null
   tickets: ConversationExportTicketRef[]
   messages: ConversationExportMessage[]
 }
@@ -53,7 +55,14 @@ export async function listConversationsForExport(): Promise<ConversationExportRo
   const rows = await db.query.conversations.findMany({
     orderBy: desc(conversations.createdAt),
     limit: MAX_EXPORT_CONVERSATIONS,
-    columns: { id: true, status: true, channel: true, createdAt: true, visitorPrincipalId: true },
+    columns: {
+      id: true,
+      status: true,
+      channel: true,
+      createdAt: true,
+      visitorPrincipalId: true,
+      visitorLocale: true,
+    },
     with: {
       messages: {
         where: isNull(conversationMessages.deletedAt),
@@ -98,6 +107,7 @@ export async function listConversationsForExport(): Promise<ConversationExportRo
     channel: c.channel,
     createdAt: c.createdAt.toISOString(),
     visitorEmail: realEmail(emailMap.get(c.visitorPrincipalId) ?? null),
+    visitorLocale: c.visitorLocale ?? null,
     tickets: ticketsByConversation.get(c.id) ?? [],
     messages: c.messages.map((m) => ({
       id: m.id,
