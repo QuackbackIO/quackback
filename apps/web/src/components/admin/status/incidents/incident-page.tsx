@@ -193,8 +193,10 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
                   defaultMessage: 'Title',
                 })}
               </Label>
+              {/* The post is the workspace's words, in its own direction. */}
               <Input
                 id="np-title"
+                dir="auto"
                 value={title}
                 maxLength={200}
                 disabled={!editable}
@@ -210,6 +212,7 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
               </Label>
               <Textarea
                 id="np-body"
+                dir="auto"
                 value={body}
                 rows={3}
                 maxLength={5000}

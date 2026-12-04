@@ -599,6 +599,7 @@ function StatusIncidentEditorContent({
             </p>
             <div className="rounded-xl border border-border/60 shadow-sm overflow-hidden focus-within:border-ring/50">
               <Textarea
+                dir="auto"
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
                 placeholder={intl.formatMessage({
@@ -1035,6 +1036,7 @@ function EditorSidebarContent({
         })}
       >
         <Input
+          dir="auto"
           value={details.title}
           onChange={(e) => onPatch({ title: e.target.value })}
           className="h-8 text-sm"

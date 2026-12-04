@@ -381,6 +381,11 @@ test.describe(
                 timeout: 20_000,
               })
               await expect(page.getByText(HEARTBEAT_MISSED)).toHaveCount(0)
+              if (where === 'not posted incident') {
+                // The drafted post is the workspace's words, in its own direction.
+                await expect(page.locator('#np-title')).toHaveAttribute('dir', 'auto')
+                await expect(page.locator('#np-body')).toHaveAttribute('dir', 'auto')
+              }
               await expectReads(page, locale, allow, where)
               await snap(page, `uptime-${locale}-${where.replace(/ /g, '-')}`)
             }

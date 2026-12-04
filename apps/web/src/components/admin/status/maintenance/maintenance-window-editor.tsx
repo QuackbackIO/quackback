@@ -389,6 +389,7 @@ function MaintenanceWindowEditor({ original }: { original: StatusMaintenanceWind
               </Label>
               <Input
                 id="mw-message"
+                dir="auto"
                 value={values.message}
                 maxLength={5000}
                 onChange={(e) => set('message', e.target.value)}
@@ -603,6 +604,7 @@ function MaintenanceWindowEditor({ original }: { original: StatusMaintenanceWind
           </Label>
           <Input
             id="mw-title"
+            dir="auto"
             value={values.title}
             maxLength={200}
             placeholder={intl.formatMessage({
