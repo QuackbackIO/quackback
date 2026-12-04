@@ -1,6 +1,6 @@
 # Bengali (bn) conventions
 
-Read with `glossary.json`. Glossary terms win over your own preference, in every chunk. Standard Bengali as written in Bangladesh and West Bengal, the way Google and Microsoft write their Bengali UI.
+Read with the glossary (`bn.json`). Glossary terms win over your own preference, everywhere. Standard Bengali as written in Bangladesh and West Bengal, the way Google and Microsoft write their Bengali UI.
 
 ## Register: "আপনি"
 
@@ -46,7 +46,7 @@ Read with `glossary.json`. Glossary terms win over your own preference, in every
 
 ## Words that stay in English (Latin script)
 
-Quackback, Quackback AI, Copilot, Messenger, AI, and every brand or provider name (GitHub, Slack, Jira, Linear, Zendesk, Intercom, Freshdesk, Stripe, Google, Microsoft, ntfy, OpenRouter).
+Quackback, Quackback AI, Copilot, Messenger, AI, and every brand or provider name (GitHub, Slack, Jira, Linear, Stripe, Google, Microsoft, ntfy, OpenRouter).
 Acronyms: SSO, SLA, CSAT, API, URL, DNS, SPF, DKIM, DMARC, MCP, OIDC, SAML, HTML, CSS, JSON, CSV, PDF.
 Code, keys, URLs, HTTP header names, CLI commands, env variables and `<tags>` stay exactly as written.
 
