@@ -142,9 +142,26 @@ describe('prepareBlock + acceptBlockTranslation', () => {
       kind: 'message',
       body: doc('See https://example.com/help.'),
     })
+    // Chinese, Japanese and Thai write the next word with no space after it.
+    for (const body of [
+      'Voir https://example.com/help',
+      '请访问https://example.com/help获取帮助。',
+      '詳しくはhttps://example.com/help。',
+      'ดูที่https://example.com/helpเพื่อขอความช่วยเหลือ',
+    ]) {
+      expect(acceptBlockTranslation(prepared, { body, labels: [] })).not.toBeNull()
+    }
+  })
+
+  it('refuses a written address whose host runs on into the next word', () => {
+    // A full stop such as 。 can act as a dot in a host name.
+    const prepared = prepareBlock({ kind: 'message', body: doc('See https://example.com.') })
     expect(
-      acceptBlockTranslation(prepared, { body: 'Voir https://example.com/help', labels: [] })
+      acceptBlockTranslation(prepared, { body: '请访问https://example.com', labels: [] })
     ).not.toBeNull()
+    expect(
+      acceptBlockTranslation(prepared, { body: '请访问https://example.com。evil.test', labels: [] })
+    ).toBeNull()
   })
 
   it('translates a rating comment prompt and a select option by its id', () => {
