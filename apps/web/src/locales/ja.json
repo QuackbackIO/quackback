@@ -3379,7 +3379,7 @@
   "admin.inbox.agentConversationThread.blockNamed": "{name}をブロックしますか？",
   "admin.inbox.agentConversationThread.blockThisPerson": "この人をブロックしますか？",
   "admin.inbox.agentConversationThread.block": "ブロック",
-  "admin.inbox.agentConversationThread.blockDescription": "この人は新しいメッセージの送信や再ログインができなくなり、自動メールも届かなくなります。チームからの返信は引き続き届きます。ブロックはいつでも解除できます。",
+  "admin.inbox.agentConversationThread.blockDescription": "このユーザーは新しいメッセージの送信や再ログインができなくなり、自動メールも送信されなくなります。チームからの返信は引き続き届きます。ブロックはいつでも解除できます。",
   "admin.inbox.agentConversationThread.snooze": "スヌーズ",
   "admin.inbox.agentConversationThread.laterToday": "今日の後ほど",
   "admin.inbox.agentConversationThread.tomorrow": "明日",
