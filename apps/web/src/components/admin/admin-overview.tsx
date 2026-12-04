@@ -5,22 +5,19 @@ import { FormattedMessage, useIntl, type MessageDescriptor } from 'react-intl'
 import { adminOverviewQueries } from '@/lib/client/queries/admin-overview'
 import {
   overviewMetricGridClass,
-  publishStatusLabel,
-  type AdminEntity,
   type AdminOverviewData,
-  type OverviewAttentionItem,
   type OverviewAttentionKind,
-  type OverviewLink,
   type OverviewMetric,
-  type OverviewMomentumItem,
-  type OverviewPublishItem,
 } from '@/lib/shared/admin-overview'
 import { cn } from '@/lib/shared/utils'
-import { EntityIcon } from '@/components/admin/entity-icon'
+import {
+  AttentionRow,
+  DeskRow,
+  MomentumRow,
+  OverviewNavLink,
+} from '@/components/admin/overview-rows'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { PageHeader } from '@/components/shared/page-header'
-import { StatusBadge } from '@/components/ui/status-badge'
-import { Avatar } from '@/components/ui/avatar'
 import { Card } from '@/components/ui/card'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useFormatNumber } from '@/components/ui/format-number'
@@ -384,93 +381,6 @@ function ModuleEmptyStates({ sections }: { sections: AdminOverviewData['sections
   )
 }
 
-function OverviewEntityRow({
-  link,
-  entity,
-  title,
-  badge,
-  badgeColor,
-  meta,
-  trailing,
-}: {
-  link: OverviewLink
-  entity: AdminEntity
-  title: string
-  badge?: string | null
-  badgeColor?: string | null
-  meta?: string | null
-  trailing?: ReactNode
-}) {
-  return (
-    <OverviewNavLink
-      link={link}
-      className="flex w-full min-w-0 items-center gap-3 px-3 py-3 text-start transition-colors hover:bg-muted/40 sm:px-4"
-    >
-      <EntityIcon entity={entity} className="mt-0.5 self-start" />
-      <span className="min-w-0 flex-1">
-        <span className="block break-words text-sm font-medium line-clamp-2 sm:line-clamp-1">
-          {title}
-        </span>
-        {badge || meta ? (
-          <span className="mt-0.5 flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-            {badge ? (
-              <StatusBadge name={badge} color={badgeColor} className="shrink-0 text-xs" />
-            ) : null}
-            {badge && meta ? <span aria-hidden="true">·</span> : null}
-            {meta ? <span className="min-w-0 truncate">{meta}</span> : null}
-          </span>
-        ) : null}
-      </span>
-      {trailing ? <span className="flex shrink-0 items-center gap-2">{trailing}</span> : null}
-    </OverviewNavLink>
-  )
-}
-
-function AttentionRow({ item }: { item: OverviewAttentionItem }) {
-  return (
-    <OverviewEntityRow
-      link={item.link}
-      entity={item.entity}
-      title={item.title}
-      badge={item.reason}
-      badgeColor={item.reasonColor}
-      meta={item.meta}
-      trailing={
-        item.ownerName ? (
-          <Avatar name={item.ownerName} className="hidden size-6 text-[11px] sm:flex" />
-        ) : null
-      }
-    />
-  )
-}
-
-function MomentumRow({ item }: { item: OverviewMomentumItem }) {
-  return (
-    <OverviewEntityRow
-      link={item.link}
-      entity={item.entity}
-      title={item.title}
-      trailing={
-        <span className="text-xs font-medium tabular-nums text-muted-foreground">
-          +{item.votesLast7d}
-        </span>
-      }
-    />
-  )
-}
-
-function DeskRow({ item }: { item: OverviewPublishItem }) {
-  return (
-    <OverviewEntityRow
-      link={item.link}
-      entity={item.entity}
-      title={item.title}
-      badge={publishStatusLabel(item.status)}
-      meta={item.meta}
-    />
-  )
-}
-
 function ModuleCard<T>({
   title,
   items,
@@ -526,29 +436,5 @@ function RowsSkeleton({ rows }: { rows: number }) {
         <Skeleton key={index} className="h-10 w-full rounded-md" />
       ))}
     </div>
-  )
-}
-
-function OverviewNavLink({
-  link,
-  className,
-  children,
-  onClick,
-}: {
-  link: OverviewLink
-  className?: string
-  children: ReactNode
-  onClick?: () => void
-}) {
-  return (
-    <Link
-      to={link.to}
-      search={link.search}
-      params={link.params}
-      onClick={onClick}
-      className={cn('text-inherit no-underline', className)}
-    >
-      {children}
-    </Link>
   )
 }

@@ -107,6 +107,11 @@ const LOCALIZED_ROUTE_IDS = new Set([
   // as written.
   '/admin/settings/integrations/',
   '/admin/settings/integrations/$type',
+  // Home (the counts, rows and Actions menu) and Settings > Changelog.
+  // Titles, names, board and status names, label and segment names and what
+  // people wrote stay as written.
+  '/admin/',
+  '/admin/settings/changelog',
   // The AI & Automation pages under settings (with every Quackback AI tab,
   // AI_TABS below). The settings layout and the other settings pages stay English.
   '/admin/settings/workflows',

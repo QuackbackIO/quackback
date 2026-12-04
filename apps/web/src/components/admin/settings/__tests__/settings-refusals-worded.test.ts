@@ -50,6 +50,14 @@ const SOURCES: Record<string, string[]> = {
     'lib/server/functions/company-attributes.ts',
     'lib/server/functions/user-attributes.ts',
   ],
+  // Settings > Changelog: its labels, settings and the subscriber import.
+  changelog: [
+    'lib/server/domains/changelog/changelog-category.service.ts',
+    'lib/server/domains/changelog/changelog-subscription.service.ts',
+    'lib/server/domains/settings/settings.changelog.ts',
+    'lib/server/functions/changelog-categories.ts',
+    'lib/server/functions/changelog-subscriptions.ts',
+  ],
   // The integrations pages: each provider's server code, the shared calls and
   // the integrations server code those calls reach. The Slack assistant card's
   // revision conflict is thrown by the AI agent settings, worded already.
@@ -75,6 +83,8 @@ const NOT_WORDED: Record<string, string> = {
   DATABASE_ERROR: 'A failure on our side: the page shows the unexpected-error words.',
   NOT_FOUND:
     'Met only when another teammate deleted the record under the page. Every area shares the code with its own sentences, so its words belong to a pass over the whole shell.',
+  CATEGORY_NOT_FOUND:
+    'A changelog label another teammate deleted under the page, as with NOT_FOUND; the sentence names the id.',
   FORBIDDEN: 'The page opens only for teammates who hold the permission the call checks.',
   NOT_SUPPORTED:
     'Status sync shows only for providers that support it; the code carries other sentences elsewhere.',

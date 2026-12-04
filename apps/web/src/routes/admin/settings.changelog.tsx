@@ -41,7 +41,7 @@ export const Route = createFileRoute('/admin/settings/changelog')({
         ? warmQuery(ensure, changelogCategoryQueries.segments())
         : undefined,
     ])
-    return seedAdminAreas(context.personLocale, 'adminChannelSettings')
+    return seedAdminAreas(context.personLocale, 'adminChangelogSettings')
   },
   component: ChangelogSettingsPage,
 })

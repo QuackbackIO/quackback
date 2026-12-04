@@ -44,6 +44,7 @@ import {
 
 /** Every translated admin page reachable with no record in its URL. */
 const SWEEP = [
+  '/admin',
   '/admin/notifications',
   '/admin/search?q=86753090',
   '/admin/settings/notifications',
@@ -85,6 +86,7 @@ const SWEEP = [
   '/admin/settings/companies',
   '/admin/settings/conversation-data',
   '/admin/settings/integrations',
+  '/admin/settings/changelog',
 ] as const
 
 /**
@@ -118,12 +120,13 @@ const KEPT = [
   /\bqb_[0-9a-f]+\b|\bqb_\b/g,
   // Developer and GitHub terms the catalogues keep in Latin letters, the
   // example teammate in the widget's tab title hint, a font name, hex codes
-  // and the CSV columns an import reads.
+  // and the CSV columns an import reads (the changelog subscriber import's
+  // Email column among them).
   /\b(SDK|npm|Issues?|Alex|Inter|localhost)\b/g,
   // The status badge's hint names a README and its ?uptime=30d option as typed.
   /\bREADME\b|\?uptime=30d/g,
   /#[0-9a-f]{6}\b/gi,
-  /(?<![\w-])(title|content|author_email|author_name|source_id|board|status)(?![\w-])/g,
+  /(?<![\w-])(title|content|author_email|author_name|source_id|board|status|Email)(?![\w-])/g,
   // The kind of email as the activity log records it (VerifyAddressEmail).
   /\b(?:[A-Z][a-z]+){2,}Email\b/g,
   // The messenger's starting texts, stored as written until the workspace edits them.
@@ -155,6 +158,7 @@ async function writtenTexts(): Promise<string[]> {
     UNION ALL SELECT name FROM post_tags
     UNION ALL SELECT name FROM segments
     UNION ALL SELECT name FROM conversation_tags
+    UNION ALL SELECT name FROM changelog_categories
     UNION ALL SELECT label FROM conversation_attribute_definitions
     UNION ALL SELECT description FROM conversation_attribute_definitions
     UNION ALL SELECT key FROM conversation_attribute_definitions
@@ -230,19 +234,15 @@ test.describe('the admin sweep list', () => {
 /**
  * Admin pages not marked translated: the document stays English and left to
  * right under a rail in the teammate's language, so English text is never
- * mirrored right to left. Home words its headings and cards from the
- * catalogue, but its rows' badges and meta lines are built in English, so it
- * stays here until they are worded too.
+ * mirrored right to left.
  */
 const ENGLISH_PAGES = [
-  '/admin',
   '/admin/settings/email',
   '/admin/settings/office-hours',
   '/admin/settings/sla',
   '/admin/settings/macros',
   '/admin/settings/moderation',
   '/admin/settings/status',
-  '/admin/settings/changelog',
   '/admin/settings/ticket-statuses',
   '/admin/settings/ticket-types',
 ] as const
@@ -323,7 +323,7 @@ test.describe('the admin pages in the teammate language', { tag: '@isolated' }, 
           for (const path of SWEEP) {
             await test.step(path, async () => {
               await sweepPage(page, locale, path, allow)
-              const name = path.replace(/^\/admin\/?/, '').replace(/[/?=]+/g, '-')
+              const name = path.replace(/^\/admin\/?/, '').replace(/[/?=]+/g, '-') || 'home'
               await snap(page, `sweep-${locale}-${name}`)
             })
           }
