@@ -202,6 +202,16 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     regconfig: 'greek',
     search: 'words',
   },
+  bg: {
+    code: 'bg',
+    own: 'Български',
+    english: 'Bulgarian',
+    cldr: 'bg',
+    script: 'Cyrl',
+    dir: 'ltr',
+    regconfig: 'simple',
+    search: 'words',
+  },
 }
 
 /** Every row, in table order. */

@@ -88,6 +88,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'τιμολόγιο',
     },
   },
+  {
+    code: 'bg',
+    tag: 'bg-BG',
+    search: {
+      title: 'Смяна на паролата',
+      body: 'Паролата се сменя от настройките на профила.',
+      query: 'паролата',
+      miss: 'фактура',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */
