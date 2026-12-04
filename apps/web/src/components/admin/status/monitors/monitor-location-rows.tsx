@@ -16,7 +16,7 @@ export function MonitorLocationRows({
 }) {
   const intl = useIntl()
   const formatDate = useLocalDateFormatter()
-  const head = 'px-3 py-2 text-left text-xs font-medium text-muted-foreground'
+  const head = 'px-3 py-2 text-start text-xs font-medium text-muted-foreground'
   return (
     <div className="overflow-x-auto rounded-lg border border-border/60" data-monitor-locations="">
       <table className="w-full text-sm">
@@ -59,7 +59,7 @@ export function MonitorLocationRows({
               <td className="px-3 py-2">
                 <MonitorStatePill state={row.verdict === 'unknown' ? 'pending' : row.verdict} />
                 {row.verdict === 'down' && row.lastError && (
-                  <span className="ml-2 text-xs text-muted-foreground">{row.lastError}</span>
+                  <span className="ms-2 text-xs text-muted-foreground">{row.lastError}</span>
                 )}
               </td>
               <td className="px-3 py-2 text-muted-foreground">

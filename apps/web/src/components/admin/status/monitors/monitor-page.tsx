@@ -554,7 +554,7 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
             <Button
               variant="outline"
               size="sm"
-              className="ml-auto"
+              className="ms-auto"
               onClick={() => setConfirmRotate(true)}
             >
               {pushKind === 'webhook'
@@ -941,7 +941,7 @@ function DowntimeRow({
           <span className="block truncate text-xs text-muted-foreground">{detailLine}</span>
         )}
       </span>
-      <span className="col-span-2 md:col-span-1 text-right">
+      <span className="col-span-2 md:col-span-1 text-end">
         {d.incidentId && (
           <button
             type="button"

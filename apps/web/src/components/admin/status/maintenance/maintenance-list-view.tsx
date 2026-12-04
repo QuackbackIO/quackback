@@ -184,10 +184,13 @@ function PastRow({ windows }: { windows: StatusMaintenanceWindow[] }) {
         type="button"
         aria-expanded={open}
         onClick={() => setOpen((o) => !o)}
-        className="flex w-full items-center gap-2 px-4 py-2.5 text-left text-xs"
+        className="flex w-full items-center gap-2 px-4 py-2.5 text-start text-xs"
       >
         <ChevronRightIcon
-          className={cn('h-3.5 w-3.5 transition-transform', open && 'rotate-90')}
+          className={cn(
+            'rtl:-scale-x-100 h-3.5 w-3.5 transition-transform',
+            open && 'rotate-90 rtl:-rotate-90'
+          )}
           aria-hidden
         />
         <span className="font-semibold">
@@ -195,7 +198,7 @@ function PastRow({ windows }: { windows: StatusMaintenanceWindow[] }) {
         </span>
         <span className="tabular-nums text-muted-foreground">{windows.length}</span>
         {last && (
-          <span className="ml-auto text-muted-foreground">
+          <span className="ms-auto text-muted-foreground">
             {intl.formatMessage(
               { id: 'admin.status.maintenance.list.lastRan', defaultMessage: 'Last ran {day}' },
               { day: zonedDay(intl, last, windows[0].timezone) }

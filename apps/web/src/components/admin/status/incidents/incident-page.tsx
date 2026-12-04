@@ -277,7 +277,7 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
               <Button
                 size="sm"
                 variant="ghost"
-                className="ml-auto"
+                className="ms-auto"
                 disabled={!valid || draftAction.isPending}
                 onClick={() => void saveDraft()}
               >

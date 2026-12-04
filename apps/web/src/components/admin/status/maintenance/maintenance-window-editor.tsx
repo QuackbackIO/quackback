@@ -730,13 +730,13 @@ function AffectedMonitors({
     >
       <div className="relative border-b border-border/50 p-3">
         <MagnifyingGlassIcon
-          className="pointer-events-none absolute left-5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
+          className="pointer-events-none absolute start-5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground"
           aria-hidden
         />
         <Input
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          className="pl-8"
+          className="ps-8"
           aria-label={intl.formatMessage({
             id: 'admin.status.maintenance.addMonitors',
             defaultMessage: 'Add monitors by name or URL',
@@ -749,7 +749,7 @@ function AffectedMonitors({
         {matches.length > 0 && (
           <ul
             role="listbox"
-            className="absolute left-3 right-3 top-full z-50 mt-1 rounded-md border border-border/60 bg-popover py-1 shadow-md"
+            className="absolute start-3 end-3 top-full z-50 mt-1 rounded-md border border-border/60 bg-popover py-1 shadow-md"
           >
             {matches.map((m) => (
               <li key={m.id}>
@@ -761,7 +761,7 @@ function AffectedMonitors({
                     onAdd(m.id)
                     setQuery('')
                   }}
-                  className="flex w-full flex-col items-start px-3 py-1.5 text-left hover:bg-muted"
+                  className="flex w-full flex-col items-start px-3 py-1.5 text-start hover:bg-muted"
                 >
                   <span className="text-sm">{m.name}</span>
                   {m.url && <span className="text-xs text-muted-foreground">{m.url}</span>}

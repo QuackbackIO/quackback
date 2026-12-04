@@ -16,6 +16,7 @@ import { Link, useNavigate } from '@tanstack/react-router'
 import { FormattedMessage, useIntl, type IntlShape, type MessageDescriptor } from 'react-intl'
 import { toast } from 'sonner'
 import {
+  ArrowRightIcon,
   ArrowTopRightOnSquareIcon,
   ChevronDownIcon,
   ExclamationTriangleIcon,
@@ -553,7 +554,8 @@ function MonitorsCard({ monitors, now }: { monitors: OverviewMonitor[]; now: num
               to="/admin/status/monitors"
               className="text-xs text-muted-foreground hover:text-foreground"
             >
-              {intl.formatMessage(m.allMonitors)} →
+              {intl.formatMessage(m.allMonitors)}
+              <ArrowRightIcon className="ms-1 inline size-3 rtl:-scale-x-100" aria-hidden="true" />
             </Link>
           </div>
         )}
@@ -653,7 +655,16 @@ function AlsoOnStatusPageCard({ data }: { data: StatusOverview }) {
   )
 }
 
-function ViewAllLink({ view, label }: { view: 'open' | 'maintenance' | 'all'; label: string }) {
+function ViewAllLink({
+  view,
+  label,
+  arrow = false,
+}: {
+  view: 'open' | 'maintenance' | 'all'
+  label: string
+  /** An arrow after the label, pointing the way the page reads. */
+  arrow?: boolean
+}) {
   const navigate = useNavigate({ from: Route.fullPath })
   return (
     <button
@@ -662,6 +673,9 @@ function ViewAllLink({ view, label }: { view: 'open' | 'maintenance' | 'all'; la
       className="text-xs text-muted-foreground hover:text-foreground transition-colors"
     >
       {label}
+      {arrow && (
+        <ArrowRightIcon className="ms-1 inline size-3 rtl:-scale-x-100" aria-hidden="true" />
+      )}
     </button>
   )
 }
@@ -912,7 +926,7 @@ function RecentIncidentsCard({ incidents }: { incidents: StatusOverview['recentI
   return (
     <CardShell
       title={intl.formatMessage(m.recentIncidents)}
-      action={<ViewAllLink view="all" label={`${intl.formatMessage(m.allIncidents)} →`} />}
+      action={<ViewAllLink view="all" label={intl.formatMessage(m.allIncidents)} arrow />}
     >
       <div className="divide-y divide-border/40">
         {incidents.map((i) => (

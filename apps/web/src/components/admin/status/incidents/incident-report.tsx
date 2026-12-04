@@ -424,7 +424,7 @@ function Timeline({ entries }: { entries: ReportEntry[] }) {
                   })}
                 </span>
                 <LifecycleBadge status={e.status as StatusIncidentLifecycle} />
-                <span className="ml-auto text-muted-foreground">
+                <span className="ms-auto text-muted-foreground">
                   {e.auto
                     ? intl.formatMessage({
                         id: 'admin.status.incidents.summary.autoPosted',
