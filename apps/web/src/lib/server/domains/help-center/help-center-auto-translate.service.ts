@@ -27,7 +27,9 @@ import type { GlossaryTranslation } from '@/lib/server/domains/settings/settings
 import { isFeatureLive } from '@/lib/server/domains/plan-limits/plan-limits.service'
 import type { TiptapContent, TranslationCheckResult } from '@/lib/server/db'
 import {
+  getArticleLocale,
   getArticleTranslation,
+  translatableLocales,
   writeGuardedArticleTranslation,
 } from './help-center-translations.service'
 import {
@@ -138,6 +140,9 @@ export type ArticleTranslationOutcome =
       reason:
         | 'unavailable'
         | 'held'
+        | 'disabled'
+        | 'not_offered'
+        | 'own_language'
         | 'not_found'
         | 'current'
         | 'update_waiting'
@@ -149,7 +154,8 @@ export type ArticleTranslationOutcome =
 export interface TranslateArticleOptions {
   guard?: ParkedTranslationGuard
   /**
-   * 'auto' (the queue) leaves any update already waiting for the current
+   * 'auto' (the queue) makes nothing while "Translate automatically" is off,
+   * leaves any update already waiting for the current
    * version, and makes none for a version whose update a person discarded.
    * 'request' (a person's "Update with AI") replaces one that failed its
    * checks.
@@ -177,6 +183,31 @@ export async function runArticleTranslation(
   if (!isAiClientConfigured(config.openaiApiKey, config.openaiBaseUrl) || !model) {
     log.debug({ article_id: articleId, locale }, 'auto-translate skipped: AI not configured')
     return { kind: 'skipped', reason: 'unavailable' }
+  }
+
+  // Queued and parked jobs outlive the settings they were made under, so the
+  // setup is checked again here, before any allowance is spent.
+  const helpCenterConfig = await getHelpCenterConfig()
+  if (opts.mode !== 'request' && !helpCenterConfig.autoTranslate?.enabled) {
+    log.info({ article_id: articleId, locale }, 'auto-translate skipped: setting is off')
+    return { kind: 'skipped', reason: 'disabled' }
+  }
+  const own = await getArticleLocale(articleId)
+  if (own === null) return { kind: 'skipped', reason: 'not_found' }
+  if (own === locale) {
+    log.info({ article_id: articleId, locale }, 'auto-translate skipped: article own language')
+    return { kind: 'skipped', reason: 'own_language' }
+  }
+  const offered = translatableLocales(
+    {
+      default: helpCenterConfig.locales?.default ?? '',
+      additional: helpCenterConfig.locales?.additional ?? [],
+    },
+    own
+  )
+  if (!offered.includes(locale)) {
+    log.info({ article_id: articleId, locale }, 'auto-translate skipped: language not offered')
+    return { kind: 'skipped', reason: 'not_offered' }
   }
 
   const budget = await getAiBudgetStatus()
@@ -220,7 +251,6 @@ export async function runArticleTranslation(
     }
   }
 
-  const helpCenterConfig = await getHelpCenterConfig()
   // A language the plan holds back is not translated into.
   const { heldHelpCenterLocales } =
     await import('@/lib/server/domains/plan-limits/plan-limits.locales')

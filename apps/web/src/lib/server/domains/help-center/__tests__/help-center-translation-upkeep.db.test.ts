@@ -26,7 +26,11 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
 }))
 
-const state = vi.hoisted(() => ({ enabled: true, modelCalls: 0 }))
+const state = vi.hoisted(() => ({
+  enabled: true,
+  modelCalls: 0,
+  additional: ['de', 'fr'],
+}))
 
 vi.mock('@/lib/server/domains/ai/ai-budget', () => ({
   getAiBudgetStatus: async () => ({
@@ -59,7 +63,7 @@ vi.mock('@/lib/server/domains/plan-limits/plan-limits.locales', () => ({
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
   getHelpCenterConfig: async () => ({
     autoTranslate: { enabled: state.enabled, protectedTerms: [], fixedTranslations: {} },
-    locales: { default: 'en', additional: ['de', 'fr'], chrome: {} },
+    locales: { default: 'en', additional: state.additional, chrome: {} },
   }),
   getMainLanguage: async () => 'en',
 }))
@@ -162,6 +166,7 @@ describe.skipIf(!fixture.available)('automatic translation upkeep', () => {
     await fixture.begin()
     state.enabled = true
     state.modelCalls = 0
+    state.additional = ['de', 'fr']
     author = createId('principal') as PrincipalId
     await testDb.insert(principal).values({ id: author, createdAt: new Date() })
   })
@@ -308,6 +313,46 @@ describe.skipIf(!fixture.available)('automatic translation upkeep', () => {
       expect(outcome).toMatchObject({ kind: 'update' })
       expect(state.modelCalls).toBe(2)
       expect((await translation(id, 'de')).pendingTitle).toBe('Erstattungen (KI)')
+    })
+  })
+
+  describe('a job that runs after the setup changed', () => {
+    it('makes no draft once "Translate automatically" is off, but a person can still ask', async () => {
+      const id = await seedArticle()
+      state.enabled = false
+      await runHelpCenterTranslate(job({ type: 'translate-article', articleId: id, locale: 'fr' }))
+      await runHelpCenterTranslate(
+        job({ type: 'translate-article', articleId: id, locale: 'fr', paused: true })
+      )
+      expect(state.modelCalls).toBe(0)
+      expect(await translation(id, 'fr')).toBeUndefined()
+
+      const outcome = await runArticleTranslation(id, 'fr', { mode: 'request' })
+      expect(outcome).toMatchObject({ kind: 'draft' })
+      expect(state.modelCalls).toBe(1)
+    })
+
+    it('makes no draft in a language the help center no longer offers', async () => {
+      const id = await seedArticle()
+      state.additional = ['de']
+      await runHelpCenterTranslate(job({ type: 'translate-article', articleId: id, locale: 'fr' }))
+      expect(state.modelCalls).toBe(0)
+      expect(await translation(id, 'fr')).toBeUndefined()
+    })
+
+    it('never translates an article into its own language', async () => {
+      const id = await seedArticle()
+      await testDb
+        .update(helpCenterArticles)
+        .set({ locale: 'de' })
+        .where(eq(helpCenterArticles.id, id))
+      await runHelpCenterTranslate(job({ type: 'translate-article', articleId: id, locale: 'de' }))
+      expect(state.modelCalls).toBe(0)
+      expect(await translation(id, 'de')).toBeUndefined()
+      expect(await runArticleTranslation(id, 'de', { mode: 'request' })).toMatchObject({
+        kind: 'skipped',
+        reason: 'own_language',
+      })
     })
   })
 })
