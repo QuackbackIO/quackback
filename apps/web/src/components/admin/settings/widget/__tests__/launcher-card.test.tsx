@@ -58,6 +58,7 @@ function Harness({
       updates={updates}
       onUpdatesChange={setUpdates}
       onFocusMoment={vi.fn()}
+      onClosePreview={vi.fn()}
       {...overrides}
     />
   )
@@ -88,7 +89,9 @@ describe('LauncherCard', () => {
     expect(screen.getByText('The button on your site and what shows above it.')).toBeTruthy()
     expect(screen.getByLabelText('Button label')).toBeTruthy()
     expect(screen.getByLabelText('Launcher greeting')).toBeTruthy()
-    expect(screen.getByText('Shows after a few seconds. Leave blank for none.')).toBeTruthy()
+    expect(
+      screen.getByText('Shows after a few seconds, not on phones. Leave blank for none.')
+    ).toBeTruthy()
   })
 
   it('offers Dot and Card for new updates, Dot when nothing is stored', () => {

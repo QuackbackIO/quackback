@@ -1,10 +1,10 @@
 // @vitest-environment happy-dom
 // @vitest-environment-options { "settings": { "disableIframePageLoading": true, "handleDisabledFileLoadingAsSuccess": true } }
 /**
- * The preview follows what is being edited. Closed, it shows one moment at a
- * time above the launcher (the greeting, a reply or an update) by driving the
- * real launcher handle with sample data, and editing a field brings its
- * moment forward.
+ * The preview follows what is being edited, with no controls of its own.
+ * Launcher card controls close it on their moment above the launcher (the
+ * greeting, a reply or an update), driving the real launcher handle with
+ * sample data; cards that change the open widget open it.
  */
 import type { ReactNode } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
@@ -12,7 +12,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
-const { handle, routeContext } = vi.hoisted(() => {
+const { handle, routeContext, launcherOpts } = vi.hoisted(() => {
   const handle = {
     el: null as unknown,
     setOpen: vi.fn(),
@@ -34,11 +34,15 @@ const { handle, routeContext } = vi.hoisted(() => {
       brandingConfig: {},
     },
   }
-  return { handle, routeContext }
+  const launcherOpts = { current: null as null | { onClick: () => void } }
+  return { handle, routeContext, launcherOpts }
 })
 
 vi.mock('../../../../../../../../packages/widget/src/core/launcher', () => ({
-  createLauncher: () => handle,
+  createLauncher: (opts: { onClick: () => void }) => {
+    launcherOpts.current = opts
+    return handle
+  },
 }))
 
 vi.mock('@tanstack/react-router', async () => {
@@ -86,8 +90,8 @@ function renderPage(config: Record<string, unknown> = {}) {
   )
 }
 
-const segment = (name: string) => screen.getByRole('button', { name })
 const lastCall = <T,>(fn: { mock: { calls: T[][] } }) => fn.mock.calls.at(-1)
+const focus = (el: HTMLElement) => act(() => el.focus())
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -102,69 +106,110 @@ afterEach(() => {
   document.body.innerHTML = ''
 })
 
-describe('preview moments', () => {
-  it('offers the moments only while the preview is closed', async () => {
+describe('preview follows what is being edited', () => {
+  it('has no state controls of its own and starts open', () => {
     renderPage()
-    expect(segment('Open').getAttribute('aria-pressed')).toBe('true')
+    expect(lastCall(handle.setOpen)).toEqual([true])
+    for (const name of ['Open', 'Closed', 'Greeting', 'Reply', 'Update']) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
     expect(screen.queryByRole('group', { name: 'Shown above the launcher' })).toBeNull()
-    fireEvent.click(segment('Closed'))
-    expect(lastCall(handle.setOpen)).toEqual([false])
-    const group = screen.getByRole('group', { name: 'Shown above the launcher' })
-    expect(group.textContent).toBe('GreetingReplyUpdate')
+    expect(screen.queryByText(/One shows at a time/)).toBeNull()
+  })
+
+  it('says where the greeting shows', () => {
+    renderPage()
     expect(
-      screen.getByText('One shows at a time: a reply first, then an update, then your greeting.')
+      screen.getByText('Shows after a few seconds, not on phones. Leave blank for none.')
     ).toBeTruthy()
   })
 
-  it('drives the launcher with the greeting, a sample reply, then a sample update', async () => {
+  it('closes on the greeting when the greeting field is focused', () => {
     renderPage()
-    fireEvent.click(segment('Closed'))
+    focus(screen.getByLabelText('Launcher greeting'))
+    expect(lastCall(handle.setOpen)).toEqual([false])
     expect(lastCall(handle.setGreeting)).toEqual(['Need a hand?'])
     expect(lastCall(handle.setUnread)).toEqual([0, 0])
+  })
 
-    fireEvent.click(segment('Reply'))
-    expect(lastCall(handle.setReplyPreview)?.[0]).toMatchObject({ card: true })
+  it('closes when the button label is focused', () => {
+    renderPage()
+    focus(screen.getByLabelText('Button label'))
+    expect(lastCall(handle.setOpen)).toEqual([false])
+  })
+
+  it('shows each Replies style as it is picked', async () => {
+    renderPage({ messenger: { replyAlerts: 'preview' } })
+    fireEvent.click(await screen.findByRole('radio', { name: 'Full message' }))
+    await waitFor(() => expect(lastCall(handle.setReplyPreview)?.[0]).toMatchObject({ full: true }))
+    expect(lastCall(handle.setOpen)).toEqual([false])
     expect(lastCall(handle.setGreeting)).toEqual([''])
     expect(lastCall(handle.setUnread)).toEqual([1, 0])
 
-    fireEvent.click(segment('Update'))
-    // Nothing stored: updates show as a dot, with no card.
-    expect(lastCall(handle.setReplyPreview)).toEqual([null])
+    fireEvent.click(screen.getByRole('radio', { name: 'Badge only' }))
+    await waitFor(() => expect(lastCall(handle.setReplyPreview)).toEqual([null]))
+    expect(lastCall(handle.setUnread)).toEqual([1, 0])
+  })
+
+  it('shows a dot for updates as a dot, and the sample card for updates as a card', async () => {
+    renderPage({ changelog: { announceOnLauncher: false } })
+    fireEvent.click(screen.getByRole('radio', { name: 'Dot' }))
+    await waitFor(() => expect(lastCall(handle.setUnread)).toEqual([2, 2]))
+    expect(lastCall(handle.setOpen)).toEqual([false])
     expect(lastCall(handle.setWhatsNew)).toEqual([null])
+
+    fireEvent.click(screen.getByRole('radio', { name: 'Card' }))
+    await waitFor(() =>
+      expect(lastCall(handle.setWhatsNew)?.[0]).toMatchObject({
+        count: 2,
+        entry: { title: 'Your next update' },
+      })
+    )
     expect(lastCall(handle.setUnread)).toEqual([2, 2])
   })
 
-  it("shows the sample What's new card when updates show as a card", async () => {
+  it('shows the chosen tile again when it is picked again', async () => {
     renderPage({ changelog: { announceOnLauncher: true } })
-    fireEvent.click(segment('Closed'))
-    fireEvent.click(segment('Update'))
-    expect(lastCall(handle.setWhatsNew)?.[0]).toMatchObject({
-      count: 2,
-      entry: { title: 'Your next update' },
-    })
+    const card = screen.getByRole('radio', { name: 'Card' })
+    fireEvent.click(card)
+    await waitFor(() => expect(lastCall(handle.setWhatsNew)?.[0]).toMatchObject({ count: 2 }))
+    // The visitor dismissed it in the preview.
+    handle.setWhatsNew(null)
+    fireEvent.click(card)
+    await waitFor(() => expect(lastCall(handle.setWhatsNew)?.[0]).toMatchObject({ count: 2 }))
   })
 
-  it('brings the edited moment forward and closes the preview', async () => {
-    renderPage({ changelog: { announceOnLauncher: false } })
-    fireEvent.click(screen.getByRole('radio', { name: 'Card' }))
-    await waitFor(() => expect(segment('Update').getAttribute('aria-pressed')).toBe('true'))
-    expect(segment('Closed').getAttribute('aria-pressed')).toBe('true')
-    expect(lastCall(handle.setWhatsNew)?.[0]).toMatchObject({ count: 2 })
+  it('opens when a card that changes the open widget is edited', () => {
+    renderPage()
+    focus(screen.getByLabelText('Launcher greeting'))
+    expect(lastCall(handle.setOpen)).toEqual([false])
+    // A pointer press, as the switch keeps its click to itself.
+    const feedbackTab = screen.getByRole('switch', { name: 'Feedback tab' })
+    fireEvent.pointerDown(feedbackTab)
+    focus(feedbackTab)
+    fireEvent.click(feedbackTab)
+    expect(lastCall(handle.setOpen)).toEqual([true])
 
-    fireEvent.click(await screen.findByRole('radio', { name: 'Full message' }))
-    await waitFor(() => expect(segment('Reply').getAttribute('aria-pressed')).toBe('true'))
-    expect(lastCall(handle.setReplyPreview)?.[0]).toMatchObject({ full: true })
-
-    act(() => {
-      screen.getByLabelText('Launcher greeting').focus()
-    })
-    expect(segment('Greeting').getAttribute('aria-pressed')).toBe('true')
+    focus(screen.getByLabelText('Launcher greeting'))
+    expect(lastCall(handle.setOpen)).toEqual([false])
+    focus(document.getElementById('home-greeting')!)
+    expect(lastCall(handle.setOpen)).toEqual([true])
   })
 
-  it('offers no Update moment while the Changelog tab is off', async () => {
+  it('opens and closes when the preview launcher is clicked', () => {
+    renderPage()
+    expect(lastCall(handle.setOpen)).toEqual([true])
+    act(() => launcherOpts.current!.onClick())
+    expect(lastCall(handle.setOpen)).toEqual([false])
+    act(() => launcherOpts.current!.onClick())
+    expect(lastCall(handle.setOpen)).toEqual([true])
+  })
+
+  it('offers no update moment while the Changelog tab is off', () => {
     renderPage({ tabs: { home: true, messenger: true, feedback: true, changelog: false } })
-    fireEvent.click(segment('Closed'))
-    const group = screen.getByRole('group', { name: 'Shown above the launcher' })
-    expect(group.textContent).toBe('GreetingReply')
+    for (const name of ['Dot', 'Card']) {
+      expect(screen.getByRole('radio', { name }).hasAttribute('data-disabled')).toBe(true)
+    }
+    expect(screen.getByText('Turn on the Changelog tab to use this.')).toBeTruthy()
   })
 })
