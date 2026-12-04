@@ -10,7 +10,11 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import { Button } from '@/components/ui/button'
-import { useUpdateIntegration } from '@/lib/client/mutations'
+import {
+  useUpdateIntegration,
+  useEnableStatusSync,
+  useDisableStatusSync,
+} from '@/lib/client/mutations'
 import { OnDeleteConfig } from '@/components/admin/settings/integrations/on-delete-config'
 import {
   StatusSyncConfig,
@@ -33,7 +37,12 @@ interface EventMapping {
 
 interface TrelloConfigProps {
   integrationId: string
-  initialConfig: { channelId?: string; boardId?: string }
+  initialConfig: {
+    channelId?: string
+    boardId?: string
+    statusSyncEnabled?: boolean
+    externalWebhookId?: string
+  }
   initialEventMappings: EventMapping[]
   enabled: boolean
 }
@@ -53,6 +62,10 @@ export function TrelloConfig({
   enabled,
 }: TrelloConfigProps) {
   const updateMutation = useUpdateIntegration()
+  const enableSync = useEnableStatusSync()
+  const disableSync = useDisableStatusSync()
+  const [resyncError, setResyncError] = useState<string | null>(null)
+  const statusSyncEnabled = initialConfig.statusSyncEnabled === true
   const [boards, setBoards] = useState<TrelloBoard[]>([])
   const [lists, setLists] = useState<TrelloList[]>([])
   const [loadingBoards, setLoadingBoards] = useState(false)
@@ -126,10 +139,32 @@ export function TrelloConfig({
     updateMutation.mutate({ id: integrationId, enabled: checked })
   }
 
-  const handleBoardChange = (boardId: string) => {
+  const handleBoardChange = async (boardId: string) => {
     setSelectedBoard(boardId)
     setSelectedList('')
-    updateMutation.mutate({ id: integrationId, config: { boardId, channelId: '' } })
+    setResyncError(null)
+    try {
+      await updateMutation.mutateAsync({ id: integrationId, config: { boardId, channelId: '' } })
+    } catch {
+      return
+    }
+    if (!statusSyncEnabled) return
+    // The status sync webhook watches one board, so it moves with the board.
+    const target = { integrationId, integrationType: 'trello' }
+    try {
+      await disableSync.mutateAsync(target)
+    } catch {
+      setResyncError(
+        'Status sync still follows the previous board. Turn it off and on to follow this one.'
+      )
+      return
+    }
+    try {
+      await enableSync.mutateAsync(target)
+    } catch (error) {
+      const reason = error instanceof Error ? error.message : 'the new board could not be watched'
+      setResyncError(`Status sync is off: ${reason}`)
+    }
   }
 
   const handleListChange = (listId: string) => {
@@ -152,7 +187,7 @@ export function TrelloConfig({
     })
   }
 
-  const saving = updateMutation.isPending
+  const saving = updateMutation.isPending || enableSync.isPending || disableSync.isPending
 
   return (
     <div className="space-y-6">
@@ -287,6 +322,14 @@ export function TrelloConfig({
         <div className="text-sm text-destructive">
           {updateMutation.error?.message || 'Failed to save changes'}
         </div>
+      )}
+
+      {resyncError && <div className="text-sm text-destructive">{resyncError}</div>}
+
+      {statusSyncEnabled && !initialConfig.externalWebhookId && (
+        <p className="text-xs text-muted-foreground">
+          Turn status sync off and on to finish setup.
+        </p>
       )}
 
       <StatusSyncConfig

@@ -144,7 +144,13 @@ export const enableStatusSyncFn = createServerFn({ method: 'POST' })
       }
     }
 
-    await storeWebhookConfig(integrationId, secret, externalWebhookId)
+    // The registered callback URL is kept for providers whose signature covers it.
+    await storeWebhookConfig(
+      integrationId,
+      secret,
+      externalWebhookId,
+      registration === 'manual' ? undefined : callbackUrl
+    )
 
     return {
       success: true,
