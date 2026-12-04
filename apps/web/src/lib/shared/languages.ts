@@ -22,6 +22,19 @@ export interface Language {
   script: string
   /** Its writing direction; agrees with `isRtlLocale`. */
   dir: 'ltr' | 'rtl'
+  /**
+   * The Postgres text-search config its help center articles are indexed
+   * with; agrees with `regconfigForLocale` (packages/db), which drives the
+   * search columns' migration. `simple` (words as written) for a language
+   * with no stemmer.
+   */
+  regconfig: string
+  /**
+   * How help center keyword search matches it: `words` for a language that
+   * puts spaces between words, `substring` for one that does not (Chinese,
+   * Japanese, Thai), where a word is found anywhere inside the text.
+   */
+  search: 'words' | 'substring'
 }
 
 /**
@@ -29,12 +42,66 @@ export interface Language {
  * (see {@link pickerLanguages}). A new language appends its row at the end.
  */
 export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
-  en: { code: 'en', own: 'English', english: 'English', cldr: 'en', script: 'Latn', dir: 'ltr' },
-  de: { code: 'de', own: 'Deutsch', english: 'German', cldr: 'de', script: 'Latn', dir: 'ltr' },
-  fr: { code: 'fr', own: 'Français', english: 'French', cldr: 'fr', script: 'Latn', dir: 'ltr' },
-  es: { code: 'es', own: 'Español', english: 'Spanish', cldr: 'es', script: 'Latn', dir: 'ltr' },
-  ar: { code: 'ar', own: 'العربية', english: 'Arabic', cldr: 'ar', script: 'Arab', dir: 'rtl' },
-  ru: { code: 'ru', own: 'Русский', english: 'Russian', cldr: 'ru', script: 'Cyrl', dir: 'ltr' },
+  en: {
+    code: 'en',
+    own: 'English',
+    english: 'English',
+    cldr: 'en',
+    script: 'Latn',
+    dir: 'ltr',
+    regconfig: 'english',
+    search: 'words',
+  },
+  de: {
+    code: 'de',
+    own: 'Deutsch',
+    english: 'German',
+    cldr: 'de',
+    script: 'Latn',
+    dir: 'ltr',
+    regconfig: 'german',
+    search: 'words',
+  },
+  fr: {
+    code: 'fr',
+    own: 'Français',
+    english: 'French',
+    cldr: 'fr',
+    script: 'Latn',
+    dir: 'ltr',
+    regconfig: 'french',
+    search: 'words',
+  },
+  es: {
+    code: 'es',
+    own: 'Español',
+    english: 'Spanish',
+    cldr: 'es',
+    script: 'Latn',
+    dir: 'ltr',
+    regconfig: 'spanish',
+    search: 'words',
+  },
+  ar: {
+    code: 'ar',
+    own: 'العربية',
+    english: 'Arabic',
+    cldr: 'ar',
+    script: 'Arab',
+    dir: 'rtl',
+    regconfig: 'arabic',
+    search: 'words',
+  },
+  ru: {
+    code: 'ru',
+    own: 'Русский',
+    english: 'Russian',
+    cldr: 'ru',
+    script: 'Cyrl',
+    dir: 'ltr',
+    regconfig: 'russian',
+    search: 'words',
+  },
   'pt-br': {
     code: 'pt-br',
     own: 'Português (Brasil)',
@@ -42,6 +109,8 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     cldr: 'pt-BR',
     script: 'Latn',
     dir: 'ltr',
+    regconfig: 'portuguese',
+    search: 'words',
   },
   'zh-cn': {
     code: 'zh-cn',
@@ -50,6 +119,8 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     cldr: 'zh-Hans',
     script: 'Hans',
     dir: 'ltr',
+    regconfig: 'simple',
+    search: 'substring',
   },
   'zh-tw': {
     code: 'zh-tw',
@@ -58,10 +129,39 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     cldr: 'zh-Hant',
     script: 'Hant',
     dir: 'ltr',
+    regconfig: 'simple',
+    search: 'substring',
   },
-  nl: { code: 'nl', own: 'Nederlands', english: 'Dutch', cldr: 'nl', script: 'Latn', dir: 'ltr' },
-  pl: { code: 'pl', own: 'Polski', english: 'Polish', cldr: 'pl', script: 'Latn', dir: 'ltr' },
-  th: { code: 'th', own: 'ภาษาไทย', english: 'Thai', cldr: 'th', script: 'Thai', dir: 'ltr' },
+  nl: {
+    code: 'nl',
+    own: 'Nederlands',
+    english: 'Dutch',
+    cldr: 'nl',
+    script: 'Latn',
+    dir: 'ltr',
+    regconfig: 'dutch',
+    search: 'words',
+  },
+  pl: {
+    code: 'pl',
+    own: 'Polski',
+    english: 'Polish',
+    cldr: 'pl',
+    script: 'Latn',
+    dir: 'ltr',
+    regconfig: 'simple',
+    search: 'words',
+  },
+  th: {
+    code: 'th',
+    own: 'ภาษาไทย',
+    english: 'Thai',
+    cldr: 'th',
+    script: 'Thai',
+    dir: 'ltr',
+    regconfig: 'simple',
+    search: 'substring',
+  },
   uk: {
     code: 'uk',
     own: 'Українська',
@@ -69,6 +169,8 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     cldr: 'uk',
     script: 'Cyrl',
     dir: 'ltr',
+    regconfig: 'simple',
+    search: 'words',
   },
 }
 
