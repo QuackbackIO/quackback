@@ -3,7 +3,13 @@ import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { useState, useTransition, useMemo } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useTheme } from 'next-themes'
-import { SparklesIcon, TrashIcon, ArrowRightIcon, PhotoIcon } from '@heroicons/react/24/solid'
+import {
+  SparklesIcon,
+  TrashIcon,
+  ArrowRightIcon,
+  PhotoIcon,
+  MoonIcon as MoonSolidIcon,
+} from '@heroicons/react/24/solid'
 import { MoonIcon } from '@heroicons/react/24/outline'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/shared/utils'
@@ -274,12 +280,20 @@ export function WidgetPreviewColumn({
                 aria-label={darkPreviewLabel}
                 aria-pressed={previewTheme === 'dark'}
                 onClick={() => setPreviewThemeOverride(previewTheme === 'dark' ? 'light' : 'dark')}
+                // On, the button fills and its moon is solid, so the state
+                // reads at a glance.
                 className={cn(
-                  'flex size-8 items-center justify-center rounded-lg border border-border text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring',
-                  previewTheme === 'dark' && 'bg-muted text-foreground'
+                  'flex size-8 items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                  previewTheme === 'dark'
+                    ? 'border-foreground bg-foreground text-background'
+                    : 'border-border text-muted-foreground hover:text-foreground'
                 )}
               >
-                <MoonIcon className="size-4" aria-hidden="true" />
+                {previewTheme === 'dark' ? (
+                  <MoonSolidIcon className="size-4" aria-hidden="true" data-icon="moon-solid" />
+                ) : (
+                  <MoonIcon className="size-4" aria-hidden="true" data-icon="moon-outline" />
+                )}
               </button>
             </TooltipTrigger>
             <TooltipContent>{darkPreviewLabel}</TooltipContent>

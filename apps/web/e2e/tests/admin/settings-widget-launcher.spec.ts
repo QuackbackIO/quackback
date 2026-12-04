@@ -1,5 +1,6 @@
 import { test, expect, type Page, type Locator } from '@playwright/test'
 import { waitForHydration } from '../../utils/helpers'
+import { setWidgetSurfaces } from '../../utils/db-helpers'
 
 /**
  * The Launcher card's New updates choice: Card shows the What's new card in
@@ -36,6 +37,9 @@ async function openCreateEntry(page: Page): Promise<Locator> {
 }
 
 test.describe('Widget settings launcher updates', () => {
+  // New updates needs the Changelog tab on; a fresh seed may have it off.
+  test.beforeAll(() => setWidgetSurfaces(true))
+
   test('Card shows the sample update above the launcher in the preview', async ({ page }) => {
     await openWidgetSettings(page)
     await chooseUpdates(page, 'Card')

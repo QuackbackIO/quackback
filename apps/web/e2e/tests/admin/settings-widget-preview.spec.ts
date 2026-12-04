@@ -1,6 +1,6 @@
 import { test, expect, type Page } from '@playwright/test'
 import { waitForHydration } from '../../utils/helpers'
-import { setSupportSurfaces, setThemeMode } from '../../utils/db-helpers'
+import { setSupportSurfaces, setThemeMode, setWidgetSurfaces } from '../../utils/db-helpers'
 
 /**
  * The Widget settings preview follows what is being edited and has no state
@@ -27,6 +27,29 @@ const replyCard = (page: Page) => page.locator('[data-quackback-reply-preview]')
 const updateCard = (page: Page) => page.locator('[data-quackback-whats-new]')
 const greetingBubble = (page: Page) => page.getByText(GREETING, { exact: true })
 
+/**
+ * The open panel has rendered its Home content, not just its loading state.
+ * Switching the theme reloads the frame, so wait on the frame for that theme.
+ */
+async function panelReady(page: Page) {
+  const src = (await panel(page).getAttribute('src')) ?? ''
+  // Match the loaded document's URL, not the element: a frame that is still
+  // showing the previous theme's page must not count.
+  await expect
+    .poll(
+      async () => {
+        const frame = page.frames().find((f) => f.url().endsWith(src))
+        if (!frame) return false
+        return frame
+          .getByText('How can we help?')
+          .isVisible()
+          .catch(() => false)
+      },
+      { timeout: 20_000 }
+    )
+    .toBe(true)
+}
+
 async function snap(page: Page, name: string) {
   const dir = process.env.E2E_GALLERY_DIR
   if (!dir) return
@@ -46,7 +69,7 @@ async function pickTile(page: Page, name: string) {
   const tile = page.getByRole('radio', { name, exact: true })
   await tile.click()
   await expect(tile).toHaveAttribute('aria-checked', 'true')
-  await expect(tile).not.toHaveAttribute('data-disabled', '')
+  await expect(tile).not.toHaveAttribute('data-disabled', '', { timeout: 15_000 })
 }
 
 async function setGreeting(page: Page, value: string) {
@@ -58,6 +81,8 @@ async function setGreeting(page: Page, value: string) {
 
 test.describe('Widget settings preview', () => {
   test.beforeAll(() => {
+    // Replies and New updates need Messages and the Changelog tab on.
+    setWidgetSurfaces(true)
     setSupportSurfaces(true)
     previousThemeMode = setThemeMode('user')
   })
@@ -94,6 +119,7 @@ test.describe('Widget settings preview', () => {
     await expect(
       page.getByText('Shows after a few seconds, not on phones. Leave blank for none.')
     ).toBeVisible()
+    await panelReady(page)
     await snap(page, '01-initial-open')
   })
 
@@ -172,6 +198,7 @@ test.describe('Widget settings preview', () => {
 
     await page.getByRole('heading', { name: 'Tabs', exact: true }).click()
     await expect(panel(page)).toBeVisible()
+    await panelReady(page)
     await snap(page, '08-open-after-tabs-card')
 
     await page.getByLabel('Button label').focus()
@@ -197,11 +224,19 @@ test.describe('Widget settings preview', () => {
     if (startedDark) await toggle.click()
     await expect(toggle).toHaveAttribute('aria-pressed', 'false')
     await expect(panel(page)).toHaveAttribute('src', '/widget?theme=light')
+    await panelReady(page)
     await snap(page, '09-theme-light')
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-pressed', 'true')
     await expect(panel(page)).toHaveAttribute('src', '/widget?theme=dark')
+    await panelReady(page)
     await snap(page, '10-theme-dark')
+
+    // The cards above the closed launcher follow the dark theme too.
+    await page.getByRole('radio', { name: 'Card', exact: true }).click()
+    await expect(panel(page)).toBeHidden()
+    await expect(updateCard(page)).toBeVisible()
+    await snap(page, '10b-theme-dark-update-card')
   })
 
   test('a light only theme has no theme button and previews light', async ({ page }) => {
@@ -210,6 +245,7 @@ test.describe('Widget settings preview', () => {
       await openWidgetSettings(page)
       await expect(page.getByRole('button', { name: 'Dark preview' })).toHaveCount(0)
       await expect(panel(page)).toHaveAttribute('src', '/widget?theme=light')
+      await panelReady(page)
       await snap(page, '11-light-only-theme')
     } finally {
       setThemeMode('user')

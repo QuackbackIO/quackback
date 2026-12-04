@@ -81,6 +81,17 @@ describe('widget preview theme button', () => {
     expect(previewTheme()).toBe('dark')
   })
 
+  it('looks different on and off: filled with a solid moon while dark is on', () => {
+    renderColumn('user')
+    const toggle = themeButton()!
+    const icon = () => toggle.querySelector('svg')?.getAttribute('data-icon')
+    expect(toggle.className).toContain('bg-foreground')
+    expect(icon()).toBe('moon-solid')
+    fireEvent.click(toggle)
+    expect(toggle.className).not.toContain('bg-foreground')
+    expect(icon()).toBe('moon-outline')
+  })
+
   it('pins a light only theme to light with no button, even for an admin in dark mode', () => {
     renderColumn('light')
     expect(previewTheme()).toBe('light')
