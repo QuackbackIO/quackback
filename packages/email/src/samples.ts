@@ -134,7 +134,9 @@ const common = (ctx: EmailSampleContext) => ({
 
 function ticketSample(kind: TicketEmailKind): Sample {
   return (ctx, purpose) => {
-    const team = kind === 'assigned' || kind === 'assigned_team' || kind.startsWith('sla_')
+    const dueAlert = kind === 'due_soon' || kind === 'overdue'
+    const team =
+      kind === 'assigned' || kind === 'assigned_team' || kind.startsWith('sla_') || dueAlert
     return sendTicketEventEmail({
       to: ctx.to,
       kind,
@@ -148,12 +150,13 @@ function ticketSample(kind: TicketEmailKind): Sample {
         kind === 'reply'
           ? 'Thanks for the screenshots. The currency now follows your billing country, and the invoices from this month have been corrected.'
           : undefined,
-      authorName: kind === 'reply' ? TEAMMATE : undefined,
+      authorName: kind === 'reply' || kind === 'shared' ? TEAMMATE : undefined,
       statusChange:
         kind === 'status_resolved'
           ? { previousLabel: 'In progress', newLabel: 'Resolved' }
           : undefined,
-      dueLabel: kind.startsWith('sla_') ? sampleDate(ctx, '2026-11-30T13:00:00Z') : undefined,
+      dueLabel:
+        kind.startsWith('sla_') || dueAlert ? sampleDate(ctx, '2026-11-30T13:00:00Z') : undefined,
       preferencesUrl: links(ctx).preferences,
     })
   }
@@ -317,6 +320,9 @@ const SAMPLES: Record<string, Sample> = {
   'TicketEventEmail/status_resolved/team': ticketSample('status_resolved'),
   'TicketEventEmail/assigned': ticketSample('assigned'),
   'TicketEventEmail/assigned_team': ticketSample('assigned_team'),
+  'TicketEventEmail/due_soon': ticketSample('due_soon'),
+  'TicketEventEmail/overdue': ticketSample('overdue'),
+  'TicketEventEmail/shared': ticketSample('shared'),
 
   ChangelogPublishedEmail: (ctx) =>
     sendChangelogPublishedEmail({
