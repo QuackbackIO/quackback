@@ -62,6 +62,13 @@ export interface AddedLanguage {
 }
 
 const WORKSPACE = 'Acme Corp'
+
+/**
+ * Catalogue words as mailText reads them: it drops the invisible characters
+ * of the preheader padding, which include the zero-width non-joiner Persian
+ * writes inside words (گفت‌وگو).
+ */
+const asMailText = (text: string) => text.replace(/[\u200b-\u200f]/g, '')
 const ADMIN_NAME = 'Ada Admin'
 
 /** The widget's Help tab reads in `locale`, with its direction. */
@@ -193,12 +200,14 @@ export function addedLanguageTests(language: AddedLanguage): void {
           const text = mailText(mail)
           expect(text).toContain(reply)
           expect(text).toContain(
-            emailWords(code, 'email.conversation.personReplied', {
-              name: ADMIN_NAME,
-              workspace: WORKSPACE,
-            })
+            asMailText(
+              emailWords(code, 'email.conversation.personReplied', {
+                name: ADMIN_NAME,
+                workspace: WORKSPACE,
+              })
+            )
           )
-          expect(text).toContain(emailWords(code, 'email.conversation.view'))
+          expect(text).toContain(asMailText(emailWords(code, 'email.conversation.view')))
           expect(text).not.toContain(emailWords('en', 'email.conversation.view'))
           expect(mail.Subject).toBe(
             emailWords(code, 'email.conversation.replyFrom', { workspace: WORKSPACE })

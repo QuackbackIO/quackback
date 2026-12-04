@@ -21,6 +21,7 @@ const PANEL_TITLE: Record<string, string> = {
   ar: 'مساعدة',
   de: 'Hilfe',
   es: 'Ayuda',
+  fa: 'راهنما',
   fr: 'Aide',
   he: 'עזרה',
   ja: 'ヘルプ',
@@ -73,6 +74,12 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     close: 'Cerrar ayuda',
     unread: (n, c) => `${n}, ${c} sin leer`,
     updates: (n) => `${n}, novedades`,
+  },
+  fa: {
+    open: 'باز کردن راهنما',
+    close: 'بستن راهنما',
+    unread: (n, c) => `${n}، ${c} خوانده‌نشده`,
+    updates: (n) => `${n}، به‌روزرسانی‌های جدید`,
   },
   fr: {
     open: "Ouvrir l'aide",
