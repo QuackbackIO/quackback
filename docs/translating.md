@@ -196,6 +196,18 @@ MCP descriptions and the model prompts all read the table.
    calendar or other digits goes in `PINNED_LANGUAGES`
    (`lib/shared/intl-calendar.ts`); `intl-calendar.test.tsx` fails until it
    does.
+
+   The row also says how help center search reads the language:
+   `regconfig` is the Postgres text-search config `regconfigForLocale`
+   (`packages/db/src/schema/kb.ts`) gives its code, `simple` (words as
+   written) for a language with no stemmer; `search` is `substring` for a
+   language that puts no spaces between words (Chinese, Japanese, Thai),
+   which is then matched by a word anywhere inside the text, and `words`
+   otherwise. `LOCALE_TO_REGCONFIG` already maps the planned languages that
+   have a stemmer in every supported Postgres. Mapping another one changes
+   the generated search columns, so it needs a migration that adds new
+   columns beside the old ones, and a later one that drops the old ones.
+
 2. Write the language's glossary, `apps/web/src/locales/glossary/<code>.json`:
    an array of `{ "en": "board", "<code>": "<its word>", "note": "..." }`
    for the product's words (post, board, roadmap, changelog, help center,
