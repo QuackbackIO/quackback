@@ -44,7 +44,7 @@ import {
 import { assertSeatsAvailable, lockSeatLedger } from './seat-limit'
 import { assertCanChangeTeamRole } from '@/lib/server/domains/roles/role.grants'
 import { cacheDel } from '@/lib/server/cache'
-import { PERSON_LANGUAGE_COLUMNS, personLanguageOf } from '../users/person-language'
+import { personLanguageColumns, personLanguageOf } from '../users/person-language'
 
 const log = logger.child({ component: 'principals' })
 
@@ -134,7 +134,7 @@ export async function listTeamMembers(): Promise<TeamMember[]> {
         role: principal.role,
         createdAt: principal.createdAt,
         lastSignInAt: sql<Date | string | null>`${lastSession.lastSignInAt}`,
-        language: PERSON_LANGUAGE_COLUMNS,
+        language: personLanguageColumns(),
       })
       .from(principal)
       .innerJoin(user, eq(principal.userId, user.id))
