@@ -225,7 +225,7 @@ describe('hcPathLocale', () => {
     expect(hcPathLocale('/hc')).toBeNull()
     expect(hcPathLocale('/hc/categories/getting-started')).toBeNull()
     expect(hcPathLocale('/hc/getting-started')).toBeNull()
-    expect(hcPathLocale('/hc/ja/articles/1')).toBeNull()
+    expect(hcPathLocale('/hc/eo/articles/1')).toBeNull()
     expect(hcPathLocale('/roadmap')).toBeNull()
     expect(hcPathLocale('/hcx/fr')).toBeNull()
   })

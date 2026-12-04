@@ -172,7 +172,7 @@ test.describe('customer emails in the reader language', () => {
     { tag: '@nightly' },
     async ({ playwright, baseURL, people, marker, customerEmail }) => {
       const { conversationId } = await customerWithConversation(customerEmail, marker, {
-        chosen: 'ja',
+        chosen: 'eo',
         detected: 'uk',
       })
       const api = await adminApi(playwright, baseURL!, people)

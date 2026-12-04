@@ -68,9 +68,9 @@ describe.skipIf(!fixture.available)('identifyPortalUser language', () => {
   })
 
   it('ignores a language the product does not have', async () => {
-    const email = `ja-lang-${runSuffix()}@example.com`
+    const email = `eo-lang-${runSuffix()}@example.com`
     await identifyPortalUser({ email, language: 'es' })
-    const result = await identifyPortalUser({ email, language: 'ja-JP' })
+    const result = await identifyPortalUser({ email, language: 'eo' })
     expect(result.language.detected).toBe('es')
   })
 })

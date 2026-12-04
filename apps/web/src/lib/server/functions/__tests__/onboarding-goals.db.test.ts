@@ -363,7 +363,7 @@ describe('wizard goals read and write', () => {
   // speaks only when it asked for a language the product has.
   it("queues the emails in the browser's language, and leaves later steps to decide when it asked for none the product has", async () => {
     scheduleOnboardingEmails.mockClear()
-    acceptLanguage.current = 'ja-JP,ja;q=0.9'
+    acceptLanguage.current = 'eo,eo;q=0.9'
     await saveWorkspaceAndGoalFn({ data: { workspaceName: 'Acme', goals: ['product_feedback'] } })
     expect(scheduleOnboardingEmails).toHaveBeenLastCalledWith(
       expect.anything(),

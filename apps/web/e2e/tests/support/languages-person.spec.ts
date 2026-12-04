@@ -180,8 +180,8 @@ test.describe('a person chooses their own language', () => {
         await expectDocIn(page, 'fr')
         await expect(languageButton(page, 'fr')).toHaveText('Français')
 
-        // Japanese is no product language: the person follows their browser.
-        await setPersonLanguage(customer.userUuid, { chosen: 'ja' })
+        // Esperanto is no product language: the person follows their browser.
+        await setPersonLanguage(customer.userUuid, { chosen: 'eo' })
         await openPreferences(page, 'en')
         await expectDocIn(page, 'en')
         await expect(languageButton(page, 'en')).toHaveText(
@@ -194,7 +194,7 @@ test.describe('a person chooses their own language', () => {
   )
 
   test(
-    'LANG-PER-4 saving refuses a language outside the 13 and a caller who is not signed in, and changes nothing',
+    'LANG-PER-4 saving refuses a language the product lacks and a caller who is not signed in, and changes nothing',
     { tag: '@nightly' },
     async ({ browser, customerEmail }) => {
       const customer = await mintCustomer({ email: customerEmail })
@@ -202,7 +202,7 @@ test.describe('a person chooses their own language', () => {
       const context = await personContext(browser, customer, 'en-US')
       const signedOut = await browser.newContext()
       try {
-        for (const language of ['ja', 'pt-PT', 'PT-BR', '', 'en-US']) {
+        for (const language of ['eo', 'pt-PT', 'PT-BR', '', 'en-US']) {
           const res = await callServerFn(context.request, PERSON_FN, 'setMyLanguageFn', {
             data: { language },
           })

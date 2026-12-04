@@ -85,7 +85,7 @@ test.describe('the teammate language in admin', () => {
         // Hong Kong writes Traditional characters; Singapore Simplified.
         ['zh-HK', 'zh-tw'],
         ['zh-SG', 'zh-cn'],
-        ['ja-JP', 'en'],
+        ['eo', 'en'],
       ]
       const { mate, context } = await adminPage(browser, newTeammate, { chosen: null })
       await context.close()
@@ -117,7 +117,7 @@ test.describe('the teammate language in admin', () => {
     { tag: '@nightly' },
     async ({ browser, newTeammate }) => {
       for (const [stored, tag, locale] of [
-        ['ja', 'uk-UA', 'uk'],
+        ['eo', 'uk-UA', 'uk'],
         ['xx-YY', 'fr-FR', 'fr'],
         ['pt', 'en-US', 'pt-br'],
       ] as const) {
@@ -208,7 +208,7 @@ test.describe('the main language and admin', { tag: '@isolated' }, () => {
       await context.close()
       await withSettings({ language_config: { mainLanguage: 'es' } }, async () => {
         for (const [tag, locale] of [
-          ['ja-JP', 'es'],
+          ['eo', 'es'],
           ['fr-FR', 'fr'],
         ] as const) {
           // The browser's locale too: without it the page asks in en-US.
@@ -226,7 +226,7 @@ test.describe('the main language and admin', { tag: '@isolated' }, () => {
         }
         const chosen = await adminPage(browser, newTeammate, {
           chosen: 'zh-cn',
-          browserTag: 'ja-JP',
+          browserTag: 'eo',
         })
         try {
           await openAdminIn(chosen.page, '/admin/notifications', 'zh-cn')

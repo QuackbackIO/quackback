@@ -1,9 +1,11 @@
 # Translating Quackback
 
-Quackback ships in 13 languages: English (`en`), German (`de`), French (`fr`),
-Spanish (`es`), Arabic (`ar`), Russian (`ru`), Brazilian Portuguese (`pt-br`),
-Simplified Chinese (`zh-cn`), Traditional Chinese (`zh-tw`), Dutch (`nl`),
-Polish (`pl`), Thai (`th`) and Ukrainian (`uk`).
+Quackback ships in every language listed in the language table,
+`apps/web/src/lib/shared/languages.ts`: English (`en`), German (`de`), French
+(`fr`), Spanish (`es`), Arabic (`ar`), Russian (`ru`), Brazilian Portuguese
+(`pt-br`), Simplified Chinese (`zh-cn`), Traditional Chinese (`zh-tw`), Dutch
+(`nl`), Polish (`pl`), Thai (`th`), Ukrainian (`uk`) and the languages added
+after them, each with a row at the end of the table.
 
 This guide is for contributors who add or change text in the app. It covers
 where strings live, how a page loads them, dates and numbers, and the tests
