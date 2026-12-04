@@ -6,7 +6,8 @@
  * the save fails; picking a style shows a reply in the preview.
  */
 import { useState } from 'react'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { renderInEnglish as render } from '@/test/english-intl'
 import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 

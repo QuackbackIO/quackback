@@ -40,10 +40,14 @@ export const SAME_AS_ENGLISH_EVERYWHERE = [
 export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   th: ['Heartbeat', 'Ping URL', 'Webhook URL'],
   de: [
+    'Layout',
+    'Link',
     'Update: {body}',
     'Neutral',
     'parallel',
     'Live',
+    'Tabs',
+    'URL',
     'Webhooks',
     'Chat',
     '{name} (Team)',
@@ -143,6 +147,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   fr: [
     'Invitation',
     '(service)',
+    'URL',
     '{count, plural, one {# minute} other {# minutes}}',
     'Condition',
     'Message',
@@ -252,6 +257,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   es: [
     'Neutral',
     'no',
+    'URL',
     'Visual',
     'Chat',
     'Audio',
@@ -311,6 +317,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   ar: ['Realm'],
   ru: ['Realm', 'Heartbeat'],
   'pt-br': [
+    'Link',
+    'URL',
     'Visual',
     'Chat',
     'Admin',
@@ -376,9 +384,12 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   nl: [
     'Update: {body}',
     'is',
+    'Link',
     'parallel',
+    'Tabs',
     'Trigger',
     'Live',
+    'URL',
     '{url} · {count, plural, one {# tool} other {# tools}}',
     'Single sign-on',
     'Webhooks',
@@ -507,6 +518,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Audio',
     'Labs',
     'Lead',
+    'Link',
     'Logo',
     'Messenger',
     'Portal',
@@ -520,6 +532,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Tag',
     'Tag:',
     'Test',
+    'URL',
     'Widget',
     'AI',
     'Copilot',

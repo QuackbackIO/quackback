@@ -151,6 +151,12 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
     importers:
       /^(components\/admin\/settings\/boards\/|components\/onboarding\/|routes\/admin\/(index|getting-started|settings\.boards[.a-zA-Z_$]*)\.tsx$)/,
   },
+  // The widget settings and its install page.
+  adminWidgetSettings: {
+    users: /^(components\/admin\/settings\/widget\/|routes\/admin\/settings\.widget[.a-z]*\.tsx$)/,
+    importers:
+      /^(components\/admin\/settings\/widget\/|routes\/admin\/settings\.widget[.a-z]*\.tsx$)/,
+  },
   adminChannelSettings: {
     users:
       /^(components\/admin\/settings\/(boards|branding|changelog|help-center|portal-customise|status|statuses|tags|tickets|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal|moderation|macros|sla)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|changelog|statuses|status|moderation|macros|tags|ticket-statuses|ticket-types|sla|office-hours)[.a-zA-Z_$-]*\.tsx$)/,

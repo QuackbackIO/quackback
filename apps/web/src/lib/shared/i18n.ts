@@ -326,6 +326,8 @@ export const AREA_MESSAGE_PREFIXES = {
   // too (`loadLaunchMessages` adds it to their strings). Ahead of the channel
   // settings that hold the rest of its prefix.
   adminCreateBoard: ['admin.settings.channels.createBoard.'],
+  // The widget settings and its install page.
+  adminWidgetSettings: ['admin.settings.widget.'],
   adminChannelSettings: ['admin.settings.channels.'],
   adminIntegrationSettings: ['admin.settings.integrations.'],
   adminIntegrationCatalog: ['admin.integrationCatalog.'],
