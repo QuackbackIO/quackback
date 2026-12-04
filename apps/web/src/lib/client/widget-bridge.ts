@@ -61,12 +61,14 @@ function carriesSignInToken(message: Record<string, unknown>): boolean {
 /**
  * Whether a message carries anything about the visitor: a signed-in user
  * (identify results, auth changes), any widget event (they carry what the
- * visitor wrote or did), or the portal handoff link with its one-time sign-in
+ * visitor wrote or did), reply previews (agent reply text, authors and
+ * conversations), or the portal handoff link with its one-time sign-in
  * token. Results with no user (anonymous or failed) carry nothing personal.
  */
 export function carriesUserData(message: Record<string, unknown>): boolean {
   if (isRecord(message.user)) return true
   if (message.type === 'quackback:event') return true
+  if (message.type === 'quackback:reply-preview') return true
   return carriesSignInToken(message)
 }
 
@@ -94,6 +96,11 @@ function isIdentityMessage(message: Record<string, unknown>): boolean {
  * event makes room; when nothing can make room, the new message is not held.
  */
 function holdBack(message: Record<string, unknown>): void {
+  // A reply preview is a snapshot: the latest one, a clear included, replaces
+  // any older one still waiting.
+  if (message.type === 'quackback:reply-preview') {
+    pending = pending.filter((held) => held.type !== message.type)
+  }
   if (pending.length >= MAX_PENDING_USER_MESSAGES) {
     const sameType = isIdentityMessage(message)
       ? pending.findIndex((held) => held.type === message.type)

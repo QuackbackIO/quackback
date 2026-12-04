@@ -209,6 +209,10 @@ export function createSDK(): SDK {
   let identityPending = false
   let sentIdentityKey: string | null = null
   let resolvedIdentityKey: string | null = null
+  // A logout sent to the frame and not yet acknowledged. The frame may have
+  // posted a reply preview for the previous visitor before it handled the
+  // logout; it is dropped, so it never shows under the anonymous visitor.
+  let logoutPending = false
   function memory(): WhatsNewMemory {
     return (whatsNewMemory ??= createWhatsNewMemory(iframeOrigin()))
   }
@@ -373,6 +377,7 @@ export function createSDK(): SDK {
         break
       }
       case 'quackback:reply-preview': {
+        if (logoutPending) break
         // The newest unread replies, or null; a bad payload clears them.
         replyPreview = parseReplyPreview(
           (msg as { replyPreview?: unknown }).replyPreview,
@@ -402,6 +407,7 @@ export function createSDK(): SDK {
           error?: string
         }
         identityPending = false
+        logoutPending = false
         resolvedIdentityKey = m.success ? sentIdentityKey : null
         setVisitor(m.user ?? null)
         emitter.emit('identify', {
@@ -737,6 +743,7 @@ export function createSDK(): SDK {
         identityPending = false
         sentIdentityKey = null
         resolvedIdentityKey = null
+        logoutPending = true
         setVisitor(null)
         if (ready && bridge) bridge.send('quackback:identify', null as unknown as undefined)
         else {
@@ -899,6 +906,7 @@ export function createSDK(): SDK {
         titleAlert?.destroy()
         titleAlert = null
         identityPending = false
+        logoutPending = false
         sentIdentityKey = null
         resolvedIdentityKey = null
         window.removeEventListener('storage', onWhatsNewStorage)
