@@ -190,11 +190,18 @@ export const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | nul
     users: /^(components\/admin\/settings\/status\/|routes\/admin\/settings\.status\.tsx$)/,
     importers: /^(components\/admin\/settings\/status\/|routes\/admin\/settings\.status\.tsx$)/,
   },
+  // Settings > Ticket statuses and Ticket types.
+  adminTicketSettings: {
+    users:
+      /^(components\/admin\/settings\/tickets\/|routes\/admin\/settings\.ticket-(statuses|types)\.tsx$)/,
+    importers:
+      /^(components\/admin\/settings\/tickets\/|routes\/admin\/settings\.ticket-(statuses|types)\.tsx$)/,
+  },
   adminChannelSettings: {
     users:
-      /^(components\/admin\/settings\/(boards|branding|help-center|portal-customise|statuses|tags|tickets|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|statuses|tags|ticket-statuses|ticket-types)[.a-zA-Z_$-]*\.tsx$)/,
+      /^(components\/admin\/settings\/(boards|branding|help-center|portal-customise|statuses|tags|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|statuses|tags)[.a-zA-Z_$-]*\.tsx$)/,
     importers:
-      /^(components\/admin\/settings\/(boards|branding|help-center|portal-customise|statuses|tags|tickets|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|statuses|tags|ticket-statuses|ticket-types)[.a-zA-Z_$-]*\.tsx$)/,
+      /^(components\/admin\/settings\/(boards|branding|help-center|portal-customise|statuses|tags|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|statuses|tags)[.a-zA-Z_$-]*\.tsx$)/,
   },
   // The Developers page: API keys, webhooks and the MCP server.
   adminDeveloperSettings: {

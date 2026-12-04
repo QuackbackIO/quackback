@@ -48,8 +48,8 @@ export const NON_LATIN_LOCALES = new Set(['ar', 'ru', 'uk', 'th', 'zh-cn', 'zh-t
 
 /**
  * Admin pages whose every string is translated, so they carry the teammate's
- * `lang` and `dir` (src/lib/shared/document-locale.ts). Every other admin page
- * keeps `lang="en" dir="ltr"` with a translated rail.
+ * `lang` and `dir` (src/lib/shared/document-locale.ts): every admin page, by
+ * path prefix.
  */
 export const LOCALIZED_ADMIN_PATHS = [
   '/admin/notifications',
@@ -93,9 +93,16 @@ export const LOCALIZED_ADMIN_PATHS = [
   '/admin/settings/macros',
   '/admin/settings/moderation',
   '/admin/settings/status',
-  // Home: this path alone, not the pages under it.
+  '/admin/settings/ticket-statuses',
+  '/admin/settings/ticket-types',
+  '/admin/getting-started',
+  // Home and the settings index: these paths alone, not the pages under them.
+  '/admin/settings',
   '/admin',
 ] as const
+
+/** Localized paths that cover only themselves: every admin page sits under them. */
+const EXACT_ONLY = new Set(['/admin', '/admin/settings'])
 
 type NewTeammate = (opts: Omit<CreateTeammateOptions, 'marker'>) => Promise<TestTeammate>
 
@@ -139,7 +146,7 @@ export function isLocalizedAdminPath(path: string): boolean {
   const bare = path.split('?')[0]
   return LOCALIZED_ADMIN_PATHS.some(
     (localized) =>
-      bare === localized || (localized !== '/admin' && bare.startsWith(`${localized}/`))
+      bare === localized || (!EXACT_ONLY.has(localized) && bare.startsWith(`${localized}/`))
   )
 }
 

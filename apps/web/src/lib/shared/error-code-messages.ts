@@ -59,6 +59,17 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.slaPolicyNotFound',
     defaultMessage: 'Choose a live SLA policy',
   },
+  TICKET_TYPE_CATEGORY_LOCKED: {
+    id: 'admin.shell.errorNotice.code.ticketTypeCategoryLocked',
+    defaultMessage:
+      'Cannot change category: tickets use this type. Archive it and create a new type instead.',
+  },
+  // Sent for a ticket type's category default and for the feedback default
+  // status; one sentence holds for both.
+  CANNOT_UNSET_DEFAULT: {
+    id: 'admin.shell.errorNotice.code.cannotUnsetDefault',
+    defaultMessage: 'Cannot unset the default. Set another one as default instead.',
+  },
   MACRO_NOT_FOUND: {
     id: 'admin.shell.errorNotice.code.macroNotFound',
     defaultMessage: 'Macro not found',

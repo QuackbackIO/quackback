@@ -79,7 +79,7 @@ export function OfficeHoursHolidays({
                     id: 'admin.settings.officeHours.holidays.namePlaceholder',
                     defaultMessage: 'Name (optional)',
                   })}
-                  className="min-w-40 flex-1"
+                  className="typed-field min-w-40 flex-1"
                   aria-label={intl.formatMessage(
                     {
                       id: 'admin.settings.officeHours.holidays.name',

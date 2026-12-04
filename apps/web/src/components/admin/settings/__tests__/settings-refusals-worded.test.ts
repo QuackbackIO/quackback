@@ -68,6 +68,13 @@ const SOURCES: Record<string, string[]> = {
   // the autosave toast, and clearing the incident history is worded on the
   // page, so neither reads a sentence from its server code.
   macros: ['lib/server/domains/macros/macro.service.ts', 'lib/server/functions/macros.ts'],
+  // Settings > Ticket statuses and Ticket types.
+  tickets: [
+    'lib/server/domains/tickets/ticket-status.service.ts',
+    'lib/server/domains/tickets/ticket-type.service.ts',
+    'lib/server/functions/ticket-types.ts',
+    'lib/server/domains/settings/settings.tickets.ts',
+  ],
   // The integrations pages: each provider's server code, the shared calls and
   // the integrations server code those calls reach. The Slack assistant card's
   // revision conflict is thrown by the AI agent settings, worded already.
@@ -97,6 +104,18 @@ const NOT_WORDED: Record<string, string> = {
     'A changelog label another teammate deleted under the page, as with NOT_FOUND; the sentence names the id.',
   INVALID_OFFICE_HOURS_ID:
     'The SLA page never sends a schedule id; only API clients can, and they read the sentence.',
+  TICKET_TYPE_CATEGORY_MISMATCH:
+    'Thrown when a ticket is made with a type of another category (the inbox and the API), never from these pages.',
+  STATUS_NOT_FOUND:
+    'A ticket status another teammate deleted under the page, as with NOT_FOUND; the sentence names the id.',
+  TICKET_TYPE_NOT_FOUND:
+    'A ticket type another teammate deleted under the page, as with NOT_FOUND; the sentence names the id.',
+  CANNOT_DELETE_IN_USE:
+    'The ticket statuses page words it by code, with the count the server sends (refusalWords).',
+  CANNOT_DELETE_DEFAULT:
+    'The ticket statuses page words it by code (refusalWords); the page offers no delete for the default.',
+  CANNOT_DELETE_LAST_IN_CATEGORY:
+    'The ticket statuses page words it by code (refusalWords); the page disables delete for the last status.',
   FORBIDDEN: 'The page opens only for teammates who hold the permission the call checks.',
   NOT_SUPPORTED:
     'Status sync shows only for providers that support it; the code carries other sentences elsewhere.',
@@ -333,5 +352,19 @@ describe('the settings pages’ refusals', () => {
       )
       .map((path) => relative(SRC, path))
     expect(staticImports).toEqual([])
+  })
+
+  it('word a refused ticket status delete in German, with the count the server sent', async () => {
+    const { refusalWords } = await import('@/components/admin/settings/tickets/ticket-words')
+    const inUse = withRefusalValues(
+      new ForbiddenError('CANNOT_DELETE_IN_USE', 'Cannot delete status. 3 ticket(s) use it.'),
+      { count: 3 }
+    )
+    expect(refusalWords(german, overTheWire(inUse))).toBe(
+      'Status kann nicht gelöscht werden. 3 Tickets verwenden ihn. Ordne sie zuerst neu zu.'
+    )
+    expect(
+      refusalWords(arabic, overTheWire(new ForbiddenError('CANNOT_DELETE_DEFAULT', 'x')))
+    ).toBe('لا يمكن حذف الحالة الافتراضية. اجعل حالة أخرى افتراضية أولًا.')
   })
 })

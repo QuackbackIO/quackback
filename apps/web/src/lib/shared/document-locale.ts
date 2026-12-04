@@ -5,9 +5,10 @@ import { DEFAULT_LOCALE, isRtlLocale, isRtlForced, type SupportedLocale } from '
 const PORTAL_LAYOUT_ROUTE_ID = '/_portal'
 
 // Standalone routes (outside the portal layout) that render translated content
-// from their first paint. Everything NOT in this set and NOT under the portal
-// layout renders hard-coded English: the admin app, onboarding, and the auth
-// utility pages like /auth/two-factor and /admin/login.
+// from their first paint: every admin page, and a few auth and utility pages.
+// Everything NOT in this set and NOT under the portal layout renders
+// hard-coded English: onboarding and the auth utility pages like
+// /auth/two-factor and /admin/login.
 const LOCALIZED_ROUTE_IDS = new Set([
   '/auth/recovery',
   '/auth/reset-password',
@@ -17,8 +18,8 @@ const LOCALIZED_ROUTE_IDS = new Set([
   // its loader resolves the same way (chosen, browser, then main language).
   '/csat',
   // The admin shell's own pages: notifications, search and a teammate's
-  // notification settings. Other admin pages are listed once every string
-  // they render is translated.
+  // notification settings. Every admin page is listed here (the admin sweep's
+  // LANG-SWEEP-ADMIN-2 keeps it so).
   '/admin/notifications',
   '/admin/search',
   '/admin/settings/notifications',
@@ -124,6 +125,13 @@ const LOCALIZED_ROUTE_IDS = new Set([
   '/admin/settings/macros',
   '/admin/settings/moderation',
   '/admin/settings/status',
+  // Settings > Ticket statuses and Ticket types, the Launch plan page and the
+  // settings index (the settings menu on a phone). Status, stage, type and
+  // field names stay as written.
+  '/admin/settings/ticket-statuses',
+  '/admin/settings/ticket-types',
+  '/admin/getting-started',
+  '/admin/settings/',
   // The AI & Automation pages under settings (with every Quackback AI tab,
   // AI_TABS below). The settings layout and the other settings pages stay English.
   '/admin/settings/workflows',

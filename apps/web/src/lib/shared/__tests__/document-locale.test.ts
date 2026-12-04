@@ -153,7 +153,7 @@ describe('documentLocale', () => {
       documentLocale(['__root__', '/admin', '/admin/settings', '/admin/settings/changelog'], 'ar')
     ).toBe('ar')
     // The layout's own id is not Home's: a page under it is not localized by it.
-    expect(documentLocale(['__root__', '/admin', '/admin/getting-started'], 'ar')).toBe('en')
+    expect(documentLocale(['__root__', '/admin', '/admin/automation/'], 'ar')).toBe('en')
   })
   it('localizes Settings > Email, Office hours and SLA', () => {
     for (const id of [
@@ -173,7 +173,17 @@ describe('documentLocale', () => {
       expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'ar'), id).toBe('ar')
     }
   })
-  it('keeps the other settings pages on the default', () => {
+  it('localizes the ticket settings, the Launch plan and the settings index', () => {
+    for (const id of [
+      '/admin/settings/ticket-statuses',
+      '/admin/settings/ticket-types',
+      '/admin/settings/',
+    ]) {
+      expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'ar'), id).toBe('ar')
+    }
+    expect(documentLocale(['__root__', '/admin', '/admin/getting-started'], 'ar')).toBe('ar')
+  })
+  it('keeps the settings layout itself and retired paths on the default', () => {
     for (const id of ['/admin/settings', '/admin/settings/agents']) {
       expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'zh-cn'), id).toBe('en')
     }

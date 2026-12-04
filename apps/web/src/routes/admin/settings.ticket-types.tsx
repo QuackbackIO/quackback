@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { createFileRoute, redirect } from '@tanstack/react-router'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { useState } from 'react'
@@ -18,18 +19,26 @@ export const Route = createFileRoute('/admin/settings/ticket-types')({
   loader: async ({ context }) => {
     assertSettingsPageAccess(context.permissions, '/admin/settings/ticket-types')
     await context.queryClient.ensureQueryData(ticketTypesQuery)
-    return seedAdminAreas(context.personLocale, 'adminChannelSettings')
+    return seedAdminAreas(context.personLocale, 'adminTicketSettings')
   },
   component: TicketTypesPage,
 })
 
 function TicketTypesPage() {
   const [creating, setCreating] = useState(false)
+  const intl = useIntl()
   return (
     <SettingsPage
       page="/admin/settings/ticket-types"
-      description="The fields a ticket captures."
-      actions={<NewButton noun="type" onClick={() => setCreating(true)} />}
+      description={intl.formatMessage({
+        id: 'admin.settings.tickets.types.pageDescription',
+        defaultMessage: 'The fields a ticket captures.',
+      })}
+      actions={
+        <NewButton noun="type" onClick={() => setCreating(true)}>
+          <FormattedMessage id="admin.settings.tickets.types.newType" defaultMessage="New type" />
+        </NewButton>
+      }
     >
       <TicketTypesManager creating={creating} onCreatingChange={setCreating} />
     </SettingsPage>

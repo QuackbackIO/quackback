@@ -1,9 +1,8 @@
 /**
  * The admin shell in the teammate's language (area ADM-SHELL): the rail,
  * the notifications page and the notification settings read in a German or
- * Arabic teammate's language, with the page's lang and dir set to match. A
- * page whose area is not translated yet keeps lang="en" while its rail is
- * translated. An English teammate sees no change.
+ * Arabic teammate's language, with the page's lang and dir set to match,
+ * on every admin page. An English teammate sees no change.
  *
  * Set E2E_GALLERY_DIR to also save a screenshot of each page there, and to
  * run ADM-SHELL-4, which captures the shared parts other pages show (Home,
@@ -56,7 +55,7 @@ async function expectNoSidewaysScroll(page: Page): Promise<void> {
 
 test.describe('the admin shell reads in the teammate language', () => {
   test(
-    'ADM-SHELL-1 a German teammate: notifications and notification settings are German, lang="de"',
+    'ADM-SHELL-1 a German teammate: notifications, notification settings and Ticket types are German, lang="de"',
     { tag: '@core' },
     async ({ browser, newTeammate }) => {
       const de = catalogue('de')
@@ -93,14 +92,14 @@ test.describe('the admin shell reads in the teammate language', () => {
         await expectNoSidewaysScroll(page)
         await snap(page, 'shell-de-search')
 
-        // Ticket types are not translated yet: lang stays English, the rail is German.
+        // Ticket types read in German too.
         await page.goto('/admin/settings/ticket-types')
         await expect(page.locator('[data-admin-rail]').getByText(de['admin.nav.home'])).toBeVisible(
           {
             timeout: 20_000,
           }
         )
-        await expect(page.locator('html')).toHaveAttribute('lang', 'en')
+        await expect(page.locator('html')).toHaveAttribute('lang', 'de')
       } finally {
         await context.close()
       }

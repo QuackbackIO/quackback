@@ -27,7 +27,7 @@ import {
 
 test.describe('the teammate language in admin', () => {
   test(
-    'LANG-ADM-1 a French choice wins over a German browser: translated pages read French, others keep lang="en" with a French rail',
+    'LANG-ADM-1 a French choice wins over a German browser: the admin pages read French with a French rail',
     { tag: '@core' },
     async ({ browser, newTeammate }) => {
       const fr = catalogue('fr')
@@ -55,11 +55,15 @@ test.describe('the teammate language in admin', () => {
         ).toBeVisible()
 
         // Not translated yet: English document, French rail that says so.
+        // Ticket types read in French too.
         await openAdminIn(page, '/admin/settings/ticket-types', 'fr')
         await expect(
           page.locator('[data-admin-rail]').getByRole('link', { name: fr['admin.nav.roadmap'] })
         ).toBeVisible()
-        await snap(page, 'adm-fr-ticket-types-english-page-french-rail')
+        await expect(
+          page.getByText(fr['admin.settings.tickets.types.pageDescription'])
+        ).toBeVisible()
+        await snap(page, 'adm-fr-ticket-types')
       } finally {
         await context.close()
       }
@@ -131,7 +135,7 @@ test.describe('the teammate language in admin', () => {
   )
 
   test(
-    'LANG-ADM-4 an Arabic teammate moving in the app: an English page stays left to right, the inbox and General turn right to left, and back',
+    'LANG-ADM-4 an Arabic teammate moving in the app: Ticket types, the inbox, General and Ticket types again all read right to left in one document',
     { tag: '@core' },
     async ({ browser, newTeammate }) => {
       const ar = catalogue('ar')
@@ -142,8 +146,8 @@ test.describe('the teammate language in admin', () => {
       }
       try {
         await openAdminIn(page, '/admin/settings/ticket-types', 'ar')
-        expect(await railRight()).toBe(false)
-        await snap(page, 'adm-ar-ticket-types-ltr-arabic-rail')
+        expect(await railRight()).toBe(true)
+        await snap(page, 'adm-ar-ticket-types-rtl')
 
         await page.evaluate(() => {
           ;(window as { sameDocument?: boolean }).sameDocument = true
@@ -169,8 +173,7 @@ test.describe('the teammate language in admin', () => {
         await expectAdminIn(page, 'ar', true)
         await expect.poll(railRight).toBe(true)
 
-        // Ticket types are not translated yet: back to left to right.
-        // Through Support's settings (right to left) to its Ticket types tab.
+        // Through Support's settings to its Ticket types tab, still right to left.
         await clickUntil(page.locator('a[href="/admin/settings/channels"]').first(), () =>
           expect(page).toHaveURL(/\/admin\/settings\/channels/, { timeout: 3_000 })
         )
@@ -179,8 +182,8 @@ test.describe('the teammate language in admin', () => {
         await clickUntil(types, () =>
           expect(page).toHaveURL(/\/admin\/settings\/ticket-types/, { timeout: 3_000 })
         )
-        await expectAdminIn(page, 'ar', false)
-        await expect.poll(railRight).toBe(false)
+        await expectAdminIn(page, 'ar', true)
+        await expect.poll(railRight).toBe(true)
         // Both moves stayed in the same document.
         expect(await page.evaluate(() => (window as { sameDocument?: boolean }).sameDocument)).toBe(
           true
