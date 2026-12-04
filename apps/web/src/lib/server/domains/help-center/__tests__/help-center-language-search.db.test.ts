@@ -20,14 +20,21 @@ import {
   helpCenterArticles,
   helpCenterCategories,
   principal,
-  settings,
   sql,
 } from '@/lib/server/db'
-import { DEFAULT_HELP_CENTER_CONFIG } from '@/lib/server/domains/settings/settings.types'
 
 vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
+}))
+// The help center's languages, read by search instead of the settings row, so
+// this suite never waits on another suite's settings write.
+const languages = vi.hoisted(() => ({ main: 'en', additional: [] as string[] }))
+vi.mock('@/lib/server/domains/settings/settings.service', async (original) => ({
+  ...(await original<typeof import('@/lib/server/domains/settings/settings.service')>()),
+  getHelpCenterConfig: async () => ({
+    locales: { default: languages.main, additional: languages.additional, chrome: {} },
+  }),
 }))
 // Keyword search only: no embedding model in the test.
 vi.mock('../help-center-embedding.service', () => ({
@@ -47,20 +54,9 @@ const fixture = await createDbTestFixture({
 let author: PrincipalId
 let category: KbCategoryId
 
-async function useLanguages(main: string, additional: string[] = []) {
-  const values = {
-    languageConfig: JSON.stringify({ mainLanguage: main }),
-    helpCenterConfig: JSON.stringify({
-      ...DEFAULT_HELP_CENTER_CONFIG,
-      locales: { default: main, additional, chrome: {} },
-    }),
-  }
-  const [row] = await testDb.select({ id: settings.id }).from(settings).limit(1)
-  if (row) await testDb.update(settings).set(values)
-  else
-    await testDb
-      .insert(settings)
-      .values({ name: 'Acme', slug: `acme-${createId('user')}`, createdAt: new Date(), ...values })
+function useLanguages(main: string, additional: string[] = []) {
+  languages.main = main
+  languages.additional = additional
 }
 
 async function article(title: string, content: string, locale: string): Promise<KbArticleId> {
@@ -103,7 +99,7 @@ describe.skipIf(!fixture.available)('help center search by language', () => {
   afterAll(fixture.close)
 
   it('finds a Thai article by a word inside its run of text, in the help center and the ranked list', async () => {
-    await useLanguages('th')
+    useLanguages('th')
     const id = await article('วิธีรีเซ็ตรหัสผ่านของคุณ', 'เปิดการตั้งค่าแล้วเลือกรีเซ็ตรหัสผ่าน', 'th')
     await article('การชำระเงิน', 'ดูใบแจ้งหนี้ของคุณ', 'th')
 
@@ -115,7 +111,7 @@ describe.skipIf(!fixture.available)('help center search by language', () => {
   })
 
   it('finds a Chinese translation by a word inside it, in an extra language', async () => {
-    await useLanguages('en', ['zh-cn'])
+    useLanguages('en', ['zh-cn'])
     const id = await article('Reset your password', 'Open settings to reset it.', 'en')
     await testDb.insert(helpCenterArticleTranslations).values({
       articleId: id,
@@ -130,7 +126,7 @@ describe.skipIf(!fixture.available)('help center search by language', () => {
   })
 
   it('ranks a title hit above a body hit', async () => {
-    await useLanguages('th')
+    useLanguages('th')
     const inBody = await article('การตั้งค่า', 'คุณสามารถรีเซ็ตรหัสผ่านได้', 'th')
     const inTitle = await article('รีเซ็ตรหัสผ่าน', 'เปิดการตั้งค่า', 'th')
     const found = await hybridSearchForLocale('รหัสผ่าน', 'th', 10)
@@ -138,7 +134,7 @@ describe.skipIf(!fixture.available)('help center search by language', () => {
   })
 
   it('takes LIKE wildcards in a query as plain characters', async () => {
-    await useLanguages('th')
+    useLanguages('th')
     await article('รีเซ็ตรหัสผ่าน', 'เปิดการตั้งค่า', 'th')
     expect(await hybridSearchForLocale('%', 'th', 10)).toEqual([])
     expect(await hybridSearchForLocale('_', 'th', 10)).toEqual([])
