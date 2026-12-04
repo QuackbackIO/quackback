@@ -190,8 +190,8 @@ test.describe('the status page admin in the teammate language', { tag: '@isolate
         const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
         const allow = [workspace, mate.name, mate.email, MADE_NAMES]
         try {
-          // main's monitors and subscribers views carry main's own English
-          // (A12 to translate); the views below are read whole.
+          // The monitors and subscribers views carry English typed outside the
+          // catalogue, so they are not read here; the views below are read whole.
           for (const [view, ready] of [
             ['overview', 'admin.status.nav.overview'],
             ['all', 'admin.status.nav.incidents'],
