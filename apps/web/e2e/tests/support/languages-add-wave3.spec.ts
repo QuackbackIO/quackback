@@ -98,6 +98,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'фактура',
     },
   },
+  {
+    code: 'hr',
+    tag: 'hr-HR',
+    search: {
+      title: 'Promjena lozinke',
+      body: 'Lozinka se mijenja u postavkama profila.',
+      query: 'lozinke',
+      miss: 'faktura',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */
