@@ -174,10 +174,11 @@ test.describe('the help center home reads in the visitor language', { tag: '@iso
               const name = page.getByRole('heading', { name: collection.name })
               const title = page.getByText(article.title, { exact: true })
               if (rtl) {
-                // Marked English, read in its own order, aligned with the page.
+                // Marked English with its direction, read in its own order,
+                // aligned with the page.
                 for (const text of [name, title]) {
                   await expect(text).toHaveAttribute('lang', 'en')
-                  await expect(text).not.toHaveAttribute('dir')
+                  await expect(text).toHaveAttribute('dir', 'ltr')
                 }
                 // The card follows the page: its icon at the start, right of the name.
                 const card = page.getByRole('link').filter({ has: name })
@@ -185,7 +186,8 @@ test.describe('the help center home reads in the visitor language', { tag: '@iso
                   await centreX(name)
                 )
               } else {
-                await expect(name).not.toHaveAttribute('lang')
+                // Its language is known, so it is marked on an English page too.
+                await expect(name).toHaveAttribute('lang', 'en')
               }
               await expectReadsInOrder(`${locale} collection name`, name, collection.name, {
                 rtl,

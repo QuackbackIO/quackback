@@ -226,7 +226,10 @@ export function BlockCollectField({
             }}
             onKeyDown={(e) => e.key === 'Enter' && submit()}
             aria-invalid={!!error}
-            className="h-9 text-sm"
+            // What is typed reads in its own direction; a number or a date
+            // keeps the field's.
+            dir={block.fieldType === 'number' || block.fieldType === 'date' ? undefined : 'auto'}
+            className="typed-field h-9 text-sm"
           />
         )}
         <button
@@ -382,7 +385,8 @@ export function BlockCsatRow({
               id: 'widget.messenger.csat.commentPlaceholder',
               defaultMessage: 'Add a comment (optional)',
             })}
-            className="w-full resize-none rounded-md border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring/20"
+            dir="auto"
+            className="typed-field w-full resize-none rounded-md border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring/20"
           />
           <button
             type="button"

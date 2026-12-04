@@ -3,7 +3,7 @@ import { FormattedMessage } from 'react-intl'
 import { DocumentTextIcon, ChevronRightIcon } from '@heroicons/react/24/outline'
 import { useHelpCenterMainLanguage } from '@/lib/client/hooks/use-help-center-main-language'
 import { hcArticlePath } from '@/lib/shared/help-center-url'
-import { contentLangProps, useInterfaceLocale } from './help-center-category-grid'
+import { contentLangProps } from '@/lib/shared/i18n'
 
 export interface PopularArticle {
   id: string
@@ -21,7 +21,7 @@ interface HelpCenterPopularArticlesProps {
 export function HelpCenterPopularArticles({ articles }: HelpCenterPopularArticlesProps) {
   const mainLanguage = useHelpCenterMainLanguage()
   // The articles are in the main language; the list around them is in the visitor's.
-  const textLang = contentLangProps(mainLanguage, useInterfaceLocale())
+  const textLang = contentLangProps(mainLanguage)
   if (articles.length === 0) return null
 
   return (

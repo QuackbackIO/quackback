@@ -311,6 +311,8 @@ export function ProfileForm({ user }: ProfileFormProps) {
                   value={name}
                   onChange={(e) => setName(e.target.value)}
                   disabled={isSubmitting}
+                  dir="auto"
+                  className="typed-field"
                 />
               </div>
               <EmailField ssoManaged={ssoEnforced} onChanged={() => router.invalidate()} />

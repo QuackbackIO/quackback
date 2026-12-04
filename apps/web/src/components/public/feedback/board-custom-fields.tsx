@@ -101,6 +101,8 @@ function FieldControl({ field, values, onChange, error }: FieldControlProps) {
         <Textarea
           id={id}
           rows={3}
+          dir="auto"
+          className="typed-field"
           value={typeof value === 'string' ? value : ''}
           onChange={(e) => onChange(field.key, e.target.value)}
           {...invalid}
@@ -127,6 +129,8 @@ function FieldControl({ field, values, onChange, error }: FieldControlProps) {
         <Input
           id={id}
           type="text"
+          dir="auto"
+          className="typed-field"
           value={typeof value === 'string' ? value : ''}
           onChange={(e) => onChange(field.key, e.target.value)}
           {...invalid}

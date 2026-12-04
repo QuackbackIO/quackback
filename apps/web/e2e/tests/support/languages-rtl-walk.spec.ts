@@ -17,6 +17,9 @@
  * column on the left, and each line and list item starting on the left with
  * its bullet beside it.
  *
+ * The rating page a closed conversation's email links to lays out in Arabic
+ * and names the workspace in order too.
+ *
  * Each page lists every copy it found and how each reads, so a failing run
  * names every reversed place at once.
  *
@@ -34,6 +37,7 @@ import {
   openWidgetAt,
   snap,
   visitorContext,
+  words,
 } from '../../support/languages'
 import { runWord } from '../../support/written-text'
 import {
@@ -42,6 +46,9 @@ import {
   type WrittenEverywhere,
 } from '../../support/written-everywhere'
 import { bodyLayout, latinLedArabic, scanWritten } from '../../support/written-scan'
+import { mintCsatToken } from '../../support/sla-csat'
+import { supportDb } from '../../support/db'
+import { toUuid } from '@quackback/ids'
 
 /** The English body's layout on an Arabic page. */
 const ENGLISH_BODY = {
@@ -301,10 +308,35 @@ async function walk(
       await requester.context().close()
     }
 
+    // The rating page a closed conversation's email links to names the
+    // workspace in its header and its question, and lays out in Arabic.
+    await supportDb()`UPDATE conversations SET status = 'closed'
+      WHERE id = ${toUuid(s.ticket.conversationId as `conversation_${string}`)}`
+    await page.goto(
+      `/csat?token=${encodeURIComponent(mintCsatToken(s.ticket.conversationId, s.author.principalId))}`
+    )
+    await expectDocIn(page, 'ar')
+    await expect(page.locator('main[data-visitor]')).toBeVisible()
+    await scan('rating page', page, [s.workspace])
+    expect
+      .soft(
+        (await scanWritten(page, word)).filter((c) => c.text.includes(s.workspace)).length,
+        'the rating page names the workspace in its header and its question'
+      )
+      .toBeGreaterThanOrEqual(2)
+    await snap(page, 'rtl-walk-ar-csat')
+
     // The private portal's gate names the workspace.
     await withSettings({ portal_config: { 'access.visibility': 'private' } }, async () => {
       const gate = await context.newPage()
       await gate.goto('/')
+      // The gate loads its Arabic words on the client: until then it shows
+      // the English ones, which are not the case measured here.
+      await expect(
+        gate
+          .getByText(words('ar', 'portal.auth.private.loginTitle').split('{workspace}')[0].trim())
+          .first()
+      ).toBeVisible({ timeout: 20_000 })
       await scan('private portal gate', gate, [s.workspace])
       await snap(gate, 'rtl-walk-ar-gate')
     })

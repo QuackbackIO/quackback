@@ -334,6 +334,7 @@ export function CommentForm({
             <DeferredRichTextEditor
               editorKey={editorResetKey}
               value={content}
+              className="typed-field"
               borderless
               toolbarPosition="bottom"
               minHeight="72px"
@@ -567,6 +568,7 @@ export function CommentForm({
         <DeferredRichTextEditor
           editorKey={editorResetKey}
           value={content}
+          className="typed-field"
           minHeight="80px"
           disabled={isSubmitting}
           features={COMMENT_EDITOR_FEATURES}

@@ -15,8 +15,8 @@ import { helpCenterHeadPortal } from '@/components/help-center/help-center-head'
 import {
   HelpCenterFallbackNotice,
   HelpCenterLanguageLabel,
-  contentLangProps,
 } from '@/components/help-center/help-center-category-grid'
+import { contentLangProps } from '@/lib/shared/i18n'
 import { HelpCenterArticleRow as ArticleRow } from '@/components/help-center/help-center-article-row'
 import {
   useBaseUrl,
@@ -192,14 +192,14 @@ function CollectionPage() {
               <CategoryIcon icon={category.icon} className="w-8 h-8 text-primary-foreground" />
             </div>
             <h1
-              {...contentLangProps(category.locale, locale)}
+              {...contentLangProps(category.locale)}
               className="text-3xl font-bold text-foreground tracking-tight"
             >
               {category.name}
             </h1>
             {category.description && (
               <p
-                {...contentLangProps(category.locale, locale)}
+                {...contentLangProps(category.locale)}
                 className="mt-2 text-muted-foreground leading-relaxed"
               >
                 {category.description}
@@ -269,7 +269,7 @@ function CollectionPage() {
                       <div className="flex items-center gap-2.5 px-5 py-3 bg-muted/40">
                         <CategoryIcon icon={sub.icon} className="w-5 h-5 shrink-0" />
                         <h2
-                          {...contentLangProps(sub.locale, locale)}
+                          {...contentLangProps(sub.locale)}
                           className="text-sm font-semibold text-foreground"
                         >
                           {sub.name}

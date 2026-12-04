@@ -712,25 +712,59 @@ a svg,
 
 /* Visitor pages (the portal, help center, status page, sign-in pages and the
    widget, each root marked data-visitor): every block of text and every
-   inline text element reads in its own direction by default, as with
-   `written`, so text people wrote keeps its end mark at its end on a
-   right-to-left page wherever it is shown, and a new page inherits it.
-   Interface words in the page's language resolve to the page's direction as
-   before. Each line stays flush with the page's side (match-parent), except
-   inside a block that sets its own dir, such as an article body in another
-   language, whose lines and lists follow that block. A button keeps its own
-   centring, so it takes only the direction. Dialogs and popovers mount
-   outside the page root, so the rule starts from the document. It never
-   applies to admin pages; it weighs nothing, so any utility still wins. */
+   inline text element whose language is not known reads in its own
+   direction by default, as with `written`, so text people wrote keeps its end
+   mark at its end on a right-to-left page wherever it is shown, and a new
+   page inherits it. Interface words in the page's language resolve to the
+   page's direction as before.
+   Where the language is known, its direction wins: a help center article's
+   title and body, a collection's name and the like carry their language's
+   lang and dir (contentLangProps), so an Arabic title that opens with a
+   Latin word ("API") still reads right to left. The rule therefore skips an
+   element that sets its own dir, and everything inside an element that sets
+   both lang and dir. An element that sets only dir, such as the help
+   center's page root, does not count: what it holds is still of unknown
+   language.
+   Each line stays flush with its parent's side (match-parent): the page's,
+   or inside a block that sets its own dir, such as an article body in
+   another language, that block's, so its lines and lists follow it. A button
+   keeps its own centring, so it takes only the direction. Dialogs and
+   popovers mount outside the page root, so the rule starts from the
+   document. It never applies to admin pages; it weighs nothing, so any
+   utility still wins. */
 @layer base {
   :where(body:has([data-visitor]))
     :where(p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, td, th, dt, dd, label, a, span) {
-    unicode-bidi: plaintext;
     text-align: -webkit-match-parent;
     text-align: match-parent;
   }
-  :where(body:has([data-visitor])) :where(button) {
+  :where(body:has([data-visitor]))
+    :where(p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, td, th, dt, dd, label, a, span):not(
+      :where([dir]:not([dir='auto']), body [lang][dir] *)
+    ) {
     unicode-bidi: plaintext;
+  }
+  :where(body:has([data-visitor])) :where(button):not(:where(body [lang][dir], body [lang][dir] *)) {
+    unicode-bidi: plaintext;
+  }
+}
+
+/*
+ * A field a person types into. On an input (with dir="auto") what is typed
+ * reads in its own direction, and while it is empty its placeholder, in the
+ * page's language, keeps the page's direction (dir="auto" alone draws an
+ * empty field left to right). Around a rich text editor, each paragraph reads
+ * in its own direction and starts on its own side, as dir="auto" would per
+ * paragraph; an empty one holds the placeholder, so it keeps the page's.
+ */
+@utility typed-field {
+  &:placeholder-shown {
+    direction: inherit;
+  }
+
+  & :where(p, li, h1, h2, h3, h4, h5, h6, blockquote) {
+    unicode-bidi: plaintext;
+    text-align: start;
   }
 }
 
