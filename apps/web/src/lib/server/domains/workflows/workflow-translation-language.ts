@@ -41,11 +41,7 @@ export const MIN_DETECTION_CHARS = 16
 export const DETECTION_DEADLINE_MS = 3_000
 
 export type CustomerLanguageSource =
-  | 'chosen'
-  | 'conversation'
-  | 'visitor_locale'
-  | 'person_detected'
-  | 'main'
+  'chosen' | 'conversation' | 'visitor_locale' | 'person_detected' | 'main'
 
 export interface CustomerLanguageFacts {
   /** The person's chosen language. */
@@ -117,7 +113,10 @@ async function visitorWritingLength(conversationId: ConversationId): Promise<num
 }
 
 /** Detect now, or give up at the deadline. Detection keeps running and stores its answer. */
-async function detectWithin(conversation: Conversation, deadlineMs: number): Promise<string | null> {
+async function detectWithin(
+  conversation: Conversation,
+  deadlineMs: number
+): Promise<string | null> {
   const { maybeDetectCustomerLanguage } =
     await import('@/lib/server/domains/conversation/conversation-translation.service')
   let timer: ReturnType<typeof setTimeout> | undefined
