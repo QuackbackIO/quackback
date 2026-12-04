@@ -89,6 +89,8 @@ describe('Emails tab rows', () => {
       'Ticket resolved',
       'Ticket reply',
       'Assigned ticket',
+      'Ticket due soon',
+      'Ticket overdue',
     ])
     expect(support.rows.map((r) => r.name)).toContain('Reply while offline')
   })
@@ -129,7 +131,7 @@ describe('Emails tab rows', () => {
       switches: switches(),
       flags: { ...ALL_ON, supportInbox: false },
     }).find((g) => g.key === 'support')!
-    expect(ticketsOnly.ticketRows).toHaveLength(4)
+    expect(ticketsOnly.ticketRows).toHaveLength(6)
   })
 
   it('filters rows by name and drops groups left empty', () => {

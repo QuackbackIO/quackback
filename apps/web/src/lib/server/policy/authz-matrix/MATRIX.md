@@ -105,7 +105,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 2. Surfaces and their enforced authorization
 
-### Server functions (`requireAuth`) — 837 surfaces
+### Server functions (`requireAuth`) — 838 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -841,6 +841,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/tickets.ts`::setTicketStatusFn | ticket.set_status |
 | `lib/server/functions/tickets.ts`::assignTicketFn | ticket.assign |
 | `lib/server/functions/tickets.ts`::setTicketPriorityFn | ticket.set_status |
+| `lib/server/functions/tickets.ts`::setTicketDueAtFn | ticket.set_status |
 | `lib/server/functions/tickets.ts`::bulkUpdateTicketsFn | DYNAMIC (ticket.assign | ticket.set_status) |
 | `lib/server/functions/tickets.ts`::getTicketLinksFn | ticket.view |
 | `lib/server/functions/tickets.ts`::linkTicketToTrackerFn | ticket.assign |
@@ -947,7 +948,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/workspace-api-key-settings.ts`::fetchWorkspaceKeyRolesFn | api_key.manage |
 | `lib/server/functions/workspace-wipe.ts`::wipeCloudWorkspaceFn | END_USER (any authenticated) |
 
-### Public REST API (`withApiKeyAuth`) — 167 surfaces
+### Public REST API (`withApiKeyAuth`) — 168 surfaces
 
 | Surface | Enforces |
 | --- | --- |
@@ -1099,6 +1100,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `routes/api/v1/tags/index.ts`::POST | tag.manage |
 | `routes/api/v1/ticket-statuses/index.ts`::GET | ticket.view |
 | `routes/api/v1/tickets/$ticketId.assign.ts`::POST | ticket.assign |
+| `routes/api/v1/tickets/$ticketId.due.ts`::POST | ticket.set_status |
 | `routes/api/v1/tickets/$ticketId.messages.ts`::GET | ticket.view |
 | `routes/api/v1/tickets/$ticketId.note.ts`::POST | ticket.note |
 | `routes/api/v1/tickets/$ticketId.priority.ts`::POST | ticket.set_status |
@@ -1140,7 +1142,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 
 ## 3. MCP tools
 
-67 tools. "Team" = requires an admin/member role in addition to the scope.
+68 tools. "Team" = requires an admin/member role in addition to the scope.
 
 | Tool | Scope(s) | Team |
 | --- | --- | :---: |
@@ -1194,6 +1196,7 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | set_email_footer | write:settings | ✓ |
 | set_email_switch | write:settings | ✓ |
 | set_posts_status | write:feedback | ✓ |
+| set_ticket_due_date | write:chat | ✓ |
 | share_post | write:chat | ✓ |
 | snooze_status_incident | write:feedback | ✓ |
 | suggest_post | write:chat | ✓ |
@@ -1224,7 +1227,7 @@ Key scopes are enforced: an API key holds exactly its stored scopes (owner permi
 
 ## 4. Entry points without a requireAuth/key gate
 
-273 of 1242 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
+273 of 1244 entry points hold no `requireAuth` / `withApiKeyAuth` / `requireTeamAuth` gate.
 Each is expected to be intentionally public, a pre-auth flow, a signature-verified webhook, or a handler that delegates auth (e.g. the MCP route).
 **Adding a row here is an access-control change** — confirm the new entry point is meant to be reachable without a gate.
 
