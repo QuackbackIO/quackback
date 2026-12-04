@@ -1,6 +1,6 @@
 # Hebrew (he) conventions for Quackback
 
-Read with `glossary.json`. Use the glossary term for every product concept. When it gives one, take its plural and gender too.
+Read with the glossary (`he.json`). Use the glossary term for every product concept. When it gives one, take its plural and gender too.
 
 ## Register and form of address
 
@@ -66,7 +66,7 @@ The definite article ה cannot go on a placeholder. Rephrase instead: "the {name
 - **Acronyms and technical tokens:** AI, API, URL, SLA, CSV, SSO, DNS, OAuth, OIDC, IdP, MCP, JSON, HTML, CSS, CSAT, ID, PDF, RSS, Markdown, Webhook.
 - **Things never touched:** placeholder names, `<tags>`, code, keyboard keys (Cmd, Enter), URLs, email addresses, sample code and keys.
 
-When a whole label is a name kept in English (Copilot, Messenger, Webhooks, a plan name), `validate.mjs` reports it as "identical to English". That is expected. Do not transliterate it to silence the check.
+When a whole label is a name kept in English (Copilot, Messenger, Webhooks, a plan name), the catalogue check reports it as "identical to English". That is expected. Do not transliterate it to silence the check.
 
 Translate everything else, including words Arabic left in English in places, such as Support (תמיכה), Settings (הגדרות) and General (כללי). Menu paths in sentences use the labels the glossary pins (Settings > Conversations and the rest), with ← between them. For a label the glossary does not pin, translate it the way its own nav key is translated, as a short noun.
 
@@ -97,4 +97,4 @@ Short UI labels stay short: one or two words where the English has one or two. H
 
 ## From the glossary
 
-- readme: One Hebrew term per product concept. he = singular (or the label form), plural = plural form, g = grammatical gender (m/f, for agreeing adjectives and verbs), note = usage. Use these exactly, with prefixes as needed (ה, ב, ל, מ, ו, ש). Read conventions.md first.
+- readme: One Hebrew term per product concept. he = singular (or the label form), plural = plural form, g = grammatical gender (m/f, for agreeing adjectives and verbs), note = usage. Use these exactly, with prefixes as needed (ה, ב, ל, מ, ו, ש). Read this file first.
