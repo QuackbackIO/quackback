@@ -113,6 +113,7 @@ describe('Widget Launcher card', () => {
           updates="dot"
           onUpdatesChange={vi.fn()}
           onFocusMoment={vi.fn()}
+          onClosePreview={vi.fn()}
         />
       </IntlProvider>
     )

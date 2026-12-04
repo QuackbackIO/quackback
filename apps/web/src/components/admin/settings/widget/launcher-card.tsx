@@ -31,7 +31,8 @@ const UPDATE_CARD = {
 /**
  * The launcher on the visitor's site: where it sits, its label and greeting,
  * how a reply shows above it, and whether new updates show as a card above
- * it or a dot on it. Each control brings its moment into the preview.
+ * it or a dot on it. Each control brings its moment into the preview, and
+ * the others show it closed.
  */
 export function LauncherCard({
   config,
@@ -49,6 +50,7 @@ export function LauncherCard({
   updates,
   onUpdatesChange,
   onFocusMoment,
+  onClosePreview,
 }: {
   config: {
     launcherGreeting?: string
@@ -72,6 +74,8 @@ export function LauncherCard({
   updates: LauncherUpdates
   onUpdatesChange: (next: LauncherUpdates) => void
   onFocusMoment: (moment: PreviewMoment) => void
+  /** Show the preview closed, for a control with no moment of its own. */
+  onClosePreview: () => void
 }) {
   const intl = useIntl()
   const router = useRouter()
@@ -149,6 +153,7 @@ export function LauncherCard({
             Button position
           </Label>
           <Select
+            onOpenChange={(open) => open && onClosePreview()}
             value={position}
             onValueChange={(val: 'bottom-right' | 'bottom-left') => {
               onPositionChange(val)
@@ -176,6 +181,7 @@ export function LauncherCard({
             maxLength={60}
             placeholder="e.g. Chat with us"
             disabled={isBusy}
+            onFocus={onClosePreview}
             onChange={(e) => onLabelChange(e.target.value)}
             onBlur={(e) => {
               const value = e.target.value.trim()
@@ -207,7 +213,7 @@ export function LauncherCard({
         <p className="text-[13px] text-muted-foreground">
           {intl.formatMessage({
             id: 'settings.widget.launcher.greeting.help',
-            defaultMessage: 'Shows after a few seconds. Leave blank for none.',
+            defaultMessage: 'Shows after a few seconds, not on phones. Leave blank for none.',
           })}
         </p>
       </div>
