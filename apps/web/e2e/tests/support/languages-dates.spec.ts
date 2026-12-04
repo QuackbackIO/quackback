@@ -1,11 +1,13 @@
 /**
- * Dates read in Gregorian years with Latin digits in every language, the
- * same on the server (Bun) and in the browser once the page hydrates (area
- * LANG-TOOL). Without the pin, Thai dates count Buddhist years (2569 for
- * 2026), and runtimes disagree on some languages' digits.
- *
- * Language tooling, PR 4b.
+ * Dates read in Gregorian years with Latin digits in every language, and
+ * dates, numbers and relative times read the same on the server (Bun) and
+ * in the browser once the page hydrates (area LANG-TOOL). Without the pin,
+ * Thai dates count Buddhist years (2569 for 2026), and runtimes disagree on
+ * some languages' digits.
  */
+import { execFileSync } from 'node:child_process'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import type { Browser } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { SUPPORTED_LOCALES } from '../../../src/lib/shared/i18n'
@@ -13,6 +15,9 @@ import { LANGUAGES } from '../../../src/lib/shared/languages'
 import { waitForHydration } from '../../utils/helpers'
 import { fromUuid } from '@quackback/ids'
 import { supportDb } from '../../support/db'
+import { INTL_SAMPLES, formatInBrowser } from '../../support/intl-samples'
+
+const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 
 /** Every digit a text uses is 0-9. */
 const ASCII_DIGITS_ONLY = /^[^\p{Nd}]*(?:[0-9][^\p{Nd}]*)*$/u
@@ -86,6 +91,30 @@ test.describe('dates in every language', () => {
       expect(formatted[0]).toContain('2026')
       for (const text of formatted) expect(text).toMatch(ASCII_DIGITS_ONLY)
       expect(formatted[3]).toContain('2026')
+    }
+  )
+
+  test(
+    'LANG-TOOL-6 numbers and relative times read the same from the server (Bun) as in the browser, in every language',
+    { tag: '@core' },
+    async ({ page }) => {
+      // The app's own helpers (useFormatNumber, TimeAgo), run by Bun as the server runs them.
+      const server = JSON.parse(
+        execFileSync('bun', [resolve(appDir, 'e2e/scripts/intl-samples.ts')], {
+          cwd: appDir,
+          encoding: 'utf-8',
+        })
+      ) as Record<string, string[]>
+      await page.goto('/changelog')
+      const browser = await page.evaluate(formatInBrowser, {
+        locales: [...SUPPORTED_LOCALES],
+        samples: INTL_SAMPLES,
+      })
+      expect(Object.keys(server).sort()).toEqual([...SUPPORTED_LOCALES].sort())
+      for (const code of SUPPORTED_LOCALES) {
+        expect(browser[code], code).toEqual(server[code])
+        for (const text of server[code]) expect(text, code).toMatch(ASCII_DIGITS_ONLY)
+      }
     }
   )
 })
