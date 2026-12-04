@@ -15,7 +15,7 @@ import type { ProberVerdict } from './prober-backend'
 import type { CheckRecord } from './prober-rollups'
 import type { LagGuard, ProberClock } from './prober-lag'
 import { probeWithRetries } from './prober-thresholds'
-import { ROOT_CAUSE_TEXT } from '@/lib/shared/status-root-cause'
+import { ROOT_CAUSE_TEXT, fillRootCause } from '@/lib/shared/status-root-cause'
 
 const log = logger.child({ component: 'status-prober' })
 
@@ -114,7 +114,7 @@ export function probeRootCause(result: ProbeResult): string | null {
     case 'connection':
       return words.connection
     case 'tls':
-      return result.detail ? words.tlsDetail.replace('{detail}', result.detail) : words.tls
+      return result.detail ? fillRootCause(words.tlsDetail, 'detail', result.detail) : words.tls
     case 'tls_handshake':
       return words.tlsHandshake
     case 'dns_no_records':
