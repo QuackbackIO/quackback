@@ -60,10 +60,29 @@ describe('documentLocale', () => {
     ).toBe('de')
     expect(documentLocale(['__root__', '/admin', '/admin/status'], 'ar')).toBe('ar')
   })
+  it('localizes the workspace settings: general, domains, members, billing and security', () => {
+    for (const id of [
+      '/admin/settings/general',
+      '/admin/settings/domains',
+      '/admin/settings/domains_/$domain',
+      '/admin/settings/members',
+      '/admin/settings/members_/roles/$roleId',
+      '/admin/settings/members_/roles/new',
+      '/admin/settings/billing',
+      '/admin/settings/billing_/checkout',
+      '/admin/settings/billing_/limits',
+      '/admin/settings/security/authentication',
+      '/admin/settings/security/sso_/$providerId',
+      '/admin/settings/security/sso_/new',
+      '/admin/settings/labs',
+    ]) {
+      expect(documentLocale(['__root__', '/admin', '/admin/settings', id], 'ar'), id).toBe('ar')
+    }
+  })
   it('keeps the other settings pages on the default', () => {
     for (const id of [
       '/admin/settings',
-      '/admin/settings/general',
+      '/admin/settings/email',
       '/admin/settings/agents',
       '/admin/settings/integrations',
       '/admin/settings/widget',

@@ -33,7 +33,13 @@ export const Route = createFileRoute('/admin/settings/security/sso_/$providerId'
       ensure(adminQueries.authProviderStatus()),
       context.queryClient.ensureQueryData(settingsQueries.providerAccountCount(providerId)),
     ])
-    return seedAdminAreas(context.personLocale, 'adminWorkspaceSettings')
+    return seedAdminAreas(
+      context.personLocale,
+      'adminWorkspaceSettings',
+      'adminDomainSettings',
+      'adminTeamDialogs',
+      'adminSsoTest'
+    )
   },
   component: ProviderDetailRoute,
 })

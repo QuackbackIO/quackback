@@ -110,17 +110,45 @@ const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = 
     importers:
       /^(components\/admin\/automation\/|routes\/admin\/settings_?\.(ai|workflows)[.a-zA-Z_$]*\.tsx$)/,
   },
+  // The plan limits strip and its sidebar line, which the admin layout seeds
+  // with plan billing on.
+  adminPlanLimits: {
+    users: /^components\/admin\/plan-limits\/plan-limits-words\.ts$/,
+    importers:
+      /^(components\/admin\/plan-limits\/|components\/admin\/admin-sidebar\.tsx$|routes\/admin\.tsx$)/,
+  },
+  // The team dialogs the People page opens too (Add people, Change role) and
+  // the preset role names they and the SSO role rules share.
+  adminTeamDialogs: {
+    users:
+      /^components\/admin\/settings\/(team\/(add-people(-dialog)?|add-refusal-words|change-role-dialog|role-select)\.tsx?|security\/identity-providers\/role-outcome\.ts)$/,
+    importers:
+      /^(components\/admin\/settings\/(team|teams|security)\/|components\/admin\/users\/|routes\/admin\/(users|settings\.(members|security)[.a-zA-Z_$]*)\.tsx$)/,
+  },
+  // The Test sign-in result, on the Access & Security pages only.
+  adminSsoTest: {
+    users:
+      /^components\/admin\/settings\/security\/sso\/(sso-test-words\.ts|use-sso-test-sign-in\.tsx)$/,
+    importers:
+      /^(components\/admin\/settings\/security\/|routes\/admin\/settings\.security[.a-zA-Z_$]*\.tsx$)/,
+  },
   adminWorkspaceSettings: {
     users:
-      /^(components\/admin\/settings\/(billing|security|team|teams|auth-shared)\/|components\/admin\/settings\/(workspace-[a-z-]+|domain[a-z-]*|add-[a-z-]*domain-dialog)\.tsx$|routes\/admin\/settings\.(general|members|billing|security|domains|labs|email)[.a-zA-Z_$]*\.tsx$)/,
+      /^(components\/admin\/settings\/(billing|security|team|teams|auth-shared|portal-auth)\/|components\/admin\/settings\/(workspace-[a-z-]+|logo-uploader)\.tsx$|components\/admin\/settings\/product-words\.ts$|lib\/client\/permission-labels\.ts$|routes\/admin\/settings\.(general|members|billing|security|domains|labs|email)[.a-zA-Z_$]*\.tsx$)/,
     importers:
-      /^(components\/admin\/settings\/(billing|security|team|teams|auth-shared)\/|components\/admin\/settings\/(workspace-[a-z-]+|domain[a-z-]*|add-[a-z-]*domain-dialog)\.tsx$|routes\/admin\/settings\.(general|members|billing|security|domains|labs|email)[.a-zA-Z_$]*\.tsx$)/,
+      /^(components\/admin\/settings\/(billing|security|team|teams|auth-shared|portal-auth)\/|components\/admin\/settings\/(workspace-[a-z-]+|logo-uploader)\.tsx$|components\/admin\/settings\/product-words\.ts$|lib\/client\/permission-labels\.ts$|routes\/admin\/settings\.(general|members|billing|security|domains|labs|email)[.a-zA-Z_$]*\.tsx$)/,
+  },
+  adminDomainSettings: {
+    users:
+      /^(components\/shared\/dns-record-table\.tsx|components\/admin\/settings\/(domain-words\.ts|(domain-view|domains-cards|domains-overview|section-domain[a-z-]*|add-custom-domain-dialog|add-domain-dialog|verified-domain-picker)\.tsx))$/,
+    importers:
+      /^(components\/shared\/dns-record-table\.tsx|components\/admin\/channels\/|components\/admin\/settings\/(security\/|help-center\/|domain-words\.ts$|(domain-view|domains-cards|domains-overview|section-domain[a-z-]*|add-custom-domain-dialog|add-domain-dialog|verified-domain-picker|portal-custom-domains-tab|channels-hub-page|email-channel-page|workspace-email-page|email\/sender-tab)\.tsx$)|routes\/admin\/settings_?\.(domains|security|portal|status|help-center|channels|email)[.a-zA-Z_$-]*\.tsx$)/,
   },
   adminChannelSettings: {
     users:
-      /^(components\/admin\/settings\/(boards|branding|changelog|help-center|portal-auth|portal-customise|status|statuses|tags|tickets|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal|moderation|macros|sla)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|changelog|statuses|status|moderation|macros|tags|ticket-statuses|ticket-types|sla|office-hours)[.a-zA-Z_$-]*\.tsx$)/,
+      /^(components\/admin\/settings\/(boards|branding|changelog|help-center|portal-customise|status|statuses|tags|tickets|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal|moderation|macros|sla)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|changelog|statuses|status|moderation|macros|tags|ticket-statuses|ticket-types|sla|office-hours)[.a-zA-Z_$-]*\.tsx$)/,
     importers:
-      /^(components\/admin\/settings\/(boards|branding|changelog|help-center|portal-auth|portal-customise|status|statuses|tags|tickets|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal|moderation|macros|sla)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|changelog|statuses|status|moderation|macros|tags|ticket-statuses|ticket-types|sla|office-hours)[.a-zA-Z_$-]*\.tsx$)/,
+      /^(components\/admin\/settings\/(boards|branding|changelog|help-center|portal-customise|status|statuses|tags|tickets|widget)\/|components\/admin\/settings\/[a-z-]*(channel|portal|moderation|macros|sla)[a-z-]*\.tsx$|routes\/admin\/settings_?\.(portal|widget|boards|help-center|channels|changelog|statuses|status|moderation|macros|tags|ticket-statuses|ticket-types|sla|office-hours)[.a-zA-Z_$-]*\.tsx$)/,
   },
   adminIntegrationSettings: {
     users:

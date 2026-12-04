@@ -80,7 +80,7 @@ export const Route = createFileRoute('/admin/users')({
     await warmUsersPage(queryClient, permissions)
 
     return {
-      ...(await seedAdminAreas(context.personLocale, 'adminPeople')),
+      ...(await seedAdminAreas(context.personLocale, 'adminPeople', 'adminTeamDialogs')),
       currentMemberRole: principal.role,
     }
   },

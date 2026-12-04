@@ -4,8 +4,8 @@
  * the left moves to the right with its column, and chevrons that point to
  * the next page turn round. Left to right, the same page reads as before.
  *
- * Admin keeps `dir="ltr"` until an area is translated, so the test sets the
- * direction the way the Arabic pages will.
+ * The Members page reads in Arabic and right to left for this teammate; the
+ * test sets the direction itself to compare both ways on the same page.
  *
  * Set E2E_GALLERY_DIR to also save a screenshot of each result there.
  */
@@ -15,6 +15,7 @@ import type { Page } from '@playwright/test'
 import { toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
+import { catalogue } from '../../support/languages'
 
 async function snap(page: Page, name: string): Promise<void> {
   const dir = process.env.E2E_GALLERY_DIR
@@ -51,8 +52,11 @@ test.describe('admin mirrors right to left', () => {
       try {
         const page = await context.newPage()
         await page.goto('/admin/settings/members')
-        const header = page.getByRole('columnheader', { name: 'Name' })
+        const header = page.getByRole('columnheader', {
+          name: catalogue('ar')['admin.settings.workspace.membersTab.columnName'],
+        })
         await expect(header).toBeVisible({ timeout: 20_000 })
+        await setDirection(page, 'ltr')
         const width = page.viewportSize()!.width
 
         // Left to right: the rail on the left, the Name header at its cell's left.

@@ -59,8 +59,8 @@ test.describe('the admin scan for leftovers', () => {
       for (const locale of ['de', 'ar'] as const) {
         const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
         try {
-          // The team settings: not translated yet, with English the catalogue knows.
-          await openAdminIn(page, '/admin/settings/members', locale)
+          // The developer settings: not translated yet, with English the catalogue knows.
+          await openAdminIn(page, '/admin/settings/developers', locale)
           await page.waitForLoadState('networkidle')
           const allow = [workspace, mate.name, mate.email]
           const body = await adminLeftovers(page, locale, { allow })

@@ -1,9 +1,10 @@
+import { useIntl } from 'react-intl'
 import { createFileRoute } from '@tanstack/react-router'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { SettingsPage } from '@/components/admin/settings/settings-page'
 import { ProviderCreatePage } from '@/components/admin/settings/security/identity-providers/provider-create-page'
 import { UpgradeScreen } from '@/components/admin/upgrade'
-import { SSO_CRUMBS } from '@/components/admin/settings/security/identity-providers/provider-shared'
+import { ssoCrumbs } from '@/components/admin/settings/security/identity-providers/provider-shared'
 import { adminPageHead } from '@/lib/client/admin-head'
 import { seedAdminAreas } from '@/lib/shared/i18n'
 
@@ -30,20 +31,33 @@ export const Route = createFileRoute('/admin/settings/security/sso_/new')({
     return {
       ssoEntitled,
       registrationId: newRegistrationId(),
-      ...(await seedAdminAreas(context.personLocale, 'adminWorkspaceSettings')),
+      ...(await seedAdminAreas(
+        context.personLocale,
+        'adminWorkspaceSettings',
+        'adminDomainSettings',
+        'adminTeamDialogs',
+        'adminSsoTest'
+      )),
     }
   },
   component: SsoCreateRoute,
 })
 
 function SsoCreateRoute() {
+  const intl = useIntl()
   const { ssoEntitled, registrationId } = Route.useLoaderData()
   if (ssoEntitled) return <ProviderCreatePage registrationId={registrationId} />
   return (
     <SettingsPage
-      title="New identity provider"
-      description="Single sign-on is not included on this plan."
-      crumbs={SSO_CRUMBS}
+      title={intl.formatMessage({
+        id: 'admin.settings.workspace.new.newIdentityProvider',
+        defaultMessage: 'New identity provider',
+      })}
+      description={intl.formatMessage({
+        id: 'admin.settings.workspace.new.singleSignOnIs',
+        defaultMessage: 'Single sign-on is not included on this plan.',
+      })}
+      crumbs={ssoCrumbs(intl)}
     >
       <UpgradeScreen entitlement="sso" />
     </SettingsPage>

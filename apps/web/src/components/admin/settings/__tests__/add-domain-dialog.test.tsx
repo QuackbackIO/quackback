@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import '@testing-library/jest-dom/vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ValidationError } from '@/lib/shared/errors'
 
@@ -16,7 +17,7 @@ beforeEach(() => vi.clearAllMocks())
 afterEach(cleanup)
 
 function open() {
-  render(<AddDomainButton />)
+  renderInEnglish(<AddDomainButton />)
   fireEvent.click(screen.getByRole('button', { name: 'Add domain' }))
   return screen.getByRole('dialog')
 }
@@ -56,13 +57,13 @@ describe('add domain', () => {
 
 describe('add domain, asked for by a link', () => {
   it('opens straight away when the page was opened to add one', () => {
-    render(<AddDomainButton defaultOpen />)
+    renderInEnglish(<AddDomainButton defaultOpen />)
     expect(screen.getByRole('dialog')).toHaveTextContent('Add domain')
     expect(screen.getByLabelText('Domain')).toHaveValue('')
   })
 
   it('stays closed otherwise', () => {
-    render(<AddDomainButton />)
+    renderInEnglish(<AddDomainButton />)
     expect(screen.queryByRole('dialog')).toBeNull()
   })
 })

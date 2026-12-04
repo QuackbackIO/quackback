@@ -284,6 +284,10 @@ export const AREA_MESSAGE_PREFIXES = {
   // shared dialogs) has no area and rides the admin layout's seed. Keys are
   // `admin.<area>.<component>.<name>`.
   adminInbox: ['admin.inbox.'],
+  // The plan limits strip over every admin page and its sidebar line. Only a
+  // workspace on plan billing shows them, so the admin layout seeds them only
+  // then (see `routes/admin.tsx`).
+  adminPlanLimits: ['admin.planLimits.'],
   adminProduct: ['admin.feedback.', 'admin.roadmap.', 'admin.changelog.', 'admin.analytics.'],
   adminPeople: ['admin.people.'],
   // An incident's linked conversations, shown both in the inbox sidebar and on
@@ -299,7 +303,23 @@ export const AREA_MESSAGE_PREFIXES = {
   // AI and workflows list pages leave them out.
   adminWorkflowBuilder: ['admin.automation.builder.'],
   adminAutomation: ['admin.automation.'],
+  // The team dialogs (Add people, Change role) and the preset role names. The
+  // People page opens the dialogs too, so they are an area of their own, ahead
+  // of the workspace settings that hold the rest of their prefix.
+  adminTeamDialogs: [
+    'admin.settings.workspace.addPeople.',
+    'admin.settings.workspace.addPeopleDialog.',
+    'admin.settings.workspace.changeRoleDialog.',
+    'admin.settings.workspace.roleSelect.',
+    'admin.settings.workspace.roleOutcome.',
+  ],
+  // The Test sign-in result's steps and stop reasons, ahead of the workspace
+  // settings: only the Access & Security pages show them.
+  adminSsoTest: ['admin.settings.workspace.ssoTestWords.'],
   adminWorkspaceSettings: ['admin.settings.workspace.'],
+  // Domains, custom domains and the DNS record table: the Domains pages and
+  // every settings page that shows a custom domain or a record to publish.
+  adminDomainSettings: ['admin.settings.domains.'],
   adminChannelSettings: ['admin.settings.channels.'],
   adminIntegrationSettings: ['admin.settings.integrations.'],
   adminIntegrationCatalog: ['admin.integrationCatalog.'],
