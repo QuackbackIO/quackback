@@ -223,7 +223,8 @@ export async function acceptInboundAlert(
       )
     }
     // A signed timestamp, when the monitor wants one, is checked first and
-    // signed with the body, so an old delivery sent again is refused.
+    // signed with the body, so an old delivery sent again is refused once it
+    // is past the tolerance.
     const timestamp = mapping.timestampHeader
       ? request.header(mapping.timestampHeader)?.trim()
       : undefined

@@ -590,7 +590,8 @@ registerPath('/status/inbound/{token}', {
       404: { description: 'No inbound alert monitor has this token' },
       413: { description: 'The body is larger than the cap' },
       429: {
-        description: 'Too many alerts for this token; send it again after Retry-After seconds',
+        description:
+          'Too many alerts for this token, too many unknown tokens from this address, or a URL issued moments ago; send it again after Retry-After seconds',
       },
       503: { description: 'The alert could not be recorded; send it again' },
     },
