@@ -245,7 +245,8 @@ MCP descriptions and the model prompts all read the table.
    "Notifications" in `apps/web/src/components/ui/sonner.tsx` follows the
    same rule.
 7. Run the [tests](#tests). TypeScript names any list still missing the new
-   code.
+   code. A test that uses the new language as its example of one the product
+   lacks needs another example (Esperanto, `eo`, is one no plan adds).
 
 ## The translation pipeline
 

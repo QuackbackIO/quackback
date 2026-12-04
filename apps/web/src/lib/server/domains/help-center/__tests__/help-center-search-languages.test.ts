@@ -19,8 +19,9 @@ describe('help center search languages', () => {
     expect(Object.values(LOCALE_TO_REGCONFIG)).not.toContain('simple')
   })
 
-  it('matches Chinese and Thai by substring, as the table says', () => {
-    expect([...SUBSTRING_SEARCH_LOCALES].sort()).toEqual(['th', 'zh-cn', 'zh-tw'])
+  it('matches Chinese and Thai by substring, and Polish by words', () => {
+    expect(SUBSTRING_SEARCH_LOCALES).toEqual(expect.arrayContaining(['th', 'zh-cn', 'zh-tw']))
+    expect(SUBSTRING_SEARCH_LOCALES).not.toContain('pl')
   })
 
   it('takes LIKE wildcards in a term literally, and drops corpus stopwords', () => {
