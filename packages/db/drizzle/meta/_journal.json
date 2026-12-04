@@ -2332,6 +2332,13 @@
       "when": 1791009500000,
       "tag": "0355_conversation_visitor_locale",
       "breakpoints": true
+    },
+    {
+      "idx": 333,
+      "version": "7",
+      "when": 1791009600000,
+      "tag": "0356_workflow_block_translations",
+      "breakpoints": true
     }
   ]
 }

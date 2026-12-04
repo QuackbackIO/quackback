@@ -142,3 +142,42 @@ export function checkTranslation(input: TranslationCheckInput): TranslationCheck
 
   return { ok: problems.length === 0, problems }
 }
+
+/** An address at the start of a target, up to the last character a web
+ *  address may carry (RFC 3986). */
+const ADDRESS_START = /^(?:https?:\/\/|www\.)[\w\-.~:/?#[\]@!$&'*+,;=%]+/i
+/** An address whose host is closed by a path, query or fragment. */
+const HOST_CLOSED = /^(?:https?:\/\/|www\.)[^/?#]+[/?#]/i
+const TRAILING_PUNCTUATION = /[.,;:!?']+$/u
+
+/**
+ * A link target or written address as compared. Languages written without
+ * spaces (Chinese, Japanese, Thai) put the next word right after an address,
+ * and the Markdown round trip links the two together; such an address is cut
+ * where its characters end, but only once a path, query or fragment has
+ * closed its host, so the cut can never change where the link goes.
+ */
+function addressOf(target: string): string {
+  const start = target.match(ADDRESS_START)?.[0]
+  if (!start) return target
+  if (start !== target && !HOST_CLOSED.test(start)) return target
+  return start.replace(TRAILING_PUNCTUATION, '')
+}
+
+function targetsOf(body: TiptapContent | null): Set<string> {
+  const parts = partsOf(body)
+  // Web addresses written as text.
+  const written = parts.text.match(/\b(?:https?:\/\/|www\.)[\w\-.~:/?#[\]@!$&'*+,;=%]+/gi)
+  const addresses = [...parts.links, ...(written ?? [])].map(addressOf)
+  return new Set([...addresses, ...parts.images, ...parts.embeds])
+}
+
+/**
+ * The link, image and embed targets, and web addresses written as text, that
+ * the result has and the source does not. A translation sent without a
+ * person's review must add none.
+ */
+export function addedTargets(source: TiptapContent | null, result: TiptapContent | null): string[] {
+  const kept = targetsOf(source)
+  return [...targetsOf(result)].filter((target) => !kept.has(target))
+}

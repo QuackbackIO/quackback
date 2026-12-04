@@ -123,6 +123,7 @@ export const ID_PREFIXES = {
   workflow_run: 'workflow_run',
   workflow_run_event: 'workflow_run_event',
   workflow_version: 'workflow_version',
+  workflow_block_translation: 'workflow_block_translation',
 
   // Integrations
   integration: 'integration',
