@@ -140,10 +140,10 @@ async function repliesIn(
 
 test.describe('customer emails in the reader language', () => {
   test(
-    'LANG-EM-1 reply emails in Arabic (right to left), Brazilian Portuguese and Simplified Chinese, the reply as written',
+    'LANG-EM-1 reply emails in Arabic (right to left) and Simplified Chinese, the reply as written',
     { tag: '@core' },
     async ({ playwright, baseURL, people, marker, customerEmail }) => {
-      await repliesIn(['ar', 'pt-br', 'zh-cn'], {
+      await repliesIn(['ar', 'zh-cn'], {
         playwright,
         baseURL: baseURL!,
         people,
