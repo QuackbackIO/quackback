@@ -231,6 +231,7 @@ const BROWSER_LANGUAGES: { tag: string; ui: string }[] = [
   { tag: 'nb-NO', ui: 'nb' },
   { tag: 'fi-FI', ui: 'fi' },
   { tag: 'tr-TR', ui: 'tr' },
+  { tag: 'id-ID', ui: 'id' },
   // Regional tags that map onto a catalogue of a sibling region or script.
   { tag: 'pt-AO', ui: 'pt-br' },
   { tag: 'zh-HK', ui: 'zh-tw' },

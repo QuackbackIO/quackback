@@ -242,6 +242,16 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     regconfig: 'turkish',
     search: 'words',
   },
+  id: {
+    code: 'id',
+    own: 'Bahasa Indonesia',
+    english: 'Indonesian',
+    cldr: 'id',
+    script: 'Latn',
+    dir: 'ltr',
+    regconfig: 'indonesian',
+    search: 'words',
+  },
 }
 
 /** Every row, in table order. */
