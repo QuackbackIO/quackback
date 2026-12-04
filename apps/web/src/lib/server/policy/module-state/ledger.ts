@@ -748,6 +748,15 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
     reason: 'Message catalogues keyed by locale, imported from static files in the bundle.',
   },
   {
+    file: 'apps/web/src/lib/shared/country.ts',
+    name: 'regionNames',
+    category: 'content-addressed',
+    reason:
+      'Intl.DisplayNames instances keyed by locale. Each is a pure function of that locale and ' +
+      'the fixed region type, so a cross-workspace hit returns the names the requesting ' +
+      'workspace would have built for the same locale.',
+  },
+  {
     file: 'apps/web/src/lib/shared/utils/date.ts',
     name: 'monthYearFormatters',
     category: 'content-addressed',

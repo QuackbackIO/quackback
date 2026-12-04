@@ -6,6 +6,7 @@
  * lead fills gaps) and the anonymous identity disappears. The server enforces
  * the direction — this dialog only ever offers identified users as targets.
  */
+import { useIntl, FormattedMessage } from 'react-intl'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowPathIcon, ArrowsRightLeftIcon, MagnifyingGlassIcon } from '@heroicons/react/24/solid'
@@ -50,6 +51,7 @@ export function MergeLeadControl({
   open: openProp,
   onOpenChange,
 }: MergeLeadControlProps) {
+  const intl = useIntl()
   const [uncontrolledOpen, setUncontrolledOpen] = useState(false)
   const open = openProp ?? uncontrolledOpen
   const setOpen = onOpenChange ?? setUncontrolledOpen
@@ -84,13 +86,24 @@ export function MergeLeadControl({
       { principalId, targetPrincipalId: targetId },
       {
         onSuccess: () => {
-          toast.success('Lead merged into user')
+          toast.success(
+            intl.formatMessage({
+              id: 'admin.people.mergeLead.merged',
+              defaultMessage: 'Lead merged into user',
+            })
+          )
           setOpen(false)
           reset()
           onMerged()
         },
         onError: (error) => {
-          toastError(error, 'Failed to merge lead')
+          toastError(
+            error,
+            intl.formatMessage({
+              id: 'admin.people.mergeLead.failed',
+              defaultMessage: 'Failed to merge lead',
+            })
+          )
         },
       }
     )
@@ -103,7 +116,7 @@ export function MergeLeadControl({
       {mode === 'menu-item' ? (
         <DropdownMenuItem onClick={() => setOpen(true)}>
           <ArrowsRightLeftIcon className="h-4 w-4" />
-          Merge
+          <FormattedMessage id="admin.people.mergeLead.merge" defaultMessage="Merge" />
         </DropdownMenuItem>
       ) : mode === 'button' ? (
         <Button
@@ -111,10 +124,16 @@ export function MergeLeadControl({
           size="sm"
           className={className}
           onClick={() => setOpen(true)}
-          title="Fold this lead's activity into an identified user"
+          title={intl.formatMessage({
+            id: 'admin.people.mergeLead.buttonHint',
+            defaultMessage: "Fold this lead's activity into an identified user",
+          })}
         >
           <ArrowsRightLeftIcon className="h-4 w-4 me-2" />
-          Merge into user…
+          <FormattedMessage
+            id="admin.people.mergeLead.mergeInto"
+            defaultMessage="Merge into user…"
+          />
         </Button>
       ) : null}
       <Dialog
@@ -126,10 +145,25 @@ export function MergeLeadControl({
       >
         <DialogContent className="sm:max-w-md">
           <DialogHeader>
-            <DialogTitle>Merge {leadName || 'this lead'} into a user</DialogTitle>
+            <DialogTitle>
+              {leadName
+                ? intl.formatMessage(
+                    {
+                      id: 'admin.people.mergeLead.titleNamed',
+                      defaultMessage: 'Merge {lead} into a user',
+                    },
+                    { lead: leadName }
+                  )
+                : intl.formatMessage({
+                    id: 'admin.people.mergeLead.title',
+                    defaultMessage: 'Merge this lead into a user',
+                  })}
+            </DialogTitle>
             <DialogDescription>
-              The lead&rsquo;s conversations, posts, comments and votes move to the chosen user, and
-              the lead disappears from the directory. This cannot be undone.
+              <FormattedMessage
+                id="admin.people.mergeLead.description"
+                defaultMessage="The lead’s conversations, posts, comments and votes move to the chosen user, and the lead disappears from the directory. This cannot be undone."
+              />
             </DialogDescription>
           </DialogHeader>
           <div className="relative">
@@ -138,7 +172,10 @@ export function MergeLeadControl({
               autoFocus
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search users by name or email…"
+              placeholder={intl.formatMessage({
+                id: 'admin.people.mergeLead.search',
+                defaultMessage: 'Search users by name or email…',
+              })}
               className="ps-8 text-sm"
             />
           </div>
@@ -148,7 +185,12 @@ export function MergeLeadControl({
                 <ArrowPathIcon className="h-4 w-4 animate-spin text-muted-foreground" />
               </div>
             ) : items.length === 0 ? (
-              <p className="py-6 text-center text-sm text-muted-foreground">No users found</p>
+              <p className="py-6 text-center text-sm text-muted-foreground">
+                <FormattedMessage
+                  id="admin.people.mergeLead.noUsers"
+                  defaultMessage="No users found"
+                />
+              </p>
             ) : (
               <div className="divide-y divide-border/50 rounded-lg border border-border/50 overflow-hidden">
                 {items.map((item) => (
@@ -163,11 +205,19 @@ export function MergeLeadControl({
                   >
                     <Avatar src={item.image} name={item.name} className="h-7 w-7" />
                     <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm text-foreground">
-                        {item.name || 'Unnamed user'}
+                      <span className="block truncate text-sm text-foreground" dir="auto">
+                        {item.name ||
+                          intl.formatMessage({
+                            id: 'admin.people.mergeLead.unnamed',
+                            defaultMessage: 'Unnamed user',
+                          })}
                       </span>
-                      <span className="block truncate text-xs text-muted-foreground">
-                        {item.email ?? 'No email'}
+                      <span className="block truncate text-xs text-muted-foreground" dir="auto">
+                        {item.email ??
+                          intl.formatMessage({
+                            id: 'admin.people.mergeLead.noEmail',
+                            defaultMessage: 'No email',
+                          })}
                       </span>
                     </span>
                   </button>
@@ -177,13 +227,13 @@ export function MergeLeadControl({
           </div>
           <DialogFooter>
             <Button variant="ghost" size="sm" onClick={() => setOpen(false)}>
-              Cancel
+              <FormattedMessage id="admin.people.mergeLead.cancel" defaultMessage="Cancel" />
             </Button>
             <Button size="sm" onClick={confirm} disabled={!targetId || mergeLead.isPending}>
               {mergeLead.isPending ? (
                 <ArrowPathIcon className="h-3.5 w-3.5 animate-spin me-1" />
               ) : null}
-              Merge
+              <FormattedMessage id="admin.people.mergeLead.merge" defaultMessage="Merge" />
             </Button>
           </DialogFooter>
         </DialogContent>

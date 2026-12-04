@@ -39,6 +39,7 @@ const TRANSLATED = [
   ['roadmap', '/admin/roadmap'],
   ['changelog', '/admin/changelog'],
   ['analytics', '/admin/analytics?section=support'],
+  ['people', '/admin/users'],
 ] as const
 
 async function documentOf(context: BrowserContext, path: string): Promise<string> {
@@ -56,7 +57,9 @@ test.describe('the admin scan for leftovers', () => {
       for (const locale of ['de', 'ar'] as const) {
         const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
         try {
-          await openAdminIn(page, '/admin/users', locale)
+          // The team settings: not translated yet, with English the catalogue knows.
+          await openAdminIn(page, '/admin/settings/members', locale)
+          await page.waitForLoadState('networkidle')
           const allow = [workspace, mate.name, mate.email]
           const body = await adminLeftovers(page, locale, { allow })
           expect(body.filter(({ kind }) => kind === 'english').length).toBeGreaterThan(0)
@@ -75,7 +78,7 @@ test.describe('the admin scan for leftovers', () => {
 test.describe('translated admin pages in every language', () => {
   for (const locale of OTHER_LOCALES) {
     test(
-      `LANG-ADA-2-${locale} notifications, search, notification settings, the inbox and the product areas read wholly in ${locale}`,
+      `LANG-ADA-2-${locale} notifications, search, notification settings, the inbox, the product areas and people read wholly in ${locale}`,
       { tag: locale === 'ar' || locale === 'zh-tw' ? '@core' : '@nightly' },
       async ({ browser, newTeammate }) => {
         test.setTimeout(90_000)

@@ -185,6 +185,35 @@ describe('in German', () => {
     german.unmount()
   })
 
+  it("words the people area's refusals in German", () => {
+    const refusals: [string, string, string][] = [
+      [
+        'INVITE_NOT_PENDING',
+        'Invitation is no longer pending, refresh and try again',
+        'inviteNotPending',
+      ],
+      ['INVITE_EXPIRED', 'Invite has expired', 'inviteExpired'],
+      ['COMPANY_DOMAIN_EXISTS', 'A company with that domain already exists', 'companyDomainExists'],
+      [
+        'COMPANY_EXTERNAL_ID_EXISTS',
+        'That external ID is already in use',
+        'companyExternalIdExists',
+      ],
+      ['CANNOT_BLOCK_TEAM', 'Team members cannot be blocked.', 'cannotBlockTeam'],
+      ['CANNOT_BLOCK_SERVICE', 'Service principals cannot be blocked.', 'cannotBlockService'],
+      ['EMAIL_IN_USE', 'Email already in use', 'emailInUse'],
+    ]
+    const german = render(wrap(<ErrorNoticeLanguage />))
+    for (const [code, sentence, word] of refusals) {
+      const refusal = Object.assign(new Error(sentence), { code, statusCode: 409 })
+      const title = describeError(refusal, 'x', team, errorNoticeWords()).title
+      expect(title, code).toBe(
+        (de as Record<string, string>)[`admin.shell.errorNotice.code.${word}`]
+      )
+    }
+    german.unmount()
+  })
+
   it('keeps every notice word in the catalogue', () => {
     for (const message of [
       ...Object.values(ERROR_NOTICE_MESSAGES),

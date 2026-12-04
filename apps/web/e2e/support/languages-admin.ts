@@ -63,6 +63,7 @@ export const LOCALIZED_ADMIN_PATHS = [
   '/admin/roadmap',
   '/admin/changelog',
   '/admin/analytics',
+  '/admin/users',
 ] as const
 
 type NewTeammate = (opts: Omit<CreateTeammateOptions, 'marker'>) => Promise<TestTeammate>

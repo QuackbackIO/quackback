@@ -13,7 +13,8 @@ import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { updatePortalAccessFn } from '@/lib/server/functions/portal-access'
 import { updatePortalConfigFn } from '@/lib/server/functions/settings'
 import { listSegmentsFn } from '@/lib/server/functions/admin'
-import { InvitePeopleDialog } from '@/components/admin/users/invite-people-dialog'
+import { InvitePeopleDialog, InviteSentNotice } from '@/components/admin/users/invite-people-dialog'
+import { AreaMessages } from '@/components/shared/area-messages'
 import { usePortalInvites } from '@/components/admin/users/use-portal-invites'
 import { SegmentMultiSelect } from '@/components/admin/segments/segment-multi-select'
 import { cn } from '@/lib/shared/utils'
@@ -553,24 +554,26 @@ function PortalInvitesSection() {
 
         {/* Inline success summary after a send — modal closes, this fades. */}
         {portal.lastSentSummary && (
-          <p className="text-xs text-success" role="status">
-            {portal.lastSentSummary}
-          </p>
+          <AreaMessages area="adminPeople">
+            <InviteSentNotice sent={portal.lastSentSummary} />
+          </AreaMessages>
         )}
       </div>
 
-      <InvitePeopleDialog
-        open={portal.dialogOpen}
-        onOpenChange={portal.onOpenChange}
-        emailsInput={portal.emailsInput}
-        messageInput={portal.messageInput}
-        emailError={portal.emailError}
-        batchResults={portal.batchResults}
-        sendBusy={portal.sendBusy}
-        onEmailsChange={portal.onEmailsChange}
-        onMessageChange={portal.onMessageChange}
-        onSend={portal.onSend}
-      />
+      <AreaMessages area="adminPeople">
+        <InvitePeopleDialog
+          open={portal.dialogOpen}
+          onOpenChange={portal.onOpenChange}
+          emailsInput={portal.emailsInput}
+          messageInput={portal.messageInput}
+          emailError={portal.emailError}
+          batchResults={portal.batchResults}
+          sendBusy={portal.sendBusy}
+          onEmailsChange={portal.onEmailsChange}
+          onMessageChange={portal.onMessageChange}
+          onSend={portal.onSend}
+        />
+      </AreaMessages>
     </SettingsCard>
   )
 }
