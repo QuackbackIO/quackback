@@ -143,11 +143,9 @@ export function checkTranslation(input: TranslationCheckInput): TranslationCheck
   return { ok: problems.length === 0, problems }
 }
 
-/** The characters a web address may carry (RFC 3986). */
-const ADDRESS_CHARS = "[\\w\\-.~:/?#[\\]@!$&'*+,;=%]+"
-/** Web addresses written as text. */
-const WEB_ADDRESS = new RegExp(`\\b(?:https?:\\/\\/|www\\.)${ADDRESS_CHARS}`, 'gi')
-const ADDRESS_START = new RegExp(`^(?:https?:\\/\\/|www\\.)${ADDRESS_CHARS}`, 'i')
+/** An address at the start of a target, up to the last character a web
+ *  address may carry (RFC 3986). */
+const ADDRESS_START = /^(?:https?:\/\/|www\.)[\w\-.~:/?#[\]@!$&'*+,;=%]+/i
 /** An address whose host is closed by a path, query or fragment. */
 const HOST_CLOSED = /^(?:https?:\/\/|www\.)[^/?#]+[/?#]/i
 const TRAILING_PUNCTUATION = /[.,;:!?']+$/u
@@ -168,7 +166,9 @@ function addressOf(target: string): string {
 
 function targetsOf(body: TiptapContent | null): Set<string> {
   const parts = partsOf(body)
-  const addresses = [...parts.links, ...(parts.text.match(WEB_ADDRESS) ?? [])].map(addressOf)
+  // Web addresses written as text.
+  const written = parts.text.match(/\b(?:https?:\/\/|www\.)[\w\-.~:/?#[\]@!$&'*+,;=%]+/gi)
+  const addresses = [...parts.links, ...(written ?? [])].map(addressOf)
   return new Set([...addresses, ...parts.images, ...parts.embeds])
 }
 
