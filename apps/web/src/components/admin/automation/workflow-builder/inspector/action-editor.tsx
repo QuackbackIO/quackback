@@ -7,7 +7,6 @@
  */
 import { useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { useIntl } from 'react-intl'
 import { Input } from '@/components/ui/input'
 import { CopyButton } from '@/components/shared/copy-button'
 import { getWorkflowWebhookSecretFn } from '@/lib/server/functions/workflows'
@@ -24,6 +23,7 @@ import { AttributeValueInput } from '@/components/admin/conversation/attribute-v
 import { MAX_CONVERSATION_MESSAGE_LENGTH } from '@/lib/shared/conversation/types'
 import { useWorkflowEntities } from '../entities'
 import { Field, EntitySelect, DurationInput } from './shared'
+import { useIntl } from 'react-intl'
 import { StatusActionFields, actionLabel, isStatusAction } from './status-steps'
 import {
   PRIORITIES,
