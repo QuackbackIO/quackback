@@ -289,6 +289,36 @@ describe('WebsitesView', () => {
     expect(screen.getByRole('dialog')).toBeTruthy()
   })
 
+  it.each([
+    [
+      { id: 'w1', seedUrl: 'https://acme.com/', mode: 'site', label: 'acme.com' },
+      'acme.com/docs/intro is already part of acme.com. Change its availability there.',
+    ],
+    [
+      {
+        id: 'w2',
+        seedUrl: 'https://acme.com/docs/intro',
+        mode: 'page',
+        label: 'acme.com/docs/intro',
+      },
+      'acme.com/docs/intro is already added. Change its availability in the list.',
+    ],
+    [null, 'acme.com/docs/intro is already added.'],
+  ])('a page already added is refused, naming where it lives (%#)', async (website, text) => {
+    state.sites = []
+    const alert = await addAndFail(() =>
+      addWebSource.mockResolvedValue({
+        ok: false,
+        reason: 'already_added',
+        url: 'https://acme.com/docs/intro',
+        website,
+      })
+    )
+    expect(alert).toBe(text)
+    expect(screen.getByRole('dialog')).toBeTruthy()
+    expect(screen.getByLabelText('Address')).toHaveProperty('value', 'https://acme.com/docs')
+  })
+
   it('an add that fails for another reason says the address could not be read', async () => {
     expect(
       await addAndFail(() => addWebSource.mockResolvedValue({ ok: false, reason: 'error' }))
