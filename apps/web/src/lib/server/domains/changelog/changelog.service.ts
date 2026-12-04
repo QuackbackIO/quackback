@@ -231,11 +231,20 @@ export async function updateChangelog(
     )
   }
 
+  // A `published` state without an explicit date on an entry that is already
+  // live keeps the entry's date; only a draft or scheduled entry is stamped now.
+  const nextPublishedAt =
+    input.publishState === undefined
+      ? existing.publishedAt
+      : input.publishState.type === 'published' &&
+          !input.publishState.publishAt &&
+          existing.publishedAt &&
+          existing.publishedAt <= new Date()
+        ? existing.publishedAt
+        : getPublishedAtFromState(input.publishState)
+
   if (input.displayDate !== undefined) {
-    const publishedAtRef =
-      input.publishState !== undefined
-        ? getPublishedAtFromState(input.publishState)
-        : existing.publishedAt
+    const publishedAtRef = nextPublishedAt
     // Clearing the override (null) is always allowed, so a stale display date
     // on a draft or scheduled entry can be removed.
     if (input.displayDate !== null) validateDisplayDate(publishedAtRef, input.displayDate)
@@ -244,7 +253,7 @@ export async function updateChangelog(
 
   // Handle publish state change
   if (input.publishState !== undefined) {
-    updateData.publishedAt = getPublishedAtFromState(input.publishState)
+    updateData.publishedAt = nextPublishedAt
   }
 
   // featuredImageUrl: undefined leaves it, null clears it, a string replaces it.
