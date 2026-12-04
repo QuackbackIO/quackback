@@ -107,7 +107,15 @@ describe('Trello inbound webhook verification', () => {
   })
 
   it('rejects a delivery signed with the per-integration random secret', async () => {
-    const res = await deliver(sign(WEBHOOK_SECRET, body, INTERNAL), body, INTERNAL)
+    const res = await deliver(sign(WEBHOOK_SECRET, body, CALLBACK))
+    expect(res.status).toBe(401)
+    expect(queueInboundWebhook).not.toHaveBeenCalled()
+  })
+
+  it('rejects a validly signed delivery when no webhook was ever registered', async () => {
+    active({ webhookSecret: WEBHOOK_SECRET })
+    const fallback = 'https://default.example/api/integrations/trello/webhook'
+    const res = await deliver(sign(APP_SECRET, body, fallback))
     expect(res.status).toBe(401)
     expect(queueInboundWebhook).not.toHaveBeenCalled()
   })

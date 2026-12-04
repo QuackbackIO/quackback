@@ -75,8 +75,9 @@ export const trelloInboundHandler: InboundWebhookHandler = {
       return new Response('Invalid signature', { status: 401 })
     }
 
+    // Without a registered webhook id there is nothing to bind the delivery to.
     const webhookId = nonEmptyString(config.externalWebhookId)
-    if (webhookId && deliveryWebhookId(body) !== webhookId) {
+    if (!webhookId || deliveryWebhookId(body) !== webhookId) {
       return new Response('Unknown webhook', { status: 401 })
     }
 

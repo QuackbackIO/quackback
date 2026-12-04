@@ -203,9 +203,62 @@ describe.skipIf(!fixture.available)('webhook setup through the shared provider c
         status: 400,
       })
     )
+    const error = await enableStatusSyncFn({
+      data: { integrationId: integration.id, integrationType: 'trello' },
+    }).catch((e: unknown) => e as Error)
+    expect(error).toBeInstanceOf(Error)
+    expect((error as Error).message).toContain("Trello could not reach this workspace's address")
+    expect(String(((error as Error).cause as Error | undefined)?.message)).toContain(
+      'did not return 200 status code, got 404'
+    )
+    expect(
+      (await testDb.query.integrations.findFirst({ where: eq(integrations.id, integration.id) }))
+        ?.config
+    ).not.toHaveProperty('statusSyncEnabled')
+  })
+  it('adopts the Trello webhook left behind for the same board and callback URL', async () => {
+    const integration = await seed('trello', 'trello-token', {
+      apiKey: 'trello-key',
+      boardId: 'board-1',
+    })
+    const callback = 'https://tenant.example/api/integrations/trello/webhook'
+    vi.mocked(fetch).mockImplementation(async (input, init) => {
+      const url = new URL(String(input))
+      expect(url.pathname).toBe('/1/tokens/trello-token/webhooks')
+      if (init?.method === 'POST') {
+        return new Response('A webhook with that callback, model, and token already exists', {
+          status: 400,
+        })
+      }
+      expect(url.searchParams.get('key')).toBe('trello-key')
+      expect(url.searchParams.get('token')).toBe('trello-token')
+      return Response.json([
+        { id: 'other-board', idModel: 'board-2', callbackURL: callback },
+        { id: 'other-url', idModel: 'board-1', callbackURL: 'https://elsewhere.example/hook' },
+        { id: 'left-behind', idModel: 'board-1', callbackURL: callback },
+      ])
+    })
+    await enableStatusSyncFn({ data: { integrationId: integration.id, integrationType: 'trello' } })
+    expect(
+      (await testDb.query.integrations.findFirst({ where: eq(integrations.id, integration.id) }))
+        ?.config
+    ).toMatchObject({ externalWebhookId: 'left-behind', statusSyncEnabled: true })
+  })
+  it('reports a Trello duplicate it cannot find as an existing webhook', async () => {
+    const integration = await seed('trello', 'trello-token', {
+      apiKey: 'trello-key',
+      boardId: 'board-1',
+    })
+    vi.mocked(fetch).mockImplementation(async (_input, init) =>
+      init?.method === 'POST'
+        ? new Response('A webhook with that callback, model, and token already exists', {
+            status: 400,
+          })
+        : Response.json([{ id: 'other-board', idModel: 'board-2', callbackURL: 'x' }])
+    )
     await expect(
       enableStatusSyncFn({ data: { integrationId: integration.id, integrationType: 'trello' } })
-    ).rejects.toThrow("Trello could not reach this workspace's address")
+    ).rejects.toMatchObject({ code: 'STATUS_SYNC_WEBHOOK_EXISTS' })
     expect(
       (await testDb.query.integrations.findFirst({ where: eq(integrations.id, integration.id) }))
         ?.config
