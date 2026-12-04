@@ -103,8 +103,8 @@ const SWEEP = [
  */
 const LEFT_TO_AREA_SPECS = new Set([
   // Quackback AI > Training: its sources and guidance are read by
-  // LANG-ADMIN-AUTOMATION-1; its document, website and Q&A libraries are
-  // main's own English, for the next translation step.
+  // LANG-ADMIN-AUTOMATION-1; its document, website and Q&A libraries carry
+  // English typed outside the catalogue.
   '/admin/settings/ai/training',
   '/admin/settings/portal/customise',
   '/admin/settings/billing',
