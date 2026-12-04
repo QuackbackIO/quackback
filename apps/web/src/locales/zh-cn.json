@@ -1049,7 +1049,7 @@
   "automation.agent.guidance.search": "搜索指引…",
   "automation.agent.guidance.emptyTitle": "为特定情境添加指引",
   "automation.agent.guidance.emptyDescription": "例如，当客户询问退款时，先说明 30 天退款政策，再分享相关的帮助中心文章。",
-  "automation.agent.guidance.noResults": "No guidance matches {query}.",
+  "automation.agent.guidance.noResults": "没有与“{query}”匹配的指引。",
   "automation.agent.guidance.alwaysOn": "始终生效",
   "automation.agent.guidance.agentOnly": "仅 Agent",
   "automation.agent.guidance.copilotOnly": "仅 Copilot",

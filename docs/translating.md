@@ -51,7 +51,8 @@ wording keeps the key.
 - Use ICU messages for counts and values:
   `{count, plural, one {# conversation} other {# conversations}}`. Never build a
   sentence by joining strings in code; word order differs between languages.
-- No em dashes, in any language.
+- No em dash, en dash or horizontal bar, in any language: a sentence takes a
+  full stop, comma or colon, and a range takes words ("from {start} to {end}").
 - Keep each language's own words for the product's parts. Read the existing
   catalogue first and reuse its terms. Some conventions:
   - German uses "du" and keeps "Board".
@@ -183,9 +184,22 @@ MCP descriptions and the model prompts all read the table.
    language also goes in `RTL_LOCALES` there. A language known by an older
    or second code (`iw` for Hebrew, `no` for Norwegian, `tl` for Filipino)
    adds it to `LOCALE_ALIASES`.
-2. Add the language's catalogue, `apps/web/src/locales/<code>.json`, with
-   every key `en.json` has.
-3. Generate the language's name in every catalogue, and every language's
+2. Write the language's glossary, `apps/web/src/locales/glossary/<code>.json`:
+   an array of `{ "en": "board", "<code>": "<its word>", "note": "..." }`
+   for the product's words (post, board, roadmap, changelog, help center,
+   conversation, ticket and the others the existing glossaries list), and
+   its conventions beside it in `<code>.md` (form of address, punctuation,
+   words kept in English).
+3. Draft the catalogue, `apps/web/src/locales/<code>.json`:
+
+   ```sh
+   bun run i18n:translate --locale <code>
+   ```
+
+   See [the translation pipeline](#the-translation-pipeline). Review the
+   drafts it lists, then read the catalogue through as a native reader.
+
+4. Generate the language's name in every catalogue, and every language's
    name in the new one:
 
    ```sh
@@ -198,16 +212,52 @@ MCP descriptions and the model prompts all read the table.
    (German writes "Thai" too); check each and add the right ones to
    `SAME_AS_ENGLISH`.
 
-4. Add the words the language keeps in English to `SAME_AS_ENGLISH` in
+5. Add the words the language keeps in English to `SAME_AS_ENGLISH` in
    `locales/__tests__/same-as-english.ts`.
-5. Add the language to the widget SDK, which cannot import the app:
+6. Add the language to the widget SDK, which cannot import the app:
    `WIDGET_LOCALES` in `packages/widget/src/types.ts`, its labels in
    `packages/widget/src/core/labels.ts`, and the list in
    `packages/widget/README.md`. The toast region's word for
    "Notifications" in `apps/web/src/components/ui/sonner.tsx` follows the
    same rule.
-6. Run the [tests](#tests). TypeScript names any list still missing the new
+7. Run the [tests](#tests). TypeScript names any list still missing the new
    code.
+
+## The translation pipeline
+
+`bun run i18n:translate` drafts catalogue keys with a model, from
+`apps/web`:
+
+```sh
+bun run i18n:translate --missing           # every language: the keys en.json has and it lacks
+bun run i18n:translate --locale de         # one language
+bun run i18n:translate --missing --keys admin.inbox.   # only keys under a prefix
+bun run i18n:translate --missing --dry-run # what would be drafted, and the first prompt
+```
+
+It sends about 80 keys per call, whole screens together, each with its
+English, the translation of a related language for meaning (Russian for
+Ukrainian, Brazilian Portuguese for European Portuguese) and the
+language's glossary and conventions. Every draft must pass the checks the
+catalogue tests run (`locales/tooling/checks.ts`): it parses as an ICU
+message, keeps the English's placeholders and tags, has every plural
+branch the language needs, uses no long dash, is in the language's
+script and is not the English copied over. A draft that fails goes back
+once with its problems; one that fails again is listed for review
+(`--review <file>`) and not written.
+
+Drafts that pass are written. Longer than 1.6 times the English, a missed
+glossary word, or the same English translated two ways is printed as a
+warning beside the draft, not refused: a language that changes a word's
+ending (German, Polish, Russian, Arabic) uses the glossary word in a form
+the check does not find, and two translations of one English can both be
+right in different places. Read the warnings when you review the drafts.
+
+The model is any OpenAI-compatible chat API: set `OPENAI_API_KEY`,
+`OPENAI_BASE_URL` and `I18N_TRANSLATE_MODEL` (or `AI_CHAT_MODEL`).
+
+After adding strings to `en.json`, `--missing` drafts them for every
+language. Read the drafts before you commit them.
 
 ## Tests
 
@@ -219,8 +269,18 @@ TMPDIR=~/.cache/vt-tmp npx vitest run src/locales src/components/shared/__tests_
 
 - `locale-parity.test.ts`: every catalogue has the same keys, with no empty
   values and no copied English.
+- `locale-icu-syntax.test.ts`: every message parses and keeps the English's
+  rich text tags.
+- `locale-plurals.test.ts`: every plural has the branches its language needs
+  for a whole-number count (Polish one, few and many). Arabic messages that
+  lacked a branch when the test was written are listed in
+  `locale-plurals-baseline.json`, which may only shrink.
+- `locale-script.test.ts`: each catalogue is in its language's script, with
+  no letters from another one.
+- `search-regconfig.db.test.ts` (help center): every search config a
+  language maps to exists in Postgres.
 - `default-messages.test.ts`: the English in code equals `en.json`.
-- `locale-vocabulary.test.ts`: no em dashes, one word per product.
+- `locale-vocabulary.test.ts`: no long dashes, one word per product.
 - `admin-english-ratchet.test.ts`: admin code does not gain English.
 - `admin-direction-ratchet.test.ts`: admin, portal and widget code does not
   gain left/right classes, direction icons that do not turn round, sideways
