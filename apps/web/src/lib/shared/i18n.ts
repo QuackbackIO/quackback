@@ -25,6 +25,7 @@ export const SUPPORTED_LOCALES = [
   'hi',
   'bn',
   'ms',
+  'fil',
 ] as const
 
 export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number]
@@ -42,6 +43,8 @@ const LOCALE_ALIASES: Readonly<Record<string, SupportedLocale>> = {
   pt: 'pt-br',
   // An older code for Hebrew.
   iw: 'he',
+  // Tagalog, the language Filipino is based on; browsers may send either.
+  tl: 'fil',
 }
 
 function ownValue<T>(table: Readonly<Record<string, T>>, key: string | undefined): T | undefined {

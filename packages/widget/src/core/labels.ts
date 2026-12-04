@@ -23,6 +23,7 @@ const PANEL_TITLE: Record<string, string> = {
   de: 'Hilfe',
   es: 'Ayuda',
   fa: 'راهنما',
+  fil: 'Tulong',
   fr: 'Aide',
   he: 'עזרה',
   hi: 'सहायता',
@@ -90,6 +91,12 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     close: 'بستن راهنما',
     unread: (n, c) => `${n}، ${c} خوانده‌نشده`,
     updates: (n) => `${n}، به‌روزرسانی‌های جدید`,
+  },
+  fil: {
+    open: 'Buksan ang tulong',
+    close: 'Isara ang tulong',
+    unread: (n, c) => `${n}, ${c} hindi pa nababasa`,
+    updates: (n) => `${n}, may mga bagong update`,
   },
   fr: {
     open: "Ouvrir l'aide",

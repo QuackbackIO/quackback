@@ -12,6 +12,12 @@
  * catalog's own and is not counted.
  */
 import { parseSource, walk, type Finding, type Node } from './admin-ratchet'
+import { SUPPORTED_LOCALES } from '../../lib/shared/i18n'
+
+/** Product languages other than English: a text under one of these keys is in that language. */
+const OTHER_LANGUAGE_KEYS: ReadonlySet<string> = new Set(
+  SUPPORTED_LOCALES.filter((code) => code !== 'en')
+)
 
 /** Props and object fields whose text a person reads. */
 export const READ_PROPS = new Set([
@@ -326,6 +332,10 @@ export function scanEnglish(source: string, file: string): Finding[] {
         if (parent.type === 'BinaryExpression' && /^[!=]==?$/.test(parent.operator as string))
           return
         if (parent.type === 'JSXAttribute') return
+        // A language's own words in a table keyed by language (`fil: 'Mga
+        // notification'`) are that language, even when they look English.
+        if (parent.type === 'ObjectProperty' && OTHER_LANGUAGE_KEYS.has(keyName(parent) ?? ''))
+          return
         const text = literal(node)
         if (text === null || seen.has(text.replace(/\s+/g, ' ').trim())) return
         if (readsAsPhrase(text)) add(node, text)
