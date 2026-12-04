@@ -14,7 +14,7 @@
 import type { APIRequestContext, Page } from '@playwright/test'
 import { toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap, words as say } from '../../support/languages'
+import { catalogue, snap, words as say, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { ticketApi } from '../../support/tickets'
 import { supportDb } from '../../support/db'
@@ -27,7 +27,7 @@ import {
   openAdminIn,
 } from '../../support/languages-admin'
 
-const LOCALES = ['de', 'ar'] as const
+const LOCALES = sampleLocales('de', 'ar')
 
 /** Teammates and the service and record titles this spec makes (names, not update text). */
 const MADE_NAMES = /(Teammate|Customer) [0-9a-z]{6,12}|(Service|Incident|Maintenance) \S+/

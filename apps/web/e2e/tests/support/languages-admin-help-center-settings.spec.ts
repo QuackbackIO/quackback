@@ -3,8 +3,7 @@
  * LANG-ADMIN-HC-SETTINGS), Languages plan phase 4, area A8: the General tab
  * (homepage and header links, with a new link row and its URL check) and the
  * Domains & languages tab (indexing, languages with their
- * texts, and automatic translation) read in German, Arabic (right to left)
- * and French, with the checks of the workspace settings specs.
+ * texts, and automatic translation) read in German and Arabic (right to left), with the checks of the workspace settings specs.
  *
  * What the workspace wrote (the homepage texts, link labels,
  * article and collection names) and each language's own name stay as
@@ -17,7 +16,7 @@
  * Set E2E_GALLERY_DIR to save a screenshot of each page and state.
  */
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, openAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
@@ -29,7 +28,7 @@ import {
   withTierLimits,
 } from '../../support/isolated-settings'
 
-const LOCALES = ['de', 'ar', 'fr'] as const
+const LOCALES = sampleLocales('de', 'ar')
 
 /** Every language's own name, as the language rows show them. */
 const LANGUAGE_NAMES =

@@ -4,7 +4,7 @@
  * area A11: Home with its counts, the rows that need attention and the
  * Actions menu (and the New post dialog it opens), and the changelog settings
  * with a label made, refused for a name in use and deleted, and a subscriber
- * CSV read, in German, Arabic (right to left) and French. Each view is checked
+ * CSV read, in German and Arabic (right to left). Each view is checked
  * for English, raw ids, unfilled placeholders, Latin leftovers in Arabic,
  * sideways scroll and labels past two lines, with the teammate's lang and dir
  * on the page.
@@ -16,14 +16,14 @@
  * Set E2E_GALLERY_DIR to save a screenshot of each page and dialog.
  */
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, openAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
 import { supportDb } from '../../support/db'
 import { clickUntilVisible } from '../../support/tickets'
 
-const LOCALES = ['de', 'ar', 'fr'] as const
+const LOCALES = sampleLocales('de', 'ar')
 
 /** Words the pages keep as they are: the CSV column the import reads, file names. */
 const KEPT = [/\b(CSV|Email)\b/g, /[\w.-]+\.csv\b/g]

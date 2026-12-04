@@ -3,7 +3,7 @@
  * Languages plan phase 4, area A9: the Keys tab with the API reference, the
  * Webhooks tab with a webhook made, edited and deleted through its dialogs and
  * the signature guide opened, and the MCP tab with its setup guide, read in
- * German, Arabic (right to left) and French with the checks of the other
+ * German and Arabic (right to left) with the checks of the other
  * admin area specs: no English, no raw ids or placeholders, no Latin leftovers
  * in Arabic, no sideways scroll, labels within two lines, and the teammate's
  * lang and dir on the page.
@@ -15,14 +15,14 @@
  * Set E2E_GALLERY_DIR to save a screenshot of each page and dialog.
  */
 import { test, expect, type Page } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, openAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
 import { supportDb } from '../../support/db'
 import { clickUntilVisible } from '../../support/tickets'
 
-const LOCALES = ['de', 'ar', 'fr'] as const
+const LOCALES = sampleLocales('de', 'ar')
 
 /** Code and product names the page shows as they are. */
 const CODE = [
