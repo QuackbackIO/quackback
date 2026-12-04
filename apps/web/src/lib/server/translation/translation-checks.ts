@@ -181,3 +181,53 @@ export function addedTargets(source: TiptapContent | null, result: TiptapContent
   const kept = targetsOf(source)
   return [...targetsOf(result)].filter((target) => !kept.has(target))
 }
+
+/** Every target the source has, both as written and as compared. */
+function sourceTargetsOf(source: TiptapContent | null): Set<string> {
+  return new Set([...partsOf(source).links, ...targetsOf(source)])
+}
+
+/**
+ * The result with each link that the Markdown round trip ran on into the next
+ * word ("https://example.com/help获取帮助", in a language written without
+ * spaces) cut back to the address the source has: the link goes where the
+ * source's does, and the words after it leave the link.
+ */
+export function cutRunOnLinks(source: TiptapContent | null, result: TiptapContent): TiptapContent {
+  const kept = sourceTargetsOf(source)
+  const visit = (node: JSONContent): JSONContent[] => {
+    if (node.type === 'text') {
+      const link = node.marks?.find((m) => m.type === 'link')
+      const href = link?.attrs?.href
+      if (!link || typeof href !== 'string' || kept.has(href)) return [node]
+      const address = addressOf(href)
+      if (address === href || !kept.has(address)) return [node]
+      const marks = (node.marks ?? []).map((m) =>
+        m === link ? { ...m, attrs: { ...m.attrs, href: address } } : m
+      )
+      const text = node.text ?? ''
+      const tail = href.slice(address.length)
+      if (!text.endsWith(tail) || text.length === tail.length) return [{ ...node, marks }]
+      const words: JSONContent = { type: 'text', text: tail }
+      const rest = (node.marks ?? []).filter((m) => m !== link)
+      if (rest.length > 0) words.marks = rest
+      return [{ ...node, text: text.slice(0, text.length - tail.length), marks }, words]
+    }
+    if (!node.content) return [node]
+    return [{ ...node, content: node.content.flatMap(visit) }]
+  }
+  return visit(result as JSONContent)[0] as TiptapContent
+}
+
+/**
+ * The link targets of the result that the source does not have character for
+ * character. A translation sent without a person's review must have none:
+ * a link goes only where the source's links and written addresses go.
+ */
+export function inexactLinkTargets(
+  source: TiptapContent | null,
+  result: TiptapContent | null
+): string[] {
+  const kept = sourceTargetsOf(source)
+  return [...new Set(partsOf(result).links)].filter((href) => !kept.has(href))
+}
