@@ -88,4 +88,3 @@ header names and HTTP methods. Everything else is Indonesian (see `id.json`).
 - Never translate placeholder names, `<tag>` names, keys, URLs or code. Keep every tag pair.
 - Keep short labels short; Indonesian runs about 20-30% longer, so prefer the shorter
   natural word (`Tambah` over `Tambahkan` only on tight `+` buttons).
-- Validate each part: `bun ../validate.mjs id <draft.json> <source-part.json>`.
