@@ -1,6 +1,6 @@
 # Urdu (ur) conventions
 
-Read with `glossary.json` (fixed terms) and `src/translating.md`. Glossary terms win over your own preference, in every chunk. Write natural, everyday Pakistani Urdu in Nastaliq-friendly Urdu script, the way Google, Microsoft and WhatsApp write Urdu UI: plain words, common English loanwords in Urdu script, no heavy Persianised literary style.
+Read with the glossary (`ur.json`) (fixed terms) and `docs/translating.md`. Glossary terms win over your own preference, everywhere. Write natural, everyday Pakistani Urdu in Nastaliq-friendly Urdu script, the way Google, Microsoft and WhatsApp write Urdu UI: plain words, common English loanwords in Urdu script, no heavy Persianised literary style.
 
 ## Register: "آپ"
 
@@ -46,7 +46,7 @@ Urdu script has no case. Latin names keep their own case: Quackback, Quackback A
 
 ## Words that stay in English (Latin letters)
 
-Quackback, Quackback AI, Copilot, Messenger, and every brand or provider name (GitHub, Slack, Jira, Linear, Zendesk, Intercom, Freshdesk, Stripe, Google, Microsoft, ntfy, OpenRouter).
+Quackback, Quackback AI, Copilot, Messenger, and every brand or provider name (GitHub, Slack, Jira, Linear, Stripe, Google, Microsoft, ntfy, OpenRouter).
 Acronyms: AI, SSO, 2FA, SLA, CSAT, API, URL, DNS, SPF, DKIM, DMARC, MCP, OIDC, SAML, HTML, CSS, JSON, CSV, PDF.
 Code, keys, URLs, HTTP header names, CLI commands, env variables, placeholder names and `<tags>` stay exactly as written.
 
