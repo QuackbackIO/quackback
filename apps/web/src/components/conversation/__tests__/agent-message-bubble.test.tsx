@@ -10,6 +10,7 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import { render, screen, cleanup, fireEvent } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { AgentMessageBubble, VisitorMessageBubble } from '../message-bubble'
+import de from '@/locales/de.json'
 import { canDeleteAgentMessage, canEditAgentMessage } from '../message-edit'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import type { AgentConversationMessageDTO } from '@/lib/shared/conversation/types'
@@ -52,6 +53,18 @@ describe('AgentMessageBubble — edited mark', () => {
     )
     expect(screen.getByText('(edited)')).toBeInTheDocument()
     expect(screen.getByTitle(/^Edited /)).toBeInTheDocument()
+  })
+
+  it("words the mark in the teammate's language", () => {
+    render(
+      <IntlProvider locale="de" messages={de as Record<string, string>}>
+        <AgentMessageBubble
+          message={baseMessage({ senderType: 'agent', editedAt: '2026-07-01T01:00:00.000Z' })}
+        />
+      </IntlProvider>
+    )
+    expect(screen.getByText('(bearbeitet)')).toBeInTheDocument()
+    expect(screen.queryByText('(edited)')).not.toBeInTheDocument()
   })
 
   it('omits the note on a message that was never edited', () => {

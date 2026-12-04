@@ -26,6 +26,30 @@ describe('one word per product in each language', () => {
   )
 })
 
+describe('one word per label in the inbox', () => {
+  const english = catalogues.find(({ locale }) => locale === 'en')!.messages
+  // Short labels (a status, an empty value) the inbox shows in many places.
+  const labels = Object.entries(english).filter(
+    ([key, text]) =>
+      (key.startsWith('admin.inbox.') || key.startsWith('admin.ticketActivity.')) &&
+      !text.includes('{') &&
+      text.split(' ').length <= 2
+  )
+
+  it.each(catalogues)('$locale words each short inbox label one way', ({ messages }) => {
+    const words = new Map<string, Map<string, string>>()
+    for (const [key, text] of labels) {
+      const byWord = words.get(text) ?? new Map<string, string>()
+      byWord.set(messages[key] ?? '', key)
+      words.set(text, byWord)
+    }
+    const split = [...words]
+      .filter(([, byWord]) => byWord.size > 1)
+      .map(([text, byWord]) => `${text}: ${[...byWord.keys()].join(' / ')}`)
+    expect(split).toEqual([])
+  })
+})
+
 describe('punctuation', () => {
   it.each(catalogues)('$locale has no em dashes', ({ messages }) => {
     const dashed = Object.entries(messages)
