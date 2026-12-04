@@ -95,6 +95,30 @@ describe('prepareBlock + acceptBlockTranslation', () => {
     ).toBeNull()
   })
 
+  it('translates a select option label longer than a button label, as the schema allows', () => {
+    const long = 'Annual plan with priority support and a dedicated success manager for teams'
+    const collect: TranslatableBlock = {
+      kind: 'collect',
+      body: doc('Pick a plan'),
+      attributeKey: 'plan',
+      fieldType: 'select',
+      options: [{ id: 'opt_annual', label: `${long}, billed yearly` }],
+      required: true,
+    }
+    const prepared = prepareBlock(collect)
+    const translated =
+      'Jahresplan mit vorrangigem Support und einem eigenen Erfolgsmanager für Teams, jährlich abgerechnet'
+    expect(translated.length).toBeGreaterThan(80)
+    const accepted = acceptBlockTranslation(prepared, { body: 'Wählen Sie', labels: [translated] })
+    expect(applyBlockTranslation(collect, accepted!)).toMatchObject({
+      options: [{ id: 'opt_annual', label: translated }],
+    })
+    // A runaway answer is still refused.
+    expect(
+      acceptBlockTranslation(prepared, { body: 'Wählen Sie', labels: ['x'.repeat(1000)] })
+    ).toBeNull()
+  })
+
   it('refuses a body that loses a link', () => {
     const block: TranslatableBlock = {
       kind: 'message',
