@@ -31,7 +31,7 @@ const appDir = resolve(dirname(fileURLToPath(import.meta.url)), '../../..')
 const ASCII_DIGITS_ONLY = /^[^\p{Nd}]*(?:[0-9][^\p{Nd}]*)*$/u
 
 /** Product languages the test browser (Chromium, as Chrome) has no formatting data for. */
-const BROWSER_LACKS_FORMATS: readonly string[] = ['bs']
+const BROWSER_LACKS_FORMATS: readonly string[] = ['bs', 'mn']
 
 /**
  * The product languages the browser has no relative-time data for: it
