@@ -6,6 +6,14 @@ import { logicalClass, scanDirection } from './admin-direction-scan'
 const texts = (source: string, file = 'x.tsx') => scanEnglish(source, file).map(({ text }) => text)
 
 describe('the English scan', () => {
+  it("reads a table keyed by language as each language's own words", () => {
+    expect(
+      texts(
+        `const LABEL = { en: 'Open the help panel', fil: 'Mga notification', 'pt-br': 'Abrir ajuda' }`
+      )
+    ).toEqual(['"Open the help panel"'])
+  })
+
   it('finds text between tags', () => {
     expect(texts('const a = <p>Assigned to me</p>')).toEqual(['"Assigned to me"'])
   })
