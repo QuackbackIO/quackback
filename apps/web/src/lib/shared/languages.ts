@@ -202,6 +202,16 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     regconfig: 'swedish',
     search: 'words',
   },
+  da: {
+    code: 'da',
+    own: 'Dansk',
+    english: 'Danish',
+    cldr: 'da',
+    script: 'Latn',
+    dir: 'ltr',
+    regconfig: 'danish',
+    search: 'words',
+  },
 }
 
 /** Every row, in table order. */
