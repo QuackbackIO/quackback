@@ -1,4 +1,5 @@
 import { FULL_SCREEN_MEDIA } from './style'
+import { cardPalette, type CardScheme } from './card-palette'
 
 /**
  * The reply preview above the closed launcher: the newest unread replies of
@@ -182,6 +183,8 @@ export interface ReplyPreviewCardHandle {
   setSide(side: 'left' | 'right'): void
   /** The brand colours, for initials. */
   setAccent(colors: { backgroundColor: string; foregroundColor: string }): void
+  /** Light or dark, as the launcher's colours. */
+  setScheme(scheme: CardScheme): void
   /** Re-read the reduced-motion setting. */
   applyMotion(): void
   remove(): void
@@ -189,24 +192,26 @@ export interface ReplyPreviewCardHandle {
 
 const FONT = "-apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif"
 const PHONE_MARGIN = '16px'
-/** The card column on wider screens. */
-const WIDTH = '348px'
-const AVATAR = 32
-const GAP = 8
-const INK = '#0f172a'
-const MUTED = '#64748b'
-const BUBBLE_SHADOW = '0 8px 24px rgba(15,23,42,0.10), 0 1px 3px rgba(15,23,42,0.08)'
-const SOFT_SHADOW = '0 4px 14px rgba(15,23,42,0.08)'
+/** The card's width on wider screens, as the What's new card's. */
+const WIDTH = '340px'
+const AVATAR = 24
 const UP_ARROW =
   '<svg width="16" height="16" viewBox="0 0 20 20" fill="currentColor" aria-hidden="true"><path fill-rule="evenodd" d="M10 17a.75.75 0 0 1-.75-.75V5.612L5.29 9.77a.75.75 0 0 1-1.08-1.04l5.25-5.5a.75.75 0 0 1 1.08 0l5.25 5.5a.75.75 0 1 1-1.08 1.04l-3.96-4.158V16.25A.75.75 0 0 1 10 17Z" clip-rule="evenodd"/></svg>'
 
 const media = (query: string): MediaQueryList | null =>
   typeof window.matchMedia === 'function' ? window.matchMedia(query) : null
 
+/**
+ * One card, in the What's new card's family: a header row with the author's
+ * avatar and name and the dismiss button, the replies, and under a hairline
+ * the reply field that opens the conversation.
+ */
 export function createReplyPreviewCard(opts: ReplyPreviewCardOptions): ReplyPreviewCardHandle {
   let side = opts.side
   let current: ReplyPreview | null = null
   let accent = { backgroundColor: '#000000', foregroundColor: '#facc15' }
+  let palette = cardPalette('light')
+  let scheme: CardScheme = 'light'
   // The entrance plays once per newest reply, not on every reopen.
   let enteredId: string | null = null
   let shownId: string | null = null
@@ -220,41 +225,21 @@ export function createReplyPreviewCard(opts: ReplyPreviewCardOptions): ReplyPrev
     zIndex: '2147483646',
     display: 'none',
     flexDirection: 'column',
-    gap: '6px',
+    gap: '8px',
     boxSizing: 'border-box',
     width: WIDTH,
+    padding: '12px 12px 12px 14px',
+    borderRadius: '14px',
     fontFamily: FONT,
     fontSize: '14px',
     lineHeight: '1.45',
-    color: INK,
     textAlign: 'start',
   })
 
-  // The dismiss button sits above the stack at the right.
+  // Header row: avatar, "Alex from Acme" (and on phones the count), the ×.
   const head = document.createElement('div')
-  Object.assign(head.style, { display: 'flex', justifyContent: 'flex-end' })
-  const dismiss = document.createElement('button')
-  dismiss.type = 'button'
-  dismiss.textContent = '×'
-  Object.assign(dismiss.style, {
-    width: '32px',
-    height: '32px',
-    padding: '0',
-    border: '1px solid rgba(15,23,42,0.08)',
-    borderRadius: '50%',
-    backgroundColor: '#ffffff',
-    color: MUTED,
-    fontSize: '18px',
-    lineHeight: '1',
-    cursor: 'pointer',
-    boxShadow: SOFT_SHADOW,
-    transition: 'opacity 150ms ease',
-  })
-  head.append(dismiss)
-
-  // The avatar sits outside the bubbles, level with the newest one.
-  const body = document.createElement('div')
-  Object.assign(body.style, { display: 'flex', alignItems: 'flex-end', gap: `${GAP}px` })
+  head.setAttribute('data-reply-head', '')
+  Object.assign(head.style, { display: 'flex', alignItems: 'center', gap: '8px' })
   const avatar = document.createElement('span')
   avatar.setAttribute('aria-hidden', 'true')
   Object.assign(avatar.style, {
@@ -266,32 +251,19 @@ export function createReplyPreviewCard(opts: ReplyPreviewCardOptions): ReplyPrev
     height: `${AVATAR}px`,
     borderRadius: '50%',
     overflow: 'hidden',
-    fontSize: '13px',
+    fontSize: '10.5px',
     fontWeight: '600',
   })
-  const stack = document.createElement('div')
-  Object.assign(stack.style, {
-    display: 'flex',
-    flexDirection: 'column',
-    alignItems: 'stretch',
-    gap: '6px',
-    minWidth: '0',
-    flex: '1',
-  })
-  body.append(avatar, stack)
-
-  // The header, drawn inside the first bubble: the first name in ink, the
-  // rest muted, and on phones the number of new replies at the right.
   const header = document.createElement('span')
   header.setAttribute('data-reply-header', '')
   Object.assign(header.style, {
+    flex: '1',
+    minWidth: '0',
     display: 'flex',
     alignItems: 'baseline',
     gap: '8px',
-    marginBottom: '3px',
     fontSize: '12.5px',
     lineHeight: '1.3',
-    color: MUTED,
   })
   const headerText = document.createElement('span')
   Object.assign(headerText.style, {
@@ -301,30 +273,56 @@ export function createReplyPreviewCard(opts: ReplyPreviewCardOptions): ReplyPrev
     textOverflow: 'ellipsis',
     whiteSpace: 'nowrap',
   })
+  const headerName = document.createElement('span')
+  Object.assign(headerName.style, { fontWeight: '600' })
   const headerCount = document.createElement('span')
   Object.assign(headerCount.style, { flexShrink: '0', fontWeight: '600' })
   header.append(headerText, headerCount)
+  // Placed and sized as the What's new card's ×: a 32px target.
+  const dismiss = document.createElement('button')
+  dismiss.type = 'button'
+  dismiss.textContent = '×'
+  Object.assign(dismiss.style, {
+    flexShrink: '0',
+    width: '32px',
+    height: '32px',
+    margin: '-8px -6px -8px 0',
+    padding: '0',
+    border: 'none',
+    borderRadius: '50%',
+    background: 'transparent',
+    fontSize: '20px',
+    lineHeight: '1',
+    cursor: 'pointer',
+    transition: 'opacity 150ms ease',
+  })
+  head.append(avatar, header, dismiss)
 
+  // The replies, each a button that opens the conversation.
+  const stack = document.createElement('div')
+  Object.assign(stack.style, { display: 'flex', flexDirection: 'column', gap: '6px' })
+
+  // Footer: a hairline, then the reply field with the send button.
+  const foot = document.createElement('div')
+  foot.setAttribute('data-reply-footer', '')
+  Object.assign(foot.style, { paddingTop: '10px', marginTop: '2px' })
   const pill = document.createElement('button')
   pill.type = 'button'
+  pill.setAttribute('data-reply-field', '')
   Object.assign(pill.style, {
     display: 'flex',
     alignItems: 'center',
     justifyContent: 'space-between',
     gap: '8px',
     boxSizing: 'border-box',
-    height: '42px',
-    marginInlineStart: `${AVATAR + GAP}px`,
-    padding: '0 5px 0 16px',
-    border: '1px solid #e2e8f0',
-    borderRadius: '21px',
-    backgroundColor: '#ffffff',
-    color: MUTED,
+    width: '100%',
+    height: '40px',
+    padding: '0 4px 0 14px',
+    borderRadius: '20px',
     fontFamily: FONT,
     fontSize: '14px',
     textAlign: 'start',
     cursor: 'pointer',
-    boxShadow: SOFT_SHADOW,
   })
   const pillText = document.createElement('span')
   Object.assign(pillText.style, {
@@ -342,12 +340,12 @@ export function createReplyPreviewCard(opts: ReplyPreviewCardOptions): ReplyPrev
     width: '32px',
     height: '32px',
     borderRadius: '50%',
-    color: '#ffffff',
   })
   send.innerHTML = UP_ARROW
   pill.append(pillText, send)
+  foot.append(pill)
 
-  card.append(head, body, pill)
+  card.append(head, stack, foot)
   opts.mount.appendChild(card)
 
   const open = () => {
@@ -411,12 +409,32 @@ export function createReplyPreviewCard(opts: ReplyPreviewCardOptions): ReplyPrev
   place()
   phoneMql?.addEventListener?.('change', onPhoneChange)
 
-  /** The brand colour on the send button and the count of new replies. */
+  /** The brand colour on the send button, and on the count of new replies
+   *  where it reads: on a dark card the brand colour may not, so ink. */
   function paintAccent(): void {
     send.style.backgroundColor = accent.backgroundColor
-    headerCount.style.color = accent.backgroundColor
+    send.style.color = accent.foregroundColor
+    headerCount.style.color = scheme === 'dark' ? palette.ink : accent.backgroundColor
   }
-  paintAccent()
+
+  function paintScheme(): void {
+    const p = palette
+    card.style.backgroundColor = p.surface
+    card.style.color = p.ink
+    card.style.boxShadow = p.shadow
+    header.style.color = p.muted
+    headerName.style.color = p.ink
+    dismiss.style.color = p.muted
+    foot.style.borderTop = `1px solid ${p.border}`
+    pill.style.border = `1px solid ${p.border}`
+    pill.style.backgroundColor = p.field
+    pill.style.color = p.muted
+    for (const t of Array.from(stack.querySelectorAll<HTMLElement>('[data-reply-bubble]'))) {
+      t.style.color = p.ink
+    }
+    paintAccent()
+  }
+  paintScheme()
 
   function paintAvatar(data: ReplyPreview): void {
     avatar.textContent = ''
@@ -448,13 +466,11 @@ export function createReplyPreviewCard(opts: ReplyPreviewCardOptions): ReplyPrev
       headerText.textContent = words
       return
     }
-    const strong = document.createElement('span')
-    Object.assign(strong.style, { fontWeight: '600', color: INK })
-    strong.textContent = name
-    headerText.append(words.slice(0, at), strong, words.slice(at + name.length))
+    headerName.textContent = name
+    headerText.append(words.slice(0, at), headerName, words.slice(at + name.length))
   }
 
-  function bubble(text: string, full: boolean, newest: boolean): HTMLButtonElement {
+  function bubble(text: string, full: boolean): HTMLButtonElement {
     const b = document.createElement('button')
     b.type = 'button'
     b.setAttribute('data-reply-bubble', '')
@@ -462,17 +478,15 @@ export function createReplyPreviewCard(opts: ReplyPreviewCardOptions): ReplyPrev
       display: 'block',
       boxSizing: 'border-box',
       width: '100%',
-      padding: '11px 14px 12px',
-      border: '1px solid rgba(15,23,42,0.06)',
-      borderRadius: newest ? '16px 16px 16px 6px' : '16px',
-      backgroundColor: '#ffffff',
-      color: INK,
+      padding: '0',
+      border: 'none',
+      background: 'transparent',
+      color: palette.ink,
       fontFamily: FONT,
       fontSize: '14px',
       lineHeight: '1.45',
       textAlign: 'start',
       cursor: 'pointer',
-      boxShadow: BUBBLE_SHADOW,
     })
     const t = document.createElement('span')
     t.setAttribute('data-reply-text', '')
@@ -483,9 +497,9 @@ export function createReplyPreviewCard(opts: ReplyPreviewCardOptions): ReplyPrev
       overflow: 'hidden',
     })
     if (!full) {
-      // Four lines of 1.45; the height caps it where clamping is unsupported.
-      t.style.maxHeight = '5.8em'
-      t.style.setProperty('-webkit-line-clamp', '4')
+      // Two lines of 1.45; the height caps it where clamping is unsupported.
+      t.style.maxHeight = '2.9em'
+      t.style.setProperty('-webkit-line-clamp', '2')
       t.style.setProperty('-webkit-box-orient', 'vertical')
     }
     t.textContent = text
@@ -494,7 +508,7 @@ export function createReplyPreviewCard(opts: ReplyPreviewCardOptions): ReplyPrev
     return b
   }
 
-  // The layout the bubbles were last built for.
+  // The layout the replies were last built for.
   let filledPhone: boolean | null = null
   function fill(data: ReplyPreview): void {
     filledPhone = phone()
@@ -508,12 +522,7 @@ export function createReplyPreviewCard(opts: ReplyPreviewCardOptions): ReplyPrev
     dismiss.setAttribute('aria-label', data.strings.dismiss)
     pillText.textContent = data.strings.replyTo
     stack.textContent = ''
-    shownMessages.forEach((m, i) => {
-      const b = bubble(m.text, data.full, i === shownMessages.length - 1)
-      // The header opens the first bubble shown.
-      if (i === 0) b.prepend(header)
-      stack.appendChild(b)
-    })
+    for (const m of shownMessages) stack.appendChild(bubble(m.text, data.full))
     // A whole long reply scrolls inside the card rather than off the screen.
     stack.style.maxHeight = data.full ? 'min(60vh, 480px)' : ''
     stack.style.overflowY = data.full ? 'auto' : ''
@@ -551,7 +560,7 @@ export function createReplyPreviewCard(opts: ReplyPreviewCardOptions): ReplyPrev
         shownId = null
         return
       }
-      // The same payload again keeps the bubbles, and the focus in them.
+      // The same payload again keeps the replies, and the focus in them.
       if (!unchanged) fill(data)
       const newestId = data.messages[data.messages.length - 1].id
       const appearing = card.style.display === 'none'
@@ -571,6 +580,11 @@ export function createReplyPreviewCard(opts: ReplyPreviewCardOptions): ReplyPrev
       accent = colors
       paintAccent()
       if (current) paintAvatar(current)
+    },
+    setScheme(next) {
+      scheme = next
+      palette = cardPalette(next)
+      paintScheme()
     },
     applyMotion,
     remove() {

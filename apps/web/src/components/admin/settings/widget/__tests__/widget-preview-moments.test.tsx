@@ -18,6 +18,7 @@ const { handle, routeContext, launcherOpts } = vi.hoisted(() => {
     setOpen: vi.fn(),
     setVisible: vi.fn(),
     setColors: vi.fn(),
+    setScheme: vi.fn(),
     setUnread: vi.fn(),
     setGreeting: vi.fn(),
     setWhatsNew: vi.fn(),

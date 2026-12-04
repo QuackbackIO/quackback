@@ -132,6 +132,8 @@ export function WidgetPreview({
     handle.setLabel(label ?? '')
     if (sceneRef.current) applyScene(handle, sceneRef.current)
     else handle.setGreeting(greeting ?? '')
+    // The cards above the launcher follow the preview's theme, as on a site.
+    handle.setScheme(theme)
     if (themeConfigRef.current) applyLauncherTheme(handle, theme, themeConfigRef.current)
     handle.reveal()
     return () => {
@@ -166,6 +168,7 @@ export function WidgetPreview({
   }, [scene, sceneKey])
 
   useEffect(() => {
+    launcherRef.current?.setScheme(theme)
     if (themeConfigRef.current && launcherRef.current) {
       applyLauncherTheme(launcherRef.current, theme, themeConfigRef.current)
     }

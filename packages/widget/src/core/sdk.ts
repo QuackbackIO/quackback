@@ -515,10 +515,29 @@ export function createSDK(): SDK {
     }
   }
 
+  // A theme that follows the visitor switches with their system, as the
+  // panel does: the button's colours and the cards above it.
+  let schemeMql: MediaQueryList | null = null
+  const onSchemeChange = () => {
+    if (serverConfig) applyServerTheme(serverConfig)
+  }
+  function watchScheme(on: boolean): void {
+    if (on === !!schemeMql) return
+    if (on) {
+      if (typeof window.matchMedia !== 'function') return
+      schemeMql = window.matchMedia('(prefers-color-scheme: dark)')
+      schemeMql.addEventListener?.('change', onSchemeChange)
+    } else {
+      schemeMql!.removeEventListener?.('change', onSchemeChange)
+      schemeMql = null
+    }
+  }
+
   function applyServerTheme(serverCfg: ServerConfig) {
     if (!launcher || !serverCfg.theme) return
     const t = serverCfg.theme
     const themeMode = t.themeMode ?? 'user'
+    watchScheme(themeMode === 'user')
     const prefersDark =
       typeof window.matchMedia === 'function' &&
       window.matchMedia('(prefers-color-scheme: dark)').matches
@@ -528,6 +547,7 @@ export function createSDK(): SDK {
       ? (t.darkPrimaryForeground ?? t.lightPrimaryForeground)
       : t.lightPrimaryForeground
     launcher.setColors({ backgroundColor, foregroundColor })
+    launcher.setScheme(dark ? 'dark' : 'light')
   }
 
   // Reveal the launcher only after brand colors are set (or via the fallback
@@ -853,6 +873,7 @@ export function createSDK(): SDK {
         analyticsConfig = null
         mobileCleanup?.()
         mobileCleanup = null
+        watchScheme(false)
         mobileMql = null
         lastSafeArea = ''
         removeStyles()
