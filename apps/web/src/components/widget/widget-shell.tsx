@@ -309,7 +309,9 @@ export function WidgetShell({
         aria-hidden
         className="relative z-10 shrink-0 h-[max(env(safe-area-inset-top,0px),var(--qb-safe-top,0px))]"
       />
-      <div className="relative z-10 flex items-center justify-between gap-2 px-4 py-3 shrink-0">
+      {/* z-20, above the body's z-10: the user menu opens down from this row
+          and must paint over the content below, a later sibling. */}
+      <div className="relative z-20 flex items-center justify-between gap-2 px-4 py-3 shrink-0">
         {/* Left: back button on detail views; workspace logo on Home. min-w-0 so
             header content (presence copy) truncates instead of pushing the
             right-zone controls. */}
