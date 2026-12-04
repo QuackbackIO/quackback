@@ -1,11 +1,11 @@
 /**
  * Help center keyword search in languages without spaces between words, and
- * in languages English word rules got wrong (area LANG-TOOL). Thai and
+ * in languages English word rules would get wrong (area LANG-TOOL). Thai and
  * Chinese are matched by a word anywhere inside the text; Polish keeps its
  * short words instead of dropping them as English stopwords.
  *
- * Language tooling, PR 4c. Turns on workspace-wide help center languages, so
- * it runs in support-isolated.
+ * Turns on workspace-wide help center languages, so it runs in
+ * support-isolated.
  */
 import { randomBytes, randomUUID } from 'node:crypto'
 import type { APIRequestContext } from '@playwright/test'

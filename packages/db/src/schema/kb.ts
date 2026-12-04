@@ -41,8 +41,9 @@ const vector = customType<{ data: number[] }>({
  * no stopwords), never to English, whose stemming and stopwords mangle
  * another language's words. Codes the product has no catalogue for yet are
  * listed so a new language needs no migration. Every config here ships with
- * Postgres 15 and later; estonian, which needs Postgres 17, is left out
- * until the oldest supported Postgres has it.
+ * PostgreSQL 14, the oldest the product supports (search-regconfig.db.test
+ * holds its list); estonian, added in Postgres 18, is left out until the
+ * oldest supported Postgres has it.
  *
  * This is the single source of truth: {@link localeRegconfigCaseSql}
  * generates the migration's GENERATED column expression from it, and the
