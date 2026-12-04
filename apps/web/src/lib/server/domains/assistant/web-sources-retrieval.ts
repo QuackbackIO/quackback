@@ -94,11 +94,11 @@ function webWordHits(search: KeywordSearch | null): SQL {
   if (!search) return sql`false`
   return sql`${c.id} IN (
     SELECT ${c.id} FROM ${c}
-    WHERE ${c.webSourceId} IS NOT NULL AND ${keywordMatch(search, sql`to_tsvector('simple', ${c.content})`)}
+    WHERE ${c.webSourceId} IS NOT NULL AND ${keywordMatch(search, sql`to_tsvector('simple', ${c.content})`, sql`${c.content}`)}
     UNION
     SELECT ${c.id} FROM ${c}
     WHERE ${c.webSourceId} IN (
-      SELECT ${w.id} FROM ${w} WHERE ${keywordMatch(search, sql`to_tsvector('simple', ${w.title})`)}
+      SELECT ${w.id} FROM ${w} WHERE ${keywordMatch(search, sql`to_tsvector('simple', ${w.title})`, sql`${w.title}`)}
     )
   )`
 }
@@ -141,14 +141,16 @@ export async function rankWebPassages(
   const c = assistantKnowledgeChunks
   const w = assistantWebSources
   const anyWord = webWordHits(search)
-  // Each word is counted from the indexes (one scan per word for the whole
-  // query), so a passage's text is parsed only once, for the density.
-  const wordCount = keywordWordCount(
-    search,
-    (word) => sql`(
-      ${c.id} IN (SELECT ${c.id} FROM ${c} WHERE ${c.webSourceId} IS NOT NULL AND to_tsvector('simple', ${c.content}) @@ ${word})
-      OR ${c.webSourceId} IN (SELECT ${w.id} FROM ${w} WHERE to_tsvector('simple', ${w.title}) @@ ${word})
-    )`
+  // Each full-text word is counted from the indexes (one scan per word for
+  // the whole query), so a passage's text is parsed only once, for the
+  // density. A substring word is looked for in the passage and the title.
+  const wordCount = keywordWordCount(search, (word) =>
+    word.kind === 'word'
+      ? sql`(
+          ${c.id} IN (SELECT ${c.id} FROM ${c} WHERE ${c.webSourceId} IS NOT NULL AND to_tsvector('simple', ${c.content}) @@ ${word.query})
+          OR ${c.webSourceId} IN (SELECT ${w.id} FROM ${w} WHERE to_tsvector('simple', ${w.title}) @@ ${word.query})
+        )`
+      : sql`(${c.content} LIKE ${word.pattern} OR ${w.title} LIKE ${word.pattern})`
   )
   const keyword = keywordScoreFromCount(
     search,
@@ -227,8 +229,9 @@ async function wholeRowQuery(
 ): Promise<RetrievedWebSource[]> {
   const w = assistantWebSources
   // No index: these rows wait for the startup backfill to split them.
-  const text = sql`to_tsvector('simple', ${w.title} || ' ' || left(${w.content}, ${WHOLE_ROW_KEYWORD_CHARS}::int))`
-  const keyword = keywordScore(search, text)
+  const plain = sql`${w.title} || ' ' || left(${w.content}, ${WHOLE_ROW_KEYWORD_CHARS}::int)`
+  const text = sql`to_tsvector('simple', ${plain})`
+  const keyword = keywordScore(search, text, plain)
   // With a query embedding, passages score on both arms; a whole row has only
   // the keyword arm, weighted the same, so the two kinds rank on one scale.
   const score = hybrid
@@ -251,7 +254,7 @@ async function wholeRowQuery(
         eq(w.enabled, true),
         webSourceAvailableTo(side),
         sql`NOT EXISTS (SELECT 1 FROM ${assistantKnowledgeChunks} WHERE ${assistantKnowledgeChunks.webSourceId} = ${w.id})`,
-        keywordMatch(search, text),
+        keywordMatch(search, text, plain),
         sql`${keyword} > 0`
       )
     )
@@ -281,8 +284,10 @@ export async function retrieveWebSources(
   options: { topK?: number; minScore?: number; shortlist?: number } = {}
 ): Promise<RetrievedWebSource[]> {
   const topK = options.topK ?? WEB_SOURCES_TOP_K
-  const search = keywordSearch(query)
   const embedding = await generateEmbedding(query, { pipelineStep: 'assistant_web_source_query' })
+  // Substring words are read off every passage's text, unindexed: only when
+  // there is no embedding to find passages by meaning instead.
+  const search = keywordSearch(query, { substrings: !embedding })
   const vector = embedding ? `[${embedding.join(',')}]` : null
   const side = sideForCeiling(ceiling)
 

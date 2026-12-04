@@ -1,5 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { KEYWORD_MAX_TERMS, keywordSearch, keywordTerms } from '../keyword-search'
+import { keywordSearchTerms } from '@/lib/shared/keyword-terms'
 
 describe('keywordTerms', () => {
   it('splits a question into its lowercased words, without common or short ones', () => {
@@ -60,5 +61,59 @@ describe('keywordTerms', () => {
   it('caps the number of words searched', () => {
     const words = Array.from({ length: 30 }, (_, i) => `word${i}`)
     expect(keywordTerms(words.join(' '))).toEqual(words.slice(0, KEYWORD_MAX_TERMS))
+  })
+})
+
+describe('keywordTerms for languages written without spaces', () => {
+  it('splits a Chinese question into its words, without function words', () => {
+    expect(keywordTerms('如何申请退款？')).toEqual(['申请', '退款'])
+  })
+
+  it('splits a Japanese question into its words, without particles', () => {
+    expect(keywordTerms('パスワードをリセットする方法')).toEqual(['パスワード', 'リセット', '方法'])
+  })
+
+  it('splits a Thai question into its words, without function words', () => {
+    expect(keywordTerms('รีเซ็ตรหัสผ่านของบัญชี')).toEqual(['รีเซ็ต', 'รหัส', 'ผ่าน', 'บัญชี'])
+  })
+
+  it('keeps Latin words beside Chinese ones, each searched its own way', () => {
+    expect(keywordSearchTerms('export CSV 如何导出文件')).toEqual([
+      { text: 'export', kind: 'word' },
+      { text: 'csv', kind: 'word' },
+      { text: '导出', kind: 'substring' },
+      { text: '文件', kind: 'substring' },
+    ])
+    expect(keywordTerms('export CSV 如何导出文件')).toEqual(['export', 'csv', '导出', '文件'])
+  })
+
+  it('has no words for a Japanese question of only particles', () => {
+    expect(keywordTerms('これはそれです')).toEqual([])
+    expect(keywordSearch('これはそれです')).toBeNull()
+  })
+
+  it('keeps the longest words of a long question, the first among equals, in question order', () => {
+    // Katakana loanwords of two to six characters: ten of four or more,
+    // three of three, two of two.
+    const words = [
+      'メモ',
+      'メール',
+      'ログイン',
+      'アカウント',
+      'エクスポート',
+      'ペン',
+      'ボタン',
+      'ファイル',
+      'カテゴリー',
+      'ダウンロード',
+      'ユーザー',
+      'テンプレート',
+      'パスワード',
+      'リセット',
+      'ケーキ',
+    ]
+    const kept = words.filter((w) => !['メモ', 'ペン', 'ケーキ'].includes(w))
+    expect(kept).toHaveLength(KEYWORD_MAX_TERMS)
+    expect(keywordTerms(words.join(' '))).toEqual(kept)
   })
 })
