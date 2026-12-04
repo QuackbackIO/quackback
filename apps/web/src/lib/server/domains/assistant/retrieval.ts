@@ -4,7 +4,8 @@
  * The single retrieval module behind help-center Ask AI (and, later, the
  * assistant's search tool). Audience-scoped whole-article top-k:
  * semantic (pgvector cosine over kb_articles.embedding) when a query
- * embedding is available, keyword (tsvector) otherwise. Results below the
+ * embedding is available, keyword (each article's language, as help center
+ * search matches it) otherwise. Results below the
  * similarity floor are simply absent, so an empty result means "no relevant
  * articles" and callers must NOT invoke a model for it.
  *
@@ -22,7 +23,7 @@ import {
   SEMANTIC_WEIGHT,
   SEMANTIC_SIMILARITY_FLOOR,
   KEYWORD_RANK_FLOOR,
-  orTermsTsQueryForArticles,
+  articleKeywordMatch,
   type HelpCenterAudience,
 } from '@/lib/server/domains/help-center/help-center-search.service'
 
@@ -97,7 +98,7 @@ const trimmedContent = () =>
  * Retrieve the top-k most relevant knowledge-base articles for a query.
  *
  * Uses semantic similarity when the embedding service can embed the query;
- * falls back to keyword (tsvector) ranking when embeddings are unavailable.
+ * falls back to keyword ranking when embeddings are unavailable.
  * Always returns an array; empty means nothing relevant was found.
  */
 export async function retrieveKbArticles(
@@ -175,9 +176,9 @@ async function hybridQuery(
   rankFloor: number
 ): Promise<RetrievalRow[]> {
   const vectorStr = `[${embedding.join(',')}]`
-  const tsQuery = orTermsTsQueryForArticles(query)
+  const keywordMatch = articleKeywordMatch(query, rankFloor)
   const semantic = sql<number>`COALESCE(1 - (${helpCenterArticles.embedding} <=> ${vectorStr}::vector), 0)`
-  const keyword = sql<number>`COALESCE(ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}), 0)`
+  const keyword = keywordMatch.score
   const combined = sql<number>`(${KEYWORD_WEIGHT} * ${keyword} + ${SEMANTIC_WEIGHT} * ${semantic})`
 
   return db
@@ -206,10 +207,7 @@ async function hybridQuery(
         // path (OR-of-terms otherwise admits a lone incidental term); a semantic
         // match above the cosine floor always qualifies.
         sql`(
-          (
-            ${helpCenterArticles.searchVector} @@ ${tsQuery}
-            AND ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${rankFloor}
-          )
+          ${keywordMatch.match}
           OR (
             ${helpCenterArticles.embedding} IS NOT NULL
             AND 1 - (${helpCenterArticles.embedding} <=> ${vectorStr}::vector) > ${minScore}
@@ -228,8 +226,8 @@ async function keywordQuery(
   topK: number,
   rankFloor: number
 ): Promise<RetrievalRow[]> {
-  const tsQuery = orTermsTsQueryForArticles(query)
-  const rank = sql<number>`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`
+  const keywordMatch = articleKeywordMatch(query, rankFloor)
+  const rank = keywordMatch.score
 
   return db
     .select({
@@ -250,13 +248,7 @@ async function keywordQuery(
       helpCenterCategories,
       sql`${helpCenterArticles.categoryId} = ${helpCenterCategories.id}`
     )
-    .where(
-      and(
-        ...helpCenterVisibilityConditions(audience, viewer),
-        sql`${helpCenterArticles.searchVector} @@ ${tsQuery}`,
-        sql`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${rankFloor}`
-      )
-    )
+    .where(and(...helpCenterVisibilityConditions(audience, viewer), keywordMatch.match))
     .orderBy(sql`score DESC`)
     .limit(topK)
 }

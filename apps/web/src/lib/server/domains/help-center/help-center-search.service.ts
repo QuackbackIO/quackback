@@ -141,8 +141,10 @@ export function orTermsTsQueryForLocale(query: string, locale: string) {
  * Keyword score and match for main-language articles, each in its own
  * language (kb_articles.locale): by its search vector, or by substring for a
  * language without spaces between words (see help-center-keyword-match).
+ * Every keyword search over articles reads it: the help center, related
+ * articles and the assistant's retrieval.
  */
-function articleKeywordMatch(query: string) {
+export function articleKeywordMatch(query: string, floor: number = KEYWORD_RANK_FLOOR) {
   return keywordMatchByRowLocale({
     locale: helpCenterArticles.locale,
     title: helpCenterArticles.title,
@@ -150,7 +152,7 @@ function articleKeywordMatch(query: string) {
     searchVector: helpCenterArticles.searchVector,
     tsQuery: orTermsTsQueryForArticles(query),
     patterns: substringPatterns(query, CORPUS_STOPWORDS),
-    floor: KEYWORD_RANK_FLOOR,
+    floor,
   })
 }
 
