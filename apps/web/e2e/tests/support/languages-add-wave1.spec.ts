@@ -127,6 +127,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'fatura',
     },
   },
+  {
+    code: 'id',
+    tag: 'id-ID',
+    search: {
+      title: 'Mengatur pemberitahuan akun',
+      body: 'Buka setelan lalu pilih yang ingin diterima.',
+      query: 'pemberitahuannya',
+      miss: 'tagihan',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */

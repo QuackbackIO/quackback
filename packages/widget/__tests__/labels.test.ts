@@ -20,6 +20,11 @@ describe('labels for a locale', () => {
     expect(launcherLabels(locale).open).toBe('Åpne hjelp')
   })
 
+  it.each(['id', 'id-ID', 'in', 'in-ID'])('gives %s the Indonesian names', (locale) => {
+    expect(panelTitle(locale)).toBe('Bantuan')
+    expect(launcherLabels(locale).open).toBe('Buka bantuan')
+  })
+
   it.each(['zh-Hant', 'zh-HK', 'zh-MO', 'zh-Hant-HK', 'zh-hant-tw', 'zh_HK'])(
     'gives %s the traditional Chinese names',
     (locale) => {
