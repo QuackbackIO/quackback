@@ -28,7 +28,7 @@ import { useLanguageNames } from './use-language-name'
 // The confirmation loads when a new main language is picked, not with the page.
 const MainLanguageConfirm = lazy(() => import('./main-language-confirm'))
 
-const DEFAULT_CONFIG: LanguageConfig = { mainLanguage: 'en' }
+const DEFAULT_CONFIG: LanguageConfig = { mainLanguage: 'en', translatePosts: false }
 
 export function LanguageCard() {
   const intl = useIntl()

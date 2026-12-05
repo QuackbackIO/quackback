@@ -1022,10 +1022,16 @@ export interface HelpCenterLocalesConfig {
  */
 export interface LanguageConfig {
   mainLanguage: string
+  /**
+   * Feedback posts are translated for a reader whose page language differs
+   * from the post's, in their browser, by AI. Off until a teammate turns it on.
+   */
+  translatePosts: boolean
 }
 
 export const DEFAULT_LANGUAGE_CONFIG: LanguageConfig = {
   mainLanguage: 'en',
+  translatePosts: false,
 }
 
 export const DEFAULT_HELP_CENTER_LOCALES_CONFIG: HelpCenterLocalesConfig = {

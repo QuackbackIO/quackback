@@ -133,10 +133,12 @@ export const ENTITLEMENTS = {
       'lib/server/domains/assistant/copilot-gate.ts (gateCopilotAguiRequest, the shared gate for the drafting routes), lib/server/domains/macros/macro.service.ts (listMacros, createMacro)',
   },
   /**
-   * Automatic translation of help center articles into the workspace's other
-   * languages. Refused when auto-translate is switched on. Background jobs
-   * already queued skip silently once the plan excludes it, so a plan change
-   * takes effect on the next job without failing the queue.
+   * AI translation: automatic translation of help center articles into the
+   * workspace's other languages, and feedback posts translated for readers.
+   * Refused when auto-translate or post translation is switched on.
+   * Background jobs already queued skip silently once the plan excludes it,
+   * and post translation stops making new translations, so a plan change
+   * takes effect without failing anything.
    */
   aiArticleTranslation: {
     friendly: 'AI translation',
