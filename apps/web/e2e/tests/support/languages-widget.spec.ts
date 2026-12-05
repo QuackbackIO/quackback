@@ -120,7 +120,7 @@ test.describe("the widget's Help tab in each language", () => {
       await withSettings({ ...hcLanguages({ main: 'de' }), widget_config: HELP_TAB }, async () => {
         for (const [tag, ui] of [
           ['en-US', 'en'],
-          ['sw-KE', 'de'],
+          ['xh-ZA', 'de'],
           ['ar-EG', 'ar'],
         ] as const) {
           await helpWidget(browser, tag, {}, async (widget, page) => {

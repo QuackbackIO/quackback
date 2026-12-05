@@ -224,6 +224,7 @@ const BROWSER_LANGUAGES: { tag: string; ui: string }[] = [
   { tag: 'zh-CN', ui: 'zh-cn' },
   { tag: 'zh-TW', ui: 'zh-tw' },
   { tag: 'pt-BR', ui: 'pt-br' },
+  { tag: 'sw-KE', ui: 'sw' },
   { tag: 'ca-ES', ui: 'ca' },
   { tag: 'et-EE', ui: 'et' },
   { tag: 'lv-LV', ui: 'lv' },
@@ -241,7 +242,7 @@ const BROWSER_LANGUAGES: { tag: string; ui: string }[] = [
   { tag: 'zh-HK', ui: 'zh-tw' },
   { tag: 'fr-CA', ui: 'fr' },
   // A language the widget has no words for: English menus, same articles.
-  { tag: 'sw-KE', ui: 'en' },
+  { tag: 'xh-ZA', ui: 'en' },
 ]
 
 const RTL = new Set(['ar'])
