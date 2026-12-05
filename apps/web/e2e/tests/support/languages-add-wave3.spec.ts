@@ -37,6 +37,7 @@ import {
   visitorContext,
 } from '../../support/languages'
 import { adminPage, expectAdminIn, expectNoSidewaysScroll } from '../../support/languages-admin'
+import { supportDb } from '../../support/db'
 import {
   emailWords,
   expectMailIn,
@@ -82,6 +83,21 @@ const LANGUAGES: NewLanguage[] = [
 
 /** The widget's Help tab, so the help widget opens. */
 const HELP_TAB = { 'tabs.help': true }
+
+/**
+ * Deletes the articles (and their collections) an earlier LANG-ADD-3 run in
+ * this language left, which read the same apart from the marker: once a page
+ * of results holds only those, the one a run seeds drops off it.
+ */
+async function deleteEarlierSearchArticles(title: string, locale: string): Promise<void> {
+  const sql = supportDb()
+  const pattern = `${title.replace(/[\\%_]/g, '\\$&')} e2e-lang-add-3-%`
+  await sql`UPDATE kb_categories SET deleted_at = NOW()
+    WHERE deleted_at IS NULL AND id IN (
+      SELECT category_id FROM kb_articles WHERE locale = ${locale} AND title LIKE ${pattern})`
+  await sql`UPDATE kb_articles SET deleted_at = NOW()
+    WHERE deleted_at IS NULL AND locale = ${locale} AND title LIKE ${pattern}`
+}
 
 async function searchTitles(request: APIRequestContext, query: string): Promise<string[]> {
   const res = await request.get(`/api/widget/kb-search?${new URLSearchParams({ q: query })}`)
@@ -197,6 +213,7 @@ for (const language of LANGUAGES) {
       async ({ request, marker }) => {
         test.skip(!ISOLATED, 'changes the help center main language; runs in support-isolated')
         const { search } = language
+        await deleteEarlierSearchArticles(search.title, code)
         const collection = await seedCollection({ name: `${marker} ${code}`, locale: code })
         const title = `${search.title} ${marker}`
         await seedArticle(collection, { title, body: search.body, locale: code })
