@@ -2412,6 +2412,12 @@ interface SendChangelogPublishedParams {
    *  replaces the truncated `contentPreview` so the reader gets the whole
    *  update — formatting and images — inline. */
   contentHtml?: string
+  /**
+   * The language the entry's title and body are written in, as an HTML lang
+   * tag, when it is not the email's own language (no version in the reader's
+   * language, so the entry's own text is sent).
+   */
+  contentLang?: string
   workspaceName: string
   unsubscribeUrl: string
   preferencesUrl?: string
@@ -2434,6 +2440,7 @@ export async function sendChangelogPublishedEmail(
     changelogUrl,
     contentPreview,
     contentHtml,
+    contentLang,
     workspaceName,
     unsubscribeUrl,
     preferencesUrl,
@@ -2452,6 +2459,7 @@ export async function sendChangelogPublishedEmail(
       changelogUrl,
       contentPreview,
       bodyHtml: contentHtml,
+      contentLang,
       organizationName: workspaceName,
       unsubscribeUrl,
       preferencesUrl,

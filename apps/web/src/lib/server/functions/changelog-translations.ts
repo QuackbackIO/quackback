@@ -145,3 +145,24 @@ export const translateChangelogEntryFn = createServerFn({ method: 'POST' })
       ? { kind: 'paused' as const, resumeAt: outcome.resumeAt.toISOString() }
       : outcome
   })
+
+/**
+ * Who the publish email would reach, by the language each email is written
+ * in, for the count beside the send switch. `segmentIds` is the editor's
+ * targeting as it stands, saved or not.
+ */
+export const previewChangelogEmailAudienceFn = createServerFn({ method: 'GET' })
+  .validator(
+    z.object({
+      entryId: changelogIdSchema,
+      segmentIds: z.array(z.string().min(1)).max(100).optional(),
+    })
+  )
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.CHANGELOG_MANAGE })
+    const { previewChangelogEmailAudience } =
+      await import('@/lib/server/domains/changelog/changelog-email-audience')
+    return previewChangelogEmailAudience(data.entryId as ChangelogId, auth.principal.id, {
+      segmentIds: data.segmentIds,
+    })
+  })
