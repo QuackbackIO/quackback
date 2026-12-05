@@ -32,6 +32,7 @@ const REGION_LABEL: Record<SupportedLocale, string> = {
   'pt-pt': 'Notificações',
   sv: 'Aviseringar',
   da: 'Notifikationer',
+  nb: 'Varsler',
 }
 
 // A surface whose language the document does not carry (the admin picks its

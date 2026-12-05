@@ -15,6 +15,11 @@ describe('labels for a locale', () => {
     expect(launcherLabels('zh_TW').open).toBe('開啟說明')
   })
 
+  it.each(['nb', 'nb-NO', 'no', 'no-NO'])('gives %s the Norwegian names', (locale) => {
+    expect(panelTitle(locale)).toBe('Hjelp')
+    expect(launcherLabels(locale).open).toBe('Åpne hjelp')
+  })
+
   it.each(['zh-Hant', 'zh-HK', 'zh-MO', 'zh-Hant-HK', 'zh-hant-tw', 'zh_HK'])(
     'gives %s the traditional Chinese names',
     (locale) => {
