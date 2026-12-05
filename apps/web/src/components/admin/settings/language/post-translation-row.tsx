@@ -9,13 +9,9 @@ import { useRouter } from '@tanstack/react-router'
 import { SettingRow } from '@/components/admin/settings/setting-row'
 import { Switch } from '@/components/ui/switch'
 import { AUTOSAVE } from '@/lib/client/autosave'
-import {
-  getPostTranslationStatusFn,
-  updateLanguageSettingsFn,
-} from '@/lib/server/functions/language-settings'
+import { updateLanguageSettingsFn } from '@/lib/server/functions/language-settings'
 import type { LanguageConfig } from '@/lib/shared/types/settings'
-
-const statusKey = ['settings', 'language', 'post-translation-status'] as const
+import { postTranslationStatusQuery } from '@/lib/client/queries/post-translation-status'
 
 export function PostTranslationRow({
   on,
@@ -27,7 +23,7 @@ export function PostTranslationRow({
   const intl = useIntl()
   const router = useRouter()
   const queryClient = useQueryClient()
-  const status = useQuery({ queryKey: statusKey, queryFn: () => getPostTranslationStatusFn() })
+  const status = useQuery(postTranslationStatusQuery())
   const save = useMutation({
     meta: AUTOSAVE,
     mutationFn: (translatePosts: boolean) => updateLanguageSettingsFn({ data: { translatePosts } }),
@@ -35,7 +31,7 @@ export function PostTranslationRow({
       onSaved(next)
       // Pages learn whether to translate from the root context.
       void router.invalidate()
-      void queryClient.invalidateQueries({ queryKey: statusKey })
+      void queryClient.invalidateQueries({ queryKey: postTranslationStatusQuery().queryKey })
     },
   })
   const aiAvailable = status.data?.aiAvailable ?? false
