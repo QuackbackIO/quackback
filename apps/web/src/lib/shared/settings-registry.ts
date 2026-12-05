@@ -77,7 +77,7 @@ export const SETTINGS_AREA_META: Record<SettingsArea, SettingsAreaMeta> = {
     id: 'languages',
     title: 'Languages',
     description:
-      "The main language, used when a person has not chosen one and their browser's is not available; the help center's extra languages, the words each shows on its pages, automatic translation and its glossary. A new main language that is an extra language swaps in: its translations become the main articles. Changing extra languages, page labels, automatic translation or the glossary also needs the help center permission.",
+      "The main language, used when a person has not chosen one and their browser's is not available; the help center's extra languages, the words each shows on its pages, automatic translation and its glossary; and translatePosts, which translates feedback post titles and bodies for readers whose page language differs, in their browser, and needs an AI model and the AI translation plan feature to turn on. A new main language that is an extra language swaps in: its translations become the main articles. Changing extra languages, page labels, automatic translation or the glossary also needs the help center permission.",
     // The main language is on General; the help center fields also need
     // the help center permission (settings-proposals.service).
     permission: PERMISSIONS.SETTINGS_MANAGE,

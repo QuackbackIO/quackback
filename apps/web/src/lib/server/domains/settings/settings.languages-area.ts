@@ -42,6 +42,7 @@ export function languagesAreaValues(row: SettingsRecord): Record<string, unknown
     }),
     autoTranslate: helpCenter.autoTranslate?.enabled ?? false,
     glossary: [...(helpCenter.autoTranslate?.protectedTerms ?? [])],
+    translatePosts: language.translatePosts,
   }
 }
 
@@ -74,8 +75,14 @@ export async function writeLanguagesArea(tx: Transaction, input: LanguagesPatch)
         `Making ${patch.mainLanguage} the main language makes ${before.mainLanguage} an extra language. Change the main language on its own, then change the extra languages`
       )
   }
-  if (patch.mainLanguage !== undefined) {
-    await updateLanguageConfig({ mainLanguage: patch.mainLanguage }, options)
+  if (patch.mainLanguage !== undefined || patch.translatePosts !== undefined) {
+    await updateLanguageConfig(
+      {
+        ...(patch.mainLanguage !== undefined ? { mainLanguage: patch.mainLanguage } : {}),
+        ...(patch.translatePosts !== undefined ? { translatePosts: patch.translatePosts } : {}),
+      },
+      options
+    )
   }
   const helpCenterChange =
     patch.extraLanguages !== undefined ||
