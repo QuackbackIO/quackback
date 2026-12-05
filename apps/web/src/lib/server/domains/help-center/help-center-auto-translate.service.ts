@@ -27,7 +27,9 @@ import type { GlossaryTranslation } from '@/lib/server/domains/settings/settings
 import { isFeatureLive } from '@/lib/server/domains/plan-limits/plan-limits.service'
 import type { TiptapContent, TranslationCheckResult } from '@/lib/server/db'
 import {
+  getArticleLocale,
   getArticleTranslation,
+  translatableLocales,
   writeGuardedArticleTranslation,
 } from './help-center-translations.service'
 import {
@@ -36,6 +38,10 @@ import {
 } from './help-center-translation-versions.service'
 import { prepareTranslationText, restoreTranslationText } from './help-center-translation-text'
 import { checkTranslation } from './help-center-translation-checks'
+import {
+  clearTranslationFailure,
+  recordTranslationFailure,
+} from './help-center-translation-failures'
 import {
   announceTranslationUpdated,
   announceTranslationUpdateReady,
@@ -138,6 +144,9 @@ export type ArticleTranslationOutcome =
       reason:
         | 'unavailable'
         | 'held'
+        | 'disabled'
+        | 'not_offered'
+        | 'own_language'
         | 'not_found'
         | 'current'
         | 'update_waiting'
@@ -149,7 +158,8 @@ export type ArticleTranslationOutcome =
 export interface TranslateArticleOptions {
   guard?: ParkedTranslationGuard
   /**
-   * 'auto' (the queue) leaves any update already waiting for the current
+   * 'auto' (the queue) makes nothing while "Translate automatically" is off,
+   * leaves any update already waiting for the current
    * version, and makes none for a version whose update a person discarded.
    * 'request' (a person's "Update with AI") replaces one that failed its
    * checks.
@@ -177,6 +187,31 @@ export async function runArticleTranslation(
   if (!isAiClientConfigured(config.openaiApiKey, config.openaiBaseUrl) || !model) {
     log.debug({ article_id: articleId, locale }, 'auto-translate skipped: AI not configured')
     return { kind: 'skipped', reason: 'unavailable' }
+  }
+
+  // Queued and parked jobs outlive the settings they were made under, so the
+  // setup is checked again here, before any allowance is spent.
+  const helpCenterConfig = await getHelpCenterConfig()
+  if (opts.mode !== 'request' && !helpCenterConfig.autoTranslate?.enabled) {
+    log.info({ article_id: articleId, locale }, 'auto-translate skipped: setting is off')
+    return { kind: 'skipped', reason: 'disabled' }
+  }
+  const own = await getArticleLocale(articleId)
+  if (own === null) return { kind: 'skipped', reason: 'not_found' }
+  if (own === locale) {
+    log.info({ article_id: articleId, locale }, 'auto-translate skipped: article own language')
+    return { kind: 'skipped', reason: 'own_language' }
+  }
+  const offered = translatableLocales(
+    {
+      default: helpCenterConfig.locales?.default ?? '',
+      additional: helpCenterConfig.locales?.additional ?? [],
+    },
+    own
+  )
+  if (!offered.includes(locale)) {
+    log.info({ article_id: articleId, locale }, 'auto-translate skipped: language not offered')
+    return { kind: 'skipped', reason: 'not_offered' }
   }
 
   const budget = await getAiBudgetStatus()
@@ -220,7 +255,6 @@ export async function runArticleTranslation(
     }
   }
 
-  const helpCenterConfig = await getHelpCenterConfig()
   // A language the plan holds back is not translated into.
   const { heldHelpCenterLocales } =
     await import('@/lib/server/domains/plan-limits/plan-limits.locales')
@@ -241,6 +275,15 @@ export async function runArticleTranslation(
     protectedTerms,
     fixedTranslations,
   })
+
+  // A failed automatic run waits longer before the catch-up tries it again;
+  // a person asking is never held back and never counted.
+  const failed = async (): Promise<ArticleTranslationOutcome> => {
+    if (opts.mode !== 'request') {
+      await recordTranslationFailure(articleId, locale, source.revision, new Date())
+    }
+    return { kind: 'skipped', reason: 'failed' }
+  }
 
   let parsed: z.infer<typeof TranslationResultSchema>
   try {
@@ -265,11 +308,11 @@ export async function runArticleTranslation(
     })
   } catch (err) {
     log.error({ err, article_id: articleId, locale }, 'auto-translate: unparseable AI response')
-    return { kind: 'skipped', reason: 'failed' }
+    return failed()
   }
   if (!parsed.title || !parsed.content) {
     log.error({ article_id: articleId, locale }, 'auto-translate: incomplete AI response')
-    return { kind: 'skipped', reason: 'failed' }
+    return failed()
   }
 
   const restored = restoreTranslationText(parsed.content, prepared)
@@ -300,6 +343,7 @@ export async function runArticleTranslation(
       return { kind: 'skipped', reason: 'current' }
     }
     log.info({ article_id: articleId, locale, ok: check.ok }, 'auto-translate: update waiting')
+    await clearTranslationFailure(articleId, locale)
     void announceTranslationUpdateReady(articleId, locale, source.revision, check)
     return { kind: 'update', check }
   }
@@ -320,6 +364,7 @@ export async function runArticleTranslation(
     return { kind: 'skipped', reason: 'changed' }
   }
   log.info({ article_id: articleId, locale, ok: check.ok }, 'auto-translate: draft written')
+  await clearTranslationFailure(articleId, locale)
   void announceTranslationUpdated(articleId, locale, result.title, 'draft')
   return { kind: 'draft', check }
 }

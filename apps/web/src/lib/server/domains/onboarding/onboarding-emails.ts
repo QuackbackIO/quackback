@@ -1,8 +1,9 @@
 /**
- * The two setup emails: the one "workspace is ready" email when a new
- * workspace's owner first lands, naming the link to share and the next step on
- * their goal path, and one nudge on day two if the first real result has not
- * happened. Both are written in the owner's language, go only inside the
+ * The setup emails: the one "workspace is ready" email when a new workspace's
+ * owner first lands, naming the link to share and the next step on their goal
+ * path, a nudge on day two if the first real result has not happened, and a
+ * last one on day ten, before the launch window closes, naming the step the
+ * plan is still waiting on. All are written in the owner's language, go only inside the
  * launch window, never to an established workspace after an upgrade, never to
  * someone who muted email or stopped setup tips, and never twice: the
  * `onboarding_emails` row is claimed before sending.
@@ -46,14 +47,23 @@ import { sendOnboardingNudgeEmail, sendOnboardingWelcomeEmail } from '@quackback
 import { resolvePersonLocale, type SupportedLocale } from '@/lib/shared/i18n'
 import { getMainLanguage } from '@/lib/server/domains/settings/settings.service'
 import type { OnboardingOutcome } from '@/lib/shared/db-types'
-import { nudgeEmailCopy, readyEmailCopy, type EmailStep } from './onboarding-email-copy'
+import {
+  nudgeEmailCopy,
+  readyEmailCopy,
+  stalledEmailCopy,
+  type EmailStep,
+} from './onboarding-email-copy'
 
 const log = logger.child({ component: 'onboarding-emails' })
 
 export const ONBOARDING_EMAIL_QUEUE = 'onboarding-email'
 export const NUDGE_DELAY_MS = 48 * 60 * 60 * 1000
+/** Day ten: late enough to be stuck, early enough to land inside the 14-day window. */
+export const STALLED_DELAY_MS = 10 * 24 * 60 * 60 * 1000
 
-export type OnboardingEmailKind = 'welcome' | 'nudge'
+export type OnboardingEmailKind = 'welcome' | 'nudge' | 'stalled'
+
+const ONBOARDING_EMAIL_KINDS: readonly OnboardingEmailKind[] = ['welcome', 'nudge', 'stalled']
 
 export type OnboardingEmailSkip =
   | 'no-workspace'
@@ -66,7 +76,8 @@ export type OnboardingEmailSkip =
   | 'first-result-reached'
 
 /**
- * Queue the welcome now and the nudge for day two; the job decides at run time.
+ * Queue the welcome now, the nudge for day two and the last nudge for day ten;
+ * each job decides at run time whether it is still due.
  * `locale` is the language the owner's browser asked for when they landed,
  * used when they have not chosen one of their own. Pass the transaction that
  * marks setup handed off as `executor`, so the jobs commit with it or not at
@@ -81,6 +92,7 @@ export async function scheduleOnboardingEmails(
   for (const [kind, runAt] of [
     ['welcome', now],
     ['nudge', new Date(now.getTime() + NUDGE_DELAY_MS)],
+    ['stalled', new Date(now.getTime() + STALLED_DELAY_MS)],
   ] as const) {
     await enqueueJob({
       queue: ONBOARDING_EMAIL_QUEUE,
@@ -157,7 +169,7 @@ export async function onboardingEmailContext(
     .limit(1)
   if (sent) return { ok: false, reason: 'already-sent' }
 
-  if (kind === 'nudge') {
+  if (kind !== 'welcome') {
     if ((await detectFirstWin(setupState)).reached)
       return { ok: false, reason: 'first-result-reached' }
   }
@@ -323,10 +335,12 @@ async function deliver(
       ...copy,
     })
   } else {
-    const copy = await nudgeEmailCopy({
-      ...common,
-      nextStep: emailStep(next ?? context.path.steps.at(-1)!, base),
-    })
+    const nextStep = emailStep(next ?? context.path.steps.at(-1)!, base)
+    const copy =
+      kind === 'stalled'
+        ? await stalledEmailCopy({ ...common, nextStep })
+        : await nudgeEmailCopy({ ...common, nextStep })
+    // The last nudge goes as a nudge: same template, same setup-tips switch.
     await sendOnboardingNudgeEmail({
       to: context.to,
       workspaceName: context.workspaceName,
@@ -343,6 +357,15 @@ export async function runOnboardingEmailJob(job: {
   const kind = job.payload.kind
   const principalId = job.payload.principalId
   const locale = typeof job.payload.locale === 'string' ? job.payload.locale : undefined
-  if ((kind !== 'welcome' && kind !== 'nudge') || typeof principalId !== 'string') return
-  await sendOnboardingEmail(kind, principalId as PrincipalId, new Date(), locale)
+  if (
+    !ONBOARDING_EMAIL_KINDS.includes(kind as OnboardingEmailKind) ||
+    typeof principalId !== 'string'
+  )
+    return
+  await sendOnboardingEmail(
+    kind as OnboardingEmailKind,
+    principalId as PrincipalId,
+    new Date(),
+    locale
+  )
 }

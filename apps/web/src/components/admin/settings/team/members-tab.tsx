@@ -689,6 +689,20 @@ export function MembersTab({ currentMember, canManageMembers, initialSearch }: M
         </div>
       </SettingsCard>
 
+      {/* An owner on their own: say what a teammate is for, beside the one way to add one. */}
+      {canManageMembers && !inviteBlocked && !search && data.length === 1 && (
+        <div className="mt-3 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border px-4 py-3 text-sm">
+          <p className="text-muted-foreground">
+            It’s just you so far. Add a teammate to share replying to customers and triaging
+            feedback.
+          </p>
+          <Button size="sm" variant="outline" onClick={() => setShowAddPeople(true)}>
+            <PlusIcon className="h-4 w-4" />
+            Add people
+          </Button>
+        </div>
+      )}
+
       {canManageMembers && addPeopleOpened && (
         <Suspense fallback={null}>
           <AddPeopleDialog

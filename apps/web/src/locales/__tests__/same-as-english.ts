@@ -77,6 +77,7 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{name} (Team)',
     '(optional)',
     'Optional',
+    'Optional: {items}',
     'Admin',
     'Agent',
     'Agents',

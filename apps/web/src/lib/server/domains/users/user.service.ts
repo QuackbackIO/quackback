@@ -479,7 +479,7 @@ export async function removePortalUser(principalId: PrincipalId): Promise<void> 
 
     if (!existingPrincipal) {
       throw new NotFoundError(
-        'MEMBER_NOT_FOUND',
+        'USER_NOT_FOUND',
         `Portal user with principal ID ${principalId} not found`
       )
     }

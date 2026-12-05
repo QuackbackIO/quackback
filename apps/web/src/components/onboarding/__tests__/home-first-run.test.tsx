@@ -14,6 +14,7 @@ const hoisted = vi.hoisted(() => ({
   dismissWin: vi.fn(),
   dismiss: vi.fn(),
   start: vi.fn(),
+  toast: vi.fn(),
 }))
 
 vi.mock('@/lib/client/hooks/use-root-context', () => ({
@@ -36,6 +37,7 @@ vi.mock('@/lib/server/functions/onboarding-progress', () => ({
   dismissFirstWinFn: hoisted.dismissWin,
   dismissTourOfferFn: hoisted.dismiss,
 }))
+vi.mock('sonner', () => ({ toast: { success: hoisted.toast } }))
 vi.mock('@/lib/client/queries/admin', () => ({
   adminQueries: {
     onboardingStatus: () => ({
@@ -114,6 +116,7 @@ beforeEach(() => {
     return { ok: true }
   })
   hoisted.start.mockReset()
+  hoisted.toast.mockReset()
 })
 afterEach(cleanup)
 
@@ -180,7 +183,7 @@ describe('Home first-run cards', () => {
     expect(screen.queryByText('New here? Take the 60-second tour')).toBeNull()
   })
 
-  it('celebrates the first win, and keeps a quiet row to the optional steps', async () => {
+  it('celebrates the first win as the one block on Home', async () => {
     hoisted.status = status({ goals: ['product_feedback'], hasFirstWin: true })
     hoisted.card.mockResolvedValue({
       summary: {
@@ -202,16 +205,11 @@ describe('Home first-run cards', () => {
       'href',
       '/admin/feedback?post=post_1'
     )
-    // The plan is done: Home no longer leads with a launch step, and says so once.
-    expect(screen.queryByText(/Launch plan ·/)).toBeNull()
-    const done = screen.getByRole('region', { name: 'Launch plan done.' })
-    expect(within(done).getByRole('link', { name: '3 optional steps' })).toHaveAttribute(
-      'href',
-      '/admin/getting-started'
-    )
+    // Home no longer leads with a launch step, and nothing else of the plan shows.
+    expect(screen.queryByText(/Launch plan/)).toBeNull()
   })
 
-  it('keeps the plan row after the card is dismissed', async () => {
+  it('finishes the plan when the card is dismissed: nothing of it stays on Home', async () => {
     hoisted.status = status({ hasFirstWin: true })
     hoisted.card.mockResolvedValue({ summary: null })
     const { client } = mount()
@@ -225,24 +223,7 @@ describe('Home first-run cards', () => {
     await waitFor(() =>
       expect(screen.queryByRole('region', { name: 'Your first customer is here' })).toBeNull()
     )
-    expect(screen.getByRole('region', { name: 'Launch plan done.' })).toBeVisible()
-  })
-
-  it('lets the plan row go once every optional step is done or skipped', async () => {
-    const skipped = { resolution: 'dismissed' as const, resolvedAt: new Date(NOW).toISOString() }
-    hoisted.status = status({
-      hasFirstWin: true,
-      hasWidgetInstalled: true,
-      hasWidgetEnabled: true,
-      hasBranding: true,
-      memberCount: 2,
-      publicBoardLinkCopiedAt: new Date(NOW).toISOString(),
-      taskResolutions: { customer_support: { 'connect-integration': skipped } },
-    })
-    hoisted.card.mockResolvedValue({ summary: null })
-    mount()
-    await screen.findByRole('region', { name: 'Your first customer is here' })
-    expect(screen.queryByRole('region', { name: 'Launch plan done.' })).toBeNull()
+    expect(screen.queryByText(/Launch plan/)).toBeNull()
   })
 
   it('does not ask for the card before a first win', async () => {
@@ -315,6 +296,8 @@ describe('Home changing in place', () => {
     }
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(['admin', 'onboarding'], hoisted.status)
+    // Home's loader has this person's markers in before it renders.
+    client.setQueryData(['onboarding', 'progress'], {})
     render(
       <IntlProvider locale="en" messages={en}>
         <QueryClientProvider client={client}>
@@ -353,16 +336,16 @@ describe('Home changing in place', () => {
     expect(politeText()).toBe('Your first customer post is in')
   })
 
-  it('moves focus to the plan row after Dismiss, and says what is left', async () => {
+  it('leaves nothing of the plan behind after Dismiss', async () => {
     hoisted.status = feedback({ hasFirstWin: true })
     hoisted.card.mockResolvedValue({ summary: null })
     mount({ tour: false })
     const dismiss = await screen.findByRole('button', { name: 'Dismiss' })
     dismiss.focus()
     fireEvent.click(dismiss)
-    const done = await screen.findByRole('heading', { name: 'Launch plan done.' })
-    await waitFor(() => expect(document.activeElement).toBe(done))
-    expect(politeText()).toBe('Launch plan done. 3 optional steps')
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull())
+    expect(screen.queryByText(/Launch plan/)).toBeNull()
+    expect(politeText()).toBe('')
   })
 
   it('refreshes Home’s counts when the first win arrives, so they need no reload', async () => {

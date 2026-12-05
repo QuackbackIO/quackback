@@ -74,6 +74,7 @@ export function MissingLanguage({
             </p>
           ) : null}
           {entry.autoTranslatePaused ? <PausedNote /> : null}
+          {entry.autoTranslateFailed ? <FailedNote /> : null}
           {notice ? <p className="mt-3 text-xs text-muted-foreground">{notice}</p> : null}
           {error ? <p className="mt-3 text-xs text-destructive">{error}</p> : null}
         </div>
@@ -129,6 +130,17 @@ export function PausedNote() {
       <FormattedMessage
         id="admin.helpCenter.autoTranslatePaused"
         defaultMessage="Paused: AI usage for this period is used up. Upgrade your plan for more."
+      />
+    </p>
+  )
+}
+
+export function FailedNote() {
+  return (
+    <p className="mt-3 text-xs text-muted-foreground">
+      <FormattedMessage
+        id="admin.helpCenter.autoTranslateFailed"
+        defaultMessage="AI could not translate this"
       />
     </p>
   )

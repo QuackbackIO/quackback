@@ -16,7 +16,7 @@ import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
 import { supportEnv } from '../../support/env'
 import { ISOLATED } from '../../support/automation'
-import { withSettings } from '../../support/isolated-settings'
+import { WIDGET_BASELINE, withSettings } from '../../support/isolated-settings'
 import { agentApi, mintVisitor, visitorSend } from '../../support/widget-portal'
 
 const FRAME = 'iframe.quackback-widget-iframe'
@@ -451,6 +451,169 @@ test.describe('widget on a host page: workspace switches', () => {
           // Updates alone put a dot on the launcher, not a number.
           await expect(page.getByRole('button', { name: /^Open help, new updates$/ })).toBeVisible()
           await snap(page, '07-whats-new-card')
+        }
+      )
+    }
+  )
+})
+
+/** The card's painted background, e.g. "rgb(255, 255, 255)". */
+const background = (page: Page, selector: string) =>
+  page.locator(selector).evaluate((n) => getComputedStyle(n).backgroundColor)
+const WHITE = 'rgb(255, 255, 255)'
+const REPLY_CARD = '[data-quackback-reply-preview]'
+const UPDATE_CARD = '[data-quackback-whats-new]'
+const GREETING = '[data-quackback-greeting]'
+const GREETING_TEXT = 'Need a hand? We usually reply in a few minutes.'
+
+test.describe('widget on a host page: light and dark cards', () => {
+  test.skip(
+    !ISOLATED,
+    'turns on workspace-wide theme and widget settings; runs in support-isolated'
+  )
+
+  test(
+    "CUS-W-H7 the reply preview is one card that follows the visitor's light or dark system, live",
+    { tag: '@isolated' },
+    async ({ page, request, marker }) => {
+      await withSettings(
+        {
+          branding_config: { themeMode: 'user' },
+          widget_config: { ...WIDGET_BASELINE, 'messenger.replyAlerts': 'preview' },
+        },
+        async () => {
+          await page.emulateMedia({ colorScheme: 'dark' })
+          const visitor = await mintVisitor({ name: 'Rosa' })
+          const { conversation } = await visitorSend(request, visitor.token, `${marker} hello`)
+          await openHost(page, { visitorToken: visitor.token })
+          await expect(launcher(page)).toBeVisible({ timeout: 20_000 })
+
+          const reply = `${marker} That is fixed now. Could you try the export again and tell me if the file opens for you?`
+          await agentApi(request).reply(conversation.id, reply)
+          const card = page.locator(REPLY_CARD)
+          await expect(card).toBeVisible({ timeout: 45_000 })
+          // One card: avatar, name and dismiss in the header row, the reply,
+          // then the reply field under a hairline.
+          await expect(card.locator('[data-reply-head] button')).toHaveCount(1)
+          await expect(card.locator('[data-reply-footer] [data-reply-field]')).toBeVisible()
+          await expect(card).toContainText(reply)
+          expect(await background(page, REPLY_CARD)).not.toBe(WHITE)
+          await page.waitForTimeout(400)
+          await snap(page, 'host-dark-reply-preview')
+
+          // The visitor switches their system to light: the card follows.
+          await page.emulateMedia({ colorScheme: 'light' })
+          await expect.poll(() => background(page, REPLY_CARD)).toBe(WHITE)
+          await snap(page, 'host-light-reply-preview')
+
+          // Opening from the reply field lands in the conversation.
+          await card.locator('[data-reply-field]').click()
+          await expect(page.frameLocator(FRAME).getByText(reply)).toBeVisible({ timeout: 15_000 })
+        }
+      )
+    }
+  )
+
+  test(
+    'CUS-W-H8 the whole reply shows in the same card, light and dark',
+    { tag: '@isolated' },
+    async ({ page, request, marker }) => {
+      await withSettings(
+        {
+          branding_config: { themeMode: 'user' },
+          widget_config: { ...WIDGET_BASELINE, 'messenger.replyAlerts': 'full' },
+        },
+        async () => {
+          await page.emulateMedia({ colorScheme: 'dark' })
+          const visitor = await mintVisitor({ name: 'Rosa' })
+          const { conversation } = await visitorSend(request, visitor.token, `${marker} hello`)
+          await openHost(page, { visitorToken: visitor.token })
+          await expect(launcher(page)).toBeVisible({ timeout: 20_000 })
+
+          const reply = `${marker} Good catch, that is fixed now. The export was cutting off rows after the first thousand, so larger boards came out short. I re-ran yours and the file now has every row. Could you try it again and let me know if it opens in your spreadsheet app? If anything still looks off, send me a screenshot and I will take another look this afternoon.`
+          await agentApi(request).reply(conversation.id, reply)
+          const card = page.locator(REPLY_CARD)
+          await expect(card).toBeVisible({ timeout: 45_000 })
+          await expect(card).toContainText('take another look this afternoon')
+          expect(await background(page, REPLY_CARD)).not.toBe(WHITE)
+          await page.waitForTimeout(400)
+          await snap(page, 'host-dark-reply-full')
+
+          await page.emulateMedia({ colorScheme: 'light' })
+          await expect.poll(() => background(page, REPLY_CARD)).toBe(WHITE)
+          await snap(page, 'host-light-reply-full')
+        }
+      )
+    }
+  )
+
+  test(
+    'CUS-W-H9 the greeting and the update card are dark on a dark system',
+    { tag: '@isolated' },
+    async ({ page, marker }) => {
+      await withSettings(
+        {
+          branding_config: { themeMode: 'user' },
+          widget_config: {
+            ...WIDGET_BASELINE,
+            launcherGreeting: GREETING_TEXT,
+            'changelog.announceOnLauncher': true,
+            'tabs.changelog': true,
+          },
+        },
+        async () => {
+          await page.emulateMedia({ colorScheme: 'dark' })
+          await openHost(page)
+          await expect(launcher(page)).toBeVisible({ timeout: 20_000 })
+          // The greeting waits a few seconds, then shows on its own.
+          const greeting = page.locator(GREETING)
+          await expect(greeting).toBeVisible({ timeout: 15_000 })
+          expect(await background(page, GREETING)).not.toBe(WHITE)
+          await snap(page, 'host-dark-greeting')
+          await page.emulateMedia({ colorScheme: 'light' })
+          await expect.poll(() => background(page, GREETING)).toBe(WHITE)
+          await snap(page, 'host-light-greeting')
+
+          // An update published after this first visit shows in its place.
+          await page.waitForTimeout(3_000)
+          const title = `${marker} Shared trip budgets`
+          await supportDb()`INSERT INTO changelog_entries
+            (id, title, content, published_at, announce_on_launcher)
+            VALUES (${toUuid(generateId('changelog'))}, ${title}, ${`${title}. Set a budget for each trip.`},
+                    NOW() - make_interval(secs => 1), true)`
+          await page.emulateMedia({ colorScheme: 'dark' })
+          await page.reload()
+          const card = page.locator(UPDATE_CARD)
+          await expect(card).toBeVisible({ timeout: 30_000 })
+          await expect(card).toContainText(title)
+          expect(await background(page, UPDATE_CARD)).not.toBe(WHITE)
+          await page.waitForTimeout(400)
+          await snap(page, 'host-dark-update-card')
+          await page.emulateMedia({ colorScheme: 'light' })
+          await expect.poll(() => background(page, UPDATE_CARD)).toBe(WHITE)
+          await snap(page, 'host-light-update-card')
+        }
+      )
+    }
+  )
+
+  test(
+    'CUS-W-H10 a light-only theme keeps the white cards on a dark system',
+    { tag: '@isolated' },
+    async ({ page }) => {
+      await withSettings(
+        {
+          branding_config: { themeMode: 'light' },
+          widget_config: { ...WIDGET_BASELINE, launcherGreeting: GREETING_TEXT },
+        },
+        async () => {
+          await page.emulateMedia({ colorScheme: 'dark' })
+          await openHost(page)
+          await expect(launcher(page)).toBeVisible({ timeout: 20_000 })
+          const greeting = page.locator(GREETING)
+          await expect(greeting).toBeVisible({ timeout: 15_000 })
+          expect(await background(page, GREETING)).toBe(WHITE)
+          await snap(page, 'host-light-only-theme-dark-system')
         }
       )
     }

@@ -1,9 +1,16 @@
 import { useRouter, useHydrated, Link } from '@tanstack/react-router'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { useId, useState, useTransition, useMemo, type ReactNode } from 'react'
+import { useState, useTransition, useMemo, type ReactNode } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useTheme } from 'next-themes'
-import { SparklesIcon, TrashIcon, ArrowRightIcon, PhotoIcon } from '@heroicons/react/24/solid'
+import {
+  SparklesIcon,
+  TrashIcon,
+  ArrowRightIcon,
+  PhotoIcon,
+  MoonIcon as MoonSolidIcon,
+} from '@heroicons/react/24/solid'
+import { MoonIcon } from '@heroicons/react/24/outline'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/shared/utils'
 import { SettingsPage } from '@/components/admin/settings/settings-page'
@@ -24,7 +31,6 @@ import {
   type PreviewMoment,
   type ReplyAlerts,
 } from '@/components/admin/settings/widget/preview-scene'
-import { PreviewToggleButton } from '@/components/admin/settings/preview-toggle'
 import {
   previewThemes,
   resolvePreviewTheme,
@@ -97,9 +103,10 @@ export function WidgetSettingsPage() {
   )
   const changelogTabOn = config.tabs?.changelog ?? true
 
-  // The preview: open as the visitor sees it after a click, or closed with
-  // one moment above the launcher. `replay` makes picking a moment again
-  // show it again, after a card in the preview was dismissed.
+  // The preview follows what is being edited: open as the visitor sees it
+  // after a click, or closed with one moment above the launcher. `replay`
+  // makes picking a moment again show it again, after a card in the preview
+  // was dismissed.
   const [previewOpen, setPreviewOpen] = useState(true)
   const [focus, setFocus] = useState<{ moment: PreviewMoment; replay: number }>({
     moment: 'greeting',
@@ -115,6 +122,9 @@ export function WidgetSettingsPage() {
     setPreviewOpen(false)
     setFocus((current) => ({ moment: next, replay: current.replay + 1 }))
   }
+  const closePreview = () => setPreviewOpen(false)
+  // Cards that change the open widget show it open while they are edited.
+  const openPreview = () => setPreviewOpen(true)
 
   // The preview iframe shows the persisted config; remount it whenever a save
   // lands. Keyed on content (not dataUpdatedAt) so refetches that return
@@ -128,15 +138,17 @@ export function WidgetSettingsPage() {
         <div className="space-y-4 min-w-0">
           <VisibilityCard initialEnabled={config.enabled} status={onboardingQuery.data ?? {}} />
 
-          <TabsCard
-            config={config}
-            boards={boardsQuery.data ?? []}
-            helpCenterFlagEnabled={helpCenterFlagEnabled}
-            supportInboxFlagEnabled={supportInboxFlagEnabled}
-            feedbackFlagEnabled={feedbackFlagEnabled}
-            changelogFlagEnabled={changelogFlagEnabled}
-            supportTicketsFlagEnabled={supportTicketsFlagEnabled}
-          />
+          <div onFocus={openPreview} onPointerDownCapture={openPreview}>
+            <TabsCard
+              config={config}
+              boards={boardsQuery.data ?? []}
+              helpCenterFlagEnabled={helpCenterFlagEnabled}
+              supportInboxFlagEnabled={supportInboxFlagEnabled}
+              feedbackFlagEnabled={feedbackFlagEnabled}
+              changelogFlagEnabled={changelogFlagEnabled}
+              supportTicketsFlagEnabled={supportTicketsFlagEnabled}
+            />
+          </div>
 
           <LauncherCard
             config={config}
@@ -154,17 +166,22 @@ export function WidgetSettingsPage() {
             updates={updates}
             onUpdatesChange={setUpdates}
             onFocusMoment={focusMoment}
+            onClosePreview={closePreview}
           />
 
           <VisitorTrackingCard config={config} />
 
-          <HomeCustomizationCard
-            home={homeDraft}
-            heroImageUrl={config.home?.heroImageUrl ?? null}
-            onHomeChange={setHomeDraft}
-          />
+          <div onFocus={openPreview} onPointerDownCapture={openPreview}>
+            <HomeCustomizationCard
+              home={homeDraft}
+              heroImageUrl={config.home?.heroImageUrl ?? null}
+              onHomeChange={setHomeDraft}
+            />
+          </div>
 
-          <AssistantLinkCard assistant={config.messenger?.assistant} />
+          <div onFocus={openPreview} onPointerDownCapture={openPreview}>
+            <AssistantLinkCard assistant={config.messenger?.assistant} />
+          </div>
         </div>
 
         <WidgetPreviewColumn
@@ -174,10 +191,8 @@ export function WidgetSettingsPage() {
           refreshKey={previewRefreshKey}
           open={previewOpen}
           onOpenChange={setPreviewOpen}
-          moments={moments}
           moment={moment}
           replay={focus.replay}
-          onMomentChange={focusMoment}
           replyAlerts={replyAlerts}
           updates={updates}
         />
@@ -198,10 +213,8 @@ export function WidgetPreviewColumn({
   refreshKey,
   open,
   onOpenChange,
-  moments,
   moment,
   replay,
-  onMomentChange,
   replyAlerts,
   updates,
 }: {
@@ -211,36 +224,32 @@ export function WidgetPreviewColumn({
   refreshKey: string
   open: boolean
   onOpenChange: (open: boolean) => void
-  /** The moments the closed preview offers, in the launcher's order. */
-  moments: PreviewMoment[]
+  /** What the closed preview shows above its launcher. */
   moment: PreviewMoment
   /** Changes whenever a moment is picked, so it shows again. */
   replay: number
-  onMomentChange: (moment: PreviewMoment) => void
   replyAlerts: ReplyAlerts
   updates: LauncherUpdates
 }) {
-  const intl = useIntl()
-  // The preview theme follows the admin's own theme until the toggle overrides
+  // The preview theme follows the admin's own theme until the button overrides
   // it. resolvedTheme must not affect render output until hydration is done:
   // SSR renders it as undefined but the client hydrates with the real value,
   // and React doesn't patch attribute mismatches during hydration, so the
-  // toggle would keep its stale server-rendered active state forever. Gating
+  // button would keep its stale server-rendered pressed state forever. Gating
   // on hydration keeps it consistent (and holds the iframe back one tick
   // instead of flashing a light widget at dark users and reloading).
   const { resolvedTheme } = useTheme()
   const hydrated = useHydrated()
   const [previewThemeOverride, setPreviewThemeOverride] = useState<PreviewTheme | null>(null)
   // A theme with one mode shows that mode to every visitor, so the preview
-  // shows it too and the switch explains why the other side is off.
+  // shows it too and offers no other.
   const themeMode = useWorkspaceSettings()?.brandingConfig?.themeMode
-  const allowedThemes = previewThemes(themeMode)
-  const singleMode = allowedThemes.length === 1 ? allowedThemes[0] : null
+  const bothThemes = previewThemes(themeMode).length > 1
   const previewTheme = resolvePreviewTheme(
     previewThemeOverride ?? (hydrated && resolvedTheme === 'dark' ? 'dark' : 'light'),
     themeMode
   )
-  const singleModeNoteId = useId()
+  const intl = useIntl()
   const teamName = useWorkspaceSettings()?.name ?? ''
   const scene = useMemo(
     () =>
@@ -254,114 +263,47 @@ export function WidgetPreviewColumn({
       }),
     [intl, moment, greeting, replyAlerts, updates, teamName]
   )
-  const momentLabels: Record<PreviewMoment, string> = {
-    greeting: intl.formatMessage({
-      id: 'settings.widget.preview.moment.greeting',
-      defaultMessage: 'Greeting',
-    }),
-    reply: intl.formatMessage({
-      id: 'settings.widget.preview.moment.reply',
-      defaultMessage: 'Reply',
-    }),
-    update: intl.formatMessage({
-      id: 'settings.widget.preview.moment.update',
-      defaultMessage: 'Update',
-    }),
-  }
+  const darkPreviewLabel = intl.formatMessage({
+    id: 'settings.widget.preview.dark',
+    defaultMessage: 'Dark preview',
+  })
 
   return (
     <div className="xl:sticky xl:top-6 min-w-0 xl:h-[calc(100vh-7.5rem)] flex flex-col">
-      <div className="mb-3 flex flex-wrap items-center gap-3">
+      <div className="mb-3 flex min-h-8 items-center justify-between gap-3">
         <span className="text-sm font-medium">
           <FormattedMessage
             id="admin.settings.widget.settingsPage.livePreview"
             defaultMessage="Live preview"
           />
         </span>
-        <div
-          role="group"
-          aria-label={intl.formatMessage({
-            id: 'settings.widget.preview.state',
-            defaultMessage: 'Widget state',
-          })}
-          className="flex items-center gap-1 rounded-lg border border-border p-0.5"
-        >
-          <PreviewToggleButton
-            active={!open}
-            onClick={() => onOpenChange(false)}
-            label={intl.formatMessage({
-              id: 'settings.widget.preview.closed',
-              defaultMessage: 'Closed',
-            })}
-          />
-          <PreviewToggleButton
-            active={open}
-            onClick={() => onOpenChange(true)}
-            label={intl.formatMessage({
-              id: 'settings.widget.preview.open',
-              defaultMessage: 'Open',
-            })}
-          />
-        </div>
-        {!open && moments.length > 1 && (
-          <div
-            role="group"
-            aria-label={intl.formatMessage({
-              id: 'settings.widget.preview.moments',
-              defaultMessage: 'Shown above the launcher',
-            })}
-            className="flex items-center gap-1 rounded-lg border border-border p-0.5"
-          >
-            {moments.map((m) => (
-              <PreviewToggleButton
-                key={m}
-                active={moment === m}
-                onClick={() => onMomentChange(m)}
-                label={momentLabels[m]}
-              />
-            ))}
-          </div>
+        {bothThemes && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label={darkPreviewLabel}
+                aria-pressed={previewTheme === 'dark'}
+                onClick={() => setPreviewThemeOverride(previewTheme === 'dark' ? 'light' : 'dark')}
+                // On, the button fills and its moon is solid, so the state
+                // reads at a glance.
+                className={cn(
+                  'flex size-8 items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                  previewTheme === 'dark'
+                    ? 'border-foreground bg-foreground text-background'
+                    : 'border-border text-muted-foreground hover:text-foreground'
+                )}
+              >
+                {previewTheme === 'dark' ? (
+                  <MoonSolidIcon className="size-4" aria-hidden="true" data-icon="moon-solid" />
+                ) : (
+                  <MoonIcon className="size-4" aria-hidden="true" data-icon="moon-outline" />
+                )}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>{darkPreviewLabel}</TooltipContent>
+          </Tooltip>
         )}
-        {singleMode && (
-          <span id={singleModeNoteId} className="ms-auto text-xs text-muted-foreground">
-            {singleMode === 'light'
-              ? intl.formatMessage({
-                  id: 'settings.widget.preview.lightOnly',
-                  defaultMessage: 'Your theme is light only',
-                })
-              : intl.formatMessage({
-                  id: 'settings.widget.preview.darkOnly',
-                  defaultMessage: 'Your theme is dark only',
-                })}
-          </span>
-        )}
-        <div
-          className={cn(
-            'flex items-center gap-1 rounded-lg border border-border p-0.5',
-            !singleMode && 'ms-auto'
-          )}
-        >
-          <PreviewToggleButton
-            active={previewTheme === 'light'}
-            disabled={!allowedThemes.includes('light')}
-            describedBy={singleMode === 'dark' ? singleModeNoteId : undefined}
-            onClick={() => setPreviewThemeOverride('light')}
-            label={intl.formatMessage({
-              id: 'admin.settings.widget.settingsPage.light',
-              defaultMessage: 'Light',
-            })}
-          />
-          <PreviewToggleButton
-            active={previewTheme === 'dark'}
-            disabled={!allowedThemes.includes('dark')}
-            describedBy={singleMode === 'light' ? singleModeNoteId : undefined}
-            onClick={() => setPreviewThemeOverride('dark')}
-            label={intl.formatMessage({
-              id: 'admin.settings.widget.settingsPage.dark',
-              defaultMessage: 'Dark',
-            })}
-          />
-        </div>
       </div>
       <div className="flex-1 min-h-0">
         {hydrated && (
@@ -377,15 +319,6 @@ export function WidgetPreviewColumn({
           />
         )}
       </div>
-      {!open && moments.length > 1 && (
-        <p className="mt-2 text-xs text-muted-foreground">
-          {intl.formatMessage({
-            id: 'settings.widget.preview.caption',
-            defaultMessage:
-              'One shows at a time: a reply first, then an update, then your greeting.',
-          })}
-        </p>
-      )}
     </div>
   )
 }

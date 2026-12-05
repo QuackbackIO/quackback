@@ -4,6 +4,8 @@
  * Combines tsvector keyword search with pgvector semantic search
  * for improved article discovery. Falls back to keyword-only search
  * when embedding generation is unavailable.
+ * A question's Chinese, Japanese or Thai words also match as substrings
+ * (see help-center-unspaced-match.ts).
  */
 
 import {
@@ -28,6 +30,14 @@ import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import { segmentGateFilter } from '@/lib/server/policy/segment-gate'
 import { generateKbQueryEmbedding } from './help-center-embedding.service'
 import { logSearchQuery } from './help-center.search-analytics'
+import {
+  articleUnspacedScore,
+  keywordHitConditions,
+  byScore,
+  orUnspacedHit,
+  unspacedWordScore,
+  withUnspacedScore,
+} from './help-center-unspaced-match'
 
 export const KEYWORD_WEIGHT = 0.4
 export const SEMANTIC_WEIGHT = 0.6
@@ -229,6 +239,11 @@ async function hybridQuery(
 ): Promise<HybridSearchResult[]> {
   const vectorStr = `[${embedding.join(',')}]`
   const tsQuery = orTermsTsQueryForArticles(query)
+  const unspaced = articleUnspacedScore(query, KEYWORD_RANK_FLOOR)
+  const keyword = withUnspacedScore(
+    sql`COALESCE(ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}), 0)`,
+    unspaced
+  )
 
   const results = await db
     .select({
@@ -242,7 +257,7 @@ async function hybridQuery(
       categorySlug: helpCenterCategories.slug,
       categoryName: helpCenterCategories.name,
       combinedScore: sql<number>`(
-        ${KEYWORD_WEIGHT} * COALESCE(ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}), 0) +
+        ${KEYWORD_WEIGHT} * ${keyword} +
         ${SEMANTIC_WEIGHT} * COALESCE(1 - (${helpCenterArticles.embedding} <=> ${vectorStr}::vector), 0)
       )`.as('combined_score'),
     })
@@ -266,7 +281,7 @@ async function hybridQuery(
           (
             ${helpCenterArticles.searchVector} @@ ${tsQuery}
             AND ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
-          )
+          )${orUnspacedHit(unspaced, KEYWORD_RANK_FLOOR)}
           OR (
             ${helpCenterArticles.embedding} IS NOT NULL
             AND 1 - (${helpCenterArticles.embedding} <=> ${vectorStr}::vector) > ${SEMANTIC_SIMILARITY_FLOOR}
@@ -274,7 +289,7 @@ async function hybridQuery(
         )`
       )
     )
-    .orderBy(sql`combined_score DESC`)
+    .orderBy(byScore('combined_score', sql`${helpCenterArticles.id}`, unspaced))
     .limit(limit)
 
   return results.map((r) => ({
@@ -345,17 +360,25 @@ export async function searchArticleIdsRanked(
     pipelineStep: 'kb_search_query_embedding',
   })
 
-  const keywordMatch = sql`(
+  const unspaced = articleUnspacedScore(query, KEYWORD_RANK_FLOOR)
+  const fullTextMatch = sql`(
     ${helpCenterArticles.searchVector} @@ ${tsQuery}
     AND ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
   )`
+  const keywordMatch = unspaced
+    ? sql`(${fullTextMatch} OR ${unspaced} > ${KEYWORD_RANK_FLOOR})`
+    : fullTextMatch
 
   let scoreExpr
   let matchCondition
   if (queryEmbedding) {
     const vectorStr = `[${queryEmbedding.join(',')}]`
+    const keyword = withUnspacedScore(
+      sql`COALESCE(ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}), 0)`,
+      unspaced
+    )
     scoreExpr = sql<number>`(
-      ${KEYWORD_WEIGHT} * COALESCE(ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}), 0) +
+      ${KEYWORD_WEIGHT} * ${keyword} +
       ${SEMANTIC_WEIGHT} * COALESCE(1 - (${helpCenterArticles.embedding} <=> ${vectorStr}::vector), 0)
     )`.as('rank_score')
     matchCondition = sql`(
@@ -366,10 +389,13 @@ export async function searchArticleIdsRanked(
       )
     )`
   } else {
-    scoreExpr = sql<number>`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`.as(
-      'rank_score'
-    )
-    matchCondition = keywordMatch
+    scoreExpr = withUnspacedScore(
+      sql`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`,
+      unspaced
+    ).as('rank_score')
+    matchCondition = unspaced
+      ? keywordHitConditions(helpCenterArticles, tsQuery, unspaced, KEYWORD_RANK_FLOOR)[0]
+      : keywordMatch
   }
 
   const rows = await db
@@ -380,7 +406,7 @@ export async function searchArticleIdsRanked(
       sql`${helpCenterArticles.categoryId} = ${helpCenterCategories.id}`
     )
     .where(and(...conditions, matchCondition))
-    .orderBy(sql`rank_score DESC`)
+    .orderBy(byScore('rank_score', sql`${helpCenterArticles.id}`, unspaced))
     .limit(limit)
 
   return rows.map((r) => r.id as string)
@@ -395,6 +421,7 @@ async function keywordOnlyQuery(
   viewer: Actor
 ): Promise<HybridSearchResult[]> {
   const tsQuery = orTermsTsQueryForArticles(query)
+  const unspaced = articleUnspacedScore(query, KEYWORD_RANK_FLOOR)
 
   const results = await db
     .select({
@@ -407,7 +434,10 @@ async function keywordOnlyQuery(
       categoryId: helpCenterArticles.categoryId,
       categorySlug: helpCenterCategories.slug,
       categoryName: helpCenterCategories.name,
-      score: sql<number>`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`.as('score'),
+      score: withUnspacedScore(
+        sql`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`,
+        unspaced
+      ).as('score'),
     })
     .from(helpCenterArticles)
     .innerJoin(
@@ -417,11 +447,10 @@ async function keywordOnlyQuery(
     .where(
       and(
         ...helpCenterVisibilityConditions('public', viewer),
-        sql`${helpCenterArticles.searchVector} @@ ${tsQuery}`,
-        sql`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}`
+        ...keywordHitConditions(helpCenterArticles, tsQuery, unspaced, KEYWORD_RANK_FLOOR)
       )
     )
-    .orderBy(sql`score DESC`)
+    .orderBy(byScore('score', sql`${helpCenterArticles.id}`, unspaced))
     .limit(limit)
 
   return results.map((r) => ({
@@ -461,8 +490,14 @@ async function keywordOnlyQueryForLocale(
   const tsQuery = orTermsTsQueryForLocale(query, locale)
   const t = helpCenterArticleTranslations
   const a = helpCenterArticles
-  const search = (from: typeof a | typeof t, inLocale: SQL | undefined) =>
-    db
+  const search = (from: typeof a | typeof t, inLocale: SQL | undefined) => {
+    const unspaced = unspacedWordScore(
+      query,
+      sql`${from.title}`,
+      sql`${from.content}`,
+      KEYWORD_RANK_FLOOR
+    )
+    return db
       .select({
         id: a.id,
         urlId: a.urlId,
@@ -473,7 +508,9 @@ async function keywordOnlyQueryForLocale(
         categoryId: a.categoryId,
         categorySlug: helpCenterCategories.slug,
         categoryName: sql<string>`COALESCE(NULLIF(${helpCenterCategoryTranslations.name}, ''), ${helpCenterCategories.name})`,
-        score: sql<number>`ts_rank(${from.searchVector}, ${tsQuery})`.as('score'),
+        score: withUnspacedScore(sql`ts_rank(${from.searchVector}, ${tsQuery})`, unspaced).as(
+          'score'
+        ),
       })
       .from(a)
       .leftJoin(t, and(eq(t.articleId, a.id), eq(t.locale, locale)))
@@ -489,12 +526,18 @@ async function keywordOnlyQueryForLocale(
         and(
           inLocale,
           ...helpCenterVisibilityConditions('public', viewer),
-          sql`${from.searchVector} @@ ${tsQuery}`,
-          sql`ts_rank(${from.searchVector}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}`
+          ...keywordHitConditions(
+            from,
+            tsQuery,
+            unspaced,
+            KEYWORD_RANK_FLOOR,
+            sql`${from.locale} = ${locale}`
+          )
         )
       )
-      .orderBy(sql`score DESC`)
+      .orderBy(byScore('score', sql`${a.id}`, unspaced))
       .limit(limit)
+  }
 
   const [ownText, translated] = await Promise.all([
     // An article whose own text is in the locale is read in it, never in a translation.
@@ -502,7 +545,7 @@ async function keywordOnlyQueryForLocale(
     search(t, and(ne(a.locale, locale), eq(t.status, 'published'))),
   ])
   return [...ownText, ...translated]
-    .sort((x, y) => Number(y.score) - Number(x.score))
+    .sort((x, y) => Number(y.score) - Number(x.score) || x.id.localeCompare(y.id))
     .slice(0, limit)
     .map((r) => ({ ...r, score: Number(r.score) }))
 }

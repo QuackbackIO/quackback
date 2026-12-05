@@ -1,14 +1,12 @@
 import { Link } from '@tanstack/react-router'
-import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
-import { CheckCircleIcon, UserIcon } from '@heroicons/react/24/outline'
+import { FormattedMessage, useIntl } from 'react-intl'
+import { UserIcon } from '@heroicons/react/24/outline'
 import { Avatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import type { FirstWinSummary } from '@/lib/server/domains/onboarding/first-win-summary'
 
 /** The first win's heading: where focus goes when it arrives while someone is on Home. */
 export const HOME_WIN_HEADING_ID = 'home-first-win'
-/** The finished plan's row heading, for the same reason after Dismiss. */
-export const HOME_PLAN_DONE_HEADING_ID = 'home-plan-done'
 
 /** What the first win means for the goal, said as the outcome. */
 const TITLE = {
@@ -17,7 +15,7 @@ const TITLE = {
   teamIdea: { id: 'onboarding.win.title.teamIdea', defaultMessage: 'Your team’s first post is in' },
   conversation: {
     id: 'onboarding.win.title.conversation',
-    defaultMessage: 'Your first conversation',
+    defaultMessage: 'Your first customer conversation',
   },
   helpful: {
     id: 'onboarding.win.title.helpful',
@@ -117,7 +115,7 @@ function WhoLine({ summary }: { summary: FirstWinSummary }) {
 /**
  * Home's celebration once someone outside the team acts: the outcome for the
  * goal, who it was, their idea, article or message in their words, and the
- * one way to see it.
+ * one way to see it. Dismiss ends the launch plan, everywhere it shows.
  */
 export function HomeFirstWin({
   summary,
@@ -168,45 +166,6 @@ export function HomeFirstWin({
           </div>
         </div>
       </div>
-    </section>
-  )
-}
-
-const PLAN_DONE = { id: 'onboarding.home.planDone', defaultMessage: 'Launch plan done.' } as const
-const PLAN_DONE_STEPS = {
-  id: 'onboarding.home.planDoneSteps',
-  defaultMessage: '{count, plural, one {# optional step} other {# optional steps}}',
-} as const
-
-/** The finished plan's row as one sentence, for saying it aloud. */
-export function planDoneText(intl: IntlShape, optional: number): string {
-  return `${intl.formatMessage(PLAN_DONE)} ${intl.formatMessage(PLAN_DONE_STEPS, { count: optional })}`
-}
-
-/**
- * Home's quiet line once the launch plan is done, while optional steps are
- * still open: it leads to the Launch plan page, where they are.
- */
-export function HomePlanDone({ optional }: { optional: number }) {
-  return (
-    <section
-      aria-labelledby={HOME_PLAN_DONE_HEADING_ID}
-      className="flex flex-wrap items-center gap-x-2 gap-y-1 px-1 text-sm text-muted-foreground [--ring:var(--muted-foreground)]"
-    >
-      <CheckCircleIcon className="size-4 shrink-0" aria-hidden="true" />
-      <h2
-        id={HOME_PLAN_DONE_HEADING_ID}
-        tabIndex={-1}
-        className="font-medium text-foreground outline-none"
-      >
-        <FormattedMessage {...PLAN_DONE} />
-      </h2>{' '}
-      <Link
-        to="/admin/getting-started"
-        className="underline underline-offset-2 hover:text-foreground"
-      >
-        <FormattedMessage {...PLAN_DONE_STEPS} values={{ count: optional }} />
-      </Link>
     </section>
   )
 }

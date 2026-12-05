@@ -94,7 +94,10 @@ vi.mock('@tanstack/ai', () => ({
   },
 }))
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
-  getHelpCenterConfig: async () => ({ autoTranslate: { enabled: true, protectedTerms: [] } }),
+  getHelpCenterConfig: async () => ({
+    autoTranslate: { enabled: true, protectedTerms: [] },
+    locales: { default: 'en', additional: ['de', 'fr'], chrome: {} },
+  }),
 }))
 
 const { runHelpCenterTranslate, listPausedTranslationLocales, HELP_CENTER_TRANSLATE_QUEUE } =

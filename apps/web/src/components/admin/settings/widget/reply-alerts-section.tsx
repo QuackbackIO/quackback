@@ -8,6 +8,7 @@ import { Switch } from '@/components/ui/switch'
 import { useUpdateWidgetConfig } from '@/lib/client/mutations/settings'
 import { TILE_CLASS, TilePicture } from './launcher-tile'
 import type { ReplyAlerts } from './preview-scene'
+import { useLatestSave } from './use-latest-save'
 
 const OPTIONS: {
   value: ReplyAlerts
@@ -39,8 +40,9 @@ const OPTIONS: {
 /**
  * The Launcher card's Replies part: how an unread reply shows to a visitor
  * while the widget is closed, and whether it flashes in the host page's tab
- * title. The style is the page's, so the preview can show it; both save like
- * the neighbouring widget settings, reverting on a failed save.
+ * title. The style is the page's, so the preview can show it. Both stay
+ * usable while saving: a pick shows at once, the last pick is what is saved,
+ * and a failed save goes back to the last saved value.
  */
 export function ReplyAlertsSection({
   config,
@@ -57,40 +59,28 @@ export function ReplyAlertsSection({
   const intl = useIntl()
   const router = useRouter()
   const updateWidgetConfig = useUpdateWidgetConfig()
-  const [isPending, startTransition] = useTransition()
-  const [saving, setSaving] = useState(false)
+  const [, startTransition] = useTransition()
   const [titleAlerts, setTitleAlerts] = useState(config.messenger?.titleAlerts === true)
-  const isBusy = saving || isPending
   const title = intl.formatMessage({
     id: 'settings.widget.launcher.replies.title',
     defaultMessage: 'Replies',
   })
 
-  async function save(
-    messenger: { replyAlerts: ReplyAlerts } | { titleAlerts: boolean },
-    revert: () => void
-  ) {
-    setSaving(true)
-    try {
-      await updateWidgetConfig.mutateAsync({ messenger })
-      startTransition(() => router.invalidate())
-    } catch {
-      revert()
-    } finally {
-      setSaving(false)
-    }
+  async function save(messenger: { replyAlerts: ReplyAlerts } | { titleAlerts: boolean }) {
+    await updateWidgetConfig.mutateAsync({ messenger })
+    startTransition(() => router.invalidate())
   }
+
+  const saveStyle = useLatestSave(replyAlerts, onReplyAlertsChange, (replyAlerts: ReplyAlerts) =>
+    save({ replyAlerts })
+  )
+  const saveTitle = useLatestSave(titleAlerts, setTitleAlerts, (titleAlerts: boolean) =>
+    save({ titleAlerts })
+  )
 
   function chooseStyle(next: ReplyAlerts) {
-    const previous = replyAlerts
-    onReplyAlertsChange(next)
+    saveStyle(next)
     onPick()
-    void save({ replyAlerts: next }, () => onReplyAlertsChange(previous))
-  }
-
-  function toggleTitle(checked: boolean) {
-    setTitleAlerts(checked)
-    void save({ titleAlerts: checked }, () => setTitleAlerts(!checked))
   }
 
   return (
@@ -109,7 +99,6 @@ export function ReplyAlertsSection({
         aria-label={title}
         value={replyAlerts}
         onValueChange={(next) => chooseStyle(next as ReplyAlerts)}
-        disabled={isBusy}
         className="grid-cols-3 gap-2.5"
       >
         {OPTIONS.map((option) => (
@@ -138,12 +127,7 @@ export function ReplyAlertsSection({
           })}
           htmlFor="widget-title-alerts"
           control={
-            <Switch
-              id="widget-title-alerts"
-              checked={titleAlerts}
-              onCheckedChange={toggleTitle}
-              disabled={isBusy}
-            />
+            <Switch id="widget-title-alerts" checked={titleAlerts} onCheckedChange={saveTitle} />
           }
         />
       </SettingRows>

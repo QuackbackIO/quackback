@@ -293,9 +293,7 @@ export function PostContentSection({
         className="written prose prose-sm prose-neutral dark:prose-invert max-w-none text-foreground"
       />
 
-      {!isEditing && (
-        <SimilarPostsSection postTitle={post.title} currentPostId={post.id as PostId} />
-      )}
+      <SimilarPostsSection postTitle={post.title} currentPostId={post.id as PostId} />
     </div>
   )
 }

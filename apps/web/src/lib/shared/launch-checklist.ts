@@ -677,12 +677,6 @@ export function openLaterSteps(path: LaunchPath): LaunchTask[] {
   return [...brand, ...path.later].filter(isOpenLaunchStep)
 }
 
-/** Whether any step of the plan is still open: the path to the first win, or a later step. */
-export function launchPlanHasOpenSteps(status: LaunchStatus): boolean {
-  const path = launchPath(status)
-  return !path.complete || openLaterSteps(path).length > 0
-}
-
 /** The one count: the sidebar dock and the Launch plan page show this. */
 export function launchPlanProgress(status: LaunchStatus): {
   step: number
@@ -696,6 +690,25 @@ export function launchPlanProgress(status: LaunchStatus): {
 /** The plan is open until the first real win. */
 export function isLaunchPlanActive(status: LaunchStatus): boolean {
   return !launchPath(status).complete
+}
+
+/** One person's own choices about the plan, kept in their onboarding markers. */
+export interface LaunchPlanMarkers {
+  /** They dismissed the first-win card. */
+  firstWinShownAt?: string
+}
+
+/**
+ * Whether the launch plan shows for this person, everywhere it shows (the
+ * sidebar dock, Help's Launch plan item, Home): in the launch window, until
+ * they dismiss the first win. Steps they do not want, they skip one by one;
+ * optional steps never keep it open.
+ */
+export function launchPlanShown(
+  status: LaunchStatus,
+  markers: LaunchPlanMarkers | undefined
+): boolean {
+  return status.inLaunchWindow === true && !markers?.firstWinShownAt
 }
 
 /**

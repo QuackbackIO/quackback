@@ -225,6 +225,15 @@ export const DEFERRED_INDEX_SPECS: readonly ConcurrentIndexSpec[] = [
     concurrent: true,
     ddl: "CREATE INDEX CONCURRENTLY IF NOT EXISTS conversation_summaries_summary_fts_idx ON conversation_summaries USING gin (to_tsvector('simple', summary))",
   },
+  // Counts of sent mail per purpose over a recent window, on email_log, which
+  // grows large. Partial, so rows with no purpose and sends that were skipped
+  // or failed add nothing to it. Until it exists those counts read the table:
+  // correct, slower.
+  {
+    name: 'email_log_purpose_sent_idx',
+    concurrent: true,
+    ddl: "CREATE INDEX CONCURRENTLY IF NOT EXISTS email_log_purpose_sent_idx ON email_log (purpose, created_at) WHERE purpose IS NOT NULL AND status = 'sent'",
+  },
 ]
 
 /** The oldest server the lineage runs on (`CREATE OR REPLACE TRIGGER`). */

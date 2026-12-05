@@ -45,6 +45,7 @@ const entry = (extra: Partial<ArticleLanguageEntry> = {}): ArticleLanguageEntry 
   pendingUpdate: null,
   draftCheck: null,
   autoTranslatePaused: false,
+  autoTranslateFailed: false,
   ...extra,
 })
 

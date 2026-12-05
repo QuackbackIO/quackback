@@ -298,7 +298,7 @@ test.describe('REST portal users', () => {
   )
 
   test(
-    'API-R-141 a missing portal user says "Portal user not found"',
+    'API-R-141 a missing portal user says "User not found"',
     {
       tag: '@core',
     },
@@ -312,7 +312,7 @@ test.describe('REST portal users', () => {
         await admin.api.get(`/api/v1/users/${generateId('principal')}`),
         404
       )
-      expect(body.error).toEqual({ code: 'NOT_FOUND', message: 'Portal user not found' })
+      expect(body.error).toEqual({ code: 'NOT_FOUND', message: 'User not found' })
       await admin.api.dispose()
     }
   )
@@ -572,7 +572,7 @@ test.describe('REST portal users', () => {
         await admin.api.patch(`/api/v1/users/${mate.principalId}`, { data: { name: 'x' } }),
         404
       )
-      expect(teammate.error).toEqual({ code: 'NOT_FOUND', message: 'Member not found' })
+      expect(teammate.error).toEqual({ code: 'NOT_FOUND', message: 'User not found' })
 
       const badImage = await expectJson(
         await admin.api.patch(`/api/v1/users/${user.principalId}`, {
@@ -620,7 +620,7 @@ test.describe('REST portal users', () => {
       const mate = await newTeammate({ roleKey: 'manager' })
       for (const id of [user.principalId, mate.principalId]) {
         const again = await expectJson(await admin.api.delete(`/api/v1/users/${id}`), 404)
-        expect(again.error).toEqual({ code: 'NOT_FOUND', message: 'Member not found' })
+        expect(again.error).toEqual({ code: 'NOT_FOUND', message: 'User not found' })
       }
       expect(await principalRole(mate.principalId)).toBe('member')
       await admin.api.dispose()

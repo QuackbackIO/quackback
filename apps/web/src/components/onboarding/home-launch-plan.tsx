@@ -1,14 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { useIntl } from 'react-intl'
 import { useMutation, useQuery, useQueryClient, useSuspenseQuery } from '@tanstack/react-query'
-import {
-  HOME_PLAN_DONE_HEADING_ID,
-  HOME_WIN_HEADING_ID,
-  HomeFirstWin,
-  HomePlanDone,
-  planDoneText,
-  winTitleMessage,
-} from './home-first-win'
+import { HOME_WIN_HEADING_ID, HomeFirstWin, winTitleMessage } from './home-first-win'
 import { HOME_PLAN_HEADING_ID, HomeNextStep, stepAnnouncement } from './home-next-step'
 import { HOME_GREETING_ID } from './home-greeting'
 import { HomeTourPrompt } from './home-tour-prompt'
@@ -20,12 +13,7 @@ import {
   dismissTourOfferFn,
 } from '@/lib/server/functions/onboarding-progress'
 import { CreateBoardDialog } from '@/components/admin/settings/boards/create-board-dialog'
-import {
-  launchPath,
-  launchPlanLeadsHome,
-  openLaterSteps,
-  type LaunchTask,
-} from '@/lib/shared/launch-checklist'
+import { launchPath, launchPlanLeadsHome, type LaunchTask } from '@/lib/shared/launch-checklist'
 import { adminOverviewQueries } from '@/lib/client/queries/admin-overview'
 import {
   launchStatusQuery,
@@ -37,7 +25,7 @@ const PROGRESS_KEY = onboardingProgressQuery().queryKey
 const FIRST_WIN_KEY = ['onboarding', 'first-win'] as const
 type Progress = Awaited<ReturnType<typeof getOnboardingProgressFn>>
 
-/** What Home's first-run area shows: the plan at a step, the win, the finished plan's row, or nothing. */
+/** What Home's first-run area shows: the plan at a step, the win, or nothing. */
 type AreaView = { key: string; focus: string; announce: string }
 
 /**
@@ -74,7 +62,7 @@ function useInPlaceChange(area: RefObject<HTMLDivElement | null>, view: AreaView
   return announcement
 }
 
-/** Home's first-run area: the launch plan card, then the celebration and the finished plan's row. */
+/** Home's first-run area: the launch plan card, then the celebration. */
 export function HomeGettingStarted({
   portalUrl,
   member = false,
@@ -124,13 +112,7 @@ export function HomeGettingStarted({
     }
     hadFirstWin.current = hasFirstWin
   }, [hasFirstWin, queryClient])
-  // Once the plan is done, a quiet line keeps the optional steps in reach
-  // until each is done or skipped. Only a workspace that had a launch plan.
   const path = launchPath(statusQuery.data)
-  const optional =
-    !member && statusQuery.data.launchWindow && path.complete && !winLoading
-      ? openLaterSteps(path).length
-      : 0
   // The step the plan led with last time, to say it is done when the plan moves on.
   const lastStep = useRef<LaunchTask | null>(path.next)
   const view: AreaView | null =
@@ -148,13 +130,7 @@ export function HomeGettingStarted({
           }
         : winLoading
           ? null
-          : optional > 0
-            ? {
-                key: 'done',
-                focus: HOME_PLAN_DONE_HEADING_ID,
-                announce: planDoneText(intl, optional),
-              }
-            : { key: 'none', focus: HOME_GREETING_ID, announce: '' }
+          : { key: 'none', focus: HOME_GREETING_ID, announce: '' }
   useEffect(() => {
     if (planShown) lastStep.current = path.next
   })
@@ -178,7 +154,6 @@ export function HomeGettingStarted({
             onDismiss={() => dismissWin.mutate()}
           />
         ) : null}
-        {optional > 0 ? <HomePlanDone optional={optional} /> : null}
       </div>
       <div aria-live="polite" className="sr-only">
         {announcement}

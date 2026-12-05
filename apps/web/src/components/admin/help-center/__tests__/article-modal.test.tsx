@@ -90,6 +90,7 @@ const entry = (locale: string, extra: Record<string, unknown> = {}) => ({
   pendingUpdate: null,
   draftCheck: null,
   autoTranslatePaused: false,
+  autoTranslateFailed: false,
   ...extra,
 })
 

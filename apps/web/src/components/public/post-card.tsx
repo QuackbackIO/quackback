@@ -211,7 +211,7 @@ export function PostCard({
       authPopover?.openAuthPopover({ mode: 'login' })
       return
     }
-    if (!isAuthenticated && canVote) {
+    if (!isAuthenticated) {
       // Anonymous voting: sign in silently, then vote
       if (isAnonSigningIn) return
       setIsAnonSigningIn(true)

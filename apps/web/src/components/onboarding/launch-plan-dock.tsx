@@ -13,10 +13,10 @@ import { isAdmin } from '@/lib/shared/roles'
 type Checklist = typeof import('@/lib/shared/launch-checklist')
 
 type SidebarLaunch = ReturnType<Checklist['launchPlanProgress']> & {
-  /** Whether the dock shows: the plan is open, or its first win is not dismissed yet. */
+  /** Whether the dock and Help's Launch plan item show: one rule, see `launchPlanShown`. */
   shown: boolean
-  /** Whether Help offers the Launch plan page: a step of the plan is still open. */
-  inHelp: boolean
+  /** This person dismissed the first win, which ends the plan, as last seen. */
+  ended: boolean
 }
 
 const STORAGE_PREFIX = 'quackback:launch-plan-dock:'
@@ -28,12 +28,15 @@ function readStored(key: string): SidebarLaunch | null {
     const value = JSON.parse(localStorage.getItem(key) ?? 'null') as Partial<SidebarLaunch> | null
     if (!value || typeof value.step !== 'number' || typeof value.total !== 'number') return null
     const resolved = value.resolved === true
+    const shown = typeof value.shown === 'boolean' ? value.shown : !resolved
     return {
       step: value.step,
       total: value.total,
       resolved,
-      shown: typeof value.shown === 'boolean' ? value.shown : !resolved,
-      inHelp: typeof value.inHelp === 'boolean' ? value.inHelp : !resolved,
+      shown,
+      // Saved before this was kept: a resolved plan the dock had stopped showing
+      // had its win dismissed.
+      ended: typeof value.ended === 'boolean' ? value.ended : resolved && !shown,
     }
   } catch {
     return null
@@ -56,14 +59,14 @@ function sidebarLaunch(
   stored: SidebarLaunch | null
 ): SidebarLaunch {
   const count = checklist.launchPlanProgress(status)
-  const inHelp = Boolean(status.launchWindow) && checklist.launchPlanHasOpenSteps(status)
-  // Outside the launch window the plan is over, whatever its state.
-  if (status.inLaunchWindow === false) return { ...count, resolved: true, shown: false, inHelp }
-  if (!count.resolved) return { ...count, shown: true, inHelp }
-  // After the win the dock stays until the win is dismissed. Where that marker
-  // is not loaded, keep what the dock knew if it already saw the win.
-  const shown = progress ? !progress.firstWinShownAt : stored?.resolved ? stored.shown : true
-  return { ...count, shown, inHelp }
+  // This person's marker (the win dismissed) loads with Home and the
+  // Launch plan page. Elsewhere, keep what the sidebar last knew they chose.
+  const ended = progress ? Boolean(progress.firstWinShownAt) : stored?.ended === true
+  return {
+    ...count,
+    shown: !ended && checklist.launchPlanShown(status, undefined),
+    ended,
+  }
 }
 
 /**
@@ -114,8 +117,8 @@ function useSidebarLaunch(): SidebarLaunch | null {
 }
 
 /**
- * The sidebar's way back to the Launch plan page while the plan is open, and
- * after the first win until it is dismissed.
+ * The sidebar's way back to the Launch plan page in the launch window, until
+ * this person dismisses its first win.
  */
 export function LaunchPlanDock() {
   const dock = useSidebarLaunch()
@@ -158,10 +161,9 @@ export function LaunchPlanDock() {
 }
 
 /**
- * Help's Launch plan item: shown to an admin of a workspace that had a launch
- * plan, while any of its steps is still open, the optional ones after the
- * first win included. It mounts with the menu, so the sidebar never waits on it.
+ * Help's Launch plan item: shown exactly when the dock is. It mounts with the
+ * menu, so the sidebar never waits on it.
  */
 export function LaunchPlanInHelp({ children }: { children: ReactNode }) {
-  return useSidebarLaunch()?.inHelp ? children : null
+  return useSidebarLaunch()?.shown ? children : null
 }
