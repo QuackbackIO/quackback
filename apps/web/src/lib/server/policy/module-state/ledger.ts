@@ -94,6 +94,27 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'Memoizes the import of the bundled PDF and raster engine (a WebAssembly module), so it initializes once per process. It holds library code, not data: every workspace would load the same module, and each preview opens its own document from its own bytes and frees it.',
   },
   {
+    file: 'apps/web/src/lib/shared/intl-calendar.ts',
+    name: 'PENDING',
+    category: 'fleet-wide',
+    reason:
+      'CLDR locale and time zone data from the bundled formatjs data modules, held only until the shipped formatter classes register at start. The data ships with the app and is the same for every workspace.',
+  },
+  {
+    file: 'apps/web/src/lib/shared/intl-calendar.ts',
+    name: 'SHIPPED',
+    category: 'fleet-wide',
+    reason:
+      'The bundled formatjs formatter classes, registered once at start. They are the same code for every workspace, so a cross-workspace read returns the class any workspace would use.',
+  },
+  {
+    file: 'apps/web/src/lib/shared/intl-calendar.ts',
+    name: 'SHIPPED_LANGUAGES',
+    category: 'fleet-wide',
+    reason:
+      'The product languages whose bundled CLDR data has loaded (all of them on the server at start). Which languages format with shipped data is a property of the build, the same for every workspace.',
+  },
+  {
     file: 'apps/web/src/lib/shared/content-emoji.ts',
     name: 'byChar',
     category: 'fleet-wide',

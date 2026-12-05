@@ -20,6 +20,7 @@ export function forLocale<T>(table: Record<string, T>, locale: string | undefine
 const PANEL_TITLE: Record<string, string> = {
   ar: 'مساعدة',
   bg: 'Помощ',
+  bs: 'Pomoć',
   cs: 'Nápověda',
   de: 'Hilfe',
   el: 'Βοήθεια',
@@ -69,6 +70,12 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     close: 'Затваряне на помощта',
     unread: (n, c) => `${n}, ${c} непрочетени`,
     updates: (n) => `${n}, нови актуализации`,
+  },
+  bs: {
+    open: 'Otvori pomoć',
+    close: 'Zatvori pomoć',
+    unread: (n, c) => `${n}, nepročitano: ${c}`,
+    updates: (n) => `${n}, novosti`,
   },
   cs: {
     open: 'Otevřít nápovědu',
