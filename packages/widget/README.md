@@ -135,6 +135,16 @@ Quackback.init({
     'pl' |
     'th' |
     'uk' |
+    'it' |
+    'pt-PT' |
+    'sv' |
+    'da' |
+    'nb' |
+    'fi' |
+    'tr' |
+    'id' |
+    'ro' |
+    'hu' |
     'ja' |
     'ko' |
     'vi' |
