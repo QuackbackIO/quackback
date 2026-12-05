@@ -104,4 +104,11 @@ export const ID: readonly string[] = [
   'Edit {title}',
   'Port',
   'Host',
+  // Language names written as in English.
+  'Bengali',
+  'Filipino',
+  'Hindi',
+  'Swahili',
+  'Urdu',
+  'Uzbek',
 ]
