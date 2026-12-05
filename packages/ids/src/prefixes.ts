@@ -32,6 +32,7 @@ export const ID_PREFIXES = {
   changelog: 'changelog',
   changelog_category: 'changelog_category',
   changelog_sub: 'changelog_sub',
+  changelog_translation: 'changelog_translation',
 
   // Status page
   status_component: 'status_component',
