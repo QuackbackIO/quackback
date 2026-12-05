@@ -17,7 +17,8 @@ import { TIME, deadlineLine, notPostedLabel, notPostedTitle } from './incident-l
 import { useNow } from './incident-model'
 import { NotPostedActions } from './not-posted-actions'
 import { groupMonitorsLine } from './group-monitors'
-import { rootCauseLabel } from '@/components/admin/status/root-cause'
+import { dotLine, writtenName } from '../written-parts'
+import { rootCauseText } from '../root-cause-text'
 
 export function IncidentsOpenView() {
   const intl = useIntl()
@@ -94,16 +95,14 @@ function NotPostedRow({ item }: { item: StatusNotPostedIncident }) {
       <div className="min-w-0 flex-1">
         <h3 className="text-sm font-semibold">{notPostedTitle(intl, item.monitorName, true)}</h3>
         <p className="mt-0.5 truncate text-xs text-muted-foreground">
-          {[
-            item.publicName,
+          {dotLine([
+            item.publicName && writtenName(item.publicName),
             intl.formatMessage(
               { id: 'admin.status.incidents.ifPosted', defaultMessage: '{impact} if posted' },
               { impact: componentStatusLabel(intl, item.downStatus) }
             ),
-            item.rootCause && rootCauseLabel(intl, item.rootCause),
-          ]
-            .filter(Boolean)
-            .join(' · ')}
+            item.rootCause && rootCauseText(intl, item.rootCause),
+          ])}
         </p>
         {others && (
           <p data-group-line="" className="mt-0.5 text-xs text-muted-foreground">

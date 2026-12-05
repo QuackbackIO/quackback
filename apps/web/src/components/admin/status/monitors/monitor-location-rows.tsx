@@ -6,7 +6,7 @@ import { useIntl } from 'react-intl'
 import { useLocalDateFormatter } from '@/components/ui/local-date'
 import type { StatusMonitorDetail } from '@/lib/client/queries/status'
 import { MonitorStatePill, latencyLabel } from './monitor-labels'
-import { rootCauseLabel } from '@/components/admin/status/root-cause'
+import { rootCauseText } from '@/components/admin/status/root-cause-text'
 
 const TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
 
@@ -61,7 +61,7 @@ export function MonitorLocationRows({
                 <MonitorStatePill state={row.verdict === 'unknown' ? 'pending' : row.verdict} />
                 {row.verdict === 'down' && row.lastError && (
                   <span className="ms-2 text-xs text-muted-foreground">
-                    {rootCauseLabel(intl, row.lastError)}
+                    {rootCauseText(intl, row.lastError)}
                   </span>
                 )}
               </td>

@@ -13,6 +13,7 @@ import { useIntl } from 'react-intl'
 import { CalendarIcon, MagnifyingGlassIcon } from '@heroicons/react/16/solid'
 import { Button } from '@/components/ui/button'
 import { Written } from '@/components/shared/written'
+import { writtenName } from '../written-parts'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -789,7 +790,7 @@ function AffectedMonitors({
                 <p className="truncate text-xs text-muted-foreground">
                   {intl.formatMessage(
                     { id: 'admin.status.maintenance.shownAs', defaultMessage: 'Shown as {name}' },
-                    { name: m.publicName?.trim() || m.name }
+                    { name: writtenName(m.publicName?.trim() || m.name) }
                   )}
                 </p>
               </div>

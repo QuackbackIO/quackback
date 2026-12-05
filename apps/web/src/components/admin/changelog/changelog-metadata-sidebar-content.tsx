@@ -73,9 +73,16 @@ export interface ChangelogMetadataSidebarContentProps {
   onAnnounceOnLauncherChange?: (announce: boolean) => void
 }
 
+/** The widget settings' own names for the two launcher choices. */
 const LAUNCHER_CHOICES = [
-  { value: 'card', label: 'Card' },
-  { value: 'dot', label: 'Dot' },
+  {
+    value: 'card',
+    label: { id: 'settings.widget.launcher.updates.card', defaultMessage: 'Card' },
+  },
+  {
+    value: 'dot',
+    label: { id: 'settings.widget.launcher.updates.dot', defaultMessage: 'Dot' },
+  },
 ] as const
 
 const PUBLISH_DAY: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }
@@ -314,15 +321,29 @@ export function ChangelogMetadataSidebarContent({
           Under Dot every entry only marks the launcher, so the row is
           read-only. Dot still counts the update as unread in the widget. */}
       {launcherUpdates === 'dot' && (
-        <SidebarRow icon={<SpeakerWaveIcon className="h-4 w-4" />} label="On the launcher">
-          <span className="text-sm text-foreground">Dot</span>
+        <SidebarRow
+          icon={<SpeakerWaveIcon className="h-4 w-4" />}
+          label={intl.formatMessage({
+            id: 'admin.changelog.sidebar.onTheLauncher',
+            defaultMessage: 'On the launcher',
+          })}
+        >
+          <span className="text-sm text-foreground">
+            {intl.formatMessage({
+              id: 'settings.widget.launcher.updates.dot',
+              defaultMessage: 'Dot',
+            })}
+          </span>
         </SidebarRow>
       )}
       {launcherUpdates === 'card' && (
         <div className="space-y-2">
           <span id={announceId} className="flex items-center gap-2 text-sm text-muted-foreground">
             <SpeakerWaveIcon className="h-4 w-4" />
-            On the launcher
+            <FormattedMessage
+              id="admin.changelog.sidebar.onTheLauncher"
+              defaultMessage="On the launcher"
+            />
           </span>
           <RadioGroup
             aria-labelledby={announceId}
@@ -337,14 +358,20 @@ export function ChangelogMetadataSidebarContent({
                 value={choice.value}
                 className="flex h-7 cursor-pointer items-center justify-center rounded-md text-xs font-medium text-muted-foreground outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring data-checked:bg-muted data-checked:text-foreground"
               >
-                {choice.label}
+                {intl.formatMessage(choice.label)}
               </Radio.Root>
             ))}
           </RadioGroup>
           <p id={`${announceId}-help`} className="text-xs text-muted-foreground">
             {announceOnLauncher
-              ? 'Shown above the launcher until opened or dismissed.'
-              : 'Marks the launcher, no card.'}
+              ? intl.formatMessage({
+                  id: 'admin.changelog.sidebar.launcherCardHelp',
+                  defaultMessage: 'Shown above the launcher until opened or dismissed.',
+                })
+              : intl.formatMessage({
+                  id: 'admin.changelog.sidebar.launcherDotHelp',
+                  defaultMessage: 'Marks the launcher, no card.',
+                })}
           </p>
         </div>
       )}

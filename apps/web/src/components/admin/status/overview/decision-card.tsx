@@ -20,7 +20,8 @@ import {
 import { durationLabel } from '../monitors/monitor-labels'
 import { NotPostedActions } from '../incidents/not-posted-actions'
 import type { OverviewDecision } from './overview-model'
-import { rootCauseLabel } from '@/components/admin/status/root-cause'
+import { dotLine, writtenName } from '../written-parts'
+import { rootCauseText } from '../root-cause-text'
 import { Written } from '@/components/shared/written'
 
 export function DecisionCard({
@@ -66,11 +67,11 @@ export function DecisionCard({
             />
             {intl.formatMessage(
               { id: 'admin.status.overview.isDown', defaultMessage: '{name} is down' },
-              { name: decision.name }
+              { name: writtenName(decision.name) }
             )}
           </h2>
           <p className="mt-0.5 text-sm text-muted-foreground">
-            {[
+            {dotLine([
               intl.formatMessage(
                 {
                   id: 'admin.status.overview.downFor',
@@ -81,7 +82,7 @@ export function DecisionCard({
                   time: time(startedAt),
                 }
               ),
-              decision.rootCause && rootCauseLabel(intl, decision.rootCause),
+              decision.rootCause && rootCauseText(intl, decision.rootCause),
               intl.formatMessage({
                 id: 'admin.status.overview.notPosted',
                 defaultMessage: 'Not posted',
@@ -92,15 +93,13 @@ export function DecisionCard({
                     { id: 'admin.status.incidents.alsoDown', defaultMessage: 'Also down: {names}' },
                     {
                       names: intl.formatList(
-                        decision.monitors.filter((m) => m !== decision.name),
+                        decision.monitors.filter((m) => m !== decision.name).map(writtenName),
                         { type: 'conjunction' }
                       ),
                     }
                   )
                 : null,
-            ]
-              .filter(Boolean)
-              .join(' · ')}
+            ])}
           </p>
         </div>
         {deadline !== null && (

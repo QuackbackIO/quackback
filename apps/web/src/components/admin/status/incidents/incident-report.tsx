@@ -38,7 +38,8 @@ import { reportTimeline, useNow, type ReportEntry } from './incident-model'
 import { IncidentNotFound, IncidentPageSkeleton } from './incident-empty'
 import { LinkedConversations } from './linked-conversations'
 import { statusLinkQueries } from '@/lib/client/queries/status-links'
-import { rootCauseLabel } from '../root-cause'
+import { dotLine, writtenName } from '../written-parts'
+import { rootCauseText } from '../root-cause-text'
 
 export function IncidentReport({ incidentId }: { incidentId: string }) {
   const incident = useQuery(statusIncidentQueries.detail(incidentId))
@@ -246,7 +247,7 @@ function ReportBody({
                   : first?.postedByName
                     ? intl.formatMessage(
                         { id: 'admin.status.incidents.summary.by', defaultMessage: 'by {name}' },
-                        { name: first.postedByName }
+                        { name: writtenName(first.postedByName) }
                       )
                     : null
               }
@@ -256,7 +257,7 @@ function ReportBody({
                 id: 'admin.status.incidents.rootCause',
                 defaultMessage: 'Root cause',
               })}
-              value={first?.rootCause ? rootCauseLabel(intl, first.rootCause) : ''}
+              value={first?.rootCause ? rootCauseText(intl, first.rootCause) : ''}
             />
           </div>
 
@@ -289,20 +290,18 @@ function ReportBody({
                     <span>
                       <Written>{own?.monitorName ?? c.name}</Written>
                       <span className="block text-xs text-muted-foreground">
-                        {[
+                        {dotLine([
                           own && own.publicName !== own.monitorName
                             ? intl.formatMessage(
                                 {
                                   id: 'admin.status.monitors.row.shownAs',
                                   defaultMessage: 'Shown as {name}',
                                 },
-                                { name: own.publicName }
+                                { name: writtenName(own.publicName) }
                               )
                             : null,
                           componentStatusLabel(intl, c.componentStatus),
-                        ]
-                          .filter(Boolean)
-                          .join(' · ')}
+                        ])}
                       </span>
                     </span>
                     {own && access.canManage && !own.monitorDeleted && (
