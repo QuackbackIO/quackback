@@ -4,7 +4,7 @@ import { contentPreview } from '@/lib/shared/utils/string'
 import { LocalDate } from '@/components/ui/local-date'
 import { widgetChangelogListQuery } from './widget-changelog-query'
 import { useWidgetAuth } from './widget-auth-provider'
-import { changelogContentLang } from '@/components/shared/changelog-language'
+import { contentLangProps } from '@/lib/shared/i18n'
 
 /** The entry's date, e.g. "Oct 1, 2026", in the reader's zone once hydrated. */
 const ENTRY_DATE: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }
@@ -54,7 +54,8 @@ export function WidgetChangelogTeaser({ onOpenEntry, onSeeAll }: WidgetChangelog
           options={ENTRY_DATE}
           className="text-[11px] font-medium text-muted-foreground/60 uppercase tracking-wide"
         />
-        <div {...changelogContentLang(latest.locale)}>
+        {/* The language only: direction stays with the page and the written-text rules. */}
+        <div lang={contentLangProps(latest.locale).lang}>
           <h3 className="mt-0.5 text-sm font-semibold text-foreground line-clamp-1 leading-snug">
             {latest.title}
           </h3>
