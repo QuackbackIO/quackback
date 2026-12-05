@@ -14,4 +14,11 @@ export const FI: readonly string[] = [
   'Space',
   'Heartbeat',
   '{count} min',
+  // Language names written as in English.
+  'Bengali',
+  'Filipino',
+  'Hindi',
+  'Swahili',
+  'Thai',
+  'Urdu',
 ]

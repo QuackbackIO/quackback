@@ -1214,6 +1214,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     '{surface, select, support {Support} feedback {Feedback board} changelog {Changelog} other {Status page}}',
     '{width} px · {scale}',
     '✨ Auto-fill',
+    // Language names written as in English.
+    'Swahili',
   ],
   it: IT,
   'pt-pt': PT_PT,

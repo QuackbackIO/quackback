@@ -59,4 +59,7 @@ export const RO: readonly string[] = [
   'Port',
   'Minor',
   'Major',
+  // Language names written as in English.
+  'Hindi',
+  'Urdu',
 ]

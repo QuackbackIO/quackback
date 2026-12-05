@@ -90,4 +90,7 @@ export const IT: readonly string[] = [
   'Report',
   'Host',
   'App',
+  // Language names written as in English.
+  'Hindi',
+  'Urdu',
 ]

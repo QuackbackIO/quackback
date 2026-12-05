@@ -63,4 +63,7 @@ export const CA: readonly string[] = [
   'Monitor',
   '{count, plural, one {# monitor} other {# monitors}}',
   'Port',
+  // Language names written as in English.
+  'Hindi',
+  'Uzbek',
 ]

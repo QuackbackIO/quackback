@@ -8,7 +8,7 @@
   "components/admin/automation/workflow-graph.ts": 56,
   "components/admin/automation/workflow-templates.ts": 30,
   "components/admin/automation/workflows-manager.tsx": 1,
-  "components/admin/conversation/conversation-view-dialog.tsx": 9,
+  "components/admin/conversation/conversation-view-dialog.tsx": 8,
   "components/admin/conversation/copilot-panel.tsx": 4,
   "components/admin/conversation/copilot-proposed-action-card.tsx": 1,
   "components/admin/feedback/source-type-icon.tsx": 1,

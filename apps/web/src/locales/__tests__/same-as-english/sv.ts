@@ -60,4 +60,8 @@ export const SV: readonly string[] = [
   '{count} min',
   'Port',
   'App',
+  // Language names written as in English.
+  'Hindi',
+  'Swahili',
+  'Urdu',
 ]

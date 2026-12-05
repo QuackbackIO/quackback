@@ -26,4 +26,8 @@ export const HU: readonly string[] = [
   'Ping URL',
   'Port',
   'Webhook URL',
+  // Language names written as in English.
+  'Hindi',
+  'Thai',
+  'Urdu',
 ]
