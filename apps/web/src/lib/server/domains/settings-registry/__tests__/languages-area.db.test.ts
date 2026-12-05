@@ -12,6 +12,11 @@ import { principal, settings, user } from '@/lib/server/db'
 import { ALL_PERMISSIONS, PERMISSIONS } from '@/lib/shared/permissions'
 import type { Actor } from '@/lib/server/policy/types'
 
+const ai = vi.hoisted(() => ({ model: 'gpt-test' as string | null }))
+vi.mock('@/lib/server/domains/ai/translate-call', async (original) => ({
+  ...(await original<typeof import('@/lib/server/domains/ai/translate-call')>()),
+  translationModelFor: () => ai.model,
+}))
 vi.mock('@/lib/server/config-file/managed-guard', () => ({
   assertNotManaged: async () => undefined,
 }))
@@ -79,7 +84,7 @@ async function change(patch: Record<string, unknown>, who: SettingsCaller = call
 }
 
 describe('the languages settings area', () => {
-  it('reads the main language, extra languages, labels, auto-translate and glossary', async () => {
+  it('reads the main language, extra languages, labels, auto-translate, glossary and post translation', async () => {
     const read = await readSettingsArea(actor, 'languages')
     expect(read.value).toEqual({
       mainLanguage: 'en',
@@ -87,6 +92,34 @@ describe('the languages settings area', () => {
       pageLabels: [],
       autoTranslate: false,
       glossary: [],
+      translatePosts: false,
+    })
+  })
+
+  it('turns feedback post translation on with an AI model, and undoes it', async () => {
+    const result = await change({ translatePosts: true })
+    expect(result.status).toBe('applied')
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
+      translatePosts: true,
+    })
+    if (result.status !== 'applied') return
+    await undoSettingsReceipt(caller, result.receipt.id)
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
+      translatePosts: false,
+    })
+  })
+
+  it('refuses to turn feedback post translation on without an AI model', async () => {
+    ai.model = null
+    try {
+      await expect(change({ translatePosts: true })).rejects.toMatchObject({
+        code: 'AI_NOT_CONFIGURED',
+      })
+    } finally {
+      ai.model = 'gpt-test'
+    }
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
+      translatePosts: false,
     })
   })
 

@@ -325,6 +325,9 @@ export type ConversationViewId = TypeId<'conversation_view'>
 /** Saved feedback-inbox view ID - e.g., post_view_01h455vb4pex5vsknk084sn02q */
 export type PostViewId = TypeId<'post_view'>
 
+/** A feedback post translated into one reader language - e.g., post_translation_01h455vb4pex5vsknk084sn02q */
+export type PostTranslationId = TypeId<'post_translation'>
+
 // ============================================
 // Feedback Aggregation Entity IDs
 // ============================================
@@ -513,6 +516,7 @@ export interface EntityIdMap {
   macro: MacroId
   conversation_view: ConversationViewId
   post_view: PostViewId
+  post_translation: PostTranslationId
   conversation_attribute: ConversationAttributeId
   feedback_source: FeedbackSourceId
   raw_feedback: RawFeedbackItemId
