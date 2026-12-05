@@ -87,6 +87,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'faktura',
     },
   },
+  {
+    code: 'da',
+    tag: 'da-DK',
+    search: {
+      title: 'Skift adgangskoden til kontoen',
+      body: 'Åbn indstillingerne og vælg en ny.',
+      query: 'adgangskode',
+      miss: 'faktura',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */
