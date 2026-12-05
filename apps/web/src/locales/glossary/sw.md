@@ -1,8 +1,8 @@
 # Swahili (sw) conventions for Quackback
 
 Read with `sw.json` (fixed terms) and `docs/translating.md`. Write standard Swahili
-(Kiswahili sanifu) the way Google, Microsoft and East African apps write UI: natural, short,
-clear to readers in Tanzania and Kenya, not a word-by-word rendering of the English.
+(Kiswahili sanifu) as well-made software writes its interface: natural, short, clear to
+readers in Tanzania and Kenya, not a word-by-word rendering of the English.
 
 ## Register and form of address
 
