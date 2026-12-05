@@ -14,6 +14,16 @@ import {
 
 const catalogue = en as Record<string, string>
 
+/** Every catalogue, by its code. */
+const catalogues = Object.fromEntries(
+  Object.entries(
+    import.meta.glob<Record<string, string>>('../../../locales/*.json', {
+      eager: true,
+      import: 'default',
+    })
+  ).map(([path, messages]) => [path.slice(path.lastIndexOf('/') + 1, -'.json'.length), messages])
+)
+
 describe('the language table', () => {
   it('has one row per supported locale, under its own code', () => {
     expect(Object.keys(LANGUAGES).sort()).toEqual([...SUPPORTED_LOCALES].sort())
@@ -52,6 +62,29 @@ describe('the language table', () => {
         .filter((key) => key.startsWith(prefix))
         .map((key) => key.slice(prefix.length))
       expect(named.sort(), prefix).toEqual([...SUPPORTED_LOCALES].sort())
+    }
+  })
+
+  it('starts every language name with a capital in every catalogue, as in a menu', () => {
+    for (const display of LANGUAGE_LIST) {
+      for (const prefix of LANGUAGE_NAME_KEY_PREFIXES) {
+        for (const named of LANGUAGE_LIST) {
+          const key = `${prefix}${named.code}`
+          const name = catalogues[display.code]?.[key] ?? ''
+          const first = name.charAt(0)
+          expect(first, `${display.code} ${key}`).toBe(first.toLocaleUpperCase(display.cldr))
+        }
+      }
+    }
+  })
+
+  it("names each catalogue's own language as the table does", () => {
+    for (const row of LANGUAGE_LIST) {
+      for (const prefix of LANGUAGE_NAME_KEY_PREFIXES) {
+        expect(catalogues[row.code]?.[`${prefix}${row.code}`], `${row.code} ${prefix}`).toBe(
+          row.own
+        )
+      }
     }
   })
 

@@ -122,11 +122,23 @@ describe('normalizeLocale', () => {
     // British English arrives as "en-GB" and strips to "en", never to "uk".
     expect(normalizeLocale('en-GB')).toBe('en')
   })
-  it('maps every Portuguese tag to pt-br, the only Portuguese catalog', () => {
+  it('maps Portugal to pt-pt and every other Portuguese tag to pt-br', () => {
     expect(normalizeLocale('pt-BR')).toBe('pt-br')
     expect(normalizeLocale('pt')).toBe('pt-br')
-    expect(normalizeLocale('pt-PT')).toBe('pt-br')
+    expect(normalizeLocale('pt-PT')).toBe('pt-pt')
     expect(normalizeLocale('PT-ao')).toBe('pt-br')
+  })
+  it('reads the generic Norwegian code as Norwegian Bokmål', () => {
+    expect(normalizeLocale('no')).toBe('nb')
+    expect(normalizeLocale('no-NO')).toBe('nb')
+    expect(normalizeLocale('nb-NO')).toBe('nb')
+    expect(resolveLocale('no-NO,no;q=0.9,en;q=0.8')).toBe('nb')
+  })
+  it('reads the old Indonesian code as Indonesian', () => {
+    expect(normalizeLocale('in')).toBe('id')
+    expect(normalizeLocale('in-ID')).toBe('id')
+    expect(normalizeLocale('id-ID')).toBe('id')
+    expect(resolveLocale('in-ID,in;q=0.9,en;q=0.8')).toBe('id')
   })
 })
 
@@ -178,7 +190,7 @@ describe('resolveLocale', () => {
   it('resolves Portuguese from the header', () => {
     expect(resolveLocale('pt-BR,pt;q=0.9,en-US;q=0.8,en;q=0.7')).toBe('pt-br')
     expect(resolveLocale('pt,en;q=0.8')).toBe('pt-br')
-    expect(resolveLocale('pt-PT,pt;q=0.9,en;q=0.8')).toBe('pt-br')
+    expect(resolveLocale('pt-PT,pt;q=0.9,en;q=0.8')).toBe('pt-pt')
   })
   it('respects an explicit Chinese locale override', () => {
     expect(resolveLocale('en', 'zh-Hant')).toBe('zh-tw')
@@ -524,7 +536,7 @@ describe('matchAcceptLanguage', () => {
     expect(matchAcceptLanguage('eo-001,eo;q=0.9,de;q=0.5')).toBe('de')
     expect(matchAcceptLanguage('en-GB,en;q=0.9')).toBe('en')
     expect(matchAcceptLanguage('eo-001,ga;q=0.8')).toBeNull()
-    expect(matchAcceptLanguage('de;q=0,ja')).toBeNull()
+    expect(matchAcceptLanguage('de;q=0,eo')).toBeNull()
     expect(matchAcceptLanguage('')).toBeNull()
     expect(matchAcceptLanguage(null)).toBeNull()
   })
@@ -576,5 +588,40 @@ describe('plainList', () => {
     const items = ['Vote', 'Comment', 'Submit posts']
     expect(plainList(createIntl({ locale: 'en' }), items)).toBe('Vote, Comment, Submit posts')
     expect(plainList(createIntl({ locale: 'de' }), items)).toBe('Vote, Comment und Submit posts')
+  })
+})
+
+describe('an added language from its tags', () => {
+  it.each([
+    ['ja', 'ja'],
+    ['ja-JP', 'ja'],
+    ['ko', 'ko'],
+    ['ko-KR', 'ko'],
+    ['vi', 'vi'],
+    ['vi-VN', 'vi'],
+    ['he', 'he'],
+    ['he-IL', 'he'],
+    // The older code for Hebrew.
+    ['iw', 'he'],
+    ['iw-IL', 'he'],
+    ['fa', 'fa'],
+    ['fa-IR', 'fa'],
+    ['ur', 'ur'],
+    ['ur-PK', 'ur'],
+    ['hi', 'hi'],
+    ['hi-IN', 'hi'],
+    ['bn', 'bn'],
+    ['bn-BD', 'bn'],
+    ['bn-IN', 'bn'],
+    ['ms', 'ms'],
+    ['ms-MY', 'ms'],
+    ['fil', 'fil'],
+    ['fil-PH', 'fil'],
+    // Tagalog, the language Filipino is based on, by its own code.
+    ['tl', 'fil'],
+    ['tl-PH', 'fil'],
+  ])('reads the tag %s as %s', (tag, code) => {
+    expect(normalizeLocale(tag)).toBe(code)
+    expect(matchAcceptLanguage(`${tag},en;q=0.5`)).toBe(code)
   })
 })

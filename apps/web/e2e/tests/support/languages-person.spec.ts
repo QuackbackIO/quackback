@@ -180,8 +180,8 @@ test.describe('a person chooses their own language', () => {
         await expectDocIn(page, 'fr')
         await expect(languageButton(page, 'fr')).toHaveText('Français')
 
-        // Japanese is no product language: the person follows their browser.
-        await setPersonLanguage(customer.userUuid, { chosen: 'ja' })
+        // Esperanto is no product language: the person follows their browser.
+        await setPersonLanguage(customer.userUuid, { chosen: 'eo' })
         await openPreferences(page, 'en')
         await expectDocIn(page, 'en')
         await expect(languageButton(page, 'en')).toHaveText(
@@ -194,7 +194,7 @@ test.describe('a person chooses their own language', () => {
   )
 
   test(
-    'LANG-PER-4 saving refuses a language outside the 13 and a caller who is not signed in, and changes nothing',
+    'LANG-PER-4 saving refuses a language the product lacks and a caller who is not signed in, and changes nothing',
     { tag: '@nightly' },
     async ({ browser, customerEmail }) => {
       const customer = await mintCustomer({ email: customerEmail })
@@ -202,7 +202,7 @@ test.describe('a person chooses their own language', () => {
       const context = await personContext(browser, customer, 'en-US')
       const signedOut = await browser.newContext()
       try {
-        for (const language of ['ja', 'pt-PT', 'PT-BR', '', 'en-US']) {
+        for (const language of ['eo', 'pt-PT', 'PT-BR', '', 'en-US']) {
           const res = await callServerFn(context.request, PERSON_FN, 'setMyLanguageFn', {
             data: { language },
           })
@@ -289,7 +289,7 @@ test.describe('a person under another main language', { tag: '@isolated' }, () =
     async ({ browser, customerEmail }) => {
       await withSettings(hcLanguages({ main: 'de' }), async () => {
         const customer = await mintCustomer({ email: customerEmail })
-        const context = await personContext(browser, customer, 'sw-KE')
+        const context = await personContext(browser, customer, 'xh-ZA')
         const page = await context.newPage()
         try {
           await openPreferences(page, 'de')
@@ -302,7 +302,7 @@ test.describe('a person under another main language', { tag: '@isolated' }, () =
           await openLanguageMenu(page, 'de', automaticName)
           const automatic = page.getByRole('menuitemradio', { name: automaticName })
           await expect(automatic).toContainText('Deutsch')
-          // Not from the browser: the browser asked for Swahili.
+          // Not from the browser: the browser asked for Xhosa.
           await expect(automatic).not.toContainText(
             words('de', key('appearance.languageFromBrowser'), { language: 'Deutsch' })
           )

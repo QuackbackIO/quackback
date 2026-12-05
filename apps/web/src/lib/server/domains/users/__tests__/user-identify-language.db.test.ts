@@ -45,7 +45,7 @@ describe.skipIf(!fixture.available)('identifyPortalUser language', () => {
 
   it("records a new person's language as detected, never as chosen", async () => {
     const email = `new-lang-${runSuffix()}@example.com`
-    const result = await identifyPortalUser({ email, language: 'pt-PT' })
+    const result = await identifyPortalUser({ email, language: 'pt-AO' })
     expect(result.language).toEqual({
       language: 'pt-br',
       source: 'detected',
@@ -79,9 +79,9 @@ describe.skipIf(!fixture.available)('identifyPortalUser language', () => {
   })
 
   it('ignores a language the product does not have', async () => {
-    const email = `ja-lang-${runSuffix()}@example.com`
+    const email = `eo-lang-${runSuffix()}@example.com`
     await identifyPortalUser({ email, language: 'es' })
-    const result = await identifyPortalUser({ email, language: 'ja-JP' })
+    const result = await identifyPortalUser({ email, language: 'eo' })
     expect(result.language.detected).toBe('es')
   })
 

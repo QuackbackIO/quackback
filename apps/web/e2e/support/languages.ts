@@ -18,6 +18,7 @@ import { generateId, toUuid } from '@quackback/ids'
 import { expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
 import { supportDb } from './db'
 import { supportEnv } from './env'
+import { clientIp } from './api-client'
 import type { SettingsPatch } from './isolated-settings'
 
 /** Save a screenshot for the evidence folder when E2E_GALLERY_DIR is set. */
@@ -69,7 +70,90 @@ export function htmlLang(locale: string): string {
   return region ? `${language}-${region.toUpperCase()}` : language
 }
 
-export const RTL_LOCALES = new Set(['ar'])
+export const RTL_LOCALES = new Set(['ar', 'he', 'fa', 'ur'])
+
+/** A right-to-left language the LANG-RTL specs read visitor pages in. */
+export interface RtlVisitorLanguage {
+  code: string
+  /** A browser tag for it, region included. */
+  tag: string
+  /** Its name in English, for test titles. */
+  name: string
+  /** Phrases written in it for seeded articles and collections. */
+  words: {
+    /** A collection: "Billing". */
+    billing: string
+    /** An article title: "Access keys". */
+    accessKeys: string
+    /** An article body: "Create a new key from Settings". */
+    createKey: string
+    /** "Slack pings you on every reply", written so that it opens with "Slack". */
+    slackLed: string
+    /** The same sentence written so that it opens with its own script, "Slack" inside. */
+    ownLed: string
+  }
+}
+
+/**
+ * The right-to-left visitor languages, Arabic first. Each LANG-RTL test runs
+ * once per language; Arabic keeps the bare test id (LANG-RTL-1), the others
+ * add their code (LANG-RTL-1-he).
+ */
+export const RTL_VISITOR_LANGUAGES: readonly RtlVisitorLanguage[] = [
+  {
+    code: 'ar',
+    tag: 'ar-SA',
+    name: 'Arabic',
+    words: {
+      billing: 'الفوترة',
+      accessKeys: 'مفاتيح الوصول',
+      createKey: 'أنشئ مفتاحًا جديدًا من الإعدادات',
+      slackLed: 'Slack يرسل لك إشعارًا عند كل رد',
+      ownLed: 'يرسل لك Slack إشعارًا عند كل رد',
+    },
+  },
+  {
+    code: 'he',
+    tag: 'he-IL',
+    name: 'Hebrew',
+    words: {
+      billing: 'חיובים',
+      accessKeys: 'מפתחות גישה',
+      createKey: 'צרו מפתח חדש מההגדרות',
+      slackLed: 'Slack שולח לכם התראה על כל תשובה',
+      ownLed: 'על כל תשובה Slack שולח לכם התראה',
+    },
+  },
+  {
+    code: 'fa',
+    tag: 'fa-IR',
+    name: 'Persian',
+    words: {
+      billing: 'صورت‌حساب‌ها',
+      accessKeys: 'کلیدهای دسترسی',
+      createKey: 'از تنظیمات یک کلید تازه بسازید',
+      slackLed: 'Slack برای هر پاسخ به شما اعلان می‌دهد',
+      ownLed: 'برای هر پاسخ Slack به شما اعلان می‌دهد',
+    },
+  },
+  {
+    code: 'ur',
+    tag: 'ur-PK',
+    name: 'Urdu',
+    words: {
+      billing: 'بلنگ',
+      accessKeys: 'رسائی کی کلیدیں',
+      createKey: 'ترتیبات سے نئی کلید بنائیں',
+      slackLed: 'Slack ہر جواب پر آپ کو اطلاع دیتا ہے',
+      ownLed: 'ہر جواب پر Slack آپ کو اطلاع دیتا ہے',
+    },
+  },
+]
+
+/** The id suffix of a LANG-RTL test in this language: none for Arabic, `-he` for Hebrew. */
+export function rtlTestId(id: string, language: RtlVisitorLanguage): string {
+  return language.code === 'ar' ? id : `${id}-${language.code}`
+}
 
 /**
  * The languages that page-walking specs open pages in: English, Arabic (right
@@ -122,12 +206,24 @@ export function hcLanguages(opts: {
   }
 }
 
-/** A browser context in one language (its locale and its Accept-Language). */
-export async function visitorContext(browser: Browser, tag: string): Promise<BrowserContext> {
+/**
+ * A browser context in one language (its locale and its Accept-Language).
+ * `ownAddress` gives it a client address of its own, so the widget's
+ * per-address limits (identify, visitor sessions) are not shared with every
+ * other test on loopback.
+ */
+export async function visitorContext(
+  browser: Browser,
+  tag: string,
+  opts: { ownAddress?: boolean } = {}
+): Promise<BrowserContext> {
   return browser.newContext({
     baseURL: supportEnv().baseUrl,
     locale: tag,
-    extraHTTPHeaders: { 'Accept-Language': `${tag},${tag.split('-')[0]};q=0.9` },
+    extraHTTPHeaders: {
+      'Accept-Language': `${tag},${tag.split('-')[0]};q=0.9`,
+      ...(opts.ownAddress ? { 'x-e2e-client-ip': clientIp() } : {}),
+    },
   })
 }
 

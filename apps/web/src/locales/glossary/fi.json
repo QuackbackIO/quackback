@@ -1,0 +1,862 @@
+[
+  {
+    "en": "post (feedback item)",
+    "fi": "julkaisu",
+    "note": "Plural julkaisut. \"New post\" = \"Uusi julkaisu\". Never \"postaus\" or \"viesti\" (viesti = message)."
+  },
+  {
+    "en": "post (verb, submit)",
+    "fi": "julkaise",
+    "note": "Button \"Post\" = \"Julkaise\". \"Posted\" = \"Julkaistu\". \"Posting…\" = \"Julkaistaan…\"."
+  },
+  {
+    "en": "feedback",
+    "fi": "palaute",
+    "note": "Uncountable. \"Post feedback\" = \"Anna palautetta\". Product area name \"Palaute\"."
+  },
+  {
+    "en": "board",
+    "fi": "taulu",
+    "note": "Feedback board. \"Boards\" = \"Taulut\"."
+  },
+  {
+    "en": "roadmap",
+    "fi": "tiekartta"
+  },
+  {
+    "en": "changelog",
+    "fi": "muutosloki",
+    "note": "Area name \"Muutosloki\". \"What's new\" = \"Mitä uutta\"."
+  },
+  {
+    "en": "changelog entry",
+    "fi": "merkintä",
+    "note": "Full form \"muutoslokin merkintä\" when context is unclear. \"New entry\" = \"Uusi merkintä\"."
+  },
+  {
+    "en": "release notes",
+    "fi": "julkaisutiedot"
+  },
+  {
+    "en": "help center",
+    "fi": "ohjekeskus",
+    "note": "Same for \"Help Center\". One word."
+  },
+  {
+    "en": "article",
+    "fi": "artikkeli"
+  },
+  {
+    "en": "collection",
+    "fi": "kokoelma"
+  },
+  {
+    "en": "category",
+    "fi": "kategoria",
+    "note": "Help center and feedback categories."
+  },
+  {
+    "en": "portal",
+    "fi": "portaali",
+    "note": "\"Customer portal\" = \"asiakasportaali\"."
+  },
+  {
+    "en": "inbox",
+    "fi": "postilaatikko",
+    "note": "Nav label \"Postilaatikko\". \"Support inbox\" = \"tuen postilaatikko\"."
+  },
+  {
+    "en": "conversation",
+    "fi": "keskustelu"
+  },
+  {
+    "en": "message",
+    "fi": "viesti"
+  },
+  {
+    "en": "ticket",
+    "fi": "tiketti",
+    "note": "\"Ticket type\" = \"tikettityyppi\". \"Ticket stage\" = \"tiketin vaihe\"."
+  },
+  {
+    "en": "requester",
+    "fi": "pyytäjä",
+    "note": "Person who opened a ticket."
+  },
+  {
+    "en": "teammate",
+    "fi": "tiimiläinen",
+    "note": "A person on the workspace team. Plural tiimiläiset."
+  },
+  {
+    "en": "team",
+    "fi": "tiimi",
+    "note": "\"Team only\" = \"Vain tiimille\"."
+  },
+  {
+    "en": "agent (human support person)",
+    "fi": "tukihenkilö",
+    "note": "Only when it means a person. Check the key: automation.* and AI contexts are the AI agent."
+  },
+  {
+    "en": "agent (AI)",
+    "fi": "agentti",
+    "note": "\"AI agent\" = \"tekoälyagentti\"."
+  },
+  {
+    "en": "assistant",
+    "fi": "avustaja",
+    "note": "\"AI assistant\" = \"tekoälyavustaja\"."
+  },
+  {
+    "en": "copilot",
+    "fi": "Copilot",
+    "note": "Feature name, stays English, capitalised."
+  },
+  {
+    "en": "Quackback AI",
+    "fi": "Quackback AI",
+    "note": "Product name, never translated."
+  },
+  {
+    "en": "AI",
+    "fi": "tekoäly",
+    "note": "As a modifier use a compound: \"AI usage\" = \"tekoälyn käyttö\", \"AI model\" = \"tekoälymalli\". Keep \"AI\" only inside \"Quackback AI\"."
+  },
+  {
+    "en": "knowledge",
+    "fi": "tietämys",
+    "note": "AI agent tab. \"Knowledge base\" = \"tietopankki\"."
+  },
+  {
+    "en": "guidance",
+    "fi": "ohjeistus",
+    "note": "AI agent instructions."
+  },
+  {
+    "en": "procedure",
+    "fi": "toimintaohje"
+  },
+  {
+    "en": "snippet (saved answer text)",
+    "fi": "valmisteksti",
+    "note": "Plural valmistekstit. Code snippet = \"koodinpätkä\"."
+  },
+  {
+    "en": "macro",
+    "fi": "makro"
+  },
+  {
+    "en": "source",
+    "fi": "lähde"
+  },
+  {
+    "en": "handoff",
+    "fi": "siirto",
+    "note": "\"Hand off to a teammate\" = \"Siirrä tiimiläiselle\"."
+  },
+  {
+    "en": "escalate",
+    "fi": "siirrä eteenpäin",
+    "note": "\"Escalated\" = \"Siirretty eteenpäin\". Keep short."
+  },
+  {
+    "en": "workspace",
+    "fi": "työtila"
+  },
+  {
+    "en": "contact (CRM record)",
+    "fi": "kontakti",
+    "note": "\"Contact details\" = \"yhteystiedot\". \"Contact support\" = \"Ota yhteyttä tukeen\"."
+  },
+  {
+    "en": "company",
+    "fi": "yritys",
+    "note": "Plural yritykset."
+  },
+  {
+    "en": "person / people",
+    "fi": "henkilö / henkilöt",
+    "note": "Admin \"People\" area = \"Henkilöt\"."
+  },
+  {
+    "en": "user",
+    "fi": "käyttäjä"
+  },
+  {
+    "en": "visitor",
+    "fi": "vierailija"
+  },
+  {
+    "en": "customer",
+    "fi": "asiakas"
+  },
+  {
+    "en": "lead",
+    "fi": "liidi"
+  },
+  {
+    "en": "member",
+    "fi": "jäsen"
+  },
+  {
+    "en": "owner (workspace)",
+    "fi": "omistaja"
+  },
+  {
+    "en": "owner (of a post)",
+    "fi": "vastuuhenkilö"
+  },
+  {
+    "en": "admin (role)",
+    "fi": "ylläpitäjä",
+    "note": "Admin app/area link = \"Hallinta\"."
+  },
+  {
+    "en": "role",
+    "fi": "rooli"
+  },
+  {
+    "en": "permission",
+    "fi": "käyttöoikeus",
+    "note": "Plural käyttöoikeudet."
+  },
+  {
+    "en": "invite",
+    "fi": "kutsu",
+    "note": "Verb \"Kutsu\", noun \"kutsu\"."
+  },
+  {
+    "en": "seat",
+    "fi": "käyttäjäpaikka",
+    "note": "\"Team seats\" = \"Tiimin käyttäjäpaikat\"."
+  },
+  {
+    "en": "plan (billing)",
+    "fi": "paketti",
+    "note": "\"Upgrade your plan\" = \"Päivitä pakettisi\". Never \"tilaus\" (= subscription)."
+  },
+  {
+    "en": "billing",
+    "fi": "laskutus"
+  },
+  {
+    "en": "segment",
+    "fi": "segmentti"
+  },
+  {
+    "en": "tag",
+    "fi": "tagi",
+    "note": "Plural tagit. Distinct from label."
+  },
+  {
+    "en": "label",
+    "fi": "tunniste",
+    "note": "Changelog labels and UI labels for tags/statuses. Field caption (\"Label\" for a link) = \"Nimi\"."
+  },
+  {
+    "en": "status",
+    "fi": "tila",
+    "note": "Workflow/post/ticket state. \"Status page\" stays \"tilasivu\"."
+  },
+  {
+    "en": "status page",
+    "fi": "tilasivu"
+  },
+  {
+    "en": "workflow",
+    "fi": "työnkulku"
+  },
+  {
+    "en": "trigger",
+    "fi": "käynnistin",
+    "note": "Workflow trigger."
+  },
+  {
+    "en": "condition",
+    "fi": "ehto"
+  },
+  {
+    "en": "action",
+    "fi": "toiminto"
+  },
+  {
+    "en": "branch",
+    "fi": "haara"
+  },
+  {
+    "en": "step / block",
+    "fi": "vaihe / lohko",
+    "note": "Workflow building block = \"lohko\"."
+  },
+  {
+    "en": "run (workflow run)",
+    "fi": "ajo"
+  },
+  {
+    "en": "template",
+    "fi": "malli",
+    "note": "Plural mallit."
+  },
+  {
+    "en": "rule",
+    "fi": "sääntö"
+  },
+  {
+    "en": "audience",
+    "fi": "kohderyhmä"
+  },
+  {
+    "en": "attribute",
+    "fi": "määrite",
+    "note": "\"Custom attributes\" = \"Omat määritteet\"."
+  },
+  {
+    "en": "custom field",
+    "fi": "oma kenttä"
+  },
+  {
+    "en": "property",
+    "fi": "ominaisuus"
+  },
+  {
+    "en": "priority",
+    "fi": "prioriteetti"
+  },
+  {
+    "en": "urgent",
+    "fi": "kiireellinen"
+  },
+  {
+    "en": "due date",
+    "fi": "määräpäivä"
+  },
+  {
+    "en": "ETA",
+    "fi": "arvioitu ajankohta",
+    "note": "Short label \"Arvio\"."
+  },
+  {
+    "en": "SLA",
+    "fi": "SLA",
+    "note": "Stays."
+  },
+  {
+    "en": "CSAT",
+    "fi": "CSAT",
+    "note": "Stays."
+  },
+  {
+    "en": "satisfaction rating",
+    "fi": "tyytyväisyysarvio"
+  },
+  {
+    "en": "rating",
+    "fi": "arvio"
+  },
+  {
+    "en": "upvote / vote (noun)",
+    "fi": "ääni",
+    "note": "Plural äänet. \"Upvotes\" = \"Äänet\"."
+  },
+  {
+    "en": "upvote / vote (verb)",
+    "fi": "äänestä",
+    "note": "\"Upvoted\" = \"Äänestetty\". \"Voters\" = \"Äänestäjät\"."
+  },
+  {
+    "en": "subscriber",
+    "fi": "tilaaja"
+  },
+  {
+    "en": "subscribe",
+    "fi": "tilaa",
+    "note": "\"Subscribed\" = \"Tilattu\"."
+  },
+  {
+    "en": "unsubscribe",
+    "fi": "peru tilaus"
+  },
+  {
+    "en": "follow",
+    "fi": "seuraa"
+  },
+  {
+    "en": "notification",
+    "fi": "ilmoitus"
+  },
+  {
+    "en": "comment",
+    "fi": "kommentti",
+    "note": "Verb/button \"Kommentoi\"."
+  },
+  {
+    "en": "reply",
+    "fi": "vastaus",
+    "note": "Verb/button \"Vastaa\"."
+  },
+  {
+    "en": "mention",
+    "fi": "maininta"
+  },
+  {
+    "en": "note / internal note",
+    "fi": "muistiinpano / sisäinen muistiinpano"
+  },
+  {
+    "en": "reaction",
+    "fi": "reaktio"
+  },
+  {
+    "en": "pin",
+    "fi": "kiinnitä",
+    "note": "\"Pinned\" = \"Kiinnitetty\"."
+  },
+  {
+    "en": "merge",
+    "fi": "yhdistä",
+    "note": "\"Merged\" = \"Yhdistetty\"."
+  },
+  {
+    "en": "duplicate",
+    "fi": "kaksoiskappale"
+  },
+  {
+    "en": "suggestion",
+    "fi": "ehdotus"
+  },
+  {
+    "en": "idea",
+    "fi": "idea"
+  },
+  {
+    "en": "feature request",
+    "fi": "ominaisuustoive"
+  },
+  {
+    "en": "bug",
+    "fi": "virhe"
+  },
+  {
+    "en": "moderation",
+    "fi": "moderointi"
+  },
+  {
+    "en": "spam",
+    "fi": "roskaposti"
+  },
+  {
+    "en": "block (a person)",
+    "fi": "estä"
+  },
+  {
+    "en": "approve",
+    "fi": "hyväksy"
+  },
+  {
+    "en": "reject",
+    "fi": "hylkää"
+  },
+  {
+    "en": "pending",
+    "fi": "odottaa",
+    "note": "Status label \"Odottaa\"."
+  },
+  {
+    "en": "draft",
+    "fi": "luonnos"
+  },
+  {
+    "en": "publish",
+    "fi": "julkaise",
+    "note": "\"Published\" = \"Julkaistu\"."
+  },
+  {
+    "en": "schedule",
+    "fi": "ajasta",
+    "note": "\"Scheduled\" = \"Ajastettu\". Noun \"aikataulu\"."
+  },
+  {
+    "en": "archive",
+    "fi": "arkistoi",
+    "note": "Noun \"arkisto\". \"Archived\" = \"Arkistoitu\"."
+  },
+  {
+    "en": "snooze",
+    "fi": "torkuta",
+    "note": "\"Snoozed until {date}\" = \"Torkutettu {date} asti\"."
+  },
+  {
+    "en": "assign",
+    "fi": "määritä",
+    "note": "\"Assign to\" = \"Määritä käsittelijäksi\"."
+  },
+  {
+    "en": "assignee",
+    "fi": "käsittelijä",
+    "note": "\"Unassigned\" = \"Ei käsittelijää\"."
+  },
+  {
+    "en": "open / closed (state)",
+    "fi": "avoin / suljettu"
+  },
+  {
+    "en": "resolved",
+    "fi": "ratkaistu"
+  },
+  {
+    "en": "reopen",
+    "fi": "avaa uudelleen"
+  },
+  {
+    "en": "in progress",
+    "fi": "työn alla"
+  },
+  {
+    "en": "planned",
+    "fi": "suunniteltu"
+  },
+  {
+    "en": "under review",
+    "fi": "arvioitavana"
+  },
+  {
+    "en": "completed",
+    "fi": "valmis"
+  },
+  {
+    "en": "queue",
+    "fi": "jono"
+  },
+  {
+    "en": "view (saved view)",
+    "fi": "näkymä"
+  },
+  {
+    "en": "views (count)",
+    "fi": "katselukerrat"
+  },
+  {
+    "en": "filter",
+    "fi": "suodata",
+    "note": "Noun \"suodatin\"."
+  },
+  {
+    "en": "sort",
+    "fi": "lajittele",
+    "note": "Noun \"lajittelu\"."
+  },
+  {
+    "en": "search",
+    "fi": "hae",
+    "note": "Noun \"haku\". Placeholder \"Hae…\"."
+  },
+  {
+    "en": "trending",
+    "fi": "nousussa"
+  },
+  {
+    "en": "top",
+    "fi": "suosituimmat"
+  },
+  {
+    "en": "newest / oldest",
+    "fi": "uusimmat / vanhimmat"
+  },
+  {
+    "en": "channel",
+    "fi": "kanava"
+  },
+  {
+    "en": "thread",
+    "fi": "ketju"
+  },
+  {
+    "en": "attachment",
+    "fi": "liite"
+  },
+  {
+    "en": "file",
+    "fi": "tiedosto"
+  },
+  {
+    "en": "upload / download",
+    "fi": "lataa",
+    "note": "\"Uploading…\" = \"Ladataan…\". Download is also \"Lataa\"; where both sit side by side, download = \"Tallenna laitteelle\"."
+  },
+  {
+    "en": "import / export",
+    "fi": "tuo / vie",
+    "note": "\"Export CSV\" = \"Vie CSV\"."
+  },
+  {
+    "en": "integration",
+    "fi": "integraatio"
+  },
+  {
+    "en": "API key",
+    "fi": "API-avain"
+  },
+  {
+    "en": "webhook",
+    "fi": "webhook",
+    "note": "Stays. Compounds with hyphen: \"webhook-URL\"."
+  },
+  {
+    "en": "signing secret",
+    "fi": "allekirjoitussalaisuus"
+  },
+  {
+    "en": "domain",
+    "fi": "verkkotunnus",
+    "note": "\"Custom domain\" = \"oma verkkotunnus\"."
+  },
+  {
+    "en": "sender",
+    "fi": "lähettäjä"
+  },
+  {
+    "en": "brand",
+    "fi": "brändi"
+  },
+  {
+    "en": "theme",
+    "fi": "teema"
+  },
+  {
+    "en": "appearance",
+    "fi": "ulkoasu"
+  },
+  {
+    "en": "widget",
+    "fi": "widget",
+    "note": "Stays. Inflects: widgetin, widgetissä."
+  },
+  {
+    "en": "Messenger",
+    "fi": "Messenger",
+    "note": "Product surface name, stays. Inflects: Messengerissä."
+  },
+  {
+    "en": "launcher",
+    "fi": "avauspainike",
+    "note": "The button that opens the Messenger."
+  },
+  {
+    "en": "banner",
+    "fi": "banneri"
+  },
+  {
+    "en": "announcement",
+    "fi": "tiedote"
+  },
+  {
+    "en": "tour",
+    "fi": "esittely"
+  },
+  {
+    "en": "checklist",
+    "fi": "tarkistuslista"
+  },
+  {
+    "en": "embed",
+    "fi": "upota",
+    "note": "Noun \"upotus\"."
+  },
+  {
+    "en": "survey",
+    "fi": "kysely"
+  },
+  {
+    "en": "office hours",
+    "fi": "palveluajat"
+  },
+  {
+    "en": "online / away",
+    "fi": "paikalla / poissa"
+  },
+  {
+    "en": "analytics",
+    "fi": "analytiikka"
+  },
+  {
+    "en": "dashboard",
+    "fi": "koontinäkymä"
+  },
+  {
+    "en": "insights",
+    "fi": "näkemykset",
+    "note": "\"AI insights\" = \"Tekoälyn näkemykset\"."
+  },
+  {
+    "en": "activity",
+    "fi": "toiminta"
+  },
+  {
+    "en": "incident",
+    "fi": "häiriö",
+    "note": "\"Open incidents\" = \"Avoimet häiriöt\"."
+  },
+  {
+    "en": "monitor",
+    "fi": "valvonta",
+    "note": "A configured uptime check. Plural valvonnat. \"New monitor\" = \"Uusi valvonta\"."
+  },
+  {
+    "en": "maintenance",
+    "fi": "huoltokatko",
+    "note": "\"Scheduled maintenance\" = \"Suunniteltu huoltokatko\"."
+  },
+  {
+    "en": "service (status page)",
+    "fi": "palvelu"
+  },
+  {
+    "en": "component",
+    "fi": "komponentti"
+  },
+  {
+    "en": "uptime",
+    "fi": "käytettävyys",
+    "note": "\"{pct}% uptime\" = \"{pct} % käytettävyys\"."
+  },
+  {
+    "en": "outage",
+    "fi": "katkos"
+  },
+  {
+    "en": "operational",
+    "fi": "toiminnassa"
+  },
+  {
+    "en": "degraded performance",
+    "fi": "heikentynyt suorituskyky"
+  },
+  {
+    "en": "settings",
+    "fi": "asetukset"
+  },
+  {
+    "en": "general",
+    "fi": "yleiset",
+    "note": "Settings tab \"Yleiset\"."
+  },
+  {
+    "en": "account",
+    "fi": "tili"
+  },
+  {
+    "en": "profile",
+    "fi": "profiili"
+  },
+  {
+    "en": "avatar",
+    "fi": "profiilikuva"
+  },
+  {
+    "en": "language",
+    "fi": "kieli"
+  },
+  {
+    "en": "translation",
+    "fi": "käännös"
+  },
+  {
+    "en": "email",
+    "fi": "sähköposti",
+    "note": "\"Email address\" = \"Sähköpostiosoite\"."
+  },
+  {
+    "en": "password",
+    "fi": "salasana"
+  },
+  {
+    "en": "magic link",
+    "fi": "kirjautumislinkki"
+  },
+  {
+    "en": "sign in / log in",
+    "fi": "kirjaudu sisään",
+    "note": "Short button may be \"Kirjaudu\"."
+  },
+  {
+    "en": "sign out",
+    "fi": "kirjaudu ulos"
+  },
+  {
+    "en": "sign up",
+    "fi": "luo tili"
+  },
+  {
+    "en": "single sign-on (SSO)",
+    "fi": "kertakirjautuminen (SSO)",
+    "note": "Short: \"SSO\"."
+  },
+  {
+    "en": "anonymous",
+    "fi": "anonyymi"
+  },
+  {
+    "en": "unnamed",
+    "fi": "nimetön"
+  },
+  {
+    "en": "cancel",
+    "fi": "peruuta"
+  },
+  {
+    "en": "save / save changes",
+    "fi": "tallenna / tallenna muutokset"
+  },
+  {
+    "en": "delete / remove",
+    "fi": "poista",
+    "note": "\"Remove\" in the sense of take off a list = \"Poista\"."
+  },
+  {
+    "en": "edit",
+    "fi": "muokkaa"
+  },
+  {
+    "en": "dismiss",
+    "fi": "ohita",
+    "note": "Close-type dismiss = \"Sulje\"."
+  },
+  {
+    "en": "undo",
+    "fi": "kumoa"
+  },
+  {
+    "en": "try again / retry",
+    "fi": "yritä uudelleen"
+  },
+  {
+    "en": "load more",
+    "fi": "lataa lisää"
+  },
+  {
+    "en": "copy / copied",
+    "fi": "kopioi / kopioitu"
+  },
+  {
+    "en": "done",
+    "fi": "valmis"
+  },
+  {
+    "en": "back / next",
+    "fi": "takaisin / seuraava"
+  },
+  {
+    "en": "preview",
+    "fi": "esikatselu"
+  },
+  {
+    "en": "optional",
+    "fi": "valinnainen",
+    "note": "\"(optional)\" = \"(valinnainen)\"."
+  },
+  {
+    "en": "required",
+    "fi": "pakollinen"
+  }
+]

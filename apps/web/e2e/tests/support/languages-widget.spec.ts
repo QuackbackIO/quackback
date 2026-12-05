@@ -16,6 +16,7 @@ import {
   hcLanguages,
   htmlLang,
   openHelpWidget,
+  RTL_LOCALES,
   seedArticle,
   seedCollection,
   snap,
@@ -48,7 +49,10 @@ async function expectWidgetIn(widget: FrameLocator, locale: string): Promise<voi
     timeout: 20_000,
   })
   await expect(widget.locator('html')).toHaveAttribute('lang', htmlLang(locale))
-  await expect(widget.locator('html')).toHaveAttribute('dir', locale === 'ar' ? 'rtl' : 'ltr')
+  await expect(widget.locator('html')).toHaveAttribute(
+    'dir',
+    RTL_LOCALES.has(locale) ? 'rtl' : 'ltr'
+  )
 }
 
 const TRANSLATIONS: {
@@ -120,7 +124,7 @@ test.describe("the widget's Help tab in each language", () => {
       await withSettings({ ...hcLanguages({ main: 'de' }), widget_config: HELP_TAB }, async () => {
         for (const [tag, ui] of [
           ['en-US', 'en'],
-          ['sw-KE', 'de'],
+          ['xh-ZA', 'de'],
           ['ar-EG', 'ar'],
         ] as const) {
           await helpWidget(browser, tag, {}, async (widget, page) => {
