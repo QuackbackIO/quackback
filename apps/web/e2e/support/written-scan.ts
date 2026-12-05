@@ -130,8 +130,9 @@ export async function bodyLayout(
 export async function latinLedRtl(scope: Page | FrameLocator): Promise<string[]> {
   return scope.locator('body').evaluate((body) => {
     // Arabic script (Arabic, Persian, Urdu) and Hebrew.
-    const arabic = /[֐-׿؀-ۿݐ-ݿיִ-﷿ﹰ-﻿]/
-    const strong = /[A-Za-zÀ-ɏ֐-׿؀-ۿݐ-ݿיִ-﷿ﹰ-﻿]/
+    const arabic = /[\u0590-\u05ff\u0600-\u06ff\u0750-\u077f\ufb1d-\ufdff\ufe70-\ufeff]/
+    const strong =
+      /[A-Za-z\u00c0-\u024f\u0590-\u05ff\u0600-\u06ff\u0750-\u077f\ufb1d-\ufdff\ufe70-\ufeff]/
     const isolated = (el: Element) => {
       const bidi = getComputedStyle(el).unicodeBidi
       return el.hasAttribute('dir') || bidi.includes('isolate') || bidi === 'plaintext'
