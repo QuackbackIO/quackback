@@ -11144,5 +11144,11 @@
   "admin.settings.widget.settingsPage.eGChatWith": "مثال: تحدّث معنا",
   "admin.settings.widget.settingsPage.launcherGreeting": "ترحيب زر التشغيل",
   "admin.settings.widget.settingsPage.eGNeedA": "مثال: تحتاج إلى مساعدة؟",
-  "admin.status.admin.headerTitle": "الحالة"
+  "admin.status.admin.headerTitle": "الحالة",
+  "admin.settings.workspace.membersTab.justYou": "أنت وحدك حتى الآن. أضف زميلًا ليشاركك الرد على العملاء وفرز الملاحظات.",
+  "admin.settings.workspace.roleEditor.aiKnowledgeNote": "تتيح أيٌّ من صلاحيتي الإدارة عرض كل معرفة الذكاء الاصطناعي، حتى العناصر التي يستخدمها مساعد واحد فقط. يتطلب تغيير عنصر صلاحية الإدارة لكل مساعد يستخدمه.",
+  "admin.integrationProviders.trello.resyncStillPrevious": "لا تزال مزامنة الحالة تتبع اللوحة السابقة. أوقفها ثم شغّلها لتتبع هذه اللوحة.",
+  "admin.integrationProviders.trello.resyncOff": "مزامنة الحالة متوقفة: {reason}",
+  "admin.integrationProviders.trello.resyncBoardNotWatched": "تعذّرت مراقبة اللوحة الجديدة",
+  "admin.integrationProviders.trello.finishSetup": "أوقف مزامنة الحالة ثم شغّلها لإكمال الإعداد."
 }

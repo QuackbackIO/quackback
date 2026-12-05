@@ -88,7 +88,7 @@ describe('MembersTab add people', () => {
   })
 
   it('says what a teammate is for while the owner is on their own', async () => {
-    render(
+    renderInEnglish(
       <MembersTab
         currentMember={{
           id: 'principal_admin' as never,
@@ -116,7 +116,7 @@ describe('MembersTab add people', () => {
         role: 'member',
       },
     ]
-    render(
+    renderInEnglish(
       <MembersTab
         currentMember={{
           id: 'principal_admin' as never,
@@ -130,7 +130,7 @@ describe('MembersTab add people', () => {
     cleanup()
     teamData.members = solo
 
-    render(
+    renderInEnglish(
       <MembersTab
         currentMember={{
           id: 'principal_admin' as never,

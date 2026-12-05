@@ -11144,5 +11144,11 @@
   "admin.settings.widget.settingsPage.eGChatWith": "bijv. Chat met ons",
   "admin.settings.widget.settingsPage.launcherGreeting": "Begroeting bij de launcher",
   "admin.settings.widget.settingsPage.eGNeedA": "bijv. Hulp nodig?",
-  "admin.status.admin.headerTitle": "Status"
+  "admin.status.admin.headerTitle": "Status",
+  "admin.settings.workspace.membersTab.justYou": "Voorlopig ben je alleen. Voeg een teamlid toe om het beantwoorden van klanten en het sorteren van feedback te delen.",
+  "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Met elk van beide beheerrechten zie je alle AI-kennis, ook items die maar één assistent gebruikt. Om een item te wijzigen heb je het beheerrecht nodig voor elke assistent die het gebruikt.",
+  "admin.integrationProviders.trello.resyncStillPrevious": "Statussynchronisatie volgt nog het vorige bord. Zet hem uit en weer aan om dit bord te volgen.",
+  "admin.integrationProviders.trello.resyncOff": "Statussynchronisatie staat uit: {reason}",
+  "admin.integrationProviders.trello.resyncBoardNotWatched": "het nieuwe bord kon niet worden gevolgd",
+  "admin.integrationProviders.trello.finishSetup": "Zet statussynchronisatie uit en weer aan om het instellen af te ronden."
 }

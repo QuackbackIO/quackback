@@ -121,6 +121,11 @@ function isBranching(node: Node | null | undefined): boolean {
 
 function calleeName(node: Node): string {
   if (node.type === 'Identifier') return node.name as string
+  // `log().warn(…)`: a logger reached through a call reads as `log().warn`.
+  if (node.type === 'CallExpression' && (node.arguments as Node[]).length === 0) {
+    const inner = calleeName(node.callee as Node)
+    return inner ? `${inner}()` : ''
+  }
   if (node.type === 'MemberExpression' && !node.computed) {
     const object = calleeName(node.object as Node)
     return object ? `${object}.${(node.property as Node).name as string}` : ''
@@ -175,7 +180,7 @@ export function readsAsPhrase(text: string): boolean {
  * English because analytics and support links read it.
  */
 const UNSHOWN_CALLS =
-  /^(console|log|logger)\.|^(cn|clsx|cva|twMerge|require|invariant|assert|adminPageHead)$|(^|\.)(matchMedia|querySelector|querySelectorAll|getElementById|setAttribute|getAttribute|addEventListener|removeEventListener|setItem|getItem|removeItem)$/
+  /^(console|log|logger)(\(\))?\.|^(cn|clsx|cva|twMerge|require|invariant|assert|adminPageHead)$|(^|\.)(matchMedia|querySelector|querySelectorAll|getElementById|setAttribute|getAttribute|addEventListener|removeEventListener|setItem|getItem|removeItem)$/
 
 /** Props whose value is a value, not words: classes, ids, links, keys. */
 const VALUE_PROPS =

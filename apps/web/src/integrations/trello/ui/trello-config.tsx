@@ -202,15 +202,33 @@ export function TrelloConfig({
       await disableSync.mutateAsync(target)
     } catch {
       setResyncError(
-        'Status sync still follows the previous board. Turn it off and on to follow this one.'
+        intl.formatMessage({
+          id: 'admin.integrationProviders.trello.resyncStillPrevious',
+          defaultMessage:
+            'Status sync still follows the previous board. Turn it off and on to follow this one.',
+        })
       )
       return
     }
     try {
       await enableSync.mutateAsync(target)
     } catch (error) {
-      const reason = error instanceof Error ? error.message : 'the new board could not be watched'
-      setResyncError(`Status sync is off: ${reason}`)
+      const reason =
+        error instanceof Error
+          ? error.message
+          : intl.formatMessage({
+              id: 'admin.integrationProviders.trello.resyncBoardNotWatched',
+              defaultMessage: 'the new board could not be watched',
+            })
+      setResyncError(
+        intl.formatMessage(
+          {
+            id: 'admin.integrationProviders.trello.resyncOff',
+            defaultMessage: 'Status sync is off: {reason}',
+          },
+          { reason }
+        )
+      )
     }
   }
 
@@ -377,7 +395,10 @@ export function TrelloConfig({
 
       {statusSyncEnabled && !initialConfig.externalWebhookId && (
         <p className="text-xs text-muted-foreground">
-          Turn status sync off and on to finish setup.
+          {intl.formatMessage({
+            id: 'admin.integrationProviders.trello.finishSetup',
+            defaultMessage: 'Turn status sync off and on to finish setup.',
+          })}
         </p>
       )}
 

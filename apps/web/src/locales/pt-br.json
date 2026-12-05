@@ -11144,5 +11144,11 @@
   "admin.settings.widget.settingsPage.eGChatWith": "ex.: Fale com a gente",
   "admin.settings.widget.settingsPage.launcherGreeting": "Saudação do botão do widget",
   "admin.settings.widget.settingsPage.eGNeedA": "ex.: Precisa de ajuda?",
-  "admin.status.admin.headerTitle": "Status"
+  "admin.status.admin.headerTitle": "Status",
+  "admin.settings.workspace.membersTab.justYou": "Por enquanto é só você. Adicione um colega para dividir as respostas aos clientes e a triagem do feedback.",
+  "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Qualquer uma das permissões de gerenciamento permite ver todo o conhecimento da IA, até itens que só um assistente usa. Alterar um item exige a permissão de gerenciamento de cada assistente que o usa.",
+  "admin.integrationProviders.trello.resyncStillPrevious": "A sincronização de status ainda segue o quadro anterior. Desative e ative de novo para seguir este.",
+  "admin.integrationProviders.trello.resyncOff": "A sincronização de status está desativada: {reason}",
+  "admin.integrationProviders.trello.resyncBoardNotWatched": "não foi possível monitorar o novo quadro",
+  "admin.integrationProviders.trello.finishSetup": "Desative e ative de novo a sincronização de status para concluir a configuração."
 }

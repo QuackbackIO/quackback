@@ -11144,5 +11144,11 @@
   "admin.settings.widget.settingsPage.eGChatWith": "例如：和我们聊聊",
   "admin.settings.widget.settingsPage.launcherGreeting": "启动按钮问候语",
   "admin.settings.widget.settingsPage.eGNeedA": "例如：需要帮忙吗？",
-  "admin.status.admin.headerTitle": "状态"
+  "admin.status.admin.headerTitle": "状态",
+  "admin.settings.workspace.membersTab.justYou": "目前只有你一人。添加队友，一起回复客户、分拣反馈。",
+  "admin.settings.workspace.roleEditor.aiKnowledgeNote": "任一管理权限都可以查看全部 AI 知识，包括只有一个助手使用的条目。修改条目需要拥有每个使用该条目的助手的管理权限。",
+  "admin.integrationProviders.trello.resyncStillPrevious": "状态同步仍在跟随之前的看板。关闭后重新开启，即可跟随这个看板。",
+  "admin.integrationProviders.trello.resyncOff": "状态同步已关闭：{reason}",
+  "admin.integrationProviders.trello.resyncBoardNotWatched": "无法监听新的看板",
+  "admin.integrationProviders.trello.finishSetup": "关闭后重新开启状态同步以完成设置。"
 }

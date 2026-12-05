@@ -45,8 +45,11 @@ import { toastError } from '@/lib/client/error-notice'
  * one); changing an item takes the manage permission of every assistant it is
  * on (lib/shared/ai-permissions.ts).
  */
-const AI_KNOWLEDGE_NOTE =
-  'Either manage permission can view all AI knowledge, even items only one assistant uses. Changing an item needs the manage permission for every assistant that uses it.'
+const AI_KNOWLEDGE_NOTE = {
+  id: 'admin.settings.workspace.roleEditor.aiKnowledgeNote',
+  defaultMessage:
+    'Either manage permission can view all AI knowledge, even items only one assistant uses. Changing an item needs the manage permission for every assistant that uses it.',
+}
 
 type RoleWithMeta = Awaited<ReturnType<typeof listRolesFn>>['roles'][number]
 
@@ -442,8 +445,8 @@ export function RoleEditor(props: RoleEditorProps) {
                 </button>
               </div>
               {isOpen && category === 'ai' && (
-                <p className="border-t border-border/50 bg-muted/20 pb-1 pl-10 pr-4 pt-2 text-xs text-muted-foreground sm:pl-12 sm:pr-6">
-                  {AI_KNOWLEDGE_NOTE}
+                <p className="border-t border-border/50 bg-muted/20 pb-1 ps-10 pe-4 pt-2 text-xs text-muted-foreground sm:ps-12 sm:pe-6">
+                  <FormattedMessage {...AI_KNOWLEDGE_NOTE} />
                 </p>
               )}
               {isOpen && (

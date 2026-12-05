@@ -11144,5 +11144,11 @@
   "admin.settings.widget.settingsPage.eGChatWith": "np. Napisz do nas",
   "admin.settings.widget.settingsPage.launcherGreeting": "Powitanie przy przycisku",
   "admin.settings.widget.settingsPage.eGNeedA": "np. Potrzebujesz pomocy?",
-  "admin.status.admin.headerTitle": "Status"
+  "admin.status.admin.headerTitle": "Status",
+  "admin.settings.workspace.membersTab.justYou": "Na razie jesteś tu sam. Dodaj członka zespołu, aby dzielić się odpowiadaniem klientom i porządkowaniem opinii.",
+  "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Każde z dwóch uprawnień do zarządzania pozwala wyświetlić całą wiedzę AI, nawet elementy używane tylko przez jednego asystenta. Zmiana elementu wymaga uprawnienia do zarządzania każdym asystentem, który go używa.",
+  "admin.integrationProviders.trello.resyncStillPrevious": "Synchronizacja statusów nadal śledzi poprzednią tablicę. Wyłącz ją i włącz ponownie, aby śledziła tę.",
+  "admin.integrationProviders.trello.resyncOff": "Synchronizacja statusów jest wyłączona: {reason}",
+  "admin.integrationProviders.trello.resyncBoardNotWatched": "nie udało się obserwować nowej tablicy",
+  "admin.integrationProviders.trello.finishSetup": "Wyłącz i ponownie włącz synchronizację statusów, aby dokończyć konfigurację."
 }

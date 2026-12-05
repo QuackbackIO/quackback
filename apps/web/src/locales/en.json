@@ -11144,5 +11144,11 @@
   "admin.settings.widget.settingsPage.eGChatWith": "e.g. Chat with us",
   "admin.settings.widget.settingsPage.launcherGreeting": "Launcher greeting",
   "admin.settings.widget.settingsPage.eGNeedA": "e.g. Need a hand?",
-  "admin.status.admin.headerTitle": "Status"
+  "admin.status.admin.headerTitle": "Status",
+  "admin.settings.workspace.membersTab.justYou": "It’s just you so far. Add a teammate to share replying to customers and triaging feedback.",
+  "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Either manage permission can view all AI knowledge, even items only one assistant uses. Changing an item needs the manage permission for every assistant that uses it.",
+  "admin.integrationProviders.trello.resyncStillPrevious": "Status sync still follows the previous board. Turn it off and on to follow this one.",
+  "admin.integrationProviders.trello.resyncOff": "Status sync is off: {reason}",
+  "admin.integrationProviders.trello.resyncBoardNotWatched": "the new board could not be watched",
+  "admin.integrationProviders.trello.finishSetup": "Turn status sync off and on to finish setup."
 }

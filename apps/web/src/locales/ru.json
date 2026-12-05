@@ -11144,5 +11144,11 @@
   "admin.settings.widget.settingsPage.eGChatWith": "например, Напишите нам",
   "admin.settings.widget.settingsPage.launcherGreeting": "Приветствие кнопки запуска",
   "admin.settings.widget.settingsPage.eGNeedA": "например, Нужна помощь?",
-  "admin.status.admin.headerTitle": "Статус"
+  "admin.status.admin.headerTitle": "Статус",
+  "admin.settings.workspace.membersTab.justYou": "Пока здесь только вы. Добавьте коллегу, чтобы вместе отвечать клиентам и разбирать отзывы.",
+  "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Любое из двух прав на управление позволяет видеть все знания ИИ, даже элементы, которые использует только один ассистент. Чтобы изменить элемент, нужно право на управление каждым ассистентом, который его использует.",
+  "admin.integrationProviders.trello.resyncStillPrevious": "Синхронизация статусов всё ещё следит за прежней доской. Выключите и снова включите её, чтобы она следила за этой.",
+  "admin.integrationProviders.trello.resyncOff": "Синхронизация статусов выключена: {reason}",
+  "admin.integrationProviders.trello.resyncBoardNotWatched": "не удалось отслеживать новую доску",
+  "admin.integrationProviders.trello.finishSetup": "Выключите и снова включите синхронизацию статусов, чтобы завершить настройку."
 }

@@ -11144,5 +11144,11 @@
   "admin.settings.widget.settingsPage.eGChatWith": "ex. Discutons",
   "admin.settings.widget.settingsPage.launcherGreeting": "Message d’accueil du lanceur",
   "admin.settings.widget.settingsPage.eGNeedA": "ex. Besoin d’un coup de main ?",
-  "admin.status.admin.headerTitle": "Statut"
+  "admin.status.admin.headerTitle": "Statut",
+  "admin.settings.workspace.membersTab.justYou": "Vous êtes seul pour l’instant. Ajoutez un collègue pour partager les réponses aux clients et le tri des retours.",
+  "admin.settings.workspace.roleEditor.aiKnowledgeNote": "Chacune des deux autorisations de gestion permet de voir toutes les connaissances de l’IA, même les éléments utilisés par un seul assistant. Modifier un élément nécessite l’autorisation de gestion de chaque assistant qui l’utilise.",
+  "admin.integrationProviders.trello.resyncStillPrevious": "La synchronisation des statuts suit toujours le tableau précédent. Désactivez-la puis réactivez-la pour qu’elle suive celui-ci.",
+  "admin.integrationProviders.trello.resyncOff": "La synchronisation des statuts est désactivée : {reason}",
+  "admin.integrationProviders.trello.resyncBoardNotWatched": "le nouveau tableau n’a pas pu être surveillé",
+  "admin.integrationProviders.trello.finishSetup": "Désactivez puis réactivez la synchronisation des statuts pour terminer la configuration."
 }
