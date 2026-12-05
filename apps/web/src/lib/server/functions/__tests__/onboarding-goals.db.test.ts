@@ -142,6 +142,7 @@ describe('wizard goals read and write', () => {
     ])
     await saveWorkspaceAndGoalFn({ data: { workspaceName: 'Acme', goals: ['status_page'] } })
     row = await testDb.query.settings.findFirst()
+    expect(JSON.parse(row!.featureFlags!).statusPage).toBe(true)
     expect(await testDb.query.statusComponents.findMany()).toHaveLength(1)
   })
 
