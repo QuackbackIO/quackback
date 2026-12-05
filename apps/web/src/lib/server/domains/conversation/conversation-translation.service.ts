@@ -50,6 +50,7 @@ import {
   conversations,
   conversationMessages,
   conversationMessageTranslations,
+  principal,
   user,
   type Conversation,
   type ConversationMessage,
@@ -62,7 +63,12 @@ import {
   callTranslationModel,
   translationOverAllowance,
 } from '@/lib/server/domains/ai/translate-call'
-import { primaryLanguageSubtag, sameLanguage } from '@/lib/shared/content-language'
+import {
+  detectedLanguageVariant,
+  primaryLanguageSubtag,
+  sameLanguage,
+} from '@/lib/shared/content-language'
+import { normalizeLocale } from '@/lib/shared/i18n'
 import { ValidationError, ForbiddenError } from '@/lib/shared/errors'
 import { canActAsAgent } from '@/lib/server/policy/conversation'
 import type { Actor } from '@/lib/server/policy/types'
@@ -339,7 +345,8 @@ export async function translateOutgoingContent(
   text: string,
   targetLocale: string
 ): Promise<string> {
-  const locale = primaryLanguageSubtag(targetLocale) ?? targetLocale
+  // The whole tag: a variant ("zh-tw", "pt-br") says which script to write.
+  const locale = targetLocale.trim().toLowerCase()
   const { system, user: userMessage } = buildInboxTranslationPrompt({ text, targetLocale: locale })
 
   let result: { content: string } | null
@@ -435,8 +442,8 @@ export async function resolveOutgoingReplyTranslation(
     throw new TranslationRichContentError()
   }
 
-  const translated = await translateOutgoingContent(input.content, context.customerLocale)
-  const targetLocale = primaryLanguageSubtag(context.customerLocale) ?? context.customerLocale
+  const targetLocale = await replyLanguageOf(input.conversationId, context.customerLocale)
+  const translated = await translateOutgoingContent(input.content, targetLocale)
   return {
     content: translated,
     // Rich formatting (bold/lists/embeds) is not preserved through a
@@ -446,6 +453,30 @@ export async function resolveOutgoingReplyTranslation(
     contentJson: null,
     translatedFrom: { originalContent: input.content, sourceLocale: teammateLocale, targetLocale },
   }
+}
+
+/**
+ * The language a reply is translated into: the detected language, as the
+ * variant the visitor reads when one is known (the same rule a workflow
+ * message follows, see detectedLanguageVariant), so a zh-tw visitor whose
+ * writing was detected as "zh" is answered in Traditional Chinese.
+ */
+async function replyLanguageOf(conversationId: ConversationId, detected: string): Promise<string> {
+  const [row] = await db
+    .select({
+      chosen: user.preferredLanguage,
+      visitorLocale: conversations.visitorLocale,
+      personDetected: user.detectedLocale,
+    })
+    .from(conversations)
+    .leftJoin(principal, eq(principal.id, conversations.visitorPrincipalId))
+    .leftJoin(user, eq(user.id, principal.userId))
+    .where(eq(conversations.id, conversationId))
+    .limit(1)
+  const known = [row?.chosen, row?.visitorLocale, row?.personDetected].map((tag) =>
+    tag ? normalizeLocale(tag) : null
+  )
+  return detectedLanguageVariant(detected.trim().toLowerCase(), known)
 }
 
 export interface InboxTranslationContext {
