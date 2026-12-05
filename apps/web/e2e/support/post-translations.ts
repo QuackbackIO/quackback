@@ -158,3 +158,46 @@ export async function keptLocales(postId: string): Promise<string[]> {
 export function frenchName(tag: string): string {
   return new Intl.DisplayNames(['fr'], { type: 'language' }).of(tag) ?? tag
 }
+
+/**
+ * A public roadmap with one column whose status the board's first post moves
+ * to, so the post shows as a roadmap card. Removes it all, post first.
+ */
+export async function seedGermanRoadmap(
+  playwright: Playwright,
+  baseURL: string | undefined,
+  board: GermanBoard,
+  word: string
+): Promise<{ id: string; remove: () => Promise<void> }> {
+  const api = await ticketApi(playwright, baseURL)
+  const created = async (path: string, data: Record<string, unknown>) => {
+    const res = await api.post(path, { data })
+    expect(res.status(), await res.text()).toBe(201)
+    return ((await res.json()) as { data: { id: string } }).data.id
+  }
+  const statusId = await created('/api/v1/statuses', {
+    name: `Geplant ${word}`,
+    slug: `geplant_${word}`,
+    color: '#3b82f6',
+    category: 'active',
+    showOnRoadmap: true,
+  })
+  const [first] = board.posts
+  const moved = await api.patch(`/api/v1/posts/${first.id}`, { data: { statusId } })
+  expect(moved.ok(), await moved.text()).toBe(true)
+  const id = await created('/api/v1/roadmaps', {
+    name: `Als Nächstes ${word}`,
+    slug: `naechstes-${word}`,
+    visibility: 'public',
+    columns: [{ statusId, name: `Bald ${word}`, color: '#3b82f6', position: 0 }],
+  })
+  return {
+    id,
+    remove: async () => {
+      await api.delete(`/api/v1/roadmaps/${id}`).catch(() => undefined)
+      await api.delete(`/api/v1/posts/${first.id}`).catch(() => undefined)
+      await api.delete(`/api/v1/statuses/${statusId}`).catch(() => undefined)
+      await api.dispose()
+    },
+  }
+}
