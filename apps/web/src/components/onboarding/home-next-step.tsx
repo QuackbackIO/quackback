@@ -43,7 +43,6 @@ const SENTENCE_CASE = new Set([
   'lv',
   'et',
   'ca',
-  ,
   'sw',
 ])
 
