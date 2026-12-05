@@ -37,10 +37,10 @@ vi.mock('@/lib/server/events/dispatch', () => ({
   dispatchChangelogPublished: vi.fn(),
 }))
 
-import { changelogEntries, changelogEntryTranslations, eq } from '@/lib/server/db'
-import { createId, type ChangelogId } from '@quackback/ids'
+import { changelogEntries, changelogEntryTranslations, eq, principal } from '@/lib/server/db'
+import { createId, type ChangelogId, type PrincipalId } from '@quackback/ids'
 import { ANONYMOUS_ACTOR } from '@/lib/server/policy/types'
-import { updateChangelog } from '../changelog.service'
+import { createChangelog, updateChangelog } from '../changelog.service'
 import { getPublicChangelogById, listPublicChangelogs } from '../changelog.public'
 import { changelogReaderFor } from '../changelog-reader-version'
 import {
@@ -84,6 +84,17 @@ describe.skipIf(!fixture.available)('changelog entries in more than one language
   })
   afterEach(fixture.rollback)
   afterAll(fixture.close)
+
+  it('stamps a new entry with the main language', async () => {
+    languages.mainLanguage = 'de'
+    const author = createId('principal') as PrincipalId
+    await testDb.insert(principal).values({ id: author, createdAt: new Date() })
+    const created = await createChangelog(
+      { title: `Neu ${run}`, content: 'Text.', publishState: { type: 'draft' } },
+      { principalId: author, name: 'Autor' }
+    )
+    expect(created.locale).toBe('de')
+  })
 
   it('writes a draft, publishes it, and lists where each language stands', async () => {
     const draft = await upsertChangelogTranslation(ENTRY, {
