@@ -19,8 +19,10 @@ import type { ChangelogCategoryId } from '@quackback/ids'
 import { WidgetChangelogListSkeleton, WidgetChangelogMoreSkeleton } from './widget-skeletons'
 import { ChangelogMetaRow } from './widget-changelog-meta'
 import { Written } from '@/components/shared/written'
-import { contentLangProps } from '@/lib/shared/i18n'
-import { ChangelogLanguageLabel } from '@/components/shared/changelog-language'
+import {
+  ChangelogLanguageLabel,
+  changelogContentLang,
+} from '@/components/shared/changelog-language'
 
 interface WidgetChangelogProps {
   /** Team label for the "From {team}" subline; omitted when unknown. */
@@ -260,7 +262,7 @@ export function WidgetChangelog({ teamName, onEntrySelect }: WidgetChangelogProp
                   isNew={isNew(entry.publishedAt)}
                   className="mb-1"
                 />
-                <div {...contentLangProps(entry.locale)}>
+                <div {...changelogContentLang(entry.locale)}>
                   <h3 className="text-sm font-semibold text-foreground line-clamp-2 leading-snug">
                     {entry.title}
                   </h3>

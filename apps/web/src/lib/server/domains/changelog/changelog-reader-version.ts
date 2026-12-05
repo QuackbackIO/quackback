@@ -47,13 +47,18 @@ export function publishedVersionWhere(reader: ChangelogReader) {
 
 /**
  * The published versions of a page of entries in the reader's language, by
- * entry. No query without a reader whose language is offered.
+ * entry. No query without a reader whose language is offered, or when every
+ * entry is in the reader's language.
  */
 export async function publishedVersionsOf(
-  entryIds: ChangelogId[],
+  entries: readonly { id: ChangelogId; locale: string }[],
   reader: ChangelogReader | null
 ): Promise<Map<ChangelogId, ChangelogTranslationRow>> {
-  if (!reader?.offered || entryIds.length === 0) return new Map()
+  if (!reader?.offered) return new Map()
+  // An entry already in the reader's language needs no version, so a page
+  // read in the language it was written in costs no query.
+  const entryIds = entries.filter((e) => e.locale !== reader.locale).map((e) => e.id)
+  if (entryIds.length === 0) return new Map()
   const rows = await db
     .select()
     .from(changelogEntryTranslations)
