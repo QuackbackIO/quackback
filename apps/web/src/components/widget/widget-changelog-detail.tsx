@@ -16,10 +16,10 @@ import { sendToHost } from '@/lib/client/widget-bridge'
 import { WidgetArticleSkeleton } from './widget-skeletons'
 import { ChangelogMetaRow } from './widget-changelog-meta'
 import { useWidgetAuth } from './widget-auth-provider'
-import { contentLangProps } from '@/lib/shared/i18n'
 import {
   ChangelogFallbackNotice,
   changelogLanguageName,
+  changelogContentLang,
 } from '@/components/shared/changelog-language'
 
 interface WidgetChangelogDetailProps {
@@ -92,11 +92,11 @@ export function WidgetChangelogDetail({ entryId }: WidgetChangelogDetailProps) {
               />
             </ChangelogFallbackNotice>
           )}
-          <div {...contentLangProps(entry.locale)}>
+          <div {...changelogContentLang(entry.locale)}>
             <WidgetPortalTitle title={entry.title} onClick={handleViewOnPortal} />
           </div>
 
-          <div className="written mt-3" {...contentLangProps(entry.locale)}>
+          <div className="written mt-3" {...changelogContentLang(entry.locale)}>
             {entry.contentJson && isRichTextContent(entry.contentJson) ? (
               <EmbedHydration>
                 <RichTextContent

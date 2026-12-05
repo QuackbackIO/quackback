@@ -9,10 +9,10 @@ import { ChevronUpIcon } from '@heroicons/react/24/outline'
 import type { ChangelogId, PostId } from '@quackback/ids'
 import type { JSONContent } from '@tiptap/react'
 import type { TiptapContent } from '@/lib/shared/db-types'
-import { contentLangProps } from '@/lib/shared/i18n'
 import {
   ChangelogFallbackNotice,
   changelogLanguageName,
+  changelogContentLang,
 } from '@/components/shared/changelog-language'
 
 interface LinkedPost {
@@ -112,7 +112,7 @@ export function ChangelogEntryDetail({
             </ChangelogFallbackNotice>
           )}
 
-          <div {...contentLangProps(locale)}>
+          <div {...changelogContentLang(locale)}>
             {/* Title */}
             <h1 className="text-3xl font-bold leading-tight">{title}</h1>
 
