@@ -8,6 +8,21 @@ import { TR } from './same-as-english/tr'
 import { ID } from './same-as-english/id'
 import { RO } from './same-as-english/ro'
 import { HU } from './same-as-english/hu'
+import { CS } from './same-as-english/cs'
+import { SK } from './same-as-english/sk'
+import { EL } from './same-as-english/el'
+import { BG } from './same-as-english/bg'
+import { HR } from './same-as-english/hr'
+import { SR } from './same-as-english/sr'
+import { BS } from './same-as-english/bs'
+import { SL } from './same-as-english/sl'
+import { LT } from './same-as-english/lt'
+import { LV } from './same-as-english/lv'
+import { ET } from './same-as-english/et'
+import { CA } from './same-as-english/ca'
+import { SW } from './same-as-english/sw'
+import { MN } from './same-as-english/mn'
+import { UZ } from './same-as-english/uz'
 // English strings a locale legitimately keeps as-is: cognates ("Status" in
 // German), loanwords the catalog uses on purpose ("Roadmap" in pt-br) and
 // example emails. Anything else identical to English is a string someone
@@ -316,6 +331,10 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     'Hindi',
     'Bengali',
     'Filipino',
+    // The language's name, written as in English in French.
+    'Catalan',
+    // The language's name, written as in English in French.
+    'Swahili',
   ],
   es: [
     // Settings > Ticket types: a field shown to customers, and a type's ticket count.
@@ -630,6 +649,8 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
     // The language's name reads as in English.
     'Urdu',
     'Hindi',
+    // The language's name, written as in English in Dutch.
+    'Swahili',
   ],
   pl: [
     // The preview's size line: a number of pixels and a percent.
@@ -1204,4 +1225,19 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   id: ID,
   ro: RO,
   hu: HU,
+  cs: CS,
+  sk: SK,
+  el: EL,
+  bg: BG,
+  hr: HR,
+  sr: SR,
+  bs: BS,
+  sl: SL,
+  lt: LT,
+  lv: LV,
+  et: ET,
+  ca: CA,
+  sw: SW,
+  mn: MN,
+  uz: UZ,
 }

@@ -42,11 +42,15 @@ describe('labels for a locale', () => {
   )
 
   it.each(WIDGET_LOCALES.filter((locale) => locale !== 'en'))(
-    'names the launcher and panel in %s, not in English',
+    'names the panel and the launcher in %s, not in English',
     (locale) => {
-      expect(launcherLabels(locale).open).not.toBe('Open help')
-      expect(launcherLabels(locale).close).not.toBe('Close help')
-      expect(panelTitle(locale)).not.toBe('Help')
+      const english = launcherLabels('en')
+      const labels = launcherLabels(locale)
+      expect(panelTitle(locale)).not.toBe(panelTitle('en'))
+      expect(labels.open).not.toBe(english.open)
+      expect(labels.close).not.toBe(english.close)
+      expect(labels.unread('Help', 2)).not.toBe(english.unread('Help', 2))
+      expect(labels.updates('Help')).not.toBe(english.updates('Help'))
     }
   )
 })
