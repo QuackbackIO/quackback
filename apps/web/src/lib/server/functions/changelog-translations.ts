@@ -52,11 +52,15 @@ function forClient<
   }
 }
 
-/** Where each language the entry offers stands, and whether AI can draft one. */
+/**
+ * Where each language the entry offers stands, and whether AI can draft one.
+ * The reads need only draft access, like the REST GETs; every write needs
+ * changelog.manage.
+ */
 export const getChangelogLanguagesFn = createServerFn({ method: 'GET' })
   .validator(z.object({ entryId: changelogIdSchema }))
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.CHANGELOG_MANAGE })
+    await requireAuth({ permission: PERMISSIONS.CHANGELOG_VIEW_DRAFT })
     const [{ getChangelogLanguageOverview }, { changelogTranslationAiAvailable }] =
       await Promise.all([
         import('@/lib/server/domains/changelog/changelog-translations.service'),
@@ -72,7 +76,7 @@ export const getChangelogLanguagesFn = createServerFn({ method: 'GET' })
 export const getChangelogTranslationFn = createServerFn({ method: 'GET' })
   .validator(versionKey)
   .handler(async ({ data }) => {
-    await requireAuth({ permission: PERMISSIONS.CHANGELOG_MANAGE })
+    await requireAuth({ permission: PERMISSIONS.CHANGELOG_VIEW_DRAFT })
     const [{ getChangelogTranslation }, { editorContentJson }] = await Promise.all([
       import('@/lib/server/domains/changelog/changelog-translations.service'),
       import('@/lib/server/domains/changelog/changelog-editor-doc'),

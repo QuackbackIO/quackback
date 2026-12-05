@@ -17,15 +17,19 @@ import { supportDb } from '../../support/db'
 import { withSettings, type SettingsPatch } from '../../support/isolated-settings'
 import { asVisitor, openWidgetAt, snap, words } from '../../support/languages'
 import { fakeAi } from '../../support/fake-ai-client'
-import { mailTo, waitForMail } from '../../support/mailpit'
+import { waitForMail } from '../../support/mailpit'
+import { mcpCall } from '../../support/api-client'
+import { hooksApi } from '../../support/webhooks'
 import { personApi } from '../../support/server-fns'
 import { runSweep } from '../../support/sweeps'
 import { seedSegment } from '../../product/api-rest-content'
 import {
+  announcementsTo,
   changelogSubscriber,
   createEntry,
   makeJobDue,
   retireChangelog,
+  trackEntry,
 } from '../../product/changelog'
 import { waitForHydration } from '../../utils/helpers'
 
@@ -36,11 +40,17 @@ const CHANGELOG_LANGUAGES: SettingsPatch = {
   widget_config: { 'tabs.changelog': true },
 }
 
-/** A published English entry, and its id. */
+/**
+ * A published English entry, and its id. Seeded as already announced
+ * (notified_at set), so no changelog reconcile mails it to another test's
+ * subscribers; retired after the test.
+ */
 async function seedEntry(title: string, body: string): Promise<string> {
   const id = generateId('changelog')
-  await supportDb()`INSERT INTO changelog_entries (id, title, content, published_at, locale)
-    VALUES (${toUuid(id)}, ${title}, ${body}, NOW() - interval '1 minute', 'en')`
+  await supportDb()`INSERT INTO changelog_entries
+      (id, title, content, published_at, notified_at, locale)
+    VALUES (${toUuid(id)}, ${title}, ${body}, NOW() - interval '1 minute', NOW(), 'en')`
+  trackEntry(id)
   return id
 }
 
@@ -85,6 +95,8 @@ async function versionRow(entryId: string, locale: string) {
 
 test.describe('the changelog in more than one language', () => {
   test.skip(!ISOLATED, "turns on the workspace's changelog languages; runs in support-isolated")
+  // Each test's entries and subscribers are retired when it ends.
+  test.afterEach(() => retireChangelog())
 
   test(
     'LANG-CL-1 a published German version shows to a German reader on the portal and in the widget; a French reader sees English with the notice',
@@ -287,6 +299,7 @@ test.describe('the changelog in more than one language', () => {
           await supportDb()`INSERT INTO changelog_entries (id, title, content, locale, segment_ids)
             VALUES (${toUuid(entryId)}, ${english}, 'Dark mode is here.', 'en',
                     ${supportDb().json([segment])})`
+          trackEntry(entryId)
           await seedVersion(entryId, 'de', {
             title: germanTitle,
             body: 'Der Dunkelmodus ist da.',
@@ -325,9 +338,9 @@ test.describe('the changelog in more than one language', () => {
           expect(toFrench.HTML).toContain('lang="en"')
           expect(toFrench.HTML).toContain(words('fr', 'email.changelog.cta'))
 
-          // One email each, as counted.
-          expect(await mailTo(german.email)).toHaveLength(1)
-          expect(await mailTo(french.email)).toHaveLength(1)
+          // One email each for this entry, as counted.
+          expect(await announcementsTo(german.email, germanTitle)).toHaveLength(1)
+          expect(await announcementsTo(french.email, english)).toHaveLength(1)
         })
       } finally {
         await retireChangelog()
@@ -374,6 +387,104 @@ test.describe('the changelog in more than one language', () => {
         })
       } finally {
         await retireChangelog()
+      }
+    }
+  )
+
+  test(
+    'LANG-CL-5 REST and MCP write, publish and read an entry per language, ?locale= says which language came back',
+    { tag: ['@core', '@isolated'] },
+    async ({ playwright, baseURL, people, browser, marker }) => {
+      const api = await hooksApi(playwright, baseURL, people, marker)
+      try {
+        await withSettings(CHANGELOG_LANGUAGES, async () => {
+          const english = `Dark mode ${marker}`
+          const german = `Dunkelmodus ${marker}`
+          const french = `Mode sombre ${marker}`
+          const entryId = await seedEntry(english, 'Dark mode is here.')
+          const base = `/api/v1/changelog/${entryId}`
+
+          // REST: a German draft, then read in German: the draft is not what readers get.
+          const put = await api.put(`${base}/translations/DE`, {
+            data: { title: german, content: 'Der **Dunkelmodus** ist da.' },
+          })
+          expect(put.status(), await put.text()).toBe(200)
+          expect((await put.json()).data).toMatchObject({
+            locale: 'de',
+            status: 'draft',
+            title: german,
+            needsUpdate: false,
+          })
+          let read = (await (await api.get(`${base}?locale=de`)).json()).data
+          expect(read).toMatchObject({ title: english, language: 'en', fellBack: true })
+          expect(read.translations).toEqual([
+            expect.objectContaining({ locale: 'de', status: 'draft', title: german }),
+          ])
+
+          // Published: the entry and the list read in German.
+          const pub = await api.put(`${base}/translations/de`, {
+            data: { title: german, content: 'Der **Dunkelmodus** ist da.', status: 'published' },
+          })
+          expect(pub.status()).toBe(200)
+          read = (await (await api.get(`${base}?locale=de`)).json()).data
+          expect(read).toMatchObject({ title: german, language: 'de', fellBack: false })
+          expect(read.content).toContain('**Dunkelmodus**')
+          const list = (await (await api.get('/api/v1/changelog?locale=de&limit=100')).json()).data
+          expect(list.find((e: { id: string }) => e.id === entryId)).toMatchObject({
+            title: german,
+            language: 'de',
+          })
+          const one = (await (await api.get(`${base}/translations/de`)).json()).data
+          expect(one).toMatchObject({ locale: 'de', status: 'published', check: null })
+
+          // Refusals say why.
+          const own = await api.put(`${base}/translations/en`, {
+            data: { title: 'x', content: 'y' },
+          })
+          expect(own.status()).toBe(400)
+          expect((await own.json()).error.message).toContain('already written in this language')
+          const notOffered = await api.put(`${base}/translations/es`, {
+            data: { title: 'x', content: 'y' },
+          })
+          expect(notOffered.status()).toBe(400)
+          expect((await notOffered.json()).error.message).toContain(
+            "Add it to the changelog's languages first"
+          )
+
+          // MCP: write and publish French, then read it in French.
+          const written = await mcpCall(api, 'translate_changelog', {
+            changelogId: entryId,
+            locale: 'fr',
+            action: 'put',
+            title: french,
+            content: 'Le mode sombre est là.',
+            publish: true,
+          })
+          expect(written.isError, written.text).toBe(false)
+          expect(written.json).toMatchObject({
+            translation: { locale: 'fr', status: 'published' },
+          })
+          const details = await mcpCall(api, 'get_details', { id: entryId, locale: 'fr' })
+          expect(details.json).toMatchObject({ title: french, language: 'fr', fellBack: false })
+
+          await asVisitor(browser, 'fr-FR', async (reader) => {
+            await reader.goto(`/changelog/${entryId}`)
+            await expect(reader.getByRole('heading', { level: 1, name: french })).toBeVisible()
+          })
+
+          // Deleted: German readers get English again.
+          expect((await api.delete(`${base}/translations/de`)).status()).toBe(204)
+          read = (await (await api.get(`${base}?locale=de`)).json()).data
+          expect(read).toMatchObject({ title: english, fellBack: true })
+          const unpublished = await mcpCall(api, 'translate_changelog', {
+            changelogId: entryId,
+            locale: 'fr',
+            action: 'unpublish',
+          })
+          expect(unpublished.json).toMatchObject({ translation: { status: 'draft' } })
+        })
+      } finally {
+        await api.dispose()
       }
     }
   )
