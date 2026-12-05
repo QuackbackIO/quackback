@@ -8,11 +8,14 @@ import { cn } from '@/lib/shared/utils'
 import { publicChangelogQueries, changelogCategoryQueries } from '@/lib/client/queries/changelog'
 import { DocumentTextIcon } from '@heroicons/react/24/outline'
 import type { ChangelogCategoryId } from '@quackback/ids'
+import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
+import { useVisitorLocale } from '@/lib/client/hooks/use-root-context'
 
 export function ChangelogListPublic() {
   const intl = useIntl()
+  const locale = useVisitorLocale() ?? DEFAULT_LOCALE
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isLoading } = useInfiniteQuery(
-    publicChangelogQueries.list()
+    publicChangelogQueries.list(locale)
   )
   const { data: categories = [] } = useQuery(changelogCategoryQueries.list())
   const [activeCategoryId, setActiveCategoryId] = useState<ChangelogCategoryId | null>(null)
