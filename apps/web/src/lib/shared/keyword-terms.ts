@@ -12,6 +12,11 @@
  * token, so a word inside it is never a full-text match.
  */
 
+/** `like` pattern text with its wildcards taken literally. */
+export function likeText(text: string): string {
+  return text.replace(/[\\%_]/g, (char) => `\\${char}`)
+}
+
 /** The most terms of a question searched. */
 export const KEYWORD_MAX_TERMS = 12
 
