@@ -36,22 +36,34 @@ const SHOW_ORIGINAL_KEY = 'quackback:posts:show-original'
 const BATCH_WINDOW_MS = 30
 const MAX_IDS_PER_REQUEST = 50
 
-/** Null until this browser's choice has been read, after the page mounts. */
-const showOriginal = createValueStore<boolean | null>(null)
+/** What the page draws: false on the server and in hydration, the stored choice after mount. */
+const showOriginal = createValueStore(false)
+let showOriginalLoaded = false
+/** The stored choice, read once on first use in the browser; null until then. */
+let storedChoice: boolean | null = null
 
-function loadShowOriginal(): void {
-  if (showOriginal.get() !== null) return
-  let stored = false
+/** This browser's choice, read straight from storage. False on the server. */
+function originalsChosen(): boolean {
+  if (storedChoice !== null) return storedChoice
+  if (typeof window === 'undefined') return false
   try {
-    stored = window.localStorage.getItem(SHOW_ORIGINAL_KEY) === '1'
+    storedChoice = window.localStorage.getItem(SHOW_ORIGINAL_KEY) === '1'
   } catch {
     // No storage (private window, blocked): the choice lasts for this page.
+    storedChoice = false
   }
-  showOriginal.set(stored)
+  return storedChoice
+}
+
+function loadShowOriginal(): void {
+  if (showOriginalLoaded) return
+  showOriginalLoaded = true
+  showOriginal.set(originalsChosen())
 }
 
 /** Show originals instead of translations, everywhere, remembered in this browser. */
 export function setShowOriginalPosts(value: boolean): void {
+  storedChoice = value
   showOriginal.set(value)
   try {
     if (value) window.localStorage.setItem(SHOW_ORIGINAL_KEY, '1')
@@ -61,9 +73,11 @@ export function setShowOriginalPosts(value: boolean): void {
   }
 }
 
-/** Forgets the choice read from storage, so the next mount reads it again. For tests. */
+/** Forgets the choice read from storage, so the next use reads it again. For tests. */
 export function resetShowOriginalPostsForTests(): void {
-  showOriginal.set(null)
+  storedChoice = null
+  showOriginalLoaded = false
+  showOriginal.set(false)
 }
 
 /**
@@ -72,17 +86,18 @@ export function resetShowOriginalPostsForTests(): void {
  */
 export function useShowOriginalPosts(): boolean {
   useEffect(loadShowOriginal, [])
-  return useStoreValue(showOriginal) === true
+  return useStoreValue(showOriginal)
 }
 
 /**
- * Whether translations may be asked for: only once the choice is read and it
- * is not "originals". A reader who chose originals costs no request, and so
- * no model call, until they switch back.
+ * Whether translations may be asked for: not while the reader chose
+ * originals, so that choice costs no request and no model call until they
+ * switch back. Storage is read synchronously for this (it changes no
+ * markup), so a reader who never chose originals re-renders nothing.
  */
 function useMayAskForTranslations(): boolean {
-  useEffect(loadShowOriginal, [])
-  return useStoreValue(showOriginal) === false
+  const showing = useShowOriginalPosts()
+  return !showing && !originalsChosen()
 }
 
 function askTitles(
