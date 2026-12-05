@@ -151,17 +151,35 @@ function writtenInReaderLanguage(post: VisiblePost, locale: string): boolean {
   return post.contentLanguage !== null && readsAsPageLanguage(post.contentLanguage, locale)
 }
 
-/** One model call per post and language per process at a time; others wait for it. */
+/**
+ * One model call per post and language per process at a time; others wait for
+ * it. A post page's call is keyed `body:<locale>:<post>`, a list's title for one
+ * post `title:<locale>:<post>`, so a list asking about posts another list is
+ * already translating waits for those and sends only the rest.
+ */
 const inFlight = new Map<string, Promise<unknown>>()
 
-async function once<T>(key: string, work: () => Promise<T>): Promise<T> {
-  const scoped = workspaceScopedKey(`post-translation:${key}`)
-  const running = inFlight.get(scoped) as Promise<T> | undefined
-  if (running) return running
-  const promise = work().finally(() => inFlight.delete(scoped))
+function inFlightKey(key: string): string {
+  return workspaceScopedKey(`post-translation:${key}`)
+}
+
+/** Holds `promise` as the call for `key` until it settles. */
+function hold<T>(key: string, promise: Promise<T>): Promise<T> {
+  const scoped = inFlightKey(key)
   inFlight.set(scoped, promise)
+  const release = () => {
+    if (inFlight.get(scoped) === promise) inFlight.delete(scoped)
+  }
+  promise.then(release, release)
   return promise
 }
+
+async function once<T>(key: string, work: () => Promise<T>): Promise<T> {
+  const running = inFlight.get(inFlightKey(key)) as Promise<T> | undefined
+  return running ?? hold(key, work())
+}
+
+const titleKey = (locale: string, postId: PostId) => `title:${locale}:${postId}`
 
 /** The setting, read once per request. */
 async function translationOn(): Promise<boolean> {
@@ -211,21 +229,49 @@ export async function translatePostTitles(
     needed.push(post)
   }
 
-  if (needed.length > 0) {
-    const gate = await newTranslationsAllowed(needed.length, request.clientIp)
+  // Posts another request is already translating wait for that call; only
+  // the rest are counted against the limits and sent.
+  const running = new Map<PostId, Promise<PostTranslationResult | undefined>>()
+  const notRunning = (list: readonly VisiblePost[]): VisiblePost[] =>
+    list.filter((post) => {
+      const call = inFlight.get(inFlightKey(titleKey(locale, post.id)))
+      if (call) running.set(post.id, call as Promise<PostTranslationResult | undefined>)
+      return !call
+    })
+  const fresh = notRunning(needed)
+
+  if (fresh.length > 0) {
+    const gate = await newTranslationsAllowed(fresh.length, request.clientIp)
     if (gate === 'limit') {
-      for (const post of needed) {
+      for (const post of fresh) {
         results.set(post.id, { postId: post.id, status: 'unavailable', reason: 'limit' })
       }
     } else if (gate === 'open') {
-      for (let i = 0; i < needed.length; i += MAX_TITLES_PER_CALL) {
-        const chunk = needed.slice(i, i + MAX_TITLES_PER_CALL)
-        const key = `titles:${locale}:${chunk.map((p) => p.id).join(',')}`
-        const made = await once(key, () => translateTitleChunk(chunk, locale))
-        for (const result of made) results.set(result.postId, result)
+      // Another request may have taken some while the limits were read.
+      const sending = notRunning(fresh)
+      // The chunks run one after another; each post is held from the start.
+      let previous: Promise<unknown> = Promise.resolve()
+      for (let i = 0; i < sending.length; i += MAX_TITLES_PER_CALL) {
+        const chunk = sending.slice(i, i + MAX_TITLES_PER_CALL)
+        const made = previous.then(() => translateTitleChunk(chunk, locale))
+        previous = made.catch(() => undefined)
+        for (const post of chunk) {
+          running.set(
+            post.id,
+            hold(
+              titleKey(locale, post.id),
+              made.then((list) => list.find((r) => r.postId === post.id))
+            )
+          )
+        }
       }
     }
   }
+
+  const settled = await Promise.all(
+    [...running].map(async ([postId, call]) => [postId, await call] as const)
+  )
+  for (const [postId, result] of settled) if (result) results.set(postId, result)
 
   // In the order asked.
   return ids.flatMap((id) => {
@@ -379,7 +425,15 @@ async function translateBody(post: VisiblePost, locale: string): Promise<PostTra
   }
   if (!answer) return { postId: post.id, status: 'unavailable', reason: 'failed' }
 
-  const accepted = acceptBody({ title: post.title, body }, answer)
+  const accepted = acceptBody({ title: post.title, body }, answer, locale)
+  // Neither the language nor the verdict can be trusted: nothing is kept.
+  if (accepted.kind === 'contradictory') {
+    log.warn(
+      { post_id: post.id, locale, source_language: answer.sourceLanguage },
+      'post translation answer called the post the reader language but named another; showing the original'
+    )
+    return { postId: post.id, status: 'unavailable', reason: 'failed' }
+  }
   const sourceLanguage = accepted.sourceLanguage ?? 'und'
   // The post's language, unless it was edited while the call ran.
   await db

@@ -15,6 +15,7 @@ import {
   type PreparedTranslationText,
 } from '@/lib/server/translation/translation-text'
 import { addedTargets, checkTranslation } from '@/lib/server/translation/translation-checks'
+import { sameLanguage } from '@/lib/shared/content-language'
 
 /** The longest translated title kept. Post titles are 200 characters; a translation may run longer. */
 export const MAX_TRANSLATED_TITLE = 400
@@ -135,18 +136,27 @@ export type AcceptedBody =
       contentJson: TiptapContent
     }
   | { kind: 'rejected'; sourceLanguage: string | null }
+  /** Called the post the reader's language while naming another: neither half is trusted. */
+  | { kind: 'contradictory' }
 
 /**
  * The answer as the cache keeps it. A translation is rejected when its title
  * is empty or too long, or its body loses code, links or tokens, or gains a
- * link, image or web address the post did not have.
+ * link, image or web address the post did not have. "Already in the reader's
+ * language" stands only when the language the model named is the reader's
+ * (same primary subtag); otherwise the answer is contradictory.
  */
 export function acceptBody(
   post: { title: string; body: PreparedPostBody },
-  answer: BodyAnswer
+  answer: BodyAnswer,
+  targetLocale: string
 ): AcceptedBody {
   const sourceLanguage = normalizeContentLanguage(answer.sourceLanguage)
-  if (answer.sameLanguage) return { kind: 'same_language', sourceLanguage }
+  if (answer.sameLanguage) {
+    return sameLanguage(sourceLanguage, targetLocale)
+      ? { kind: 'same_language', sourceLanguage }
+      : { kind: 'contradictory' }
+  }
   const title = cleanTitle(answer.title)
   if (!title) return { kind: 'rejected', sourceLanguage }
   const restored = restoreTranslationText(answer.body, post.body.prepared)
