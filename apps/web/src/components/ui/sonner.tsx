@@ -36,6 +36,7 @@ const REGION_LABEL: Record<SupportedLocale, string> = {
   sr: 'Обавештења',
   bs: 'Obavještenja',
   sl: 'Obvestila',
+  lt: 'Pranešimai',
 }
 
 // A surface whose language the document does not carry (the admin picks its
