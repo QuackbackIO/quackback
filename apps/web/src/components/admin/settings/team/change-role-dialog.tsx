@@ -1,3 +1,4 @@
+import { FormattedMessage, type IntlShape, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
@@ -34,20 +35,47 @@ export interface ChangeRoleDialogProps {
 }
 
 /** Why a change was refused, in plain words. GRANT_CEILING shows by the field instead. */
-function refusalCopy(code: ChangeRoleRefusalCode, personName: string): string {
+function refusalCopy(intl: IntlShape, code: ChangeRoleRefusalCode, personName: string): string {
   switch (code) {
     case 'LAST_ADMIN':
-      return `${personName} is the last admin. Make someone else an admin first.`
+      return intl.formatMessage(
+        {
+          id: 'admin.settings.workspace.changeRoleDialog.lastAdmin',
+          defaultMessage: '{name} is the last admin. Make someone else an admin first.',
+        },
+        { name: personName }
+      )
     case 'CANNOT_MODIFY_SELF':
-      return "You can't change your own role."
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.changeRoleDialog.cannotModifySelf',
+        defaultMessage: "You can't change your own role.",
+      })
     case 'SEAT_LIMIT':
-      return 'The plan has no seats left for this role.'
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.changeRoleDialog.seatLimit',
+        defaultMessage: 'The plan has no seats left for this role.',
+      })
     case 'NOT_ELIGIBLE':
-      return `${personName} can't hold a team role.`
+      return intl.formatMessage(
+        {
+          id: 'admin.settings.workspace.changeRoleDialog.notEligible',
+          defaultMessage: "{name} can't hold a team role.",
+        },
+        { name: personName }
+      )
     case 'NOT_FOUND':
-      return `${personName} is no longer on the team.`
+      return intl.formatMessage(
+        {
+          id: 'admin.settings.workspace.changeRoleDialog.notFound',
+          defaultMessage: '{name} is no longer on the team.',
+        },
+        { name: personName }
+      )
     default:
-      return "Couldn't change the role. Try again."
+      return intl.formatMessage({
+        id: 'admin.settings.workspace.changeRoleDialog.failed',
+        defaultMessage: "Couldn't change the role. Try again.",
+      })
   }
 }
 
@@ -63,7 +91,13 @@ export function ChangeRoleDialog({ open, onOpenChange, ...rest }: ChangeRoleDial
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Change {rest.personName}&apos;s role</DialogTitle>
+          <DialogTitle>
+            <FormattedMessage
+              id="admin.settings.workspace.changeRoleDialog.title"
+              defaultMessage={"Change {name}'s role"}
+              values={{ name: rest.personName }}
+            />
+          </DialogTitle>
         </DialogHeader>
         <ChangeRoleForm key={session} onClose={() => onOpenChange(false)} {...rest} />
       </DialogContent>
@@ -79,6 +113,7 @@ function ChangeRoleForm({
   onChanged,
   onClose,
 }: Omit<ChangeRoleDialogProps, 'open' | 'onOpenChange'> & { onClose: () => void }) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   const initial = roleValueOf(current)
   const [value, setValue] = useState(initial)
@@ -101,7 +136,7 @@ function ChangeRoleForm({
       if (!result.ok) {
         setError({
           refusedGrant: result.code === 'GRANT_CEILING',
-          message: refusalCopy(result.code, personName),
+          message: refusalCopy(intl, result.code, personName),
         })
         return
       }
@@ -111,11 +146,28 @@ function ChangeRoleForm({
         queryClient.invalidateQueries({ queryKey: usersKeys.all }),
       ])
       onChanged?.(role)
-      toast.success(`${personName} is now ${withArticle(role.label)}.`)
+      toast.success(
+        intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.addPeople.isNow',
+            defaultMessage: '{name} is now {role}.',
+          },
+          {
+            name: personName,
+            role: intl.locale.startsWith('en') ? withArticle(role.label) : role.label,
+          }
+        )
+      )
       onClose()
     } catch {
       // Never raw server text: a failed call reads the same whatever went wrong.
-      setError({ refusedGrant: false, message: "Couldn't change the role. Try again." })
+      setError({
+        refusedGrant: false,
+        message: intl.formatMessage({
+          id: 'admin.settings.workspace.changeRoleDialog.failed',
+          defaultMessage: "Couldn't change the role. Try again.",
+        }),
+      })
     } finally {
       setSaving(false)
     }
@@ -131,7 +183,12 @@ function ChangeRoleForm({
     >
       {error && !refused && <FormError message={error.message} />}
       <div className="space-y-1.5">
-        <Label htmlFor="change-role-select">Role</Label>
+        <Label htmlFor="change-role-select">
+          <FormattedMessage
+            id="admin.settings.workspace.changeRoleDialog.role"
+            defaultMessage="Role"
+          />
+        </Label>
         <RoleSelect
           id="change-role-select"
           value={value}
@@ -147,10 +204,21 @@ function ChangeRoleForm({
       </div>
       <DialogFooter>
         <Button type="button" variant="outline" onClick={onClose}>
-          Cancel
+          <FormattedMessage
+            id="admin.settings.workspace.changeRoleDialog.cancel"
+            defaultMessage="Cancel"
+          />
         </Button>
         <Button type="submit" disabled={saving || value === initial}>
-          {saving ? 'Saving…' : 'Change role'}
+          {saving
+            ? intl.formatMessage({
+                id: 'admin.settings.workspace.changeRoleDialog.saving',
+                defaultMessage: 'Saving…',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.workspace.changeRoleDialog.changeRole',
+                defaultMessage: 'Change role',
+              })}
         </Button>
       </DialogFooter>
     </form>

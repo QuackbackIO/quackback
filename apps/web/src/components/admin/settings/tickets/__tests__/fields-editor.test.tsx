@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish as render } from '@/test/english-intl'
 import { FieldsEditor } from '../fields-editor'
 import type { TicketFormField } from '@/lib/shared/tickets'
 

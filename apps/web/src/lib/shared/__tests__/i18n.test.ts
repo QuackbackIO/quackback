@@ -454,7 +454,15 @@ describe('launch plan strings', () => {
     }
     expect(launch['onboarding.win.generic']).toBe(all['onboarding.win.generic'])
     expect(Object.keys(launch).length).toBeGreaterThan(60)
-    expect(Object.keys(launch).every(isLaunchMessage)).toBe(true)
+    // The board task's New board dialog rides along.
+    expect(launch['admin.settings.channels.createBoard.title']).toBe(
+      all['admin.settings.channels.createBoard.title']
+    )
+    expect(
+      Object.keys(launch).every(
+        (key) => isLaunchMessage(key) || messageArea(key) === 'adminCreateBoard'
+      )
+    ).toBe(true)
   })
 
   it("keep Home's counts and the first win's copy-link buttons out of other pages", async () => {
@@ -573,5 +581,15 @@ describe('resolvePersonLocale', () => {
     expect(resolvePersonLocale({ chosen: 'ja', hostLocale: 'xx', acceptLanguage: 'fr' })).toBe('fr')
     expect(resolvePersonLocale({ chosen: 'en-GB', ...german })).toBe('en')
     expect(resolvePersonLocale({ detected: 'ja', accountLocale: 'uk-UA', ...german })).toBe('uk')
+  })
+})
+
+describe('plainList', () => {
+  it('keeps the plain English comma list and uses each other language its own way', async () => {
+    const { createIntl } = await import('react-intl')
+    const { plainList } = await import('../i18n')
+    const items = ['Vote', 'Comment', 'Submit posts']
+    expect(plainList(createIntl({ locale: 'en' }), items)).toBe('Vote, Comment, Submit posts')
+    expect(plainList(createIntl({ locale: 'de' }), items)).toBe('Vote, Comment und Submit posts')
   })
 })

@@ -1,13 +1,14 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { StatusLifecycleStepper } from '../status-lifecycle-stepper'
 
 afterEach(cleanup)
 
 describe('StatusLifecycleStepper', () => {
   it('marks an earlier stage on a resolved incident as a reopen', () => {
-    render(
+    renderInEnglish(
       <StatusLifecycleStepper
         kind="incident"
         current="resolved"
@@ -19,7 +20,7 @@ describe('StatusLifecycleStepper', () => {
   })
 
   it('keeps the usual hint when moving an open incident forward', () => {
-    render(
+    renderInEnglish(
       <StatusLifecycleStepper
         kind="incident"
         current="identified"

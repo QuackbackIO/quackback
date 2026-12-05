@@ -29,7 +29,7 @@ const LANGUAGES: ReadonlyArray<{ locale: SupportedLocale; own: string; english: 
   { locale: 'fr', own: 'Français', english: 'French' },
   { locale: 'nl', own: 'Nederlands', english: 'Dutch' },
   { locale: 'pl', own: 'Polski', english: 'Polish' },
-  { locale: 'pt-br', own: 'Português (Brasil)', english: 'Portuguese' },
+  { locale: 'pt-br', own: 'Português (Brasil)', english: 'Portuguese (Brazil)' },
   { locale: 'ru', own: 'Русский', english: 'Russian' },
   { locale: 'uk', own: 'Українська', english: 'Ukrainian' },
   { locale: 'ar', own: 'العربية', english: 'Arabic' },

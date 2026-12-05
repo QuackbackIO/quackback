@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useMutation, useSuspenseQuery, useQueryClient } from '@tanstack/react-query'
 import { AUTOSAVE } from '@/lib/client/autosave'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
@@ -8,18 +9,12 @@ import { TICKET_STAGES } from '@/lib/shared/db-types'
 import type { TicketStage } from '@/lib/shared/db-types'
 import { setTicketStageLabelsFn } from '@/lib/server/functions/tickets'
 import { ticketStageLabelsQuery } from './queries'
-
-/** Short helper under each input so admins know where the label surfaces. */
-const STAGE_HINT: Record<TicketStage, string> = {
-  received: 'Just submitted, not picked up yet',
-  in_progress: 'A teammate is working on it',
-  awaiting_requester: 'Waiting on the requester to reply',
-  resolved: 'Marked done',
-}
+import { STAGE_HINTS } from './ticket-words'
 
 const KEY = ticketStageLabelsQuery.queryKey
 
 export function StageLabelsCard() {
+  const intl = useIntl()
   const qc = useQueryClient()
   const { data: labels } = useSuspenseQuery(ticketStageLabelsQuery)
   const [drafts, setDrafts] = useState<Record<TicketStage, string>>(labels)
@@ -52,17 +47,26 @@ export function StageLabelsCard() {
 
   return (
     <SettingsCard
-      title="Customer stage labels"
-      description="What requesters see for each stage on the portal and Messenger."
+      title={intl.formatMessage({
+        id: 'admin.settings.tickets.stageLabels.title',
+        defaultMessage: 'Customer stage labels',
+      })}
+      description={intl.formatMessage({
+        id: 'admin.settings.tickets.stageLabels.description',
+        defaultMessage: 'What requesters see for each stage on the portal and Messenger.',
+      })}
     >
       <div className="grid gap-5 sm:grid-cols-2">
         {TICKET_STAGES.map((stage) => (
           <div key={stage} className="space-y-1.5">
-            <Label htmlFor={`stage-label-${stage}`}>{STAGE_HINT[stage]}</Label>
+            <Label htmlFor={`stage-label-${stage}`}>
+              <FormattedMessage {...STAGE_HINTS[stage]} />
+            </Label>
             <Input
               id={`stage-label-${stage}`}
               value={drafts[stage]}
               maxLength={60}
+              dir="auto"
               disabled={savingStage === stage}
               onChange={(e) => setDrafts((d) => ({ ...d, [stage]: e.target.value }))}
               onBlur={() => save(stage)}

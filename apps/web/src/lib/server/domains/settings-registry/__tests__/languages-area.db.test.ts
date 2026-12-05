@@ -3,7 +3,7 @@
  * their page labels and fit the plan, the main language is never also an
  * extra one, a new main language that is an extra language swaps in (and is
  * not undone by a receipt), and the help center fields also need the help
- * center permission.
+ * center permission, in a dry run and in a settings proposal alike.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId } from '@quackback/ids'
@@ -24,6 +24,7 @@ vi.mock('@/lib/server/domains/settings/settings.helpers', async (original) => ({
   invalidateSettingsCache: async () => undefined,
 }))
 
+import { prepareSettingsChanges } from '@/lib/server/domains/assistant/settings-proposals.service'
 import {
   changeSettingsArea,
   readSettingsArea,
@@ -255,6 +256,26 @@ describe('the languages settings area', () => {
     await expect(
       changeSettingsArea(caller, 'languages', { patch: { glossary: ['Acme'] }, dryRun: true })
     ).resolves.toMatchObject({ status: 'dry_run' })
+  })
+
+  it('a settings proposal touching a help center field asks for the help center permission up front', async () => {
+    const settingsOnly: Actor = {
+      ...actor,
+      permissions: new Set(ALL_PERMISSIONS.filter((p) => p !== PERMISSIONS.HELP_CENTER_MANAGE)),
+    }
+    await expect(
+      prepareSettingsChanges(settingsOnly, [{ area: 'languages', patch: { glossary: ['Acme'] } }])
+    ).rejects.toMatchObject({ code: 'SETTINGS_PERMISSION_REQUIRED' })
+    // The same proposal mixed with a field the teammate may change is refused whole.
+    await expect(
+      prepareSettingsChanges(settingsOnly, [
+        { area: 'languages', patch: { mainLanguage: 'de', autoTranslate: true } },
+      ])
+    ).rejects.toMatchObject({ code: 'SETTINGS_PERMISSION_REQUIRED' })
+    const allowed = await prepareSettingsChanges(settingsOnly, [
+      { area: 'languages', patch: { mainLanguage: 'de' } },
+    ])
+    expect(allowed.changes.map((c) => c.id)).toEqual(['languages.mainLanguage'])
   })
 
   it('needs the help center permission to undo a help center field, as to change it', async () => {

@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, cleanup } from '@testing-library/react'
+import { render, screen, cleanup, within } from '@testing-library/react'
 
 // GateCard re-evaluates access via the router after sign-in.
 vi.mock('@tanstack/react-router', () => ({
@@ -59,7 +59,9 @@ describe('PortalAccessGate — IntlProvider regression', () => {
     renderGate()
 
     // Private-portal framing (surface switch) proves useIntl() resolved.
-    expect(screen.getByText(/sign in to access acme corp/i)).toBeInTheDocument()
+    // The workspace name is its own element inside the sentence ("written").
+    const heading = screen.getByRole('heading', { name: /sign in to access acme corp/i })
+    expect(within(heading).getByText('Acme Corp', { selector: '.written' })).toBeInTheDocument()
     expect(screen.getByText(/this portal is private/i)).toBeInTheDocument()
     // The form is shown directly — no intermediate "Sign in / Register" button.
     expect(screen.getByTestId('auth-form-body')).toBeInTheDocument()

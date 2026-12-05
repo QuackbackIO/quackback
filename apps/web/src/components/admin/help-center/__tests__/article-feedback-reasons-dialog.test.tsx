@@ -8,7 +8,8 @@
  * thumbs-down carried no explanation.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, waitFor } from '@testing-library/react'
+import { screen, waitFor } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { KbArticleId } from '@quackback/ids'
 
@@ -26,7 +27,7 @@ beforeEach(() => {
 
 function renderDialog() {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={queryClient}>
       <ArticleFeedbackReasonsDialog
         articleId={'article_1' as KbArticleId}

@@ -160,7 +160,7 @@ export function NotPostedActions({
         <Button
           size="sm"
           variant="outline"
-          className="rounded-r-none"
+          className="rounded-e-none"
           onClick={() => void snooze(suggestion)}
           disabled={pending}
         >
@@ -204,7 +204,7 @@ function SnoozePicker({
         <Button
           size="sm"
           variant="outline"
-          className="rounded-l-none border-l-0 px-2"
+          className="rounded-s-none border-s-0 px-2"
           disabled={disabled}
           aria-label={intl.formatMessage({
             id: 'admin.status.incidents.snoozeOther',
@@ -220,7 +220,7 @@ function SnoozePicker({
             <li key={at.getTime()}>
               <button
                 type="button"
-                className="w-full rounded-md px-2.5 py-1.5 text-left text-sm hover:bg-muted"
+                className="w-full rounded-md px-2.5 py-1.5 text-start text-sm hover:bg-muted"
                 onClick={() => pick(at)}
               >
                 {formatDate(at, TIME)}

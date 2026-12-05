@@ -104,7 +104,7 @@ export function ChangelogEntryDetail({
           )}
 
           {/* Rich content body */}
-          <div className="mt-6">
+          <div className="written mt-6">
             {contentJson && isRichTextContent(contentJson) ? (
               <EmbedHydration>
                 <RichTextContent content={contentJson as JSONContent} />

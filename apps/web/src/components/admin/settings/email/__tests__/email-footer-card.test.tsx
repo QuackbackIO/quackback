@@ -1,8 +1,9 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { renderInEnglish } from '@/test/english-intl'
 
 /**
  * The Footer card on Settings > Email > Sender: the saved text in a textarea,
@@ -33,7 +34,7 @@ const { EmailFooterCard } = await import('../email-footer-card')
 let client: QueryClient
 function renderCard() {
   client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={client}>
       <EmailFooterCard />
     </QueryClientProvider>

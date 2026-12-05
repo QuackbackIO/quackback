@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
 import { useMutation, useQueryClient } from '@tanstack/react-query'
@@ -31,6 +32,8 @@ import { useManagedFieldPaths, useWorkspaceSettings } from '@/lib/client/hooks/u
 import { adminPageHead } from '@/lib/client/admin-head'
 import { AreaMessages } from '@/components/shared/area-messages'
 import { LanguageCard } from '@/components/admin/settings/language/language-card'
+import { seedAdminAreas } from '@/lib/shared/i18n'
+import { PRODUCT_WORDS } from '@/components/admin/settings/product-words'
 
 const searchSchema = z.object({
   /** `logo` scrolls to the workspace logo and highlights it. */
@@ -47,12 +50,16 @@ export const Route = createFileRoute('/admin/settings/general')({
       getCloudIdentityFn(),
       ensure(settingsQueries.logo()),
     ])
-    return { cloudIdentity }
+    return {
+      cloudIdentity,
+      ...(await seedAdminAreas(context.personLocale, 'adminWorkspaceSettings')),
+    }
   },
   component: GeneralSettingsPage,
 })
 
 function GeneralSettingsPage() {
+  const intl = useIntl()
   const settings = useWorkspaceSettings()
   const managedFieldPaths = useManagedFieldPaths()
   const { cloudIdentity } = Route.useLoaderData()
@@ -144,8 +151,14 @@ function GeneralSettingsPage() {
       </AreaMessages>
 
       <SettingsCard
-        title="Modules"
-        description="Choose the Quackback modules available to your team and customers."
+        title={intl.formatMessage({
+          id: 'admin.settings.workspace.general.modules',
+          defaultMessage: 'Modules',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.workspace.general.chooseTheQuackbackModules',
+          defaultMessage: 'Choose the Quackback modules available to your team and customers.',
+        })}
       >
         <SettingRows>
           {PRODUCT_DEFINITIONS.map((product) => {
@@ -155,13 +168,16 @@ function GeneralSettingsPage() {
             return (
               <SettingRow
                 key={product.id}
-                label={product.label}
-                description={product.description}
+                label={intl.formatMessage(PRODUCT_WORDS[product.id].label)}
+                description={intl.formatMessage(PRODUCT_WORDS[product.id].description)}
                 htmlFor={alwaysOn ? undefined : `product-${product.id}`}
                 control={
                   alwaysOn ? (
                     <Badge id={`product-${product.id}`} variant="secondary">
-                      Always on
+                      <FormattedMessage
+                        id="admin.settings.workspace.general.alwaysOn"
+                        defaultMessage="Always on"
+                      />
                     </Badge>
                   ) : (
                     <Switch

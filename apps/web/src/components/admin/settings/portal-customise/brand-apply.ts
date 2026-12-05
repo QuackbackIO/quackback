@@ -12,6 +12,7 @@
  * Words are never applied: the site's name and a welcome line are offered
  * beside the rows (`importSuggestions`), each used on a click.
  */
+import type { IntlShape, MessageDescriptor } from 'react-intl'
 import type {
   BrandAsset,
   BrandImport,
@@ -23,7 +24,7 @@ import { BRANDING_FONTS } from '@/lib/shared/theme/fonts'
 import type { TiptapContent } from '@/lib/shared/db-types'
 import { editPalettes, type Palette } from '@/components/admin/settings/branding/theme-css'
 import { PICKED_KEYS, type PickableKey } from '@/lib/shared/theme/base'
-import { CARD_STYLE_NAMES, cornersName, fontName } from './font-shape-section'
+import { CORNER_STOPS, fontName } from './font-shape-section'
 import {
   draftFont,
   draftHeadingFont,
@@ -39,12 +40,30 @@ import {
 export type ImportRowKey =
   'logo' | 'icon' | 'primary' | 'page' | 'font' | 'headings' | 'cards' | 'shape'
 
+/** What a row says: a message and its values, or a value shown as it is (a colour). */
+export type RowWords =
+  { message: MessageDescriptor; values?: Record<string, string | number> } | { value: string }
+
+/** A row's words in the page language. */
+export const rowWords = (intl: IntlShape, words: RowWords): string =>
+  'value' in words ? words.value : intl.formatMessage(words.message, words.values)
+
+/** A row's name, by its key. */
+export const rowLabel = (intl: IntlShape, key: ImportRowKey): string =>
+  intl.formatMessage(
+    {
+      id: 'admin.settings.portal.import.rowLabel',
+      defaultMessage:
+        '{key, select, logo {Logo} icon {Icon} primary {Main colour} page {Page and text} font {Text font} headings {Headings} cards {Cards} other {Shape}}',
+    },
+    { key }
+  )
+
 export interface ImportRow {
   key: ImportRowKey
-  label: string
   /** Matched as the site has it, the nearest we have, not found, or skipped: nothing to change, so the draft's stays. */
   state: 'matched' | 'nearest' | 'missing' | 'skipped'
-  text: string
+  text: RowWords
   /** Colour swatches shown before the text. */
   swatches?: string[]
   /** A licensed family to offer as an upload. */
@@ -72,13 +91,19 @@ const PAGE_KEYS = [
   'header',
 ] as const
 
-/** Why the site's own font files were not copied, as the font row says it. */
-const NOT_COPIED: Record<SiteFontRefusal, string> = {
-  service: 'Can’t be copied.',
-  restricted: 'Can’t be copied.',
-  subset: 'Not copied: the site serves only part of it.',
-  'too-large': 'Not copied: its files are over 400 KB.',
+/** Why the site's own font files were not copied, as the font and headings rows' messages choose by. */
+const NOT_COPIED: Record<SiteFontRefusal, 'service' | 'subset' | 'large'> = {
+  service: 'service',
+  restricted: 'service',
+  subset: 'subset',
+  'too-large': 'large',
 }
+
+/** A row message with its values. */
+const say = (message: MessageDescriptor, values?: Record<string, string | number>): RowWords => ({
+  message,
+  ...(values ? { values } : {}),
+})
 
 const fontValueOf = (id: string) => BRANDING_FONTS.find((font) => font.id === id)?.value
 
@@ -454,16 +479,28 @@ export function importRows(
     brand.logo
       ? {
           key: 'logo',
-          label: 'Logo',
           state: 'matched',
-          text: brand.logoDark ? 'With its dark mode version' : 'From the site',
+          text: say(
+            {
+              id: 'admin.settings.portal.import.logoFound',
+              defaultMessage:
+                '{dark, select, yes {With its dark mode version} other {From the site}}',
+            },
+            { dark: brand.logoDark ? 'yes' : 'no' }
+          ),
           applied: true,
         }
       : {
           key: 'logo',
-          label: 'Logo',
           state: 'missing',
-          text: kept.logo ? 'Not found. Your logo stays.' : 'Not found on the site.',
+          text: say(
+            {
+              id: 'admin.settings.portal.import.logoMissing',
+              defaultMessage:
+                '{kept, select, yes {Not found. Your logo stays.} other {Not found on the site.}}',
+            },
+            { kept: kept.logo ? 'yes' : 'no' }
+          ),
           applied: false,
         }
   )
@@ -472,20 +509,24 @@ export function importRows(
     brand.icon
       ? {
           key: 'icon',
-          label: 'Icon',
           state: 'matched',
-          text: 'The site’s app icon',
+          text: say({
+            id: 'admin.settings.portal.import.iconFound',
+            defaultMessage: 'The site’s app icon',
+          }),
           applied: true,
         }
       : {
           key: 'icon',
-          label: 'Icon',
           state: 'missing',
-          text: brand.iconBlocked
-            ? 'Only an owner can change the icon.'
-            : kept.icon
-              ? 'None found. Your icon stays.'
-              : 'No square icon of 120 px or more.',
+          text: say(
+            {
+              id: 'admin.settings.portal.import.iconMissing',
+              defaultMessage:
+                '{why, select, blocked {Only an owner can change the icon.} kept {None found. Your icon stays.} other {No square icon of 120 px or more.}}',
+            },
+            { why: brand.iconBlocked ? 'blocked' : kept.icon ? 'kept' : 'none' }
+          ),
           applied: false,
         }
   )
@@ -494,17 +535,18 @@ export function importRows(
     brand.primary
       ? {
           key: 'primary',
-          label: 'Main colour',
           state: 'matched',
-          text: brand.primary,
+          text: { value: brand.primary },
           swatches: [brand.primary],
           applied: true,
         }
       : {
           key: 'primary',
-          label: 'Main colour',
           state: 'missing',
-          text: 'No main colour found.',
+          text: say({
+            id: 'admin.settings.portal.import.primaryMissing',
+            defaultMessage: 'No main colour found.',
+          }),
           applied: false,
         }
   )
@@ -520,28 +562,28 @@ export function importRows(
     (c): c is NonNullable<typeof c> => !!c
   )
   // The mode follows the site, and the row says which way it went; its swatches show the colours.
-  const mode = !brand.background
-    ? page.join(' · ')
-    : brand.scheme === 'dark'
-      ? 'Always dark'
-      : brand.darkMode
-        ? 'Light and dark'
-        : 'Always light'
+  const mode: RowWords = !brand.background
+    ? { value: page.join(' · ') }
+    : say(
+        {
+          id: 'admin.settings.portal.import.pageMode',
+          defaultMessage:
+            '{mode, select, dark {Always dark} both {Light and dark} other {Always light}}',
+        },
+        {
+          mode: brand.scheme === 'dark' ? 'dark' : brand.darkMode ? 'both' : 'light',
+        }
+      )
   rows.push(
     page.length > 0
-      ? {
-          key: 'page',
-          label: 'Page and text',
-          state: 'matched',
-          text: mode,
-          swatches: palette,
-          applied: true,
-        }
+      ? { key: 'page', state: 'matched', text: mode, swatches: palette, applied: true }
       : {
           key: 'page',
-          label: 'Page and text',
           state: 'missing',
-          text: 'No page colours found.',
+          text: say({
+            id: 'admin.settings.portal.import.pageMissing',
+            defaultMessage: 'No page colours found.',
+          }),
           applied: false,
         }
   )
@@ -551,43 +593,67 @@ export function importRows(
   if (brand.missing.includes('font') || !value) {
     rows.push({
       key: 'font',
-      label: 'Text font',
       state: 'missing',
-      text: 'No font found.',
+      text: say({
+        id: 'admin.settings.portal.import.fontMissing',
+        defaultMessage: 'No font found.',
+      }),
       applied: false,
     })
   } else if (copiedFont(brand) && brand.siteFont) {
     rows.push({
       key: 'font',
-      label: 'Text font',
       state: 'matched',
-      text: `${brand.siteFont.family}, from the site`,
+      text: say(
+        { id: 'admin.settings.portal.import.fontCopied', defaultMessage: '{font}, from the site' },
+        { font: brand.siteFont.family }
+      ),
       applied: true,
     })
   } else if (brand.siteFont && 'notCopied' in brand.siteFont) {
     rows.push({
       key: 'font',
-      label: 'Text font',
       state: 'nearest',
-      text: `${NOT_COPIED[brand.siteFont.notCopied]} ${name} stands in.`,
+      text: say(
+        {
+          id: 'admin.settings.portal.import.fontNotCopied',
+          defaultMessage:
+            '{why, select, subset {Not copied: the site serves only part of it.} large {Not copied: its files are over 400 KB.} other {Can’t be copied.}} {font} stands in.',
+        },
+        { why: NOT_COPIED[brand.siteFont.notCopied], font: name }
+      ),
       uploadFont: brand.font.site ?? brand.siteFont.family,
       applied: true,
     })
   } else if (brand.font.exact || !brand.font.site) {
     rows.push({
       key: 'font',
-      label: 'Text font',
       state: brand.font.exact ? 'matched' : 'nearest',
-      text: brand.font.exact ? `${name}, same as the site` : `${name}, the nearest we have`,
+      text: say(
+        {
+          id: 'admin.settings.portal.import.fontListed',
+          defaultMessage:
+            '{exact, select, yes {{font}, same as the site} other {{font}, the nearest we have}}',
+        },
+        { exact: brand.font.exact ? 'yes' : 'no', font: name }
+      ),
       applied: true,
     })
   } else {
     rows.push({
       key: 'font',
-      label: 'Text font',
       state: 'nearest',
       // No file of it was read, so nothing is known of its licence: only that the portal lacks it.
-      text: `${brand.font.site} isn’t one we have, so ${name} stands in.`,
+      text: say(
+        {
+          id: 'admin.settings.portal.import.fontStandsIn',
+          defaultMessage: '{site} isn’t one we have, so {font} stands in.',
+        },
+        {
+          site: brand.font.site,
+          font: name,
+        }
+      ),
       uploadFont: brand.font.site,
       applied: true,
     })
@@ -598,38 +664,72 @@ export function importRows(
   if (brand.radius === undefined && !brand.buttonShape) {
     rows.push({
       key: 'shape',
-      label: 'Shape',
       state: 'missing',
-      text: 'No shape found.',
+      text: say({
+        id: 'admin.settings.portal.import.shapeMissing',
+        defaultMessage: 'No shape found.',
+      }),
       applied: false,
     })
   } else {
+    const stop = CORNER_STOPS.find((c) => Number(c.value) === brand.radius)
     const text =
       brand.buttonShape === 'corners' && brand.buttonPx !== undefined
-        ? `Buttons with ${brand.buttonPx}px corners`
-        : `${brand.radius !== undefined ? cornersName(brand.radius) : 'Soft'} corners, ${brand.buttonShape === 'corners' ? 'matching buttons' : 'pill buttons'}`
-    rows.push({ key: 'shape', label: 'Shape', state: 'matched', text, applied: true })
+        ? say(
+            {
+              id: 'admin.settings.portal.import.shapeButtons',
+              defaultMessage: 'Buttons with {px}px corners',
+            },
+            { px: brand.buttonPx }
+          )
+        : say(
+            {
+              id: 'admin.settings.portal.import.shapeCorners',
+              defaultMessage:
+                '{corners, select, sharp {Sharp} slight {Slight} round {Round} rem {{rem}rem} other {Soft}} corners, {buttons, select, corners {matching buttons} other {pill buttons}}',
+            },
+            {
+              corners:
+                brand.radius === undefined ? 'soft' : stop ? stop.label.toLowerCase() : 'rem',
+              rem: brand.radius ?? 0,
+              buttons: brand.buttonShape === 'corners' ? 'corners' : 'pill',
+            }
+          )
+    rows.push({ key: 'shape', state: 'matched', text, applied: true })
   }
 
   return rows
 }
 
-/** What the Headings row says in place of a family it could not copy: there is no nearest substitute. */
-const HEADINGS_MATCH_TEXT = 'They match the text font.'
-
 /** The Headings row: the font set, or why the headings stay as they are. */
 function headingsRow(brand: BrandImport): ImportRow {
-  const row = { key: 'headings', label: 'Headings' } as const
+  const row = { key: 'headings' } as const
   const headings = brand.headings
-  if (!headings) return { ...row, state: 'skipped', text: 'Same as the text font.', applied: false }
+  if (!headings)
+    return {
+      ...row,
+      state: 'skipped',
+      text: say({
+        id: 'admin.settings.portal.import.headingsSame',
+        defaultMessage: 'Same as the text font.',
+      }),
+      applied: false,
+    }
   const listed = headings.id ? fontValueOf(headings.id) : undefined
   // A face the site draws only large goes on page headings alone.
-  const where = headings.display ? 'on page headings' : null
+  const where = headings.display ? 'display' : 'all'
   if (listed)
     return {
       ...row,
       state: 'matched',
-      text: `${fontName(listed)}, ${where ?? 'same as the site'}`,
+      text: say(
+        {
+          id: 'admin.settings.portal.import.headingsListed',
+          defaultMessage:
+            '{where, select, display {{font}, on page headings} other {{font}, same as the site}}',
+        },
+        { where, font: fontName(listed) }
+      ),
       applied: true,
     }
   const copied = copiedHeadingFont(brand)
@@ -637,14 +737,34 @@ function headingsRow(brand: BrandImport): ImportRow {
     return {
       ...row,
       state: 'matched',
-      text: `${copied.family}, ${where ?? 'from the site'}`,
+      text: say(
+        {
+          id: 'admin.settings.portal.import.headingsCopied',
+          defaultMessage:
+            '{where, select, display {{font}, on page headings} other {{font}, from the site}}',
+        },
+        { where, font: copied.family }
+      ),
       applied: true,
     }
   const font = brand.siteHeadingFont
-  // Not copied for a reason the read gave, or no file of it was read at all.
-  const why =
-    font && 'notCopied' in font ? NOT_COPIED[font.notCopied] : `${headings.site} isn’t one we have.`
-  return { ...row, state: 'skipped', text: `${why} ${HEADINGS_MATCH_TEXT}`, applied: false }
+  // Not copied for a reason the read gave, or no file of it was read at all; there is no nearest substitute.
+  return {
+    ...row,
+    state: 'skipped',
+    text: say(
+      {
+        id: 'admin.settings.portal.import.headingsSkipped',
+        defaultMessage:
+          '{why, select, service {Can’t be copied.} subset {Not copied: the site serves only part of it.} large {Not copied: its files are over 400 KB.} other {{site} isn’t one we have.}} They match the text font.',
+      },
+      {
+        why: font && 'notCopied' in font ? NOT_COPIED[font.notCopied] : 'unlisted',
+        site: headings.site ?? '',
+      }
+    ),
+    applied: false,
+  }
 }
 
 /** The Cards row: the style the site's cards clearly share, or that the draft's stays. */
@@ -652,16 +772,24 @@ function cardsRow(brand: BrandImport): ImportRow {
   return brand.cardStyle
     ? {
         key: 'cards',
-        label: 'Cards',
         state: 'matched',
-        text: `${CARD_STYLE_NAMES[brand.cardStyle]}, like the site`,
+        text: say(
+          {
+            id: 'admin.settings.portal.import.cardsMatched',
+            defaultMessage:
+              '{style, select, shadow {Shadow} flat {Flat} other {Border}}, like the site',
+          },
+          { style: brand.cardStyle }
+        ),
         applied: true,
       }
     : {
         key: 'cards',
-        label: 'Cards',
         state: 'skipped',
-        text: 'No clear style found. Yours stays.',
+        text: say({
+          id: 'admin.settings.portal.import.cardsSkipped',
+          defaultMessage: 'No clear style found. Yours stays.',
+        }),
         applied: false,
       }
 }
@@ -674,19 +802,29 @@ export type SuggestionKey = 'name' | 'welcome'
 
 export interface ImportSuggestion {
   key: SuggestionKey
-  label: string
   /** What is offered, and for the name, what it would replace. */
-  text: string
+  text: RowWords
   /** The draft has it: read from the draft, so an undo offers it again. */
   used: boolean
 }
 
 /**
  * The welcome line Import suggests: about the feedback board, with the
- * brand's name, never the site's own tagline. English only: the workspace
- * has no main language setting to write it in another.
+ * brand's name, never the site's own tagline. It is copy for visitors that
+ * the teammate edits before publishing, so it is written in English, not in
+ * the editor's language.
  */
 export const welcomeLine = (name: string) => `Tell us what would make ${name} better for your team.`
+
+/** A suggestion's name, by its key. */
+export const suggestionLabel = (intl: IntlShape, key: SuggestionKey): string =>
+  intl.formatMessage(
+    {
+      id: 'admin.settings.portal.import.suggestionLabel',
+      defaultMessage: '{key, select, name {Portal name} other {Welcome line}}',
+    },
+    { key }
+  )
 
 const sameName = (a: string, b: string) => a.trim().toLowerCase() === b.trim().toLowerCase()
 
@@ -734,8 +872,16 @@ export function importSuggestions(
     const used = sameName(name, shownName(draft))
     out.push({
       key: 'name',
-      label: 'Portal name',
-      text: used || !shownName(draft) ? name : `${name}, now ${shownName(draft)}`,
+      text:
+        used || !shownName(draft)
+          ? { value: name }
+          : say(
+              {
+                id: 'admin.settings.portal.import.suggestedNameNow',
+                defaultMessage: '{name}, now {current}',
+              },
+              { name, current: shownName(draft) }
+            ),
       used,
     })
   }
@@ -745,8 +891,7 @@ export function importSuggestions(
     if (paragraphsOf(before.welcomeBody)[0] !== line)
       out.push({
         key: 'welcome',
-        label: 'Welcome line',
-        text: line,
+        text: { value: line },
         used: paragraphsOf(draft.welcomeBody)[0] === line,
       })
   }

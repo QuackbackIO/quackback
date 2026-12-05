@@ -155,7 +155,7 @@ export async function mergePost(
     if (!freshCanonical || freshCanonical.canonicalPostId) {
       throw new ConflictError(
         'INVALID_MERGE_TARGET',
-        'The selected canonical post was merged elsewhere — refresh and try again.'
+        'The selected canonical post was merged elsewhere. Refresh and try again.'
       )
     }
     const claimed = await tx
@@ -178,7 +178,7 @@ export async function mergePost(
     if (claimed.length === 0) {
       throw new ConflictError(
         'ALREADY_MERGED',
-        'This post was just merged elsewhere — refresh and try again.'
+        'This post was just merged elsewhere. Refresh and try again.'
       )
     }
 

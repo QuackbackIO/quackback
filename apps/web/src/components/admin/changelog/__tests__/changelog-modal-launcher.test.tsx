@@ -7,6 +7,7 @@
 import type { ReactNode } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { IntlProvider } from 'react-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { ChangelogId } from '@quackback/ids'
 
@@ -66,9 +67,11 @@ const { ChangelogModalContent } = await import('../changelog-modal')
 function renderModal() {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   return render(
-    <QueryClientProvider client={client}>
-      <ChangelogModalContent entryId={'changelog_1' as ChangelogId} onClose={vi.fn()} />
-    </QueryClientProvider>
+    <IntlProvider locale="en" defaultLocale="en" onError={() => {}}>
+      <QueryClientProvider client={client}>
+        <ChangelogModalContent entryId={'changelog_1' as ChangelogId} onClose={vi.fn()} />
+      </QueryClientProvider>
+    </IntlProvider>
   )
 }
 

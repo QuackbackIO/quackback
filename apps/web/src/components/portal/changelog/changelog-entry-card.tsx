@@ -95,7 +95,7 @@ export function ChangelogEntryCard({
         </Link>
 
         {/* Rich content body */}
-        <div className="mt-4">
+        <div className="written mt-4">
           {contentJson && isRichTextContent(contentJson) ? (
             <RichTextContent content={contentJson as JSONContent} />
           ) : (

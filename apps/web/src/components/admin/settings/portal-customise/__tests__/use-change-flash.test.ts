@@ -4,11 +4,16 @@
  * import, once a hand edit has settled (not on every drag frame, not while
  * typing), and never for undo.
  */
-import { act, renderHook } from '@testing-library/react'
+import { act, renderHook as baseRenderHook } from '@testing-library/react'
+import { EnglishIntl } from '@/test/english-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { draftFromLoaded, editTheme, type PortalDraft } from '../portal-draft'
 import { applyDraftPatch } from '../ask-draft'
 import { HAND_SETTLE_MS, useChangeFlash } from '../use-change-flash'
+
+/** Hooks render inside an English IntlProvider, as on an English admin page. */
+const renderHook: typeof baseRenderHook = (callback, options) =>
+  baseRenderHook(callback, { wrapper: EnglishIntl, ...options })
 
 const base = draftFromLoaded({
   theme: { themeMode: 'light', light: { primary: '#15803d', radius: '0.5rem' } },

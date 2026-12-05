@@ -58,6 +58,7 @@ import {
 } from './widget-compose'
 import { shownName } from '@/lib/shared/greeting-name'
 import type { BoardCustomField } from '@/lib/shared/db-types'
+import { Written } from '@/components/shared/written'
 import { useBoardFieldAnswers, WidgetBoardFields } from './widget-board-fields'
 
 interface WidgetPost {
@@ -258,13 +259,13 @@ const WidgetPostRow = memo(
                   className="size-1.5 rounded-full shrink-0"
                   style={{ backgroundColor: status.color }}
                 />
-                {status.name}
+                <span>{status.name}</span>
               </span>
             )}
             {showBoard && post.board && (
               <span className="inline-flex items-center gap-0.5 text-[11px] text-muted-foreground/60">
                 <Squares2X2Icon className="h-2.5 w-2.5 text-muted-foreground/40" />
-                {post.board.name}
+                <span>{post.board.name}</span>
               </span>
             )}
             {post.commentCount > 0 && (
@@ -398,7 +399,8 @@ function TitleInput({
         onType(e.target.value)
       }}
       onFocus={onFocus}
-      className="flex-1 bg-transparent border-0 outline-none text-foreground placeholder:text-muted-foreground/50 placeholder:font-normal caret-primary-ink transition-[font-size,font-weight] duration-200 ease-[cubic-bezier(0.42,0,0.58,1)]"
+      dir="auto"
+      className="typed-field flex-1 bg-transparent border-0 outline-none text-foreground placeholder:text-muted-foreground/50 placeholder:font-normal caret-primary-ink transition-[font-size,font-weight] duration-200 ease-[cubic-bezier(0.42,0,0.58,1)]"
       style={{
         fontSize: expanded ? '1rem' : '0.875rem',
         fontWeight: expanded ? 600 : 400,
@@ -1069,7 +1071,8 @@ export function WidgetHomeAnimated({
                     }}
                     onImageUpload={uploadMedia}
                     onVideoUpload={uploadMedia}
-                    className="text-sm"
+                    // Each paragraph reads in its own direction, like the title.
+                    className="typed-field text-sm"
                   />
                 </Suspense>
               </FadeInOnMount>
@@ -1126,9 +1129,9 @@ export function WidgetHomeAnimated({
                         defaultMessage="Posting as {name}"
                         values={{
                           name: (
-                            <span className="font-medium text-foreground">
+                            <Written className="font-medium text-foreground">
                               {shownName(user.name, user.email)}
-                            </span>
+                            </Written>
                           ),
                         }}
                       />
@@ -1203,7 +1206,8 @@ export function WidgetHomeAnimated({
                       id: 'widget.home.popular.search.label',
                       defaultMessage: 'Search popular posts',
                     })}
-                    className="flex-1 min-w-0 h-5 bg-transparent text-xs text-foreground placeholder:text-muted-foreground/50 outline-none"
+                    dir="auto"
+                    className="typed-field flex-1 min-w-0 h-5 bg-transparent text-xs text-foreground placeholder:text-muted-foreground/50 outline-none"
                   />
                   <button
                     type="button"
@@ -1274,7 +1278,7 @@ export function WidgetHomeAnimated({
                           : 'bg-muted/50 text-muted-foreground hover:bg-muted'
                       }`}
                     >
-                      {board.name}
+                      <span>{board.name}</span>
                     </button>
                   ))}
                 </div>
@@ -1288,7 +1292,7 @@ export function WidgetHomeAnimated({
                       defaultMessage: 'Scroll left',
                     })}
                   >
-                    <ChevronLeftIcon className="w-3 h-3 text-muted-foreground" />
+                    <ChevronLeftIcon className="rtl:-scale-x-100 w-3 h-3 text-muted-foreground" />
                   </button>
                 )}
                 {pills.canScrollRight && (
@@ -1301,7 +1305,7 @@ export function WidgetHomeAnimated({
                       defaultMessage: 'Scroll right',
                     })}
                   >
-                    <ChevronRightIcon className="w-3 h-3 text-muted-foreground" />
+                    <ChevronRightIcon className="rtl:-scale-x-100 w-3 h-3 text-muted-foreground" />
                   </button>
                 )}
               </div>

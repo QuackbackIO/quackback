@@ -26,6 +26,46 @@ describe('one word per product in each language', () => {
   )
 })
 
+describe('one word per label in the inbox', () => {
+  const english = catalogues.find(({ locale }) => locale === 'en')!.messages
+  // Short labels (a status, an empty value) the inbox shows in many places.
+  const labels = Object.entries(english).filter(
+    ([key, text]) =>
+      (key.startsWith('admin.inbox.') || key.startsWith('admin.ticketActivity.')) &&
+      !text.includes('{') &&
+      text.split(' ').length <= 2
+  )
+
+  it.each(catalogues)('$locale words each short inbox label one way', ({ messages }) => {
+    const words = new Map<string, Map<string, string>>()
+    for (const [key, text] of labels) {
+      const byWord = words.get(text) ?? new Map<string, string>()
+      byWord.set(messages[key] ?? '', key)
+      words.set(text, byWord)
+    }
+    const split = [...words]
+      .filter(([, byWord]) => byWord.size > 1)
+      .map(([text, byWord]) => `${text}: ${[...byWord.keys()].join(' / ')}`)
+    expect(split).toEqual([])
+  })
+})
+
+describe('one word per meaning in the product area', () => {
+  it.each(catalogues)(
+    '$locale names an activity with no person behind it as the inbox does',
+    ({ messages }) => {
+      // "System" as the actor of a sentence, not the theme option that follows the system.
+      expect(messages['admin.feedback.activity.system']).toBe(
+        messages['admin.ticketActivity.system']
+      )
+    }
+  )
+
+  it.each(catalogues)("$locale asks for a voter's name as for a new person's", ({ messages }) => {
+    expect(messages['admin.feedback.voters.name']).toBe(messages['admin.people.new.nameLabel'])
+  })
+})
+
 describe('punctuation', () => {
   it.each(catalogues)('$locale has no em dashes', ({ messages }) => {
     const dashed = Object.entries(messages)
