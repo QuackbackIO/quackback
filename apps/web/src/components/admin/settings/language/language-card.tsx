@@ -26,11 +26,16 @@ import { SUPPORTED_LOCALES, type SupportedLocale } from '@/lib/shared/i18n'
 import type { LanguageConfig } from '@/lib/shared/types/settings'
 import { useLanguageNames } from './use-language-name'
 import { PostTranslationRow } from './post-translation-row'
+import { ChangelogLanguagesRow } from './changelog-languages-row'
 
 // The confirmation loads when a new main language is picked, not with the page.
 const MainLanguageConfirm = lazy(() => import('./main-language-confirm'))
 
-const DEFAULT_CONFIG: LanguageConfig = { mainLanguage: 'en', translatePosts: false }
+const DEFAULT_CONFIG: LanguageConfig = {
+  mainLanguage: 'en',
+  translatePosts: false,
+  changelogLanguages: [],
+}
 
 export function LanguageCard() {
   const intl = useIntl()
@@ -99,6 +104,7 @@ export function LanguageCard() {
           }
         />
         <PostTranslationRow on={config.translatePosts} onSaved={setConfig} />
+        <ChangelogLanguagesRow config={config} onSaved={setConfig} disabled={save.isPending} />
       </SettingRows>
 
       {pending && (

@@ -295,6 +295,14 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'instance built for someone else.',
   },
   {
+    file: 'apps/web/src/lib/server/domains/changelog/changelog-email-version.ts',
+    name: 'rendered',
+    category: 'workspace-keyed',
+    reason:
+      "A changelog entry's email body rendered to HTML, by entry, language and the text's last " +
+      'change, so a broadcast renders each language once. Keyed per workspace like every content cache.',
+  },
+  {
     file: 'apps/web/src/lib/server/domains/ai/translate-call.ts',
     name: 'overAllowanceWarned',
     category: 'workspace-keyed',

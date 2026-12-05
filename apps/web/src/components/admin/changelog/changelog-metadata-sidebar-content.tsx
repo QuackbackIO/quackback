@@ -1,3 +1,4 @@
+import type { ReactNode } from 'react'
 import { CHANGELOG_STATUS_LABELS } from './changelog-status-labels'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useId, useRef, useState } from 'react'
@@ -71,6 +72,8 @@ export interface ChangelogMetadataSidebarContentProps {
   /** Whether the What's new card above the launcher may announce this entry. */
   announceOnLauncher?: boolean
   onAnnounceOnLauncherChange?: (announce: boolean) => void
+  /** Who the email reaches, by language, under the send switch while it is on. */
+  emailAudience?: ReactNode
 }
 
 /** The widget settings' own names for the two launcher choices. */
@@ -114,6 +117,7 @@ export function ChangelogMetadataSidebarContent({
   launcherUpdates = null,
   announceOnLauncher = true,
   onAnnounceOnLauncherChange = () => {},
+  emailAudience,
 }: ChangelogMetadataSidebarContentProps) {
   const intl = useIntl()
   const publishStatusOptions: StatusOption[] = PUBLISH_STATUS_COLORS.map(([value, color]) => ({
@@ -316,6 +320,7 @@ export function ChangelogMetadataSidebarContent({
           />
         </div>
       )}
+      {willSendEmail && !emailsDisabled && notify && emailAudience}
 
       {/* On the launcher: the entry's say in the widget's What's new card.
           Under Dot every entry only marks the launcher, so the row is

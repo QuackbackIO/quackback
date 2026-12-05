@@ -2353,6 +2353,13 @@
       "when": 1791009800000,
       "tag": "0358_post_translations",
       "breakpoints": true
+    },
+    {
+      "idx": 336,
+      "version": "7",
+      "when": 1791009900000,
+      "tag": "0359_changelog_translations",
+      "breakpoints": true
     }
   ]
 }

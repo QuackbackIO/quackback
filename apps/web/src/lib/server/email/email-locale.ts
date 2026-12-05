@@ -143,3 +143,43 @@ export async function recipientEmailLocale(
 ): Promise<EmailLocale> {
   return emailLocaleFor(await recipientLocale(reader, opts))
 }
+
+/**
+ * {@link recipientLocale} for many people at once, by principal id, in one
+ * query: for counting a broadcast's readers by language before it is sent.
+ * People who cannot be read get the main language, as one email would.
+ */
+export async function recipientLocalesBatch(
+  principalIds: readonly string[]
+): Promise<Map<string, SupportedLocale>> {
+  const { getLanguageConfig } = await import('@/lib/server/domains/settings/settings.service')
+  const language = await getLanguageConfig().catch((error: unknown) => {
+    log.warn({ err: error }, 'language settings unreadable for email languages')
+    return null
+  })
+  const result = new Map<string, SupportedLocale>()
+  if (principalIds.length === 0) return result
+  const { db, eq, inArray, principal, user } = await import('@/lib/server/db')
+  const rows = await db
+    .select({
+      principalId: principal.id,
+      chosen: user.preferredLanguage,
+      detected: user.detectedLocale,
+    })
+    .from(principal)
+    .innerJoin(user, eq(principal.userId, user.id))
+    .where(inArray(principal.id, principalIds as PrincipalId[]))
+  const facts = new Map(rows.map((row) => [String(row.principalId), row]))
+  for (const id of principalIds) {
+    const row = facts.get(id)
+    result.set(
+      id,
+      emailLocaleOf({
+        chosen: row?.chosen,
+        detected: row?.detected,
+        mainLanguage: language?.mainLanguage,
+      })
+    )
+  }
+  return result
+}

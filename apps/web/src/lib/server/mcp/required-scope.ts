@@ -32,6 +32,7 @@ export const TOOL_SCOPES: Readonly<Record<string, McpScope>> = {
   delete_article: 'write:article',
   manage_category: 'write:article',
   translate_article: 'write:article',
+  translate_changelog: 'write:changelog',
   list_conversations: 'read:chat',
   get_conversation: 'read:chat',
   reply_to_conversation: 'write:chat',
