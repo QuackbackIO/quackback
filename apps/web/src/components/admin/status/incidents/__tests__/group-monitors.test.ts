@@ -9,7 +9,16 @@ type Group = NonNullable<Parameters<typeof groupMonitorsLine>[1]>
 const intl = createIntl({ locale: 'en', messages: {}, onError: () => {} })
 
 const markup = (node: ReactNode) => renderToStaticMarkup(createElement(Fragment, null, node))
-const text = (node: ReactNode) => markup(node).replace(/<[^>]+>/g, '')
+/** The markup's text: tags removed until none are left. */
+const text = (node: ReactNode) => {
+  let out = markup(node)
+  let before: string
+  do {
+    before = out
+    out = out.replace(/<[^>]*>/g, '')
+  } while (out !== before)
+  return out
+}
 
 const monitor = (id: string, name: string, endedAt: string | null = null) => ({
   downtimeId: id as Group['monitors'][number]['downtimeId'],
