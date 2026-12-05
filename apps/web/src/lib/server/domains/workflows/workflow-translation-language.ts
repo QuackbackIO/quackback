@@ -32,7 +32,7 @@ import {
   type Conversation,
 } from '@/lib/server/db'
 import { normalizeLocale } from '@/lib/shared/i18n'
-import { sameLanguage } from '@/lib/shared/content-language'
+import { detectedLanguageVariant, sameLanguage } from '@/lib/shared/content-language'
 import { UNDETERMINED_LANGUAGE } from '@/lib/shared/conversation/translation'
 import { logger } from '@/lib/server/logger'
 
@@ -88,8 +88,7 @@ export function customerLanguageOf(facts: CustomerLanguageFacts): CustomerLangua
   // write, so a Traditional Chinese reader is not sent Simplified Chinese, and
   // one visitor's sends share one cached translation before and after detection.
   const conversationDetected = detected
-    ? ([chosen, visitorLocale, personDetected].find((tag) => sameLanguage(tag, detected)) ??
-      detected)
+    ? detectedLanguageVariant(detected, [chosen, visitorLocale, personDetected])
     : null
   const steps: Array<[CustomerLanguageSource, string | null]> = [
     ['chosen', chosen],
