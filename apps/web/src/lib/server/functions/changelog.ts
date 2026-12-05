@@ -156,9 +156,12 @@ export const getChangelogFn = createServerFn({ method: 'GET' })
     await requireAuth({ permission: PERMISSIONS.CHANGELOG_VIEW_DRAFT })
 
     const entry = await getChangelogById(data.id as ChangelogId)
+    const { editorContentJson } =
+      await import('@/lib/server/domains/changelog/changelog-editor-doc')
 
     return {
       ...entry,
+      contentJson: editorContentJson(entry.contentJson, entry.content),
       createdAt: toIsoString(entry.createdAt),
       updatedAt: toIsoString(entry.updatedAt),
       publishedAt: toIsoStringOrNull(entry.publishedAt),
