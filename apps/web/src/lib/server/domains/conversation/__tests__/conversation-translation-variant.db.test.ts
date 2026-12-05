@@ -53,11 +53,11 @@ async function conversationWith(facts: {
     id,
     visitorPrincipalId,
     status: 'open',
-    channel: 'widget',
+    channel: 'messenger',
     translationEnabled: true,
     detectedCustomerLanguage: facts.detected,
     visitorLocale: facts.visitorLocale ?? null,
-  } as typeof conversations.$inferInsert)
+  })
   return id
 }
 
