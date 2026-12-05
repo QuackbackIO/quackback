@@ -6,8 +6,8 @@
  * LANG-ADMIN-LAUNCHER-1: the widget settings' Launcher card, then a new
  * changelog entry's On the launcher choice (Card or Dot, with its line) and,
  * once the workspace shows only a dot, its read-only Dot row, read in German,
- * Arabic (right to left) and French: no English from the catalogue, no raw
- * message ids, no unfilled placeholders and, in Arabic, no stray Latin words;
+ * Arabic (right to left) and Simplified Chinese: no English from the catalogue, no raw
+ * message ids, no unfilled placeholders and, in Arabic and Chinese, no stray Latin words;
  * the page carries the teammate's lang and dir and never scrolls sideways.
  * Picking Dot changes the line under the choice.
  *
@@ -45,7 +45,7 @@ import {
   openAdminIn,
 } from '../../support/languages-admin'
 
-const LOCALES = ['de', 'ar', 'fr'] as const
+const LOCALES = ['de', 'ar', 'zh-cn'] as const
 
 /**
  * The Messenger's starting away message, stored as written until the
@@ -55,6 +55,9 @@ const AWAY_MESSAGE = "We're away right now. Leave a message and we'll get back t
 
 /** Product names the catalogue keeps in Latin letters in every language. */
 const PRODUCT_NAMES = ['Messenger', 'Markdown', 'SDK', 'Quackback']
+
+/** The example teammate a setting's hint names, kept as written in every language. */
+const EXAMPLE_NAMES = ['Alex']
 
 async function expectReads(
   page: Page,
@@ -100,7 +103,7 @@ test.describe('the launcher and the Messenger in each language', { tag: '@isolat
         const workspace = await workspaceName()
         const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
         // The launcher greeting's placeholder shows the {name} a host app fills.
-        const allow = [workspace, mate.name, mate.email, ...PRODUCT_NAMES]
+        const allow = [workspace, mate.name, mate.email, ...PRODUCT_NAMES, ...EXAMPLE_NAMES]
         try {
           await openAdminIn(page, '/admin/settings/widget', locale)
           await expect(page.getByText(w['settings.widget.launcher.title']).first()).toBeVisible({
@@ -121,11 +124,16 @@ test.describe('the launcher and the Messenger in each language', { tag: '@isolat
             .first()
             .click()
           const dialog = page.getByRole('dialog')
-          await expect(dialog.getByText(w['admin.changelog.sidebar.onTheLauncher'])).toBeVisible({
+          await expect(
+            dialog.getByText(w['admin.changelog.sidebar.onTheLauncher'], { exact: true })
+          ).toBeVisible({
             timeout: 20_000,
           })
           await expect(
-            dialog.getByRole('radio', { name: w['settings.widget.launcher.updates.card'] })
+            dialog.getByRole('radio', {
+              name: w['settings.widget.launcher.updates.card'],
+              exact: true,
+            })
           ).toBeVisible()
           await expect(
             dialog.getByText(w['admin.changelog.sidebar.launcherCardHelp'])
@@ -133,7 +141,7 @@ test.describe('the launcher and the Messenger in each language', { tag: '@isolat
           await expectReads(page, locale, allow, 'new entry, launcher card', '[role="dialog"]')
           await snap(page, `launcher-${locale}-entry-card`)
           await dialog
-            .getByRole('radio', { name: w['settings.widget.launcher.updates.dot'] })
+            .getByRole('radio', { name: w['settings.widget.launcher.updates.dot'], exact: true })
             .click()
           await expect(dialog.getByText(w['admin.changelog.sidebar.launcherDotHelp'])).toBeVisible()
           await expectReads(page, locale, allow, 'new entry, launcher dot', '[role="dialog"]')
@@ -147,7 +155,9 @@ test.describe('the launcher and the Messenger in each language', { tag: '@isolat
             .first()
             .click()
           const dotOnly = page.getByRole('dialog')
-          await expect(dotOnly.getByText(w['admin.changelog.sidebar.onTheLauncher'])).toBeVisible({
+          await expect(
+            dotOnly.getByText(w['admin.changelog.sidebar.onTheLauncher'], { exact: true })
+          ).toBeVisible({
             timeout: 20_000,
           })
           await expect(
@@ -170,7 +180,7 @@ test.describe('the launcher and the Messenger in each language', { tag: '@isolat
       const w = catalogue(locale)
       const workspace = await workspaceName()
       const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
-      const allow = [workspace, mate.name, mate.email, ...PRODUCT_NAMES]
+      const allow = [workspace, mate.name, mate.email, ...PRODUCT_NAMES, ...EXAMPLE_NAMES]
       try {
         await openAdminIn(page, '/admin/settings/email', locale)
         const search = page.getByRole('searchbox', {
