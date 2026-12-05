@@ -93,6 +93,21 @@ interface PostContentSectionProps {
   moderationBusy?: boolean
   onApprove?: () => void
   onReject?: () => void
+  /**
+   * The post's words as the reader sees them, in their language when the
+   * workspace translates feedback posts (TranslatedPostContentSection).
+   * Without it the section shows the author's words.
+   */
+  reading?: PostReading
+}
+
+export interface PostReading {
+  title: string
+  contentJson: unknown
+  /** `lang` and `dir` for translated words; nothing on the original. */
+  langProps: { lang?: string; dir?: 'ltr' | 'rtl' }
+  /** The line under the title (Translated from ..., Show original, Translate). */
+  line: React.ReactNode
 }
 
 /** Default editor features for end users */
@@ -132,6 +147,7 @@ export function PostContentSection({
   moderationBusy = false,
   onApprove,
   onReject,
+  reading,
 }: PostContentSectionProps): React.ReactElement {
   const intl = useIntl()
   const [editTitle, setEditTitle] = useState(post.title)
@@ -271,9 +287,13 @@ export function PostContentSection({
         </div>
       </div>
 
-      <h1 className="written text-xl sm:text-2xl font-semibold text-foreground mb-4">
-        {post.title}
+      <h1
+        className="written text-xl sm:text-2xl font-semibold text-foreground mb-4"
+        {...reading?.langProps}
+      >
+        {reading?.title ?? post.title}
       </h1>
+      {reading?.line}
 
       {post.moderationState === 'pending' && (
         <InlineModerationActions
@@ -287,11 +307,13 @@ export function PostContentSection({
         />
       )}
 
-      <PostContent
-        content={post.content}
-        contentJson={post.contentJson}
-        className="written prose prose-sm prose-neutral dark:prose-invert max-w-none text-foreground"
-      />
+      <div {...reading?.langProps}>
+        <PostContent
+          content={post.content}
+          contentJson={reading ? reading.contentJson : post.contentJson}
+          className="written prose prose-sm prose-neutral dark:prose-invert max-w-none text-foreground"
+        />
+      </div>
 
       <SimilarPostsSection postTitle={post.title} currentPostId={post.id as PostId} />
     </div>

@@ -32,6 +32,7 @@ import { useManagedFieldPaths, useWorkspaceSettings } from '@/lib/client/hooks/u
 import { adminPageHead } from '@/lib/client/admin-head'
 import { AreaMessages } from '@/components/shared/area-messages'
 import { LanguageCard } from '@/components/admin/settings/language/language-card'
+import { postTranslationStatusQuery } from '@/lib/client/queries/post-translation-status'
 import { seedAdminAreas } from '@/lib/shared/i18n'
 import { PRODUCT_WORDS } from '@/components/admin/settings/product-words'
 
@@ -49,6 +50,7 @@ export const Route = createFileRoute('/admin/settings/general')({
     const [cloudIdentity] = await Promise.all([
       getCloudIdentityFn(),
       ensure(settingsQueries.logo()),
+      ensure(postTranslationStatusQuery()),
     ])
     return {
       cloudIdentity,

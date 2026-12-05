@@ -8,7 +8,7 @@ import { portalDetailQueries, type PublicPostDetailView } from '@/lib/client/que
 import { portalQueries } from '@/lib/client/queries/portal'
 import { UnsubscribeBanner } from '@/components/public/unsubscribe-banner'
 import { VoteSidebar, VoteSidebarSkeleton } from '@/components/public/post-detail/vote-sidebar'
-import { PostContentSection } from '@/components/public/post-detail/post-content-section'
+import { TranslatedPostContentSection } from '@/components/public/post-detail/translated-post-content-section'
 import {
   MetadataSidebar,
   MetadataSidebarSkeleton,
@@ -332,7 +332,7 @@ function PostDetailPage() {
             <VoteSidebar postId={postId} voteCount={post.voteCount} disabled={!!post.mergeInfo} />
           </Suspense>
 
-          <PostContentSection
+          <TranslatedPostContentSection
             post={typedPost}
             currentStatus={currentStatus}
             authorAvatarUrl={post.authorAvatarUrl}

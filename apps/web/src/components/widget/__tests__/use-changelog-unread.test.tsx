@@ -216,7 +216,7 @@ describe('the unread count as a lower bound', () => {
   })
 })
 
-describe('entries the What\'s new card may announce', () => {
+describe("entries the What's new card may announce", () => {
   const KEY = 'quackback:changelog-seen-at:anonymous'
   const announced = (n: number, announceOnLauncher?: boolean) =>
     announceOnLauncher === undefined ? entry(n) : { ...entry(n), announceOnLauncher }
