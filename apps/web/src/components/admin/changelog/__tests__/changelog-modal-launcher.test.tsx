@@ -42,6 +42,7 @@ vi.mock('@/lib/client/queries/changelog', () => ({
     }),
   },
 }))
+vi.mock('@/lib/client/hooks/use-permission', () => ({ usePermission: () => true }))
 vi.mock('../use-workspace-announces', () => ({
   useWorkspaceLauncherUpdates: () => launcherUpdates.current,
 }))
