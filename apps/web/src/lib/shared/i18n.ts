@@ -18,6 +18,7 @@ export const SUPPORTED_LOCALES = [
   'uk',
   'cs',
   'sk',
+  'el',
 ] as const
 
 export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number]

@@ -79,6 +79,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'faktúra',
     },
   },
+  {
+    code: 'el',
+    tag: 'el-GR',
+    search: {
+      title: 'Ρύθμιση ειδοποιήσεων',
+      body: 'Οι ειδοποιήσεις αλλάζουν από τις ρυθμίσεις.',
+      query: 'ειδοποίηση',
+      miss: 'τιμολόγιο',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */
