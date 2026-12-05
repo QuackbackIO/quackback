@@ -9,4 +9,7 @@ export const LT: readonly string[] = [
   'Quackback\nAPI\nwebhook',
   '{width} px · {scale}',
   'Webhook URL',
+  // Language names written as in English.
+  'Hindi',
+  'Urdu',
 ]

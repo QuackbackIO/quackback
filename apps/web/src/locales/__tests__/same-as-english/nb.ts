@@ -71,4 +71,10 @@ export const NB: readonly string[] = [
   '{count} min',
   'Port',
   'App',
+  // Language names written as in English.
+  'Filipino',
+  'Hindi',
+  'Swahili',
+  'Thai',
+  'Urdu',
 ]

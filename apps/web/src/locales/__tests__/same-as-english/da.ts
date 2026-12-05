@@ -131,4 +131,9 @@ export const DA: readonly string[] = [
   'Slug',
   'Port',
   'App',
+  // Language names written as in English.
+  'Hindi',
+  'Swahili',
+  'Thai',
+  'Urdu',
 ]

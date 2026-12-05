@@ -16,4 +16,7 @@ export const LV: readonly string[] = [
   '{width} px · {scale}',
   'Ping URL',
   '{count} min',
+  // Language names written as in English.
+  'Hindi',
+  'Urdu',
 ]

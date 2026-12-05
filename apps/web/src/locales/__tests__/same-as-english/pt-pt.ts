@@ -58,4 +58,7 @@ export const PT_PT: readonly string[] = [
   'Heartbeat',
   '{count} min',
   'Monitor',
+  // Language names written as in English.
+  'Filipino',
+  'Urdu',
 ]

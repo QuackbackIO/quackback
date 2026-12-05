@@ -24,4 +24,9 @@ export const ET: readonly string[] = [
   'Monitor',
   'Port',
   'Host',
+  // Language names written as in English.
+  'Bengali',
+  'Filipino',
+  'Hindi',
+  'Urdu',
 ]
