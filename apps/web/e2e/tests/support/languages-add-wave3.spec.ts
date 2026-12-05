@@ -149,6 +149,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'sąskaita',
     },
   },
+  {
+    code: 'lv',
+    tag: 'lv-LV',
+    search: {
+      title: 'Paroles maiņa',
+      body: 'Parole tiek mainīta profila iestatījumos.',
+      query: 'paroles',
+      miss: 'rēķins',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */
