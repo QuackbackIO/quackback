@@ -40,7 +40,7 @@ test.describe('feedback posts in the reader language, widget and roadmap', () =>
 
   test(
     'LANG-POST-2 the widget list and post follow the host page language, fr and pt-BR',
-    { tag: ['@isolated'] },
+    { tag: ['@isolated', '@core'] },
     async ({ browser, playwright, baseURL, marker }) => {
       const board = await seedGermanBoard(playwright, baseURL, marker)
       const [first] = board.posts
