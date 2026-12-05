@@ -37,6 +37,8 @@ interface WidgetHelpProps {
    */
   search?: string
   onSearchChange?: (value: string) => void
+  /** Admin override for the search placeholder; blank keeps the default. */
+  searchPlaceholder?: string
 }
 
 export function WidgetHelp({
@@ -44,6 +46,7 @@ export function WidgetHelp({
   onCategorySelect,
   search: controlledSearch,
   onSearchChange,
+  searchPlaceholder,
 }: WidgetHelpProps) {
   const intl = useIntl()
   const { sessionVersion } = useWidgetAuth()
@@ -115,7 +118,8 @@ export function WidgetHelp({
             // The portal's Ask-AI placeholder is a full sentence that truncates
             // at the widget's width; the widget gets a shorter one.
             placeholder={
-              askAiAvailable
+              searchPlaceholder?.trim() ||
+              (askAiAvailable
                 ? intl.formatMessage({
                     id: 'widget.help.askAiSearchPlaceholder',
                     defaultMessage: 'Ask AI or search articles…',
@@ -123,7 +127,7 @@ export function WidgetHelp({
                 : intl.formatMessage({
                     id: 'widget.help.searchPlaceholder',
                     defaultMessage: 'Search help articles...',
-                  })
+                  }))
             }
             className={cn(
               'w-full ps-8 py-2 text-sm bg-muted/30 border border-border/50 rounded-lg placeholder:text-muted-foreground/40 focus:outline-none focus:ring-2 focus:ring-ring/50 focus:border-transparent',

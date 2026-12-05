@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { render, screen } from '@testing-library/react'
+import { fireEvent, render, screen } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { describe, expect, it, vi } from 'vitest'
 import en from '@/locales/en.json'
@@ -14,8 +14,9 @@ vi.mock('@tanstack/react-router', async () => {
   }
 })
 
+const mutateAsync = vi.hoisted(() => vi.fn())
 vi.mock('@/lib/client/mutations/settings', () => ({
-  useUpdateWidgetConfig: () => ({ mutateAsync: vi.fn() }),
+  useUpdateWidgetConfig: () => ({ mutateAsync }),
 }))
 
 const { TabsCard, VisitorTrackingCard } =
@@ -40,11 +41,12 @@ function renderTabs(
     feedbackFlagEnabled?: boolean
     changelogFlagEnabled?: boolean
     supportTicketsFlagEnabled?: boolean
+    config?: { helpSearchPlaceholder?: string; tabs?: typeof config.tabs }
   } = {}
 ) {
   return render(
     <TabsCard
-      config={config}
+      config={{ ...config, ...flags.config }}
       boards={[]}
       helpCenterFlagEnabled={flags.helpCenterFlagEnabled ?? false}
       supportInboxFlagEnabled={flags.supportInboxFlagEnabled ?? true}
@@ -84,6 +86,25 @@ describe('Widget Tabs card', () => {
   it('shows Help only while the help product is on', () => {
     renderTabs({ helpCenterFlagEnabled: true })
     expect(screen.getByRole('switch', { name: 'Help tab' })).toBeInTheDocument()
+  })
+
+  it('offers the help search placeholder only while the Help tab is on', () => {
+    renderTabs({ helpCenterFlagEnabled: true, config: { helpSearchPlaceholder: 'Search help…' } })
+    expect(screen.getByLabelText('Help search placeholder')).toHaveValue('Search help…')
+  })
+
+  it('hides the help search placeholder when the Help tab is off', () => {
+    renderTabs({ helpCenterFlagEnabled: true, config: { tabs: { ...config.tabs, help: false } } })
+    expect(screen.queryByLabelText('Help search placeholder')).not.toBeInTheDocument()
+  })
+
+  it('saves the trimmed help search placeholder on blur', () => {
+    mutateAsync.mockReset().mockResolvedValue({})
+    renderTabs({ helpCenterFlagEnabled: true })
+    const input = screen.getByLabelText('Help search placeholder')
+    fireEvent.change(input, { target: { value: '  Search help…  ' } })
+    fireEvent.blur(input)
+    expect(mutateAsync).toHaveBeenCalledWith({ helpSearchPlaceholder: 'Search help…' })
   })
 
   it('keeps launcher chrome out of the Tabs card', () => {
