@@ -5,8 +5,8 @@
  * sentence is found as a substring of the article's title and body.
  *
  * Every query the services build is recorded, so an English question's SQL
- * is pinned to a snapshot: questions with no unspaced words search exactly
- * as they always have.
+ * is pinned to a snapshot: a question with no unspaced words searches with
+ * the full-text test alone.
  */
 import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createId, type KbArticleId, type KbCategoryId, type PrincipalId } from '@quackback/ids'
@@ -81,8 +81,15 @@ const UNRELATED_EMBEDDING = Array.from({ length: 1536 }, (_, i) => (i === 0 ? 1 
 let author: PrincipalId
 let category: KbCategoryId
 
-async function article(title: string, content: string, locale = 'en'): Promise<KbArticleId> {
-  const id = createId('kb_article') as KbArticleId
+type ArticleRow = typeof helpCenterArticles.$inferInsert
+
+async function article(
+  title: string,
+  content: string,
+  locale = 'en',
+  overrides: Partial<ArticleRow> = {}
+): Promise<KbArticleId> {
+  const id = overrides.id ?? (createId('kb_article') as KbArticleId)
   await testDb.insert(helpCenterArticles).values({
     id,
     categoryId: category,
@@ -92,8 +99,34 @@ async function article(title: string, content: string, locale = 'en'): Promise<K
     principalId: author,
     locale,
     publishedAt: new Date(Date.now() - 60_000),
+    ...overrides,
   })
   return id
+}
+
+async function otherCategory(
+  overrides: Partial<typeof helpCenterCategories.$inferInsert>
+): Promise<KbCategoryId> {
+  const id = createId('kb_category') as KbCategoryId
+  await testDb
+    .insert(helpCenterCategories)
+    .values({ id, name: 'Other', slug: id, isPublic: true, ...overrides })
+  return id
+}
+
+async function translate(
+  articleId: KbArticleId,
+  locale: string,
+  content: string,
+  status = 'published'
+) {
+  await testDb.insert(helpCenterArticleTranslations).values({
+    articleId,
+    locale,
+    title: `${locale} ${status}`,
+    content,
+    status: status as 'published',
+  })
 }
 
 /** Every main-language search: the search box and ranked list, and Ask AI, with and without an embedding. */
@@ -198,19 +231,78 @@ describe.skipIf(!fixture.available)(
       expect(await everySearch('退款')).toEqual(everywhere([id]))
     })
 
-    it('scores a substring hit above the keyword floor, more of the words first', async () => {
-      const one = await article('Rules', 'パスワードは八文字以上です。', 'ja')
+    it('scores a substring hit just above the keyword floor, by the share of the words it holds', async () => {
+      // The question's words: アカウント, パスワード, リセット.
+      await article('Rules', 'パスワードは八文字以上です。', 'ja')
+      const two = await article('Reset', 'パスワードをリセットしてください。', 'ja')
       const three = await article(
-        'Reset',
+        'Account',
         'アカウントのパスワードは設定画面からリセットできます。',
         'ja'
       )
+      const question = 'アカウントのパスワードをリセット'
 
-      const rows = await hybridSearch('アカウントのパスワードをリセット')
+      // One word of three is under half the words: not a hit.
+      const rows = await hybridSearch(question)
+      expect(rows.map((r) => r.id)).toEqual([three, two])
+      expect(rows.map((r) => r.score)).toEqual([
+        expect.closeTo(0.3 + 0.05, 9),
+        expect.closeTo(0.3 + (0.05 * 2) / 3, 9),
+      ])
+      const retrieved = await retrieveKbArticles(question)
+      expect(retrieved.map((r) => [r.id, r.score])).toEqual(rows.map((r) => [r.id, r.score]))
+    })
 
-      expect(rows.map((r) => r.id)).toEqual([three, one])
-      expect(rows[1].score).toBeGreaterThan(0.3)
-      expect(rows[0].score).toBeGreaterThan(rows[1].score)
+    it('orders substring hits with the same score by id, for stable pages', async () => {
+      // Written newest id first, so the table's own order is not the id order.
+      const ids = Array.from({ length: 5 }, () => createId('kb_article') as KbArticleId).sort()
+      for (const id of [...ids].reverse()) {
+        await article('FAQ', '请在设置页面提交退款申请。', 'zh-cn', { id })
+      }
+
+      for (const embedding of [null, UNRELATED_EMBEDDING]) {
+        state.embedding = embedding
+        expect(await searchArticleIdsRanked('如何申请退款？', { audience: 'public' })).toEqual(ids)
+        expect((await hybridSearch('如何申请退款？')).map((r) => r.id)).toEqual(ids)
+        expect((await retrieveKbArticles('如何申请退款？')).map((r) => r.id)).toEqual(ids)
+      }
+    })
+
+    it('finds only what each audience may see', async () => {
+      const body = '如果您需要退款请在设置页面提交退款申请我们会在三天内处理。'
+      const question = '如何申请退款？'
+      const visible = await article('FAQ', body, 'zh-cn')
+      const hiddenFromPublic = [
+        await article('Draft', body, 'zh-cn', { publishedAt: null }),
+        await article('Scheduled', body, 'zh-cn', {
+          publishedAt: new Date(Date.now() + 86_400_000),
+        }),
+        await article('Gated', body, 'zh-cn', { segmentIds: ['segment_x'] }),
+        await article('Private', body, 'zh-cn', {
+          categoryId: await otherCategory({ isPublic: false }),
+        }),
+        await article('Gated category', body, 'zh-cn', {
+          categoryId: await otherCategory({ segmentIds: ['segment_x'] }),
+        }),
+      ]
+      // Never found, by any audience.
+      await article('Deleted', body, 'zh-cn', { deletedAt: new Date() })
+      await article('Deleted category', body, 'zh-cn', {
+        categoryId: await otherCategory({ deletedAt: new Date() }),
+      })
+
+      expect(await everySearch(question)).toEqual(everywhere([visible]))
+
+      const team = [visible, ...hiddenFromPublic].sort()
+      for (const embedding of [null, UNRELATED_EMBEDDING]) {
+        state.embedding = embedding
+        expect((await searchArticleIdsRanked(question, { audience: 'team' })).sort()).toEqual(team)
+        expect(
+          (await retrieveKbArticles(question, { audience: 'team', topK: 50 }))
+            .map((r) => r.id)
+            .sort()
+        ).toEqual(team)
+      }
     })
 
     it('finds a translated article by a question in its language', async () => {
@@ -226,6 +318,26 @@ describe.skipIf(!fixture.available)(
       const found = await hybridSearchForLocale('パスワードをリセットする方法', 'ja')
 
       expect(found.map((r) => [r.id, r.title])).toEqual([[id, '返金について']])
+    })
+
+    it('finds only published translations, in the language, of articles visitors may see', async () => {
+      const body = 'アカウントのパスワードは設定画面からリセットできます。'
+      const translated = await article('Refunds', 'Ask for a refund from the settings page.')
+      await translate(translated, 'ja', body)
+      await translate(translated, 'th', body)
+      const ownText = await article('FAQ', body, 'ja')
+      await translate(await article('Not yet', 'Draft translation.'), 'ja', body, 'draft')
+      for (const overrides of [
+        { publishedAt: null },
+        { deletedAt: new Date() },
+        { segmentIds: ['segment_x'] },
+      ]) {
+        await translate(await article('Hidden', 'Hidden.', 'en', overrides), 'ja', body)
+      }
+
+      const found = await hybridSearchForLocale('パスワードをリセットする方法', 'ja')
+
+      expect(found.map((r) => r.id).sort()).toEqual([translated, ownText].sort())
     })
 
     it('finds an article whose own text is in an additional language', async () => {
@@ -266,7 +378,7 @@ describe.skipIf(!fixture.available)(
       }
     })
 
-    it('builds the same SQL as before for an English question', async () => {
+    it('searches an English question with the full-text test alone, its SQL pinned', async () => {
       await article('Export to CSV', 'Export every record as a CSV file.')
       const question = 'how do I export to CSV'
 

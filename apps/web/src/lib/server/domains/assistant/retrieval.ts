@@ -25,10 +25,11 @@ import {
   SEMANTIC_SIMILARITY_FLOOR,
   KEYWORD_RANK_FLOOR,
   orTermsTsQueryForArticles,
-  articleUnspacedScore,
   type HelpCenterAudience,
 } from '@/lib/server/domains/help-center/help-center-search.service'
 import {
+  articleUnspacedScore,
+  byScore,
   keywordHitConditions,
   orUnspacedHit,
   withUnspacedScore,
@@ -229,7 +230,7 @@ async function hybridQuery(
         )`
       )
     )
-    .orderBy(sql`score DESC`)
+    .orderBy(byScore('score', sql`${helpCenterArticles.id}`, unspaced))
     .limit(topK)
 }
 
@@ -272,6 +273,6 @@ async function keywordQuery(
         ...keywordHitConditions(helpCenterArticles, tsQuery, unspaced, rankFloor)
       )
     )
-    .orderBy(sql`score DESC`)
+    .orderBy(byScore('score', sql`${helpCenterArticles.id}`, unspaced))
     .limit(topK)
 }

@@ -31,7 +31,9 @@ import { segmentGateFilter } from '@/lib/server/policy/segment-gate'
 import { generateKbQueryEmbedding } from './help-center-embedding.service'
 import { logSearchQuery } from './help-center.search-analytics'
 import {
+  articleUnspacedScore,
   keywordHitConditions,
+  byScore,
   orUnspacedHit,
   unspacedWordScore,
   withUnspacedScore,
@@ -107,19 +109,6 @@ export function orTermsTsQueryForArticles(query: string) {
 export function orTermsTsQueryForLocale(query: string, locale: string) {
   const regconfig = regconfigForLocale(locale)
   return sql`websearch_to_tsquery(${regconfig}::regconfig, ${orTermsText(query)})`
-}
-
-/** {@link unspacedWordScore} over a main-language article's title and body. */
-export function articleUnspacedScore(
-  query: string,
-  floor = KEYWORD_RANK_FLOOR
-): SQL<number> | null {
-  return unspacedWordScore(
-    query,
-    sql`${helpCenterArticles.title}`,
-    sql`${helpCenterArticles.content}`,
-    floor
-  )
 }
 
 /** Which slice of the knowledge base a caller may see. */
@@ -250,7 +239,7 @@ async function hybridQuery(
 ): Promise<HybridSearchResult[]> {
   const vectorStr = `[${embedding.join(',')}]`
   const tsQuery = orTermsTsQueryForArticles(query)
-  const unspaced = articleUnspacedScore(query)
+  const unspaced = articleUnspacedScore(query, KEYWORD_RANK_FLOOR)
   const keyword = withUnspacedScore(
     sql`COALESCE(ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}), 0)`,
     unspaced
@@ -300,7 +289,7 @@ async function hybridQuery(
         )`
       )
     )
-    .orderBy(sql`combined_score DESC`)
+    .orderBy(byScore('combined_score', sql`${helpCenterArticles.id}`, unspaced))
     .limit(limit)
 
   return results.map((r) => ({
@@ -371,11 +360,14 @@ export async function searchArticleIdsRanked(
     pipelineStep: 'kb_search_query_embedding',
   })
 
-  const unspaced = articleUnspacedScore(query)
-  const keywordMatch = sql`(
+  const unspaced = articleUnspacedScore(query, KEYWORD_RANK_FLOOR)
+  const fullTextMatch = sql`(
     ${helpCenterArticles.searchVector} @@ ${tsQuery}
     AND ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
-  )${orUnspacedHit(unspaced, KEYWORD_RANK_FLOOR)}`
+  )`
+  const keywordMatch = unspaced
+    ? sql`(${fullTextMatch} OR ${unspaced} > ${KEYWORD_RANK_FLOOR})`
+    : fullTextMatch
 
   let scoreExpr
   let matchCondition
@@ -414,7 +406,7 @@ export async function searchArticleIdsRanked(
       sql`${helpCenterArticles.categoryId} = ${helpCenterCategories.id}`
     )
     .where(and(...conditions, matchCondition))
-    .orderBy(sql`rank_score DESC`)
+    .orderBy(byScore('rank_score', sql`${helpCenterArticles.id}`, unspaced))
     .limit(limit)
 
   return rows.map((r) => r.id as string)
@@ -429,7 +421,7 @@ async function keywordOnlyQuery(
   viewer: Actor
 ): Promise<HybridSearchResult[]> {
   const tsQuery = orTermsTsQueryForArticles(query)
-  const unspaced = articleUnspacedScore(query)
+  const unspaced = articleUnspacedScore(query, KEYWORD_RANK_FLOOR)
 
   const results = await db
     .select({
@@ -458,7 +450,7 @@ async function keywordOnlyQuery(
         ...keywordHitConditions(helpCenterArticles, tsQuery, unspaced, KEYWORD_RANK_FLOOR)
       )
     )
-    .orderBy(sql`score DESC`)
+    .orderBy(byScore('score', sql`${helpCenterArticles.id}`, unspaced))
     .limit(limit)
 
   return results.map((r) => ({
@@ -534,10 +526,16 @@ async function keywordOnlyQueryForLocale(
         and(
           inLocale,
           ...helpCenterVisibilityConditions('public', viewer),
-          ...keywordHitConditions(from, tsQuery, unspaced, KEYWORD_RANK_FLOOR)
+          ...keywordHitConditions(
+            from,
+            tsQuery,
+            unspaced,
+            KEYWORD_RANK_FLOOR,
+            sql`${from.locale} = ${locale}`
+          )
         )
       )
-      .orderBy(sql`score DESC`)
+      .orderBy(byScore('score', sql`${a.id}`, unspaced))
       .limit(limit)
   }
 
@@ -547,7 +545,7 @@ async function keywordOnlyQueryForLocale(
     search(t, and(ne(a.locale, locale), eq(t.status, 'published'))),
   ])
   return [...ownText, ...translated]
-    .sort((x, y) => Number(y.score) - Number(x.score))
+    .sort((x, y) => Number(y.score) - Number(x.score) || x.id.localeCompare(y.id))
     .slice(0, limit)
     .map((r) => ({ ...r, score: Number(r.score) }))
 }

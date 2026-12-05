@@ -3,30 +3,43 @@
  *
  * Chinese, Japanese and Thai run words together, and the text-search configs
  * of help center articles read a whole run as one token, so a word inside a
- * sentence is never a full-text match. A question's words in those scripts
- * (`keywordSearchTerms` in lib/shared/keyword-terms) are matched as
- * substrings of the article's title and body instead, with or without a
- * query embedding. No index serves a substring test, so a keyword-only
- * search tests the two kinds of word in separate SELECTs of article ids,
- * UNIONed (`keywordHitConditions`): under one `OR` the full-text test could
- * not be answered from the GIN index. (Only a search with one text-search
- * config for every row, an additional language's, can use that index; a
- * main-language search picks each row's own config.) A hybrid search ORs a substring hit
- * into its match as it does a semantic one: that query already scores every
- * visible article for its cosine similarity, and help center articles are
- * few per workspace, so the substring test adds one pass over articles the
- * query reads anyway. A question with no such words searches with the full-text
- * test alone, its SQL unchanged.
+ * sentence is never a full-text match. A run over 2047 characters is not
+ * indexed at all, so for such text the substring test is the only keyword
+ * match. A question's words in those scripts (`keywordSearchTerms` in
+ * lib/shared/keyword-terms) are matched as substrings of the article's title
+ * and body instead, with or without a query embedding.
+ *
+ * COST. No index serves a substring test: each search reads the title and
+ * body of every candidate article and tests each word against them, once
+ * per article for the match (the joined text and the word count are each
+ * computed once per evaluation) and again for each hit's score. That is a full read of the help center's text, which
+ * the search did not do before. Measured on 2,000 articles of 6,000 Chinese
+ * characters each: about 190 ms for a three-word question and 850 ms for
+ * twelve (the most searched), against about 10 ms for an English question;
+ * three plain `LIKE`s over the same bodies take as long. Help center articles
+ * are few per workspace, so this is accepted rather than adding an index.
+ *
+ * INDEX. A keyword-only search tests the two kinds of word in separate
+ * SELECTs of article ids, UNIONed (`keywordHitConditions`): under one `OR`
+ * the full-text test could not be answered from the GIN index. (Only a
+ * search with one text-search config for every row, an additional
+ * language's, can use that index; a main-language search picks each row's
+ * own config.) A hybrid search ORs a substring hit into its match as it does
+ * a semantic one: its cosine test already scans every visible article, so
+ * no index serves that match either way.
+ *
+ * A question with no such words searches with the full-text test alone, its
+ * SQL the same as a search with no substring arm.
  */
 import type { SQL } from 'drizzle-orm'
-import { sql, type helpCenterArticleTranslations, type helpCenterArticles } from '@/lib/server/db'
+import { helpCenterArticles, sql, type helpCenterArticleTranslations } from '@/lib/server/db'
 import { keywordSearchTerms, likeText } from '@/lib/shared/keyword-terms'
 
 /**
  * The share of a question's unspaced-script words an article must contain to
- * count as a substring hit: for a question of up to three such words, one.
+ * count as a substring hit: one of one or two words, two of three or four.
  */
-const UNSPACED_MIN_COVERAGE = 1 / 3
+const UNSPACED_MIN_COVERAGE = 1 / 2
 
 /** How far above the keyword floor a substring hit with every word scores. */
 const UNSPACED_SCORE_SPAN = 0.05
@@ -50,20 +63,47 @@ export function unspacedWordScore(
     .filter((term) => term.kind === 'substring')
     .map((term) => `%${likeText(term.text)}%`)
   if (patterns.length === 0) return null
-  const text = sql`(coalesce(${title}, '') || ' ' || coalesce(${content}, ''))`
   const tests = patterns.map(
-    (pattern) => sql`(CASE WHEN ${text} LIKE ${pattern} THEN 1 ELSE 0 END)`
+    (pattern) => sql`(CASE WHEN kw_text.txt LIKE ${pattern} THEN 1 ELSE 0 END)`
   )
-  const matched = sql`(${sql.join(tests, sql` + `)})`
   const needed = Math.ceil(patterns.length * UNSPACED_MIN_COVERAGE - 1e-9)
-  return sql<number>`(CASE WHEN ${matched} >= ${needed}::int
-    THEN ${floor}::float8 + ${UNSPACED_SCORE_SPAN}::float8 * ${matched} / ${patterns.length}::float8
-    ELSE 0::float8 END)`
+  // The text is joined, and each word tested, once per evaluation: the
+  // OFFSET 0 fences keep the planner from copying the expressions into
+  // every place they are used.
+  return sql<number>`(
+    SELECT CASE WHEN kw_count.n >= ${needed}::int
+      THEN ${floor}::float8 + ${UNSPACED_SCORE_SPAN}::float8 * kw_count.n / ${patterns.length}::float8
+      ELSE 0::float8 END
+    FROM (
+      SELECT (${sql.join(tests, sql` + `)}) AS n
+      FROM (SELECT coalesce(${title}, '') || ' ' || coalesce(${content}, '') AS txt OFFSET 0) AS kw_text
+      OFFSET 0
+    ) AS kw_count
+  )`
+}
+
+/** {@link unspacedWordScore} over a main-language article's title and body. */
+export function articleUnspacedScore(query: string, floor: number): SQL<number> | null {
+  return unspacedWordScore(
+    query,
+    sql`${helpCenterArticles.title}`,
+    sql`${helpCenterArticles.content}`,
+    floor
+  )
 }
 
 /** A full-text keyword score, raised to the unspaced-word score when that is higher. */
 export function withUnspacedScore(rank: SQL, unspaced: SQL | null): SQL<number> {
   return unspaced ? sql<number>`GREATEST(${rank}, ${unspaced})` : sql<number>`${rank}`
+}
+
+/**
+ * An ORDER BY on the score column `alias`, descending. With a substring arm
+ * the article id breaks ties, since substring hits often score the same and
+ * a paginated list must keep its order between pages.
+ */
+export function byScore(alias: string, id: SQL, unspaced: SQL | null): SQL {
+  return unspaced ? sql`${sql.raw(alias)} DESC, ${id}` : sql`${sql.raw(alias)} DESC`
 }
 
 /** An `OR` clause admitting a substring hit above `floor`, or nothing. */
@@ -78,25 +118,28 @@ type ArticleTextTable = typeof helpCenterArticles | typeof helpCenterArticleTran
  * The WHERE conditions of a keyword-only search of `table`: a full-text match
  * above `floor`, or with unspaced-script words, either that or a substring
  * hit (`unspaced`, built over `table`'s columns). The two are separate
- * SELECTs of ids, UNIONed, so the full-text one is answered from the
- * `search_vector` GIN index.
+ * SELECTs of ids, UNIONed, so the full-text one can be answered from the
+ * `search_vector` GIN index; `scope` (over `table`'s columns, such as its
+ * locale) narrows both.
  */
 export function keywordHitConditions(
   table: ArticleTextTable,
   tsQuery: SQL,
   unspaced: SQL | null,
-  floor: number
+  floor: number,
+  scope?: SQL
 ): SQL[] {
   const fullText = [
     sql`${table.searchVector} @@ ${tsQuery}`,
     sql`ts_rank(${table.searchVector}, ${tsQuery}) > ${floor}`,
   ]
   if (!unspaced) return fullText
+  const inScope = scope ? sql`${scope} AND ` : sql``
   return [
     sql`${table.id} IN (
-      SELECT ${table.id} FROM ${table} WHERE ${fullText[0]} AND ${fullText[1]}
+      SELECT ${table.id} FROM ${table} WHERE ${inScope}${fullText[0]} AND ${fullText[1]}
       UNION
-      SELECT ${table.id} FROM ${table} WHERE ${unspaced} > ${floor}
+      SELECT ${table.id} FROM ${table} WHERE ${inScope}${unspaced} > ${floor}
     )`,
   ]
 }

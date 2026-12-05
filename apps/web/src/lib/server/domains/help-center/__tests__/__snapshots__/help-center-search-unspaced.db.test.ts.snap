@@ -1,6 +1,6 @@
 // Vitest Snapshot v1, https://vitest.dev/guide/snapshot.html
 
-exports[`help center search in languages written without spaces > builds the same SQL as before for an English question 1`] = `
+exports[`help center search in languages written without spaces > searches an English question with the full-text test alone, its SQL pinned 1`] = `
 [
   {
     "params": [
