@@ -61,6 +61,8 @@ test.describe('dates in every language', () => {
     'LANG-TOOL-2 the date on a changelog entry reads the same Gregorian year in 0-9 on the server and after hydration, in every language',
     { tag: '@core' },
     async ({ browser }) => {
+      // Two page loads per language.
+      test.setTimeout(30_000 + SUPPORTED_LOCALES.length * 4_000)
       const path = await entryPath()
       for (const code of SUPPORTED_LOCALES) {
         const tag = LANGUAGES[code].cldr
