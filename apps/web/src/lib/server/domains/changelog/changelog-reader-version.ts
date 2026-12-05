@@ -5,7 +5,7 @@
  * the reader's language, else its published version in that language, else
  * its own text. A reader whose language the changelog offers is told when an
  * entry has no version in it; a reader of any other language gets the
- * entry's own text without a notice, as before the changelog had languages.
+ * entry's own text without a notice.
  */
 import { db, and, eq, inArray, changelogEntryTranslations } from '@/lib/server/db'
 import type { TiptapContent } from '@/lib/server/db'
