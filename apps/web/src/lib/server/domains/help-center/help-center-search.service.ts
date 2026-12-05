@@ -24,6 +24,7 @@ import {
 } from '@/lib/server/db'
 import type { AnyColumn, SQL } from 'drizzle-orm'
 import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
+import { closestOfferedLocale } from '@/lib/shared/help-center-url'
 import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import { segmentGateFilter } from '@/lib/server/policy/segment-gate'
 import { generateKbQueryEmbedding } from './help-center-embedding.service'
@@ -579,15 +580,15 @@ export async function hybridSearchForLocale(
  * A caller-supplied locale (portal route param, widget's own UI locale) is
  * only honored when that locale is actually enabled for this help center --
  * otherwise every translation-table query would just come back empty and
- * search would silently look broken. Falls back to the default locale.
+ * search would silently look broken. A language the help center lacks reads
+ * another regional form of it when one is offered, and the default locale
+ * otherwise.
  */
 export function resolveSearchLocale(
   requestedLocale: string | undefined,
   enabledAdditionalLocales: string[],
   defaultLocale: string
 ): string {
-  if (requestedLocale && enabledAdditionalLocales.includes(requestedLocale)) {
-    return requestedLocale
-  }
-  return defaultLocale
+  if (!requestedLocale || requestedLocale === defaultLocale) return defaultLocale
+  return closestOfferedLocale(requestedLocale, enabledAdditionalLocales) ?? defaultLocale
 }
