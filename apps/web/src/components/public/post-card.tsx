@@ -32,6 +32,9 @@ import { useEnsureAnonSession } from '@/lib/client/hooks/use-ensure-anon-session
 import { AuthorHoverCard } from '@/components/public/author-hover-card'
 import type { ChangelogId, PostId, PostStatusId, PrincipalId } from '@quackback/ids'
 import { InlineModerationActions } from '@/components/shared/inline-moderation-actions'
+import { useListedPostTitle } from '@/lib/client/hooks/use-post-translations'
+import { usePostTranslationOn } from '@/lib/client/hooks/use-root-context'
+import { contentLangProps } from '@/lib/shared/i18n'
 
 // The refusal a blocked person gets (person-blocked.ts), matched by its code.
 // Kept local so this file loads no extra module.
@@ -173,6 +176,7 @@ export function PostCard({
   // as workspace data does across the admin. The portal's cards keep the
   // page's alignment, and each text reads in its own order ("written").
   const writtenDir = isAdminMode ? 'auto' : undefined
+  const listed = useListedPostTitle('portal', id, title, usePostTranslationOn() && !isAdminMode)
   const writtenClass = isAdminMode ? undefined : 'written'
   const currentStatus = statuses.find((s) => s.id === statusId)
   const isDone = currentStatus?.category === 'complete' || currentStatus?.category === 'closed'
@@ -527,8 +531,9 @@ export function PostCard({
       to="/b/$slug/posts/$postId"
       params={{ slug: boardSlug, postId: id }}
       className="post-card__link"
+      {...(listed.translated ? contentLangProps(intl.locale) : {})}
     >
-      {title}
+      {listed.title}
     </Link>
   )
 

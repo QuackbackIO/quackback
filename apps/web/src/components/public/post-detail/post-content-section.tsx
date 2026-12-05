@@ -29,6 +29,9 @@ import { SimilarPostsSection } from './similar-posts-section'
 import { PostActionsMenu } from './post-actions-menu'
 import type { PostId } from '@quackback/ids'
 import { InlineModerationActions } from '@/components/shared/inline-moderation-actions'
+import { PostTranslationLine } from '@/components/shared/post-translation-line'
+import { useTranslatedPost } from '@/lib/client/hooks/use-translated-post'
+import { usePostTranslationOn } from '@/lib/client/hooks/use-root-context'
 
 export function PostContentSectionSkeleton(): React.ReactElement {
   return (
@@ -93,6 +96,12 @@ interface PostContentSectionProps {
   moderationBusy?: boolean
   onApprove?: () => void
   onReject?: () => void
+  /**
+   * Show the post in the reader's language when the workspace translates
+   * feedback posts. The portal's post page only; the admin's views show the
+   * author's words.
+   */
+  translate?: boolean
 }
 
 /** Default editor features for end users */
@@ -132,6 +141,7 @@ export function PostContentSection({
   moderationBusy = false,
   onApprove,
   onReject,
+  translate = false,
 }: PostContentSectionProps): React.ReactElement {
   const intl = useIntl()
   const [editTitle, setEditTitle] = useState(post.title)
@@ -139,6 +149,8 @@ export function PostContentSection({
     getInitialContentJson(post)
   )
   const [editMarkdown, setEditMarkdown] = useState(post.content ?? '')
+  const translateOn = usePostTranslationOn() && translate
+  const reading = useTranslatedPost('portal', post, translateOn && !isEditing)
 
   useEffect(() => {
     if (isEditing) {
@@ -271,9 +283,13 @@ export function PostContentSection({
         </div>
       </div>
 
-      <h1 className="written text-xl sm:text-2xl font-semibold text-foreground mb-4">
-        {post.title}
+      <h1
+        className="written text-xl sm:text-2xl font-semibold text-foreground mb-4"
+        {...reading.langProps}
+      >
+        {reading.title}
       </h1>
+      <PostTranslationLine {...reading.line} className="-mt-2 mb-4" />
 
       {post.moderationState === 'pending' && (
         <InlineModerationActions
@@ -287,11 +303,13 @@ export function PostContentSection({
         />
       )}
 
-      <PostContent
-        content={post.content}
-        contentJson={post.contentJson}
-        className="written prose prose-sm prose-neutral dark:prose-invert max-w-none text-foreground"
-      />
+      <div {...reading.langProps}>
+        <PostContent
+          content={reading.content}
+          contentJson={reading.contentJson}
+          className="written prose prose-sm prose-neutral dark:prose-invert max-w-none text-foreground"
+        />
+      </div>
 
       {!isEditing && (
         <SimilarPostsSection postTitle={post.title} currentPostId={post.id as PostId} />
