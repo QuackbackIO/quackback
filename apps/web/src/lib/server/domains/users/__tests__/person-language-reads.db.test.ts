@@ -91,14 +91,14 @@ describe.skipIf(!fixture.available)('a person language on reads (real DB, rolled
   })
 
   it("shows the sign-in provider's language, mapped to a product language, only when nothing else is known", async () => {
-    const provider = await seed('user', null, null, 'pt-PT')
+    const provider = await seed('user', null, null, 'pt-AO')
     expect(await readPersonLanguage(provider)).toEqual({
       language: 'pt-br',
       source: 'identity_provider',
       chosen: null,
       detected: null,
     })
-    const detected = await seed('user', null, 'fr', 'pt-PT')
+    const detected = await seed('user', null, 'fr', 'pt-AO')
     expect((await readPersonLanguage(detected))?.source).toBe('detected')
     // A chosen tag the product lacks falls through to the detected one, as
     // it does for emails.
