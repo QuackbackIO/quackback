@@ -347,7 +347,7 @@ test.describe('widget on a host page: help in every language', () => {
   }
 
   test(
-    'CUS-W-H5b translated help shows in each help center language, falls back where a translation is missing, and stays in the default language elsewhere',
+    'CUS-W-H5b translated help shows in each help center language and its other regional forms, falls back where a translation is missing, and stays in the default language elsewhere',
     { tag: ['@core', '@isolated'] },
     async ({ browser, marker }) => {
       const article = await seedArticle(marker)
@@ -369,12 +369,19 @@ test.describe('widget on a host page: help in every language', () => {
       // Spanish: fully translated, but Spanish is not a help center language.
       const es = { collection: `Primeros pasos ${marker}`, title: `Configura tu cuenta ${marker}` }
       await translate(article, 'es', { ...es, body: 'Abre Ajustes.' })
+      // Brazilian Portuguese: translated, and the only Portuguese the help
+      // center offers, so a reader from Portugal gets it too.
+      const ptBr = {
+        collection: `Primeiros passos ${marker}`,
+        title: `Configure sua conta ${marker}`,
+      }
+      await translate(article, 'pt-br', { ...ptBr, body: 'Abra Configurações.' })
 
       await withSettings(
         {
           feature_flags: { helpCenter: true },
           widget_config: { 'tabs.help': true },
-          help_center_config: { 'locales.additional': ['fr', 'de'] },
+          help_center_config: { 'locales.additional': ['fr', 'de', 'pt-br'] },
         },
         async () => {
           await helpInLanguage(browser, 'fr-FR', async (page) => {
@@ -415,6 +422,22 @@ test.describe('widget on a host page: help in every language', () => {
             await expect(widget.getByText(article.title)).toBeVisible({ timeout: 15_000 })
             await expect(widget.getByText(es.title)).toHaveCount(0)
             await snap(page, '06f-help-not-enabled-es')
+          })
+
+          await helpInLanguage(browser, 'pt-PT', async (page) => {
+            const widget = page.frameLocator(FRAME)
+            await expect(widget.getByText(ptBr.collection)).toBeVisible({ timeout: 20_000 })
+            await expect(widget.getByText(article.collection)).toHaveCount(0)
+            await widget.getByText(ptBr.collection).click()
+            await widget.getByText(ptBr.title).click()
+            await expect(widget.getByText('Abra Configurações.')).toBeVisible({ timeout: 15_000 })
+            await expect(widget.getByTestId('widget-help-untranslated')).toHaveCount(0)
+            await snap(page, '06g-help-sibling-pt-pt')
+            // The help center's own home opens in the same language.
+            await page.goto(`${supportEnv().baseUrl}/hc`)
+            await expect(page).toHaveURL(/\/hc\/pt-br(\/|$)/, { timeout: 20_000 })
+            await expect(page.getByText(ptBr.collection).first()).toBeVisible({ timeout: 20_000 })
+            await snap(page, '06h-hc-sibling-pt-pt')
           })
         }
       )
