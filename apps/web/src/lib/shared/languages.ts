@@ -212,6 +212,16 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     regconfig: 'simple',
     search: 'words',
   },
+  hr: {
+    code: 'hr',
+    own: 'Hrvatski',
+    english: 'Croatian',
+    cldr: 'hr',
+    script: 'Latn',
+    dir: 'ltr',
+    regconfig: 'simple',
+    search: 'words',
+  },
 }
 
 /** Every row, in table order. */
