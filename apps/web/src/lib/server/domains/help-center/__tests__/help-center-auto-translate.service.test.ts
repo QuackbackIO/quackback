@@ -453,7 +453,10 @@ describe('translateArticleForLocale', () => {
   })
 
   it('cuts a written address that runs on into Chinese words back to the address', async () => {
-    mockGetHelpCenterConfig.mockResolvedValue({ autoTranslate: { protectedTerms: [] } })
+    mockGetHelpCenterConfig.mockResolvedValue({
+      autoTranslate: { enabled: true, protectedTerms: [] },
+      locales: { default: 'en', additional: ['zh-cn'], chrome: {} },
+    })
     mockGetArticleById.mockResolvedValue({
       title: 'Help',
       description: null,
@@ -485,7 +488,10 @@ describe('translateArticleForLocale', () => {
   })
 
   it('fails the check for a link that runs on into words and cannot be cut', async () => {
-    mockGetHelpCenterConfig.mockResolvedValue({ autoTranslate: { protectedTerms: [] } })
+    mockGetHelpCenterConfig.mockResolvedValue({
+      autoTranslate: { enabled: true, protectedTerms: [] },
+      locales: { default: 'en', additional: ['zh-cn'], chrome: {} },
+    })
     // The address is written as text, not a link, in the source.
     mockGetArticleById.mockResolvedValue({
       title: 'Help',
