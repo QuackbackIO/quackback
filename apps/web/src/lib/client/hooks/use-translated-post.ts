@@ -41,6 +41,8 @@ export function useTranslatedPost(
     line: {
       result: enabled ? result : undefined,
       showingOriginal,
+      /** Originals chosen, so nothing was asked: offer the translation without knowing one exists. */
+      offerTranslation: enabled && showingOriginal && result === undefined,
       pending,
       retryFailed: retried && result?.status === 'unavailable',
       onShowOriginal: () => setShowOriginalPosts(true),

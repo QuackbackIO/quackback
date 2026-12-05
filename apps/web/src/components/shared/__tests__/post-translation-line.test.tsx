@@ -14,7 +14,12 @@ afterEach(cleanup)
 
 function renderLine(
   result: PostTranslationResult | null | undefined,
-  options: { showingOriginal?: boolean; retryFailed?: boolean; locale?: string } = {}
+  options: {
+    showingOriginal?: boolean
+    offerTranslation?: boolean
+    retryFailed?: boolean
+    locale?: string
+  } = {}
 ) {
   const handlers = { onShowOriginal: vi.fn(), onShowTranslation: vi.fn(), onTranslate: vi.fn() }
   render(
@@ -22,6 +27,7 @@ function renderLine(
       <PostTranslationLine
         result={result}
         showingOriginal={options.showingOriginal ?? false}
+        offerTranslation={options.offerTranslation}
         retryFailed={options.retryFailed ?? false}
         pending={false}
         {...handlers}
@@ -54,6 +60,16 @@ describe('PostTranslationLine', () => {
 
   it('offers the translation back once the reader chose originals', () => {
     const { onShowTranslation } = renderLine(translated('de'), { showingOriginal: true })
+    expect(screen.queryByText(/Translated/)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: 'Show translation' }))
+    expect(onShowTranslation).toHaveBeenCalled()
+  })
+
+  it('offers the translation to a reader who chose originals before anything was asked', () => {
+    const { onShowTranslation } = renderLine(undefined, {
+      showingOriginal: true,
+      offerTranslation: true,
+    })
     expect(screen.queryByText(/Translated/)).toBeNull()
     fireEvent.click(screen.getByRole('button', { name: 'Show translation' }))
     expect(onShowTranslation).toHaveBeenCalled()
