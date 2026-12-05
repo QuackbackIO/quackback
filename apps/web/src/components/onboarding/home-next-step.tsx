@@ -39,7 +39,6 @@ const SENTENCE_CASE = new Set([
   'sr',
   'bs',
   'sl',
-  ,
   'lt',
 ])
 
