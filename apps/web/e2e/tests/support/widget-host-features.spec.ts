@@ -224,6 +224,7 @@ const BROWSER_LANGUAGES: { tag: string; ui: string }[] = [
   { tag: 'zh-CN', ui: 'zh-cn' },
   { tag: 'zh-TW', ui: 'zh-tw' },
   { tag: 'pt-BR', ui: 'pt-br' },
+  { tag: 'sr-RS', ui: 'sr' },
   { tag: 'hr-HR', ui: 'hr' },
   { tag: 'bg-BG', ui: 'bg' },
   { tag: 'el-GR', ui: 'el' },
