@@ -128,6 +128,18 @@ describe('normalizeLocale', () => {
     expect(normalizeLocale('pt-PT')).toBe('pt-pt')
     expect(normalizeLocale('PT-ao')).toBe('pt-br')
   })
+  it('reads the generic Norwegian code as Norwegian Bokmål', () => {
+    expect(normalizeLocale('no')).toBe('nb')
+    expect(normalizeLocale('no-NO')).toBe('nb')
+    expect(normalizeLocale('nb-NO')).toBe('nb')
+    expect(resolveLocale('no-NO,no;q=0.9,en;q=0.8')).toBe('nb')
+  })
+  it('reads the old Indonesian code as Indonesian', () => {
+    expect(normalizeLocale('in')).toBe('id')
+    expect(normalizeLocale('in-ID')).toBe('id')
+    expect(normalizeLocale('id-ID')).toBe('id')
+    expect(resolveLocale('in-ID,in;q=0.9,en;q=0.8')).toBe('id')
+  })
 })
 
 describe('resolveLocale', () => {

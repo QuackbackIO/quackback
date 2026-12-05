@@ -35,15 +35,10 @@ const SENTENCE_CASE = new Set([
   'sv',
   'da',
   'nb',
-  ,
   'fi',
-  ,
   'tr',
-  ,
   'id',
-  ,
   'ro',
-  ,
   'hu',
 ])
 
