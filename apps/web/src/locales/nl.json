@@ -11147,5 +11147,7 @@
   "admin.settings.widget.settingsPage.eGChatWith": "bijv. Chat met ons",
   "admin.settings.widget.settingsPage.launcherGreeting": "Begroeting bij de launcher",
   "admin.settings.widget.settingsPage.eGNeedA": "bijv. Hulp nodig?",
-  "admin.status.admin.headerTitle": "Status"
+  "admin.status.admin.headerTitle": "Status",
+  "admin.automation.builder.trigger.translateMessages": "Berichten vertalen naar de taal van de klant",
+  "admin.automation.builder.trigger.translateMessagesHint": "AI vertaalt berichten en knoppen. Teamleden kunnen het origineel nog steeds lezen."
 }

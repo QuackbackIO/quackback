@@ -43,7 +43,9 @@ function toastFailedSave(error: unknown, showServerMessage: boolean | undefined)
     toastError(error, words.saveFailed)
     return
   }
-  const reason = notice.title ? words.saveFailedReason.replace('{reason}', notice.title) : null
+  const reason = notice.title
+    ? words.saveFailedReason.replace('{reason}', () => notice.title)
+    : null
   if (showServerMessage && reason) {
     toastErrorLine(reason)
     return

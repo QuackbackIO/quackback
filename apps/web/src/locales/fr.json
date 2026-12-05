@@ -11147,5 +11147,7 @@
   "admin.settings.widget.settingsPage.eGChatWith": "ex. Discutons",
   "admin.settings.widget.settingsPage.launcherGreeting": "Message d’accueil du lanceur",
   "admin.settings.widget.settingsPage.eGNeedA": "ex. Besoin d’un coup de main ?",
-  "admin.status.admin.headerTitle": "Statut"
+  "admin.status.admin.headerTitle": "Statut",
+  "admin.automation.builder.trigger.translateMessages": "Traduire les messages dans la langue du client",
+  "admin.automation.builder.trigger.translateMessagesHint": "L'IA traduit les messages et les boutons. Les coéquipiers peuvent toujours lire l'original."
 }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TiptapContent } from '@/lib/server/db'
-import { checkTranslation } from '../translation-checks'
+import { checkTranslation, cutRunOnLinks, inexactLinkTargets } from '../translation-checks'
 import { prepareTranslationText, restoreTranslationText } from '../translation-text'
 
 const text = (t: string, marks?: unknown[]) => ({
@@ -151,5 +151,36 @@ describe('the text the model translates', () => {
       result: { title: 'Installieren', body: restored.contentJson },
     })
     expect(result.problems.map((p) => p.code)).toEqual(['link_missing', 'embed_missing'])
+  })
+})
+
+describe('links run on into the next word', () => {
+  const source = doc(p(text('Visit https://example.com/help for help')))
+  const runOn = 'https://example.com/help获取帮助'
+
+  it('cuts the link back to the source address and moves the words out of it', () => {
+    const result = doc(p(text('访问'), link(runOn, runOn)))
+    expect(inexactLinkTargets(source, result)).toEqual([runOn])
+    const cut = cutRunOnLinks(source, result)
+    expect(cut).toEqual(
+      doc(
+        p(
+          text('访问'),
+          link('https://example.com/help', 'https://example.com/help'),
+          text('获取帮助')
+        )
+      )
+    )
+    expect(inexactLinkTargets(source, cut)).toEqual([])
+  })
+
+  it('leaves a link whose host is not closed, or that the source lacks', () => {
+    const open = 'https://example.com获取帮助'
+    const hostOnly = doc(p(text('访问'), link(open, open)))
+    expect(cutRunOnLinks(doc(p(text('Visit https://example.com'))), hostOnly)).toEqual(hostOnly)
+    const elsewhere = 'https://elsewhere.example/help获取帮助'
+    const other = doc(p(link(elsewhere, elsewhere)))
+    expect(cutRunOnLinks(source, other)).toEqual(other)
+    expect(inexactLinkTargets(source, other)).toEqual([elsewhere])
   })
 })

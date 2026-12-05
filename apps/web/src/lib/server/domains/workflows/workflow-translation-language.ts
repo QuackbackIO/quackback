@@ -5,7 +5,10 @@
  * The first of these wins:
  * 1. the language the person chose (Preferences, or the API's override);
  * 2. the language detected from the conversation's messages, when detection
- *    reached an answer;
+ *    reached an answer. Detection names only a language ("zh", "pt"), so when
+ *    the visitor's Messenger language or sign-in language is a variant of it
+ *    ("zh-tw", "pt-br"), that variant is used: it says which script or
+ *    variant to write;
  * 3. detection run now, when the visitor has written enough to read and it
  *    has not run yet (bounded by a short deadline, so a run never waits long);
  * 4. the interface language of the Messenger or portal the visitor started
@@ -29,7 +32,7 @@ import {
   type Conversation,
 } from '@/lib/server/db'
 import { normalizeLocale } from '@/lib/shared/i18n'
-import { sameLanguage } from '@/lib/shared/content-language'
+import { detectedLanguageVariant, sameLanguage } from '@/lib/shared/content-language'
 import { UNDETERMINED_LANGUAGE } from '@/lib/shared/conversation/translation'
 import { logger } from '@/lib/server/logger'
 
@@ -77,14 +80,23 @@ function detectedLanguageOf(value: string | null): string | null {
 
 /** Steps 1, 2, 4, 5 and 6 of the order, from facts already read. */
 export function customerLanguageOf(facts: CustomerLanguageFacts): CustomerLanguage {
-  const conversationDetected = detectedLanguageOf(facts.conversationDetected)
+  const chosen = facts.chosen ? normalizeLocale(facts.chosen) : null
+  const visitorLocale = facts.visitorLocale ? normalizeLocale(facts.visitorLocale) : null
+  const personDetected = facts.personDetected ? normalizeLocale(facts.personDetected) : null
+  const detected = detectedLanguageOf(facts.conversationDetected)
+  // A known variant of the detected language says which script or variant to
+  // write, so a Traditional Chinese reader is not sent Simplified Chinese, and
+  // one visitor's sends share one cached translation before and after detection.
+  const conversationDetected = detected
+    ? detectedLanguageVariant(detected, [chosen, visitorLocale, personDetected])
+    : null
   const steps: Array<[CustomerLanguageSource, string | null]> = [
-    ['chosen', facts.chosen ? normalizeLocale(facts.chosen) : null],
+    ['chosen', chosen],
     // Detection answers any language the model can name, not only the
     // product's own: the message is translated, not the interface.
     ['conversation', conversationDetected],
-    ['visitor_locale', facts.visitorLocale ? normalizeLocale(facts.visitorLocale) : null],
-    ['person_detected', facts.personDetected ? normalizeLocale(facts.personDetected) : null],
+    ['visitor_locale', visitorLocale],
+    ['person_detected', personDetected],
   ]
   for (const [source, locale] of steps) {
     if (locale) {

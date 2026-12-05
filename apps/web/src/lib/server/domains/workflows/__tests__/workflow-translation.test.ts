@@ -95,6 +95,30 @@ describe('prepareBlock + acceptBlockTranslation', () => {
     ).toBeNull()
   })
 
+  it('translates a select option label longer than a button label, as the schema allows', () => {
+    const long = 'Annual plan with priority support and a dedicated success manager for teams'
+    const collect: TranslatableBlock = {
+      kind: 'collect',
+      body: doc('Pick a plan'),
+      attributeKey: 'plan',
+      fieldType: 'select',
+      options: [{ id: 'opt_annual', label: `${long}, billed yearly` }],
+      required: true,
+    }
+    const prepared = prepareBlock(collect)
+    const translated =
+      'Jahresplan mit vorrangigem Support und einem eigenen Erfolgsmanager für Teams, jährlich abgerechnet'
+    expect(translated.length).toBeGreaterThan(80)
+    const accepted = acceptBlockTranslation(prepared, { body: 'Wählen Sie', labels: [translated] })
+    expect(applyBlockTranslation(collect, accepted!)).toMatchObject({
+      options: [{ id: 'opt_annual', label: translated }],
+    })
+    // A runaway answer is still refused.
+    expect(
+      acceptBlockTranslation(prepared, { body: 'Wählen Sie', labels: ['x'.repeat(1000)] })
+    ).toBeNull()
+  })
+
   it('refuses a body that loses a link', () => {
     const block: TranslatableBlock = {
       kind: 'message',
@@ -150,6 +174,31 @@ describe('prepareBlock + acceptBlockTranslation', () => {
       'ดูที่https://example.com/helpเพื่อขอความช่วยเหลือ',
     ]) {
       expect(acceptBlockTranslation(prepared, { body, labels: [] })).not.toBeNull()
+    }
+  })
+
+  it('cuts a link that runs on into Chinese or Thai words back to the original address', () => {
+    const prepared = prepareBlock({
+      kind: 'message',
+      body: doc('Visit https://example.com/help for help'),
+    })
+    // Each linked piece of text, with where its link goes.
+    const linksOf = (d: TiptapContent): Array<[string, unknown]> => [
+      ...(d.marks ?? []).flatMap((m): Array<[string, unknown]> =>
+        m.type === 'link' ? [[d.text ?? '', m.attrs?.href]] : []
+      ),
+      ...(d.content ?? []).flatMap(linksOf),
+    ]
+    for (const body of [
+      '访问https://example.com/help获取帮助',
+      'ดูที่https://example.com/helpเพื่อขอความช่วยเหลือ',
+    ]) {
+      const accepted = acceptBlockTranslation(prepared, { body, labels: [] })
+      expect(accepted).not.toBeNull()
+      expect(linksOf(accepted!.bodyJson)).toEqual([
+        ['https://example.com/help', 'https://example.com/help'],
+      ])
+      expect(textOf(accepted!.bodyJson)).toBe(body)
     }
   })
 

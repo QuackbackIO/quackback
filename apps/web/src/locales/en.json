@@ -11147,5 +11147,7 @@
   "admin.settings.widget.settingsPage.eGChatWith": "e.g. Chat with us",
   "admin.settings.widget.settingsPage.launcherGreeting": "Launcher greeting",
   "admin.settings.widget.settingsPage.eGNeedA": "e.g. Need a hand?",
-  "admin.status.admin.headerTitle": "Status"
+  "admin.status.admin.headerTitle": "Status",
+  "admin.automation.builder.trigger.translateMessages": "Translate messages into the customer's language",
+  "admin.automation.builder.trigger.translateMessagesHint": "AI translates messages and buttons. Teammates can still read the original."
 }

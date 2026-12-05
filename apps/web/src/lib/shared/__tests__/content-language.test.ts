@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import {
   chooseContentVersion,
+  detectedLanguageVariant,
   primaryLanguageSubtag,
   readsAsPageLanguage,
   sameLanguage,
@@ -85,5 +86,17 @@ describe('chooseContentVersion', () => {
     const ptBr = { locale: 'pt-BR', text: 'Oi' }
     expect(chooseContentVersion(own, [pt, ptBr], 'pt-BR').version).toBe(ptBr)
     expect(chooseContentVersion(own, [pt], 'pt-BR').version).toBe(pt)
+  })
+})
+
+describe('detectedLanguageVariant', () => {
+  it('takes the first known variant of a bare detected language', () => {
+    expect(detectedLanguageVariant('zh', [null, 'zh-tw', 'zh-cn'])).toBe('zh-tw')
+    expect(detectedLanguageVariant('pt', ['en', 'pt-br'])).toBe('pt-br')
+  })
+
+  it('keeps the detected tag when nothing known is of its language, or it names a variant', () => {
+    expect(detectedLanguageVariant('zh', ['fr', null])).toBe('zh')
+    expect(detectedLanguageVariant('zh-cn', ['zh-tw'])).toBe('zh-cn')
   })
 })

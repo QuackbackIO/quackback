@@ -39,7 +39,12 @@ import {
   prepareTranslationText,
   restoreTranslationText,
 } from '@/lib/server/translation/translation-text'
-import { addedTargets, checkTranslation } from '@/lib/server/translation/translation-checks'
+import {
+  addedTargets,
+  checkTranslation,
+  cutRunOnLinks,
+  inexactLinkTargets,
+} from '@/lib/server/translation/translation-checks'
 import { MAX_BUTTON_LABEL, MAX_CSAT_COMMENT_PROMPT } from './workflow.schemas'
 import type { BlockSendSpec } from './action.executor'
 import { logger } from '@/lib/server/logger'
@@ -114,6 +119,15 @@ function unmaskTemplateVariables(
   return walk(body as JSONContent) as TiptapContent
 }
 
+/**
+ * The longest translation of words the authoring schema puts no limit on (a
+ * select option's label, a token's fallback): room for a language that needs
+ * several times the characters, never less than a button label's limit.
+ */
+export function uncappedLabelMax(source: string): number {
+  return Math.max(MAX_BUTTON_LABEL, source.length * 4)
+}
+
 function optionsOf(block: TranslatableBlock): Array<{ key: string; label: string }> {
   if (block.kind === 'buttons') return block.options.map((o) => ({ key: o.key, label: o.label }))
   if (block.kind === 'collect' && block.fieldType === 'select') {
@@ -185,7 +199,9 @@ export function prepareBlock(block: TranslatableBlock): PreparedBlock {
   const slots: LabelSlot[] = []
   const labels: string[] = []
   for (const option of optionsOf(block)) {
-    slots.push({ kind: 'option', key: option.key, max: MAX_BUTTON_LABEL })
+    // Reply buttons have an authored limit; select options have none.
+    const max = block.kind === 'buttons' ? MAX_BUTTON_LABEL : uncappedLabelMax(option.label)
+    slots.push({ kind: 'option', key: option.key, max })
     labels.push(option.label)
   }
   if (block.kind === 'csat' && block.commentPrompt) {
@@ -194,7 +210,7 @@ export function prepareBlock(block: TranslatableBlock): PreparedBlock {
   }
   variables.forEach((v, index) => {
     if (v.fallback) {
-      slots.push({ kind: 'fallback', index, max: MAX_BUTTON_LABEL })
+      slots.push({ kind: 'fallback', index, max: uncappedLabelMax(v.fallback) })
       labels.push(v.fallback)
     }
   })
@@ -239,18 +255,25 @@ export function acceptBlockTranslation(
     }
   }
 
-  const restored = restoreTranslationText(answer.body, source.prepared)
+  // A written address followed by Chinese, Japanese or Thai words comes back
+  // linked together with them; the link is cut back to the source's address.
+  const body = cutRunOnLinks(
+    source.maskedBody,
+    restoreTranslationText(answer.body, source.prepared).contentJson
+  )
   const check = checkTranslation({
     // The checks compare bodies; a block has no title of its own.
     source: { title: 'block', body: source.maskedBody },
-    result: { title: 'block', body: restored.contentJson },
+    result: { title: 'block', body },
   })
   if (!check.ok) return null
   // The help center's checks look for what a translation lost; a block goes to
-  // the customer unreviewed, so it may not gain a link, image or address either.
-  if (addedTargets(source.maskedBody, restored.contentJson).length > 0) return null
+  // the customer unreviewed, so it may not gain a link, image or address
+  // either, and each link goes exactly where one of the source's goes.
+  if (addedTargets(source.maskedBody, body).length > 0) return null
+  if (inexactLinkTargets(source.maskedBody, body).length > 0) return null
   return {
-    bodyJson: unmaskTemplateVariables(restored.contentJson, source.variables, fallbacks),
+    bodyJson: unmaskTemplateVariables(body, source.variables, fallbacks),
     labels,
   }
 }

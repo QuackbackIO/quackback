@@ -11147,5 +11147,7 @@
   "admin.settings.widget.settingsPage.eGChatWith": "np. Napisz do nas",
   "admin.settings.widget.settingsPage.launcherGreeting": "Powitanie przy przycisku",
   "admin.settings.widget.settingsPage.eGNeedA": "np. Potrzebujesz pomocy?",
-  "admin.status.admin.headerTitle": "Status"
+  "admin.status.admin.headerTitle": "Status",
+  "admin.automation.builder.trigger.translateMessages": "Tłumacz wiadomości na język klienta",
+  "admin.automation.builder.trigger.translateMessagesHint": "AI tłumaczy wiadomości i przyciski. Członkowie zespołu nadal mogą przeczytać oryginał."
 }
