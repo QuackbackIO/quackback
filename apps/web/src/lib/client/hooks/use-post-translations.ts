@@ -36,21 +36,34 @@ const SHOW_ORIGINAL_KEY = 'quackback:posts:show-original'
 const BATCH_WINDOW_MS = 30
 const MAX_IDS_PER_REQUEST = 50
 
+/** What the page draws: false on the server and in hydration, the stored choice after mount. */
 const showOriginal = createValueStore(false)
 let showOriginalLoaded = false
+/** The stored choice, read once on first use in the browser; null until then. */
+let storedChoice: boolean | null = null
+
+/** This browser's choice, read straight from storage. False on the server. */
+function originalsChosen(): boolean {
+  if (storedChoice !== null) return storedChoice
+  if (typeof window === 'undefined') return false
+  try {
+    storedChoice = window.localStorage.getItem(SHOW_ORIGINAL_KEY) === '1'
+  } catch {
+    // No storage (private window, blocked): the choice lasts for this page.
+    storedChoice = false
+  }
+  return storedChoice
+}
 
 function loadShowOriginal(): void {
   if (showOriginalLoaded) return
   showOriginalLoaded = true
-  try {
-    showOriginal.set(window.localStorage.getItem(SHOW_ORIGINAL_KEY) === '1')
-  } catch {
-    // No storage (private window, blocked): the choice lasts for this page.
-  }
+  showOriginal.set(originalsChosen())
 }
 
 /** Show originals instead of translations, everywhere, remembered in this browser. */
 export function setShowOriginalPosts(value: boolean): void {
+  storedChoice = value
   showOriginal.set(value)
   try {
     if (value) window.localStorage.setItem(SHOW_ORIGINAL_KEY, '1')
@@ -60,6 +73,13 @@ export function setShowOriginalPosts(value: boolean): void {
   }
 }
 
+/** Forgets the choice read from storage, so the next use reads it again. For tests. */
+export function resetShowOriginalPostsForTests(): void {
+  storedChoice = null
+  showOriginalLoaded = false
+  showOriginal.set(false)
+}
+
 /**
  * Whether this browser chose originals. False while rendering on the server
  * and during hydration; read from storage after mount.
@@ -67,6 +87,17 @@ export function setShowOriginalPosts(value: boolean): void {
 export function useShowOriginalPosts(): boolean {
   useEffect(loadShowOriginal, [])
   return useStoreValue(showOriginal)
+}
+
+/**
+ * Whether translations may be asked for: not while the reader chose
+ * originals, so that choice costs no request and no model call until they
+ * switch back. Storage is read synchronously for this (it changes no
+ * markup), so a reader who never chose originals re-renders nothing.
+ */
+function useMayAskForTranslations(): boolean {
+  const showing = useShowOriginalPosts()
+  return !showing && !originalsChosen()
 }
 
 function askTitles(
@@ -172,7 +203,7 @@ export const postTranslationKeys = {
 
 /**
  * A post's title in the reader's language, for a list. Undefined until it
- * arrives, and always while `enabled` is false.
+ * arrives, and always while `enabled` is false or the reader chose originals.
  */
 export function usePostTitleTranslation(
   surface: PostTranslationSurface,
@@ -182,6 +213,7 @@ export function usePostTitleTranslation(
 ): PostTranslationResult | null | undefined {
   const { locale } = useIntl()
   const queryClient = useQueryClient()
+  const mayAsk = useMayAskForTranslations()
   const query = useQuery({
     queryKey: postTranslationKeys.title(surface, locale, postId, title),
     queryFn: () => {
@@ -194,7 +226,7 @@ export function usePostTitleTranslation(
         .find((data) => data != null)
       return asked ?? loadTitle(surface, locale, postId)
     },
-    enabled,
+    enabled: enabled && mayAsk,
     staleTime: Infinity,
     gcTime: 30 * 60_000,
     retry: false,
@@ -203,13 +235,17 @@ export function usePostTitleTranslation(
   return query.data
 }
 
-/** A post's title and body in the reader's language, for its page. */
+/**
+ * A post's title and body in the reader's language, for its page. Not asked
+ * for while the reader chose originals; `retry` asks regardless.
+ */
 export function usePostBodyTranslation(
   surface: PostTranslationSurface,
   post: { id: PostId | string; title: string; content: string },
   enabled: boolean
 ) {
   const { locale } = useIntl()
+  const mayAsk = useMayAskForTranslations()
   const postId = post.id
   const query = useQuery({
     queryKey: postTranslationKeys.body(surface, locale, postId, post.title, post.content),
@@ -218,7 +254,7 @@ export function usePostBodyTranslation(
       if (response.locale !== locale) return null
       return response.results[0] ?? null
     },
-    enabled,
+    enabled: enabled && mayAsk,
     staleTime: Infinity,
     gcTime: 30 * 60_000,
     retry: false,
