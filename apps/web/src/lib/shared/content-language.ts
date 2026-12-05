@@ -30,6 +30,23 @@ export function sameLanguage(a: string | null | undefined, b: string | null | un
 }
 
 /**
+ * A detected language made as specific as what is known of the reader.
+ * Detection names only a language ("zh", "pt"); when a tag the reader is known
+ * to read (the language they chose, their Messenger's or their sign-in's) is a
+ * variant of it ("zh-tw", "pt-br"), that variant says which script or variant
+ * to write, so a Traditional Chinese reader is not sent Simplified Chinese.
+ * The first matching tag wins; with none, the detected tag stands.
+ */
+export function detectedLanguageVariant(
+  detected: string,
+  known: ReadonlyArray<string | null | undefined>
+): string {
+  // A tag that already names a variant says which one; it is kept as it is.
+  if (detected.includes('-')) return detected
+  return known.find((tag): tag is string => sameLanguage(tag, detected)) ?? detected
+}
+
+/**
  * Whether content written in `content` reads as the page language `page`.
  * Tags that both carry a region or script must match whole, so Simplified
  * and Traditional Chinese stay apart. A bare tag on either side ("pt", as
