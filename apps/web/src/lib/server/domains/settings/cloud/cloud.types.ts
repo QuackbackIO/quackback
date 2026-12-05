@@ -139,7 +139,7 @@ export const ENTITLEMENTS = {
    * takes effect on the next job without failing the queue.
    */
   aiArticleTranslation: {
-    friendly: 'AI article translation',
+    friendly: 'AI translation',
     plural: false,
     tierFeature: null,
     chokepoint: 'lib/server/functions/help-center-settings.ts (updateHelpCenterAutoTranslateFn)',

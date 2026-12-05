@@ -598,7 +598,7 @@ describe('queueTranslationUpkeep', () => {
 
 // The plan gate reads isFeatureLive: the plan's own answer without plan billing, kept
 // live through the plan limits grace, off after it.
-describe('AI article translation and the plan limits pause', () => {
+describe('AI translation and the plan limits pause', () => {
   beforeEach(() => setFeatureState('tierOff'))
 
   it.each(FEATURE_STATES)('translates in the %s state only while live', async (state) => {
