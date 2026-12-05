@@ -11172,5 +11172,6 @@
   "admin.integrationProviders.trello.resyncStillPrevious": "A sincronização de status ainda segue o quadro anterior. Desative e ative de novo para seguir este.",
   "admin.integrationProviders.trello.resyncOff": "A sincronização de status está desativada: {reason}",
   "admin.integrationProviders.trello.resyncBoardNotWatched": "não foi possível monitorar o novo quadro",
-  "admin.integrationProviders.trello.finishSetup": "Desative e ative de novo a sincronização de status para concluir a configuração."
+  "admin.integrationProviders.trello.finishSetup": "Desative e ative de novo a sincronização de status para concluir a configuração.",
+  "admin.shell.errorNotice.code.trelloWebhookUnreachable": "O Trello não conseguiu acessar o endereço deste workspace. Verifique se ele é público e servido por HTTPS."
 }

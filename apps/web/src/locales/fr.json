@@ -11172,5 +11172,6 @@
   "admin.integrationProviders.trello.resyncStillPrevious": "La synchronisation des statuts suit toujours le tableau précédent. Désactivez-la puis réactivez-la pour qu’elle suive celui-ci.",
   "admin.integrationProviders.trello.resyncOff": "La synchronisation des statuts est désactivée : {reason}",
   "admin.integrationProviders.trello.resyncBoardNotWatched": "le nouveau tableau n’a pas pu être surveillé",
-  "admin.integrationProviders.trello.finishSetup": "Désactivez puis réactivez la synchronisation des statuts pour terminer la configuration."
+  "admin.integrationProviders.trello.finishSetup": "Désactivez puis réactivez la synchronisation des statuts pour terminer la configuration.",
+  "admin.shell.errorNotice.code.trelloWebhookUnreachable": "Trello n’a pas pu joindre l’adresse de cet espace de travail. Vérifiez qu’elle est publique et servie en HTTPS."
 }

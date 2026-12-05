@@ -11172,5 +11172,6 @@
   "admin.integrationProviders.trello.resyncStillPrevious": "Synchronizacja statusów nadal śledzi poprzednią tablicę. Wyłącz ją i włącz ponownie, aby śledziła tę.",
   "admin.integrationProviders.trello.resyncOff": "Synchronizacja statusów jest wyłączona: {reason}",
   "admin.integrationProviders.trello.resyncBoardNotWatched": "nie udało się obserwować nowej tablicy",
-  "admin.integrationProviders.trello.finishSetup": "Wyłącz i ponownie włącz synchronizację statusów, aby dokończyć konfigurację."
+  "admin.integrationProviders.trello.finishSetup": "Wyłącz i ponownie włącz synchronizację statusów, aby dokończyć konfigurację.",
+  "admin.shell.errorNotice.code.trelloWebhookUnreachable": "Trello nie mógł połączyć się z adresem tego obszaru roboczego. Sprawdź, czy jest publiczny i obsługiwany przez HTTPS."
 }

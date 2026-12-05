@@ -313,6 +313,11 @@ export const ERROR_CODE_MESSAGES = {
     id: 'admin.shell.errorNotice.code.integrationUnavailable',
     defaultMessage: 'Connect the integration first',
   },
+  TRELLO_WEBHOOK_UNREACHABLE: {
+    id: 'admin.shell.errorNotice.code.trelloWebhookUnreachable',
+    defaultMessage:
+      "Trello could not reach this workspace's address. Check that it is public and served over HTTPS.",
+  },
   INVALID_DESTINATION: {
     id: 'admin.shell.errorNotice.code.invalidDestination',
     defaultMessage: 'Choose a destination in the connected account',

@@ -11172,5 +11172,6 @@
   "admin.integrationProviders.trello.resyncStillPrevious": "Statussynchronisatie volgt nog het vorige bord. Zet hem uit en weer aan om dit bord te volgen.",
   "admin.integrationProviders.trello.resyncOff": "Statussynchronisatie staat uit: {reason}",
   "admin.integrationProviders.trello.resyncBoardNotWatched": "het nieuwe bord kon niet worden gevolgd",
-  "admin.integrationProviders.trello.finishSetup": "Zet statussynchronisatie uit en weer aan om het instellen af te ronden."
+  "admin.integrationProviders.trello.finishSetup": "Zet statussynchronisatie uit en weer aan om het instellen af te ronden.",
+  "admin.shell.errorNotice.code.trelloWebhookUnreachable": "Trello kon het adres van deze werkruimte niet bereiken. Controleer of het openbaar is en via HTTPS wordt aangeboden."
 }

@@ -11172,5 +11172,6 @@
   "admin.integrationProviders.trello.resyncStillPrevious": "Синхронізація статусів досі стежить за попередньою дошкою. Вимкніть і знову ввімкніть її, щоб вона стежила за цією.",
   "admin.integrationProviders.trello.resyncOff": "Синхронізацію статусів вимкнено: {reason}",
   "admin.integrationProviders.trello.resyncBoardNotWatched": "не вдалося стежити за новою дошкою",
-  "admin.integrationProviders.trello.finishSetup": "Вимкніть і знову ввімкніть синхронізацію статусів, щоб завершити налаштування."
+  "admin.integrationProviders.trello.finishSetup": "Вимкніть і знову ввімкніть синхронізацію статусів, щоб завершити налаштування.",
+  "admin.shell.errorNotice.code.trelloWebhookUnreachable": "Trello не вдалося підключитися до адреси цього робочого простору. Перевірте, що вона публічна й працює через HTTPS."
 }

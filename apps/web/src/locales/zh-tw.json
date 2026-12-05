@@ -11172,5 +11172,6 @@
   "admin.integrationProviders.trello.resyncStillPrevious": "狀態同步仍跟隨先前的看板。關閉後重新開啟，即可跟隨這個看板。",
   "admin.integrationProviders.trello.resyncOff": "狀態同步已關閉：{reason}",
   "admin.integrationProviders.trello.resyncBoardNotWatched": "無法監看新的看板",
-  "admin.integrationProviders.trello.finishSetup": "關閉後重新開啟狀態同步以完成設定。"
+  "admin.integrationProviders.trello.finishSetup": "關閉後重新開啟狀態同步以完成設定。",
+  "admin.shell.errorNotice.code.trelloWebhookUnreachable": "Trello 無法連線到此工作區的位址。請確認該位址是公開的，並透過 HTTPS 提供服務。"
 }

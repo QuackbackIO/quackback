@@ -11172,5 +11172,6 @@
   "admin.integrationProviders.trello.resyncStillPrevious": "Die Statussynchronisierung folgt noch dem vorherigen Board. Schalte sie aus und wieder ein, damit sie diesem folgt.",
   "admin.integrationProviders.trello.resyncOff": "Die Statussynchronisierung ist aus: {reason}",
   "admin.integrationProviders.trello.resyncBoardNotWatched": "das neue Board konnte nicht beobachtet werden",
-  "admin.integrationProviders.trello.finishSetup": "Schalte die Statussynchronisierung aus und wieder ein, um die Einrichtung abzuschließen."
+  "admin.integrationProviders.trello.finishSetup": "Schalte die Statussynchronisierung aus und wieder ein, um die Einrichtung abzuschließen.",
+  "admin.shell.errorNotice.code.trelloWebhookUnreachable": "Trello konnte die Adresse dieses Workspaces nicht erreichen. Prüfe, ob sie öffentlich ist und über HTTPS ausgeliefert wird."
 }

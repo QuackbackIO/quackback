@@ -29,11 +29,11 @@ import {
   type TrelloList,
 } from '@/integrations/trello/server/functions'
 import { useIntl, type MessageDescriptor } from 'react-intl'
+import { errorText } from '@/lib/client/error-text'
 import {
   FEEDBACK_CREATED_LABEL,
   PROVIDER_WORDS,
 } from '@/components/admin/settings/integrations/provider-words'
-import { errorText } from '@/lib/client/error-text'
 
 interface EventMapping {
   id: string
@@ -213,13 +213,13 @@ export function TrelloConfig({
     try {
       await enableSync.mutateAsync(target)
     } catch (error) {
-      const reason =
-        error instanceof Error
-          ? error.message
-          : intl.formatMessage({
-              id: 'admin.integrationProviders.trello.resyncBoardNotWatched',
-              defaultMessage: 'the new board could not be watched',
-            })
+      const reason = errorText(
+        error,
+        intl.formatMessage({
+          id: 'admin.integrationProviders.trello.resyncBoardNotWatched',
+          defaultMessage: 'the new board could not be watched',
+        })
+      )
       setResyncError(
         intl.formatMessage(
           {

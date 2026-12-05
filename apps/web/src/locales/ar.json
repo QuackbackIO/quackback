@@ -11172,5 +11172,6 @@
   "admin.integrationProviders.trello.resyncStillPrevious": "لا تزال مزامنة الحالة تتبع اللوحة السابقة. أوقفها ثم شغّلها لتتبع هذه اللوحة.",
   "admin.integrationProviders.trello.resyncOff": "مزامنة الحالة متوقفة: {reason}",
   "admin.integrationProviders.trello.resyncBoardNotWatched": "تعذّرت مراقبة اللوحة الجديدة",
-  "admin.integrationProviders.trello.finishSetup": "أوقف مزامنة الحالة ثم شغّلها لإكمال الإعداد."
+  "admin.integrationProviders.trello.finishSetup": "أوقف مزامنة الحالة ثم شغّلها لإكمال الإعداد.",
+  "admin.shell.errorNotice.code.trelloWebhookUnreachable": "تعذّر على Trello الوصول إلى عنوان مساحة العمل هذه. تحقّق من أنه عام ويُقدَّم عبر HTTPS."
 }

@@ -11172,5 +11172,6 @@
   "admin.integrationProviders.trello.resyncStillPrevious": "La sincronización de estados sigue al tablero anterior. Desactívala y vuelve a activarla para que siga a este.",
   "admin.integrationProviders.trello.resyncOff": "La sincronización de estados está desactivada: {reason}",
   "admin.integrationProviders.trello.resyncBoardNotWatched": "no se pudo vigilar el tablero nuevo",
-  "admin.integrationProviders.trello.finishSetup": "Desactiva y vuelve a activar la sincronización de estados para terminar la configuración."
+  "admin.integrationProviders.trello.finishSetup": "Desactiva y vuelve a activar la sincronización de estados para terminar la configuración.",
+  "admin.shell.errorNotice.code.trelloWebhookUnreachable": "Trello no pudo acceder a la dirección de este espacio de trabajo. Comprueba que sea pública y se sirva por HTTPS."
 }

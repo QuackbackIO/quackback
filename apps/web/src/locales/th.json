@@ -11172,5 +11172,6 @@
   "admin.integrationProviders.trello.resyncStillPrevious": "ซิงก์สถานะยังติดตามบอร์ดก่อนหน้าอยู่ ปิดแล้วเปิดใหม่เพื่อให้ติดตามบอร์ดนี้",
   "admin.integrationProviders.trello.resyncOff": "ซิงก์สถานะปิดอยู่: {reason}",
   "admin.integrationProviders.trello.resyncBoardNotWatched": "ไม่สามารถติดตามบอร์ดใหม่ได้",
-  "admin.integrationProviders.trello.finishSetup": "ปิดแล้วเปิดซิงก์สถานะใหม่เพื่อตั้งค่าให้เสร็จ"
+  "admin.integrationProviders.trello.finishSetup": "ปิดแล้วเปิดซิงก์สถานะใหม่เพื่อตั้งค่าให้เสร็จ",
+  "admin.shell.errorNotice.code.trelloWebhookUnreachable": "Trello เข้าถึงที่อยู่ของเวิร์กสเปซนี้ไม่ได้ ตรวจสอบว่าที่อยู่เป็นสาธารณะและให้บริการผ่าน HTTPS"
 }

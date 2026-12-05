@@ -11172,5 +11172,6 @@
   "admin.integrationProviders.trello.resyncStillPrevious": "Status sync still follows the previous board. Turn it off and on to follow this one.",
   "admin.integrationProviders.trello.resyncOff": "Status sync is off: {reason}",
   "admin.integrationProviders.trello.resyncBoardNotWatched": "the new board could not be watched",
-  "admin.integrationProviders.trello.finishSetup": "Turn status sync off and on to finish setup."
+  "admin.integrationProviders.trello.finishSetup": "Turn status sync off and on to finish setup.",
+  "admin.shell.errorNotice.code.trelloWebhookUnreachable": "Trello could not reach this workspace's address. Check that it is public and served over HTTPS."
 }
