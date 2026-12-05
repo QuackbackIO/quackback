@@ -282,6 +282,16 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     regconfig: 'simple',
     search: 'words',
   },
+  ca: {
+    code: 'ca',
+    own: 'Català',
+    english: 'Catalan',
+    cldr: 'ca',
+    script: 'Latn',
+    dir: 'ltr',
+    regconfig: 'catalan',
+    search: 'words',
+  },
 }
 
 /** Every row, in table order. */

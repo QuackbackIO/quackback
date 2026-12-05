@@ -169,6 +169,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'arve',
     },
   },
+  {
+    code: 'ca',
+    tag: 'ca-ES',
+    search: {
+      title: 'Configurar les notificacions',
+      body: 'Les notificacions es canvien a la configuració.',
+      query: 'notificació',
+      miss: 'factura',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */

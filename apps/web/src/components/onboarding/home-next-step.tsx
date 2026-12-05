@@ -42,6 +42,7 @@ const SENTENCE_CASE = new Set([
   'lt',
   'lv',
   'et',
+  'ca',
 ])
 
 /** Items after the first continue the sentence, so they start lowercase where that is right. */

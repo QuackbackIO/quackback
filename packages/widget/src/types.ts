@@ -33,6 +33,7 @@ export const WIDGET_LOCALES = [
   'lt',
   'lv',
   'et',
+  'ca',
 ] as const
 
 /** Passed to `Quackback("init", ...)` or `Quackback.init(...)`. */
