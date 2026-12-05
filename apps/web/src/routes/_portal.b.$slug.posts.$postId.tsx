@@ -1,5 +1,6 @@
 import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react'
 import { useIntl } from 'react-intl'
+import { AreaMessages } from '@/components/shared/area-messages'
 import { createFileRoute, notFound } from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { BackLink } from '@/components/ui/back-link'
@@ -312,7 +313,7 @@ function PostDetailPage() {
       <UnsubscribeBanner postId={post.id as PostId} />
 
       <BackLink to="/" search={{ board: slug }} className="mb-6">
-        {board.name}
+        <span>{board.name}</span>
       </BackLink>
 
       {/* Merge banner for duplicate posts */}
@@ -452,27 +453,33 @@ function PostDetailPage() {
 
         {/* Merge dialogs, for team members holding post.merge only. Invalidate
             on close so a completed merge is reflected on the portal page. */}
+        {/* The merge dialogs are admin parts: they load the admin product
+            area's strings as they open. */}
         {team.canMerge && mergeIntoDialogMounted && (
-          <MergeIntoDialog
-            postId={postId}
-            postTitle={post.title}
-            open={mergeIntoDialogOpen}
-            onOpenChange={(open) => {
-              setMergeIntoDialogOpen(open)
-              if (!open) team.invalidatePortal()
-            }}
-          />
+          <AreaMessages area="adminProduct">
+            <MergeIntoDialog
+              postId={postId}
+              postTitle={post.title}
+              open={mergeIntoDialogOpen}
+              onOpenChange={(open) => {
+                setMergeIntoDialogOpen(open)
+                if (!open) team.invalidatePortal()
+              }}
+            />
+          </AreaMessages>
         )}
         {team.canMerge && mergeOthersDialogMounted && (
-          <MergeOthersDialog
-            postId={postId}
-            postTitle={post.title}
-            open={mergeOthersDialogOpen}
-            onOpenChange={(open) => {
-              setMergeOthersDialogOpen(open)
-              if (!open) team.invalidatePortal()
-            }}
-          />
+          <AreaMessages area="adminProduct">
+            <MergeOthersDialog
+              postId={postId}
+              postTitle={post.title}
+              open={mergeOthersDialogOpen}
+              onOpenChange={(open) => {
+                setMergeOthersDialogOpen(open)
+                if (!open) team.invalidatePortal()
+              }}
+            />
+          </AreaMessages>
         )}
       </Suspense>
     </div>

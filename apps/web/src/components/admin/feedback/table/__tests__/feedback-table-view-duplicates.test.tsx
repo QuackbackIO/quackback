@@ -1,3 +1,4 @@
+import { renderInEnglish } from '@/test/english-intl'
 // @vitest-environment happy-dom
 /**
  * The Has duplicates filter (FBA-I-12) lists only posts with a pending merge
@@ -5,7 +6,7 @@
  * "skip the filter"; while the counts are still loading it lists nothing yet.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
 import type { PostId } from '@quackback/ids'
 import type { PostListItem } from '@/lib/shared/db-types'
 
@@ -68,18 +69,18 @@ afterEach(cleanup)
 
 describe('Has duplicates filter', () => {
   it('lists only the posts with a pending suggestion', () => {
-    render(view(new Map([['post_b' as PostId, 1]])))
+    renderInEnglish(view(new Map([['post_b' as PostId, 1]])))
     expect(screen.getAllByTestId('row').map((r) => r.textContent)).toEqual(['Beta'])
   })
 
   it('lists nothing when no loaded post has a suggestion', () => {
-    render(view(new Map()))
+    renderInEnglish(view(new Map()))
     expect(screen.queryAllByTestId('row')).toEqual([])
     expect(screen.getByText('empty: no-results')).toBeInTheDocument()
   })
 
   it('lists nothing while the counts are still loading', () => {
-    render(view(undefined))
+    renderInEnglish(view(undefined))
     expect(screen.queryAllByTestId('row')).toEqual([])
   })
 })

@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { CheckIcon } from '@heroicons/react/16/solid'
+import { FormattedMessage } from 'react-intl'
 
 type Phase = 'idle' | 'saving' | 'saved'
 
@@ -46,11 +47,13 @@ export function SaveStatus() {
 
   return (
     <span aria-live="polite" className="text-[13px] text-muted-foreground">
-      {phase === 'saving' && 'Saving…'}
+      {phase === 'saving' && (
+        <FormattedMessage id="admin.shell.saveStatus.saving" defaultMessage="Saving…" />
+      )}
       {phase === 'saved' && (
         <span className="inline-flex items-center gap-1">
           <CheckIcon className="h-3.5 w-3.5" />
-          Saved
+          <FormattedMessage id="admin.shell.saveStatus.saved" defaultMessage="Saved" />
         </span>
       )}
     </span>

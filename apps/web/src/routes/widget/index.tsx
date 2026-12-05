@@ -1350,7 +1350,7 @@ function SuccessView({
                     className="size-1.5 rounded-full shrink-0"
                     style={{ backgroundColor: status.color }}
                   />
-                  {status.name}
+                  <span>{status.name}</span>
                 </span>
               )}
               <span className="text-xs text-muted-foreground/60">{post.board.name}</span>

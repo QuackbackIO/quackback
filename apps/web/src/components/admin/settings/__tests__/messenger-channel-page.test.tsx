@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 const updateWidgetConfig = vi.fn()
@@ -29,7 +30,7 @@ function renderPage(messenger: Record<string, unknown>) {
     messenger: { enabled: true, ...messenger },
   } as never)
   client.setQueryData(settingsQueries.portalConfig().queryKey, {} as never)
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={client}>
       <MessengerChannelPage />
     </QueryClientProvider>

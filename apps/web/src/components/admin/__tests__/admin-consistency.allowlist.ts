@@ -17,7 +17,10 @@ export const ALLOWLIST: Record<RuleName, string[]> = {
     // A module label with no page of its own: its URL redirects to the first tab of the module.
     '/admin/settings/ai',
   ],
-  'create-labels': [],
+  'create-labels': [
+    // The webhook events by the names the API gives them ("New Post Created").
+    'components/admin/settings/webhooks/webhook-event-words.ts',
+  ],
   'no-dashes': [],
   'tab-icons': [],
   'toggle-rows': [
@@ -54,7 +57,6 @@ export const ALLOWLIST: Record<RuleName, string[]> = {
     // Also edited by the open portal builder stack; fixed after it merges.
     'components/admin/conversation/copilot-panel.tsx',
     'components/admin/feedback/voters-avatar-stack.tsx',
-    'components/admin/settings/boards/create-board-dialog.tsx',
   ],
   exclamation: [],
   uppercase: [

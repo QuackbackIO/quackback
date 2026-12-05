@@ -12,6 +12,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, render, screen } from '@testing-library/react'
+import { createIntl } from 'react-intl'
 
 vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', () => ({
   getPlanLimits: async () => ({
@@ -75,8 +76,8 @@ describe('team and channel limits copy', () => {
     const lines = [
       sendingPausedDetail('Free'),
       sendingPausedDetail(null),
-      hiddenLine(1, 'Free'),
-      hiddenLine(3, null),
+      hiddenLine(createIntl({ locale: 'en', onError: () => {} }), 1, 'Free'),
+      hiddenLine(createIntl({ locale: 'en', onError: () => {} }), 3, null),
       customRolesLockedLine('Free'),
       SEAT_PAUSED_DENIAL,
     ]

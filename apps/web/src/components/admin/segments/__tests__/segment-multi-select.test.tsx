@@ -1,3 +1,4 @@
+import { renderInEnglish } from '@/test/english-intl'
 // @vitest-environment happy-dom
 /**
  * <SegmentMultiSelect> — pure presentational, no data fetching.
@@ -8,7 +9,7 @@
  * admin UI uses ("1 member" / "2 members").
  */
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '@testing-library/react'
 import { SegmentMultiSelect } from '../segment-multi-select'
 
 const SEGMENTS = [
@@ -21,7 +22,7 @@ const SEGMENTS = [
 
 describe('<SegmentMultiSelect>', () => {
   it('renders one checkbox row per segment with member counts', () => {
-    render(<SegmentMultiSelect segments={SEGMENTS} value={[]} onChange={vi.fn()} />)
+    renderInEnglish(<SegmentMultiSelect segments={SEGMENTS} value={[]} onChange={vi.fn()} />)
 
     expect(screen.getByText('Active Users')).toBeInTheDocument()
     expect(screen.getByText('New Users')).toBeInTheDocument()
@@ -37,12 +38,14 @@ describe('<SegmentMultiSelect>', () => {
   })
 
   it('renders 4 checkboxes (one per segment)', () => {
-    render(<SegmentMultiSelect segments={SEGMENTS} value={[]} onChange={vi.fn()} />)
+    renderInEnglish(<SegmentMultiSelect segments={SEGMENTS} value={[]} onChange={vi.fn()} />)
     expect(screen.getAllByRole('checkbox')).toHaveLength(4)
   })
 
   it('reflects the value prop as checked state', () => {
-    render(<SegmentMultiSelect segments={SEGMENTS} value={['seg_1', 'seg_3']} onChange={vi.fn()} />)
+    renderInEnglish(
+      <SegmentMultiSelect segments={SEGMENTS} value={['seg_1', 'seg_3']} onChange={vi.fn()} />
+    )
     const boxes = screen.getAllByRole('checkbox') as HTMLInputElement[]
     expect(boxes[0].checked).toBe(true) // Active Users
     expect(boxes[1].checked).toBe(false) // New Users
@@ -52,14 +55,14 @@ describe('<SegmentMultiSelect>', () => {
 
   it('calls onChange with the new array when a checkbox is toggled on', () => {
     const onChange = vi.fn()
-    render(<SegmentMultiSelect segments={SEGMENTS} value={[]} onChange={onChange} />)
+    renderInEnglish(<SegmentMultiSelect segments={SEGMENTS} value={[]} onChange={onChange} />)
     fireEvent.click(screen.getAllByRole('checkbox')[1]) // New Users
     expect(onChange).toHaveBeenCalledWith(['seg_2'])
   })
 
   it('calls onChange with the segment removed when a checked box is clicked', () => {
     const onChange = vi.fn()
-    render(
+    renderInEnglish(
       <SegmentMultiSelect segments={SEGMENTS} value={['seg_1', 'seg_2']} onChange={onChange} />
     )
     fireEvent.click(screen.getAllByRole('checkbox')[0]) // Active Users
@@ -68,14 +71,18 @@ describe('<SegmentMultiSelect>', () => {
 
   it('preserves order from the input value when adding to a non-empty selection', () => {
     const onChange = vi.fn()
-    render(<SegmentMultiSelect segments={SEGMENTS} value={['seg_1']} onChange={onChange} />)
+    renderInEnglish(
+      <SegmentMultiSelect segments={SEGMENTS} value={['seg_1']} onChange={onChange} />
+    )
     fireEvent.click(screen.getAllByRole('checkbox')[2]) // Pro Users
     expect(onChange).toHaveBeenCalledWith(['seg_1', 'seg_3'])
   })
 
   it('does not call onChange or check the box when disabled', () => {
     const onChange = vi.fn()
-    render(<SegmentMultiSelect segments={SEGMENTS} value={[]} onChange={onChange} disabled />)
+    renderInEnglish(
+      <SegmentMultiSelect segments={SEGMENTS} value={[]} onChange={onChange} disabled />
+    )
     const box = screen.getAllByRole('checkbox')[0] as HTMLInputElement
     fireEvent.click(box)
     expect(onChange).not.toHaveBeenCalled()
@@ -83,12 +90,12 @@ describe('<SegmentMultiSelect>', () => {
   })
 
   it('uses the default ARIA label "Segment allowlist"', () => {
-    render(<SegmentMultiSelect segments={SEGMENTS} value={[]} onChange={vi.fn()} />)
+    renderInEnglish(<SegmentMultiSelect segments={SEGMENTS} value={[]} onChange={vi.fn()} />)
     expect(screen.getByRole('list', { name: 'Segment allowlist' })).toBeInTheDocument()
   })
 
   it('respects a custom ariaLabel for surfaces where "allowlist" is the wrong term', () => {
-    render(
+    renderInEnglish(
       <SegmentMultiSelect
         segments={SEGMENTS}
         value={[]}
@@ -102,7 +109,7 @@ describe('<SegmentMultiSelect>', () => {
   })
 
   it('renders an empty list when given no segments', () => {
-    render(<SegmentMultiSelect segments={[]} value={[]} onChange={vi.fn()} />)
+    renderInEnglish(<SegmentMultiSelect segments={[]} value={[]} onChange={vi.fn()} />)
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0)
   })
 })

@@ -1,5 +1,7 @@
 import { OAuthConnectionActions } from '@/components/admin/settings/integrations/oauth-connection-actions'
 import { getTeamsConnectUrl } from '@/integrations/teams/server/functions'
+import { useIntl } from 'react-intl'
+import { disconnectDescription } from '@/components/admin/settings/integrations/disconnect-words'
 
 interface TeamsConnectionActionsProps {
   integrationId?: string
@@ -10,6 +12,7 @@ export function TeamsConnectionActions({
   integrationId,
   isConnected,
 }: TeamsConnectionActionsProps) {
+  const intl = useIntl()
   return (
     <OAuthConnectionActions
       integrationId={integrationId}
@@ -17,7 +20,7 @@ export function TeamsConnectionActions({
       searchParamKey="teams"
       getConnectUrl={getTeamsConnectUrl}
       displayName="Teams"
-      disconnectDescription="This will remove the Teams integration and stop all notifications. You can reconnect at any time."
+      disconnectDescription={disconnectDescription(intl, 'notifications', 'Teams')}
     />
   )
 }

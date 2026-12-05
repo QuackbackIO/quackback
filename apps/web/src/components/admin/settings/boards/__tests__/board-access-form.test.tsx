@@ -21,7 +21,8 @@
  * renders.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
-import { render, screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { screen, fireEvent, waitFor, act } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { BoardAccessForm, PRESET_META } from '../board-access-form'
 import { DEFAULT_BOARD_ACCESS, type BoardAccess } from '@/lib/shared/db-types'
@@ -121,7 +122,7 @@ const BOARD_ID = 'brd_test' as BoardId
 
 function renderForm(access: BoardAccess = DEFAULT_BOARD_ACCESS) {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={client}>
       <BoardAccessForm board={{ id: BOARD_ID, access }} />
     </QueryClientProvider>
@@ -535,7 +536,7 @@ describe('<BoardAccessForm> autosave', () => {
         <BoardAccessForm board={{ id: BOARD_ID, access }} />
       </QueryClientProvider>
     )
-    const { rerender } = render(ui(PUBLIC_ACCESS))
+    const { rerender } = renderInEnglish(ui(PUBLIC_ACCESS))
     clickTierCell('Comment', 'Team only')
     rerender(ui({ ...PUBLIC_ACCESS, submit: 'team' }))
     expect(isCellSelected('Comment', 'Team only')).toBe(true)

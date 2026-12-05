@@ -1,10 +1,12 @@
 import type { BillingProjectionOverview } from './projection-overview'
 import {
+  featureKeysDisabledOnDowngrade,
   featuresDisabledOnDowngrade,
   planDowngradeInfo,
   planDowngradeIssues,
   type PlanCapInfo,
   type PlanDowngradeIssue,
+  type PlanLostFeatureKey,
 } from '@/lib/shared/billing/plan-downgrade'
 import { PLAN_CATALOGUE, type PlanId } from '@/lib/server/domains/settings/cloud/cloud.types'
 
@@ -20,6 +22,8 @@ export type DowngradePreview = {
   /** Over a cap that never blocks the switch (posts): shown only. */
   info: PlanCapInfo[]
   featuresDisabled: string[]
+  /** The keys of `featuresDisabled`, in the same order, for the admin to word. */
+  featureKeysDisabled: PlanLostFeatureKey[]
 }
 
 export async function loadDowngradePreview(input: {
@@ -36,6 +40,10 @@ export async function loadDowngradePreview(input: {
     issues: planDowngradeIssues(input.used, input.planId),
     info: planDowngradeInfo(input.used, input.planId),
     featuresDisabled: featuresDisabledOnDowngrade(
+      input.overview?.trialPlanId ?? input.overview?.plan,
+      input.planId
+    ),
+    featureKeysDisabled: featureKeysDisabledOnDowngrade(
       input.overview?.trialPlanId ?? input.overview?.plan,
       input.planId
     ),

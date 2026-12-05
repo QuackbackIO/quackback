@@ -10,6 +10,7 @@ import {
 } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
+import { DirectionProvider } from '@base-ui/react/direction-provider'
 import {
   setWidgetToken,
   clearWidgetToken,
@@ -663,7 +664,11 @@ export function WidgetAuthProvider({
       defaultLocale={DEFAULT_LOCALE}
       onError={onIntlError}
     >
-      <WidgetAuthContext.Provider value={contextValue}>{children}</WidgetAuthContext.Provider>
+      {/* Menus, selects and scroll areas read the widget's own direction,
+          which follows its locale after the document has loaded. */}
+      <DirectionProvider direction={htmlLangDir(locale).dir}>
+        <WidgetAuthContext.Provider value={contextValue}>{children}</WidgetAuthContext.Provider>
+      </DirectionProvider>
     </IntlProvider>
   )
 }

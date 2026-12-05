@@ -1,3 +1,5 @@
+import type { IntlShape } from 'react-intl'
+
 export const DEFAULT_LOCALE = 'en' as const
 
 export const SUPPORTED_LOCALES = [
@@ -157,6 +159,31 @@ export function isRtlLocale(locale: string): boolean {
 }
 
 /**
+ * `lang` and `dir` for help center text in `contentLocale` (a title, a
+ * description, a collection's name or a whole article body), or nothing when
+ * its language is not known. Text whose language is known reads in that
+ * language's direction, even when it matches the page's: an Arabic title that
+ * opens with a Latin word ("API") still reads right to left, and an English
+ * title on an Arabic page keeps its end mark at its end. The visitor pages'
+ * own-direction rule (globals.css) skips such text, and its lines keep the
+ * page's alignment. A body lays out tables, lists and blocks too: an English
+ * table on an Arabic page keeps its first column on the left, and its lines
+ * and list items start on the left with their bullets beside them. Such text
+ * takes no `written`, which would read it by its first letter instead.
+ */
+export function contentLangProps(contentLocale: string | undefined): {
+  lang?: string
+  dir?: 'ltr' | 'rtl'
+} {
+  if (!contentLocale) return {}
+  const [language, region] = contentLocale.split('-')
+  return {
+    lang: region ? `${language}-${region.toUpperCase()}` : language,
+    dir: isRtlLocale(contentLocale) ? 'rtl' : 'ltr',
+  }
+}
+
+/**
  * Returns true if the `?rtl=1` debug query param is set.
  * Safe to call during SSR (returns false when `window` is unavailable).
  * Result is computed once and cached for the lifetime of the page.
@@ -277,7 +304,93 @@ export const AREA_MESSAGE_PREFIXES = {
   helpCenter: ['portal.hc.'],
   // The workspace's language settings: the Language card on Settings >
   // General and the main-language row on the help center's languages.
+  // Ahead of the admin settings areas, so its keys stay its own.
   languageSettings: ['admin.settings.language.'],
+  // The admin areas. Each admin route seeds its area's strings in its loader
+  // (see `seedAdminAreas`); the shell (rail, menus, search, notifications,
+  // shared dialogs) has no area and rides the admin layout's seed. Keys are
+  // `admin.<area>.<component>.<name>`.
+  adminInbox: ['admin.inbox.'],
+  // The plan limits strip over every admin page and its sidebar line. Only a
+  // workspace on plan billing shows them, so the admin layout seeds them only
+  // then (see `routes/admin.tsx`).
+  adminPlanLimits: ['admin.planLimits.'],
+  adminProduct: ['admin.feedback.', 'admin.roadmap.', 'admin.changelog.', 'admin.analytics.'],
+  adminPeople: ['admin.people.'],
+  // An incident's linked conversations, shown both in the inbox sidebar and on
+  // the incident page. Ahead of the help center area, so its keys stay its own.
+  adminStatusLinks: [
+    'admin.status.links.',
+    'admin.status.incidents.isDown',
+    'admin.status.incidents.wasDown',
+    'admin.status.incidents.notPosted',
+  ],
+  adminHelpCenter: ['admin.helpCenter.', 'admin.status.'],
+  // The workflow builder's own strings, ahead of the automation area so the
+  // AI and workflows list pages leave them out.
+  adminWorkflowBuilder: ['admin.automation.builder.'],
+  adminAutomation: ['admin.automation.'],
+  // The team dialogs (Add people, Change role) and the preset role names. The
+  // People page opens the dialogs too, so they are an area of their own, ahead
+  // of the workspace settings that hold the rest of their prefix.
+  adminTeamDialogs: [
+    'admin.settings.workspace.addPeople.',
+    'admin.settings.workspace.addPeopleDialog.',
+    'admin.settings.workspace.changeRoleDialog.',
+    'admin.settings.workspace.roleSelect.',
+    'admin.settings.workspace.roleOutcome.',
+  ],
+  // The Test sign-in result's steps and stop reasons, ahead of the workspace
+  // settings: only the Access & Security pages show them.
+  adminSsoTest: ['admin.settings.workspace.ssoTestWords.'],
+  adminWorkspaceSettings: ['admin.settings.workspace.'],
+  // Domains, custom domains and the DNS record table: the Domains pages and
+  // every settings page that shows a custom domain or a record to publish.
+  adminDomainSettings: ['admin.settings.domains.'],
+  // The New board dialog, which Home's and the Launch plan's board task open
+  // too (`loadLaunchMessages` adds it to their strings). Ahead of the channel
+  // settings that hold the rest of its prefix.
+  adminCreateBoard: ['admin.settings.channels.createBoard.'],
+  // The widget settings and its install page.
+  adminWidgetSettings: ['admin.settings.widget.'],
+  // Settings > Changelog: visibility, labels, emails and the subscriber import.
+  adminChangelogSettings: ['admin.settings.changelogSettings.'],
+  // Settings > Office hours and SLA: the weekly windows, holidays and the SLA
+  // policies with their editor.
+  adminSupportHours: ['admin.settings.officeHours.', 'admin.settings.sla.'],
+  // Settings > Macros: the list and the macro editor with its actions.
+  adminMacroSettings: ['admin.settings.macros.'],
+  // Settings > Moderation.
+  adminModerationSettings: ['admin.settings.moderation.'],
+  // Settings > Status: the status page's description, visibility, emails and
+  // the incident history reset.
+  adminStatusSettings: ['admin.settings.statusPage.'],
+  // Settings > Ticket statuses and Ticket types: the status list and its
+  // dialog, the customer stage labels, the type list and the type and field
+  // editors.
+  adminTicketSettings: ['admin.settings.tickets.'],
+  // Settings > Portal and its Customise editor.
+  adminPortalSettings: ['admin.settings.portal.'],
+  // The support channel pages (Channels, Email, Messenger, GitHub). The
+  // sending addresses and domains they show are domain settings.
+  adminChannelPages: ['admin.settings.channelPages.'],
+  adminChannelSettings: ['admin.settings.channels.'],
+  // The Developers page: API keys, webhooks and the MCP server.
+  adminDeveloperSettings: ['admin.settings.developers.'],
+  // Data > Imports & exports.
+  adminImportSettings: ['admin.settings.imports.'],
+  // The data field pages: user, company and conversation attributes and the
+  // conversation tags.
+  adminDataFieldSettings: ['admin.settings.dataFields.'],
+  // An integration's connect and disconnect buttons, which the GitHub channel
+  // page shows too. Ahead of the integration settings that hold the rest of
+  // their prefix.
+  adminIntegrationConnect: ['admin.settings.integrations.oauthConnectionActions.'],
+  adminIntegrationSettings: ['admin.settings.integrations.'],
+  adminIntegrationCatalog: ['admin.integrationCatalog.'],
+  // A provider's own settings page: its setup copy, settings panel and
+  // connection form.
+  adminIntegrationProviders: ['admin.integrationProviders.'],
   twoFactor: ['portal.auth.twoFactor.'],
   notificationText: ['portal.notifications.text.'],
   accessGate: ['portal.accessGate.'],
@@ -394,6 +507,21 @@ export async function seedAreaMessages(
   return locale === DEFAULT_LOCALE ? {} : loadAreaMessages(locale, area)
 }
 
+/**
+ * What an admin route's loader returns for its areas, spread into its data:
+ * the areas' strings in the admin's language (the route context's
+ * `personLocale`) as `areaMessages`, which the admin layout hands to
+ * everything the route renders (`AdminAreaMessages`). Nothing in English,
+ * which renders from the code, so an English page's data is unchanged.
+ */
+export async function seedAdminAreas(
+  locale: SupportedLocale | undefined,
+  ...areas: MessageArea[]
+): Promise<{ areaMessages?: Record<string, string> }> {
+  if (!locale || locale === DEFAULT_LOCALE) return {}
+  return { areaMessages: await loadAreaMessages(locale, ...areas) }
+}
+
 /** The file viewer's strings in a locale. */
 export async function loadViewerMessages(locale: SupportedLocale): Promise<Record<string, string>> {
   const all = await loadMessages(locale)
@@ -486,7 +614,8 @@ export function isLaunchMessage(key: string): boolean {
 }
 
 /**
- * Home's and the Launch plan page's strings in a locale. None in English, which
+ * Home's and the Launch plan page's strings in a locale, with the New board
+ * dialog their board task opens. None in English, which
  * these admin pages render from the code (see {@link loadAdminMessages}).
  */
 export async function loadLaunchMessages(locale: SupportedLocale): Promise<Record<string, string>> {
@@ -494,7 +623,8 @@ export async function loadLaunchMessages(locale: SupportedLocale): Promise<Recor
   const all = await loadMessages(locale)
   const subset: Record<string, string> = {}
   for (const [key, value] of Object.entries(all)) {
-    if (isLaunchMessage(key)) subset[key] = value
+    // The board task opens the New board dialog, so its area rides along.
+    if (isLaunchMessage(key) || messageArea(key) === 'adminCreateBoard') subset[key] = value
   }
   return subset
 }
@@ -585,7 +715,12 @@ export async function loadWidgetMessages(locale: SupportedLocale): Promise<Recor
  * re-derives the ids from source and fails if one falls outside this list,
  * so a new key can't silently render its English fallback.
  */
-const ONBOARDING_MESSAGE_PREFIXES = ['onboarding.', 'portal.auth.'] as const
+const ONBOARDING_MESSAGE_PREFIXES = [
+  'onboarding.',
+  'portal.auth.',
+  // The error notices' words, which the wizard's failed calls show.
+  'admin.shell.errorNotice.',
+] as const
 
 /** The prefix allowlist as a plain string[], for tests and iteration. */
 export const ONBOARDING_MESSAGE_PREFIX_LIST: readonly string[] = ONBOARDING_MESSAGE_PREFIXES
@@ -665,4 +800,13 @@ export async function loadPortalMessages(locale: SupportedLocale): Promise<Recor
     if (PORTAL_MESSAGE_PREFIXES.some((prefix) => key.startsWith(prefix))) subset[key] = value
   }
   return subset
+}
+
+/**
+ * Items as a plain list: "A, B, C" in English, as admin pages have always
+ * listed names; each other language joins them its own way.
+ */
+export function plainList(intl: IntlShape, items: readonly string[]): string {
+  if (intl.locale.split('-')[0]!.toLowerCase() === 'en') return items.join(', ')
+  return intl.formatList(items, { type: 'conjunction' })
 }

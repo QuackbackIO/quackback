@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import { describe, it, expect, vi } from 'vitest'
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
 import { generateId } from '@quackback/ids'
 import { OutcomePreviewRail } from '../outcome-preview-rail'
 import type { SsoTestCapture } from '@/lib/shared/sso-test-capture'
@@ -86,7 +87,7 @@ function renderRail(over: {
   roles?: Array<{ id: string; name: string }>
   adminTierRoleIds?: ReadonlySet<string>
 }) {
-  return render(
+  return renderInEnglish(
     <OutcomePreviewRail
       capture={over.capture === undefined ? v2() : over.capture}
       draft={over.draft ?? null}

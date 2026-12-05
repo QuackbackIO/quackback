@@ -66,6 +66,9 @@ describe('lazily loaded strings', () => {
       'components/onboarding/branding-step-action.tsx',
       'components/onboarding/launch-task-label.tsx',
       'components/admin/admin-overview.tsx',
+      // Home's rows and its Actions menu.
+      'components/admin/overview-rows.tsx',
+      'components/admin/home-actions.tsx',
       'lib/shared/launch-checklist.ts',
       'lib/shared/launch-outcomes.ts',
     ])

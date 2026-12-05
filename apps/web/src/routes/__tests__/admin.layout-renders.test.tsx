@@ -80,9 +80,20 @@ vi.mock('@/components/ui/dialog', async (importOriginal) => {
   }
   return { ...actual, Dialog }
 })
-vi.mock('@/components/admin/feedback/post-modal', () => ({
-  PostModalContent: ({ postId }: { postId: string }) => <p>content of {postId}</p>,
-}))
+vi.mock('@/components/admin/feedback/post-modal', async () => {
+  const { useIntl } = await import('react-intl')
+  return {
+    PostModalContent: ({ postId }: { postId: string }) => {
+      const seeded = useIntl().messages['admin.feedback.seededProbe']
+      return (
+        <p>
+          content of {postId}
+          {seeded ? `, with ${String(seeded)}` : ''}
+        </p>
+      )
+    },
+  }
+})
 vi.mock('@/lib/server/functions/notifications', () => ({
   getUnreadCountFn: async () => ({ count: 0 }),
   getNotificationsFn: async () => ({ notifications: [], total: 0, unreadCount: 0 }),
@@ -133,8 +144,15 @@ function buildRouter(queryClient: QueryClient, initialEntry = '/admin/inbox') {
     path: '/roadmap',
     component: () => <p>roadmap page</p>,
   })
+  // A page that seeds its area's strings, as the translated admin pages do.
+  const seeded = createRoute({
+    getParentRoute: () => adminRoute,
+    path: '/feedback',
+    loader: () => ({ areaMessages: { 'admin.feedback.seededProbe': 'the seeded strings' } }),
+    component: () => <p>feedback page</p>,
+  })
   return createRouter({
-    routeTree: rootRoute.addChildren([adminRoute.addChildren([inbox, roadmap])]),
+    routeTree: rootRoute.addChildren([adminRoute.addChildren([inbox, roadmap, seeded])]),
     history: createMemoryHistory({ initialEntries: [initialEntry] }),
     context: { queryClient },
   })
@@ -177,6 +195,17 @@ describe('admin layout renders', () => {
 
     expect(await screen.findByText(`content of ${POST}`)).toBeTruthy()
     expect(dialogs.mounts - mounted).toBe(1)
+  })
+
+  it('opens a post with the strings the page seeded for its area', async () => {
+    grant([])
+    const router = await mount()
+    await act(() => router.navigate({ to: '/admin/feedback' } as never))
+    await screen.findByText('feedback page')
+
+    await act(() => router.navigate({ to: '/admin/feedback', search: { post: POST } } as never))
+
+    expect(await screen.findByText(`content of ${POST}, with the seeded strings`)).toBeTruthy()
   })
 
   it('still hands the rail what its loader answers after a refresh', async () => {

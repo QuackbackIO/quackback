@@ -2,6 +2,7 @@ import { createFileRoute, redirect } from '@tanstack/react-router'
 import { z } from 'zod'
 import { StatusAdmin } from '@/components/admin/status'
 import { getFirstEnabledAdminProductPath, isProductEnabled } from '@/lib/shared/types/settings'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 const searchSchema = z.object({
   // `components` is the Services view's old name; it opens Monitors.
@@ -27,6 +28,8 @@ export const Route = createFileRoute('/admin/status')({
       throw redirect({ to: getFirstEnabledAdminProductPath(context.settings?.featureFlags) })
     }
   },
+  loader: ({ context }) =>
+    seedAdminAreas(context.personLocale, 'adminHelpCenter', 'adminStatusLinks'),
   component: StatusPage,
 })
 

@@ -1,3 +1,4 @@
+import { FormattedMessage } from 'react-intl'
 import { PieChart, Pie, Cell, Tooltip } from 'recharts'
 import { useMemo } from 'react'
 
@@ -12,7 +13,10 @@ export function AnalyticsStatusChart({ data }: StatusChartProps) {
   if (sorted.length === 0 || total === 0) {
     return (
       <div className="flex h-[250px] items-center justify-center text-sm text-muted-foreground">
-        No data for this period
+        <FormattedMessage
+          id="admin.analytics.charts.noDataForThis"
+          defaultMessage="No data for this period"
+        />
       </div>
     )
   }
@@ -34,8 +38,10 @@ export function AnalyticsStatusChart({ data }: StatusChartProps) {
                   className="h-2 w-2 shrink-0 rounded-[2px]"
                   style={{ background: (payload[0]?.payload as { color?: string })?.color }}
                 />
-                <span className="font-medium">{payload[0]?.name}</span>
-                <span className="ml-1 tabular-nums text-muted-foreground">{payload[0]?.value}</span>
+                <span dir="auto" className="font-medium">
+                  {payload[0]?.name}
+                </span>
+                <span className="ms-1 tabular-nums text-muted-foreground">{payload[0]?.value}</span>
               </div>
             ) : null
           }
@@ -65,7 +71,9 @@ export function AnalyticsStatusChart({ data }: StatusChartProps) {
           return (
             <div key={`${item.status}-${i}`} className="flex items-center gap-2 text-sm">
               <span className="h-2 w-2 shrink-0 rounded-full" style={{ background: item.color }} />
-              <span className="flex-1 truncate text-muted-foreground">{item.status}</span>
+              <span dir="auto" className="flex-1 truncate text-muted-foreground">
+                {item.status}
+              </span>
               <span className="font-medium">{pct}%</span>
             </div>
           )

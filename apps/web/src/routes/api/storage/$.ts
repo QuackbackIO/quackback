@@ -234,10 +234,21 @@ export async function handleProxyUpload({ request }: { request: Request }): Prom
   const body = knowledgeDocument
     ? await readUploadBody(request, KNOWLEDGE_DOCUMENT_MAX_BYTES)
     : await readBodyWithLimit(request, MAX_FILE_SIZE)
-  if (!body) return Response.json({ error: 'File too large' }, { status: 413 })
+  if (!body) {
+    // A knowledge document's refusal carries its code, which the admin words.
+    return Response.json(
+      knowledgeDocument
+        ? { error: 'File too large', code: 'too_large' }
+        : { error: 'File too large' },
+      { status: 413 }
+    )
+  }
   if (knowledgeDocument) {
     if (sniffDocumentType(body) !== ct) {
-      return Response.json({ error: 'File content does not match its type' }, { status: 400 })
+      return Response.json(
+        { error: 'File content does not match its type', code: 'unsupported_type' },
+        { status: 400 }
+      )
     }
     await uploadObject(key, body, ct)
     return new Response(null, { status: 200 })

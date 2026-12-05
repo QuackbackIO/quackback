@@ -126,3 +126,19 @@ describe('PostCard in the portal', () => {
     expect(container.querySelector('[data-post-id]')).not.toHaveAttribute('data-done')
   })
 })
+
+describe('direction of what people wrote', () => {
+  it('follows the page on the portal', () => {
+    renderCard()
+    expect(screen.getByRole('heading', { name: 'Dark mode' })).not.toHaveAttribute('dir')
+    expect(screen.getByText('Please')).not.toHaveAttribute('dir')
+    expect(screen.getByText('Kaye')).not.toHaveAttribute('dir')
+  })
+
+  it('keeps its own direction in the admin list', () => {
+    renderCard({ onClick: vi.fn(), showAvatar: false })
+    expect(screen.getByRole('heading', { name: 'Dark mode' })).toHaveAttribute('dir', 'auto')
+    expect(screen.getByText('Please')).toHaveAttribute('dir', 'auto')
+    expect(screen.getByText('Kaye')).toHaveAttribute('dir', 'auto')
+  })
+})

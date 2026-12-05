@@ -12,8 +12,10 @@ import { PERMISSIONS } from '@/lib/shared/permissions'
 import { DomainException } from '@/lib/shared/errors'
 import {
   ADD_REFUSAL_CODES,
+  ADD_REFUSAL_REASONS,
   CHANGE_ROLE_REFUSAL_CODES,
   type AddRefusalCode,
+  type AddRefusalReason,
   type ChangeRoleRefusalCode,
 } from '@/lib/shared/team-people'
 import { requireAuth } from './auth-helpers'
@@ -59,6 +61,8 @@ export interface AddTeamMembersRefusal {
   /** SEAT_LIMIT: seats the request needs and seats free. */
   needed?: number
   free?: number
+  /** Which sentence the code stands for (see `ADD_REFUSAL_REASONS`). */
+  reason?: AddRefusalReason
   /** The email or person the refusal is about, when it is about one. */
   email?: string
   principalId?: string
@@ -74,13 +78,16 @@ function toAddRefusal(error: unknown): AddTeamMembersRefusal | null {
     free?: number
     email?: string
     principalId?: string
+    reason?: string
   }
+  const reason = ADD_REFUSAL_REASONS.find((r) => r === detail.reason)
   return {
     ok: false,
     code,
     message: error.message,
     ...(detail.needed !== undefined ? { needed: detail.needed } : {}),
     ...(detail.free !== undefined ? { free: detail.free } : {}),
+    ...(reason ? { reason } : {}),
     ...(detail.email ? { email: detail.email } : {}),
     ...(detail.principalId ? { principalId: detail.principalId } : {}),
   }

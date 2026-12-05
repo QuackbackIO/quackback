@@ -2,6 +2,7 @@
 import { Component, Suspense, useEffect, type ReactNode } from 'react'
 import type { Role } from '@/lib/shared/roles'
 import type { QueryClient } from '@tanstack/react-query'
+import { DirectionProvider } from '@base-ui/react/direction-provider'
 import {
   Outlet,
   createRootRouteWithContext,
@@ -335,7 +336,14 @@ function RootDocument({ children }: Readonly<{ children: ReactNode }>) {
           // otherwise flip the admin's own theme.
           syncCookie={!isWidgetRoute && !searchForcedTheme}
         >
-          <DocumentLocaleContext.Provider value={locale}>{children}</DocumentLocaleContext.Provider>
+          {/* Menus, tabs, sliders and popovers read the page's direction from
+              here: their arrow keys and logical sides follow what the reader
+              sees, not the DOM order. */}
+          <DirectionProvider direction={dir}>
+            <DocumentLocaleContext.Provider value={locale}>
+              {children}
+            </DocumentLocaleContext.Provider>
+          </DirectionProvider>
           <Suspense fallback={null}>
             <Toaster locale={locale} />
           </Suspense>

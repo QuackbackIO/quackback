@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useEffect, useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
@@ -7,28 +8,14 @@ import { SettingsPage } from '@/components/admin/settings/settings-page'
 import { Alert, AlertDescription, AlertTitle } from '@/components/ui/alert'
 import { BillingSettings } from '@/components/admin/settings/billing/billing-settings'
 import { billingQueries } from '@/lib/client/queries/billing'
-import { checkoutSuccessCopy } from '@/lib/shared/billing/checkout-flash'
+import {
+  billingErrorText,
+  checkoutSuccessText,
+} from '@/components/admin/settings/billing/billing-words'
 import { cn } from '@/lib/shared/utils'
 import { useBillingEnabled } from '@/lib/client/hooks/use-root-context'
 import { adminPageHead } from '@/lib/client/admin-head'
-
-const BILLING_ERROR_COPY: Record<string, string> = {
-  seats_below_usage: 'Pick at least as many seats as people you already have.',
-  seat_cap_exceeded: 'Remove extra members or choose Business.',
-  over_free_limits: 'Fix anything over the Free plan before you downgrade.',
-  over_plan_limits: 'Fix anything over the new plan before you downgrade.',
-  already_on_plan: 'You are already on this plan.',
-  already_on_addon: 'Branding removal is already on this workspace.',
-  subscription_pending: 'Your subscription is being set up. Refresh in a minute.',
-  already_subscribed: 'This workspace already has a subscription.',
-  workspace_changed: 'Something changed while starting the upgrade. Please try again.',
-  not_on_addon: 'Branding removal is not on this workspace.',
-  unavailable: 'That billing action is not available right now.',
-  invalid: 'That billing request was not valid. Try again from this page.',
-  unauthorized: 'Sign in again to manage billing.',
-  forbidden: 'You do not have permission to change billing.',
-  not_teammate: 'You do not have permission to change billing.',
-}
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 /**
  * Plan & billing.
@@ -59,7 +46,7 @@ export const Route = createFileRoute('/admin/settings/billing')({
       context.queryClient.ensureQueryData(billingQueries.invoices()).catch(() => null),
       context.queryClient.ensureQueryData(billingQueries.usage()).catch(() => []),
     ])
-    return {}
+    return seedAdminAreas(context.personLocale, 'adminWorkspaceSettings')
   },
   component: BillingPage,
 })
@@ -69,6 +56,7 @@ function clearBillingFlash() {
 }
 
 function BillingPage() {
+  const intl = useIntl()
   const billingEnabled = useBillingEnabled()
   const search = Route.useSearch()
   const navigate = Route.useNavigate()
@@ -89,11 +77,11 @@ function BillingPage() {
       {search.billing_error ? (
         <BillingFlash
           tone="error"
-          title="Couldn’t update billing"
-          body={
-            BILLING_ERROR_COPY[search.billing_error] ??
-            'Billing is temporarily unavailable. Try again in a moment.'
-          }
+          title={intl.formatMessage({
+            id: 'admin.settings.workspace.billing.couldnTUpdateBilling',
+            defaultMessage: 'Couldn’t update billing',
+          })}
+          body={billingErrorText(intl, search.billing_error)}
           onDismiss={() => navigate({ search: clearBillingFlash, replace: true })}
         />
       ) : null}
@@ -101,7 +89,10 @@ function BillingPage() {
         <BillingSettings />
       ) : (
         <p className="text-sm text-muted-foreground">
-          Plan and billing are not enabled for this workspace.
+          <FormattedMessage
+            id="admin.settings.workspace.billing.planAndBillingAre"
+            defaultMessage="Plan and billing are not enabled for this workspace."
+          />
         </p>
       )}
     </SettingsPage>
@@ -110,8 +101,8 @@ function BillingPage() {
 
 function CheckoutSuccessFlash(props: { onDismiss: () => void }) {
   const overview = useQuery(billingQueries.overview())
-  const catalogue = useQuery(billingQueries.catalogue())
-  const copy = checkoutSuccessCopy(overview.data, catalogue.data ?? null)
+  const intl = useIntl()
+  const copy = checkoutSuccessText(intl, overview.data)
   return (
     <BillingFlash tone="success" title={copy.title} body={copy.body} onDismiss={props.onDismiss} />
   )
@@ -123,6 +114,7 @@ function BillingFlash(props: {
   body: string
   onDismiss: () => void
 }) {
+  const intl = useIntl()
   const [open, setOpen] = useState(true)
   if (!open) return null
   return (
@@ -134,8 +126,11 @@ function BillingFlash(props: {
       <AlertDescription>{props.body}</AlertDescription>
       <button
         type="button"
-        className="absolute top-3 right-3 text-muted-foreground hover:text-foreground"
-        aria-label="Dismiss"
+        className="absolute top-3 end-3 text-muted-foreground hover:text-foreground"
+        aria-label={intl.formatMessage({
+          id: 'admin.settings.workspace.billing.dismiss',
+          defaultMessage: 'Dismiss',
+        })}
         onClick={() => {
           setOpen(false)
           props.onDismiss()

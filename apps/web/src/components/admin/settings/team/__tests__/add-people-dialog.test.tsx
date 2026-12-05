@@ -544,18 +544,20 @@ describe('AddPeopleDialog', () => {
     )
   })
 
-  it('shows any other refusal above the form', async () => {
+  it('words any other refusal above the form from its reason, not the server text', async () => {
     fns.addTeamMembersFn.mockResolvedValue({
       ok: false,
       code: 'ALREADY_MEMBER',
-      message: 'Maya Chen is already on the team',
+      reason: 'member',
+      message: 'server english',
       principalId: 'principal_maya',
     })
     renderDialog()
     fireEvent.focus(field())
     await pick(/Maya Chen/)
     fireEvent.click(primary())
-    expect(await screen.findByText('Maya Chen is already on the team')).toBeInTheDocument()
+    expect(await screen.findByText('Maya Chen is already on the team.')).toBeInTheDocument()
+    expect(screen.queryByText(/server english/)).toBeNull()
     expect(fns.toastSuccess).not.toHaveBeenCalled()
   })
 

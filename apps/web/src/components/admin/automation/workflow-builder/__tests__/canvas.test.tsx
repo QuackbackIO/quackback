@@ -7,7 +7,8 @@
  * exhaustively (and independent of React/RF) by flow-layout.test.ts.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { englishIntl as intl, renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import {
   ROOT_LOCATION,
@@ -25,7 +26,7 @@ import { WorkflowBuilderCanvas } from '../canvas'
 vi.mock('@/lib/client/hooks/use-team-members', () => ({
   useAdminTeamMembers: () => ({ data: [] }),
 }))
-vi.mock('@/components/admin/conversation/inbox-nav-sidebar', () => ({
+vi.mock('@/lib/client/queries/inbox-teams', () => ({
   useInboxTeams: () => ({ data: [] }),
 }))
 vi.mock('@/lib/server/functions/conversation-tags', () => ({
@@ -47,7 +48,7 @@ function renderCanvas(props: Partial<Parameters<typeof WorkflowBuilderCanvas>[0]
   const onSelectNode = vi.fn()
   const onSelectInsertion = vi.fn()
   const onRemoveStep = vi.fn()
-  const utils = render(
+  const utils = renderInEnglish(
     <QueryClientProvider client={queryClient}>
       <WorkflowEntitiesProvider>
         <WorkflowBuilderCanvas
@@ -92,7 +93,7 @@ describe('WorkflowBuilderCanvas (React Flow)', () => {
 
   it('renders a branch card, its rule pills, and the path steps', async () => {
     let tree = newTree()
-    const branch = createStep(tree, 'branch') as Extract<TreeStep, { kind: 'branch' }>
+    const branch = createStep(tree, 'branch', intl) as Extract<TreeStep, { kind: 'branch' }>
     tree = insertStepAt(tree, ROOT_LOCATION, 0, branch)
 
     renderCanvas({ tree })

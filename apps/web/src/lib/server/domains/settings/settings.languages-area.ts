@@ -124,6 +124,7 @@ export async function writeLanguagesArea(tx: Transaction, input: LanguagesPatch)
     if (added.length > 0 && 1 + extra.length > cap)
       throw new TierLimitError({
         limit: 'maxHelpCenterLocales',
+        code: 'HC_LOCALE_LIMIT',
         current: 1 + helpCenter.locales.additional.length,
         max: cap,
         message: `You've reached your plan's help center languages limit (${cap}). Upgrade to add more.`,

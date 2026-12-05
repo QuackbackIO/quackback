@@ -2,7 +2,7 @@
  * GitLab issue reads.
  */
 
-import { ServiceUnavailableError } from '@/lib/shared/errors'
+import { ServiceUnavailableError, withRefusalValues } from '@/lib/shared/errors'
 import { gitlabApiBase } from '@/integrations/gitlab/server/url'
 import { gitlabFetch } from '@/integrations/gitlab/server/fetch'
 
@@ -29,9 +29,12 @@ export async function getGitLabIssueState(
 
   if (response.status === 404) return null
   if (!response.ok) {
-    throw new ServiceUnavailableError(
-      'PROVIDER_REQUEST_FAILED',
-      `Failed to read GitLab issue: HTTP ${response.status}`
+    throw withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        `Failed to read GitLab issue: HTTP ${response.status}`
+      ),
+      { status: response.status }
     )
   }
 

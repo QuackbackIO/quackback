@@ -6,10 +6,11 @@
  *
  * A typed error below 500 keeps its `code` and `statusCode` beside its
  * message, so the client can act on the code (stop retrying a NotFound read,
- * tell a test-data link conflict apart). A typed error of 500 or above and a
- * plain throw arrive exactly as before: their message only, a technical one
- * hidden behind a plain sentence. Nothing else on the error (its cause, its
- * stack) crosses.
+ * tell a test-data link conflict apart). A failure on our side written for
+ * people (`ServiceUnavailableError`) keeps them too, so the page can word it
+ * in the reader's language. Any other typed error of 500 or above and a plain
+ * throw arrive as their message only, a technical one hidden behind a plain
+ * sentence. Nothing else on the error (its cause, its stack) crosses.
  *
  * Runs in Node: a browser-like test environment drops the Origin and
  * Sec-Fetch-Site headers the harness sets, and the CSRF check then refuses
@@ -117,10 +118,13 @@ describe('a typed server-function error, as the browser sees it in production', 
     expect(internal?.message).toBe(UNEXPECTED_ERROR_MESSAGE)
     expect(internal?.code).toBeUndefined()
     expect(internal?.statusCode).toBeUndefined()
+  })
+
+  it('a failure written for people keeps its message, code and status', async () => {
+    vi.stubEnv('NODE_ENV', 'production')
     const outage = await failure('outage')
     expect(outage?.message).toBe("Couldn't reach the mail provider. Try again in a minute.")
-    expect(outage?.code).toBeUndefined()
-    expect(outage?.statusCode).toBeUndefined()
+    expect(outage).toMatchObject({ code: 'MAIL_PROVIDER_UNREACHABLE', statusCode: 503 })
   })
 
   it('a typed error below 500 with a hidden message keeps its code and status', async () => {

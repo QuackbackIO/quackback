@@ -1,6 +1,7 @@
 import { CopyButton } from '@/components/shared/copy-button'
 import { WarningBox } from '@/components/shared/warning-box'
 import { Button } from '@/components/ui/button'
+import { useOptionalIntl } from '@/components/ui/use-optional-intl'
 import {
   Dialog,
   DialogContent,
@@ -32,12 +33,13 @@ export function SecretRevealDialog({
   description,
   secretLabel,
   secretValue,
-  confirmLabel = "I've saved this",
-  warningTitle = 'Copy this now',
-  warningDescription = "This is the only time you'll see it. Store it securely and never share it publicly.",
-  copyLabel = 'Copy to clipboard',
+  confirmLabel,
+  warningTitle,
+  warningDescription,
+  copyLabel,
   children,
 }: SecretRevealDialogProps) {
+  const intl = useOptionalIntl()
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="sm:max-w-lg">
@@ -49,7 +51,24 @@ export function SecretRevealDialog({
         </DialogHeader>
 
         <div className="py-4 space-y-4">
-          <WarningBox variant="warning" title={warningTitle} description={warningDescription} />
+          <WarningBox
+            variant="warning"
+            title={
+              warningTitle ??
+              intl.formatMessage({
+                id: 'admin.shell.secretReveal.copyNow',
+                defaultMessage: 'Copy this now',
+              })
+            }
+            description={
+              warningDescription ??
+              intl.formatMessage({
+                id: 'admin.shell.secretReveal.onlyTime',
+                defaultMessage:
+                  "This is the only time you'll see it. Store it securely and never share it publicly.",
+              })
+            }
+          />
 
           <div className="space-y-2">
             <label className="text-sm font-medium">{secretLabel}</label>
@@ -57,7 +76,16 @@ export function SecretRevealDialog({
               <code className="ph-mask flex-1 rounded-lg bg-muted px-3 py-2.5 font-mono text-sm break-all">
                 {secretValue}
               </code>
-              <CopyButton value={secretValue ?? ''} aria-label={copyLabel} />
+              <CopyButton
+                value={secretValue ?? ''}
+                aria-label={
+                  copyLabel ??
+                  intl.formatMessage({
+                    id: 'common.copyToClipboard',
+                    defaultMessage: 'Copy to clipboard',
+                  })
+                }
+              />
             </div>
           </div>
 
@@ -65,7 +93,13 @@ export function SecretRevealDialog({
         </div>
 
         <DialogFooter>
-          <Button onClick={() => onOpenChange(false)}>{confirmLabel}</Button>
+          <Button onClick={() => onOpenChange(false)}>
+            {confirmLabel ??
+              intl.formatMessage({
+                id: 'admin.shell.secretReveal.saved',
+                defaultMessage: "I've saved this",
+              })}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>
