@@ -129,6 +129,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'faktura',
     },
   },
+  {
+    code: 'sl',
+    tag: 'sl-SI',
+    search: {
+      title: 'Sprememba gesla',
+      body: 'Geslo se spremeni v nastavitvah profila.',
+      query: 'gesla',
+      miss: 'račun',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */
