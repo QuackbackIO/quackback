@@ -62,15 +62,25 @@ async function storeHelpCenterLocales(locales: { default: string; additional: st
 
 describe('parseLanguageConfig', () => {
   it("falls back to the help center's default, then English", () => {
-    expect(parseLanguageConfig(null, 'de')).toEqual({ mainLanguage: 'de', translatePosts: false })
-    expect(parseLanguageConfig(null, null)).toEqual({ mainLanguage: 'en', translatePosts: false })
+    expect(parseLanguageConfig(null, 'de')).toEqual({
+      mainLanguage: 'de',
+      translatePosts: false,
+      changelogLanguages: [],
+    })
+    expect(parseLanguageConfig(null, null)).toEqual({
+      mainLanguage: 'en',
+      translatePosts: false,
+      changelogLanguages: [],
+    })
     expect(parseLanguageConfig('{"mainLanguage":"xx"}', 'fr')).toEqual({
       mainLanguage: 'fr',
       translatePosts: false,
+      changelogLanguages: [],
     })
     expect(parseLanguageConfig('{"mainLanguage":"pt-BR"}')).toEqual({
       mainLanguage: 'pt-br',
       translatePosts: false,
+      changelogLanguages: [],
     })
   })
 
@@ -78,7 +88,16 @@ describe('parseLanguageConfig', () => {
     expect(parseLanguageConfig('{"mainLanguage":"de","visitorLanguage":"main"}')).toEqual({
       mainLanguage: 'de',
       translatePosts: false,
+      changelogLanguages: [],
     })
+  })
+
+  it('keeps each supported changelog language once', () => {
+    expect(
+      parseLanguageConfig('{"mainLanguage":"en","changelogLanguages":["de","xx","DE",3,"fr"]}')
+        .changelogLanguages
+    ).toEqual(['de', 'fr'])
+    expect(parseLanguageConfig('{"changelogLanguages":"de"}').changelogLanguages).toEqual([])
   })
 })
 
@@ -89,15 +108,19 @@ describe.skipIf(!fixture.available)('the workspace languages', () => {
 
   it('starts from the help center default, so existing workspaces keep what they have', async () => {
     await storeHelpCenterLocales({ default: 'en', additional: ['fr'] })
-    expect(await getLanguageConfig('fresh')).toEqual({ mainLanguage: 'en', translatePosts: false })
+    expect(await getLanguageConfig('fresh')).toEqual({
+      mainLanguage: 'en',
+      translatePosts: false,
+      changelogLanguages: [],
+    })
   })
 
   it('changes the main language and the help center default together', async () => {
     await storeHelpCenterLocales({ default: 'en', additional: ['fr'] })
 
-    const next = await updateLanguageConfig({ mainLanguage: 'de' })
+    const next = await updateLanguageConfig({ mainLanguage: 'de', changelogLanguages: [] })
 
-    expect(next).toEqual({ mainLanguage: 'de', translatePosts: false })
+    expect(next).toEqual({ mainLanguage: 'de', translatePosts: false, changelogLanguages: [] })
     expect(await getLanguageConfig('fresh')).toEqual(next)
     const helpCenter = await getHelpCenterConfig('fresh')
     expect(helpCenter.locales.default).toBe('de')
@@ -110,16 +133,20 @@ describe.skipIf(!fixture.available)('the workspace languages', () => {
       .update(settings)
       .set({ languageConfig: '{"mainLanguage":"en","visitorLanguage":"main"}' })
 
-    await updateLanguageConfig({ mainLanguage: 'de' })
+    await updateLanguageConfig({ mainLanguage: 'de', changelogLanguages: [] })
 
     const [row] = await testDb.select({ value: settings.languageConfig }).from(settings).limit(1)
-    expect(JSON.parse(row.value ?? '{}')).toEqual({ mainLanguage: 'de', translatePosts: false })
+    expect(JSON.parse(row.value ?? '{}')).toEqual({
+      mainLanguage: 'de',
+      translatePosts: false,
+      changelogLanguages: [],
+    })
   })
 
   it('swaps in an extra help center language, and the old main language takes its place in the extra languages', async () => {
     await storeHelpCenterLocales({ default: 'en', additional: ['de', 'fr'] })
 
-    await updateLanguageConfig({ mainLanguage: 'de' })
+    await updateLanguageConfig({ mainLanguage: 'de', changelogLanguages: [] })
 
     expect((await getLanguageConfig('fresh')).mainLanguage).toBe('de')
     const { locales } = await getHelpCenterConfig('fresh')
@@ -133,7 +160,7 @@ describe.skipIf(!fixture.available)('the workspace languages', () => {
     // English rules leave the German word whole.
     expect(await vectorOf(articleId)).toContain("'einstellungen'")
 
-    await updateLanguageConfig({ mainLanguage: 'de' })
+    await updateLanguageConfig({ mainLanguage: 'de', changelogLanguages: [] })
 
     const [row] = await testDb
       .select({ locale: helpCenterArticles.locale })
@@ -150,21 +177,32 @@ describe.skipIf(!fixture.available)('the workspace languages', () => {
 
   it('turns feedback post translation on and off, and keeps it through a main language change', async () => {
     await storeHelpCenterLocales({ default: 'en', additional: [] })
-    expect(await updateLanguageConfig({ translatePosts: true })).toEqual({
+    expect(await updateLanguageConfig({ translatePosts: true, changelogLanguages: [] })).toEqual({
       mainLanguage: 'en',
       translatePosts: true,
+      changelogLanguages: [],
     })
     await updateLanguageConfig({ mainLanguage: 'de' })
-    expect(await getLanguageConfig('fresh')).toEqual({ mainLanguage: 'de', translatePosts: true })
-    await updateLanguageConfig({ translatePosts: false })
-    expect(await getLanguageConfig('fresh')).toEqual({ mainLanguage: 'de', translatePosts: false })
+    expect(await getLanguageConfig('fresh')).toEqual({
+      mainLanguage: 'de',
+      translatePosts: true,
+      changelogLanguages: [],
+    })
+    await updateLanguageConfig({ translatePosts: false, changelogLanguages: [] })
+    expect(await getLanguageConfig('fresh')).toEqual({
+      mainLanguage: 'de',
+      translatePosts: false,
+      changelogLanguages: [],
+    })
   })
 
   it('refuses to turn feedback post translation on without an AI model', async () => {
     await storeHelpCenterLocales({ default: 'en', additional: [] })
     ai.model = null
     try {
-      await expect(updateLanguageConfig({ translatePosts: true })).rejects.toMatchObject({
+      await expect(
+        updateLanguageConfig({ translatePosts: true, changelogLanguages: [] })
+      ).rejects.toMatchObject({
         code: 'AI_NOT_CONFIGURED',
       })
       expect((await getLanguageConfig('fresh')).translatePosts).toBe(false)
@@ -176,10 +214,44 @@ describe.skipIf(!fixture.available)('the workspace languages', () => {
   it('refuses to turn feedback post translation on for a plan without AI translation', async () => {
     await storeHelpCenterLocales({ default: 'en', additional: [] })
     await testDb.update(settings).set({ cloud: withoutAiTranslation() as never })
-    await expect(updateLanguageConfig({ translatePosts: true })).rejects.toBeInstanceOf(
-      EntitlementRequiredError
-    )
+    await expect(
+      updateLanguageConfig({ translatePosts: true, changelogLanguages: [] })
+    ).rejects.toBeInstanceOf(EntitlementRequiredError)
     expect((await getLanguageConfig('fresh')).translatePosts).toBe(false)
+  })
+
+  it("keeps the changelog's languages when the main language changes, less the new main language", async () => {
+    await storeHelpCenterLocales({ default: 'en', additional: [] })
+    await updateLanguageConfig({ changelogLanguages: ['de', 'fr'] })
+
+    expect(await updateLanguageConfig({ mainLanguage: 'es' })).toEqual({
+      mainLanguage: 'es',
+      translatePosts: false,
+      changelogLanguages: ['de', 'fr'],
+    })
+    expect(await updateLanguageConfig({ mainLanguage: 'de' })).toEqual({
+      mainLanguage: 'de',
+      translatePosts: false,
+      changelogLanguages: ['fr'],
+    })
+    expect(await getLanguageConfig('fresh')).toEqual({
+      mainLanguage: 'de',
+      translatePosts: false,
+      changelogLanguages: ['fr'],
+    })
+  })
+
+  it('refuses a changelog language list that repeats a language or names the main language', async () => {
+    await storeHelpCenterLocales({ default: 'en', additional: [] })
+    await expect(updateLanguageConfig({ changelogLanguages: ['de', 'de'] })).rejects.toMatchObject({
+      code: 'CHANGELOG_LANGUAGE_DUPLICATE',
+    })
+    await expect(updateLanguageConfig({ changelogLanguages: ['en'] })).rejects.toMatchObject({
+      code: 'CHANGELOG_LANGUAGE_IS_MAIN',
+    })
+    await expect(updateLanguageConfig({ changelogLanguages: ['xx'] })).rejects.toMatchObject({
+      code: 'UNSUPPORTED_LANGUAGE',
+    })
   })
 
   it('refuses a language the product does not have', async () => {

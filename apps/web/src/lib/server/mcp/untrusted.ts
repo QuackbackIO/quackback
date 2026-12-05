@@ -288,6 +288,7 @@ export const UNTRUSTED_TOOL_FIELDS = {
   delete_article: NONE,
   manage_category: NONE,
   translate_article: NONE,
+  translate_changelog: NONE,
 
   // A subject is an email subject, an issue title, or a preview of the first message.
   list_conversations: ['conversations[].subject'],

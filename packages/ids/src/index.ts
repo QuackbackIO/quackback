@@ -92,6 +92,7 @@ export type {
   ChangelogId,
   ChangelogCategoryId,
   ChangelogSubscriptionId,
+  ChangelogTranslationId,
   StatusComponentId,
   StatusComponentGroupId,
   StatusIncidentId,
