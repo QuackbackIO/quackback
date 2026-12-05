@@ -38,8 +38,19 @@ const PANEL_TITLE: Record<string, string> = {
   uk: 'Допомога',
   ur: 'مدد',
   vi: 'Trợ giúp',
+  it: 'Aiuto',
   zh: '帮助',
   'zh-tw': '說明',
+  sv: 'Hjälp',
+  da: 'Hjælp',
+  nb: 'Hjelp',
+  no: 'Hjelp',
+  fi: 'Ohjeet',
+  tr: 'Yardım',
+  id: 'Bantuan',
+  in: 'Bantuan',
+  ro: 'Ajutor',
+  hu: 'Súgó',
 }
 
 export function panelTitle(locale: string | undefined): string {
@@ -182,6 +193,12 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     unread: (n, c) => `${n}, ${c} chưa đọc`,
     updates: (n) => `${n}, có cập nhật mới`,
   },
+  it: {
+    open: 'Apri aiuto',
+    close: 'Chiudi aiuto',
+    unread: (n, c) => `${n}, ${c} non letti`,
+    updates: (n) => `${n}, novità`,
+  },
   zh: {
     open: '打开帮助',
     close: '关闭帮助',
@@ -193,6 +210,66 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     close: '關閉說明',
     unread: (n, c) => `${n}，${c} 則未讀`,
     updates: (n) => `${n}，有新動態`,
+  },
+  sv: {
+    open: 'Öppna hjälp',
+    close: 'Stäng hjälp',
+    unread: (n, c) => `${n}, ${c} olästa`,
+    updates: (n) => `${n}, nyheter`,
+  },
+  da: {
+    open: 'Åbn hjælp',
+    close: 'Luk hjælp',
+    unread: (n, c) => `${n}, ${c} ulæste`,
+    updates: (n) => `${n}, nyheder`,
+  },
+  nb: {
+    open: 'Åpne hjelp',
+    close: 'Lukk hjelp',
+    unread: (n, c) => `${n}, ${c} uleste`,
+    updates: (n) => `${n}, nyheter`,
+  },
+  no: {
+    open: 'Åpne hjelp',
+    close: 'Lukk hjelp',
+    unread: (n, c) => `${n}, ${c} uleste`,
+    updates: (n) => `${n}, nyheter`,
+  },
+  fi: {
+    open: 'Avaa ohjeet',
+    close: 'Sulje ohjeet',
+    unread: (n, c) => `${n}, lukemattomia: ${c}`,
+    updates: (n) => `${n}, uusia päivityksiä`,
+  },
+  tr: {
+    open: 'Yardımı açın',
+    close: 'Yardımı kapatın',
+    unread: (n, c) => `${n}, ${c} okunmamış`,
+    updates: (n) => `${n}, yeni güncellemeler`,
+  },
+  id: {
+    open: 'Buka bantuan',
+    close: 'Tutup bantuan',
+    unread: (n, c) => `${n}, ${c} belum dibaca`,
+    updates: (n) => `${n}, pembaruan baru`,
+  },
+  in: {
+    open: 'Buka bantuan',
+    close: 'Tutup bantuan',
+    unread: (n, c) => `${n}, ${c} belum dibaca`,
+    updates: (n) => `${n}, pembaruan baru`,
+  },
+  ro: {
+    open: 'Deschideți ajutorul',
+    close: 'Închideți ajutorul',
+    unread: (n, c) => `${n}, necitite: ${c}`,
+    updates: (n) => `${n}, noutăți`,
+  },
+  hu: {
+    open: 'Súgó megnyitása',
+    close: 'Súgó bezárása',
+    unread: (n, c) => `${n}, ${c} olvasatlan`,
+    updates: (n) => `${n}, új frissítések`,
   },
 }
 
