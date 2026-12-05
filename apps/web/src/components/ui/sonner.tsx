@@ -48,6 +48,21 @@ const REGION_LABEL: Record<SupportedLocale, string> = {
   bn: 'বিজ্ঞপ্তি',
   ms: 'Pemberitahuan',
   fil: 'Mga notification',
+  cs: 'Oznámení',
+  sk: 'Upozornenia',
+  el: 'Ειδοποιήσεις',
+  bg: 'Известия',
+  hr: 'Obavijesti',
+  sr: 'Обавештења',
+  bs: 'Obavještenja',
+  sl: 'Obvestila',
+  lt: 'Pranešimai',
+  lv: 'Paziņojumi',
+  et: 'Teavitused',
+  ca: 'Notificacions',
+  sw: 'Arifa',
+  mn: 'Мэдэгдэл',
+  uz: 'Bildirishnomalar',
 }
 
 // A surface whose language the document does not carry (the admin picks its

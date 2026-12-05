@@ -61,8 +61,8 @@ test.describe('the language a visitor reads in', () => {
         { tag: 'zh-CN', expect: 'zh-cn' },
         { tag: 'zh-TW', expect: 'zh-tw' },
         { tag: 'zh-HK', expect: 'zh-tw' },
-        // No catalogue for Swahili or Esperanto: the main language, not English.
-        { tag: 'sw-KE', expect: 'de' },
+        // No catalogue for Xhosa or Esperanto: the main language, not English.
+        { tag: 'xh-ZA', expect: 'de' },
         { tag: 'eo', expect: 'de' },
       ]
       await withSettings(hcLanguages({ main: 'de' }), async () => {
@@ -74,7 +74,7 @@ test.describe('the language a visitor reads in', () => {
             })
           }
         }
-        await asVisitor(browser, 'sw-KE', async (page) => {
+        await asVisitor(browser, 'xh-ZA', async (page) => {
           await page.goto('/hc')
           await expectDocIn(page, 'de')
           await snap(page, 'vis-unsupported-browser-gets-german')
@@ -82,7 +82,7 @@ test.describe('the language a visitor reads in', () => {
       })
       // With English as the main language, the same unsupported browser gets English.
       await withSettings(hcLanguages({ main: 'en' }), async () => {
-        expect(await langOf(browser, 'sw-KE', '/hc')).toEqual({ lang: 'en', dir: 'ltr' })
+        expect(await langOf(browser, 'xh-ZA', '/hc')).toEqual({ lang: 'en', dir: 'ltr' })
       })
     }
   )
@@ -92,10 +92,10 @@ test.describe('the language a visitor reads in', () => {
     { tag: ['@nightly', '@isolated'] },
     async ({ browser }) => {
       await withSettings(hcLanguages({ main: 'ar', extra: ['fr'] }), async () => {
-        expect(await langOf(browser, 'sw-KE', '/hc')).toEqual({ lang: 'ar', dir: 'rtl' })
-        expect(await langOf(browser, 'sw-KE', '/')).toEqual({ lang: 'ar', dir: 'rtl' })
-        expect(await langOf(browser, 'sw-KE', '/hc/fr')).toEqual({ lang: 'fr', dir: 'ltr' })
-        await asVisitor(browser, 'sw-KE', async (page) => {
+        expect(await langOf(browser, 'xh-ZA', '/hc')).toEqual({ lang: 'ar', dir: 'rtl' })
+        expect(await langOf(browser, 'xh-ZA', '/')).toEqual({ lang: 'ar', dir: 'rtl' })
+        expect(await langOf(browser, 'xh-ZA', '/hc/fr')).toEqual({ lang: 'fr', dir: 'ltr' })
+        await asVisitor(browser, 'xh-ZA', async (page) => {
           await page.goto('/hc')
           await snap(page, 'vis-arabic-main-unsupported-browser')
         })
@@ -115,8 +115,8 @@ test.describe('the language a visitor reads in', () => {
       const read = async () => {
         const context = await browser.newContext({
           baseURL: supportEnv().baseUrl,
-          locale: 'sw-KE',
-          extraHTTPHeaders: { 'Accept-Language': 'sw-KE' },
+          locale: 'xh-ZA',
+          extraHTTPHeaders: { 'Accept-Language': 'xh-ZA' },
         })
         await context.addCookies(session)
         try {

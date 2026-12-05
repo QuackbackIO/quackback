@@ -289,7 +289,7 @@ test.describe('a person under another main language', { tag: '@isolated' }, () =
     async ({ browser, customerEmail }) => {
       await withSettings(hcLanguages({ main: 'de' }), async () => {
         const customer = await mintCustomer({ email: customerEmail })
-        const context = await personContext(browser, customer, 'sw-KE')
+        const context = await personContext(browser, customer, 'xh-ZA')
         const page = await context.newPage()
         try {
           await openPreferences(page, 'de')
@@ -302,7 +302,7 @@ test.describe('a person under another main language', { tag: '@isolated' }, () =
           await openLanguageMenu(page, 'de', automaticName)
           const automatic = page.getByRole('menuitemradio', { name: automaticName })
           await expect(automatic).toContainText('Deutsch')
-          // Not from the browser: the browser asked for Swahili.
+          // Not from the browser: the browser asked for Xhosa.
           await expect(automatic).not.toContainText(
             words('de', key('appearance.languageFromBrowser'), { language: 'Deutsch' })
           )
