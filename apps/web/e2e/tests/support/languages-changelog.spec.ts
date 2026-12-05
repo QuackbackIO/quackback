@@ -18,6 +18,8 @@ import { withSettings, type SettingsPatch } from '../../support/isolated-setting
 import { asVisitor, openWidgetAt, snap, words } from '../../support/languages'
 import { fakeAi } from '../../support/fake-ai-client'
 import { mailTo, waitForMail } from '../../support/mailpit'
+import { mcpCall } from '../../support/api-client'
+import { hooksApi } from '../../support/webhooks'
 import { personApi } from '../../support/server-fns'
 import { runSweep } from '../../support/sweeps'
 import { seedSegment } from '../../product/api-rest-content'
@@ -374,6 +376,104 @@ test.describe('the changelog in more than one language', () => {
         })
       } finally {
         await retireChangelog()
+      }
+    }
+  )
+
+  test(
+    'LANG-CL-5 REST and MCP write, publish and read an entry per language, ?locale= says which language came back',
+    { tag: ['@core', '@isolated'] },
+    async ({ playwright, baseURL, people, browser, marker }) => {
+      const api = await hooksApi(playwright, baseURL, people, marker)
+      try {
+        await withSettings(CHANGELOG_LANGUAGES, async () => {
+          const english = `Dark mode ${marker}`
+          const german = `Dunkelmodus ${marker}`
+          const french = `Mode sombre ${marker}`
+          const entryId = await seedEntry(english, 'Dark mode is here.')
+          const base = `/api/v1/changelog/${entryId}`
+
+          // REST: a German draft, then read in German: the draft is not what readers get.
+          const put = await api.put(`${base}/translations/DE`, {
+            data: { title: german, content: 'Der **Dunkelmodus** ist da.' },
+          })
+          expect(put.status(), await put.text()).toBe(200)
+          expect((await put.json()).data).toMatchObject({
+            locale: 'de',
+            status: 'draft',
+            title: german,
+            needsUpdate: false,
+          })
+          let read = (await (await api.get(`${base}?locale=de`)).json()).data
+          expect(read).toMatchObject({ title: english, language: 'en', fellBack: true })
+          expect(read.translations).toEqual([
+            expect.objectContaining({ locale: 'de', status: 'draft', title: german }),
+          ])
+
+          // Published: the entry and the list read in German.
+          const pub = await api.put(`${base}/translations/de`, {
+            data: { title: german, content: 'Der **Dunkelmodus** ist da.', status: 'published' },
+          })
+          expect(pub.status()).toBe(200)
+          read = (await (await api.get(`${base}?locale=de`)).json()).data
+          expect(read).toMatchObject({ title: german, language: 'de', fellBack: false })
+          expect(read.content).toContain('**Dunkelmodus**')
+          const list = (await (await api.get('/api/v1/changelog?locale=de&limit=100')).json()).data
+          expect(list.find((e: { id: string }) => e.id === entryId)).toMatchObject({
+            title: german,
+            language: 'de',
+          })
+          const one = (await (await api.get(`${base}/translations/de`)).json()).data
+          expect(one).toMatchObject({ locale: 'de', status: 'published', check: null })
+
+          // Refusals say why.
+          const own = await api.put(`${base}/translations/en`, {
+            data: { title: 'x', content: 'y' },
+          })
+          expect(own.status()).toBe(400)
+          expect((await own.json()).error.message).toContain('already written in this language')
+          const notOffered = await api.put(`${base}/translations/es`, {
+            data: { title: 'x', content: 'y' },
+          })
+          expect(notOffered.status()).toBe(400)
+          expect((await notOffered.json()).error.message).toContain(
+            "Add it to the changelog's languages first"
+          )
+
+          // MCP: write and publish French, then read it in French.
+          const written = await mcpCall(api, 'translate_changelog', {
+            changelogId: entryId,
+            locale: 'fr',
+            action: 'put',
+            title: french,
+            content: 'Le mode sombre est là.',
+            publish: true,
+          })
+          expect(written.isError, written.text).toBe(false)
+          expect(written.json).toMatchObject({
+            translation: { locale: 'fr', status: 'published' },
+          })
+          const details = await mcpCall(api, 'get_details', { id: entryId, locale: 'fr' })
+          expect(details.json).toMatchObject({ title: french, language: 'fr', fellBack: false })
+
+          await asVisitor(browser, 'fr-FR', async (reader) => {
+            await reader.goto(`/changelog/${entryId}`)
+            await expect(reader.getByRole('heading', { level: 1, name: french })).toBeVisible()
+          })
+
+          // Deleted: German readers get English again.
+          expect((await api.delete(`${base}/translations/de`)).status()).toBe(204)
+          read = (await (await api.get(`${base}?locale=de`)).json()).data
+          expect(read).toMatchObject({ title: english, fellBack: true })
+          const unpublished = await mcpCall(api, 'translate_changelog', {
+            changelogId: entryId,
+            locale: 'fr',
+            action: 'unpublish',
+          })
+          expect(unpublished.json).toMatchObject({ translation: { status: 'draft' } })
+        })
+      } finally {
+        await api.dispose()
       }
     }
   )

@@ -32,6 +32,7 @@ export const MCP_TOOL_NAMES = [
   'delete_article',
   'manage_category',
   'translate_article',
+  'translate_changelog',
   'list_conversations',
   'get_conversation',
   'reply_to_conversation',
