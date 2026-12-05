@@ -23,6 +23,7 @@ export const CA: readonly string[] = [
   'Articles',
   'webhooks',
   'Personal',
+  'Uzbek',
   'Segments',
   'Color {color}',
   'Webhooks',

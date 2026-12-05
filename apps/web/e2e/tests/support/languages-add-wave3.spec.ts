@@ -199,6 +199,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'нэхэмжлэх',
     },
   },
+  {
+    code: 'uz',
+    tag: 'uz-UZ',
+    search: {
+      title: 'Parolni oʻzgartirish',
+      body: 'Parol profil sozlamalarida oʻzgartiriladi.',
+      query: 'parolni',
+      miss: 'hisob',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */
