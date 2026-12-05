@@ -106,7 +106,7 @@ const trimmedContent = () =>
  * Retrieve the top-k most relevant knowledge-base articles for a query.
  *
  * Uses semantic similarity when the embedding service can embed the query;
- * falls back to keyword (tsvector) ranking when embeddings are unavailable.
+ * falls back to keyword ranking when embeddings are unavailable.
  * Always returns an array; empty means nothing relevant was found.
  */
 export async function retrieveKbArticles(

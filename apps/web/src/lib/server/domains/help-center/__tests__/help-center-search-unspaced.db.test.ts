@@ -366,14 +366,14 @@ describe.skipIf(!fixture.available)(
       // Every keyword-only search tests the full-text words in a SELECT of
       // their own, never under an OR with a substring test, so where one
       // text-search config serves every row (an additional language) the
-      // search_vector GIN index can answer it.
+      // search_vector_v2 GIN index can answer it.
       expect(state.queries).toHaveLength(5)
       for (const query of state.queries) {
         const { sql } = query.toSQL()
         const fullText = sql.match(
           /select "kb_article(?:s|_translations)"\."id" from "kb_article(?:s|_translations)" where ([^]*?)\s+union\s/i
         )
-        expect(fullText?.[1]).toMatch(/"search_vector" @@ /)
+        expect(fullText?.[1]).toMatch(/"search_vector_v2" @@ /)
         expect(fullText?.[1]).not.toContain(' LIKE ')
       }
     })

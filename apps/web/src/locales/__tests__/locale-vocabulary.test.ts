@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
+import { FORBIDDEN_DASHES } from '../tooling/checks'
 
 const dir = join(import.meta.dirname, '..')
 const catalogues = readdirSync(dir)
@@ -67,9 +68,10 @@ describe('one word per meaning in the product area', () => {
 })
 
 describe('punctuation', () => {
-  it.each(catalogues)('$locale has no em dashes', ({ messages }) => {
+  // The translation pipeline refuses a draft by the same rule.
+  it.each(catalogues)('$locale has no em dash, en dash or horizontal bar', ({ messages }) => {
     const dashed = Object.entries(messages)
-      .filter(([, text]) => text.includes('\u2014'))
+      .filter(([, text]) => FORBIDDEN_DASHES.test(text))
       .map(([key]) => key)
     expect(dashed).toEqual([])
   })

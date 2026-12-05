@@ -23,6 +23,23 @@ export type SupportedLocale = (typeof SUPPORTED_LOCALES)[number]
 const RTL_LOCALES = new Set(['ar', 'he', 'fa', 'ur'])
 
 /**
+ * Tags that name a product language by another code: a bare language whose
+ * catalogue is regional, or an old or alternative code (for example `iw`
+ * for Hebrew). Matched against the whole tag, then its base language.
+ */
+const LOCALE_ALIASES: Readonly<Record<string, SupportedLocale>> = {
+  // Portuguese ships one catalogue, Brazilian, so a bare "pt" or a European
+  // tag ("pt-PT") reads it rather than falling back to English.
+  pt: 'pt-br',
+}
+
+function ownValue<T>(table: Readonly<Record<string, T>>, key: string | undefined): T | undefined {
+  return key !== undefined && Object.prototype.hasOwnProperty.call(table, key)
+    ? table[key]
+    : undefined
+}
+
+/**
  * Normalizes a locale string to a supported locale, stripping region subtags
  * and lowercasing. Returns null if the locale is not supported.
  */
@@ -54,9 +71,10 @@ export function normalizeLocale(locale: string): SupportedLocale | null {
     }
   }
 
-  // Portuguese ships a single catalog, Brazilian. Without this, a bare "pt" or a
-  // European tag ("pt-PT") strips to an unsupported "pt" and falls back to English.
-  if (parts[0] === 'pt') return 'pt-br'
+  // Another code for a language the product has: an exact tag first, then
+  // its base language.
+  const alias = ownValue(LOCALE_ALIASES, lower) ?? ownValue(LOCALE_ALIASES, parts[0])
+  if (alias) return alias
 
   if (parts.length >= 2) {
     const base = parts[0]

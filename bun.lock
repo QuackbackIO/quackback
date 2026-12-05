@@ -158,6 +158,7 @@
         "@babel/parser": "^8.1.3",
         "@fontsource/inter": "^5.3.0",
         "@formatjs/cli": "^6.23.0",
+        "@formatjs/icu-messageformat-parser": "3.5.23",
         "@playwright/test": "^1.65.1",
         "@tailwindcss/vite": "^4.3.5",
         "@testing-library/dom": "^10.4.1",

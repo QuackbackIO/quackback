@@ -2,31 +2,16 @@ import { FormattedMessage, useIntl, type MessageDescriptor, type IntlShape } fro
 import { Link } from '@tanstack/react-router'
 import type { TranslationCheckProblem } from '@/lib/server/db'
 import { cn } from '@/lib/shared/utils'
+import { LOCALE_NATIVE_NAMES } from '@/lib/shared/languages'
 
-/**
- * Each product language named in itself. The same names as the shared names
- * table (a test keeps them equal), kept here so the help center editor does
- * not turn that table into a chunk of its own that the settings pages load.
- */
-export const EDITOR_LANGUAGE_NAMES: Record<string, string> = {
-  en: 'English',
-  de: 'Deutsch',
-  fr: 'Français',
-  es: 'Español',
-  ar: 'العربية',
-  ru: 'Русский',
-  'pt-br': 'Português (Brasil)',
-  'zh-cn': '简体中文',
-  'zh-tw': '繁體中文',
-  nl: 'Nederlands',
-  pl: 'Polski',
-  th: 'ภาษาไทย',
-  uk: 'Українська',
-}
+/** Each product language named in itself (the language table's names). */
+export const EDITOR_LANGUAGE_NAMES: Readonly<Record<string, string>> = LOCALE_NATIVE_NAMES
 
 /** A language's name in itself, or its code when the product does not name it. */
 export function languageName(locale: string): string {
-  return EDITOR_LANGUAGE_NAMES[locale] ?? locale
+  return Object.prototype.hasOwnProperty.call(EDITOR_LANGUAGE_NAMES, locale)
+    ? EDITOR_LANGUAGE_NAMES[locale]
+    : locale
 }
 
 /** What the language bar shows for one language. */

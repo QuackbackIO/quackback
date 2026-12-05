@@ -1,3 +1,4 @@
+import '@/lib/shared/intl-calendar-install'
 import handler, { createServerEntry } from '@tanstack/react-start/server-entry'
 import { assertBootConfigurationOrExit } from '@/lib/server/boot-config'
 import { installEmailSettings, logStartupBanner } from '@/lib/server/startup'
