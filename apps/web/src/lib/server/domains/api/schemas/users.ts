@@ -270,7 +270,7 @@ registerPath('/users/{principalId}', {
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },
       },
       404: {
-        description: 'Portal user not found',
+        description: 'User not found',
         content: { 'application/json': { schema: NotFoundErrorSchema } },
       },
     },
@@ -340,7 +340,7 @@ registerPath('/users/{principalId}', {
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },
       },
       404: {
-        description: 'Portal user not found',
+        description: 'User not found',
         content: { 'application/json': { schema: NotFoundErrorSchema } },
       },
     },
@@ -369,7 +369,7 @@ registerPath('/users/{principalId}', {
         content: { 'application/json': { schema: UnauthorizedErrorSchema } },
       },
       404: {
-        description: 'Portal user not found',
+        description: 'User not found',
         content: { 'application/json': { schema: NotFoundErrorSchema } },
       },
     },

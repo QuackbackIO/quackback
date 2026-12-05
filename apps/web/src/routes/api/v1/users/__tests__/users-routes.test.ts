@@ -78,7 +78,7 @@ describe('GET /api/v1/users', () => {
 })
 
 describe('GET /api/v1/users/:principalId', () => {
-  it('says "Portal user not found" for an unknown principal', async () => {
+  it('says "User not found" for an unknown principal', async () => {
     mockGetPortalUserDetail.mockResolvedValue(null)
 
     const res = await handlers(DetailRoute).GET({
@@ -89,7 +89,7 @@ describe('GET /api/v1/users/:principalId', () => {
     expect(res.status).toBe(404)
     expect((await res.json()).error).toEqual({
       code: 'NOT_FOUND',
-      message: 'Portal user not found',
+      message: 'User not found',
     })
   })
 })

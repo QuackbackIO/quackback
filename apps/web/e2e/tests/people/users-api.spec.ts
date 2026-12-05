@@ -288,7 +288,7 @@ test.describe('REST /api/v1/users', () => {
   )
 
   test(
-    'PPL-U-59 a teammate id answers a plain "Portal user not found"',
+    'PPL-U-59 a teammate id answers a plain "User not found"',
     {
       tag: '@core',
     },
@@ -299,7 +299,7 @@ test.describe('REST /api/v1/users', () => {
         404
       )
       expect(res.error.code).toBe('NOT_FOUND')
-      expect(res.error.message).toBe('Portal user not found')
+      expect(res.error.message).toBe('User not found')
       await rest.dispose()
     }
   )
@@ -363,7 +363,7 @@ test.describe('REST /api/v1/users', () => {
         }),
         404
       )
-      expect(mate.error.message).toBe('Member not found')
+      expect(mate.error.message).toBe('User not found')
       await rest.dispose()
     }
   )
