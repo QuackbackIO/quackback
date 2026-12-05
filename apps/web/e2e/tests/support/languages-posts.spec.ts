@@ -104,6 +104,20 @@ test.describe('feedback posts in the reader language', () => {
           })
           await expect(page.getByRole('link', { name: second.french.title })).toHaveCount(0)
 
+          // A post nobody has read in French yet: with originals chosen, its page
+          // asks nothing, so no model call, and offers the translation instead.
+          const askedForSecond = watchAsks(page, second.id)
+          await page.goto(`/b/${slug}/posts/${second.id}`)
+          await expect(page.getByRole('heading', { level: 1 })).toHaveText(second.title, {
+            timeout: 20_000,
+          })
+          await page.waitForTimeout(1_500)
+          expect(await translationCalls(marker)).toEqual({ titles: 1, bodies: 1 })
+          expect(askedForSecond).toEqual([])
+          await expect(
+            page.getByRole('button', { name: fr['widget.postTranslation.showTranslation'] })
+          ).toBeVisible()
+
           // And back to the translation.
           await page.goto(`/b/${slug}/posts/${first.id}`)
           await page
