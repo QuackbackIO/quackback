@@ -117,6 +117,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'salasana',
     },
   },
+  {
+    code: 'tr',
+    tag: 'tr-TR',
+    search: {
+      title: 'Hesap ayarlarını değiştirin',
+      body: 'Profilinizi açın ve kaydedin.',
+      query: 'ayarlar',
+      miss: 'fatura',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */
