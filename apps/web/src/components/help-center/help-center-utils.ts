@@ -17,6 +17,15 @@ export function getTopLevelCategories<T extends CategoryLike>(categories: T[]): 
   return categories.filter((c) => c.parentId == null)
 }
 
+/**
+ * Direct children of a category, in the order the list already has (the
+ * public list is sorted by position, then name, and only holds categories
+ * with something to read in them).
+ */
+export function getChildCategories<T extends CategoryLike>(categories: T[], parentId: string): T[] {
+  return categories.filter((c) => c.parentId === parentId)
+}
+
 interface CategoryLikeWithSlug {
   id: string
   urlId: number
