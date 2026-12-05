@@ -25,6 +25,9 @@ import { WidgetPostDetailSkeleton } from './widget-skeletons'
 import type { TiptapContent } from '@/lib/shared/db-types'
 import type { PostId } from '@quackback/ids'
 import { useWidgetMediaUpload } from './use-widget-image-upload'
+import { PostTranslationLine } from '@/components/shared/post-translation-line'
+import { useTranslatedPost } from '@/lib/client/hooks/use-translated-post'
+import { usePostTranslationOn } from '@/lib/client/hooks/use-root-context'
 
 interface StatusInfo {
   id: string
@@ -160,6 +163,12 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
   }, [postId])
 
   const liveCommentCount = post?.comments ? countLiveComments(post.comments) : 0
+  // In the widget's language, which the host page's SDK locale decides.
+  const reading = useTranslatedPost(
+    'widget',
+    post ?? { id: postId, title: '', content: '' },
+    usePostTranslationOn() && !!post
+  )
 
   if (isLoading) {
     return <WidgetPostDetailSkeleton />
@@ -236,7 +245,12 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
                 </span>
               )}
             </div>
-            <WidgetPortalTitle title={post.title} onClick={handleViewOnPortal} />
+            <WidgetPortalTitle
+              title={reading.title}
+              onClick={handleViewOnPortal}
+              {...reading.langProps}
+            />
+            <PostTranslationLine {...reading.line} className="mt-0.5" />
             <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground/60 mt-1">
               <span>
                 {post.authorName ||
@@ -258,11 +272,13 @@ export function WidgetPostDetail({ postId, statuses }: WidgetPostDetailProps) {
 
         {/* Post body */}
         {post.content && (
-          <PostContent
-            content={post.content}
-            contentJson={post.contentJson}
-            className="written text-[13px] text-foreground/80 leading-relaxed"
-          />
+          <div {...reading.langProps}>
+            <PostContent
+              content={reading.content}
+              contentJson={reading.contentJson}
+              className="written text-[13px] text-foreground/80 leading-relaxed"
+            />
+          </div>
         )}
 
         {/* Pinned comment / official response */}
