@@ -137,6 +137,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'tagihan',
     },
   },
+  {
+    code: 'ro',
+    tag: 'ro-RO',
+    search: {
+      title: 'Gestionarea notificărilor',
+      body: 'Deschideți setările și alegeți ce primiți.',
+      query: 'notificări',
+      miss: 'factură',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */
