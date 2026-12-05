@@ -226,15 +226,15 @@ describe('featuresDisabledOnFree', () => {
     }
   })
 
-  it('warns that AI article translation stops when leaving Business or Enterprise', () => {
+  it('warns that AI translation stops when leaving Business or Enterprise', () => {
     expect(featuresDisabledOnFree('business')).toContain(
-      'AI article translation pauses after 7 days. Published translations stay.'
+      'AI translation pauses after 7 days. Published translations stay.'
     )
     expect(featuresDisabledOnDowngrade('business', 'pro')).toContain(
-      'AI article translation pauses after 7 days. Published translations stay.'
+      'AI translation pauses after 7 days. Published translations stay.'
     )
     expect(featuresDisabledOnDowngrade('enterprise', 'pro')).toContain(
-      'AI article translation pauses after 7 days. Published translations stay.'
+      'AI translation pauses after 7 days. Published translations stay.'
     )
   })
 

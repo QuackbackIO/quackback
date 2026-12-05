@@ -60,6 +60,9 @@ import { shownName } from '@/lib/shared/greeting-name'
 import type { BoardCustomField } from '@/lib/shared/db-types'
 import { Written } from '@/components/shared/written'
 import { useBoardFieldAnswers, WidgetBoardFields } from './widget-board-fields'
+import { useListedPostTitle } from '@/lib/client/hooks/use-post-translations'
+import { usePostTranslationOn } from '@/lib/client/hooks/use-root-context'
+import { contentLangProps } from '@/lib/shared/i18n'
 
 interface WidgetPost {
   id: string
@@ -196,6 +199,7 @@ const WidgetPostRow = memo(
     ensureSessionThen,
     onAuthRequired,
     onSelect,
+    translate = false,
   }: {
     post: WidgetPost
     statusMap: Map<string, StatusInfo>
@@ -209,8 +213,20 @@ const WidgetPostRow = memo(
     ensureSessionThen: (callback: () => void | Promise<void>) => Promise<void>
     onAuthRequired?: () => void
     onSelect?: () => void
+    /**
+     * Show the title in the widget's language when the workspace translates
+     * feedback posts: the feedback lists, not the composer's similar ideas.
+     */
+    translate?: boolean
   }) {
+    const intl = useIntl()
     const status = post.statusId ? (statusMap.get(post.statusId) ?? null) : null
+    const listed = useListedPostTitle(
+      'widget',
+      post.id,
+      post.title,
+      usePostTranslationOn() && translate
+    )
     return (
       // Two sibling controls, never nested: a button-role ancestor would make
       // the vote button presentational to assistive tech. The open button's
@@ -284,8 +300,9 @@ const WidgetPostRow = memo(
           </div>
           <p
             className={`font-medium text-foreground line-clamp-1 ${compact ? 'text-xs' : 'text-sm'}`}
+            {...(listed.translated ? contentLangProps(intl.locale) : {})}
           >
-            {post.title}
+            {listed.title}
           </p>
         </button>
       </div>
@@ -296,6 +313,7 @@ const WidgetPostRow = memo(
     prev.statusMap === next.statusMap &&
     prev.showBoard === next.showBoard &&
     prev.compact === next.compact &&
+    prev.translate === next.translate &&
     prev.canVote === next.canVote &&
     prev.votingClosed === next.votingClosed &&
     prev.noAccessReason === next.noAccessReason
@@ -1346,6 +1364,7 @@ export function WidgetHomeAnimated({
                         key={post.id}
                         post={post}
                         statusMap={statusMap}
+                        translate
                         showBoard
                         canVote={rowCanVote(post.board?.id)}
                         votingClosed={rowClosed(post.board?.id)}
@@ -1400,6 +1419,7 @@ export function WidgetHomeAnimated({
                         key={post.id}
                         post={post}
                         statusMap={statusMap}
+                        translate
                         showBoard
                         canVote={rowCanVote(post.board?.id)}
                         votingClosed={rowClosed(post.board?.id)}

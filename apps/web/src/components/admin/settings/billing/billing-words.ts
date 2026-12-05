@@ -373,7 +373,7 @@ export function featureName(intl: IntlShape, key: PlanFeatureKey, fallback: stri
     case 'aiArticleTranslation':
       return intl.formatMessage({
         id: 'admin.settings.workspace.billing.feature.aiArticleTranslation',
-        defaultMessage: 'AI article translation',
+        defaultMessage: 'AI translation',
       })
     default:
       return fallback
@@ -835,7 +835,7 @@ const LOST_FEATURES = defineMessages({
   },
   aiTranslation: {
     id: 'admin.settings.workspace.billing.lost.aiTranslation',
-    defaultMessage: 'AI article translation pauses after 7 days. Published translations stay.',
+    defaultMessage: 'AI translation pauses after 7 days. Published translations stay.',
   },
   webhooks: {
     id: 'admin.settings.workspace.billing.lost.webhooks',

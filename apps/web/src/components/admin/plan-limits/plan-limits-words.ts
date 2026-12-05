@@ -139,7 +139,7 @@ function pausedFeatureSentence(intl: IntlShape, key: PlanFeatureKey): string {
     case 'aiArticleTranslation':
       return intl.formatMessage({
         id: 'admin.planLimits.paused.aiArticleTranslation',
-        defaultMessage: 'AI article translation is paused.',
+        defaultMessage: 'AI translation is paused.',
       })
     default:
       return intl.formatMessage({
