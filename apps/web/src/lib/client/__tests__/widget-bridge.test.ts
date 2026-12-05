@@ -246,6 +246,61 @@ describe('widget-bridge', () => {
     })
   })
 
+  describe("What's new cards", () => {
+    const card = {
+      type: 'quackback:whats-new',
+      whatsNew: { count: 2, entry: { id: 'changelog_1', title: 'Segment-only entry' } },
+    }
+    const newer = {
+      type: 'quackback:whats-new',
+      whatsNew: { count: 3, entry: { id: 'changelog_2', title: 'Newer entry' } },
+    }
+    const clear = { type: 'quackback:whats-new', whatsNew: null }
+
+    it('go only to the host origin, never to any origin', async () => {
+      const { sendToHost } = await import('../widget-bridge')
+      sendToHost(card)
+      expect(window.parent.postMessage).toHaveBeenCalledWith(card, 'https://host.example')
+      expect(window.parent.postMessage).not.toHaveBeenCalledWith(card, '*')
+    })
+
+    it('are held until the host origin is known, then delivered targeted', async () => {
+      setEmbedder({})
+      const { sendToHost } = await import('../widget-bridge')
+      sendToHost(card)
+      expect(window.parent.postMessage).not.toHaveBeenCalled()
+      postFromParent('https://host.example')
+      expect(window.parent.postMessage).toHaveBeenCalledWith(card, 'https://host.example')
+    })
+
+    it('are never posted to a host on an opaque origin', async () => {
+      setEmbedder({})
+      const { sendToHost } = await import('../widget-bridge')
+      postFromParent('null')
+      sendToHost(card)
+      expect(window.parent.postMessage).not.toHaveBeenCalled()
+    })
+
+    it('deliver a clear to the host origin once it is known', async () => {
+      setEmbedder({})
+      const { sendToHost } = await import('../widget-bridge')
+      sendToHost(clear)
+      postFromParent('https://host.example')
+      expect(window.parent.postMessage).toHaveBeenCalledWith(clear, 'https://host.example')
+    })
+
+    it('keep only the latest held card', async () => {
+      setEmbedder({})
+      const { sendToHost } = await import('../widget-bridge')
+      sendToHost(card)
+      sendToHost(newer)
+      postFromParent('https://host.example')
+      expect(vi.mocked(window.parent.postMessage).mock.calls).toEqual([
+        [newer, 'https://host.example'],
+      ])
+    })
+  })
+
   describe('the same-origin parent', () => {
     it('receives user data when the referrer is the frame and the parent is readably on that origin', async () => {
       const own = window.location.origin

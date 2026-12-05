@@ -62,13 +62,16 @@ function carriesSignInToken(message: Record<string, unknown>): boolean {
  * Whether a message carries anything about the visitor: a signed-in user
  * (identify results, auth changes), any widget event (they carry what the
  * visitor wrote or did), reply previews (agent reply text, authors and
- * conversations), or the portal handoff link with its one-time sign-in
- * token. Results with no user (anonymous or failed) carry nothing personal.
+ * conversations), What's new cards (the newest entry this visitor can see,
+ * segment-gated entries included), or the portal handoff link with its
+ * one-time sign-in token. Results with no user (anonymous or failed) carry
+ * nothing personal.
  */
 export function carriesUserData(message: Record<string, unknown>): boolean {
   if (isRecord(message.user)) return true
   if (message.type === 'quackback:event') return true
   if (message.type === 'quackback:reply-preview') return true
+  if (message.type === 'quackback:whats-new') return true
   return carriesSignInToken(message)
 }
 
@@ -90,15 +93,18 @@ function isIdentityMessage(message: Record<string, unknown>): boolean {
   return message.type === 'quackback:identify-result' || message.type === 'quackback:auth-change'
 }
 
+/** Snapshot messages whose latest copy, a clear included, replaces any older one. */
+function isSnapshotMessage(message: Record<string, unknown>): boolean {
+  return message.type === 'quackback:reply-preview' || message.type === 'quackback:whats-new'
+}
+
 /**
  * Hold `message` until the host origin is known. When the queue is full, an
  * identity message replaces the oldest of its type, and otherwise the oldest
  * event makes room; when nothing can make room, the new message is not held.
  */
 function holdBack(message: Record<string, unknown>): void {
-  // A reply preview is a snapshot: the latest one, a clear included, replaces
-  // any older one still waiting.
-  if (message.type === 'quackback:reply-preview') {
+  if (isSnapshotMessage(message)) {
     pending = pending.filter((held) => held.type !== message.type)
   }
   if (pending.length >= MAX_PENDING_USER_MESSAGES) {
@@ -203,7 +209,8 @@ if (typeof window !== 'undefined') {
  * messages to the frame, else the first ancestor origin, else the referrer
  * origin. While none is known they are held back and sent once the host's
  * first message names its origin. A host on an opaque origin gets no user
- * data; its identify gets a HOST_ORIGIN_UNKNOWN failure instead.
+ * data, so no reply previews or What's new cards; its identify gets a
+ * HOST_ORIGIN_UNKNOWN failure instead.
  */
 export function sendToHost(message: Record<string, unknown>): void {
   if (window.__quackbackNative?.dispatch) {

@@ -213,6 +213,10 @@ export function createSDK(): SDK {
   // posted a reply preview for the previous visitor before it handled the
   // logout; it is dropped, so it never shows under the anonymous visitor.
   let logoutPending = false
+  // Whether a visitor was signed in when that logout was sent. Only then can
+  // a What's new card in flight be theirs; with nobody signed in, the card in
+  // flight is already the anonymous visitor's and is kept.
+  let logoutFromSignedIn = false
   function memory(): WhatsNewMemory {
     return (whatsNewMemory ??= createWhatsNewMemory(iframeOrigin()))
   }
@@ -388,6 +392,7 @@ export function createSDK(): SDK {
         break
       }
       case 'quackback:whats-new': {
+        if (logoutPending && logoutFromSignedIn) break
         // The newest unread changelog entry, or null; a bad payload clears it.
         whatsNew = parseWhatsNew((msg as { whatsNew?: unknown }).whatsNew)
         whatsNewPayloadReceived = true
@@ -743,6 +748,8 @@ export function createSDK(): SDK {
         identityPending = false
         sentIdentityKey = null
         resolvedIdentityKey = null
+        // A repeat logout before the first is acknowledged keeps its answer.
+        logoutFromSignedIn = currentUser !== null || (logoutPending && logoutFromSignedIn)
         logoutPending = true
         setVisitor(null)
         if (ready && bridge) bridge.send('quackback:identify', null as unknown as undefined)
