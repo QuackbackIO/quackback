@@ -6,7 +6,7 @@
  * relabelled, or left in their own language.
  */
 import '@testing-library/jest-dom/vitest'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
@@ -15,14 +15,17 @@ import type { ReactNode } from 'react'
 const server = vi.hoisted(() => ({
   preview: vi.fn(),
   update: vi.fn(),
+  status: vi.fn(),
+  languageConfig: { mainLanguage: 'en', translatePosts: false },
 }))
 vi.mock('@/lib/server/functions/language-settings', () => ({
   previewMainLanguageChangeFn: server.preview,
   updateLanguageSettingsFn: server.update,
+  getPostTranslationStatusFn: server.status,
 }))
 vi.mock('@tanstack/react-router', () => ({ useRouter: () => ({ invalidate: vi.fn() }) }))
 vi.mock('@/lib/client/hooks/use-root-context', () => ({
-  useWorkspaceSettings: () => ({ languageConfig: { mainLanguage: 'en' } }),
+  useWorkspaceSettings: () => ({ languageConfig: server.languageConfig }),
 }))
 // The select's options open in a portal that happy-dom cannot lay out; a
 // plain select stands in for it.
@@ -72,6 +75,52 @@ afterEach(() => {
   cleanup()
   server.preview.mockReset()
   server.update.mockReset()
+  server.status.mockReset()
+  server.languageConfig = { mainLanguage: 'en', translatePosts: false }
+})
+beforeEach(() => {
+  server.status.mockResolvedValue({ aiAvailable: true, translatedThisMonth: 0 })
+})
+
+describe('translating feedback posts', () => {
+  it('turns it on from the switch, and says how many posts were translated this month once on', async () => {
+    server.update.mockResolvedValue({ mainLanguage: 'en', translatePosts: true })
+    server.status.mockResolvedValue({ aiAvailable: true, translatedThisMonth: 12 })
+    renderCard()
+    const toggle = await screen.findByRole('switch', { name: 'Translate feedback posts' })
+    await waitFor(() => expect(toggle).toBeEnabled())
+    expect(toggle).not.toBeChecked()
+    expect(screen.queryByTestId('post-translation-usage')).not.toBeInTheDocument()
+
+    fireEvent.click(toggle)
+    await waitFor(() =>
+      expect(server.update).toHaveBeenCalledWith({ data: { translatePosts: true } })
+    )
+    expect(await screen.findByText('12 posts translated this month')).toBeInTheDocument()
+    expect(toggle).toBeChecked()
+  })
+
+  it('cannot be turned on without an AI model, and says what to set', async () => {
+    server.status.mockResolvedValue({ aiAvailable: false, translatedThisMonth: 0 })
+    renderCard()
+    expect(
+      await screen.findByText('Needs an AI model. Set AI_POST_TRANSLATION_MODEL or AI_CHAT_MODEL.')
+    ).toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Translate feedback posts' })).toBeDisabled()
+  })
+
+  it('can still be turned off when the AI model went away', async () => {
+    server.languageConfig = { mainLanguage: 'en', translatePosts: true }
+    server.status.mockResolvedValue({ aiAvailable: false, translatedThisMonth: 3 })
+    server.update.mockResolvedValue({ mainLanguage: 'en', translatePosts: false })
+    renderCard()
+    const toggle = await screen.findByRole('switch', { name: 'Translate feedback posts' })
+    await waitFor(() => expect(toggle).toBeEnabled())
+    fireEvent.click(toggle)
+    await waitFor(() =>
+      expect(server.update).toHaveBeenCalledWith({ data: { translatePosts: false } })
+    )
+  })
 })
 
 describe('LanguageCard', () => {
