@@ -67,6 +67,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'fattura',
     },
   },
+  {
+    code: 'pt-pt',
+    tag: 'pt-PT',
+    search: {
+      title: 'Configurar as notificações',
+      body: 'Abra as definições e escolha o que receber.',
+      query: 'notificação',
+      miss: 'fatura',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */
