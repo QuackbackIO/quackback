@@ -212,6 +212,7 @@
   "admin.inbox.filesSectionTitle": "Archivos",
   "admin.inbox.linkedTicketHidden": "Ticket vinculado que no puedes abrir",
   "admin.inbox.translationOverAllowance": "Se agotó el uso de IA de este período. La traducción sigue funcionando. Mejora tu plan para obtener más.",
+  "admin.helpCenter.autoTranslateFailed": "La IA no pudo traducir esto",
   "admin.helpCenter.autoTranslatePaused": "En pausa: uso de IA agotado en este período. Mejora tu plan para obtener más.",
   "admin.billing.aiResets": "Se restablece el {date}",
   "admin.billing.emailsPausedUntilReset": "Los correos de novedades y de la página de estado están en pausa hasta que se restablezca tu cuota. Los correos de inicio de sesión y de soporte siguen enviándose.",

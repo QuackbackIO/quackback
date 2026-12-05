@@ -68,6 +68,11 @@ vi.mock('../help-center-translate-jobs', () => ({
   queueUpkeep: (...args: unknown[]) => mockQueueUpkeep(...args),
 }))
 
+const mockClearTranslationFailure = vi.fn(async (..._args: unknown[]) => {})
+vi.mock('../help-center-translation-failures', () => ({
+  clearTranslationFailure: (...args: unknown[]) => mockClearTranslationFailure(...args),
+}))
+
 vi.mock('../help-center-translation-versions.service', () => ({
   getArticleSource: async () => ({
     revision: 3,
@@ -225,7 +230,8 @@ describe('article translations', () => {
 
   it('deletes a translation', async () => {
     await deleteArticleTranslation('article_1' as KbArticleId, 'de')
-    // no throw is sufficient; the mocked db.delete().where() always resolves
+    // The language's failed automatic attempts go with it, so no retry drafts it again.
+    expect(mockClearTranslationFailure).toHaveBeenCalledWith('article_1', 'de')
   })
 
   it('computes untranslated/draft/published status per enabled locale', async () => {
@@ -246,14 +252,22 @@ describe('article translations', () => {
         status: 'published',
         updatedAt: new Date('2026-01-02'),
         autoTranslatePaused: false,
+        autoTranslateFailed: false,
       },
       {
         locale: 'fr',
         status: 'draft',
         updatedAt: new Date('2026-01-03'),
         autoTranslatePaused: false,
+        autoTranslateFailed: false,
       },
-      { locale: 'es', status: 'untranslated', updatedAt: null, autoTranslatePaused: true },
+      {
+        locale: 'es',
+        status: 'untranslated',
+        updatedAt: null,
+        autoTranslatePaused: true,
+        autoTranslateFailed: false,
+      },
     ])
   })
 })

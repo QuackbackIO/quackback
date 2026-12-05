@@ -468,6 +468,7 @@ export {
   helpCenterArticleTranslationsRelations,
   helpCenterCategoryTranslations,
   helpCenterCategoryTranslationsRelations,
+  helpCenterTranslationFailures,
   helpCenterSearchQueries,
   LOCALE_TO_REGCONFIG,
   regconfigForLocale,

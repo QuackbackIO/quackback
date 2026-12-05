@@ -212,6 +212,7 @@
   "admin.inbox.filesSectionTitle": "Dateien",
   "admin.inbox.linkedTicketHidden": "Verknüpftes Ticket, das du nicht öffnen kannst",
   "admin.inbox.translationOverAllowance": "Die KI-Nutzung für diesen Zeitraum ist aufgebraucht. Die Übersetzung läuft weiter. Upgrade deinen Tarif für mehr.",
+  "admin.helpCenter.autoTranslateFailed": "Die KI konnte das nicht übersetzen",
   "admin.helpCenter.autoTranslatePaused": "Pausiert: KI-Nutzung für diesen Zeitraum aufgebraucht. Upgrade deinen Tarif für mehr.",
   "admin.billing.aiResets": "Wird am {date} zurückgesetzt",
   "admin.billing.emailsPausedUntilReset": "Neuigkeiten- und Statusseiten-E-Mails sind pausiert, bis dein Kontingent zurückgesetzt wird. Anmelde- und Support-E-Mails werden weiterhin gesendet.",

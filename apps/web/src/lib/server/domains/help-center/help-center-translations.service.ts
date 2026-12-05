@@ -19,6 +19,7 @@ import type { KbArticleId, KbCategoryId } from '@quackback/ids'
 import { NotFoundError, ValidationError } from '@/lib/shared/errors'
 import { markdownToTiptapJson } from '@/lib/server/markdown-tiptap'
 import { cancelPendingAutoTranslations } from './help-center-translate-jobs'
+import { clearTranslationFailure } from './help-center-translation-failures'
 import {
   announceTranslationPublished,
   announceTranslationUpdated,
@@ -280,7 +281,9 @@ export async function deleteArticleTranslation(
   articleId: KbArticleId,
   locale: string
 ): Promise<void> {
+  // A deleted language stays deleted: no automatic retry drafts it again.
   await cancelPendingAutoTranslations(articleId, locale)
+  await clearTranslationFailure(articleId, locale)
   await db
     .delete(helpCenterArticleTranslations)
     .where(
@@ -295,11 +298,13 @@ export async function deleteArticleTranslation(
 export async function getArticleTranslationStatuses(
   articleId: KbArticleId,
   enabledLocales: string[],
-  pausedLocales: readonly string[] = []
+  pausedLocales: readonly string[] = [],
+  failedLocales: readonly string[] = []
 ): Promise<ArticleTranslationStatusEntry[]> {
   const rows = await listArticleTranslations(articleId)
   const byLocale = new Map(rows.map((r) => [r.locale, r]))
   const paused = new Set(pausedLocales)
+  const failed = new Set(failedLocales)
   return enabledLocales.map((locale) => {
     const row = byLocale.get(locale)
     return {
@@ -307,6 +312,7 @@ export async function getArticleTranslationStatuses(
       status: row ? row.status : 'untranslated',
       updatedAt: row?.updatedAt ?? null,
       autoTranslatePaused: paused.has(locale),
+      autoTranslateFailed: failed.has(locale),
     }
   })
 }
