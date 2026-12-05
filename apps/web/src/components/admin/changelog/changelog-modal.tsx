@@ -33,6 +33,7 @@ import type { EditorDocument } from '@/components/ui/rich-text-editor'
 import { getChangelogLanguagesFn } from '@/lib/server/functions/changelog-translations'
 import { ChangelogLanguageBar } from './changelog-language-bar'
 import { ChangelogVersionEditor, changelogVersionKeys } from './changelog-version-editor'
+import { ChangelogEmailAudience } from './changelog-email-audience'
 
 interface ChangelogModalContentProps {
   entryId: ChangelogId
@@ -71,6 +72,12 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
   })
   const [activeLocale, setActiveLocale] = useState<string | null>(null)
   const activeVersion = languages?.languages.find((l) => l.locale === activeLocale)
+  // Beside the send switch: the email's reach by language, once the
+  // changelog offers languages.
+  const emailAudience =
+    languages && languages.languages.length > 0 ? (
+      <ChangelogEmailAudience entryId={entryId} segmentIds={segmentIds} />
+    ) : undefined
 
   const form = useForm({
     resolver: standardSchemaResolver(updateChangelogSchema),
@@ -288,6 +295,7 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
             launcherUpdates={launcherUpdates}
             announceOnLauncher={announceOnLauncher}
             onAnnounceOnLauncherChange={handleAnnounceChange}
+            emailAudience={emailAudience}
           />
         </div>
 
@@ -336,6 +344,7 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
                   launcherUpdates={launcherUpdates}
                   announceOnLauncher={announceOnLauncher}
                   onAnnounceOnLauncherChange={handleAnnounceChange}
+                  emailAudience={emailAudience}
                 />
               </div>
             </SheetContent>

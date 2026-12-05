@@ -183,22 +183,25 @@ export interface ChangelogVersionForLocale {
   locale: string
   /** True when the text is a published version, not the entry's own. */
   translated: boolean
+  /** When the text last changed. */
+  updatedAt: Date
 }
 
 /**
- * The entry's published version in `locale`, else its own text. A draft
- * version never counts. Null when there is no such entry.
+ * The entry's published version in `locale`, else its own text (always, for
+ * a null `locale`). A draft version never counts. Null when there is no such
+ * entry.
  */
 export async function getChangelogVersionForLocale(
   id: ChangelogId,
-  locale: string
+  locale: string | null
 ): Promise<ChangelogVersionForLocale | null> {
   const entry = await db.query.changelogEntries.findFirst({
     where: eq(changelogEntries.id, id),
-    columns: { title: true, content: true, contentJson: true, locale: true },
+    columns: { title: true, content: true, contentJson: true, locale: true, updatedAt: true },
   })
   if (!entry) return null
-  if (entry.locale !== locale) {
+  if (locale && entry.locale !== locale) {
     const version = await getChangelogTranslation(id, locale)
     if (version && version.status === 'published') {
       return {
@@ -207,6 +210,7 @@ export async function getChangelogVersionForLocale(
         contentJson: version.contentJson ?? null,
         locale,
         translated: true,
+        updatedAt: version.updatedAt,
       }
     }
   }
@@ -216,6 +220,7 @@ export async function getChangelogVersionForLocale(
     contentJson: entry.contentJson ?? null,
     locale: entry.locale,
     translated: false,
+    updatedAt: entry.updatedAt,
   }
 }
 
