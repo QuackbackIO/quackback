@@ -3,7 +3,9 @@
  * with "Translate messages into the customer's language" on sends its
  * messages and buttons in the visitor's language, keeps each button's branch,
  * shows teammates the original, falls back to the original when the AI
- * fails, and puts a person's chosen language before the Messenger's.
+ * fails, puts a person's chosen language before the Messenger's, and keeps
+ * the Messenger's variant (zh-tw, pt-br) when detection names only the
+ * language.
  *
  * The fake AI answers each block's translation by a word only that block
  * carries (`ask-<marker>`, `bill-<marker>`). The workspace's main language is
@@ -120,6 +122,26 @@ async function inboxShowsOriginal(page: Page, conversationId: string, original: 
   await expect(page.getByText(original).first()).toBeVisible({ timeout: 10_000 })
   await expect(page.getByRole('button', { name: 'Show translation' }).first()).toBeVisible()
 }
+
+/** A visitor whose Messenger speaks a variant, and the bare language detection names. */
+const VARIANT_VISITORS = [
+  {
+    locale: 'zh-tw',
+    detected: 'zh',
+    says: '你好，我想問一下我這個月的帳單',
+    ask: '我們可以怎麼幫您',
+    labels: ['帳單', '有東西壞了'],
+    bill: '帳單團隊正在處理',
+  },
+  {
+    locale: 'pt-br',
+    detected: 'pt',
+    says: 'Olá, tenho uma dúvida sobre a minha fatura deste mês',
+    ask: 'Como podemos ajudar',
+    labels: ['Cobrança', 'Algo quebrou'],
+    bill: 'A equipe de cobrança está cuidando disso',
+  },
+] as const
 
 test.describe('LANG-BOT workflow messages in the customer language', () => {
   test.describe.configure({ timeout: 180_000 })
@@ -288,4 +310,51 @@ test.describe('LANG-BOT workflow messages in the customer language', () => {
       })
     }
   )
+  for (const v of VARIANT_VISITORS) {
+    test(
+      `LANG-BOT-5 a ${v.locale} Messenger visitor whose writing is detected as ${v.detected} keeps getting ${v.locale}`,
+      { tag: '@core' },
+      async ({ page, marker }) => {
+        // Detection reads the visitor's writing and names only the language.
+        await fakeAi.script({ marker: `says-${marker}`, json: { language: v.detected } })
+        await fakeAi.script({
+          marker: `ask-${marker}`,
+          json: { body: `${v.ask} ask-${marker}`, labels: [...v.labels] },
+        })
+        await fakeAi.script({
+          marker: `bill-${marker}`,
+          json: { body: `${v.bill} bill-${marker}`, labels: [] },
+        })
+        await withWorkflows([welcome(marker, { autoTranslate: true })], async ([workflowId]) => {
+          const widget = await openWidget(page, { locale: v.locale })
+          // Enough writing for detection to run before the first message.
+          const conversationId = await startInWidget(widget, v.locale, `${v.says} says-${marker}`)
+          await expect(widget.getByText(`${v.ask} ask-${marker}`).first()).toBeVisible({
+            timeout: 30_000,
+          })
+          const row = await conversationRow(conversationId)
+          expect(row.visitor_locale).toBe(v.locale)
+          expect(row.detected_customer_language).toBe(v.detected)
+
+          // The next message, resolved when the run resumes, stays in the variant.
+          await widget.getByRole('button', { name: v.labels[0], exact: true }).click()
+          await expect(widget.getByText(`${v.bill} bill-${marker}`).first()).toBeVisible({
+            timeout: 30_000,
+          })
+          await waitForRun(conversationId, workflowId, 'done')
+          await snap(page, `lang-bot-5-${v.locale}`)
+
+          expect((await blockTranslationRows(workflowId)).map((r) => r.locale)).toEqual([
+            v.locale,
+            v.locale,
+          ])
+          const sent = (await messagesOf(conversationId)).filter((m) => m.sender_type === 'agent')
+          expect(sent.map((m) => m.metadata?.translatedFrom?.targetLocale)).toEqual([
+            v.locale,
+            v.locale,
+          ])
+        })
+      }
+    )
+  }
 })
