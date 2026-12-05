@@ -8130,8 +8130,6 @@
   "admin.settings.widget.lastDetected.label": "Последнее обнаружение {time}",
   "admin.settings.widget.preview.title": "Предпросмотр виджета",
   "admin.settings.widget.settingsPage.livePreview": "Живой предпросмотр",
-  "admin.settings.widget.settingsPage.light": "Светлая",
-  "admin.settings.widget.settingsPage.dark": "Тёмная",
   "admin.settings.widget.settingsPage.visibility": "Видимость",
   "admin.settings.widget.settingsPage.setUp": "Настроить",
   "admin.settings.widget.settingsPage.viewInstallation": "Посмотреть установку",

@@ -8130,8 +8130,6 @@
   "admin.settings.widget.lastDetected.label": "上次偵測到 {time}",
   "admin.settings.widget.preview.title": "小工具預覽",
   "admin.settings.widget.settingsPage.livePreview": "即時預覽",
-  "admin.settings.widget.settingsPage.light": "淺色",
-  "admin.settings.widget.settingsPage.dark": "深色",
   "admin.settings.widget.settingsPage.visibility": "可見範圍",
   "admin.settings.widget.settingsPage.setUp": "前往設定",
   "admin.settings.widget.settingsPage.viewInstallation": "檢視安裝",

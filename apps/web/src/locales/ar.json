@@ -8130,8 +8130,6 @@
   "admin.settings.widget.lastDetected.label": "آخر اكتشاف {time}",
   "admin.settings.widget.preview.title": "معاينة الأداة",
   "admin.settings.widget.settingsPage.livePreview": "معاينة مباشرة",
-  "admin.settings.widget.settingsPage.light": "فاتح",
-  "admin.settings.widget.settingsPage.dark": "داكن",
   "admin.settings.widget.settingsPage.visibility": "الظهور",
   "admin.settings.widget.settingsPage.setUp": "إعدادها",
   "admin.settings.widget.settingsPage.viewInstallation": "عرض التثبيت",

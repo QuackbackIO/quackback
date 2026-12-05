@@ -8130,8 +8130,6 @@
   "admin.settings.widget.lastDetected.label": "Detectado pela última vez {time}",
   "admin.settings.widget.preview.title": "Pré-visualização do widget",
   "admin.settings.widget.settingsPage.livePreview": "Pré-visualização ao vivo",
-  "admin.settings.widget.settingsPage.light": "Claro",
-  "admin.settings.widget.settingsPage.dark": "Escuro",
   "admin.settings.widget.settingsPage.visibility": "Visibilidade",
   "admin.settings.widget.settingsPage.setUp": "Configurar",
   "admin.settings.widget.settingsPage.viewInstallation": "Ver instalação",

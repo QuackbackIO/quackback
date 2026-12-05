@@ -8130,8 +8130,6 @@
   "admin.settings.widget.lastDetected.label": "ตรวจพบล่าสุด {time}",
   "admin.settings.widget.preview.title": "ตัวอย่างวิดเจ็ต",
   "admin.settings.widget.settingsPage.livePreview": "ตัวอย่างสด",
-  "admin.settings.widget.settingsPage.light": "สว่าง",
-  "admin.settings.widget.settingsPage.dark": "มืด",
   "admin.settings.widget.settingsPage.visibility": "การมองเห็น",
   "admin.settings.widget.settingsPage.setUp": "ตั้งค่า",
   "admin.settings.widget.settingsPage.viewInstallation": "ดูการติดตั้ง",

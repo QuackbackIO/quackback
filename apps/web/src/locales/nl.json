@@ -8130,8 +8130,6 @@
   "admin.settings.widget.lastDetected.label": "Laatst gezien {time}",
   "admin.settings.widget.preview.title": "Widgetvoorbeeld",
   "admin.settings.widget.settingsPage.livePreview": "Live voorbeeld",
-  "admin.settings.widget.settingsPage.light": "Licht",
-  "admin.settings.widget.settingsPage.dark": "Donker",
   "admin.settings.widget.settingsPage.visibility": "Zichtbaarheid",
   "admin.settings.widget.settingsPage.setUp": "Instellen",
   "admin.settings.widget.settingsPage.viewInstallation": "Installatie bekijken",

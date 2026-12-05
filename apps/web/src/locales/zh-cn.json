@@ -8130,8 +8130,6 @@
   "admin.settings.widget.lastDetected.label": "上次检测到 {time}",
   "admin.settings.widget.preview.title": "小组件预览",
   "admin.settings.widget.settingsPage.livePreview": "实时预览",
-  "admin.settings.widget.settingsPage.light": "浅色",
-  "admin.settings.widget.settingsPage.dark": "深色",
   "admin.settings.widget.settingsPage.visibility": "可见范围",
   "admin.settings.widget.settingsPage.setUp": "去设置",
   "admin.settings.widget.settingsPage.viewInstallation": "查看安装",

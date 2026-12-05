@@ -8130,8 +8130,6 @@
   "admin.settings.widget.lastDetected.label": "Zuletzt erkannt {time}",
   "admin.settings.widget.preview.title": "Widget-Vorschau",
   "admin.settings.widget.settingsPage.livePreview": "Live-Vorschau",
-  "admin.settings.widget.settingsPage.light": "Hell",
-  "admin.settings.widget.settingsPage.dark": "Dunkel",
   "admin.settings.widget.settingsPage.visibility": "Sichtbarkeit",
   "admin.settings.widget.settingsPage.setUp": "Einrichten",
   "admin.settings.widget.settingsPage.viewInstallation": "Installation ansehen",

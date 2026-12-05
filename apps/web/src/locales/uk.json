@@ -8130,8 +8130,6 @@
   "admin.settings.widget.lastDetected.label": "Востаннє виявлено {time}",
   "admin.settings.widget.preview.title": "Попередній перегляд віджета",
   "admin.settings.widget.settingsPage.livePreview": "Попередній перегляд наживо",
-  "admin.settings.widget.settingsPage.light": "Світла",
-  "admin.settings.widget.settingsPage.dark": "Темна",
   "admin.settings.widget.settingsPage.visibility": "Видимість",
   "admin.settings.widget.settingsPage.setUp": "Налаштувати",
   "admin.settings.widget.settingsPage.viewInstallation": "Переглянути встановлення",
