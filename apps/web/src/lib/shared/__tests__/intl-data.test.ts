@@ -23,6 +23,12 @@ const EXPECTED: Record<string, { ago: string; inDays: string; date: string; numb
     date: '2026\u202fоны 11-р сарын 3',
     number: '12,345.6',
   },
+  uz: {
+    ago: '5 soat oldin',
+    inDays: '6 kundan keyin',
+    date: '3-noy, 2026',
+    number: '12\u00a0345,6',
+  },
 }
 
 describe('formatting data the app ships', () => {

@@ -15,6 +15,7 @@ import { formatsWithShippedData } from '../intl-calendar'
 const LOADERS: Readonly<Record<string, () => Promise<unknown>>> = {
   bs: () => import('./bs'),
   mn: () => import('./mn'),
+  uz: () => import('./uz'),
 }
 
 /** The languages that format with shipped data. */
