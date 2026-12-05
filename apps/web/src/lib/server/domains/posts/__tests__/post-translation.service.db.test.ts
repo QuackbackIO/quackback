@@ -241,6 +241,39 @@ describe('titles', () => {
     expect(results.filter((r) => r.status === 'translated')).toHaveLength(35)
   })
 
+  it('sends a post to the model once while another list is already translating it', async () => {
+    const [a, b, c] = [
+      await seedPost({ title: 'Idee A' }),
+      await seedPost({ title: 'Idee B' }),
+      await seedPost({ title: 'Idee C' }),
+    ]
+    let release!: () => void
+    mockChat.mockImplementationOnce(
+      () => new Promise((resolve) => (release = () => resolve(titleAnswer([a, b]))))
+    )
+    mockChat.mockImplementationOnce(async () => titleAnswer([c]))
+    const first = titles([a, b])
+    await vi.waitFor(() => expect(mockChat).toHaveBeenCalledTimes(1))
+    // Another list, overlapping: b waits for the first call, only c is sent.
+    const second = titles([b, c])
+    await vi.waitFor(() => expect(mockChat).toHaveBeenCalledTimes(2))
+    const sentSecond = JSON.stringify((mockChat.mock.calls[1][0] as { messages: unknown }).messages)
+    expect(sentSecond).toContain(c)
+    expect(sentSecond).not.toContain(b)
+    release()
+    const [one, two] = await Promise.all([first, second])
+    expect(one.map((r) => [r.postId, r.status])).toEqual([
+      [a, 'translated'],
+      [b, 'translated'],
+    ])
+    expect(two.map((r) => [r.postId, r.status])).toEqual([
+      [b, 'translated'],
+      [c, 'translated'],
+    ])
+    expect(mockChat).toHaveBeenCalledTimes(2)
+    for (const id of [a, b, c]) expect(await rowsFor(id)).toHaveLength(1)
+  })
+
   it('does not replace a kept body translation with a title-only one', async () => {
     const id = await seedPost()
     mockChat.mockResolvedValueOnce(bodyAnswer)
@@ -317,7 +350,7 @@ describe('post page', () => {
   it('keeps the post page verdict that a post is in the reader language, and does not ask again', async () => {
     const id = await seedPost({ title: 'Mode sombre', content: 'Un mode sombre, merci.' })
     mockChat.mockResolvedValue({
-      sourceLanguage: 'und',
+      sourceLanguage: 'fr',
       sameLanguage: true,
       title: 'Mode sombre',
       body: 'Un mode sombre, merci.',
@@ -360,6 +393,15 @@ describe('post page', () => {
     mockChat.mockResolvedValue({ ...bodyAnswer, body: 'Voir [ici](https://evil.example)' })
     expect(await body(id)).toEqual({ postId: id, status: 'unavailable', reason: 'failed' })
     expect(await rowsFor(id)).toHaveLength(0)
+  })
+
+  it('shows the original and keeps nothing when the answer calls a German post French', async () => {
+    const id = await seedPost()
+    mockChat.mockResolvedValue({ ...bodyAnswer, sameLanguage: true })
+    expect(await body(id)).toEqual({ postId: id, status: 'unavailable', reason: 'failed' })
+    expect(await rowsFor(id)).toHaveLength(0)
+    const [post] = await testDb.select().from(posts).where(eq(posts.id, id))
+    expect(post.contentLanguage).toBeNull()
   })
 
   it('does not translate a body over 8,000 characters', async () => {
