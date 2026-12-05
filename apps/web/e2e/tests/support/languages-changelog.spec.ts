@@ -17,6 +17,16 @@ import { supportDb } from '../../support/db'
 import { withSettings, type SettingsPatch } from '../../support/isolated-settings'
 import { asVisitor, openWidgetAt, snap, words } from '../../support/languages'
 import { fakeAi } from '../../support/fake-ai-client'
+import { mailTo, waitForMail } from '../../support/mailpit'
+import { personApi } from '../../support/server-fns'
+import { runSweep } from '../../support/sweeps'
+import { seedSegment } from '../../product/api-rest-content'
+import {
+  changelogSubscriber,
+  createEntry,
+  makeJobDue,
+  retireChangelog,
+} from '../../product/changelog'
 import { waitForHydration } from '../../utils/helpers'
 
 /** English main language; the changelog offers German and French. */
@@ -47,6 +57,15 @@ async function seedVersion(
 }
 
 const notice = (page: Page) => page.getByTestId('changelog-fallback-notice')
+
+/** A changelog subscriber who chose a language, in a segment of the test's own. */
+async function subscriberIn(marker: string, segmentId: string, language: string) {
+  const person = await changelogSubscriber(marker, language)
+  await supportDb()`UPDATE "user" SET preferred_language = ${language} WHERE id = ${person.userUuid}`
+  await supportDb()`INSERT INTO user_segments (principal_id, segment_id, added_by)
+    VALUES (${person.principalUuid}, ${toUuid(segmentId as `segment_${string}`)}, 'manual')`
+  return person
+}
 
 /** The entry's editor, and its language bar. */
 async function openEntryEditor(page: Page, entryId: string): Promise<Locator> {
@@ -249,6 +268,112 @@ test.describe('the changelog in more than one language', () => {
         })
       } finally {
         await fakeAi.clear(english)
+      }
+    }
+  )
+
+  test(
+    'LANG-CL-4 publish with notify: the German subscriber gets a German subject and body; the French one gets French words with the English entry; the count matches the mails',
+    { tag: ['@core', '@isolated'] },
+    async ({ asPerson, marker }) => {
+      try {
+        await withSettings(CHANGELOG_LANGUAGES, async () => {
+          const segment = await seedSegment(marker)
+          const german = await subscriberIn(marker, segment, 'de')
+          const french = await subscriberIn(marker, segment, 'fr')
+          const english = `Dark mode ${marker}`
+          const germanTitle = `Dunkelmodus ${marker}`
+          const entryId = generateId('changelog')
+          await supportDb()`INSERT INTO changelog_entries (id, title, content, locale, segment_ids)
+            VALUES (${toUuid(entryId)}, ${english}, 'Dark mode is here.', 'en',
+                    ${supportDb().json([segment])})`
+          await seedVersion(entryId, 'de', {
+            title: germanTitle,
+            body: 'Der Dunkelmodus ist da.',
+            status: 'published',
+          })
+
+          const admin = await asPerson('admin')
+          await openEntryEditor(admin, entryId)
+          const status = admin
+            .locator('[data-slot="popover-trigger"]')
+            .filter({ hasText: /^Draft$/ })
+          await waitForHydration(status)
+          await status.click()
+          await admin.getByRole('button', { name: 'Published', exact: true }).last().click()
+          const audience = admin.getByTestId('changelog-email-audience').locator('visible=true')
+          await expect(audience).toHaveText(
+            'Email to 2 subscribers: Deutsch 1, Français 1 (no version yet, gets English)'
+          )
+          await snap(admin, 'lang-cl-4-email-audience')
+          await admin.getByRole('button', { name: 'Update and publish' }).click()
+
+          const toGerman = await waitForMail({
+            to: german.email,
+            subject: words('de', 'email.changelog.subject', { title: germanTitle }),
+            timeoutMs: 30_000,
+          })
+          expect(toGerman.HTML).toContain('Der Dunkelmodus ist da.')
+          expect(toGerman.HTML).not.toContain('Dark mode is here.')
+
+          const toFrench = await waitForMail({
+            to: french.email,
+            subject: words('fr', 'email.changelog.subject', { title: english }),
+            timeoutMs: 30_000,
+          })
+          expect(toFrench.HTML).toContain('Dark mode is here.')
+          expect(toFrench.HTML).toContain('lang="en"')
+          expect(toFrench.HTML).toContain(words('fr', 'email.changelog.cta'))
+
+          // One email each, as counted.
+          expect(await mailTo(german.email)).toHaveLength(1)
+          expect(await mailTo(french.email)).toHaveLength(1)
+        })
+      } finally {
+        await retireChangelog()
+      }
+    }
+  )
+
+  test(
+    'LANG-CL-6 a scheduled publish sends the version published before the send',
+    { tag: ['@core', '@isolated'] },
+    async ({ playwright, request, marker }) => {
+      try {
+        await withSettings(CHANGELOG_LANGUAGES, async () => {
+          const segment = await seedSegment(marker)
+          const german = await subscriberIn(marker, segment, 'de')
+          const api = await personApi(playwright, 'admin')
+          const entry = await createEntry(api, {
+            title: `Scheduled ${marker}`,
+            content: 'Coming soon.',
+            state: { type: 'scheduled', publishAt: new Date(Date.now() + 3_600_000).toISOString() },
+            segmentIds: [segment],
+          })
+          await api.dispose()
+          // The German version is published while the entry waits.
+          const germanTitle = `Geplant ${marker}`
+          await seedVersion(entry.id, 'de', {
+            title: germanTitle,
+            body: 'Bald da.',
+            status: 'published',
+          })
+          // Its time comes: the delayed job runs now.
+          await supportDb()`UPDATE changelog_entries SET published_at = now() - interval '1 minute'
+            WHERE id = ${toUuid(entry.id as `changelog_${string}`)}`
+          await makeJobDue(entry.id)
+          await runSweep(request, 'changelog-publish')
+          await runSweep(request, 'changelog-notify')
+
+          const mail = await waitForMail({
+            to: german.email,
+            subject: words('de', 'email.changelog.subject', { title: germanTitle }),
+            timeoutMs: 30_000,
+          })
+          expect(mail.HTML).toContain('Bald da.')
+        })
+      } finally {
+        await retireChangelog()
       }
     }
   )
