@@ -105,8 +105,8 @@
     "ui:widget-load": {
       "dbQueries": 20,
       "serverRequests": 3,
-      "requests": 167,
-      "jsRequests": 160,
+      "requests": 169,
+      "jsRequests": 162,
       "jsKB": 747.9,
       "htmlTransferKB": 13.1,
       "componentRenders": 295
@@ -132,8 +132,8 @@
     "ui:admin-feedback-load": {
       "dbQueries": 25,
       "serverRequests": 1,
-      "requests": 132,
-      "jsRequests": 125,
+      "requests": 133,
+      "jsRequests": 126,
       "jsKB": 434.6,
       "htmlTransferKB": 38.1,
       "componentRenders": 487
@@ -371,8 +371,8 @@
     "sweep:ui:admin:/admin/feedback": {
       "dbQueries": 25,
       "serverRequests": 1,
-      "requests": 132,
-      "jsRequests": 125,
+      "requests": 133,
+      "jsRequests": 126,
       "jsKB": 434.6,
       "htmlTransferKB": 38.1,
       "componentRenders": 516
