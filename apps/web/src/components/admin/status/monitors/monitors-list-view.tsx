@@ -81,7 +81,8 @@ import {
   useUpdateStatusComponent,
 } from '@/lib/client/mutations/status'
 import { componentStatusOptions, type StatusComponentStatus } from '../status-admin-colors'
-import { rootCauseLabel } from '../root-cause'
+import { dotLine, writtenName } from '../written-parts'
+import { rootCauseText } from '../root-cause-text'
 import { StatusNoAccess, useStatusAccess } from '../status-access'
 import { GroupNameDialog } from './monitor-group-dialog'
 import { MonitorIncidentLine } from './monitor-incident-line'
@@ -903,7 +904,7 @@ function MonitorRowView({
     component.publicName && component.visibility !== 'hidden'
       ? intl.formatMessage(
           { id: 'admin.status.monitors.row.shownAs', defaultMessage: 'Shown as {name}' },
-          { name: component.publicName }
+          { name: writtenName(component.publicName) }
         )
       : null,
   ].filter(Boolean)
@@ -977,7 +978,7 @@ function MonitorRowView({
           )}
         </div>
         <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
-          <span className="truncate">{details.join(' · ')}</span>
+          <span className="truncate">{dotLine(details)}</span>
           {component.visibility === 'hidden' && (
             <span className="rounded-full border border-border/60 px-1.5 text-[11px]">
               {intl.formatMessage({
@@ -1024,7 +1025,7 @@ function MonitorRowView({
                 )
               : ''
             : state === 'down' && health?.lastError
-              ? rootCauseLabel(intl, health.lastError)
+              ? rootCauseText(intl, health.lastError)
               : latencyLabel(intl, health?.lastLatencyMs ?? null)}
       </div>
 

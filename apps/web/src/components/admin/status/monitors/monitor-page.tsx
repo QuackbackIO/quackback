@@ -5,7 +5,7 @@
  * summary of the settings. A Heartbeat monitor shows its ping URL masked,
  * with a way to issue a new one.
  */
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, useNavigate } from '@tanstack/react-router'
 import { useIntl, type IntlShape } from 'react-intl'
@@ -49,7 +49,8 @@ import { MonitorLocationRows } from './monitor-location-rows'
 import { TestNowResult } from './monitor-test-now'
 import { alertRecipientsSummary, useAlertTeammates } from './monitor-alert-recipients'
 import { StatusCard as Card, StatusTile as Tile } from '../status-cards'
-import { rootCauseLabel } from '@/components/admin/status/root-cause'
+import { dotLine, writtenName } from '../written-parts'
+import { rootCauseText } from '../root-cause-text'
 
 const DAY_MS = 86_400_000
 const TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
@@ -264,14 +265,12 @@ function MonitorPageBody({ monitorId }: { monitorId: string }) {
             value={health.lastCheckedAt ? formatDate(new Date(health.lastCheckedAt), TIME) : ''}
             sub={
               health.lastCheckedAt
-                ? [
+                ? dotLine([
                     health.state === 'down' && health.lastError
-                      ? rootCauseLabel(intl, health.lastError)
+                      ? rootCauseText(intl, health.lastError)
                       : null,
                     latencyLabel(intl, health.lastLatencyMs),
-                  ]
-                    .filter(Boolean)
-                    .join(' · ')
+                  ])
                 : null
             }
             alert={health.state === 'down'}
@@ -755,7 +754,7 @@ function summaryLine(
   c: StatusComponentAdmin,
   detail: StatusMonitorDetail,
   groupName: string | null
-): string {
+): ReactNode {
   const { health } = detail
   const cause =
     health.state === 'down' ? (health.openDowntime?.rootCause ?? health.lastError) : null
@@ -764,7 +763,7 @@ function summaryLine(
       ? intl.formatMessage(
           { id: 'admin.status.monitors.page.causeSince', defaultMessage: '{cause} since {time}' },
           {
-            cause: rootCauseLabel(intl, cause),
+            cause: rootCauseText(intl, cause),
             time: formatDate(new Date(health.openDowntime.startedAt), TIME),
           }
         )
@@ -777,11 +776,11 @@ function summaryLine(
               id: 'admin.status.monitors.page.shownAsIn',
               defaultMessage: 'Shown as {name} in {group}',
             },
-            { name: c.publicName ?? c.name, group: groupName }
+            { name: writtenName(c.publicName ?? c.name), group: writtenName(groupName) }
           )
         : intl.formatMessage(
             { id: 'admin.status.monitors.row.shownAs', defaultMessage: 'Shown as {name}' },
-            { name: c.publicName ?? c.name }
+            { name: writtenName(c.publicName ?? c.name) }
           ),
     c.visibility === 'hidden'
       ? null
@@ -795,7 +794,7 @@ function summaryLine(
             defaultMessage: 'Confirm first',
           }),
   ]
-  return parts.filter(Boolean).join(' · ')
+  return dotLine(parts)
 }
 
 /** "23 min down" over the last 24 hours, or nothing. */
@@ -877,7 +876,7 @@ function DowntimeRow({
                 id: 'admin.status.monitors.outcome.dismissedBy',
                 defaultMessage: 'Dismissed as Not an outage by {name}',
               },
-              { name: d.dismissedByName }
+              { name: writtenName(d.dismissedByName) }
             )
           : intl.formatMessage({
               id: 'admin.status.monitors.outcome.dismissed',
@@ -905,20 +904,18 @@ function DowntimeRow({
         })
     }
   })()
-  const detailLine = [
-    d.rootCause && rootCauseLabel(intl, d.rootCause),
+  const detailLine = dotLine([
+    d.rootCause && rootCauseText(intl, d.rootCause),
     d.snoozedUntil && d.snoozedByName
       ? intl.formatMessage(
           {
             id: 'admin.status.monitors.outcome.snoozedBy',
             defaultMessage: 'snoozed by {name} until {time}',
           },
-          { name: d.snoozedByName, time: formatDate(new Date(d.snoozedUntil), TIME) }
+          { name: writtenName(d.snoozedByName), time: formatDate(new Date(d.snoozedUntil), TIME) }
         )
       : null,
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  ])
 
   return (
     <li
