@@ -163,6 +163,10 @@ test.describe('the changelog in more than one language', () => {
 
           let bar = await openEntryEditor(admin, entryId)
           await expect(bar.getByRole('tab', { name: /Deutsch/ })).toHaveText('DeutschPublished')
+          // Seeded as Markdown only: the editor opens with that text, not empty.
+          await expect(
+            admin.locator('.ProseMirror').filter({ hasText: 'Dark mode is here.' })
+          ).toBeVisible()
 
           // Edit the English title and save the entry.
           const englishTitle = admin.getByPlaceholder("What's new?")
@@ -179,6 +183,9 @@ test.describe('the changelog in more than one language', () => {
           await expect(admin.getByTestId('changelog-version-needs-update')).toContainText(
             'The English text changed since this version was made.'
           )
+          await expect(
+            admin.locator('.ProseMirror').filter({ hasText: 'Der Dunkelmodus ist da.' })
+          ).toBeVisible()
           await snap(admin, 'lang-cl-2-needs-update')
           await admin.getByRole('button', { name: 'Mark as up to date' }).click()
           await expect(german).toHaveText('DeutschPublished')
