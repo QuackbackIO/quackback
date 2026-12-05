@@ -28,7 +28,10 @@ export const postTranslations = pgTable(
     postId: typeIdColumn('post')('post_id').notNull(),
     locale: text('locale').notNull(),
     title: text('title').notNull(),
-    /** The translated body as Markdown; null on a title-only row. */
+    /**
+     * The translated body as Markdown; null on a title-only row, and empty on
+     * a same-language row the post page made (it read the body, a list did not).
+     */
     content: text('content'),
     contentJson: jsonb('content_json').$type<TiptapContent>(),
     sameLanguage: boolean('same_language').default(false).notNull(),

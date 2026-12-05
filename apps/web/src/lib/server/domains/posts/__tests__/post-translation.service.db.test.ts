@@ -60,6 +60,11 @@ vi.mock('@/lib/server/domains/settings/settings.service', () => ({
 vi.mock('@/lib/server/utils/rate-bucket', () => ({
   incrementBucket: async () => ({ count: knobs.bucketCount }),
 }))
+// Marks content that went through the read-time image re-signing.
+vi.mock('@/lib/server/content/storage-read-urls', () => ({
+  contentJsonForClient: <T extends { attrs?: object } | null>(node: T): T =>
+    node ? { ...node, attrs: { ...node.attrs, readForClient: true } } : node,
+}))
 const mockChat = vi.hoisted(() => vi.fn())
 vi.mock('@tanstack/ai', () => ({ chat: (...args: unknown[]) => mockChat(...args) }))
 vi.mock('@tanstack/ai-openai/compatible', () => ({ openaiCompatibleText: () => ({}) }))
@@ -280,6 +285,59 @@ describe('post page', () => {
     expect(await body(id)).toMatchObject({ status: 'translated', title: 'Mode nuit' })
     expect(mockChat).toHaveBeenCalledTimes(2)
     expect(await rowsFor(id)).toHaveLength(1)
+  })
+
+  it('asks about the body even when a list judged the title to be in the reader language', async () => {
+    const id = await seedPost({
+      title: 'Mode sombre',
+      content: 'Bitte einen Dunkelmodus für das ganze Dashboard.',
+    })
+    mockChat.mockResolvedValueOnce({ titles: [{ id, sameLanguage: true, title: 'Mode sombre' }] })
+    expect(await titles([id])).toEqual([{ postId: id, status: 'same_language' }])
+    mockChat.mockResolvedValueOnce(bodyAnswer)
+    expect(await body(id)).toMatchObject({ status: 'translated', sourceLanguage: 'de' })
+    expect(mockChat).toHaveBeenCalledTimes(2)
+  })
+
+  it('asks about the body when only a list judged it in this language, though another reader named its language', async () => {
+    const id = await seedPost({ title: 'Mode sombre' })
+    mockChat.mockResolvedValueOnce({
+      ...bodyAnswer,
+      title: 'Dark mode',
+      body: 'A dark mode, please.',
+    })
+    expect(await body(id, 'en')).toMatchObject({ status: 'translated' })
+    mockChat.mockResolvedValueOnce({ titles: [{ id, sameLanguage: true, title: 'Mode sombre' }] })
+    expect(await titles([id])).toEqual([{ postId: id, status: 'same_language' }])
+    mockChat.mockResolvedValueOnce(bodyAnswer)
+    expect(await body(id)).toMatchObject({ status: 'translated', title: 'Mode sombre' })
+    expect(mockChat).toHaveBeenCalledTimes(3)
+  })
+
+  it('keeps the post page verdict that a post is in the reader language, and does not ask again', async () => {
+    const id = await seedPost({ title: 'Mode sombre', content: 'Un mode sombre, merci.' })
+    mockChat.mockResolvedValue({
+      sourceLanguage: 'und',
+      sameLanguage: true,
+      title: 'Mode sombre',
+      body: 'Un mode sombre, merci.',
+    })
+    expect(await body(id)).toEqual({ postId: id, status: 'same_language' })
+    expect(await body(id)).toEqual({ postId: id, status: 'same_language' })
+    expect(await titles([id])).toEqual([{ postId: id, status: 'same_language' }])
+    expect(mockChat).toHaveBeenCalledTimes(1)
+  })
+
+  it('re-signs image links in the body it sends, fresh or kept, and stores them as made', async () => {
+    const id = await seedPost()
+    mockChat.mockResolvedValue(bodyAnswer)
+    const fresh = await body(id)
+    const kept = await body(id)
+    for (const result of [fresh, kept]) {
+      expect(result).toMatchObject({ contentJson: { attrs: { readForClient: true } } })
+    }
+    const [row] = await rowsFor(id)
+    expect(row.contentJson).not.toHaveProperty('attrs.readForClient')
   })
 
   it('makes one model call and one row for two requests at once', async () => {
