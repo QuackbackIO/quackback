@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ReactNode } from 'react'
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
+import { IntlProvider } from 'react-intl'
 
 const entry = (n: number) => ({
   id: `changelog_${n}`,
@@ -46,7 +47,9 @@ beforeEach(() => {
 function setup() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } })
   const wrapper = ({ children }: { children: ReactNode }) => (
-    <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+    <IntlProvider locale="en">
+      <QueryClientProvider client={qc}>{children}</QueryClientProvider>
+    </IntlProvider>
   )
   const loaded = () =>
     qc

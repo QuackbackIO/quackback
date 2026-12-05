@@ -1027,11 +1027,19 @@ export interface LanguageConfig {
    * from the post's, in their browser, by AI. Off until a teammate turns it on.
    */
   translatePosts: boolean
+  /**
+   * The languages changelog entries can have versions in, besides the main
+   * language. Separate from the help center's extra languages. An entry
+   * keeps the language it was written in when the main language changes, so
+   * an entry offers the main language and these, less its own.
+   */
+  changelogLanguages: string[]
 }
 
 export const DEFAULT_LANGUAGE_CONFIG: LanguageConfig = {
   mainLanguage: 'en',
   translatePosts: false,
+  changelogLanguages: [],
 }
 
 export const DEFAULT_HELP_CENTER_LOCALES_CONFIG: HelpCenterLocalesConfig = {

@@ -69,6 +69,8 @@ function ChangelogEntryPage() {
           featuredImageUrl={entry.featuredImageUrl}
           linkedPosts={entry.linkedPosts}
           categories={entry.categories}
+          locale={entry.locale}
+          fellBack={entry.fellBack}
         />
       </div>
     </div>

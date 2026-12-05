@@ -30,7 +30,11 @@ import { PostTranslationRow } from './post-translation-row'
 // The confirmation loads when a new main language is picked, not with the page.
 const MainLanguageConfirm = lazy(() => import('./main-language-confirm'))
 
-const DEFAULT_CONFIG: LanguageConfig = { mainLanguage: 'en', translatePosts: false }
+const DEFAULT_CONFIG: LanguageConfig = {
+  mainLanguage: 'en',
+  translatePosts: false,
+  changelogLanguages: [],
+}
 
 export function LanguageCard() {
   const intl = useIntl()

@@ -1,7 +1,8 @@
 /**
  * Server functions for the workspace's languages: the main language the team
  * writes in, used when a person has not chosen a language and their browser's
- * is not available, and whether feedback posts are translated for readers.
+ * is not available, whether feedback posts are translated for readers, and the
+ * languages changelog entries can have versions in.
  */
 
 import { createServerFn } from '@tanstack/react-start'
@@ -14,10 +15,15 @@ export const updateLanguageSettingsSchema = z
   .object({
     mainLanguage: z.enum(SUPPORTED_LOCALES).optional(),
     translatePosts: z.boolean().optional(),
+    changelogLanguages: z.array(z.enum(SUPPORTED_LOCALES)).max(SUPPORTED_LOCALES.length).optional(),
   })
-  .refine((data) => data.mainLanguage !== undefined || data.translatePosts !== undefined, {
-    message: 'Nothing to change',
-  })
+  .refine(
+    (data) =>
+      data.mainLanguage !== undefined ||
+      data.translatePosts !== undefined ||
+      data.changelogLanguages !== undefined,
+    { message: 'Nothing to change' }
+  )
 
 export const getLanguageSettingsFn = createServerFn({ method: 'GET' }).handler(async () => {
   await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })

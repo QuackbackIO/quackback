@@ -2,8 +2,8 @@
  * The workspace's languages as one settings area (REST settings API and MCP
  * get_settings / update_settings): the main language, the help center's
  * extra languages and the words each one shows on its pages, automatic
- * translation and its glossary, and whether feedback posts are translated for
- * readers.
+ * translation and its glossary, whether feedback posts are translated for
+ * readers, and the languages changelog entries can have versions in.
  */
 import { z } from 'zod'
 import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
@@ -27,6 +27,7 @@ export const languagesValueSchema = z.object({
   autoTranslate: z.boolean(),
   glossary: z.array(z.string()),
   translatePosts: z.boolean(),
+  changelogLanguages: z.array(language),
 })
 
 /**
@@ -42,6 +43,7 @@ export const languagesPatchSchema = z
     autoTranslate: z.boolean().optional(),
     glossary: z.array(z.string().trim().min(1).max(100)).max(100).optional(),
     translatePosts: z.boolean().optional(),
+    changelogLanguages: z.array(language).max(SUPPORTED_LOCALES.length).optional(),
   })
   .strict()
 

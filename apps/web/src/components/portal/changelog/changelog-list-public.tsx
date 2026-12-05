@@ -109,6 +109,8 @@ export function ChangelogListPublic() {
                 publishedAt={entry.publishedAt}
                 linkedPosts={entry.linkedPosts}
                 categories={entry.categories}
+                locale={entry.locale}
+                fellBack={entry.fellBack}
               />
             </div>
           ))}
