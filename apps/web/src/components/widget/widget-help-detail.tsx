@@ -1,4 +1,4 @@
-import { useCallback, useEffect } from 'react'
+import { useCallback, useEffect, type MouseEvent } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { ChevronRightIcon } from '@heroicons/react/24/outline'
@@ -10,6 +10,8 @@ import {
 import { generateOneTimeToken, getWidgetAuthHeaders } from '@/lib/client/widget-auth'
 import { appendWidgetOtt } from './build-portal-url'
 import { hcArticlePath } from '@/lib/shared/help-center-url'
+import { widgetHelpLinkTarget } from '@/lib/shared/widget/help-link'
+import { useSectionLinks } from '@/lib/client/hooks/use-root-context'
 import { widgetQueryKeys, widgetQueryKeyPrefixEquals } from '@/lib/client/hooks/use-widget-vote'
 import { RichTextContent, isRichTextContent } from '@/components/ui/rich-text-content'
 import type { JSONContent } from '@tiptap/react'
@@ -18,12 +20,15 @@ import { WidgetArticleFooter } from './widget-article-footer'
 import { sendToHost } from '@/lib/client/widget-bridge'
 import { WidgetArticleSkeleton } from './widget-skeletons'
 import { useWidgetAuth } from './widget-auth-provider'
+import { widgetHelpCategoriesQuery } from './widget-help-query'
 
 interface WidgetHelpDetailProps {
   /** `article_` / `kb_article_` TypeID or public slug — same as `open({ articleId })`. */
   articleRef: string
   /** Tapping the category eyebrow browses the rest of that collection. */
   onCategorySelect?: (categoryId: string, categoryName: string) => void
+  /** A link in the article to another article of this help center. */
+  onArticleLink?: (articleSlug: string) => void
   /** "Still stuck?" exit ramp — opens a new conversation. Omitted when the
    *  visitor can't start one (messenger off, or tickets-only). */
   onAskQuestion?: () => void
@@ -32,10 +37,17 @@ interface WidgetHelpDetailProps {
 export function WidgetHelpDetail({
   articleRef,
   onCategorySelect,
+  onArticleLink,
   onAskQuestion,
 }: WidgetHelpDetailProps) {
   const { isIdentified, canPortalHandoff, sessionVersion } = useWidgetAuth()
   const { locale } = useIntl()
+  const sectionLinks = useSectionLinks()
+  // Links to a collection open it by id, which the visitor's collection list has.
+  const { data: categories } = useQuery({
+    ...widgetHelpCategoriesQuery(sessionVersion, locale),
+    enabled: !!onCategorySelect,
+  })
   const { data: article, isLoading } = useQuery({
     queryKey: widgetQueryKeys.articleDetail.byRef(articleRef, sessionVersion, locale),
     queryFn: () =>
@@ -71,6 +83,35 @@ export function WidgetHelpDetail({
     )
     sendToHost({ type: 'quackback:navigate', url })
   }, [article, isIdentified, canPortalHandoff])
+
+  // Links to this help center's articles and collections open in the widget.
+  // Anything else, and a click that asks for a new tab or window, keeps the
+  // link's own target.
+  const handleContentClick = useCallback(
+    (event: MouseEvent<HTMLDivElement>) => {
+      if (event.defaultPrevented || event.button !== 0) return
+      if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return
+      const anchor = (event.target as Element).closest('a[href]')
+      const href = anchor?.getAttribute('href')
+      if (!href) return
+      const target = widgetHelpLinkTarget(href, window.location.href, [
+        sectionLinks?.origins.help,
+        sectionLinks?.origins.primary,
+      ])
+      if (target?.kind === 'article' && onArticleLink) {
+        event.preventDefault()
+        onArticleLink(target.slug)
+        return
+      }
+      const category =
+        target?.kind === 'collection' && categories?.find((c) => c.urlId === target.urlId)
+      if (category && onCategorySelect) {
+        event.preventDefault()
+        onCategorySelect(category.id, category.name)
+      }
+    },
+    [sectionLinks, categories, onArticleLink, onCategorySelect]
+  )
 
   // One view per open. Keyed by the article, so the refetch a new session
   // triggers does not count again.
@@ -141,7 +182,11 @@ export function WidgetHelpDetail({
             </p>
           )}
 
-          <div className="mt-3" lang={untranslated ? article.locale : undefined}>
+          <div
+            className="mt-3"
+            lang={untranslated ? article.locale : undefined}
+            onClick={handleContentClick}
+          >
             {article.contentJson && isRichTextContent(article.contentJson) ? (
               <RichTextContent
                 content={article.contentJson as JSONContent}
