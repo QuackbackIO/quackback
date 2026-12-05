@@ -11,7 +11,7 @@
  * this test uses, and removed when the test ends, as is the invitation.
  */
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, expectAdminIn, openAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
@@ -20,7 +20,7 @@ import { createProvider, removeProvider, type TestProvider } from '../../product
 import { inviteByEmail } from '../../product/people-team'
 import { supportDb } from '../../support/db'
 
-const LOCALES = ['de', 'ar'] as const
+const LOCALES = sampleLocales('de', 'ar')
 
 /** A message's words with each {placeholder} as "anything", for a name pattern. */
 function wordsPattern(message: string): RegExp {

@@ -2,6 +2,7 @@
  * Real-DB coverage for the language identifyPortalUser records: an API
  * caller's `language` is stored as the detected language when the product
  * has it, only when it changes, and never touches the chosen language.
+ * updatePortalUser's `language` is the override: it sets the chosen one.
  */
 import { describe, it, expect, vi, beforeEach, afterEach, afterAll } from 'vitest'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
@@ -17,7 +18,7 @@ vi.mock('@/lib/server/cache', () => ({
   CACHE_KEYS: { PRINCIPAL_BY_USER: (id: string) => `principal:user:${id}` },
 }))
 
-import { identifyPortalUser } from '../user.identify'
+import { identifyPortalUser, updatePortalUser } from '../user.identify'
 
 const fixture = await createDbTestFixture({
   probe: async (db) => {
@@ -45,7 +46,12 @@ describe.skipIf(!fixture.available)('identifyPortalUser language', () => {
   it("records a new person's language as detected, never as chosen", async () => {
     const email = `new-lang-${runSuffix()}@example.com`
     const result = await identifyPortalUser({ email, language: 'pt-PT' })
-    expect(result.language).toEqual({ chosen: null, detected: 'pt-br' })
+    expect(result.language).toEqual({
+      language: 'pt-br',
+      source: 'detected',
+      chosen: null,
+      detected: 'pt-br',
+    })
     const row = await stored(email)
     expect(row.detectedLocale).toBe('pt-br')
     expect(row.preferredLanguage).toBeNull()
@@ -63,7 +69,12 @@ describe.skipIf(!fixture.available)('identifyPortalUser language', () => {
     expect((await stored(email)).detectedLocaleAt?.toISOString()).toBe('2020-01-01T00:00:00.000Z')
 
     const result = await identifyPortalUser({ email, language: 'fr' })
-    expect(result.language).toEqual({ chosen: 'nl', detected: 'fr' })
+    expect(result.language).toEqual({
+      language: 'nl',
+      source: 'chosen',
+      chosen: 'nl',
+      detected: 'fr',
+    })
     expect((await stored(email)).preferredLanguage).toBe('nl')
   })
 
@@ -72,5 +83,28 @@ describe.skipIf(!fixture.available)('identifyPortalUser language', () => {
     await identifyPortalUser({ email, language: 'es' })
     const result = await identifyPortalUser({ email, language: 'ja-JP' })
     expect(result.language.detected).toBe('es')
+  })
+
+  it("sets the person's language for them as chosen, so it beats the detected one, and null clears it", async () => {
+    const email = `override-${runSuffix()}@example.com`
+    const person = await identifyPortalUser({ email, language: 'fr' })
+    const set = await updatePortalUser(person.principalId, { language: 'de' })
+    expect(set.language).toEqual({
+      language: 'de',
+      source: 'chosen',
+      chosen: 'de',
+      detected: 'fr',
+    })
+    expect((await stored(email)).preferredLanguage).toBe('de')
+    // A later identify reports the app's language, and leaves the override.
+    const again = await identifyPortalUser({ email, language: 'uk' })
+    expect(again.language).toMatchObject({ language: 'de', source: 'chosen', detected: 'uk' })
+    const cleared = await updatePortalUser(person.principalId, { language: null })
+    expect(cleared.language).toEqual({
+      language: 'uk',
+      source: 'detected',
+      chosen: null,
+      detected: 'uk',
+    })
   })
 })

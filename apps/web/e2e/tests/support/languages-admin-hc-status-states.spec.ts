@@ -13,7 +13,7 @@ import { randomUUID } from 'node:crypto'
 import type { APIRequestContext } from '@playwright/test'
 import { toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { ticketApi } from '../../support/tickets'
 import { supportDb } from '../../support/db'
@@ -21,7 +21,7 @@ import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
 import { isolatedSettingsBaseline, patchSettings } from '../../support/isolated-settings'
 import { adminLeftovers, adminPage, openAdminIn } from '../../support/languages-admin'
 
-const LOCALES = ['de', 'ar'] as const
+const LOCALES = sampleLocales('de', 'ar')
 
 /** A subscriber following one service, as its badge reads in each language. */
 const ONE_SERVICE: Record<(typeof LOCALES)[number], string> = { de: '1 Dienst', ar: 'خدمة واحدة' }

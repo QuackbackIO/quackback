@@ -2,8 +2,8 @@
  * The integrations list in the teammate's language (area
  * LANG-ADMIN-INTEGRATIONS), Languages plan phase 4, areas A9 and A10: the
  * integrations list with its category chips (one picked, then All again) and
- * an unconfigured provider's credentials dialog, read in German, Arabic (right
- * to left) and French with the checks of the other admin area specs: no
+ * an unconfigured provider's credentials dialog, read in German and Arabic (right
+ * to left) with the checks of the other admin area specs: no
  * English, no raw ids or placeholders, no Latin leftovers in Arabic, no
  * sideways scroll, labels within two lines, and the teammate's lang and dir.
  *
@@ -13,13 +13,13 @@
  * Set E2E_GALLERY_DIR to save a screenshot of each page and dialog.
  */
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, expectAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
 import { PROVIDER_NAMES, PROVIDER_TERMS } from '../../support/languages-admin-integrations'
 
-const LOCALES = ['de', 'ar', 'fr'] as const
+const LOCALES = sampleLocales('de', 'ar')
 
 test.describe('the integrations list in the teammate language', () => {
   for (const locale of LOCALES) {

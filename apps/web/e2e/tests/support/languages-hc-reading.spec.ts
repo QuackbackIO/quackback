@@ -24,6 +24,7 @@ import {
   seedArticle,
   seedCollection,
   shareEmbedding,
+  SAMPLE_LOCALES,
   snap,
   translateArticle,
   translateCollection,
@@ -43,7 +44,6 @@ const LANGUAGES: {
     collection: 'Premiers pas',
     title: 'Configurer votre compte',
     body: 'Ouvrez Paramètres, puis Compte.',
-    core: true,
   },
   {
     locale: 'es',
@@ -77,6 +77,13 @@ const LANGUAGES: {
     body: 'เปิดการตั้งค่า แล้วเลือกบัญชี',
   },
   {
+    locale: 'ru',
+    collection: 'Начало работы',
+    title: 'Настройте свою учётную запись',
+    body: 'Откройте Настройки, затем Учётная запись.',
+    core: true,
+  },
+  {
     locale: 'uk',
     collection: 'Початок роботи',
     title: 'Налаштуйте свій обліковий запис',
@@ -95,6 +102,7 @@ const ALPHABETS: Record<string, string> = {
   'zh-cn':
     '的是不了人我在有他这中大来上国个到说们为子和地出道也时年得就那要下以生会自着去之过家学对可里后小么心多天而能好都然没日于起还发成事只作当想看文无开手十用主行方又如前所本见经头面公同三已老从动两长知民样现分将外但身些与高意进把法此实回二理美点月明社',
   th: 'กขคงจฉชซญดตถทนบปผพฟภมยรลวศสหอฮ',
+  ru: 'абвгдеёжзийклмнопрстуфхцчшщыэюя',
   uk: 'абвгґдеєжзиіїйклмнопрстуфхцчшщьюя',
 }
 
@@ -143,7 +151,11 @@ async function seedReading(marker: string, lang: (typeof LANGUAGES)[number]) {
 test.describe('the help center in each language it offers', () => {
   test.skip(!ISOLATED, 'turns on workspace-wide help center languages; runs in support-isolated')
 
-  for (const lang of LANGUAGES) {
+  // Each page is opened from a German browser on an English help center, so
+  // the sampled languages left to walk are the others.
+  for (const lang of LANGUAGES.filter((l) =>
+    (SAMPLE_LOCALES as readonly string[]).includes(l.locale)
+  )) {
     test(
       `LANG-HC-1 ${lang.locale}: /hc/${lang.locale} reads in ${lang.locale} from a German browser, untranslated items named, with notices and canonical links`,
       { tag: lang.core ? ['@core', '@isolated'] : ['@nightly', '@isolated'] },

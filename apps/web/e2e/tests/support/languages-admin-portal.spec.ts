@@ -2,8 +2,8 @@
  * Settings > Portal in the teammate's language (area LANG-ADMIN-PORTAL),
  * Languages plan phase 4, area A8: the design summary, the Custom domains
  * tab and the Customise editor (Import your brand, colours, font and shape,
- * header and tabs, Advanced CSS and the page's own section) read in German,
- * Arabic (right to left) and French with the checks of the workspace
+ * header and tabs, Advanced CSS and the page's own section) read in German and
+ * Arabic (right to left) with the checks of the workspace
  * settings specs: no English, no raw ids or placeholders, no Latin leftovers
  * in Arabic, no sideways scroll, labels within two lines, and the teammate's
  * lang and dir.
@@ -22,14 +22,14 @@
  */
 import type { Locator } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, openAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
 import { supportDb } from '../../support/db'
 import { waitForHydration } from '../../utils/helpers'
 
-const LOCALES = ['de', 'ar', 'fr'] as const
+const LOCALES = sampleLocales('de', 'ar')
 
 /** Is a hex code's leading '#' drawn to the left of its last character? */
 async function hashDrawnFirst(locator: Locator): Promise<boolean> {

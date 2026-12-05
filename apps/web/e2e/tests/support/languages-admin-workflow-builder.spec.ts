@@ -2,8 +2,8 @@
  * The workflow builder in the teammate's language (area
  * LANG-ADMIN-WORKFLOW-BUILDER), Languages plan phase 4, area A6: the top bar,
  * canvas, outline, the trigger, condition and action inspectors, the add-step
- * palette and the version history read in German, Arabic (right to left) and
- * Traditional Chinese, with no English from the catalogue, no raw message ids,
+ * palette and the version history read in German and Arabic (right to left) and
+ * Simplified Chinese, with no English from the catalogue, no raw message ids,
  * no unfilled placeholders and, in Arabic and Chinese, no stray Latin words.
  * The key actions still work in another language: an edit is saved and the
  * workflow is set live. A German step card keeps its text inside the card.
@@ -15,7 +15,7 @@ import { toUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
 import { createWorkflow, deleteWorkflow, markerChain } from '../../support/automation'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import {
   adminLeftovers,
@@ -24,7 +24,7 @@ import {
   openAdminIn,
 } from '../../support/languages-admin'
 
-const LOCALES = ['de', 'ar', 'zh-tw'] as const
+const LOCALES = sampleLocales('de', 'ar', 'zh-cn')
 
 /** Format and product names the catalogue keeps in Latin letters (Webhook in the action names). */
 const KEPT_NAMES = ['JSON', 'MCP', 'Messenger', 'Webhook']

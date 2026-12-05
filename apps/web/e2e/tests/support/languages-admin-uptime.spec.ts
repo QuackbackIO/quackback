@@ -6,8 +6,8 @@
  * that is down with its stored cause worded in the language, and a service set
  * by hand, with its status menu), a monitor's page, its edit form with the
  * When down choices and the New monitor form read in German, Arabic (right to
- * left) and French: no English from the catalogue, no raw message ids, no
- * unfilled placeholders and, in Arabic, no stray Latin words; the page
+ * left) and Russian: no English from the catalogue, no raw message ids, no
+ * unfilled placeholders and, in Arabic and Russian, no stray Latin words; the page
  * carries the teammate's lang and dir and never scrolls sideways. Monitor
  * and service names are the workspace's words, marked to keep their own
  * direction, on the list, the page and the edit form's name fields. Pausing a
@@ -29,7 +29,7 @@
  * incident's report shows its title and update as written, each in its own
  * direction.
  *
- * LANG-ADMIN-UPTIME-4: a visitor's status page in Arabic, German and French:
+ * LANG-ADMIN-UPTIME-4: a visitor's status page in Arabic, German and Russian:
  * a checked service's uptime bars and its response time chart (turned on,
  * with each hour's latency measured), a scheduled
  * maintenance and the email-only Subscribe dialog read in the visitor's
@@ -59,7 +59,7 @@ import {
   openAdminIn,
 } from '../../support/languages-admin'
 
-const LOCALES = ['de', 'ar', 'fr'] as const
+const LOCALES = ['de', 'ar', 'ru'] as const
 
 /**
  * Names this spec makes (the workspace's words, not product copy): a

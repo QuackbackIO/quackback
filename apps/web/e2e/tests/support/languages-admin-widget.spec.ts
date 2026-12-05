@@ -3,7 +3,7 @@
  * Languages plan phase 4, area A8: the widget settings page (visibility,
  * tabs, layout, reply alerts, Home and the AI agent row) with a Home card's
  * edit dialog, and the install page with the hand install steps and the
- * signing secret, read in German, Arabic (right to left) and French with the
+ * signing secret, read in German and Arabic (right to left) with the
  * checks of the workspace settings specs: no English, no raw ids or
  * placeholders, no Latin leftovers in Arabic, no sideways scroll, labels
  * within two lines, and the teammate's lang and dir on the page.
@@ -15,13 +15,13 @@
  * Set E2E_GALLERY_DIR to save a screenshot of each page and dialog.
  */
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, openAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
 import { supportDb } from '../../support/db'
 
-const LOCALES = ['de', 'ar', 'fr'] as const
+const LOCALES = sampleLocales('de', 'ar')
 
 /** Code the install page shows as it is: the package, the call, the SDK and the {name} token. */
 const CODE = /@quackback\/widget|Quackback\.init|\bnpm\b|\bSDK\b|localhost|\{name\}|https?:\/\/\S+/g

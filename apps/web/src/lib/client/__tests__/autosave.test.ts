@@ -164,6 +164,17 @@ describe('autosave error ownership', () => {
     expect(toastError).toHaveBeenCalledWith("Couldn't save. Resume the channel before enabling it.")
   })
 
+  it('prints a server reason holding a replacement pattern as it was written', async () => {
+    const client = clientWithHandler()
+    const mutation = client.getMutationCache().build(client, {
+      meta: { ...AUTOSAVE, showServerMessage: true },
+      mutationFn: async () => Promise.reject(new Error('The name "$&$\'" is taken.')),
+    })
+    await expect(mutation.execute(undefined)).rejects.toThrow()
+    await vi.waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
+    expect(toastError).toHaveBeenCalledWith('Couldn\'t save. The name "$&$\'" is taken.')
+  })
+
   it('never prints a failure nobody worded, even when the mutation shows server reasons', async () => {
     const client = clientWithHandler()
     const mutation = client.getMutationCache().build(client, {

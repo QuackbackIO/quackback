@@ -38,6 +38,7 @@ export const TOOL_SCOPES: Readonly<Record<string, McpScope>> = {
   suggest_post: 'write:chat',
   share_post: 'write:chat',
   set_conversation_status: 'write:chat',
+  set_person_language: 'write:feedback',
   list_tickets: 'read:chat',
   get_ticket: 'read:chat',
   create_ticket: 'write:chat',

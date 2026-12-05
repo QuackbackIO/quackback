@@ -346,23 +346,18 @@ export async function stalledEmailCopy(
 }
 
 /**
- * The invitation in the inviting teammate's language: the invitee has no
- * account yet, so the team's own language is the best guess at theirs.
+ * The invitation in the workspace's main language: an invitee has not chosen
+ * a language here or been detected in one, which leaves the main language in
+ * the email order (`emailLocaleOf`).
  */
-export async function invitationCopyForRequest(
+export async function invitationCopyInMainLanguage(
   inviterName: string | null | undefined,
   inviteeName: string | null | undefined,
   workspaceName: string
 ) {
-  const { getRequestHeaders } = await import('@tanstack/react-start/server')
-  let acceptLanguage: string | null = null
-  try {
-    acceptLanguage = getRequestHeaders().get('accept-language')
-  } catch {
-    acceptLanguage = null
-  }
-  const { resolveLocale } = await import('@/lib/shared/i18n')
-  const locale = resolveLocale(acceptLanguage)
+  const { getMainLanguage } = await import('@/lib/server/domains/settings/settings.service')
+  const { emailLocaleOf } = await import('@/lib/server/email/email-locale')
+  const locale = emailLocaleOf({ mainLanguage: await getMainLanguage() })
   return invitationEmailCopy({ locale, inviterName, inviteeName, workspaceName })
 }
 

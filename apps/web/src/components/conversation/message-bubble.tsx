@@ -406,12 +406,11 @@ interface AgentMessageBubbleProps {
   highlighted?: boolean
   /** When true, render external link preview cards below non-note messages. */
   linkPreviews?: boolean
-  /** P2-D.1 inbox translation: present only for a plain-text message (never a
-   *  note, never a contentJson/rich message) while translation is active for
-   *  the conversation. Lets the bubble show the translated text by default
-   *  with a "Show original" toggle, in both directions (a fetched translation
-   *  of an incoming customer message, or the teammate's pre-translation
-   *  original of an outgoing reply that was translated before sending). */
+  /** Inbox translation: a fetched translation of a plain-text customer
+   *  message while translation is on for the conversation, or the original of
+   *  a message that was sent translated (a teammate's reply, or a workflow
+   *  message in the customer's language). The bubble shows the message as
+   *  sent with a "Show original" toggle. */
   translation?: MessageTranslationDisplay
   /** This message's own interactive-block state (conversation-rows.ts's pure
    *  derivation), when `message.block` is an interactive kind — undefined for
@@ -636,6 +635,28 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
   const richBody = visibleRichBody(message.contentJson)
   // An attachment-only message shows its attachments with no empty bubble.
   const hasBody = hasBubbleBody(message.content, richBody) || !!message.block
+  // "Show original" under a message shown translated (or "Show translation"
+  // while its original shows), whatever form the message body takes.
+  const translationToggle = translation && (
+    <button
+      type="button"
+      onClick={translation.onToggleOriginal}
+      className="mt-0.5 text-[11px] text-muted-foreground/60 underline decoration-dotted underline-offset-2 transition-colors hover:text-foreground"
+    >
+      {translation.showingOriginal
+        ? intl.formatMessage({
+            id: 'admin.inbox.messageBubble.showTranslation',
+            defaultMessage: 'Show translation',
+          })
+        : intl.formatMessage(
+            {
+              id: 'admin.inbox.messageBubble.showOriginal',
+              defaultMessage: '{label} · Show original',
+            },
+            { label: translation.label }
+          )}
+    </button>
+  )
   // "Track as feedback" quick actions only apply to a visitor's own message (not
   // agent replies or internal notes) and only when the host wired them up.
   const showTrackActions =
@@ -724,57 +745,44 @@ export const AgentMessageBubble = memo(function AgentMessageBubble({
                   ) : jumbo ? (
                     // A lone-emoji message renders large (Slack/iMessage style).
                     <div className={JUMBO_EMOJI_CLASS}>{message.content}</div>
+                  ) : translation?.showingOriginal ? (
+                    // The original of a message sent translated, as plain text.
+                    <>
+                      <MessageMarkdown text={translation.originalContent} />
+                      {translationToggle}
+                    </>
                   ) : richBody ? (
                     // Rich reply (inline embeds / images). No mention overlay — replies
                     // carry no @-mentions, unlike internal notes. An embedded post opens
                     // in the admin `?post=` modal rather than navigating away.
-                    <EmbedHydration openMode="modal" onOpenInModal={onOpenPost}>
-                      <RichTextContent
-                        content={richBody}
-                        className={cn(
-                          'text-sm leading-relaxed',
-                          bubbleContentTextClass(side, { agentSelf: true })
-                        )}
-                      />
-                    </EmbedHydration>
+                    <>
+                      <EmbedHydration openMode="modal" onOpenInModal={onOpenPost}>
+                        <RichTextContent
+                          content={richBody}
+                          className={cn(
+                            'text-sm leading-relaxed',
+                            bubbleContentTextClass(side, { agentSelf: true })
+                          )}
+                        />
+                      </EmbedHydration>
+                      {translationToggle}
+                    </>
                   ) : message.isAssistant ? (
                     // Quinn's reply: render the same markdown + inline citations the
                     // customer sees, so the agent has full context — uncited replies
                     // don't show raw markdown. No explicit text color: it inherits
                     // the bubble's `text-primary-foreground` from `bubbleClasses`.
-                    <AssistantAnswer text={message.content} citations={message.citations} />
+                    <>
+                      <AssistantAnswer text={message.content} citations={message.citations} />
+                      {translationToggle}
+                    </>
                   ) : (
                     message.content && (
                       <>
                         <MessageMarkdown
-                          text={
-                            translation
-                              ? translation.showingOriginal
-                                ? translation.originalContent
-                                : translation.translatedContent
-                              : message.content
-                          }
+                          text={translation ? translation.translatedContent : message.content}
                         />
-                        {translation && (
-                          <button
-                            type="button"
-                            onClick={translation.onToggleOriginal}
-                            className="mt-0.5 text-[11px] text-muted-foreground/60 underline decoration-dotted underline-offset-2 transition-colors hover:text-foreground"
-                          >
-                            {translation.showingOriginal
-                              ? intl.formatMessage({
-                                  id: 'admin.inbox.messageBubble.showTranslation',
-                                  defaultMessage: 'Show translation',
-                                })
-                              : intl.formatMessage(
-                                  {
-                                    id: 'admin.inbox.messageBubble.showOriginal',
-                                    defaultMessage: '{label} · Show original',
-                                  },
-                                  { label: translation.label }
-                                )}
-                          </button>
-                        )}
+                        {translationToggle}
                       </>
                     )
                   )}

@@ -11,6 +11,7 @@ import {
   NotFoundErrorSchema,
   ValidationErrorSchema,
 } from './common'
+import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
 
 // Shared attributes schema
 const UserAttributesSchema = z
@@ -204,7 +205,7 @@ registerPath('/users/identify', {
               attributes: UserAttributesSchema.optional(),
               language: z.string().optional().meta({
                 description:
-                  "The person's language in your app, as a BCP-47 tag (for example de-DE). Recorded as their detected language when Quackback has that language, and used for emails while the person has not chosen one; any other tag is ignored. It never sets the language the person chose.",
+                  "The person's language in your app, as a BCP-47 tag (for example de-DE). Recorded as their detected language when Quackback has that language, and used for emails while the person has not chosen one; any other tag is ignored. It never sets the language the person chose; to set that for them, use PATCH /users/{principalId} with language.",
                 example: 'de-DE',
               }),
             })
@@ -317,6 +318,11 @@ registerPath('/users/{principalId}', {
                 .optional()
                 .meta({ description: "Your system's user ID (null to unset)" }),
               attributes: UserAttributesSchema.optional(),
+              language: z.enum(SUPPORTED_LOCALES).nullable().optional().meta({
+                description:
+                  "Set the person's language for them, as one of the product languages (for example de or pt-br). It is stored as their chosen language, so their pages and emails use it instead of the detected one, until they or another update change it. null clears it back to Automatic.",
+                example: 'de',
+              }),
             })
           ),
         },

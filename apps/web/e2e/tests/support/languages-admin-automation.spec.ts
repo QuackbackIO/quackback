@@ -1,8 +1,8 @@
 /**
  * The AI pages in the teammate's language (area LANG-ADMIN-AUTOMATION),
  * Languages plan phase 4, area A6: Quackback AI's Setup, Training, Skills and
- * Actions tabs and the dialogs they open read in German, Arabic (right to left) and
- * Traditional Chinese, with no English from the catalogue, no raw message
+ * Actions tabs and the dialogs they open read in German and Arabic (right to left) and
+ * Simplified Chinese, with no English from the catalogue, no raw message
  * ids, no unfilled placeholders and, in Arabic and Chinese, no stray Latin
  * words; the page carries the teammate's lang and dir, never scrolls
  * sideways, and its tabs and menu labels stay within two lines. The key
@@ -22,7 +22,7 @@ import { fromUuid } from '@quackback/ids'
 import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
 import { createWorkflow, deleteWorkflow } from '../../support/automation'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import {
   adminLeftovers,
@@ -32,7 +32,7 @@ import {
   openAdminIn,
 } from '../../support/languages-admin'
 
-const LOCALES = ['de', 'ar', 'zh-tw'] as const
+const LOCALES = sampleLocales('de', 'ar', 'zh-cn')
 
 /** Product names the catalogue keeps in Latin letters in every language. */
 const PRODUCT_NAMES = ['Messenger', 'Markdown', 'MCP']

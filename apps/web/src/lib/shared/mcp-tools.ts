@@ -38,6 +38,7 @@ export const MCP_TOOL_NAMES = [
   'suggest_post',
   'share_post',
   'set_conversation_status',
+  'set_person_language',
   'list_tickets',
   'get_ticket',
   'create_ticket',

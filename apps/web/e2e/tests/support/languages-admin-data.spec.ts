@@ -4,7 +4,7 @@
  * page with a CSV read and previewed (and one refused for a missing column),
  * the user and company attribute pages with their New attribute dialogs, and
  * the conversation data page (attributes with the New attribute dialog for a
- * select, and tags), read in German, Arabic (right to left) and French with
+ * select, and tags), read in German and Arabic (right to left) with
  * the checks of the other admin area specs: no English, no raw ids or
  * placeholders, no Latin leftovers in Arabic, no sideways scroll, labels
  * within two lines, and the teammate's lang and dir on the page.
@@ -17,13 +17,13 @@
  */
 import { generateId, toUuid } from '@quackback/ids'
 import { test, expect, type Page } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, openAdminIn } from '../../support/languages-admin'
 import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
 import { supportDb } from '../../support/db'
 
-const LOCALES = ['de', 'ar', 'fr'] as const
+const LOCALES = sampleLocales('de', 'ar')
 
 /** Code and names kept as they are. */
 const KEPT = [

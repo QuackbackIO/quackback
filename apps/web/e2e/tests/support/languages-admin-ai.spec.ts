@@ -3,7 +3,7 @@
  * plan phase 4, area A12.
  *
  * LANG-ADMIN-AI-1: Training's knowledge libraries (documents, websites and
- * Q&A) read in German, Arabic (right to left) and Traditional Chinese, with
+ * Q&A) read in German, Arabic (right to left) and Simplified Chinese, with
  * their New Q&A and Add website dialogs: no English from the catalogue, no raw
  * message ids, no unfilled placeholders and, in Arabic and Chinese, no stray
  * Latin words; the page carries the teammate's lang and dir and never
@@ -30,7 +30,7 @@ import {
   openAdminIn,
 } from '../../support/languages-admin'
 
-const LOCALES = ['de', 'ar', 'zh-tw'] as const
+const LOCALES = ['de', 'ar', 'zh-cn'] as const
 
 /** Product and format names the catalogue keeps in Latin letters in every language. */
 const PRODUCT_NAMES = ['Messenger', 'Markdown', 'MCP', 'PDF', 'Word', 'URL', 'HTTPS']
