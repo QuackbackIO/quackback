@@ -299,8 +299,8 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/changelog-subscriptions.ts`::getChangelogSubscriptionStatusFn | people.view |
 | `lib/server/functions/changelog-subscriptions.ts`::setChangelogSubscriptionFn | people.manage |
 | `lib/server/functions/changelog-subscriptions.ts`::importChangelogSubscribersFn | changelog.manage |
-| `lib/server/functions/changelog-translations.ts`::getChangelogLanguagesFn | changelog.manage |
-| `lib/server/functions/changelog-translations.ts`::getChangelogTranslationFn | changelog.manage |
+| `lib/server/functions/changelog-translations.ts`::getChangelogLanguagesFn | changelog.view_draft |
+| `lib/server/functions/changelog-translations.ts`::getChangelogTranslationFn | changelog.view_draft |
 | `lib/server/functions/changelog-translations.ts`::saveChangelogTranslationFn | changelog.manage |
 | `lib/server/functions/changelog-translations.ts`::setChangelogTranslationStatusFn | changelog.manage |
 | `lib/server/functions/changelog-translations.ts`::deleteChangelogTranslationFn | changelog.manage |
