@@ -14,10 +14,10 @@ export interface PageCrumb {
 }
 
 interface PageHeaderProps {
-  title: string
+  title: React.ReactNode
   /** The heading level. A side pane's title heads the pane, not the page, so panes pass `h2`. */
   as?: 'h1' | 'h2'
-  description?: string
+  description?: React.ReactNode
   /** A quiet badge beside the title, for a non-default state of the page's subject. */
   badge?: React.ReactNode
   /** The parents of the current page, nearest to the root first. */

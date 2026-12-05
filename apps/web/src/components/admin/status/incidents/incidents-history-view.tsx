@@ -39,6 +39,7 @@ import { LifecycleBadge } from '../status-incident-fields'
 import { IMPACT_COLORS, impactLabel, type StatusIncidentLifecycle } from '../status-admin-colors'
 import { durationLabel } from '../monitors/monitor-labels'
 import { notPostedLabel, notPostedTitle, outcomeLabel, snoozedByLine } from './incident-labels'
+import { dotLine, writtenName } from '../written-parts'
 import { historySections, notPostedOutcome, useNow } from './incident-model'
 import { PastIncidentAction } from './not-posted-actions'
 
@@ -346,16 +347,14 @@ function NotPostedRow({ downtime: d, now }: { downtime: StatusHistoryDowntime; n
   )
   const open = (incidentId: string = d.id) =>
     void navigate({ to: '/admin/status/incidents/$incidentId', params: { incidentId } })
-  const detail = [
-    d.publicName,
+  const detail = dotLine([
+    d.publicName && writtenName(d.publicName),
     // Part of a group's shared incident.
-    d.group?.name ?? null,
+    d.group?.name ? writtenName(d.group.name) : null,
     lasted,
     outcomeLabel(intl, notPostedOutcome(d), d.dismissedByName),
     d.snoozedUntil ? snoozedByLine(intl, formatDate, d.snoozedByName, d.snoozedUntil) : null,
-  ]
-    .filter(Boolean)
-    .join(' · ')
+  ])
 
   return (
     <li data-history-row="not-posted" className={ROW} onClick={() => open()}>

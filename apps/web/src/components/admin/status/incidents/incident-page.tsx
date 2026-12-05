@@ -8,7 +8,7 @@
  * - **Posted** (an incident id): the report. Add update opens the incident
  *   editor.
  */
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { Link, Navigate, useNavigate } from '@tanstack/react-router'
 import { useIntl } from 'react-intl'
@@ -43,7 +43,8 @@ import { NotPostedActions, PastIncidentAction } from './not-posted-actions'
 import { LinkedConversations } from './linked-conversations'
 import { statusLinkQueries } from '@/lib/client/queries/status-links'
 import { GroupAffectedMonitors, groupMonitorsLine } from './group-monitors'
-import { rootCauseLabel } from '@/components/admin/status/root-cause'
+import { dotLine } from '../written-parts'
+import { rootCauseText } from '../root-cause-text'
 
 export function IncidentPage({ incidentId }: { incidentId: string }) {
   const access = useStatusAccess()
@@ -115,7 +116,7 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
   const toReport = (incidentId: string) =>
     void navigate({ to: '/admin/status/incidents/$incidentId', params: { incidentId } })
   const description = [
-    d.rootCause && rootCauseLabel(intl, d.rootCause),
+    d.rootCause && rootCauseText(intl, d.rootCause),
     ongoing
       ? intl.formatMessage(
           {
@@ -141,8 +142,6 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
           defaultMessage: 'Confirm first',
         }),
   ]
-    .filter(Boolean)
-    .join(' · ')
 
   return (
     <div className="max-w-5xl w-full flex flex-col gap-4 px-6 pt-4 pb-10">
@@ -163,9 +162,7 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
             {notPostedLabel(intl)}
           </span>
         }
-        description={[description, groupMonitorsLine(intl, d.group, d.id)]
-          .filter(Boolean)
-          .join(' · ')}
+        description={dotLine([...description, groupMonitorsLine(intl, d.group, d.id)])}
         actions={
           deadline ? (
             <span
@@ -335,11 +332,11 @@ function NotPostedBody({ d }: { d: StatusDowntimeIncident }) {
 function Evidence({ d }: { d: StatusDowntimeIncident }) {
   const intl = useIntl()
   const formatDate = useLocalDateFormatter()
-  const rows: Array<[string, string]> = []
+  const rows: Array<[string, ReactNode]> = []
   if (d.rootCause) {
     rows.push([
       intl.formatMessage({ id: 'admin.status.incidents.rootCause', defaultMessage: 'Root cause' }),
-      rootCauseLabel(intl, d.rootCause),
+      rootCauseText(intl, d.rootCause),
     ])
   }
   if (d.confirmedAt) {

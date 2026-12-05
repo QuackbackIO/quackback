@@ -73,16 +73,28 @@ function storedPattern(message: Worded): { re: RegExp; name: string } | null {
 
 const WORDED: readonly Worded[] = Object.values(ROOT_CAUSE_MESSAGES)
 
-/** A stored root cause in the teammate's language, or as it is when it is not one of ours. */
-export function rootCauseLabel(intl: IntlShape, stored: string): string {
+/** Which of our messages a stored root cause is, with the value it carries; null when it is not one of ours. */
+export function matchRootCause(
+  stored: string
+): { message: Worded; value?: { name: string; text: string } } | null {
   for (const message of WORDED) {
     const pattern = storedPattern(message)
     if (!pattern) {
-      if (stored === message.defaultMessage) return intl.formatMessage(message as MessageDescriptor)
+      if (stored === message.defaultMessage) return { message }
       continue
     }
     const found = pattern.re.exec(stored)
-    if (found) return intl.formatMessage(message as MessageDescriptor, { [pattern.name]: found[1] })
+    if (found) return { message, value: { name: pattern.name, text: found[1] } }
   }
-  return stored
+  return null
+}
+
+/** A stored root cause in the teammate's language, or as it is when it is not one of ours. */
+export function rootCauseLabel(intl: IntlShape, stored: string): string {
+  const match = matchRootCause(stored)
+  if (!match) return stored
+  return intl.formatMessage(
+    match.message as MessageDescriptor,
+    match.value ? { [match.value.name]: match.value.text } : undefined
+  )
 }
