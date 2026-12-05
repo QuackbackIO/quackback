@@ -1,9 +1,10 @@
 /**
  * The admin's shared parts in the teammate's language (area LANG-ADS),
  * Languages plan phase 4, area A1: the rail's menus, the search palette, a
- * dialog with the date picker and its calendar, and the editor's slash menu,
- * in French, Spanish, Brazilian Portuguese, Polish, Thai, Ukrainian, Simplified
- * Chinese and Arabic. Dates read in the page's language: the expected text is
+ * dialog with the date picker and its calendar, and the editor's slash menu.
+ * Words and menus are walked in sampled languages (SAMPLE_LOCALES); dates and
+ * numbers are walked in the languages whose formats differ (French spacing,
+ * Thai and Arabic calendars and digits). Dates read in the page's language: the expected text is
  * worked out by the browser's own Intl, in a fixed time zone, so the test and
  * the page use the same calendar data (Thai counts years in the Buddhist era).
  *
@@ -13,7 +14,7 @@
  */
 import type { Locator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, sampleLocales, snap } from '../../support/languages'
 import { seedConversation } from '../../support/inbox'
 import { supportDb } from '../../support/db'
 import { toUuid } from '@quackback/ids'
@@ -36,10 +37,10 @@ async function expectBesideRail(page: Page, menu: Locator) {
 }
 
 test.describe('the rail and its menus', () => {
-  for (const locale of ['fr', 'th', 'uk'] as const) {
+  for (const locale of sampleLocales('de', 'ru', 'zh-cn')) {
     test(
       `LANG-ADS-1-${locale} the Help and account menus read in ${locale} and open beside the rail`,
-      { tag: locale === 'th' ? '@core' : '@nightly' },
+      { tag: locale === 'zh-cn' ? '@core' : '@nightly' },
       async ({ browser, newTeammate }) => {
         const words = catalogue(locale)
         const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
@@ -80,10 +81,10 @@ test.describe('the rail and its menus', () => {
   }
 
   test(
-    'LANG-ADS-2 the search palette reads in Spanish and Simplified Chinese, its empty result included',
+    'LANG-ADS-2 the search palette reads in German and Simplified Chinese, its empty result included',
     { tag: '@nightly' },
     async ({ browser, newTeammate }) => {
-      for (const locale of ['es', 'zh-cn'] as const) {
+      for (const locale of sampleLocales('de', 'zh-cn')) {
         const words = catalogue(locale)
         const { context, page } = await adminPage(browser, newTeammate, { chosen: locale })
         try {
@@ -284,10 +285,10 @@ test.describe('numbers in the page language', () => {
 
 test.describe('the editor in the teammate language', () => {
   test(
-    'LANG-ADS-5 the slash menu reads Brazilian Portuguese and Polish and finds a block by its translated or English name',
+    'LANG-ADS-5 the slash menu reads German and Russian and finds a block by its translated or English name',
     { tag: '@nightly' },
     async ({ browser, newTeammate }) => {
-      for (const locale of ['pt-br', 'pl'] as const) {
+      for (const locale of sampleLocales('de', 'ru')) {
         const words = catalogue(locale)
         const { context, page } = await adminPage(browser, newTeammate, { chosen: locale })
         try {

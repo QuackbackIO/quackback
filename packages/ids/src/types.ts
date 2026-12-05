@@ -307,6 +307,9 @@ export type WorkflowRunEventId = TypeId<'workflow_run_event'>
 /** Workflow version (history/rollback) ID (§4.6) - e.g., workflow_version_01h455vb4pex5vsknk084sn02q */
 export type WorkflowVersionId = TypeId<'workflow_version'>
 
+/** A workflow message translated into one language - e.g., workflow_block_translation_01h455vb4pex5vsknk084sn02q */
+export type WorkflowBlockTranslationId = TypeId<'workflow_block_translation'>
+
 /** Team ID - e.g., team_01h455vb4pex5vsknk084sn02q */
 export type TeamId = TypeId<'team'>
 
@@ -504,6 +507,7 @@ export interface EntityIdMap {
   workflow_run: WorkflowRunId
   workflow_run_event: WorkflowRunEventId
   workflow_version: WorkflowVersionId
+  workflow_block_translation: WorkflowBlockTranslationId
   team: TeamId
   team_member: TeamMemberId
   macro: MacroId

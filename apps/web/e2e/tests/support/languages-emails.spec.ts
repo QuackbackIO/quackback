@@ -140,10 +140,10 @@ async function repliesIn(
 
 test.describe('customer emails in the reader language', () => {
   test(
-    'LANG-EM-1 reply emails in Arabic (right to left), Brazilian Portuguese and Simplified Chinese, the reply as written',
+    'LANG-EM-1 reply emails in Arabic (right to left) and Simplified Chinese, the reply as written',
     { tag: '@core' },
     async ({ playwright, baseURL, people, marker, customerEmail }) => {
-      await repliesIn(['ar', 'pt-br', 'zh-cn'], {
+      await repliesIn(['ar', 'zh-cn'], {
         playwright,
         baseURL: baseURL!,
         people,
@@ -154,10 +154,11 @@ test.describe('customer emails in the reader language', () => {
   )
 
   test(
-    'LANG-EM-2 reply emails in French, Spanish, Thai, Ukrainian, Traditional Chinese, Russian, Dutch, German and English',
+    'LANG-EM-2 reply emails in Russian, German and English, the rest of the sampled languages',
     { tag: '@nightly' },
     async ({ playwright, baseURL, people, marker, customerEmail }) => {
-      await repliesIn(['fr', 'es', 'th', 'uk', 'zh-tw', 'ru', 'nl', 'de', 'en'], {
+      // Every language's email words are checked in full by email-catalogue.test.ts.
+      await repliesIn(['ru', 'de', 'en'], {
         playwright,
         baseURL: baseURL!,
         people,

@@ -107,7 +107,7 @@ export function referenceLabel(
   reference: string,
   words: ErrorNoticeWords = ENGLISH_NOTICE_WORDS
 ): string {
-  return words.reference.replace('{reference}', reference)
+  return words.reference.replace('{reference}', () => reference)
 }
 
 const RUNTIME_ERROR_NAMES = new Set(['TypeError', 'ReferenceError', 'RangeError', 'SyntaxError'])

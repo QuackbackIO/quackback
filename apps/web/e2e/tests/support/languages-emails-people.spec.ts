@@ -1,10 +1,11 @@
 /**
  * More emails in the reader's language (area LANG-EM, continued from
- * languages-emails.spec.ts): the sign-in provider's language as a step of the
- * email order, the address check (the signed-in person asking is the reader),
- * the team invitation (in the inviting teammate's browser language), and the
- * teammate emails: a ticket assignment and the new-message alert, each in the
- * teammate's own language before the main language.
+ * languages-emails.spec.ts): the sign-in provider's language is not a step of
+ * the email order, the address check (the signed-in person asking is the
+ * reader, never the browser), the team invitation (in the main language,
+ * whatever the inviting teammate's browser), and the teammate emails: a
+ * ticket assignment and the new-message alert, each in the teammate's own
+ * language before the main language.
  *
  * Languages plan, phase 2 (P2.2, P2.3; section 4's email order).
  */
@@ -85,7 +86,7 @@ async function expectAddressCheckIn(to: string, locale: string): Promise<Mailpit
 
 test.describe('the sign-in provider language', () => {
   test(
-    "LANG-EM-9 a customer with only the sign-in provider's Dutch gets Dutch; a detected Ukrainian comes before it",
+    "LANG-EM-9 a customer with only the sign-in provider's Dutch gets the main language; one also detected in Ukrainian gets Ukrainian",
     { tag: '@nightly' },
     async ({ playwright, baseURL, marker, customerEmail }) => {
       const api = await keyApiAs(
@@ -96,7 +97,7 @@ test.describe('the sign-in provider language', () => {
       try {
         const sent: { to: string; locale: string; reply: string }[] = []
         for (const [tag, languages, locale] of [
-          ['nl', { chosen: null, detected: null, account: 'nl' }, 'nl'],
+          ['nl', { chosen: null, detected: null, account: 'nl' }, 'en'],
           ['uk', { chosen: null, detected: 'uk', account: 'nl' }, 'uk'],
         ] as const) {
           const to = customerEmail.replace('@', `-${tag}@`)
@@ -137,7 +138,7 @@ test.describe('the address check', () => {
   })
 
   test(
-    "LANG-EM-10 the address check reads the signed-in person's chosen Arabic over a French browser, a chosen Ukrainian at a new address nobody holds, else a Thai browser; signed out, the address's own chosen Polish",
+    "LANG-EM-10 the address check reads the signed-in person's chosen Arabic over a French browser, a chosen Ukrainian at a new address nobody holds, else the Thai their session recorded as detected; signed out, the address's own chosen Polish",
     { tag: '@nightly' },
     async ({ playwright, marker }) => {
       const arabic = await seedPerson(marker, 'customer', { tag: 'ar' })
@@ -174,6 +175,9 @@ test.describe('the address check', () => {
         await fnOk(asUkrainian!, 'requestEmailChangeFn', { email: fresh })
         await expectAddressCheckIn(fresh, 'uk')
 
+        // No choice: the language recorded as detected from the Thai
+        // browser's session. (That the browser asking plays no part on its
+        // own is LANG-DET-1, LANG-DET-6 and LANG-DET-7.)
         await fnOk(asThai!, 'sendCurrentAddressCodeFn')
         await expectAddressCheckIn(thai.email, 'th')
 
@@ -192,7 +196,7 @@ test.describe('the address check', () => {
 
 test.describe('the team invitation', () => {
   test(
-    "LANG-EM-11 a team invitation is in the inviting teammate's browser language: German, then Arabic right to left",
+    "LANG-EM-11 a team invitation is in the main language, whatever the inviting teammate's browser: German, then Arabic",
     { tag: '@nightly' },
     async ({ playwright, marker }) => {
       const invitees: string[] = []
@@ -210,22 +214,23 @@ test.describe('the team invitation', () => {
           } finally {
             await admin.dispose()
           }
-          const subject = emailWords(locale, 'email.invite.subject', {
+          // The main language, English: the invitee has no language here yet.
+          const subject = emailWords('en', 'email.invite.subject', {
             inviter: ADMIN_NAME,
             workspace: WORKSPACE,
           })
           const mail = await waitForMailWhere(
             invitee,
-            `the ${locale} invitation`,
+            `the invitation from a ${locale} browser`,
             (m) => m.Subject === subject
           )
           const text = mailText(mail)
           expect(text, locale).toContain(
-            emailWords(locale, 'email.invite.body', { inviter: ADMIN_NAME, workspace: WORKSPACE })
+            emailWords('en', 'email.invite.body', { inviter: ADMIN_NAME, workspace: WORKSPACE })
           )
-          expect(text, locale).toContain(emailWords(locale, 'email.invite.cta'))
-          expect(text, locale).not.toContain(emailWords('en', 'email.invite.cta'))
-          expectMailIn(mail, locale)
+          expect(text, locale).toContain(emailWords('en', 'email.invite.cta'))
+          expect(text, locale).not.toContain(emailWords(locale, 'email.invite.cta'))
+          expectMailIn(mail, 'en')
         }
       } finally {
         // A pending invitation holds a seat.

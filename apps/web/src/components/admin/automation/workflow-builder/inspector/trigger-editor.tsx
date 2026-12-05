@@ -18,6 +18,7 @@ import {
   SelectValue,
 } from '@/components/ui/select'
 import type { TriggerSettingsDraft } from '../use-workflow-builder'
+import { TranslateMessagesField } from './translate-messages-field'
 import { ClampedIntInput, Field, MinutesField, setDroppableSetting } from './shared'
 import { RuleGroupBuilder } from './rule-group-builder'
 import { TRIGGER_EDITOR_MESSAGES as T } from './messages'
@@ -377,6 +378,11 @@ export function TriggerEditor({
           <p className="mt-1 text-[11px] text-muted-foreground">{t(T.audienceHint)}</p>
           {audienceWarning && <p className="mt-1 text-[11px] text-warning">{audienceWarning}</p>}
         </Field>
+
+        <TranslateMessagesField
+          triggerSettings={triggerSettings}
+          onChangeTriggerSettings={onChangeTriggerSettings}
+        />
 
         <Field label={t(T.workflowClass)}>
           <div className="space-y-1.5">

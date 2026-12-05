@@ -113,7 +113,7 @@ export const addTeamMembersFn = createServerFn({ method: 'POST' })
     const { actorFromAuth } = await import('@/lib/server/audit/log')
     const { teamGranterFromAuth } = await import('@/lib/server/domains/principals/team-invitation')
     const { addTeamMembers } = await import('@/lib/server/domains/principals/team-additions')
-    const { invitationCopyForRequest } =
+    const { invitationCopyInMainLanguage } =
       await import('@/lib/server/domains/onboarding/onboarding-email-copy')
 
     try {
@@ -131,7 +131,7 @@ export const addTeamMembersFn = createServerFn({ method: 'POST' })
           headers: getRequestHeaders(),
           invitationCopy:
             data.emails.length > 0
-              ? await invitationCopyForRequest(auth.user.name, null, auth.settings.name)
+              ? await invitationCopyInMainLanguage(auth.user.name, null, auth.settings.name)
               : undefined,
         }
       )

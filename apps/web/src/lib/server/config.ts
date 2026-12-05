@@ -315,6 +315,8 @@ const configSchema = z
     aiAssistantVision: z.string().optional(),
     aiInboxTranslationModel: z.string().optional(),
     aiClassificationModel: z.string().optional(),
+    aiPostTranslationModel: z.string().optional(),
+    aiWorkflowTranslationModel: z.string().optional(),
     aiRequireParameters: envBoolean,
     aiReasoningExclude: envBoolean,
     aiReasoningEffort: z.string().optional(),
@@ -505,6 +507,8 @@ function buildConfigFromEnv(): unknown {
     aiAssistantVision: env('AI_ASSISTANT_VISION'),
     aiInboxTranslationModel: env('AI_INBOX_TRANSLATION_MODEL'),
     aiClassificationModel: env('AI_CLASSIFICATION_MODEL'),
+    aiPostTranslationModel: env('AI_POST_TRANSLATION_MODEL'),
+    aiWorkflowTranslationModel: env('AI_WORKFLOW_TRANSLATION_MODEL'),
     aiRequireParameters: env('AI_REQUIRE_PARAMETERS'),
     aiReasoningExclude: env('AI_REASONING_EXCLUDE'),
     aiReasoningEffort: env('AI_REASONING_EFFORT'),
@@ -815,6 +819,12 @@ export const config = {
   },
   get aiClassificationModel() {
     return loadConfig().aiClassificationModel
+  },
+  get aiPostTranslationModel() {
+    return loadConfig().aiPostTranslationModel
+  },
+  get aiWorkflowTranslationModel() {
+    return loadConfig().aiWorkflowTranslationModel
   },
   get aiRequireParameters() {
     return loadConfig().aiRequireParameters

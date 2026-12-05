@@ -3,7 +3,7 @@
  * LANG-ADMIN-CHANNELS), Languages plan phase 4, area A8: the Channels hub,
  * the email channel (support inbox, replies, spam filter, trusted senders,
  * auto-acknowledgement and email activity), the messenger and GitHub read in
- * German, Arabic (right to left) and French with the checks of the workspace
+ * German and Arabic (right to left) with the checks of the workspace
  * settings specs: no English, no raw ids or placeholders, no Latin leftovers
  * in Arabic, no sideways scroll, labels within two lines, and the
  * teammate's lang and dir on the page.
@@ -15,7 +15,7 @@
  * Set E2E_GALLERY_DIR to save a screenshot of each page and state.
  */
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { adminPage, openAdminIn } from '../../support/languages-admin'
 import {
@@ -26,7 +26,7 @@ import {
 } from '../../support/languages-admin-workspace'
 import { supportDb } from '../../support/db'
 
-const LOCALES = ['de', 'ar', 'fr'] as const
+const LOCALES = sampleLocales('de', 'ar')
 
 /** Addresses, hosts and handles the pages show as they are. */
 const AS_WRITTEN = [

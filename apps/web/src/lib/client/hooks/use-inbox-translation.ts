@@ -170,10 +170,29 @@ export function useInboxTranslation({
 
   const translationFor = useCallback(
     (message: AgentConversationMessageDTO): MessageTranslationDisplay | undefined => {
-      if (!enabledFlag || !translationState?.enabled) return undefined
-      if (message.isInternal || message.contentJson) return undefined
+      if (!enabledFlag || message.isInternal) return undefined
       const showingOriginal = showOriginalIds.has(message.id)
       const onToggleOriginal = () => toggleOriginal(message.id)
+
+      // A message sent translated (a teammate's reply, or a workflow message
+      // in the customer's language) always offers its original, whether or
+      // not translation is on for the conversation now.
+      if (message.senderType === 'agent' && message.translatedFrom) {
+        return {
+          label: intl.formatMessage(
+            {
+              id: 'admin.inbox.translation.translatedTo',
+              defaultMessage: 'Translated to {language}',
+            },
+            { language: languageDisplayName(message.translatedFrom.targetLocale, intl.locale) }
+          ),
+          translatedContent: message.content,
+          originalContent: message.translatedFrom.originalContent,
+          showingOriginal,
+          onToggleOriginal,
+        }
+      }
+      if (!translationState?.enabled || message.contentJson) return undefined
 
       if (message.senderType === 'visitor') {
         const fetched = translationsQuery.data?.translations[message.id]
@@ -193,21 +212,6 @@ export function useInboxTranslation({
           ),
           translatedContent: fetched.content,
           originalContent: message.content,
-          showingOriginal,
-          onToggleOriginal,
-        }
-      }
-      if (message.senderType === 'agent' && message.translatedFrom) {
-        return {
-          label: intl.formatMessage(
-            {
-              id: 'admin.inbox.translation.translatedTo',
-              defaultMessage: 'Translated to {language}',
-            },
-            { language: languageDisplayName(message.translatedFrom.targetLocale, intl.locale) }
-          ),
-          translatedContent: message.content,
-          originalContent: message.translatedFrom.originalContent,
           showingOriginal,
           onToggleOriginal,
         }

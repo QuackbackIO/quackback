@@ -1,8 +1,8 @@
 /**
  * People and segments in the teammate's language (area LANG-ADMIN-PEOPLE),
  * Languages plan phase 4, area A4: the users list, a person's profile, the
- * segment form, leads, companies and invitations read in German, Arabic
- * (right to left) and Traditional Chinese, with no English from the
+ * segment form, leads, companies and invitations read in German and Arabic
+ * (right to left) and Simplified Chinese, with no English from the
  * catalogue, no raw message ids, no unfilled placeholders and, in Arabic and
  * Chinese, no stray Latin words; the page carries the teammate's lang and
  * dir, never scrolls sideways, and its menu, tab and column labels stay
@@ -19,7 +19,7 @@
  */
 import type { Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
-import { catalogue, snap } from '../../support/languages'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
 import { workspaceName } from '../../support/languages-people'
 import { createCustomer, ticketApi, type ApiCustomer } from '../../support/tickets'
 import {
@@ -31,7 +31,7 @@ import {
   openAdminIn,
 } from '../../support/languages-admin'
 
-const LOCALES = ['de', 'ar', 'zh-tw'] as const
+const LOCALES = sampleLocales('de', 'ar', 'zh-cn')
 
 /** Other teammates and customers the suite makes, named in lists. */
 const MADE_NAMES = /(Teammate|Customer) [0-9a-z]{6,12}/

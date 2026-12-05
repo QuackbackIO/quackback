@@ -430,6 +430,8 @@ describe('replayGateVerdict', () => {
       '0353_status_hardening',
       '0354_status_prober_keys',
       '0355_kb_translation_failures',
+      '0356_conversation_visitor_locale',
+      '0357_workflow_block_translations',
     ])
     const verdict = replayGateVerdict(before, verdictsFor(replaySetFor(before)), false)
     expect(verdict.ok).toBe(false)

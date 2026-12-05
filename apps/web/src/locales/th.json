@@ -11165,6 +11165,8 @@
   "admin.settings.widget.settingsPage.launcherGreeting": "คำทักทายของปุ่มเปิด",
   "admin.settings.widget.settingsPage.eGNeedA": "เช่น ต้องการความช่วยเหลือไหม",
   "admin.status.admin.headerTitle": "สถานะ",
+  "admin.automation.builder.trigger.translateMessages": "แปลข้อความเป็นภาษาของลูกค้า",
+  "admin.automation.builder.trigger.translateMessagesHint": "AI จะแปลข้อความและปุ่ม เพื่อนร่วมทีมยังอ่านต้นฉบับได้",
   "admin.settings.workspace.membersTab.justYou": "ตอนนี้มีแค่คุณคนเดียว เพิ่มสมาชิกทีมเพื่อช่วยกันตอบลูกค้าและคัดแยกฟีดแบ็ก",
   "admin.settings.workspace.roleEditor.aiKnowledgeNote": "สิทธิ์จัดการแบบใดแบบหนึ่งก็ดูความรู้ AI ได้ทั้งหมด รวมถึงรายการที่ผู้ช่วยเพียงตัวเดียวใช้ การเปลี่ยนรายการต้องมีสิทธิ์จัดการของผู้ช่วยทุกตัวที่ใช้รายการนั้น",
   "admin.integrationProviders.trello.resyncStillPrevious": "ซิงก์สถานะยังติดตามบอร์ดก่อนหน้าอยู่ ปิดแล้วเปิดใหม่เพื่อให้ติดตามบอร์ดนี้",

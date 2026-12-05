@@ -23,6 +23,7 @@
  * - conversations.ts list_conversations, get_conversation,
  *                    reply_to_conversation, suggest_post, share_post,
  *                    set_conversation_status
+ * - people.ts        set_person_language
  * - tickets.ts       list_tickets, get_ticket, create_ticket,
  *                    reply_to_ticket, add_ticket_note, link_ticket,
  *                    unlink_ticket
@@ -53,6 +54,7 @@ import { registerSuggestionTools } from './suggestions'
 import { registerHelpCenterTools } from './help-center'
 import { registerHelpCenterTranslationTools } from './help-center-translations'
 import { registerConversationTools } from './conversations'
+import { registerPeopleTools } from './people'
 import { registerTicketTools } from './tickets'
 import { registerFileTools } from './files'
 import { registerWidgetTools } from './widget'
@@ -70,6 +72,7 @@ export function registerTools(server: McpServer, auth: McpAuthContext) {
   registerHelpCenterTools(server, auth)
   registerHelpCenterTranslationTools(server, auth)
   registerConversationTools(server, auth)
+  registerPeopleTools(server, auth)
   registerTicketTools(server, auth)
   registerFileTools(server, auth)
   registerWidgetTools(server, auth)

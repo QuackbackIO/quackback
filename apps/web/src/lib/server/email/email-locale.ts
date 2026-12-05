@@ -1,14 +1,13 @@
 /**
  * The language an email is written in, and its words in that language.
  *
- * Each email resolves its reader's language with the email order of
- * `resolvePersonLocale`: the language the person chose, then the
- * browser language of the request the email answers (sign-in links, password
- * resets, address checks), then the language detected at their latest
- * sign-in, the sign-in provider's language, the main language, English.
- * The words come from the app's own catalogues, so an email speaks the
- * language the product does; words people wrote are passed through as
- * written.
+ * Every email follows one order (`emailLocaleOf`): the language the person
+ * chose, then the language detected at their latest sign-in or widget
+ * identify, then the main language, then English. Nothing else decides it:
+ * not the browser of the request an email answers, not the sign-in
+ * provider's language, not the reader's country. The words come from the
+ * app's own catalogues, so an email speaks the language the product does;
+ * words people wrote are passed through as written.
  */
 import { createIntl } from 'react-intl'
 import type { PrincipalId, UserId } from '@quackback/ids'
@@ -16,7 +15,7 @@ import type { EmailLocale } from '@quackback/email'
 import {
   DEFAULT_LOCALE,
   loadMessages,
-  resolvePersonLocale,
+  normalizeLocale,
   type SupportedLocale,
 } from '@/lib/shared/i18n'
 import { htmlLangDir } from '@/lib/shared/document-locale'
@@ -54,8 +53,6 @@ export interface EmailReader {
 }
 
 interface LocaleOptions {
-  /** The browser language of the request the email answers, when it answers one. */
-  acceptLanguage?: string | null
   /** Leave out the detected language (alerts about a sign-in). */
   skipDetected?: boolean
 }
@@ -63,7 +60,22 @@ interface LocaleOptions {
 interface ReaderFacts {
   chosen: string | null
   detected: string | null
-  accountLocale: string | null
+}
+
+/**
+ * The language of an email: the first of the person's chosen language, their
+ * detected language and the main language that the product has, else English.
+ */
+export function emailLocaleOf(input: {
+  chosen?: string | null
+  detected?: string | null
+  mainLanguage?: string | null
+}): SupportedLocale {
+  for (const candidate of [input.chosen, input.detected, input.mainLanguage]) {
+    const locale = candidate ? normalizeLocale(candidate) : null
+    if (locale) return locale
+  }
+  return DEFAULT_LOCALE
 }
 
 async function readerFacts(reader: EmailReader): Promise<ReaderFacts | null> {
@@ -71,7 +83,6 @@ async function readerFacts(reader: EmailReader): Promise<ReaderFacts | null> {
   const columns = {
     chosen: user.preferredLanguage,
     detected: user.detectedLocale,
-    accountLocale: user.locale,
   }
   const where = reader.principalId
     ? eq(principal.id, reader.principalId as PrincipalId)
@@ -87,20 +98,14 @@ async function readerFacts(reader: EmailReader): Promise<ReaderFacts | null> {
     .leftJoin(principal, eq(principal.userId, user.id))
     .where(where)
     .limit(1)
-  if (!row) return null
-  return {
-    chosen: row.chosen,
-    detected: row.detected,
-    accountLocale: row.accountLocale,
-  }
+  return row ?? null
 }
 
 /**
- * The language for an email to `reader`. `acceptLanguage` is the browser
- * language of the request the email answers, when it answers one. Never
- * throws: a person who cannot be read gets the workspace's steps (the main
- * language), and settings that cannot be read leave the person's own steps,
- * then English.
+ * The language for an email to `reader` ({@link emailLocaleOf}). An address
+ * with no account gets the main language. Never throws: a person who cannot
+ * be read gets the main language, and settings that cannot be read leave the
+ * person's own steps, then English.
  */
 export async function recipientLocale(
   reader: EmailReader,
@@ -118,13 +123,11 @@ export async function recipientLocale(
         return null
       }),
     ])
-    return resolvePersonLocale({
+    return emailLocaleOf({
       chosen: facts?.chosen,
-      acceptLanguage: opts.acceptLanguage,
       // A sign-in alert skips it: the sign-in it reports may have just
       // written someone else's browser language there.
       detected: opts.skipDetected ? null : facts?.detected,
-      accountLocale: facts?.accountLocale,
       mainLanguage: language?.mainLanguage,
     })
   } catch (error) {
@@ -139,14 +142,4 @@ export async function recipientEmailLocale(
   opts: LocaleOptions = {}
 ): Promise<EmailLocale> {
   return emailLocaleFor(await recipientLocale(reader, opts))
-}
-
-/** The browser language of the current request, or null outside one. */
-export async function requestAcceptLanguage(): Promise<string | null> {
-  try {
-    const { getRequestHeaders } = await import('@tanstack/react-start/server')
-    return getRequestHeaders().get('accept-language')
-  } catch {
-    return null
-  }
 }
