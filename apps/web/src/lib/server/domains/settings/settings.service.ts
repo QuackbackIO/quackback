@@ -89,6 +89,7 @@ import { withCurrentStorageReadTokens } from '@/lib/server/content/storage-read-
 import { logSettingsReadError } from './settings-log'
 import { getTierLimits } from './tier-limits.service'
 import { TierLimitError } from '@/lib/server/errors/tier-limit-error'
+import { EntitlementRequiredError } from '@/lib/server/errors/entitlement-error'
 
 const log = logger.child({ component: 'settings' })
 
@@ -824,6 +825,7 @@ export function parseLanguageConfig(
       normalizeLocale(stored.mainLanguage ?? '') ??
       normalizeLocale(helpCenterDefault ?? '') ??
       DEFAULT_LANGUAGE_CONFIG.mainLanguage,
+    translatePosts: stored.translatePosts === true,
   }
 }
 
@@ -878,8 +880,14 @@ export async function updateLanguageConfig(
     const { next, swappedArticleIds } = await writeLockedSettings(options, async (tx, org) => {
       const helpCenter = parseJsonConfig(org.helpCenterConfig, DEFAULT_HELP_CENTER_CONFIG)
       const existing = parseLanguageConfig(org.languageConfig, helpCenter.locales?.default)
+      if (input.translatePosts === true && !existing.translatePosts) {
+        const { assertPostTranslationCanTurnOn } = await import('./post-translation-setting')
+        assertPostTranslationCanTurnOn(org.cloud ?? null)
+      }
       const next: LanguageConfig = {
+        ...existing,
         mainLanguage: mainLanguage ?? existing.mainLanguage,
+        translatePosts: input.translatePosts ?? existing.translatePosts,
       }
       const locales = { ...DEFAULT_HELP_CENTER_LOCALES_CONFIG, ...helpCenter.locales }
       const current = { ...helpCenter, locales: { ...locales, default: existing.mainLanguage } }
@@ -906,7 +914,7 @@ export async function updateLanguageConfig(
     afterSettingsCommit(options.executor, () => refreshArticleEmbeddings(swappedArticleIds))
     return next
   } catch (error) {
-    if (error instanceof ValidationError) throw error
+    if (error instanceof ValidationError || error instanceof EntitlementRequiredError) throw error
     log.error({ err: error }, 'update language config failed')
     wrapDbError('update language config', error)
   }
