@@ -5,7 +5,7 @@
  * switched off, and "Show original" is one remembered choice.
  */
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { act, cleanup, render, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { IntlProvider } from 'react-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
@@ -22,7 +22,8 @@ vi.mock('@/lib/server/functions/post-translations', () => ({
   widgetRequestPostBodyTranslationFn: server.widgetBody,
 }))
 
-const { setShowOriginalPosts, useListedPostTitle } = await import('../use-post-translations')
+const { resetShowOriginalPostsForTests, setShowOriginalPosts, useListedPostTitle } =
+  await import('../use-post-translations')
 const { useTranslatedPost } = await import('../use-translated-post')
 
 function Title({ id, title, on = true }: { id: string; title: string; on?: boolean }) {
@@ -42,6 +43,11 @@ function Page({
     <div>
       <h1 {...reading.langProps}>{reading.title}</h1>
       <span>{reading.line.result?.status ?? 'none'}</span>
+      {reading.line.offerTranslation && (
+        <button type="button" onClick={reading.line.onShowTranslation}>
+          Show translation
+        </button>
+      )}
     </div>
   )
 }
@@ -150,5 +156,34 @@ describe('a post page', () => {
     view.rerender(tree('Dunkles Design'))
     expect(await screen.findByRole('heading', { name: 'Thème sombre' })).toBeTruthy()
     expect(server.body).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('a reader who chose originals', () => {
+  it('asks nothing on load, for a list or a post page, until they switch to translations', async () => {
+    window.localStorage.setItem('quackback:posts:show-original', '1')
+    resetShowOriginalPostsForTests()
+    server.titles.mockResolvedValue({ locale: 'fr', results: [translated('post_6', 'Export CSV')] })
+    server.body.mockResolvedValue({ locale: 'fr', results: [translated('post_9', 'Mode sombre')] })
+    renderIn(
+      'fr',
+      <>
+        <ul>
+          <Title id="post_6" title="CSV-Export" />
+        </ul>
+        <Page />
+      </>
+    )
+    await act(() => new Promise((r) => setTimeout(r, 60)))
+    expect(server.titles).not.toHaveBeenCalled()
+    expect(server.body).not.toHaveBeenCalled()
+    expect(screen.getByRole('heading', { name: 'Dunkelmodus' })).toBeTruthy()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show translation' }))
+    expect(await screen.findByRole('heading', { name: 'Mode sombre' })).toBeTruthy()
+    expect(await screen.findByText('Export CSV')).toBeTruthy()
+    expect(server.body).toHaveBeenCalledTimes(1)
+    expect(server.titles).toHaveBeenCalledTimes(1)
+    expect(window.localStorage.getItem('quackback:posts:show-original')).toBeNull()
   })
 })
