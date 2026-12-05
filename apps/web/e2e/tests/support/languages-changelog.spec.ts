@@ -10,12 +10,14 @@
  * Set E2E_GALLERY_DIR to also save a screenshot of each result there.
  */
 import { generateId, toUuid } from '@quackback/ids'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { test, expect } from '../../support/fixtures'
 import { ISOLATED } from '../../support/automation'
 import { supportDb } from '../../support/db'
 import { withSettings, type SettingsPatch } from '../../support/isolated-settings'
 import { asVisitor, openWidgetAt, snap, words } from '../../support/languages'
+import { fakeAi } from '../../support/fake-ai-client'
+import { waitForHydration } from '../../utils/helpers'
 
 /** English main language; the changelog offers German and French. */
 const CHANGELOG_LANGUAGES: SettingsPatch = {
@@ -45,6 +47,22 @@ async function seedVersion(
 }
 
 const notice = (page: Page) => page.getByTestId('changelog-fallback-notice')
+
+/** The entry's editor, and its language bar. */
+async function openEntryEditor(page: Page, entryId: string): Promise<Locator> {
+  await page.goto(`/admin/changelog?entry=${entryId}`)
+  const bar = page.getByRole('tablist', { name: 'Entry languages' })
+  await expect(bar).toBeVisible({ timeout: 20_000 })
+  return bar
+}
+
+/** The stored version of an entry in one language. */
+async function versionRow(entryId: string, locale: string) {
+  const [row] = await supportDb()`SELECT status, title, source_revision
+    FROM changelog_entry_translations
+    WHERE changelog_entry_id = ${toUuid(entryId)} AND locale = ${locale}`
+  return row ?? null
+}
 
 test.describe('the changelog in more than one language', () => {
   test.skip(!ISOLATED, "turns on the workspace's changelog languages; runs in support-isolated")
@@ -110,6 +128,128 @@ test.describe('the changelog in more than one language', () => {
           await snap(page, 'lang-cl-1-widget-fr')
         })
       })
+    }
+  )
+
+  test(
+    'LANG-CL-2 the changelog languages are picked on the Language card; an English edit flags German "Needs update", and "Mark as up to date" clears it',
+    { tag: ['@core', '@isolated'] },
+    async ({ asPerson, marker }) => {
+      await withSettings(
+        { ...CHANGELOG_LANGUAGES, language_config: { mainLanguage: 'en', changelogLanguages: [] } },
+        async () => {
+          const admin = await asPerson('admin')
+          await admin.goto('/admin/settings/general')
+          const picker = admin.getByRole('button', { name: 'Changelog languages' })
+          await waitForHydration(picker)
+          await expect(picker).toHaveText('Main language only')
+          await picker.click()
+          await admin.getByRole('menuitemcheckbox', { name: 'German (Deutsch)' }).click()
+          await expect(picker).toHaveText('German')
+          await expect(admin.getByRole('menuitemcheckbox', { name: 'English' })).toHaveCount(0)
+          await snap(admin, 'lang-cl-2-language-card')
+          await admin.keyboard.press('Escape')
+          const [stored] = await supportDb()`SELECT language_config FROM settings LIMIT 1`
+          expect(JSON.parse(stored.language_config as string)).toMatchObject({
+            changelogLanguages: ['de'],
+          })
+
+          const entryId = await seedEntry(`Dark mode ${marker}`, 'Dark mode is here.')
+          await seedVersion(entryId, 'de', {
+            title: `Dunkelmodus ${marker}`,
+            body: 'Der Dunkelmodus ist da.',
+            status: 'published',
+          })
+
+          let bar = await openEntryEditor(admin, entryId)
+          await expect(bar.getByRole('tab', { name: /Deutsch/ })).toHaveText('DeutschPublished')
+          // Seeded as Markdown only: the editor opens with that text, not empty.
+          await expect(
+            admin.locator('.ProseMirror').filter({ hasText: 'Dark mode is here.' })
+          ).toBeVisible()
+
+          // Edit the English title and save the entry.
+          const englishTitle = admin.getByPlaceholder("What's new?")
+          await waitForHydration(englishTitle)
+          await englishTitle.fill(`Dark mode, everywhere ${marker}`)
+          await admin.getByRole('button', { name: 'Update and publish' }).click()
+          await expect(englishTitle).toHaveCount(0, { timeout: 20_000 })
+          expect(await versionRow(entryId, 'de')).toMatchObject({ source_revision: 1 })
+
+          bar = await openEntryEditor(admin, entryId)
+          const german = bar.getByRole('tab', { name: /Deutsch/ })
+          await expect(german).toHaveText('DeutschNeeds update')
+          await german.click()
+          await expect(admin.getByTestId('changelog-version-needs-update')).toContainText(
+            'The English text changed since this version was made.'
+          )
+          await expect(
+            admin.locator('.ProseMirror').filter({ hasText: 'Der Dunkelmodus ist da.' })
+          ).toBeVisible()
+          await snap(admin, 'lang-cl-2-needs-update')
+          await admin.getByRole('button', { name: 'Mark as up to date' }).click()
+          await expect(german).toHaveText('DeutschPublished')
+          await expect(admin.getByTestId('changelog-version-needs-update')).toHaveCount(0)
+          expect(await versionRow(entryId, 'de')).toMatchObject({ source_revision: 2 })
+        }
+      )
+    }
+  )
+
+  test(
+    'LANG-CL-3 an AI draft stays hidden from readers until it is published',
+    { tag: ['@core', '@isolated'] },
+    async ({ asPerson, browser, marker }) => {
+      const english = `Dark mode ${marker}`
+      const french = `Mode sombre ${marker}`
+      await fakeAi.script({
+        marker: english,
+        json: { title: french, content: 'Le mode sombre est là.' },
+      })
+      try {
+        await withSettings(CHANGELOG_LANGUAGES, async () => {
+          const entryId = await seedEntry(english, 'Dark mode is here.')
+          const admin = await asPerson('admin')
+          const bar = await openEntryEditor(admin, entryId)
+          const tab = bar.getByRole('tab', { name: /Français/ })
+          await waitForHydration(tab)
+          await expect(tab).toHaveText('FrançaisNot translated')
+          await tab.click()
+          await expect(
+            admin.getByText('AI makes a draft. Nothing goes live until you publish it.')
+          ).toBeVisible()
+          await admin.getByRole('button', { name: 'Translate with AI' }).click()
+          await expect(admin.getByLabel('Title')).toHaveValue(french, { timeout: 20_000 })
+          await expect(tab).toHaveText('FrançaisDraft')
+          expect(await versionRow(entryId, 'fr')).toMatchObject({ status: 'draft', title: french })
+          // Enter in the version's title keeps the editor open on it.
+          await admin.getByLabel('Title').press('Enter')
+          await expect(admin.getByLabel('Title')).toHaveValue(french)
+          await expect(tab).toHaveAttribute('aria-selected', 'true')
+          const [request] = await fakeAi.requests({ contains: english, endpoint: 'chat' })
+          expect(request.text).toContain('into the locale "fr"')
+          await snap(admin, 'lang-cl-3-ai-draft')
+
+          await asVisitor(browser, 'fr-FR', async (reader) => {
+            await reader.goto(`/changelog/${entryId}`)
+            await expect(reader.getByRole('heading', { level: 1, name: english })).toBeVisible()
+            await expect(reader.getByText(french)).toHaveCount(0)
+            await expect(notice(reader)).toBeVisible()
+          })
+
+          await admin.getByRole('button', { name: 'Publish Français' }).click()
+          await expect(tab).toHaveText('FrançaisPublished')
+
+          await asVisitor(browser, 'fr-FR', async (reader) => {
+            await reader.goto(`/changelog/${entryId}`)
+            await expect(reader.getByRole('heading', { level: 1, name: french })).toBeVisible()
+            await expect(notice(reader)).toHaveCount(0)
+            await snap(reader, 'lang-cl-3-published-fr')
+          })
+        })
+      } finally {
+        await fakeAi.clear(english)
+      }
     }
   )
 })

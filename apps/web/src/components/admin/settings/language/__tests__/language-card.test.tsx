@@ -52,6 +52,31 @@ vi.mock('@/components/ui/select', () => ({
   ),
 }))
 
+// The changelog languages menu opens in a portal too; checkboxes stand in.
+vi.mock('@/components/ui/dropdown-menu', () => ({
+  DropdownMenu: ({ children }: { children: ReactNode }) => <>{children}</>,
+  DropdownMenuTrigger: ({ children }: { children: ReactNode }) => <>{children}</>,
+  DropdownMenuContent: ({ children }: { children: ReactNode }) => <div>{children}</div>,
+  DropdownMenuCheckboxItem: ({
+    checked,
+    onCheckedChange,
+    children,
+  }: {
+    checked: boolean
+    onCheckedChange: (on: boolean) => void
+    children: ReactNode
+  }) => (
+    <label>
+      <input
+        type="checkbox"
+        checked={checked}
+        onChange={(e) => onCheckedChange(e.target.checked)}
+      />
+      {children}
+    </label>
+  ),
+}))
+
 const { LanguageCard } = await import('../language-card')
 // The confirmation is a lazy chunk; loading it up front keeps a cold first
 // import out of each test's wait for the dialog.
@@ -75,6 +100,20 @@ afterEach(() => {
 })
 
 describe('LanguageCard', () => {
+  it('adds a changelog language, from every language but the main one, and saves at once', async () => {
+    server.update.mockResolvedValue({ mainLanguage: 'en', changelogLanguages: ['de'] })
+    renderCard()
+    expect(screen.getByText('Main language only')).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: 'English' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('checkbox', { name: 'German (Deutsch)' }))
+
+    await waitFor(() =>
+      expect(server.update).toHaveBeenCalledWith({ data: { changelogLanguages: ['de'] } })
+    )
+    expect(await screen.findByText('German')).toBeInTheDocument()
+  })
+
   it('says the main language is a default, and offers no choice that forces it on visitors', () => {
     renderCard()
     expect(

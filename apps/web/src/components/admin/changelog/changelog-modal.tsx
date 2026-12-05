@@ -30,6 +30,9 @@ import {
 } from '@quackback/ids'
 import type { JSONContent } from '@tiptap/react'
 import type { EditorDocument } from '@/components/ui/rich-text-editor'
+import { getChangelogLanguagesFn } from '@/lib/server/functions/changelog-translations'
+import { ChangelogLanguageBar } from './changelog-language-bar'
+import { ChangelogVersionEditor, changelogVersionKeys } from './changelog-version-editor'
 
 interface ChangelogModalContentProps {
   entryId: ChangelogId
@@ -61,6 +64,13 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
   const { data: entry, isLoading } = useQuery({
     ...changelogQueries.detail(entryId),
   })
+  // The entry's languages; the bar shows once the changelog offers any.
+  const { data: languages } = useQuery({
+    queryKey: changelogVersionKeys.languages(entryId),
+    queryFn: () => getChangelogLanguagesFn({ data: { entryId } }),
+  })
+  const [activeLocale, setActiveLocale] = useState<string | null>(null)
+  const activeVersion = languages?.languages.find((l) => l.locale === activeLocale)
 
   const form = useForm({
     resolver: standardSchemaResolver(updateChangelogSchema),
@@ -218,22 +228,42 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
         <div className="flex flex-1 min-h-0">
           {/* Left: Content editor */}
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <ChangelogFormFields
-              form={form}
-              contentJson={contentJson}
-              onContentChange={handleContentChange}
-              error={
-                updateChangelogMutation.isError
-                  ? errorText(
-                      updateChangelogMutation.error,
-                      intl.formatMessage({
-                        id: 'admin.changelog.modal.saveFailed',
-                        defaultMessage: "Couldn't save the entry",
-                      })
-                    )
-                  : undefined
-              }
-            />
+            {languages && languages.languages.length > 0 && (
+              <ChangelogLanguageBar
+                ownLocale={languages.locale}
+                entries={languages.languages}
+                active={activeVersion ? activeVersion.locale : languages.locale}
+                onSelect={(locale) => setActiveLocale(locale === languages.locale ? null : locale)}
+              />
+            )}
+            {languages && activeVersion ? (
+              <ChangelogVersionEditor
+                key={activeVersion.locale}
+                entryId={entryId}
+                locale={activeVersion.locale}
+                ownLocale={languages.locale}
+                state={activeVersion.state}
+                aiAvailable={languages.aiAvailable}
+                own={{ title: form.getValues('title') ?? '', contentJson }}
+              />
+            ) : (
+              <ChangelogFormFields
+                form={form}
+                contentJson={contentJson}
+                onContentChange={handleContentChange}
+                error={
+                  updateChangelogMutation.isError
+                    ? errorText(
+                        updateChangelogMutation.error,
+                        intl.formatMessage({
+                          id: 'admin.changelog.modal.saveFailed',
+                          defaultMessage: "Couldn't save the entry",
+                        })
+                      )
+                    : undefined
+                }
+              />
+            )}
           </div>
 
           {/* Right: Metadata sidebar (desktop only) */}
