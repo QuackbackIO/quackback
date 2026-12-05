@@ -144,7 +144,8 @@ export const ENTITLEMENTS = {
     friendly: 'AI translation',
     plural: false,
     tierFeature: null,
-    chokepoint: 'lib/server/functions/help-center-settings.ts (updateHelpCenterAutoTranslateFn)',
+    chokepoint:
+      'lib/server/functions/help-center-settings.ts (updateHelpCenterAutoTranslateFn), lib/server/domains/posts/post-translation.limits.ts (newTranslationsAllowed); turning post translation on is refused in assertPostTranslationCanTurnOn (domains/settings/post-translation-setting)',
   },
   workflows: {
     friendly: 'Workflows',

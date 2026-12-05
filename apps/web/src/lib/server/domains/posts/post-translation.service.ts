@@ -34,6 +34,7 @@ import {
   type TiptapContent,
 } from '@/lib/server/db'
 import { postViewFilter, type Actor } from '@/lib/server/policy'
+import { contentJsonForClient } from '@/lib/server/content/storage-read-urls'
 import { readsAsPageLanguage } from '@/lib/shared/content-language'
 import {
   AiAllowanceExhaustedError,
@@ -327,14 +328,16 @@ export async function translatePostBody(
 
   const hash = postSourceHash(post)
   const row = (await readCache([post.id], locale)).get(post.id)
-  if (row && row.sourceHash === hash && (row.sameLanguage || row.contentJson)) {
+  // Only a row the post page made has read the body (`content` is set); a
+  // list's verdict from the title alone never stands in for it.
+  if (row && row.sourceHash === hash && row.content !== null) {
     return row.sameLanguage
       ? { postId: post.id, status: 'same_language' }
       : {
           postId: post.id,
           status: 'translated',
           title: row.title,
-          contentJson: row.contentJson,
+          contentJson: contentJsonForClient(row.contentJson),
           sourceLanguage: post.contentLanguage,
         }
   }
@@ -401,7 +404,8 @@ async function translateBody(post: VisiblePost, locale: string): Promise<PostTra
           contentJson: accepted.contentJson,
           sameLanguage: false,
         }
-      : { title: post.title, content: null, contentJson: null, sameLanguage: true }
+      : // An empty body marks a row the post page checked and found in the reader's language.
+        { title: post.title, content: '', contentJson: null, sameLanguage: true }
   const row = {
     ...values,
     sourceHash: postSourceHash(post),
@@ -420,7 +424,7 @@ async function translateBody(post: VisiblePost, locale: string): Promise<PostTra
         postId: post.id,
         status: 'translated',
         title: values.title,
-        contentJson: values.contentJson,
+        contentJson: contentJsonForClient(values.contentJson),
         sourceLanguage,
       }
 }
