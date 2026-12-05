@@ -19,6 +19,7 @@ export function forLocale<T>(table: Record<string, T>, locale: string | undefine
 /** The panel's (and its frame's) accessible name. */
 const PANEL_TITLE: Record<string, string> = {
   ar: 'مساعدة',
+  bg: 'Помощ',
   cs: 'Nápověda',
   de: 'Hilfe',
   el: 'Βοήθεια',
@@ -60,6 +61,12 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     close: 'إغلاق المساعدة',
     unread: (n, c) => `${n}، ${c} غير مقروءة`,
     updates: (n) => `${n}، تحديثات جديدة`,
+  },
+  bg: {
+    open: 'Отваряне на помощта',
+    close: 'Затваряне на помощта',
+    unread: (n, c) => `${n}, ${c} непрочетени`,
+    updates: (n) => `${n}, нови актуализации`,
   },
   cs: {
     open: 'Otevřít nápovědu',

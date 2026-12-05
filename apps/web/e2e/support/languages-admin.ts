@@ -44,7 +44,7 @@ export const OTHER_LOCALES = [
 ] as const
 
 /** Languages written in a script other than Latin. */
-export const NON_LATIN_LOCALES = new Set(['ar', 'ru', 'uk', 'th', 'zh-cn', 'zh-tw', 'el'])
+export const NON_LATIN_LOCALES = new Set(['ar', 'ru', 'uk', 'th', 'zh-cn', 'zh-tw', 'el', 'bg'])
 
 /**
  * Admin pages whose every string is translated, so they carry the teammate's
