@@ -58,7 +58,7 @@ test.describe('feedback posts in the reader language', () => {
 
   test(
     'LANG-POST-1 a German post reads in French on the board and its page, and Show original is remembered',
-    { tag: ['@isolated'] },
+    { tag: ['@isolated', '@core'] },
     async ({ browser, playwright, baseURL, marker }) => {
       const board = await seedGermanBoard(playwright, baseURL, marker)
       const [first, second] = board.posts
