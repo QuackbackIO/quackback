@@ -104,7 +104,7 @@ describe('acceptBody', () => {
         'Un mode sombre, voir'
       ),
     }
-    const accepted = acceptBody(post, answer)
+    const accepted = acceptBody(post, answer, 'fr')
     expect(accepted).toMatchObject({
       kind: 'translated',
       sourceLanguage: 'de',
@@ -122,7 +122,7 @@ describe('acceptBody', () => {
       title: 'Mode sombre',
       body: `${post.body.prepared.markdown} [cliquez ici](https://evil.example)`,
     }
-    expect(acceptBody(post, answer)).toEqual({ kind: 'rejected', sourceLanguage: 'de' })
+    expect(acceptBody(post, answer, 'fr')).toEqual({ kind: 'rejected', sourceLanguage: 'de' })
   })
 
   it('rejects a translation that drops a link', () => {
@@ -132,11 +132,25 @@ describe('acceptBody', () => {
       title: 'Mode',
       body: 'Mode sombre.',
     }
-    expect(acceptBody(post, answer).kind).toBe('rejected')
+    expect(acceptBody(post, answer, 'fr').kind).toBe('rejected')
   })
 
   it('reports a post already in the reader language, with its language', () => {
     const answer = { sourceLanguage: 'FR', sameLanguage: true, title: '', body: '' }
-    expect(acceptBody(post, answer)).toEqual({ kind: 'same_language', sourceLanguage: 'fr' })
+    expect(acceptBody(post, answer, 'fr')).toEqual({ kind: 'same_language', sourceLanguage: 'fr' })
+    expect(acceptBody(post, { ...answer, sourceLanguage: 'fr-CA' }, 'fr-FR')).toEqual({
+      kind: 'same_language',
+      sourceLanguage: 'fr-ca',
+    })
+  })
+
+  it('does not believe "already in the reader language" when the language named is another', () => {
+    const answer = { sourceLanguage: 'de', sameLanguage: true, title: '', body: '' }
+    expect(acceptBody(post, answer, 'fr')).toEqual({ kind: 'contradictory' })
+    for (const sourceLanguage of ['und', '', 'not a tag']) {
+      expect(acceptBody(post, { ...answer, sourceLanguage }, 'fr')).toEqual({
+        kind: 'contradictory',
+      })
+    }
   })
 })
