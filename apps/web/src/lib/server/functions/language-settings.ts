@@ -57,3 +57,21 @@ export const previewMainLanguageChangeFn = createServerFn({ method: 'GET' })
       toIsExtraLanguage: locales.additional.includes(data.mainLanguage),
     })
   })
+
+/**
+ * Whether feedback post translation can be turned on (an AI model is set for
+ * it), and how many posts it translated this month, for the Language card.
+ */
+export const getPostTranslationStatusFn = createServerFn({ method: 'GET' }).handler(
+  async (): Promise<{ aiAvailable: boolean; translatedThisMonth: number }> => {
+    await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
+    const [{ translationModelFor }, { countPostsTranslatedThisMonth }] = await Promise.all([
+      import('@/lib/server/domains/ai/translate-call'),
+      import('@/lib/server/domains/posts/post-translation.limits'),
+    ])
+    return {
+      aiAvailable: translationModelFor('postTranslation') !== null,
+      translatedThisMonth: await countPostsTranslatedThisMonth(),
+    }
+  }
+)
