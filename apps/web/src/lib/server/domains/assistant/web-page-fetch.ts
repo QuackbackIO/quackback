@@ -6,7 +6,8 @@
  * both read pages through here.
  */
 import { createHash } from 'node:crypto'
-import type { WebPageFailureReason } from '@/lib/server/db'
+import type { AssistantWebsiteMode, WebPageFailureReason } from '@/lib/server/db'
+import type { AssistantWebsiteId } from '@quackback/ids'
 import { ValidationError } from '@/lib/shared/errors'
 import { safeFetch, SsrfError } from '@/lib/server/content/ssrf-guard'
 
@@ -256,6 +257,31 @@ export class WebsiteReadError extends Error {
   ) {
     super(cause.message, { cause })
     this.name = 'WebsiteReadError'
+  }
+}
+
+/** The website that holds a page, as an add that is refused names it. */
+export interface WebPageHolder {
+  id: AssistantWebsiteId
+  seedUrl: string
+  mode: AssistantWebsiteMode
+  /** The website as the admin list names it. */
+  label: string
+}
+
+/**
+ * Adding a single page another website (or an earlier single-page add)
+ * already holds: the page stays with its holder, availability included.
+ * `url` is the address the read landed on; `website` is null for a page no
+ * website holds.
+ */
+export class WebPageAlreadyAddedError extends Error {
+  constructor(
+    readonly url: string,
+    readonly website: WebPageHolder | null
+  ) {
+    super(`${url} is already added`)
+    this.name = 'WebPageAlreadyAddedError'
   }
 }
 
