@@ -378,7 +378,7 @@ describe('the real corpus', () => {
       '0326_kb_articles_locale.sql',
       '0327_kb_categories_locale.sql',
       '0338_status_monitoring_schema.sql',
-      '0358_changelog_translations.sql',
+      '0359_changelog_translations.sql',
     ])
   })
 

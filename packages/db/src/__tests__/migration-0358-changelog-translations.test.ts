@@ -13,7 +13,7 @@ import { createDb, type Database } from '../client'
  * JSON, or rewrites labels on replay fails here.
  */
 const BACKFILL = readFileSync(
-  join(__dirname, '../../drizzle/0358_changelog_translations.sql'),
+  join(__dirname, '../../drizzle/0359_changelog_translations.sql'),
   'utf8'
 )
   .split('--> statement-breakpoint')[0]!
