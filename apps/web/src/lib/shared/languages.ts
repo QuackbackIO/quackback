@@ -272,6 +272,16 @@ export const LANGUAGES: { readonly [code in SupportedLocale]: Language } = {
     regconfig: 'simple',
     search: 'words',
   },
+  et: {
+    code: 'et',
+    own: 'Eesti',
+    english: 'Estonian',
+    cldr: 'et',
+    script: 'Latn',
+    dir: 'ltr',
+    regconfig: 'simple',
+    search: 'words',
+  },
 }
 
 /** Every row, in table order. */

@@ -159,6 +159,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'rēķins',
     },
   },
+  {
+    code: 'et',
+    tag: 'et-EE',
+    search: {
+      title: 'Parooli muutmine',
+      body: 'Parool muudetakse profiili seadetes.',
+      query: 'parooli',
+      miss: 'arve',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */
