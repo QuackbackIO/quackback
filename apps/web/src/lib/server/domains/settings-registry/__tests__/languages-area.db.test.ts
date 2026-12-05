@@ -87,6 +87,30 @@ describe('the languages settings area', () => {
       pageLabels: [],
       autoTranslate: false,
       glossary: [],
+      changelogLanguages: [],
+    })
+  })
+
+  it("sets the changelog's languages with the settings permission alone, and undoes it", async () => {
+    const settingsOnly: SettingsCaller = {
+      actor: {
+        ...actor,
+        permissions: new Set(ALL_PERMISSIONS.filter((p) => p !== PERMISSIONS.HELP_CENTER_MANAGE)),
+      },
+    }
+    const result = await change({ changelogLanguages: ['de', 'fr'] }, settingsOnly)
+    expect(result.status).toBe('applied')
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
+      changelogLanguages: ['de', 'fr'],
+      extraLanguages: [],
+    })
+    if (result.status !== 'applied') return
+    await undoSettingsReceipt(settingsOnly, result.receipt.id)
+    expect((await readSettingsArea(actor, 'languages')).value).toMatchObject({
+      changelogLanguages: [],
+    })
+    await expect(change({ changelogLanguages: ['en'] })).rejects.toMatchObject({
+      code: 'CHANGELOG_LANGUAGE_IS_MAIN',
     })
   })
 

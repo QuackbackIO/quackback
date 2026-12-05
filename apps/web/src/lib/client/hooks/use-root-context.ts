@@ -20,6 +20,11 @@ export function useSessionContext() {
   return useRouteContext({ from: '__root__', select: (context) => context.session })
 }
 
+/** The language this viewer reads the portal in (chosen, then browser, then main). */
+export function useVisitorLocale() {
+  return useRouteContext({ from: '__root__', select: (context) => context.visitorLocale })
+}
+
 export function useUserRole() {
   return useRouteContext({ from: '__root__', select: (context) => context.userRole })
 }

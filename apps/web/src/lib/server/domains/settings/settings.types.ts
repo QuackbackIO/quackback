@@ -1022,10 +1022,18 @@ export interface HelpCenterLocalesConfig {
  */
 export interface LanguageConfig {
   mainLanguage: string
+  /**
+   * The languages changelog entries can have versions in, besides the main
+   * language. Separate from the help center's extra languages. An entry
+   * keeps the language it was written in when the main language changes, so
+   * an entry offers the main language and these, less its own.
+   */
+  changelogLanguages: string[]
 }
 
 export const DEFAULT_LANGUAGE_CONFIG: LanguageConfig = {
   mainLanguage: 'en',
+  changelogLanguages: [],
 }
 
 export const DEFAULT_HELP_CENTER_LOCALES_CONFIG: HelpCenterLocalesConfig = {

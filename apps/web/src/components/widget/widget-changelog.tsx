@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { FormattedMessage } from 'react-intl'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { contentPreview } from '@/lib/shared/utils/string'
 import { cn } from '@/lib/shared/utils'
@@ -19,6 +19,10 @@ import type { ChangelogCategoryId } from '@quackback/ids'
 import { WidgetChangelogListSkeleton, WidgetChangelogMoreSkeleton } from './widget-skeletons'
 import { ChangelogMetaRow } from './widget-changelog-meta'
 import { Written } from '@/components/shared/written'
+import {
+  ChangelogLanguageLabel,
+  changelogContentLang,
+} from '@/components/shared/changelog-language'
 
 interface WidgetChangelogProps {
   /** Team label for the "From {team}" subline; omitted when unknown. */
@@ -55,8 +59,9 @@ export function WidgetChangelog({ teamName, onEntrySelect }: WidgetChangelogProp
   // Null until the identity round trip settles: until then no marker is read
   // or advanced, so nothing lands under the wrong person.
   const scope = seenScope(user, identityResolved)
+  const { locale } = useIntl()
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError, isLoading } =
-    useInfiniteQuery(widgetChangelogListQuery(sessionVersion))
+    useInfiniteQuery(widgetChangelogListQuery(sessionVersion, locale))
   const { data: categories = [] } = useQuery(widgetChangelogLabelsQuery(sessionVersion))
   const [activeCategoryId, setActiveCategoryId] = useState<ChangelogCategoryId | null>(
     lastVisit.categoryId
@@ -257,12 +262,17 @@ export function WidgetChangelog({ teamName, onEntrySelect }: WidgetChangelogProp
                   isNew={isNew(entry.publishedAt)}
                   className="mb-1"
                 />
-                <h3 className="text-sm font-semibold text-foreground line-clamp-2 leading-snug">
-                  {entry.title}
-                </h3>
-                <p className="text-xs text-muted-foreground/70 mt-1 line-clamp-2 leading-relaxed">
-                  {contentPreview(entry.content, 120)}
-                </p>
+                <div {...changelogContentLang(entry.locale)}>
+                  <h3 className="text-sm font-semibold text-foreground line-clamp-2 leading-snug">
+                    {entry.title}
+                  </h3>
+                  <p className="text-xs text-muted-foreground/70 mt-1 line-clamp-2 leading-relaxed">
+                    {contentPreview(entry.content, 120)}
+                  </p>
+                </div>
+                {entry.fellBack && (
+                  <ChangelogLanguageLabel locale={entry.locale} className="mt-1.5" />
+                )}
               </button>
             ))}
           </div>

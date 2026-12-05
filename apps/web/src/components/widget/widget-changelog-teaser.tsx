@@ -1,9 +1,10 @@
 import { useInfiniteQuery } from '@tanstack/react-query'
-import { FormattedMessage } from 'react-intl'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { contentPreview } from '@/lib/shared/utils/string'
 import { LocalDate } from '@/components/ui/local-date'
 import { widgetChangelogListQuery } from './widget-changelog-query'
 import { useWidgetAuth } from './widget-auth-provider'
+import { contentLangProps } from '@/lib/shared/i18n'
 
 /** The entry's date, e.g. "Oct 1, 2026", in the reader's zone once hydrated. */
 const ENTRY_DATE: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric', year: 'numeric' }
@@ -24,7 +25,8 @@ interface WidgetChangelogTeaserProps {
  */
 export function WidgetChangelogTeaser({ onOpenEntry, onSeeAll }: WidgetChangelogTeaserProps) {
   const { sessionVersion } = useWidgetAuth()
-  const { data } = useInfiniteQuery(widgetChangelogListQuery(sessionVersion))
+  const { locale } = useIntl()
+  const { data } = useInfiniteQuery(widgetChangelogListQuery(sessionVersion, locale))
   const latest = data?.pages[0]?.items[0]
   if (!latest) return null
 
@@ -52,12 +54,15 @@ export function WidgetChangelogTeaser({ onOpenEntry, onSeeAll }: WidgetChangelog
           options={ENTRY_DATE}
           className="text-[11px] font-medium text-muted-foreground/60 uppercase tracking-wide"
         />
-        <h3 className="mt-0.5 text-sm font-semibold text-foreground line-clamp-1 leading-snug">
-          {latest.title}
-        </h3>
-        <p className="mt-0.5 text-xs text-muted-foreground/70 line-clamp-2 leading-relaxed">
-          {contentPreview(latest.content, 120)}
-        </p>
+        {/* The language only: direction stays with the page and the written-text rules. */}
+        <div lang={contentLangProps(latest.locale).lang}>
+          <h3 className="mt-0.5 text-sm font-semibold text-foreground line-clamp-1 leading-snug">
+            {latest.title}
+          </h3>
+          <p className="mt-0.5 text-xs text-muted-foreground/70 line-clamp-2 leading-relaxed">
+            {contentPreview(latest.content, 120)}
+          </p>
+        </div>
       </button>
     </div>
   )
