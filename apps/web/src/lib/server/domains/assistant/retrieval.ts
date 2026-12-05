@@ -5,7 +5,7 @@
  * assistant's search tool). Audience-scoped whole-article top-k:
  * semantic (pgvector cosine over kb_articles.embedding) when a query
  * embedding is available, keyword (tsvector) otherwise; a question's
- * Chinese, Japanese or Thai words also match as substrings of the article
+ * Chinese, Japanese, Thai or Korean words also match as substrings of the article
  * (articleUnspacedScore), with or without an embedding. Results below the
  * similarity floor are simply absent, so an empty result means "no relevant
  * articles" and callers must NOT invoke a model for it.

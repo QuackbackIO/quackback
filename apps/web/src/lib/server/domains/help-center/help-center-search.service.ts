@@ -4,7 +4,7 @@
  * Combines tsvector keyword search with pgvector semantic search
  * for improved article discovery. Falls back to keyword-only search
  * when embedding generation is unavailable.
- * A question's Chinese, Japanese or Thai words also match as substrings
+ * A question's Chinese, Japanese, Thai or Korean words also match as substrings
  * (see help-center-unspaced-match.ts).
  */
 
