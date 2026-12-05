@@ -77,6 +77,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'fatura',
     },
   },
+  {
+    code: 'sv',
+    tag: 'sv-SE',
+    search: {
+      title: 'Hantera dina aviseringar',
+      body: 'Öppna inställningarna och välj vad du vill få.',
+      query: 'aviseringarna',
+      miss: 'faktura',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */
