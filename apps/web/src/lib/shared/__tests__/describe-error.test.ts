@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ENGLISH_NOTICE_WORDS, describeError, noticeText } from '../describe-error'
+import { ENGLISH_NOTICE_WORDS, describeError, noticeText, referenceLabel } from '../describe-error'
 import {
   UNEXPECTED_ERROR_MESSAGE,
   liftErrorReference,
@@ -129,5 +129,11 @@ describe('noticeText', () => {
     expect(
       noticeText({ title: 'Failed to save. Try again.', description: 'Check the form.' })
     ).toBe('Failed to save. Try again. Check the form.')
+  })
+})
+
+describe('referenceLabel', () => {
+  it('puts a reference holding a replacement pattern in as it was written', () => {
+    expect(referenceLabel('A$&B')).toBe('Ref A$&B')
   })
 })
