@@ -117,6 +117,10 @@ export async function createChangelog(
     principalId: author.principalId,
   })
 
+  // The language the entry is written in, read before the transaction: a
+  // settings read inside it would take a second pooled connection.
+  const locale = await getMainLanguage()
+
   // The entry, its links and its labels are written together: a failed link
   // write leaves no half-made entry behind.
   const entry = await db.transaction(async (tx) => {
@@ -129,7 +133,7 @@ export async function createChangelog(
         content: projectContentJsonToMarkdown(contentJson, markdown),
         contentJson,
         principalId: author.principalId,
-        locale: await getMainLanguage(),
+        locale,
         publishedAt,
         ...(displayDate != null && { displayDate }),
         ...(input.featuredImageUrl != null && { featuredImageUrl: input.featuredImageUrl }),
