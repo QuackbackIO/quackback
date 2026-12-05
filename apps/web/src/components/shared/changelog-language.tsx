@@ -6,11 +6,21 @@
  */
 import type { ReactNode } from 'react'
 import { LOCALE_NATIVE_NAMES } from '@/lib/shared/locale-names'
-import type { SupportedLocale } from '@/lib/shared/i18n'
+import { contentLangProps, type SupportedLocale } from '@/lib/shared/i18n'
 import { cn } from '@/lib/shared/utils'
 
 export function changelogLanguageName(locale: string): string {
   return LOCALE_NATIVE_NAMES[locale as SupportedLocale] ?? locale
+}
+
+/**
+ * The `lang` of an entry's title and body. Direction is left to the page and
+ * the written-text rules, so an English entry on a right-to-left page keeps
+ * the page's alignment.
+ */
+export function changelogContentLang(locale: string | undefined): { lang?: string } {
+  const { lang } = contentLangProps(locale)
+  return lang ? { lang } : {}
 }
 
 /** The label beside a fallen-back entry's title in a list. */

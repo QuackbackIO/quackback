@@ -285,10 +285,7 @@ export async function listPublicChangelogs(
 
   const hasMore = entries.length > limit
   const items = hasMore ? entries.slice(0, limit) : entries
-  const versions = await publishedVersionsOf(
-    items.map((e) => e.id),
-    reader
-  )
+  const versions = await publishedVersionsOf(items, reader)
 
   // Get linked posts for all entries. Same four-guard filter as
   // `getPublicChangelogById` — see the comment there. Filtering happens
