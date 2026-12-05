@@ -42,6 +42,8 @@ import { scheduleDispatch, cancelScheduledDispatch } from '@/lib/server/events/s
 import { setEntryCategories, getCategoriesForEntries } from './changelog-category.service'
 import { embedChangelogEntryOnPublish } from './changelog-embedding.service'
 import { logger } from '@/lib/server/logger'
+import { nextTextRevision } from '@/lib/server/translation/text-revision'
+import { getMainLanguage } from '@/lib/server/domains/settings/settings.service'
 
 import { isSameDay } from 'date-fns'
 import { isEmptyTiptapDoc } from '@/lib/shared/utils/is-empty-tiptap-doc'
@@ -127,6 +129,7 @@ export async function createChangelog(
         content: projectContentJsonToMarkdown(contentJson, markdown),
         contentJson,
         principalId: author.principalId,
+        locale: await getMainLanguage(),
         publishedAt,
         ...(displayDate != null && { displayDate }),
         ...(input.featuredImageUrl != null && { featuredImageUrl: input.featuredImageUrl }),
@@ -240,6 +243,14 @@ export async function updateChangelog(
     // on a draft or scheduled entry can be removed.
     if (input.displayDate !== null) validateDisplayDate(publishedAtRef, input.displayDate)
     updateData.displayDate = normalizeDisplayDate(input.displayDate, publishedAtRef)
+  }
+
+  // Versions in other languages made from the old text now need an update.
+  if (updateData.title !== undefined || updateData.content !== undefined) {
+    updateData.textRevision = nextTextRevision(changelogEntries, {
+      title: updateData.title as string | undefined,
+      content: updateData.content as string | undefined,
+    })
   }
 
   // Handle publish state change
@@ -450,6 +461,7 @@ export async function getChangelogById(id: ChangelogId): Promise<ChangelogEntryW
       : entry.featuredImageUrl,
     segmentIds: (entry.segmentIds ?? []) as ChangelogEntryWithDetails['segmentIds'],
     announceOnLauncher: entry.announceOnLauncher,
+    locale: entry.locale,
     createdAt: entry.createdAt,
     updatedAt: entry.updatedAt,
     viewCount: entry.viewCount,

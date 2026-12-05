@@ -17,7 +17,7 @@ import {
 } from '@/lib/server/local-cache'
 import { memoizePerRequest } from '@/lib/server/request-memo'
 import { ValidationError, NotFoundError } from '@/lib/shared/errors'
-import { normalizeLocale } from '@/lib/shared/i18n'
+import { normalizeLocale, type SupportedLocale } from '@/lib/shared/i18n'
 import { httpsUrl } from '@/lib/shared/schemas/auth'
 import {
   assistantConfigSchema,
@@ -819,12 +819,47 @@ export function parseLanguageConfig(
   helpCenterDefault?: string | null
 ): LanguageConfig {
   const stored = parseJsonOrNull<Partial<LanguageConfig>>(raw) ?? {}
+  const mainLanguage =
+    normalizeLocale(stored.mainLanguage ?? '') ??
+    normalizeLocale(helpCenterDefault ?? '') ??
+    DEFAULT_LANGUAGE_CONFIG.mainLanguage
   return {
-    mainLanguage:
-      normalizeLocale(stored.mainLanguage ?? '') ??
-      normalizeLocale(helpCenterDefault ?? '') ??
-      DEFAULT_LANGUAGE_CONFIG.mainLanguage,
+    mainLanguage,
+    changelogLanguages: changelogLanguagesOf(stored.changelogLanguages),
   }
+}
+
+/** A stored changelog language list, keeping supported languages once each. */
+function changelogLanguagesOf(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const kept = raw
+    .map((locale) => (typeof locale === 'string' ? normalizeLocale(locale) : null))
+    .filter((locale): locale is SupportedLocale => locale !== null)
+  return [...new Set(kept)]
+}
+
+/**
+ * Refuses a changelog language list that repeats a language or names the
+ * main language, which every entry offers already.
+ */
+function assertChangelogLanguages(list: readonly string[], mainLanguage: string): string[] {
+  const normalized = list.map((locale) => {
+    const supported = normalizeLocale(locale)
+    if (!supported)
+      throw new ValidationError('UNSUPPORTED_LANGUAGE', `"${locale}" is not supported`)
+    return supported
+  })
+  if (new Set(normalized).size !== normalized.length)
+    throw new ValidationError(
+      'CHANGELOG_LANGUAGE_DUPLICATE',
+      'Each changelog language can be listed once'
+    )
+  if (normalized.includes(mainLanguage as SupportedLocale))
+    throw new ValidationError(
+      'CHANGELOG_LANGUAGE_IS_MAIN',
+      'The main language is always offered; it cannot also be a changelog language'
+    )
+  return normalized
 }
 
 export async function getLanguageConfig(
@@ -855,7 +890,9 @@ export async function getMainLanguage(): Promise<string> {
 }
 
 /**
- * Change the main language. The help center's content
+ * Change the main language or the changelog's languages. A new main language
+ * leaves the changelog's list, as every entry offers it. Changelog entries
+ * keep the language they are written in. The help center's content
  * and settings move to the new main language in the same locked write (see
  * help-center-main-language.service): each item with a version in the new
  * language swaps to it, and the rest is relabelled, or kept in its own
@@ -878,8 +915,14 @@ export async function updateLanguageConfig(
     const { next, swappedArticleIds } = await writeLockedSettings(options, async (tx, org) => {
       const helpCenter = parseJsonConfig(org.helpCenterConfig, DEFAULT_HELP_CENTER_CONFIG)
       const existing = parseLanguageConfig(org.languageConfig, helpCenter.locales?.default)
+      const nextMain = mainLanguage ?? existing.mainLanguage
       const next: LanguageConfig = {
-        mainLanguage: mainLanguage ?? existing.mainLanguage,
+        ...existing,
+        mainLanguage: nextMain,
+        changelogLanguages:
+          input.changelogLanguages !== undefined
+            ? assertChangelogLanguages(input.changelogLanguages, nextMain)
+            : existing.changelogLanguages.filter((locale) => locale !== nextMain),
       }
       const locales = { ...DEFAULT_HELP_CENTER_LOCALES_CONFIG, ...helpCenter.locales }
       const current = { ...helpCenter, locales: { ...locales, default: existing.mainLanguage } }

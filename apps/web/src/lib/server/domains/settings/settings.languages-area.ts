@@ -42,6 +42,7 @@ export function languagesAreaValues(row: SettingsRecord): Record<string, unknown
     }),
     autoTranslate: helpCenter.autoTranslate?.enabled ?? false,
     glossary: [...(helpCenter.autoTranslate?.protectedTerms ?? [])],
+    changelogLanguages: [...language.changelogLanguages],
   }
 }
 
@@ -76,6 +77,9 @@ export async function writeLanguagesArea(tx: Transaction, input: LanguagesPatch)
   }
   if (patch.mainLanguage !== undefined) {
     await updateLanguageConfig({ mainLanguage: patch.mainLanguage }, options)
+  }
+  if (patch.changelogLanguages !== undefined) {
+    await updateLanguageConfig({ changelogLanguages: patch.changelogLanguages }, options)
   }
   const helpCenterChange =
     patch.extraLanguages !== undefined ||

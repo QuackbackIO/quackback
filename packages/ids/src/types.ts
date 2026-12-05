@@ -58,6 +58,9 @@ export type ChangelogCategoryId = TypeId<'changelog_category'>
 /** Changelog subscription ID - e.g., changelog_sub_01h455vb4pex5vsknk084sn02q */
 export type ChangelogSubscriptionId = TypeId<'changelog_sub'>
 
+/** A changelog entry's version in one more language - e.g., changelog_translation_01h455vb4pex5vsknk084sn02q */
+export type ChangelogTranslationId = TypeId<'changelog_translation'>
+
 /** Status page component ID - e.g., status_component_01h455vb4pex5vsknk084sn02q */
 export type StatusComponentId = TypeId<'status_component'>
 
@@ -526,6 +529,7 @@ export interface EntityIdMap {
   changelog: ChangelogId
   changelog_category: ChangelogCategoryId
   changelog_sub: ChangelogSubscriptionId
+  changelog_translation: ChangelogTranslationId
   status_component: StatusComponentId
   status_group: StatusComponentGroupId
   status_incident: StatusIncidentId

@@ -34,6 +34,13 @@ import type {
 import { contentJsonForClient } from '@/lib/server/content/storage-read-urls'
 import { notTestPrincipal } from '@/lib/server/test-data'
 import { resignStoredAssetUrl } from '@/lib/server/storage/s3'
+import {
+  publishedVersionsOf,
+  publishedVersionWhere,
+  readerTextOf,
+  type ChangelogReader,
+} from './changelog-reader-version'
+import type { ChangelogTranslation } from './changelog-translations.service'
 
 const effectiveDisplayDate = sql<Date>`coalesce(${changelogEntries.displayDate}, ${changelogEntries.publishedAt})`
 
@@ -102,12 +109,15 @@ export async function getPublicChangelogMetaById(
  */
 export async function getPublicChangelogById(
   id: ChangelogId,
-  actor: Actor = ANONYMOUS_ACTOR
+  actor: Actor = ANONYMOUS_ACTOR,
+  reader: ChangelogReader | null = null
 ): Promise<PublicChangelogEntry> {
   const now = new Date()
 
   const entry = await db.query.changelogEntries.findFirst({
     where: and(eq(changelogEntries.id, id), ...publicChangelogConditions(now)),
+    // The reader's published version comes in the same statement.
+    ...(reader?.offered ? { with: { translations: publishedVersionWhere(reader) } } : {}),
   })
 
   if (!entry || !entry.publishedAt) {
@@ -186,11 +196,15 @@ export async function getPublicChangelogById(
     statuses.forEach((s) => statusMap.set(s.id, { name: s.name, color: s.color }))
   }
 
+  const { translations } = entry as { translations?: ChangelogTranslation[] }
+  const text = readerTextOf(entry, translations?.[0] ?? null, reader)
   return {
     id: entry.id,
-    title: entry.title,
-    content: entry.content,
-    contentJson: contentJsonForClient(entry.contentJson),
+    title: text.title,
+    content: text.content,
+    contentJson: contentJsonForClient(text.contentJson),
+    locale: text.locale,
+    fellBack: text.fellBack,
     publishedAt: entry.displayDate ?? entry.publishedAt,
     featuredImageUrl: entry.featuredImageUrl
       ? resignStoredAssetUrl(entry.featuredImageUrl)
@@ -218,7 +232,8 @@ export async function listPublicChangelogs(
     cursor?: string
     limit?: number
   },
-  actor: Actor = ANONYMOUS_ACTOR
+  actor: Actor = ANONYMOUS_ACTOR,
+  reader: ChangelogReader | null = null
 ): Promise<PublicChangelogListResult> {
   const { cursor, limit = 20 } = params
   const now = new Date()
@@ -270,6 +285,10 @@ export async function listPublicChangelogs(
 
   const hasMore = entries.length > limit
   const items = hasMore ? entries.slice(0, limit) : entries
+  const versions = await publishedVersionsOf(
+    items.map((e) => e.id),
+    reader
+  )
 
   // Get linked posts for all entries. Same four-guard filter as
   // `getPublicChangelogById` — see the comment there. Filtering happens
@@ -331,11 +350,14 @@ export async function listPublicChangelogs(
     .map((entry) => {
       const entryLinkedPosts = linkedPostsMap.get(entry.id) ?? []
       const entryCategories = categoriesByEntry.get(entry.id) ?? []
+      const text = readerTextOf(entry, versions.get(entry.id) ?? null, reader)
       return {
         id: entry.id,
-        title: entry.title,
-        content: entry.content,
-        contentJson: contentJsonForClient(entry.contentJson),
+        title: text.title,
+        content: text.content,
+        contentJson: contentJsonForClient(text.contentJson),
+        locale: text.locale,
+        fellBack: text.fellBack,
         publishedAt: entry.displayDate ?? entry.publishedAt!,
         announceOnLauncher: entry.announceOnLauncher,
         featuredImageUrl: entry.featuredImageUrl
