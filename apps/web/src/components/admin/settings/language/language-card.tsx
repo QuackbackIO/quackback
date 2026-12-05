@@ -24,6 +24,7 @@ import { updateLanguageSettingsFn } from '@/lib/server/functions/language-settin
 import { SUPPORTED_LOCALES, type SupportedLocale } from '@/lib/shared/i18n'
 import type { LanguageConfig } from '@/lib/shared/types/settings'
 import { useLanguageNames } from './use-language-name'
+import { ChangelogLanguagesRow } from './changelog-languages-row'
 
 // The confirmation loads when a new main language is picked, not with the page.
 const MainLanguageConfirm = lazy(() => import('./main-language-confirm'))
@@ -96,6 +97,7 @@ export function LanguageCard() {
             </Select>
           }
         />
+        <ChangelogLanguagesRow config={config} onSaved={setConfig} disabled={save.isPending} />
       </SettingRows>
 
       {pending && (
