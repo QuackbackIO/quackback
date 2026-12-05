@@ -73,10 +73,14 @@ export const getChangelogTranslationFn = createServerFn({ method: 'GET' })
   .validator(versionKey)
   .handler(async ({ data }) => {
     await requireAuth({ permission: PERMISSIONS.CHANGELOG_MANAGE })
-    const { getChangelogTranslation } =
-      await import('@/lib/server/domains/changelog/changelog-translations.service')
+    const [{ getChangelogTranslation }, { editorContentJson }] = await Promise.all([
+      import('@/lib/server/domains/changelog/changelog-translations.service'),
+      import('@/lib/server/domains/changelog/changelog-editor-doc'),
+    ])
     const row = await getChangelogTranslation(data.entryId as ChangelogId, data.locale)
-    return row ? forClient(row) : null
+    return row
+      ? forClient({ ...row, contentJson: editorContentJson(row.contentJson, row.content) })
+      : null
   })
 
 export const saveChangelogTranslationFn = createServerFn({ method: 'POST' })
