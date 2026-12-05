@@ -157,12 +157,17 @@ describe('PushTokenSet', () => {
     expect(await set.has('w', 'mine', 6_000)).toBe('known')
   })
 
-  it('keeps at most the cap of workspaces, dropping the least recently asked about', async () => {
+  it('keeps at most the cap of workspaces, dropping the least recently known', async () => {
     const s = store({ w1: ['a'], w2: ['b'], w3: ['c'] })
     const set = setOf(s)
-    for (const w of ['w1', 'w2', 'w1', 'w3']) {
+    for (const [w, hash] of [
+      ['w1', 'a'],
+      ['w2', 'b'],
+      ['w1', 'a'],
+      ['w3', 'c'],
+    ]) {
       s.as(w)
-      await set.has(w, 'x', 0)
+      expect(await set.has(w, hash, 0)).toBe('known')
     }
     expect(s.reads).toEqual(['w1', 'w2', 'w3'])
     s.as('w1')
@@ -171,5 +176,114 @@ describe('PushTokenSet', () => {
     expect(await set.has('w2', 'b', 5_000)).toBe('known')
     // w1 was kept; w2 was dropped for w3 and is read again.
     expect(s.reads).toEqual(['w1', 'w2', 'w3', 'w2'])
+  })
+
+  it('guesses at more workspaces than the cap never push out a set read for a known token', async () => {
+    const s = store({ w: ['a', 'b'], g1: ['x'], g2: [], g3: ['y'], g4: [] })
+    const set = setOf(s)
+    s.as('w')
+    expect(await set.has('w', 'a', 0)).toBe('known')
+    for (const g of ['g1', 'g2', 'g3', 'g4']) {
+      s.as(g)
+      expect(await set.has(g, 'guess', 1_000)).toBe('unknown')
+    }
+    s.as('w')
+    expect(await set.has('w', 'b', 2_000)).toBe('known')
+    expect(s.reads).toEqual(['w', 'g1', 'g2', 'g3', 'g4'])
+  })
+
+  it('a miss on a kept workspace does not make it more recent', async () => {
+    const s = store({ w1: ['a'], w2: ['b'], w3: ['c'] })
+    const set = setOf(s)
+    for (const [w, hash] of [
+      ['w1', 'a'],
+      ['w2', 'b'],
+    ]) {
+      s.as(w)
+      await set.has(w, hash, 0)
+    }
+    s.as('w1')
+    expect(await set.has('w1', 'guess', 1_000)).toBe('unsure')
+    s.as('w3')
+    expect(await set.has('w3', 'c', 1_000)).toBe('known')
+    // w1 stayed the oldest, so w3 pushed it out and w2 was kept.
+    s.as('w2')
+    expect(await set.has('w2', 'b', 2_000)).toBe('known')
+    expect(s.reads).toEqual(['w1', 'w2', 'w3'])
+  })
+
+  it('asks at a workspace never read share one read, and the valid one is known', async () => {
+    const s = store({ w: ['a'], r1: ['b'], r2: ['c'] })
+    const set = setOf(s)
+    for (const [w, hash] of [
+      ['r1', 'b'],
+      ['r2', 'c'],
+    ]) {
+      s.as(w)
+      await set.has(w, hash, 0)
+    }
+    s.as('w')
+    const release = s.hold()
+    const guesses = Array.from({ length: 50 }, (_, i) => set.has('w', `guess${i}`, 0))
+    const real = set.has('w', 'a', 0)
+    release()
+    expect(new Set(await Promise.all(guesses))).toEqual(new Set(['unknown', 'unsure']))
+    expect(await real).toBe('known')
+    expect(await set.has('w', 'a', 1_000)).toBe('known')
+    expect(s.reads).toEqual(['r1', 'r2', 'w'])
+  })
+
+  it('keeps a token this process added for a workspace it holds no set for', async () => {
+    const s = store({ w: [], g1: ['x'], g2: ['y'], g3: ['z'] })
+    const set = setOf(s)
+    for (const w of ['w', 'g1', 'g2', 'g3']) {
+      s.as(w)
+      await set.has(w, 'guess', 0)
+    }
+    // The workspace's first token, issued here after its guessed-at read.
+    s.tokens.get('w')!.add('mine')
+    set.add('w', 'mine')
+    s.as('w')
+    expect(await set.has('w', 'mine', 1_000)).toBe('known')
+    expect(s.reads).toEqual(['w', 'g1', 'g2', 'g3'])
+  })
+
+  it('keeps a token this process added during a guessed-at read, even with the cap full', async () => {
+    const s = store({ w: [], r1: ['b'], r2: ['c'] })
+    const set = setOf(s)
+    for (const [w, hash] of [
+      ['r1', 'b'],
+      ['r2', 'c'],
+    ]) {
+      s.as(w)
+      await set.has(w, hash, 0)
+    }
+    s.as('w')
+    const release = s.hold()
+    const reading = set.has('w', 'guess', 0)
+    // The workspace's first token, committed after the read began.
+    s.tokens.get('w')!.add('mine')
+    set.add('w', 'mine')
+    release()
+    expect(await reading).toBe('unknown')
+    expect(await set.has('w', 'mine', 1_000)).toBe('known')
+    expect(s.reads).toEqual(['r1', 'r2', 'w'])
+  })
+
+  it('a guess every interval at a workspace never makes its valid token unsure', async () => {
+    const s = store({ w: ['a'], g1: ['x'], g2: [] })
+    const set = setOf(s)
+    for (let i = 0; i < 5; i++) {
+      const t = i * 5_000
+      s.as('w')
+      expect(await set.has('w', 'guess', t)).toBe('unknown')
+      for (const g of ['g1', 'g2']) {
+        s.as(g)
+        await set.has(g, 'guess', t)
+      }
+      s.as('w')
+      expect(await set.has('w', 'a', t + 1)).toBe('known')
+    }
+    expect(s.reads.filter((w) => w === 'w')).toHaveLength(5)
   })
 })

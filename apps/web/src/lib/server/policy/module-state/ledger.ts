@@ -155,7 +155,7 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
     category: 'workspace-scoped-key',
     keyedBy: 'workspaceKey',
     reason:
-      "This process's set of valid push monitor token hashes, one set per workspace, keyed by the request's workspaceKey() and read only inside that workspace's scope. A cross-workspace hit could only report a token hash of the workspace it was loaded for, which the database lookup that follows still checks against the request's own workspace. Bounded to 1,000 workspaces, least recently used first out.",
+      "This process's set of valid push monitor token hashes, one set per workspace, keyed by the request's workspaceKey() and read only inside that workspace's scope. A cross-workspace hit could only report a token hash of the workspace it was loaded for, which the database lookup that follows still checks against the request's own workspace. Bounded to 5,000 workspaces; only a known token makes a set the most recent or pushes the least recently known one out, so a miss never displaces a kept set.",
   },
   {
     file: 'apps/web/src/lib/server/domains/status/status.heartbeat.ts',
