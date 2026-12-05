@@ -13,8 +13,8 @@ timeout error, changes nothing, and the next start tries again.
 
 ## The rule
 
-`conversations`, `tickets`, `conversation_messages` and `events` are the large
-tables. `src/__tests__/migration-rule.test.ts` enforces this rule on every
+`conversations`, `tickets`, `conversation_messages`, `events` and `email_log` are
+the large tables. `src/__tests__/migration-rule.test.ts` enforces this rule on every
 numbered migration; migrations that predate it are listed there and the list only
 shrinks.
 
@@ -25,7 +25,8 @@ shrinks.
    walks the table by `id` in short transactions after the server listens, keeps
    its cursor in kv and retries until it is done. Its readers must work on rows it
    has not reached yet.
-3. **Indexes on a large table are never built in a migration.** An index a boot or
+3. **Indexes on a large table are never built in a migration**, except in the file
+   that creates the table, where it is still empty. An index a boot or
    hot read needs goes in `CONCURRENT_INDEX_SPECS` (built before the server
    listens). Every other index goes in `DEFERRED_INDEX_SPECS`: the
    `deferred-index-build` job builds it after the server listens, one job per
@@ -86,7 +87,7 @@ A Cloud worker can still roll before a workspace has migrated, so every new job
 and backfill names the migration it needs (`requiresMigration`). The schedule
 pass does not enqueue it for a workspace whose ledger lacks that migration, and a
 job that still meets a missing migration throws, so the queue retries it rather
-than failing it for good (`apps/web/src/lib/server/backfills/schema-floor.ts`).
+than failing it for good (`apps/web/src/lib/server/fleet/schema-floor.ts`).
 
 ## Heavy jobs
 
