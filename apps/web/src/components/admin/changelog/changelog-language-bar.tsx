@@ -48,11 +48,14 @@ export function ChangelogLanguageBar({
   entries,
   active,
   onSelect,
+  canManage,
 }: {
   ownLocale: string
   entries: ChangelogLanguageEntry[]
   active: string
   onSelect: (locale: string) => void
+  /** Offers adding a language; off for someone who can only read. */
+  canManage: boolean
 }) {
   const intl = useIntl()
   const tab = (selected: boolean) =>
@@ -100,15 +103,17 @@ export function ChangelogLanguageBar({
           </span>
         </button>
       ))}
-      <Link
-        to="/admin/settings/general"
-        className="ms-1 shrink-0 text-xs text-muted-foreground hover:text-foreground"
-      >
-        <FormattedMessage
-          id="admin.changelog.languages.addInSettings"
-          defaultMessage="+ Add language in Settings"
-        />
-      </Link>
+      {canManage && (
+        <Link
+          to="/admin/settings/general"
+          className="ms-1 shrink-0 text-xs text-muted-foreground hover:text-foreground"
+        >
+          <FormattedMessage
+            id="admin.changelog.languages.addInSettings"
+            defaultMessage="+ Add language in Settings"
+          />
+        </Link>
+      )}
     </div>
   )
 }

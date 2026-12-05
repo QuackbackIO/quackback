@@ -5,7 +5,7 @@
  * entry's own text. A published version whose entry's text changed since
  * shows "Needs update" until a person marks it up to date.
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { Loader2 } from 'lucide-react'
@@ -43,6 +43,14 @@ interface VersionEditorProps {
   aiAvailable: boolean
   /** The entry's own text, to start a version from. */
   own: { title: string; contentJson: JSONContent | null }
+  /** Can change the version; false shows it read-only. */
+  canEdit: boolean
+  /**
+   * Hands the modal a way to save the edits on screen (or null when the form
+   * goes), so the entry's own save does not drop them. Resolves false when the
+   * save failed.
+   */
+  onSaveEditsChange?: (save: (() => Promise<boolean>) | null) => void
 }
 
 export function ChangelogVersionEditor(props: VersionEditorProps) {
@@ -78,6 +86,7 @@ export function ChangelogVersionEditor(props: VersionEditorProps) {
             }
           : { title: props.own.title, contentJson: props.own.contentJson, status: null }
       }
+      startedFromOwn={!version}
     />
   )
 }
@@ -97,6 +106,7 @@ function MissingVersion({
   locale,
   ownLocale,
   aiAvailable,
+  canEdit,
   onStart,
 }: VersionEditorProps & { onStart: () => void }) {
   const intl = useIntl()
@@ -136,30 +146,32 @@ function MissingVersion({
           values={{ language, own }}
         />
       </p>
-      <div className="mt-5 flex flex-wrap justify-center gap-2">
-        {aiAvailable && (
-          <Button
-            type="button"
-            variant="outline"
-            disabled={ai.isPending}
-            onClick={() => ai.mutate()}
-          >
-            {ai.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+      {canEdit && (
+        <div className="mt-5 flex flex-wrap justify-center gap-2">
+          {aiAvailable && (
+            <Button
+              type="button"
+              variant="outline"
+              disabled={ai.isPending}
+              onClick={() => ai.mutate()}
+            >
+              {ai.isPending && <Loader2 className="h-4 w-4 animate-spin" />}
+              <FormattedMessage
+                id="admin.changelog.languages.translateWithAi"
+                defaultMessage="Translate with AI"
+              />
+            </Button>
+          )}
+          <Button type="button" variant="outline" disabled={ai.isPending} onClick={onStart}>
             <FormattedMessage
-              id="admin.changelog.languages.translateWithAi"
-              defaultMessage="Translate with AI"
+              id="admin.changelog.languages.startFrom"
+              defaultMessage="Start from the {own} text"
+              values={{ own }}
             />
           </Button>
-        )}
-        <Button type="button" variant="outline" disabled={ai.isPending} onClick={onStart}>
-          <FormattedMessage
-            id="admin.changelog.languages.startFrom"
-            defaultMessage="Start from the {own} text"
-            values={{ own }}
-          />
-        </Button>
-      </div>
-      {aiAvailable && (
+        </div>
+      )}
+      {canEdit && aiAvailable && (
         <p className="mt-3 text-xs text-muted-foreground">
           <FormattedMessage
             id="admin.changelog.languages.aiMakesADraft"
@@ -188,7 +200,10 @@ function VersionForm({
   locale,
   ownLocale,
   state,
+  canEdit,
+  onSaveEditsChange,
   initial,
+  startedFromOwn,
 }: VersionEditorProps & {
   initial: {
     title: string
@@ -196,6 +211,8 @@ function VersionForm({
     status: 'draft' | 'published' | null
     checkFailed?: boolean
   }
+  /** No version is saved yet: the text on screen is a copy of the entry's. */
+  startedFromOwn: boolean
 }) {
   const intl = useIntl()
   const refresh = useRefresh(entryId, locale)
@@ -206,25 +223,48 @@ function VersionForm({
     markdown: undefined,
   })
   const key = { entryId, locale: locale as SupportedLocale }
+  // Edits on screen that are not saved yet: the title, the body, or text
+  // copied from the entry for a version not saved before.
+  const dirty = startedFromOwn || title !== initial.title || doc.markdown !== undefined
+  const saveText = (status?: 'draft' | 'published') =>
+    saveChangelogTranslationFn({
+      data: {
+        ...key,
+        title,
+        content: doc.markdown,
+        contentJson: doc.json as TiptapContent | null,
+        ...(status ? { status } : {}),
+      },
+    })
   const action = useMutation({
     mutationFn: async (kind: 'draft' | 'publish' | 'save' | 'unpublish' | 'delete' | 'current') => {
       if (kind === 'unpublish')
         return setChangelogTranslationStatusFn({ data: { ...key, status: 'draft' } })
       if (kind === 'delete') return deleteChangelogTranslationFn({ data: key })
-      if (kind === 'current') return markChangelogTranslationCurrentFn({ data: key })
-      return saveChangelogTranslationFn({
-        data: {
-          ...key,
-          title,
-          content: doc.markdown,
-          contentJson: doc.json as TiptapContent | null,
-          ...(kind === 'publish' ? { status: 'published' as const } : {}),
-          ...(kind === 'draft' ? { status: 'draft' as const } : {}),
-        },
-      })
+      if (kind === 'current') {
+        // Saves the edits on screen first, so they are what is marked up to
+        // date, and the refetch after does not replace them with the old text.
+        if (dirty) await saveText()
+        return markChangelogTranslationCurrentFn({ data: key })
+      }
+      return saveText(kind === 'publish' ? 'published' : kind === 'draft' ? 'draft' : undefined)
     },
     onSuccess: refresh,
   })
+  // The entry's own save (the modal footer) saves these edits first.
+  const saveEdits = async (): Promise<boolean> => {
+    if (!dirty || !canEdit) return true
+    try {
+      await action.mutateAsync('save')
+      return true
+    } catch {
+      return false
+    }
+  }
+  useEffect(() => {
+    onSaveEditsChange?.(saveEdits)
+  })
+  useEffect(() => () => onSaveEditsChange?.(null), [onSaveEditsChange])
   const published = initial.status === 'published'
   const busy = action.isPending
   return (
@@ -260,18 +300,20 @@ function VersionForm({
               values={{ own: languageName(ownLocale) }}
             />
           </span>
-          <Button
-            type="button"
-            size="sm"
-            variant="outline"
-            disabled={busy}
-            onClick={() => action.mutate('current')}
-          >
-            <FormattedMessage
-              id="admin.changelog.languages.markCurrent"
-              defaultMessage="Mark as up to date"
-            />
-          </Button>
+          {canEdit && (
+            <Button
+              type="button"
+              size="sm"
+              variant="outline"
+              disabled={busy}
+              onClick={() => action.mutate('current')}
+            >
+              <FormattedMessage
+                id="admin.changelog.languages.markCurrent"
+                defaultMessage="Mark as up to date"
+              />
+            </Button>
+          )}
         </div>
       )}
       {initial.checkFailed && (
@@ -289,6 +331,7 @@ function VersionForm({
         })}
         lang={locale}
         value={title}
+        readOnly={!canEdit}
         maxLength={200}
         // The editor sits inside the entry's form: Enter here must not save
         // the entry and close the editor over this unsaved version.
@@ -322,67 +365,70 @@ function VersionForm({
           quackbackEmbeds: true,
         }}
         onImageUpload={uploadImage}
+        disabled={!canEdit}
       />
-      <div className="flex flex-wrap items-center gap-2">
-        {initial.status !== null && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            disabled={busy}
-            onClick={() => action.mutate('delete')}
-            className="me-auto text-destructive"
-          >
-            <FormattedMessage id="admin.changelog.languages.delete" defaultMessage="Delete" />
-          </Button>
-        )}
-        {published ? (
-          <>
+      {canEdit && (
+        <div className="flex flex-wrap items-center gap-2">
+          {initial.status !== null && (
             <Button
               type="button"
-              variant="outline"
+              variant="ghost"
               size="sm"
               disabled={busy}
-              onClick={() => action.mutate('unpublish')}
+              onClick={() => action.mutate('delete')}
+              className="me-auto text-destructive"
             >
-              <FormattedMessage
-                id="admin.changelog.languages.unpublish"
-                defaultMessage="Unpublish"
-              />
+              <FormattedMessage id="admin.changelog.languages.delete" defaultMessage="Delete" />
             </Button>
-            <Button type="button" size="sm" disabled={busy} onClick={() => action.mutate('save')}>
-              <FormattedMessage id="admin.changelog.languages.save" defaultMessage="Save" />
-            </Button>
-          </>
-        ) : (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              disabled={busy}
-              onClick={() => action.mutate('draft')}
-            >
-              <FormattedMessage
-                id="admin.changelog.languages.saveDraft"
-                defaultMessage="Save draft"
-              />
-            </Button>
-            <Button
-              type="button"
-              size="sm"
-              disabled={busy}
-              onClick={() => action.mutate('publish')}
-            >
-              <FormattedMessage
-                id="admin.changelog.languages.publish"
-                defaultMessage="Publish {language}"
-                values={{ language: languageName(locale) }}
-              />
-            </Button>
-          </>
-        )}
-      </div>
+          )}
+          {published ? (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => action.mutate('unpublish')}
+              >
+                <FormattedMessage
+                  id="admin.changelog.languages.unpublish"
+                  defaultMessage="Unpublish"
+                />
+              </Button>
+              <Button type="button" size="sm" disabled={busy} onClick={() => action.mutate('save')}>
+                <FormattedMessage id="admin.changelog.languages.save" defaultMessage="Save" />
+              </Button>
+            </>
+          ) : (
+            <>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                disabled={busy}
+                onClick={() => action.mutate('draft')}
+              >
+                <FormattedMessage
+                  id="admin.changelog.languages.saveDraft"
+                  defaultMessage="Save draft"
+                />
+              </Button>
+              <Button
+                type="button"
+                size="sm"
+                disabled={busy}
+                onClick={() => action.mutate('publish')}
+              >
+                <FormattedMessage
+                  id="admin.changelog.languages.publish"
+                  defaultMessage="Publish {language}"
+                  values={{ language: languageName(locale) }}
+                />
+              </Button>
+            </>
+          )}
+        </div>
+      )}
     </div>
   )
 }
