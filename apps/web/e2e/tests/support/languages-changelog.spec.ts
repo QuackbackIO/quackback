@@ -215,6 +215,10 @@ test.describe('the changelog in more than one language', () => {
           await expect(admin.getByLabel('Title')).toHaveValue(french, { timeout: 20_000 })
           await expect(tab).toHaveText('FrançaisDraft')
           expect(await versionRow(entryId, 'fr')).toMatchObject({ status: 'draft', title: french })
+          // Enter in the version's title keeps the editor open on it.
+          await admin.getByLabel('Title').press('Enter')
+          await expect(admin.getByLabel('Title')).toHaveValue(french)
+          await expect(tab).toHaveAttribute('aria-selected', 'true')
           const [request] = await fakeAi.requests({ contains: english, endpoint: 'chat' })
           expect(request.text).toContain('into the locale "fr"')
           await snap(admin, 'lang-cl-3-ai-draft')

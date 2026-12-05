@@ -228,7 +228,13 @@ function VersionForm({
   const published = initial.status === 'published'
   const busy = action.isPending
   return (
-    <div className="flex h-full min-h-0 flex-col gap-3 px-4 py-4 sm:px-6">
+    <div
+      className="flex h-full min-h-0 flex-col gap-3 px-4 py-4 sm:px-6"
+      // The entry form saves on Cmd/Ctrl+Enter; that shortcut is not for this version.
+      onKeyDown={(e) => {
+        if (e.key === 'Enter' && (e.metaKey || e.ctrlKey)) e.stopPropagation()
+      }}
+    >
       {action.isError && (
         <FormError
           className="px-3 py-2"
@@ -284,6 +290,11 @@ function VersionForm({
         lang={locale}
         value={title}
         maxLength={200}
+        // The editor sits inside the entry's form: Enter here must not save
+        // the entry and close the editor over this unsaved version.
+        onKeyDown={(e) => {
+          if (e.key === 'Enter') e.preventDefault()
+        }}
         onChange={(e) => setTitle(e.target.value)}
         className="text-lg font-semibold"
       />
