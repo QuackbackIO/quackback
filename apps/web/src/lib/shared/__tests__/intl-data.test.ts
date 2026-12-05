@@ -17,6 +17,12 @@ const UTC = { timeZone: 'UTC' } as const
 /** What each shipped language reads, from CLDR (the formatjs locale data). */
 const EXPECTED: Record<string, { ago: string; inDays: string; date: string; number: string }> = {
   bs: { ago: 'prije 5 sati', inDays: 'za 6 dana', date: '3. nov 2026.', number: '12.345,6' },
+  mn: {
+    ago: '5 цагийн өмнө',
+    inDays: '6 өдрийн дараа',
+    date: '2026\u202fоны 11-р сарын 3',
+    number: '12,345.6',
+  },
 }
 
 describe('formatting data the app ships', () => {
