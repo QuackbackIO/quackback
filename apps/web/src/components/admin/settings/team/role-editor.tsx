@@ -38,6 +38,14 @@ import {
 import { cn } from '@/lib/shared/utils'
 import { toastError } from '@/lib/client/error-notice'
 
+/**
+ * Reading AI knowledge takes either AI manage permission (copilot.use is not
+ * one); changing an item takes the manage permission of every assistant it is
+ * on (lib/shared/ai-permissions.ts).
+ */
+const AI_KNOWLEDGE_NOTE =
+  'Either manage permission can view all AI knowledge, even items only one assistant uses. Changing an item needs the manage permission for every assistant that uses it.'
+
 type RoleWithMeta = Awaited<ReturnType<typeof listRolesFn>>['roles'][number]
 
 type RoleEditorProps =
@@ -316,8 +324,18 @@ export function RoleEditor(props: RoleEditorProps) {
                   </span>
                 </button>
               </div>
+              {isOpen && category === 'ai' && (
+                <p className="border-t border-border/50 bg-muted/20 pb-1 pl-10 pr-4 pt-2 text-xs text-muted-foreground sm:pl-12 sm:pr-6">
+                  {AI_KNOWLEDGE_NOTE}
+                </p>
+              )}
               {isOpen && (
-                <ul className="border-t border-border/50 bg-muted/20 pb-1">
+                <ul
+                  className={cn(
+                    'bg-muted/20 pb-1',
+                    category !== 'ai' && 'border-t border-border/50'
+                  )}
+                >
                   {inCategory.map((p) => {
                     // Above the editor's ceiling: can't be granted here. Still
                     // removable when already on the role (de-escalation is free).
