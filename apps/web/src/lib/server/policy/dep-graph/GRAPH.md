@@ -109,6 +109,7 @@ Edges (200):
 - brand-import -> settings
 - changelog -> ai
 - changelog -> embeddings
+- changelog -> plan-limits
 - changelog -> settings
 - channel-accounts -> conversation
 - channel-accounts -> domain-proof
