@@ -35,6 +35,7 @@ const PANEL_TITLE: Record<string, string> = {
   da: 'Hjælp',
   nb: 'Hjelp',
   no: 'Hjelp',
+  fi: 'Ohjeet',
 }
 
 export function panelTitle(locale: string | undefined): string {
@@ -158,6 +159,12 @@ const LAUNCHER_LABELS: Record<string, LauncherLabels> = {
     close: 'Lukk hjelp',
     unread: (n, c) => `${n}, ${c} uleste`,
     updates: (n) => `${n}, nyheter`,
+  },
+  fi: {
+    open: 'Avaa ohjeet',
+    close: 'Sulje ohjeet',
+    unread: (n, c) => `${n}, lukemattomia: ${c}`,
+    updates: (n) => `${n}, uusia päivityksiä`,
   },
 }
 

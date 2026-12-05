@@ -139,7 +139,8 @@ Quackback.init({
     'pt-PT' |
     'sv' |
     'da' |
-    'nb', // each user's own language in your app; leave out for a fixed one (see Language)
+    'nb' |
+    'fi', // each user's own language in your app; leave out for a fixed one (see Language)
   identity: { ssoToken }, // bundle identify into init
   tracking: true, // false = no pageview beacons or new device id until tracking(true)
   whatsNew: true, // false = no "What's new" card on this page; the badge is unchanged

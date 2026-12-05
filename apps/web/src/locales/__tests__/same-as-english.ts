@@ -3,6 +3,7 @@ import { PT_PT } from './same-as-english/pt-pt'
 import { SV } from './same-as-english/sv'
 import { DA } from './same-as-english/da'
 import { NB } from './same-as-english/nb'
+import { FI } from './same-as-english/fi'
 // English strings a locale legitimately keeps as-is: cognates ("Status" in
 // German), loanwords the catalog uses on purpose ("Roadmap" in pt-br) and
 // example emails. Anything else identical to English is a string someone
@@ -664,4 +665,5 @@ export const SAME_AS_ENGLISH: Record<string, readonly string[]> = {
   sv: SV,
   da: DA,
   nb: NB,
+  fi: FI,
 }

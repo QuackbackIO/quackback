@@ -107,6 +107,16 @@ const LANGUAGES: NewLanguage[] = [
       miss: 'faktura',
     },
   },
+  {
+    code: 'fi',
+    tag: 'fi-FI',
+    search: {
+      title: 'Lataa laskut',
+      body: 'Avaa asetukset ja valitse laskutus.',
+      query: 'laskuja',
+      miss: 'salasana',
+    },
+  },
 ]
 
 /** The widget's Help tab, so the help widget opens. */
