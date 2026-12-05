@@ -333,6 +333,7 @@ function PostDetailPage() {
           </Suspense>
 
           <PostContentSection
+            translate
             post={typedPost}
             currentStatus={currentStatus}
             authorAvatarUrl={post.authorAvatarUrl}

@@ -3,7 +3,8 @@
  * writes in and which a person gets when they have not chosen a language and
  * their browser's is not available. Changing it asks first, naming what
  * happens to the help center (articles relabelled, or swapped with their
- * versions in that language), with counts from the workspace.
+ * versions in that language), with counts from the workspace. Also the
+ * switch that translates feedback posts for visitors.
  */
 import { lazy, Suspense, useState } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
@@ -24,6 +25,7 @@ import { updateLanguageSettingsFn } from '@/lib/server/functions/language-settin
 import { SUPPORTED_LOCALES, type SupportedLocale } from '@/lib/shared/i18n'
 import type { LanguageConfig } from '@/lib/shared/types/settings'
 import { useLanguageNames } from './use-language-name'
+import { PostTranslationRow } from './post-translation-row'
 
 // The confirmation loads when a new main language is picked, not with the page.
 const MainLanguageConfirm = lazy(() => import('./main-language-confirm'))
@@ -96,6 +98,7 @@ export function LanguageCard() {
             </Select>
           }
         />
+        <PostTranslationRow on={config.translatePosts} onSaved={setConfig} />
       </SettingRows>
 
       {pending && (

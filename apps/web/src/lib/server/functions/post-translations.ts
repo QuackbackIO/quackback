@@ -13,19 +13,42 @@
  * loads these createServerFn exports.
  */
 import { createServerFn } from '@tanstack/react-start'
-import { z } from 'zod'
-import { postIdSchema } from '@quackback/ids/zod'
-import type { PostId } from '@quackback/ids'
+import { isValidTypeId, type PostId } from '@quackback/ids'
 import type { AuthContext } from './auth-helpers'
 import type { PostTranslationResult } from '@/lib/server/domains/posts/post-translation.service'
 
 /** At most one page of a board list, with room; the service caps it again. */
 const MAX_POSTS = 50
 
-const titlesSchema = z.object({ postIds: z.array(postIdSchema).min(1).max(MAX_POSTS) })
-const bodySchema = z.object({ postId: postIdSchema })
-const widgetTitlesSchema = titlesSchema.extend({ locale: z.string().max(35) })
-const widgetBodySchema = bodySchema.extend({ locale: z.string().max(35) })
+// Plain validators: this file rides with every page that lists posts, so it
+// keeps zod out of the browser's bundle.
+function postIdOf(value: unknown): string {
+  if (typeof value !== 'string' || !isValidTypeId(value, 'post')) throw new Error('Invalid post id')
+  return value
+}
+
+function postIdsOf(value: unknown): string[] {
+  if (!Array.isArray(value) || value.length === 0 || value.length > MAX_POSTS) {
+    throw new Error('Expected 1 to 50 post ids')
+  }
+  return value.map(postIdOf)
+}
+
+function localeOf(value: unknown): string {
+  if (typeof value !== 'string' || value.length > 35) throw new Error('Invalid locale')
+  return value
+}
+
+const titlesInput = (data: { postIds: string[] }) => ({ postIds: postIdsOf(data?.postIds) })
+const bodyInput = (data: { postId: string }) => ({ postId: postIdOf(data?.postId) })
+const widgetTitlesInput = (data: { postIds: string[]; locale: string }) => ({
+  postIds: postIdsOf(data?.postIds),
+  locale: localeOf(data?.locale),
+})
+const widgetBodyInput = (data: { postId: string; locale: string }) => ({
+  postId: postIdOf(data?.postId),
+  locale: localeOf(data?.locale),
+})
 
 export interface PostTranslationsResponse {
   /** The language the results are in; null when nothing was asked. */
@@ -109,27 +132,27 @@ async function widgetReader(hostLocale: string): Promise<ReaderContext> {
 const NOTHING: PostTranslationsResponse = { locale: null, results: [] }
 
 export const requestPostTranslationsFn = createServerFn({ method: 'POST' })
-  .validator(titlesSchema)
+  .validator(titlesInput)
   .handler(async ({ data }): Promise<PostTranslationsResponse> => {
     const reader = await portalReader()
     return reader ? titlesFor(reader, data.postIds) : NOTHING
   })
 
 export const requestPostBodyTranslationFn = createServerFn({ method: 'POST' })
-  .validator(bodySchema)
+  .validator(bodyInput)
   .handler(async ({ data }): Promise<PostTranslationsResponse> => {
     const reader = await portalReader()
     return reader ? bodyFor(reader, data.postId) : NOTHING
   })
 
 export const widgetRequestPostTranslationsFn = createServerFn({ method: 'POST' })
-  .validator(widgetTitlesSchema)
+  .validator(widgetTitlesInput)
   .handler(async ({ data }): Promise<PostTranslationsResponse> =>
     titlesFor(await widgetReader(data.locale), data.postIds)
   )
 
 export const widgetRequestPostBodyTranslationFn = createServerFn({ method: 'POST' })
-  .validator(widgetBodySchema)
+  .validator(widgetBodyInput)
   .handler(async ({ data }): Promise<PostTranslationsResponse> =>
     bodyFor(await widgetReader(data.locale), data.postId)
   )

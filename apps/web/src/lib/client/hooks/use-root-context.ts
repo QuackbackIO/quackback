@@ -49,6 +49,11 @@ export function useGithubStarPrompt(): boolean {
   return useRouteContext({ from: '__root__', select: (context) => !!context.githubStarPrompt })
 }
 
+/** Feedback posts are translated for readers on the portal (`BootstrapData.postTranslation`). */
+export function usePostTranslationOn(): boolean {
+  return useRouteContext({ from: '__root__', select: (context) => !!context.postTranslation })
+}
+
 export function useCloudEnabled(): boolean {
   return useRouteContext({ from: '__root__', select: (context) => !!context.cloudEnabled })
 }
