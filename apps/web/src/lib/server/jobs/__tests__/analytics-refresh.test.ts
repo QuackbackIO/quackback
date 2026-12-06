@@ -31,9 +31,10 @@ beforeEach(() => {
 })
 
 describe('the hourly analytics refresh', () => {
-  it('is scheduled every hour', () => {
+  it('is scheduled every hour with a 120s lease', () => {
     const def = JOB_DEFINITIONS.find((d) => d.name === 'analytics')
     expect(def?.cron).toBe('0 * * * *')
+    expect(def?.leaseMs).toBe(120_000)
   })
 
   it('refreshes the feedback stats, then the visitor analytics on the workspace database', async () => {
