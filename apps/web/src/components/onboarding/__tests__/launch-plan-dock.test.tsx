@@ -21,6 +21,8 @@ vi.mock('@tanstack/react-router', () => ({
       {children}
     </a>
   ),
+  useRouterState: ({ select }: { select: (state: unknown) => unknown }) =>
+    select({ location: { pathname: '/admin' } }),
 }))
 vi.mock('@/lib/client/queries/admin', () => ({
   adminQueries: {
@@ -86,7 +88,18 @@ const choresDone: LaunchStatus = {
   hasIntegration: true,
   memberCount: 2,
 }
-const resolved: LaunchStatus = { ...choresDone, hasFirstWin: true }
+const WON_AT = new Date(NOW - 3_600_000).toISOString()
+// Every module tab has its first customer.
+const resolved: LaunchStatus = {
+  ...choresDone,
+  firstWins: { feedback: WON_AT, support: WON_AT, helpCenter: WON_AT },
+}
+// This person dismissed every module's win card.
+const allDismissed = {
+  feedbackWinShownAt: WON_AT,
+  supportWinShownAt: WON_AT,
+  helpCenterWinShownAt: WON_AT,
+}
 const PROGRESS_KEY = ['onboarding', 'progress']
 
 /** Home's own reads of the launch status and this person's markers. */
@@ -147,11 +160,12 @@ describe('launch plan dock', () => {
     expect(hoisted.progressFetches).toBe(1)
   })
 
-  it("is a plain link to the Launch plan page with the plan's one count", async () => {
+  it('is a plain link to the Launch plan page counting steps across every tab', async () => {
     mount({ status: open })
     const link = await screen.findByRole('link', { name: /Launch plan/ })
     expect(link).toHaveAttribute('href', '/admin/getting-started')
-    expect(link).toHaveTextContent('Step 3 of 4')
+    // Workspace 2/3, Feedback 1/3, Support 1/3, Help center 1/3.
+    expect(link).toHaveTextContent('5 of 12')
     expect(screen.queryByRole('button')).toBeNull()
   })
 
@@ -163,12 +177,10 @@ describe('launch plan dock', () => {
     // Another page after a reload: nothing is loaded, and nothing is asked for.
     hoisted.status = choresDone
     mount()
-    expect(await screen.findByRole('link', { name: /Launch plan/ })).toHaveTextContent(
-      'Step 3 of 4'
-    )
+    expect(await screen.findByRole('link', { name: /Launch plan/ })).toHaveTextContent('5 of 12')
     refocus()
     await settle()
-    expect(screen.getByRole('link', { name: /Launch plan/ })).toHaveTextContent('Step 3 of 4')
+    expect(screen.getByRole('link', { name: /Launch plan/ })).toHaveTextContent('5 of 12')
     expect(hoisted.fetches).toBe(0)
     expect(hoisted.progressFetches).toBe(0)
   })
@@ -188,13 +200,11 @@ describe('launch plan dock', () => {
         <LaunchPlanDock />
       </>
     )
-    expect(await screen.findByRole('link', { name: /Launch plan/ })).toHaveTextContent(
-      'Step 3 of 4'
-    )
+    expect(await screen.findByRole('link', { name: /Launch plan/ })).toHaveTextContent('5 of 12')
     hoisted.status = choresDone
     refocus()
     await waitFor(() =>
-      expect(screen.getByRole('link', { name: /Launch plan/ })).toHaveTextContent('Step 4 of 4')
+      expect(screen.getByRole('link', { name: /Launch plan/ })).toHaveTextContent('9 of 12')
     )
   })
 
@@ -209,31 +219,32 @@ describe('launch plan dock', () => {
     expect(hoisted.fetches).toBe(0)
   })
 
-  it('stays after the first win, marked done, until the win is dismissed', async () => {
+  it('stays after every module is won, all done, until each win card is dismissed', async () => {
     const { client } = mount({ status: resolved, progress: {} })
     const link = await screen.findByRole('link', { name: /Launch plan/ })
-    expect(link).toHaveTextContent('Done')
+    expect(link).toHaveTextContent('12 of 12')
 
-    // Dismissing the win on Home writes the marker into the cache.
-    act(() => client.setQueryData(PROGRESS_KEY, { firstWinShownAt: new Date().toISOString() }))
+    // One card dismissed is not enough.
+    act(() => client.setQueryData(PROGRESS_KEY, { feedbackWinShownAt: WON_AT }))
+    await settle()
+    expect(screen.getByRole('link', { name: /Launch plan/ })).toBeTruthy()
+
+    // Dismissing the last win card on Home writes the marker into the cache.
+    act(() => client.setQueryData(PROGRESS_KEY, allDismissed))
     await waitFor(() => expect(screen.queryByRole('link', { name: /Launch plan/ })).toBeNull())
     cleanup()
 
-    // And stays gone after a reload, on a page that loaded the status but not the marker.
+    // And stays gone after a reload, on a page that loaded the status but not the markers.
     mount({ status: resolved })
     await settle()
     expect(screen.queryByRole('link', { name: /Launch plan/ })).toBeNull()
     expect(hoisted.progressFetches).toBe(0)
   })
 
-  it('says Done for a win it has not seen, on a page that has not loaded the marker', async () => {
-    mount({ status: open })
-    await screen.findByRole('link', { name: /Launch plan/ })
-    cleanup()
-
-    mount({ status: resolved })
-    expect(await screen.findByRole('link', { name: /Launch plan/ })).toHaveTextContent('Done')
-    expect(hoisted.progressFetches).toBe(0)
+  it('stays while one module still waits, however many others are won', async () => {
+    const someWon = { ...choresDone, firstWins: { feedback: WON_AT, support: WON_AT } }
+    mount({ status: someWon, progress: { feedbackWinShownAt: WON_AT, supportWinShownAt: WON_AT } })
+    expect(await screen.findByRole('link', { name: /Launch plan/ })).toHaveTextContent('11 of 12')
   })
 
   it('draws its track so it shows in a light theme', async () => {
@@ -246,6 +257,15 @@ describe('launch plan dock', () => {
   it('is absent for a teammate who is not an admin', async () => {
     hoisted.role = 'member'
     mount({ status: open })
+    await settle()
+    expect(screen.queryByRole('link', { name: /Launch plan/ })).toBeNull()
+  })
+
+  it('goes when the window closes on a page without the markers, though it last showed', async () => {
+    mount({ status: open })
+    await screen.findByRole('link', { name: /Launch plan/ })
+    cleanup()
+    mount({ status: { ...open, inLaunchWindow: false } })
     await settle()
     expect(screen.queryByRole('link', { name: /Launch plan/ })).toBeNull()
   })
@@ -272,27 +292,22 @@ const helpProbe = (
 const offered = () => screen.queryByText('offered') !== null
 
 describe('the Launch plan in Help', () => {
-  it('is offered until the plan is ended, and optional steps do not keep it', async () => {
+  it('is offered until the plan ends, and skipped steps do not end it', async () => {
     mount({ status: open }, helpProbe)
     expect(await screen.findByText('offered')).toBeTruthy()
     cleanup()
 
-    // After the win, until it is dismissed.
-    const optionalOpen = { ...resolved, hasIntegration: false }
-    mount({ status: optionalOpen, progress: {} }, helpProbe)
+    // Every module won: still offered until each win card is dismissed.
+    mount({ status: resolved, progress: {} }, helpProbe)
     expect(await screen.findByText('offered')).toBeTruthy()
     cleanup()
 
-    // Dismissing the win ends the plan, an optional step still open or not.
-    mount(
-      { status: optionalOpen, progress: { firstWinShownAt: new Date().toISOString() } },
-      helpProbe
-    )
+    mount({ status: resolved, progress: allDismissed }, helpProbe)
     await settle()
     expect(offered()).toBe(false)
   })
 
-  it('goes when the launch window closes, win or not, exactly as the dock does', async () => {
+  it('goes when the launch window closes, won or not, exactly as the dock does', async () => {
     mount({ status: { ...open, inLaunchWindow: false }, progress: {} }, helpProbe)
     await settle()
     expect(offered()).toBe(false)
@@ -313,12 +328,7 @@ describe('the Launch plan in Help', () => {
     expect(hoisted.fetches).toBe(0)
   })
 
-  it('goes once the win is dismissed, and never comes for a teammate', async () => {
-    mount({ status: resolved, progress: { firstWinShownAt: new Date().toISOString() } }, helpProbe)
-    await settle()
-    expect(offered()).toBe(false)
-    cleanup()
-
+  it('never comes for a teammate', async () => {
     hoisted.role = 'member'
     mount({ status: open }, helpProbe)
     await settle()

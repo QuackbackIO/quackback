@@ -66,3 +66,26 @@ export function launchTaskWhy(task: LaunchTask): MessageDescriptor | null {
     ? { id: `onboarding.task.${key}.why`, defaultMessage }
     : launchTaskOutcome(task)
 }
+
+/**
+ * What a done step's link says: where to see or change what the step made.
+ * Steps whose result has no page of its own (a copied link, a first win) have none.
+ */
+const DONE_LINK: Record<string, string> = {
+  'create-board': 'View boards',
+  'create-board.private': 'View boards',
+  'publish-changelog': 'Open changelog',
+  'connect-messenger': 'View installation',
+  'set-up-quinn': 'Open the AI agent',
+  'help-article': 'Open help center',
+  'add-status-service': 'Open status',
+  'invite-team': 'Manage team',
+  'connect-integration': 'Manage integrations',
+}
+
+/** The done step's link text, or null for a step without one. */
+export function launchTaskDoneLink(task: LaunchTask): MessageDescriptor | null {
+  const key = `${task.id}${task.variant ? `.${task.variant}` : ''}`
+  const defaultMessage = DONE_LINK[key]
+  return defaultMessage ? { id: `onboarding.task.${key}.doneLink`, defaultMessage } : null
+}

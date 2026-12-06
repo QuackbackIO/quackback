@@ -365,7 +365,7 @@ describe('admin seed', () => {
     const seeded = adminSeedMessages(all)
     expect(Object.keys(seeded).filter(isViewerMessage)).toEqual([])
     expect(Object.keys(seeded).filter(isTourMessage)).toEqual([])
-    expect(seeded['onboarding.goals.title']).toBeUndefined()
+    expect(seeded['onboarding.goals.modulesTitle']).toBeUndefined()
     expect(seeded['onboarding.workspace.title']).toBeUndefined()
     // Email copy is formatted on the server; no page renders it.
     expect(Object.keys(seeded).filter((key) => key.startsWith('email.'))).toEqual([])
@@ -458,9 +458,9 @@ describe('launch plan strings', () => {
     // The sidebar dock and the tour's end card render on every page.
     for (const key of [
       'onboarding.launch.name',
-      'onboarding.launch.stepOf',
       'onboarding.launch.done',
       'onboarding.launch.error',
+      'onboarding.tabs.dockCount',
     ]) {
       expect(seeded[key]).toBe(all[key])
     }

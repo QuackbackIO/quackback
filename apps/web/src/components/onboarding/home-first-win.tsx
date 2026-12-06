@@ -119,10 +119,13 @@ function WhoLine({ summary }: { summary: FirstWinSummary }) {
  */
 export function HomeFirstWin({
   summary,
+  module,
   pending,
   onDismiss,
 }: {
   summary: FirstWinSummary | null
+  /** The module whose first customer this is. */
+  module?: string
   pending: boolean
   onDismiss: () => void
 }) {
@@ -132,6 +135,8 @@ export function HomeFirstWin({
       lang={intl.locale}
       aria-labelledby={HOME_WIN_HEADING_ID}
       data-home-card="first-win"
+      data-module={module}
+      data-testid="first-win-card"
       className="rounded-panel border border-border bg-card p-5 [--ring:var(--muted-foreground)]"
     >
       <div className="flex gap-4">

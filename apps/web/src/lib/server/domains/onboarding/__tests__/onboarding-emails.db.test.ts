@@ -166,7 +166,7 @@ describe.skipIf(!fixture.available)('setup emails (real DB)', () => {
     expect(token.action).toBe('unsubscribe_onboarding')
   })
 
-  it('nudges once on day two with the next step, unless the first result has happened', async () => {
+  it('nudges once on day two with the next step, moving on once a module has its first customer', async () => {
     expect(await sendOnboardingEmail('nudge', owner)).toEqual({ sent: true })
     expect(mail.nudge.mock.calls[0][0]).toMatchObject({
       subject: 'Your next step in Acme',
@@ -192,10 +192,9 @@ describe.skipIf(!fixture.available)('setup emails (real DB)', () => {
       senderType: 'visitor',
       content: 'Hello',
     })
-    expect(await sendOnboardingEmail('nudge', owner)).toEqual({
-      sent: false,
-      reason: 'first-result-reached',
-    })
+    // Support has its first customer; feedback, on by default, still waits.
+    expect(await sendOnboardingEmail('nudge', owner)).toEqual({ sent: true })
+    expect(mail.nudge.mock.calls[1][0]).toMatchObject({ cta: { label: 'Create a feedback board' } })
   })
 
   it('sends the day-ten nudge with its own words', async () => {
@@ -206,7 +205,7 @@ describe.skipIf(!fixture.available)('setup emails (real DB)', () => {
     })
   })
 
-  it('is armed by the first win, not by chores: a finished checklist still nudges', async () => {
+  it('is armed by first customers, not by chores: a finished tab still nudges to share', async () => {
     await seedWorkspace({ goals: ['product_feedback'] })
     await testDb.insert(boards).values({ name: 'Ideas', slug: createId('board') })
     await testDb.update(settings).set({
@@ -220,7 +219,7 @@ describe.skipIf(!fixture.available)('setup emails (real DB)', () => {
     })
     expect(await sendOnboardingEmail('nudge', owner)).toEqual({ sent: true })
     expect(mail.nudge.mock.calls[0][0]).toMatchObject({
-      cta: { label: 'A customer creates a post', url: 'https://acme.quackback.test/admin' },
+      cta: { label: 'Share your board link' },
     })
   })
 

@@ -368,7 +368,21 @@ export interface ActivationMilestones {
   publicBoardLinkCopiedAt?: string
   /** A workspace admin copied the status page link. */
   statusLinkCopiedAt?: string
+  /**
+   * When each module got its first customer, stamped the first time the app
+   * saw it. A stamp stays when the record behind it is later deleted.
+   */
+  firstWins?: Partial<Record<LaunchWinModule, string>>
 }
+
+/** A module with its own first customer in the launch plan. */
+export type LaunchWinModule = 'feedback' | 'support' | 'helpCenter' | 'status'
+const LAUNCH_WIN_MODULES: readonly LaunchWinModule[] = [
+  'feedback',
+  'support',
+  'helpCenter',
+  'status',
+]
 
 export type SetupCompletionSource = 'wizard' | 'managed' | 'legacy'
 
@@ -537,9 +551,16 @@ export function normalizeSetupStateV2(value: unknown): SetupState | null {
       : undefined
     const publicBoardLinkCopiedAt = asIsoString(storedMilestones?.publicBoardLinkCopiedAt)
     const statusLinkCopiedAt = asIsoString(storedMilestones?.statusLinkCopiedAt)
+    const storedWins = isRecord(storedMilestones?.firstWins) ? storedMilestones.firstWins : {}
+    const firstWins: Partial<Record<LaunchWinModule, string>> = {}
+    for (const module of LAUNCH_WIN_MODULES) {
+      const at = asIsoString(storedWins[module])
+      if (at) firstWins[module] = at
+    }
     const activationMilestones = {
       ...(publicBoardLinkCopiedAt ? { publicBoardLinkCopiedAt } : {}),
       ...(statusLinkCopiedAt ? { statusLinkCopiedAt } : {}),
+      ...(Object.keys(firstWins).length > 0 ? { firstWins } : {}),
     }
     return {
       version: 2,

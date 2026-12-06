@@ -174,11 +174,15 @@ function CopyPortalLinkButton({
 export function FirstWinShareAction({
   status,
   primary = false,
+  variant: forVariant,
 }: {
   status: LaunchStatus
   primary?: boolean
+  /** The first-customer step's wording, which names its module; the primary goal's by default. */
+  variant?: string
 }): ReactNode {
-  const variant = buildLaunchTasks(status).find((task) => task.id === 'first-win')?.variant
+  const variant =
+    forVariant ?? buildLaunchTasks(status).find((task) => task.id === 'first-win')?.variant
   const style = primary ? 'default' : 'outline'
   if (variant === 'feedback' || variant === 'private') {
     return <ShareBoardButton status={status} variant={style} />
@@ -187,10 +191,4 @@ export function FirstWinShareAction({
   if (variant === 'helpCenter') return <CopyPortalLinkButton page="helpCenter" variant={style} />
   if (variant === 'status') return <CopyPortalLinkButton page="status" variant={style} />
   return null
-}
-
-/** The launch plan page's first-win action, from the cached launch status. */
-export function LaunchPlanFirstWinAction(): ReactNode {
-  const { data: status } = useQuery(launchStatusQuery())
-  return status ? <FirstWinShareAction status={status} /> : null
 }
