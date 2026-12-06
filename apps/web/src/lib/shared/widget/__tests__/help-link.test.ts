@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
 import { widgetHelpLinkTarget } from '../help-link'
 
 const BASE = 'https://app.example.com/widget?locale=en'
@@ -14,6 +15,22 @@ describe('widgetHelpLinkTarget', () => {
     expect(
       widgetHelpLinkTarget('https://app.example.com/hc/en/articles/12-router-setup/', BASE, [])
     ).toEqual(article)
+  })
+
+  it('reads links in every supported language, including regional and three-letter codes', () => {
+    for (const locale of SUPPORTED_LOCALES) {
+      expect(widgetHelpLinkTarget(`/hc/${locale}/articles/12-router-setup`, BASE, ORIGINS)).toEqual(
+        {
+          kind: 'article',
+          urlId: 12,
+          slug: 'router-setup',
+        }
+      )
+    }
+    expect(widgetHelpLinkTarget('/hc/pt-BR/collections/3-billing', BASE, ORIGINS)).toMatchObject({
+      kind: 'collection',
+      urlId: 3,
+    })
   })
 
   it('reads a collection link, with or without its slug', () => {
