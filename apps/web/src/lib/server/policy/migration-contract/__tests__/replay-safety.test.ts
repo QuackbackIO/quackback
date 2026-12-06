@@ -339,6 +339,9 @@ describe('the real corpus', () => {
     // 0338 adds status_components.visibility and manual_status, each with its
     // backfill, only while the column is absent, so a second run never
     // overwrites a value set since.
+    // 0358 adds changelog_entries.locale and labels existing entries with the
+    // main language only while the column is absent, so a second run never
+    // relabels an entry written in another language since.
     const vouching = files.filter(
       (f) => assessReplaySafety(f, readFileSync(join(MIGRATIONS_DIR, f), 'utf8')).vouched.length > 0
     )
@@ -375,6 +378,7 @@ describe('the real corpus', () => {
       '0326_kb_articles_locale.sql',
       '0327_kb_categories_locale.sql',
       '0338_status_monitoring_schema.sql',
+      '0359_changelog_translations.sql',
     ])
   })
 

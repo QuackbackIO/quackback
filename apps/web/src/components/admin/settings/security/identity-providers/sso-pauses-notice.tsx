@@ -4,6 +4,8 @@
  * query as the paused feature notices but imports nothing of theirs, so their
  * chunks stay as they are on every other settings page.
  */
+import { FormattedMessage, type IntlShape, useIntl } from 'react-intl'
+import { ENGLISH_INTL } from '@/components/ui/use-optional-intl'
 import { useQuery } from '@tanstack/react-query'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
@@ -18,7 +20,12 @@ export const SSO_NOTICE_QUERY_KEY = ['plan-limits', 'feature-notice'] as const
  * with the year only when it is not this year. A plain calendar date, so it is
  * formatted in UTC and reads the same in every zone.
  */
-export function ssoPausesText(day: string, format: LocalDateFormatter, now = new Date()): string {
+export function ssoPausesText(
+  day: string,
+  format: LocalDateFormatter,
+  now = new Date(),
+  intl: IntlShape = ENGLISH_INTL
+): string {
   const date = new Date(`${day}T12:00:00.000Z`)
   const sameYear = date.getUTCFullYear() === now.getUTCFullYear()
   const shown = format(date, {
@@ -27,7 +34,13 @@ export function ssoPausesText(day: string, format: LocalDateFormatter, now = new
     ...(sameYear ? {} : { year: 'numeric' }),
     timeZone: 'UTC',
   })
-  return `Single sign-on pauses after ${shown}.`
+  return intl.formatMessage(
+    {
+      id: 'admin.settings.workspace.ssoPausesNotice.pausesAfter',
+      defaultMessage: 'Single sign-on pauses after {date}.',
+    },
+    { date: shown }
+  )
 }
 
 /**
@@ -37,6 +50,7 @@ export function ssoPausesText(day: string, format: LocalDateFormatter, now = new
  * Upgrade and everyone else is told who can.
  */
 export default function SsoPausesNotice() {
+  const intl = useIntl()
   const { data } = useQuery({
     queryKey: SSO_NOTICE_QUERY_KEY,
     queryFn: () => getPlanLimitsFn(),
@@ -49,8 +63,15 @@ export default function SsoPausesNotice() {
   return (
     <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed border-border/50 bg-muted/10 p-5">
       <div className="min-w-0 space-y-1 text-sm text-muted-foreground">
-        <p>{ssoPausesText(data.deadlineDay, format)}</p>
-        {data.canManageBilling ? null : <p>Ask someone who manages billing to upgrade.</p>}
+        <p>{ssoPausesText(data.deadlineDay, format, undefined, intl)}</p>
+        {data.canManageBilling ? null : (
+          <p>
+            <FormattedMessage
+              id="admin.settings.workspace.ssoPausesNotice.askSomeoneWhoManages"
+              defaultMessage="Ask someone who manages billing to upgrade."
+            />
+          </p>
+        )}
       </div>
       {data.canManageBilling ? (
         <Button asChild size="sm" variant="outline">
@@ -58,7 +79,10 @@ export default function SsoPausesNotice() {
             to="/admin/settings/billing"
             search={{ checkout: undefined, billing_error: undefined }}
           >
-            Upgrade
+            <FormattedMessage
+              id="admin.settings.workspace.ssoPausesNotice.upgrade"
+              defaultMessage="Upgrade"
+            />
           </Link>
         </Button>
       ) : null}

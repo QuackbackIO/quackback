@@ -19,6 +19,12 @@ import {
 import { TicketStatusSyncConfig } from '@/components/admin/settings/integrations/ticket-status-sync-config'
 import { fetchExternalStatusesFn } from '@/lib/server/functions/external-statuses'
 import { fetchGitLabProjectsFn, type GitLabProject } from '@/integrations/gitlab/server/functions'
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import {
+  FEEDBACK_CREATED_LABEL,
+  PROVIDER_WORDS,
+} from '@/components/admin/settings/integrations/provider-words'
+import { errorText } from '@/lib/client/error-text'
 
 interface EventMapping {
   id: string
@@ -33,11 +39,23 @@ interface GitLabConfigProps {
   enabled: boolean
 }
 
+const WORDS = {
+  eventDescription: {
+    id: 'admin.integrationProviders.gitlab.eventDescription',
+    defaultMessage: 'Create GitLab issues when users submit new feedback',
+  },
+  project: { id: 'admin.integrationProviders.gitlab.project', defaultMessage: 'GitLab Project' },
+  destination: {
+    id: 'admin.integrationProviders.gitlab.destination',
+    defaultMessage: 'Issues will be created in this project when new feedback is submitted.',
+  },
+} satisfies Record<string, MessageDescriptor>
+
 const EVENT_CONFIG = [
   {
     id: 'post.created' as const,
-    label: 'New feedback submitted',
-    description: 'Create GitLab issues when users submit new feedback',
+    label: FEEDBACK_CREATED_LABEL,
+    description: WORDS.eventDescription,
   },
 ]
 
@@ -47,6 +65,7 @@ export function GitLabConfig({
   initialEventMappings,
   enabled,
 }: GitLabConfigProps) {
+  const intl = useIntl()
   const updateMutation = useUpdateIntegration()
   const [projects, setProjects] = useState<GitLabProject[]>([])
   const [loadingProjects, setLoadingProjects] = useState(false)
@@ -70,11 +89,11 @@ export function GitLabConfig({
       const result = await fetchGitLabProjectsFn()
       setProjects(result)
     } catch {
-      setProjectError('Failed to load projects. Please try again.')
+      setProjectError(intl.formatMessage(PROVIDER_WORDS.projectsFailed))
     } finally {
       setLoadingProjects(false)
     }
-  }, [])
+  }, [intl])
 
   const fetchStatuses = useCallback(async () => {
     try {
@@ -119,10 +138,10 @@ export function GitLabConfig({
       <div className="flex items-center justify-between">
         <div>
           <Label htmlFor="enabled-toggle" className="text-base font-medium">
-            Integration enabled
+            {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
           </Label>
           <p className="text-xs text-muted-foreground">
-            Turn off to pause all GitLab synchronization
+            {intl.formatMessage(PROVIDER_WORDS.pauseSynchronization, { name: 'GitLab' })}
           </p>
         </div>
         <Switch
@@ -135,7 +154,7 @@ export function GitLabConfig({
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label htmlFor="project-select">GitLab Project</Label>
+          <Label htmlFor="project-select">{intl.formatMessage(WORDS.project)}</Label>
           <Button
             variant="ghost"
             size="sm"
@@ -144,7 +163,7 @@ export function GitLabConfig({
             className="h-8 gap-1.5 text-xs"
           >
             <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingProjects ? 'animate-spin' : ''}`} />
-            Refresh
+            {intl.formatMessage(PROVIDER_WORDS.refresh)}
           </Button>
         </div>
         {projectError ? (
@@ -159,10 +178,10 @@ export function GitLabConfig({
               {loadingProjects ? (
                 <div className="flex items-center gap-2">
                   <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>Loading projects...</span>
+                  <span>{intl.formatMessage(PROVIDER_WORDS.loadingProjects)}</span>
                 </div>
               ) : (
-                <SelectValue placeholder="Select a project" />
+                <SelectValue placeholder={intl.formatMessage(PROVIDER_WORDS.selectProject)} />
               )}
             </SelectTrigger>
             <SelectContent>
@@ -174,14 +193,14 @@ export function GitLabConfig({
             </SelectContent>
           </Select>
         )}
-        <p className="text-xs text-muted-foreground">
-          Issues will be created in this project when new feedback is submitted.
-        </p>
+        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
       </div>
 
       <div className="space-y-3">
-        <Label className="text-base font-medium">Events</Label>
-        <p className="text-xs text-muted-foreground">Choose which events trigger GitLab actions</p>
+        <Label className="text-base font-medium">{intl.formatMessage(PROVIDER_WORDS.events)}</Label>
+        <p className="text-xs text-muted-foreground">
+          {intl.formatMessage(PROVIDER_WORDS.chooseProviderEvents, { name: 'GitLab' })}
+        </p>
         <div className="space-y-3 pt-2">
           {EVENT_CONFIG.map((event) => (
             <div
@@ -189,8 +208,10 @@ export function GitLabConfig({
               className="flex items-center justify-between rounded-lg border border-border/50 p-3"
             >
               <div>
-                <div className="font-medium text-sm">{event.label}</div>
-                <div className="text-xs text-muted-foreground">{event.description}</div>
+                <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
+                <div className="text-xs text-muted-foreground">
+                  {intl.formatMessage(event.description)}
+                </div>
               </div>
               <Switch
                 checked={eventSettings[event.id] ?? false}
@@ -205,13 +226,13 @@ export function GitLabConfig({
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
-          <span>Saving...</span>
+          <span>{intl.formatMessage(PROVIDER_WORDS.saving)}</span>
         </div>
       )}
 
       {updateMutation.isError && (
         <div className="text-sm text-destructive">
-          {updateMutation.error?.message || 'Failed to save changes'}
+          {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
 

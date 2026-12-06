@@ -60,6 +60,23 @@ export function isDomainActionRefusal(error: unknown): boolean {
   )
 }
 
+/**
+ * A failure that is not a refusal, as values the page words itself: what was
+ * being done, why it failed (the server is not set up, the provider could not
+ * be reached, or anything else) and who to ask.
+ */
+export function domainActionFailure(
+  error: unknown,
+  action: DomainAction
+): { action: DomainAction; reason: 'setup' | 'unreachable' | 'failed'; ask: 'support' | 'admin' } {
+  const reason = isSetupFailure(error)
+    ? 'setup'
+    : error instanceof SesIdentityError && error.retryable
+      ? 'unreachable'
+      : 'failed'
+  return { action, reason, ask: isPooledTenancy() ? 'support' : 'admin' }
+}
+
 export function domainActionMessage(error: unknown, action: DomainAction): string {
   if (isDomainActionRefusal(error)) return (error as Error).message
   if (isSetupFailure(error)) return NOT_SET_UP[action]

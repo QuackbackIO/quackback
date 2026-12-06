@@ -45,6 +45,9 @@ export const sendMessageSchema = z.object({
   contentJson: z.unknown().nullable().optional(),
   attachments: z.array(conversationAttachmentSchema).max(MAX_CONVERSATION_ATTACHMENTS).optional(),
   blockReply: blockReplySchema.optional(),
+  /** The sender's interface language. Read only when the message starts a
+   *  conversation; an unsupported value is dropped. */
+  locale: z.string().max(35).optional(),
 })
 export type SendConversationMessageInput = z.infer<typeof sendMessageSchema>
 

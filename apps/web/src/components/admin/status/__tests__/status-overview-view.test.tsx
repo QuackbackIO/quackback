@@ -256,8 +256,13 @@ describe('<StatusOverviewView>', () => {
       const { container } = renderOverview()
       const card = container.querySelector('[data-decision-card]') as HTMLElement
       expect(within(card).getByText('Needs a decision')).toBeTruthy()
-      expect(within(card).getByRole('heading').textContent).toBe('Checkout API health is down')
+      const heading = within(card).getByRole('heading')
+      expect(heading.textContent).toBe('Checkout API health is down')
+      // The Friendly name reads in its own direction inside the sentence.
+      expect(heading.querySelector('.written')?.textContent).toBe('Checkout API health')
       expect(card.textContent).toMatch(/Down 5 min, since [^·]+ · HTTP 503 · Not posted/)
+      // A stored cause that is not one of ours shows as written.
+      expect([...card.querySelectorAll('.written')].map((e) => e.textContent)).toContain('HTTP 503')
       expect(card.textContent).toMatch(/Posts in 5 min, at [^,]+, unless someone acts\./)
     })
 

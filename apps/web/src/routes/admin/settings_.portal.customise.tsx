@@ -1,4 +1,5 @@
 import { useMemo } from 'react'
+import { useIntl } from 'react-intl'
 import { createFileRoute } from '@tanstack/react-router'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -24,6 +25,7 @@ import type { PortalBuiltInNavType } from '@/components/public/portal-header-nav
 import { CustomiseEditor } from '@/components/admin/settings/portal-customise/customise-editor'
 import { customisePages } from '@/components/admin/settings/portal-customise/pages'
 import { useImportDeepLink } from '@/components/admin/settings/portal-customise/import-deep-link'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 export const Route = createFileRoute('/admin/settings_/portal/customise')({
   head: adminPageHead('Customise portal'),
@@ -48,11 +50,13 @@ export const Route = createFileRoute('/admin/settings_/portal/customise')({
       ensure(settingsQueries.headerLogo()),
       ...(helpCenter ? [ensure(settingsQueries.helpCenterConfig())] : []),
     ])
+    return seedAdminAreas(context.personLocale, 'adminPortalSettings')
   },
   component: PortalCustomisePage,
 })
 
 function PortalCustomisePage() {
+  const intl = useIntl()
   const settings = useWorkspaceSettings()
   const session = useSessionContext()
   const canManageHelpCenter = useHasPermission(PERMISSIONS.HELP_CENTER_MANAGE)
@@ -80,6 +84,7 @@ function PortalCustomisePage() {
   const pages = useMemo(
     () =>
       customisePages({
+        intl,
         flags: {
           feedback: isProductEnabled(flags, 'feedback'),
           changelog: isProductEnabled(flags, 'changelog'),
@@ -88,7 +93,7 @@ function PortalCustomisePage() {
         feedbackLabel: portalConfig.nav?.items?.find((item) => item.type === 'feedback')?.label,
         helpCenterDomain: !!(domain?.domain && domain.verifiedAt),
       }),
-    [flags, portalConfig, domain]
+    [intl, flags, portalConfig, domain]
   )
 
   // Built-in tabs that are currently unavailable (product or tab off) keep

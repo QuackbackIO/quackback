@@ -78,6 +78,7 @@ import {
   type AgentConversationMessageDTO,
   type ConversationMessageDTO,
   type ConversationAuthorDTO,
+  asAgentMessage,
 } from '@/lib/shared/conversation/types'
 import {
   applyVisitorReopenStatus,
@@ -142,6 +143,7 @@ import { syncConversationMessageMentions } from './sync-conversation-mentions'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
 import type { TiptapContent } from '@/lib/shared/db-types'
 import { CSAT_WORDS } from '@/lib/shared/csat-words'
+import { normalizeLocale } from '@/lib/shared/i18n'
 import type {
   ConversationAuthorInput,
   SendVisitorMessageInput,
@@ -461,6 +463,8 @@ export async function sendVisitorMessage(
           channel: 'messenger',
           status: fixedSpamSignal ? 'closed' : 'open',
           subject: preview(singleLineSubject(content) || fallbackLabel, attachments),
+          // In the insert, so a workflow the creation fires already sees it.
+          visitorLocale: input.visitorLocale ? normalizeLocale(input.visitorLocale) : null,
           ...(testOwner ? { assignedAgentPrincipalId: testOwner } : {}),
           // The Spam-view shape autoFileConversationAsSpam writes, in the
           // insert so the thread is never open.
@@ -2694,6 +2698,21 @@ export async function appendAssistantReply(
     { conversationUpdated: true },
     conversationScopeOf(txResult.conversation)
   )
+  // A translated workflow message carries the original it was translated
+  // from. Like a teammate's translated reply, an open inbox thread gets it on
+  // an inbox-only message_updated event, so "Show original" appears live and
+  // the visitor's channel never sees it.
+  const translatedFrom = txResult.message.metadata?.translatedFrom
+  if (translatedFrom) {
+    publishAgentConversationEvent(
+      {
+        kind: 'message_updated',
+        conversationId: txResult.conversation.id,
+        message: { ...asAgentMessage(messageDTO), translatedFrom },
+      },
+      conversationScopeOf(txResult.conversation)
+    )
+  }
   // isFirstMessage only matters for a VISITOR message — this is Quinn's own
   // reply, so false.
   void emitMessageCreated(

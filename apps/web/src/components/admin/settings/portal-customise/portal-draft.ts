@@ -479,53 +479,72 @@ export function themeChanged(baseline: PortalDraft, draft: PortalDraft): boolean
   )
 }
 
-/** The settings the draft changes against the baseline, each named once, in page order. */
-export function draftChanges(baseline: PortalDraft, draft: PortalDraft): string[] {
+/** A setting the draft can change, as the editor's sections group them. */
+export type DraftChange =
+  | 'themeMode'
+  | 'colours'
+  | 'font'
+  | 'headings'
+  | 'cards'
+  | 'corners'
+  | 'buttons'
+  | 'advancedCss'
+  | 'portalName'
+  | 'logo'
+  | 'icon'
+  | 'tabs'
+  | 'welcome'
+  | 'hcTitle'
+  | 'hcDescription'
+  | 'hcLinks'
+
+/** The settings the draft changes against the baseline, each once, in page order. */
+export function draftChanges(baseline: PortalDraft, draft: PortalDraft): DraftChange[] {
   if (baseline === draft) return []
-  const changes: string[] = []
-  if (baseline.themeMode !== draft.themeMode) changes.push('Light and dark')
+  const changes: DraftChange[] = []
+  if (baseline.themeMode !== draft.themeMode) changes.push('themeMode')
   if (baseline.cssText !== draft.cssText) {
     const before = palettesOf(baseline.cssText)
     const after = palettesOf(draft.cssText)
     const colours = (['light', 'dark'] as const).some((mode) =>
       COLOUR_KEYS.some((key) => before[mode][key] !== after[mode][key])
     )
-    if (colours) changes.push('Colours')
+    if (colours) changes.push('colours')
   }
   if (
     (baseline.cssText !== draft.cssText && draftFont(baseline) !== draftFont(draft)) ||
     !same(baseline.customFont, draft.customFont)
   )
-    changes.push('Font')
+    changes.push('font')
   if (
     (baseline.cssText !== draft.cssText &&
       draftHeadingFont(baseline) !== draftHeadingFont(draft)) ||
     !same(baseline.customHeadingFont, draft.customHeadingFont) ||
     baseline.headingScope !== draft.headingScope
   )
-    changes.push('Headings')
-  if (baseline.cardStyle !== draft.cardStyle) changes.push('Cards')
+    changes.push('headings')
+  if (baseline.cardStyle !== draft.cardStyle) changes.push('cards')
   if (baseline.cssText !== draft.cssText && draftRadius(baseline) !== draftRadius(draft))
-    changes.push('Corners')
-  if (baseline.buttonShape !== draft.buttonShape) changes.push('Buttons')
+    changes.push('corners')
+  if (baseline.buttonShape !== draft.buttonShape) changes.push('buttons')
   if (baseline.cssText !== draft.cssText && draftRemainder(baseline) !== draftRemainder(draft)) {
-    changes.push('Advanced CSS')
+    changes.push('advancedCss')
   }
-  if (baseline.headerName.trim() !== draft.headerName.trim()) changes.push('Portal name')
+  if (baseline.headerName.trim() !== draft.headerName.trim()) changes.push('portalName')
   if (
     baseline.logo.wideKey !== draft.logo.wideKey ||
     baseline.logo.mode !== draft.logo.mode ||
     darkKeyOf(baseline) !== darkKeyOf(draft)
   )
-    changes.push('Logo')
-  if (!same(baseline.logo.icon, draft.logo.icon)) changes.push('Icon')
-  if (!same(baseline.nav, draft.nav)) changes.push('Tabs')
-  if (!same(baseline.welcomeBody, draft.welcomeBody)) changes.push('Welcome message')
+    changes.push('logo')
+  if (!same(baseline.logo.icon, draft.logo.icon)) changes.push('icon')
+  if (!same(baseline.nav, draft.nav)) changes.push('tabs')
+  if (!same(baseline.welcomeBody, draft.welcomeBody)) changes.push('welcome')
   const [a, b] = [baseline.helpCenter, draft.helpCenter]
   if (a && b) {
-    if (a.homepageTitle !== b.homepageTitle) changes.push('Help Center title')
-    if (a.homepageDescription !== b.homepageDescription) changes.push('Help Center description')
-    if (!same(a.headerLinks, b.headerLinks)) changes.push('Help Center links')
+    if (a.homepageTitle !== b.homepageTitle) changes.push('hcTitle')
+    if (a.homepageDescription !== b.homepageDescription) changes.push('hcDescription')
+    if (!same(a.headerLinks, b.headerLinks)) changes.push('hcLinks')
   }
   return changes
 }

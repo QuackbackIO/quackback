@@ -29,6 +29,7 @@ vi.mock('@/lib/client/widget-auth', () => ({
   generateOneTimeToken: async () => null,
 }))
 vi.mock('@/lib/client/widget-bridge', () => ({ sendToHost: vi.fn() }))
+vi.mock('@/lib/client/hooks/use-root-context', () => ({ usePostTranslationOn: () => false }))
 vi.mock('../use-widget-image-upload', () => ({
   useWidgetImageUpload: () => ({ upload: vi.fn() }),
   useWidgetMediaUpload: () => ({ upload: vi.fn() }),

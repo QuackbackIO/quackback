@@ -1,5 +1,6 @@
 'use client'
 
+import { useIntl } from 'react-intl'
 import {
   Command,
   CommandEmpty,
@@ -35,16 +36,30 @@ export function SegmentPickerList({
   segments,
   onSelect,
   disabled,
-  emptyMessage = 'No segments',
+  emptyMessage,
   searchThreshold = 6,
 }: SegmentPickerListProps) {
+  const intl = useIntl()
   const showSearch = segments.length > searchThreshold
 
   return (
     <Command>
-      {showSearch && <CommandInput placeholder="Search segments…" />}
+      {showSearch && (
+        <CommandInput
+          placeholder={intl.formatMessage({
+            id: 'admin.people.segmentPicker.search',
+            defaultMessage: 'Search segments…',
+          })}
+        />
+      )}
       <CommandList>
-        <CommandEmpty className="px-3 py-2 text-xs">{emptyMessage}</CommandEmpty>
+        <CommandEmpty className="px-3 py-2 text-xs">
+          {emptyMessage ??
+            intl.formatMessage({
+              id: 'admin.people.segmentPicker.empty',
+              defaultMessage: 'No segments',
+            })}
+        </CommandEmpty>
         <CommandGroup>
           {segments.map((seg) => (
             <CommandItem

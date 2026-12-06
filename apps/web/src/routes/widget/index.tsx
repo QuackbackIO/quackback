@@ -55,6 +55,7 @@ import {
 } from '@/lib/client/hooks/use-widget-vote'
 import { frameHoldsPortalSession } from '@/lib/client/widget-frame'
 import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
+import { getWidgetLocaleFn } from '@/lib/server/functions/locale'
 import {
   CONVERSATION_PRESENCE_QUERY_KEY,
   useConversationPresence,
@@ -229,9 +230,17 @@ export const Route = createFileRoute('/widget/')({
             })
             .catch(() => {})
         : Promise.resolve(),
+      // Seeded in the language the widget will show, which the layout's
+      // loader resolves the same way.
       changelogTabEnabled
-        ? queryClient
-            .ensureInfiniteQueryData(widgetChangelogListQuery(INITIAL_SESSION_VERSION))
+        ? getWidgetLocaleFn({
+            data: { explicitLocale: (location.search as { locale?: string }).locale },
+          })
+            .then(({ locale }) =>
+              queryClient.ensureInfiniteQueryData(
+                widgetChangelogListQuery(INITIAL_SESSION_VERSION, locale)
+              )
+            )
             .catch(() => {})
         : Promise.resolve(),
       helpTabEnabled
@@ -1373,7 +1382,7 @@ function SuccessView({
                     className="size-1.5 rounded-full shrink-0"
                     style={{ backgroundColor: status.color }}
                   />
-                  {status.name}
+                  <span>{status.name}</span>
                 </span>
               )}
               <span className="text-xs text-muted-foreground/60">{post.board.name}</span>

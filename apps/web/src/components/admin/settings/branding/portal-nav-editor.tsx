@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { memo, useId } from 'react'
 import { Link } from '@tanstack/react-router'
 import {
@@ -153,10 +154,16 @@ export const PortalNavEditor = memo(function PortalNavEditor({
       <div className="mt-3 flex items-center gap-2">
         <Button variant="outline" size="sm" onClick={addLink}>
           <PlusIcon className="size-3.5 me-1.5" />
-          Add link
+          <FormattedMessage
+            id="admin.settings.portal.navEditor.addLink"
+            defaultMessage="Add link"
+          />
         </Button>
         <Button variant="ghost" size="sm" className="text-muted-foreground" onClick={onReset}>
-          Reset to defaults
+          <FormattedMessage
+            id="admin.settings.portal.navEditor.resetToDefaults"
+            defaultMessage="Reset to defaults"
+          />
         </Button>
       </div>
     </TooltipProvider>
@@ -180,13 +187,15 @@ function NavRow({
   onPatch: (patch: Partial<PortalNavItemConfig>) => void
   onRemove: () => void
 }) {
+  const intl = useIntl()
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: item.id,
   })
   const isLink = item.type === 'link'
-  const defaultLabel = isLink
-    ? 'Link'
-    : builtInNavDefinition(item.type as PortalBuiltInNavType).defaultMessage
+  const builtIn = isLink ? null : builtInNavDefinition(item.type as PortalBuiltInNavType)
+  const defaultLabel = builtIn
+    ? intl.formatMessage({ id: builtIn.messageId, defaultMessage: builtIn.defaultMessage })
+    : intl.formatMessage({ id: 'admin.settings.portal.navEditor.link', defaultMessage: 'Link' })
   // Only flag once something was typed: a fresh empty row isn't an error yet.
   const urlInvalid = isLink && !!item.url && !isValidNavLinkUrl(item.url)
 
@@ -201,7 +210,10 @@ function NavRow({
         <button
           type="button"
           className="cursor-grab touch-none p-1 text-muted-foreground/60 hover:text-muted-foreground"
-          aria-label={`Reorder ${item.label || defaultLabel}`}
+          aria-label={intl.formatMessage(
+            { id: 'admin.settings.portal.navEditor.reorder', defaultMessage: 'Reorder {tab}' },
+            { tab: item.label || defaultLabel }
+          )}
           {...attributes}
           {...listeners}
         >
@@ -224,7 +236,10 @@ function NavRow({
           value={item.label ?? ''}
           placeholder={defaultLabel}
           maxLength={30}
-          aria-label={`Label for ${defaultLabel}`}
+          aria-label={intl.formatMessage(
+            { id: 'admin.settings.portal.navEditor.labelFor', defaultMessage: 'Label for {tab}' },
+            { tab: defaultLabel }
+          )}
           onChange={(e) => {
             const value = e.target.value
             // Empty override = keep the (localized) default label.
@@ -241,7 +256,10 @@ function NavRow({
           <Input
             value={item.url ?? ''}
             placeholder="https://…"
-            aria-label="Link URL"
+            aria-label={intl.formatMessage({
+              id: 'admin.settings.portal.navEditor.linkUrl',
+              defaultMessage: 'Link URL',
+            })}
             onChange={(e) => onPatch({ url: e.target.value })}
             className={cn('h-7 w-40 px-1.5 text-[13px]', urlInvalid && 'border-destructive/60')}
           />
@@ -252,13 +270,18 @@ function NavRow({
             <TooltipTrigger asChild>
               <span>
                 <Badge size="sm" variant="outline" className="text-muted-foreground">
-                  Product off
+                  <FormattedMessage
+                    id="admin.settings.portal.navEditor.productOff"
+                    defaultMessage="Product off"
+                  />
                 </Badge>
               </span>
             </TooltipTrigger>
             <TooltipContent side="top">
-              This tab shows once its product is enabled (Settings → General). Your order and label
-              are kept.
+              <FormattedMessage
+                id="admin.settings.portal.navEditor.thisTabShowsOnce"
+                defaultMessage="This tab shows once its product is enabled (Settings → General). Your order and label are kept."
+              />
             </TooltipContent>
           </Tooltip>
         )}
@@ -267,7 +290,10 @@ function NavRow({
           <Button
             variant="ghost"
             size="icon-sm"
-            aria-label="Remove link"
+            aria-label={intl.formatMessage({
+              id: 'admin.settings.portal.navEditor.removeLink',
+              defaultMessage: 'Remove link',
+            })}
             className="text-muted-foreground hover:text-destructive"
             onClick={onRemove}
           >
@@ -276,13 +302,21 @@ function NavRow({
         )}
 
         {item.type === 'feedback' ? (
-          <Badge variant="secondary">Always on</Badge>
+          <Badge variant="secondary">
+            <FormattedMessage
+              id="admin.settings.portal.navEditor.alwaysOn"
+              defaultMessage="Always on"
+            />
+          </Badge>
         ) : (
           <Switch
             checked={item.enabled !== false}
             disabled={gated}
             onCheckedChange={(checked) => onPatch({ enabled: checked ? undefined : false })}
-            aria-label={`Show ${item.label || defaultLabel} tab`}
+            aria-label={intl.formatMessage(
+              { id: 'admin.settings.portal.navEditor.showTab', defaultMessage: 'Show {tab} tab' },
+              { tab: item.label || defaultLabel }
+            )}
           />
         )}
       </div>

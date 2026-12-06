@@ -4,7 +4,7 @@
  * Combines tsvector keyword search with pgvector semantic search
  * for improved article discovery. Falls back to keyword-only search
  * when embedding generation is unavailable.
- * A question's Chinese, Japanese or Thai words also match as substrings
+ * A question's Chinese, Japanese, Thai or Korean words also match as substrings
  * (see help-center-unspaced-match.ts).
  */
 
@@ -24,8 +24,9 @@ import {
   regconfigForLocale,
   localeRegconfigCaseSql,
 } from '@/lib/server/db'
-import type { SQL } from 'drizzle-orm'
+import type { AnyColumn, SQL } from 'drizzle-orm'
 import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
+import { closestOfferedLocale } from '@/lib/shared/help-center-url'
 import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import { segmentGateFilter } from '@/lib/server/policy/segment-gate'
 import { generateKbQueryEmbedding } from './help-center-embedding.service'
@@ -38,6 +39,7 @@ import {
   unspacedWordScore,
   withUnspacedScore,
 } from './help-center-unspaced-match'
+import { substringPatterns, textFilterByRowLocale } from './help-center-keyword-match'
 
 export const KEYWORD_WEIGHT = 0.4
 export const SEMANTIC_WEIGHT = 0.6
@@ -91,7 +93,7 @@ function orTermsText(query: string): string {
 /**
  * {@link orTermsTsQuery} for main-language help center articles: each row is
  * matched with its own language's text-search config, the one its
- * search_vector was built with (kb_articles.locale, the workspace's main
+ * search_vector_v2 was built with (kb_articles.locale, the workspace's main
  * language). The query must run against `kb_articles` unaliased.
  */
 export function orTermsTsQueryForArticles(query: string) {
@@ -100,9 +102,39 @@ export function orTermsTsQueryForArticles(query: string) {
 }
 
 /**
+ * The text-search config of each row's language column `locale`, as SQL.
+ * Takes the column itself, so it also works where a query aliases the table.
+ */
+export function regconfigByLocale(locale: SQL | AnyColumn): SQL {
+  const [head, tail] = localeRegconfigCaseSql('\u0000').split('\u0000')
+  return sql`${sql.raw(head!)}${locale}${sql.raw(tail!)}`
+}
+
+/** The search as written (websearch syntax, every word required), each row in its own language. */
+export function websearchTsQueryByLocale(locale: SQL | AnyColumn, search: string) {
+  return sql`websearch_to_tsquery(${regconfigByLocale(locale)}, ${search})`
+}
+
+/**
+ * A plain text filter (no score) over main-language articles, each in its
+ * own language: its search vector, or a substring for a language without
+ * spaces between words.
+ */
+export function articleTextFilter(search: string): SQL {
+  return textFilterByRowLocale({
+    locale: helpCenterArticles.locale,
+    title: helpCenterArticles.title,
+    content: helpCenterArticles.content,
+    searchVector: helpCenterArticles.searchVector,
+    tsQuery: websearchTsQueryByLocale(helpCenterArticles.locale, search),
+    patterns: substringPatterns(search),
+  })
+}
+
+/**
  * Same OR-of-terms construction as {@link orTermsTsQuery}, but keyed off a
  * locale's regconfig (domains/languages §2) instead of hardcoded 'english' --
- * used against kb_article_translations.search_vector, which is itself
+ * used against kb_article_translations.search_vector_v2, which is itself
  * generated with the same per-locale config (see LOCALE_TO_REGCONFIG /
  * localeRegconfigCaseSql in packages/db/src/schema/kb.ts).
  */
@@ -578,15 +610,15 @@ export async function hybridSearchForLocale(
  * A caller-supplied locale (portal route param, widget's own UI locale) is
  * only honored when that locale is actually enabled for this help center --
  * otherwise every translation-table query would just come back empty and
- * search would silently look broken. Falls back to the default locale.
+ * search would silently look broken. A language the help center lacks reads
+ * another regional form of it when one is offered, and the default locale
+ * otherwise.
  */
 export function resolveSearchLocale(
   requestedLocale: string | undefined,
   enabledAdditionalLocales: string[],
   defaultLocale: string
 ): string {
-  if (requestedLocale && enabledAdditionalLocales.includes(requestedLocale)) {
-    return requestedLocale
-  }
-  return defaultLocale
+  if (!requestedLocale || requestedLocale === defaultLocale) return defaultLocale
+  return closestOfferedLocale(requestedLocale, enabledAdditionalLocales) ?? defaultLocale
 }

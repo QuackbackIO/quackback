@@ -25,7 +25,7 @@ Hard rule (test-enforced, not just snapshotted): no package imports app code.
 Top-level directories of src, with lib split one level deeper; root-level files form `(root)`. The components -> lib/server edge is the TanStack Start server-function pattern, recorded as reality.
 
 Nodes (12): (root), components, integrations, lib/build, lib/client, lib/server, lib/shared, locales, routes, styles, test, types
-Edges (30):
+Edges (31):
 
 - (root) -> components
 - (root) -> lib/client
@@ -49,6 +49,7 @@ Edges (30):
 - lib/shared -> lib/server
 - lib/shared -> locales
 - lib/shared -> styles
+- locales -> lib/shared
 - routes -> (root)
 - routes -> components
 - routes -> integrations
@@ -61,7 +62,7 @@ Edges (30):
 ## 3. Server domains (lib/server/domains)
 
 Nodes (57): activity, admin-overview, ai, analytics, api, api-keys, assistant, attribute-definitions, billing, boards, brand-import, changelog, channel-accounts, channels, comments, companies, company-attributes, conversation, conversation-attributes, conversation-views, domain-proof, embeddings, export, files, help-center, import, inbox, macros, merge-suggestions, moderation, notifications, office-hours, onboarding, plan-limits, platform-credentials, post-tags, post-views, posts, principals, push-devices, roadmaps, roles, segments, sentiment, settings, settings-registry, sla, status, statuses, subscriptions, summary, teams, tickets, user-attributes, users, webhooks, workflows
-Edges (197):
+Edges (201):
 
 - activity -> principals
 - admin-overview -> changelog
@@ -109,6 +110,7 @@ Edges (197):
 - brand-import -> settings
 - changelog -> ai
 - changelog -> embeddings
+- changelog -> plan-limits
 - changelog -> settings
 - channel-accounts -> conversation
 - channel-accounts -> domain-proof
@@ -188,6 +190,7 @@ Edges (197):
 - plan-limits -> settings
 - posts -> activity
 - posts -> ai
+- posts -> assistant
 - posts -> changelog
 - posts -> comments
 - posts -> embeddings
@@ -201,6 +204,7 @@ Edges (197):
 - principals -> roles
 - principals -> settings
 - principals -> teams
+- principals -> users
 - roadmaps -> posts
 - roles -> plan-limits
 - roles -> settings
@@ -245,6 +249,7 @@ Edges (197):
 - users -> principals
 - webhooks -> plan-limits
 - webhooks -> settings
+- workflows -> ai
 - workflows -> assistant
 - workflows -> conversation
 - workflows -> conversation-attributes

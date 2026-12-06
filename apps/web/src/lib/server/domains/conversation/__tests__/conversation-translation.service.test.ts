@@ -128,6 +128,7 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
     const c: Record<string, unknown> = {}
     c.select = () => c
     c.from = () => c
+    c.leftJoin = () => c
     c.where = () => c
     c.orderBy = () => c
     c.limit = async () => {

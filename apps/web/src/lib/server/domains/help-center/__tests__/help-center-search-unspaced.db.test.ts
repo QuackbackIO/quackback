@@ -1,6 +1,6 @@
 /**
  * Help center search and Ask AI retrieval for questions in languages written
- * without spaces (Chinese, Japanese, Thai), against the real database. The
+ * without spaces (Chinese, Japanese, Thai) and in Korean, against the real database. The
  * text-search configs read an unspaced run as one token, so a word inside a
  * sentence is found as a substring of the article's title and body.
  *
@@ -226,6 +226,15 @@ describe.skipIf(!fixture.available)(
       })
     }
 
+    it('finds a Korean article by a bare word written in it with a particle', async () => {
+      // 비밀번호 (password) is written 비밀번호를, one full-text token.
+      const id = await article('계정 도움말', '계정 설정을 열고 비밀번호를 재설정하세요.', 'ko')
+      await article('Shipping', 'Orders ship within two days.')
+
+      expect(await everySearch('비밀번호')).toEqual(everywhere([id]))
+      expect(await everySearch('청구서')).toEqual(everywhere([]))
+    })
+
     it('finds an article by an unspaced word in its title', async () => {
       const id = await article('退款政策说明', 'Chapter one covers the basics.', 'zh-cn')
       expect(await everySearch('退款')).toEqual(everywhere([id]))
@@ -366,14 +375,14 @@ describe.skipIf(!fixture.available)(
       // Every keyword-only search tests the full-text words in a SELECT of
       // their own, never under an OR with a substring test, so where one
       // text-search config serves every row (an additional language) the
-      // search_vector GIN index can answer it.
+      // search_vector_v2 GIN index can answer it.
       expect(state.queries).toHaveLength(5)
       for (const query of state.queries) {
         const { sql } = query.toSQL()
         const fullText = sql.match(
           /select "kb_article(?:s|_translations)"\."id" from "kb_article(?:s|_translations)" where ([^]*?)\s+union\s/i
         )
-        expect(fullText?.[1]).toMatch(/"search_vector" @@ /)
+        expect(fullText?.[1]).toMatch(/"search_vector_v2" @@ /)
         expect(fullText?.[1]).not.toContain(' LIKE ')
       }
     })

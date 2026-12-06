@@ -1,5 +1,6 @@
 'use client'
 
+import { useIntl, FormattedMessage } from 'react-intl'
 import { useState } from 'react'
 import { toast } from 'sonner'
 import { XMarkIcon, BoltIcon, PlusIcon } from '@heroicons/react/24/solid'
@@ -20,6 +21,7 @@ interface SegmentBadgeProps {
 }
 
 export function SegmentBadge({ segment, onRemove, isRemoving, readOnly }: SegmentBadgeProps) {
+  const intl = useIntl()
   const canRemove = !readOnly && segment.type === 'manual' && !!onRemove
 
   return (
@@ -33,10 +35,17 @@ export function SegmentBadge({ segment, onRemove, isRemoving, readOnly }: Segmen
         borderColor: segment.color + '40',
         color: segment.color,
       }}
-      title={segment.type === 'dynamic' ? 'Auto-managed segment' : segment.name}
+      title={
+        segment.type === 'dynamic'
+          ? intl.formatMessage({
+              id: 'admin.people.userSegments.autoManaged',
+              defaultMessage: 'Auto-managed segment',
+            })
+          : segment.name
+      }
     >
       {segment.type === 'dynamic' && <BoltIcon className="h-2.5 w-2.5 shrink-0 opacity-70" />}
-      <span>{segment.name}</span>
+      <span dir="auto">{segment.name}</span>
       {canRemove && (
         <button
           type="button"
@@ -45,8 +54,11 @@ export function SegmentBadge({ segment, onRemove, isRemoving, readOnly }: Segmen
             onRemove(segment.id)
           }}
           disabled={isRemoving}
-          className="ml-0.5 opacity-0 group-hover:opacity-100 transition-opacity hover:text-destructive disabled:opacity-50"
-          aria-label={`Remove from ${segment.name}`}
+          className="ms-0.5 opacity-0 group-hover:opacity-100 transition-opacity hover:text-destructive disabled:opacity-50"
+          aria-label={intl.formatMessage(
+            { id: 'admin.people.userSegments.removeFrom', defaultMessage: 'Remove from {name}' },
+            { name: segment.name }
+          )}
         >
           <XMarkIcon className="h-3 w-3" />
         </button>
@@ -68,6 +80,7 @@ export function UserSegmentBadges({
   canManage = false,
   onSegmentsChange,
 }: UserSegmentBadgesProps) {
+  const intl = useIntl()
   const { data: allSegments } = useSegments()
   const removeUsers = useRemoveUsersFromSegment()
   const assignUsers = useAssignUsersToSegment()
@@ -86,23 +99,48 @@ export function UserSegmentBadges({
     try {
       await removeUsers.mutateAsync({ segmentId, principalIds: [principalId] })
       onSegmentsChange?.()
-      toast.success(`Removed from ${segment?.name ?? 'segment'}`, {
-        action: {
-          label: 'Undo',
-          onClick: () => {
-            assignUsers.mutate(
-              { segmentId, principalIds: [principalId] },
-              {
-                onSuccess: () => onSegmentsChange?.(),
-                onError: () =>
-                  toast.error(`Failed to undo: ${segment?.name ?? 'segment'} was not restored`),
-              }
-            )
+      toast.success(
+        intl.formatMessage(
+          { id: 'admin.people.userSegments.removed', defaultMessage: 'Removed from {name}' },
+          { name: segment?.name ?? '' }
+        ),
+        {
+          action: {
+            label: intl.formatMessage({
+              id: 'admin.people.userSegments.undo',
+              defaultMessage: 'Undo',
+            }),
+            onClick: () => {
+              assignUsers.mutate(
+                { segmentId, principalIds: [principalId] },
+                {
+                  onSuccess: () => onSegmentsChange?.(),
+                  onError: () =>
+                    toast.error(
+                      intl.formatMessage(
+                        {
+                          id: 'admin.people.userSegments.undoFailed',
+                          defaultMessage: 'Failed to undo: {name} was not restored',
+                        },
+                        { name: segment?.name ?? '' }
+                      )
+                    ),
+                }
+              )
+            },
           },
-        },
-      })
+        }
+      )
     } catch {
-      toast.error(`Failed to remove from ${segment?.name ?? 'segment'}`)
+      toast.error(
+        intl.formatMessage(
+          {
+            id: 'admin.people.userSegments.removeFailed',
+            defaultMessage: 'Failed to remove from {name}',
+          },
+          { name: segment?.name ?? '' }
+        )
+      )
     } finally {
       setRemovingId(null)
     }
@@ -114,9 +152,19 @@ export function UserSegmentBadges({
       await assignUsers.mutateAsync({ segmentId, principalIds: [principalId] })
       onSegmentsChange?.()
       setPopoverOpen(false)
-      toast.success(`Added to ${segment?.name ?? 'segment'}`)
+      toast.success(
+        intl.formatMessage(
+          { id: 'admin.people.userSegments.added', defaultMessage: 'Added to {name}' },
+          { name: segment?.name ?? '' }
+        )
+      )
     } catch {
-      toast.error(`Failed to add to ${segment?.name ?? 'segment'}`)
+      toast.error(
+        intl.formatMessage(
+          { id: 'admin.people.userSegments.addFailed', defaultMessage: 'Failed to add to {name}' },
+          { name: segment?.name ?? '' }
+        )
+      )
     }
   }
 
@@ -140,8 +188,8 @@ export function UserSegmentBadges({
               size="sm"
               className="h-5 px-1.5 text-[13px] text-muted-foreground hover:text-foreground"
             >
-              <PlusIcon className="size-3.5 mr-0.5" />
-              Add
+              <PlusIcon className="size-3.5 me-0.5" />
+              <FormattedMessage id="admin.people.userSegments.add" defaultMessage="Add" />
             </Button>
           </PopoverTrigger>
           <PopoverContent className="w-48 p-0" align="start">
@@ -155,7 +203,9 @@ export function UserSegmentBadges({
       )}
 
       {segments.length === 0 && !canManage && (
-        <span className="text-xs text-muted-foreground">No segments</span>
+        <span className="text-xs text-muted-foreground">
+          <FormattedMessage id="admin.people.userSegments.none" defaultMessage="No segments" />
+        </span>
       )}
     </div>
   )
@@ -167,8 +217,8 @@ interface CompactSegmentBadgesProps {
 }
 
 export function CompactSegmentBadges({ segments, maxVisible = 2 }: CompactSegmentBadgesProps) {
+  const intl = useIntl()
   if (segments.length === 0) return null
-
   const visible = segments.slice(0, maxVisible)
   const overflow = segments.length - maxVisible
 
@@ -183,7 +233,15 @@ export function CompactSegmentBadges({ segments, maxVisible = 2 }: CompactSegmen
             borderColor: seg.color + '40',
             color: seg.color,
           }}
-          title={seg.type === 'dynamic' ? `${seg.name} (auto)` : seg.name}
+          title={
+            seg.type === 'dynamic'
+              ? intl.formatMessage(
+                  { id: 'admin.people.userSegments.autoTitle', defaultMessage: '{name} (auto)' },
+                  { name: seg.name }
+                )
+              : seg.name
+          }
+          dir="auto"
         >
           {seg.type === 'dynamic' && <BoltIcon className="h-2 w-2 shrink-0" />}
           {seg.name}

@@ -46,6 +46,7 @@ vi.mock('@/lib/client/widget-auth', () => ({
   getWidgetAuthHeaders: () => ({ Authorization: 'Bearer test' }),
 }))
 vi.mock('@/lib/client/widget-bridge', () => ({ sendToHost: vi.fn() }))
+vi.mock('@/lib/client/hooks/use-root-context', () => ({ usePostTranslationOn: () => false }))
 vi.mock('../use-widget-image-upload', () => ({
   useWidgetMediaUpload: () => ({ upload: vi.fn() }),
   WidgetSessionError: class WidgetSessionError extends Error {},

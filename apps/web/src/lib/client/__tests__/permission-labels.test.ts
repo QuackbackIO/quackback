@@ -12,7 +12,7 @@ describe('CATEGORY_LABELS', () => {
   it('labels every permission category', () => {
     for (const category of PERMISSION_CATEGORIES) {
       expect(CATEGORY_LABELS[category], `missing label for '${category}'`).toBeTruthy()
-      expect(CATEGORY_LABELS[category]).not.toMatch(/_/)
+      expect(CATEGORY_LABELS[category].defaultMessage).not.toMatch(/_/)
     }
   })
 
@@ -24,12 +24,12 @@ describe('CATEGORY_LABELS', () => {
   })
 
   it('gives every category its own label', () => {
-    const labels = Object.values(CATEGORY_LABELS)
+    const labels = Object.values(CATEGORY_LABELS).map((label) => label.defaultMessage)
     expect(new Set(labels).size).toBe(labels.length)
   })
 
   it('uses the glossary words for the users and conversations groups', () => {
-    expect(CATEGORY_LABELS.people).toBe('Users')
-    expect(CATEGORY_LABELS.conversation).toBe('Conversations')
+    expect(CATEGORY_LABELS.people.defaultMessage).toBe('Users')
+    expect(CATEGORY_LABELS.conversation.defaultMessage).toBe('Conversations')
   })
 })

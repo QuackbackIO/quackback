@@ -197,7 +197,7 @@ export async function listSyncHistory(
 async function authorizedOperation(id: string, actor: Actor) {
   const op = await db.query.integrationSyncOperations.findFirst({ where: eq(operations.id, id) })
   if (!op || !(await syncSourceForActor(op, actor)))
-    throw new SyncRequestError('Sync item unavailable')
+    throw new SyncRequestError('SYNC_ITEM_UNAVAILABLE', 'Sync item unavailable')
   return op
 }
 
@@ -263,10 +263,11 @@ export async function inspectSyncOperation(id: string, actor: Actor) {
 }
 
 export async function verifySyncReference(id: string, reference: string, actor: Actor) {
-  if (!can(actor, PERMISSIONS.INTEGRATION_MANAGE)) throw new SyncRequestError('Not permitted')
+  if (!can(actor, PERMISSIONS.INTEGRATION_MANAGE))
+    throw new SyncRequestError('SYNC_NOT_PERMITTED', 'Not permitted')
   const op = await authorizedOperation(id, actor)
   if (!syncActions(op, true).includes('link_existing'))
-    throw new SyncRequestError('This action is no longer available')
+    throw new SyncRequestError('SYNC_ACTION_UNAVAILABLE', 'This action is no longer available')
   const remote = await inspectSyncRemote(op, reference)
   return {
     title: remote.title,
@@ -288,13 +289,14 @@ export async function actOnSync(
   actor: Actor
 ) {
   if (!can(actor, PERMISSIONS.INTEGRATION_MANAGE) || !actor.principalId)
-    throw new SyncRequestError('Not permitted')
+    throw new SyncRequestError('SYNC_NOT_PERMITTED', 'Not permitted')
   const op = await authorizedOperation(input.id, actor)
   if (
     ['retry', 'reconcile', 'link_existing'].includes(input.action) &&
     !(await currentSyncIntegration(op))
   )
     throw new SyncRequestError(
+      'SYNC_CONNECTION_UNAVAILABLE',
       'The original connection is unavailable. Review the remote item directly; this request cannot run on a replacement connection.'
     )
   const verified =
@@ -305,7 +307,10 @@ export async function actOnSync(
     input.action === 'link_existing' &&
     (!verified || verified.externalId !== input.expectedRemoteId)
   )
-    throw new SyncRequestError('Inspect and confirm the remote item first')
+    throw new SyncRequestError(
+      'SYNC_REMOTE_UNCONFIRMED',
+      'Inspect and confirm the remote item first'
+    )
   const result = await db.transaction(async (tx) => {
     await tx.execute(
       sql`SELECT id FROM integration_sync_operations WHERE id = ${input.id}::uuid FOR UPDATE`
@@ -319,16 +324,16 @@ export async function actOnSync(
         prior.principalId !== actor.principalId ||
         prior.action !== input.action
       )
-        throw new SyncRequestError('Invalid recovery request')
+        throw new SyncRequestError('SYNC_INVALID_REQUEST', 'Invalid recovery request')
       return { success: true }
     }
     const current = await tx.query.integrationSyncOperations.findFirst({
       where: eq(operations.id, input.id),
     })
     if (!current || current.version !== input.version)
-      throw new SyncRequestError('This sync changed. Refresh and try again.')
+      throw new SyncRequestError('SYNC_CHANGED', 'This sync changed. Refresh and try again.')
     if (!syncActions(current, true).includes(input.action))
-      throw new SyncRequestError('This action is no longer available')
+      throw new SyncRequestError('SYNC_ACTION_UNAVAILABLE', 'This action is no longer available')
     await tx.insert(actions).values({
       id: input.actionId,
       operationId: input.id,
@@ -382,7 +387,11 @@ export async function actOnSync(
         })
         .where(eq(operations.id, input.id))
     } else {
-      if (!current.payload) throw new SyncRequestError('The original data is no longer available')
+      if (!current.payload)
+        throw new SyncRequestError(
+          'SYNC_ORIGINAL_DATA_UNAVAILABLE',
+          'The original data is no longer available'
+        )
       const payload = readSyncPayload(current)
       payload.reconcileOnly = input.action === 'reconcile'
       await tx
