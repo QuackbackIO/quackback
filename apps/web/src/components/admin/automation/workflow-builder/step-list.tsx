@@ -59,7 +59,7 @@ function Chip({ chip }: { chip: ChipData }) {
       className={cn(
         'inline-flex items-center rounded-md px-2 text-xs font-medium',
         chip.wrap
-          ? 'h-auto min-h-[22px] max-w-full whitespace-normal py-0.5 text-left'
+          ? 'h-auto min-h-[22px] max-w-full whitespace-normal py-0.5 text-start'
           : 'h-[22px] whitespace-nowrap',
         chip.tone ? STEP_TILE : 'bg-muted text-muted-foreground'
       )}
@@ -127,6 +127,7 @@ function StepCard({
   onSelect: (id: string) => void
   onRemove: (id: string) => void
 }) {
+  const intl = useIntl()
   const [confirmOpen, setConfirmOpen] = useState(false)
   const Icon = ICONS[data.icon]
 
@@ -137,7 +138,7 @@ function StepCard({
         data-step-id={data.stepId}
         onClick={() => onSelect(data.stepId)}
         className={cn(
-          'relative w-full cursor-pointer rounded-xl border bg-card text-left shadow-xs transition-shadow',
+          'relative w-full cursor-pointer rounded-xl border bg-card text-start shadow-xs transition-shadow',
           data.selected
             ? 'border-transparent shadow-md ring-2 ring-ring'
             : data.warn
@@ -148,7 +149,7 @@ function StepCard({
         {data.startTag && (
           <span
             className={cn(
-              'absolute -top-[21px] left-3.5 rounded-t-md px-2.5 py-0.5 text-[11px] font-bold',
+              'absolute -top-[21px] start-3.5 rounded-t-md px-2.5 py-0.5 text-[11px] font-bold',
               START_TAG
             )}
           >
@@ -156,7 +157,7 @@ function StepCard({
           </span>
         )}
         {data.warn && (
-          <ExclamationTriangleIcon className="absolute top-2.5 right-2.5 size-3.5 text-warning" />
+          <ExclamationTriangleIcon className="absolute top-2.5 end-2.5 size-3.5 text-warning" />
         )}
         <div className="flex items-center gap-2.5 p-3">
           <span
@@ -200,9 +201,15 @@ function StepCard({
       {data.deletable && (
         <button
           type="button"
-          aria-label={`Delete ${data.eyebrow.toLowerCase()} step`}
+          aria-label={intl.formatMessage(
+            {
+              id: 'admin.automation.builder.canvas.deleteStep',
+              defaultMessage: 'Delete step “{name}”',
+            },
+            { name: data.title }
+          )}
           onClick={() => (data.nestedCount ? setConfirmOpen(true) : onRemove(data.stepId))}
-          className="pointer-events-none absolute -top-1.5 -right-1.5 flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground opacity-0 shadow-xs transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 hover:text-destructive focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
+          className="pointer-events-none absolute -top-1.5 -end-1.5 flex size-5 items-center justify-center rounded-full border bg-background text-muted-foreground opacity-0 shadow-xs transition-opacity group-hover:pointer-events-auto group-hover:opacity-100 hover:text-destructive focus-visible:pointer-events-auto focus-visible:opacity-100 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
         >
           <XMarkIcon className="size-3" />
         </button>
@@ -416,6 +423,7 @@ export function StepList({
   const stepDoc = useMemo(
     () =>
       walkStepList({
+        intl,
         tree,
         triggerLabel,
         triggerChannels,
@@ -428,6 +436,7 @@ export function StepList({
         assistantEscalateMinutes,
       }),
     [
+      intl,
       tree,
       triggerLabel,
       triggerChannels,
@@ -459,7 +468,10 @@ export function StepList({
   return (
     <div
       role="region"
-      aria-label="Workflow steps"
+      aria-label={intl.formatMessage({
+        id: 'admin.automation.builder.stepList.label',
+        defaultMessage: 'Workflow steps',
+      })}
       className="flex min-h-0 flex-1 justify-center overflow-y-auto bg-background"
     >
       <div className="flex w-full max-w-xl flex-col items-center px-4 pt-10 pb-16">

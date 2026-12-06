@@ -452,6 +452,69 @@ describe('translateArticleForLocale', () => {
     expect(mockWriteTranslation.mock.calls[0][0].checkResult.ok).toBe(false)
   })
 
+  it('cuts a written address that runs on into Chinese words back to the address', async () => {
+    mockGetHelpCenterConfig.mockResolvedValue({
+      autoTranslate: { enabled: true, protectedTerms: [] },
+      locales: { default: 'en', additional: ['zh-cn'], chrome: {} },
+    })
+    mockGetArticleById.mockResolvedValue({
+      title: 'Help',
+      description: null,
+      content: 'Visit https://example.com/help to get help.',
+    })
+    // Chinese puts the next word right after the address, with no space.
+    mockChat.mockResolvedValue({
+      title: '帮助',
+      content: '访问 https://example.com/help获取帮助。',
+    })
+
+    const outcome = await runArticleTranslation('article_1' as KbArticleId, 'zh-cn')
+
+    expect(outcome).toEqual({ kind: 'draft', check: { ok: true, problems: [] } })
+    const written = mockWriteTranslation.mock.calls[0][0]
+    const texts = written.contentJson.content[0].content as Array<{
+      text: string
+      marks?: Array<{ type: string; attrs?: { href?: string } }>
+    }>
+    const linked = texts.filter((t) => t.marks?.some((m) => m.type === 'link'))
+    expect(linked.map((t) => [t.text, t.marks?.[0]?.attrs?.href])).toEqual([
+      ['https://example.com/help', 'https://example.com/help'],
+    ])
+    expect(texts.map((t) => t.text).join('')).toBe('访问 https://example.com/help获取帮助。')
+    // The stored Markdown reads back the same: the words stay out of the link.
+    const { markdownToTiptapJson } = await import('@/lib/server/markdown-tiptap')
+    const reread = JSON.stringify(markdownToTiptapJson(written.content))
+    expect(reread).not.toContain('"href":"https://example.com/help获取帮助')
+  })
+
+  it('fails the check for a link that runs on into words and cannot be cut', async () => {
+    mockGetHelpCenterConfig.mockResolvedValue({
+      autoTranslate: { enabled: true, protectedTerms: [] },
+      locales: { default: 'en', additional: ['zh-cn'], chrome: {} },
+    })
+    // The address is written as text, not a link, in the source.
+    mockGetArticleById.mockResolvedValue({
+      title: 'Help',
+      description: null,
+      content: '',
+      contentJson: {
+        type: 'doc',
+        content: [
+          { type: 'paragraph', content: [{ type: 'text', text: 'Visit www.example.com today.' }] },
+        ],
+      },
+    })
+    // No path closes the host, so the address cannot be told from the words.
+    mockChat.mockResolvedValue({ title: '帮助', content: '今天访问 www.example.com获取帮助。' })
+
+    const outcome = await runArticleTranslation('article_1' as KbArticleId, 'zh-cn')
+
+    expect(outcome).toMatchObject({ kind: 'draft', check: { ok: false } })
+    expect(outcome.kind === 'draft' && outcome.check.problems).toEqual([
+      { code: 'link_missing', detail: expect.stringContaining('www.example.com获取帮助') },
+    ])
+  })
+
   it('keeps a version a person saved while the AI call ran', async () => {
     mockGetHelpCenterConfig.mockResolvedValue({
       autoTranslate: { enabled: true, protectedTerms: [] },
@@ -577,7 +640,7 @@ describe('queueTranslationUpkeep', () => {
 
 // The plan gate reads isFeatureLive: the plan's own answer without plan billing, kept
 // live through the plan limits grace, off after it.
-describe('AI article translation and the plan limits pause', () => {
+describe('AI translation and the plan limits pause', () => {
   beforeEach(() => setFeatureState('tierOff'))
 
   it.each(FEATURE_STATES)('translates in the %s state only while live', async (state) => {

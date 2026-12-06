@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, it, expect, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent } from '@testing-library/react'
+import { screen, fireEvent } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 
 const mockMutate = vi.fn()
 
@@ -59,7 +60,7 @@ describe('<MondayConfig> board selection', () => {
   })
 
   it('saves the chosen board as both boardId and channelId', async () => {
-    render(
+    renderInEnglish(
       <MondayConfig
         integrationId="integration_1"
         initialConfig={{}}
@@ -76,5 +77,30 @@ describe('<MondayConfig> board selection', () => {
       id: 'integration_1',
       config: { boardId: '1234567890', channelId: '1234567890' },
     })
+  })
+})
+
+describe('<MondayConfig> in German', () => {
+  it('words the panel in the teammate language, with the board name as written', async () => {
+    const { render } = await import('@testing-library/react')
+    const { IntlProvider } = await import('react-intl')
+    const de = (await import('@/locales/de.json')).default
+    render(
+      <IntlProvider locale="de" messages={de}>
+        <MondayConfig
+          integrationId="integration_1"
+          initialConfig={{}}
+          initialEventMappings={[]}
+          enabled
+        />
+      </IntlProvider>
+    )
+
+    await screen.findByText('Roadmap')
+    expect(screen.getByText('Integration aktiviert')).toBeInTheDocument()
+    expect(screen.getByText('Monday.com-Board')).toBeInTheDocument()
+    expect(screen.getByText('Neues Feedback eingegangen')).toBeInTheDocument()
+    expect(screen.queryByText('Integration enabled')).toBeNull()
+    expect(screen.queryByText('Events')).toBeNull()
   })
 })

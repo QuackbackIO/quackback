@@ -30,6 +30,7 @@ import {
   validateInputAttributes,
   metadataMergeSql,
 } from './user.attributes'
+import { personLanguageOf } from './person-language'
 
 /**
  * Identify (create or update) a portal user by email.
@@ -206,7 +207,11 @@ export async function identifyPortalUser(
     externalId: extractExternalId(userRecord.metadata ?? null),
     attributes: parseUserAttributes(userRecord.metadata ?? null),
     createdAt: userRecord.createdAt,
-    language: { chosen: userRecord.preferredLanguage, detected: userRecord.detectedLocale },
+    language: personLanguageOf({
+      chosen: userRecord.preferredLanguage,
+      detected: userRecord.detectedLocale,
+      identityProvider: userRecord.locale,
+    }),
     created,
     emailVerifiedAsserted,
   }
@@ -256,6 +261,9 @@ export async function updatePortalUser(
   if (input.emailVerified !== undefined && input.emailVerified !== userRecord.emailVerified) {
     userUpdates.emailVerified = input.emailVerified
   }
+  if (input.language !== undefined && input.language !== userRecord.preferredLanguage) {
+    userUpdates.preferredLanguage = input.language
+  }
   // Merge attributes and externalId into metadata
   const metadataUpdates = { ...validAttrs }
   const metadataRemovals = [...attrRemovals]
@@ -299,6 +307,10 @@ export async function updatePortalUser(
     externalId: extractExternalId(updated.metadata ?? null),
     attributes: parseUserAttributes(updated.metadata ?? null),
     createdAt: updated.createdAt,
-    language: { chosen: updated.preferredLanguage, detected: updated.detectedLocale },
+    language: personLanguageOf({
+      chosen: updated.preferredLanguage,
+      detected: updated.detectedLocale,
+      identityProvider: updated.locale,
+    }),
   }
 }

@@ -1,4 +1,5 @@
 import { useCallback, useState } from 'react'
+import { useIntl } from 'react-intl'
 import { useQueryClient } from '@tanstack/react-query'
 import { errorText } from '@/lib/client/error-text'
 import { requestArticleAiTranslationFn } from '@/lib/server/functions/help-center-article-languages'
@@ -13,6 +14,7 @@ export const translationKey = (articleId: string, locale: string) =>
  * function, then refreshes the language bar, the translation and the list.
  */
 export function useLanguageActions(articleId: string, locale: SupportedLocale) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   const [busy, setBusy] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -50,16 +52,34 @@ export function useLanguageActions(articleId: string, locale: SupportedLocale) {
         async () => {
           const outcome = await requestArticleAiTranslationFn({ data: { articleId, locale } })
           if (outcome.kind === 'paused') {
-            setNotice('AI usage for this period is used up. Try again when it renews.')
+            setNotice(
+              intl.formatMessage({
+                id: 'admin.helpCenter.languageActions.aiUsedUp',
+                defaultMessage: 'AI usage for this period is used up. Try again when it renews.',
+              })
+            )
           } else if (outcome.kind === 'skipped' && outcome.reason === 'unavailable') {
-            setNotice('AI translation is not available on this workspace.')
+            setNotice(
+              intl.formatMessage({
+                id: 'admin.helpCenter.languageActions.aiUnavailable',
+                defaultMessage: 'AI translation is not available on this workspace.',
+              })
+            )
           } else if (outcome.kind === 'skipped' && outcome.reason === 'failed') {
-            setNotice('AI could not translate this article. Try again later.')
+            setNotice(
+              intl.formatMessage({
+                id: 'admin.helpCenter.languageActions.aiFailed',
+                defaultMessage: 'AI could not translate this article. Try again later.',
+              })
+            )
           }
         },
-        'Could not translate with AI'
+        intl.formatMessage({
+          id: 'admin.helpCenter.languageActions.translateFailed',
+          defaultMessage: 'Could not translate with AI',
+        })
       ),
-    [run, articleId, locale]
+    [run, articleId, locale, intl]
   )
   return { busy, error, notice, run, askAi, refresh }
 }

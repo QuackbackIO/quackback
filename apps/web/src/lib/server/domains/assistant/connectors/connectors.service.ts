@@ -88,12 +88,12 @@ async function assertHttpsPublicUrl(url: string): Promise<void> {
   }
   const safety = await checkUrlSafety(url)
   if (!safety.safe) {
-    throw new ValidationError(
-      'CONNECTOR_URL_REJECTED',
-      safety.reason === 'ssrf-rejected'
-        ? 'That address cannot be reached from this workspace.'
-        : 'The MCP server URL could not be resolved.'
-    )
+    throw safety.reason === 'ssrf-rejected'
+      ? new ValidationError(
+          'CONNECTOR_URL_REJECTED',
+          'That address cannot be reached from this workspace.'
+        )
+      : new ValidationError('CONNECTOR_URL_UNRESOLVED', 'The MCP server URL could not be resolved.')
   }
 }
 

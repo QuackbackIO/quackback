@@ -5,8 +5,8 @@
  * changes live text; a person reviews and publishes.
  *
  * Before the model sees the body, code, link and image targets, placeholders
- * and rich nodes are swapped for tokens (help-center-translation-text.ts);
- * after it answers, the result is checked (help-center-translation-checks.ts)
+ * and rich nodes are swapped for tokens (lib/server/translation/translation-text.ts);
+ * after it answers, the result is checked (lib/server/translation/translation-checks.ts)
  * and the outcome stored with it. Queueing lives in
  * help-center-translation-upkeep.ts.
  */
@@ -36,8 +36,15 @@ import {
   getArticleSourceForTranslation,
   writePendingTranslationUpdate,
 } from './help-center-translation-versions.service'
-import { prepareTranslationText, restoreTranslationText } from './help-center-translation-text'
-import { checkTranslation } from './help-center-translation-checks'
+import {
+  prepareTranslationText,
+  restoreTranslationText,
+} from '@/lib/server/translation/translation-text'
+import {
+  checkTranslation,
+  cutRunOnLinks,
+  inexactLinkTargets,
+} from '@/lib/server/translation/translation-checks'
 import {
   clearTranslationFailure,
   recordTranslationFailure,
@@ -316,19 +323,30 @@ export async function runArticleTranslation(
   }
 
   const restored = restoreTranslationText(parsed.content, prepared)
-  const check = checkTranslation({
+  // A written address followed by Chinese, Japanese or Thai words comes back
+  // linked together with them; the link is cut back to the source's address.
+  const body = cutRunOnLinks(sourceBody, restored.contentJson)
+  const checked = checkTranslation({
     source: { title: source.text.title, body: sourceBody },
-    result: { title: parsed.title, body: restored.contentJson },
+    result: { title: parsed.title, body },
     protectedTerms,
   })
+  // A link that still goes somewhere the source's links and addresses do not
+  // (one that ran on into words with nothing to cut it at) fails the check,
+  // named as the link the translation is missing.
+  const inexact = inexactLinkTargets(sourceBody, body).map((href) => ({
+    code: 'link_missing' as const,
+    detail: href,
+  }))
+  const check = {
+    ok: checked.ok && inexact.length === 0,
+    problems: [...checked.problems, ...inexact],
+  }
   const result = {
     title: parsed.title,
     description: parsed.description || null,
-    content: projectContentJsonToMarkdown(
-      restored.contentJson,
-      restored.markdown.replace(/⟦\s*N\s*\d+\s*⟧/g, '')
-    ),
-    contentJson: restored.contentJson,
+    content: projectContentJsonToMarkdown(body, restored.markdown.replace(/⟦\s*N\s*\d+\s*⟧/g, '')),
+    contentJson: body,
   }
 
   if (existing) {

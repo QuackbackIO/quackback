@@ -5,7 +5,7 @@
  * assistant's search tool). Audience-scoped whole-article top-k:
  * semantic (pgvector cosine over kb_articles.embedding) when a query
  * embedding is available, keyword (tsvector) otherwise; a question's
- * Chinese, Japanese or Thai words also match as substrings of the article
+ * Chinese, Japanese, Thai or Korean words also match as substrings of the article
  * (articleUnspacedScore), with or without an embedding. Results below the
  * similarity floor are simply absent, so an empty result means "no relevant
  * articles" and callers must NOT invoke a model for it.
@@ -106,7 +106,7 @@ const trimmedContent = () =>
  * Retrieve the top-k most relevant knowledge-base articles for a query.
  *
  * Uses semantic similarity when the embedding service can embed the query;
- * falls back to keyword (tsvector) ranking when embeddings are unavailable.
+ * falls back to keyword ranking when embeddings are unavailable.
  * Always returns an array; empty means nothing relevant was found.
  */
 export async function retrieveKbArticles(

@@ -10,57 +10,23 @@
  * types stay on ticket history forever. Permission `ticket.manage_types` is
  * enforced by the route and re-checked by every server fn.
  */
-import { useEffect, useState } from 'react'
+import { useState } from 'react'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useSuspenseQuery, useQueryClient } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import { TicketIcon } from '@heroicons/react/24/outline'
-import { Button } from '@/components/ui/button'
-import { Input } from '@/components/ui/input'
-import { Label } from '@/components/ui/label'
 import { Badge } from '@/components/ui/badge'
-import { Switch } from '@/components/ui/switch'
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from '@/components/ui/select'
-import {
-  Dialog,
-  DialogContent,
-  DialogDescription,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
-import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { RowIcon, SettingsList, SettingsListRow } from '@/components/admin/settings/settings-list'
 import { ConfirmDialog } from '@/components/shared/confirm-dialog'
-import { ColorPickerGrid, ColorHexInput, randomColor } from '@/components/shared/color-picker'
 import { TICKET_TYPES } from '@/lib/shared/db-types'
-import type { TicketType } from '@/lib/shared/db-types'
-import type { TicketFormField, TicketTypeDTO } from '@/lib/shared/tickets'
+import type { TicketTypeDTO } from '@/lib/shared/tickets'
 import { ticketTypeLabel } from '@/components/admin/inbox/ticket-chips'
-import {
-  createTicketTypeFn,
-  updateTicketTypeFn,
-  archiveTicketTypeFn,
-  restoreTicketTypeFn,
-} from '@/lib/server/functions/ticket-types'
+import { archiveTicketTypeFn, restoreTicketTypeFn } from '@/lib/server/functions/ticket-types'
 import { ticketTypesQuery } from './queries'
-import { FieldsEditor } from './fields-editor'
-import { errorText } from '@/lib/client/error-text'
+import { TypeEditorDialog } from './ticket-type-editor-dialog'
+import { TYPE_CATEGORY_NOTES } from './ticket-words'
 import { toastError } from '@/lib/client/error-notice'
-
-/** Category presentation for the registry rows (label comes from the shared
- *  ticketTypeLabel so the inbox chips can't drift). */
-const CATEGORY_NOTE: Record<TicketType, string> = {
-  customer: 'Customers submit these from the portal and Messenger.',
-  back_office: 'Internal only, customers never see them.',
-  tracker: 'Internal work item. Status changes cascade to linked tickets.',
-}
 
 export function TicketTypesManager({
   creating,
@@ -70,6 +36,7 @@ export function TicketTypesManager({
   creating: boolean
   onCreatingChange: (creating: boolean) => void
 }) {
+  const intl = useIntl()
   const qc = useQueryClient()
   const { data: types } = useSuspenseQuery(ticketTypesQuery)
 
@@ -88,10 +55,21 @@ export function TicketTypesManager({
     if (!toArchive) return
     try {
       await archiveTicketTypeFn({ data: { id: toArchive.id } })
-      toast.success(`Archived "${toArchive.name}"`)
+      toast.success(
+        intl.formatMessage(
+          { id: 'admin.settings.tickets.types.archived', defaultMessage: 'Archived "{name}"' },
+          { name: toArchive.name }
+        )
+      )
       await refresh()
     } catch (error) {
-      toastError(error, 'Failed to archive type')
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.settings.tickets.types.archiveFailed',
+          defaultMessage: 'Failed to archive type',
+        })
+      )
     } finally {
       setToArchive(null)
     }
@@ -100,10 +78,21 @@ export function TicketTypesManager({
   async function handleRestore(type: TicketTypeDTO) {
     try {
       await restoreTicketTypeFn({ data: { id: type.id } })
-      toast.success(`Restored "${type.name}"`)
+      toast.success(
+        intl.formatMessage(
+          { id: 'admin.settings.tickets.types.restored', defaultMessage: 'Restored "{name}"' },
+          { name: type.name }
+        )
+      )
       await refresh()
     } catch (error) {
-      toastError(error, 'Failed to restore type')
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.settings.tickets.types.restoreFailed',
+          defaultMessage: 'Failed to restore type',
+        })
+      )
     }
   }
 
@@ -117,8 +106,11 @@ export function TicketTypesManager({
             <div key={category}>
               <div className="px-4 sm:px-6 pt-4 pb-1.5">
                 <p className="text-xs font-medium text-muted-foreground">
-                  {ticketTypeLabel(category)}
-                  <span className="font-normal"> · {CATEGORY_NOTE[category]}</span>
+                  {ticketTypeLabel(category, intl)}
+                  <span className="font-normal">
+                    {' · '}
+                    {intl.formatMessage(TYPE_CATEGORY_NOTES[category])}
+                  </span>
                 </p>
               </div>
               <SettingsList>
@@ -139,8 +131,17 @@ export function TicketTypesManager({
           <div>
             <div className="px-4 sm:px-6 pt-4 pb-1.5">
               <p className="text-xs font-medium text-muted-foreground">
-                Archived
-                <span className="font-normal"> · kept on ticket history, hidden from pickers.</span>
+                <FormattedMessage
+                  id="admin.settings.tickets.types.archivedGroup"
+                  defaultMessage="Archived"
+                />
+                <span className="font-normal">
+                  {' · '}
+                  <FormattedMessage
+                    id="admin.settings.tickets.types.archivedNote"
+                    defaultMessage="kept on ticket history, hidden from pickers."
+                  />
+                </span>
               </p>
             </div>
             <SettingsList>
@@ -167,9 +168,22 @@ export function TicketTypesManager({
       <ConfirmDialog
         open={!!toArchive}
         onOpenChange={() => setToArchive(null)}
-        title="Archive type?"
-        description={`Archive "${toArchive?.name}"? It stays on existing tickets but leaves every picker. You can restore it later.`}
-        confirmLabel="Archive type"
+        title={intl.formatMessage({
+          id: 'admin.settings.tickets.types.archiveTitle',
+          defaultMessage: 'Archive type?',
+        })}
+        description={intl.formatMessage(
+          {
+            id: 'admin.settings.tickets.types.archiveDescription',
+            defaultMessage:
+              'Archive "{name}"? It stays on existing tickets but leaves every picker. You can restore it later.',
+          },
+          { name: toArchive?.name ?? '' }
+        )}
+        confirmLabel={intl.formatMessage({
+          id: 'admin.settings.tickets.types.archiveConfirm',
+          defaultMessage: 'Archive type',
+        })}
         onConfirm={handleArchive}
       />
     </SettingsCard>
@@ -184,18 +198,69 @@ interface TypeRowProps {
 }
 
 function TypeRow({ type, onEdit, onArchive, onRestore }: TypeRowProps) {
+  const intl = useIntl()
+  const names = type.fields.slice(0, 5).map((f) => f.label)
   const fieldSummary =
     type.fields.length === 0
-      ? 'No custom fields'
-      : `${type.fields.length} field${type.fields.length === 1 ? '' : 's'} · ${type.fields
-          .slice(0, 5)
-          .map((f) => f.label)
-          .join(', ')}${type.fields.length > 5 ? ', …' : ''}`
+      ? intl.formatMessage({
+          id: 'admin.settings.tickets.types.noFields',
+          defaultMessage: 'No custom fields',
+        })
+      : intl.formatMessage(
+          {
+            id: 'admin.settings.tickets.types.fieldCount',
+            defaultMessage: '{count, plural, one {# field} other {# fields}} · {names}',
+          },
+          {
+            count: type.fields.length,
+            names: `${intl.formatList(names, { type: 'unit', style: 'short' })}${
+              type.fields.length > 5 ? ', …' : ''
+            }`,
+          }
+        )
+  const ticketCount =
+    type.ticketCount !== undefined && type.ticketCount > 0
+      ? intl.formatMessage(
+          {
+            id: 'admin.settings.tickets.types.ticketCount',
+            defaultMessage: '{count, plural, one {# ticket} other {# tickets}}',
+          },
+          { count: type.ticketCount }
+        )
+      : null
   const actions = onRestore
-    ? [{ label: 'Restore', onSelect: onRestore }]
+    ? [
+        {
+          label: intl.formatMessage({
+            id: 'admin.settings.tickets.types.restore',
+            defaultMessage: 'Restore',
+          }),
+          onSelect: onRestore,
+        },
+      ]
     : [
-        ...(onEdit ? [{ label: 'Edit', onSelect: onEdit }] : []),
-        ...(onArchive ? [{ label: 'Archive', onSelect: onArchive }] : []),
+        ...(onEdit
+          ? [
+              {
+                label: intl.formatMessage({
+                  id: 'admin.settings.tickets.types.edit',
+                  defaultMessage: 'Edit',
+                }),
+                onSelect: onEdit,
+              },
+            ]
+          : []),
+        ...(onArchive
+          ? [
+              {
+                label: intl.formatMessage({
+                  id: 'admin.settings.tickets.types.archive',
+                  defaultMessage: 'Archive',
+                }),
+                onSelect: onArchive,
+              },
+            ]
+          : []),
       ]
   return (
     <SettingsListRow
@@ -212,256 +277,35 @@ function TypeRow({ type, onEdit, onArchive, onRestore }: TypeRowProps) {
           <RowIcon icon={TicketIcon} />
         )
       }
-      title={type.name}
+      title={<span dir="auto">{type.name}</span>}
+      actionsLabel={type.name}
       meta={
-        fieldSummary +
-        (type.ticketCount !== undefined && type.ticketCount > 0
-          ? ` · ${type.ticketCount} ticket${type.ticketCount === 1 ? '' : 's'}`
-          : '')
+        <span dir="auto">
+          {fieldSummary}
+          {ticketCount ? ` · ${ticketCount}` : null}
+        </span>
       }
       badges={
         <>
-          {type.category !== 'customer' && <Badge variant="subtle">Internal</Badge>}
-          {type.archived && <Badge variant="subtle">Archived</Badge>}
+          {type.category !== 'customer' && (
+            <Badge variant="subtle">
+              <FormattedMessage
+                id="admin.settings.tickets.types.internal"
+                defaultMessage="Internal"
+              />
+            </Badge>
+          )}
+          {type.archived && (
+            <Badge variant="subtle">
+              <FormattedMessage
+                id="admin.settings.tickets.types.archivedBadge"
+                defaultMessage="Archived"
+              />
+            </Badge>
+          )}
         </>
       }
       actions={actions}
     />
-  )
-}
-
-// ---------------------------------------------------------------------------
-// Type editor dialog — identity + the DnD field editor
-// ---------------------------------------------------------------------------
-
-interface TypeEditorDialogProps {
-  open: boolean
-  onOpenChange: (open: boolean) => void
-  /** Null = creating. */
-  type: TicketTypeDTO | null
-  onSaved: () => Promise<void>
-}
-
-function TypeEditorDialog({ open, onOpenChange, type, onSaved }: TypeEditorDialogProps) {
-  const [name, setName] = useState('')
-  const [slug, setSlug] = useState('')
-  const [category, setCategory] = useState<TicketType>('customer')
-  const [icon, setIcon] = useState('')
-  const [color, setColor] = useState(randomColor())
-  const [intakeVisible, setIntakeVisible] = useState(true)
-  const [isDefault, setIsDefault] = useState(false)
-  const [fields, setFields] = useState<TicketFormField[]>([])
-  const [submitting, setSubmitting] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
-  const editing = type !== null
-  // CATEGORY LOCK: once tickets reference the type its category is fixed:
-  // recategorizing would silently rewrite behavior on ticket history.
-  const categoryLocked = editing && (type.ticketCount ?? 0) > 0
-  // The live default can't be unset directly (the category must always resolve
-  // a default); promote another type instead.
-  const defaultLocked = editing && type.isDefault && !type.archived
-
-  useEffect(() => {
-    if (!open) return
-    setError(null)
-    if (type) {
-      setName(type.name)
-      setSlug(type.slug)
-      setCategory(type.category)
-      setIcon(type.icon ?? '')
-      setColor(type.color)
-      setIntakeVisible(type.intakeVisible)
-      setIsDefault(type.isDefault)
-      setFields(type.fields)
-    } else {
-      setName('')
-      setSlug('')
-      setCategory('customer')
-      setIcon('')
-      setColor(randomColor())
-      setIntakeVisible(true)
-      setIsDefault(false)
-      setFields([])
-    }
-  }, [open, type])
-
-  async function submit(e: React.FormEvent) {
-    e.preventDefault()
-    if (!name.trim()) return
-    setSubmitting(true)
-    setError(null)
-    try {
-      const ordered = fields.map((f, i) => ({ ...f, order: i }))
-      if (editing) {
-        await updateTicketTypeFn({
-          data: {
-            id: type.id,
-            name: name.trim(),
-            slug: slug.trim() || undefined,
-            ...(categoryLocked ? {} : { category }),
-            icon: icon.trim() || null,
-            color,
-            intakeVisible,
-            ...(defaultLocked ? {} : { isDefault }),
-            fields: ordered,
-          },
-        })
-        toast.success(`Saved "${name.trim()}"`)
-      } else {
-        await createTicketTypeFn({
-          data: {
-            name: name.trim(),
-            category,
-            slug: slug.trim() || undefined,
-            icon: icon.trim() || null,
-            color,
-            intakeVisible,
-            isDefault,
-            fields: ordered,
-          },
-        })
-        toast.success(`Created "${name.trim()}"`)
-      }
-      await onSaved()
-      onOpenChange(false)
-    } catch (err) {
-      setError(errorText(err, 'Failed to save type'))
-    } finally {
-      setSubmitting(false)
-    }
-  }
-
-  return (
-    <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-2xl">
-        <DialogHeader>
-          <DialogTitle>{editing ? 'Edit type' : 'New type'}</DialogTitle>
-          <DialogDescription>Behavior comes from the category; fields are yours.</DialogDescription>
-        </DialogHeader>
-
-        <form onSubmit={submit} className="space-y-5">
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label htmlFor="ticket-type-name">Name</Label>
-              <Input
-                id="ticket-type-name"
-                value={name}
-                maxLength={60}
-                onChange={(e) => setName(e.target.value)}
-                placeholder="e.g. Bug report"
-                required
-              />
-            </div>
-            <div className="space-y-2">
-              <Label htmlFor="ticket-type-slug">Slug</Label>
-              <Input
-                id="ticket-type-slug"
-                value={slug}
-                maxLength={64}
-                onChange={(e) => setSlug(e.target.value)}
-                placeholder="auto-generated from name"
-              />
-              <p className="text-[11px] text-muted-foreground">
-                Lowercase letters, digits, underscores. Stable key for API + workflows.
-              </p>
-            </div>
-          </div>
-
-          <div className="grid sm:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <Label>Category</Label>
-              <Select
-                value={category}
-                onValueChange={(v) => setCategory(v as TicketType)}
-                disabled={categoryLocked}
-              >
-                <SelectTrigger className="w-full">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  {TICKET_TYPES.map((c) => (
-                    <SelectItem key={c} value={c}>
-                      {ticketTypeLabel(c)}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-              {categoryLocked && (
-                <p className="text-[11px] text-muted-foreground">
-                  Locked: {type.ticketCount} ticket{type.ticketCount === 1 ? '' : 's'} use this
-                  type. Archive it and create a new type instead.
-                </p>
-              )}
-            </div>
-            <div className="grid grid-cols-[64px_1fr] gap-3">
-              <div className="space-y-2">
-                <Label htmlFor="ticket-type-icon">Icon</Label>
-                <Input
-                  id="ticket-type-icon"
-                  value={icon}
-                  maxLength={16}
-                  onChange={(e) => setIcon(e.target.value)}
-                  placeholder="🐛"
-                  className="text-center"
-                />
-              </div>
-              <div className="space-y-2">
-                <Label>Color</Label>
-                <ColorHexInput color={color} onColorChange={setColor} />
-              </div>
-            </div>
-          </div>
-
-          <ColorPickerGrid selectedColor={color} onColorChange={setColor} />
-
-          <SettingRows>
-            {category === 'customer' && (
-              <SettingRow
-                label="Show on portal and Messenger intake"
-                htmlFor="ticket-type-intake"
-                control={
-                  <Switch
-                    id="ticket-type-intake"
-                    checked={intakeVisible}
-                    onCheckedChange={setIntakeVisible}
-                  />
-                }
-              />
-            )}
-            <SettingRow
-              label={`Default for ${ticketTypeLabel(category)} tickets`}
-              description={
-                defaultLocked
-                  ? 'This is the category default. Set another type as default to change it.'
-                  : undefined
-              }
-              htmlFor="ticket-type-default"
-              control={
-                <Switch
-                  id="ticket-type-default"
-                  checked={isDefault}
-                  onCheckedChange={setIsDefault}
-                  disabled={defaultLocked}
-                />
-              }
-            />
-          </SettingRows>
-
-          <FieldsEditor category={category} fields={fields} onChange={setFields} />
-
-          {error && <p className="text-xs text-destructive">{error}</p>}
-
-          <DialogFooter>
-            <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
-              Cancel
-            </Button>
-            <Button type="submit" disabled={submitting || !name.trim()}>
-              {submitting ? 'Saving…' : editing ? 'Save changes' : 'Create type'}
-            </Button>
-          </DialogFooter>
-        </form>
-      </DialogContent>
-    </Dialog>
   )
 }

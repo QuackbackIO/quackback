@@ -25,7 +25,14 @@ async function fetchConversations(offset: number, limit: number): Promise<Conver
     orderBy: asc(conversations.createdAt),
     offset,
     limit,
-    columns: { id: true, status: true, channel: true, createdAt: true, visitorPrincipalId: true },
+    columns: {
+      id: true,
+      status: true,
+      channel: true,
+      createdAt: true,
+      visitorPrincipalId: true,
+      visitorLocale: true,
+    },
     with: {
       messages: {
         where: isNull(conversationMessages.deletedAt),
@@ -69,6 +76,7 @@ async function fetchConversations(offset: number, limit: number): Promise<Conver
     channel: c.channel,
     createdAt: c.createdAt.toISOString(),
     visitorEmail: realEmail(emailMap.get(c.visitorPrincipalId) ?? null),
+    visitorLocale: c.visitorLocale ?? null,
     tickets: ticketsByConversation.get(c.id) ?? [],
     messages: c.messages.map((m) => ({
       id: m.id,

@@ -6,6 +6,8 @@
  * for confirmation first.
  */
 import { useState } from 'react'
+import { useIntl } from 'react-intl'
+import { BRANCH_EDITOR_MESSAGES as B } from './messages'
 import { ChevronDownIcon, ChevronUpIcon, PlusIcon } from '@heroicons/react/24/outline'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -15,6 +17,7 @@ import { ConditionEditor } from './condition-editor'
 import { Field, movePathAdjacent, usePathRemovalConfirm } from './shared'
 import {
   PATH_LETTERS,
+  branchPathName,
   conditionSummary,
   type BranchPath,
   type TreeStep,
@@ -27,6 +30,7 @@ export function BranchEditor({
   step: Extract<TreeStep, { kind: 'branch' }>
   onChange: (step: TreeStep) => void
 }) {
+  const intl = useIntl()
   const labels = useEntityLabels()
   const [expanded, setExpanded] = useState<number | null>(null)
 
@@ -53,13 +57,14 @@ export function BranchEditor({
   const addPath = () => {
     const used = new Set(step.paths.map((p) => p.key))
     let n = step.paths.length + 1
-    while (used.has(`Path ${n}`)) n++
-    onChange({ ...step, paths: [...step.paths, { key: `Path ${n}`, condition: {}, steps: [] }] })
+    const name = (number: number) => branchPathName(intl, number)
+    while (used.has(name(n))) n++
+    onChange({ ...step, paths: [...step.paths, { key: name(n), condition: {}, steps: [] }] })
   }
 
   return (
     <div className="space-y-3">
-      <Field label="Paths">
+      <Field label={intl.formatMessage(B.paths)}>
         <div className="space-y-2">
           {step.paths.map((path, i) => {
             const letter = PATH_LETTERS[i] ?? String(i + 1)
@@ -69,7 +74,7 @@ export function BranchEditor({
                   <div className="flex flex-col">
                     <button
                       type="button"
-                      aria-label="Move path up"
+                      aria-label={intl.formatMessage(B.moveUp)}
                       disabled={i === 0}
                       onClick={() => movePath(i, -1)}
                       className="text-muted-foreground hover:text-foreground disabled:opacity-30"
@@ -78,7 +83,7 @@ export function BranchEditor({
                     </button>
                     <button
                       type="button"
-                      aria-label="Move path down"
+                      aria-label={intl.formatMessage(B.moveDown)}
                       disabled={i === step.paths.length - 1}
                       onClick={() => movePath(i, 1)}
                       className="text-muted-foreground hover:text-foreground disabled:opacity-30"
@@ -89,13 +94,14 @@ export function BranchEditor({
                   <button
                     type="button"
                     onClick={() => setExpanded(expanded === i ? null : i)}
-                    className="min-w-0 flex-1 rounded-sm px-1.5 py-1 text-left hover:bg-muted/50"
+                    className="min-w-0 flex-1 rounded-sm px-1.5 py-1 text-start hover:bg-muted/50"
                   >
                     <div className="truncate text-xs font-medium">
                       {letter} · {path.key}
                     </div>
                     <div className="truncate text-[11px] text-muted-foreground">
                       {conditionSummary(
+                        intl,
                         path.condition,
                         labels.attributes,
                         labels.teams,
@@ -113,7 +119,7 @@ export function BranchEditor({
                       onRename={(key) => updatePath(i, { ...path, key })}
                     />
                     <ConditionEditor
-                      subject="Runs when"
+                      subject={intl.formatMessage(B.runsWhen)}
                       condition={path.condition}
                       onChange={(condition) => updatePath(i, { ...path, condition })}
                     />
@@ -125,7 +131,7 @@ export function BranchEditor({
                         className="h-7 px-2 text-xs text-destructive hover:text-destructive"
                         onClick={() => requestRemove(path)}
                       >
-                        Remove path
+                        {intl.formatMessage(B.removePath)}
                       </Button>
                     </div>
                   </div>
@@ -141,14 +147,11 @@ export function BranchEditor({
           className="h-7 px-2 text-xs"
           onClick={addPath}
         >
-          <PlusIcon className="size-3.5" /> Add path
+          <PlusIcon className="size-3.5" /> {intl.formatMessage(B.addPath)}
         </Button>
       </Field>
 
-      <p className="text-xs text-muted-foreground">
-        The first matching path runs, top to bottom. Keep a no-condition path last so nothing falls
-        through.
-      </p>
+      <p className="text-xs text-muted-foreground">{intl.formatMessage(B.hint)}</p>
 
       {confirmDialog}
     </div>
@@ -165,6 +168,7 @@ function PathNameField({
   siblingKeys: string[]
   onRename: (key: string) => void
 }) {
+  const intl = useIntl()
   const [text, setText] = useState(value)
   const [error, setError] = useState<string | null>(null)
 
@@ -176,7 +180,7 @@ function PathNameField({
       return
     }
     if (siblingKeys.includes(next)) {
-      setError('Another path already uses this name.')
+      setError(intl.formatMessage(B.duplicateName))
       return
     }
     setError(null)
@@ -185,7 +189,7 @@ function PathNameField({
 
   return (
     <div className="space-y-1">
-      <Label className="text-xs">Path name</Label>
+      <Label className="text-xs">{intl.formatMessage(B.pathName)}</Label>
       <Input
         value={text}
         onChange={(e) => {

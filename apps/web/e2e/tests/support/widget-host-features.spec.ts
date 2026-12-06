@@ -209,30 +209,24 @@ function catalogue(locale: string): Record<string, string> {
 /**
  * Browser languages a visitor might arrive with, and the widget language each
  * one gets. None of them is a help center language here, so every one of them
- * must still see the default-language collections.
+ * must still see the default-language collections. The sampled languages
+ * (SAMPLE_LOCALES, English being the help center's own) stand for every
+ * language the widget has words for.
  */
 const BROWSER_LANGUAGES: { tag: string; ui: string }[] = [
   { tag: 'de-DE', ui: 'de' },
-  { tag: 'fr-FR', ui: 'fr' },
-  { tag: 'es-ES', ui: 'es' },
-  { tag: 'nl-NL', ui: 'nl' },
-  { tag: 'pl-PL', ui: 'pl' },
   { tag: 'ru-RU', ui: 'ru' },
-  { tag: 'uk-UA', ui: 'uk' },
   { tag: 'ar-EG', ui: 'ar' },
-  { tag: 'th-TH', ui: 'th' },
   { tag: 'zh-CN', ui: 'zh-cn' },
-  { tag: 'zh-TW', ui: 'zh-tw' },
-  { tag: 'pt-BR', ui: 'pt-br' },
   // Regional tags that map onto a catalogue of a sibling region or script.
-  { tag: 'pt-PT', ui: 'pt-br' },
+  { tag: 'pt-AO', ui: 'pt-br' },
   { tag: 'zh-HK', ui: 'zh-tw' },
   { tag: 'fr-CA', ui: 'fr' },
   // A language the widget has no words for: English menus, same articles.
-  { tag: 'sw-KE', ui: 'en' },
+  { tag: 'xh-ZA', ui: 'en' },
 ]
 
-const RTL = new Set(['ar'])
+const RTL = new Set(['ar', 'he', 'fa', 'ur'])
 
 /** A host page in a browser set to one language, opened on the Help tab. */
 async function helpInLanguage(
@@ -339,7 +333,7 @@ test.describe('widget on a host page: help in every language', () => {
   }
 
   test(
-    'CUS-W-H5b translated help shows in each help center language, falls back where a translation is missing, and stays in the default language elsewhere',
+    'CUS-W-H5b translated help shows in each help center language and its other regional forms, falls back where a translation is missing, and stays in the default language elsewhere',
     { tag: ['@core', '@isolated'] },
     async ({ browser, marker }) => {
       const article = await seedArticle(marker)
@@ -361,12 +355,19 @@ test.describe('widget on a host page: help in every language', () => {
       // Spanish: fully translated, but Spanish is not a help center language.
       const es = { collection: `Primeros pasos ${marker}`, title: `Configura tu cuenta ${marker}` }
       await translate(article, 'es', { ...es, body: 'Abre Ajustes.' })
+      // Brazilian Portuguese: translated, and the only Portuguese the help
+      // center offers, so a reader from Portugal gets it too.
+      const ptBr = {
+        collection: `Primeiros passos ${marker}`,
+        title: `Configure sua conta ${marker}`,
+      }
+      await translate(article, 'pt-br', { ...ptBr, body: 'Abra Configurações.' })
 
       await withSettings(
         {
           feature_flags: { helpCenter: true },
           widget_config: { 'tabs.help': true },
-          help_center_config: { 'locales.additional': ['fr', 'de'] },
+          help_center_config: { 'locales.additional': ['fr', 'de', 'pt-br'] },
         },
         async () => {
           await helpInLanguage(browser, 'fr-FR', async (page) => {
@@ -407,6 +408,22 @@ test.describe('widget on a host page: help in every language', () => {
             await expect(widget.getByText(article.title)).toBeVisible({ timeout: 15_000 })
             await expect(widget.getByText(es.title)).toHaveCount(0)
             await snap(page, '06f-help-not-enabled-es')
+          })
+
+          await helpInLanguage(browser, 'pt-PT', async (page) => {
+            const widget = page.frameLocator(FRAME)
+            await expect(widget.getByText(ptBr.collection)).toBeVisible({ timeout: 20_000 })
+            await expect(widget.getByText(article.collection)).toHaveCount(0)
+            await widget.getByText(ptBr.collection).click()
+            await widget.getByText(ptBr.title).click()
+            await expect(widget.getByText('Abra Configurações.')).toBeVisible({ timeout: 15_000 })
+            await expect(widget.getByTestId('widget-help-untranslated')).toHaveCount(0)
+            await snap(page, '06g-help-sibling-pt-pt')
+            // The help center's own home opens in the same language.
+            await page.goto(`${supportEnv().baseUrl}/hc`)
+            await expect(page).toHaveURL(/\/hc\/pt-br(\/|$)/, { timeout: 20_000 })
+            await expect(page.getByText(ptBr.collection).first()).toBeVisible({ timeout: 20_000 })
+            await snap(page, '06h-hc-sibling-pt-pt')
           })
         }
       )

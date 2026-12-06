@@ -7,9 +7,11 @@
  * timeline (including a humanized action_failed:<type> kind), and the empty
  * state for a workflow with no runs.
  */
+import { createIntl } from 'react-intl'
+import { renderInEnglish } from '@/test/english-intl'
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import type { ReactElement } from 'react'
-import { render, screen, cleanup } from '@testing-library/react'
+import { screen, cleanup } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
@@ -46,11 +48,13 @@ vi.mock('@/lib/server/functions/workflow-reporting', () => ({
 
 import { WorkflowRunsSheet, humanizeRunEventKind } from '../workflow-runs-sheet'
 
+const ENGLISH = createIntl({ locale: 'en', messages: {} })
+
 afterEach(cleanup)
 
 function renderWithClient(ui: ReactElement) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>)
+  return renderInEnglish(<QueryClientProvider client={queryClient}>{ui}</QueryClientProvider>)
 }
 
 const RUNS = [
@@ -78,33 +82,37 @@ const TIMELINE_1 = [
 
 describe('humanizeRunEventKind', () => {
   it('maps the static run-event kinds to display labels', () => {
-    expect(humanizeRunEventKind('started')).toBe('Started')
-    expect(humanizeRunEventKind('waiting')).toBe('Waiting')
-    expect(humanizeRunEventKind('completed')).toBe('Completed')
-    expect(humanizeRunEventKind('interrupted')).toBe('Interrupted')
-    expect(humanizeRunEventKind('swept_stale')).toBe('Swept (stale)')
-    expect(humanizeRunEventKind('swept_rescheduled')).toBe('Swept (rescheduled)')
-    expect(humanizeRunEventKind('swept_expired')).toBe('Expired (customer never answered)')
-    expect(humanizeRunEventKind('block_sent')).toBe('Block sent')
-    expect(humanizeRunEventKind('block_engaged')).toBe('Customer engaged')
-    expect(humanizeRunEventKind('resume_failed_after_side_effects')).toBe(
+    expect(humanizeRunEventKind(ENGLISH, 'started')).toBe('Started')
+    expect(humanizeRunEventKind(ENGLISH, 'waiting')).toBe('Waiting')
+    expect(humanizeRunEventKind(ENGLISH, 'completed')).toBe('Completed')
+    expect(humanizeRunEventKind(ENGLISH, 'interrupted')).toBe('Interrupted')
+    expect(humanizeRunEventKind(ENGLISH, 'swept_stale')).toBe('Swept (stale)')
+    expect(humanizeRunEventKind(ENGLISH, 'swept_rescheduled')).toBe('Swept (rescheduled)')
+    expect(humanizeRunEventKind(ENGLISH, 'swept_expired')).toBe('Expired (customer never answered)')
+    expect(humanizeRunEventKind(ENGLISH, 'block_sent')).toBe('Block sent')
+    expect(humanizeRunEventKind(ENGLISH, 'block_engaged')).toBe('Customer engaged')
+    expect(humanizeRunEventKind(ENGLISH, 'resume_failed_after_side_effects')).toBe(
       'Stopped (error after side effects)'
     )
   })
 
   it("humanizes an action_failed:<type> kind using the action's display label", () => {
-    expect(humanizeRunEventKind('action_failed:add_note')).toBe('Action failed: Add internal note')
-    expect(humanizeRunEventKind('action_failed:close')).toBe('Action failed: Close conversation')
+    expect(humanizeRunEventKind(ENGLISH, 'action_failed:add_note')).toBe(
+      'Action failed: Add internal note'
+    )
+    expect(humanizeRunEventKind(ENGLISH, 'action_failed:close')).toBe(
+      'Action failed: Close conversation'
+    )
   })
 
   it('falls back to the raw type for an unknown action_failed:<type>', () => {
-    expect(humanizeRunEventKind('action_failed:some_removed_action')).toBe(
+    expect(humanizeRunEventKind(ENGLISH, 'action_failed:some_removed_action')).toBe(
       'Action failed: some_removed_action'
     )
   })
 
   it('round-trips an unrecognized kind verbatim rather than rendering blank', () => {
-    expect(humanizeRunEventKind('some_future_kind')).toBe('some_future_kind')
+    expect(humanizeRunEventKind(ENGLISH, 'some_future_kind')).toBe('some_future_kind')
   })
 })
 

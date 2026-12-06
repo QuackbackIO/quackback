@@ -310,6 +310,8 @@ export {
   workflowRuns,
   workflowRunEvents,
   workflowVersions,
+  workflowBlockTranslations,
+  postTranslations,
   // Schema tables - integrations
   integrationEventMappings,
   integrationEventMappingsRelations,
@@ -333,6 +335,8 @@ export {
   changelogEntriesRelations,
   changelogEntryPosts,
   changelogEntryPostsRelations,
+  changelogEntryTranslations,
+  changelogEntryTranslationsRelations,
   changelogCategories,
   changelogCategoriesRelations,
   changelogEntryCategories,
@@ -631,6 +635,7 @@ export type {
   TranslationCheckProblem,
   TranslationCheckResult,
   TranslationSourceText,
+  ChangelogSourceText,
 } from '@quackback/db'
 export type { Domain, DomainStatus } from '@quackback/db'
 export type { FileRecord, NewFileRecord } from '@quackback/db'
@@ -691,6 +696,9 @@ export type {
   WorkflowRun,
   WorkflowRunEvent,
   WorkflowVersion,
+  WorkflowBlockTranslation,
+  PostTranslation,
+  WorkflowBlockTranslatedLabels,
   WorkflowClass,
   WorkflowStatus,
   WorkflowRunState,

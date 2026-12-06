@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
+import { englishIntl as intl } from '@/test/english-intl'
 import {
   ROOT_LOCATION,
   createStep,
@@ -21,7 +22,7 @@ import { StepList } from '../step-list'
 vi.mock('@/lib/client/hooks/use-team-members', () => ({
   useAdminTeamMembers: () => ({ data: [] }),
 }))
-vi.mock('@/components/admin/conversation/inbox-nav-sidebar', () => ({
+vi.mock('@/lib/client/queries/inbox-teams', () => ({
   useInboxTeams: () => ({ data: [] }),
 }))
 vi.mock('@/lib/server/functions/conversation-tags', () => ({
@@ -98,7 +99,7 @@ describe('StepList', () => {
 
   it('renders a branch card and a lane tab for every path key', async () => {
     let tree = newTree()
-    const branch = createStep(tree, 'branch') as Extract<TreeStep, { kind: 'branch' }>
+    const branch = createStep(tree, 'branch', intl) as Extract<TreeStep, { kind: 'branch' }>
     tree = insertStepAt(tree, ROOT_LOCATION, 0, branch)
 
     renderList({ tree })

@@ -49,10 +49,13 @@ const ENTRY_KEYS = [
   'content',
   'createdAt',
   'displayDate',
+  'fellBack',
   'id',
+  'language',
   'linkedPosts',
   'publishedAt',
   'title',
+  'translations',
   'updatedAt',
 ]
 

@@ -93,6 +93,21 @@ interface PostContentSectionProps {
   moderationBusy?: boolean
   onApprove?: () => void
   onReject?: () => void
+  /**
+   * The post's words as the reader sees them, in their language when the
+   * workspace translates feedback posts (TranslatedPostContentSection).
+   * Without it the section shows the author's words.
+   */
+  reading?: PostReading
+}
+
+export interface PostReading {
+  title: string
+  contentJson: unknown
+  /** `lang` and `dir` for translated words; nothing on the original. */
+  langProps: { lang?: string; dir?: 'ltr' | 'rtl' }
+  /** The line under the title (Translated from ..., Show original, Translate). */
+  line: React.ReactNode
 }
 
 /** Default editor features for end users */
@@ -132,6 +147,7 @@ export function PostContentSection({
   moderationBusy = false,
   onApprove,
   onReject,
+  reading,
 }: PostContentSectionProps): React.ReactElement {
   const intl = useIntl()
   const [editTitle, setEditTitle] = useState(post.title)
@@ -196,11 +212,12 @@ export function PostContentSection({
             maxLength={200}
             autoFocus
             disabled={isSaving}
+            dir="auto"
             aria-label={intl.formatMessage({
               id: 'portal.postDetail.edit.titleLabel',
               defaultMessage: 'Post title',
             })}
-            className="w-full bg-transparent border-0 outline-none text-xl sm:text-2xl font-semibold text-foreground placeholder:text-muted-foreground placeholder:font-normal caret-primary-ink mb-4"
+            className="typed-field w-full bg-transparent border-0 outline-none text-xl sm:text-2xl font-semibold text-foreground placeholder:text-muted-foreground placeholder:font-normal caret-primary-ink mb-4"
           />
 
           {/* Rich text editor — lazy-loaded so its chunk never lands in the
@@ -220,6 +237,7 @@ export function PostContentSection({
               features={editorFeatures}
               onImageUpload={onImageUpload}
               onVideoUpload={onImageUpload}
+              className="typed-field"
             />
           </Suspense>
         </div>
@@ -269,7 +287,13 @@ export function PostContentSection({
         </div>
       </div>
 
-      <h1 className="text-xl sm:text-2xl font-semibold text-foreground mb-4">{post.title}</h1>
+      <h1
+        className="written text-xl sm:text-2xl font-semibold text-foreground mb-4"
+        {...reading?.langProps}
+      >
+        {reading?.title ?? post.title}
+      </h1>
+      {reading?.line}
 
       {post.moderationState === 'pending' && (
         <InlineModerationActions
@@ -283,11 +307,13 @@ export function PostContentSection({
         />
       )}
 
-      <PostContent
-        content={post.content}
-        contentJson={post.contentJson}
-        className="prose prose-sm prose-neutral dark:prose-invert max-w-none text-foreground"
-      />
+      <div {...reading?.langProps}>
+        <PostContent
+          content={post.content}
+          contentJson={reading ? reading.contentJson : post.contentJson}
+          className="written prose prose-sm prose-neutral dark:prose-invert max-w-none text-foreground"
+        />
+      </div>
 
       <SimilarPostsSection postTitle={post.title} currentPostId={post.id as PostId} />
     </div>

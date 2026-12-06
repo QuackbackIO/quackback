@@ -889,7 +889,7 @@ jobs:
     needs: support-changes
     if: ${{ !cancelled() && (github.event_name != 'pull_request' || needs.support-changes.outputs.support == 'true') }}
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     services:
       postgres:
         image: pgvector/pgvector:pg17
@@ -954,9 +954,12 @@ jobs:
           FULL_RUN: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
         run: |
           tier=(--grep '@isolated.*@(smoke|core)|@(smoke|core).*@isolated')
-          if [ "$FULL_RUN" = 'true' ]; then tier=(--grep @isolated); fi
+          # The full run also sweeps every translated admin page in all
+          # thirteen languages (about 9 minutes on one worker).
+          limit=1200000
+          if [ "$FULL_RUN" = 'true' ]; then tier=(--grep @isolated); limit=1800000; fi
           ./node_modules/.bin/playwright test -c playwright.support.config.ts \
-            "${tier[@]}" --grep-invert @quarantine --workers=1 --pass-with-no-tests --global-timeout=1200000
+            "${tier[@]}" --grep-invert @quarantine --workers=1 --pass-with-no-tests --global-timeout=$limit
       - name: Server log
         if: failure()
         run: tail -n 300 apps/web/e2e/.auth/support/app.log || true

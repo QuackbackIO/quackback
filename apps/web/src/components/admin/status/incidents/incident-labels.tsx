@@ -4,11 +4,14 @@
  * screens), refusals, why an unattended post is held, History outcomes and
  * activity lines.
  */
+import type { ReactNode } from 'react'
 import type { IntlShape } from 'react-intl'
 import type { LocalDateFormatter } from '@/components/ui/local-date'
 import type { StatusDowntimeActionResult } from '@/lib/client/mutations/status'
 import { durationLabel } from '../monitors/monitor-labels'
 import type { ActivityEntry, NotPostedOutcome } from './incident-model'
+import { capitalized, writtenName } from '../written-parts'
+import { rootCauseText } from '../root-cause-text'
 
 export const TIME: Intl.DateTimeFormatOptions = { hour: '2-digit', minute: '2-digit' }
 
@@ -45,15 +48,15 @@ export function notPostedLabel(intl: IntlShape): string {
 }
 
 /** "Checkout API health is down" (ongoing) or "... was down" (over), by the Friendly name. */
-export function notPostedTitle(intl: IntlShape, name: string, ongoing: boolean): string {
+export function notPostedTitle(intl: IntlShape, name: string, ongoing: boolean): ReactNode {
   return ongoing
     ? intl.formatMessage(
         { id: 'admin.status.incidents.isDown', defaultMessage: '{name} is down' },
-        { name }
+        { name: writtenName(name) }
       )
     : intl.formatMessage(
         { id: 'admin.status.incidents.wasDown', defaultMessage: '{name} was down' },
-        { name }
+        { name: writtenName(name) }
       )
 }
 
@@ -200,7 +203,7 @@ export function outcomeLabel(
   intl: IntlShape,
   outcome: NotPostedOutcome,
   dismissedByName: string | null
-): string {
+): ReactNode {
   switch (outcome) {
     case 'ongoing':
       return intl.formatMessage({
@@ -219,7 +222,7 @@ export function outcomeLabel(
               id: 'admin.status.incidents.outcome.dismissedBy',
               defaultMessage: 'dismissed by {name}',
             },
-            { name: dismissedByName }
+            { name: writtenName(dismissedByName) }
           )
         : intl.formatMessage({
             id: 'admin.status.incidents.outcome.dismissed',
@@ -253,7 +256,7 @@ export function snoozedByLine(
   formatDate: LocalDateFormatter,
   name: string | null,
   until: string
-): string {
+): ReactNode {
   const time = formatDate(new Date(until), TIME)
   return name
     ? intl.formatMessage(
@@ -261,7 +264,7 @@ export function snoozedByLine(
           id: 'admin.status.incidents.snoozedBy',
           defaultMessage: 'snoozed by {name} until {time}',
         },
-        { name, time }
+        { name: writtenName(name), time }
       )
     : intl.formatMessage(
         { id: 'admin.status.incidents.snoozedNoName', defaultMessage: 'snoozed until {time}' },
@@ -274,7 +277,7 @@ export function activityLabel(
   intl: IntlShape,
   formatDate: LocalDateFormatter,
   entry: ActivityEntry
-): string {
+): ReactNode {
   switch (entry.kind) {
     case 'went_down':
       return entry.rootCause
@@ -283,11 +286,11 @@ export function activityLabel(
               id: 'admin.status.incidents.activity.wentDownCause',
               defaultMessage: '{name} went Down: {cause}',
             },
-            { name: entry.name, cause: entry.rootCause }
+            { name: writtenName(entry.name), cause: rootCauseText(intl, entry.rootCause) }
           )
         : intl.formatMessage(
             { id: 'admin.status.incidents.activity.wentDown', defaultMessage: '{name} went Down' },
-            { name: entry.name }
+            { name: writtenName(entry.name) }
           )
     case 'linked':
       return intl.formatMessage({
@@ -308,10 +311,8 @@ export function activityLabel(
         id: 'admin.status.incidents.activity.confirmed',
         defaultMessage: 'Confirmed Down, incident opened, not posted',
       })
-    case 'snoozed': {
-      const line = snoozedByLine(intl, formatDate, entry.by, entry.until)
-      return line.charAt(0).toLocaleUpperCase() + line.slice(1)
-    }
+    case 'snoozed':
+      return capitalized(snoozedByLine(intl, formatDate, entry.by, entry.until))
     case 'dismissed':
       return entry.by
         ? intl.formatMessage(
@@ -319,7 +320,7 @@ export function activityLabel(
               id: 'admin.status.incidents.activity.dismissedBy',
               defaultMessage: 'Dismissed as Not an outage by {name}',
             },
-            { name: entry.by }
+            { name: writtenName(entry.by) }
           )
         : intl.formatMessage({
             id: 'admin.status.incidents.activity.dismissed',
@@ -338,7 +339,7 @@ export function activityLabel(
               id: 'admin.status.incidents.activity.postedBy',
               defaultMessage: 'Posted by {name}',
             },
-            { name: entry.by }
+            { name: writtenName(entry.by) }
           )
         : intl.formatMessage({
             id: 'admin.status.incidents.activity.posted',
@@ -348,10 +349,10 @@ export function activityLabel(
       if (entry.reason === 'recovered') {
         return intl.formatMessage(
           { id: 'admin.status.incidents.activity.upAgain', defaultMessage: '{name} is Up' },
-          { name: entry.name }
+          { name: writtenName(entry.name) }
         )
       }
-      return outcomeLabel(intl, entry.reason, null).replace(/^./, (c) => c.toLocaleUpperCase())
+      return capitalized(outcomeLabel(intl, entry.reason, null))
     case 'will_post':
       return intl.formatMessage({
         id: 'admin.status.incidents.activity.willPost',
