@@ -1,7 +1,7 @@
 import { describe, it, expect } from 'vitest'
 import { SUPPORTED_LOCALES, DEFAULT_LOCALE } from '@/lib/shared/i18n'
 import { icuArgumentNames } from './icu-arguments'
-import { SAME_AS_ENGLISH, SAME_AS_ENGLISH_EVERYWHERE } from './same-as-english'
+import { isCopiedEnglish } from '../tooling/checks'
 
 // Derive the catalog registry from the JSON files on disk rather than a
 // hand-maintained import list — adding a locale is then just dropping its
@@ -25,12 +25,6 @@ const localesToCheck = SUPPORTED_LOCALES.filter((l) => l !== DEFAULT_LOCALE)
 // The ICU argument names in a message, including those inside a plural's
 // branches; branch keywords, a branch's own words and `#` are not arguments.
 const icuArgNames = (message: string) => icuArgumentNames(message)
-
-// A message with nothing to translate once its placeholders are removed, such
-// as `{from} → {to}`.
-function hasTranslatableText(message: string): boolean {
-  return /[A-Za-z]{2,}/.test(message.replace(/\{[^{}]*\}/g, ''))
-}
 
 describe('locale catalogs', () => {
   // Catches both a supported locale with no file AND an orphan `xx.json` that
@@ -80,10 +74,9 @@ describe('locale catalogs', () => {
   })
 
   it.each(localesToCheck)('%s translates every message', (locale) => {
-    const allowed = new Set([...SAME_AS_ENGLISH_EVERYWHERE, ...(SAME_AS_ENGLISH[locale] ?? [])])
-    const untranslated = enKeys.filter(
-      (key) =>
-        catalogs[locale][key] === en[key] && hasTranslatableText(en[key]) && !allowed.has(en[key])
+    // The translation pipeline refuses a draft by the same rule.
+    const untranslated = enKeys.filter((key) =>
+      isCopiedEnglish(locale, en[key], catalogs[locale][key])
     )
     expect(
       untranslated,

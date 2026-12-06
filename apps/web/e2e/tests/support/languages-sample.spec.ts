@@ -83,6 +83,16 @@ const WALKS_BY_PROPERTY: Record<string, string> = {
   'support/languages-person.spec.ts: pt-br, zh-cn, th, uk, es': 'region tags',
 }
 
+/**
+ * Lists that name every language on purpose: each checks the language table
+ * itself, opening one page for the whole list, so a new language adds no walk.
+ * Keyed by spec file.
+ */
+const LISTS_OF_EVERY_LANGUAGE: Record<string, string> = {
+  // LANG-TOOL-1: the Preferences picker's order, written out.
+  'support/languages-table.spec.ts': 'picker order',
+}
+
 test.describe('page-walking specs sample languages', () => {
   test(
     'LANG-SAMPLE-0 no spec loops over every language: none imports OTHER_LOCALES, no list names more than the sample, and a loop over languages stays in the sample unless it tests those languages',
@@ -97,6 +107,7 @@ test.describe('page-walking specs sample languages', () => {
       expect(files.length).toBeGreaterThan(50)
       const found: string[] = []
       const excused = new Set<string>()
+      const listed = new Set<string>()
       const sample = new Set<string>(SAMPLE_LOCALES)
       for (const file of files) {
         if (file === fileURLToPath(import.meta.url)) continue
@@ -105,7 +116,9 @@ test.describe('page-walking specs sample languages', () => {
         if (/\bOTHER_LOCALES\b/.test(source)) found.push(`${name}: OTHER_LOCALES`)
         for (const { values } of stringLists(source)) {
           const named = values.filter((value) => locales.has(value))
-          if (named.length > SAMPLE_LOCALES.length) found.push(`${name}: [${named.join(', ')}]`)
+          if (named.length <= SAMPLE_LOCALES.length) continue
+          if (name in LISTS_OF_EVERY_LANGUAGE) listed.add(name)
+          else found.push(`${name}: [${named.join(', ')}]`)
         }
         for (const walked of languageLoops(source, locales)) {
           const key = `${name}: ${walked.join(', ')}`
@@ -117,6 +130,7 @@ test.describe('page-walking specs sample languages', () => {
       expect(found).toEqual([])
       // Every excused walk still exists, so the list cannot hide a new one.
       expect([...excused].sort()).toEqual(Object.keys(WALKS_BY_PROPERTY).sort())
+      expect([...listed].sort()).toEqual(Object.keys(LISTS_OF_EVERY_LANGUAGE).sort())
     }
   )
 })

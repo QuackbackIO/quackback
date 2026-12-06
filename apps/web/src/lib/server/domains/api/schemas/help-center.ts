@@ -13,6 +13,7 @@ import {
   createRequestBodySchema,
   asSchema,
 } from '../openapi'
+import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
 import { TimestampSchema, NullableTimestampSchema } from './common'
 import { errorResponses } from './errors'
 
@@ -343,8 +344,7 @@ registerPath('/help-center/articles/{articleId}', {
         in: 'query',
         required: false,
         schema: { type: 'string' },
-        description:
-          'Read the article in this language (en, de, fr, es, ar, ru, pt-br, zh-cn, zh-tw, nl, pl, th, uk)',
+        description: `Read the article in this language (${SUPPORTED_LOCALES.join(', ')})`,
       },
     ],
     responses: {

@@ -51,7 +51,8 @@ wording keeps the key.
 - Use ICU messages for counts and values:
   `{count, plural, one {# conversation} other {# conversations}}`. Never build a
   sentence by joining strings in code; word order differs between languages.
-- No em dashes, in any language.
+- No em dash, en dash or horizontal bar, in any language: a sentence takes a
+  full stop, comma or colon, and a range takes words ("from {start} to {end}").
 - Keep each language's own words for the product's parts. Read the existing
   catalogue first and reuse its terms. Some conventions:
   - German uses "du" and keeps "Board".
@@ -119,6 +120,15 @@ breaks hydration):
 - `useFormatNumber()` for numbers and money.
 - `<TimeAgo date={...} />` for relative times ("3 days ago").
 
+Every language shows the Gregorian calendar and Latin digits (0-9). Some
+languages default to another calendar or to their own digits in the Unicode
+data (Thai counts Buddhist years, Persian uses the Persian calendar, Bengali
+writes Bengali digits), and runtimes disagree on some of them, which would
+also break hydration. `lib/shared/intl-calendar.ts` pins both for the
+languages in `PINNED_LANGUAGES`, for every formatter the server and the
+browser create; a locale that names its own calendar (`th-u-ca-buddhist`)
+keeps it.
+
 `locales/__tests__/admin-formats.test.tsx` fails on a format pinned to
 `'en-US'` or left to the runtime default in admin code.
 
@@ -169,6 +179,133 @@ as admin: they show Arabic to visitors already.
 To see a page right to left before its area is translated, set `dir="rtl"`
 on the page's `<html>` element in the browser's developer tools.
 
+## Add a language
+
+Everything the app knows about a language, apart from its catalogue, is one
+row in the language table, `apps/web/src/lib/shared/languages.ts`: its code,
+its name in itself, its English name, the CLDR tag its names come from, its
+script and its direction. The pickers, the help center language switcher,
+the Copilot translate menu, the Messenger translation picker, the API and
+MCP descriptions and the model prompts all read the table.
+
+1. Add the code to `SUPPORTED_LOCALES` in `apps/web/src/lib/shared/i18n.ts`,
+   and the row to the end of `LANGUAGES` in `languages.ts`. A right-to-left
+   language also goes in `RTL_LOCALES` there. A language known by an older
+   or second code (`iw` for Hebrew, `no` for Norwegian, `tl` for Filipino)
+   adds it to `LOCALE_ALIASES`. A language whose Unicode default is another
+   calendar or other digits goes in `PINNED_LANGUAGES`
+   (`lib/shared/intl-calendar.ts`); `intl-calendar.test.tsx` fails until it
+   does.
+
+   The row also says how help center search reads the language:
+   `regconfig` is the Postgres text-search config `regconfigForLocale`
+   (`packages/db/src/schema/kb.ts`) gives its code, `simple` (words as
+   written) for a language with no stemmer; `search` is `substring` for a
+   language that puts no spaces between words (Chinese, Japanese, Thai),
+   which is then matched by a word anywhere inside the text, and `words`
+   otherwise. `LOCALE_TO_REGCONFIG` already maps the planned languages that
+   have a stemmer in every supported Postgres. Mapping another one changes
+   the generated search columns, so it needs a migration that adds new
+   columns beside the old ones, and a later one that drops the old ones.
+
+2. Write the language's glossary, `apps/web/src/locales/glossary/<code>.json`:
+   an array of `{ "en": "board", "<code>": "<its word>", "note": "..." }`
+   for the product's words (post, board, roadmap, changelog, help center,
+   conversation, ticket and the others the existing glossaries list), and
+   its conventions beside it in `<code>.md` (form of address, punctuation,
+   words kept in English).
+3. Draft the catalogue, `apps/web/src/locales/<code>.json`:
+
+   ```sh
+   bun run i18n:translate --locale <code>
+   ```
+
+   See [the translation pipeline](#the-translation-pipeline). Review the
+   drafts it lists, then read the catalogue through as a native reader. A
+   new language has no `SAME_AS_ENGLISH` list yet, so a word it keeps in
+   English (a product name, "Webhook") comes back for review as "identical
+   to the English": add the right ones to its list (step 5) and run the
+   pipeline again.
+
+4. Generate the language's name in every catalogue, and every language's
+   name in the new one:
+
+   ```sh
+   bun run i18n:language-names
+   ```
+
+   The names come from the Unicode CLDR data and are written once: a name a
+   catalogue already has is never replaced, so fix a wrong one in the
+   catalogue by hand. The script lists names that read the same as English
+   (German writes "Thai" too); check each and add the right ones to
+   `SAME_AS_ENGLISH`.
+
+5. Add the words the language keeps in English to `SAME_AS_ENGLISH` in
+   `locales/__tests__/same-as-english.ts`.
+6. Add the language to the widget SDK, which cannot import the app:
+   `WIDGET_LOCALES` in `packages/widget/src/types.ts`, its labels in
+   `packages/widget/src/core/labels.ts`, and the list in
+   `packages/widget/README.md`. The toast region's word for
+   "Notifications" in `apps/web/src/components/ui/sonner.tsx` follows the
+   same rule.
+7. Add the language to the end-to-end lists, which name languages on
+   purpose rather than read the table: `NON_LATIN_LOCALES` in
+   `apps/web/e2e/support/languages-admin.ts` for a language not written in
+   Latin letters, `BROWSER_LANGUAGES` in
+   `e2e/tests/support/widget-host-features.spec.ts` (a browser tag and the
+   widget language it gets), and `PICKER_ORDER` in
+   `e2e/tests/support/languages-table.spec.ts`.
+8. Run the [tests](#tests). TypeScript names any list still missing the new
+   code. A test that uses the new language as its example of one the product
+   lacks needs another example (Esperanto, `eo`, is one no plan adds).
+9. Pass the quality gate before the language ships, and record the result in
+   the pull request: an independent read as a native reader of every key
+   visitors see and at least a fifth of each admin area's keys (all of them
+   for a language with little text online), a back-translation of a sample
+   of 200 keys, and a check that the glossary words and one register are
+   used throughout. Then read the pages in the new language for layout:
+   sideways scroll, wrapping and clipped tall letters.
+10. Name the language in the release notes.
+
+There is no command that adds a language: each step above is one command
+or a line in a file, and a wrapper would hide which files changed.
+
+## The translation pipeline
+
+`bun run i18n:translate` drafts catalogue keys with a model, from
+`apps/web`:
+
+```sh
+bun run i18n:translate --missing           # every language: the keys en.json has and it lacks
+bun run i18n:translate --locale de         # one language
+bun run i18n:translate --missing --keys admin.inbox.   # only keys under a prefix
+bun run i18n:translate --missing --dry-run # what would be drafted, and the first prompt
+```
+
+It sends about 80 keys per call, whole screens together, each with its
+English, the translation of a related language for meaning (Russian for
+Ukrainian, Brazilian Portuguese for European Portuguese) and the
+language's glossary and conventions. Every draft must pass the checks the
+catalogue tests run (`locales/tooling/checks.ts`): it parses as an ICU
+message, keeps the English's placeholders and tags, has every plural
+branch the language needs, uses no long dash, is in the language's
+script and is not the English copied over. A draft that fails goes back
+once with its problems; one that fails again is listed for review
+(`--review <file>`) and not written.
+
+Drafts that pass are written. Longer than 1.6 times the English, a missed
+glossary word, or the same English translated two ways is printed as a
+warning beside the draft, not refused: a language that changes a word's
+ending (German, Polish, Russian, Arabic) uses the glossary word in a form
+the check does not find, and two translations of one English can both be
+right in different places. Read the warnings when you review the drafts.
+
+The model is any OpenAI-compatible chat API: set `OPENAI_API_KEY`,
+`OPENAI_BASE_URL` and `I18N_TRANSLATE_MODEL` (or `AI_CHAT_MODEL`).
+
+After adding strings to `en.json`, `--missing` drafts them for every
+language. Read the drafts before you commit them.
+
 ## Tests
 
 Run these from `apps/web`:
@@ -177,10 +314,22 @@ Run these from `apps/web`:
 TMPDIR=~/.cache/vt-tmp npx vitest run src/locales src/components/shared/__tests__/area-message-boundary.test.ts src/routes/admin/__tests__/admin-route-areas.test.ts
 ```
 
-- `locale-parity.test.ts`: all 13 catalogues have the same keys, with no empty
+- `locale-parity.test.ts`: every catalogue has the same keys, with no empty
   values and no copied English.
+- `locale-icu-syntax.test.ts`: every message parses and keeps the English's
+  rich text tags.
+- `locale-plurals.test.ts`: every plural has the branches its language needs
+  for a whole-number count (Polish one, few and many). Arabic messages that
+  lacked a branch when the test was written are listed in
+  `locale-plurals-baseline.json`, which may only shrink.
+- `locale-script.test.ts`: each catalogue is in its language's script, with
+  no letters from another one.
+- `components/ui/__tests__/intl-calendar.test.tsx`: every language formats
+  dates in Gregorian years and numbers in 0-9.
+- `search-regconfig.db.test.ts` (help center): every search config a
+  language maps to exists in Postgres.
 - `default-messages.test.ts`: the English in code equals `en.json`.
-- `locale-vocabulary.test.ts`: no em dashes, one word per product.
+- `locale-vocabulary.test.ts`: no long dashes, one word per product.
 - `admin-english-ratchet.test.ts`: admin code does not gain English.
 - `admin-direction-ratchet.test.ts`: admin, portal and widget code does not
   gain left/right classes, direction icons that do not turn round, sideways

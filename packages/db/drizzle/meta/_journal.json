@@ -2360,6 +2360,13 @@
       "when": 1791009900000,
       "tag": "0359_changelog_translations",
       "breakpoints": true
+    },
+    {
+      "idx": 337,
+      "version": "7",
+      "when": 1791010000000,
+      "tag": "0360_kb_search_vector_v2",
+      "breakpoints": true
     }
   ]
 }
