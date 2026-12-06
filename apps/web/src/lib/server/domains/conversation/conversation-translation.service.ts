@@ -50,6 +50,7 @@ import {
   conversations,
   conversationMessages,
   conversationMessageTranslations,
+  principal,
   user,
   type Conversation,
   type ConversationMessage,
@@ -57,18 +58,17 @@ import {
 } from '@/lib/server/db'
 import type { ConversationId, ConversationMessageId, UserId } from '@quackback/ids'
 import type { Executor } from '@/lib/server/domains/principals/principal.factory'
-import { chat } from '@tanstack/ai'
-import { openaiCompatibleText } from '@tanstack/ai-openai/compatible'
 import { z } from 'zod'
-import { config } from '@/lib/server/config'
 import {
-  isAiClientConfigured,
-  structuredOutputProviderOptions,
-} from '@/lib/server/domains/ai/config'
-import { createUsageLoggingMiddleware } from '@/lib/server/domains/ai/usage-middleware'
-import { getAiBudgetStatus } from '@/lib/server/domains/ai/ai-budget'
-import { WorkspaceKeyedCache } from '@/lib/server/workspaces/workspace-keyed'
-import { getChatModel } from '@/lib/server/domains/ai/models'
+  callTranslationModel,
+  translationOverAllowance,
+} from '@/lib/server/domains/ai/translate-call'
+import {
+  detectedLanguageVariant,
+  primaryLanguageSubtag,
+  sameLanguage,
+} from '@/lib/shared/content-language'
+import { normalizeLocale } from '@/lib/shared/i18n'
 import { ValidationError, ForbiddenError } from '@/lib/shared/errors'
 import { canActAsAgent } from '@/lib/server/policy/conversation'
 import type { Actor } from '@/lib/server/policy/types'
@@ -88,9 +88,8 @@ import { conversationToDTO, translationStateFrom } from './conversation.query'
 import { publishConversationUpdate } from '@/lib/server/realtime/conversation-channels'
 import { isTestCustomer } from '@/lib/server/test-data'
 import { logger } from '@/lib/server/logger'
-import { oneShotThreadId } from '@/lib/server/domains/ai/thread-id'
 
-export { translationStateFrom }
+export { translationStateFrom, primaryLanguageSubtag, sameLanguage }
 
 const log = logger.child({ component: 'conversation-translation' })
 
@@ -124,22 +123,6 @@ export class TranslationRichContentError extends ValidationError {
   }
 }
 
-/** The bare BCP-47 primary subtag, lowercased (e.g. "pt-BR" -> "pt"), so
- *  "same language" comparisons treat region/script variants as equal. */
-export function primaryLanguageSubtag(tag: string | null | undefined): string | null {
-  if (!tag) return null
-  const primary = tag.trim().split('-')[0]
-  return primary ? primary.toLowerCase() : null
-}
-
-/** Whether two language tags share a primary subtag. Two unset/unknown tags
- *  are never "the same" — there's nothing to compare. */
-export function sameLanguage(a: string | null | undefined, b: string | null | undefined): boolean {
-  const pa = primaryLanguageSubtag(a)
-  const pb = primaryLanguageSubtag(b)
-  return pa !== null && pa === pb
-}
-
 export function buildLanguageDetectionPrompt(text: string): { system: string; user: string } {
   const system = `You identify the primary language of customer support messages.
 Respond with strict JSON only: {"language": "<BCP-47 tag or null>"}.
@@ -170,9 +153,6 @@ Example output:
   return { system, user }
 }
 
-/** Allowance windows this process has already warned about, per workspace. */
-const overAllowanceWarned = new WorkspaceKeyedCache<true>(1_000)
-
 /**
  * Whether the workspace is past its AI allowance. Inbox translation is never
  * blocked by the allowance (a conversation must stay readable), but it is
@@ -180,86 +160,40 @@ const overAllowanceWarned = new WorkspaceKeyedCache<true>(1_000)
  * per workspace per allowance window. A failed read answers false: the
  * notice is advisory and must never stand in the way of a translation.
  */
-export async function inboxTranslationOverAllowance(): Promise<boolean> {
-  let status: Awaited<ReturnType<typeof getAiBudgetStatus>>
-  try {
-    status = await getAiBudgetStatus()
-  } catch (err) {
-    log.warn({ err }, 'inbox translation: AI allowance check failed')
-    return false
-  }
-  if (!status.exhausted) return false
-  const windowKey = status.window.start.toISOString()
-  if (!overAllowanceWarned.has(windowKey)) {
-    overAllowanceWarned.set(windowKey, true)
-    log.warn(
-      {
-        used: status.used,
-        cap: status.cap,
-        window_kind: status.window.kind,
-        window_start: windowKey,
-      },
-      'inbox translation running past the AI allowance'
-    )
-  }
-  return true
+export function inboxTranslationOverAllowance(): Promise<boolean> {
+  return translationOverAllowance(PIPELINE_STEP, 'inbox translation')
 }
 
-/** Raw chat call shared by detection + both translate directions, so all
- *  three go through the identical AI-config/usage-logging path (matching the
- *  help-center-auto-translate precedent). Returns null when AI isn't
- *  configured for this feature — callers decide whether that's a silent skip
- *  (detection) or a blocking failure (translation). THROWS when the call
- *  itself fails or the response doesn't match `outputSchema` (a network
- *  failure or a malformed model response) — callers decide whether that's
- *  swallowed by an outer try/catch (detection) or converted into a typed,
- *  caller-facing error (translation). */
-async function callInboxTranslationModel<T>(
+/** The chat call shared by detection and both translate directions, through
+ *  the shared translation call (translate-call.ts) under the `'count'`
+ *  allowance policy. Returns null when AI isn't configured for this feature:
+ *  callers decide whether that's a silent skip (detection) or a blocking
+ *  failure (translation). Throws when the call itself fails or the response
+ *  doesn't match `outputSchema`. */
+function callInboxTranslationModel<T>(
   stage: 'detect' | 'incoming' | 'outgoing',
   system: string,
   user: string,
   metadata: Record<string, unknown>,
   outputSchema: z.ZodType<T>
 ): Promise<T | null> {
-  const model = getChatModel('inboxTranslation')
-  if (!isAiClientConfigured(config.openaiApiKey, config.openaiBaseUrl) || !model) return null
-
-  // Counted, never blocked: see inboxTranslationOverAllowance.
-  await inboxTranslationOverAllowance()
-
-  // chat() can't infer the structured-output type through the generic
-  // `z.ZodType<T>` (it resolves to `unknown`), so assert the validated result
-  // back to T — the schema the caller passed IS the T contract.
-  const usage = createUsageLoggingMiddleware({
+  return callTranslationModel({
+    feature: 'inboxTranslation',
     pipelineStep: PIPELINE_STEP,
-    model,
+    label: 'inbox translation',
+    allowance: 'count',
+    system,
+    user,
     metadata: { stage, ...metadata },
-  })
-  const result = await chat({
-    threadId: oneShotThreadId(),
-    adapter: openaiCompatibleText(model, {
-      baseURL: config.openaiBaseUrl!,
-      apiKey: config.openaiApiKey!,
-    }),
-    systemPrompts: [system],
-    messages: [{ role: 'user', content: user }],
     outputSchema,
-    stream: false,
-    modelOptions: { ...structuredOutputProviderOptions() },
-    middleware: [usage],
   })
-  // The over-allowance flag is read right after these calls; wait for this
-  // call's usage row so a call that crosses the cap is counted.
-  await usage.settled()
-  return result as T
 }
 
 /**
  * Best-effort customer-language detection from the visitor's own recent
  * messages, persisted once on the conversation row. Never throws: AI
  * misconfiguration, an empty thread, or an unparseable response all just
- * skip detection silently (mirrors queueAutoTranslateOnPublish's
- * error-swallow style) — this only powers a "nice to have" activation-
+ * skip detection silently — this only powers a "nice to have" activation-
  * suggestion banner, never a blocking path. Callers must invoke this
  * fire-and-forget (see `getConversationFn`) — it is never on the critical
  * path of opening a thread.
@@ -411,7 +345,8 @@ export async function translateOutgoingContent(
   text: string,
   targetLocale: string
 ): Promise<string> {
-  const locale = primaryLanguageSubtag(targetLocale) ?? targetLocale
+  // The whole tag: a variant ("zh-tw", "pt-br") says which script to write.
+  const locale = targetLocale.trim().toLowerCase()
   const { system, user: userMessage } = buildInboxTranslationPrompt({ text, targetLocale: locale })
 
   let result: { content: string } | null
@@ -507,8 +442,8 @@ export async function resolveOutgoingReplyTranslation(
     throw new TranslationRichContentError()
   }
 
-  const translated = await translateOutgoingContent(input.content, context.customerLocale)
-  const targetLocale = primaryLanguageSubtag(context.customerLocale) ?? context.customerLocale
+  const targetLocale = await replyLanguageOf(input.conversationId, context.customerLocale)
+  const translated = await translateOutgoingContent(input.content, targetLocale)
   return {
     content: translated,
     // Rich formatting (bold/lists/embeds) is not preserved through a
@@ -518,6 +453,30 @@ export async function resolveOutgoingReplyTranslation(
     contentJson: null,
     translatedFrom: { originalContent: input.content, sourceLocale: teammateLocale, targetLocale },
   }
+}
+
+/**
+ * The language a reply is translated into: the detected language, as the
+ * variant the visitor reads when one is known (the same rule a workflow
+ * message follows, see detectedLanguageVariant), so a zh-tw visitor whose
+ * writing was detected as "zh" is answered in Traditional Chinese.
+ */
+async function replyLanguageOf(conversationId: ConversationId, detected: string): Promise<string> {
+  const [row] = await db
+    .select({
+      chosen: user.preferredLanguage,
+      visitorLocale: conversations.visitorLocale,
+      personDetected: user.detectedLocale,
+    })
+    .from(conversations)
+    .leftJoin(principal, eq(principal.id, conversations.visitorPrincipalId))
+    .leftJoin(user, eq(user.id, principal.userId))
+    .where(eq(conversations.id, conversationId))
+    .limit(1)
+  const known = [row?.chosen, row?.visitorLocale, row?.personDetected].map((tag) =>
+    tag ? normalizeLocale(tag) : null
+  )
+  return detectedLanguageVariant(detected.trim().toLowerCase(), known)
 }
 
 export interface InboxTranslationContext {

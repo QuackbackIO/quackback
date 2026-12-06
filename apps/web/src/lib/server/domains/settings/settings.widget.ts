@@ -155,6 +155,12 @@ export function publicMessengerConfig(
     welcomeMessage: messenger.welcomeMessage,
     offlineMessage: messenger.offlineMessage,
     teamName: messenger.teamName,
+    replyTime: messenger.replyTime,
+    // Absent or unknown reads as a preview.
+    replyAlerts: ['badge', 'full'].includes(messenger.replyAlerts ?? '')
+      ? messenger.replyAlerts
+      : 'preview',
+    titleAlerts: messenger.titleAlerts === true,
     assistant: messenger.assistant
       ? {
           enabled: messenger.assistant.enabled,
@@ -177,6 +183,7 @@ import {
   parseWidgetConfig,
   deepMerge,
   invalidateSettingsCache,
+  writeLockedSettings,
 } from './settings.helpers'
 
 export async function getWidgetConfig(
@@ -198,23 +205,23 @@ export async function updateWidgetConfig(
 ): Promise<WidgetConfig> {
   log.info('update widget config')
   try {
-    const org = await requireSettings(options.executor)
-    const existing = parseWidgetConfig(org.widgetConfig)
-    const incoming = { ...input } as Partial<WidgetConfig>
-    if (incoming.messenger && 'routing' in incoming.messenger) {
-      const { routing: _routing, ...messenger } = incoming.messenger
-      incoming.messenger = messenger
-    }
-    const updated = deepMerge(existing, incoming)
-    // The translations map replaces wholesale — deepMerge would union locale
-    // keys, so a removed locale or a cleared field could never disappear.
-    if (input.translations !== undefined) updated.translations = input.translations
-    await (options.executor ?? db)
-      .update(settings)
-      .set({ widgetConfig: JSON.stringify(updated) })
-      .where(eq(settings.id, org.id))
-    if (!options.executor) await invalidateSettingsCache()
-    return updated
+    // Merged into the stored config under the row lock: overlapping saves both land.
+    return await writeLockedSettings(options, async (tx, org) => {
+      const incoming = { ...input } as Partial<WidgetConfig>
+      if (incoming.messenger && 'routing' in incoming.messenger) {
+        const { routing: _routing, ...messenger } = incoming.messenger
+        incoming.messenger = messenger
+      }
+      const updated = deepMerge(parseWidgetConfig(org.widgetConfig), incoming)
+      // The translations map replaces wholesale — deepMerge would union locale
+      // keys, so a removed locale or a cleared field could never disappear.
+      if (input.translations !== undefined) updated.translations = input.translations
+      await tx
+        .update(settings)
+        .set({ widgetConfig: JSON.stringify(updated) })
+        .where(eq(settings.id, org.id))
+      return updated
+    })
   } catch (error) {
     log.error({ err: error }, 'update widget config failed')
     wrapDbError('update widget config', error)
@@ -325,6 +332,11 @@ export function projectPublicWidgetConfig(
     launcherGreeting: config.launcherGreeting,
     launcherLabel: config.launcherLabel,
     tabs,
+    // The card above the launcher announces changelog entries, so it never
+    // shows without the changelog tab it opens.
+    changelog: {
+      announceOnLauncher: config.changelog?.announceOnLauncher === true && tabs.changelog,
+    },
     // Identify is verified-only (backend-signed ssoToken; GH issue #300).
     hmacRequired: true,
     // Home customisation is client-safe (greeting, hero style, quick links);

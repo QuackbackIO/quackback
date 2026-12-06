@@ -1,13 +1,17 @@
 import { createServerFn } from '@tanstack/react-start'
-import { db, eq, helpCenterArticles, isNull, posts, statusComponents, user } from '@/lib/server/db'
+import { z } from 'zod'
+import { db, eq, helpCenterArticles, isNull, posts, user } from '@/lib/server/db'
+import { componentReadFilter } from '@/lib/server/policy/status'
 import { requireAuth } from './auth-helpers'
 import { readOnboardingProgress, markOnboardingProgress } from '@/lib/server/onboarding-progress'
-import { detectFirstWin } from '@/lib/server/activation-wins'
+import { moduleWinOutcome } from '@/lib/server/activation-wins'
+import { WIN_SHOWN_MARKER } from '@/lib/shared/launch-tabs'
 import { getSettings } from './workspace'
 import { getSetupState } from '@/lib/shared/db-types'
 import {
-  isFirstWinInLaunchWindow,
   isLaunchWindowOpen,
+  isWinCardWindowOpen,
+  isWinInCardWindow,
   launchWindowFor,
 } from '@/lib/shared/launch-window'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -36,25 +40,37 @@ export const dismissTourOfferFn = createServerFn({ method: 'POST' }).handler(asy
   return { ok: true }
 })
 
-/**
- * The first win, named, for Home's card: only a win inside the launch window,
- * and only until this person dismisses it. Null otherwise.
- */
-export const getFirstWinCardFn = createServerFn({ method: 'GET' }).handler(async () => {
-  const auth = await requireAuth({ permission: PERMISSIONS.MEMBER_VIEW })
-  const [settings, row] = await Promise.all([
-    getSettings(),
-    db.query.user.findFirst({ where: eq(user.id, auth.user.id), columns: { metadata: true } }),
-  ])
-  if (readOnboardingProgress(row?.metadata ?? null).firstWinShownAt) return null
-  const setupState = getSetupState(settings?.setupState ?? null)
-  const window = launchWindowFor({ setupState, workspaceCreatedAt: settings?.createdAt })
-  if (!isLaunchWindowOpen(window)) return null
-  const win = await detectFirstWin(setupState)
-  if (!win.reached || !isFirstWinInLaunchWindow(win.reachedAt, window)) return null
-  const { firstWinSummary } = await import('@/lib/server/domains/onboarding/first-win-summary')
-  return { summary: await firstWinSummary(setupState) }
+const winModuleSchema = z.object({
+  module: z.enum(['feedback', 'support', 'helpCenter', 'status']),
 })
+
+/**
+ * A module's first win, named, for Home's card: only while its card can show
+ * (won after setup, within 30 days of it) and until this person dismisses
+ * it. Null otherwise. Whether the module won is the stamp the launch status
+ * stored; this only names the record.
+ */
+export const getWinCardFn = createServerFn({ method: 'GET' })
+  .validator(winModuleSchema)
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.MEMBER_VIEW })
+    const [settings, row] = await Promise.all([
+      getSettings(),
+      db.query.user.findFirst({ where: eq(user.id, auth.user.id), columns: { metadata: true } }),
+    ])
+    const markers = readOnboardingProgress(row?.metadata ?? null)
+    if (markers[WIN_SHOWN_MARKER[data.module]]) return null
+    const setupState = getSetupState(settings?.setupState ?? null)
+    const window = launchWindowFor({ setupState, workspaceCreatedAt: settings?.createdAt })
+    if (!isWinCardWindowOpen(window)) return null
+    const wonAt = setupState?.activationMilestones?.firstWins?.[data.module]
+    if (!wonAt || !isWinInCardWindow(wonAt, window)) return null
+    const { firstWinSummary } = await import('@/lib/server/domains/onboarding/first-win-summary')
+    return {
+      module: data.module,
+      summary: await firstWinSummary(setupState, moduleWinOutcome(data.module, setupState)),
+    }
+  })
 
 /**
  * Whether the workspace is in its launch window: while it is, the admin keeps
@@ -71,12 +87,14 @@ export const getLaunchWindowOpenFn = createServerFn({ method: 'GET' }).handler(a
   }
 })
 
-/** Dismiss on the first-win card: it stays away for this person. */
-export const dismissFirstWinFn = createServerFn({ method: 'POST' }).handler(async () => {
-  const auth = await requireAuth({ permission: PERMISSIONS.MEMBER_VIEW })
-  await markOnboardingProgress(auth.user.id, 'firstWinShownAt')
-  return { ok: true }
-})
+/** Dismiss on a module's first-win card: it stays away for this person. */
+export const dismissWinCardFn = createServerFn({ method: 'POST' })
+  .validator(winModuleSchema)
+  .handler(async ({ data }) => {
+    const auth = await requireAuth({ permission: PERMISSIONS.MEMBER_VIEW })
+    await markOnboardingProgress(auth.user.id, WIN_SHOWN_MARKER[data.module])
+    return { ok: true }
+  })
 
 /**
  * What the guided tour is built from: the workspace's goals, and which products
@@ -96,7 +114,7 @@ export const getTourContextFn = createServerFn({ method: 'GET' }).handler(async 
     }),
     db.query.statusComponents.findFirst({
       columns: { id: true },
-      where: isNull(statusComponents.deletedAt),
+      where: componentReadFilter('team'),
     }),
   ])
   return {

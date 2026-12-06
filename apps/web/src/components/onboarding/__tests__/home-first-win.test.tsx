@@ -14,7 +14,7 @@ vi.mock('@tanstack/react-router', () => ({
   ),
 }))
 
-import { HomeFirstWin, HomePlanDone } from '../home-first-win'
+import { HomeFirstWin } from '../home-first-win'
 
 afterEach(cleanup)
 
@@ -71,11 +71,21 @@ describe('the first win', () => {
     expect(screen.getByRole('region')).toHaveTextContent('An anonymous visitor')
   })
 
+  it('keeps what the customer wrote in its own direction, apart from our copy', () => {
+    show({ ...idea, name: 'Wild Otter', domain: 'acme.example', visitor: false, votes: 0 })
+    const card = screen.getByRole('region')
+    expect(within(card).getByText('Wild Otter').closest('[dir="auto"]')).not.toBeNull()
+    expect(within(card).getByText('acme.example').closest('[dir="auto"]')).not.toBeNull()
+    expect(within(card).getByText('Export ideas to CSV').closest('[dir="auto"]')).not.toBeNull()
+    // The sentence around them is ours, in the page's direction.
+    expect(within(card).getByText(/from/).closest('[dir="auto"]')).toBeNull()
+  })
+
   it('says what the goal reached, for each kind of first win', () => {
     const titles: Array<[FirstWinSummary['kind'], string]> = [
       ['vote', 'Your first customer vote is in'],
       ['teamIdea', 'Your team’s first post is in'],
-      ['conversation', 'Your first conversation'],
+      ['conversation', 'Your first customer conversation'],
       ['helpful', 'A customer found your article helpful'],
       ['subscriber', 'Your first subscriber'],
     ]
@@ -102,22 +112,5 @@ describe('the first win', () => {
       'href',
       '/admin/help-center?article=article_1'
     )
-  })
-})
-
-describe('the finished plan', () => {
-  it('stays as one quiet row that leads to the optional steps', () => {
-    render(
-      <IntlProvider locale="en" messages={en}>
-        <HomePlanDone optional={3} />
-      </IntlProvider>
-    )
-    const row = screen.getByRole('region', { name: 'Launch plan done.' })
-    expect(row).toHaveTextContent('Launch plan done. 3 optional steps')
-    expect(within(row).getByRole('link', { name: '3 optional steps' })).toHaveAttribute(
-      'href',
-      '/admin/getting-started'
-    )
-    expect(within(row).getByRole('heading')).toHaveAttribute('tabindex', '-1')
   })
 })

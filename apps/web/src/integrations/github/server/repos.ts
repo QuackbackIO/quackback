@@ -1,4 +1,4 @@
-import { ServiceUnavailableError } from '@/lib/shared/errors'
+import { ServiceUnavailableError, withRefusalValues } from '@/lib/shared/errors'
 import { providerFetch } from '@/lib/server/integrations/provider-fetch'
 /**
  * GitHub repository listing via REST API.
@@ -22,9 +22,12 @@ export async function listGitHubRepos(
   })
 
   if (!response.ok) {
-    throw new ServiceUnavailableError(
-      'PROVIDER_REQUEST_FAILED',
-      `Failed to list GitHub repos: HTTP ${response.status}`
+    throw withRefusalValues(
+      new ServiceUnavailableError(
+        'PROVIDER_REQUEST_FAILED',
+        `Failed to list GitHub repos: HTTP ${response.status}`
+      ),
+      { status: response.status }
     )
   }
 

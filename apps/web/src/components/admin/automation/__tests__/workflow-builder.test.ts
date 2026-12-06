@@ -22,14 +22,17 @@ import {
   type TreeStep,
   type WorkflowTree,
 } from '../workflow-graph'
+import { createIntl } from 'react-intl'
+
+const intl = createIntl({ locale: 'en', defaultLocale: 'en' })
 
 /** trigger -> condition-1 -> branch-1 { Path 1: [action-1 (bad)], Path 2: [wait-1, action-2 (ok)] } */
 function fixtureTree(): WorkflowTree {
   let tree = newTree()
-  const condition = createStep(tree, 'condition')
+  const condition = createStep(tree, 'condition', intl)
   tree = { ...tree, steps: [condition] }
 
-  const branch = createStep(tree, 'branch') as Extract<TreeStep, { kind: 'branch' }>
+  const branch = createStep(tree, 'branch', intl) as Extract<TreeStep, { kind: 'branch' }>
   tree = insertStepAt(tree, ROOT_LOCATION, 1, branch)
 
   const pathOneLoc: StepLocation = {
@@ -102,7 +105,7 @@ describe('step addressing', () => {
     const tree = fixtureTree()
     const branch = tree.steps[1] as Extract<TreeStep, { kind: 'branch' }>
     const loc: StepLocation = { path: [{ branchId: branch.id, pathKey: branch.paths[1]!.key }] }
-    const step = createStep(tree, 'wait')
+    const step = createStep(tree, 'wait', intl)
     const next = insertStepAt(tree, loc, 0, step)
     expect(stepsAtLocation(next, loc)[0]?.id).toBe(step.id)
   })
@@ -110,7 +113,9 @@ describe('step addressing', () => {
 
 describe('actionIssue / collectStepIssues', () => {
   it('flags an action missing its required field', () => {
-    expect(actionIssue({ type: 'assign_team', teamId: '' })).toBe('Choose a team to assign')
+    expect(actionIssue({ type: 'assign_team', teamId: '' })?.defaultMessage).toBe(
+      'Choose a team to assign'
+    )
     expect(actionIssue({ type: 'assign_team', teamId: 't_1' })).toBeNull()
     expect(actionIssue({ type: 'apply_sla', policyId: '' })).not.toBeNull()
     expect(actionIssue({ type: 'close' })).toBeNull()
@@ -118,10 +123,12 @@ describe('actionIssue / collectStepIssues', () => {
 
   it('collects issues across all branch paths, keyed by step id', () => {
     const issues = collectStepIssues(fixtureTree())
-    expect(issues.get('action-1')).toBe('Choose a team to assign')
+    expect(issues.get('action-1')?.defaultMessage).toBe('Choose a team to assign')
     expect(issues.has('action-2')).toBe(false)
     expect(issues.size).toBeGreaterThanOrEqual(1)
-    expect([...issues.values()].some((message) => message.includes('condition'))).toBe(true)
+    expect(
+      [...issues.values()].some((message) => String(message.defaultMessage).includes('condition'))
+    ).toBe(true)
   })
 })
 
@@ -153,7 +160,7 @@ describe('deriveOutline', () => {
   it('lists the trigger, then steps, with a header row per branch path', () => {
     const tree = fixtureTree()
     const issues = collectStepIssues(tree)
-    const outline = deriveOutline(tree, 'New conversation', issues, {})
+    const outline = deriveOutline(intl, tree, 'New conversation', issues, {})
 
     expect(outline[0]).toMatchObject({ kind: 'trigger', label: 'New conversation', depth: 0 })
     expect(outline.map((e) => e.kind)).toEqual([
@@ -183,9 +190,9 @@ describe('deriveOutline', () => {
 describe('describeInsertionContext', () => {
   it('describes a trunk insertion generically (before/append)', () => {
     const tree = fixtureTree()
-    expect(describeInsertionContext(tree, ROOT_LOCATION, 0)).toBe('Inserts into the workflow')
+    expect(describeInsertionContext(intl, tree, ROOT_LOCATION, 0)).toBe('Inserts into the workflow')
     const trunkLength = stepsAtLocation(tree, ROOT_LOCATION).length
-    expect(describeInsertionContext(tree, ROOT_LOCATION, trunkLength)).toBe(
+    expect(describeInsertionContext(intl, tree, ROOT_LOCATION, trunkLength)).toBe(
       'Appends to the workflow'
     )
   })
@@ -200,11 +207,11 @@ describe('describeInsertionContext', () => {
       path: [{ branchId: branch.id, pathKey: branch.paths[1]!.key }],
     }
 
-    expect(describeInsertionContext(tree, pathOneLoc, 0)).toBe(
+    expect(describeInsertionContext(intl, tree, pathOneLoc, 0)).toBe(
       `Inserts in path A · ${branch.paths[0]!.key}`
     )
     const pathTwoLength = stepsAtLocation(tree, pathTwoLoc).length
-    expect(describeInsertionContext(tree, pathTwoLoc, pathTwoLength)).toBe(
+    expect(describeInsertionContext(intl, tree, pathTwoLoc, pathTwoLength)).toBe(
       `Appends to path B · ${branch.paths[1]!.key}`
     )
   })

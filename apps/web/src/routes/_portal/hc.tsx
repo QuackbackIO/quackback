@@ -1,6 +1,7 @@
 import { createFileRoute, notFound, Outlet, useRouterState } from '@tanstack/react-router'
+import { useIntl } from 'react-intl'
 import { HelpCenterLocaleSwitcher } from '@/components/help-center/help-center-locale-switcher'
-import { parseHcLocalePath } from '@/lib/shared/help-center-url'
+import { hcPathLocale, parseHcLocalePath } from '@/lib/shared/help-center-url'
 import { AreaMessages } from '@/components/shared/area-messages'
 import { DEFAULT_LOCALE, isRtlLocale, seedAreaMessages } from '@/lib/shared/i18n'
 import type { FeatureFlags, HelpCenterConfig } from '@/lib/shared/types/settings'
@@ -16,13 +17,16 @@ export const Route = createFileRoute('/_portal/hc')({
     // The primary domain's /hc pages move to the help center's own domain in
     // the section host middleware (lib/server/middleware/section-host.ts).
   },
-  loader: async ({ context }) => {
+  loader: async ({ context, location }) => {
     const { settings } = context
     const helpCenterConfig = (settings?.helpCenterConfig as HelpCenterConfig | null) ?? null
     // Help center strings stay out of the catalog every other page seeds;
     // these pages read them with the page.
     const [messages] = await Promise.all([
-      seedAreaMessages(context.acceptLanguageLocale ?? DEFAULT_LOCALE, 'helpCenter'),
+      seedAreaMessages(
+        hcPathLocale(location?.pathname ?? '') ?? context.visitorLocale ?? DEFAULT_LOCALE,
+        'helpCenter'
+      ),
       typeof window === 'undefined' ? setPublicDocumentCacheHeaders() : undefined,
     ])
     return { helpCenterConfig, messages }
@@ -41,14 +45,22 @@ function HelpCenterLayoutRoute() {
   const pathname = useRouterState({ select: (s) => s.location.pathname })
   const additionalLocales = helpCenterConfig?.locales?.additional ?? []
   const defaultLocale = helpCenterConfig?.locales?.default ?? 'en'
-  const { locale, canonicalPath } = parseHcLocalePath(pathname, [
-    defaultLocale,
-    ...additionalLocales,
-  ])
+  // The page's own words are in the interface language (the visitor's on the
+  // home, whose address names no language); the help center's text marks its
+  // own language where it differs.
+  const interfaceLocale = useIntl().locale
+  const { locale, canonicalPath } = parseHcLocalePath(
+    pathname,
+    [defaultLocale, ...additionalLocales],
+    defaultLocale
+  )
 
   return (
     <AreaMessages area="helpCenter" messages={messages}>
-      <div className="flex flex-1 min-h-0 flex-col" dir={isRtlLocale(locale) ? 'rtl' : 'ltr'}>
+      <div
+        className="flex flex-1 min-h-0 flex-col"
+        dir={isRtlLocale(interfaceLocale) ? 'rtl' : 'ltr'}
+      >
         {additionalLocales.length > 0 && (
           <div className="flex justify-end px-4 py-2 sm:px-6">
             <HelpCenterLocaleSwitcher

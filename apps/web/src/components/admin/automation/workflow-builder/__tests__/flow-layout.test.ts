@@ -24,9 +24,13 @@ import {
   ruleNodeId,
   type FlowLayoutInput,
 } from '../flow-layout'
+import { createIntl } from 'react-intl'
+
+const intl = createIntl({ locale: 'en', defaultLocale: 'en' })
 
 function baseInput(tree: WorkflowTree, overrides: Partial<FlowLayoutInput> = {}): FlowLayoutInput {
   return {
+    intl,
     tree,
     triggerLabel: 'New conversation',
     triggerChannels: [],
@@ -45,19 +49,19 @@ describe('laneWidth', () => {
   })
 
   it('sums each path width when the lane ends in a branch', () => {
-    const branch = createStep(newTree(), 'branch') as Extract<TreeStep, { kind: 'branch' }>
+    const branch = createStep(newTree(), 'branch', intl) as Extract<TreeStep, { kind: 'branch' }>
     expect(branch.paths).toHaveLength(2)
     expect(laneWidth([branch])).toBe(2) // two paths, each width 1
   })
 
   it('recurses into a nested branch inside a path', () => {
     let tree = newTree()
-    const outer = createStep(tree, 'branch') as Extract<TreeStep, { kind: 'branch' }>
+    const outer = createStep(tree, 'branch', intl) as Extract<TreeStep, { kind: 'branch' }>
     tree = { ...tree, steps: [outer] }
     const pathOneLoc: StepLocation = {
       path: [{ branchId: outer.id, pathKey: outer.paths[0]!.key }],
     }
-    const inner = createStep(tree, 'branch') as Extract<TreeStep, { kind: 'branch' }>
+    const inner = createStep(tree, 'branch', intl) as Extract<TreeStep, { kind: 'branch' }>
     tree = insertStepAt(tree, pathOneLoc, 0, inner)
     const rebuiltOuter = tree.steps[0] as Extract<TreeStep, { kind: 'branch' }>
     // Path 1 now itself ends in a 2-path branch (width 2); Path 2 is empty (width 1).
@@ -256,7 +260,7 @@ describe('buildFlowNodes / buildFlowEdges — no branch', () => {
 
   it('renders Let the AI agent answer as a Step with the engine-default 10-min escalate chip', () => {
     let tree = newTree()
-    const step = createStep(tree, 'let_assistant_answer')
+    const step = createStep(tree, 'let_assistant_answer', intl)
     tree = insertStepAt(tree, ROOT_LOCATION, 0, step)
     const node = buildFlowNodes(baseInput(tree)).find((n) => n.id === step.id)
     expect(node).toMatchObject({
@@ -276,7 +280,7 @@ describe('buildFlowNodes / buildFlowEdges — no branch', () => {
 
   it('phrases the escalate chip from assistantEscalateMinutes when provided', () => {
     let tree = newTree()
-    const step = createStep(tree, 'let_assistant_answer')
+    const step = createStep(tree, 'let_assistant_answer', intl)
     tree = insertStepAt(tree, ROOT_LOCATION, 0, step)
     const node = buildFlowNodes(baseInput(tree, { assistantEscalateMinutes: 5 })).find(
       (n) => n.id === step.id
@@ -290,7 +294,7 @@ describe('buildFlowNodes / buildFlowEdges — no branch', () => {
 describe('buildFlowNodes / buildFlowEdges — branch', () => {
   function branchFixture() {
     let tree = newTree()
-    const branch = createStep(tree, 'branch') as Extract<TreeStep, { kind: 'branch' }>
+    const branch = createStep(tree, 'branch', intl) as Extract<TreeStep, { kind: 'branch' }>
     tree = insertStepAt(tree, ROOT_LOCATION, 0, branch)
     const [pathA, pathB] = branch.paths as [
       { key: string; condition: object; steps: TreeStep[] },
@@ -356,11 +360,11 @@ describe('buildFlowNodes / buildFlowEdges — branch', () => {
 
 describe('describeBranchPath', () => {
   it('describes an empty condition as matching everything', () => {
-    expect(describeBranchPath({})).toEqual([{ text: 'No conditions · matches everything' }])
+    expect(describeBranchPath(intl, {})).toEqual([{ text: 'No conditions · matches everything' }])
   })
 
   it('bolds the field and value for a single simple rule', () => {
-    const parts = describeBranchPath({ field: 'office_hours', op: 'eq', value: true })
+    const parts = describeBranchPath(intl, { field: 'office_hours', op: 'eq', value: true })
     expect(parts).toEqual([
       { text: 'If ' },
       { text: 'Within office hours', bold: true },
@@ -370,7 +374,7 @@ describe('describeBranchPath', () => {
   })
 
   it('falls back to the plain summary for a multi-rule condition', () => {
-    const parts = describeBranchPath({
+    const parts = describeBranchPath(intl, {
       all: [
         { field: 'message.body', op: 'contains', value: 'billing' },
         { field: 'conversation.priority', op: 'eq', value: 'high' },
@@ -380,7 +384,7 @@ describe('describeBranchPath', () => {
   })
 
   it('describes an OR-of-groups condition via conditionSummary, not "Custom condition"', () => {
-    const parts = describeBranchPath({
+    const parts = describeBranchPath(intl, {
       any: [
         { all: [{ field: 'conversation.priority', op: 'eq', value: 'high' }] },
         { all: [{ field: 'conversation.status', op: 'eq', value: 'open' }] },
@@ -390,7 +394,7 @@ describe('describeBranchPath', () => {
   })
 
   it('still falls back to "Custom condition" for a shape RuleGroupBuilder cannot represent either', () => {
-    const parts = describeBranchPath({
+    const parts = describeBranchPath(intl, {
       all: [{ any: [{ field: 'conversation.status', op: 'eq', value: 'open' }] }],
     })
     expect(parts).toEqual([{ text: 'Custom condition' }])

@@ -17,6 +17,15 @@ import type { PostId } from '@quackback/ids'
 /** Initial sessionVersion before any identify() call */
 export const INITIAL_SESSION_VERSION = 0
 
+/**
+ * The sessionVersion the widget starts on: one past the anonymous baseline
+ * when it adopts the visitor's portal session before its first render. The
+ * widget Home loader seeds the viewer's votes under this same version.
+ */
+export function startingSessionVersion(portalSessionAdopted: boolean): number {
+  return INITIAL_SESSION_VERSION + (portalSessionAdopted ? 1 : 0)
+}
+
 // Query keys for widget queries
 export const widgetQueryKeys = {
   votedPosts: {
@@ -34,14 +43,19 @@ export const widgetQueryKeys = {
   },
   changelogDetail: {
     all: ['widget', 'changelog'] as const,
-    byId: (entryId: string, version: number) => ['widget', 'changelog', entryId, version] as const,
+    byId: (entryId: string, version: number, locale: string) =>
+      ['widget', 'changelog', entryId, locale, version] as const,
   },
   changelogList: {
     all: ['widget', 'changelogs'] as const,
-    bySession: (version: number) => ['widget', 'changelogs', version] as const,
+    bySession: (version: number, locale: string) =>
+      ['widget', 'changelogs', locale, version] as const,
   },
   changelogLabels: {
     bySession: (version: number) => ['widget', 'changelogLabels', version] as const,
+  },
+  statusBanner: {
+    bySession: (version: number) => ['widget', 'statusBanner', version] as const,
   },
   popularPosts: {
     list: (boardSlug: string | null, version: number) =>

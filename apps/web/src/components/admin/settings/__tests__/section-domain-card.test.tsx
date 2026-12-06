@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
+import { renderInEnglish } from '@/test/english-intl'
 import '@testing-library/jest-dom/vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -34,7 +35,7 @@ const AT = '2026-11-01T00:00:00.000Z'
 
 describe('a product page custom domain', () => {
   it("shows the section's own domain, read-only, with the way to change it on Settings > Portal", () => {
-    render(
+    renderInEnglish(
       <SectionDomainCard
         section="help"
         map={{ help: { hostname: 'help.acme.com', verifiedAt: AT } }}
@@ -53,12 +54,14 @@ describe('a product page custom domain', () => {
   })
 
   it('shows the primary domain for a section without one of its own', () => {
-    render(<SectionDomainCard section="status" map={{}} primaryHost="acme.com" canManage />)
+    renderInEnglish(
+      <SectionDomainCard section="status" map={{}} primaryHost="acme.com" canManage />
+    )
     expect(screen.getByText('acme.com (primary domain)')).toBeVisible()
   })
 
   it('says when the domain is pending', () => {
-    render(
+    renderInEnglish(
       <SectionDomainCard
         section="status"
         map={{ status: { hostname: 'status.acme.com', verifiedAt: null } }}
@@ -70,7 +73,7 @@ describe('a product page custom domain', () => {
   })
 
   it('says by when a domain that stopped answering has to be fixed', () => {
-    render(
+    renderInEnglish(
       <SectionDomainCard
         section="status"
         map={{ status: { hostname: 'status.acme.com', verifiedAt: AT, unconfirmedSince: AT } }}
@@ -83,7 +86,7 @@ describe('a product page custom domain', () => {
   })
 
   it('offers no link to a viewer who cannot manage custom domains', () => {
-    render(
+    renderInEnglish(
       <SectionDomainCard
         section="help"
         map={{ help: { hostname: 'help.acme.com', verifiedAt: AT } }}

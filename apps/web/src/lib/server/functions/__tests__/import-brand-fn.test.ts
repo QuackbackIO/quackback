@@ -129,8 +129,14 @@ describe('importBrandFn', () => {
       new ServiceUnavailableError('SITE_UNREACHABLE', "We couldn't reach acme.example."),
       { code: 'SITE_UNREACHABLE', message: "We couldn't reach acme.example." },
     ],
-    [new RateLimitError(60), { code: 'RATE_LIMITED', message: 'Try again in a minute.' }],
-    [new RateLimitError(86_400), { code: 'RATE_LIMITED', message: 'Try again tomorrow.' }],
+    [
+      new RateLimitError(60),
+      { code: 'RATE_LIMITED', message: 'Try again in a minute.', retryIn: 'minute' },
+    ],
+    [
+      new RateLimitError(86_400),
+      { code: 'RATE_LIMITED', message: 'Try again tomorrow.', retryIn: 'day' },
+    ],
   ])('returns a refusal the editor can branch on: %s', async (error, refusal) => {
     seams.importBrand.mockRejectedValueOnce(error)
     await expect(call({ url: 'acme.example' })).resolves.toEqual({ ok: false, ...refusal })

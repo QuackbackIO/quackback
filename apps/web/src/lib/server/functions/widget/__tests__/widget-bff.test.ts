@@ -46,6 +46,7 @@ const hoisted = vi.hoisted(() => {
     getMyConversation: vi.fn(),
     getMyConversations: vi.fn(),
     getMessengerUnread: vi.fn(),
+    getReplyPreview: vi.fn(),
     listConversationMessages: vi.fn(),
     markConversationRead: vi.fn(),
     sendConversationTyping: vi.fn(),
@@ -60,12 +61,13 @@ const hoisted = vi.hoisted(() => {
     watchMyTicket: vi.fn(),
     unwatchMyTicket: vi.fn(),
     getPublicChangelog: vi.fn(),
-    listPublicChangelogs: vi.fn(),
+    listWidgetChangelogs: vi.fn(),
     listChangelogCategories: vi.fn(),
     getUserStats: vi.fn(),
-    listPublicCategoriesForLocale: vi.fn(),
-    listPublicArticlesForCategoryLocale: vi.fn(),
+    listPublicCategoriesWithFallback: vi.fn(),
+    listPublicArticlesForCategoryWithFallback: vi.fn(),
     getPublicArticleBySlugForLocale: vi.fn(),
+    getHelpCenterConfig: vi.fn(),
     recordArticleFeedback: vi.fn(),
     countPublicArticleView: vi.fn(),
     listPublicArticles: vi.fn(),
@@ -74,7 +76,13 @@ const hoisted = vi.hoisted(() => {
     serializeCategory: vi.fn((c: unknown) => c),
     serializeArticle: vi.fn((a: unknown) => a),
   }
-  return { requireWidgetAuth, getOptionalWidgetAuth, requireAuth, getOptionalAuth, run }
+  return {
+    requireWidgetAuth,
+    getOptionalWidgetAuth,
+    requireAuth,
+    getOptionalAuth,
+    run,
+  }
 })
 
 vi.mock('@/lib/server/functions/widget-auth', () => ({
@@ -109,6 +117,7 @@ vi.mock('@/lib/server/functions/conversation', () => ({
   runGetMyConversation: hoisted.run.getMyConversation,
   runGetMyConversations: hoisted.run.getMyConversations,
   runGetMessengerUnread: hoisted.run.getMessengerUnread,
+  runGetReplyPreview: hoisted.run.getReplyPreview,
   runListConversationMessages: hoisted.run.listConversationMessages,
   runMarkConversationRead: hoisted.run.markConversationRead,
   runSendConversationTyping: hoisted.run.sendConversationTyping,
@@ -127,7 +136,7 @@ vi.mock('@/lib/server/functions/tickets', () => ({
 }))
 vi.mock('@/lib/server/functions/changelog', () => ({
   runGetPublicChangelog: hoisted.run.getPublicChangelog,
-  runListPublicChangelogs: hoisted.run.listPublicChangelogs,
+  runListWidgetChangelogs: hoisted.run.listWidgetChangelogs,
 }))
 vi.mock('@/lib/server/functions/changelog-categories', () => ({
   runListChangelogCategories: hoisted.run.listChangelogCategories,
@@ -143,8 +152,8 @@ vi.mock('@/lib/server/functions/help-center', () => ({
   serializeArticle: hoisted.run.serializeArticle,
 }))
 vi.mock('@/lib/server/domains/help-center/help-center-locale.query', () => ({
-  listPublicCategoriesForLocale: hoisted.run.listPublicCategoriesForLocale,
-  listPublicArticlesForCategoryLocale: hoisted.run.listPublicArticlesForCategoryLocale,
+  listPublicCategoriesWithFallback: hoisted.run.listPublicCategoriesWithFallback,
+  listPublicArticlesForCategoryWithFallback: hoisted.run.listPublicArticlesForCategoryWithFallback,
   getPublicArticleByIdForLocale: vi.fn(),
   getPublicArticleBySlugForLocale: hoisted.run.getPublicArticleBySlugForLocale,
 }))
@@ -162,13 +171,15 @@ vi.mock('@/lib/server/domains/api/rate-limit', () => ({
   getClientIp: (headers: Headers) => headers.get('x-forwarded-for') ?? 'unknown',
 }))
 vi.mock('@/lib/shared/widget/article-ref', () => ({ canonicalArticleTypeId: () => null }))
-vi.mock('@/lib/shared/widget/article-locale', () => ({
-  withDefaultLocaleFallback: async (
-    _locale: string,
-    _fallback: string,
-    load: (loc: string) => Promise<unknown>
-  ) => ({ value: await load('en'), locale: 'en' }),
+vi.mock('@/lib/server/domains/settings/settings.service', () => ({
+  getHelpCenterConfig: hoisted.run.getHelpCenterConfig,
 }))
+vi.mock('@/lib/server/domains/help-center/help-center-search.service', async () => {
+  const actual = await vi.importActual<
+    typeof import('@/lib/server/domains/help-center/help-center-search.service')
+  >('@/lib/server/domains/help-center/help-center-search.service')
+  return { resolveSearchLocale: actual.resolveSearchLocale }
+})
 vi.mock('@/lib/shared/errors', () => ({
   NotFoundError: class NotFoundError extends Error {},
 }))
@@ -189,6 +200,7 @@ import {
   widgetGetMyConversationFn,
   widgetGetMyConversationsFn,
   widgetGetMessengerUnreadFn,
+  widgetGetReplyPreviewFn,
   widgetListConversationMessagesFn,
   widgetMarkConversationReadFn,
   widgetSendConversationTypingFn,
@@ -244,8 +256,11 @@ beforeEach(() => {
     if (typeof fn.mockResolvedValue === 'function') fn.mockResolvedValue({ ok: true })
   }
   hoisted.run.listPublicArticles.mockResolvedValue({ items: [], nextCursor: null, hasMore: false })
-  hoisted.run.listPublicCategoriesForLocale.mockResolvedValue([{ id: 'cat_1' }])
-  hoisted.run.listPublicArticlesForCategoryLocale.mockResolvedValue([{ id: 'art_1' }])
+  hoisted.run.listPublicCategoriesWithFallback.mockResolvedValue([{ id: 'cat_1' }])
+  hoisted.run.listPublicArticlesForCategoryWithFallback.mockResolvedValue([{ id: 'art_1' }])
+  hoisted.run.getHelpCenterConfig.mockResolvedValue({
+    locales: { default: 'en', additional: ['fr'], chrome: {} },
+  })
   hoisted.run.getPublicArticleBySlugForLocale.mockResolvedValue({
     id: 'art_1',
     helpfulCount: 0,
@@ -413,6 +428,10 @@ describe('widget BFF getOptionalWidgetAuth endpoints', () => {
       call: () => widgetGetMessengerUnreadFn(),
     },
     {
+      name: 'widgetGetReplyPreviewFn',
+      call: () => widgetGetReplyPreviewFn(),
+    },
+    {
       name: 'widgetGetPublicChangelogFn',
       call: () => widgetGetPublicChangelogFn({ data: { id: 'changelog_1' } }),
     },
@@ -493,5 +512,82 @@ describe('widget BFF unauthenticated workspace reads', () => {
     expect(hoisted.getOptionalWidgetAuth).not.toHaveBeenCalled()
     expectWidgetAuthOnly()
     expect(hoisted.run.getWidgetTeamAvatars).toHaveBeenCalled()
+  })
+})
+
+describe('widget help reads pick a language the help center has', () => {
+  const READER = expect.anything()
+
+  it('lists collections in the default language when the visitor language is not enabled', async () => {
+    await widgetListPublicCategoriesFn({ data: { locale: 'de' } })
+    expect(hoisted.run.listPublicCategoriesWithFallback).toHaveBeenCalledWith('en', READER)
+  })
+
+  it('lists collections in the visitor language when it is enabled', async () => {
+    await widgetListPublicCategoriesFn({ data: { locale: 'fr' } })
+    expect(hoisted.run.listPublicCategoriesWithFallback).toHaveBeenCalledWith('fr', READER)
+  })
+
+  it('lists collections in another regional form of the visitor language when only that one is enabled', async () => {
+    hoisted.run.getHelpCenterConfig.mockResolvedValue({
+      locales: { default: 'en', additional: ['pt-br'], chrome: {} },
+    })
+    await widgetListPublicCategoriesFn({ data: { locale: 'pt-pt' } })
+    expect(hoisted.run.listPublicCategoriesWithFallback).toHaveBeenCalledWith('pt-br', READER)
+  })
+
+  it('opens a sibling-language article without calling it untranslated', async () => {
+    hoisted.run.getHelpCenterConfig.mockResolvedValue({
+      locales: { default: 'en', additional: ['pt-br'], chrome: {} },
+    })
+    const article = await widgetResolvePublicArticleRefFn({
+      data: { ref: 'getting-started', locale: 'pt-pt' },
+    })
+    expect(article?.resolvedLocale).toBe('pt-br')
+  })
+
+  it('keeps a main-language reader on the main language when a sibling is an extra language', async () => {
+    hoisted.run.getHelpCenterConfig.mockResolvedValue({
+      locales: { default: 'pt-br', additional: ['pt-pt'], chrome: {} },
+    })
+    await widgetListPublicCategoriesFn({ data: { locale: 'pt-br' } })
+    expect(hoisted.run.listPublicCategoriesWithFallback).toHaveBeenCalledWith('pt-br', READER)
+  })
+
+  it('never lists Simplified Chinese for a Traditional Chinese reader', async () => {
+    hoisted.run.getHelpCenterConfig.mockResolvedValue({
+      locales: { default: 'en', additional: ['zh-cn'], chrome: {} },
+    })
+    await widgetListPublicCategoriesFn({ data: { locale: 'zh-tw' } })
+    expect(hoisted.run.listPublicCategoriesWithFallback).toHaveBeenCalledWith('en', READER)
+  })
+
+  it('uses the help center default when no locale is sent', async () => {
+    hoisted.run.getHelpCenterConfig.mockResolvedValue({
+      locales: { default: 'nl', additional: [], chrome: {} },
+    })
+    await widgetListPublicCategoriesFn({ data: {} })
+    expect(hoisted.run.listPublicCategoriesWithFallback).toHaveBeenCalledWith('nl', READER)
+  })
+
+  it("lists a collection's articles in the default language when the visitor language is not enabled", async () => {
+    await widgetListPublicArticlesForCategoryFn({ data: { categoryId: 'cat_1', locale: 'de' } })
+    expect(hoisted.run.listPublicArticlesForCategoryWithFallback).toHaveBeenCalledWith(
+      'cat_1',
+      'en',
+      READER
+    )
+  })
+
+  it('opens an article in the default language when the visitor language is not enabled', async () => {
+    const article = await widgetResolvePublicArticleRefFn({
+      data: { ref: 'getting-started', locale: 'de' },
+    })
+    expect(hoisted.run.getPublicArticleBySlugForLocale).toHaveBeenCalledWith(
+      'getting-started',
+      'en',
+      READER
+    )
+    expect(article?.resolvedLocale).toBe('en')
   })
 })

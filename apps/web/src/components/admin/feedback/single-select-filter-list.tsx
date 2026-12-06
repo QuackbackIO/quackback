@@ -1,3 +1,4 @@
+import { useIntl } from 'react-intl'
 import { memo } from 'react'
 import { ChatBubbleLeftIcon } from '@heroicons/react/16/solid'
 import { cn } from '@/lib/shared/utils'
@@ -18,7 +19,7 @@ interface FilterListProps<T extends { id: string; name: string; icon?: RowIcon }
 const FilterCount = memo(function FilterCount({ count }: { count: number | undefined }) {
   if (count == null) return null
   return (
-    <span className="ml-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">{count}</span>
+    <span className="ms-auto shrink-0 text-[11px] tabular-nums text-muted-foreground">{count}</span>
   )
 })
 
@@ -30,13 +31,21 @@ export function FilterList<T extends { id: string; name: string; icon?: RowIcon 
   counts,
   className,
 }: FilterListProps<T>) {
+  const intl = useIntl()
   const handleClick = (id: string, event: React.MouseEvent) => {
     const addToSelection = event.metaKey || event.ctrlKey
     onSelect(id, addToSelection)
   }
 
   return (
-    <div className={cn('space-y-1', className)} role="listbox" aria-label="Filter selection">
+    <div
+      className={cn('space-y-1', className)}
+      role="listbox"
+      aria-label={intl.formatMessage({
+        id: 'admin.shell.filterList.label',
+        defaultMessage: 'Filter selection',
+      })}
+    >
       {items.map((item) => {
         const isSelected = selectedIds.includes(item.id)
         const count = counts ? (counts[item.id] ?? 0) : undefined
@@ -61,7 +70,9 @@ export function FilterList<T extends { id: string; name: string; icon?: RowIcon 
             ) : (
               <>
                 {item.icon && <item.icon className={MENU_ICON} aria-hidden="true" />}
-                <span className="min-w-0 flex-1 truncate text-left">{item.name}</span>
+                <span dir="auto" className="min-w-0 flex-1 truncate text-start">
+                  {item.name}
+                </span>
               </>
             )}
             <FilterCount count={count} />
@@ -101,7 +112,9 @@ export function StatusFilterList({
             style={{ backgroundColor: status.color }}
             aria-hidden="true"
           />
-          <span className="truncate">{status.name}</span>
+          <span dir="auto" className="truncate">
+            {status.name}
+          </span>
         </span>
       )}
     />

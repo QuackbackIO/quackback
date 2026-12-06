@@ -82,6 +82,8 @@ export interface EmailLogRow {
   error: string | null
   conversation_id: string | null
   ticket_id: string | null
+  /** Why it was sent (packages/email/src/purposes.ts); null on inbound and raw mail. */
+  purpose: string | null
   created_at: Date
 }
 
@@ -89,7 +91,7 @@ export interface EmailLogRow {
 export async function emailLogFor(address: string): Promise<EmailLogRow[]> {
   return supportDb()<EmailLogRow[]>`
     SELECT direction, email_type, provider, address, subject, status, error,
-           conversation_id, ticket_id, created_at
+           conversation_id, ticket_id, purpose, created_at
     FROM email_log WHERE lower(address) = lower(${address})
     ORDER BY created_at DESC`
 }
@@ -97,7 +99,9 @@ export async function emailLogFor(address: string): Promise<EmailLogRow[]> {
 /** Wait for an email_log row for `address` matching `where`. */
 export async function waitForEmailLog(
   address: string,
-  where: Partial<Pick<EmailLogRow, 'direction' | 'email_type' | 'status'>> = {},
+  where: Partial<
+    Pick<EmailLogRow, 'direction' | 'email_type' | 'status' | 'conversation_id' | 'purpose'>
+  > = {},
   timeoutMs = 15_000
 ): Promise<EmailLogRow> {
   return pollFor(

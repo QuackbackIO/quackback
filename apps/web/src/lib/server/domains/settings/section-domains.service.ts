@@ -43,19 +43,13 @@ import {
   type SectionDomainMap,
   type SectionDomainReachWarning,
 } from '@/lib/shared/section-domains'
+import type { SectionDomainRefusalCode } from '@/lib/shared/section-domains'
 import type { PortalSection } from '@/lib/shared/custom-domains'
 import type { HelpCenterDomainStatus } from '@/lib/server/domains/domain-proof/reachability-probe'
 
 const log = logger.child({ component: 'section-domains' })
 
-export type SectionDomainRefusalCode =
-  | 'SECTION_DOMAIN_INVALID'
-  | 'SECTION_DOMAIN_TAKEN'
-  | 'SECTION_DOMAIN_PRIMARY'
-  | 'SECTION_DOMAIN_NOT_CUSTOM'
-  | 'SECTION_DOMAIN_NOT_ENTITLED'
-  | 'SECTION_DOMAIN_CLOUD_UNAVAILABLE'
-  | 'SECTION_DOMAIN_NOT_SET'
+export type { SectionDomainRefusalCode }
 
 export interface SectionDomainRefusal {
   ok: false

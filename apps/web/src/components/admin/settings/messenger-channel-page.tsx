@@ -1,4 +1,5 @@
-import { useState, useTransition } from 'react'
+import { FormattedMessage, useIntl } from 'react-intl'
+import { useState, useTransition, type KeyboardEvent, type ReactNode } from 'react'
 import { useRouter, Link } from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { settingsQueries } from '@/lib/client/queries/settings'
@@ -14,10 +15,32 @@ import { Textarea } from '@/components/ui/textarea'
 import { Label } from '@/components/ui/label'
 import { cn } from '@/lib/shared/utils'
 import { SUPPORTED_LOCALES } from '@/lib/shared/i18n'
-import { WIDGET_LOCALE_LABELS, type WidgetTranslations } from '@/lib/shared/widget/translations'
+import type { WidgetTranslations } from '@/lib/shared/widget/translations'
+import { LOCALE_NATIVE_NAMES } from '@/lib/shared/locale-names'
+import { settingsPageTitle } from '@/lib/shared/settings-pages'
 import { INLINE_LINK } from '@/components/admin/settings/inline-link'
+import type { ReplyTime } from '@/lib/shared/widget/reply-time'
+import { arrowStep } from '@/lib/client/arrow-step'
+
+/** The Support module's crumb, named as the settings nav names it. */
+const supportCrumb = moduleCrumb('/admin/settings/support')
+
+// Type-only import: the options live here so this page pulls no shared
+// runtime module (or chunk) in with the widget.
+const REPLY_TIME_OPTIONS: ReplyTime[] = ['minutes', 'hour', 'hours', 'day', 'off']
+
+/** A small pill button, picked or not (reply time and translation locale). */
+function pillClass(selected: boolean) {
+  return cn(
+    'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium',
+    selected
+      ? 'border-primary bg-primary/10 text-foreground'
+      : 'border-border/50 text-muted-foreground hover:text-foreground'
+  )
+}
 
 export function MessengerChannelPage() {
+  const intl = useIntl()
   const router = useRouter()
   const updateWidgetConfig = useUpdateWidgetConfig()
   const updatePortalConfig = useUpdatePortalConfig()
@@ -39,6 +62,29 @@ export function MessengerChannelPage() {
   const [welcomeMessage, setWelcomeMessage] = useState(messengerConfig?.welcomeMessage ?? '')
   const [offlineMessage, setOfflineMessage] = useState(messengerConfig?.offlineMessage ?? '')
   const [teamName, setTeamName] = useState(messengerConfig?.teamName ?? '')
+  // Absent or unknown reads as under an hour (the shared DEFAULT_REPLY_TIME).
+  const storedReplyTime = messengerConfig?.replyTime
+  const [replyTime, setReplyTime] = useState<ReplyTime>(
+    storedReplyTime && REPLY_TIME_OPTIONS.includes(storedReplyTime) ? storedReplyTime : 'hour'
+  )
+
+  function chooseReplyTime(value: ReplyTime) {
+    if (value === replyTime) return
+    const prev = replyTime
+    setReplyTime(value)
+    persist('replyTime', { messenger: { replyTime: value } }, () => setReplyTime(prev))
+  }
+
+  // Radio-group keys: arrows move the choice (wrapping) and focus with it.
+  function onReplyTimeKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    const step = arrowStep(event, { vertical: true })
+    if (step === 0) return
+    event.preventDefault()
+    const count = REPLY_TIME_OPTIONS.length
+    const index = (REPLY_TIME_OPTIONS.indexOf(replyTime) + step + count) % count
+    chooseReplyTime(REPLY_TIME_OPTIONS[index])
+    event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="radio"]')[index]?.focus()
+  }
   const [translations, setTranslations] = useState<WidgetTranslations>(config.translations ?? {})
   const [translationLocale, setTranslationLocale] = useState<string>('en')
 
@@ -63,17 +109,41 @@ export function MessengerChannelPage() {
   return (
     <SettingsPage
       page="/admin/settings/channels/messenger"
-      description="Live chat in the widget and on the portal."
+      description={intl.formatMessage({
+        id: 'admin.settings.channelPages.messenger.liveChatInThe',
+        defaultMessage: 'Live chat in the widget and on the portal.',
+      })}
       crumbs={[
-        moduleCrumb('/admin/settings/support'),
-        { label: 'Channels', to: '/admin/settings/channels' },
+        {
+          ...supportCrumb,
+          label: settingsPageTitle(intl, supportCrumb.to, supportCrumb.label),
+        },
+        {
+          label: settingsPageTitle(intl, '/admin/settings/channels', 'Channels'),
+          to: '/admin/settings/channels',
+        },
       ]}
     >
-      <SettingsCard title="Surfaces" description="Where customers can start conversations.">
+      <SettingsCard
+        title={intl.formatMessage({
+          id: 'admin.settings.channelPages.messenger.surfaces',
+          defaultMessage: 'Surfaces',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.channelPages.messenger.whereCustomersCanStart',
+          defaultMessage: 'Where customers can start conversations.',
+        })}
+      >
         <SettingRows>
           <SettingRow
-            label="Widget"
-            description="Show the Messages tab in the widget."
+            label={intl.formatMessage({
+              id: 'admin.settings.channelPages.messenger.widget',
+              defaultMessage: 'Widget',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.channelPages.messenger.showTheMessagesTab',
+              defaultMessage: 'Show the Messages tab in the widget.',
+            })}
             htmlFor="widget-messenger-tab"
             control={
               <Switch
@@ -90,8 +160,15 @@ export function MessengerChannelPage() {
             }
           />
           <SettingRow
-            label="Portal chats"
-            description="Let signed-in customers start new conversations from the portal's Support tab."
+            label={intl.formatMessage({
+              id: 'admin.settings.channelPages.messenger.portalChats',
+              defaultMessage: 'Portal chats',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.channelPages.messenger.letSignedInCustomers',
+              defaultMessage:
+                "Let signed-in customers start new conversations from the portal's Support tab.",
+            })}
             htmlFor="portal-support-enabled"
             control={
               <Switch
@@ -116,31 +193,103 @@ export function MessengerChannelPage() {
         </SettingRows>
       </SettingsCard>
 
-      <SettingsCard title="Messaging" description="Greeting and team name shown to visitors.">
+      <SettingsCard
+        title={intl.formatMessage({
+          id: 'admin.settings.channelPages.messenger.messaging',
+          defaultMessage: 'Messaging',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.channelPages.messenger.greetingTeamNameAnd',
+          defaultMessage: 'Greeting, team name and reply time shown to visitors.',
+        })}
+      >
         <div className="space-y-5">
           <div className="space-y-1.5">
-            <Label htmlFor="messenger-team-name">Team name</Label>
+            <Label htmlFor="messenger-team-name">
+              <FormattedMessage
+                id="admin.settings.channelPages.messenger.teamName"
+                defaultMessage="Team name"
+              />
+            </Label>
             <Input
               id="messenger-team-name"
               value={teamName}
               maxLength={80}
-              placeholder="Support"
+              placeholder={intl.formatMessage({
+                id: 'admin.settings.channelPages.messenger.support',
+                defaultMessage: 'Support',
+              })}
               onChange={(e) => setTeamName(e.target.value)}
               onBlur={() => persist('teamName', { messenger: { teamName: teamName.trim() } })}
               disabled={isBusy}
             />
             <p className="text-xs text-muted-foreground">
-              Shown in the messenger header. Falls back to the workspace name.
+              <FormattedMessage
+                id="admin.settings.channelPages.messenger.shownInTheMessenger"
+                defaultMessage="Shown in the messenger header. Falls back to the workspace name."
+              />
             </p>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="messenger-welcome">Welcome message</Label>
+            <Label id="messenger-reply-time">
+              <FormattedMessage
+                id="admin.settings.channelPages.messenger.usualReplyTime"
+                defaultMessage="Usual reply time"
+              />
+            </Label>
+            <div
+              role="radiogroup"
+              aria-labelledby="messenger-reply-time"
+              className="flex flex-wrap gap-1.5"
+              onKeyDown={onReplyTimeKeyDown}
+            >
+              {REPLY_TIME_OPTIONS.map((value) => (
+                <button
+                  key={value}
+                  type="button"
+                  role="radio"
+                  aria-checked={replyTime === value}
+                  // One tab stop: the checked option; arrows move between them.
+                  tabIndex={replyTime === value ? 0 : -1}
+                  onClick={() => chooseReplyTime(value)}
+                  // The checked option stays enabled while saving so focus stays put.
+                  disabled={isBusy && replyTime !== value}
+                  className={pillClass(replyTime === value)}
+                >
+                  {intl.formatMessage(
+                    {
+                      id: 'admin.settings.channelPages.messenger.replyTime',
+                      defaultMessage:
+                        "{time, select, minutes {In a few minutes} hour {Under an hour} hours {In a few hours} day {Within a day} other {Don't show}}",
+                    },
+                    { time: value }
+                  )}
+                </button>
+              ))}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              <FormattedMessage
+                id="admin.settings.channelPages.messenger.shownToVisitorsIn"
+                defaultMessage="Shown to visitors in the messenger."
+              />
+            </p>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="messenger-welcome">
+              <FormattedMessage
+                id="admin.settings.channelPages.messenger.welcomeMessage"
+                defaultMessage="Welcome message"
+              />
+            </Label>
             <Textarea
               id="messenger-welcome"
               value={welcomeMessage}
               maxLength={500}
               rows={2}
-              placeholder="Hi, how can we help you today?"
+              placeholder={intl.formatMessage({
+                id: 'admin.settings.channelPages.messenger.hiHowCanWe',
+                defaultMessage: 'Hi, how can we help you today?',
+              })}
               onChange={(e) => setWelcomeMessage(e.target.value)}
               onBlur={() =>
                 persist('welcomeMessage', { messenger: { welcomeMessage: welcomeMessage.trim() } })
@@ -148,19 +297,37 @@ export function MessengerChannelPage() {
               disabled={isBusy}
             />
             <p className="text-xs text-muted-foreground">
-              Greets a customer opening a new conversation.{' '}
-              <code className="rounded bg-muted px-1 py-0.5 text-[11px]">{'{{first_name}}'}</code>{' '}
-              inserts their name.
+              <FormattedMessage
+                id="admin.settings.channelPages.messenger.welcomeHint"
+                defaultMessage="Greets a customer opening a new conversation. <code>{token}</code> inserts their name."
+                values={{
+                  token: '{{first_name}}',
+                  code: (chunks: ReactNode) => (
+                    <code className="rounded bg-muted px-1 py-0.5 text-[11px]" dir="ltr">
+                      {chunks}
+                    </code>
+                  ),
+                }}
+              />
             </p>
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="messenger-offline">Offline message</Label>
+            <Label htmlFor="messenger-offline">
+              <FormattedMessage
+                id="admin.settings.channelPages.messenger.offlineMessage"
+                defaultMessage="Offline message"
+              />
+            </Label>
             <Textarea
               id="messenger-offline"
               value={offlineMessage}
               maxLength={500}
               rows={2}
-              placeholder="We're away right now. Leave a message and we'll get back to you by email."
+              placeholder={intl.formatMessage({
+                id: 'admin.settings.channelPages.messenger.wereAwayRightNow',
+                defaultMessage:
+                  "We're away right now. Leave a message and we'll get back to you by email.",
+              })}
               onChange={(e) => setOfflineMessage(e.target.value)}
               onBlur={() =>
                 persist('offlineMessage', { messenger: { offlineMessage: offlineMessage.trim() } })
@@ -168,11 +335,17 @@ export function MessengerChannelPage() {
               disabled={isBusy}
             />
             <p className="text-xs text-muted-foreground">
-              Shown outside{' '}
-              <Link to="/admin/settings/office-hours" className={INLINE_LINK}>
-                office hours
-              </Link>{' '}
-              or when nobody is online.
+              <FormattedMessage
+                id="admin.settings.channelPages.messenger.offlineHint"
+                defaultMessage="Shown outside <link>office hours</link> or when nobody is online."
+                values={{
+                  link: (chunks: ReactNode) => (
+                    <Link to="/admin/settings/office-hours" className={INLINE_LINK}>
+                      {chunks}
+                    </Link>
+                  ),
+                }}
+              />
             </p>
           </div>
           <MessengerTranslations
@@ -189,11 +362,22 @@ export function MessengerChannelPage() {
         </div>
       </SettingsCard>
 
-      <SettingsCard title="Closed conversations">
+      <SettingsCard
+        title={intl.formatMessage({
+          id: 'admin.settings.channelPages.messenger.closedConversations',
+          defaultMessage: 'Closed conversations',
+        })}
+      >
         <SettingRows>
           <SettingRow
-            label="Reopen when a visitor replies"
-            description="Off starts a new conversation instead. Email replies always reopen."
+            label={intl.formatMessage({
+              id: 'admin.settings.channelPages.messenger.reopenWhenAVisitor',
+              defaultMessage: 'Reopen when a visitor replies',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.channelPages.messenger.offStartsANew',
+              defaultMessage: 'Off starts a new conversation instead. Email replies always reopen.',
+            })}
             htmlFor="reopen-on-reply"
             control={
               <Switch
@@ -214,17 +398,33 @@ export function MessengerChannelPage() {
         </SettingRows>
       </SettingsCard>
 
-      <SettingsCard title="AI agent">
+      <SettingsCard
+        title={intl.formatMessage({
+          id: 'admin.settings.channelPages.messenger.aiAgent',
+          defaultMessage: 'AI agent',
+        })}
+      >
         <SettingRows>
           <SettingRow
             label={
               assistant?.enabled !== false && assistant?.respond
-                ? 'The AI agent answers first'
-                : 'The AI agent is off'
+                ? intl.formatMessage({
+                    id: 'admin.settings.channelPages.messenger.agentAnswersFirst',
+                    defaultMessage: 'The AI agent answers first',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.settings.channelPages.messenger.agentOff',
+                    defaultMessage: 'The AI agent is off',
+                  })
             }
             control={
               <Button variant="outline" size="sm" asChild>
-                <Link to="/admin/settings/agent">Configure</Link>
+                <Link to="/admin/settings/ai/setup">
+                  <FormattedMessage
+                    id="admin.settings.channelPages.messenger.configure"
+                    defaultMessage="Configure"
+                  />
+                </Link>
               </Button>
             }
           />
@@ -247,6 +447,7 @@ function MessengerTranslations({
   disabled: boolean
   onCommit: (next: WidgetTranslations) => void
 }) {
+  const intl = useIntl()
   const isDefault = selectedLocale === 'en'
   const entry = translations[selectedLocale] ?? {}
 
@@ -265,7 +466,12 @@ function MessengerTranslations({
 
   return (
     <div className="border-t border-border/40 pt-4 space-y-3">
-      <span className="text-sm font-medium">Translations</span>
+      <span className="text-sm font-medium">
+        <FormattedMessage
+          id="admin.settings.channelPages.messenger.translations"
+          defaultMessage="Translations"
+        />
+      </span>
       <div className="flex flex-wrap gap-1.5">
         {SUPPORTED_LOCALES.map((locale) => (
           <button
@@ -273,42 +479,62 @@ function MessengerTranslations({
             type="button"
             onClick={() => onSelectLocale(locale)}
             disabled={disabled}
-            className={cn(
-              'inline-flex items-center rounded-full border px-2.5 py-0.5 text-xs font-medium',
-              selectedLocale === locale
-                ? 'border-primary bg-primary/10 text-foreground'
-                : 'border-border/50 text-muted-foreground hover:text-foreground'
-            )}
+            className={pillClass(selectedLocale === locale)}
+            // Each language is named in itself.
+            lang={locale}
+            dir="auto"
           >
-            {WIDGET_LOCALE_LABELS[locale] ?? locale}
+            {LOCALE_NATIVE_NAMES[locale] ?? locale}
           </button>
         ))}
       </div>
-      <p className="text-xs text-muted-foreground">Welcome and offline messages per locale.</p>
+      <p className="text-xs text-muted-foreground">
+        <FormattedMessage
+          id="admin.settings.channelPages.messenger.welcomeAndOfflineMessages"
+          defaultMessage="Welcome and offline messages per locale."
+        />
+      </p>
       {!isDefault && (
         <div className="space-y-3">
           <div className="space-y-1.5">
-            <Label htmlFor="messenger-welcome-locale">Welcome message</Label>
+            <Label htmlFor="messenger-welcome-locale">
+              <FormattedMessage
+                id="admin.settings.channelPages.messenger.welcomeMessage"
+                defaultMessage="Welcome message"
+              />
+            </Label>
             <Textarea
               id="messenger-welcome-locale"
               defaultValue={entry.welcomeMessage ?? ''}
               key={`${selectedLocale}-welcome`}
               maxLength={500}
               rows={2}
-              placeholder="Hi, how can we help you today?"
+              placeholder={intl.formatMessage({
+                id: 'admin.settings.channelPages.messenger.hiHowCanWe',
+                defaultMessage: 'Hi, how can we help you today?',
+              })}
               disabled={disabled}
               onBlur={(e) => commitField('welcomeMessage', e.target.value)}
             />
           </div>
           <div className="space-y-1.5">
-            <Label htmlFor="messenger-offline-locale">Offline message</Label>
+            <Label htmlFor="messenger-offline-locale">
+              <FormattedMessage
+                id="admin.settings.channelPages.messenger.offlineMessage"
+                defaultMessage="Offline message"
+              />
+            </Label>
             <Textarea
               id="messenger-offline-locale"
               defaultValue={entry.offlineMessage ?? ''}
               key={`${selectedLocale}-offline`}
               maxLength={500}
               rows={2}
-              placeholder="We're away right now. Leave a message and we'll get back to you by email."
+              placeholder={intl.formatMessage({
+                id: 'admin.settings.channelPages.messenger.wereAwayRightNow',
+                defaultMessage:
+                  "We're away right now. Leave a message and we'll get back to you by email.",
+              })}
               disabled={disabled}
               onBlur={(e) => commitField('offlineMessage', e.target.value)}
             />

@@ -1,6 +1,7 @@
 import { z } from 'zod'
 import { createServerFn } from '@tanstack/react-start'
 import { updatePortalConfigSchema } from '@/lib/shared/schemas/portal-config'
+import { REPLY_TIMES } from '@/lib/shared/widget/reply-time'
 // Import types from barrel export (client-safe)
 import {
   DEFAULT_PORTAL_CONFIG,
@@ -662,8 +663,12 @@ const messengerConfigInputSchema = z.object({
   welcomeMessage: z.string().max(500).optional(),
   offlineMessage: z.string().max(500).optional(),
   teamName: z.string().max(80).optional(),
+  replyTime: z.enum(REPLY_TIMES).optional(),
   // Refuse visitor replies to closed conversations (Messenger only; §4.3).
   preventRepliesWhenClosed: z.boolean().optional(),
+  // How an unread reply shows above the closed launcher, and the tab title flash.
+  replyAlerts: z.enum(['badge', 'preview', 'full']).optional(),
+  titleAlerts: z.boolean().optional(),
   assistant: z
     .object({
       enabled: z.boolean().optional(),
@@ -753,6 +758,7 @@ const updateWidgetConfigSchema = z.object({
       home: z.boolean().optional(),
     })
     .optional(),
+  changelog: z.object({ announceOnLauncher: z.boolean().optional() }).optional(),
   messenger: messengerConfigInputSchema.optional(),
   home: widgetHomeConfigSchema.optional(),
   translations: z
@@ -873,10 +879,16 @@ export const updateEmailAutoAckFn = createServerFn({ method: 'POST' })
   .validator(emailAutoAckSchema)
   .handler(async ({ data }) => {
     log.info({ enabled: data.enabled }, 'update email auto-ack')
-    await requireAuth({ permission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.CHANNEL_ACCOUNT_MANAGE })
     const { updateEmailAutoAck } =
       await import('@/lib/server/domains/settings/settings.email-auto-ack')
-    return await updateEmailAutoAck(data)
+    const { withEmailSwitchAudit } =
+      await import('@/lib/server/domains/settings/settings.email-switches')
+    return await withEmailSwitchAudit(
+      { auditActor: actorFromAuth(auth) },
+      ['support.automatic_reply'],
+      () => updateEmailAutoAck(data)
+    )
   })
 
 export const updateOfficeHoursFn = createServerFn({ method: 'POST' })
@@ -904,10 +916,16 @@ export const updateChangelogSettingsFn = createServerFn({ method: 'POST' })
   .validator(changelogSettingsSchema)
   .handler(async ({ data }) => {
     log.info(data, 'update changelog settings')
-    await requireAuth({ permission: PERMISSIONS.CHANGELOG_MANAGE })
+    const auth = await requireAuth({ permission: PERMISSIONS.CHANGELOG_MANAGE })
     const { updateChangelogSettings } =
       await import('@/lib/server/domains/settings/settings.changelog')
-    return await updateChangelogSettings(data)
+    const { withEmailSwitchAudit } =
+      await import('@/lib/server/domains/settings/settings.email-switches')
+    return await withEmailSwitchAudit(
+      { auditActor: actorFromAuth(auth) },
+      ['changelog.new_entry'],
+      () => updateChangelogSettings(data)
+    )
   })
 
 // ============================================
@@ -1064,7 +1082,13 @@ export const updateModerationDefaultFn = createServerFn({ method: 'POST' })
     log.info({ require_approval: data.requireApproval }, 'update moderation default')
     const auth = await requireAuth({ permission: PERMISSIONS.SETTINGS_MODERATION })
     const before = await getPortalConfig('fresh')
-    const updated = await updatePortalConfig({ moderationDefault: data })
+    const { withEmailSwitchAudit } =
+      await import('@/lib/server/domains/settings/settings.email-switches')
+    const updated = await withEmailSwitchAudit(
+      { auditActor: actorFromAuth(auth) },
+      ['feedback.moderation_decision'],
+      () => updatePortalConfig({ moderationDefault: data })
+    )
     await recordAuditEvent({
       event: 'moderation.default.changed',
       actor: actorFromAuth(auth),

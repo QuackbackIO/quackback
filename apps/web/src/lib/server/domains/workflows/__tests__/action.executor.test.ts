@@ -39,6 +39,7 @@ const {
   getAssistantRuntimeConfig,
   getOfficeHoursSchedule,
   buildReplyTimeMessage,
+  getMessengerConfig,
   runAssistantTurnForConversation,
   previewAssistantTurnForConversation,
 } = vi.hoisted(() => ({
@@ -60,6 +61,7 @@ const {
   getAssistantRuntimeConfig: vi.fn(),
   getOfficeHoursSchedule: vi.fn(),
   buildReplyTimeMessage: vi.fn(),
+  getMessengerConfig: vi.fn(),
   runAssistantTurnForConversation: vi.fn(),
   previewAssistantTurnForConversation: vi.fn(),
 }))
@@ -89,6 +91,7 @@ vi.mock('../workflow-variables', () => ({ resolveWorkflowVariables }))
 vi.mock('@/lib/server/domains/settings/settings.assistant', () => ({ getAssistantRuntimeConfig }))
 vi.mock('@/lib/server/domains/settings/settings.office-hours', () => ({ getOfficeHoursSchedule }))
 vi.mock('@/lib/server/domains/office-hours/reply-time-message', () => ({ buildReplyTimeMessage }))
+vi.mock('@/lib/server/domains/settings/settings.widget', () => ({ getMessengerConfig }))
 vi.mock('@/lib/server/domains/assistant/assistant.orchestrator', () => ({
   runAssistantTurnForConversation,
   previewAssistantTurnForConversation,
@@ -174,6 +177,11 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
 // in this module, so it's mocked at that seam instead of at the db chain.
 const { logRunEvent } = vi.hoisted(() => ({ logRunEvent: vi.fn() }))
 vi.mock('../workflow-run-events', () => ({ logRunEvent }))
+
+// The model call and its cache are covered by workflow-translation's own
+// suites; here only what sendBlock does with a translation, or with none.
+const { translateBlockForSend } = vi.hoisted(() => ({ translateBlockForSend: vi.fn() }))
+vi.mock('../workflow-translation', () => ({ translateBlockForSend }))
 
 import { applyAction, type WorkflowContext } from '../action.executor'
 
@@ -837,7 +845,9 @@ describe('applyAction', () => {
     })
 
     it('resolves a replyTime block from the office-hours service with no rich body and marks it not waiting', async () => {
-      getOfficeHoursSchedule.mockResolvedValue({ enabled: true, timezone: 'UTC', intervals: [] })
+      const schedule = { enabled: true, timezone: 'UTC', intervals: [] }
+      getOfficeHoursSchedule.mockResolvedValue(schedule)
+      getMessengerConfig.mockResolvedValue({ enabled: true, replyTime: 'minutes' })
       buildReplyTimeMessage.mockReturnValue({
         status: 'online',
         content: "We're online, typically replies in under an hour.",
@@ -847,6 +857,7 @@ describe('applyAction', () => {
         ctx
       )
       expect(result).toMatchObject({ label: 'sent replyTime block' })
+      expect(buildReplyTimeMessage).toHaveBeenCalledWith(schedule, 'minutes')
       expect(resolveWorkflowVariables).not.toHaveBeenCalled() // no body to interpolate
       const [, content, , opts] = appendAssistantReply.mock.calls[0]!
       expect(content).toBe("We're online, typically replies in under an hour.")
@@ -855,7 +866,27 @@ describe('applyAction', () => {
         kind: 'replyTime',
         waiting: false,
         status: 'online',
+        // Stored so the caption keeps the posting-time wording.
+        replyTime: 'minutes',
       })
+    })
+
+    it('falls back to the default reply time when the messenger config cannot be read', async () => {
+      const schedule = { enabled: false, timezone: 'UTC', intervals: [] }
+      getOfficeHoursSchedule.mockResolvedValue(schedule)
+      getMessengerConfig.mockRejectedValue(new Error('settings read failed'))
+      buildReplyTimeMessage.mockReturnValue({
+        status: 'online',
+        content: "We're online, typically replies in under an hour.",
+      })
+      const result = await applyAction(
+        { type: 'send_block', nodeId: 'n7', block: { kind: 'replyTime' } },
+        ctx
+      )
+      expect(result).toMatchObject({ label: 'sent replyTime block' })
+      expect(buildReplyTimeMessage).toHaveBeenCalledWith(schedule, 'hour')
+      const [, , , opts] = appendAssistantReply.mock.calls[0]!
+      expect(opts.metadata.block).toMatchObject({ kind: 'replyTime', replyTime: 'hour' })
     })
   })
 
@@ -1190,5 +1221,90 @@ describe('applyAction', () => {
         expect.anything()
       )
     })
+  })
+})
+
+describe("send_block in the customer's language", () => {
+  const body = { type: 'doc', content: [{ type: 'text', text: 'Hi {first_name}! Pick one' }] }
+  const block = {
+    kind: 'buttons' as const,
+    body,
+    options: [
+      { key: 'billing', label: 'Billing' },
+      { key: 'bug', label: 'Bug' },
+    ],
+    allowTyping: false,
+  }
+  const translating: WorkflowContext = {
+    ...ctx,
+    resolvedBlockDeps: {
+      variables: { first_name: 'Jane', name: 'Jane Doe', email: '', workspace_name: 'Acme' },
+      assistant: { id: 'principal_quinn' } as never,
+      translation: { workflowId: 'workflow_abc' as never, sourceLocale: 'en', targetLocale: 'fr' },
+    },
+  }
+
+  it('sends the translated words with the same option keys, and keeps the original for teammates', async () => {
+    translateBlockForSend.mockResolvedValueOnce({
+      ...block,
+      body: { type: 'doc', content: [{ type: 'text', text: 'Bonjour {first_name} ! Choisissez' }] },
+      options: [
+        { key: 'billing', label: 'Facturation' },
+        { key: 'bug', label: 'Panne' },
+      ],
+    })
+    await applyAction({ type: 'send_block', nodeId: 'n1', block }, translating)
+
+    expect(translateBlockForSend).toHaveBeenCalledWith({
+      workflowId: 'workflow_abc',
+      nodeId: 'n1',
+      block,
+      sourceLocale: 'en',
+      targetLocale: 'fr',
+    })
+    expect(appendAssistantReply).toHaveBeenCalledWith(
+      conversationId,
+      'Bonjour Jane ! Choisissez\n[Facturation] [Panne]',
+      expect.anything(),
+      expect.objectContaining({
+        contentJson: {
+          type: 'doc',
+          content: [{ type: 'text', text: 'Bonjour Jane ! Choisissez' }],
+        },
+        metadata: {
+          block: expect.objectContaining({
+            kind: 'buttons',
+            options: [
+              { key: 'billing', label: 'Facturation' },
+              { key: 'bug', label: 'Panne' },
+            ],
+          }),
+          translatedFrom: {
+            originalContent: 'Hi Jane! Pick one\n[Billing] [Bug]',
+            sourceLocale: 'en',
+            targetLocale: 'fr',
+          },
+        },
+      })
+    )
+  })
+
+  it('sends the original, unmarked, when no translation comes back', async () => {
+    translateBlockForSend.mockResolvedValueOnce(null)
+    await applyAction({ type: 'send_block', nodeId: 'n1', block }, translating)
+    const opts = appendAssistantReply.mock.calls[0][3] as { metadata: Record<string, unknown> }
+    expect(appendAssistantReply.mock.calls[0][1]).toBe('Hi Jane! Pick one\n[Billing] [Bug]')
+    expect(opts.metadata).not.toHaveProperty('translatedFrom')
+  })
+
+  it('does not translate a run with no translation target', async () => {
+    await applyAction(
+      { type: 'send_block', nodeId: 'n1', block },
+      {
+        ...translating,
+        resolvedBlockDeps: { ...translating.resolvedBlockDeps!, translation: null },
+      }
+    )
+    expect(translateBlockForSend).not.toHaveBeenCalled()
   })
 })

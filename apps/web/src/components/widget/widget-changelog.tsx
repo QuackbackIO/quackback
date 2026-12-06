@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query'
-import { FormattedMessage } from 'react-intl'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { contentPreview } from '@/lib/shared/utils/string'
 import { cn } from '@/lib/shared/utils'
@@ -11,11 +11,18 @@ import {
 } from './widget-changelog-query'
 import { useWidgetAuth } from './widget-auth-provider'
 import { useInfiniteScroll } from '@/lib/client/hooks/use-infinite-scroll'
+import { useHostShown } from '@/lib/client/hooks/use-host-shown'
 import { getChangelogSeenAt, markChangelogSeen } from './changelog-unread'
+import { seenScope } from './seen-scope'
 import { NewspaperIcon } from '@heroicons/react/24/outline'
 import type { ChangelogCategoryId } from '@quackback/ids'
 import { WidgetChangelogListSkeleton, WidgetChangelogMoreSkeleton } from './widget-skeletons'
 import { ChangelogMetaRow } from './widget-changelog-meta'
+import { Written } from '@/components/shared/written'
+import {
+  ChangelogLanguageLabel,
+  changelogContentLang,
+} from '@/components/shared/changelog-language'
 
 interface WidgetChangelogProps {
   /** Team label for the "From {team}" subline; omitted when unknown. */
@@ -33,23 +40,28 @@ interface WidgetChangelogProps {
 const lastVisit: {
   scrollTop: number
   categoryId: ChangelogCategoryId | null
-  /** Seen marker as it stood when the list first had data this session;
-   *  `undefined` until captured. Lives here, not in the component, because
-   *  opening an entry unmounts the list and the marker has advanced by then. */
-  seenBaseline: string | null | undefined
+  /** Each person's seen marker as it stood when the list first had data for
+   *  them this session. Lives here, not in the component, because opening an
+   *  entry unmounts the list and the marker has advanced by then; kept per
+   *  person so switching to someone else and back keeps the first one's view. */
+  seenBaselines: Map<string, string | null>
 } = {
   scrollTop: 0,
   categoryId: null,
-  seenBaseline: undefined,
+  seenBaselines: new Map(),
 }
 
 /** Filtered pages to pull ahead before conceding "nothing in this category". */
 const FILTER_LOOKAHEAD_MIN_ROWS = 3
 
 export function WidgetChangelog({ teamName, onEntrySelect }: WidgetChangelogProps) {
-  const { sessionVersion } = useWidgetAuth()
+  const { sessionVersion, user, identityResolved } = useWidgetAuth()
+  // Null until the identity round trip settles: until then no marker is read
+  // or advanced, so nothing lands under the wrong person.
+  const scope = seenScope(user, identityResolved)
+  const { locale } = useIntl()
   const { data, fetchNextPage, hasNextPage, isFetchingNextPage, isFetchNextPageError, isLoading } =
-    useInfiniteQuery(widgetChangelogListQuery(sessionVersion))
+    useInfiniteQuery(widgetChangelogListQuery(sessionVersion, locale))
   const { data: categories = [] } = useQuery(widgetChangelogLabelsQuery(sessionVersion))
   const [activeCategoryId, setActiveCategoryId] = useState<ChangelogCategoryId | null>(
     lastVisit.categoryId
@@ -61,11 +73,14 @@ export function WidgetChangelog({ teamName, onEntrySelect }: WidgetChangelogProp
   const allEntries = data?.pages.flatMap((page) => page.items) ?? []
 
   // The launcher badge counted unread entries; the list should show which.
-  // Capture the seen marker once per session, when the list first has data —
-  // before the effect below advances it — so "New" holds across detail
-  // round-trips and not just this mount.
-  if (data && lastVisit.seenBaseline === undefined) lastVisit.seenBaseline = getChangelogSeenAt()
-  const baseline = lastVisit.seenBaseline ? new Date(lastVisit.seenBaseline).getTime() : null
+  // Capture each person's seen marker once per session, when the list first
+  // has data and before the effect below advances it, so "New" holds across
+  // detail round-trips and not just this mount.
+  if (data && scope !== null && !lastVisit.seenBaselines.has(scope)) {
+    lastVisit.seenBaselines.set(scope, getChangelogSeenAt(scope))
+  }
+  const seenBaseline = scope === null ? null : lastVisit.seenBaselines.get(scope)
+  const baseline = seenBaseline ? new Date(seenBaseline).getTime() : null
   const isNew = (publishedAt: string) =>
     baseline !== null && new Date(publishedAt).getTime() > baseline
 
@@ -83,10 +98,14 @@ export function WidgetChangelog({ teamName, onEntrySelect }: WidgetChangelogProp
   // the first entry carries the max publishedAt. Under a restored category
   // filter a newer entry from another category is not on screen, so it must
   // keep its badge (the marker only ever moves forward, so this is safe).
+  // A closed widget keeps this list mounted but nobody is reading it: an entry
+  // published meanwhile keeps its badge until the panel is shown again.
+  const hostShown = useHostShown()
   useEffect(() => {
+    if (!hostShown || scope === null) return
     const newest = entries[0]?.publishedAt
-    if (newest) markChangelogSeen(newest)
-  }, [entries])
+    if (newest) markChangelogSeen(scope, newest)
+  }, [entries, hostShown, scope])
 
   const sentinelRef = useInfiniteScroll({
     hasMore: hasNextPage ?? false,
@@ -181,7 +200,7 @@ export function WidgetChangelog({ teamName, onEntrySelect }: WidgetChangelogProp
               <FormattedMessage
                 id="widget.changelog.latestFrom"
                 defaultMessage="From {team}"
-                values={{ team: teamName }}
+                values={{ team: <Written>{teamName}</Written> }}
               />
             </p>
           )}
@@ -208,7 +227,7 @@ export function WidgetChangelog({ teamName, onEntrySelect }: WidgetChangelogProp
                 type="button"
                 onClick={() => setActiveCategoryId(category.id)}
                 aria-pressed={activeCategoryId === category.id}
-                className="rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors"
+                className="written rounded-full px-2 py-0.5 text-[11px] font-medium transition-colors"
                 style={{
                   backgroundColor:
                     activeCategoryId === category.id ? category.color : category.color + '1a',
@@ -243,12 +262,17 @@ export function WidgetChangelog({ teamName, onEntrySelect }: WidgetChangelogProp
                   isNew={isNew(entry.publishedAt)}
                   className="mb-1"
                 />
-                <h3 className="text-sm font-semibold text-foreground line-clamp-2 leading-snug">
-                  {entry.title}
-                </h3>
-                <p className="text-xs text-muted-foreground/70 mt-1 line-clamp-2 leading-relaxed">
-                  {contentPreview(entry.content, 120)}
-                </p>
+                <div {...changelogContentLang(entry.locale)}>
+                  <h3 className="text-sm font-semibold text-foreground line-clamp-2 leading-snug">
+                    {entry.title}
+                  </h3>
+                  <p className="text-xs text-muted-foreground/70 mt-1 line-clamp-2 leading-relaxed">
+                    {contentPreview(entry.content, 120)}
+                  </p>
+                </div>
+                {entry.fellBack && (
+                  <ChangelogLanguageLabel locale={entry.locale} className="mt-1.5" />
+                )}
               </button>
             ))}
           </div>

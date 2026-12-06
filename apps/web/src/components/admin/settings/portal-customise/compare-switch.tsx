@@ -1,11 +1,8 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { cn } from '@/lib/shared/utils'
 import type { CompareView } from './use-portal-editor'
 
-const VIEWS: ReadonlyArray<{ view: CompareView; label: string }> = [
-  { view: 'before', label: 'Before' },
-  { view: 'after', label: 'After' },
-  { view: 'live', label: 'Live' },
-]
+const VIEWS: readonly CompareView[] = ['before', 'after', 'live']
 
 interface CompareSwitchProps {
   view: CompareView
@@ -21,23 +18,26 @@ interface CompareSwitchProps {
  * draft; After is the draft itself.
  */
 export function CompareSwitch({ view, canBefore, canLive, onView }: CompareSwitchProps) {
+  const intl = useIntl()
   return (
     <div
       role="group"
-      aria-label="Compare"
+      aria-label={intl.formatMessage({
+        id: 'admin.settings.portal.compareSwitch.compare',
+        defaultMessage: 'Compare',
+      })}
       className="flex items-center gap-0.5 rounded-lg border border-border bg-card p-0.5"
     >
       {VIEWS.map((option) => {
-        const pressed = option.view === view
-        const disabled =
-          (option.view === 'before' && !canBefore) || (option.view === 'live' && !canLive)
+        const pressed = option === view
+        const disabled = (option === 'before' && !canBefore) || (option === 'live' && !canLive)
         return (
           <button
-            key={option.view}
+            key={option}
             type="button"
             aria-pressed={pressed}
             disabled={disabled}
-            onClick={() => onView(option.view)}
+            onClick={() => onView(option)}
             className={cn(
               'h-7 rounded-md px-2.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50',
               pressed
@@ -45,17 +45,16 @@ export function CompareSwitch({ view, canBefore, canLive, onView }: CompareSwitc
                 : 'text-muted-foreground enabled:hover:text-foreground'
             )}
           >
-            {option.label}
+            <FormattedMessage
+              id="admin.settings.portal.compareSwitch.view"
+              defaultMessage="{view, select, before {Before} after {After} other {Live}}"
+              values={{ view: option }}
+            />
           </button>
         )
       })}
     </div>
   )
-}
-
-const LABELS: Record<Exclude<CompareView, 'after'>, string> = {
-  before: 'Before this change',
-  live: 'Live: what visitors see now',
 }
 
 /**
@@ -67,10 +66,14 @@ export function CompareLabel({ view }: { view: CompareView }) {
   if (view === 'after') return null
   return (
     <div
-      className="absolute bottom-4 left-1/2 origin-bottom whitespace-nowrap rounded-full bg-foreground px-3 py-1 text-xs font-medium text-background shadow-md"
-      style={{ transform: 'translateX(-50%) scale(calc(1 / var(--preview-scale, 1)))' }}
+      className="absolute inset-x-0 bottom-4 mx-auto w-fit origin-bottom whitespace-nowrap rounded-full bg-foreground px-3 py-1 text-xs font-medium text-background shadow-md"
+      style={{ transform: 'scale(calc(1 / var(--preview-scale, 1)))' }}
     >
-      {LABELS[view]}
+      <FormattedMessage
+        id="admin.settings.portal.compareSwitch.label"
+        defaultMessage="{view, select, before {Before this change} other {Live: what visitors see now}}"
+        values={{ view }}
+      />
     </div>
   )
 }

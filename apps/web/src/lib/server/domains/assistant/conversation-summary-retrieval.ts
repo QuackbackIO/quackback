@@ -5,9 +5,10 @@
  * knowledge base, feedback posts, and admin-curated snippets: retrieval over
  * `conversation_summaries` rows (see `./conversation-summary.service`),
  * generated once per conversation when it closes. Ranking is semantic
- * (pgvector cosine over `conversationSummaries.embedding`) when a query
- * embedding is available, keyword (ILIKE over the summary text) otherwise —
- * mirrors `snippets-retrieval.ts`'s two-path shape.
+ * (pgvector cosine over `conversationSummaries.embedding`) blended with word
+ * search over the summary text (`./keyword-search`) when a query embedding is
+ * available, word search alone otherwise; mirrors `snippets-retrieval.ts`'s
+ * two-path shape.
  *
  * THE SAFETY-CRITICAL DIFFERENCE from every other source: this one is scoped
  * per CUSTOMER, not per audience ceiling. `ContentAudience` governs how
@@ -37,23 +38,14 @@
  * `conversationFilter` treats as workspace-wide), so a missing or
  * unscoped-service viewer returns nothing, like the closed-tickets source.
  */
-import {
-  db,
-  conversationSummaries,
-  conversations,
-  and,
-  desc,
-  eq,
-  ilike,
-  ne,
-  sql,
-} from '@/lib/server/db'
+import { db, conversationSummaries, conversations, and, desc, eq, ne, sql } from '@/lib/server/db'
+import type { SQL } from 'drizzle-orm'
 import type { PrincipalId, ConversationId } from '@quackback/ids'
-import { escapeLike } from '@/lib/server/db/like'
 import { generateEmbedding } from '@/lib/server/domains/embeddings/embedding.service'
 import { conversationFilter } from '@/lib/server/policy/conversations'
 import { isUnscopedService, type Actor } from '@/lib/server/policy/types'
 import type { ContentAudience } from './audience'
+import { keywordMatch, keywordScore, keywordSearch, type KeywordSearch } from './keyword-search'
 import {
   KNOWLEDGE_SNIPPET_CHARS,
   type KnowledgeSource,
@@ -62,6 +54,10 @@ import {
 
 /** Cosine-similarity floor for the semantic path. Rows below it are absent. */
 export const CONVERSATION_SUMMARIES_SEMANTIC_SIMILARITY_FLOOR = 0.35
+
+/** Blend weights for the hybrid score, as for documents. Both arms are 0..1. */
+export const CONVERSATION_SUMMARIES_KEYWORD_WEIGHT = 0.4
+export const CONVERSATION_SUMMARIES_SEMANTIC_WEIGHT = 0.6
 
 /** Default number of past summaries retrieved per query. */
 export const CONVERSATION_SUMMARIES_TOP_K = 5
@@ -122,6 +118,14 @@ function conversationSummariesScopeConditions(
   return conditions
 }
 
+/** The summary's words, written exactly as `conversation_summaries_summary_fts_idx`. */
+const summaryWords = () => sql`to_tsvector('simple', ${conversationSummaries.summary})`
+
+/** A summary matches the keyword arm: any word (from the index), then a score above 0. */
+function keywordHit(search: KeywordSearch | null, keyword: SQL): SQL {
+  return sql`(${keywordMatch(search, summaryWords(), sql`${conversationSummaries.summary}`)} AND ${keyword} > 0)`
+}
+
 interface SummaryRow {
   conversationId: string
   summary: string
@@ -129,8 +133,9 @@ interface SummaryRow {
   createdAt: Date
 }
 
-/** Semantic path: cosine similarity over the stored embedding. */
+/** Hybrid path: a keyword hit or a semantic hit above the floor, ranked by the blend. */
 async function hybridQuery(
+  search: KeywordSearch | null,
   embedding: number[],
   customerPrincipalId: PrincipalId,
   excludeConversationId: ConversationId | null,
@@ -139,7 +144,9 @@ async function hybridQuery(
   viewer: Actor
 ): Promise<SummaryRow[]> {
   const vectorStr = `[${embedding.join(',')}]`
-  const score = sql<number>`1 - (${conversationSummaries.embedding} <=> ${vectorStr}::vector)`
+  const semantic = sql<number>`COALESCE(1 - (${conversationSummaries.embedding} <=> ${vectorStr}::vector), 0)`
+  const keyword = keywordScore(search, summaryWords(), sql`${conversationSummaries.summary}`)
+  const score = sql<number>`(${CONVERSATION_SUMMARIES_KEYWORD_WEIGHT}::float8 * ${keyword} + ${CONVERSATION_SUMMARIES_SEMANTIC_WEIGHT}::float8 * ${semantic})`
 
   return (
     db
@@ -158,8 +165,13 @@ async function hybridQuery(
             excludeConversationId,
             viewer
           ),
-          sql`${conversationSummaries.embedding} IS NOT NULL`,
-          sql`1 - (${conversationSummaries.embedding} <=> ${vectorStr}::vector) > ${minScore}`
+          sql`(
+            ${keywordHit(search, keyword)}
+            OR (
+              ${conversationSummaries.embedding} IS NOT NULL
+              AND 1 - (${conversationSummaries.embedding} <=> ${vectorStr}::vector) > ${minScore}
+            )
+          )`
         )
       )
       // Ordered by the score alias, not an index-ordered `<=>`, so the scope
@@ -169,26 +181,23 @@ async function hybridQuery(
   )
 }
 
-/** Keyword-only fallback when embedding generation is unavailable: a plain
- *  ILIKE over the summary text (no tsvector column on this table), newest
- *  first. An ILIKE hit carries no relevance signal, so its score is 0, never
- *  a fabricated top-of-scale value: recency ordering is the ranking within
- *  this source, and a no-signal row must sort behind genuinely scored items
- *  from other sources when `retrieveKnowledge` breaks a rank tie. */
+/** Keyword-only fallback when embedding generation is unavailable: ranked by
+ *  the keyword score (the share of the question's words the summary
+ *  contains), the newest first among equals. */
 async function keywordQuery(
-  query: string,
+  search: KeywordSearch | null,
   customerPrincipalId: PrincipalId,
   excludeConversationId: ConversationId | null,
   topK: number,
   viewer: Actor
 ): Promise<SummaryRow[]> {
-  const pattern = `%${escapeLike(query)}%`
+  const keyword = keywordScore(search, summaryWords(), sql`${conversationSummaries.summary}`)
 
   return db
     .select({
       conversationId: conversationSummaries.conversationId,
       summary: conversationSummaries.summary,
-      score: sql<number>`0`.as('score'),
+      score: keyword.as('score'),
       createdAt: conversationSummaries.createdAt,
     })
     .from(conversationSummaries)
@@ -196,10 +205,10 @@ async function keywordQuery(
     .where(
       and(
         ...conversationSummariesScopeConditions(customerPrincipalId, excludeConversationId, viewer),
-        ilike(conversationSummaries.summary, pattern)
+        keywordHit(search, keyword)
       )
     )
-    .orderBy(desc(conversationSummaries.createdAt))
+    .orderBy(sql`score DESC`, desc(conversationSummaries.createdAt))
     .limit(topK)
 }
 
@@ -228,8 +237,12 @@ export async function retrieveConversationSummaries(
     pipelineStep: 'assistant_summaries_query',
   })
 
+  // Substring words are read off each summary's text, unindexed: only when
+  // there is no embedding to find summaries by meaning instead.
+  const search = keywordSearch(query, { substrings: !embedding })
   const rows = embedding
     ? await hybridQuery(
+        search,
         embedding,
         customerPrincipalId,
         excludeConversationId,
@@ -237,7 +250,7 @@ export async function retrieveConversationSummaries(
         minScore,
         viewer
       )
-    : await keywordQuery(query, customerPrincipalId, excludeConversationId, topK, viewer)
+    : await keywordQuery(search, customerPrincipalId, excludeConversationId, topK, viewer)
 
   return rows.map((r) => ({
     conversationId: r.conversationId,

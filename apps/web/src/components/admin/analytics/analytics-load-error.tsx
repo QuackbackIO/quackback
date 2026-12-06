@@ -1,3 +1,4 @@
+import { FormattedMessage } from 'react-intl'
 import { Button } from '@/components/ui/button'
 
 /** A failed analytics query: what could not be loaded, with a retry. */
@@ -8,7 +9,7 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
         {message}
       </p>
       <Button variant="outline" size="sm" onClick={onRetry}>
-        Try again
+        <FormattedMessage id="admin.analytics.loadError.tryAgain" defaultMessage="Try again" />
       </Button>
     </div>
   )

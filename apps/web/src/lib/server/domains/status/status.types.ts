@@ -7,6 +7,8 @@ import type {
   StatusIncidentId,
   StatusUpdateId,
   StatusSubscriptionId,
+  StatusSubscriptionRequestId,
+  StatusIncidentSubscriptionId,
   StatusIncidentTemplateId,
   PrincipalId,
   SegmentId,
@@ -20,7 +22,13 @@ import type {
   StatusComponentEventSource,
   StatusSubscriptionScope,
   StatusSubscriptionSource,
+  StatusSubscriptionRequestScope,
+  StatusCheckType,
+  StatusComponentVisibility,
+  StatusPublishMode,
 } from '@/lib/server/db'
+import type { MonitorCheckInput, MonitorSettingsInput } from '@/lib/shared/status-monitor-config'
+import type { InboundAlertMapping } from '@/lib/shared/status-inbound-alert'
 
 export type {
   StatusComponentStatus,
@@ -31,6 +39,7 @@ export type {
   StatusComponentEventSource,
   StatusSubscriptionScope,
   StatusSubscriptionSource,
+  StatusSubscriptionRequestScope,
 }
 
 // ============================================================================
@@ -40,11 +49,14 @@ export type {
 export interface CreateStatusComponentGroupInput {
   name: string
   collapsed?: boolean
+  /** Monitors in the group that go Down together share one incident; on by default. */
+  shareIncident?: boolean
 }
 
 export interface UpdateStatusComponentGroupInput {
   name?: string
   collapsed?: boolean
+  shareIncident?: boolean
 }
 
 export interface CreateStatusComponentInput {
@@ -57,6 +69,8 @@ export interface CreateStatusComponentInput {
   /** Who set a non-operational initial status, for its history row and
    *  `status.component_changed` event. Defaults to 'manual'. */
   source?: Extract<StatusComponentEventSource, 'manual' | 'api'>
+  /** The monitor's type, check and settings. Left out, it is a manual monitor. */
+  monitor?: MonitorSettingsInput
 }
 
 export interface UpdateStatusComponentInput {
@@ -65,6 +79,9 @@ export interface UpdateStatusComponentInput {
   groupId?: StatusComponentGroupId | null
   showUptime?: boolean
   segmentIds?: SegmentId[]
+  monitor?: MonitorSettingsInput
+  /** Who made the edit, for a status change it causes. Defaults to 'manual'. */
+  source?: Extract<StatusComponentEventSource, 'manual' | 'api'>
 }
 
 export interface StatusComponentGroupWithComponents {
@@ -72,6 +89,8 @@ export interface StatusComponentGroupWithComponents {
   name: string
   position: number
   collapsed: boolean
+  /** Monitors in the group that go Down together share one incident. */
+  shareIncident: boolean
   components: StatusComponentRow[]
 }
 
@@ -84,6 +103,48 @@ export interface StatusComponentRow {
   position: number
   showUptime: boolean
   segmentIds: string[]
+  checkType: StatusCheckType
+  visibility: StatusComponentVisibility
+  /** The name visitors read; null shows `name`. */
+  publicName: string | null
+  pausedAt: Date | null
+  intervalSeconds: number | null
+  publishMode: StatusPublishMode
+  downStatus: StatusComponentStatus
+  escalationMinutes: number
+  slowThresholdMs: number | null
+  slowAsDegraded: boolean
+  /** Whether the public page charts its response time. */
+  showResponseTime: boolean
+  checkSources: string[] | null
+  downQuorum: number | null
+  /** Who gets its Down and Up alerts; null is every teammate who manages the status page. */
+  downAlertRecipients: string[] | null
+  upAlertRecipients: string[] | null
+  /**
+   * What the monitor checks, with no secret in it, and the names of its
+   * secret headers (never their values). Null for a monitor with no check.
+   * For people who manage the status page only.
+   */
+  checkConfig: (MonitorCheckInput & { secretHeaderNames: string[] }) | null
+  /** A Heartbeat monitor's grace period in seconds, the default filled in; null for other types. */
+  graceSeconds: number | null
+  /**
+   * An Inbound alert monitor's field mapping, and whether a signing secret is
+   * stored (never the secret). Null for other types. For people who manage
+   * the status page only.
+   */
+  inboundAlert: (InboundAlertMapping & { hasSigningSecret: boolean }) | null
+  /**
+   * A Heartbeat monitor's ping URL, present only on the write that issued
+   * it (create, a switch to Heartbeat, or rotate). It is never shown again.
+   */
+  pingUrl?: string
+  /**
+   * An Inbound alert monitor's webhook URL, present only on the write that
+   * issued it (create, a switch to Inbound alert, or rotate).
+   */
+  webhookUrl?: string
 }
 
 // ============================================================================
@@ -147,6 +208,10 @@ export interface PostIncidentUpdateInput {
   skipRestore?: boolean
   /** Provenance: the template this update was inserted from, if any. */
   templateId?: StatusIncidentTemplateId | null
+  /** Email this update to the incident's subscribers. Unset: on for the update
+   *  that resolves an incident whose publish was emailed, off otherwise
+   *  (`defaultNotifyOnUpdate`). */
+  notifySubscribers?: boolean
 }
 
 export interface StatusIncidentUpdateRow {
@@ -154,6 +219,8 @@ export interface StatusIncidentUpdateRow {
   status: StatusIncidentStatus | StatusMaintenanceStatus
   body: string
   createdBy: PrincipalId | null
+  /** When subscribers were emailed this update; null when it was not emailed. */
+  notifiedAt: Date | null
   createdAt: Date
 }
 
@@ -290,11 +357,36 @@ export interface StatusSubscriptionCsvImportResult {
 export interface StatusSubscriptionExportRow {
   displayName: string | null
   email: string | null
-  scope: StatusSubscriptionScope
+  /** `incident`: a follow of one incident, named by `incidentTitle`. */
+  scope: StatusSubscriptionScope | 'incident'
   componentCount: number
+  incidentTitle: string | null
   source: StatusSubscriptionSource
   createdAt: Date
   unsubscribedAt: Date | null
+}
+
+/** One active follow of an open incident, for the admin's Incident followers list. */
+export interface StatusIncidentFollowAdminRow {
+  id: StatusIncidentSubscriptionId
+  principalId: PrincipalId
+  incidentId: StatusIncidentId
+  incidentTitle: string
+  source: StatusSubscriptionSource
+  createdAt: Date
+  displayName: string | null
+  email: string | null
+}
+
+/** An email subscription still waiting for its owner to confirm it. */
+export interface StatusSubscriptionRequestAdminRow {
+  id: StatusSubscriptionRequestId
+  email: string
+  scope: StatusSubscriptionRequestScope
+  componentCount: number
+  incidentTitle: string | null
+  createdAt: Date
+  expiresAt: Date
 }
 
 // ============================================================================
@@ -307,6 +399,8 @@ export interface PublicStatusComponent {
   description: string | null
   status: StatusComponentStatus
   showUptime: boolean
+  /** Whether the page charts its response time (turned on, and a probed check). */
+  showResponseTime: boolean
 }
 
 export interface PublicStatusComponentGroup {
@@ -333,10 +427,17 @@ export interface PublicStatusIncident {
   impact: StatusIncidentImpact
   scheduledStartAt: Date | null
   scheduledEndAt: Date | null
+  /** When it began. A monitor's incident starts when the outage was
+   *  detected, which can be before it was posted. */
   startedAt: Date
   resolvedAt: Date | null
+  /** When it was posted on the page. */
+  postedAt: Date
+  /** When the next public update is promised; null when none is. */
+  nextUpdateAt: Date | null
   affectedComponents: Array<{
     id: StatusComponentId
+    /** The Name on status page. */
     name: string
     componentStatus: StatusComponentStatus
   }>
@@ -377,13 +478,25 @@ export interface UptimeDay {
   /** UTC day, `YYYY-MM-DD`. */
   date: string
   worstStatus: StatusComponentStatus
-  /** 0-100, rounded to 2 decimal places. */
-  uptimePct: number
+  /** 0-100, rounded to 2 decimal places; null when nothing was measured that day. */
+  uptimePct: number | null
+  /** Posted incidents on the service that were open during the day. */
+  incidents: number
+}
+
+/** Uptime (0-100, 2 decimal places) over the last 24 hours and the last 7,
+ *  30 and 90 UTC days; null with nothing measured, or past the window read. */
+export interface UptimeRanges {
+  h24: number | null
+  d7: number | null
+  d30: number | null
+  d90: number | null
 }
 
 export interface UptimeSeries {
   componentId: StatusComponentId
   days: UptimeDay[]
+  uptime: UptimeRanges
 }
 
 export interface IncidentHistoryParams {

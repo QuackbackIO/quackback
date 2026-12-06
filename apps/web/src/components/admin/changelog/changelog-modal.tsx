@@ -1,4 +1,7 @@
-import { useState, useCallback, useEffect } from 'react'
+import { errorText } from '@/lib/client/error-text'
+import { CHANGELOG_SAVE_LABELS } from './changelog-status-labels'
+import { FormattedMessage, useIntl } from 'react-intl'
+import { useState, useCallback, useEffect, useRef } from 'react'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { ModalFooter } from '@/components/shared/modal-footer'
 import { useForm } from 'react-hook-form'
@@ -16,6 +19,7 @@ import { Button } from '@/components/ui/button'
 import { Form } from '@/components/ui/form'
 import { ChangelogFormFields } from './changelog-form-fields'
 import { ChangelogMetadataSidebar } from './changelog-metadata-sidebar'
+import { useWorkspaceLauncherUpdates } from './use-workspace-announces'
 import { ChangelogMetadataSidebarContent } from './changelog-metadata-sidebar-content'
 import { toPublishState, type PublishState } from '@/lib/shared/schemas/changelog'
 import {
@@ -26,6 +30,12 @@ import {
 } from '@quackback/ids'
 import type { JSONContent } from '@tiptap/react'
 import type { EditorDocument } from '@/components/ui/rich-text-editor'
+import { getChangelogLanguagesFn } from '@/lib/server/functions/changelog-translations'
+import { ChangelogLanguageBar } from './changelog-language-bar'
+import { ChangelogVersionEditor, changelogVersionKeys } from './changelog-version-editor'
+import { ChangelogEmailAudience } from './changelog-email-audience'
+import { usePermission } from '@/lib/client/hooks/use-permission'
+import { PERMISSIONS } from '@/lib/shared/permissions'
 
 interface ChangelogModalContentProps {
   entryId: ChangelogId
@@ -33,6 +43,7 @@ interface ChangelogModalContentProps {
 }
 
 export function ChangelogModalContent({ entryId, onClose }: ChangelogModalContentProps) {
+  const intl = useIntl()
   const [contentJson, setContentJson] = useState<JSONContent | null>(null)
   const [linkedPostIds, setLinkedPostIds] = useState<PostId[]>([])
   const [categoryIds, setCategoryIds] = useState<ChangelogCategoryId[]>([])
@@ -44,6 +55,9 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
   const [displayDateTouched, setDisplayDateTouched] = useState(false)
   const [featuredImageUrl, setFeaturedImageUrl] = useState<string | null>(null)
   const [featuredImageTouched, setFeaturedImageTouched] = useState(false)
+  const [announceOnLauncher, setAnnounceOnLauncher] = useState(true)
+  const [announceTouched, setAnnounceTouched] = useState(false)
+  const launcherUpdates = useWorkspaceLauncherUpdates()
   const [mobileSettingsOpen, setMobileSettingsOpen] = useState(false)
   const [hasInitialized, setHasInitialized] = useState(false)
 
@@ -53,6 +67,28 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
   const { data: entry, isLoading } = useQuery({
     ...changelogQueries.detail(entryId),
   })
+  // The entry's languages; the bar shows once the changelog offers any.
+  const { data: languages } = useQuery({
+    queryKey: changelogVersionKeys.languages(entryId),
+    queryFn: () => getChangelogLanguagesFn({ data: { entryId } }),
+  })
+  const [activeLocale, setActiveLocale] = useState<string | null>(null)
+  const activeVersion = languages?.languages.find((l) => l.locale === activeLocale)
+  // Someone who can read drafts but not manage the changelog sees each
+  // language read-only.
+  const canManage = usePermission(PERMISSIONS.CHANGELOG_MANAGE)
+  // The open language's unsaved edits, saved before the entry so the entry's
+  // save (which closes the editor) never drops them.
+  const saveVersionEdits = useRef<(() => Promise<boolean>) | null>(null)
+  const handleSaveEditsChange = useCallback((save: (() => Promise<boolean>) | null) => {
+    saveVersionEdits.current = save
+  }, [])
+  // Beside the send switch: the email's reach by language, once the
+  // changelog offers languages.
+  const emailAudience =
+    canManage && languages && languages.languages.length > 0 ? (
+      <ChangelogEmailAudience entryId={entryId} segmentIds={segmentIds} />
+    ) : undefined
 
   const form = useForm({
     resolver: standardSchemaResolver(updateChangelogSchema),
@@ -80,6 +116,8 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
       setFeaturedImageTouched(false)
       setSegmentIds((entry.segmentIds ?? []) as SegmentId[])
       setSegmentIdsTouched(false)
+      setAnnounceOnLauncher(entry.announceOnLauncher)
+      setAnnounceTouched(false)
       setHasInitialized(true)
     }
   }, [entry, form, hasInitialized])
@@ -114,7 +152,13 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
     setSegmentIdsTouched(true)
   }
 
-  const handleSubmit = form.handleSubmit((data) => {
+  function handleAnnounceChange(announce: boolean) {
+    setAnnounceOnLauncher(announce)
+    setAnnounceTouched(true)
+  }
+
+  const handleSubmit = form.handleSubmit(async (data) => {
+    if (activeVersion && saveVersionEdits.current && !(await saveVersionEdits.current())) return
     const displayDatePayload = displayDateTouched
       ? displayDateOverride === undefined
         ? null
@@ -139,6 +183,9 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
         // isn't round-tripped; an edited one (including cleared to [])
         // replaces the stored list wholesale.
         ...(segmentIdsTouched && { segmentIds }),
+        // Same touched-gate: a value set through the API is never overwritten
+        // by an untouched editor.
+        ...(announceTouched && { announceOnLauncher }),
       },
       {
         onSuccess: () => {
@@ -152,15 +199,19 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
 
   const getSubmitButtonText = () => {
     if (updateChangelogMutation.isPending) {
-      return publishState.type === 'published' ? 'Publishing…' : 'Saving…'
+      return intl.formatMessage(
+        publishState.type === 'published'
+          ? CHANGELOG_SAVE_LABELS.publishing
+          : CHANGELOG_SAVE_LABELS.saving
+      )
     }
     switch (publishState.type) {
       case 'draft':
-        return 'Save draft'
+        return intl.formatMessage(CHANGELOG_SAVE_LABELS.saveDraft)
       case 'scheduled':
-        return 'Save schedule'
+        return intl.formatMessage(CHANGELOG_SAVE_LABELS.saveSchedule)
       case 'published':
-        return 'Update and publish'
+        return intl.formatMessage(CHANGELOG_SAVE_LABELS.updateAndPublish)
     }
   }
 
@@ -177,8 +228,17 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
       <form onSubmit={handleSubmit} onKeyDown={handleKeyDown} className="flex flex-col h-full">
         {/* Header */}
         <ModalHeader
-          section="Changelog"
-          title={entry?.title || 'Edit entry'}
+          section={intl.formatMessage({
+            id: 'admin.changelog.modal.section',
+            defaultMessage: 'Changelog',
+          })}
+          title={
+            entry?.title ||
+            intl.formatMessage({
+              id: 'admin.changelog.modal.editEntry',
+              defaultMessage: 'Edit entry',
+            })
+          }
           onClose={onClose}
           viewUrl={entry?.status === 'published' ? `/changelog/${entryId}` : null}
         />
@@ -187,14 +247,45 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
         <div className="flex flex-1 min-h-0">
           {/* Left: Content editor */}
           <div className="flex min-h-0 flex-1 flex-col overflow-hidden">
-            <ChangelogFormFields
-              form={form}
-              contentJson={contentJson}
-              onContentChange={handleContentChange}
-              error={
-                updateChangelogMutation.isError ? updateChangelogMutation.error.message : undefined
-              }
-            />
+            {languages && languages.languages.length > 0 && (
+              <ChangelogLanguageBar
+                ownLocale={languages.locale}
+                entries={languages.languages}
+                canManage={canManage}
+                active={activeVersion ? activeVersion.locale : languages.locale}
+                onSelect={(locale) => setActiveLocale(locale === languages.locale ? null : locale)}
+              />
+            )}
+            {languages && activeVersion ? (
+              <ChangelogVersionEditor
+                key={activeVersion.locale}
+                entryId={entryId}
+                locale={activeVersion.locale}
+                ownLocale={languages.locale}
+                state={activeVersion.state}
+                aiAvailable={languages.aiAvailable}
+                own={{ title: form.getValues('title') ?? '', contentJson }}
+                canEdit={canManage}
+                onSaveEditsChange={handleSaveEditsChange}
+              />
+            ) : (
+              <ChangelogFormFields
+                form={form}
+                contentJson={contentJson}
+                onContentChange={handleContentChange}
+                error={
+                  updateChangelogMutation.isError
+                    ? errorText(
+                        updateChangelogMutation.error,
+                        intl.formatMessage({
+                          id: 'admin.changelog.modal.saveFailed',
+                          defaultMessage: "Couldn't save the entry",
+                        })
+                      )
+                    : undefined
+                }
+              />
+            )}
           </div>
 
           {/* Right: Metadata sidebar (desktop only) */}
@@ -216,6 +307,10 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
             onDisplayDateClear={handleDisplayDateClear}
             featuredImageUrl={featuredImageUrl}
             onFeaturedImageChange={handleFeaturedImageChange}
+            launcherUpdates={launcherUpdates}
+            announceOnLauncher={announceOnLauncher}
+            onAnnounceOnLauncherChange={handleAnnounceChange}
+            emailAudience={emailAudience}
           />
         </div>
 
@@ -229,13 +324,18 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
           <Sheet open={mobileSettingsOpen} onOpenChange={setMobileSettingsOpen}>
             <SheetTrigger asChild>
               <Button type="button" variant="outline" size="sm" className="lg:hidden">
-                <Cog6ToothIcon className="h-4 w-4 mr-1.5" />
-                Settings
+                <Cog6ToothIcon className="h-4 w-4 me-1.5" />
+                <FormattedMessage id="admin.changelog.modal.settings" defaultMessage="Settings" />
               </Button>
             </SheetTrigger>
             <SheetContent side="bottom" className="h-[70vh]">
               <SheetHeader>
-                <SheetTitle>Entry settings</SheetTitle>
+                <SheetTitle>
+                  <FormattedMessage
+                    id="admin.changelog.modal.entrySettings"
+                    defaultMessage="Entry settings"
+                  />
+                </SheetTitle>
               </SheetHeader>
               <div className="py-4 overflow-y-auto">
                 <ChangelogMetadataSidebarContent
@@ -256,6 +356,10 @@ export function ChangelogModalContent({ entryId, onClose }: ChangelogModalConten
                   onDisplayDateClear={handleDisplayDateClear}
                   featuredImageUrl={featuredImageUrl}
                   onFeaturedImageChange={handleFeaturedImageChange}
+                  launcherUpdates={launcherUpdates}
+                  announceOnLauncher={announceOnLauncher}
+                  onAnnounceOnLauncherChange={handleAnnounceChange}
+                  emailAudience={emailAudience}
                 />
               </div>
             </SheetContent>

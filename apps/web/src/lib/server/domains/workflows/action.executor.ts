@@ -79,13 +79,17 @@ import type {
   ConversationMessageId,
   TicketStatusId,
   TicketTypeId,
+  IntegrationId,
+  WorkflowId,
 } from '@quackback/ids'
 import type {
+  StatusIncidentStatus,
   ConversationPriority,
   WorkflowBlockPayload,
   WorkflowBlockButtonOption,
   WorkflowBlockAttributeOption,
   Principal,
+  TranslatedFromMetadata,
 } from '@/lib/server/db'
 import {
   db,
@@ -117,9 +121,15 @@ import {
 } from '@/lib/server/domains/conversation/csat-request.service'
 import { resolveWorkflowVariables, type WorkflowVariables } from './workflow-variables'
 import { logRunEvent } from './workflow-run-events'
+import { translateBlockForSend } from './workflow-translation'
 import { interpolateTiptapContent } from '@/lib/shared/workflows/interpolate'
 import { tiptapJsonToText } from '@/lib/server/markdown-tiptap'
 import { logger } from '@/lib/server/logger'
+import {
+  DEFAULT_REPLY_TIME,
+  resolveReplyTime,
+  type ReplyTime,
+} from '@/lib/shared/widget/reply-time'
 import { ConflictError, NotFoundError } from '@/lib/shared/errors'
 import * as ticketService from '@/lib/server/domains/tickets/ticket.service'
 import {
@@ -161,6 +171,17 @@ const LINKED_TICKET_LOOKUP_ACTOR: Actor = boundedServiceActor(new Set())
 export interface ResolvedBlockDeps {
   variables: WorkflowVariables
   assistant: Principal
+  /** Set when the run translates its messages and the customer reads another
+   *  language than the main one (workflow-translation-language.ts). */
+  translation?: BlockTranslationTarget | null
+}
+
+/** The language a translating run sends its blocks in. */
+export interface BlockTranslationTarget {
+  workflowId: WorkflowId
+  /** The main language: the language blocks are written in. */
+  sourceLocale: string
+  targetLocale: string
 }
 
 /** What an action runs against: the target conversation + the acting principal
@@ -282,6 +303,31 @@ export type WorkflowAction =
   // Optional ticketTypeId (Phase 4): absent = the customer-category default
   // type; existing graphs convert exactly as before.
   | { type: 'convert_to_ticket'; ticketTypeId?: string }
+  | StatusWorkflowAction
+
+/**
+ * The status subject's actions. status-action.executor.ts runs them for a
+ * status workflow's run, which has no conversation; authoring keeps them off
+ * conversation workflows (workflow-subject.ts), and applyAction refuses them.
+ * `send_webhook` is shared by both subjects.
+ */
+export type StatusWorkflowAction =
+  // Ring the bell for these teammates; anyone who no longer manages or
+  // publishes the status page is left out when it runs.
+  | { type: 'notify_team'; principalIds: PrincipalId[] }
+  // Post the triggering status event to one channel of a connected chat
+  // integration, worded as the integration words it for a mapped channel.
+  | { type: 'post_to_chat'; integrationId: IntegrationId; channelId: string }
+  // Post the triggering monitor's Not posted incident, unattended: the same
+  // guarded post the escalation sweep makes.
+  | { type: 'post_status_incident' }
+  | { type: 'snooze_status_incident'; minutes: number }
+  | {
+      type: 'add_status_incident_update'
+      body: string
+      status: StatusIncidentStatus
+      notifySubscribers: boolean
+    }
 
 export interface ActionResult {
   /** A short label of what happened, or null for a deferred no-op. */
@@ -333,7 +379,7 @@ function blockFallbackContent(
 function buildBlockPayload(
   block: BlockSendSpec,
   base: { runId: string; nodeId: string },
-  replyTimeStatus: 'online' | 'away' | null
+  replyTime: { status: 'online' | 'away'; replyTime: ReplyTime } | null
 ): WorkflowBlockPayload {
   const common = { v: 1 as const, ...base, waiting: INTERACTIVE_BLOCK_KINDS.has(block.kind) }
   switch (block.kind) {
@@ -362,7 +408,12 @@ function buildBlockPayload(
         commentPrompt: block.commentPrompt ?? '',
       }
     case 'replyTime':
-      return { ...common, kind: 'replyTime', status: replyTimeStatus ?? 'online' }
+      return {
+        ...common,
+        kind: 'replyTime',
+        status: replyTime?.status ?? 'online',
+        replyTime: replyTime?.replyTime ?? DEFAULT_REPLY_TIME,
+      }
   }
 }
 
@@ -397,21 +448,61 @@ async function sendBlock(
   const assistantConfig = await getAssistantRuntimeConfig()
 
   let resolvedBody: TiptapContent | null = null
-  let replyTimeStatus: 'online' | 'away' | null = null
+  // The block as sent: the authored one, or its translation.
+  let sent: BlockSendSpec = block
+  let translatedFrom: TranslatedFromMetadata | undefined
+  let replyTimeResolved: { status: 'online' | 'away'; replyTime: ReplyTime } | null = null
   let content: string
   if (block.kind === 'replyTime') {
     const { getOfficeHoursSchedule } =
       await import('@/lib/server/domains/settings/settings.office-hours')
     const { buildReplyTimeMessage } =
       await import('@/lib/server/domains/office-hours/reply-time-message')
-    const schedule = await getOfficeHoursSchedule()
-    const resolved = buildReplyTimeMessage(schedule)
-    replyTimeStatus = resolved.status
+    const { getMessengerConfig } = await import('@/lib/server/domains/settings/settings.widget')
+    // The reply time only words the line: an unreadable messenger config
+    // falls back to the default rather than failing the step.
+    const [schedule, replyTime] = await Promise.all([
+      getOfficeHoursSchedule(),
+      getMessengerConfig().then(
+        (messenger) => resolveReplyTime(messenger.replyTime),
+        (error: unknown) => {
+          log.warn({ err: error }, 'messenger config unreadable; default reply time')
+          return DEFAULT_REPLY_TIME
+        }
+      ),
+    ])
+    const resolved = buildReplyTimeMessage(schedule, replyTime)
+    replyTimeResolved = { status: resolved.status, replyTime }
     content = resolved.content
   } else {
     const variables = resolvedDeps?.variables ?? (await resolveWorkflowVariables(conversationId))
-    resolvedBody = interpolateTiptapContent(block.body, variables)
-    content = blockFallbackContent(resolvedBody, block)
+    // A translating run sends the block in the customer's language; on any
+    // failure translateBlockForSend answers null and the original goes out.
+    const target = resolvedDeps?.translation
+    const translated = target
+      ? await translateBlockForSend({
+          workflowId: target.workflowId,
+          nodeId,
+          block,
+          sourceLocale: target.sourceLocale,
+          targetLocale: target.targetLocale,
+        })
+      : null
+    sent = translated ?? block
+    resolvedBody = interpolateTiptapContent(sent.body, variables)
+    content = blockFallbackContent(resolvedBody, sent)
+    if (translated && target) {
+      // Teammates read the original beside the translation (message-bubble's
+      // "translated from"); the visitor's copy of a message never carries it.
+      translatedFrom = {
+        originalContent: blockFallbackContent(
+          interpolateTiptapContent(block.body, variables),
+          block
+        ),
+        sourceLocale: target.sourceLocale,
+        targetLocale: target.targetLocale,
+      }
+    }
   }
 
   const blockAuthor = {
@@ -425,7 +516,10 @@ async function sendBlock(
     // send path) — same as Quinn's normal (non-handover) answer.
     waiting: false,
     contentJson: block.kind === 'replyTime' ? null : resolvedBody,
-    metadata: { block: buildBlockPayload(block, { runId, nodeId }, replyTimeStatus) },
+    metadata: {
+      block: buildBlockPayload(sent, { runId, nodeId }, replyTimeResolved),
+      ...(translatedFrom ? { translatedFrom } : {}),
+    },
   }
   const messageDTO =
     block.kind === 'csat'
@@ -469,6 +563,46 @@ async function sendBlock(
  * Apply one action to the conversation in `ctx`. Returns an ActionResult.
  * Throws on failure — the caller decides whether to continue.
  */
+/**
+ * POST one workflow webhook: signed like every other webhook, with the secret
+ * for this URL (see domains/webhooks/signing.ts), and delivered through
+ * safeFetch (the SSRF chokepoint: no redirects, IP-pinned). `deliveryId` is
+ * stable per run and step, so a receiver can dedupe a retried delivery. A
+ * non-2xx or network error throws, so the engine records the step as failed.
+ */
+export async function deliverWorkflowWebhook(
+  url: string,
+  deliveryId: string,
+  data: Record<string, unknown>
+): Promise<void> {
+  const [{ safeFetch }, { webhookSignatureHeaders, workflowWebhookSecret }] = await Promise.all([
+    import('@/lib/server/content/ssrf-guard'),
+    import('@/lib/server/domains/webhooks/signing'),
+  ])
+  const body = JSON.stringify({
+    id: deliveryId,
+    type: 'workflow.send_webhook',
+    createdAt: new Date().toISOString(),
+    data,
+  })
+  const res = await safeFetch(url, {
+    // Only takes effect for the e2e suite's own sink, behind the harness
+    // gate (same allowance as events/handlers/webhook.ts).
+    allowE2eWebhookSink: true,
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      ...webhookSignatureHeaders(workflowWebhookSecret(url), body),
+      'X-Quackback-Event': 'workflow.send_webhook',
+      'X-Quackback-Delivery-Id': deliveryId,
+      'Idempotency-Key': deliveryId,
+    },
+    body,
+    timeoutMs: 5000,
+  })
+  if (!res.ok) throw new Error(`send_webhook HTTP ${res.status}`)
+}
+
 export async function applyAction(
   action: WorkflowAction,
   ctx: WorkflowContext
@@ -582,40 +716,12 @@ export async function applyAction(
       if (!ctx.runId || !ctx.workflowId || !action.nodeId) {
         throw new Error('send_webhook requires workflow run and action identity')
       }
-      const deliveryId = `workflow:${ctx.runId}:${action.nodeId}`
-      const createdAt = new Date().toISOString()
-      const [{ safeFetch }, { webhookSignatureHeaders, workflowWebhookSecret }] = await Promise.all(
-        [import('@/lib/server/content/ssrf-guard'), import('@/lib/server/domains/webhooks/signing')]
-      )
-      const body = JSON.stringify({
-        id: deliveryId,
-        type: 'workflow.send_webhook',
-        createdAt,
-        data: {
-          conversationId,
-          workflowId: ctx.workflowId,
-          runId: ctx.runId,
-          actionId: action.nodeId,
-        },
+      await deliverWorkflowWebhook(action.url, `workflow:${ctx.runId}:${action.nodeId}`, {
+        conversationId,
+        workflowId: ctx.workflowId,
+        runId: ctx.runId,
+        actionId: action.nodeId,
       })
-      const res = await safeFetch(action.url, {
-        // Only takes effect for the e2e suite's own sink, behind the harness
-        // gate (same allowance as events/handlers/webhook.ts).
-        allowE2eWebhookSink: true,
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          // Signed like every other webhook, with the secret for this URL
-          // (see domains/webhooks/signing.ts), so the receiver can verify it.
-          ...webhookSignatureHeaders(workflowWebhookSecret(action.url), body),
-          'X-Quackback-Event': 'workflow.send_webhook',
-          'X-Quackback-Delivery-Id': deliveryId,
-          'Idempotency-Key': deliveryId,
-        },
-        body,
-        timeoutMs: 5000,
-      })
-      if (!res.ok) throw new Error(`send_webhook HTTP ${res.status}`)
       return label('webhook sent')
     }
     case 'send_block': {
@@ -719,6 +825,12 @@ export async function applyAction(
       await ticketService.setTicketStatus(linked.id, action.statusId, ticketActionActor(actor))
       return label('ticket status updated')
     }
+    case 'notify_team':
+    case 'post_to_chat':
+    case 'post_status_incident':
+    case 'snooze_status_incident':
+    case 'add_status_incident_update':
+      throw new Error(`${action.type} runs only on a status workflow`)
     case 'convert_to_ticket': {
       const existing = await getLinkedCustomerTicket(conversationId, LINKED_TICKET_LOOKUP_ACTOR)
       if (existing) return label('already a ticket')

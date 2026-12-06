@@ -245,7 +245,7 @@ test.describe('widget chat: what the endpoints refuse', () => {
       )
       expect(list.value?.conversations).toEqual([])
       const unread = await widgetFn(request, 'widgetGetMessengerUnreadFn')
-      expect(unread.value).toEqual({ conversations: 0, total: 0 })
+      expect(unread.value).toEqual({ conversations: 0, total: 0, newestReplyId: null })
     }
   )
 
@@ -348,6 +348,8 @@ test.describe('widget chat: the live thread', () => {
 
       const followUp = `${marker} follow-up`
       await visitorType(widget, followUp)
+      // Sent: the composer is empty again, so the text left is the bubble's.
+      await expect(composer(widget)).not.toContainText(followUp, { timeout: 15_000 })
       await expect(widget.getByText(followUp)).toBeVisible({ timeout: 15_000 })
       // Live in the teammate's open thread, no reload.
       await expect(admin.getByText(followUp).first()).toBeVisible({ timeout: 15_000 })
@@ -670,7 +672,7 @@ test.describe('widget chat: identified visitors', () => {
       await expect(widgetTab(again, 'Tickets')).toBeVisible({ timeout: 20_000 })
       const labels = await again
         .getByRole('button', {
-          name: /^(?:\d+ unread )?(Home|Messages|Tickets|Help|News|Feedback)$/,
+          name: /^(?:\d+ (?:unread|tickets? updated|new updates?) )?(Home|Messages|Tickets|Help|News|Feedback)$/,
         })
         .allTextContents()
       const order = labels.map((l) => l.replace(/^\d+/, '').trim())

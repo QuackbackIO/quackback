@@ -1,8 +1,9 @@
 /**
- * The words for plan limits, shared by the admin banner, the sidebar line,
- * the Plan limits page, the billing usage card and the downgrade dialog, so
- * every surface says the same thing about the same row. Pure: the date comes
- * in already formatted.
+ * The words for plan limits, shared by the Plan limits page, the billing
+ * usage card and the downgrade dialog, so every surface says the same thing
+ * about the same row. Pure: the date comes in already formatted. The strip
+ * over every admin page and its sidebar line word themselves (see
+ * `components/admin/plan-limits/plan-limits-words`).
  */
 import type { PlanLimitsPage } from '@/lib/server/domains/plan-limits/plan-limits.page'
 import {
@@ -13,12 +14,6 @@ import {
 import { PLAN_CATALOGUE, type PlanId } from '@/lib/server/domains/settings/cloud/cloud.types'
 import { PLAN_ONLY_FEATURES } from '@/lib/server/domains/settings/plan-only-features'
 import { PLAN_NUMERIC_CAPS, type PlanCapKey } from './plan-downgrade'
-import {
-  planLimitsBannerShows,
-  planLimitsIssueCount,
-  planLimitsLink,
-  type PlanLimitsBannerLimits,
-} from './plan-limits-shown'
 
 /**
  * A plan limits calendar day (YYYY-MM-DD) as an instant to format with
@@ -78,6 +73,7 @@ export const PLAN_CAP_LABELS: Record<PlanCapKey | 'aiTokensPerMonth' | 'emailsPe
   maxInboundEmailAddresses: 'Inbound email addresses',
   maxHelpCenterLocales: 'Help center languages',
   maxStatusSubscribers: 'Status subscribers',
+  maxStatusMonitors: 'Checked monitors',
   aiTokensPerMonth: 'AI usage',
   emailsPerMonth: 'Emails',
 }
@@ -131,6 +127,12 @@ export function capConsequence(
       return 'No new addresses. Existing ones keep working.'
     case 'maxStatusSubscribers':
       return 'New sign-ups stop at the cap. Existing subscribers keep getting updates.'
+    case 'maxStatusMonitors': {
+      const history = excess === 1 ? 'Its history stays.' : 'Their history stays.'
+      return grace
+        ? on(`${plural(excess, 'checked monitor pauses', 'checked monitors pause')}. ${history}`)
+        : `${plural(excess, 'checked monitor is', 'checked monitors are')} paused. ${history}`
+    }
   }
 }
 
@@ -141,6 +143,11 @@ export function infoRowNote(row: { key: string; message: string; cap: number }):
   if (row.key === 'maxPosts') return `New posts stop at ${row.cap}. Existing posts stay.`
   if (row.key === 'maxStatusSubscribers') {
     return `New sign-ups stop at ${row.cap}. Existing subscribers keep getting updates.`
+  }
+  if (row.key === 'maxStatusMonitors') {
+    return row.cap === 0
+      ? 'Checks pause after 7 days. Monitors and their history stay.'
+      : `Checks on monitors over ${row.cap} pause after 7 days. Monitors and their history stay.`
   }
   return capConsequence(row.key as PlanCapKey, 0, 'enforced', '')
 }
@@ -181,109 +188,6 @@ export function featureConsequence(
       return 'New translations pause. Published ones stay.'
     default:
       return 'Pauses.'
-  }
-}
-
-/** The excess of each over cap, as a short clause for the enforced banner. */
-function pausedClause(issue: { key: string; used: number; cap: number }): string | null {
-  const n = issue.used - issue.cap
-  switch (issue.key) {
-    case 'maxBoards':
-      return `${plural(n, 'board is', 'boards are')} read-only`
-    case 'maxTeamSeats':
-      return `${plural(n, 'teammate has', 'teammates have')} no admin access`
-    case 'maxStatusComponents':
-      return `${plural(n, 'status component is', 'status components are')} hidden`
-    case 'maxCustomRoles':
-      return 'custom roles are locked'
-    case 'maxSendingDomains':
-      return `${plural(n, 'sending domain is', 'sending domains are')} paused`
-    case 'maxHelpCenterLocales':
-      return `${plural(n, 'help center language is', 'help center languages are')} locked`
-    default:
-      return null
-  }
-}
-
-/** Feature names that take a plural verb. */
-const PLURAL_FEATURES = new Set<PlanFeatureKey>(['webhooks', 'workflows', 'integrations'])
-
-/** At most two clauses as a sentence, then a count of the rest: "A and B. 2 more things are paused." */
-function joinClauses(clauses: string[]): string {
-  if (clauses.length <= 1) return clauses[0] ?? ''
-  const two = `${clauses[0]} and ${clauses[1]}`
-  const rest = clauses.length - 2
-  if (rest === 0) return two
-  return `${two}. ${plural(rest, 'more thing is', 'more things are')} paused`
-}
-
-/** Caps over whose counts the viewer does not get, said without a number. */
-const WITHHELD_CLAUSE: Partial<Record<string, string>> = {
-  maxTeamSeats: 'some teammates have no admin access',
-}
-
-/** "4 boards are read-only and webhooks are paused", from the caps first, then features. */
-export function pausedSummary(
-  limits: Pick<PlanLimitsBannerLimits, 'issues' | 'featureIssues' | 'withheldIssues'>
-): string {
-  const clauses = [
-    ...limits.issues.map(pausedClause),
-    ...(limits.withheldIssues ?? []).map((key) => WITHHELD_CLAUSE[key] ?? null),
-  ].filter((c): c is string => c !== null)
-  for (const feature of limits.featureIssues) {
-    const name = `${feature.label.charAt(0).toLowerCase()}${feature.label.slice(1)}`
-    clauses.push(`${name} ${PLURAL_FEATURES.has(feature.key) ? 'are' : 'is'} paused`)
-  }
-  const text = joinClauses(clauses)
-  return text ? `${text.charAt(0).toUpperCase()}${text.slice(1)}.` : ''
-}
-
-export interface PlanLimitsBannerCopy {
-  tone: 'grace' | 'enforced'
-  title: string
-  body: string
-  /** The link's label, or null when this viewer has nowhere to go (see `planLimitsLink`). */
-  action: string | null
-}
-
-/**
- * The admin banner's words, or null when it shows nothing: no plan billing,
- * nothing is over, or only paused features remain once enforced (each of
- * those pages carries its own line, and an ended trial keeps its strip).
- */
-export function planLimitsBannerCopy(
-  limits: Omit<PlanLimitsBannerLimits, 'graceEndsAt' | 'deadlineDay'>,
-  date: string
-): PlanLimitsBannerCopy | null {
-  if (!isPlanLimitsOver(limits)) return null
-  const title = limits.planName
-    ? `Your workspace is over the ${limits.planName} plan's limits.`
-    : "Your workspace is over its plan's limits."
-  const ask = 'Ask someone who manages billing to upgrade.'
-  if (!planLimitsBannerShows(limits)) return null
-  const action = planLimitsLink(limits)?.label ?? null
-  if (limits.phase === 'enforced') {
-    return {
-      tone: 'enforced',
-      title,
-      body: `${pausedSummary(limits)} ${
-        limits.canManageBilling ? 'They come back when you upgrade.' : ask
-      }`,
-      action,
-    }
-  }
-  const n = planLimitsIssueCount(limits)
-  const fix =
-    n > 0 ? `Fix ${plural(n, 'issue', 'issues')} by ${date}` : `Some features pause after ${date}`
-  return {
-    tone: 'grace',
-    title,
-    body: limits.canManageBilling
-      ? n > 0
-        ? `${fix}, or upgrade to keep everything.`
-        : `${fix}. Upgrade to keep everything.`
-      : `${fix}. ${ask}`,
-    action,
   }
 }
 

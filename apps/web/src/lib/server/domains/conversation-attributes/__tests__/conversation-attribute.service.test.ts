@@ -131,10 +131,14 @@ describe.skipIf(!fixture.available)(
       })
       expect(updated.options![2].id).not.toBe(low.id)
 
-      // Omitting an existing option id is a removal — refused (values store ids).
+      // Omitting an existing option id is a removal — refused (values store ids),
+      // with its own code and the labels the page words it with.
       await expect(
         updateConversationAttribute(created.id, { options: [{ id: low.id, label: 'Minor' }] })
-      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+      ).rejects.toMatchObject({
+        code: 'OPTIONS_CANNOT_BE_REMOVED',
+        values: { names: 'High, Critical' },
+      })
       // Unknown ids can't be smuggled in either.
       await expect(
         updateConversationAttribute(created.id, {

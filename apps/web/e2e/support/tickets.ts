@@ -10,6 +10,7 @@ import { createHmac, randomBytes, randomUUID } from 'node:crypto'
 import type {
   APIRequestContext,
   Browser,
+  BrowserContextOptions,
   Locator,
   Page,
   PlaywrightWorkerArgs,
@@ -248,7 +249,11 @@ export async function waitForTicket(
  * A browser signed in as `userId` (a fresh customer), by a minted session
  * row, the same way mint-support-sessions.ts signs in the seeded people.
  */
-export async function signedInAs(browser: Browser, userId: string): Promise<Page> {
+export async function signedInAs(
+  browser: Browser,
+  userId: string,
+  contextOptions: BrowserContextOptions = {}
+): Promise<Page> {
   const env = supportEnv()
   const secret = env.app.SECRET_KEY
   const token = randomBytes(24).toString('base64url')
@@ -270,6 +275,7 @@ export async function signedInAs(browser: Browser, userId: string): Promise<Page
     sameSite: 'Lax' as const,
   }
   const context = await browser.newContext({
+    ...contextOptions,
     storageState: {
       cookies: [
         { ...cookie, name: 'better-auth.session_token', secure: false },

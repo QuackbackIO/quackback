@@ -5,6 +5,7 @@ import { cleanup, render, waitFor } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { englishIntl } from '@/test/english-intl'
 
 vi.mock('@tanstack/react-router', () => ({
   useSearch: () => ({}),
@@ -14,6 +15,7 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 
 const { INTEGRATION_SETTINGS } = await import('../integration-settings-registry')
+const { setupCopy } = await import('../provider-setup')
 
 afterEach(cleanup)
 
@@ -52,7 +54,15 @@ describe('integration connect config', () => {
   it('setup steps never point at a bare "Connect" button unless the button reads that', () => {
     const offenders = Object.entries(INTEGRATION_SETTINGS)
       .filter(([, entry]) =>
-        entry.setup.steps.some((step) => />Connect<\/span>/.test(renderToStaticMarkup(<>{step}</>)))
+        setupCopy(englishIntl, entry.setup, entry.catalog.name).steps.some((step) =>
+          />Connect<\/span>/.test(
+            renderToStaticMarkup(
+              <IntlProvider locale="en" messages={{}}>
+                {step}
+              </IntlProvider>
+            )
+          )
+        )
       )
       .map(([type]) => type)
     // Azure DevOps is the one connect button that reads just "Connect".

@@ -7,8 +7,8 @@
  * original already rides along on `message.translatedFrom` from the thread
  * load.
  */
-import { useCallback, useMemo, useState } from 'react'
 import { useIntl } from 'react-intl'
+import { useCallback, useMemo, useState } from 'react'
 import { useMutation, useQuery } from '@tanstack/react-query'
 import { toast } from 'sonner'
 import type { ConversationId } from '@quackback/ids'
@@ -29,9 +29,9 @@ import {
 
 /** Human language name from a BCP-47 tag, e.g. "fr" -> "French". Falls back
  *  to the raw tag when Intl can't resolve it (unrecognized/malformed tag). */
-export function languageDisplayName(tag: string): string {
+export function languageDisplayName(tag: string, locale = 'en'): string {
   try {
-    return new Intl.DisplayNames(['en'], { type: 'language' }).of(tag) ?? tag
+    return new Intl.DisplayNames([locale], { type: 'language' }).of(tag) ?? tag
   } catch {
     return tag
   }
@@ -120,13 +120,25 @@ export function useInboxTranslation({
     mutationFn: (next: boolean) =>
       setInboxTranslationEnabledFn({ data: { conversationId, enabled: next } }),
     onSuccess: onChanged,
-    onError: () => toast.error('Failed to update translation'),
+    onError: () =>
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.inbox.useInboxTranslation.failedToUpdateTranslation',
+          defaultMessage: 'Failed to update translation',
+        })
+      ),
   })
 
   const dismissMutation = useMutation({
     mutationFn: () => dismissInboxTranslationSuggestionFn({ data: { conversationId } }),
     onSuccess: onChanged,
-    onError: () => toast.error('Failed to dismiss suggestion'),
+    onError: () =>
+      toast.error(
+        intl.formatMessage({
+          id: 'admin.inbox.useInboxTranslation.failedToDismissSuggestion',
+          defaultMessage: 'Failed to dismiss suggestion',
+        })
+      ),
   })
 
   const detected = translationState?.detectedCustomerLanguage ?? null
@@ -158,27 +170,48 @@ export function useInboxTranslation({
 
   const translationFor = useCallback(
     (message: AgentConversationMessageDTO): MessageTranslationDisplay | undefined => {
-      if (!enabledFlag || !translationState?.enabled) return undefined
-      if (message.isInternal || message.contentJson) return undefined
+      if (!enabledFlag || message.isInternal) return undefined
       const showingOriginal = showOriginalIds.has(message.id)
       const onToggleOriginal = () => toggleOriginal(message.id)
+
+      // A message sent translated (a teammate's reply, or a workflow message
+      // in the customer's language) always offers its original, whether or
+      // not translation is on for the conversation now.
+      if (message.senderType === 'agent' && message.translatedFrom) {
+        return {
+          label: intl.formatMessage(
+            {
+              id: 'admin.inbox.translation.translatedTo',
+              defaultMessage: 'Translated to {language}',
+            },
+            { language: languageDisplayName(message.translatedFrom.targetLocale, intl.locale) }
+          ),
+          translatedContent: message.content,
+          originalContent: message.translatedFrom.originalContent,
+          showingOriginal,
+          onToggleOriginal,
+        }
+      }
+      if (!translationState?.enabled || message.contentJson) return undefined
 
       if (message.senderType === 'visitor') {
         const fetched = translationsQuery.data?.translations[message.id]
         if (!fetched) return undefined
         return {
-          label: `Translated from ${languageDisplayName(fetched.sourceLocale ?? detectedForDisplay ?? '')}`,
+          label: intl.formatMessage(
+            {
+              id: 'admin.inbox.translation.translatedFrom',
+              defaultMessage: 'Translated from {language}',
+            },
+            {
+              language: languageDisplayName(
+                fetched.sourceLocale ?? detectedForDisplay ?? '',
+                intl.locale
+              ),
+            }
+          ),
           translatedContent: fetched.content,
           originalContent: message.content,
-          showingOriginal,
-          onToggleOriginal,
-        }
-      }
-      if (message.senderType === 'agent' && message.translatedFrom) {
-        return {
-          label: `Translated to ${languageDisplayName(message.translatedFrom.targetLocale)}`,
-          translatedContent: message.content,
-          originalContent: message.translatedFrom.originalContent,
           showingOriginal,
           onToggleOriginal,
         }
@@ -192,6 +225,7 @@ export function useInboxTranslation({
       translationsQuery.data,
       detectedForDisplay,
       toggleOriginal,
+      intl,
     ]
   )
 
@@ -207,7 +241,9 @@ export function useInboxTranslation({
   return {
     overAllowanceNotice,
     showSuggestionBanner,
-    detectedLanguageLabel: detectedForDisplay ? languageDisplayName(detectedForDisplay) : '',
+    detectedLanguageLabel: detectedForDisplay
+      ? languageDisplayName(detectedForDisplay, intl.locale)
+      : '',
     dismissSuggestion: () => dismissMutation.mutate(),
     activateFromSuggestion: () => toggleMutation.mutate(true),
     enabled: translationState?.enabled ?? false,

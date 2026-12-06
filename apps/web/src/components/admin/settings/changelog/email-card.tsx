@@ -1,4 +1,5 @@
-import { SettingsCard } from '@/components/admin/settings/settings-card'
+import { useIntl } from 'react-intl'
+import { SettingsCard, AllEmailsLink } from '@/components/admin/settings/settings-card'
 import { Switch } from '@/components/ui/switch'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { CsvImportSection } from './csv-import-section'
@@ -12,11 +13,25 @@ interface EmailCardProps {
 }
 
 export function EmailCard({ settings, onChange, disabled }: EmailCardProps) {
+  const intl = useIntl()
   return (
-    <SettingsCard title="Email" description="Who gets emailed when you publish an entry.">
+    <SettingsCard
+      title={intl.formatMessage({
+        id: 'admin.settings.changelogSettings.email.title',
+        defaultMessage: 'Email',
+      })}
+      description={intl.formatMessage({
+        id: 'admin.settings.changelogSettings.email.description',
+        defaultMessage: 'Who gets emailed when you publish an entry.',
+      })}
+      action={<AllEmailsLink group="changelog" />}
+    >
       <SettingRows>
         <SettingRow
-          label="Send changelog emails"
+          label={intl.formatMessage({
+            id: 'admin.settings.changelogSettings.email.sendEmails',
+            defaultMessage: 'Send changelog emails',
+          })}
           htmlFor="changelog-emails-enabled"
           control={
             <Switch
@@ -29,8 +44,14 @@ export function EmailCard({ settings, onChange, disabled }: EmailCardProps) {
         />
         <SurfaceSenderRow surface="changelog" />
         <SettingRow
-          label="Auto-subscribe users"
-          description="Subscribe new users automatically"
+          label={intl.formatMessage({
+            id: 'admin.settings.changelogSettings.email.autoSubscribe',
+            defaultMessage: 'Auto-subscribe users',
+          })}
+          description={intl.formatMessage({
+            id: 'admin.settings.changelogSettings.email.autoSubscribeDescription',
+            defaultMessage: 'Subscribe new users automatically',
+          })}
           htmlFor="changelog-auto-subscribe"
           control={
             <Switch

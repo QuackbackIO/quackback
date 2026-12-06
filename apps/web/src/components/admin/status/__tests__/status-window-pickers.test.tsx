@@ -1,12 +1,13 @@
 // @vitest-environment happy-dom
 /**
- * An end picked before the start keeps the time the admin picked, next to the
- * "must be after the start" message. The pickers used to take the start as
+ * A resolve time picked before the start keeps the time the admin picked,
+ * next to the "must be after" message. The pickers used to take the start as
  * their minimum and quietly move such an end up to the start, so the field
  * showed the start's time beside an error about a time nobody chose.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => vi.fn() }))
 vi.mock('@/routes/admin/status', () => ({
@@ -21,7 +22,6 @@ vi.mock('../status-incident-fields', () => ({
   templateToAffectedRows: () => [],
 }))
 
-import { ScheduleMaintenanceDialog } from '../status-schedule-maintenance-dialog'
 import { ReportIncidentDialog } from '../status-report-incident-dialog'
 
 const realTz = process.env.TZ
@@ -50,24 +50,9 @@ function fieldText(label: string) {
   return (screen.getByText(label).parentElement as HTMLElement).textContent ?? ''
 }
 
-describe('maintenance window pickers', () => {
-  it('keep an end before the start as picked, and say it must come after', () => {
-    render(<ScheduleMaintenanceDialog />)
-    fireEvent.click(screen.getByRole('button', { name: 'Schedule maintenance' }))
-
-    pickTime('Scheduled start', '12:00')
-    pickTime('Scheduled end', '10:00')
-
-    expect(fieldText('Scheduled start')).toContain('12:00')
-    expect(fieldText('Scheduled end')).toContain('10:00')
-    expect(fieldText('Scheduled end')).not.toContain('12:00')
-    expect(screen.getByText('The end must be after the start.')).toBeInTheDocument()
-  })
-})
-
 describe('past incident pickers', () => {
   it('keep a resolve time before the start as picked, and say it must come after', () => {
-    render(<ReportIncidentDialog />)
+    renderInEnglish(<ReportIncidentDialog />)
     fireEvent.click(screen.getByRole('button', { name: /Report incident/ }))
     fireEvent.click(screen.getByRole('button', { name: 'Log a past incident instead' }))
 

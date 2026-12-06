@@ -1,5 +1,6 @@
 // @vitest-environment happy-dom
 import { render as baseRender, screen, fireEvent, waitFor } from '@testing-library/react'
+import { EnglishIntl } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { describe, expect, it, vi, beforeEach } from 'vitest'
 import { createAutosaveMutationCache } from '@/lib/client/autosave'
@@ -65,7 +66,11 @@ function render(ui: React.ReactElement) {
     mutationCache: createAutosaveMutationCache(),
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  return baseRender(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
+  return baseRender(
+    <EnglishIntl>
+      <QueryClientProvider client={client}>{ui}</QueryClientProvider>
+    </EnglishIntl>
+  )
 }
 
 beforeEach(() => {

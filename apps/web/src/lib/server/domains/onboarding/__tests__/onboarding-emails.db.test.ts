@@ -44,6 +44,7 @@ vi.mock('@quackback/email', async (importOriginal) => ({
 
 import {
   NUDGE_DELAY_MS,
+  STALLED_DELAY_MS,
   ONBOARDING_EMAIL_QUEUE,
   scheduleOnboardingEmails,
   sendOnboardingEmail,
@@ -165,7 +166,7 @@ describe.skipIf(!fixture.available)('setup emails (real DB)', () => {
     expect(token.action).toBe('unsubscribe_onboarding')
   })
 
-  it('nudges once on day two with the next step, unless the first result has happened', async () => {
+  it('nudges once on day two with the next step, moving on once a module has its first customer', async () => {
     expect(await sendOnboardingEmail('nudge', owner)).toEqual({ sent: true })
     expect(mail.nudge.mock.calls[0][0]).toMatchObject({
       subject: 'Your next step in Acme',
@@ -191,13 +192,20 @@ describe.skipIf(!fixture.available)('setup emails (real DB)', () => {
       senderType: 'visitor',
       content: 'Hello',
     })
-    expect(await sendOnboardingEmail('nudge', owner)).toEqual({
-      sent: false,
-      reason: 'first-result-reached',
+    // Support has its first customer; feedback, on by default, still waits.
+    expect(await sendOnboardingEmail('nudge', owner)).toEqual({ sent: true })
+    expect(mail.nudge.mock.calls[1][0]).toMatchObject({ cta: { label: 'Create a feedback board' } })
+  })
+
+  it('sends the day-ten nudge with its own words', async () => {
+    expect(await sendOnboardingEmail('stalled', owner)).toEqual({ sent: true })
+    expect(mail.nudge.mock.calls[0][0]).toMatchObject({
+      subject: 'One step to your first customer in Acme',
+      cta: { label: 'Put Messenger on your site' },
     })
   })
 
-  it('is armed by the first win, not by chores: a finished checklist still nudges', async () => {
+  it('is armed by first customers, not by chores: a finished tab still nudges to share', async () => {
     await seedWorkspace({ goals: ['product_feedback'] })
     await testDb.insert(boards).values({ name: 'Ideas', slug: createId('board') })
     await testDb.update(settings).set({
@@ -211,7 +219,7 @@ describe.skipIf(!fixture.available)('setup emails (real DB)', () => {
     })
     expect(await sendOnboardingEmail('nudge', owner)).toEqual({ sent: true })
     expect(mail.nudge.mock.calls[0][0]).toMatchObject({
-      cta: { label: 'A customer creates a post', url: 'https://acme.quackback.test/admin' },
+      cta: { label: 'Share your board link' },
     })
   })
 
@@ -223,15 +231,18 @@ describe.skipIf(!fixture.available)('setup emails (real DB)', () => {
     })
   })
 
-  it('queues the welcome now and the nudge for day two', async () => {
+  it('queues the welcome now, the nudge for day two and the last nudge for day ten', async () => {
     const now = new Date()
     await scheduleOnboardingEmails(owner, now)
     const jobs = (await testDb.execute(
       sql`select payload, run_at from job_queue where queue = ${ONBOARDING_EMAIL_QUEUE} and payload->>'principalId' = ${owner} order by run_at`
     )) as unknown as { payload: { kind: string }; run_at: Date | string }[]
-    expect(jobs.map((job) => job.payload.kind)).toEqual(['welcome', 'nudge'])
+    expect(jobs.map((job) => job.payload.kind)).toEqual(['welcome', 'nudge', 'stalled'])
     expect(new Date(jobs[1].run_at).getTime() - new Date(jobs[0].run_at).getTime()).toBe(
       NUDGE_DELAY_MS
+    )
+    expect(new Date(jobs[2].run_at).getTime() - new Date(jobs[0].run_at).getTime()).toBe(
+      STALLED_DELAY_MS
     )
   })
 
@@ -263,24 +274,17 @@ describe.skipIf(!fixture.available)('setup emails (real DB)', () => {
     }
   })
 
-  it('writes in the language the owner chose, else the one their browser asked for', async () => {
-    expect(await sendOnboardingEmail('welcome', owner, new Date(), 'ar')).toEqual({ sent: true })
+  it('writes in the language the owner chose, else the detected one, else the main language', async () => {
+    const [row] = await testDb.select().from(principal).where(eq(principal.id, owner))
+    await testDb.update(user).set({ detectedLocale: 'ar' }).where(eq(user.id, row.userId!))
+    expect(await sendOnboardingEmail('welcome', owner)).toEqual({ sent: true })
     expect(mail.welcome.mock.calls[0][0]).toMatchObject({ lang: 'ar', dir: 'rtl' })
 
     await testDb.delete(onboardingEmails)
-    const [row] = await testDb.select().from(principal).where(eq(principal.id, owner))
     await testDb.update(user).set({ preferredLanguage: 'de' }).where(eq(user.id, row.userId!))
-    expect(await sendOnboardingEmail('welcome', owner, new Date(), 'ar')).toEqual({ sent: true })
+    expect(await sendOnboardingEmail('welcome', owner)).toEqual({ sent: true })
     const german = mail.welcome.mock.calls[1][0] as { lang: string; subject: string }
     expect(german.lang).toBe('de')
     expect(german.subject).not.toBe('Acme is ready, Sam')
-  })
-
-  it('carries the browser language from the first landing into the queued jobs', async () => {
-    await scheduleOnboardingEmails(owner, new Date(), 'fr')
-    const jobs = (await testDb.execute(
-      sql`select payload from job_queue where queue = ${ONBOARDING_EMAIL_QUEUE} and payload->>'principalId' = ${owner}`
-    )) as unknown as { payload: { locale?: string } }[]
-    expect(jobs.map((job) => job.payload.locale)).toEqual(['fr', 'fr'])
   })
 })

@@ -7,7 +7,8 @@
  * the external platform. The secret must therefore be visible in the UI.
  */
 import { describe, it, expect, vi, afterEach } from 'vitest'
-import { render, screen, cleanup } from '@testing-library/react'
+import { screen, cleanup } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { StatusSyncConfig } from '../status-sync-config'
 
 vi.mock('@tanstack/react-query', () => ({
@@ -30,7 +31,7 @@ afterEach(cleanup)
 const SECRET = 'whsec_test_secret_123'
 
 function renderConfig(overrides: Record<string, unknown> = {}) {
-  return render(
+  return renderInEnglish(
     <StatusSyncConfig
       integrationId="int_1"
       integrationType="shortcut"

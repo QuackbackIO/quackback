@@ -1,3 +1,4 @@
+import { useIntl } from 'react-intl'
 import { Avatar } from '@/components/ui/avatar'
 import { AnalyticsBarList } from './analytics-bar-list'
 import { AnalyticsEmpty } from './analytics-empty'
@@ -15,13 +16,30 @@ interface TopContributorsProps {
 }
 
 export function AnalyticsTopContributors({ contributors }: TopContributorsProps) {
+  const intl = useIntl()
   if (contributors.length === 0) {
-    return <AnalyticsEmpty message="No contributor activity in this period" />
+    return (
+      <AnalyticsEmpty
+        message={intl.formatMessage({
+          id: 'admin.analytics.topContributors.empty',
+          defaultMessage: 'No contributor activity in this period',
+        })}
+      />
+    )
   }
 
   return (
     <AnalyticsBarList
-      header={{ label: 'Contributor', value: 'Activity' }}
+      header={{
+        label: intl.formatMessage({
+          id: 'admin.analytics.topContributors.headerContributor',
+          defaultMessage: 'Contributor',
+        }),
+        value: intl.formatMessage({
+          id: 'admin.analytics.topContributors.headerActivity',
+          defaultMessage: 'Activity',
+        }),
+      }}
       rows={contributors.map((c) => ({
         key: c.principalId,
         value: c.total,
@@ -32,7 +50,12 @@ export function AnalyticsTopContributors({ contributors }: TopContributorsProps)
             className="relative size-5 shrink-0 text-xs"
           />
         ),
-        label: c.displayName ?? 'Anonymous',
+        label:
+          c.displayName ??
+          intl.formatMessage({
+            id: 'admin.analytics.topContributors.anonymous',
+            defaultMessage: 'Anonymous',
+          }),
       }))}
     />
   )

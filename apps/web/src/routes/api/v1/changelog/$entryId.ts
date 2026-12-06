@@ -17,6 +17,11 @@ import type { PublishState } from '@/lib/shared/schemas/changelog'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import type { ChangelogId, PostId } from '@quackback/ids'
 import { formatChangelogResponse } from './-serialize'
+import {
+  changelogEntriesInLanguage,
+  listChangelogTranslationSummaries,
+  parseChangelogLocale,
+} from '@/lib/server/domains/changelog/changelog-translation-api'
 import { readJsonBody } from '@/lib/server/domains/api/request'
 
 // Input validation schema
@@ -26,6 +31,7 @@ const updateChangelogSchema = z.object({
   publishedAt: z.string().datetime().nullable().optional(),
   displayDate: z.string().datetime().nullable().optional(),
   linkedPostIds: z.array(z.string()).optional(),
+  announceOnLauncher: z.boolean().optional(),
 })
 
 export const Route = createFileRoute('/api/v1/changelog/$entryId')({
@@ -45,8 +51,16 @@ export const Route = createFileRoute('/api/v1/changelog/$entryId')({
             'changelog entry ID'
           )
 
+          const localeParam = new URL(request.url).searchParams.get('locale')
+          const locale = localeParam ? parseChangelogLocale(localeParam) : null
           const entry = await getChangelogById(entryId)
-          return successResponse(formatChangelogResponse(entry))
+          const [texts, translations] = await Promise.all([
+            changelogEntriesInLanguage([entry], locale),
+            listChangelogTranslationSummaries(entryId),
+          ])
+          return successResponse(
+            formatChangelogResponse(entry, { text: texts.get(entryId), translations })
+          )
         } catch (error) {
           return handleDomainError(error)
         }
@@ -108,6 +122,9 @@ export const Route = createFileRoute('/api/v1/changelog/$entryId')({
                   parsed.data.displayDate === null ? null : new Date(parsed.data.displayDate),
               }),
               ...(linkedPostIds !== undefined && { linkedPostIds }),
+              ...(parsed.data.announceOnLauncher !== undefined && {
+                announceOnLauncher: parsed.data.announceOnLauncher,
+              }),
             },
             { principalId: authResult.principalId }
           )

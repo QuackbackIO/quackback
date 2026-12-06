@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
 import { createFileRoute } from '@tanstack/react-router'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
@@ -8,6 +9,7 @@ import { parseCheckoutSearch, type CheckoutSearch } from '@/lib/shared/billing/c
 import type { BillingCatalogue } from '@/lib/server/control-plane/client'
 import { useBillingEnabled } from '@/lib/client/hooks/use-root-context'
 import { adminPageHead } from '@/lib/client/admin-head'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 // The trailing underscore on "billing_" keeps this a sibling of Plans &
 // billing rather than a child rendered inside it. The URL is still
@@ -21,12 +23,13 @@ export const Route = createFileRoute('/admin/settings/billing_/checkout')({
       context.queryClient.ensureQueryData(billingQueries.overview()),
       context.queryClient.ensureQueryData(billingQueries.catalogue()).catch(() => null),
     ])
-    return {}
+    return seedAdminAreas(context.personLocale, 'adminWorkspaceSettings')
   },
   component: CheckoutPage,
 })
 
 function CheckoutPage() {
+  const intl = useIntl()
   const billingEnabled = useBillingEnabled()
   const search = Route.useSearch()
   const navigate = Route.useNavigate()
@@ -42,12 +45,21 @@ function CheckoutPage() {
 
   return (
     <SettingsPage
-      title="Configure your plan"
-      description="Choose a plan and billing cycle. Payment happens on the next step."
+      title={intl.formatMessage({
+        id: 'admin.settings.workspace.checkout.configureYourPlan',
+        defaultMessage: 'Configure your plan',
+      })}
+      description={intl.formatMessage({
+        id: 'admin.settings.workspace.checkout.chooseAPlanAnd',
+        defaultMessage: 'Choose a plan and billing cycle. Payment happens on the next step.',
+      })}
       width="wide"
       crumbs={[
         {
-          label: 'Plan & billing',
+          label: intl.formatMessage({
+            id: 'admin.shell.settingsNav.billing',
+            defaultMessage: 'Plan & billing',
+          }),
           to: '/admin/settings/billing',
           search: { checkout: undefined, billing_error: undefined },
         },
@@ -55,13 +67,24 @@ function CheckoutPage() {
     >
       {!billingEnabled || !overview ? (
         <p className="text-sm text-muted-foreground">
-          Plan and billing are not enabled for this workspace.
+          <FormattedMessage
+            id="admin.settings.workspace.checkout.planAndBillingAre"
+            defaultMessage="Plan and billing are not enabled for this workspace."
+          />
         </p>
       ) : catalogue.isLoading ? (
-        <p className="text-sm text-muted-foreground">Loading plans…</p>
+        <p className="text-sm text-muted-foreground">
+          <FormattedMessage
+            id="admin.settings.workspace.checkout.loadingPlans"
+            defaultMessage="Loading plans…"
+          />
+        </p>
       ) : !catalogueData ? (
         <p role="alert" className="text-[13px] text-destructive">
-          Couldn’t load plans. Try again in a moment.
+          <FormattedMessage
+            id="admin.settings.workspace.checkout.couldnTLoadPlans"
+            defaultMessage="Couldn’t load plans. Try again in a moment."
+          />
         </p>
       ) : (
         <CheckoutBuilder

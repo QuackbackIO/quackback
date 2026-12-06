@@ -8,7 +8,7 @@ import {
   ArrowTopRightOnSquareIcon,
 } from '@heroicons/react/24/solid'
 import { ScrollArea } from '@/components/ui/scroll-area'
-import { Avatar } from '@/components/ui/avatar'
+import { TeamFacepile } from '@/components/shared/conversation/team-facepile'
 import { cn } from '@/lib/shared/utils'
 import type { WidgetHomeCard, WidgetHomeConfig } from '@/lib/shared/types/settings'
 import { DEFAULT_WIDGET_HOME_CARDS } from '@/lib/shared/types/settings'
@@ -20,8 +20,10 @@ import { firstNameOf } from '@/lib/shared/conversation/personalize'
 import { WidgetResumeCard } from './widget-resume-card'
 import { WidgetRecentTicketsCard } from './widget-recent-tickets'
 import { WidgetChangelogTeaser } from './widget-changelog-teaser'
+import { WidgetStatusBanner } from './widget-status-banner'
 import type { ConversationId } from '@quackback/ids'
 import { type EnabledTabs } from './widget-nav'
+import { Written } from '@/components/shared/written'
 
 /** Canonical Home card chrome — every card shares it so the surface reads as
  *  one system. Hovers use the SOLID accent token: a translucent hover over the
@@ -45,6 +47,9 @@ interface WidgetOverviewProps {
   team: { name: string; avatarUrl: string | null }[]
   /** Top help articles for the search card (SSR'd by the loader). */
   topArticles: { slug: string; title: string }[]
+  /** Whether the workspace publishes a status page with its messenger banner
+   *  on; the status banner is only asked for when it does. */
+  statusBannerOn?: boolean
   /** Open the feedback feed (Suggest a feature). */
   onLeaveFeedback: () => void
   /** Open the help articles surface. */
@@ -92,6 +97,7 @@ export function WidgetOverview({
   assistant,
   team,
   topArticles,
+  statusBannerOn = false,
   onLeaveFeedback,
   onOpenHelp,
   onOpenHelpArticle,
@@ -186,7 +192,7 @@ export function WidgetOverview({
                     <FormattedMessage
                       id="widget.launcher.action.messages.sub.assistant"
                       defaultMessage="{name} and the team can help"
-                      values={{ name: assistant.name }}
+                      values={{ name: <Written>{assistant.name}</Written> }}
                     />
                   ) : (
                     <FormattedMessage
@@ -197,16 +203,9 @@ export function WidgetOverview({
               </span>
             </span>
             {faces.length > 0 ? (
-              <span className="flex items-center -space-x-2 shrink-0" aria-hidden>
-                {faces.map((f, i) => (
-                  <Avatar
-                    key={`${f.name}-${i}`}
-                    src={f.avatarUrl}
-                    name={f.name}
-                    className="size-7 text-xs ring-2 ring-card"
-                  />
-                ))}
-              </span>
+              // Earlier faces stack on top inside their own stacking context, so
+              // every avatar's initials stay clear of the next one.
+              <TeamFacepile faces={faces} ringClassName="ring-card" className="isolate" />
             ) : (
               <ChatBubbleLeftRightIcon className="w-5 h-5 text-muted-foreground/50 shrink-0" />
             )}
@@ -307,7 +306,7 @@ export function WidgetOverview({
                 <FormattedMessage
                   id="widget.launcher.greeting.named"
                   defaultMessage="Hi, {name} 👋"
-                  values={{ name: firstName }}
+                  values={{ name: <Written>{firstName}</Written> }}
                 />
               ) : (
                 <FormattedMessage id="widget.launcher.greeting" defaultMessage="Hi there 👋" />
@@ -330,6 +329,14 @@ export function WidgetOverview({
           <div className="flex flex-col gap-4 px-4">
             {/* Cards stagger in gently under the view's own entrance. */}
             <div className="flex flex-col gap-2.5">
+              {/* Fetched after mount (the visitor's Bearer decides what they
+                  can see); fades in, and renders nothing while all is well. */}
+              {statusBannerOn && (
+                <div className={cn('empty:hidden', CARD_FADE_IN)}>
+                  <WidgetStatusBanner />
+                </div>
+              )}
+
               {conversation && (
                 // For Bearer-token visitors this can arrive after mount (SSR
                 // can't see their token); fade it in rather than popping.

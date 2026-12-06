@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl, type IntlShape, type MessageDescriptor } from 'react-intl'
 import { useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import type { PlanLimitsPage } from '@/lib/server/domains/plan-limits/plan-limits.page'
@@ -9,6 +10,7 @@ import {
   type PlanLimitsChoiceResponse,
 } from '@/lib/server/functions/plan-limits'
 import { planLimitsQueries } from '@/lib/client/queries/plan-limits'
+import { ENGLISH_INTL } from '@/components/ui/use-optional-intl'
 import { errorText } from '@/lib/client/error-text'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -37,16 +39,30 @@ interface ChoiceItem {
 
 // Keyed by plain string so a refusal reason this file has not heard of yet
 // still shows something sensible (see REFUSAL_FALLBACK).
-const REFUSAL_TEXT: Record<string, string> = {
-  not_over: 'This fits the plan now, so there is nothing to choose.',
-  unknown: 'Something in this list has changed. Close this and try again.',
-  too_many: 'That is more than the plan includes. Clear one and try again.',
-  read_only: 'This board is set to read-only. Turn that off in board settings to take feedback.',
+const REFUSAL_TEXT: Record<string, MessageDescriptor> = {
+  not_over: {
+    id: 'admin.settings.workspace.planLimitsChoosers.notOver',
+    defaultMessage: 'This fits the plan now, so there is nothing to choose.',
+  },
+  unknown: {
+    id: 'admin.settings.workspace.planLimitsChoosers.unknown',
+    defaultMessage: 'Something in this list has changed. Close this and try again.',
+  },
+  too_many: {
+    id: 'admin.settings.workspace.planLimitsChoosers.tooMany',
+    defaultMessage: 'That is more than the plan includes. Clear one and try again.',
+  },
+  read_only: {
+    id: 'admin.settings.workspace.planLimitsChoosers.readOnly',
+    defaultMessage:
+      'This board is set to read-only. Turn that off in board settings to take feedback.',
+  },
 }
 
-const REFUSAL_FALLBACK = 'This choice could not be saved. Close this and try again.'
-
-const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`
+const REFUSAL_FALLBACK: MessageDescriptor = {
+  id: 'admin.settings.workspace.planLimitsChoosers.refusalFallback',
+  defaultMessage: 'This choice could not be saved. Close this and try again.',
+}
 
 interface ChooserSpec {
   title: string
@@ -63,12 +79,16 @@ interface ChooserSpec {
 function chooserSpec(
   kind: PlanLimitsChooserKind,
   limits: PlanLimitsPage,
-  date: string
+  date: string,
+  intl: IntlShape = ENGLISH_INTL
 ): ChooserSpec | null {
-  const plan = limits.planName ? `The ${limits.planName} plan` : 'Your plan'
-  const grace = limits.phase === 'grace'
   // `date` is the last day to fix, so what changes happens after it.
-  const from = grace ? `After ${date}, ` : ''
+  const intro = {
+    plan: limits.planName ?? '',
+    named: limits.planName ? 'yes' : 'no',
+    grace: limits.phase === 'grace' ? 'yes' : 'no',
+    date,
+  }
   const capOf = (key: string) => limits.issues.find((issue) => issue.key === key)?.cap ?? 0
   switch (kind) {
     case 'board': {
@@ -76,21 +96,58 @@ function chooserSpec(
       const cap = capOf('maxBoards')
       const most = Math.max(0, ...boards.map((b) => b.postCount))
       return {
-        title: 'Choose which board stays open',
-        description: `${plan} includes ${plural(cap, 'board', 'boards')}. ${from}${grace ? 'the' : 'The'} others are read-only. Their posts stay visible, and you can move posts into this board.`,
-        footnote: 'You can change this at any time. Every board opens again when you upgrade.',
+        title: intl.formatMessage({
+          id: 'admin.settings.workspace.planLimitsChoosers.boardTitle',
+          defaultMessage: 'Choose which board stays open',
+        }),
+        description: intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.planLimitsChoosers.boardDescription',
+            defaultMessage:
+              '{named, select, yes {The {plan} plan} other {Your plan}} includes {cap, plural, one {# board} other {# boards}}. {grace, select, yes {After {date}, the others are read-only.} other {The others are read-only.}} Their posts stay visible, and you can move posts into this board.',
+          },
+          { ...intro, cap }
+        ),
+        footnote: intl.formatMessage({
+          id: 'admin.settings.workspace.planLimitsChoosers.boardFootnote',
+          defaultMessage:
+            'You can change this at any time. Every board opens again when you upgrade.',
+        }),
         items: boards.map((board) => ({
           id: board.id,
           title: board.name,
-          detail: plural(board.postCount, 'post', 'posts'),
-          tag: most > 0 && board.postCount === most ? 'Most posts' : undefined,
+          detail: intl.formatMessage(
+            {
+              id: 'admin.settings.workspace.planLimitsChoosers.postCount',
+              defaultMessage: '{count, plural, one {# post} other {# posts}}',
+            },
+            { count: board.postCount }
+          ),
+          tag:
+            most > 0 && board.postCount === most
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.planLimitsChoosers.mostPosts',
+                  defaultMessage: 'Most posts',
+                })
+              : undefined,
         })),
         single: true,
         max: 1,
         initial: limits.keptBoardId ? [limits.keptBoardId] : [],
         confirm: (selected) => {
           const name = boards.find((b) => b.id === selected[0])?.name
-          return name ? `Keep ${name} open` : 'Keep this board open'
+          return name
+            ? intl.formatMessage(
+                {
+                  id: 'admin.settings.workspace.planLimitsChoosers.keepOpen',
+                  defaultMessage: 'Keep {name} open',
+                },
+                { name }
+              )
+            : intl.formatMessage({
+                id: 'admin.settings.workspace.planLimitsChoosers.keepThisOpen',
+                defaultMessage: 'Keep this board open',
+              })
         },
         save: (selected) => setKeptBoardFn({ data: { boardId: selected[0]! } }),
       }
@@ -100,20 +157,43 @@ function chooserSpec(
       const cap = capOf('maxTeamSeats')
       const locked = new Set(limits.lockedSeatHolderIds)
       return {
-        title: 'Choose who keeps a seat',
-        description: `${plan} includes ${plural(cap, 'seat', 'seats')}. ${from}${grace ? 'other' : 'Other'} teammates lose admin access until a seat frees up. Their conversations and history stay.`,
+        title: intl.formatMessage({
+          id: 'admin.settings.workspace.planLimitsChoosers.seatsTitle',
+          defaultMessage: 'Choose who keeps a seat',
+        }),
+        description: intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.planLimitsChoosers.seatsDescription',
+            defaultMessage:
+              '{named, select, yes {The {plan} plan} other {Your plan}} includes {cap, plural, one {# seat} other {# seats}}. {grace, select, yes {After {date}, other teammates lose admin access until a seat frees up.} other {Other teammates lose admin access until a seat frees up.}} Their conversations and history stay.',
+          },
+          { ...intro, cap }
+        ),
         items: members.map((member) => ({
           id: member.id,
-          title: member.name ?? member.email ?? 'Teammate',
+          title:
+            member.name ??
+            member.email ??
+            intl.formatMessage({
+              id: 'admin.settings.workspace.planLimitsChoosers.teammate',
+              defaultMessage: 'Teammate',
+            }),
           detail: locked.has(member.id)
-            ? 'Always keeps a seat'
+            ? intl.formatMessage({
+                id: 'admin.settings.workspace.planLimitsChoosers.alwaysKeepsSeat',
+                defaultMessage: 'Always keeps a seat',
+              })
             : member.roleNames.join(', ') || undefined,
           locked: locked.has(member.id),
         })),
         single: false,
         max: Math.max(cap, locked.size),
         initial: [...new Set([...locked, ...(limits.seatHolderIds ?? [])])],
-        confirm: () => 'Save',
+        confirm: () =>
+          intl.formatMessage({
+            id: 'admin.settings.workspace.planLimitsChoosers.save',
+            defaultMessage: 'Save',
+          }),
         save: (selected) => setSeatHoldersFn({ data: { ids: selected } }),
       }
     }
@@ -121,8 +201,18 @@ function chooserSpec(
       const components = limits.candidates.statusComponents ?? []
       const cap = capOf('maxStatusComponents')
       return {
-        title: 'Choose what shows on your status page',
-        description: `${plan} includes ${plural(cap, 'component', 'components')}. ${from}${grace ? 'the' : 'The'} rest are hidden from your status page.`,
+        title: intl.formatMessage({
+          id: 'admin.settings.workspace.planLimitsChoosers.componentsTitle',
+          defaultMessage: 'Choose what shows on your status page',
+        }),
+        description: intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.planLimitsChoosers.componentsDescription',
+            defaultMessage:
+              '{named, select, yes {The {plan} plan} other {Your plan}} includes {cap, plural, one {# component} other {# components}}. {grace, select, yes {After {date}, the rest are hidden from your status page.} other {The rest are hidden from your status page.}}',
+          },
+          { ...intro, cap }
+        ),
         items: components.map((component) => ({
           id: component.id,
           title: component.name,
@@ -131,7 +221,11 @@ function chooserSpec(
         single: false,
         max: cap,
         initial: limits.visibleStatusComponentIds ?? [],
-        confirm: () => 'Save',
+        confirm: () =>
+          intl.formatMessage({
+            id: 'admin.settings.workspace.planLimitsChoosers.save',
+            defaultMessage: 'Save',
+          }),
         save: (selected) => setVisibleStatusComponentsFn({ data: { ids: selected } }),
       }
     }
@@ -140,17 +234,40 @@ function chooserSpec(
       const cap = capOf('maxSendingDomains')
       if (cap < 1) return null
       return {
-        title: 'Choose which domain keeps sending',
-        description: `${plan} includes ${plural(cap, 'sending domain', 'sending domains')}. ${from}${grace ? 'the' : 'The'} others pause, and email goes from your default address.`,
+        title: intl.formatMessage({
+          id: 'admin.settings.workspace.planLimitsChoosers.domainsTitle',
+          defaultMessage: 'Choose which domain keeps sending',
+        }),
+        description: intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.planLimitsChoosers.domainsDescription',
+            defaultMessage:
+              '{named, select, yes {The {plan} plan} other {Your plan}} includes {cap, plural, one {# sending domain} other {# sending domains}}. {grace, select, yes {After {date}, the others pause, and email goes from your default address.} other {The others pause, and email goes from your default address.}}',
+          },
+          { ...intro, cap }
+        ),
         items: domains.map((domain) => ({
           id: domain.id,
           title: domain.domain,
-          detail: domain.status === 'verified' ? 'Verified' : 'Not verified',
+          detail:
+            domain.status === 'verified'
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.planLimitsChoosers.verified',
+                  defaultMessage: 'Verified',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.workspace.planLimitsChoosers.notVerified',
+                  defaultMessage: 'Not verified',
+                }),
         })),
         single: cap === 1,
         max: cap,
         initial: limits.sendingDomainIds ?? [],
-        confirm: () => 'Save',
+        confirm: () =>
+          intl.formatMessage({
+            id: 'admin.settings.workspace.planLimitsChoosers.save',
+            defaultMessage: 'Save',
+          }),
         save: (selected) => setKeptSendingDomainsFn({ data: { ids: selected } }),
       }
     }
@@ -175,7 +292,8 @@ export function PlanLimitsChooserDialog(props: {
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
-  const spec = chooserSpec(props.kind, props.limits, props.date)
+  const intl = useIntl()
+  const spec = chooserSpec(props.kind, props.limits, props.date, intl)
   if (!spec) return null
   return (
     <Dialog open={props.open} onOpenChange={props.onOpenChange}>
@@ -187,6 +305,7 @@ export function PlanLimitsChooserDialog(props: {
 }
 
 function ChooserBody(props: { spec: ChooserSpec; onDone: () => void }) {
+  const intl = useIntl()
   const { spec } = props
   const queryClient = useQueryClient()
   const [selected, setSelected] = useState<string[]>(spec.initial)
@@ -206,13 +325,21 @@ function ChooserBody(props: { spec: ChooserSpec; onDone: () => void }) {
     try {
       const result = await spec.save(selected)
       if (!result.ok) {
-        setError(REFUSAL_TEXT[result.reason] ?? REFUSAL_FALLBACK)
+        setError(intl.formatMessage(REFUSAL_TEXT[result.reason] ?? REFUSAL_FALLBACK))
         return
       }
       await queryClient.invalidateQueries({ queryKey: planLimitsQueries.all })
       props.onDone()
     } catch (err) {
-      setError(errorText(err, 'Could not save this choice. Try again.'))
+      setError(
+        errorText(
+          err,
+          intl.formatMessage({
+            id: 'admin.settings.workspace.planLimitsChoosers.saveFailed',
+            defaultMessage: 'Could not save this choice. Try again.',
+          })
+        )
+      )
     } finally {
       setSaving(false)
     }
@@ -247,7 +374,11 @@ function ChooserBody(props: { spec: ChooserSpec; onDone: () => void }) {
       ) : (
         <div className="space-y-2">
           <p className="text-[12px] text-muted-foreground">
-            {selected.length} of {spec.max} chosen
+            <FormattedMessage
+              id="admin.settings.workspace.planLimitsChoosers.chosen"
+              defaultMessage={'{count} of {max} chosen'}
+              values={{ count: selected.length, max: spec.max }}
+            />
           </p>
           <ul className="overflow-hidden rounded-xl border">
             {spec.items.map((item) => {
@@ -280,7 +411,10 @@ function ChooserBody(props: { spec: ChooserSpec; onDone: () => void }) {
 
       <DialogFooter>
         <Button type="button" variant="outline" onClick={props.onDone}>
-          Cancel
+          <FormattedMessage
+            id="admin.settings.workspace.planLimitsChoosers.cancel"
+            defaultMessage="Cancel"
+          />
         </Button>
         <Button
           type="button"

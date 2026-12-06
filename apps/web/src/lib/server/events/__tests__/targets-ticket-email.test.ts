@@ -8,7 +8,7 @@
  * queued result per select() call (FIFO), so email/ticket-fact/conversation
  * lookups return exactly what each case wants.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mailSlugFor, withWorkspace } from '@/lib/server/__tests__/workspace-scope'
 import { SELF_HOSTED_MAIL_SLUG } from '@/lib/server/domains/conversation/conversation.mail-slug'
 import type { EventData } from '../types'
@@ -46,6 +46,13 @@ vi.mock('@/lib/server/domains/notifications/recipient-scope', async () =>
 const isSupportTicketsEnabled = vi.fn<() => Promise<boolean>>()
 vi.mock('@/lib/server/domains/settings/settings.support', () => ({
   isSupportTicketsEnabled: () => isSupportTicketsEnabled(),
+}))
+
+// --- product flags: Support is on unless a case switches it off ---
+const featureFlags = vi.hoisted(() => ({ supportInbox: true, supportTickets: true }))
+vi.mock('@/lib/server/domains/settings/settings.service', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/server/domains/settings/settings.service')>()),
+  getFeatureFlags: async () => ({ ...featureFlags }),
 }))
 
 // --- watcher service ---
@@ -197,6 +204,7 @@ describe('getTicketCreatedEmailTargets', () => {
     })
     expect(targets[0].config).toMatchObject({
       kind: 'created',
+      purpose: 'tickets.received',
       ticketLabel: '#1',
       title: 'Cannot log in',
       // Converged Messages: the requester CTA is the pair's conversation.
@@ -374,12 +382,15 @@ describe('getTicketRepliedEmailTargets', () => {
     )
     expect(byEmail['req@example.com']).toMatchObject({
       kind: 'reply',
+      // The customer's copy is a reply from the team; a watcher's is a ticket reply.
+      purpose: 'support.team_reply',
       ctaUrl: 'https://p/support/conversation_1',
       messageBody: 'Fix is queued.',
       authorName: 'Sarah',
     })
     expect(byEmail['agent1@example.com']).toMatchObject({
       kind: 'reply',
+      purpose: 'tickets.reply',
       ctaUrl: 'https://p/admin/inbox?i=ticket_1',
       messageBody: 'Fix is queued.',
     })
@@ -478,11 +489,33 @@ describe('getTicketResolvedEmailTargets', () => {
     expect(targets).toHaveLength(1)
     expect(targets[0].config).toMatchObject({
       kind: 'status_resolved',
+      purpose: 'tickets.resolved',
       ctaUrl: 'https://p/support/conversation_1',
       statusChange: { previousLabel: 'Received', newLabel: 'Resolved' },
     })
     // A staged (resolved) close is not the generic-close copy branch.
     expect(targets[0].config.closedGeneric).not.toBe(true)
+  })
+
+  it('sends a watching teammate the resolution as a watched-ticket email, the requester as their own', async () => {
+    getTicketNotifiableWatchers.mockResolvedValue(['principal_requester', 'principal_agent_1'])
+    queueSelect([
+      { id: 'principal_requester', email: 'req@example.com', contactEmail: null },
+      { id: 'principal_agent_1', email: 'agent1@example.com', contactEmail: null },
+    ])
+    queueSelect([{ conversationId: 'conversation_1' }]) // the pair (requester CTA target)
+    const targets = await getTicketResolvedEmailTargets(statusEvent(), context)
+    const byEmail = Object.fromEntries(
+      targets.map((t) => [(t.target as { email: string }).email, t.config])
+    )
+    expect(byEmail['req@example.com']).toMatchObject({
+      kind: 'status_resolved',
+      purpose: 'tickets.resolved',
+    })
+    expect(byEmail['agent1@example.com']).toMatchObject({
+      kind: 'status_resolved',
+      purpose: 'tickets.resolved_watching',
+    })
   })
 
   it('B18: an unwatched requester (row deleted via "Stop watching") is NOT emailed', async () => {
@@ -553,6 +586,7 @@ describe('getTicketAssignedEmailTargets', () => {
     expect(targets).toHaveLength(1)
     expect(targets[0].config).toMatchObject({
       kind: 'assigned',
+      purpose: 'tickets.assigned',
       ctaUrl: 'https://p/admin/inbox?i=ticket_1',
     })
   })
@@ -567,7 +601,10 @@ describe('getTicketAssignedEmailTargets', () => {
     )
     expect(targets).toHaveLength(1)
     expect(targets[0].target).toMatchObject({ email: 'member1@example.com' })
-    expect(targets[0].config).toMatchObject({ kind: 'assigned_team' })
+    expect(targets[0].config).toMatchObject({
+      kind: 'assigned_team',
+      purpose: 'tickets.assigned',
+    })
   })
 
   it('returns [] when nothing changed', async () => {
@@ -601,6 +638,31 @@ function slaEvent(type: 'sla.approaching_breach' | 'sla.breached'): EventData {
 }
 
 describe('getSlaEmailTargets', () => {
+  afterEach(() => {
+    featureFlags.supportInbox = true
+    featureFlags.supportTickets = true
+  })
+
+  const agentRows = () => {
+    queueSelect([
+      { assignedAgentPrincipalId: 'principal_agent', assignedTeamId: null, visitorName: 'Jane' },
+    ])
+    queueSelect([{ id: 'principal_agent', email: 'agent@example.com', contactEmail: null }])
+  }
+
+  it('sends nothing while Support is off', async () => {
+    featureFlags.supportInbox = false
+    featureFlags.supportTickets = false
+    agentRows()
+    expect(await getSlaEmailTargets(slaEvent('sla.breached'), context)).toEqual([])
+  })
+
+  it('still sends when only one of the two Support capabilities is on', async () => {
+    featureFlags.supportInbox = false
+    agentRows()
+    expect(await getSlaEmailTargets(slaEvent('sla.breached'), context)).toHaveLength(1)
+  })
+
   it('prefers the assigned agent and propagates clock/due labels', async () => {
     queueSelect([
       {
@@ -614,6 +676,7 @@ describe('getSlaEmailTargets', () => {
     expect(targets).toHaveLength(1)
     expect(targets[0].config).toMatchObject({
       kind: 'sla_warning',
+      purpose: 'support.sla_warning',
       title: 'Jane Doe',
       clockLabel: 'first response',
       ctaUrl: 'https://p/admin/inbox?i=conversation_1',
@@ -627,7 +690,7 @@ describe('getSlaEmailTargets', () => {
     queueSelect([{ id: 'principal_member', email: 'member@example.com', contactEmail: null }])
     const targets = await getSlaEmailTargets(slaEvent('sla.breached'), context)
     expect(targets).toHaveLength(1)
-    expect(targets[0].config).toMatchObject({ kind: 'sla_breach' })
+    expect(targets[0].config).toMatchObject({ kind: 'sla_breach', purpose: 'support.sla_breach' })
     expect(targets[0].target).toMatchObject({ email: 'member@example.com' })
   })
 

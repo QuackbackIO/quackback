@@ -10,6 +10,8 @@ import {
 import { generateOneTimeToken, getWidgetAuthHeaders } from '@/lib/client/widget-auth'
 import { appendWidgetOtt } from './build-portal-url'
 import { hcArticlePath } from '@/lib/shared/help-center-url'
+import { contentLangProps } from '@/lib/shared/i18n'
+import { cn } from '@/lib/shared/utils'
 import { widgetQueryKeys, widgetQueryKeyPrefixEquals } from '@/lib/client/hooks/use-widget-vote'
 import { RichTextContent, isRichTextContent } from '@/components/ui/rich-text-content'
 import type { JSONContent } from '@tiptap/react'
@@ -100,6 +102,12 @@ export function WidgetHelpDetail({
   }
 
   const eyebrowClass = 'text-[11px] text-muted-foreground/60 uppercase tracking-wide'
+  // An article with no version in the visitor's language reads in its own.
+  const untranslated = article.locale !== article.resolvedLocale
+  // The title and body read in the article's language and its direction
+  // (its tables and lists too), whatever the widget's language is: an Arabic
+  // title that opens with a Latin word still reads right to left.
+  const textLang = contentLangProps(article.locale)
 
   return (
     <div className="flex flex-col h-full">
@@ -112,7 +120,7 @@ export function WidgetHelpDetail({
               onClick={() => onCategorySelect(article.category.id, article.category.name)}
               className={`${eyebrowClass} -ms-1 inline-flex items-center gap-0.5 rounded px-1 py-0.5 transition-colors hover:bg-muted/40 hover:text-muted-foreground`}
             >
-              {article.category.name}
+              <span>{article.category.name}</span>
               <ChevronRightIcon className="size-3 rtl:rotate-180" aria-hidden />
               <span className="sr-only">
                 <FormattedMessage
@@ -124,9 +132,27 @@ export function WidgetHelpDetail({
           ) : (
             <span className={eyebrowClass}>{article.category.name}</span>
           )}
-          <WidgetPortalTitle title={article.title} onClick={handleViewOnPortal} />
+          <WidgetPortalTitle
+            title={article.title}
+            onClick={handleViewOnPortal}
+            lang={textLang.lang}
+            dir={textLang.dir}
+          />
 
-          <div className="mt-3">
+          {untranslated && (
+            <p
+              role="note"
+              data-testid="widget-help-untranslated"
+              className="mt-2 rounded-md bg-muted/60 px-2.5 py-1.5 text-[12px] text-muted-foreground"
+            >
+              <FormattedMessage
+                id="widget.helpDetail.untranslated"
+                defaultMessage="This article is not translated into your language yet, so it shows in its original language."
+              />
+            </p>
+          )}
+
+          <div {...textLang} className={cn(!textLang.dir && 'written', 'mt-3')}>
             {article.contentJson && isRichTextContent(article.contentJson) ? (
               <RichTextContent
                 content={article.contentJson as JSONContent}

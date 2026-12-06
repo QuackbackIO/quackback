@@ -1,6 +1,6 @@
 import { SlackAgentCard } from './slack-agent-card'
 import { missingSlackScopes } from '../scopes'
-import { useState } from 'react'
+import { useMemo, useState } from 'react'
 import { ArrowPathIcon, HashtagIcon, LockClosedIcon } from '@heroicons/react/24/solid'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
@@ -12,6 +12,13 @@ import {
   NotificationChannelRouter,
   type NotificationChannel,
 } from '@/components/admin/settings/integrations/shared/notification-channel-router'
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import {
+  PROVIDER_WORDS,
+  routedEvents,
+} from '@/components/admin/settings/integrations/provider-words'
+import { errorText } from '@/lib/client/error-text'
+import { useStatusEventConfigs } from '@/components/admin/settings/integrations/shared/status-events'
 
 // ============================================
 // Types
@@ -29,57 +36,34 @@ interface SlackConfigProps {
 // Constants
 // ============================================
 
-const SLACK_EVENT_CONFIG = [
-  {
-    id: 'post.created' as const,
-    label: 'New post submitted',
-    shortLabel: 'New post',
-    description: 'When someone submits a new post',
-    group: 'Feedback',
-  },
-  {
-    id: 'post.status_changed' as const,
-    label: 'Post status changed',
-    shortLabel: 'Status',
-    description: "When a post's status is updated",
-    group: 'Feedback',
-  },
-  {
-    id: 'comment.created' as const,
-    label: 'New comment posted',
-    shortLabel: 'Comment',
-    description: 'When someone comments on a post',
-    group: 'Feedback',
-  },
-  {
-    id: 'changelog.published' as const,
-    label: 'Changelog published',
-    shortLabel: 'Published',
-    description: 'When a changelog entry is published',
-    group: 'Changelog',
-  },
-  {
-    id: 'conversation.created' as const,
-    label: 'New conversation',
-    shortLabel: 'New chat',
-    description: 'When a customer starts a conversation. Quotes their first message.',
-    group: 'Support',
-  },
-  {
-    id: 'message.created' as const,
-    label: 'Customer message',
-    shortLabel: 'Message',
-    description:
-      'When a customer sends a message. Skipped while their assigned teammate is online.',
-    group: 'Support',
-  },
-]
-
 // ============================================
 // Helpers
 // ============================================
 
+const SLACK_EVENTS = ['post', 'status', 'comment', 'changelog', 'conversation', 'message'] as const
+
+const WORDS = {
+  pause: {
+    id: 'admin.integrationProviders.slack.pause',
+    defaultMessage: 'Turn off to pause all Slack features',
+  },
+  reconnectTitle: {
+    id: 'admin.integrationProviders.slack.reconnectTitle',
+    defaultMessage: 'Reconnect to enable @Quackback',
+  },
+  reconnectDescription: {
+    id: 'admin.integrationProviders.slack.reconnectDescription',
+    defaultMessage:
+      'Grant the new Slack permissions to use the assistant. Your notifications keep working.',
+  },
+  reconnect: {
+    id: 'admin.integrationProviders.slack.reconnect',
+    defaultMessage: 'Reconnect Slack',
+  },
+} satisfies Record<string, MessageDescriptor>
+
 function useSlackChannels() {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   const query = useQuery({
     queryKey: ['slack-channels'],
@@ -98,7 +82,7 @@ function useSlackChannels() {
   return {
     channels: query.data ?? [],
     loading: query.isLoading || query.isFetching,
-    error: query.isError ? 'Failed to load channels. Please try again.' : null,
+    error: query.isError ? intl.formatMessage(PROVIDER_WORDS.channelsFailed) : null,
     refresh,
   }
 }
@@ -114,6 +98,12 @@ export function SlackConfig({
   notificationChannels: initialChannels,
   enabled,
 }: SlackConfigProps) {
+  const intl = useIntl()
+  const statusEvents = useStatusEventConfigs()
+  const events = useMemo(
+    () => [...routedEvents(intl, [...SLACK_EVENTS]), ...statusEvents],
+    [intl, statusEvents]
+  )
   const updateMutation = useUpdateIntegration()
   const {
     channels,
@@ -132,7 +122,7 @@ export function SlackConfig({
       ? [
           {
             channelId: initialConfig.channelId,
-            events: SLACK_EVENT_CONFIG.map((e) => ({
+            events: events.map((e) => ({
               eventType: e.id,
               enabled: initialEventMappings.find((m) => m.eventType === e.id)?.enabled ?? false,
             })),
@@ -152,12 +142,10 @@ export function SlackConfig({
     <div className="space-y-6">
       {missingSlackScopes(initialConfig.scopes).length > 0 && (
         <div className="rounded-lg border p-4 text-sm">
-          <p className="font-medium">Reconnect to enable @Quackback</p>
-          <p className="text-muted-foreground">
-            Grant the new Slack permissions to use the assistant. Your notifications keep working.
-          </p>
+          <p className="font-medium">{intl.formatMessage(WORDS.reconnectTitle)}</p>
+          <p className="text-muted-foreground">{intl.formatMessage(WORDS.reconnectDescription)}</p>
           <a className="underline" href="/oauth/slack/connect">
-            Reconnect Slack
+            {intl.formatMessage(WORDS.reconnect)}
           </a>
         </div>
       )}
@@ -166,9 +154,9 @@ export function SlackConfig({
       <div className="flex items-center justify-between">
         <div>
           <Label htmlFor="enabled-toggle" className="text-base font-medium">
-            Integration enabled
+            {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
           </Label>
-          <p className="text-xs text-muted-foreground">Turn off to pause all Slack features</p>
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.pause)}</p>
         </div>
         <Switch
           id="enabled-toggle"
@@ -183,16 +171,18 @@ export function SlackConfig({
       {/* Notification Routing */}
       <div className="space-y-3">
         <div>
-          <Label className="text-base font-medium">Notification routing</Label>
+          <Label className="text-base font-medium">
+            {intl.formatMessage(PROVIDER_WORDS.notificationRouting)}
+          </Label>
           <p className="text-xs text-muted-foreground">
-            Choose which events reach each Slack channel
+            {intl.formatMessage(PROVIDER_WORDS.routeEvents, { name: 'Slack' })}
           </p>
         </div>
 
         <NotificationChannelRouter<SlackChannel>
           integrationId={integrationId}
           enabled={integrationEnabled}
-          events={SLACK_EVENT_CONFIG}
+          events={events}
           channels={channels}
           notificationChannels={notificationChannels}
           boards={boards}
@@ -210,14 +200,14 @@ export function SlackConfig({
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
-          <span>Saving...</span>
+          <span>{intl.formatMessage(PROVIDER_WORDS.saving)}</span>
         </div>
       )}
 
       {/* Error message */}
       {updateMutation.isError && (
         <div className="text-sm text-destructive">
-          {updateMutation.error?.message || 'Failed to save changes'}
+          {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
     </div>

@@ -2,35 +2,36 @@ import { expect, test } from '@playwright/test'
 import { waitForHydration } from '../../utils/helpers'
 
 test.describe('onboarding launch plan', () => {
-  test('the Launch plan page lists the plan with progress and a replay', async ({ page }) => {
+  test('the Launch plan page shows the tabbed plan with its count and a replay', async ({
+    page,
+  }) => {
     await page.goto('/admin/getting-started')
     await expect(page).toHaveURL(/\/admin\/getting-started$/)
     await expect(page.getByRole('heading', { level: 1, name: 'Launch plan' })).toBeVisible()
-    // Since #706 progress reads "Step N of M" (or "Done") and names the bar
-    await expect(page.getByRole('progressbar', { name: /^(Step \d+ of \d+|Done)$/ })).toBeVisible()
+    await expect(page.getByRole('tab').first()).toHaveText(/^Workspace/)
+    await expect(page.getByTestId('launch-plan-count')).toHaveText(/^\d+ of \d+ done/)
     await expect(page.getByRole('button', { name: 'Replay the tour' })).toBeVisible()
   })
 
-  test('Home leads with one next step and a short path while the plan is open', async ({
+  test('Home leads with the tabbed plan, one step open, while the plan is open', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 900 })
     await page.goto('/admin')
     await expect(page.getByRole('heading', { level: 1 })).toBeVisible()
     await expect(page.getByRole('heading', { level: 1 })).not.toContainText('@')
-    const path = page.getByRole('region', { name: /^Your path to a first/ })
-    if ((await path.count()) === 0) {
-      test.skip(true, 'The seeded workspace has already resolved its launch plan')
+    const plan = page.getByTestId('launch-plan-card')
+    if ((await plan.count()) === 0) {
+      test.skip(true, 'The seeded workspace has already ended its launch plan')
       return
     }
-    await expect(path.getByText('Portal is live')).toBeVisible()
-    expect(await path.getByRole('listitem').count()).toBeLessThanOrEqual(3)
+    await expect(plan.getByRole('tab').first()).toHaveText(/^Workspace/)
     await expect(page.getByText('Try it yourself')).toHaveCount(0)
-    const next = page.getByText(/^Next step/)
-    await expect(next).toHaveCount(1)
-    // Short labels never wrap word by word at 1280px.
-    const heading = page.locator('#home-next-step')
-    const box = await heading.boundingBox()
+    await expect(
+      plan.locator('[data-slot="launch-step-header"][aria-expanded="true"]')
+    ).toHaveCount(1)
+    // Tab labels never wrap at 1280px.
+    const box = await plan.getByRole('tablist').boundingBox()
     expect(box?.height ?? 0).toBeLessThan(60)
   })
 

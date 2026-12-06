@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { EmailSendersDTO, SendingDomainDTO } from '@/lib/server/functions/channel-accounts'
@@ -16,10 +17,10 @@ vi.mock('@tanstack/react-router', () => ({
     children: React.ReactNode
     to: string
     params?: { domain?: string }
-    search?: { add?: string }
+    search?: { add?: string; tab?: string }
   }) => (
     <a
-      href={`${to.replace('$domain', params?.domain ?? '')}${search?.add ? `?add=${search.add}` : ''}`}
+      href={`${to.replace('$domain', params?.domain ?? '')}${search?.add ? `?add=${search.add}` : ''}${search?.tab ? `?tab=${search.tab}` : ''}`}
     >
       {children}
     </a>
@@ -192,7 +193,7 @@ function renderSettings({
     defaultFrom: 'Acme <notifications@example.com>',
     sendingPaused,
   } as never)
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={client}>
       {view !== 'support' && <WorkspaceEmailSettings surfaces={surfaces} />}
       {view !== 'workspace' && <SupportInboxSettings canManageSending={canManageSending} />}
@@ -299,7 +300,7 @@ describe('address rows', () => {
     // When it was last looked at is said, not left to a tooltip.
     expect(
       screen.getByText(
-        "We check automatically and will let you know when it's verified. Last checked less than a minute ago."
+        "We check automatically and will let you know when it's verified. Last checked now."
       )
     ).toBeTruthy()
   })
@@ -1536,7 +1537,7 @@ describe('where each part lives', () => {
     renderSettings({ view: 'support' })
     expect(
       screen.getByRole('link', { name: 'Manage sending addresses' }).getAttribute('href')
-    ).toBe('/admin/settings/email')
+    ).toBe('/admin/settings/email?tab=sender')
   })
 
   it('offers no link to someone who cannot manage sending', () => {

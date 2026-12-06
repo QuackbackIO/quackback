@@ -21,7 +21,11 @@ import {
   type CsatSubmitOutcome,
   BlockReplyTimeCaption,
 } from './block-affordance'
-import { BackAtTime, ConversationPresenceBadge, hasBackAtTime } from './conversation-presence-badge'
+import { BackAtTime, hasBackAtTime } from './back-at-time'
+import { CsatFacePicker } from './csat-face-picker'
+import { ConversationTeamHeader } from './conversation-team-header'
+import type { TeamFace } from './team-facepile'
+import type { ReplyTime } from '@/lib/shared/widget/reply-time'
 import { ConversationThreadSkeleton } from './conversation-thread-skeleton'
 import { SystemEventNotice } from './system-event-notice'
 import { conversationAvailable } from '@/lib/shared/conversation/presence'
@@ -34,7 +38,6 @@ import { TypingDots } from '@/components/shared/typing-dots'
 import { personalizeMessage, firstNameOf } from '@/lib/shared/conversation/personalize'
 import { shownGreeting } from '@/lib/shared/conversation/default-greeting'
 import { useConversationStream } from '@/lib/client/hooks/use-conversation-stream'
-import { useHostVisibleCount } from '@/lib/client/hooks/use-host-visible'
 import { useConversationTyping } from '@/lib/client/hooks/use-conversation-typing'
 import { useAssistantTurn } from '@/lib/client/hooks/use-assistant-turn'
 import {
@@ -67,6 +70,7 @@ import {
   type VisitorThreadCache,
 } from '@/components/conversation/events-reducer'
 import { refreshVisitorUnreadCounts } from '@/lib/client/conversation/visitor-read'
+import { useHostShown } from '@/lib/client/hooks/use-host-shown'
 import { conversationKeys } from '@/components/conversation/query-keys'
 import type { EmbedOpenMode } from '@/components/shared/quackback-embed-card'
 import { LinkPreviews } from '@/components/shared/link-preview-card'
@@ -87,6 +91,7 @@ const TIME_LABEL: Intl.DateTimeFormatOptions = { hour: 'numeric', minute: '2-dig
 
 const NO_HEADERS = (): Record<string, string> => ({})
 const ALWAYS_READY = async (): Promise<boolean> => true
+const NO_TEAM: TeamFace[] = []
 const EMPTY_MESSAGES: ConversationMessageDTO[] = []
 
 /**
@@ -177,6 +182,11 @@ export interface VisitorConversationThreadProps {
   /** Team availability (online agents / office hours), owned by the surface so
    *  every sibling view shares one poll. */
   presence: VisitorConversationThreadPresence
+  /** Teammates shown beside the team name in the built-in header. */
+  team?: TeamFace[]
+  /** The messenger's usual reply time as the surface knows it, so the header
+   *  words it right before the thread loads; a loaded value takes over. */
+  replyTime?: ReplyTime
   /** Live agent activity observed on the stream (message/typing) — lets the
    *  surface mark agents present in its own presence cache. */
   onAgentActivity?: () => void
@@ -187,7 +197,7 @@ export interface VisitorConversationThreadProps {
   }
   /** How embedded post cards open. The widget's iframe opens a new tab. */
   embedOpenMode?: EmbedOpenMode
-  /** Render the built-in header row (assistant identity / presence strip).
+  /** Render the built-in header row (assistant identity / team header).
    *  The widget passes false — its shell shows the same content in the top
    *  bar beside the back button, keeping one header row like the reference
    *  messengers. The portal keeps the built-in row. */
@@ -196,9 +206,12 @@ export interface VisitorConversationThreadProps {
   onConversationStarted?: (id: ConversationId) => void
   /** Notified with whether a reply can reach this visitor by email: false
    *  until the thread loads, then the server's verdict. A surface that draws
-   *  its own presence badge (the widget's header, with `showHeader` false)
+   *  its own team header (the widget's, with `showHeader` false)
    *  words its away copy from it. */
   onReplyByEmailChange?: (canReplyByEmail: boolean) => void
+  /** Notified with the email a visitor gives in the in-thread ticket form,
+   *  once the ticket is filed. The widget reports it to the host page. */
+  onEmailSubmitted?: (email: string) => void
   /**
    * Focus the composer as soon as it mounts. The surface decides: a "new
    * conversation" landing on a desktop host wants the cursor in the box; a
@@ -275,7 +288,7 @@ const SNAPSHOT_EVENT_KINDS: ReadonlySet<ConversationStreamEvent['kind']> = new S
 /**
  * The visitor side of a conversation: virtualized thread, live SSE updates,
  * composer (rich text + file attachments + emoji), pre-chat email capture,
- * presence strip, offline hints, and the post-conversation CSAT prompt.
+ * team header, offline hints, and the post-conversation CSAT prompt.
  *
  * Shared by the widget messenger tab and the portal Support tab — every
  * surface-specific dependency (auth headers, session minting, presence,
@@ -292,12 +305,15 @@ export function VisitorConversationThread({
   currentUser,
   uploadFile,
   presence,
+  team = NO_TEAM,
+  replyTime: surfaceReplyTime,
   onAgentActivity,
   helpSearch,
   embedOpenMode = 'newTab',
   showHeader = true,
   onConversationStarted,
   onReplyByEmailChange,
+  onEmailSubmitted,
   autofocusComposer = false,
   compact = false,
   initialDraft,
@@ -323,6 +339,10 @@ export function VisitorConversationThread({
   // no header card — a plain chat is completely untouched by ticket-ness.
   const [linkedTicket, setLinkedTicket] = useState<RequesterTicketDTO | null>(null)
   const [teamName, setTeamName] = useState<string | null>(null)
+  // The messenger's usual reply time (header line + reply-time caption): the
+  // thread load's value, else the surface's.
+  const [loadedReplyTime, setLoadedReplyTime] = useState<ReplyTime | undefined>(undefined)
+  const replyTime = loadedReplyTime ?? surfaceReplyTime
   // AI-assistant display identity (fronts new conversations); null when disabled.
   const [assistant, setAssistant] = useState<{
     name: string
@@ -500,6 +520,7 @@ export function VisitorConversationThread({
         setWelcomeMessage(res.welcomeMessage)
         setOfflineMessage(res.offlineMessage)
         setTeamName(res.teamName)
+        setLoadedReplyTime(res.replyTime)
         setAssistant(res.assistant ?? null)
         setCanEmailReply(res.canEmailVisitor)
         setTicketFormAsksEmail(res.ticketFormAsksEmail)
@@ -655,6 +676,17 @@ export function VisitorConversationThread({
     },
     onCatchUp: () => void refreshMessages(),
   })
+
+  // A browser can throttle or drop a hidden frame's live stream, so a reply
+  // that arrives while the host hides the frame may never reach it. When the
+  // host shows the frame again, read the thread again to catch up.
+  const hostShown = useHostShown()
+  const wasShownRef = useRef(hostShown)
+  useEffect(() => {
+    const shownAgain = hostShown && !wasShownRef.current
+    wasShownRef.current = hostShown
+    if (shownAgain) void refreshMessages()
+  }, [hostShown, refreshMessages])
 
   // Ephemeral turn state is component-local (not keyed by resetKey); drop it when
   // switching threads so it can't bleed across conversations.
@@ -987,14 +1019,9 @@ export function VisitorConversationThread({
   // Clear unread on the visitor side once an agent reply newer than the
   // visitor's watermark is on screen. The visitor's own sends and system events
   // never trigger a write. A read changes the unread counts on the lists and
-  // badges outside this thread, so they refetch.
-  // A host that hid this frame says when it shows it again: catch up on any
-  // reply the live stream missed meanwhile, and read the newest one.
+  // badges outside this thread, so they refetch. While the host hides the
+  // frame nothing is read; showing it again reads the newest reply.
   const onVisitorRead = useCallback(() => refreshVisitorUnreadCounts(queryClient), [queryClient])
-  const shownAgain = useHostVisibleCount()
-  useEffect(() => {
-    if (shownAgain > 0) void refreshMessages()
-  }, [shownAgain, refreshMessages])
   useMarkReadOnIncoming({
     conversationId,
     messages,
@@ -1002,7 +1029,6 @@ export function VisitorConversationThread({
     readThrough: visitorReadAt,
     getHeaders: getAuthHeaders,
     onMarked: onVisitorRead,
-    recheck: shownAgain,
   })
 
   const send = useCallback(async () => {
@@ -1053,6 +1079,8 @@ export function VisitorConversationThread({
           contentJson: doc,
           attachments: hasAttachments ? pendingAttachments : undefined,
           blockReply,
+          // A new conversation records the language this surface speaks.
+          locale: conversationId ? undefined : intl.locale,
         },
         headers: getAuthHeaders(),
       })
@@ -1110,6 +1138,7 @@ export function VisitorConversationThread({
     blockStates,
     composerLock.disabled,
     sendThrottle,
+    intl,
   ])
 
   // Enter-to-send routes through the editor's keymap, whose closure is baked in
@@ -1163,7 +1192,13 @@ export function VisitorConversationThread({
         // chat bubble — localized client-side from `block.status` (the
         // stored `content` is only the English transcript/email fallback).
         if (block?.kind === 'replyTime') {
-          return <BlockReplyTimeCaption status={block.status} />
+          return (
+            <BlockReplyTimeCaption
+              status={block.status}
+              replyTime={block.replyTime}
+              liveReplyTime={replyTime}
+            />
+          )
         }
         const bubble = (
           <VisitorMessageBubble
@@ -1199,6 +1234,12 @@ export function VisitorConversationThread({
                 <LazyBlockTicketForm
                   getAuthHeaders={getAuthHeaders}
                   askEmail={ticketFormAsksEmail}
+                  onEmailSubmitted={(email) => {
+                    // The thread now has the visitor's email: later forms
+                    // stop asking for it, so it is reported only once.
+                    setTicketFormAsksEmail(false)
+                    onEmailSubmitted?.(email)
+                  }}
                 />
               </Suspense>
             </div>
@@ -1296,27 +1337,8 @@ export function VisitorConversationThread({
                     defaultMessage="How was your conversation?"
                   />
                 </p>
-                <div className="flex justify-center gap-1">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => submitRating(n)}
-                      // Brand colour rather than a fixed amber: the stars are
-                      // the only element in the thread that ignored the theme.
-                      className="rounded text-lg leading-none text-muted-foreground/50 transition-colors hover:text-primary-ink focus-visible:text-primary-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                      aria-label={intl.formatMessage(
-                        {
-                          id: 'widget.messenger.csat.rateAria',
-                          defaultMessage: 'Rate {n} of 5',
-                        },
-                        { n }
-                      )}
-                    >
-                      ★
-                    </button>
-                  ))}
-                </div>
+                {/* The same faces and words as the rating emails and page. */}
+                <CsatFacePicker onPick={submitRating} />
               </>
             ) : csatJustRated && !csatCommentDone ? (
               // Step 2: rating recorded — offer an optional comment.
@@ -1342,7 +1364,8 @@ export function VisitorConversationThread({
                     id: 'widget.messenger.csat.commentPlaceholder',
                     defaultMessage: 'Add a comment (optional)',
                   })}
-                  className="w-full resize-none rounded-md border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring/20"
+                  dir="auto"
+                  className="typed-field w-full resize-none rounded-md border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring/20"
                 />
                 <button
                   type="button"
@@ -1374,7 +1397,7 @@ export function VisitorConversationThread({
       {/* Header: with the assistant enabled the thread is always fronted by its
           identity — the AI is always available, so no availability promise is
           made at any point (matching the AI-first messenger model). Without an
-          assistant, the classic live presence strip shows. */}
+          assistant, the team header shows who replies and when. */}
       {showHeader && assistant ? (
         <div className="flex items-center gap-2.5 px-4 py-2 border-b border-border/40 shrink-0">
           <Avatar src={assistant.avatarUrl} name={assistant.name} className="size-7 text-xs" />
@@ -1390,7 +1413,15 @@ export function VisitorConversationThread({
         </div>
       ) : showHeader ? (
         <div className="flex items-center px-4 py-2 border-b border-border/40 shrink-0">
-          <ConversationPresenceBadge available={available} canReplyByEmail={canEmailReply} />
+          <ConversationTeamHeader
+            team={team}
+            teamName={teamName}
+            available={available}
+            replyTime={replyTime}
+            canReplyByEmail={canEmailReply}
+            nextOpenAt={presence.nextOpenAt}
+            ringClassName="ring-card"
+          />
         </div>
       ) : null}
 
@@ -1462,7 +1493,7 @@ export function VisitorConversationThread({
                 key={a.slug}
                 type="button"
                 onClick={() => helpSearch?.onSelect(a.slug)}
-                className="flex items-center gap-1.5 rounded-md border border-border/50 bg-muted/20 px-2 py-1.5 text-left text-xs hover:bg-muted/40 transition-colors"
+                className="flex items-center gap-1.5 rounded-md border border-border/50 bg-muted/20 px-2 py-1.5 text-start text-xs hover:bg-muted/40 transition-colors"
               >
                 <BookOpenIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 <span className="truncate">{a.title}</span>
@@ -1487,7 +1518,8 @@ export function VisitorConversationThread({
               />
             )}
           </p>
-          {hasBackAtTime(presence.nextOpenAt) && (
+          {/* The built-in team header already says when the team is back. */}
+          {!showHeader && hasBackAtTime(presence.nextOpenAt) && (
             <p className="mt-0.5">
               <FormattedMessage
                 id="widget.messenger.offline.backAt"
@@ -1601,6 +1633,7 @@ export function VisitorConversationThread({
                   // re-clicking. First mount focuses only when the surface asks
                   // (a fresh "new conversation" landing).
                   key={composer.resetSignal}
+                  className="written"
                   borderless
                   minHeight="1.5rem"
                   disabled={sending}

@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { describe, expect, it, vi, beforeEach } from 'vitest'
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { screen, fireEvent, waitFor } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { maskSigningSecret } from '../widget-signing-secret'
 
 const { mutateAsync, copyWithFallback, toast } = vi.hoisted(() => ({
@@ -43,7 +44,7 @@ describe('WidgetSigningSecret', () => {
   it('masks the secret until reveal', async () => {
     const { WidgetSigningSecret } = await import('../widget-signing-secret')
     const secret = 'wgt_abc123secret'
-    render(<WidgetSigningSecret secret={secret} />)
+    renderInEnglish(<WidgetSigningSecret secret={secret} />)
 
     expect(screen.getByTestId('signing-secret')).toHaveTextContent(maskSigningSecret(secret))
     expect(screen.queryByText(secret)).toBeNull()
@@ -54,7 +55,7 @@ describe('WidgetSigningSecret', () => {
 
   it('copies the full secret', async () => {
     const { WidgetSigningSecret } = await import('../widget-signing-secret')
-    render(<WidgetSigningSecret secret="wgt_abc123secret" />)
+    renderInEnglish(<WidgetSigningSecret secret="wgt_abc123secret" />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
     await waitFor(() => {
@@ -64,7 +65,7 @@ describe('WidgetSigningSecret', () => {
 
   it('regenerates after confirm', async () => {
     const { WidgetSigningSecret } = await import('../widget-signing-secret')
-    render(<WidgetSigningSecret secret="wgt_abc123secret" />)
+    renderInEnglish(<WidgetSigningSecret secret="wgt_abc123secret" />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Regenerate signing secret' }))
     expect(screen.getByText('Regenerate signing secret?')).toBeInTheDocument()
@@ -79,7 +80,7 @@ describe('WidgetSigningSecret', () => {
   it('keeps the dialog open and toasts when regenerate fails', async () => {
     mutateAsync.mockRejectedValue(new Error('nope'))
     const { WidgetSigningSecret } = await import('../widget-signing-secret')
-    render(<WidgetSigningSecret secret="wgt_abc123secret" />)
+    renderInEnglish(<WidgetSigningSecret secret="wgt_abc123secret" />)
 
     fireEvent.click(screen.getByRole('button', { name: 'Regenerate signing secret' }))
     fireEvent.click(screen.getByRole('button', { name: 'Regenerate secret' }))

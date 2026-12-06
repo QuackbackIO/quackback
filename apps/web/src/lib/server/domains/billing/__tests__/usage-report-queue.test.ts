@@ -13,6 +13,11 @@ const hoisted = vi.hoisted(() => ({
   planLimitsView: { phase: 'grace', since: '2026-07-30T00:00:00.000Z' } as unknown,
   getPlanLimits: vi.fn(async (): Promise<unknown> => hoisted.planLimitsView),
   sendPlanLimitsEmailsQuietly: vi.fn(async (_view: unknown) => {}),
+  readNextPlanLimitsWorkAt: vi.fn(async (): Promise<Date | null> => null),
+}))
+
+vi.mock('@/lib/server/domains/plan-limits/plan-limits.deadline', () => ({
+  readNextPlanLimitsWorkAt: () => hoisted.readNextPlanLimitsWorkAt(),
 }))
 
 vi.mock('@/lib/server/domains/plan-limits/plan-limits.service', () => ({
@@ -62,6 +67,7 @@ vi.mock('@/lib/server/jobs/job-queue', () => ({
 
 import { isHostedBillingConfigured, monthFromJob, runUsageReport } from '../usage-report-queue'
 import { previousUtcMonth, usageReportDedupeKey } from '../usage-report'
+import { queueDeadline } from '@/lib/server/jobs/deadlines'
 import type { ClaimedJob } from '@/lib/server/jobs/job-queue'
 
 function job(payload: Record<string, unknown>, dedupeKey = 'usage-report:2026-07'): ClaimedJob {
@@ -235,5 +241,27 @@ describe('usage-report job retention', () => {
     const { retentionOverrides } = await import('@/lib/server/jobs/definitions')
     const day = 86_400_000
     expect(retentionOverrides()['usage-report']?.succeeded).toBeGreaterThanOrEqual(40 * day)
+  })
+})
+
+describe('the plan limits deadline on the usage-report queue', () => {
+  const previous = process.env.QUACKBACK_CONTROL_PLANE_URL
+  afterEach(() => {
+    if (previous === undefined) delete process.env.QUACKBACK_CONTROL_PLANE_URL
+    else process.env.QUACKBACK_CONTROL_PLANE_URL = previous
+    hoisted.readNextPlanLimitsWorkAt.mockClear()
+  })
+
+  it('is registered when the module loads, so the worker wakes a parked workspace for it', async () => {
+    process.env.QUACKBACK_CONTROL_PLANE_URL = 'https://billing.example.com'
+    const remindAt = new Date('2026-12-06T12:00:00.000Z')
+    hoisted.readNextPlanLimitsWorkAt.mockResolvedValueOnce(remindAt)
+    await expect(queueDeadline('usage-report')).resolves.toEqual(remindAt)
+  })
+
+  it('has nothing to wake for without hosted billing, and reads nothing', async () => {
+    delete process.env.QUACKBACK_CONTROL_PLANE_URL
+    await expect(queueDeadline('usage-report')).resolves.toBeNull()
+    expect(hoisted.readNextPlanLimitsWorkAt).not.toHaveBeenCalled()
   })
 })

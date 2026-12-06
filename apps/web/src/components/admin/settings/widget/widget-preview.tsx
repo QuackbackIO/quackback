@@ -1,9 +1,12 @@
 import { useEffect, useRef, useState } from 'react'
+import { useIntl } from 'react-intl'
 import {
   createLauncher,
   type LauncherHandle,
 } from '../../../../../../../packages/widget/src/core/launcher'
+import { createReplyPreviewCard } from '../../../../../../../packages/widget/src/core/reply-preview-card'
 import { cn } from '@/lib/shared/utils'
+import type { LauncherScene } from './preview-scene'
 
 type PreviewServerTheme = {
   theme?: {
@@ -18,8 +21,22 @@ interface WidgetPreviewProps {
   position: 'bottom-right' | 'bottom-left'
   /** Launcher button label — the trigger renders as a pill when set. */
   label?: string
-  /** Proactive greeting bubble beside the launcher. Hidden when empty. */
+  /** Proactive greeting bubble beside the launcher. Hidden when empty.
+   *  Unused while a `scene` is set, which carries its own greeting. */
   greeting?: string
+  /** What shows above the closed launcher, with sample data in place of
+   *  the frame's: while set, the admin's own unread state never reaches the
+   *  launcher. */
+  scene?: LauncherScene
+  /** Changes to show the same scene again, such as after a card in the
+   *  preview was dismissed. */
+  sceneKey?: number
+  /** Whether the panel is open. Left out, the preview keeps its own state,
+   *  starting open. */
+  open?: boolean
+  /** The launcher, a card or the widget's close button asked to open or
+   *  close the panel. */
+  onOpenChange?: (open: boolean) => void
   /** Preview theme — forwarded to the widget iframe as a forced theme. */
   theme?: 'light' | 'dark'
   /**
@@ -45,6 +62,15 @@ function applyLauncherTheme(
   })
 }
 
+function applyScene(handle: LauncherHandle, scene: LauncherScene) {
+  handle.setReplyPreview(scene.reply)
+  handle.setWhatsNew(scene.whatsNew)
+  // Cleared first so a greeting dismissed in the preview shows again.
+  handle.setGreeting('')
+  handle.setGreeting(scene.greeting)
+  handle.setUnread(scene.unread, scene.unreadUpdates)
+}
+
 /**
  * Live preview of the embedded widget: the real `/widget` app in an iframe
  * (the same document the customer-facing SDK frames) and the real SDK
@@ -54,36 +80,72 @@ export function WidgetPreview({
   position,
   label,
   greeting,
+  scene,
+  sceneKey,
+  open,
+  onOpenChange,
   theme = 'light',
   refreshKey,
 }: WidgetPreviewProps) {
+  const intl = useIntl()
   const hostRef = useRef<HTMLDivElement>(null)
   const launcherRef = useRef<LauncherHandle | null>(null)
   const themeConfigRef = useRef<PreviewServerTheme | null>(null)
-  const [isOpen, setIsOpen] = useState(true)
+  const [ownOpen, setOwnOpen] = useState(true)
+  const isOpen = open ?? ownOpen
   const onRight = position !== 'bottom-left'
+  // Read by the launcher's callbacks and the message listener, which are
+  // set up once.
+  const isOpenRef = useRef(isOpen)
+  isOpenRef.current = isOpen
+  const sceneRef = useRef(scene)
+  sceneRef.current = scene
+  const setOpenRef = useRef<(next: boolean) => void>(() => {})
+  setOpenRef.current = (next: boolean) => {
+    if (open === undefined) setOwnOpen(next)
+    onOpenChange?.(next)
+  }
+  // A dismissed card holds the greeting back for the launcher's life, so the
+  // next scene gets a fresh launcher.
+  const dismissedRef = useRef(false)
+  const [generation, setGeneration] = useState(0)
 
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
+    const openPanel = () => setOpenRef.current(true)
+    const markDismissed = () => {
+      dismissedRef.current = true
+    }
     const handle = createLauncher({
       placement: onRight ? 'right' : 'left',
       root: host,
-      onClick: () => setIsOpen((open) => !open),
+      onClick: () => setOpenRef.current(!isOpenRef.current),
+      greetingDelayMs: 0,
+      replyCard: createReplyPreviewCard,
+      onReplyOpen: openPanel,
+      onReplyDismiss: markDismissed,
+      onWhatsNewOpen: openPanel,
+      onWhatsNewDismiss: markDismissed,
     })
     launcherRef.current = handle
-    handle.setOpen(isOpen)
+    dismissedRef.current = false
+    handle.setOpen(isOpenRef.current)
     handle.setLabel(label ?? '')
-    handle.setGreeting(greeting ?? '')
+    if (sceneRef.current) applyScene(handle, sceneRef.current)
+    else handle.setGreeting(greeting ?? '')
+    // The cards above the launcher follow the preview's theme, as on a site.
+    handle.setScheme(theme)
     if (themeConfigRef.current) applyLauncherTheme(handle, theme, themeConfigRef.current)
     handle.reveal()
     return () => {
       handle.remove()
       if (launcherRef.current === handle) launcherRef.current = null
     }
-    // Remount only when the corner changes. Label / greeting / open sync below.
+    // Remount only when the corner changes or a dismissal needs a fresh
+    // launcher. Label / greeting / scene / open sync below.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- see above
-  }, [onRight])
+  }, [onRight, generation])
 
   useEffect(() => {
     launcherRef.current?.setOpen(isOpen)
@@ -94,10 +156,21 @@ export function WidgetPreview({
   }, [label])
 
   useEffect(() => {
+    if (sceneRef.current) return
     launcherRef.current?.setGreeting(greeting ?? '')
   }, [greeting])
 
   useEffect(() => {
+    if (!scene) return
+    if (dismissedRef.current) {
+      setGeneration((n) => n + 1)
+      return
+    }
+    if (launcherRef.current) applyScene(launcherRef.current, scene)
+  }, [scene, sceneKey])
+
+  useEffect(() => {
+    launcherRef.current?.setScheme(theme)
     if (themeConfigRef.current && launcherRef.current) {
       applyLauncherTheme(launcherRef.current, theme, themeConfigRef.current)
     }
@@ -118,14 +191,14 @@ export function WidgetPreview({
     }
   }, [theme, refreshKey])
 
+  // Only the widget's close button is honoured. Its unread counts, What's
+  // new and reply previews carry the admin's own read state, so the
+  // launcher shows the scene's sample data instead.
   useEffect(() => {
     function onMessage(event: MessageEvent) {
       if (event.origin !== window.location.origin) return
-      const msg = event.data as { type?: string; count?: number } | null
-      if (msg?.type === 'quackback:close') setIsOpen(false)
-      if (msg?.type === 'quackback:unread') {
-        launcherRef.current?.setUnread(typeof msg.count === 'number' ? msg.count : 0)
-      }
+      const msg = event.data as { type?: string } | null
+      if (msg?.type === 'quackback:close') setOpenRef.current(false)
     }
     window.addEventListener('message', onMessage)
     return () => window.removeEventListener('message', onMessage)
@@ -148,7 +221,10 @@ export function WidgetPreview({
                 <iframe
                   key={refreshKey}
                   src={`/widget?theme=${theme}`}
-                  title="Widget preview"
+                  title={intl.formatMessage({
+                    id: 'admin.settings.widget.preview.title',
+                    defaultMessage: 'Widget preview',
+                  })}
                   allow="clipboard-write"
                   className="h-full w-full border-0"
                 />

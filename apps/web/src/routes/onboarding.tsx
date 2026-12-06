@@ -2,6 +2,7 @@ import { createFileRoute, Outlet } from '@tanstack/react-router'
 import { IntlProvider } from 'react-intl'
 import { DEFAULT_LOCALE, loadOnboardingMessages } from '@/lib/shared/i18n'
 import { onIntlError } from '@/lib/client/intl-error'
+import { ErrorNoticeLanguage } from '@/lib/client/error-notice-words'
 
 /**
  * Parent route for onboarding: renders children under an IntlProvider.
@@ -28,7 +29,7 @@ import { onIntlError } from '@/lib/client/intl-error'
  */
 export const Route = createFileRoute('/onboarding')({
   loader: async ({ context }) => {
-    const locale = context.acceptLanguageLocale ?? DEFAULT_LOCALE
+    const locale = context.personLocale ?? DEFAULT_LOCALE
     return { locale, messages: await loadOnboardingMessages(locale) }
   },
   component: OnboardingRoot,
@@ -44,6 +45,7 @@ function OnboardingRoot() {
       defaultLocale={DEFAULT_LOCALE}
       onError={onIntlError}
     >
+      <ErrorNoticeLanguage />
       <Outlet />
     </IntlProvider>
   )

@@ -35,8 +35,8 @@ test.describe('Admin Widget Settings', () => {
     })
   })
 
-  test('shows Layout controls', async ({ page }) => {
-    await expect(page.getByText('Layout')).toBeVisible({ timeout: 10000 })
+  test('shows Launcher controls', async ({ page }) => {
+    await expect(page.getByText('Launcher', { exact: true })).toBeVisible({ timeout: 10000 })
     await expect(page.getByText('Button position')).toBeVisible({ timeout: 10000 })
     await expect(page.getByText('Default board', { exact: true })).toBeVisible()
   })
@@ -60,7 +60,13 @@ test.describe('Admin Widget Settings', () => {
   })
 
   test('shows widget preview panel', async ({ page }) => {
-    await expect(page.getByText('Preview')).toBeVisible({ timeout: 10000 })
+    await expect(page.getByText('Live preview')).toBeVisible({ timeout: 10000 })
+  })
+
+  test('keeps the launcher announcement out of the Tabs card', async ({ page }) => {
+    await expect(page.getByText('Tabs', { exact: true })).toBeVisible({ timeout: 10000 })
+    await expect(page.getByText('Announce new updates above the launcher')).toHaveCount(0)
+    await expect(page.getByRole('radiogroup', { name: 'New updates' })).toBeVisible()
   })
 
   test('can toggle the widget enabled/disabled state and auto-saves', async ({ page }) => {

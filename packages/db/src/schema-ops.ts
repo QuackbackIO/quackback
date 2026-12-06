@@ -197,7 +197,44 @@ export const CONCURRENT_INDEX_SPECS: readonly ConcurrentIndexSpec[] = [
  * Same shape as the boot list. A missing or invalid index from this list is
  * pending work, not a post-condition violation.
  */
-export const DEFERRED_INDEX_SPECS: readonly ConcurrentIndexSpec[] = []
+export const DEFERRED_INDEX_SPECS: readonly ConcurrentIndexSpec[] = [
+  // Nearest-neighbour search over knowledge passages, one index per parent
+  // kind (assistant/documents-retrieval.ts, web-sources-retrieval.ts). Until
+  // they exist the semantic shortlist cannot fill, and search scores every
+  // passage instead: correct, slower on a large corpus.
+  {
+    name: 'assistant_knowledge_chunks_document_embedding_hnsw_idx',
+    concurrent: true,
+    ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS assistant_knowledge_chunks_document_embedding_hnsw_idx ON assistant_knowledge_chunks USING hnsw (embedding vector_cosine_ops) WHERE embedding IS NOT NULL AND document_id IS NOT NULL',
+  },
+  {
+    name: 'assistant_knowledge_chunks_web_source_embedding_hnsw_idx',
+    concurrent: true,
+    ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS assistant_knowledge_chunks_web_source_embedding_hnsw_idx ON assistant_knowledge_chunks USING hnsw (embedding vector_cosine_ops) WHERE embedding IS NOT NULL AND web_source_id IS NOT NULL',
+  },
+  // Word search over knowledge passages and past-conversation summaries
+  // (assistant/keyword-search.ts), on the two tables that grow large. Until
+  // they exist the keyword arm reads every row: correct, slower.
+  {
+    name: 'assistant_knowledge_chunks_content_fts_idx',
+    concurrent: true,
+    ddl: "CREATE INDEX CONCURRENTLY IF NOT EXISTS assistant_knowledge_chunks_content_fts_idx ON assistant_knowledge_chunks USING gin (to_tsvector('simple', content))",
+  },
+  {
+    name: 'conversation_summaries_summary_fts_idx',
+    concurrent: true,
+    ddl: "CREATE INDEX CONCURRENTLY IF NOT EXISTS conversation_summaries_summary_fts_idx ON conversation_summaries USING gin (to_tsvector('simple', summary))",
+  },
+  // Counts of sent mail per purpose over a recent window, on email_log, which
+  // grows large. Partial, so rows with no purpose and sends that were skipped
+  // or failed add nothing to it. Until it exists those counts read the table:
+  // correct, slower.
+  {
+    name: 'email_log_purpose_sent_idx',
+    concurrent: true,
+    ddl: "CREATE INDEX CONCURRENTLY IF NOT EXISTS email_log_purpose_sent_idx ON email_log (purpose, created_at) WHERE purpose IS NOT NULL AND status = 'sent'",
+  },
+]
 
 /** The oldest server the lineage runs on (`CREATE OR REPLACE TRIGGER`). */
 export const MIN_SERVER_VERSION_NUM = 140000

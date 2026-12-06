@@ -1,7 +1,8 @@
 // @vitest-environment happy-dom
 import '@testing-library/jest-dom/vitest'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen, within } from '@testing-library/react'
+import { cleanup, screen, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import userEvent from '@testing-library/user-event'
 import type { WidgetHomeCard } from '@/lib/shared/types/settings'
 
@@ -18,7 +19,7 @@ const cards: WidgetHomeCard[] = [
 function setup(overrides: Partial<Parameters<typeof HomeCardsList>[0]> = {}) {
   const onChange = vi.fn()
   const user = userEvent.setup()
-  render(<HomeCardsList cards={cards} onChange={onChange} {...overrides} />)
+  renderInEnglish(<HomeCardsList cards={cards} onChange={onChange} {...overrides} />)
   return { onChange, user }
 }
 
