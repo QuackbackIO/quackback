@@ -24,6 +24,12 @@ export const WEBHOOK_SINK_HOSTNAME = 'webhook-sink.localhost'
 /** The name the OIDC provider fake answers on. Must be a `*.localhost` name. */
 export const OIDC_FAKE_HOSTNAME = 'oidc-fake.localhost'
 
+export const OIDC_ADMISSION_FIXTURE = {
+  providerId: 'oidc_e2eadmission',
+  claim: 'portal_access',
+  segmentId: 'segment_01h0000000e008000000000001',
+}
+
 /**
  * The name the monitor fake target answers on, and every name under it
  * (`h1.monitor-target.localhost`). Must be a `*.localhost` name.
@@ -114,6 +120,13 @@ export function supportEnv(shell: NodeJS.ProcessEnv = process.env): SupportEnv {
     // providers may live on the OIDC fake; both only behind the harness gate.
     E2E_PROVIDER_FAKE_URL: providerFakeUrl,
     E2E_OIDC_FAKE_HOST: `${OIDC_FAKE_HOSTNAME}:${oidcFakePort}`,
+    ...(shell.E2E_SUPPORT_ISOLATED === '1'
+      ? {
+          OIDC_SEGMENT_ADMISSION_PROVIDER_ID: OIDC_ADMISSION_FIXTURE.providerId,
+          OIDC_SEGMENT_ADMISSION_CLAIM: OIDC_ADMISSION_FIXTURE.claim,
+          OIDC_SEGMENT_ADMISSION_SEGMENT_ID: OIDC_ADMISSION_FIXTURE.segmentId,
+        }
+      : {}),
     // Uptime probes may reach the monitor fake target on loopback, only
     // behind the harness gate.
     E2E_MONITOR_TARGETS: [monitorTargetHttpPort, monitorTargetHttpsPort, monitorTargetTcpPort]

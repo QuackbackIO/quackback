@@ -41,6 +41,7 @@ const TTL_MS = 30_000
 
 /** What the resolver decided about the profile for one sign-in. */
 export type ResolvedProfile = {
+  emailVerified?: boolean
   /** The display name exactly as the provider sent it. Never synthesized. */
   name?: string
   /** The avatar URL the binder resolved from the mapped avatar claim. */
