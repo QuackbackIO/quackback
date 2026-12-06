@@ -1,5 +1,6 @@
 import { Link } from '@tanstack/react-router'
 import { FormattedMessage, useIntl } from 'react-intl'
+import type { ReactNode } from 'react'
 import { UserIcon } from '@heroicons/react/24/outline'
 import { Avatar } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
@@ -45,13 +46,16 @@ const VIEW = {
  * signed-out visitor is named as one, so a generated name never reads as a
  * real person's.
  */
-function useWho(summary: FirstWinSummary): string {
+/** A name or domain as written: its own direction, and never read as our copy. */
+const written = (text: string) => <bdi dir="auto">{text}</bdi>
+
+function useWho(summary: FirstWinSummary): ReactNode {
   const intl = useIntl()
   if (summary.visitor) {
     return summary.name
       ? intl.formatMessage(
           { id: 'onboarding.win.who.anonymous', defaultMessage: '{name} (an anonymous visitor)' },
-          { name: summary.name }
+          { name: written(summary.name) }
         )
       : intl.formatMessage({
           id: 'onboarding.win.who.anonymousUnnamed',
@@ -61,14 +65,14 @@ function useWho(summary: FirstWinSummary): string {
   if (summary.name && summary.domain) {
     return intl.formatMessage(
       { id: 'onboarding.win.who.nameDomain', defaultMessage: '{name} from {domain}' },
-      { name: summary.name, domain: summary.domain }
+      { name: written(summary.name), domain: written(summary.domain) }
     )
   }
-  if (summary.name) return summary.name
+  if (summary.name) return written(summary.name)
   if (summary.domain) {
     return intl.formatMessage(
       { id: 'onboarding.win.who.domain', defaultMessage: 'Someone from {domain}' },
-      { domain: summary.domain }
+      { domain: written(summary.domain) }
     )
   }
   return summary.kind === 'teamIdea'
@@ -109,7 +113,12 @@ function WhoLine({ summary }: { summary: FirstWinSummary }) {
         { count: summary.votes }
       )
     : null
-  return <p className="text-sm text-muted-foreground">{[who, votes].filter(Boolean).join(' · ')}</p>
+  return (
+    <p className="text-sm text-muted-foreground">
+      {who}
+      {votes ? ` · ${votes}` : null}
+    </p>
+  )
 }
 
 /**
@@ -153,7 +162,10 @@ export function HomeFirstWin({
             {summary ? <WhoLine summary={summary} /> : null}
           </div>
           {summary?.subject ? (
-            <blockquote className="border-s-2 border-border ps-3 text-[15px] font-medium break-words">
+            <blockquote
+              dir="auto"
+              className="border-s-2 border-border ps-3 text-[15px] font-medium break-words"
+            >
               {summary.subject}
             </blockquote>
           ) : null}

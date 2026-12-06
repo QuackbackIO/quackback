@@ -20,7 +20,7 @@ import {
 } from '@/lib/server/db'
 import type { ConversationId, PostId, PrincipalId, UserId } from '@quackback/ids'
 import { mutateSetupStateAtomic } from '@/lib/server/setup-state'
-import { isTestConversation, isTestPost } from '@/lib/server/test-data'
+import { isTestCustomer, isTestPost } from '@/lib/server/test-data'
 import { logger } from '@/lib/server/logger'
 import type { SupportedLocale } from '@/lib/shared/i18n'
 
@@ -53,13 +53,17 @@ export async function markTriedForTestPost(postId: PostId): Promise<void> {
   }
 }
 
-/** After a message on a conversation: recorded only when it is a test conversation. */
+/**
+ * After a message on a conversation, given its visitor: recorded only when
+ * that is a test customer. The check is cached, so a reply to a real customer
+ * costs no read.
+ */
 export async function markTriedForTestConversation(
-  conversationId: ConversationId,
+  visitorPrincipalId: PrincipalId | null,
   mark: 'supportReplied' | 'agentAnswered'
 ): Promise<void> {
   try {
-    if (await isTestConversation(conversationId)) await markTried(mark)
+    if (await isTestCustomer(visitorPrincipalId)) await markTried(mark)
   } catch (error) {
     log.warn({ err: error, mark }, 'test conversation step not recorded')
   }
@@ -196,7 +200,7 @@ export async function sendTestStatusEmail(owner: TryItOwner & { email: string })
     { hookOrigins },
     { sectionUrl },
     { STATUS_COMPONENT_STATUS_LABELS, statusLifecycleLabel },
-    { componentPublicName },
+    { componentPublicName, componentReadFilter },
   ] = await Promise.all([
     import('@quackback/email'),
     import('@/lib/server/email/email-locale'),
@@ -209,10 +213,11 @@ export async function sendTestStatusEmail(owner: TryItOwner & { email: string })
   if (!isEmailConfigured()) throw new Error('EMAIL_NOT_CONFIGURED')
   const context = await buildHookContext()
   if (!context) throw new Error('Workspace is not set up yet')
+  // The first service subscribers can see: a hidden one is never in their email.
   const [component] = await db
     .select({ name: componentPublicName() })
     .from(statusComponents)
-    .where(isNull(statusComponents.deletedAt))
+    .where(componentReadFilter('public'))
     .orderBy(asc(statusComponents.position), asc(statusComponents.createdAt))
     .limit(1)
   const i18n = await emailLocaleFor(owner.locale)

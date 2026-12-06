@@ -51,6 +51,12 @@ interface SupportWorkerFixtures {
 }
 
 export const test = base.extend<SupportFixtures, SupportWorkerFixtures>({
+  // Local only: E2E_RECORD_VIDEO=1 films the built-in page as well as asPerson's windows.
+  video: process.env.E2E_RECORD_VIDEO ? { mode: 'on', size: { width: 1600, height: 1000 } } : 'off',
+  launchOptions: [
+    process.env.E2E_RECORD_VIDEO ? { slowMo: Number(process.env.E2E_SLOW_MO ?? 1200) } : {},
+    { scope: 'worker', option: true },
+  ],
   people: [
     async ({}, use) => {
       await use(JSON.parse(readFileSync(SEEDED_PEOPLE_FILE, 'utf8')) as SeededPeople)
@@ -93,10 +99,20 @@ export const test = base.extend<SupportFixtures, SupportWorkerFixtures>({
     await use(`${marker}@customers.example`)
   },
 
-  asPerson: async ({ browser }, use) => {
+  asPerson: async ({ browser }, use, testInfo) => {
     const contexts: Awaited<ReturnType<typeof browser.newContext>>[] = []
     await use(async (name) => {
-      const context = await browser.newContext({ storageState: personStatePath(name) })
+      const context = await browser.newContext({
+        storageState: personStatePath(name),
+        ...(process.env.E2E_RECORD_VIDEO
+          ? {
+              recordVideo: {
+                dir: testInfo.outputPath('video'),
+                size: { width: 1600, height: 1000 },
+              },
+            }
+          : {}),
+      })
       contexts.push(context)
       return context.newPage()
     })

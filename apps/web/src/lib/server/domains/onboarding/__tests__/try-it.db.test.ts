@@ -5,14 +5,7 @@
  * status test email goes to the owner alone, naming their own service.
  */
 import { afterAll, afterEach, beforeEach, expect, it, vi } from 'vitest'
-import {
-  createId,
-  type BoardId,
-  type ConversationId,
-  type PostId,
-  type PrincipalId,
-  type UserId,
-} from '@quackback/ids'
+import { createId, type BoardId, type PostId, type PrincipalId, type UserId } from '@quackback/ids'
 import { createDbTestFixture, testDb } from '@/lib/server/__tests__/db-test-fixture'
 import {
   boards,
@@ -196,16 +189,24 @@ it('stamps replies and answers on a test conversation only', async () => {
     .insert(conversations)
     .values({ visitorPrincipalId: owner, channel: 'messenger', status: 'open' })
     .returning()
-  await markTriedForTestConversation(realThread!.id as ConversationId, 'supportReplied')
+  await markTriedForTestConversation(
+    realThread!.visitorPrincipalId as PrincipalId,
+    'supportReplied'
+  )
+  await markTriedForTestConversation(null, 'supportReplied')
   expect(await tried()).toEqual({})
-  await markTriedForTestConversation(testThread!.id as ConversationId, 'supportReplied')
-  await markTriedForTestConversation(testThread!.id as ConversationId, 'agentAnswered')
+  await markTriedForTestConversation(
+    testThread!.visitorPrincipalId as PrincipalId,
+    'supportReplied'
+  )
+  await markTriedForTestConversation(testThread!.visitorPrincipalId as PrincipalId, 'agentAnswered')
   expect(Object.keys(await tried()).sort()).toEqual(['agentAnswered', 'supportReplied'])
 })
 
 it('emails the owner alone what subscribers get, naming the first service', async () => {
   await testDb.insert(statusComponents).values([
     { name: 'Website', position: 2 },
+    { name: 'Internal DB', position: 0, visibility: 'hidden' },
     { name: 'Payments API', publicName: 'Payments', position: 1 },
   ])
   await sendTestStatusEmail({ ...ownerInput(), email: `${ownerUser}@acme.example` })

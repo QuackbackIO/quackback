@@ -1124,7 +1124,10 @@ export async function sendAgentMessage(
   // support try-out. Never the AI agent, an API key or a shared card.
   if (actor.principalType === 'user' && !opts?.card) {
     void import('@/lib/server/domains/onboarding/try-it').then((m) =>
-      m.markTriedForTestConversation(txResult.conversation.id, 'supportReplied')
+      m.markTriedForTestConversation(
+        txResult.conversation.visitorPrincipalId as PrincipalId | null,
+        'supportReplied'
+      )
     )
   }
 
@@ -2697,7 +2700,10 @@ export async function appendAssistantReply(
   if (!txResult) return null
   if (opts.answer) {
     void import('@/lib/server/domains/onboarding/try-it').then((m) =>
-      m.markTriedForTestConversation(conversationId, 'agentAnswered')
+      m.markTriedForTestConversation(
+        txResult.conversation.visitorPrincipalId as PrincipalId | null,
+        'agentAnswered'
+      )
     )
   }
 
