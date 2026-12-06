@@ -29,7 +29,13 @@ import { getTierLimits } from '@/lib/server/domains/settings/tier-limits.service
 import { hasEntitlement } from '@/lib/server/domains/settings/cloud/entitlements'
 import { isAssistantConfigured } from '@/lib/server/domains/assistant'
 import { detectFirstWin, internalWinScope, winOutcome } from '@/lib/server/activation-wins'
-import { isLaunchWindowOpen, launchWindowFor } from '@/lib/shared/launch-window'
+import { resolveModuleWins } from './module-wins'
+import type { LaunchWinModule } from '@/lib/shared/db-types'
+import {
+  isLaunchWindowOpen,
+  isWinCardWindowOpen,
+  launchWindowFor,
+} from '@/lib/shared/launch-window'
 import { CURRENT_WIDGET_SDK_VERSION, widgetSdkNeedsUpdate } from '@/lib/shared/widget/sdk-version'
 import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import type { Role } from '@/lib/shared/roles'
@@ -121,6 +127,23 @@ export async function loadLaunchStatus(caller: LaunchStatusCaller) {
   const firstWin = await detectFirstWin(setupState)
   const launchWindow = launchWindowFor({ setupState, workspaceCreatedAt: orgSettings?.createdAt })
   const flags = resolveFeatureFlags(orgSettings?.featureFlags)
+  const modulesOn = (
+    [
+      ['feedback', flags.feedback],
+      ['support', flags.supportInbox],
+      ['helpCenter', flags.helpCenter],
+      ['status', flags.statusPage],
+    ] as const
+  )
+    .filter(([, on]) => on)
+    .map(([module]) => module as LaunchWinModule)
+  // Wins are looked up while a win card can still show; after that, only stamps count.
+  const firstWins = await resolveModuleWins(
+    setupState,
+    modulesOn,
+    orgSettings ? { workspaceId: orgSettings.id, principalId: caller.principalId } : null,
+    { detect: isWinCardWindowOpen(launchWindow) }
+  )
   const permissions = permissionsForLegacyRole(caller.role)
   const effective = new Set(caller.permissions)
   // The icon or the header logo: Import and Customise set either.
@@ -194,6 +217,7 @@ export async function loadLaunchStatus(caller: LaunchStatusCaller) {
     hasIntegration,
     hasFirstWin: firstWin.reached,
     firstWinAt: firstWin.reachedAt,
+    firstWins,
     launchWindow,
     inLaunchWindow: isLaunchWindowOpen(launchWindow),
     useCase: setupState?.goals?.[0] ?? setupState?.useCase ?? null,
@@ -223,6 +247,7 @@ export async function loadLaunchStatus(caller: LaunchStatusCaller) {
       helpCenter: flags.helpCenter,
       statusPage: flags.statusPage,
       changelog: flags.changelog,
+      feedback: flags.feedback,
       integrations: tierLimits.features.integrations,
       // Quinn can answer only on a plan that includes it and with a model configured.
       assistant: assistantEntitled && isAssistantConfigured(),

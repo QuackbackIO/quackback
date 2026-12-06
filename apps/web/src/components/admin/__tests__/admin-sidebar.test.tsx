@@ -590,8 +590,8 @@ describe('AdminSidebar: help and the phone menu', () => {
 
   it('carries the launch plan and the trial in the phone menu, and names Changelog once', () => {
     localStorage.setItem(
-      'quackback:launch-plan-dock:user_1',
-      JSON.stringify({ step: 2, total: 3, resolved: false })
+      'quackback:launch-plan-dock:v2:user_1',
+      JSON.stringify({ done: 2, total: 3, shown: true })
     )
     renderSidebar('admin', {
       flags: { feedback: true, changelog: true },
@@ -603,7 +603,7 @@ describe('AdminSidebar: help and the phone menu', () => {
     })
     fireEvent.click(screen.getByRole('button', { name: 'Open menu' }))
     const menu = screen.getByRole('dialog')
-    expect(within(menu).getByRole('link', { name: /Step 2 of 3/ })).toHaveAttribute(
+    expect(within(menu).getByRole('link', { name: /2 of 3/ })).toHaveAttribute(
       'href',
       '/admin/getting-started'
     )

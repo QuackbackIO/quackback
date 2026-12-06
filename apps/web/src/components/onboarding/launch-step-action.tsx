@@ -12,14 +12,7 @@ import {
 import { copyBoardLinkAction } from '@/lib/shared/activation-action'
 import { markStatusLinkCopiedFn } from '@/lib/server/functions/activation'
 import { useBaseUrl } from '@/lib/client/hooks/use-root-context'
-import {
-  BRAND_STEP_ID,
-  brandStepOnPath,
-  launchOutcome,
-  launchPath,
-  type LaunchStatus,
-  type LaunchTask,
-} from '@/lib/shared/launch-checklist'
+import { BRAND_STEP_ID, type LaunchStatus, type LaunchTask } from '@/lib/shared/launch-checklist'
 import { openGoingLiveSheet } from './going-live-events'
 import { BrandingStepAction } from './branding-step-action'
 
@@ -145,7 +138,7 @@ export function LaunchStepAction({
   if (task.classification === 'first_win') return firstWinAction ?? null
   const variant = primary ? 'default' : 'outline'
   const copy =
-    task.id === 'distribute-feedback' ? copyBoardLinkAction(launchOutcome(status), status) : null
+    task.id === 'distribute-feedback' ? copyBoardLinkAction('product_feedback', status) : null
   if (copy) {
     return (
       <ActivationActionButton
@@ -158,9 +151,8 @@ export function LaunchStepAction({
   }
   if (task.id === 'share-status-page') return <CopyStatusLinkButton variant={variant} />
   if (task.id === 'help-article') return <WriteArticleButton variant={variant} />
-  // On the path the brand step imports from the website; under Later (a
-  // team-only board) it is a plain Start like its neighbours.
-  if (task.id === BRAND_STEP_ID && task.href && brandStepOnPath(launchPath(status))) {
+  // The brand step imports from the website.
+  if (task.id === BRAND_STEP_ID && task.href) {
     return (
       <BrandingStepAction
         domain={status.brandDomain}

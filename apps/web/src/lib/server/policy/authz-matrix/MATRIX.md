@@ -549,9 +549,9 @@ Profiles: **Owner** = admin class + an admin-owned full API key (scoped keys hol
 | `lib/server/functions/onboarding-progress.ts`::getOnboardingProgressFn | member.view |
 | `lib/server/functions/onboarding-progress.ts`::markTourSeenFn | member.view |
 | `lib/server/functions/onboarding-progress.ts`::dismissTourOfferFn | member.view |
-| `lib/server/functions/onboarding-progress.ts`::getFirstWinCardFn | member.view |
+| `lib/server/functions/onboarding-progress.ts`::getWinCardFn | member.view |
 | `lib/server/functions/onboarding-progress.ts`::getLaunchWindowOpenFn | member.view |
-| `lib/server/functions/onboarding-progress.ts`::dismissFirstWinFn | member.view |
+| `lib/server/functions/onboarding-progress.ts`::dismissWinCardFn | member.view |
 | `lib/server/functions/onboarding-progress.ts`::getTourContextFn | member.view |
 | `lib/server/functions/onboarding-progress.ts`::hasConversationsFn | conversation.view |
 | `lib/server/functions/onboarding.ts`::saveWorkspaceAndGoalFn | ADMIN-ONLY |

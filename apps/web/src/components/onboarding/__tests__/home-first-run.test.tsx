@@ -20,6 +20,7 @@ const hoisted = vi.hoisted(() => ({
 vi.mock('@/lib/client/hooks/use-root-context', () => ({
   useWorkspaceSettings: () => ({ name: 'Acme' }),
   useBaseUrl: () => 'https://acme.example.com',
+  useSessionContext: () => ({ user: { id: 'user_acme' } }),
 }))
 vi.mock('@/lib/client/hooks/use-permission', () => ({ usePermission: () => true }))
 const tourView = vi.hoisted(() => ({ narrow: false }))
@@ -33,8 +34,8 @@ vi.mock('@tanstack/react-router', () => ({
 }))
 vi.mock('@/lib/server/functions/onboarding-progress', () => ({
   getOnboardingProgressFn: async () => ({ ...hoisted.progress }),
-  getFirstWinCardFn: hoisted.card,
-  dismissFirstWinFn: hoisted.dismissWin,
+  getWinCardFn: hoisted.card,
+  dismissWinCardFn: hoisted.dismissWin,
   dismissTourOfferFn: hoisted.dismiss,
 }))
 vi.mock('sonner', () => ({ toast: { success: hoisted.toast } }))
@@ -60,7 +61,10 @@ const OPEN = {
   startsAt: new Date(NOW - 86_400_000).toISOString(),
   endsAt: new Date(NOW + 13 * 86_400_000).toISOString(),
 }
+const WON = new Date(NOW - 3_600_000).toISOString()
+const LEFT_HOME = 'quackback:left-home:user_acme'
 
+/** Support picked at signup; feedback is on by default, so the plan has three tabs. */
 function status(overrides: Partial<LaunchStatus> = {}): LaunchStatus {
   return {
     hasBoards: true,
@@ -68,7 +72,6 @@ function status(overrides: Partial<LaunchStatus> = {}): LaunchStatus {
     memberCount: 1,
     hasBranding: true,
     goals: ['customer_support'],
-    hasFirstWin: false,
     launchWindow: OPEN,
     inLaunchWindow: true,
     features: {
@@ -80,6 +83,16 @@ function status(overrides: Partial<LaunchStatus> = {}): LaunchStatus {
     },
     ...overrides,
   }
+}
+
+const summary = {
+  kind: 'conversation',
+  name: 'Ana',
+  domain: 'northwind.com',
+  subject: 'Where is my invoice?',
+  avatarUrl: null,
+  at: new Date(NOW).toISOString(),
+  href: '/admin/inbox?conversation=conv_1',
 }
 
 /** Home's first-run blocks as Home lays them out: the plan area, then the tour offer last. */
@@ -96,7 +109,11 @@ function mount({ tour = true }: { tour?: boolean } = {}) {
   return { ...view, client }
 }
 
+const plan = () => screen.queryByTestId('launch-plan-card')
+const tourOffer = () => screen.queryByText('New here? Take the 60-second tour')
+
 beforeEach(() => {
+  localStorage.clear()
   tourView.narrow = false
   window.matchMedia = ((query: string) => ({
     matches: tourView.narrow && query.includes('max-width'),
@@ -122,56 +139,62 @@ afterEach(cleanup)
 
 describe('Home first-run cards', () => {
   it('shows an established workspace none of them after an upgrade', async () => {
-    hoisted.status = status({ launchWindow: null, inLaunchWindow: false, hasFirstWin: true })
+    localStorage.setItem(LEFT_HOME, '1')
+    hoisted.status = status({ launchWindow: null, inLaunchWindow: false })
     const { client } = mount()
     await waitFor(() => expect(client.getQueryData(['onboarding', 'progress'])).toBeDefined())
-    expect(screen.queryByText('New here? Take the 60-second tour')).toBeNull()
-    expect(screen.queryByText(/Launch plan ·/)).toBeNull()
-    expect(screen.queryByRole('region', { name: /first customer/ })).toBeNull()
-    expect(screen.queryByRole('region', { name: 'Launch plan done.' })).toBeNull()
+    expect(tourOffer()).toBeNull()
+    expect(plan()).toBeNull()
+    expect(screen.queryByTestId('first-win-card')).toBeNull()
     expect(hoisted.card).not.toHaveBeenCalled()
   })
 
-  it('offers the tour in the launch window and remembers Not now', async () => {
+  it('leads with the tabbed plan, and keeps the tour offer away until the owner leaves Home', async () => {
+    hoisted.status = status()
+    const { client } = mount()
+    expect(await screen.findByTestId('launch-plan-card')).toBeVisible()
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Workspace2/3',
+      'Support1/3',
+      'Feedback1/3',
+    ])
+    await waitFor(() => expect(client.getQueryData(['onboarding', 'progress'])).toBeDefined())
+    expect(tourOffer()).toBeNull()
+  })
+
+  it('offers the tour once the owner has been elsewhere, and remembers Not now', async () => {
+    localStorage.setItem(LEFT_HOME, '1')
     hoisted.status = status()
     const { client } = mount()
     expect(await screen.findByText('New here? Take the 60-second tour')).toBeVisible()
-    expect(screen.getByText('Launch plan · Step 3 of 4')).toBeVisible()
-    expect(screen.queryByText('Try it yourself')).toBeNull()
+    expect(plan()).toBeVisible()
 
     fireEvent.click(screen.getByRole('button', { name: 'Not now' }))
     await waitFor(() => expect(hoisted.dismiss).toHaveBeenCalledTimes(1))
-    await waitFor(() => expect(screen.queryByText('New here? Take the 60-second tour')).toBeNull())
+    await waitFor(() => expect(tourOffer()).toBeNull())
     expect(hoisted.start).not.toHaveBeenCalled()
-    expect(screen.getByText('Launch plan · Step 3 of 4')).toBeVisible()
+    expect(plan()).toBeVisible()
 
     await client.invalidateQueries({ queryKey: ['onboarding', 'progress'] })
-    expect(screen.queryByText('New here? Take the 60-second tour')).toBeNull()
+    expect(tourOffer()).toBeNull()
   })
 
   it('puts the tour offer in the page as its own quiet card, never over the plan', async () => {
+    localStorage.setItem(LEFT_HOME, '1')
     hoisted.status = status()
     mount()
     const offer = await screen.findByRole('region', { name: 'New here? Take the 60-second tour' })
     expect(offer.className).not.toMatch(/\bfixed\b/)
     expect(offer.className).toContain('rounded-panel')
-    // The plan's action is the one filled button; Take tour is drawn in outline.
     const take = within(offer).getByRole('button', { name: 'Take tour' })
     expect(take.className).not.toContain('bg-primary')
     expect(take.className).toContain('border')
-    cleanup()
-
-    // The plan area no longer carries the offer: Home places it last.
-    const { client } = mount({ tour: false })
-    await waitFor(() => expect(client.getQueryData(['admin', 'onboarding'])).toBeDefined())
-    await screen.findByText('Launch plan · Step 3 of 4')
-    expect(screen.queryByText('New here? Take the 60-second tour')).toBeNull()
   })
 
   it('starts the tour from the offer and hides the offer once it was seen', async () => {
+    localStorage.setItem(LEFT_HOME, '1')
     hoisted.status = status()
     mount()
-    // The offer's own Start: a launch step done in place is a Start button too.
     const offer = await screen.findByRole('region', { name: 'New here? Take the 60-second tour' })
     fireEvent.click(within(offer).getByRole('button', { name: 'Take tour' }))
     expect(hoisted.start).toHaveBeenCalledTimes(1)
@@ -180,84 +203,89 @@ describe('Home first-run cards', () => {
     hoisted.progress = { tourSeenAt: new Date().toISOString() }
     const { client } = mount()
     await waitFor(() => expect(client.getQueryData(['onboarding', 'progress'])).toBeDefined())
-    expect(screen.queryByText('New here? Take the 60-second tour')).toBeNull()
+    expect(tourOffer()).toBeNull()
   })
 
-  it('celebrates the first win as the one block on Home', async () => {
-    hoisted.status = status({ goals: ['product_feedback'], hasFirstWin: true })
-    hoisted.card.mockResolvedValue({
-      summary: {
-        kind: 'idea',
-        name: 'Ana',
-        domain: 'northwind.com',
-        subject: 'Export to CSV',
-        votes: 1,
-        avatarUrl: null,
-        at: new Date(NOW).toISOString(),
-        href: '/admin/feedback?post=post_1',
-      },
-    })
+  it("celebrates a module's first customer above the plan, which waits on the others", async () => {
+    hoisted.status = status({ firstWins: { support: WON } })
+    hoisted.card.mockResolvedValue({ module: 'support', summary })
     mount()
-    const card = await screen.findByRole('region', { name: 'Your first customer post is in' })
-    expect(card).toHaveTextContent('Ana from northwind.com · 1 vote')
-    expect(card).toHaveTextContent('Export to CSV')
-    expect(within(card).getByRole('link', { name: 'View post' })).toHaveAttribute(
-      'href',
-      '/admin/feedback?post=post_1'
-    )
-    // Home no longer leads with a launch step, and nothing else of the plan shows.
-    expect(screen.queryByText(/Launch plan/)).toBeNull()
+    const card = await screen.findByTestId('first-win-card')
+    expect(card).toHaveAttribute('data-module', 'support')
+    expect(hoisted.card).toHaveBeenCalledWith({ data: { module: 'support' } })
+    // The plan stays: feedback still waits on its first customer.
+    expect(plan()).toBeVisible()
+    expect(card.compareDocumentPosition(plan()!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(within(plan()!).getByRole('tab', { name: /Support/ }).textContent).toBe('Support')
   })
 
-  it('finishes the plan when the card is dismissed: nothing of it stays on Home', async () => {
-    hoisted.status = status({ hasFirstWin: true })
-    hoisted.card.mockResolvedValue({ summary: null })
+  it('dismisses one win card at a time, the plan staying while a module waits', async () => {
+    hoisted.status = status({ firstWins: { support: WON } })
+    hoisted.card.mockResolvedValue({ module: 'support', summary: null })
     const { client } = mount()
-    const card = await screen.findByRole('region', { name: 'Your first customer is here' })
+    const card = await screen.findByTestId('first-win-card')
     fireEvent.click(within(card).getByRole('button', { name: 'Dismiss' }))
-    await waitFor(() => expect(hoisted.dismissWin).toHaveBeenCalledTimes(1))
-    // The sidebar dock reads the same marker, so it goes at once too.
-    expect(
-      client.getQueryData<{ firstWinShownAt?: string }>(['onboarding', 'progress'])?.firstWinShownAt
-    ).toBeTruthy()
     await waitFor(() =>
-      expect(screen.queryByRole('region', { name: 'Your first customer is here' })).toBeNull()
+      expect(hoisted.dismissWin).toHaveBeenCalledWith({ data: { module: 'support' } })
     )
-    expect(screen.queryByText(/Launch plan/)).toBeNull()
+    // The sidebar dock reads the same markers, so it follows at once.
+    expect(
+      client.getQueryData<Record<string, string>>(['onboarding', 'progress'])?.supportWinShownAt
+    ).toBeTruthy()
+    await waitFor(() => expect(screen.queryByTestId('first-win-card')).toBeNull())
+    expect(plan()).toBeVisible()
   })
 
-  it('does not ask for the card before a first win', async () => {
+  it('ends the plan when the last module is won and its card dismissed', async () => {
+    hoisted.status = status({ firstWins: { support: WON, feedback: WON } })
+    hoisted.progress = { supportWinShownAt: WON }
+    hoisted.card.mockResolvedValue({ module: 'feedback', summary: null })
+    mount()
+    const card = await screen.findByTestId('first-win-card')
+    expect(card).toHaveAttribute('data-module', 'feedback')
+    expect(plan()).toBeVisible()
+    fireEvent.click(within(card).getByRole('button', { name: 'Dismiss' }))
+    await waitFor(() => expect(screen.queryByTestId('first-win-card')).toBeNull())
+    expect(plan()).toBeNull()
+  })
+
+  it('does not ask for a card before any first customer', async () => {
     hoisted.status = status()
     const { client } = mount()
     await waitFor(() => expect(client.getQueryData(['onboarding', 'progress'])).toBeDefined())
     expect(hoisted.card).not.toHaveBeenCalled()
   })
 
-  it('stops offering the tour once the first win arrives', async () => {
-    hoisted.status = status({ hasFirstWin: true })
-    hoisted.card.mockResolvedValue({ summary: null })
+  it('stops offering the tour once the plan has ended', async () => {
+    localStorage.setItem(LEFT_HOME, '1')
+    hoisted.status = status({ firstWins: { support: WON, feedback: WON } })
+    hoisted.progress = { supportWinShownAt: WON, feedbackWinShownAt: WON }
     const { client } = mount()
-    await screen.findByRole('region', { name: 'Your first customer is here' })
     await waitFor(() => expect(client.getQueryData(['onboarding', 'progress'])).toBeDefined())
-    expect(screen.queryByText('New here? Take the 60-second tour')).toBeNull()
+    expect(tourOffer()).toBeNull()
+    expect(plan()).toBeNull()
   })
 
   it('offers no tour on a phone, where the sidebar it points at is hidden', async () => {
+    localStorage.setItem(LEFT_HOME, '1')
     hoisted.status = status()
     tourView.narrow = true
     const { client } = mount()
     await waitFor(() => expect(client.getQueryData(['onboarding', 'progress'])).toBeDefined())
-    await screen.findByText('Launch plan · Step 3 of 4')
-    expect(screen.queryByText('New here? Take the 60-second tour')).toBeNull()
+    await screen.findByTestId('launch-plan-card')
+    expect(tourOffer()).toBeNull()
   })
 })
 
 describe('Home changing in place', () => {
+  // Feedback only, with the team invited: the plan opens on the Feedback tab.
   const feedback = (overrides: Partial<LaunchStatus> = {}) =>
     status({
       goals: ['product_feedback'],
+      memberCount: 2,
       publicBoardId: 'board_1',
       publicBoardPath: '/?board=feedback',
+      features: { ...status().features!, supportInbox: false },
       ...overrides,
     })
   const politeText = () => document.querySelector('[aria-live="polite"]')?.textContent
@@ -279,15 +307,14 @@ describe('Home changing in place', () => {
     const copy = await screen.findByRole('button', { name: 'Copy board link' })
     copy.focus()
     fireEvent.click(copy)
-    const next = await screen.findByRole('heading', { name: 'A customer creates a post' })
-    await waitFor(() => expect(document.activeElement).toBe(next))
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe('A customer creates a post')
+    )
     expect(politeText()).toBe('Share your board link done. Next: A customer creates a post')
   })
 
   it('moves focus to the next step when focus landed in the plan before Home was listening', async () => {
     hoisted.status = feedback()
-    // Layout effects run before passive ones, so this focus lands in the plan
-    // before Home's focus tracking starts, as an early focus does in a busy browser.
     function FocusCopyFirst() {
       useLayoutEffect(() => {
         screen.getByRole('button', { name: 'Copy board link' }).focus()
@@ -296,7 +323,6 @@ describe('Home changing in place', () => {
     }
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } })
     client.setQueryData(['admin', 'onboarding'], hoisted.status)
-    // Home's loader has this person's markers in before it renders.
     client.setQueryData(['onboarding', 'progress'], {})
     render(
       <IntlProvider locale="en" messages={en}>
@@ -309,86 +335,62 @@ describe('Home changing in place', () => {
     const copy = screen.getByRole('button', { name: 'Copy board link' })
     expect(document.activeElement).toBe(copy)
     fireEvent.click(copy)
-    const next = await screen.findByRole('heading', { name: 'A customer creates a post' })
-    await waitFor(() => expect(document.activeElement).toBe(next))
+    await waitFor(() =>
+      expect(document.activeElement?.textContent).toBe('A customer creates a post')
+    )
   })
 
-  it('moves focus to the first win when it arrives while focus is in the plan', async () => {
-    hoisted.status = feedback({ publicBoardLinkCopiedAt: new Date().toISOString() })
-    hoisted.card.mockResolvedValue({
-      summary: {
-        kind: 'idea',
-        name: 'Snowy Lark',
-        visitor: true,
-        domain: null,
-        subject: 'Export to CSV',
-        avatarUrl: null,
-        at: new Date(NOW).toISOString(),
-        href: '/admin/feedback?post=post_1',
-      },
-    })
+  it('moves focus to the win card when it arrives while focus is in the plan', async () => {
+    hoisted.status = feedback()
+    hoisted.card.mockResolvedValue({ module: 'feedback', summary: null })
     const { client } = mount({ tour: false })
     ;(await screen.findByRole('button', { name: 'Copy board link' })).focus()
-    hoisted.status = feedback({ hasFirstWin: true })
+    hoisted.status = feedback({ firstWins: { feedback: WON } })
     await client.invalidateQueries({ queryKey: ['admin', 'onboarding'] })
-    const win = await screen.findByRole('heading', { name: 'Your first customer post is in' })
+    const win = await screen.findByRole('heading', { name: 'Your first customer is here' })
     await waitFor(() => expect(document.activeElement).toBe(win))
-    expect(politeText()).toBe('Your first customer post is in')
+    expect(politeText()).toBe('Your first customer is here')
   })
 
-  it('leaves nothing of the plan behind after Dismiss', async () => {
-    hoisted.status = feedback({ hasFirstWin: true })
-    hoisted.card.mockResolvedValue({ summary: null })
-    mount({ tour: false })
-    const dismiss = await screen.findByRole('button', { name: 'Dismiss' })
-    dismiss.focus()
-    fireEvent.click(dismiss)
-    await waitFor(() => expect(screen.queryByRole('button', { name: 'Dismiss' })).toBeNull())
-    expect(screen.queryByText(/Launch plan/)).toBeNull()
-    expect(politeText()).toBe('')
-  })
-
-  it('refreshes Home’s counts when the first win arrives, so they need no reload', async () => {
+  it('refreshes Home’s counts when a first customer arrives, so they need no reload', async () => {
     hoisted.status = feedback()
     const { client } = mount({ tour: false })
     await screen.findByRole('button', { name: 'Copy board link' })
     client.setQueryData(['admin', 'overview'], { metrics: [] })
     expect(client.getQueryState(['admin', 'overview'])?.isInvalidated).toBe(false)
-    hoisted.card.mockResolvedValue({ summary: null })
-    hoisted.status = feedback({ hasFirstWin: true })
+    hoisted.card.mockResolvedValue({ module: 'feedback', summary: null })
+    hoisted.status = feedback({ firstWins: { feedback: WON } })
     await client.invalidateQueries({ queryKey: ['admin', 'onboarding'] })
-    await screen.findByRole('heading', { name: 'Your first customer is here' })
+    await screen.findByTestId('first-win-card')
     expect(client.getQueryState(['admin', 'overview'])?.isInvalidated).toBe(true)
   })
 
   it('leaves focus alone when it was somewhere else on Home', async () => {
-    hoisted.status = feedback({ publicBoardLinkCopiedAt: new Date().toISOString() })
-    hoisted.card.mockResolvedValue({ summary: null })
+    hoisted.status = feedback()
+    hoisted.card.mockResolvedValue({ module: 'feedback', summary: null })
     const { client } = mount({ tour: false })
     await screen.findByRole('button', { name: 'Copy board link' })
     const composer = document.createElement('textarea')
     document.body.appendChild(composer)
     composer.focus()
-    hoisted.status = feedback({ hasFirstWin: true })
+    hoisted.status = feedback({ firstWins: { feedback: WON } })
     await client.invalidateQueries({ queryKey: ['admin', 'onboarding'] })
-    await screen.findByRole('heading', { name: 'Your first customer is here' })
+    await screen.findByTestId('first-win-card')
     expect(document.activeElement).toBe(composer)
     composer.remove()
   })
 
   it('leaves focus alone when it fell to the page after the person moved on from the plan', async () => {
-    hoisted.status = feedback({ publicBoardLinkCopiedAt: new Date().toISOString() })
-    hoisted.card.mockResolvedValue({ summary: null })
+    hoisted.status = feedback()
+    hoisted.card.mockResolvedValue({ module: 'feedback', summary: null })
     const { client } = mount({ tour: false })
-    // Last in the plan, then in the composer, which lets focus go (a click on
-    // blank space, or the composer disabling itself while it sends).
     ;(await screen.findByRole('button', { name: 'Copy board link' })).focus()
     const composer = document.createElement('textarea')
     document.body.appendChild(composer)
     composer.focus()
     composer.blur()
     expect(document.activeElement).toBe(document.body)
-    hoisted.status = feedback({ hasFirstWin: true })
+    hoisted.status = feedback({ firstWins: { feedback: WON } })
     await client.invalidateQueries({ queryKey: ['admin', 'onboarding'] })
     const win = await screen.findByRole('heading', { name: 'Your first customer is here' })
     await new Promise((resolve) => setTimeout(resolve, 20))

@@ -22,6 +22,7 @@ import {
   type OnboardingOutcome,
   type SetupState,
 } from '@/lib/server/db'
+import type { LaunchWinModule } from '@/lib/shared/db-types'
 import { notTestPrincipal } from '@/lib/server/test-data'
 
 /**
@@ -182,7 +183,42 @@ export function internalWinPost(scope: InternalWinScope) {
 
 /** Query the first real outcome; onboarding-generated/test records never qualify. */
 export async function detectFirstWin(state: SetupState | null): Promise<FirstWinResult> {
-  const outcome = winOutcome(state)
+  return detectOutcomeWin(winOutcome(state), state)
+}
+
+/** The outcome whose rule decides a module's first customer: a team-only board's is a teammate's post. */
+export function moduleWinOutcome(
+  module: LaunchWinModule,
+  state: SetupState | null
+): OnboardingOutcome {
+  if (module === 'feedback') return state?.feedbackPrivate ? 'internal' : 'product_feedback'
+  if (module === 'support') return 'customer_support'
+  if (module === 'helpCenter') return 'help_center'
+  return 'status_page'
+}
+
+/**
+ * Each listed module's first customer, by that module's own rule: when it
+ * happened, or null while the module is still waiting.
+ */
+export async function detectModuleWins(
+  state: SetupState | null,
+  modules: readonly LaunchWinModule[]
+): Promise<Partial<Record<LaunchWinModule, string | null>>> {
+  const found = await Promise.all(
+    modules.map(async (module) => {
+      const win = await detectOutcomeWin(moduleWinOutcome(module, state), state)
+      return [module, win.reachedAt] as const
+    })
+  )
+  return Object.fromEntries(found)
+}
+
+/** One outcome's first win, by its rule. */
+export async function detectOutcomeWin(
+  outcome: OnboardingOutcome,
+  state: SetupState | null
+): Promise<FirstWinResult> {
   if (outcome === 'customer_support') {
     const [row] = await db
       .select({ reachedAt: conversations.createdAt })

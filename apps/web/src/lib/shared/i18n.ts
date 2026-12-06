@@ -650,14 +650,15 @@ const LAUNCH_MESSAGE_PREFIXES = [
   'onboarding.home.',
   'onboarding.path.',
   'onboarding.launch.',
+  'onboarding.tabs.',
   'onboarding.branding.',
   'admin.overview.',
 ] as const
 const SEEDED_LAUNCH_MESSAGES: ReadonlySet<string> = new Set([
   'onboarding.launch.name',
-  'onboarding.launch.stepOf',
   'onboarding.launch.done',
   'onboarding.launch.error',
+  'onboarding.tabs.dockCount',
 ])
 
 export function isLaunchMessage(key: string): boolean {

@@ -1,6 +1,7 @@
 import {
   normalizeOnboardingOutcome,
   type LaunchTaskResolution,
+  type LaunchWinModule,
   type OnboardingOutcome,
   type OutcomeTaskResolutions,
   type UseCaseType,
@@ -57,6 +58,11 @@ export interface LaunchStatus {
   hasIntegration?: boolean
   hasFirstWin?: boolean
   firstWinAt?: string | null
+  /**
+   * When each module got its first customer. Absent on a workspace that only
+   * records one win: then {@link hasFirstWin} counts for the primary goal's module.
+   */
+  firstWins?: Partial<Record<LaunchWinModule, string>>
   /** The first weeks after setup; null for an established workspace. */
   launchWindow?: LaunchWindow | null
   /** Whether the launch window is open now, by the server's clock. */
@@ -72,6 +78,8 @@ export interface LaunchStatus {
     statusPage: boolean
     integrations: boolean
     changelog?: boolean
+    /** Feedback & roadmaps is on; on unless a workspace turned it off. */
+    feedback?: boolean
     /** Quinn can answer: the plan includes the AI assistant and an AI model is configured. */
     assistant?: boolean
   }
@@ -534,6 +542,15 @@ export function buildLaunchTasks(
   ]
 }
 
+/**
+ * Every step one goal's plan has, with the skips the workspace stored (always
+ * under the primary goal, whichever goal's steps these are). The launch tabs
+ * build each module's tab from this.
+ */
+export function buildGoalTasks(status: LaunchStatus, goal: OnboardingOutcome): LaunchTask[] {
+  return buildOutcomeTasks(status, goal, taskResolutionsFor(status, launchResolutionKey(status)))
+}
+
 /** The outcome the plan is built around: the primary goal, private feedback as its own. */
 export function launchOutcome(status: LaunchStatus): OnboardingOutcome {
   const selected = status.goals?.[0] ?? normalizeOutcome(status.useCase)
@@ -542,23 +559,6 @@ export function launchOutcome(status: LaunchStatus): OnboardingOutcome {
 
 /** Which path a workspace walks: one per goal. */
 export type LaunchPathGoal = 'feedback' | 'private' | 'support' | 'helpCenter' | 'status'
-
-const PATH_GOAL: Record<OnboardingOutcome, LaunchPathGoal> = {
-  product_feedback: 'feedback',
-  internal: 'private',
-  customer_support: 'support',
-  help_center: 'helpCenter',
-  status_page: 'status',
-}
-
-/** The goal's one step between the live page and the first win. */
-const GOAL_STEP: Record<LaunchPathGoal, readonly string[]> = {
-  feedback: ['distribute-feedback', 'create-board'],
-  private: ['invite-team'],
-  support: ['connect-messenger'],
-  helpCenter: ['help-article'],
-  status: ['share-status-page'],
-}
 
 /** The path's first step: the page setup made live, already done. */
 export const LAUNCH_LIVE_STEP: Record<LaunchPathGoal, { id: string; defaultMessage: string }> = {
@@ -589,132 +589,7 @@ export function launchVisibilityHref(goal: LaunchPathGoal, status: LaunchStatus)
 /** The brand step: on the path of every goal whose page customers see. */
 export const BRAND_STEP_ID = 'customize-branding'
 
-export interface LaunchPath {
-  goal: LaunchPathGoal
-  /**
-   * The steps after the live page (step 1, always done): the brand step for a
-   * goal whose page customers see, the goal step, then the first win, last.
-   */
-  steps: LaunchTask[]
-  /** The step the workspace is on, 1-based, out of {@link total}. */
-  step: number
-  total: number
-  /** A customer (or, for a private board, a teammate) has acted: the plan is done. */
-  complete: boolean
-  /** The one step to lead with, or null once the plan is done. */
-  next: LaunchTask | null
-  /** Every other step, in plan order. Steps setup did itself are left out. */
-  later: LaunchTask[]
-}
-
-const isDone = (task: LaunchTask) => task.isCompleted || task.isReady
-/** Done or skipped: a skipped step is behind the plan, as it is for the Next pointer and under Later. */
-const isSettled = (task: LaunchTask) => isDone(task) || task.isSkipped
-
-/**
- * The launch plan as everything shows it: Home, the sidebar dock, the Launch
- * plan page and the setup emails all read this one path and its one count.
- * The plan stays open until the first real win, however many chores are done.
- */
-export function launchPath(status: LaunchStatus): LaunchPath {
-  const outcome = launchOutcome(status)
-  const preferred = PATH_GOAL[outcome]
-  const stepIn = (tasks: LaunchTask[], goal: LaunchPathGoal) =>
-    GOAL_STEP[goal].map((id) => tasks.find((task) => task.id === id)).find(Boolean)
-  let tasks = buildLaunchTasks(status)
-  // A goal whose module is off has no step to show: the plan falls back to
-  // feedback, built as a real goal so its board steps are in the plan.
-  if (!stepIn(tasks, preferred)) {
-    const withFeedback = buildLaunchTasks(status, [
-      ...(status.goals ?? [launchResolutionKey(status)]),
-      'product_feedback',
-    ])
-    const feedback = withFeedback.filter(
-      (task) => GOAL_STEP.feedback.includes(task.id) && !tasks.some((t) => t.id === task.id)
-    )
-    tasks = [...feedback, ...tasks]
-  }
-  const win = tasks.find((task) => task.classification === 'first_win')!
-  const goal = stepIn(tasks, preferred) ? preferred : 'feedback'
-  // A feedback goal always builds create-board, so a step is always found.
-  const goalStep = stepIn(tasks, goal)!
-  // A team-only board is never seen by customers: its brand step waits under Later.
-  const brand = goal === 'private' ? undefined : tasks.find((task) => task.id === BRAND_STEP_ID)
-  const chores = brand ? [brand, goalStep] : [goalStep]
-  const steps = [...chores, win]
-  const total = steps.length + 1
-  const complete = win.isCompleted
-  return {
-    goal,
-    steps,
-    step: complete ? total : 2 + chores.filter(isSettled).length,
-    total,
-    complete,
-    next: complete ? null : (chores.find((task) => !task.isReady && isOpenLaunchStep(task)) ?? win),
-    later: tasks.filter((task) => !steps.includes(task) && !task.isReady),
-  }
-}
-
 /** A step still to do: not done, not skipped, and in reach of whoever looks. */
 export function isOpenLaunchStep(task: LaunchTask): boolean {
   return !task.isCompleted && !task.isSkipped && task.availability !== 'blocked'
-}
-
-/** Whether the brand step is on this plan's path (rather than under Later). */
-export function brandStepOnPath(path: LaunchPath): boolean {
-  return path.steps.some((task) => task.id === BRAND_STEP_ID)
-}
-
-/**
- * The plan's other steps still to do, in plan order: every picked goal's
- * step, then the polish. Home names these; the Launch plan page lists them
- * under Later.
- */
-export function openLaterSteps(path: LaunchPath): LaunchTask[] {
-  // Once the plan is done its path is closed, so an unfinished brand step
-  // counts with the optional steps rather than vanishing.
-  const brand = path.complete ? path.steps.filter((task) => task.id === BRAND_STEP_ID) : []
-  return [...brand, ...path.later].filter(isOpenLaunchStep)
-}
-
-/** The one count: the sidebar dock and the Launch plan page show this. */
-export function launchPlanProgress(status: LaunchStatus): {
-  step: number
-  total: number
-  resolved: boolean
-} {
-  const path = launchPath(status)
-  return { step: path.step, total: path.total, resolved: path.complete }
-}
-
-/** The plan is open until the first real win. */
-export function isLaunchPlanActive(status: LaunchStatus): boolean {
-  return !launchPath(status).complete
-}
-
-/** One person's own choices about the plan, kept in their onboarding markers. */
-export interface LaunchPlanMarkers {
-  /** They dismissed the first-win card. */
-  firstWinShownAt?: string
-}
-
-/**
- * Whether the launch plan shows for this person, everywhere it shows (the
- * sidebar dock, Help's Launch plan item, Home): in the launch window, until
- * they dismiss the first win. Steps they do not want, they skip one by one;
- * optional steps never keep it open.
- */
-export function launchPlanShown(
-  status: LaunchStatus,
-  markers: LaunchPlanMarkers | undefined
-): boolean {
-  return status.inLaunchWindow === true && !markers?.firstWinShownAt
-}
-
-/**
- * Whether the launch plan leads the owner's Home: in the launch window,
- * until the first win. Then Home has room for the workspace's counts.
- */
-export function launchPlanLeadsHome(status: LaunchStatus | undefined): boolean {
-  return status?.inLaunchWindow === true && isLaunchPlanActive(status)
 }
