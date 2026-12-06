@@ -72,6 +72,15 @@ function knownBrandDomain(metadata: Record<string, unknown> | null, email: strin
   return recorded ?? (email ? brandWebsiteGuess(email) : null)
 }
 
+/** The module whose first customer is each outcome's win. */
+const OUTCOME_WIN_MODULE: Partial<Record<string, LaunchWinModule>> = {
+  product_feedback: 'feedback',
+  internal: 'feedback',
+  customer_support: 'support',
+  help_center: 'helpCenter',
+  status_page: 'status',
+}
+
 export async function loadLaunchStatus(caller: LaunchStatusCaller) {
   const [
     orgBoards,
@@ -124,7 +133,6 @@ export async function loadLaunchStatus(caller: LaunchStatusCaller) {
   ])
 
   const setupState = getSetupState(orgSettings?.setupState ?? null)
-  const firstWin = await detectFirstWin(setupState)
   const launchWindow = launchWindowFor({ setupState, workspaceCreatedAt: orgSettings?.createdAt })
   const flags = resolveFeatureFlags(orgSettings?.featureFlags)
   const modulesOn = (
@@ -144,6 +152,19 @@ export async function loadLaunchStatus(caller: LaunchStatusCaller) {
     orgSettings ? { workspaceId: orgSettings.id, principalId: caller.principalId } : null,
     { detect: isWinCardWindowOpen(launchWindow) }
   )
+  // The primary goal's win is its module's: read it from the wins just
+  // resolved when they cover that module, so the page asks the database once.
+  const primaryModule = OUTCOME_WIN_MODULE[winOutcome(setupState)]
+  const primaryKnown =
+    primaryModule != null &&
+    modulesOn.includes(primaryModule) &&
+    (firstWins[primaryModule] != null || isWinCardWindowOpen(launchWindow))
+  const firstWin = primaryKnown
+    ? {
+        reached: firstWins[primaryModule!] != null,
+        reachedAt: firstWins[primaryModule!] ?? null,
+      }
+    : await detectFirstWin(setupState)
   const permissions = permissionsForLegacyRole(caller.role)
   const effective = new Set(caller.permissions)
   // The icon or the header logo: Import and Customise set either.
