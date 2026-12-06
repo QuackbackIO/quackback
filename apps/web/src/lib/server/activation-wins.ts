@@ -24,6 +24,7 @@ import {
 } from '@/lib/server/db'
 import type { LaunchWinModule } from '@/lib/shared/db-types'
 import { notTestPrincipal } from '@/lib/server/test-data'
+import { getExecuteRows } from '@/lib/server/utils'
 
 /**
  * Evidence for a first win. Every win is something a person outside the
@@ -197,21 +198,89 @@ export function moduleWinOutcome(
   return 'status_page'
 }
 
+/** The earliest record each outcome's rule accepts, as a scalar subquery. */
+function firstWinSubquery(outcome: Exclude<OnboardingOutcome, 'internal'>) {
+  if (outcome === 'customer_support') {
+    return sql`(${db
+      .select({ at: conversations.createdAt })
+      .from(conversations)
+      .where(winRules.customerConversation)
+      .orderBy(asc(conversations.createdAt))
+      .limit(1)})`
+  }
+  if (outcome === 'status_page') {
+    return sql`(${db
+      .select({ at: statusSubscriptions.createdAt })
+      .from(statusSubscriptions)
+      .innerJoin(principal, eq(principal.id, statusSubscriptions.principalId))
+      .where(winRules.selfServeSubscriber)
+      .orderBy(asc(statusSubscriptions.createdAt))
+      .limit(1)})`
+  }
+  if (outcome === 'help_center') {
+    return sql`(${db
+      .select({ at: helpCenterArticleFeedback.createdAt })
+      .from(helpCenterArticleFeedback)
+      .innerJoin(helpCenterArticles, eq(helpCenterArticles.id, helpCenterArticleFeedback.articleId))
+      .leftJoin(principal, eq(principal.id, helpCenterArticleFeedback.principalId))
+      .where(winRules.helpfulVote)
+      .orderBy(asc(helpCenterArticleFeedback.createdAt))
+      .limit(1)})`
+  }
+  // An outside idea or an outside vote, whichever came first; least() skips nulls.
+  return sql`least((${db
+    .select({ at: posts.createdAt })
+    .from(posts)
+    .innerJoin(principal, eq(principal.id, posts.principalId))
+    .where(winRules.outsideIdea)
+    .orderBy(asc(posts.createdAt))
+    .limit(1)}), (${db
+    .select({ at: postVotes.createdAt })
+    .from(postVotes)
+    .innerJoin(principal, eq(principal.id, postVotes.principalId))
+    .innerJoin(posts, eq(posts.id, postVotes.postId))
+    .where(winRules.outsideVote)
+    .orderBy(asc(postVotes.createdAt))
+    .limit(1)}))`
+}
+
+function toIso(value: unknown): string | null {
+  if (value === null || value === undefined) return null
+  const date = value instanceof Date ? value : new Date(String(value))
+  return Number.isNaN(date.getTime()) ? null : date.toISOString()
+}
+
 /**
  * Each listed module's first customer, by that module's own rule: when it
- * happened, or null while the module is still waiting.
+ * happened, or null while the module is still waiting. Launch status asks on
+ * every load until a module is won, so the modules share one query; only a
+ * team-only board, which must first find its board, asks separately.
  */
 export async function detectModuleWins(
   state: SetupState | null,
   modules: readonly LaunchWinModule[]
 ): Promise<Partial<Record<LaunchWinModule, string | null>>> {
-  const found = await Promise.all(
-    modules.map(async (module) => {
-      const win = await detectOutcomeWin(moduleWinOutcome(module, state), state)
-      return [module, win.reachedAt] as const
-    })
+  const result: Partial<Record<LaunchWinModule, string | null>> = {}
+  const shared: { module: LaunchWinModule; outcome: Exclude<OnboardingOutcome, 'internal'> }[] = []
+  for (const module of modules) {
+    const outcome = moduleWinOutcome(module, state)
+    if (outcome === 'internal') {
+      result[module] = (await detectOutcomeWin('internal', state)).reachedAt
+    } else {
+      shared.push({ module, outcome })
+    }
+  }
+  if (shared.length === 0) return result
+  const columns = sql.join(
+    shared.map(
+      ({ module, outcome }) => sql`${firstWinSubquery(outcome)} as ${sql.identifier(module)}`
+    ),
+    sql`, `
   )
-  return Object.fromEntries(found)
+  const row =
+    getExecuteRows<Record<string, unknown>>(await db.execute(sql`select ${columns}`))[0] ?? {}
+  for (const { module } of shared) result[module] = toIso(row[module])
+  return result
 }
 
 /** One outcome's first win, by its rule. */

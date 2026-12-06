@@ -318,3 +318,30 @@ export function launchEmailFocus(status: LaunchStatus): LaunchEmailFocus | null 
   const step = tab.next && !isWin(tab.next) ? tab.next : (share ?? win)
   return { module: tab.id, goal: privateBoard ? 'internal' : MODULE_GOAL[tab.id], step }
 }
+
+/** The plan as the sidebar dock and Help item show it. */
+export interface SidebarLaunch {
+  /** Steps done across every tab, and every step: the plan's one count. */
+  done: number
+  total: number
+  /** Whether the dock and Help's Launch plan item show: one rule, see `launchPlanShown`. */
+  shown: boolean
+}
+
+/**
+ * The sidebar's view of the plan from a loaded launch status. This person's
+ * markers (win cards dismissed) load with Home and the Launch plan page.
+ * Elsewhere the sidebar keeps what it last knew, but only to hide the plan:
+ * markers never bring it back, and a closed window or a newly waiting module
+ * is in the status itself.
+ */
+export function sidebarLaunch(
+  status: LaunchStatus,
+  markers: LaunchPlanMarkers | undefined,
+  stored: SidebarLaunch | null
+): SidebarLaunch {
+  const plan = launchTabs(status)
+  const fromStatus = launchPlanShown(status, markers)
+  const shown = markers || !fromStatus ? fromStatus : (stored?.shown ?? true)
+  return { done: plan.done, total: plan.total, shown }
+}

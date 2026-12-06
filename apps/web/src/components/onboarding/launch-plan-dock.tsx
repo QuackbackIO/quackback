@@ -6,20 +6,11 @@ import { adminQueries } from '@/lib/client/queries/admin'
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import { useSessionContext, useUserRole } from '@/lib/client/hooks/use-root-context'
 import type { OnboardingProgress } from '@/lib/server/onboarding-progress'
-import type { LaunchStatus } from '@/lib/shared/launch-checklist'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { isAdmin } from '@/lib/shared/roles'
 import { useMarkLeftHome } from './left-home'
 
-type Tabs = typeof import('@/lib/shared/launch-tabs')
-
-interface SidebarLaunch {
-  /** Steps done across every tab, and every step: the plan's one count. */
-  done: number
-  total: number
-  /** Whether the dock and Help's Launch plan item show: one rule, see `launchPlanShown`. */
-  shown: boolean
-}
+type SidebarLaunch = import('@/lib/shared/launch-tabs').SidebarLaunch
 
 const STORAGE_PREFIX = 'quackback:launch-plan-dock:v2:'
 /** This person's first-run markers, which Home loads for its tour offer and win cards. */
@@ -41,23 +32,6 @@ function writeStored(key: string, value: SidebarLaunch) {
   } catch {
     // Storage can be unavailable; the sidebar then shows only where the plan is loaded.
   }
-}
-
-/** The sidebar's view of the plan from a loaded launch status. */
-function sidebarLaunch(
-  tabs: Tabs,
-  status: LaunchStatus,
-  progress: OnboardingProgress | undefined,
-  stored: SidebarLaunch | null
-): SidebarLaunch {
-  const plan = tabs.launchTabs(status)
-  // This person's markers (win cards dismissed) load with Home and the
-  // Launch plan page. Elsewhere, keep what the sidebar last knew, but only to
-  // hide the plan: markers never bring it back, and a closed window or a
-  // newly waiting module is in the status itself.
-  const fromStatus = tabs.launchPlanShown(status, progress)
-  const shown = progress || !fromStatus ? fromStatus : (stored?.shown ?? true)
-  return { done: plan.done, total: plan.total, shown }
 }
 
 /**
@@ -95,7 +69,7 @@ function useSidebarLaunch(): SidebarLaunch | null {
     let active = true
     void import('@/lib/shared/launch-tabs').then((tabs) => {
       if (!active) return
-      const next = sidebarLaunch(tabs, data, progress, stored)
+      const next = tabs.sidebarLaunch(data, progress, stored)
       writeStored(storageKey, next)
       setState(next)
     })
