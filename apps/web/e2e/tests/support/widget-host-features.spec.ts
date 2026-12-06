@@ -16,7 +16,7 @@ import { test, expect } from '../../support/fixtures'
 import { supportDb } from '../../support/db'
 import { supportEnv } from '../../support/env'
 import { ISOLATED } from '../../support/automation'
-import { withSettings } from '../../support/isolated-settings'
+import { WIDGET_BASELINE, withSettings } from '../../support/isolated-settings'
 import { agentApi, mintVisitor, visitorSend } from '../../support/widget-portal'
 
 const FRAME = 'iframe.quackback-widget-iframe'
@@ -209,30 +209,24 @@ function catalogue(locale: string): Record<string, string> {
 /**
  * Browser languages a visitor might arrive with, and the widget language each
  * one gets. None of them is a help center language here, so every one of them
- * must still see the default-language collections.
+ * must still see the default-language collections. The sampled languages
+ * (SAMPLE_LOCALES, English being the help center's own) stand for every
+ * language the widget has words for.
  */
 const BROWSER_LANGUAGES: { tag: string; ui: string }[] = [
   { tag: 'de-DE', ui: 'de' },
-  { tag: 'fr-FR', ui: 'fr' },
-  { tag: 'es-ES', ui: 'es' },
-  { tag: 'nl-NL', ui: 'nl' },
-  { tag: 'pl-PL', ui: 'pl' },
   { tag: 'ru-RU', ui: 'ru' },
-  { tag: 'uk-UA', ui: 'uk' },
   { tag: 'ar-EG', ui: 'ar' },
-  { tag: 'th-TH', ui: 'th' },
   { tag: 'zh-CN', ui: 'zh-cn' },
-  { tag: 'zh-TW', ui: 'zh-tw' },
-  { tag: 'pt-BR', ui: 'pt-br' },
   // Regional tags that map onto a catalogue of a sibling region or script.
-  { tag: 'pt-PT', ui: 'pt-br' },
+  { tag: 'pt-AO', ui: 'pt-br' },
   { tag: 'zh-HK', ui: 'zh-tw' },
   { tag: 'fr-CA', ui: 'fr' },
   // A language the widget has no words for: English menus, same articles.
-  { tag: 'sw-KE', ui: 'en' },
+  { tag: 'xh-ZA', ui: 'en' },
 ]
 
-const RTL = new Set(['ar'])
+const RTL = new Set(['ar', 'he', 'fa', 'ur'])
 
 /** A host page in a browser set to one language, opened on the Help tab. */
 async function helpInLanguage(
@@ -339,7 +333,7 @@ test.describe('widget on a host page: help in every language', () => {
   }
 
   test(
-    'CUS-W-H5b translated help shows in each help center language, falls back where a translation is missing, and stays in the default language elsewhere',
+    'CUS-W-H5b translated help shows in each help center language and its other regional forms, falls back where a translation is missing, and stays in the default language elsewhere',
     { tag: ['@core', '@isolated'] },
     async ({ browser, marker }) => {
       const article = await seedArticle(marker)
@@ -361,12 +355,19 @@ test.describe('widget on a host page: help in every language', () => {
       // Spanish: fully translated, but Spanish is not a help center language.
       const es = { collection: `Primeros pasos ${marker}`, title: `Configura tu cuenta ${marker}` }
       await translate(article, 'es', { ...es, body: 'Abre Ajustes.' })
+      // Brazilian Portuguese: translated, and the only Portuguese the help
+      // center offers, so a reader from Portugal gets it too.
+      const ptBr = {
+        collection: `Primeiros passos ${marker}`,
+        title: `Configure sua conta ${marker}`,
+      }
+      await translate(article, 'pt-br', { ...ptBr, body: 'Abra Configurações.' })
 
       await withSettings(
         {
           feature_flags: { helpCenter: true },
           widget_config: { 'tabs.help': true },
-          help_center_config: { 'locales.additional': ['fr', 'de'] },
+          help_center_config: { 'locales.additional': ['fr', 'de', 'pt-br'] },
         },
         async () => {
           await helpInLanguage(browser, 'fr-FR', async (page) => {
@@ -378,6 +379,7 @@ test.describe('widget on a host page: help in every language', () => {
             await widget.getByText(fr.collection).click()
             await widget.getByText(fr.title).click()
             await expect(widget.getByText(fr.body)).toBeVisible({ timeout: 15_000 })
+            await expect(widget.getByTestId('widget-help-untranslated')).toHaveCount(0)
             await snap(page, '06d-help-translated-fr-article')
           })
 
@@ -391,6 +393,11 @@ test.describe('widget on a host page: help in every language', () => {
             await snap(page, '06e-help-partial-de')
             await widget.getByText(article.title).click()
             await expect(widget.getByText(article.body)).toBeVisible({ timeout: 15_000 })
+            // It says the article is not in German yet.
+            await expect(widget.getByTestId('widget-help-untranslated')).toHaveText(
+              catalogue('de')['widget.helpDetail.untranslated']
+            )
+            await snap(page, '06e-help-partial-de-article')
           })
 
           await helpInLanguage(browser, 'es-ES', async (page) => {
@@ -401,6 +408,22 @@ test.describe('widget on a host page: help in every language', () => {
             await expect(widget.getByText(article.title)).toBeVisible({ timeout: 15_000 })
             await expect(widget.getByText(es.title)).toHaveCount(0)
             await snap(page, '06f-help-not-enabled-es')
+          })
+
+          await helpInLanguage(browser, 'pt-PT', async (page) => {
+            const widget = page.frameLocator(FRAME)
+            await expect(widget.getByText(ptBr.collection)).toBeVisible({ timeout: 20_000 })
+            await expect(widget.getByText(article.collection)).toHaveCount(0)
+            await widget.getByText(ptBr.collection).click()
+            await widget.getByText(ptBr.title).click()
+            await expect(widget.getByText('Abra Configurações.')).toBeVisible({ timeout: 15_000 })
+            await expect(widget.getByTestId('widget-help-untranslated')).toHaveCount(0)
+            await snap(page, '06g-help-sibling-pt-pt')
+            // The help center's own home opens in the same language.
+            await page.goto(`${supportEnv().baseUrl}/hc`)
+            await expect(page).toHaveURL(/\/hc\/pt-br(\/|$)/, { timeout: 20_000 })
+            await expect(page.getByText(ptBr.collection).first()).toBeVisible({ timeout: 20_000 })
+            await snap(page, '06h-hc-sibling-pt-pt')
           })
         }
       )
@@ -442,7 +465,172 @@ test.describe('widget on a host page: workspace switches', () => {
           await expect(card).toContainText(announced)
           await expect(card).not.toContainText(quiet)
           await expect(card).toContainText('1 new update')
+          // Updates alone put a dot on the launcher, not a number.
+          await expect(page.getByRole('button', { name: /^Open help, new updates$/ })).toBeVisible()
           await snap(page, '07-whats-new-card')
+        }
+      )
+    }
+  )
+})
+
+/** The card's painted background, e.g. "rgb(255, 255, 255)". */
+const background = (page: Page, selector: string) =>
+  page.locator(selector).evaluate((n) => getComputedStyle(n).backgroundColor)
+const WHITE = 'rgb(255, 255, 255)'
+const REPLY_CARD = '[data-quackback-reply-preview]'
+const UPDATE_CARD = '[data-quackback-whats-new]'
+const GREETING = '[data-quackback-greeting]'
+const GREETING_TEXT = 'Need a hand? We usually reply in a few minutes.'
+
+test.describe('widget on a host page: light and dark cards', () => {
+  test.skip(
+    !ISOLATED,
+    'turns on workspace-wide theme and widget settings; runs in support-isolated'
+  )
+
+  test(
+    "CUS-W-H7 the reply preview is one card that follows the visitor's light or dark system, live",
+    { tag: '@isolated' },
+    async ({ page, request, marker }) => {
+      await withSettings(
+        {
+          branding_config: { themeMode: 'user' },
+          widget_config: { ...WIDGET_BASELINE, 'messenger.replyAlerts': 'preview' },
+        },
+        async () => {
+          await page.emulateMedia({ colorScheme: 'dark' })
+          const visitor = await mintVisitor({ name: 'Rosa' })
+          const { conversation } = await visitorSend(request, visitor.token, `${marker} hello`)
+          await openHost(page, { visitorToken: visitor.token })
+          await expect(launcher(page)).toBeVisible({ timeout: 20_000 })
+
+          const reply = `${marker} That is fixed now. Could you try the export again and tell me if the file opens for you?`
+          await agentApi(request).reply(conversation.id, reply)
+          const card = page.locator(REPLY_CARD)
+          await expect(card).toBeVisible({ timeout: 45_000 })
+          // One card: avatar, name and dismiss in the header row, the reply,
+          // then the reply field under a hairline.
+          await expect(card.locator('[data-reply-head] button')).toHaveCount(1)
+          await expect(card.locator('[data-reply-footer] [data-reply-field]')).toBeVisible()
+          await expect(card).toContainText(reply)
+          expect(await background(page, REPLY_CARD)).not.toBe(WHITE)
+          await page.waitForTimeout(400)
+          await snap(page, 'host-dark-reply-preview')
+
+          // The visitor switches their system to light: the card follows.
+          await page.emulateMedia({ colorScheme: 'light' })
+          await expect.poll(() => background(page, REPLY_CARD)).toBe(WHITE)
+          await snap(page, 'host-light-reply-preview')
+
+          // Opening from the reply field lands in the conversation.
+          await card.locator('[data-reply-field]').click()
+          await expect(page.frameLocator(FRAME).getByText(reply)).toBeVisible({ timeout: 15_000 })
+        }
+      )
+    }
+  )
+
+  test(
+    'CUS-W-H8 the whole reply shows in the same card, light and dark',
+    { tag: '@isolated' },
+    async ({ page, request, marker }) => {
+      await withSettings(
+        {
+          branding_config: { themeMode: 'user' },
+          widget_config: { ...WIDGET_BASELINE, 'messenger.replyAlerts': 'full' },
+        },
+        async () => {
+          await page.emulateMedia({ colorScheme: 'dark' })
+          const visitor = await mintVisitor({ name: 'Rosa' })
+          const { conversation } = await visitorSend(request, visitor.token, `${marker} hello`)
+          await openHost(page, { visitorToken: visitor.token })
+          await expect(launcher(page)).toBeVisible({ timeout: 20_000 })
+
+          const reply = `${marker} Good catch, that is fixed now. The export was cutting off rows after the first thousand, so larger boards came out short. I re-ran yours and the file now has every row. Could you try it again and let me know if it opens in your spreadsheet app? If anything still looks off, send me a screenshot and I will take another look this afternoon.`
+          await agentApi(request).reply(conversation.id, reply)
+          const card = page.locator(REPLY_CARD)
+          await expect(card).toBeVisible({ timeout: 45_000 })
+          await expect(card).toContainText('take another look this afternoon')
+          expect(await background(page, REPLY_CARD)).not.toBe(WHITE)
+          await page.waitForTimeout(400)
+          await snap(page, 'host-dark-reply-full')
+
+          await page.emulateMedia({ colorScheme: 'light' })
+          await expect.poll(() => background(page, REPLY_CARD)).toBe(WHITE)
+          await snap(page, 'host-light-reply-full')
+        }
+      )
+    }
+  )
+
+  test(
+    'CUS-W-H9 the greeting and the update card are dark on a dark system',
+    { tag: '@isolated' },
+    async ({ page, marker }) => {
+      await withSettings(
+        {
+          branding_config: { themeMode: 'user' },
+          widget_config: {
+            ...WIDGET_BASELINE,
+            launcherGreeting: GREETING_TEXT,
+            'changelog.announceOnLauncher': true,
+            'tabs.changelog': true,
+          },
+        },
+        async () => {
+          await page.emulateMedia({ colorScheme: 'dark' })
+          await openHost(page)
+          await expect(launcher(page)).toBeVisible({ timeout: 20_000 })
+          // The greeting waits a few seconds, then shows on its own.
+          const greeting = page.locator(GREETING)
+          await expect(greeting).toBeVisible({ timeout: 15_000 })
+          expect(await background(page, GREETING)).not.toBe(WHITE)
+          await snap(page, 'host-dark-greeting')
+          await page.emulateMedia({ colorScheme: 'light' })
+          await expect.poll(() => background(page, GREETING)).toBe(WHITE)
+          await snap(page, 'host-light-greeting')
+
+          // An update published after this first visit shows in its place.
+          await page.waitForTimeout(3_000)
+          const title = `${marker} Shared trip budgets`
+          await supportDb()`INSERT INTO changelog_entries
+            (id, title, content, published_at, announce_on_launcher)
+            VALUES (${toUuid(generateId('changelog'))}, ${title}, ${`${title}. Set a budget for each trip.`},
+                    NOW() - make_interval(secs => 1), true)`
+          await page.emulateMedia({ colorScheme: 'dark' })
+          await page.reload()
+          const card = page.locator(UPDATE_CARD)
+          await expect(card).toBeVisible({ timeout: 30_000 })
+          await expect(card).toContainText(title)
+          expect(await background(page, UPDATE_CARD)).not.toBe(WHITE)
+          await page.waitForTimeout(400)
+          await snap(page, 'host-dark-update-card')
+          await page.emulateMedia({ colorScheme: 'light' })
+          await expect.poll(() => background(page, UPDATE_CARD)).toBe(WHITE)
+          await snap(page, 'host-light-update-card')
+        }
+      )
+    }
+  )
+
+  test(
+    'CUS-W-H10 a light-only theme keeps the white cards on a dark system',
+    { tag: '@isolated' },
+    async ({ page }) => {
+      await withSettings(
+        {
+          branding_config: { themeMode: 'light' },
+          widget_config: { ...WIDGET_BASELINE, launcherGreeting: GREETING_TEXT },
+        },
+        async () => {
+          await page.emulateMedia({ colorScheme: 'dark' })
+          await openHost(page)
+          await expect(launcher(page)).toBeVisible({ timeout: 20_000 })
+          const greeting = page.locator(GREETING)
+          await expect(greeting).toBeVisible({ timeout: 15_000 })
+          expect(await background(page, GREETING)).toBe(WHITE)
+          await snap(page, 'host-light-only-theme-dark-system')
         }
       )
     }

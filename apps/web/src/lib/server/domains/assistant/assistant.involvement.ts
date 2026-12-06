@@ -11,6 +11,7 @@ import {
   db,
   assistantInvolvements,
   conversationMessages,
+  conversations,
   and,
   eq,
   lte,
@@ -294,14 +295,69 @@ export async function confirmResolutionFromCsat(
       return
     }
     if (!involvement.lastAssistantAnswerAt) return
+    // The reaction runs from a queued event, so the customer may have changed
+    // the rating since. The rating on file is the one that counts.
+    const [current] = await db
+      .select({ rating: conversations.csatRating })
+      .from(conversations)
+      .where(eq(conversations.id, conversationId))
+      .limit(1)
     const eligible = confirmedResolutionEligible({
       gaveRealAnswer: true,
-      explicitAffirmation: rating >= POSITIVE_CSAT_RATING,
+      explicitAffirmation: (current?.rating ?? rating) >= POSITIVE_CSAT_RATING,
     })
     if (!eligible) return
     await recordOutcome(involvement.id, 'confirmed')
   } catch (err) {
     log.warn({ err }, 'confirm resolution from csat failed')
+  }
+}
+
+/**
+ * Keep the AI agent's outcome in step when the customer changes their rating
+ * (the emailed link allows it). The rule is the first rating's: a 4 or 5 on an
+ * active involvement the agent answered confirms it (confirmResolutionFromCsat),
+ * and a change below that takes back a confirmation the earlier rating gave.
+ * Only a rating confirms an involvement, so a confirmed one was confirmed by
+ * the rating now changed: it stays resolved, but only assumed. It stays
+ * assumed if the rating is later changed back up: confirming again would
+ * raise assistant.resolved a second time, and an assumed involvement is
+ * never confirmed by a first rating either. The involvement is the one open
+ * when the rating was first submitted. Best-effort.
+ */
+export async function reconcileResolutionAfterCsatChange(
+  conversationId: ConversationId,
+  rating: number,
+  submittedAt: Date
+): Promise<void> {
+  if (rating >= POSITIVE_CSAT_RATING) {
+    await confirmResolutionFromCsat(conversationId, rating, submittedAt)
+    return
+  }
+  try {
+    const [involvement] = await db
+      .select({ id: assistantInvolvements.id, status: assistantInvolvements.status })
+      .from(assistantInvolvements)
+      .where(
+        and(
+          eq(assistantInvolvements.conversationId, conversationId),
+          lte(assistantInvolvements.createdAt, submittedAt)
+        )
+      )
+      .orderBy(desc(assistantInvolvements.createdAt))
+      .limit(1)
+    if (involvement?.status !== 'resolved_confirmed') return
+    await db
+      .update(assistantInvolvements)
+      .set({ status: 'resolved_assumed' })
+      .where(
+        and(
+          eq(assistantInvolvements.id, involvement.id),
+          eq(assistantInvolvements.status, 'resolved_confirmed')
+        )
+      )
+  } catch (err) {
+    log.warn({ err }, 'take back confirmed resolution after csat change failed')
   }
 }
 

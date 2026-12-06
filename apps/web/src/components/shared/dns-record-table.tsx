@@ -6,6 +6,7 @@
  * Every page that asks for DNS records uses this table, so a person sees the
  * same columns, states and copy buttons wherever they start.
  */
+import { FormattedMessage, defineMessages, useIntl } from 'react-intl'
 import { Fragment } from 'react'
 import { CheckCircleIcon, ClockIcon, ExclamationCircleIcon } from '@heroicons/react/24/solid'
 import { CopyButton } from '@/components/shared/copy-button'
@@ -19,8 +20,11 @@ export type DnsRecordState = 'found' | 'waiting' | 'problem'
  * For a table whose names are full hostnames because the zone they sit in is
  * not known (most callers pass names relative to the domain, `@` for its apex).
  */
-export const FULL_NAMES_NOTE =
-  'Names are shown in full. If your DNS host adds your domain itself, enter only the part before it.'
+export const FULL_NAMES_NOTE = {
+  id: 'admin.settings.domains.dnsTable.fullNamesNote',
+  defaultMessage:
+    'Names are shown in full. If your DNS host adds your domain itself, enter only the part before it.',
+}
 
 export interface DnsRecordRow {
   /** What the record is for, in a word or two. */
@@ -51,6 +55,7 @@ export function txtParts(value: string): string {
 }
 
 function CopyAsParts({ value, name }: { value: string; name: string }) {
+  const intl = useIntl()
   const { copied, copy } = useCopyToClipboard()
   return (
     <Button
@@ -59,9 +64,23 @@ function CopyAsParts({ value, name }: { value: string; name: string }) {
       size="sm"
       onClick={() => copy(txtParts(value))}
       className="h-auto p-0 text-xs font-normal text-muted-foreground"
-      aria-label={`Copy as parts for ${name}`}
+      aria-label={intl.formatMessage(
+        {
+          id: 'admin.settings.domains.dnsTable.copyAsPartsFor',
+          defaultMessage: 'Copy as parts for {name}',
+        },
+        { name }
+      )}
     >
-      {copied ? 'Copied' : 'Copy as parts'}
+      {copied
+        ? intl.formatMessage({
+            id: 'admin.settings.domains.dnsTable.copied',
+            defaultMessage: 'Copied',
+          })
+        : intl.formatMessage({
+            id: 'admin.settings.domains.dnsTable.copyAsParts',
+            defaultMessage: 'Copy as parts',
+          })}
     </Button>
   )
 }
@@ -73,15 +92,21 @@ function CopyAsParts({ value, name }: { value: string; name: string }) {
  * with the header row left out.
  */
 const STACKED_CELL =
-  '@max-xl:flex @max-xl:items-start @max-xl:gap-3 @max-xl:py-0.5 @max-xl:pr-0 ' +
+  '@max-xl:flex @max-xl:items-start @max-xl:gap-3 @max-xl:py-0.5 @max-xl:pe-0 ' +
   '@max-xl:before:w-11 @max-xl:before:shrink-0 @max-xl:before:pt-0.5 @max-xl:before:font-sans ' +
   '@max-xl:before:text-xs @max-xl:before:text-muted-foreground ' +
   '@max-xl:before:content-[attr(data-label)]'
 
+const STATE_WORDS = defineMessages({
+  found: { id: 'admin.settings.domains.dnsTable.found', defaultMessage: 'Found' },
+  waiting: { id: 'admin.settings.domains.dnsTable.waiting', defaultMessage: 'Waiting' },
+  problem: { id: 'admin.settings.domains.dnsTable.needsAFix', defaultMessage: 'Needs a fix' },
+})
+
 const STATE_ICON = {
-  found: { icon: CheckCircleIcon, label: 'Found', tone: 'text-success' },
-  waiting: { icon: ClockIcon, label: 'Waiting', tone: 'text-muted-foreground/70' },
-  problem: { icon: ExclamationCircleIcon, label: 'Needs a fix', tone: 'text-destructive' },
+  found: { icon: CheckCircleIcon, label: STATE_WORDS.found, tone: 'text-success' },
+  waiting: { icon: ClockIcon, label: STATE_WORDS.waiting, tone: 'text-muted-foreground/70' },
+  problem: { icon: ExclamationCircleIcon, label: STATE_WORDS.problem, tone: 'text-destructive' },
 } as const
 
 export function DnsRecordTable({
@@ -95,22 +120,35 @@ export function DnsRecordTable({
    */
   hideLabels?: boolean
 }) {
+  const intl = useIntl()
   const quiet = (r: DnsRecordRow) => hideLabels && r.state === 'waiting'
   const allQuiet = records.every(quiet)
   return (
     <div className="@container overflow-x-auto">
       <table className="w-full text-[13px] @max-xl:block">
         <thead className="@max-xl:hidden">
-          <tr className="text-left text-xs text-muted-foreground">
-            <th className={cn('py-1.5 pr-3 font-medium', allQuiet && 'sr-only')}>Record</th>
-            <th className="py-1.5 pr-3 font-medium">Name</th>
-            <th className="py-1.5 pr-3 font-medium">Type</th>
-            <th className="py-1.5 font-medium">Value</th>
+          <tr className="text-start text-xs text-muted-foreground">
+            <th className={cn('py-1.5 pe-3 font-medium', allQuiet && 'sr-only')}>
+              <FormattedMessage
+                id="admin.settings.domains.dnsTable.record"
+                defaultMessage="Record"
+              />
+            </th>
+            <th className="py-1.5 pe-3 font-medium">
+              <FormattedMessage id="admin.settings.domains.dnsTable.name" defaultMessage="Name" />
+            </th>
+            <th className="py-1.5 pe-3 font-medium">
+              <FormattedMessage id="admin.settings.domains.dnsTable.type" defaultMessage="Type" />
+            </th>
+            <th className="py-1.5 font-medium">
+              <FormattedMessage id="admin.settings.domains.dnsTable.value" defaultMessage="Value" />
+            </th>
           </tr>
         </thead>
         <tbody className="@max-xl:block">
           {records.map((r) => {
-            const { icon: Icon, label, tone } = STATE_ICON[r.state]
+            const { icon: Icon, tone } = STATE_ICON[r.state]
+            const label = intl.formatMessage(STATE_ICON[r.state].label)
             return (
               <Fragment key={`${r.type} ${r.name} ${r.value}`}>
                 <tr
@@ -119,7 +157,7 @@ export function DnsRecordTable({
                 >
                   <td
                     className={cn(
-                      'py-1.5 pr-3 whitespace-nowrap @max-xl:block @max-xl:pt-0 @max-xl:font-medium',
+                      'py-1.5 pe-3 whitespace-nowrap @max-xl:block @max-xl:pt-0 @max-xl:font-medium',
                       quiet(r) && 'sr-only'
                     )}
                   >
@@ -140,7 +178,13 @@ export function DnsRecordTable({
                       </span>
                     )}
                   </td>
-                  <td data-label="Name" className={cn('py-1.5 pr-3', STACKED_CELL)}>
+                  <td
+                    data-label={intl.formatMessage({
+                      id: 'admin.settings.domains.dnsTable.name',
+                      defaultMessage: 'Name',
+                    })}
+                    className={cn('py-1.5 pe-3', STACKED_CELL)}
+                  >
                     <span className="flex min-w-0 items-start gap-1">
                       <span className="font-mono whitespace-nowrap @max-xl:break-all @max-xl:whitespace-normal">
                         {r.name}
@@ -149,24 +193,45 @@ export function DnsRecordTable({
                         value={r.name}
                         variant="ghost"
                         className="size-6"
-                        aria-label={`Copy name ${r.name}`}
+                        aria-label={intl.formatMessage(
+                          {
+                            id: 'admin.settings.domains.dnsTable.copyName',
+                            defaultMessage: 'Copy name {name}',
+                          },
+                          { name: r.name }
+                        )}
                       />
                     </span>
                   </td>
                   <td
-                    data-label="Type"
-                    className={cn('py-1.5 pr-3 font-mono whitespace-nowrap', STACKED_CELL)}
+                    data-label={intl.formatMessage({
+                      id: 'admin.settings.domains.dnsTable.type',
+                      defaultMessage: 'Type',
+                    })}
+                    className={cn('py-1.5 pe-3 font-mono whitespace-nowrap', STACKED_CELL)}
                   >
                     {r.type}
                   </td>
-                  <td data-label="Value" className={cn('py-1.5', STACKED_CELL)}>
+                  <td
+                    data-label={intl.formatMessage({
+                      id: 'admin.settings.domains.dnsTable.value',
+                      defaultMessage: 'Value',
+                    })}
+                    className={cn('py-1.5', STACKED_CELL)}
+                  >
                     <span className="flex min-w-0 items-start gap-1">
                       <span className="font-mono break-all">{r.value}</span>
                       <CopyButton
                         value={r.value}
                         variant="ghost"
                         className="size-6"
-                        aria-label={`Copy value for ${r.name}`}
+                        aria-label={intl.formatMessage(
+                          {
+                            id: 'admin.settings.domains.dnsTable.copyValueFor',
+                            defaultMessage: 'Copy value for {name}',
+                          },
+                          { name: r.name }
+                        )}
                       />
                     </span>
                   </td>
@@ -174,7 +239,7 @@ export function DnsRecordTable({
                 {r.value.length > TXT_STRING_MAX && (
                   <tr data-slot="dns-record-parts" className="@max-xl:block">
                     <td colSpan={3} className="@max-xl:hidden" />
-                    <td className="pb-1.5 @max-xl:block @max-xl:pl-14">
+                    <td className="pb-1.5 @max-xl:block @max-xl:ps-14">
                       <CopyAsParts value={r.value} name={r.name} />
                     </td>
                   </tr>

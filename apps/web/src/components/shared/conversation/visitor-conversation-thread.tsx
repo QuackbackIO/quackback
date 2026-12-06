@@ -22,6 +22,7 @@ import {
   BlockReplyTimeCaption,
 } from './block-affordance'
 import { BackAtTime, hasBackAtTime } from './back-at-time'
+import { CsatFacePicker } from './csat-face-picker'
 import { ConversationTeamHeader } from './conversation-team-header'
 import type { TeamFace } from './team-facepile'
 import type { ReplyTime } from '@/lib/shared/widget/reply-time'
@@ -1078,6 +1079,8 @@ export function VisitorConversationThread({
           contentJson: doc,
           attachments: hasAttachments ? pendingAttachments : undefined,
           blockReply,
+          // A new conversation records the language this surface speaks.
+          locale: conversationId ? undefined : intl.locale,
         },
         headers: getAuthHeaders(),
       })
@@ -1135,6 +1138,7 @@ export function VisitorConversationThread({
     blockStates,
     composerLock.disabled,
     sendThrottle,
+    intl,
   ])
 
   // Enter-to-send routes through the editor's keymap, whose closure is baked in
@@ -1333,27 +1337,8 @@ export function VisitorConversationThread({
                     defaultMessage="How was your conversation?"
                   />
                 </p>
-                <div className="flex justify-center gap-1">
-                  {[1, 2, 3, 4, 5].map((n) => (
-                    <button
-                      key={n}
-                      type="button"
-                      onClick={() => submitRating(n)}
-                      // Brand colour rather than a fixed amber: the stars are
-                      // the only element in the thread that ignored the theme.
-                      className="rounded text-lg leading-none text-muted-foreground/50 transition-colors hover:text-primary-ink focus-visible:text-primary-ink focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50"
-                      aria-label={intl.formatMessage(
-                        {
-                          id: 'widget.messenger.csat.rateAria',
-                          defaultMessage: 'Rate {n} of 5',
-                        },
-                        { n }
-                      )}
-                    >
-                      ★
-                    </button>
-                  ))}
-                </div>
+                {/* The same faces and words as the rating emails and page. */}
+                <CsatFacePicker onPick={submitRating} />
               </>
             ) : csatJustRated && !csatCommentDone ? (
               // Step 2: rating recorded — offer an optional comment.
@@ -1379,7 +1364,8 @@ export function VisitorConversationThread({
                     id: 'widget.messenger.csat.commentPlaceholder',
                     defaultMessage: 'Add a comment (optional)',
                   })}
-                  className="w-full resize-none rounded-md border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring/20"
+                  dir="auto"
+                  className="typed-field w-full resize-none rounded-md border border-border bg-background px-2.5 py-1.5 text-sm outline-none focus:ring-2 focus:ring-ring/20"
                 />
                 <button
                   type="button"
@@ -1507,7 +1493,7 @@ export function VisitorConversationThread({
                 key={a.slug}
                 type="button"
                 onClick={() => helpSearch?.onSelect(a.slug)}
-                className="flex items-center gap-1.5 rounded-md border border-border/50 bg-muted/20 px-2 py-1.5 text-left text-xs hover:bg-muted/40 transition-colors"
+                className="flex items-center gap-1.5 rounded-md border border-border/50 bg-muted/20 px-2 py-1.5 text-start text-xs hover:bg-muted/40 transition-colors"
               >
                 <BookOpenIcon className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
                 <span className="truncate">{a.title}</span>
@@ -1647,6 +1633,7 @@ export function VisitorConversationThread({
                   // re-clicking. First mount focuses only when the surface asks
                   // (a fresh "new conversation" landing).
                   key={composer.resetSignal}
+                  className="written"
                   borderless
                   minHeight="1.5rem"
                   disabled={sending}

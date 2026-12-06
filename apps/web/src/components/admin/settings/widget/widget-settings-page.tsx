@@ -1,9 +1,16 @@
-import { useRouter, useHydrated, Link, Outlet, useChildMatches } from '@tanstack/react-router'
+import { useRouter, useHydrated, Link } from '@tanstack/react-router'
 import { useQuery, useSuspenseQuery } from '@tanstack/react-query'
-import { lazy, Suspense, useState, useTransition, useMemo } from 'react'
+import { useState, useTransition, useMemo, type ReactNode } from 'react'
 import { FormattedMessage, useIntl } from 'react-intl'
 import { useTheme } from 'next-themes'
-import { SparklesIcon, TrashIcon, ArrowRightIcon, PhotoIcon } from '@heroicons/react/24/solid'
+import {
+  SparklesIcon,
+  TrashIcon,
+  ArrowRightIcon,
+  PhotoIcon,
+  MoonIcon as MoonSolidIcon,
+} from '@heroicons/react/24/solid'
+import { MoonIcon } from '@heroicons/react/24/outline'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/shared/utils'
 import { SettingsPage } from '@/components/admin/settings/settings-page'
@@ -17,7 +24,18 @@ import {
 } from '@/components/admin/settings/widget/widget-connection-row'
 import { HomeCardsList } from '@/components/admin/settings/widget/home-cards-list'
 import { WidgetPreview } from '@/components/admin/settings/widget/widget-preview'
-import { PreviewToggleButton } from '@/components/admin/settings/preview-toggle'
+import { LauncherCard } from '@/components/admin/settings/widget/launcher-card'
+import {
+  buildPreviewScene,
+  type LauncherUpdates,
+  type PreviewMoment,
+  type ReplyAlerts,
+} from '@/components/admin/settings/widget/preview-scene'
+import {
+  previewThemes,
+  resolvePreviewTheme,
+  type PreviewTheme,
+} from '@/components/admin/settings/widget/preview-theme'
 import { Label } from '@/components/ui/label'
 import { Input } from '@/components/ui/input'
 import { Switch } from '@/components/ui/switch'
@@ -47,21 +65,7 @@ import { useAdminBoards } from '@/lib/client/hooks/use-admin-catalogues'
 import { usePermission } from '@/lib/client/hooks/use-permission'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 
-// Its own chunk: the install page renders inside this module's gate and
-// never shows the card.
-const ReplyAlertsCard = lazy(() =>
-  import('@/components/admin/settings/widget/reply-alerts-card').then((m) => ({
-    default: m.ReplyAlertsCard,
-  }))
-)
-
-export function WidgetSettingsGate() {
-  const childMatches = useChildMatches()
-  if (childMatches.length > 0) return <Outlet />
-  return <WidgetSettingsPage />
-}
-
-function WidgetSettingsPage() {
+export function WidgetSettingsPage() {
   const widgetConfigQuery = useSuspenseQuery(settingsQueries.widgetConfig())
   const boardsQuery = useAdminBoards()
   // The install status the page was delivered with stays fresh for a few
@@ -91,6 +95,36 @@ function WidgetSettingsPage() {
   const [launcherLabel, setLauncherLabel] = useState(config.launcherLabel ?? '')
   const [launcherGreeting, setLauncherGreeting] = useState(config.launcherGreeting ?? '')
   const [homeDraft, setHomeDraft] = useState<WidgetHomeConfig>(config.home ?? {})
+  const [replyAlerts, setReplyAlerts] = useState<ReplyAlerts>(
+    config.messenger?.replyAlerts ?? 'preview'
+  )
+  const [updates, setUpdates] = useState<LauncherUpdates>(
+    config.changelog?.announceOnLauncher === true ? 'card' : 'dot'
+  )
+  const changelogTabOn = config.tabs?.changelog ?? true
+
+  // The preview follows what is being edited: open as the visitor sees it
+  // after a click, or closed with one moment above the launcher. `replay`
+  // makes picking a moment again show it again, after a card in the preview
+  // was dismissed.
+  const [previewOpen, setPreviewOpen] = useState(true)
+  const [focus, setFocus] = useState<{ moment: PreviewMoment; replay: number }>({
+    moment: 'greeting',
+    replay: 0,
+  })
+  const moments: PreviewMoment[] = [
+    'greeting',
+    ...(supportInboxFlagEnabled ? (['reply'] as const) : []),
+    ...(changelogFlagEnabled && changelogTabOn ? (['update'] as const) : []),
+  ]
+  const moment = moments.includes(focus.moment) ? focus.moment : 'greeting'
+  const focusMoment = (next: PreviewMoment) => {
+    setPreviewOpen(false)
+    setFocus((current) => ({ moment: next, replay: current.replay + 1 }))
+  }
+  const closePreview = () => setPreviewOpen(false)
+  // Cards that change the open widget show it open while they are edited.
+  const openPreview = () => setPreviewOpen(true)
 
   // The preview iframe shows the persisted config; remount it whenever a save
   // lands. Keyed on content (not dataUpdatedAt) so refetches that return
@@ -104,17 +138,19 @@ function WidgetSettingsPage() {
         <div className="space-y-4 min-w-0">
           <VisibilityCard initialEnabled={config.enabled} status={onboardingQuery.data ?? {}} />
 
-          <TabsCard
-            config={config}
-            boards={boardsQuery.data ?? []}
-            helpCenterFlagEnabled={helpCenterFlagEnabled}
-            supportInboxFlagEnabled={supportInboxFlagEnabled}
-            feedbackFlagEnabled={feedbackFlagEnabled}
-            changelogFlagEnabled={changelogFlagEnabled}
-            supportTicketsFlagEnabled={supportTicketsFlagEnabled}
-          />
+          <div onFocus={openPreview} onPointerDownCapture={openPreview}>
+            <TabsCard
+              config={config}
+              boards={boardsQuery.data ?? []}
+              helpCenterFlagEnabled={helpCenterFlagEnabled}
+              supportInboxFlagEnabled={supportInboxFlagEnabled}
+              feedbackFlagEnabled={feedbackFlagEnabled}
+              changelogFlagEnabled={changelogFlagEnabled}
+              supportTicketsFlagEnabled={supportTicketsFlagEnabled}
+            />
+          </div>
 
-          <LayoutCard
+          <LauncherCard
             config={config}
             position={position}
             onPositionChange={setPosition}
@@ -122,30 +158,43 @@ function WidgetSettingsPage() {
             onLabelChange={setLauncherLabel}
             launcherGreeting={launcherGreeting}
             onGreetingChange={setLauncherGreeting}
+            showReplies={supportInboxFlagEnabled}
+            replyAlerts={replyAlerts}
+            onReplyAlertsChange={setReplyAlerts}
+            showUpdates={changelogFlagEnabled}
+            changelogTabOn={changelogTabOn}
+            updates={updates}
+            onUpdatesChange={setUpdates}
+            onFocusMoment={focusMoment}
+            onClosePreview={closePreview}
           />
-
-          {supportInboxFlagEnabled && (
-            <Suspense fallback={null}>
-              <ReplyAlertsCard config={config} />
-            </Suspense>
-          )}
 
           <VisitorTrackingCard config={config} />
 
-          <HomeCustomizationCard
-            home={homeDraft}
-            heroImageUrl={config.home?.heroImageUrl ?? null}
-            onHomeChange={setHomeDraft}
-          />
+          <div onFocus={openPreview} onPointerDownCapture={openPreview}>
+            <HomeCustomizationCard
+              home={homeDraft}
+              heroImageUrl={config.home?.heroImageUrl ?? null}
+              onHomeChange={setHomeDraft}
+            />
+          </div>
 
-          <AssistantLinkCard assistant={config.messenger?.assistant} />
+          <div onFocus={openPreview} onPointerDownCapture={openPreview}>
+            <AssistantLinkCard assistant={config.messenger?.assistant} />
+          </div>
         </div>
 
         <WidgetPreviewColumn
           position={position}
           label={launcherLabel.trim() || undefined}
-          greeting={launcherGreeting.trim() || undefined}
+          greeting={launcherGreeting.trim()}
           refreshKey={previewRefreshKey}
+          open={previewOpen}
+          onOpenChange={setPreviewOpen}
+          moment={moment}
+          replay={focus.replay}
+          replyAlerts={replyAlerts}
+          updates={updates}
         />
       </div>
     </SettingsPage>
@@ -157,53 +206,114 @@ function WidgetSettingsPage() {
  * hydration, so the preview appearing re-renders this column alone rather
  * than every settings card beside it.
  */
-function WidgetPreviewColumn({
+export function WidgetPreviewColumn({
   position,
   label,
   greeting,
   refreshKey,
+  open,
+  onOpenChange,
+  moment,
+  replay,
+  replyAlerts,
+  updates,
 }: {
   position: 'bottom-right' | 'bottom-left'
   label?: string
-  greeting?: string
+  greeting: string
   refreshKey: string
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** What the closed preview shows above its launcher. */
+  moment: PreviewMoment
+  /** Changes whenever a moment is picked, so it shows again. */
+  replay: number
+  replyAlerts: ReplyAlerts
+  updates: LauncherUpdates
 }) {
-  // The preview theme follows the admin's own theme until the toggle overrides
+  // The preview theme follows the admin's own theme until the button overrides
   // it. resolvedTheme must not affect render output until hydration is done:
   // SSR renders it as undefined but the client hydrates with the real value,
   // and React doesn't patch attribute mismatches during hydration, so the
-  // toggle would keep its stale server-rendered active state forever. Gating
+  // button would keep its stale server-rendered pressed state forever. Gating
   // on hydration keeps it consistent (and holds the iframe back one tick
   // instead of flashing a light widget at dark users and reloading).
   const { resolvedTheme } = useTheme()
   const hydrated = useHydrated()
-  const [previewThemeOverride, setPreviewThemeOverride] = useState<'light' | 'dark' | null>(null)
-  const previewTheme =
-    previewThemeOverride ?? (hydrated && resolvedTheme === 'dark' ? 'dark' : 'light')
+  const [previewThemeOverride, setPreviewThemeOverride] = useState<PreviewTheme | null>(null)
+  // A theme with one mode shows that mode to every visitor, so the preview
+  // shows it too and offers no other.
+  const themeMode = useWorkspaceSettings()?.brandingConfig?.themeMode
+  const bothThemes = previewThemes(themeMode).length > 1
+  const previewTheme = resolvePreviewTheme(
+    previewThemeOverride ?? (hydrated && resolvedTheme === 'dark' ? 'dark' : 'light'),
+    themeMode
+  )
+  const intl = useIntl()
+  const teamName = useWorkspaceSettings()?.name ?? ''
+  const scene = useMemo(
+    () =>
+      buildPreviewScene(intl, {
+        moment,
+        greeting,
+        replyAlerts,
+        updates,
+        teamName,
+        now: new Date(),
+      }),
+    [intl, moment, greeting, replyAlerts, updates, teamName]
+  )
+  const darkPreviewLabel = intl.formatMessage({
+    id: 'settings.widget.preview.dark',
+    defaultMessage: 'Dark preview',
+  })
 
   return (
     <div className="xl:sticky xl:top-6 min-w-0 xl:h-[calc(100vh-7.5rem)] flex flex-col">
-      <div className="mb-3 flex items-center gap-3">
-        <span className="text-sm font-medium">Live preview</span>
-        <div className="ms-auto flex items-center gap-1 rounded-lg border border-border p-0.5">
-          <PreviewToggleButton
-            active={previewTheme === 'light'}
-            onClick={() => setPreviewThemeOverride('light')}
-            label="Light"
+      <div className="mb-3 flex min-h-8 items-center justify-between gap-3">
+        <span className="text-sm font-medium">
+          <FormattedMessage
+            id="admin.settings.widget.settingsPage.livePreview"
+            defaultMessage="Live preview"
           />
-          <PreviewToggleButton
-            active={previewTheme === 'dark'}
-            onClick={() => setPreviewThemeOverride('dark')}
-            label="Dark"
-          />
-        </div>
+        </span>
+        {bothThemes && (
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <button
+                type="button"
+                aria-label={darkPreviewLabel}
+                aria-pressed={previewTheme === 'dark'}
+                onClick={() => setPreviewThemeOverride(previewTheme === 'dark' ? 'light' : 'dark')}
+                // On, the button fills and its moon is solid, so the state
+                // reads at a glance.
+                className={cn(
+                  'flex size-8 items-center justify-center rounded-lg border transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-offset-2 focus-visible:ring-offset-background',
+                  previewTheme === 'dark'
+                    ? 'border-foreground bg-foreground text-background'
+                    : 'border-border text-muted-foreground hover:text-foreground'
+                )}
+              >
+                {previewTheme === 'dark' ? (
+                  <MoonSolidIcon className="size-4" aria-hidden="true" data-icon="moon-solid" />
+                ) : (
+                  <MoonIcon className="size-4" aria-hidden="true" data-icon="moon-outline" />
+                )}
+              </button>
+            </TooltipTrigger>
+            <TooltipContent>{darkPreviewLabel}</TooltipContent>
+          </Tooltip>
+        )}
       </div>
       <div className="flex-1 min-h-0">
         {hydrated && (
           <WidgetPreview
             position={position}
             label={label}
-            greeting={greeting}
+            scene={scene}
+            sceneKey={replay}
+            open={open}
+            onOpenChange={onOpenChange}
             theme={previewTheme}
             refreshKey={refreshKey}
           />
@@ -220,6 +330,7 @@ function VisibilityCard({
   initialEnabled: boolean
   status: WidgetConnectionStatus
 }) {
+  const intl = useIntl()
   const router = useRouter()
   const updateWidgetConfig = useUpdateWidgetConfig()
   const [isPending, startTransition] = useTransition()
@@ -248,20 +359,37 @@ function VisibilityCard({
 
   return (
     <SettingsCard
-      title="Visibility"
+      title={intl.formatMessage({
+        id: 'admin.settings.widget.settingsPage.visibility',
+        defaultMessage: 'Visibility',
+      })}
       action={
         <Button asChild size="sm" variant={idle ? 'default' : 'outline'} className="shrink-0">
           <Link to="/admin/settings/widget/install">
-            {idle ? 'Set it up' : 'View installation'}
-            <ArrowRightIcon className="h-3.5 w-3.5" />
+            {idle
+              ? intl.formatMessage({
+                  id: 'admin.settings.widget.settingsPage.setUp',
+                  defaultMessage: 'Set it up',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.widget.settingsPage.viewInstallation',
+                  defaultMessage: 'View installation',
+                })}
+            <ArrowRightIcon className="rtl:-scale-x-100 h-3.5 w-3.5" />
           </Link>
         </Button>
       }
     >
       <SettingRows>
         <SettingRow
-          label="Show on your website"
-          description="Visitors see the launcher on pages where you added it."
+          label={intl.formatMessage({
+            id: 'admin.settings.widget.settingsPage.showOnYourWebsite',
+            defaultMessage: 'Show on your website',
+          })}
+          description={intl.formatMessage({
+            id: 'admin.settings.widget.settingsPage.visitorsSeeTheLauncher',
+            defaultMessage: 'Visitors see the launcher on pages where you added it.',
+          })}
           htmlFor="widget-toggle"
           control={
             <Switch
@@ -272,7 +400,14 @@ function VisibilityCard({
             />
           }
         />
-        <WidgetConnectionRow label="Install status" status={status} enabled={enabled} />
+        <WidgetConnectionRow
+          label={intl.formatMessage({
+            id: 'admin.settings.widget.settingsPage.installStatus',
+            defaultMessage: 'Install status',
+          })}
+          status={status}
+          enabled={enabled}
+        />
       </SettingRows>
     </SettingsCard>
   )
@@ -297,7 +432,6 @@ export function TabsCard({
       tickets?: boolean
       home?: boolean
     }
-    changelog?: { announceOnLauncher?: boolean }
   }
   boards: { id: string; name: string; slug: string }[]
   helpCenterFlagEnabled: boolean
@@ -306,6 +440,7 @@ export function TabsCard({
   changelogFlagEnabled: boolean
   supportTicketsFlagEnabled: boolean
 }) {
+  const intl = useIntl()
   const router = useRouter()
   const updateWidgetConfig = useUpdateWidgetConfig()
   const [isPending, startTransition] = useTransition()
@@ -319,9 +454,6 @@ export function TabsCard({
     changelog: config.tabs?.changelog ?? true,
     help: config.tabs?.help ?? false,
   })
-  const [announceOnLauncher, setAnnounceOnLauncher] = useState(
-    config.changelog?.announceOnLauncher === true
-  )
 
   const showHelpToggle = helpCenterFlagEnabled
   const showMessagesToggle = supportInboxFlagEnabled
@@ -339,9 +471,19 @@ export function TabsCard({
     tabs.feedback && (bothContentProductsOn ? !tabs.changelog : lastSectionLock)
   const lockChangelogOff =
     tabs.changelog && (bothContentProductsOn ? !tabs.feedback : lastSectionLock)
-  const pairLockHint = (other: string) =>
-    `At least one of Feedback or Changelog stays on. Turn on ${other} to turn this off.`
-  const lastSectionHint = 'The widget needs at least one section.'
+  const pairLockHint = (other: 'feedback' | 'changelog') =>
+    intl.formatMessage(
+      {
+        id: 'admin.settings.widget.settingsPage.pairLockHint',
+        defaultMessage:
+          'At least one of Feedback or Changelog stays on. {other, select, feedback {Turn on Feedback to turn this off.} other {Turn on Changelog to turn this off.}}',
+      },
+      { other }
+    )
+  const lastSectionHint = intl.formatMessage({
+    id: 'admin.settings.widget.settingsPage.lastSectionHint',
+    defaultMessage: 'The widget needs at least one section.',
+  })
 
   const isBusy = saving || isPending
 
@@ -370,30 +512,30 @@ export function TabsCard({
     }
   }
 
-  /** Persist the launcher announcement switch, reverting local state on error. */
-  async function saveAnnounce(checked: boolean) {
-    setAnnounceOnLauncher(checked)
-    setSaving(true)
-    try {
-      await updateWidgetConfig.mutateAsync({ changelog: { announceOnLauncher: checked } })
-      startTransition(() => router.invalidate())
-    } catch {
-      setAnnounceOnLauncher(!checked)
-    } finally {
-      setSaving(false)
-    }
-  }
-
   return (
     <SettingsCard
-      title="Tabs"
-      description="Choose which tabs the widget shows. The tab bar hides with a single section."
+      title={intl.formatMessage({
+        id: 'admin.settings.widget.settingsPage.tabs',
+        defaultMessage: 'Tabs',
+      })}
+      description={intl.formatMessage({
+        id: 'admin.settings.widget.settingsPage.chooseWhichTabsThe',
+        defaultMessage:
+          'Choose which tabs the widget shows. The tab bar hides with a single section.',
+      })}
     >
       <SettingRows>
         <TabRow
           id="tab-home"
-          label="Home"
-          description="Greets users and links to your sections. Appears when two or more sections are on."
+          label={intl.formatMessage({
+            id: 'admin.settings.widget.settingsPage.home',
+            defaultMessage: 'Home',
+          })}
+          description={intl.formatMessage({
+            id: 'admin.settings.widget.settingsPage.greetsUsersAndLinks',
+            defaultMessage:
+              'Greets users and links to your sections. Appears when two or more sections are on.',
+          })}
           checked={tabs.home}
           disabled={isBusy}
           onChange={(checked) => void saveTab('home', checked)}
@@ -402,8 +544,14 @@ export function TabsCard({
         {showMessagesToggle && (
           <TabRow
             id="tab-messages"
-            label="Messages"
-            description="Live chat conversations"
+            label={intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.messages',
+              defaultMessage: 'Messages',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.liveChatConversations',
+              defaultMessage: 'Live chat conversations',
+            })}
             checked={tabs.messenger}
             disabled={isBusy || (tabs.messenger && lastSectionLock)}
             disabledHint={lastSectionHint}
@@ -417,8 +565,14 @@ export function TabsCard({
         {showTicketsToggle && (
           <TabRow
             id="tab-tickets"
-            label="Tickets"
-            description="Shown only when a customer has tickets"
+            label={intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.tickets',
+              defaultMessage: 'Tickets',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.shownOnlyWhenA',
+              defaultMessage: 'Shown only when a customer has tickets',
+            })}
             checked={tabs.tickets}
             disabled={isBusy || (tabs.tickets && lastSectionLock)}
             disabledHint={lastSectionHint}
@@ -432,11 +586,17 @@ export function TabsCard({
         {feedbackFlagEnabled && (
           <TabRow
             id="tab-feedback"
-            label="Feedback"
-            description="Search, vote and create posts"
+            label={intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.feedback',
+              defaultMessage: 'Feedback',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.searchVoteAndCreate',
+              defaultMessage: 'Search, vote and create posts',
+            })}
             checked={tabs.feedback}
             disabled={isBusy || lockFeedbackOff}
-            disabledHint={bothContentProductsOn ? pairLockHint('Changelog') : lastSectionHint}
+            disabledHint={bothContentProductsOn ? pairLockHint('changelog') : lastSectionHint}
             onChange={(checked) => {
               if (!checked && lockFeedbackOff) return
               void saveTab('feedback', checked)
@@ -447,8 +607,14 @@ export function TabsCard({
         {showHelpToggle && (
           <TabRow
             id="tab-help"
-            label="Help"
-            description="Browse and search help center articles"
+            label={intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.help',
+              defaultMessage: 'Help',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.browseAndSearchHelp',
+              defaultMessage: 'Browse and search help center articles',
+            })}
             checked={tabs.help}
             disabled={isBusy || (tabs.help && lastSectionLock)}
             disabledHint={lastSectionHint}
@@ -462,39 +628,33 @@ export function TabsCard({
         {changelogFlagEnabled && (
           <TabRow
             id="tab-changelog"
-            label="Changelog"
-            description="Show product updates and shipped features"
+            label={intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.changelog',
+              defaultMessage: 'Changelog',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.showProductUpdatesAnd',
+              defaultMessage: 'Show product updates and shipped features',
+            })}
             checked={tabs.changelog}
             disabled={isBusy || lockChangelogOff}
-            disabledHint={bothContentProductsOn ? pairLockHint('Feedback') : lastSectionHint}
+            disabledHint={bothContentProductsOn ? pairLockHint('feedback') : lastSectionHint}
             onChange={(checked) => {
               if (!checked && lockChangelogOff) return
               void saveTab('changelog', checked)
             }}
           />
         )}
-
-        {changelogFlagEnabled && (
-          <SettingRow
-            label="Announce new updates above the launcher"
-            description="Shows the newest update to visitors who have not seen it."
-            htmlFor="changelog-announce"
-            disabled={!tabs.changelog}
-            control={
-              <Switch
-                id="changelog-announce"
-                checked={announceOnLauncher}
-                onCheckedChange={(checked) => void saveAnnounce(checked)}
-                disabled={isBusy || !tabs.changelog}
-              />
-            }
-          />
-        )}
       </SettingRows>
 
       {feedbackFlagEnabled && (
         <div className="mt-4 space-y-2 border-t border-border/50 pt-4">
-          <Label className="text-[13px] font-medium">Default board</Label>
+          <Label className="text-[13px] font-medium">
+            <FormattedMessage
+              id="admin.settings.widget.settingsPage.defaultBoard"
+              defaultMessage="Default board"
+            />
+          </Label>
           <Select
             value={defaultBoard || ''}
             onValueChange={(val) => {
@@ -514,7 +674,12 @@ export function TabsCard({
                   : undefined
               }
             >
-              <SelectValue placeholder="No default board" />
+              <SelectValue
+                placeholder={intl.formatMessage({
+                  id: 'admin.settings.widget.settingsPage.noDefaultBoard',
+                  defaultMessage: 'No default board',
+                })}
+              />
             </SelectTrigger>
             <SelectContent>
               {boards.map((board) => (
@@ -525,120 +690,13 @@ export function TabsCard({
             </SelectContent>
           </Select>
           <p className="text-[13px] text-muted-foreground">
-            Which board new posts from the widget default to.
+            <FormattedMessage
+              id="admin.settings.widget.settingsPage.whichBoardNewPosts"
+              defaultMessage="Which board new posts from the widget default to."
+            />
           </p>
         </div>
       )}
-    </SettingsCard>
-  )
-}
-
-export function LayoutCard({
-  config,
-  position,
-  onPositionChange,
-  launcherLabel,
-  onLabelChange,
-  launcherGreeting,
-  onGreetingChange,
-}: {
-  config: {
-    launcherGreeting?: string
-    launcherLabel?: string
-  }
-  position: 'bottom-right' | 'bottom-left'
-  onPositionChange: (val: 'bottom-right' | 'bottom-left') => void
-  launcherLabel: string
-  onLabelChange: (val: string) => void
-  launcherGreeting: string
-  onGreetingChange: (val: string) => void
-}) {
-  const router = useRouter()
-  const updateWidgetConfig = useUpdateWidgetConfig()
-  const [isPending, startTransition] = useTransition()
-  const [saving, setSaving] = useState(false)
-  const isBusy = saving || isPending
-
-  async function save(updates: Parameters<typeof updateWidgetConfig.mutateAsync>[0]) {
-    setSaving(true)
-    try {
-      await updateWidgetConfig.mutateAsync(updates)
-      startTransition(() => router.invalidate())
-    } finally {
-      setSaving(false)
-    }
-  }
-
-  return (
-    <SettingsCard
-      title="Layout"
-      description="Where the launcher sits and what it says on your site."
-    >
-      <div className="space-y-2">
-        <Label htmlFor="widget-position" className="text-[13px] font-medium">
-          Button position
-        </Label>
-        <Select
-          value={position}
-          onValueChange={(val: 'bottom-right' | 'bottom-left') => {
-            onPositionChange(val)
-            void save({ position: val })
-          }}
-          disabled={isBusy}
-        >
-          <SelectTrigger id="widget-position" className="w-full">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            <SelectItem value="bottom-right">Bottom right</SelectItem>
-            <SelectItem value="bottom-left">Bottom left</SelectItem>
-          </SelectContent>
-        </Select>
-      </div>
-
-      <div className="mt-4 space-y-2">
-        <Label htmlFor="launcher-label" className="text-[13px] font-medium">
-          Button label
-        </Label>
-        <Input
-          id="launcher-label"
-          value={launcherLabel}
-          maxLength={60}
-          placeholder="e.g. Chat with us"
-          disabled={isBusy}
-          onChange={(e) => onLabelChange(e.target.value)}
-          onBlur={(e) => {
-            const value = e.target.value.trim()
-            if (value === (config.launcherLabel ?? '')) return
-            void save({ launcherLabel: value })
-          }}
-        />
-        <p className="text-[13px] text-muted-foreground">
-          Text next to the icon on the launcher button. Leave blank for the icon-only circle.
-        </p>
-      </div>
-
-      <div className="mt-4 space-y-2">
-        <Label htmlFor="launcher-greeting" className="text-[13px] font-medium">
-          Launcher greeting
-        </Label>
-        <Input
-          id="launcher-greeting"
-          value={launcherGreeting}
-          maxLength={120}
-          placeholder="e.g. Need a hand?"
-          disabled={isBusy}
-          onChange={(e) => onGreetingChange(e.target.value)}
-          onBlur={(e) => {
-            const value = e.target.value.trim()
-            if (value === (config.launcherGreeting ?? '')) return
-            void save({ launcherGreeting: value })
-          }}
-        />
-        <p className="text-[13px] text-muted-foreground">
-          Shown in a bubble beside the launcher to invite a chat. Leave blank for none.
-        </p>
-      </div>
     </SettingsCard>
   )
 }
@@ -751,6 +809,7 @@ function TabRow({
   disabledHint?: string
   onChange: (checked: boolean) => void
 }) {
+  const intl = useIntl()
   const showHint = disabled && !!disabledHint
   const switchControl = (
     <Switch
@@ -758,7 +817,10 @@ function TabRow({
       checked={checked}
       onCheckedChange={onChange}
       disabled={disabled}
-      aria-label={`${label} tab`}
+      aria-label={intl.formatMessage(
+        { id: 'admin.settings.widget.settingsPage.tabSwitch', defaultMessage: '{label} tab' },
+        { label }
+      )}
       // Disabled controls swallow pointer events, which would keep the
       // wrapper tooltip from ever opening; route them to the span instead.
       className={showHint ? 'pointer-events-none' : undefined}
@@ -844,6 +906,7 @@ function HomeCustomizationCard({
   heroImageUrl: string | null
   onHomeChange: (home: WidgetHomeConfig) => void
 }) {
+  const intl = useIntl()
   const router = useRouter()
   const updateWidgetConfig = useUpdateWidgetConfig()
   const uploadHero = useUploadWidgetHeroImage()
@@ -895,17 +958,35 @@ function HomeCustomizationCard({
   }
 
   return (
-    <SettingsCard title="Home" description="The greeting, header and cards shown on the Home tab.">
+    <SettingsCard
+      title={intl.formatMessage({
+        id: 'admin.settings.widget.settingsPage.home',
+        defaultMessage: 'Home',
+      })}
+      description={intl.formatMessage({
+        id: 'admin.settings.widget.settingsPage.theGreetingHeaderAnd',
+        defaultMessage: 'The greeting, header and cards shown on the Home tab.',
+      })}
+    >
       <div className="space-y-4">
         <div className="space-y-2">
           <Label htmlFor="home-greeting" className="text-[13px] font-medium">
-            Greeting
+            <FormattedMessage
+              id="admin.settings.widget.settingsPage.greeting"
+              defaultMessage="Greeting"
+            />
           </Label>
           <Input
             id="home-greeting"
             defaultValue={home.greeting ?? ''}
             maxLength={120}
-            placeholder="Hi {name} 👋"
+            placeholder={intl.formatMessage(
+              {
+                id: 'admin.settings.widget.settingsPage.greetingPlaceholder',
+                defaultMessage: 'Hi {token} 👋',
+              },
+              { token: '{name}' }
+            )}
             onBlur={(e) => {
               const value = e.target.value.trim()
               if (value === (home.greeting ?? '')) return
@@ -914,20 +995,36 @@ function HomeCustomizationCard({
             disabled={isBusy}
           />
           <p className="text-xs text-muted-foreground">
-            Use <code className="text-[11px]">{'{name}'}</code> to greet signed-in users by first
-            name.
+            <FormattedMessage
+              id="admin.settings.widget.settingsPage.greetingHint"
+              defaultMessage="Use <code>{token}</code> to greet signed-in users by first name."
+              values={{
+                token: '{name}',
+                code: (chunks: ReactNode) => (
+                  <code className="text-[11px]" dir="ltr">
+                    {chunks}
+                  </code>
+                ),
+              }}
+            />
           </p>
         </div>
 
         <div className="space-y-2">
           <Label htmlFor="home-subtitle" className="text-[13px] font-medium">
-            Subtitle
+            <FormattedMessage
+              id="admin.settings.widget.settingsPage.subtitle"
+              defaultMessage="Subtitle"
+            />
           </Label>
           <Input
             id="home-subtitle"
             defaultValue={home.subtitle ?? ''}
             maxLength={200}
-            placeholder="How can we help?"
+            placeholder={intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.howCanWeHelp',
+              defaultMessage: 'How can we help?',
+            })}
             onBlur={(e) => {
               const value = e.target.value.trim()
               if (value === (home.subtitle ?? '')) return
@@ -938,19 +1035,25 @@ function HomeCustomizationCard({
         </div>
 
         <div className="space-y-2">
-          <Label className="text-[13px] font-medium">Background</Label>
+          <Label className="text-[13px] font-medium">
+            <FormattedMessage
+              id="admin.settings.widget.settingsPage.background"
+              defaultMessage="Background"
+            />
+          </Label>
           {/* Visual radio tiles: every style is visible at a glance (no
               dropdown to open), and the options panel below reads as attached
               to the selected tile: one bordered group, morphing per choice. */}
-          <div role="radiogroup" aria-label="Home background style">
+          <div
+            role="radiogroup"
+            aria-label={intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.homeBackgroundStyle',
+              defaultMessage: 'Home background style',
+            })}
+          >
             <div className="grid grid-cols-4 gap-2">
               {(
-                [
-                  { id: 'plain', name: 'Plain' },
-                  { id: 'gradient', name: 'Gradient' },
-                  { id: 'pattern', name: 'Pattern' },
-                  { id: 'image', name: 'Image' },
-                ] as const
+                [{ id: 'plain' }, { id: 'gradient' }, { id: 'pattern' }, { id: 'image' }] as const
               ).map((tile) => {
                 const active = (home.headerStyle ?? 'plain') === tile.id
                 return (
@@ -993,7 +1096,13 @@ function HomeCustomizationCard({
                         aria-hidden
                       />
                     )}
-                    <span className="text-muted-foreground">{tile.name}</span>
+                    <span className="text-muted-foreground">
+                      <FormattedMessage
+                        id="admin.settings.widget.settingsPage.backgroundStyle"
+                        defaultMessage="{style, select, gradient {Gradient} pattern {Pattern} image {Image} other {Plain}}"
+                        values={{ style: tile.id }}
+                      />
+                    </span>
                   </button>
                 )
               })}
@@ -1001,7 +1110,12 @@ function HomeCustomizationCard({
 
             {home.headerStyle === 'pattern' && (
               <div className="mt-3 space-y-1.5">
-                <Label className="text-[13px] font-medium">Pattern</Label>
+                <Label className="text-[13px] font-medium">
+                  <FormattedMessage
+                    id="admin.settings.widget.settingsPage.pattern"
+                    defaultMessage="Pattern"
+                  />
+                </Label>
                 <div className="grid grid-cols-4 gap-2">
                   {WIDGET_HERO_PATTERNS.map((preset) => {
                     const active = (home.pattern ?? 'mesh') === preset.id
@@ -1029,7 +1143,13 @@ function HomeCustomizationCard({
                           }
                           aria-hidden
                         />
-                        <span className="text-muted-foreground">{preset.name}</span>
+                        <span className="text-muted-foreground">
+                          <FormattedMessage
+                            id="admin.settings.widget.settingsPage.patternName"
+                            defaultMessage="{pattern, select, dots {Dots} grid {Grid} waves {Waves} other {Mesh}}"
+                            values={{ pattern: preset.id }}
+                          />
+                        </span>
                       </button>
                     )
                   })}
@@ -1039,16 +1159,27 @@ function HomeCustomizationCard({
 
             {(home.headerStyle === 'gradient' || home.headerStyle === 'pattern') && (
               <div className="mt-3 space-y-1.5">
-                <Label className="text-[13px] font-medium">Colors</Label>
+                <Label className="text-[13px] font-medium">
+                  <FormattedMessage
+                    id="admin.settings.widget.settingsPage.colors"
+                    defaultMessage="Colors"
+                  />
+                </Label>
                 <div className="flex items-center gap-2">
                   <HeroColorSwatch
-                    label="From"
+                    label={intl.formatMessage({
+                      id: 'admin.settings.widget.settingsPage.from',
+                      defaultMessage: 'From',
+                    })}
                     value={home.gradient?.from}
                     disabled={isBusy}
                     onChange={(color) => commit({ gradient: { ...home.gradient, from: color } })}
                   />
                   <HeroColorSwatch
-                    label="To"
+                    label={intl.formatMessage({
+                      id: 'admin.settings.widget.settingsPage.to',
+                      defaultMessage: 'To',
+                    })}
                     value={home.gradient?.to}
                     disabled={isBusy}
                     onChange={(color) => commit({ gradient: { ...home.gradient, to: color } })}
@@ -1061,7 +1192,10 @@ function HomeCustomizationCard({
                       disabled={isBusy}
                       onClick={() => commit({ gradient: { from: '', to: '' } })}
                     >
-                      Use brand color
+                      <FormattedMessage
+                        id="admin.settings.widget.settingsPage.useBrandColor"
+                        defaultMessage="Use brand color"
+                      />
                     </Button>
                   )}
                 </div>
@@ -1069,7 +1203,10 @@ function HomeCustomizationCard({
             )}
           </div>
           <p className="text-xs text-muted-foreground">
-            A backdrop for the Home tab that fades into the background.
+            <FormattedMessage
+              id="admin.settings.widget.settingsPage.aBackdropForThe"
+              defaultMessage="A backdrop for the Home tab that fades into the background."
+            />
           </p>
         </div>
 
@@ -1083,9 +1220,17 @@ function HomeCustomizationCard({
                   className="h-16 w-10 rounded-md border border-border/50 object-cover"
                 />
                 <div className="min-w-0 flex-1">
-                  <p className="text-xs font-medium text-foreground">Background image</p>
+                  <p className="text-xs font-medium text-foreground">
+                    <FormattedMessage
+                      id="admin.settings.widget.settingsPage.backgroundImage"
+                      defaultMessage="Background image"
+                    />
+                  </p>
                   <p className="text-xs text-muted-foreground">
-                    Shown behind the whole widget, fading into the content
+                    <FormattedMessage
+                      id="admin.settings.widget.settingsPage.shownBehindTheWhole"
+                      defaultMessage="Shown behind the whole widget, fading into the content"
+                    />
                   </p>
                 </div>
                 <Button
@@ -1094,15 +1239,20 @@ function HomeCustomizationCard({
                   className="h-7 w-7 text-destructive"
                   disabled={isBusy}
                   onClick={() => void handleHeroRemove()}
-                  aria-label="Remove background image"
+                  aria-label={intl.formatMessage({
+                    id: 'admin.settings.widget.settingsPage.removeBackgroundImage',
+                    defaultMessage: 'Remove background image',
+                  })}
                 >
                   <TrashIcon className="h-3.5 w-3.5" />
                 </Button>
               </div>
             ) : (
               <p className="text-xs text-muted-foreground">
-                Upload an image to fill the open widget (recommended ~800×1400px, portrait). It
-                covers the full panel.
+                <FormattedMessage
+                  id="admin.settings.widget.settingsPage.uploadAnImageTo"
+                  defaultMessage="Upload an image to fill the open widget (recommended ~800×1400px, portrait). It covers the full panel."
+                />
               </p>
             )}
             <label className="inline-flex">
@@ -1123,10 +1273,19 @@ function HomeCustomizationCard({
                 )}
               >
                 {uploadHero.isPending
-                  ? 'Uploading…'
+                  ? intl.formatMessage({
+                      id: 'admin.settings.widget.settingsPage.uploading',
+                      defaultMessage: 'Uploading…',
+                    })
                   : heroImageUrl
-                    ? 'Replace image'
-                    : 'Upload image'}
+                    ? intl.formatMessage({
+                        id: 'admin.settings.widget.settingsPage.replaceImage',
+                        defaultMessage: 'Replace image',
+                      })
+                    : intl.formatMessage({
+                        id: 'admin.settings.widget.settingsPage.uploadImage',
+                        defaultMessage: 'Upload image',
+                      })}
               </span>
             </label>
           </div>
@@ -1134,8 +1293,14 @@ function HomeCustomizationCard({
 
         <SettingRows className="border-t border-border/50 pt-4">
           <SettingRow
-            label="Workspace icon"
-            description="Show your icon in the Home header (set under General)."
+            label={intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.workspaceIcon',
+              defaultMessage: 'Workspace icon',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.showYourIconIn',
+              defaultMessage: 'Show your icon in the Home header (set under General).',
+            })}
             htmlFor="home-show-logo"
             control={
               <Switch
@@ -1147,8 +1312,14 @@ function HomeCustomizationCard({
             }
           />
           <SettingRow
-            label="Team avatars"
-            description="Show teammate faces in the Home header."
+            label={intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.teamAvatars',
+              defaultMessage: 'Team avatars',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.showTeammateFacesIn',
+              defaultMessage: 'Show teammate faces in the Home header.',
+            })}
             htmlFor="home-team-avatars"
             control={
               <Switch
@@ -1172,25 +1343,38 @@ export function AssistantLinkCard({
 }: {
   assistant?: { enabled?: boolean; respond?: boolean; name?: string } | undefined
 }) {
+  const intl = useIntl()
   const off = assistant?.enabled === false
-  // Paused: switched on but not replying (the Agent page's Pause control).
+  // Paused: switched on but not replying (the Agent switch on Quackback AI Setup).
   const paused = !off && assistant?.respond === false
   return (
     <SettingsCard flush>
       <SettingsList>
         <SettingsListRow
-          to="/admin/settings/agent"
+          to="/admin/settings/ai/setup"
           leading={<RowIcon icon={SparklesIcon} />}
-          title="AI agent"
+          title={intl.formatMessage({
+            id: 'admin.settings.widget.settingsPage.aiAgent',
+            defaultMessage: 'AI agent',
+          })}
           badges={
             off ? <StateBadge state="off" /> : paused ? <StateBadge state="paused" /> : undefined
           }
           meta={
             off
-              ? 'Turn it on in AI & Automation'
+              ? intl.formatMessage({
+                  id: 'admin.settings.widget.settingsPage.agentOff',
+                  defaultMessage: 'Turn it on in AI & Automation',
+                })
               : paused
-                ? 'Resume it in AI & Automation'
-                : 'Configure in AI & Automation'
+                ? intl.formatMessage({
+                    id: 'admin.settings.widget.settingsPage.agentPaused',
+                    defaultMessage: 'Resume it in AI & Automation',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.settings.widget.settingsPage.agentConfigure',
+                    defaultMessage: 'Configure in AI & Automation',
+                  })
           }
         />
       </SettingsList>

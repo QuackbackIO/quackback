@@ -46,7 +46,7 @@ export function RoadmapTabs({ roadmaps, selectedId, onSelect }: RoadmapTabsProps
                   : 'text-muted-foreground hover:text-foreground hover:bg-muted/50'
               )}
             >
-              {roadmap.name}
+              <span>{roadmap.name}</span>
             </button>
           )
         })}
@@ -62,7 +62,7 @@ export function RoadmapTabs({ roadmaps, selectedId, onSelect }: RoadmapTabsProps
           })}
           className="absolute start-0 top-0 bottom-0.5 flex items-center ps-0.5 pe-6 bg-gradient-to-r from-background via-background/80 to-transparent"
         >
-          <ChevronLeftIcon className="w-4 h-4 text-muted-foreground" />
+          <ChevronLeftIcon className="rtl:-scale-x-100 w-4 h-4 text-muted-foreground" />
         </button>
       )}
       {pills.canScrollRight && (
@@ -75,7 +75,7 @@ export function RoadmapTabs({ roadmaps, selectedId, onSelect }: RoadmapTabsProps
           })}
           className="absolute end-0 top-0 bottom-0.5 flex items-center pe-0.5 ps-6 bg-gradient-to-l from-background via-background/80 to-transparent"
         >
-          <ChevronRightIcon className="w-4 h-4 text-muted-foreground" />
+          <ChevronRightIcon className="rtl:-scale-x-100 w-4 h-4 text-muted-foreground" />
         </button>
       )}
     </div>

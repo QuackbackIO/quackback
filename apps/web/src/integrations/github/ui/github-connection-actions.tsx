@@ -1,17 +1,23 @@
 import { OAuthConnectionActions } from '@/components/admin/settings/integrations/oauth-connection-actions'
 import { getGitHubConnectUrl } from '@/integrations/github/server/functions'
+import { useIntl } from 'react-intl'
+import { disconnectDescription } from '@/components/admin/settings/integrations/disconnect-words'
 
 interface GitHubConnectionActionsProps {
   integrationId?: string
   isConnected: boolean
   returnPath?: string
+  /** The connect button's words, for a page that names it in the teammate's language. */
+  connectLabel?: string
 }
 
 export function GitHubConnectionActions({
   integrationId,
   isConnected,
   returnPath,
+  connectLabel,
 }: GitHubConnectionActionsProps) {
+  const intl = useIntl()
   return (
     <OAuthConnectionActions
       integrationId={integrationId}
@@ -21,8 +27,8 @@ export function GitHubConnectionActions({
         returnPath ? getGitHubConnectUrl({ data: { returnPath } }) : getGitHubConnectUrl()
       }
       displayName="GitHub"
-      connectLabel="Connect GitHub"
-      disconnectDescription="This will remove the GitHub integration and stop all issue syncing. You can reconnect at any time."
+      connectLabel={connectLabel}
+      disconnectDescription={disconnectDescription(intl, 'issueSyncing', 'GitHub')}
     />
   )
 }

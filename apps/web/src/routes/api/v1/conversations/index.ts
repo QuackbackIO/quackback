@@ -7,7 +7,7 @@ import { parseOptionalTypeId } from '@/lib/server/domains/api/validation'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { serializeConversation } from './-serialize'
 import type { ConversationStatus, ConversationPriority } from '@/lib/server/db'
-import type { PrincipalId } from '@quackback/ids'
+import type { PrincipalId, CompanyId } from '@quackback/ids'
 
 export const Route = createFileRoute('/api/v1/conversations/')({
   server: {
@@ -28,6 +28,16 @@ export const Route = createFileRoute('/api/v1/conversations/')({
             'principal',
             'assignedAgentPrincipalId'
           )
+          const visitorPrincipalId = parseOptionalTypeId<PrincipalId>(
+            url.searchParams.get('visitorPrincipalId'),
+            'principal',
+            'visitorPrincipalId'
+          )
+          const companyId = parseOptionalTypeId<CompanyId>(
+            url.searchParams.get('companyId'),
+            'company',
+            'companyId'
+          )
 
           // A personal key lists only what its creator can see
           // (conversationFilter follows the actor's scopePrincipalId).
@@ -40,6 +50,8 @@ export const Route = createFileRoute('/api/v1/conversations/')({
               status,
               priority,
               assignedAgentPrincipalId,
+              visitorPrincipalId,
+              companyId,
               before: cursor,
               limit,
             },

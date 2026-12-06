@@ -35,6 +35,12 @@ vi.mock('@tanstack/react-start', () => ({
 }))
 
 const sessionState = vi.hoisted(() => ({ current: null as unknown }))
+const acceptLanguage = vi.hoisted(() => ({ current: null as string | null }))
+vi.mock('@tanstack/react-start/server', async (original) => ({
+  ...(await original<typeof import('@tanstack/react-start/server')>()),
+  getRequestHeaders: () =>
+    new Headers(acceptLanguage.current ? { 'accept-language': acceptLanguage.current } : {}),
+}))
 vi.mock('@/lib/server/db', async (original) => ({
   ...(await original<typeof import('@/lib/server/db')>()),
   db: (await import('@/lib/server/__tests__/db-test-fixture')).testDb,
@@ -136,6 +142,7 @@ describe('wizard goals read and write', () => {
     ])
     await saveWorkspaceAndGoalFn({ data: { workspaceName: 'Acme', goals: ['status_page'] } })
     row = await testDb.query.settings.findFirst()
+    expect(JSON.parse(row!.featureFlags!).statusPage).toBe(true)
     expect(await testDb.query.statusComponents.findMany()).toHaveLength(1)
   })
 
@@ -343,7 +350,6 @@ describe('wizard goals read and write', () => {
     expect(scheduleOnboardingEmails).toHaveBeenCalledWith(
       owner!.id,
       expect.any(Date),
-      undefined,
       expect.anything()
     )
 
@@ -351,6 +357,22 @@ describe('wizard goals read and write', () => {
     await saveWorkspaceAndGoalFn({ data: { workspaceName: 'Acme', goals: ['product_feedback'] } })
     await ensureOnboardingHomeReadyFn()
     expect(scheduleOnboardingEmails).toHaveBeenCalledTimes(1)
+  })
+
+  // The jobs carry no language: each email reads the owner's chosen or
+  // detected language, then the main language, when it runs.
+  it("queues the emails without the setup request's browser language", async () => {
+    scheduleOnboardingEmails.mockClear()
+    await testDb.delete(settings)
+    acceptLanguage.current = 'de-DE,de;q=0.9'
+    await saveWorkspaceAndGoalFn({ data: { workspaceName: 'Acme', goals: ['product_feedback'] } })
+    expect(scheduleOnboardingEmails.mock.calls.at(-1)).toEqual([
+      expect.anything(),
+      expect.any(Date),
+      expect.anything(),
+    ])
+    expect(scheduleOnboardingEmails.mock.calls.at(-1)).not.toContain('de')
+    acceptLanguage.current = null
   })
 
   // The jobs and the stamp commit together, or a failed enqueue would leave a

@@ -9,6 +9,7 @@
  * Pattern lifted from WorkOS / Stytch admin UIs: pick IdP, enter the
  * single varying piece, we construct the well-formed URL.
  */
+import type { IntlShape, MessageDescriptor } from 'react-intl'
 
 export type IdpKind = 'okta' | 'auth0' | 'keycloak' | 'entra' | 'google' | 'other'
 
@@ -23,10 +24,22 @@ export const IDP_KIND_NAMES: Record<IdpKind, string> = {
   other: 'Custom OIDC',
 }
 
+/**
+ * The kind's name as shown on the admin pages: product names as written, and
+ * the generic kind in the teammate's language.
+ */
+export function idpKindName(kind: IdpKind, intl: IntlShape): string {
+  if (kind !== 'other') return IDP_KIND_NAMES[kind]
+  return intl.formatMessage({
+    id: 'admin.settings.workspace.idpKind.customOidc',
+    defaultMessage: 'Custom OIDC',
+  })
+}
+
 export interface IdpShortcutField {
   /** Field key — used in the shortcut state shape and form input. */
   key: string
-  label: string
+  label: MessageDescriptor
   placeholder: string
   /** Help text shown under the input. */
   help?: string
@@ -54,7 +67,10 @@ const OKTA: IdpShortcutDef = {
   fields: [
     {
       key: 'domain',
-      label: 'Okta domain',
+      label: {
+        id: 'admin.settings.workspace.idpShortcuts.oktaDomain',
+        defaultMessage: 'Okta domain',
+      },
       placeholder: 'yourorg.okta.com',
     },
   ],
@@ -78,7 +94,10 @@ const AUTH0: IdpShortcutDef = {
   fields: [
     {
       key: 'domain',
-      label: 'Auth0 domain',
+      label: {
+        id: 'admin.settings.workspace.idpShortcuts.auth0Domain',
+        defaultMessage: 'Auth0 domain',
+      },
       placeholder: 'yourworkspace.us.auth0.com',
     },
   ],
@@ -102,7 +121,10 @@ const ENTRA: IdpShortcutDef = {
   fields: [
     {
       key: 'workspace',
-      label: 'Tenant ID or domain',
+      label: {
+        id: 'admin.settings.workspace.idpShortcuts.tenantIdOrDomain',
+        defaultMessage: 'Tenant ID or domain',
+      },
       placeholder: 'acme.onmicrosoft.com  /  6045704a-f241-4b8d-99ba-...',
     },
   ],
@@ -126,12 +148,15 @@ const KEYCLOAK: IdpShortcutDef = {
   fields: [
     {
       key: 'baseUrl',
-      label: 'Keycloak base URL',
+      label: {
+        id: 'admin.settings.workspace.idpShortcuts.keycloakBaseUrl',
+        defaultMessage: 'Keycloak base URL',
+      },
       placeholder: 'https://sso.acme.com',
     },
     {
       key: 'realm',
-      label: 'Realm',
+      label: { id: 'admin.settings.workspace.idpShortcuts.realm', defaultMessage: 'Realm' },
       placeholder: 'acme',
     },
   ],

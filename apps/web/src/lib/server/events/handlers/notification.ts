@@ -23,6 +23,13 @@ import {
   type NotificationPreferencesData,
 } from '@/lib/server/domains/subscriptions/subscription.service'
 import { shouldNotify } from '@/lib/server/domains/subscriptions/notification-matrix'
+import {
+  isMonitorAlertEvent,
+  monitorAlertHeadline,
+  monitorAlertStatusLine,
+  utcClock,
+  type MonitorAlert,
+} from '@/lib/shared/status-monitor-alert'
 
 const log = logger.child({ component: 'notification' })
 
@@ -90,6 +97,9 @@ export interface NotificationConfig {
   reference?: string | null
   externalStatus?: string
   transition?: 'closed' | 'reopened' | null
+  // status.monitor_*: the alert as read when the event was resolved
+  // (getMonitorAlertTargets), worded again in the reader's language.
+  monitorAlert?: MonitorAlert
 }
 
 /**
@@ -239,14 +249,27 @@ function buildNotifications(
   const { postId, postTitle, boardSlug, postUrl } = config
 
   if (event.type === 'post.status_changed') {
-    const { previousStatus, newStatus } = config
+    const { previousStatus, newStatus, commentId, commenterName, commentPreview } = config
+    // A comment posted with the change rides on this one notice, so its
+    // follower is told once, with the team's words.
+    const body = commentPreview
+      ? truncate(`${commenterName}: ${commentPreview}`, 150)
+      : `"${postTitle}" moved from ${previousStatus} to ${newStatus}`
     return principalIds.map((principalId) => ({
       principalId,
       type: 'post_status_changed' as NotificationType,
       title: `Status changed to ${newStatus}`,
-      body: `"${postTitle}" moved from ${previousStatus} to ${newStatus}`,
+      body,
       postId,
-      metadata: { postTitle, boardSlug, postUrl, previousStatus, newStatus },
+      ...(commentId ? { commentId } : {}),
+      metadata: {
+        postTitle,
+        boardSlug,
+        postUrl,
+        previousStatus,
+        newStatus,
+        ...(commentPreview ? { commenterName, commentPreview } : {}),
+      },
     }))
   }
 
@@ -513,6 +536,19 @@ function buildNotifications(
       title: `New message from ${authorName}`,
       body: preview,
       metadata: { conversationId, actorName: authorName },
+    }))
+  }
+
+  if (isMonitorAlertEvent(event.type) && config.monitorAlert) {
+    const alert = config.monitorAlert
+    // Stored in English with UTC times; the bell words it again in the
+    // reader's language and local time from the alert itself.
+    return principalIds.map((principalId) => ({
+      principalId,
+      type: 'status_monitor_alert' as NotificationType,
+      title: truncate(monitorAlertHeadline(alert), 200),
+      body: monitorAlertStatusLine(alert, new Date(), utcClock),
+      metadata: { monitorAlert: alert, audience: 'admin' },
     }))
   }
 

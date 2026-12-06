@@ -154,10 +154,8 @@ export function WidgetShell({
   // Total unread across all the visitor's conversations, for the Messages tab
   // badge (only fetched when that tab is actually shown).
   const messagesOn = enabledTabs.messages ?? false
-  const { total: messengerUnreadTotal, newestReplyId: newestUnreadReplyId } = useMessengerUnreadState(
-    messagesOn,
-    { background: messagesOn && titleAlerts }
-  )
+  const { total: messengerUnreadTotal, newestReplyId: newestUnreadReplyId } =
+    useMessengerUnreadState(messagesOn, { background: messagesOn && titleAlerts })
   useRefreshSummaryOnUnreadChange(messengerUnreadTotal, homeEnabled(enabledTabs))
   const messengerUnread = messengerUnreadTotal ?? 0
   // Newly published changelog entries badge the launcher until the visitor
@@ -300,7 +298,10 @@ export function WidgetShell({
     // env(safe-area-inset-*) as zero; the host page's side insets arrive as
     // --qb-safe-left and --qb-safe-right, so the header, content and tab bar
     // stay clear of it. Loaded as the top page, env() applies directly.
-    <div className="relative flex flex-col h-full bg-background text-foreground overflow-x-hidden pl-[max(env(safe-area-inset-left,0px),var(--qb-safe-left,0px))] pr-[max(env(safe-area-inset-right,0px),var(--qb-safe-right,0px))]">
+    <div
+      data-visitor=""
+      className="relative flex flex-col h-full bg-background text-foreground overflow-x-hidden pl-[max(env(safe-area-inset-left,0px),var(--qb-safe-left,0px))] pr-[max(env(safe-area-inset-right,0px),var(--qb-safe-right,0px))]"
+    >
       {/* The Home hero backdrop fills the panel behind the header row and
           body; the header/content render transparently over it. */}
       {backdrop}
@@ -311,7 +312,9 @@ export function WidgetShell({
         aria-hidden
         className="relative z-10 shrink-0 h-[max(env(safe-area-inset-top,0px),var(--qb-safe-top,0px))]"
       />
-      <div className="relative z-10 flex items-center justify-between gap-2 px-4 py-3 shrink-0">
+      {/* z-20, above the body's z-10: the user menu opens down from this row
+          and must paint over the content below, a later sibling. */}
+      <div className="relative z-20 flex items-center justify-between gap-2 px-4 py-3 shrink-0">
         {/* Left: back button on detail views; workspace logo on Home. min-w-0 so
             header content (presence copy) truncates instead of pushing the
             right-zone controls. */}
@@ -329,7 +332,7 @@ export function WidgetShell({
                 defaultMessage: 'Go back',
               })}
             >
-              <ArrowLeftIcon className="w-5 h-5 text-muted-foreground" />
+              <ArrowLeftIcon className="rtl:-scale-x-100 w-5 h-5 text-muted-foreground" />
             </button>
           )}
           {headerContent}

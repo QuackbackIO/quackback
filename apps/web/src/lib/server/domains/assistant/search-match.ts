@@ -6,11 +6,9 @@
  */
 import type { SQL } from 'drizzle-orm'
 import { sql } from '@/lib/server/db'
+import { likeText } from '@/lib/shared/keyword-terms'
 
-/** `like` pattern text with its wildcards taken literally. */
-export function likeText(text: string): string {
-  return text.replace(/[\\%_]/g, (char) => `\\${char}`)
-}
+export { likeText }
 
 /**
  * titleTier for one or more title columns: 3 the same as the query, 2 starts

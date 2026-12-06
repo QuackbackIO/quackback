@@ -3,8 +3,8 @@
  * sessions, verified identify, merges, blocks, teammates, and the handoff to
  * the portal.
  *
- * Identify is limited per client IP and every test client is 127.0.0.1, so
- * each identify test resets that budget first (resetIdentifyBudget); the
+ * Identify is limited per client IP and these test clients share the loopback
+ * address, so each identify test resets that budget first (resetIdentifyBudget); the
  * limiter itself is not tested here.
  */
 import { generateId, toUuid } from '@quackback/ids'

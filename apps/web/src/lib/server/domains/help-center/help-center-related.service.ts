@@ -21,9 +21,14 @@ import {
 import { ANONYMOUS_ACTOR, type Actor } from '@/lib/server/policy/types'
 import {
   helpCenterVisibilityConditions,
-  orTermsTsQuery,
+  orTermsTsQueryForArticles,
   KEYWORD_RANK_FLOOR,
 } from './help-center-search.service'
+import {
+  articleUnspacedScore,
+  orUnspacedHit,
+  withUnspacedScore,
+} from './help-center-unspaced-match'
 
 /**
  * Cosine-similarity floor for related-article candidates. Mirrors the
@@ -56,6 +61,8 @@ export interface RelatedArticle {
   title: string
   description: string | null
   categorySlug: string
+  /** The language the title and description are in. */
+  locale: string
 }
 
 const relatedArticleColumns = {
@@ -64,6 +71,7 @@ const relatedArticleColumns = {
   slug: helpCenterArticles.slug,
   title: helpCenterArticles.title,
   description: helpCenterArticles.description,
+  locale: helpCenterArticles.locale,
   categorySlug: helpCenterCategories.slug,
 }
 
@@ -75,8 +83,10 @@ const relatedArticleColumns = {
  *    (cosine similarity above {@link RELATED_ARTICLE_SIMILARITY_FLOOR}). No
  *    embedding is generated here -- the article's stored vector is the query,
  *    so the article page never pays for an API call.
- * 2. Keyword: OR-of-terms tsquery built from the article title, with the same
- *    ts_rank floor search uses.
+ * 2. Keyword: the article title's terms, matched as help center search
+ *    matches them: each article's own search vector, and a title's Chinese,
+ *    Japanese or Thai words as substrings (help-center-unspaced-match), with
+ *    the same floor.
  *
  * The article itself is always excluded, candidates come from the same public
  * visibility slice as search, and a scarce ranked pool is padded with the
@@ -116,13 +126,17 @@ export async function getRelatedArticles(
       AND 1 - (${helpCenterArticles.embedding} <=> ${vectorStr}::vector) > ${RELATED_ARTICLE_SIMILARITY_FLOOR}
     )`
   } else {
-    const tsQuery = orTermsTsQuery(source.title)
-    scoreExpr = sql<number>`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`.as(
-      'related_score'
-    )
+    const tsQuery = orTermsTsQueryForArticles(source.title)
+    const unspaced = articleUnspacedScore(source.title, KEYWORD_RANK_FLOOR)
+    scoreExpr = withUnspacedScore(
+      sql`ts_rank(${helpCenterArticles.searchVector}, ${tsQuery})`,
+      unspaced
+    ).as('related_score')
     matchCondition = sql`(
-      ${helpCenterArticles.searchVector} @@ ${tsQuery}
-      AND ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
+      (
+        ${helpCenterArticles.searchVector} @@ ${tsQuery}
+        AND ts_rank(${helpCenterArticles.searchVector}, ${tsQuery}) > ${KEYWORD_RANK_FLOOR}
+      )${orUnspacedHit(unspaced, KEYWORD_RANK_FLOOR)}
     )`
   }
 
@@ -143,6 +157,7 @@ export async function getRelatedArticles(
     slug: r.slug,
     title: r.title,
     description: r.description,
+    locale: r.locale,
     categorySlug: r.categorySlug,
   }))
 
@@ -175,6 +190,7 @@ export async function getRelatedArticles(
         slug: row.slug,
         title: row.title,
         description: row.description,
+        locale: row.locale,
         categorySlug: row.categorySlug,
       })
     }

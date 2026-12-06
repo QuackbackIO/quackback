@@ -352,11 +352,14 @@ export const setLaunchTaskResolutionFn = createServerFn({ method: 'POST' })
   .validator(taskResolutionSchema)
   .handler(async ({ data }) => {
     log.debug({ task_id: data.taskId, resolution: data.resolution }, 'set launch task resolution')
-    await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
-    const { buildLaunchTasks, withLaunchTaskResolution } =
-      await import('@/lib/shared/launch-checklist')
+    const auth = await requireAuth({ permission: PERMISSIONS.SETTINGS_MANAGE })
+    const { withLaunchTaskResolution } = await import('@/lib/shared/launch-checklist')
+    const { launchTabs } = await import('@/lib/shared/launch-tabs')
     const status = await fetchOnboardingStatus()
-    const task = buildLaunchTasks(status).find((candidate) => candidate.id === data.taskId)
+    // Any step on any tab, whichever module's tab it is on.
+    const task = launchTabs(status)
+      .tabs.flatMap((tab) => tab.steps)
+      .find((candidate) => candidate.id === data.taskId)
     if (!task) throw new ValidationError('UNKNOWN_LAUNCH_TASK', 'Unknown launch task')
     if (task.classification === 'first_win' && data.resolution) {
       throw new ValidationError('LAUNCH_MILESTONE_NOT_SKIPPABLE', 'The milestone cannot be skipped')
@@ -386,6 +389,13 @@ export const setLaunchTaskResolutionFn = createServerFn({ method: 'POST' })
     }))
 
     log.info({ task_id: data.taskId, resolution: storedResolution }, 'launch task resolution saved')
+    if (storedResolution) {
+      const { emitPlgEvent } = await import('@/lib/server/plg-events')
+      await emitPlgEvent(
+        { name: 'launch_step_skipped', surface: 'launch_plan', actionId: data.taskId },
+        { workspaceId: auth.settings.id, principalId: auth.principal.id }
+      )
+    }
     return { taskResolutions: state.taskResolutions ?? {} }
   })
 
@@ -1097,8 +1107,6 @@ export const resendInvitationFn = createServerFn({ method: 'POST' })
       )
     }
 
-    const { getEmailSafeUrl } = await import('@/lib/server/storage/s3')
-    const logoUrl = getEmailSafeUrl(auth.settings.logoKey) ?? undefined
     let result: Awaited<ReturnType<typeof sendInvitationEmail>>
     try {
       const { sealedRecipient } = await import('@/lib/server/email/recipient')
@@ -1108,10 +1116,9 @@ export const resendInvitationFn = createServerFn({ method: 'POST' })
         inviteeName: invitationRecord.name || undefined,
         workspaceName: auth.settings.name,
         inviteLink,
-        logoUrl,
         copy: await (
           await import('@/lib/server/domains/onboarding/onboarding-email-copy')
-        ).invitationCopyForRequest(auth.user.name, invitationRecord.name, auth.settings.name),
+        ).invitationCopyInMainLanguage(auth.user.name, invitationRecord.name, auth.settings.name),
       })
     } catch (sendError) {
       // The new link never went out — drop it from the set and revoke it.

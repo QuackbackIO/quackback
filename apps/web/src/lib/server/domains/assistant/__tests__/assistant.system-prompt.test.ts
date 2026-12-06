@@ -273,6 +273,44 @@ describe('assistant production system prompt', () => {
     expect(withHandoff).toContain('recommendedNextStep')
   })
 
+  it('tells the Agent it cannot transfer and to keep helping when handoff is off', () => {
+    const off = joined({ handoffEnabled: false })
+
+    expect(off).toContain(
+      'You cannot transfer this conversation or connect the customer with a person.'
+    )
+    expect(off).toContain(
+      'When the customer asks for a person, say plainly that you cannot transfer them, then keep\n  helping with their request as best you can.'
+    )
+    expect(off).toContain(
+      'Never offer or promise a person, a transfer, or a follow-up, and never claim a transfer\n  happened.'
+    )
+    // Ask-first actions still reach the team, so that one promise stays honest.
+    expect(off).toContain(
+      "when an action you requested needs the team's approval, say the team\n  will confirm that request."
+    )
+    expect(off).not.toContain('someone will follow up')
+    expect(off).not.toContain('handoff_to_human')
+    expect(off).not.toContain('offer the option of a teammate')
+    expect(off).not.toContain('OFFER to connect them with someone')
+    expect(off).not.toContain('Hand off when')
+  })
+
+  it("keeps today's human-support guidance when handoff is on or unset", () => {
+    const tools = [{ name: 'handoff_to_human', promptGuidance: 'Hand off when required.' }]
+
+    expect(joined({ tools, handoffEnabled: true })).toBe(joined({ tools }))
+    expect(joined({ handoffEnabled: true })).toBe(joined())
+    expect(joined({ tools })).toContain('OFFER to connect them with someone')
+    expect(joined({ tools })).not.toContain('You cannot transfer this conversation')
+  })
+
+  it('leaves the Copilot prompt untouched by the Agent handoff setting', () => {
+    expect(joined({ role: 'copilot_qa', handoffEnabled: false })).toBe(
+      joined({ role: 'copilot_qa' })
+    )
+  })
+
   it('adds the live attribute catalogue only when set_attribute is assembled', () => {
     const attributeCatalogue = [
       {
@@ -440,6 +478,18 @@ describe('knowledge search guidance per role', () => {
       })
       expect(text).toContain(`- search: ${GENERIC}`)
     }
+  })
+})
+
+describe('the main language for a question whose language cannot be told', () => {
+  it("names the workspace's main language", () => {
+    expect(joined({ mainLanguage: 'pt-br' })).toContain(
+      "When you cannot tell the language of the latest message (it is only a name, an email address, a number, a link or a greeting used in many languages), reply in Portuguese (Brazil), the workspace's main language."
+    )
+  })
+
+  it('falls back to English without a main language', () => {
+    expect(joined()).toContain("reply in English, the workspace's main language")
   })
 })
 

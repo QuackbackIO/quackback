@@ -8,6 +8,7 @@
  * `<ManualEndpointsFields>` is the escape hatch for an IdP with no discovery
  * document, and only ever renders for the `other` kind.
  */
+import { FormattedMessage, type MessageDescriptor, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -24,13 +25,19 @@ export function IdpDiscoveryFields({
   disabled: boolean
   onChange: (url: string) => void
 }) {
+  const intl = useIntl()
   const def = getIdpShortcut(kind)
   const [draft, setDraft] = useState<Record<string, string>>({})
 
   if (kind === 'other') {
     return (
       <div className="space-y-2">
-        <Label htmlFor="idp-discovery">Discovery URL</Label>
+        <Label htmlFor="idp-discovery">
+          <FormattedMessage
+            id="admin.settings.workspace.idpDiscoveryFields.discoveryUrl"
+            defaultMessage="Discovery URL"
+          />
+        </Label>
         <Input
           id="idp-discovery"
           value={discoveryUrl}
@@ -59,7 +66,7 @@ export function IdpDiscoveryFields({
     <div className="space-y-3">
       {def.fields.map((f) => (
         <div key={f.key} className="space-y-2">
-          <Label htmlFor={`idp-field-${f.key}`}>{f.label}</Label>
+          <Label htmlFor={`idp-field-${f.key}`}>{intl.formatMessage(f.label)}</Label>
           <Input
             id={`idp-field-${f.key}`}
             value={values[f.key] ?? ''}
@@ -90,18 +97,46 @@ export const EMPTY_MANUAL_ENDPOINTS: ManualEndpoints = {
   issuer: '',
 }
 
-const MANUAL_FIELDS: { key: keyof ManualEndpoints; label: string; placeholder: string }[] = [
+const MANUAL_FIELDS: {
+  key: keyof ManualEndpoints
+  label: MessageDescriptor
+  placeholder: string
+}[] = [
   {
     key: 'authorizationUrl',
-    label: 'Authorization URL',
+    label: {
+      id: 'admin.settings.workspace.idpDiscoveryFields.authorizationUrl',
+      defaultMessage: 'Authorization URL',
+    },
     placeholder: 'https://your-idp/authorize',
   },
-  { key: 'tokenUrl', label: 'Token URL', placeholder: 'https://your-idp/token' },
-  { key: 'jwksUri', label: 'JWKS URI', placeholder: 'https://your-idp/.well-known/jwks.json' },
-  { key: 'issuer', label: 'Issuer', placeholder: 'https://your-idp/' },
+  {
+    key: 'tokenUrl',
+    label: {
+      id: 'admin.settings.workspace.idpDiscoveryFields.tokenUrl',
+      defaultMessage: 'Token URL',
+    },
+    placeholder: 'https://your-idp/token',
+  },
+  {
+    key: 'jwksUri',
+    label: {
+      id: 'admin.settings.workspace.idpDiscoveryFields.jwksUri',
+      defaultMessage: 'JWKS URI',
+    },
+    placeholder: 'https://your-idp/.well-known/jwks.json',
+  },
+  {
+    key: 'issuer',
+    label: { id: 'admin.settings.workspace.idpDiscoveryFields.issuer', defaultMessage: 'Issuer' },
+    placeholder: 'https://your-idp/',
+  },
   {
     key: 'userInfoUrl',
-    label: 'User info URL (optional)',
+    label: {
+      id: 'admin.settings.workspace.idpDiscoveryFields.userInfoUrl',
+      defaultMessage: 'User info URL (optional)',
+    },
     placeholder: 'https://your-idp/userinfo',
   },
 ]
@@ -121,12 +156,13 @@ export function ManualEndpointsFields({
   disabled: boolean
   onChange: (patch: Partial<ManualEndpoints>) => void
 }) {
+  const intl = useIntl()
   return (
     <div className="space-y-3">
       {MANUAL_FIELDS.map((f) => (
         <div key={f.key} className="space-y-1.5">
           <Label htmlFor={`idp-manual-${f.key}`} className="text-xs">
-            {f.label}
+            {intl.formatMessage(f.label)}
           </Label>
           <Input
             id={`idp-manual-${f.key}`}

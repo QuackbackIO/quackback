@@ -6,6 +6,8 @@
  * shared WorkflowEntitiesProvider instead of a canvas-local context) differ.
  */
 import { useState } from 'react'
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import { ACTION_EDITOR_MESSAGES as A } from './messages'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { CopyButton } from '@/components/shared/copy-button'
@@ -23,15 +25,15 @@ import { AttributeValueInput } from '@/components/admin/conversation/attribute-v
 import { MAX_CONVERSATION_MESSAGE_LENGTH } from '@/lib/shared/conversation/types'
 import { useWorkflowEntities } from '../entities'
 import { Field, EntitySelect, DurationInput } from './shared'
+import { StatusActionFields, actionLabel, isStatusAction } from './status-steps'
 import {
-  ACTION_LABELS,
-  ACTION_TYPES,
   PRIORITIES,
-  PRIORITY_LABELS,
+  PRIORITY_MESSAGES,
   attributeValueText,
   defaultAction,
   isNeedsSetupRef,
   parseAttributeValue,
+  actionTypesForTrigger,
   type ActionType,
   type GraphAction,
 } from '../../workflow-graph'
@@ -55,10 +57,16 @@ function snoozeMode(action: SnoozeAction): SnoozeMode {
 export function ActionEditor({
   action,
   onChange,
+  triggerType = '',
 }: {
   action: GraphAction
   onChange: (action: GraphAction) => void
+  /** Narrows the action list to the ones the workflow's trigger can run. */
+  triggerType?: string
 }) {
+  const intl = useIntl()
+  const t = (message: MessageDescriptor) => intl.formatMessage(message)
+  const actionTypes = actionTypesForTrigger(triggerType)
   const { members, teams, tags, slaPolicies, ticketStatuses, ticketTypes, attributes } =
     useWorkflowEntities()
 
@@ -73,7 +81,7 @@ export function ActionEditor({
 
   return (
     <div className="space-y-3">
-      <Field label="Action">
+      <Field label={t(A.action)}>
         <Select
           value={action.type}
           onValueChange={(v) => v !== action.type && onChange(defaultAction(v as ActionType))}
@@ -82,20 +90,24 @@ export function ActionEditor({
             <SelectValue />
           </SelectTrigger>
           <SelectContent>
-            {ACTION_TYPES.map((t) => (
-              <SelectItem key={t} value={t}>
-                {ACTION_LABELS[t]}
-              </SelectItem>
-            ))}
+            {(actionTypes.includes(action.type) ? actionTypes : [action.type, ...actionTypes]).map(
+              (t) => (
+                <SelectItem key={t} value={t}>
+                  {actionLabel(intl, t)}
+                </SelectItem>
+              )
+            )}
           </SelectContent>
         </Select>
       </Field>
 
+      {isStatusAction(action) && <StatusActionFields action={action} onChange={onChange} />}
+
       {action.type === 'assign_agent' && (
-        <Field label="Teammate">
+        <Field label={t(A.teammate)}>
           <EntitySelect
             value={action.principalId}
-            placeholder="Choose teammate"
+            placeholder={t(A.chooseTeammate)}
             items={members}
             onChange={(principalId) => onChange({ ...action, principalId })}
           />
@@ -103,10 +115,10 @@ export function ActionEditor({
       )}
 
       {action.type === 'assign_team' && (
-        <Field label="Team">
+        <Field label={t(A.team)}>
           <EntitySelect
             value={action.teamId}
-            placeholder="Choose team"
+            placeholder={t(A.chooseTeam)}
             items={teams}
             onChange={(teamId) => onChange({ ...action, teamId })}
           />
@@ -114,10 +126,10 @@ export function ActionEditor({
       )}
 
       {(action.type === 'add_tag' || action.type === 'remove_tag') && (
-        <Field label="Tag">
+        <Field label={t(A.tag)}>
           <EntitySelect
             value={action.tagId}
-            placeholder="Choose tag"
+            placeholder={t(A.chooseTag)}
             items={tags}
             onChange={(tagId) => onChange({ ...action, tagId })}
           />
@@ -125,7 +137,7 @@ export function ActionEditor({
       )}
 
       {action.type === 'set_priority' && (
-        <Field label="Priority">
+        <Field label={t(A.priority)}>
           <Select
             value={action.priority}
             onValueChange={(priority) =>
@@ -138,7 +150,7 @@ export function ActionEditor({
             <SelectContent>
               {PRIORITIES.map((p) => (
                 <SelectItem key={p} value={p}>
-                  {PRIORITY_LABELS[p]}
+                  {t(PRIORITY_MESSAGES[p])}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -148,7 +160,7 @@ export function ActionEditor({
 
       {action.type === 'snooze' && (
         <>
-          <Field label="Snooze">
+          <Field label={t(A.snooze)}>
             <Select
               value={snoozeMode(action)}
               onValueChange={(v) => setSnoozeMode(v as SnoozeMode)}
@@ -157,14 +169,14 @@ export function ActionEditor({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="reply">Until they reply</SelectItem>
-                <SelectItem value="duration">For a duration</SelectItem>
-                <SelectItem value="datetime">Until a date &amp; time</SelectItem>
+                <SelectItem value="reply">{t(A.untilReply)}</SelectItem>
+                <SelectItem value="duration">{t(A.forDuration)}</SelectItem>
+                <SelectItem value="datetime">{t(A.untilDate)}</SelectItem>
               </SelectContent>
             </Select>
           </Field>
           {'seconds' in action && (
-            <Field label="Duration">
+            <Field label={t(A.duration)}>
               <DurationInput
                 seconds={action.seconds}
                 onChange={(seconds) => onChange({ type: 'snooze', seconds })}
@@ -183,7 +195,7 @@ export function ActionEditor({
 
       {action.type === 'apply_sla' && (
         <>
-          <Field label="Apply to">
+          <Field label={t(A.applyTo)}>
             {/* Ticket-anchored TTR (support platform §4.6): 'ticket' stamps
                 the policy's time-to-resolve clock onto the conversation's
                 linked customer ticket instead of the conversation clocks.
@@ -198,18 +210,15 @@ export function ActionEditor({
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="conversation">Conversation</SelectItem>
-                <SelectItem value="ticket">Linked ticket (time to resolve)</SelectItem>
+                <SelectItem value="conversation">{t(A.conversation)}</SelectItem>
+                <SelectItem value="ticket">{t(A.linkedTicket)}</SelectItem>
               </SelectContent>
             </Select>
             {(action.target ?? 'conversation') === 'ticket' && (
-              <p className="mt-1 text-[11px] text-muted-foreground">
-                Applies to the conversation&apos;s linked customer ticket. No linked ticket, or a
-                policy with no time-to-resolve target, does nothing.
-              </p>
+              <p className="mt-1 text-[11px] text-muted-foreground">{t(A.linkedTicketHint)}</p>
             )}
           </Field>
-          <Field label="SLA policy">
+          <Field label={t(A.slaPolicy)}>
             {/* Template needs-setup placeholders read as unset (show the
               placeholder text), unlike a real-but-unresolved stored id. */}
             <Select
@@ -217,7 +226,7 @@ export function ActionEditor({
               onValueChange={(policyId) => onChange({ ...action, policyId })}
             >
               <SelectTrigger size="sm" className="w-full">
-                <SelectValue placeholder="Choose SLA policy" />
+                <SelectValue placeholder={t(A.chooseSla)} />
               </SelectTrigger>
               <SelectContent>
                 {slaPolicies.map((p) => (
@@ -229,7 +238,7 @@ export function ActionEditor({
                             policies that don't set one (they no-op there). */}
                         {(action.target ?? 'conversation') === 'ticket' &&
                           !p.hasTimeToResolveTarget && (
-                            <span className="text-muted-foreground"> (no resolve target)</span>
+                            <span className="text-muted-foreground"> {t(A.noResolveTarget)}</span>
                           )}
                       </span>
                       <span className="text-xs text-muted-foreground">{p.targetsSummary}</span>
@@ -253,10 +262,10 @@ export function ActionEditor({
 
       {action.type === 'set_attribute' && (
         <>
-          <Field label="Attribute">
+          <Field label={t(A.attribute)}>
             <EntitySelect
               value={action.key}
-              placeholder="Choose attribute"
+              placeholder={t(A.chooseAttribute)}
               items={attributes.map((d) => ({ id: d.key, name: d.label }))}
               // Reset the value on a definition switch: types differ.
               onChange={(key) => onChange({ ...action, key, value: null })}
@@ -266,7 +275,7 @@ export function ActionEditor({
             const def = attributes.find((d) => d.key === action.key)
             if (def) {
               return (
-                <Field label="Value">
+                <Field label={t(A.value)}>
                   <AttributeValueInput
                     definition={def}
                     value={action.value}
@@ -281,7 +290,7 @@ export function ActionEditor({
             // JSON-typed input so the node stays editable.
             if (action.key) {
               return (
-                <Field label="Value">
+                <Field label={t(A.value)}>
                   <Input
                     value={attributeValueText(action.value)}
                     onChange={(e) =>
@@ -299,54 +308,42 @@ export function ActionEditor({
       )}
 
       {action.type === 'add_note' && (
-        <Field label="Note">
+        <Field label={t(A.note)}>
           <Textarea
             value={action.body}
             onChange={(e) => onChange({ ...action, body: e.target.value })}
             maxLength={MAX_CONVERSATION_MESSAGE_LENGTH}
-            placeholder="e.g. Escalated per the customer's VIP tier, routing to the billing team."
+            placeholder={t(A.notePlaceholder)}
             className="min-h-20 text-sm"
           />
-          <p className="text-[11px] text-muted-foreground">
-            Posted as an internal note, visible to teammates only, never to the customer. Plain text
-            for now.
-          </p>
+          <p className="text-[11px] text-muted-foreground">{t(A.noteHint)}</p>
         </Field>
       )}
 
-      {action.type === 'close' && (
-        <p className="text-xs text-muted-foreground">
-          Closes the conversation and ends the run for this path.
-        </p>
-      )}
+      {action.type === 'close' && <p className="text-xs text-muted-foreground">{t(A.closeHint)}</p>}
 
       {action.type === 'reopen' && (
-        <p className="text-xs text-muted-foreground">
-          Reopens a closed conversation, moving it back into an active queue.
-        </p>
+        <p className="text-xs text-muted-foreground">{t(A.reopenHint)}</p>
       )}
 
       {action.type === 'set_ticket_status' && (
-        <Field label="Ticket status">
+        <Field label={t(A.ticketStatus)}>
           <EntitySelect
             value={action.statusId}
-            placeholder="Choose ticket status"
+            placeholder={t(A.chooseTicketStatus)}
             items={ticketStatuses}
             onChange={(statusId) => onChange({ ...action, statusId })}
           />
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Applies to the conversation&apos;s linked customer ticket. No linked ticket fails this
-            step.
-          </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">{t(A.ticketStatusHint)}</p>
         </Field>
       )}
 
       {action.type === 'convert_to_ticket' && (
-        <Field label="Ticket type">
+        <Field label={t(A.ticketType)}>
           <EntitySelect
             value={action.ticketTypeId ?? CATEGORY_DEFAULT_TYPE}
-            placeholder="Category default"
-            items={[{ id: CATEGORY_DEFAULT_TYPE, name: 'Category default' }, ...ticketTypes]}
+            placeholder={t(A.categoryDefault)}
+            items={[{ id: CATEGORY_DEFAULT_TYPE, name: t(A.categoryDefault) }, ...ticketTypes]}
             onChange={(ticketTypeId) =>
               onChange({
                 ...action,
@@ -354,16 +351,12 @@ export function ActionEditor({
               })
             }
           />
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Creates a customer ticket from this conversation and links it. Already linked to a
-            ticket? Does nothing. &quot;Category default&quot; files the customer-category default
-            type.
-          </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">{t(A.convertHint)}</p>
         </Field>
       )}
 
       {action.type === 'send_webhook' && (
-        <Field label="Webhook URL">
+        <Field label={t(A.webhookUrl)}>
           <Input
             type="url"
             inputMode="url"
@@ -371,9 +364,7 @@ export function ActionEditor({
             onChange={(e) => onChange({ ...action, url: e.target.value })}
             placeholder="https://example.com/hooks/quackback"
           />
-          <p className="mt-1 text-[11px] text-muted-foreground">
-            Sends an idempotent POST with the workflow run and conversation context.
-          </p>
+          <p className="mt-1 text-[11px] text-muted-foreground">{t(A.webhookHint)}</p>
         </Field>
       )}
 
@@ -392,6 +383,7 @@ export function WebhookSigningSecret({ url }: { url: string }) {
   const [loading, setLoading] = useState(false)
   const [failed, setFailed] = useState(false)
   const secret = shown?.url === url ? shown.secret : null
+  const intl = useIntl()
 
   const reveal = async () => {
     setLoading(true)
@@ -407,16 +399,16 @@ export function WebhookSigningSecret({ url }: { url: string }) {
   }
 
   return (
-    <Field label="Signing secret">
+    <Field label={intl.formatMessage(A.signingSecret)}>
       {secret ? (
         <div className="flex items-center gap-2">
           <Input
             readOnly
             value={secret}
             className="font-mono text-xs"
-            aria-label="Signing secret"
+            aria-label={intl.formatMessage(A.signingSecret)}
           />
-          <CopyButton value={secret} aria-label="Copy signing secret" />
+          <CopyButton value={secret} aria-label={intl.formatMessage(A.copySecret)} />
         </div>
       ) : (
         <Button
@@ -426,13 +418,11 @@ export function WebhookSigningSecret({ url }: { url: string }) {
           onClick={reveal}
           disabled={loading || !url.startsWith('https://')}
         >
-          Show secret
+          {intl.formatMessage(A.showSecret)}
         </Button>
       )}
       <p className="mt-1 text-[11px] text-muted-foreground">
-        {failed
-          ? 'Could not load the secret. Check the URL and try again.'
-          : 'Verify the X-Quackback-Signature header with it, as for outgoing webhooks.'}
+        {intl.formatMessage(failed ? A.secretFailed : A.secretHint)}
       </p>
     </Field>
   )

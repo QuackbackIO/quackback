@@ -8,6 +8,14 @@ import { createAutosaveMutationCache } from '@/lib/client/autosave'
 const toastError = vi.hoisted(() => vi.fn())
 vi.mock('sonner', () => ({ toast: { error: toastError } }))
 
+const invalidate = vi.hoisted(() => vi.fn())
+vi.mock('@tanstack/react-router', () => ({
+  Link: ({ to, children }: { to: string; children: import('react').ReactNode }) => (
+    <a href={to}>{children}</a>
+  ),
+  useRouter: () => ({ invalidate }),
+}))
+
 vi.mock('@/lib/client/hooks/use-root-context', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/client/hooks/use-root-context')>()),
   useHasPermission: () => true,
@@ -29,6 +37,7 @@ import {
 afterEach(() => {
   cleanup()
   toastError.mockReset()
+  invalidate.mockReset()
   vi.mocked(updateWidgetAssistantDeploymentFn).mockReset()
 })
 
@@ -44,8 +53,14 @@ function Harness({
   const line = useAgentStatusLine(deployment, available)
   return (
     <>
+      <label htmlFor="agent-switch">Agent in Messenger</label>
       <p data-testid="line">{line}</p>
-      <AgentPauseControl deployment={deployment} available={available} onChange={onChange} />
+      <AgentPauseControl
+        id="agent-switch"
+        deployment={deployment}
+        available={available}
+        onChange={onChange}
+      />
     </>
   )
 }
@@ -65,16 +80,17 @@ function renderHarness(props: Parameters<typeof Harness>[0]) {
 }
 
 describe('Agent pause control', () => {
-  it('offers Pause Agent with a quiet status line while replying', () => {
+  const agentSwitch = () => screen.getByRole('switch', { name: 'Agent in Messenger' })
+
+  it('is a switch that is on, with a quiet status line, while replying', () => {
     renderHarness({ deployment: { enabled: true, respond: true } })
-    expect(screen.getByRole('button', { name: 'Pause Agent' })).toBeInTheDocument()
+    expect(agentSwitch()).toHaveAttribute('aria-checked', 'true')
     expect(screen.getByTestId('line')).toHaveTextContent('Replying in Messenger')
   })
 
-  it('offers Resume when paused', () => {
+  it('is off when paused', () => {
     renderHarness({ deployment: { enabled: true, respond: false } })
-    expect(screen.getByRole('button', { name: 'Resume' })).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Pause Agent' })).not.toBeInTheDocument()
+    expect(agentSwitch()).toHaveAttribute('aria-checked', 'false')
     expect(screen.getByTestId('line')).toHaveTextContent('Paused, not replying in Messenger')
   })
 
@@ -111,7 +127,7 @@ describe('Agent pause control', () => {
     vi.mocked(updateWidgetAssistantDeploymentFn).mockResolvedValueOnce(undefined as never)
     const onChange = vi.fn()
     renderHarness({ deployment: { enabled: true, respond: true }, onChange })
-    fireEvent.click(screen.getByRole('button', { name: 'Pause Agent' }))
+    fireEvent.click(agentSwitch())
     const dialog = await screen.findByRole('alertdialog')
     expect(updateWidgetAssistantDeploymentFn).not.toHaveBeenCalled()
     fireEvent.click(
@@ -124,13 +140,16 @@ describe('Agent pause control', () => {
     )
     await waitFor(() => expect(onChange).toHaveBeenCalledWith({ enabled: true, respond: false }))
     expect(toastError).not.toHaveBeenCalled()
+    // The deployment comes from the root context, which is refreshed so the
+    // switch is right when the page is opened again.
+    expect(invalidate).toHaveBeenCalledTimes(1)
   })
 
   it('resumes after confirming, turning both flags on', async () => {
     vi.mocked(updateWidgetAssistantDeploymentFn).mockResolvedValueOnce(undefined as never)
     const onChange = vi.fn()
     renderHarness({ deployment: { enabled: false, respond: false }, onChange })
-    fireEvent.click(screen.getByRole('button', { name: 'Resume' }))
+    fireEvent.click(agentSwitch())
     const dialog = await screen.findByRole('alertdialog')
     fireEvent.click(
       Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Resume')!
@@ -142,7 +161,7 @@ describe('Agent pause control', () => {
     vi.mocked(updateWidgetAssistantDeploymentFn).mockRejectedValueOnce(new Error('boom'))
     const onChange = vi.fn()
     renderHarness({ deployment: { enabled: true, respond: true }, onChange })
-    fireEvent.click(screen.getByRole('button', { name: 'Pause Agent' }))
+    fireEvent.click(agentSwitch())
     const dialog = await screen.findByRole('alertdialog')
     fireEvent.click(
       Array.from(dialog.querySelectorAll('button')).find((b) => b.textContent === 'Pause Agent')!
@@ -150,6 +169,7 @@ describe('Agent pause control', () => {
     await waitFor(() => expect(toastError).toHaveBeenCalledTimes(1))
     expect(toastError).toHaveBeenCalledWith("Couldn't save. Try again.")
     expect(onChange).not.toHaveBeenCalled()
+    expect(invalidate).not.toHaveBeenCalled()
     expect(screen.getByRole('alertdialog')).toBeInTheDocument()
   })
 })

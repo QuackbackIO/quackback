@@ -47,8 +47,11 @@ import { postViewFilter } from '@/lib/server/policy/posts'
 import { conversationFilter } from '@/lib/server/policy/conversations'
 import { ticketFilter } from '@/lib/server/policy/tickets'
 import { notTestPrincipal } from '@/lib/server/test-data'
-import { helpCenterVisibilityConditions } from '@/lib/server/domains/help-center/help-center-search.service'
-import { keywordTsQuery } from '@/lib/server/domains/posts/post.search'
+import {
+  helpCenterVisibilityConditions,
+  regconfigByLocale,
+} from '@/lib/server/domains/help-center/help-center-search.service'
+import { keywordTsQuery, keywordTsQueryWith } from '@/lib/server/domains/posts/post.search'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { DEFAULT_LOCALE } from '@/lib/shared/i18n'
 import { hcArticlePath } from '@/lib/shared/help-center-url'
@@ -165,9 +168,12 @@ async function searchPosts({ text, tsq, depth, actor }: KindSearch): Promise<Row
 }
 
 async function searchArticles({ text, tsq, depth, actor }: KindSearch): Promise<Row[]> {
+  // Each article is indexed in its own language, so its words are read with
+  // that language's config rather than English.
+  const articleTsq = tsq && keywordTsQueryWith(text, regconfigByLocale(helpCenterArticles.locale))
   const match = textOrTitle(
     text,
-    tsq,
+    articleTsq,
     sql`${helpCenterArticles.searchVector}`,
     sql`${helpCenterArticles.title}`
   )

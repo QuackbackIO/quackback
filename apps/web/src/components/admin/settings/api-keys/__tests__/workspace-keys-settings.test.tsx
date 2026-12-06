@@ -59,6 +59,10 @@ function key(over: Partial<ManagedApiKey> = {}): ManagedApiKey {
   } as unknown as ManagedApiKey
 }
 
+/** A table cell whose whole text is `text` (the creator's name sits in its own span). */
+const cellText = (text: string) => (_: string, element: Element | null) =>
+  element?.tagName === 'TD' && element.textContent === text
+
 describe('WorkspaceKeysSettings', () => {
   it('shows name, role, creator with date, and last used', () => {
     render(<WorkspaceKeysSettings apiKeys={[key()]} />, { wrapper: intl })
@@ -67,7 +71,7 @@ describe('WorkspaceKeysSettings', () => {
       expect(screen.getByRole('columnheader', { name: header })).toBeInTheDocument()
     const row = screen.getByRole('row', { name: /Warehouse sync/ })
     expect(within(row).getByText('Support lead')).toBeInTheDocument()
-    expect(within(row).getByRole('cell', { name: 'Priya Shah, Oct 23' })).toBeInTheDocument()
+    expect(within(row).getByText(cellText('Priya Shah, Oct 23'))).toBeInTheDocument()
     expect(within(row).getByText('Never')).toBeInTheDocument()
     expect(within(row).getByText('Full access (legacy)')).toBeInTheDocument()
   })
@@ -122,8 +126,8 @@ describe('WorkspaceKeysSettings', () => {
       />,
       { wrapper: intl }
     )
-    expect(screen.getByRole('cell', { name: 'Sam Cole (removed), Oct 23' })).toBeInTheDocument()
-    expect(screen.getByRole('cell', { name: 'Removed teammate, Oct 23' })).toBeInTheDocument()
+    expect(screen.getByText(cellText('Sam Cole (removed), Oct 23'))).toBeInTheDocument()
+    expect(screen.getByText(cellText('Removed teammate, Oct 23'))).toBeInTheDocument()
   })
 
   it('links "New workspace key" to its own page', () => {

@@ -3,7 +3,12 @@
  * metadata bag (`emailAutoAck`). Default off.
  */
 import { logger } from '@/lib/server/logger'
-import { wrapDbError, writeMetadataKey, requireSettingsCached } from './settings.helpers'
+import {
+  wrapDbError,
+  writeMetadataKey,
+  requireSettingsCached,
+  type SettingsWriteOptions,
+} from './settings.helpers'
 
 const log = logger.child({ component: 'settings-email-auto-ack' })
 const METADATA_KEY = 'emailAutoAck'
@@ -38,11 +43,14 @@ export async function getEmailAutoAck(): Promise<EmailAutoAckConfig> {
   }
 }
 
-export async function updateEmailAutoAck(input: EmailAutoAckConfig): Promise<EmailAutoAckConfig> {
+export async function updateEmailAutoAck(
+  input: EmailAutoAckConfig,
+  options: SettingsWriteOptions = {}
+): Promise<EmailAutoAckConfig> {
   log.info({ enabled: input.enabled }, 'update email auto-ack')
   try {
     const next: EmailAutoAckConfig = { enabled: input.enabled === true }
-    await writeMetadataKey(METADATA_KEY, next)
+    await writeMetadataKey(METADATA_KEY, next, options)
     return next
   } catch (error) {
     log.error({ err: error }, 'update email auto-ack failed')

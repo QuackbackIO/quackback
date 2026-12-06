@@ -19,6 +19,7 @@ export type {
   HeaderDisplayMode,
   WorkspaceSettings,
   HelpCenterConfig,
+  LanguageConfig,
   HelpCenterHeaderLink,
   HelpCenterDomainConfig,
   HelpCenterSeoConfig,

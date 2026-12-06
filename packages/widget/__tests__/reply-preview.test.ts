@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
- * The reply preview above the closed launcher: the newest unread replies as
- * stacked bubbles beside the author's avatar, a reply pill that opens the
+ * The reply preview above the closed launcher: one card with the author's
+ * avatar and name, the newest unread replies and a reply field that opens the
  * conversation, one card at a time ahead of What's new and the greeting, and
  * dismissible until a newer reply without touching the unread badge. Also
  * the host-side message event and the tab title flash.
@@ -214,35 +214,40 @@ describe('launcher reply preview', () => {
     vi.unstubAllGlobals()
   })
 
-  it('stacks the replies, newest at the bottom beside the avatar, with the header and pill', () => {
+  it('shows one card: avatar and name, the replies oldest first, then the reply field', () => {
     const l = createLauncher({ placement: 'right', onClick: () => {} })
     l.setReplyPreview(sample({ messages: [msg(1), msg(2), msg(3)], count: 3 }))
     expect(shown()).toBe(true)
     expect(cardEl()!.textContent).toContain('Alex from Acme')
     expect(bodies()).toEqual(['Reply 1', 'Reply 2', 'Reply 3'])
     expect(pillBtn().querySelector('svg')).not.toBeNull()
-    // The avatar sits outside the bubbles, initials on the brand colour.
+    // Header row, replies, then the field under a divider, all in the card.
+    const head = cardEl()!.querySelector('[data-reply-head]') as HTMLElement
+    const foot = cardEl()!.querySelector('[data-reply-footer]') as HTMLElement
+    expect(head.contains(dismissBtn())).toBe(true)
+    expect(foot.contains(pillBtn())).toBe(true)
+    expect(foot.style.borderTop).toContain('1px solid')
+    // The avatar sits in the header row, initials on the brand colour.
     const avatar = cardEl()!.querySelector('span[aria-hidden="true"]') as HTMLElement
     expect(avatar.textContent).toBe('AK')
+    expect(head.contains(avatar)).toBe(true)
     expect(bubbles().some((b) => b.contains(avatar))).toBe(false)
     l.setColors({ backgroundColor: '#123456', foregroundColor: '#ffffff' })
     expect(avatar.style.backgroundColor).toBe('#123456')
     expect(avatar.style.color).toBe('#ffffff')
   })
 
-  it('opens the first bubble with the header, the first name in ink', () => {
+  it('names the author in the header row, the first name in ink', () => {
     const l = createLauncher({ placement: 'right', onClick: () => {} })
     l.setReplyPreview(sample({ messages: [msg(1), msg(2)] }))
     const header = cardEl()!.querySelector('[data-reply-header]') as HTMLElement
-    expect(bubbles()[0].contains(header)).toBe(true)
-    expect(bubbles()[1].querySelector('[data-reply-header]')).toBeNull()
+    expect(bubbles().some((b) => b.contains(header))).toBe(false)
     expect(header.textContent).toBe('Alex from Acme')
     expect(header.style.fontSize).toBe('12.5px')
-    expect(header.style.color).toBe('#64748b')
+    expect(header.style.color).toBe('#6b7280')
     const name = Array.from(header.querySelectorAll('span')).find((s) => s.textContent === 'Alex')!
     expect(name.style.fontWeight).toBe('600')
-    expect(name.style.color).toBe('#0f172a')
-    // The header is not a separate chip outside the bubbles.
+    expect(name.style.color).toBe('#111827')
     expect(bubbles().length).toBe(2)
   })
 
@@ -255,31 +260,34 @@ describe('launcher reply preview', () => {
     expect(name.style.fontWeight).toBe('600')
   })
 
-  it('matches the approved sizes on a wider screen', () => {
+  it('matches the What’s new card’s size and shape on a wider screen', () => {
     const l = createLauncher({ placement: 'right', onClick: () => {} })
     l.setColors({ backgroundColor: '#123456', foregroundColor: '#ffffff' })
     l.setReplyPreview(sample())
     const card = cardEl()!
-    expect(card.style.width).toBe('348px')
+    expect(card.style.width).toBe('340px')
     expect(card.style.maxWidth).toBe('calc(100vw - 48px)')
     expect(card.style.bottom).toContain('88px')
-    const [older, newest] = bubbles()
-    expect(older.style.borderRadius).toBe('16px')
-    expect(newest.style.borderRadius).toBe('16px 16px 16px 6px')
-    expect(newest.style.padding).toBe('11px 14px 12px')
-    expect(newest.style.border.replace(/\s/g, '')).toContain('rgba(15,23,42,0.06)')
+    expect(card.style.borderRadius).toBe('14px')
+    expect(card.style.padding).toBe('12px 12px 12px 14px')
+    expect(card.style.backgroundColor).toBe('#ffffff')
+    expect(card.style.boxShadow).toContain('0 12px 32px')
+    // Replies are plain text in the card, no bubbles of their own.
+    const [, newest] = bubbles()
+    expect(newest.style.border).toMatch(/^none/)
     expect(newest.style.fontSize).toBe('14px')
     expect(newest.style.lineHeight).toBe('1.45')
     const pill = pillBtn()
-    expect(pill.style.height).toBe('42px')
-    expect(pill.style.borderRadius).toBe('21px')
-    expect(pill.style.marginInlineStart).toBe('40px')
+    expect(pill.style.height).toBe('40px')
+    expect(pill.style.borderRadius).toBe('20px')
     const sendBtn = pill.querySelector('[data-reply-send]') as HTMLElement
     expect(sendBtn.style.width).toBe('32px')
     expect(sendBtn.style.backgroundColor).toBe('#123456')
     expect(sendBtn.style.color).toBe('#ffffff')
+    // The dismiss sits where the What's new card has it, with a 32px target.
     expect(dismissBtn().style.width).toBe('32px')
-    expect(dismissBtn().style.border).not.toBe('none')
+    expect(dismissBtn().style.height).toBe('32px')
+    expect(dismissBtn().style.margin).toBe('-8px -6px -8px 0px')
   })
 
   it('shows the photo when there is one, and initials if it fails to load', () => {
@@ -299,12 +307,12 @@ describe('launcher reply preview', () => {
     )
   })
 
-  it('clamps each reply to four lines, unless the whole reply shows', () => {
+  it('clamps each reply to two lines, unless the whole reply shows', () => {
     const l = createLauncher({ placement: 'right', onClick: () => {} })
     l.setReplyPreview(sample())
     const text = () => bubbles()[0].querySelector('[data-reply-text]') as HTMLElement
-    // Four lines of 1.45: a cap even where line clamping is unsupported.
-    expect(text().style.maxHeight).toBe('5.8em')
+    // Two lines of 1.45: a cap even where line clamping is unsupported.
+    expect(text().style.maxHeight).toBe('2.9em')
     l.setReplyPreview(sample({ full: true }))
     expect(text().style.maxHeight).toBe('')
     expect(text().style.display).toBe('block')
@@ -383,11 +391,11 @@ describe('launcher reply preview', () => {
     )
     expect(bodies()).toEqual(['Reply 3'])
     expect(cardEl()!.textContent).toContain('5 new replies')
-    // The count sits in the header inside the bubble, in the brand colour.
+    // The count sits in the header row, in the brand colour.
     const count = Array.from(cardEl()!.querySelectorAll('[data-reply-header] span')).find(
       (el) => el.textContent === '5 new replies'
     ) as HTMLElement
-    expect(bubbles()[0].contains(count)).toBe(true)
+    expect((cardEl()!.querySelector('[data-reply-head]') as HTMLElement).contains(count)).toBe(true)
     expect(count.style.color).toBe('#000000')
     expect(cardEl()!.style.left).toContain('safe-area-inset-left')
     expect(cardEl()!.style.right).toContain('safe-area-inset-right')
@@ -406,7 +414,7 @@ describe('launcher reply preview', () => {
   })
 
   it('goes ahead of the What’s new card and the greeting, which return after', () => {
-    const l = createLauncher({ placement: 'right', onClick: () => {} })
+    const l = createLauncher({ placement: 'right', onClick: () => {}, greetingDelayMs: 0 })
     l.setGreeting('Need a hand?')
     l.setWhatsNew(whatsNew)
     expect(whatsNewShown()).toBe(true)
@@ -420,7 +428,7 @@ describe('launcher reply preview', () => {
   })
 
   it('shows one card at a time: reply preview, then What\u2019s new, never the greeting after', () => {
-    const l = createLauncher({ placement: 'right', onClick: () => {} })
+    const l = createLauncher({ placement: 'right', onClick: () => {}, greetingDelayMs: 0 })
     l.setGreeting('Need a hand?')
     l.setWhatsNew(whatsNew)
     l.setReplyPreview(sample())
@@ -445,7 +453,7 @@ describe('launcher reply preview', () => {
   })
 
   it('keeps the greeting back for the page load after a dismiss', () => {
-    const l = createLauncher({ placement: 'right', onClick: () => {} })
+    const l = createLauncher({ placement: 'right', onClick: () => {}, greetingDelayMs: 0 })
     l.setGreeting('Need a hand?')
     l.setReplyPreview(sample())
     dismissBtn().click()
@@ -807,6 +815,35 @@ describe('sdk reply preview', () => {
     expect(handler).toHaveBeenCalledTimes(3)
     sdk.dispatch('logout')
     expect(shown()).toBe(false)
+    sdk.dispatch('destroy')
+  })
+
+  it('drops a reply preview that was in flight when the visitor logged out', () => {
+    stubFrame()
+    const sdk = createSDK()
+    sdk.dispatch('init', { instanceUrl: ORIGIN })
+    post({ type: 'quackback:ready' })
+    const handler = vi.fn()
+    sdk.dispatch('on', 'message', handler)
+    sdk.dispatch('identify', { ssoToken: 'token-a' })
+    resolved(userA)
+    preview(null) // nothing unread yet: this visitor's memory starts
+    preview(sample())
+    expect(shown()).toBe(true)
+    const heard = handler.mock.calls.length
+    sdk.dispatch('logout')
+    // The frame posted this for the signed-in visitor before it handled the logout.
+    preview(sample({ messages: [msg(7)], count: 1 }))
+    expect(shown()).toBe(false)
+    expect(handler).toHaveBeenCalledTimes(heard)
+    // The frame settles as anonymous: the stale preview does not come back.
+    resolved(null)
+    expect(shown()).toBe(false)
+    expect(handler).toHaveBeenCalledTimes(heard)
+    // The anonymous visitor's own preview shows normally.
+    preview(null)
+    preview(sample({ messages: [msg(9)], count: 1 }))
+    expect(shown()).toBe(true)
     sdk.dispatch('destroy')
   })
 

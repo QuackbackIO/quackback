@@ -7,6 +7,12 @@
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 
+vi.mock('@/lib/server/domains/help-center/help-center-translation-api', async (importOriginal) => ({
+  ...(await importOriginal<
+    typeof import('@/lib/server/domains/help-center/help-center-translation-api')
+  >()),
+  listArticleTranslationSummaries: async () => [],
+}))
 vi.mock('@/lib/server/domains/api/auth', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/lib/server/domains/api/auth')>()),
   withApiKeyAuth: vi.fn(),
@@ -105,6 +111,8 @@ const draft: HelpCenterArticleWithCategory = {
   id: 'kb_article_1' as KbArticleId,
   categoryId: 'kb_category_1' as KbCategoryId,
   slug: 'secret',
+  locale: 'en',
+  textRevision: 1,
   title: 'Secret plan',
   description: null,
   position: null,
@@ -128,6 +136,7 @@ const hiddenCategory: HelpCenterCategory = {
   id: 'kb_category_1' as KbCategoryId,
   urlId: 1,
   slug: 'hidden',
+  locale: 'en',
   name: 'Hidden things',
   description: null,
   icon: null,

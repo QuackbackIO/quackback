@@ -23,23 +23,50 @@ import { useRoadmaps } from '@/lib/client/hooks/use-roadmaps-query'
 import { useRoadmapDateBuckets } from '@/lib/client/hooks/use-roadmaps-query'
 import { useRoadmapSelection } from './use-roadmap-selection'
 import { useRoadmapFilters } from './roadmap/use-roadmap-filters'
-import { useChangePostStatusId, useSetPostEta } from '@/lib/client/mutations/posts'
+import {
+  invalidateRoadmapForStatus,
+  useChangePostStatusId,
+  useSetPostEta,
+} from '@/lib/client/mutations/posts'
+import { useAdminStatuses } from '@/lib/client/hooks/use-admin-catalogues'
+import { ChangeStatusDialog } from '@/components/admin/feedback/change-status-dialog'
+import { useHeldNoticeAddComment } from './use-held-notice-add-comment'
+import { dismissHeldStatusToast, showHeldStatusToast } from './held-status-toast'
 import { useAdminSegments } from '@/lib/client/hooks/use-segments-queries'
 import { useAdminBoards, useAdminTags } from '@/lib/client/hooks/use-admin-catalogues'
 import { roadmapPostsKeys } from '@/lib/client/hooks/use-roadmap-posts-query'
 import { Route } from '@/routes/admin/roadmap'
 import type { RoadmapViewPost, RoadmapPostsListResult } from '@/lib/shared/types'
 import { Link } from '@tanstack/react-router'
-import { FormattedMessage, useIntl } from 'react-intl'
+import { FormattedMessage, defineMessages, useIntl } from 'react-intl'
+import { roadmapBucketLabel } from './roadmap/roadmap-labels'
 import { Button } from '@/components/ui/button'
 import { NewButton } from '@/components/shared/new-button'
+import { usePageLocale } from '@/components/ui/local-date'
 import type { PostStatusId, PostId, RoadmapId } from '@quackback/ids'
+
+const messages = defineMessages({
+  undoFailed: {
+    id: 'admin.roadmap.admin.undoFailed',
+    defaultMessage: 'Could not undo the move. Try again.',
+  },
+  movedOn: { id: 'admin.roadmap.admin.movedOn', defaultMessage: 'This post has moved on since' },
+})
 
 /**
  * Renders into document.body once mounted. The board renders on the server
  * when its roadmaps arrive with the page, and there is no body to portal into
  * there; the drag overlay only matters once someone drags.
  */
+/** A roadmap bucket's month in `locale`, e.g. "Oct 2026" in English. */
+function formatEtaMonth(month: string | Date, locale: string): string {
+  return new Intl.DateTimeFormat(locale, {
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(month))
+}
+
 function BodyPortal({ children }: { children: ReactNode }) {
   const [body, setBody] = useState<HTMLElement | null>(null)
   useEffect(() => setBody(document.body), [])
@@ -47,6 +74,10 @@ function BodyPortal({ children }: { children: ReactNode }) {
 }
 
 export function RoadmapAdmin() {
+  // The page's language, not the hydration-aware formatter: an ETA month is
+  // a UTC calendar month, the same on the server and in the browser, so the
+  // board needs no second render after hydration.
+  const locale = usePageLocale()
   const navigate = useNavigate({ from: Route.fullPath })
   const search = Route.useSearch()
 
@@ -63,6 +94,9 @@ export function RoadmapAdmin() {
   const changeStatus = useChangePostStatusId()
   const setEta = useSetPostEta()
   const queryClient = useQueryClient()
+  const { data: statuses = [] } = useAdminStatuses()
+  // "Add comment" on a drag's toast: the Change status dialog for that move.
+  const addComment = useHeldNoticeAddComment()
 
   const handleCardClick = (postId: string) => {
     navigate({ search: { ...search, post: postId } })
@@ -157,14 +191,77 @@ export function RoadmapAdmin() {
         }
       })
 
+      const restoreColumns = () => {
+        if (previousSource) queryClient.setQueryData(sourceKey, previousSource)
+        if (previousTarget) queryClient.setQueryData(targetKey, previousTarget)
+      }
+      const fromStatusId = draggedPost.statusId
+      // The move is saved now; its followers are told when the hold runs out,
+      // unless the toast's Add comment, Don't notify or Undo comes first.
       changeStatus.mutate(
-        { postId, statusId: targetStatusId },
+        { postId, statusId: targetStatusId, holdNotice: true },
         {
+          onSuccess: (result) => {
+            const held = result.heldNotice
+            showHeldStatusToast({
+              intl,
+              postId,
+              statusName: statuses.find((s) => s.id === targetStatusId)?.name ?? result.newStatus,
+              followers: held?.followers ?? 0,
+              onAddComment: () =>
+                // Opens once the hold's clock is stopped (use-held-notice-add-comment.ts).
+                addComment.open(
+                  { id: postId, title: draggedPost.title, statusId: fromStatusId },
+                  targetStatusId,
+                  held?.token ?? null
+                ),
+              onDontNotify: async () => {
+                if (!held) return true
+                const { cancelHeldStatusNoticeFn } =
+                  await import('@/lib/server/functions/post-status-hold')
+                return (await cancelHeldStatusNoticeFn({ data: { id: postId, token: held.token } }))
+                  .cancelled
+              },
+              onUndo: fromStatusId
+                ? (quiet) => {
+                    restoreColumns()
+                    // A held move back: it takes the hold over, so followers
+                    // hear nothing of a move they were never told of (and of
+                    // the revert only if the first notice already went out).
+                    // After Don't notify it is quiet.
+                    // The server refuses it if the post has moved on since.
+                    changeStatus.mutate(
+                      {
+                        postId,
+                        statusId: fromStatusId,
+                        ...(quiet ? { notifySubscribers: false } : { holdNotice: true }),
+                        undo: { expectedStatusId: targetStatusId, token: held?.token ?? null },
+                      },
+                      {
+                        onSettled: () => invalidateRoadmapForStatus(queryClient, targetStatusId),
+                        onError: (err) =>
+                          toast.error(
+                            intl.formatMessage(
+                              (err as { code?: unknown }).code === 'STATUS_MOVED_ON'
+                                ? messages.movedOn
+                                : messages.undoFailed
+                            )
+                          ),
+                      }
+                    )
+                  }
+                : undefined,
+            })
+          },
           onError: () => {
             // Restore the two column caches we hand-moved above.
-            if (previousSource) queryClient.setQueryData(sourceKey, previousSource)
-            if (previousTarget) queryClient.setQueryData(targetKey, previousTarget)
-            toast.error('Could not move the post. Try again.')
+            restoreColumns()
+            toast.error(
+              intl.formatMessage({
+                id: 'admin.roadmap.admin.couldNotMoveThe',
+                defaultMessage: 'Could not move the post. Try again.',
+              })
+            )
           },
         }
       )
@@ -174,7 +271,15 @@ export function RoadmapAdmin() {
       if (bucket && (bucket.targetMonth ?? null) !== currentEta) {
         setEta.mutate(
           { postId: active.id as PostId, eta: bucket.targetMonth },
-          { onError: () => toast.error('Could not update the ETA. Try again.') }
+          {
+            onError: () =>
+              toast.error(
+                intl.formatMessage({
+                  id: 'admin.roadmap.admin.couldNotUpdateThe',
+                  defaultMessage: 'Could not update the ETA. Try again.',
+                })
+              ),
+          }
         )
       }
     }
@@ -209,6 +314,7 @@ export function RoadmapAdmin() {
             <div className="border-b border-border/50">
               <div className="px-4 pt-3.5 sm:px-6">
                 <PageHeader
+                  written
                   title={selectedRoadmap.name}
                   description={selectedRoadmap.description ?? undefined}
                 />
@@ -259,15 +365,22 @@ export function RoadmapAdmin() {
                         roadmapId={selectedRoadmapId as RoadmapId}
                         columnId={bucket.id}
                         bucketId={bucket.id}
-                        title={bucket.label}
+                        title={roadmapBucketLabel(bucket, intl)}
                         subtitle={
                           bucket.targetMonth
-                            ? `Sets ETA to ${new Intl.DateTimeFormat('en-US', {
-                                month: 'short',
-                                year: 'numeric',
-                                timeZone: 'UTC',
-                              }).format(new Date(bucket.targetMonth))}`
-                            : 'Clears ETA'
+                            ? intl.formatMessage(
+                                {
+                                  id: 'admin.roadmap.admin.setsEta',
+                                  defaultMessage: 'Sets ETA to {month}',
+                                },
+                                {
+                                  month: formatEtaMonth(bucket.targetMonth, locale),
+                                }
+                              )
+                            : intl.formatMessage({
+                                id: 'admin.roadmap.admin.clearsEta',
+                                defaultMessage: 'Clears ETA',
+                              })
                         }
                         color={bucket.noEta ? '#6b7280' : '#3b82f6'}
                         filters={filters}
@@ -303,11 +416,31 @@ export function RoadmapAdmin() {
                 }
               />
             ) : (
-              <EmptyState icon={MapIcon} title="No roadmap selected" />
+              <EmptyState
+                icon={MapIcon}
+                title={intl.formatMessage({
+                  id: 'admin.roadmap.admin.noRoadmapSelected',
+                  defaultMessage: 'No roadmap selected',
+                })}
+              />
             )}
           </div>
         )}
       </div>
+
+      {addComment.state && (
+        <ChangeStatusDialog
+          open={addComment.state.open}
+          onOpenChange={addComment.onOpenChange}
+          posts={[addComment.state.post]}
+          statusId={addComment.state.statusId}
+          statuses={statuses}
+          onDone={(_summary, sent) => {
+            addComment.onDone(sent)
+            if (addComment.state) dismissHeldStatusToast(addComment.state.post.id)
+          }}
+        />
+      )}
     </div>
   )
 }

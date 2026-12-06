@@ -7,14 +7,14 @@ import { OverviewDashboard } from '@/components/admin/admin-overview'
 import { HomeLaunchArea, HomeTourArea } from '@/components/onboarding/home-try-it'
 import { HomeGreeting } from '@/components/onboarding/home-greeting'
 import { LaunchMessages } from '@/components/onboarding/launch-messages'
-import { launchStatusQuery } from '@/components/onboarding/use-launch-plan'
+import { launchStatusQuery, onboardingProgressQuery } from '@/components/onboarding/use-launch-plan'
 import { adminQueries } from '@/lib/client/queries/admin'
 import { adminOverviewQueries } from '@/lib/client/queries/admin-overview'
 import { ensureOnboardingHomeReadyFn } from '@/lib/server/functions/onboarding'
 import { DEFAULT_LOCALE, loadLaunchMessages } from '@/lib/shared/i18n'
 import { PERMISSIONS } from '@/lib/shared/permissions'
 import { isAdmin } from '@/lib/shared/roles'
-import { launchPlanLeadsHome } from '@/lib/shared/launch-checklist'
+import { launchPlanLeadsHome } from '@/lib/shared/launch-tabs'
 import type { FeatureFlags } from '@/lib/shared/types/settings'
 import {
   useUserRole,
@@ -28,7 +28,7 @@ import {
 export const Route = createFileRoute('/admin/')({
   loader: async ({ context }) => {
     // Home's own strings, which the admin seed leaves out.
-    const launchMessages = loadLaunchMessages(context.acceptLanguageLocale ?? DEFAULT_LOCALE)
+    const launchMessages = loadLaunchMessages(context.personLocale ?? DEFAULT_LOCALE)
     const admin = isAdmin(context.userRole)
     let modulesChanged = false
     if (admin) {
@@ -79,7 +79,8 @@ function AdminHome() {
     ...launchStatusQuery({ poll: false }),
     enabled: admin || canSeeTeam,
   })
-  const firstSessions = launchPlanLeadsHome(launchStatus.data)
+  const progress = useQuery({ ...onboardingProgressQuery(), enabled: admin })
+  const firstSessions = launchPlanLeadsHome(launchStatus.data, progress.data)
   const planLeads = admin && firstSessions
   // The greeting is settled as Home opens, so a first win mid-visit does not change it.
   const welcome = useRef<boolean | null>(null)

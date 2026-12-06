@@ -58,6 +58,9 @@ export type ChangelogCategoryId = TypeId<'changelog_category'>
 /** Changelog subscription ID - e.g., changelog_sub_01h455vb4pex5vsknk084sn02q */
 export type ChangelogSubscriptionId = TypeId<'changelog_sub'>
 
+/** A changelog entry's version in one more language - e.g., changelog_translation_01h455vb4pex5vsknk084sn02q */
+export type ChangelogTranslationId = TypeId<'changelog_translation'>
+
 /** Status page component ID - e.g., status_component_01h455vb4pex5vsknk084sn02q */
 export type StatusComponentId = TypeId<'status_component'>
 
@@ -73,8 +76,29 @@ export type StatusUpdateId = TypeId<'status_update'>
 /** Status page subscription ID - e.g., status_sub_01h455vb4pex5vsknk084sn02q */
 export type StatusSubscriptionId = TypeId<'status_sub'>
 
+/** Email subscription waiting for its confirmation - e.g., status_sub_req_01h455vb4pex5vsknk084sn02q */
+export type StatusSubscriptionRequestId = TypeId<'status_sub_req'>
+
+/** Follow of one incident's updates - e.g., status_inc_sub_01h455vb4pex5vsknk084sn02q */
+export type StatusIncidentSubscriptionId = TypeId<'status_inc_sub'>
+
 /** Status incident template ID - e.g., status_tmpl_01h455vb4pex5vsknk084sn02q */
 export type StatusIncidentTemplateId = TypeId<'status_tmpl'>
+
+/** Monitor downtime ID - e.g., status_downtime_01h455vb4pex5vsknk084sn02q */
+export type StatusMonitorDowntimeId = TypeId<'status_downtime'>
+
+/** Monitor failed-check ID - e.g., status_failure_01h455vb4pex5vsknk084sn02q */
+export type StatusMonitorFailureId = TypeId<'status_failure'>
+
+/** Maintenance window ID - e.g., status_window_01h455vb4pex5vsknk084sn02q */
+export type StatusMaintenanceWindowId = TypeId<'status_window'>
+
+/** Inbox conversation linked to a status incident - e.g., status_link_01h455vb4pex5vsknk084sn02q */
+export type StatusIncidentConversationId = TypeId<'status_link'>
+
+/** Group incident draft ID - e.g., status_group_draft_01h455vb4pex5vsknk084sn02q */
+export type StatusGroupDraftId = TypeId<'status_group_draft'>
 
 /** Support-inbox conversation ID - e.g., conversation_01h455vb4pex5vsknk084sn02q */
 export type ConversationId = TypeId<'conversation'>
@@ -226,6 +250,9 @@ export type FileId = TypeId<'file'>
 /** Assistant web source ID - e.g., assistant_web_source_01h455vb4pex5vsknk084sn02q */
 export type AssistantWebSourceId = TypeId<'assistant_web_source'>
 
+/** Assistant website ID (the site a set of web pages was read from) - e.g., assistant_website_01h455vb4pex5vsknk084sn02q */
+export type AssistantWebsiteId = TypeId<'assistant_website'>
+
 /** Assistant usage-event ID - e.g., assistant_event_01h455vb4pex5vsknk084sn02q */
 export type AssistantEventId = TypeId<'assistant_event'>
 
@@ -283,6 +310,9 @@ export type WorkflowRunEventId = TypeId<'workflow_run_event'>
 /** Workflow version (history/rollback) ID (§4.6) - e.g., workflow_version_01h455vb4pex5vsknk084sn02q */
 export type WorkflowVersionId = TypeId<'workflow_version'>
 
+/** A workflow message translated into one language - e.g., workflow_block_translation_01h455vb4pex5vsknk084sn02q */
+export type WorkflowBlockTranslationId = TypeId<'workflow_block_translation'>
+
 /** Team ID - e.g., team_01h455vb4pex5vsknk084sn02q */
 export type TeamId = TypeId<'team'>
 
@@ -297,6 +327,9 @@ export type ConversationViewId = TypeId<'conversation_view'>
 
 /** Saved feedback-inbox view ID - e.g., post_view_01h455vb4pex5vsknk084sn02q */
 export type PostViewId = TypeId<'post_view'>
+
+/** A feedback post translated into one reader language - e.g., post_translation_01h455vb4pex5vsknk084sn02q */
+export type PostTranslationId = TypeId<'post_translation'>
 
 // ============================================
 // Feedback Aggregation Entity IDs
@@ -461,6 +494,7 @@ export interface EntityIdMap {
   assistant_document: AssistantDocumentId
   file: FileId
   assistant_web_source: AssistantWebSourceId
+  assistant_website: AssistantWebsiteId
   assistant_event: AssistantEventId
   ticket: TicketId
   ticket_status: TicketStatusId
@@ -479,11 +513,13 @@ export interface EntityIdMap {
   workflow_run: WorkflowRunId
   workflow_run_event: WorkflowRunEventId
   workflow_version: WorkflowVersionId
+  workflow_block_translation: WorkflowBlockTranslationId
   team: TeamId
   team_member: TeamMemberId
   macro: MacroId
   conversation_view: ConversationViewId
   post_view: PostViewId
+  post_translation: PostTranslationId
   conversation_attribute: ConversationAttributeId
   feedback_source: FeedbackSourceId
   raw_feedback: RawFeedbackItemId
@@ -497,12 +533,20 @@ export interface EntityIdMap {
   changelog: ChangelogId
   changelog_category: ChangelogCategoryId
   changelog_sub: ChangelogSubscriptionId
+  changelog_translation: ChangelogTranslationId
   status_component: StatusComponentId
   status_group: StatusComponentGroupId
   status_incident: StatusIncidentId
   status_update: StatusUpdateId
   status_sub: StatusSubscriptionId
+  status_sub_req: StatusSubscriptionRequestId
+  status_inc_sub: StatusIncidentSubscriptionId
   status_tmpl: StatusIncidentTemplateId
+  status_downtime: StatusMonitorDowntimeId
+  status_failure: StatusMonitorFailureId
+  status_window: StatusMaintenanceWindowId
+  status_link: StatusIncidentConversationId
+  status_group_draft: StatusGroupDraftId
   conversation: ConversationId
   conversation_message: ConversationMessageId
   conversation_tag: ConversationTagId

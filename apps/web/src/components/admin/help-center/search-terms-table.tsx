@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import { MagnifyingGlassIcon } from '@heroicons/react/24/outline'
 import {
@@ -10,11 +11,10 @@ import {
 } from '@/components/ui/table'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useFormatNumber } from '@/components/ui/format-number'
 import { EmptyState } from '@/components/shared/empty-state'
 import { TimeAgo } from '@/components/ui/time-ago'
 import { helpCenterQueries } from '@/lib/client/queries/help-center'
-
-const numberFormatter = new Intl.NumberFormat('en-US')
 
 /**
  * Most-searched visitor queries over the trailing 30 days, ranked by volume.
@@ -22,17 +22,26 @@ const numberFormatter = new Intl.NumberFormat('en-US')
  * visitors looked for and never found.
  */
 export function SearchTermsTable() {
+  const intl = useIntl()
+  const formatNumber = useFormatNumber()
   const { data: rows, isLoading } = useQuery(helpCenterQueries.searchTerms())
 
   return (
     <div className="rounded-xl border border-border/50 bg-card overflow-hidden">
       <div className="flex items-center gap-2 px-4 py-2.5 border-b border-border/50">
         <span className="text-[11px] font-semibold text-muted-foreground">
-          Visitor search terms
+          <FormattedMessage
+            id="admin.helpCenter.searchTermsTable.visitorSearchTerms"
+            defaultMessage="Visitor search terms"
+          />
         </span>
         {!isLoading && rows && rows.length > 0 && (
-          <span className="text-xs text-muted-foreground ml-auto shrink-0">
-            {rows.length} term{rows.length === 1 ? '' : 's'}, last 30 days
+          <span className="text-xs text-muted-foreground ms-auto shrink-0">
+            <FormattedMessage
+              id="admin.helpCenter.searchTermsTable.termCount"
+              defaultMessage={'{count, plural, one {# term} other {# terms}}, last 30 days'}
+              values={{ count: rows.length }}
+            />
           </span>
         )}
       </div>
@@ -47,18 +56,45 @@ export function SearchTermsTable() {
         <div className="px-4 py-8">
           <EmptyState
             icon={MagnifyingGlassIcon}
-            title="No searches yet"
-            description="Visitor search terms show up here once users start searching your help center."
+            title={intl.formatMessage({
+              id: 'admin.helpCenter.searchTermsTable.noSearchesYet',
+              defaultMessage: 'No searches yet',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.helpCenter.searchTermsTable.visitorSearchTermsShow',
+              defaultMessage:
+                'Visitor search terms show up here once users start searching your help center.',
+            })}
           />
         </div>
       ) : (
         <Table>
           <TableHeader>
             <TableRow>
-              <TableHead>Query</TableHead>
-              <TableHead className="text-right">Searches</TableHead>
-              <TableHead className="text-right">No results</TableHead>
-              <TableHead className="text-right">Last searched</TableHead>
+              <TableHead>
+                <FormattedMessage
+                  id="admin.helpCenter.searchTermsTable.query"
+                  defaultMessage="Query"
+                />
+              </TableHead>
+              <TableHead className="text-end">
+                <FormattedMessage
+                  id="admin.helpCenter.searchTermsTable.searches"
+                  defaultMessage="Searches"
+                />
+              </TableHead>
+              <TableHead className="text-end">
+                <FormattedMessage
+                  id="admin.helpCenter.searchTermsTable.noResults"
+                  defaultMessage="No results"
+                />
+              </TableHead>
+              <TableHead className="text-end">
+                <FormattedMessage
+                  id="admin.helpCenter.searchTermsTable.lastSearched"
+                  defaultMessage="Last searched"
+                />
+              </TableHead>
             </TableRow>
           </TableHeader>
           <TableBody>
@@ -68,7 +104,9 @@ export function SearchTermsTable() {
                 <TableRow key={row.normalizedQuery} className="text-[13px]">
                   <TableCell className="max-w-xs">
                     <div className="flex items-center gap-2 min-w-0">
-                      <span className="truncate font-medium text-foreground">{row.term}</span>
+                      <span className="truncate font-medium text-foreground" dir="auto">
+                        {row.term}
+                      </span>
                       {alwaysMisses && (
                         <Badge
                           size="sm"
@@ -76,23 +114,24 @@ export function SearchTermsTable() {
                           data-testid={`search-term-no-results-${row.normalizedQuery}`}
                           className="shrink-0"
                         >
-                          No results
+                          <FormattedMessage
+                            id="admin.helpCenter.searchTermsTable.noResults2"
+                            defaultMessage="No results"
+                          />
                         </Badge>
                       )}
                     </div>
                   </TableCell>
-                  <TableCell className="text-right tabular-nums text-foreground">
-                    {numberFormatter.format(row.searches)}
+                  <TableCell className="text-end tabular-nums text-foreground">
+                    {formatNumber(row.searches)}
                   </TableCell>
                   <TableCell
-                    className="text-right tabular-nums text-muted-foreground"
+                    className="text-end tabular-nums text-muted-foreground"
                     data-testid={`search-term-misses-${row.normalizedQuery}`}
                   >
-                    {row.zeroResultSearches > 0
-                      ? numberFormatter.format(row.zeroResultSearches)
-                      : '-'}
+                    {row.zeroResultSearches > 0 ? formatNumber(row.zeroResultSearches) : '-'}
                   </TableCell>
-                  <TableCell className="text-right text-muted-foreground">
+                  <TableCell className="text-end text-muted-foreground">
                     <TimeAgo date={row.lastSearchedAt} />
                   </TableCell>
                 </TableRow>

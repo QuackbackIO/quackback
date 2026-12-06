@@ -89,6 +89,9 @@ export const P = {
     post: postRef,
     previousStatus: z.string(),
     newStatus: z.string(),
+    notifySubscribers: z.boolean().optional(),
+    comment: z.object({ id, authorName: z.string(), excerpt: z.string() }).optional(),
+    followersToldSeparately: z.boolean().optional(),
   }),
   'post.updated': z.looseObject({ post: postRef, changedFields: z.array(z.string()) }),
   'post.deleted': z.looseObject({ post: postRef, deletedBy: nullableStr }),
@@ -124,7 +127,12 @@ export const P = {
     previousOwnerPrincipalId: nullableStr,
   }),
   // comment family
-  'comment.created': z.looseObject({ comment: commentData, post: postRef }),
+  'comment.created': z.looseObject({
+    comment: commentData,
+    post: postRef,
+    notifySubscribers: z.boolean().optional(),
+    postedWithStatusChange: z.boolean().optional(),
+  }),
   'comment.updated': z.looseObject({ comment: commentData, post: postRef }),
   'comment.deleted': z.looseObject({
     comment: z.looseObject({ id, isPrivate: z.boolean().optional() }),
@@ -173,9 +181,13 @@ export const P = {
   }),
   'status.incident_updated': z.looseObject({
     incidentId: id,
+    updateId: id.optional(),
     kind: z.string(),
     status: z.string(),
+    // The status before this update; absent on events written before it.
+    previousStatus: z.string().optional(),
     body: z.string(),
+    notifySubscribers: z.boolean().optional(),
   }),
   'status.maintenance_started': z.looseObject({
     incidentId: id,
@@ -193,6 +205,101 @@ export const P = {
     previousStatus: z.string(),
     status: z.string(),
     source: z.string(),
+  }),
+  // A monitor's quorum confirmed it Down. Times are ISO strings; `startedAt` is
+  // the first failed check, `confirmedAt` when the quorum was reached.
+  'status.monitor_down': z.looseObject({
+    // The payload's shape; a breaking change bumps it.
+    version: z.literal(1).optional(),
+    componentId: id,
+    componentName: z.string(),
+    downtimeId: id,
+    startedAt: z.string(),
+    confirmedAt: z.string(),
+    postAt: z.string().nullable(),
+    rootCause: z.string().nullable(),
+    confirmingSourceIds: z.array(z.string()),
+    uncountedSourceIds: z.array(z.string()),
+    quorumRequired: z.number().int(),
+    quorumTotal: z.number().int(),
+    configRevision: z.number().int(),
+    // Not Up once since it was created or its check last changed.
+    neverUp: z.boolean(),
+    // An outage that recovered minutes ago and returned: the same downtime.
+    resumed: z.boolean(),
+    // The group's shared incident it belongs to, and whether another monitor
+    // of the group went Down first.
+    groupDraftId: id.nullable().optional(),
+    joinedGroup: z.boolean().optional(),
+  }),
+  // A monitor's quorum saw it come back Up (or Up for the first time).
+  'status.monitor_up': z.looseObject({
+    version: z.literal(1).optional(),
+    componentId: id,
+    componentName: z.string(),
+    previousState: z.string(),
+    downtimeId: id.nullable(),
+    startedAt: z.string().nullable(),
+    endedAt: z.string(),
+    // The posted incident the closed downtime belongs to, when it was posted.
+    incidentId: id.nullable().optional(),
+    // Whether that incident resolved on its own. False when a person had
+    // updated or edited it: the team is told it recovered and resolves it.
+    incidentResolved: z.boolean().optional(),
+  }),
+  // A checked certificate crossed a warning threshold: told once per
+  // threshold for each certificate (a renewed one is told afresh).
+  'status.monitor_cert_expiring': z.looseObject({
+    version: z.literal(1),
+    componentId: id,
+    componentName: z.string(),
+    // When the certificate expires, and the whole days left when it was seen.
+    expiresAt: z.string(),
+    daysLeft: z.number().int(),
+    // The warning threshold crossed, in days.
+    thresholdDays: z.number().int(),
+  }),
+  // A monitor's Not posted incident was posted by a person.
+  'status.monitor_posted': z.looseObject({
+    componentId: id,
+    componentName: z.string(),
+    downtimeId: id,
+    incidentId: id,
+    postedBy: id,
+    // Posted as a past incident: it had already recovered.
+    pastIncident: z.boolean(),
+    emailed: z.boolean(),
+  }),
+  // A monitor's Not posted incident posted with no person.
+  'status.monitor_auto_posted': z.looseObject({
+    componentId: id,
+    componentName: z.string(),
+    downtimeId: id,
+    incidentId: id,
+    // An incident resolved minutes ago, reopened ("The issue has returned").
+    reopened: z.boolean(),
+    emailed: z.boolean(),
+    // Over the daily auto-post email cap: posted without the email.
+    emailCapReached: z.boolean(),
+    // A group's shared incident: its draft and every monitor it showed Down.
+    groupDraftId: id.optional(),
+    componentIds: z.array(id).optional(),
+  }),
+  // The unattended post guard held a Not posted incident back.
+  'status.monitor_post_blocked': z.looseObject({
+    componentId: id,
+    componentName: z.string(),
+    downtimeId: id,
+    reason: z.string(),
+    postAt: z.string().nullable(),
+    groupDraftId: id.optional(),
+  }),
+  // Flap damping switched the monitor to Confirm first.
+  'status.monitor_flap_damped': z.looseObject({
+    componentId: id,
+    componentName: z.string(),
+    autoPosts: z.number().int(),
+    windowMinutes: z.number().int(),
   }),
   // conversation
   'conversation.created': z.looseObject({ conversation: conversationRef.loose() }),
@@ -229,6 +336,13 @@ export const P = {
     rating: z.number(),
     comment: z.string(),
     submittedAt: z.string(),
+  }),
+  'conversation.csat_changed': z.looseObject({
+    conversation: conversationRef,
+    rating: z.number(),
+    previousRating: z.number(),
+    submittedAt: z.string(),
+    changedAt: z.string(),
   }),
   'conversation.note_mentioned': z.looseObject({ conversationId: id }).loose(),
   'conversation.customer_unresponsive': z.looseObject({
@@ -336,6 +450,31 @@ export const P = {
   'article.published': z.looseObject({ articleId: id, title: z.string() }),
   'article.updated': z.looseObject({ articleId: id, changedKeys: z.array(z.string()) }),
   'article.deleted': z.looseObject({ articleId: id }),
+  // Help center translations: one language of an article.
+  'article.translation_published': z.looseObject({
+    articleId: id,
+    locale: z.string(),
+    title: z.string(),
+  }),
+  'article.translation_updated': z.looseObject({
+    articleId: id,
+    locale: z.string(),
+    title: z.string(),
+    status: z.enum(['draft', 'published']),
+  }),
+  'article.translation_needs_update': z.looseObject({
+    articleId: id,
+    locale: z.string(),
+    articleRevision: z.number().int(),
+    translationRevision: z.number().int(),
+  }),
+  'article.translation_update_ready': z.looseObject({
+    articleId: id,
+    locale: z.string(),
+    articleRevision: z.number().int(),
+    checksPassed: z.boolean(),
+    problems: z.array(z.object({ code: z.string(), detail: z.string().optional() })),
+  }),
   // --- WO-6c: crm / ops plane (new, catalogue-only) ---
   'company.created': z.looseObject({ companyId: id, name: z.string() }),
   'company.deleted': z.looseObject({ companyId: id }),

@@ -134,6 +134,8 @@ export interface ChangelogEntryWithDetails {
   status: 'draft' | 'scheduled' | 'published'
   /** In-app view count. Email open/click tracking is out of scope. */
   viewCount: number
+  /** The language the entry's own title and body are written in. */
+  locale: string
 }
 
 /**
@@ -190,6 +192,13 @@ export interface PublicChangelogEntry {
   featuredImageUrl: string | null
   linkedPosts: PublicChangelogLinkedPost[]
   categories: ChangelogCategorySummary[]
+  /** The language the title and body are written in. */
+  locale: string
+  /**
+   * True when the reader's language is one the changelog offers but the
+   * entry has no published version in it, so its own text shows.
+   */
+  fellBack: boolean
 }
 
 /**

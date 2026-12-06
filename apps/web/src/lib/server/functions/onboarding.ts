@@ -207,12 +207,16 @@ export const saveWorkspaceAndGoalFn = createServerFn({ method: 'POST' })
     }
   )
 
-/** The language this request's browser asked for, or undefined outside a request. */
+/**
+ * The product language this request's browser asked for, or undefined when it
+ * asked for none the product has (or outside a request), so the steps after
+ * the browser's still decide.
+ */
 async function requestLocale() {
   try {
     const { getRequestHeaders } = await import('@tanstack/react-start/server')
-    const { resolveLocale } = await import('@/lib/shared/i18n')
-    return resolveLocale(getRequestHeaders().get('accept-language'))
+    const { matchAcceptLanguage } = await import('@/lib/shared/i18n')
+    return matchAcceptLanguage(getRequestHeaders().get('accept-language')) ?? undefined
   } catch {
     return undefined
   }
@@ -257,13 +261,11 @@ export const ensureOnboardingHomeReadyFn = createServerFn({ method: 'POST' }).ha
     }
     return { state: next, value: { modulesChanged, firstLanding } }
   })
-  // The owner's first landing queues the welcome and the day-two nudge, in
-  // the language their browser asked for unless they choose one later.
+  // The owner's first landing queues the welcome and the day-two nudge.
   if (value.firstLanding) {
     const { scheduleOnboardingEmails } =
       await import('@/lib/server/domains/onboarding/onboarding-emails')
-    const locale = await requestLocale()
-    await scheduleOnboardingEmails(caller.id as PrincipalId, new Date(), locale).catch((error) =>
+    await scheduleOnboardingEmails(caller.id as PrincipalId, new Date()).catch((error) =>
       log.warn({ err: error }, 'onboarding emails not scheduled')
     )
   }

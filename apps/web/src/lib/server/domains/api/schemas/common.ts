@@ -14,6 +14,32 @@ export const TimestampSchema = z.string().datetime().meta({
   example: '2024-01-15T10:30:00.000Z',
 })
 
+/** A person's language: the one they chose, and the one they were detected in. */
+export const PersonLanguageSchema = z
+  .object({
+    language: z.string().nullable().meta({
+      description:
+        "The person's language, as a product language code: the one they chose (or that was set for them with PATCH /users/{principalId}), else the one last detected, else the one their sign-in provider gave, each skipped when the product does not have it. null when none is known. Emails use it when source is chosen or detected, and the workspace's main language otherwise.",
+      example: 'de',
+    }),
+    source: z.enum(['chosen', 'detected', 'identity_provider']).nullable().meta({
+      description:
+        'Where language came from: chosen (by the person, or set for them), detected (their browser, the widget host page or your app at their latest sign-in or identify), or identity_provider (their sign-in provider). null when language is null.',
+      example: 'chosen',
+    }),
+    chosen: z.string().nullable().meta({
+      description:
+        "The language tag the person chose, or null for Automatic. Usually one of the product languages, picked in Preferences or set with PATCH /users/{principalId}; a teammate's inbox translation setting can store another tag (such as eo).",
+      example: 'de',
+    }),
+    detected: z.string().nullable().meta({
+      description:
+        "The language the person's browser, the widget's host page or your app last reported, or null.",
+      example: 'fr',
+    }),
+  })
+  .meta({ description: "The person's language" })
+
 // Nullable timestamp
 export const NullableTimestampSchema = z.string().datetime().nullable().meta({
   description: 'ISO 8601 timestamp or null',

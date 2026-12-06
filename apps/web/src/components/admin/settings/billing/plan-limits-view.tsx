@@ -1,3 +1,10 @@
+import {
+  FormattedMessage,
+  defineMessages,
+  useIntl,
+  type IntlShape,
+  type MessageDescriptor,
+} from 'react-intl'
 import { useState, type ReactNode } from 'react'
 import { CheckIcon, ChevronRightIcon } from '@heroicons/react/24/solid'
 import type { BillingCatalogue } from '@/lib/server/control-plane/client'
@@ -6,15 +13,18 @@ import { PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
 import { DOMAINS_PAGE_PERMISSIONS } from '@/lib/shared/domains-permissions'
 import { checkoutPath, isPaidPlanId } from '@/lib/shared/billing/checkout-path'
 import {
-  capConsequence,
-  featureConsequence,
-  infoRowNote,
   isPlanLimitsOver,
-  keepEverythingLines,
   keepEverythingPlan,
   planLimitsDateOptions,
   planLimitsShownDay,
 } from '@/lib/shared/billing/plan-limits-copy'
+import {
+  capConsequenceText,
+  featureConsequenceText,
+  featureName,
+  infoRowNoteText,
+  keepEverythingText,
+} from '@/components/admin/settings/billing/billing-words'
 import { daysUntil } from '@/lib/shared/billing/trial-state'
 import type { PlanCapKey } from '@/lib/shared/billing/plan-downgrade'
 import { Button } from '@/components/ui/button'
@@ -23,7 +33,7 @@ import { useLocalDateFormatter } from '@/components/ui/local-date'
 import {
   DEADLINE_FORMAT,
   INLINE_DATE_FORMAT,
-} from '@/components/admin/plan-limits/plan-limits-banner'
+} from '@/components/admin/plan-limits/plan-limits-dates'
 import { INLINE_LINK } from '@/components/admin/settings/inline-link'
 import { PlanLimitIssues, type PlanLimitRow } from './plan-limit-issues'
 import {
@@ -32,31 +42,107 @@ import {
   type PlanLimitsChooserKind,
 } from './plan-limits-choosers'
 
-/** The chooser for each cap that has one, with its button label. */
-const CHOOSER_FOR: Partial<Record<PlanCapKey, { kind: PlanLimitsChooserKind; label: string }>> = {
-  maxBoards: { kind: 'board', label: 'Choose which board stays open' },
-  maxTeamSeats: { kind: 'seats', label: 'Choose who keeps a seat' },
-  maxStatusComponents: { kind: 'statusComponents', label: 'Choose what shows on your status page' },
-  maxSendingDomains: { kind: 'sendingDomains', label: 'Choose which domain keeps sending' },
+/** The chooser for each cap that has one. */
+const CHOOSER_FOR: Partial<Record<PlanCapKey, PlanLimitsChooserKind>> = {
+  maxBoards: 'board',
+  maxTeamSeats: 'seats',
+  maxStatusComponents: 'statusComponents',
+  maxSendingDomains: 'sendingDomains',
 }
 
+const CHOOSER_LABEL = defineMessages({
+  board: {
+    id: 'admin.settings.workspace.planLimitsView.chooseBoard',
+    defaultMessage: 'Choose which board stays open',
+  },
+  seats: {
+    id: 'admin.settings.workspace.planLimitsView.chooseSeats',
+    defaultMessage: 'Choose who keeps a seat',
+  },
+  statusComponents: {
+    id: 'admin.settings.workspace.planLimitsView.chooseComponents',
+    defaultMessage: 'Choose what shows on your status page',
+  },
+  sendingDomains: {
+    id: 'admin.settings.workspace.planLimitsView.chooseDomains',
+    defaultMessage: 'Choose which domain keeps sending',
+  },
+})
+
 /** The page that fixes each cap, and who may open it. */
-const MANAGE: Partial<Record<PlanCapKey, { label: string; anyOf: readonly PermissionKey[] }>> = {
-  maxBoards: { label: 'Manage boards', anyOf: [PERMISSIONS.BOARD_MANAGE] },
-  maxTeamSeats: { label: 'Manage members', anyOf: [PERMISSIONS.MEMBER_MANAGE] },
-  maxStatusComponents: { label: 'Manage status page', anyOf: [PERMISSIONS.STATUS_PAGE_MANAGE] },
-  maxCustomRoles: { label: 'Manage roles', anyOf: [PERMISSIONS.ROLE_MANAGE] },
-  maxSendingDomains: { label: 'Manage domains', anyOf: DOMAINS_PAGE_PERMISSIONS },
-  maxHelpCenterLocales: { label: 'Manage languages', anyOf: [PERMISSIONS.HELP_CENTER_MANAGE] },
+const MANAGE: Partial<
+  Record<PlanCapKey, { label: MessageDescriptor; anyOf: readonly PermissionKey[] }>
+> = {
+  maxBoards: {
+    label: {
+      id: 'admin.settings.workspace.planLimitsView.manageBoards',
+      defaultMessage: 'Manage boards',
+    },
+    anyOf: [PERMISSIONS.BOARD_MANAGE],
+  },
+  maxTeamSeats: {
+    label: {
+      id: 'admin.settings.workspace.planLimitsView.manageMembers',
+      defaultMessage: 'Manage members',
+    },
+    anyOf: [PERMISSIONS.MEMBER_MANAGE],
+  },
+  maxStatusComponents: {
+    label: {
+      id: 'admin.settings.workspace.planLimitsView.manageStatusPage',
+      defaultMessage: 'Manage status page',
+    },
+    anyOf: [PERMISSIONS.STATUS_PAGE_MANAGE],
+  },
+  maxCustomRoles: {
+    label: {
+      id: 'admin.settings.workspace.planLimitsView.manageRoles',
+      defaultMessage: 'Manage roles',
+    },
+    anyOf: [PERMISSIONS.ROLE_MANAGE],
+  },
+  maxSendingDomains: {
+    label: {
+      id: 'admin.settings.workspace.planLimitsView.manageDomains',
+      defaultMessage: 'Manage domains',
+    },
+    anyOf: DOMAINS_PAGE_PERMISSIONS,
+  },
+  maxHelpCenterLocales: {
+    label: {
+      id: 'admin.settings.workspace.planLimitsView.manageLanguages',
+      defaultMessage: 'Manage languages',
+    },
+    anyOf: [PERMISSIONS.HELP_CENTER_MANAGE],
+  },
+  maxStatusMonitors: {
+    label: {
+      id: 'admin.settings.workspace.planLimitsView.manageMonitors',
+      defaultMessage: 'Manage monitors',
+    },
+    anyOf: [PERMISSIONS.STATUS_PAGE_MANAGE],
+  },
 }
 
 /** What is never taken away by a lower plan. */
-const KEEPS_WORKING = [
-  'All posts, votes and comments',
-  'Inbound email',
-  'Status subscribers',
-  'Copilot drafts',
-]
+const KEEPS_WORKING = defineMessages({
+  posts: {
+    id: 'admin.settings.workspace.planLimitsView.keepsPosts',
+    defaultMessage: 'All posts, votes and comments',
+  },
+  inbound: {
+    id: 'admin.settings.workspace.planLimitsView.keepsInbound',
+    defaultMessage: 'Inbound email',
+  },
+  subscribers: {
+    id: 'admin.settings.workspace.planLimitsView.keepsSubscribers',
+    defaultMessage: 'Status subscribers',
+  },
+  drafts: {
+    id: 'admin.settings.workspace.planLimitsView.keepsDrafts',
+    defaultMessage: 'Copilot drafts',
+  },
+})
 
 /**
  * The Plan limits page: the deadline, every cap over the plan with its fixes,
@@ -68,6 +154,7 @@ export function PlanLimitsView(props: {
   catalogue: BillingCatalogue | null
 }) {
   const { limits } = props
+  const intl = useIntl()
   const format = useLocalDateFormatter()
   const [chooser, setChooser] = useState<PlanLimitsChooserKind | null>(null)
 
@@ -75,8 +162,17 @@ export function PlanLimitsView(props: {
     return (
       <p className="text-[13px] text-muted-foreground">
         {limits.planName
-          ? `Your workspace fits the ${limits.planName} plan.`
-          : 'Your workspace fits its plan.'}
+          ? intl.formatMessage(
+              {
+                id: 'admin.settings.workspace.planLimitsView.fitsPlan',
+                defaultMessage: 'Your workspace fits the {plan} plan.',
+              },
+              { plan: limits.planName }
+            )
+          : intl.formatMessage({
+              id: 'admin.settings.workspace.planLimitsView.fitsItsPlan',
+              defaultMessage: 'Your workspace fits its plan.',
+            })}
       </p>
     )
   }
@@ -93,23 +189,23 @@ export function PlanLimitsView(props: {
     const choose = CHOOSER_FOR[issue.key]
     const manage = MANAGE[issue.key]
     const actions: ReactNode[] = []
-    if (choose && chooserAvailable(choose.kind, limits)) {
+    if (choose && chooserAvailable(choose, limits)) {
       actions.push(
         <Button
           key="choose"
           size="sm"
           variant="outline"
           type="button"
-          onClick={() => setChooser(choose.kind)}
+          onClick={() => setChooser(choose)}
         >
-          {choose.label}
+          {intl.formatMessage(CHOOSER_LABEL[choose])}
         </Button>
       )
     }
     if (manage && can(manage.anyOf)) {
       actions.push(
         <Button key="manage" size="sm" variant="ghost" asChild>
-          <a href={issue.href}>{manage.label}</a>
+          <a href={issue.href}>{intl.formatMessage(manage.label)}</a>
         </Button>
       )
     }
@@ -118,7 +214,7 @@ export function PlanLimitsView(props: {
       used: issue.used,
       cap: issue.cap,
       status: 'over',
-      note: capConsequence(issue.key, issue.used - issue.cap, tense, shortDate, plan),
+      note: capConsequenceText(intl, issue.key, issue.used - issue.cap, tense, shortDate, plan),
       actions: actions.length > 0 ? actions : undefined,
     }
   })
@@ -128,7 +224,7 @@ export function PlanLimitsView(props: {
     used: row.used,
     cap: row.cap,
     status: 'info',
-    note: infoRowNote(row),
+    note: infoRowNoteText(intl, row),
   }))
   const total = issueRows.length + fixedRows.length
   const target = keepEverythingPlan(limits)
@@ -145,11 +241,25 @@ export function PlanLimitsView(props: {
         >
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <h2 className="text-base font-semibold">
-              {grace ? `Fix by ${date}` : `Paused since ${date}`}
+              {grace
+                ? intl.formatMessage(
+                    {
+                      id: 'admin.settings.workspace.planLimitsView.fixBy',
+                      defaultMessage: 'Fix by {date}',
+                    },
+                    { date }
+                  )
+                : intl.formatMessage(
+                    {
+                      id: 'admin.settings.workspace.planLimitsView.pausedSince',
+                      defaultMessage: 'Paused since {date}',
+                    },
+                    { date }
+                  )}
             </h2>
             {grace ? (
               <span className="text-[12px] text-muted-foreground">
-                {daysLeftLabel(daysUntil(limits.graceEndsAt))}
+                {daysLeftLabel(intl, daysUntil(limits.graceEndsAt))}
               </span>
             ) : null}
           </div>
@@ -162,30 +272,59 @@ export function PlanLimitsView(props: {
                   className="h-1.5"
                   value={fixedRows.length}
                   max={total}
-                  aria-label={`${fixedRows.length} of ${total} fixed`}
+                  aria-label={intl.formatMessage(
+                    {
+                      id: 'admin.settings.workspace.planLimitsView.fixedOf',
+                      defaultMessage: '{fixed} of {total} fixed',
+                    },
+                    { fixed: fixedRows.length, total }
+                  )}
                 />
               ) : null}
               <p className="text-[12px] text-muted-foreground">
-                {fixedRows.length} of {total} fixed
+                <FormattedMessage
+                  id="admin.settings.workspace.planLimitsView.fixedOf"
+                  defaultMessage={'{fixed} of {total} fixed'}
+                  values={{ fixed: fixedRows.length, total }}
+                />
               </p>
             </div>
           ) : null}
           <p className="text-[13px] text-muted-foreground">
             {grace
-              ? 'Until then everything keeps working. After that, what is over becomes read-only, hidden or paused. Nothing is deleted. It comes back when you upgrade.'
-              : 'What is over is read-only, hidden or paused. Nothing is deleted. It comes back when you upgrade.'}
+              ? intl.formatMessage({
+                  id: 'admin.settings.workspace.planLimitsView.untilThen',
+                  defaultMessage:
+                    'Until then everything keeps working. After that, what is over becomes read-only, hidden or paused. Nothing is deleted. It comes back when you upgrade.',
+                })
+              : intl.formatMessage({
+                  id: 'admin.settings.workspace.planLimitsView.whatIsOver',
+                  defaultMessage:
+                    'What is over is read-only, hidden or paused. Nothing is deleted. It comes back when you upgrade.',
+                })}
           </p>
           {/* On a phone the plan aside sits at the bottom, so the way out is here too. */}
           {canChoose && target && isPaidPlanId(target) ? (
             <Button size="sm" variant="outline" className="lg:hidden" asChild>
-              <a href={checkoutPath({ plan: target })}>Upgrade to {targetName}</a>
+              <a href={checkoutPath({ plan: target })}>
+                <FormattedMessage
+                  id="admin.settings.workspace.planLimitsView.upgradeTo"
+                  defaultMessage={'Upgrade to {plan}'}
+                  values={{ plan: targetName }}
+                />
+              </a>
             </Button>
           ) : null}
         </section>
 
         {total > 0 || infoRows.length > 0 ? (
           <section className="space-y-3">
-            <h2 className="text-base font-semibold">Over your limits</h2>
+            <h2 className="text-base font-semibold">
+              <FormattedMessage
+                id="admin.settings.workspace.planLimitsView.overYourLimits"
+                defaultMessage="Over your limits"
+              />
+            </h2>
             <PlanLimitIssues rows={[...issueRows, ...fixedRows, ...infoRows]} />
           </section>
         ) : null}
@@ -193,16 +332,29 @@ export function PlanLimitsView(props: {
         {limits.featureIssues.length > 0 ? (
           <section className="space-y-3">
             <h2 className="text-base font-semibold">
-              {grace ? `Pauses after ${shortDate}` : 'Paused'}
+              {grace
+                ? intl.formatMessage(
+                    {
+                      id: 'admin.settings.workspace.planLimitsView.pausesAfter',
+                      defaultMessage: 'Pauses after {date}',
+                    },
+                    { date: shortDate }
+                  )
+                : intl.formatMessage({
+                    id: 'admin.settings.workspace.planLimitsView.paused',
+                    defaultMessage: 'Paused',
+                  })}
             </h2>
             {/* Whole-row links, as in the settings lists. */}
             <ul className="divide-y divide-border/50 overflow-hidden rounded-xl border bg-card">
               {limits.featureIssues.map((feature) => {
                 const text = (
                   <span className="min-w-0 flex-1">
-                    <span className="block text-sm font-medium">{feature.label}</span>
+                    <span className="block text-sm font-medium">
+                      {featureName(intl, feature.key, feature.label)}
+                    </span>
                     <span className="block text-[13px] text-muted-foreground">
-                      {featureConsequence(feature.key, feature.count, tense, plan)}
+                      {featureConsequenceText(intl, feature.key, feature.count, tense, plan)}
                     </span>
                   </span>
                 )
@@ -216,7 +368,7 @@ export function PlanLimitsView(props: {
                         {text}
                         <ChevronRightIcon
                           aria-hidden
-                          className="size-4 shrink-0 text-muted-foreground/70"
+                          className="rtl:-scale-x-100 size-4 shrink-0 text-muted-foreground/70"
                         />
                       </a>
                     ) : (
@@ -230,12 +382,20 @@ export function PlanLimitsView(props: {
         ) : null}
 
         <section className="space-y-3">
-          <h2 className="text-base font-semibold">Not affected</h2>
+          <h2 className="text-base font-semibold">
+            <FormattedMessage
+              id="admin.settings.workspace.planLimitsView.notAffected"
+              defaultMessage="Not affected"
+            />
+          </h2>
           <ul data-plan-limits-keeps="" className="grid gap-x-6 gap-y-2 sm:grid-cols-2">
-            {KEEPS_WORKING.map((item) => (
-              <li key={item} className="flex items-center gap-2 text-[13px] text-muted-foreground">
+            {Object.values(KEEPS_WORKING).map((item) => (
+              <li
+                key={item.id}
+                className="flex items-center gap-2 text-[13px] text-muted-foreground"
+              >
                 <CheckIcon aria-hidden className="size-3.5 shrink-0 text-success" />
-                {item}
+                {intl.formatMessage(item)}
               </li>
             ))}
           </ul>
@@ -244,7 +404,7 @@ export function PlanLimitsView(props: {
 
       <KeepEverything
         target={target}
-        lines={target ? keepEverythingLines(limits, target) : []}
+        lines={target ? keepEverythingText(intl, limits, target) : []}
         fromPlan={limits.fromPlan}
         canManageBilling={limits.canManageBilling}
         catalogue={props.catalogue}
@@ -270,10 +430,21 @@ function planName(id: string, catalogue: BillingCatalogue | null): string {
   return entry?.name ?? id.charAt(0).toUpperCase() + id.slice(1)
 }
 
-function daysLeftLabel(days: number | null): string {
+function daysLeftLabel(intl: IntlShape, days: number | null): string {
   if (days === null) return ''
-  if (days === 0) return 'Last day'
-  return `${days} ${days === 1 ? 'day' : 'days'} left`
+  if (days === 0) {
+    return intl.formatMessage({
+      id: 'admin.settings.workspace.planLimitsView.lastDay',
+      defaultMessage: 'Last day',
+    })
+  }
+  return intl.formatMessage(
+    {
+      id: 'admin.settings.workspace.planLimitsView.daysLeft',
+      defaultMessage: '{days, plural, one {# day left} other {# days left}}',
+    },
+    { days }
+  )
 }
 
 function KeepEverything(props: {
@@ -284,6 +455,7 @@ function KeepEverything(props: {
   canManageBilling: boolean
   catalogue: BillingCatalogue | null
 }) {
+  const intl = useIntl()
   if (!props.target) return null
   const name = planName(props.target, props.catalogue)
   return (
@@ -293,12 +465,23 @@ function KeepEverything(props: {
       className="h-fit space-y-3 self-start rounded-xl border bg-card px-5 py-4 lg:sticky lg:top-4"
     >
       <div>
-        <p className="text-[11px] font-medium text-muted-foreground">Keep everything</p>
+        <p className="text-[11px] font-medium text-muted-foreground">
+          <FormattedMessage
+            id="admin.settings.workspace.planLimitsView.keepEverything"
+            defaultMessage="Keep everything"
+          />
+        </p>
         <h2 className="mt-1 text-base font-semibold">{name}</h2>
         <p className="mt-1 text-[13px] text-muted-foreground">
           {props.fromPlan === props.target
-            ? 'The plan you had. Everything above stays as it is.'
-            : 'Everything above stays as it is.'}
+            ? intl.formatMessage({
+                id: 'admin.settings.workspace.planLimitsView.planYouHad',
+                defaultMessage: 'The plan you had. Everything above stays as it is.',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.workspace.planLimitsView.staysAsItIs',
+                defaultMessage: 'Everything above stays as it is.',
+              })}
         </p>
       </div>
       {props.lines.length > 0 ? (
@@ -315,19 +498,31 @@ function KeepEverything(props: {
         <div className="space-y-2">
           {isPaidPlanId(props.target) ? (
             <Button size="sm" className="w-full" asChild>
-              <a href={checkoutPath({ plan: props.target })}>Upgrade to {name}</a>
+              <a href={checkoutPath({ plan: props.target })}>
+                <FormattedMessage
+                  id="admin.settings.workspace.planLimitsView.upgradeTo"
+                  defaultMessage={'Upgrade to {plan}'}
+                  values={{ plan: name }}
+                />
+              </a>
             </Button>
           ) : null}
           <a
             href="/admin/settings/billing"
             className={`${INLINE_LINK} block text-center text-[13px]`}
           >
-            Compare plans
+            <FormattedMessage
+              id="admin.settings.workspace.planLimitsView.comparePlans"
+              defaultMessage="Compare plans"
+            />
           </a>
         </div>
       ) : (
         <p className="text-[13px] text-muted-foreground">
-          Ask someone who manages billing to upgrade.
+          <FormattedMessage
+            id="admin.settings.workspace.planLimitsView.askSomeoneWhoManages"
+            defaultMessage="Ask someone who manages billing to upgrade."
+          />
         </p>
       )}
     </aside>

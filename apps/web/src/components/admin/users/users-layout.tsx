@@ -1,3 +1,4 @@
+import { useIntl } from 'react-intl'
 import { AdminFilterLayout } from '@/components/admin/admin-filter-layout'
 
 interface UsersLayoutProps {
@@ -6,8 +7,12 @@ interface UsersLayoutProps {
 }
 
 export function UsersLayout({ segmentNav, children }: UsersLayoutProps) {
+  const intl = useIntl()
   return (
-    <AdminFilterLayout filters={segmentNav} headerTitle="Users">
+    <AdminFilterLayout
+      filters={segmentNav}
+      headerTitle={intl.formatMessage({ id: 'admin.people.layout.title', defaultMessage: 'Users' })}
+    >
       {children}
     </AdminFilterLayout>
   )
