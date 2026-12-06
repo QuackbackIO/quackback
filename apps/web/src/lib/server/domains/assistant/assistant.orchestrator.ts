@@ -437,6 +437,7 @@ export async function runAssistantTurnForConversation(
       closedThisTurn: result.trace.toolCalls.some(
         (call) => call.name === 'end_conversation' && call.outcome === 'executed'
       ),
+      answer: true,
     })
 
     if (result.escalation?.mode === 'handoff') {

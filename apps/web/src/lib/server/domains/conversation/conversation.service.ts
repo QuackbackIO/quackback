@@ -1120,6 +1120,14 @@ export async function sendAgentMessage(
     )
   }
 
+  // A teammate's own reply to their test customer finishes the launch plan's
+  // support try-out. Never the AI agent, an API key or a shared card.
+  if (actor.principalType === 'user' && !opts?.card) {
+    void import('@/lib/server/domains/onboarding/try-it').then((m) =>
+      m.markTriedForTestConversation(txResult.conversation.id, 'supportReplied')
+    )
+  }
+
   return { conversation: conversationDTO, message: agentMessageDTO }
 }
 
@@ -2595,6 +2603,9 @@ interface AppendAssistantReplyOpts {
   /** The assistant closed this conversation earlier in the same turn
    *  (end_conversation): its closing words leave it closed. */
   closedThisTurn?: boolean
+  /** The AI agent's own answer in a turn, not a workflow's message: one to a
+   *  test customer finishes the launch plan's AI step. */
+  answer?: boolean
 }
 
 /**
@@ -2684,6 +2695,11 @@ export async function appendAssistantReply(
     return { conversation: updated, message }
   })
   if (!txResult) return null
+  if (opts.answer) {
+    void import('@/lib/server/domains/onboarding/try-it').then((m) =>
+      m.markTriedForTestConversation(conversationId, 'agentAnswered')
+    )
+  }
 
   const authored = await resolveAuthorAudiences(author)
   const messageDTO = toMessageDTO(txResult.message, authored.supportAuthor, author.principalId)

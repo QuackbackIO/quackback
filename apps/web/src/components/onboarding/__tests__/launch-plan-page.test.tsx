@@ -131,8 +131,9 @@ describe('Launch plan page', () => {
     mount()
     expect(screen.getByRole('heading', { level: 1, name: 'Launch plan' })).toBeVisible()
     const names = screen.getAllByRole('tab').map((t) => t.textContent)
-    expect(names).toEqual(['Workspace2/3', 'Feedback1/3', 'Support1/3', 'Help center1/3'])
-    expect(screen.getByTestId('launch-plan-count')).toHaveTextContent('5 of 12 done · day 3 of 14')
+    // Each module tab tries its module as the test customer, or shares it, before its first customer.
+    expect(names).toEqual(['Workspace2/3', 'Feedback1/4', 'Support1/4', 'Help center1/4'])
+    expect(screen.getByTestId('launch-plan-count')).toHaveTextContent('5 of 15 done · day 3 of 14')
   })
 
   it('opens on the first tab with a step the owner can do, its next step expanded', () => {
@@ -244,7 +245,7 @@ describe('Launch plan page', () => {
     mount()
     expect(tab(/Support/).textContent).toBe('Support')
     expect(within(tab(/Support/)).getByRole('img', { name: 'Done' })).toBeTruthy()
-    expect(tab(/Feedback/).textContent).toBe('Feedback1/3')
+    expect(tab(/Feedback/).textContent).toBe('Feedback1/4')
   })
 
   it('drops the tab of a module that is turned off', () => {

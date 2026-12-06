@@ -78,11 +78,26 @@ describe('the steps in each tab', () => {
 
   it('ends every module tab with its own first customer', () => {
     const status = { ...base, features: { ...base.features!, statusPage: true } }
-    expect(stepIds(status, 'feedback')).toEqual(['distribute-feedback', 'first-win'])
-    expect(stepIds(status, 'support')).toEqual(['connect-messenger', 'set-up-quinn', 'first-win'])
-    expect(stepIds(status, 'helpCenter')).toEqual(['help-article', 'first-win'])
+    // Each module is tried as the test customer before it is shared.
+    expect(stepIds(status, 'feedback')).toEqual([
+      'try-feedback',
+      'distribute-feedback',
+      'first-win',
+    ])
+    expect(stepIds(status, 'support')).toEqual([
+      'try-messenger',
+      'set-up-quinn',
+      'connect-messenger',
+      'first-win',
+    ])
+    expect(stepIds(status, 'helpCenter')).toEqual([
+      'help-article',
+      'share-help-center',
+      'first-win',
+    ])
     expect(stepIds(status, 'status')).toEqual([
       'add-status-service',
+      'try-status-email',
       'share-status-page',
       'first-win',
     ])
@@ -140,19 +155,39 @@ describe('counts, next steps and the tab that opens', () => {
       hasTeamInvite: true,
       publicBoardLinkCopiedAt: '2026-12-01T10:00:00.000Z',
     }
-    expect(launchTabs(branded).openTab).toBe('support')
+    // Feedback is still to be tried as a customer.
+    expect(launchTabs(branded).openTab).toBe('feedback')
+    expect(
+      launchTabs({ ...branded, tried: { feedbackStatused: '2026-12-01T11:00:00.000Z' } }).openTab
+    ).toBe('support')
   })
 
   it('leads a tab with only the wait for a customer to that wait, and is not actionable', () => {
-    const status: LaunchStatus = { ...base, publicBoardLinkCopiedAt: '2026-12-01T10:00:00.000Z' }
+    const status: LaunchStatus = {
+      ...base,
+      publicBoardLinkCopiedAt: '2026-12-01T10:00:00.000Z',
+      tried: { feedbackStatused: '2026-12-01T11:00:00.000Z' },
+    }
     const feedback = tab(status, 'feedback')
     expect(feedback.next?.id).toBe('first-win')
     expect(feedback.actionable).toBe(false)
   })
 
   it('treats steps setup did as done, never as the next step', () => {
-    expect(tab(base, 'support').steps.find((s) => s.id === 'set-up-quinn')!.isReady).toBe(true)
-    expect(tab(base, 'support').next?.id).toBe('connect-messenger')
+    const status = { ...base, features: { ...base.features!, statusPage: true } }
+    expect(tab(status, 'status').steps.find((s) => s.id === 'add-status-service')!.isReady).toBe(
+      true
+    )
+    expect(tab(status, 'status').next?.id).toBe('try-status-email')
+  })
+
+  it('counts the AI agent done only once it has answered a test customer', () => {
+    const quinn = (status: LaunchStatus) =>
+      tab(status, 'support').steps.find((s) => s.id === 'set-up-quinn')!
+    expect(quinn(base)).toMatchObject({ isReady: false, isCompleted: false })
+    expect(
+      quinn({ ...base, tried: { agentAnswered: '2026-12-01T10:00:00.000Z' } }).isCompleted
+    ).toBe(true)
   })
 
   it('sums every tab for the dock', () => {
@@ -173,7 +208,10 @@ describe('a first win per module', () => {
 
   it('completes a module share step once that module has its customer', () => {
     const status: LaunchStatus = { ...base, firstWins: { feedback: '2026-12-02T09:00:00.000Z' } }
-    expect(tab(status, 'feedback').steps[0].isCompleted).toBe(true)
+    const step = (id: string) => tab(status, 'feedback').steps.find((s) => s.id === id)!
+    expect(step('distribute-feedback').isCompleted).toBe(true)
+    // Trying it as a customer is moot once a real one arrived.
+    expect(step('try-feedback').isCompleted).toBe(true)
   })
 
   it('is all won once every module tab is', () => {
@@ -315,6 +353,7 @@ describe('what the setup emails name', () => {
     // Help center and feedback each have one step left; help center is the first goal.
     const status: LaunchStatus = {
       ...base,
+      helpCenterLinkCopiedAt: '2026-12-01T10:00:00.000Z',
       goals: ['help_center'],
       features: { ...base.features!, supportInbox: false },
     }
@@ -322,6 +361,26 @@ describe('what the setup emails name', () => {
     expect(focus.module).toBe('helpCenter')
     expect(focus.step.id).toBe('help-article')
     expect(focus.goal).toBe('help_center')
+  })
+
+  it('never names trying a module, which happens in the app, only the steps to a real customer', () => {
+    // Feedback's next step in the app is to try it; the email names sharing the board.
+    const focus = launchEmailFocus({
+      ...base,
+      features: { ...base.features!, supportInbox: false, helpCenter: false },
+    })!
+    expect(tab(base, 'feedback').next?.id).toBe('try-feedback')
+    expect(focus.module).toBe('feedback')
+    expect(focus.step.id).toBe('distribute-feedback')
+    // Support's next steps are both try-outs; the email names putting Messenger on the site.
+    const support = launchEmailFocus({
+      ...base,
+      goals: ['customer_support'],
+      features: { ...base.features!, helpCenter: false },
+      firstWins: { feedback: '2026-12-02T09:00:00.000Z' },
+    })!
+    expect(support.module).toBe('support')
+    expect(support.step.id).toBe('connect-messenger')
   })
 
   it('moves to the next module once one has its first customer', () => {

@@ -213,6 +213,8 @@ export async function loadLaunchStatus(caller: LaunchStatusCaller) {
     publicBoardPath: publicBoard ? `/?board=${encodeURIComponent(publicBoard.slug)}` : null,
     publicBoardLinkCopiedAt: setupState?.activationMilestones?.publicBoardLinkCopiedAt ?? null,
     statusLinkCopiedAt: setupState?.activationMilestones?.statusLinkCopiedAt ?? null,
+    helpCenterLinkCopiedAt: setupState?.activationMilestones?.helpCenterLinkCopiedAt ?? null,
+    tried: setupState?.activationMilestones?.tried ?? {},
     hasInternalBoard,
     memberCount: humanMembers.length,
     hasTeamInvite: humanMembers.some((member) => member.teamInvited),
@@ -259,6 +261,12 @@ export async function loadLaunchStatus(caller: LaunchStatusCaller) {
       memberManage: permissions.has(PERMISSIONS.MEMBER_MANAGE),
       // The Customise editor and Import check this on the caller's own permissions.
       brandingManage: effective.has(PERMISSIONS.SETTINGS_BRANDING),
+      // Trying a module as the test customer takes what finishing it takes.
+      tryFeedback:
+        effective.has(PERMISSIONS.POST_SET_STATUS) &&
+        effective.has(PERMISSIONS.POST_CREATE) &&
+        effective.has(PERMISSIONS.POST_VIEW_PRIVATE),
+      trySupport: effective.has(PERMISSIONS.CONVERSATION_REPLY),
       integrationManage: permissions.has(PERMISSIONS.INTEGRATION_MANAGE),
       helpCenterManage: permissions.has(PERMISSIONS.HELP_CENTER_MANAGE),
       assistantManage: permissions.has(PERMISSIONS.AI_CUSTOMER_MANAGE),
