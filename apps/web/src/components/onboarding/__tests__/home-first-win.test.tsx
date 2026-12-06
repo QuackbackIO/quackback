@@ -71,6 +71,16 @@ describe('the first win', () => {
     expect(screen.getByRole('region')).toHaveTextContent('An anonymous visitor')
   })
 
+  it('keeps what the customer wrote in its own direction, apart from our copy', () => {
+    show({ ...idea, name: 'Wild Otter', domain: 'acme.example', visitor: false, votes: 0 })
+    const card = screen.getByRole('region')
+    expect(within(card).getByText('Wild Otter').closest('[dir="auto"]')).not.toBeNull()
+    expect(within(card).getByText('acme.example').closest('[dir="auto"]')).not.toBeNull()
+    expect(within(card).getByText('Export ideas to CSV').closest('[dir="auto"]')).not.toBeNull()
+    // The sentence around them is ours, in the page's direction.
+    expect(within(card).getByText(/from/).closest('[dir="auto"]')).toBeNull()
+  })
+
   it('says what the goal reached, for each kind of first win', () => {
     const titles: Array<[FirstWinSummary['kind'], string]> = [
       ['vote', 'Your first customer vote is in'],

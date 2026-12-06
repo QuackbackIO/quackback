@@ -155,8 +155,8 @@ describe('Home first-run cards', () => {
     expect(await screen.findByTestId('launch-plan-card')).toBeVisible()
     expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
       'Workspace2/3',
-      'Support1/3',
-      'Feedback1/3',
+      'Support1/4',
+      'Feedback1/4',
     ])
     await waitFor(() => expect(client.getQueryData(['onboarding', 'progress'])).toBeDefined())
     expect(tourOffer()).toBeNull()
@@ -278,11 +278,16 @@ describe('Home first-run cards', () => {
 })
 
 describe('Home changing in place', () => {
-  // Feedback only, with the team invited: the plan opens on the Feedback tab.
+  // Feedback only, with the team invited and feedback tried as the test
+  // customer: the plan opens on the Feedback tab, at sharing the board.
   const feedback = (overrides: Partial<LaunchStatus> = {}) =>
     status({
       goals: ['product_feedback'],
       memberCount: 2,
+      tried: {
+        feedbackPosted: '2026-12-01T10:00:00.000Z',
+        feedbackStatused: '2026-12-01T10:05:00.000Z',
+      },
       publicBoardId: 'board_1',
       publicBoardPath: '/?board=feedback',
       features: { ...status().features!, supportInbox: false },

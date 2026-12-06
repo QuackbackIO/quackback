@@ -49,10 +49,10 @@ const MODULE_GOAL: Record<LaunchModule, OnboardingOutcome> = {
 
 /** The steps each module tab takes from that goal's plan, in order, before its first win. */
 const MODULE_STEP_IDS: Record<LaunchModule, readonly string[]> = {
-  feedback: ['create-board', 'distribute-feedback'],
-  support: ['connect-messenger', 'set-up-quinn'],
-  helpCenter: ['help-article'],
-  status: ['add-status-service', 'share-status-page'],
+  feedback: ['create-board', 'try-feedback', 'distribute-feedback'],
+  support: ['try-messenger', 'set-up-quinn', 'connect-messenger'],
+  helpCenter: ['help-article', 'share-help-center'],
+  status: ['add-status-service', 'try-status-email', 'share-status-page'],
 }
 
 const WORKSPACE_LIVE = {
@@ -118,6 +118,12 @@ export function moduleWonAt(status: LaunchStatus, module: LaunchModule): string 
 
 const isSettled = (task: LaunchTask) => task.isCompleted || task.isReady || task.isSkipped
 const isWin = (task: LaunchTask) => task.classification === 'first_win'
+/** A step that tries the module as the test customer, or sees the AI agent answer one. */
+export const isTryStep = (task: LaunchTask) =>
+  task.id === 'try-feedback' ||
+  task.id === 'try-messenger' ||
+  task.id === 'try-status-email' ||
+  (task.id === 'set-up-quinn' && task.variant === 'answer')
 
 function makeTab(id: LaunchTabId, live: LaunchTab['live'], steps: LaunchTask[]): LaunchTab {
   const win = steps.find(isWin)
@@ -284,7 +290,7 @@ export function launchPlanLeadsHome(
 const SHARE_STEP: Record<LaunchModule, string | null> = {
   feedback: 'distribute-feedback',
   support: 'connect-messenger',
-  helpCenter: null,
+  helpCenter: 'share-help-center',
   status: 'share-status-page',
 }
 
@@ -308,14 +314,17 @@ export function launchEmailFocus(status: LaunchStatus): LaunchEmailFocus | null 
     (tab): tab is LaunchTab & { id: LaunchModule } => tab.id !== 'workspace' && !tab.won
   )
   if (open.length === 0) return null
-  const left = (tab: LaunchTab) =>
-    tab.steps.filter((task) => !isWin(task) && !task.isReady && isOpenLaunchStep(task)).length
+  // Trying a module as the test customer happens in the app; the emails work
+  // toward a real customer, so they name the steps that get one.
+  const emailable = (task: LaunchTask) =>
+    !isWin(task) && !isTryStep(task) && !task.isReady && isOpenLaunchStep(task)
+  const left = (tab: LaunchTab) => tab.steps.filter(emailable).length
   const tab = open.reduce((best, candidate) => (left(candidate) < left(best) ? candidate : best))
   const privateBoard = tab.id === 'feedback' && status.feedbackPrivate === true
   const shareId = privateBoard ? 'invite-team' : SHARE_STEP[tab.id]
   const share = shareId ? tab.steps.find((task) => task.id === shareId) : undefined
   const win = tab.steps.find(isWin)!
-  const step = tab.next && !isWin(tab.next) ? tab.next : (share ?? win)
+  const step = tab.steps.find(emailable) ?? share ?? win
   return { module: tab.id, goal: privateBoard ? 'internal' : MODULE_GOAL[tab.id], step }
 }
 

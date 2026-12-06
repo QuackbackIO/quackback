@@ -4,6 +4,7 @@ import {
   type LaunchWinModule,
   type OnboardingOutcome,
   type OutcomeTaskResolutions,
+  type TryItMark,
   type UseCaseType,
 } from '@/lib/shared/db-types'
 import type { ProductId } from '@/lib/shared/types/settings'
@@ -17,6 +18,10 @@ export interface LaunchPermissions {
   integrationManage: boolean
   helpCenterManage: boolean
   assistantManage: boolean
+  /** May post a test idea as their test customer and give it a status. */
+  tryFeedback?: boolean
+  /** May send a test message as their test customer and reply to it. */
+  trySupport?: boolean
 }
 
 export interface LaunchStatus {
@@ -30,6 +35,10 @@ export interface LaunchStatus {
   publicBoardLinkCopiedAt?: string | null
   /** When an admin first copied the status page link. */
   statusLinkCopiedAt?: string | null
+  /** When an admin first copied the help center link. */
+  helpCenterLinkCopiedAt?: string | null
+  /** What the team did trying each module as its test customer. */
+  tried?: Partial<Record<TryItMark, string>>
   hasInternalBoard?: boolean
   boardCount?: number
   maxBoards?: number | null
@@ -266,8 +275,8 @@ export function withLaunchTaskResolution(
   return Object.keys(all).length > 0 ? all : undefined
 }
 
-/** Steps setup completes on its own: the seeded board and service, and Quinn, on by default. */
-const READY_TASK_IDS = new Set(['create-board', 'set-up-quinn', 'add-status-service'])
+/** Steps setup completes on its own: the seeded board and service. */
+const READY_TASK_IDS = new Set(['create-board', 'add-status-service'])
 
 function materializeTask(task: LaunchTaskInput, resolutions: TaskResolutionMap): LaunchTask {
   const stored = resolutions[task.id]
@@ -376,17 +385,83 @@ function buildOutcomeTasks(
     actionLabel: 'Connect Messenger',
     completedLabel: 'View installation',
   }
+  const tried = status.tried ?? {}
+  // On by default, so the AI agent is set up once a test customer sees it answer.
+  const agentAnswering = status.hasAgentAnswering === true
   const setUpQuinn: LaunchTaskInput = {
     id: 'set-up-quinn',
-    title: 'Set up the AI agent',
-    description:
-      'The AI agent answers customers in Messenger. Check its name, voice and knowledge.',
-    completed: status.hasAgentAnswering === true,
-    canAct: permissions.assistantManage,
+    ...(agentAnswering ? { variant: 'answer' } : {}),
+    title: agentAnswering ? 'See the AI agent answer' : 'Set up the AI agent',
+    description: agentAnswering
+      ? 'Send a test message: the AI agent answers it from your help center and instructions.'
+      : 'The AI agent answers customers in Messenger. Check its name, voice and knowledge.',
+    completed: agentAnswering && (Boolean(tried.agentAnswered) || status.hasFirstWin === true),
+    canAct: agentAnswering ? permissions.trySupport !== false : permissions.assistantManage,
     classification: 'prerequisite',
     href: '/admin/settings/ai/setup',
     actionLabel: 'Set up the AI agent',
     completedLabel: 'Open Agent',
+  }
+  // The follow-up wording shows while the follow-up is still to do.
+  const feedbackTried = Boolean(tried.feedbackStatused) || status.hasFirstWin === true
+  const ideaPosted = Boolean(tried.feedbackPosted) && !feedbackTried
+  const tryFeedback: LaunchTaskInput = {
+    id: 'try-feedback',
+    ...(ideaPosted ? { variant: 'posted' } : {}),
+    title: ideaPosted ? 'Give your test idea a status' : 'Try it as a customer',
+    description: ideaPosted
+      ? 'Statuses are how customers hear back: everyone who posted or voted is emailed when an idea moves.'
+      : 'Post a test idea as your test customer and see it arrive.',
+    // A real customer makes the rehearsal moot, as it does sharing.
+    completed: feedbackTried,
+    canAct: permissions.tryFeedback !== false,
+    classification: 'prerequisite',
+    href: '/admin/feedback',
+    actionLabel: ideaPosted ? 'Open test idea' : 'Post a test idea',
+    completedLabel: 'Tried',
+  }
+  const supportTried = Boolean(tried.supportReplied) || status.hasFirstWin === true
+  const messageSent = Boolean(tried.supportStarted) && !supportTried
+  const tryMessenger: LaunchTaskInput = {
+    id: 'try-messenger',
+    ...(messageSent ? { variant: 'sent' } : {}),
+    title: messageSent ? 'Reply to your test message' : 'Try it as a customer',
+    description: messageSent
+      ? 'It is in your inbox, from your test customer. Reply the way you would to a customer.'
+      : 'Send a test message as your test customer, then reply to it from your inbox.',
+    completed: supportTried,
+    canAct: permissions.trySupport !== false,
+    classification: 'prerequisite',
+    href: '/admin/inbox',
+    search: { view: 'test' },
+    actionLabel: messageSent ? 'Open test message' : 'Send a test message',
+    completedLabel: 'Tried',
+  }
+  const shareHelpCenter: LaunchTaskInput = {
+    id: 'share-help-center',
+    title: 'Share your help center',
+    description: 'Link it from your site, app and emails so customers find answers first.',
+    completed: Boolean(status.helpCenterLinkCopiedAt) || status.hasFirstWin === true,
+    canAct: permissions.helpCenterManage,
+    classification: 'prerequisite',
+    actionLabel: 'Copy help center link',
+    completedLabel: 'Help center shared',
+  }
+  // The email shows a service; without one it would show nothing of theirs.
+  const hasService = Boolean(status.hasStatusComponent)
+  const tryStatusEmail: LaunchTaskInput = {
+    id: 'try-status-email',
+    ...(hasService ? {} : { variant: 'noService' }),
+    title: 'See what subscribers get',
+    description: hasService
+      ? 'Send yourself the email subscribers get when you post an incident.'
+      : 'Add a service first, so the email shows what subscribers would see.',
+    ...(hasService ? {} : { href: '/admin/status' as const, search: { view: 'components' } }),
+    completed: Boolean(tried.statusEmailSent) || status.hasFirstWin === true,
+    canAct: permissions.settingsManage,
+    classification: 'prerequisite',
+    actionLabel: 'Send me a test email',
+    completedLabel: 'Test email sent',
   }
   const helpDraft: LaunchTaskInput = {
     id: 'help-article',
@@ -473,12 +548,14 @@ function buildOutcomeTasks(
   }
 
   const inputs: LaunchTaskInput[] = [board]
+  // A test idea needs a board to land on; a team-only board has no customer to try it as.
+  if (status.hasBoards && outcome !== 'internal') inputs.push(tryFeedback)
   if (status.hasPublicBoard) inputs.push(distributeFeedback)
   if (features.changelog) inputs.push(publishChangelog)
-  if (features.supportInbox) inputs.push(connectMessenger)
+  if (features.supportInbox) inputs.push(tryMessenger, connectMessenger)
   if (features.supportInbox && features.assistant) inputs.push(setUpQuinn)
-  if (features.helpCenter) inputs.push(helpDraft)
-  if (features.statusPage) inputs.push(addStatusService)
+  if (features.helpCenter) inputs.push(helpDraft, shareHelpCenter)
+  if (features.statusPage) inputs.push(addStatusService, tryStatusEmail)
   if (features.statusPage && outcome === 'status_page') inputs.push(shareStatusPage)
   // Branding before invites: the portal should look like theirs before teammates see it.
   inputs.push(branding, invite)
@@ -508,11 +585,11 @@ export function buildLaunchTasks(
   // Every skip is read from one key, whichever goal's set a task came from.
   const resolutions = taskResolutionsFor(status, launchResolutionKey({ ...status, goals }))
   const taskIds: Record<OnboardingOutcome, readonly string[]> = {
-    product_feedback: ['create-board', 'distribute-feedback'],
+    product_feedback: ['create-board', 'try-feedback', 'distribute-feedback'],
     internal: ['create-board', 'invite-team'],
-    customer_support: ['connect-messenger', 'set-up-quinn'],
-    help_center: ['help-article'],
-    status_page: ['share-status-page', 'add-status-service'],
+    customer_support: ['try-messenger', 'connect-messenger', 'set-up-quinn'],
+    help_center: ['help-article', 'share-help-center'],
+    status_page: ['share-status-page', 'add-status-service', 'try-status-email'],
   }
   const tasks: LaunchTask[] = []
   const seen = new Set<string>()

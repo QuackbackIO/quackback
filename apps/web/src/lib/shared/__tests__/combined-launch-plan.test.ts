@@ -25,8 +25,10 @@ describe('combined launch plan', () => {
   it('includes chosen goal prerequisites in goal order without unrelated product work', () => {
     const tasks = buildLaunchTasks(status, ['customer_support', 'help_center'])
     expect(tasks.filter((t) => t.classification === 'prerequisite').map((t) => t.id)).toEqual([
+      'try-messenger',
       'connect-messenger',
       'help-article',
+      'share-help-center',
     ])
     expect(tasks.some((t) => t.id === 'create-board' || t.id === 'add-status-service')).toBe(false)
     expect(new Set(tasks.map((t) => t.id)).size).toBe(tasks.length)
@@ -38,7 +40,9 @@ describe('combined launch plan', () => {
     ])
     expect(tasks.filter((t) => t.classification === 'prerequisite').map((t) => t.id)).toEqual([
       'create-board',
+      // No board yet, so no test idea to post: trying it waits for the board.
       'distribute-feedback',
+      'try-messenger',
       'connect-messenger',
     ])
   })
@@ -47,7 +51,7 @@ describe('combined launch plan', () => {
       buildLaunchTasks(status, ['status_page'])
         .filter((t) => t.classification === 'prerequisite')
         .map((t) => t.id)
-    ).toEqual(['add-status-service', 'share-status-page'])
+    ).toEqual(['add-status-service', 'try-status-email', 'share-status-page'])
   })
 })
 
@@ -132,7 +136,12 @@ it('puts every prerequisite first, ahead of polish a goal brought in earlier', (
     features: { ...status.features!, assistant: true },
   })
   const order = tasks.map((task) => task.id)
-  expect(order.slice(0, 2)).toEqual(['connect-messenger', 'help-article'])
+  expect(order.slice(0, 4)).toEqual([
+    'try-messenger',
+    'connect-messenger',
+    'help-article',
+    'share-help-center',
+  ])
   expect(order.indexOf('set-up-quinn')).toBeGreaterThan(order.indexOf('help-article'))
   expect(tasks.find((task) => task.id === 'set-up-quinn')?.classification).toBe('polish')
   expect(order.at(-1)).toBe('first-win')

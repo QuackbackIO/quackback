@@ -42,11 +42,15 @@ describe('launch steps', () => {
     expect(service?.search).toEqual({ view: 'components' })
   })
 
-  it('treats the service setup seeds as Ready, leaving sharing the page as the step', () => {
+  it('treats the service setup seeds as Ready, leaving the test email, then sharing, as the steps', () => {
     const status = { ...base, goals: ['status_page' as const], hasStatusComponent: true }
     const tab = launchTabs(status).tabs.find((candidate) => candidate.id === 'status')!
     expect(tab.steps.find((task) => task.id === 'add-status-service')?.isReady).toBe(true)
-    expect(tab.next?.id).toBe('share-status-page')
+    expect(tab.next?.id).toBe('try-status-email')
+    const sent = { ...status, tried: { statusEmailSent: '2026-12-01T10:00:00.000Z' } }
+    expect(launchTabs(sent).tabs.find((candidate) => candidate.id === 'status')!.next?.id).toBe(
+      'share-status-page'
+    )
   })
 
   it('links each goal to the control that keeps its page private', () => {

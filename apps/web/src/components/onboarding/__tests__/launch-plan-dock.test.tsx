@@ -87,6 +87,12 @@ const choresDone: LaunchStatus = {
   hasPublishedChangelog: true,
   hasIntegration: true,
   memberCount: 2,
+  helpCenterLinkCopiedAt: '2026-10-03T10:00:00.000Z',
+  tried: {
+    feedbackStatused: '2026-10-03T10:00:00.000Z',
+    supportReplied: '2026-10-03T10:00:00.000Z',
+    agentAnswered: '2026-10-03T10:00:00.000Z',
+  },
 }
 const WON_AT = new Date(NOW - 3_600_000).toISOString()
 // Every module tab has its first customer.
@@ -165,7 +171,7 @@ describe('launch plan dock', () => {
     const link = await screen.findByRole('link', { name: /Launch plan/ })
     expect(link).toHaveAttribute('href', '/admin/getting-started')
     // Workspace 2/3, Feedback 1/3, Support 1/3, Help center 1/3.
-    expect(link).toHaveTextContent('5 of 12')
+    expect(link).toHaveTextContent('5 of 15')
     expect(screen.queryByRole('button')).toBeNull()
   })
 
@@ -177,10 +183,10 @@ describe('launch plan dock', () => {
     // Another page after a reload: nothing is loaded, and nothing is asked for.
     hoisted.status = choresDone
     mount()
-    expect(await screen.findByRole('link', { name: /Launch plan/ })).toHaveTextContent('5 of 12')
+    expect(await screen.findByRole('link', { name: /Launch plan/ })).toHaveTextContent('5 of 15')
     refocus()
     await settle()
-    expect(screen.getByRole('link', { name: /Launch plan/ })).toHaveTextContent('5 of 12')
+    expect(screen.getByRole('link', { name: /Launch plan/ })).toHaveTextContent('5 of 15')
     expect(hoisted.fetches).toBe(0)
     expect(hoisted.progressFetches).toBe(0)
   })
@@ -200,11 +206,11 @@ describe('launch plan dock', () => {
         <LaunchPlanDock />
       </>
     )
-    expect(await screen.findByRole('link', { name: /Launch plan/ })).toHaveTextContent('5 of 12')
+    expect(await screen.findByRole('link', { name: /Launch plan/ })).toHaveTextContent('5 of 15')
     hoisted.status = choresDone
     refocus()
     await waitFor(() =>
-      expect(screen.getByRole('link', { name: /Launch plan/ })).toHaveTextContent('9 of 12')
+      expect(screen.getByRole('link', { name: /Launch plan/ })).toHaveTextContent('12 of 15')
     )
   })
 
@@ -222,7 +228,7 @@ describe('launch plan dock', () => {
   it('stays after every module is won, all done, until each win card is dismissed', async () => {
     const { client } = mount({ status: resolved, progress: {} })
     const link = await screen.findByRole('link', { name: /Launch plan/ })
-    expect(link).toHaveTextContent('12 of 12')
+    expect(link).toHaveTextContent('15 of 15')
 
     // One card dismissed is not enough.
     act(() => client.setQueryData(PROGRESS_KEY, { feedbackWinShownAt: WON_AT }))
@@ -244,7 +250,7 @@ describe('launch plan dock', () => {
   it('stays while one module still waits, however many others are won', async () => {
     const someWon = { ...choresDone, firstWins: { feedback: WON_AT, support: WON_AT } }
     mount({ status: someWon, progress: { feedbackWinShownAt: WON_AT, supportWinShownAt: WON_AT } })
-    expect(await screen.findByRole('link', { name: /Launch plan/ })).toHaveTextContent('11 of 12')
+    expect(await screen.findByRole('link', { name: /Launch plan/ })).toHaveTextContent('14 of 15')
   })
 
   it('draws its track so it shows in a light theme', async () => {
