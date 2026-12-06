@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useForm } from 'react-hook-form'
 import { standardSchemaResolver } from '@hookform/resolvers/standard-schema'
 import { updateBoardSchema, type UpdateBoardInput } from '@/lib/shared/schemas/boards'
@@ -30,6 +31,7 @@ interface BoardGeneralFormProps {
 }
 
 export function BoardGeneralForm({ board }: BoardGeneralFormProps) {
+  const intl = useIntl()
   const mutation = useUpdateBoard()
   const navigate = useNavigate()
 
@@ -79,9 +81,14 @@ export function BoardGeneralForm({ board }: BoardGeneralFormProps) {
           name="name"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Name</FormLabel>
+              <FormLabel>
+                <FormattedMessage
+                  id="admin.settings.channels.boardGeneral.name"
+                  defaultMessage="Name"
+                />
+              </FormLabel>
               <FormControl>
-                <Input {...field} />
+                <Input dir="auto" {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -93,9 +100,14 @@ export function BoardGeneralForm({ board }: BoardGeneralFormProps) {
           name="description"
           render={({ field }) => (
             <FormItem>
-              <FormLabel>Description</FormLabel>
+              <FormLabel>
+                <FormattedMessage
+                  id="admin.settings.channels.boardGeneral.description"
+                  defaultMessage="Description"
+                />
+              </FormLabel>
               <FormControl>
-                <Textarea rows={3} {...field} />
+                <Textarea dir="auto" rows={3} {...field} />
               </FormControl>
               <FormMessage />
             </FormItem>
@@ -103,8 +115,14 @@ export function BoardGeneralForm({ board }: BoardGeneralFormProps) {
         />
       </form>
       <SettingRow
-        label="Read-only"
-        description="Posts stay visible. Nobody can post, vote or comment."
+        label={intl.formatMessage({
+          id: 'admin.settings.channels.boardGeneral.readOnly',
+          defaultMessage: 'Read-only',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.channels.boardGeneral.readOnlyDescription',
+          defaultMessage: 'Posts stay visible. Nobody can post, vote or comment.',
+        })}
         htmlFor="board-read-only"
         control={
           <Switch

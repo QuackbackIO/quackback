@@ -5,8 +5,9 @@
  * back as data: a refused grant shows by the field, the rest above the form,
  * in plain words; a failed call never shows raw server text.
  */
+import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { IntlProvider } from 'react-intl'
 
@@ -60,7 +61,7 @@ afterEach(() => {
 
 function renderDialog(props: Partial<ChangeRoleDialogProps> = {}) {
   const onOpenChange = vi.fn()
-  render(
+  renderInEnglish(
     <IntlProvider locale="en" messages={{}}>
       <QueryClientProvider client={new QueryClient()}>
         <ChangeRoleDialog

@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl, type IntlShape } from 'react-intl'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -31,6 +32,7 @@ export function PortalEditorDialogs({
   /** Publish with `keep` confirmed and `drop` taken back out of the draft. */
   onPublishAssets: (keep: BrandAsset[], drop: BrandAsset[]) => void
 }) {
+  const intl = useIntl()
   const { blocker, conflict, planRefusal, assetCheck } = editor
   const count = editor.changes.length
   return (
@@ -43,18 +45,35 @@ export function PortalEditorDialogs({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Leave without publishing?</AlertDialogTitle>
+            <AlertDialogTitle>
+              <FormattedMessage
+                id="admin.settings.portal.editorDialogs.leaveWithoutPublishing"
+                defaultMessage="Leave without publishing?"
+              />
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              {count === 1 ? '1 change will be lost.' : `${count} changes will be lost.`}
+              <FormattedMessage
+                id="admin.settings.portal.editorDialogs.changesLost"
+                defaultMessage="{count, plural, one {# change will be lost.} other {# changes will be lost.}}"
+                values={{ count }}
+              />
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogCancel>
+              <FormattedMessage
+                id="admin.settings.portal.editorDialogs.keepEditing"
+                defaultMessage="Keep editing"
+              />
+            </AlertDialogCancel>
             <AlertDialogAction
               className={buttonVariants({ variant: 'destructive' })}
               onClick={() => blocker.status === 'blocked' && blocker.proceed()}
             >
-              Discard and leave
+              <FormattedMessage
+                id="admin.settings.portal.editorDialogs.discardAndLeave"
+                defaultMessage="Discard and leave"
+              />
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -84,12 +103,22 @@ export function PortalEditorDialogs({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Someone else changed these settings</AlertDialogTitle>
+            <AlertDialogTitle>
+              <FormattedMessage
+                id="admin.settings.portal.editorDialogs.someoneElseChangedThese"
+                defaultMessage="Someone else changed these settings"
+              />
+            </AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-2">
-                <p>They published a change while you were editing:</p>
+                <p>
+                  <FormattedMessage
+                    id="admin.settings.portal.editorDialogs.theyPublishedAChange"
+                    defaultMessage="They published a change while you were editing:"
+                  />
+                </p>
                 <ul className="list-disc ps-5 text-foreground">
-                  {conflictPartNames(conflict?.parts ?? []).map((name) => (
+                  {conflictPartNames(intl, conflict?.parts ?? []).map((name) => (
                     <li key={name}>{name}</li>
                   ))}
                 </ul>
@@ -97,8 +126,18 @@ export function PortalEditorDialogs({
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel onClick={editor.loadTheirs}>Load theirs</AlertDialogCancel>
-            <AlertDialogAction onClick={() => void editor.keepMine()}>Keep mine</AlertDialogAction>
+            <AlertDialogCancel onClick={editor.loadTheirs}>
+              <FormattedMessage
+                id="admin.settings.portal.editorDialogs.loadTheirs"
+                defaultMessage="Load theirs"
+              />
+            </AlertDialogCancel>
+            <AlertDialogAction onClick={() => void editor.keepMine()}>
+              <FormattedMessage
+                id="admin.settings.portal.editorDialogs.keepMine"
+                defaultMessage="Keep mine"
+              />
+            </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -111,12 +150,25 @@ export function PortalEditorDialogs({
       >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Your own CSS rules need the Business plan</AlertDialogTitle>
+            <AlertDialogTitle>
+              <FormattedMessage
+                id="admin.settings.portal.editorDialogs.yourOwnCssRules"
+                defaultMessage="Your own CSS rules need the Business plan"
+              />
+            </AlertDialogTitle>
             <AlertDialogDescription asChild>
               <div className="space-y-2">
-                <p>Custom CSS is a Business feature. Upgrade to Business to enable it.</p>
                 <p>
-                  Everything else can go live now. Your rules stay in Advanced CSS, marked not live.
+                  <FormattedMessage
+                    id="admin.settings.portal.editorDialogs.customCssIsA"
+                    defaultMessage="Custom CSS is a Business feature. Upgrade to Business to enable it."
+                  />
+                </p>
+                <p>
+                  <FormattedMessage
+                    id="admin.settings.portal.editorDialogs.everythingElseCanGo"
+                    defaultMessage="Everything else can go live now. Your rules stay in Advanced CSS, marked not live."
+                  />
                 </p>
               </div>
             </AlertDialogDescription>
@@ -127,11 +179,17 @@ export function PortalEditorDialogs({
                 to="/admin/settings/billing"
                 search={{ checkout: undefined, billing_error: undefined }}
               >
-                See Business plan
+                <FormattedMessage
+                  id="admin.settings.portal.editorDialogs.seeBusinessPlan"
+                  defaultMessage="See Business plan"
+                />
               </Link>
             </Button>
             <AlertDialogAction onClick={() => void editor.publishRest()}>
-              Publish the rest
+              <FormattedMessage
+                id="admin.settings.portal.editorDialogs.publishTheRest"
+                defaultMessage="Publish the rest"
+              />
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -151,20 +209,25 @@ export function PortalEditorDialogs({
 }
 
 /** What the confirmation calls each brand asset. */
-function assetName(asset: BrandAsset, brand: ImportedBrand): string {
-  switch (asset) {
-    case 'logo':
-      return 'Logo'
-    case 'icon':
-      return 'Icon'
-    case 'font':
-      return brand.siteFont ? `${brand.siteFont.family}, text font` : 'Text font'
-    case 'headingFont':
-      return brand.siteHeadingFont
-        ? `${brand.siteHeadingFont.family}, headings font`
-        : 'Headings font'
-  }
+function assetName(intl: IntlShape, asset: BrandAsset, brand: ImportedBrand): string {
+  const family =
+    asset === 'font'
+      ? brand.siteFont?.family
+      : asset === 'headingFont'
+        ? brand.siteHeadingFont?.family
+        : undefined
+  return intl.formatMessage(
+    {
+      id: 'admin.settings.portal.editorDialogs.assetName',
+      defaultMessage:
+        '{asset, select, logo {Logo} icon {Icon} font {{hasFamily, select, yes {{family}, text font} other {Text font}}} other {{hasFamily, select, yes {{family}, headings font} other {Headings font}}}}',
+    },
+    { asset, hasFamily: family ? 'yes' : 'no', family: family ?? '' }
+  )
 }
+
+/** A type specimen: the same two letters in every language, like a font menu shows. */
+const TYPE_SPECIMEN = 'Aa'
 
 /** The asset's picture: the logo or icon as found, or a letter pair for a font. */
 function AssetThumb({ asset, brand }: { asset: BrandAsset; brand: ImportedBrand }) {
@@ -181,7 +244,7 @@ function AssetThumb({ asset, brand }: { asset: BrandAsset; brand: ImportedBrand 
           className={cn('object-contain', asset === 'logo' ? 'max-h-6 max-w-12' : 'size-6 rounded')}
         />
       ) : (
-        <span className="text-sm font-medium text-foreground">Aa</span>
+        <span className="text-sm font-medium text-foreground">{TYPE_SPECIMEN}</span>
       )}
     </span>
   )
@@ -200,20 +263,30 @@ function BrandAssetsContent({
   check: AssetCheck
   onPublish: (keep: BrandAsset[], drop: BrandAsset[]) => void
 }) {
+  const intl = useIntl()
   const [left, setLeft] = useState<BrandAsset[]>([])
   const keep = check.assets.filter((asset) => !left.includes(asset))
   return (
     <AlertDialogContent>
       <AlertDialogHeader>
-        <AlertDialogTitle>Can you use these?</AlertDialogTitle>
+        <AlertDialogTitle>
+          <FormattedMessage
+            id="admin.settings.portal.editorDialogs.canYouUseThese"
+            defaultMessage="Can you use these?"
+          />
+        </AlertDialogTitle>
         <AlertDialogDescription>
-          They came from {check.brand.host}. Publish only what your brand owns or has a licence for.
+          <FormattedMessage
+            id="admin.settings.portal.editorDialogs.cameFrom"
+            defaultMessage="They came from {host}. Publish only what your brand owns or has a licence for."
+            values={{ host: check.brand.host }}
+          />
         </AlertDialogDescription>
       </AlertDialogHeader>
       <ul className="divide-y divide-border rounded-lg border border-border">
         {check.assets.map((asset) => {
           const out = left.includes(asset)
-          const name = assetName(asset, check.brand)
+          const name = assetName(intl, asset, check.brand)
           return (
             <li key={asset} className="flex items-center gap-3 px-3 py-2">
               <span className={cn('contents', out && '[&>*]:opacity-40')}>
@@ -231,21 +304,48 @@ function BrandAssetsContent({
                 variant="ghost"
                 size="sm"
                 className="h-7 shrink-0 px-2 text-xs text-muted-foreground"
-                aria-label={out ? `Put back ${name}` : `Leave out ${name}`}
+                aria-label={intl.formatMessage(
+                  {
+                    id: 'admin.settings.portal.editorDialogs.assetToggle',
+                    defaultMessage: '{out, select, yes {Put back {name}} other {Leave out {name}}}',
+                  },
+                  { out: out ? 'yes' : 'no', name }
+                )}
                 onClick={() =>
                   setLeft((all) => (out ? all.filter((a) => a !== asset) : [...all, asset]))
                 }
               >
-                {out ? 'Put back' : 'Leave out'}
+                {out
+                  ? intl.formatMessage({
+                      id: 'admin.settings.portal.editorDialogs.putBack',
+                      defaultMessage: 'Put back',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.settings.portal.editorDialogs.leaveOut',
+                      defaultMessage: 'Leave out',
+                    })}
               </Button>
             </li>
           )
         })}
       </ul>
       <AlertDialogFooter>
-        <AlertDialogCancel>Cancel</AlertDialogCancel>
+        <AlertDialogCancel>
+          <FormattedMessage
+            id="admin.settings.portal.editorDialogs.cancel"
+            defaultMessage="Cancel"
+          />
+        </AlertDialogCancel>
         <AlertDialogAction onClick={() => onPublish(keep, left)}>
-          {keep.length === 0 ? 'Publish without them' : 'Confirm and publish'}
+          {keep.length === 0
+            ? intl.formatMessage({
+                id: 'admin.settings.portal.editorDialogs.publishWithout',
+                defaultMessage: 'Publish without them',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.portal.editorDialogs.confirmPublish',
+                defaultMessage: 'Confirm and publish',
+              })}
         </AlertDialogAction>
       </AlertDialogFooter>
     </AlertDialogContent>

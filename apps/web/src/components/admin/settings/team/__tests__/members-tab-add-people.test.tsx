@@ -3,8 +3,9 @@
  * The Members tab opens the Add people dialog from its "Add people" button,
  * letting only an admin grant Admin.
  */
+import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
 
 const teamData = {
   members: [
@@ -56,7 +57,7 @@ describe('MembersTab add people', () => {
     ['admin', 'true'],
     ['member', 'false'],
   ] as const)('opens the dialog for a %s, who may grant Admin: %s', async (role, canGrant) => {
-    render(
+    renderInEnglish(
       <MembersTab
         currentMember={{ id: 'principal_admin' as never, role, userId: 'user_admin' as never }}
         canManageMembers
@@ -73,7 +74,7 @@ describe('MembersTab add people', () => {
   })
 
   it('offers no Add people to someone who cannot manage members', () => {
-    render(
+    renderInEnglish(
       <MembersTab
         currentMember={{
           id: 'principal_admin' as never,
@@ -87,7 +88,7 @@ describe('MembersTab add people', () => {
   })
 
   it('says what a teammate is for while the owner is on their own', async () => {
-    render(
+    renderInEnglish(
       <MembersTab
         currentMember={{
           id: 'principal_admin' as never,
@@ -115,7 +116,7 @@ describe('MembersTab add people', () => {
         role: 'member',
       },
     ]
-    render(
+    renderInEnglish(
       <MembersTab
         currentMember={{
           id: 'principal_admin' as never,
@@ -129,7 +130,7 @@ describe('MembersTab add people', () => {
     cleanup()
     teamData.members = solo
 
-    render(
+    renderInEnglish(
       <MembersTab
         currentMember={{
           id: 'principal_admin' as never,

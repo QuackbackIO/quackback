@@ -144,7 +144,10 @@ export function LauncherCard({
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
         <div className="space-y-2">
           <Label htmlFor="widget-position" className="text-[13px] font-medium">
-            Button position
+            {intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.buttonPosition',
+              defaultMessage: 'Button position',
+            })}
           </Label>
           <Select
             onOpenChange={(open) => open && onClosePreview()}
@@ -159,21 +162,37 @@ export function LauncherCard({
               <SelectValue />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="bottom-right">Bottom right</SelectItem>
-              <SelectItem value="bottom-left">Bottom left</SelectItem>
+              <SelectItem value="bottom-right">
+                {intl.formatMessage({
+                  id: 'admin.settings.widget.settingsPage.bottomRight',
+                  defaultMessage: 'Bottom right',
+                })}
+              </SelectItem>
+              <SelectItem value="bottom-left">
+                {intl.formatMessage({
+                  id: 'admin.settings.widget.settingsPage.bottomLeft',
+                  defaultMessage: 'Bottom left',
+                })}
+              </SelectItem>
             </SelectContent>
           </Select>
         </div>
 
         <div className="space-y-2">
           <Label htmlFor="launcher-label" className="text-[13px] font-medium">
-            Button label
+            {intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.buttonLabel',
+              defaultMessage: 'Button label',
+            })}
           </Label>
           <Input
             id="launcher-label"
             value={launcherLabel}
             maxLength={60}
-            placeholder="e.g. Chat with us"
+            placeholder={intl.formatMessage({
+              id: 'admin.settings.widget.settingsPage.eGChatWith',
+              defaultMessage: 'e.g. Chat with us',
+            })}
             disabled={isBusy}
             onFocus={onClosePreview}
             onChange={(e) => onLabelChange(e.target.value)}
@@ -188,13 +207,19 @@ export function LauncherCard({
 
       <div className="mt-4 space-y-2">
         <Label htmlFor="launcher-greeting" className="text-[13px] font-medium">
-          Launcher greeting
+          {intl.formatMessage({
+            id: 'admin.settings.widget.settingsPage.launcherGreeting',
+            defaultMessage: 'Launcher greeting',
+          })}
         </Label>
         <Input
           id="launcher-greeting"
           value={launcherGreeting}
           maxLength={120}
-          placeholder="e.g. Need a hand?"
+          placeholder={intl.formatMessage({
+            id: 'admin.settings.widget.settingsPage.eGNeedA',
+            defaultMessage: 'e.g. Need a hand?',
+          })}
           disabled={isBusy}
           onFocus={() => onFocusMoment('greeting')}
           onChange={(e) => onGreetingChange(e.target.value)}

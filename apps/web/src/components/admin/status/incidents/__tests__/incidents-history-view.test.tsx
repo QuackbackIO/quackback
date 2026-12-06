@@ -120,6 +120,11 @@ describe('IncidentsHistoryView', () => {
     expect(rows[0].textContent).toContain('snoozed by Marco until')
     expect(rows[0].textContent).toContain('Post as past incident')
     expect(rows[1].textContent).toContain('dismissed by Dana')
+    // Names inside the sentences read in their own direction.
+    const written = (row: Element) =>
+      [...row.querySelectorAll('.written')].map((e) => e.textContent)
+    expect(written(rows[0])).toEqual(expect.arrayContaining(['Checkout API health', 'Marco']))
+    expect(written(rows[1])).toContain('Dana')
     expect(rows[1].textContent).not.toContain('Post as past incident')
     expect(rows[1].textContent).toContain('Undo dismissal')
     expect(rows[2].textContent).toContain('Checkout API is unavailable')

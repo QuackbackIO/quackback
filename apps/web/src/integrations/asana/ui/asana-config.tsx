@@ -21,6 +21,9 @@ import {
 import { TicketStatusSyncConfig } from '@/components/admin/settings/integrations/ticket-status-sync-config'
 import { OnDeleteConfig } from '@/components/admin/settings/integrations/on-delete-config'
 import { fetchAsanaProjectsFn, type AsanaProject } from '@/integrations/asana/server/functions'
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import { PROVIDER_WORDS } from '@/components/admin/settings/integrations/provider-words'
+import { errorText } from '@/lib/client/error-text'
 
 interface EventMapping {
   id: string
@@ -35,11 +38,22 @@ interface AsanaConfigProps {
   enabled: boolean
 }
 
+const WORDS = {
+  eventDescription: {
+    id: 'admin.integrationProviders.asana.eventDescription',
+    defaultMessage: 'Automatically create an Asana task when new feedback is submitted',
+  },
+  destination: {
+    id: 'admin.integrationProviders.asana.destination',
+    defaultMessage: 'New feedback tasks will be created in this project.',
+  },
+} satisfies Record<string, MessageDescriptor>
+
 const EVENT_CONFIG = [
   {
     id: 'post.created' as const,
-    label: 'Create task from new feedback',
-    description: 'Automatically create an Asana task when new feedback is submitted',
+    label: PROVIDER_WORDS.createTaskEvent,
+    description: WORDS.eventDescription,
   },
 ]
 
@@ -49,6 +63,7 @@ export function AsanaConfig({
   initialEventMappings,
   enabled,
 }: AsanaConfigProps) {
+  const intl = useIntl()
   const updateMutation = useUpdateIntegration()
   const [projects, setProjects] = useState<AsanaProject[]>([])
   const [loadingProjects, setLoadingProjects] = useState(false)
@@ -72,11 +87,11 @@ export function AsanaConfig({
       const result = await fetchAsanaProjectsFn()
       setProjects(result)
     } catch {
-      setProjectError('Failed to load projects. Please try again.')
+      setProjectError(intl.formatMessage(PROVIDER_WORDS.projectsFailed))
     } finally {
       setLoadingProjects(false)
     }
-  }, [])
+  }, [intl])
 
   useEffect(() => {
     fetchProjects()
@@ -114,9 +129,11 @@ export function AsanaConfig({
       <div className="flex items-center justify-between">
         <div>
           <Label htmlFor="enabled-toggle" className="text-base font-medium">
-            Integration enabled
+            {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
           </Label>
-          <p className="text-xs text-muted-foreground">Turn off to pause all Asana task syncing</p>
+          <p className="text-xs text-muted-foreground">
+            {intl.formatMessage(PROVIDER_WORDS.pauseTaskSyncing, { name: 'Asana' })}
+          </p>
         </div>
         <Switch
           id="enabled-toggle"
@@ -128,7 +145,7 @@ export function AsanaConfig({
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label htmlFor="project-select">Project</Label>
+          <Label htmlFor="project-select">{intl.formatMessage(PROVIDER_WORDS.project)}</Label>
           <Button
             variant="ghost"
             size="sm"
@@ -137,7 +154,7 @@ export function AsanaConfig({
             className="h-8 gap-1.5 text-xs"
           >
             <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingProjects ? 'animate-spin' : ''}`} />
-            Refresh
+            {intl.formatMessage(PROVIDER_WORDS.refresh)}
           </Button>
         </div>
         {projectError ? (
@@ -152,10 +169,10 @@ export function AsanaConfig({
               {loadingProjects ? (
                 <div className="flex items-center gap-2">
                   <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>Loading projects...</span>
+                  <span>{intl.formatMessage(PROVIDER_WORDS.loadingProjects)}</span>
                 </div>
               ) : (
-                <SelectValue placeholder="Select a project" />
+                <SelectValue placeholder={intl.formatMessage(PROVIDER_WORDS.selectProject)} />
               )}
             </SelectTrigger>
             <SelectContent>
@@ -170,14 +187,14 @@ export function AsanaConfig({
             </SelectContent>
           </Select>
         )}
-        <p className="text-xs text-muted-foreground">
-          New feedback tasks will be created in this project.
-        </p>
+        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
       </div>
 
       <div className="space-y-3">
-        <Label className="text-base font-medium">Events</Label>
-        <p className="text-xs text-muted-foreground">Choose which events trigger task creation</p>
+        <Label className="text-base font-medium">{intl.formatMessage(PROVIDER_WORDS.events)}</Label>
+        <p className="text-xs text-muted-foreground">
+          {intl.formatMessage(PROVIDER_WORDS.chooseTaskEvents)}
+        </p>
         <div className="space-y-3 pt-2">
           {EVENT_CONFIG.map((event) => (
             <div
@@ -185,8 +202,10 @@ export function AsanaConfig({
               className="flex items-center justify-between rounded-lg border border-border/50 p-3"
             >
               <div>
-                <div className="font-medium text-sm">{event.label}</div>
-                <div className="text-xs text-muted-foreground">{event.description}</div>
+                <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
+                <div className="text-xs text-muted-foreground">
+                  {intl.formatMessage(event.description)}
+                </div>
               </div>
               <Switch
                 checked={eventSettings[event.id] ?? false}
@@ -201,13 +220,13 @@ export function AsanaConfig({
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
-          <span>Saving...</span>
+          <span>{intl.formatMessage(PROVIDER_WORDS.saving)}</span>
         </div>
       )}
 
       {updateMutation.isError && (
         <div className="text-sm text-destructive">
-          {updateMutation.error?.message || 'Failed to save changes'}
+          {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
 

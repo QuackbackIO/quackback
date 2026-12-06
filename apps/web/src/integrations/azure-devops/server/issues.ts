@@ -9,7 +9,7 @@ import type { IssueTrackerCapability, ParsedIssueRef } from '@/lib/server/integr
 import { createWorkItem } from '@/integrations/azure-devops/server/api'
 import { organizationFromUrl } from '@/integrations/azure-devops/server/url'
 import { escapeHtml, issueError } from '@/lib/server/integrations/message-utils'
-import { ValidationError } from '@/lib/shared/errors'
+import { ValidationError, withRefusalValues } from '@/lib/shared/errors'
 
 /** Markdown → minimal HTML for the work-item description field: escaped text,
  *  one <p> per blank-line-separated block, <br> within blocks. Deliberately
@@ -39,9 +39,12 @@ export const azureDevOpsIssues: IssueTrackerCapability = {
     const configuredOrg =
       typeof config.organizationName === 'string' ? config.organizationName.toLowerCase() : null
     if (configuredOrg && urlOrg && urlOrg !== configuredOrg) {
-      throw new ValidationError(
-        'ORG_MISMATCH',
-        `Work item must belong to the connected organization (${configuredOrg})`
+      throw withRefusalValues(
+        new ValidationError(
+          'ORG_MISMATCH',
+          `Work item must belong to the connected organization (${configuredOrg})`
+        ),
+        { organization: configuredOrg }
       )
     }
     return { externalId: String(id), externalDisplayId: `#${id}`, externalUrl: trimmed }

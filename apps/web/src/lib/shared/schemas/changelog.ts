@@ -109,6 +109,11 @@ export const listPublicChangelogsSchema = z.object({
   limit: PageLimitSchema,
 })
 
+/** The widget's reads also send the language the widget shows. */
+const widgetPageLocale = { locale: z.string().max(35).optional() }
+export const widgetListChangelogsSchema = listPublicChangelogsSchema.extend(widgetPageLocale)
+export const widgetGetChangelogSchema = getChangelogSchema.extend(widgetPageLocale)
+
 // Export types inferred from schemas
 export type CreateChangelogInput = z.infer<typeof createChangelogSchema>
 export type UpdateChangelogInput = z.infer<typeof updateChangelogSchema>

@@ -13,7 +13,8 @@
  *     the preview honours it like the SDK would, but only from its own origin.
  */
 import { describe, it, expect, beforeEach } from 'vitest'
-import { render, screen, fireEvent, act } from '@testing-library/react'
+import { screen, fireEvent, act } from '@testing-library/react'
+import { renderInEnglish as render } from '@/test/english-intl'
 import { createIntl } from 'react-intl'
 import { WidgetPreview } from '../widget-preview'
 import { buildPreviewScene, type PreviewMoment } from '../preview-scene'

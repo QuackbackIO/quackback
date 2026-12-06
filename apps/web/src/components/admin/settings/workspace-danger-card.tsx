@@ -1,4 +1,6 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
+import type { ReactNode } from 'react'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -20,6 +22,7 @@ export function WorkspaceDangerCard({
   /** Typed back to confirm. Without one, the word "delete" is typed instead. */
   workspaceName?: string
 }) {
+  const intl = useIntl()
   const [wipeOpen, setWipeOpen] = useState(false)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -37,7 +40,15 @@ export function WorkspaceDangerCard({
       const result = await wipeCloudWorkspaceFn({ data: { confirm: 'wipe' } })
       window.location.assign(result.dashboardUrl)
     } catch (err) {
-      setError(errorText(err, 'Could not delete this workspace'))
+      setError(
+        errorText(
+          err,
+          intl.formatMessage({
+            id: 'admin.settings.workspace.workspaceDangerCard.deleteFailed',
+            defaultMessage: 'Could not delete this workspace',
+          })
+        )
+      )
       setBusy(false)
       setWipeOpen(false)
     }
@@ -49,11 +60,27 @@ export function WorkspaceDangerCard({
   }
 
   return (
-    <SettingsCard variant="danger" title="Danger zone">
+    <SettingsCard
+      variant="danger"
+      title={intl.formatMessage({
+        id: 'admin.settings.workspace.workspaceDangerCard.dangerZone',
+        defaultMessage: 'Danger zone',
+      })}
+    >
       <SettingRows>
         <SettingRow
-          label="Delete workspace"
-          description={`Takes this workspace offline. You can restore it from your Quackback dashboard for ${RESTORE_WINDOW_DAYS} days, then it's permanently deleted.`}
+          label={intl.formatMessage({
+            id: 'admin.settings.workspace.workspaceDangerCard.deleteWorkspace',
+            defaultMessage: 'Delete workspace',
+          })}
+          description={intl.formatMessage(
+            {
+              id: 'admin.settings.workspace.workspaceDangerCard.deleteDescription',
+              defaultMessage:
+                "Takes this workspace offline. You can restore it from your Quackback dashboard for {days} days, then it's permanently deleted.",
+            },
+            { days: RESTORE_WINDOW_DAYS }
+          )}
           control={
             <Button
               size="sm"
@@ -61,7 +88,10 @@ export function WorkspaceDangerCard({
               disabled={busy}
               onClick={() => setOpen(true)}
             >
-              Delete workspace
+              <FormattedMessage
+                id="admin.settings.workspace.workspaceDangerCard.deleteWorkspace2"
+                defaultMessage="Delete workspace"
+              />
             </Button>
           }
         />
@@ -70,34 +100,73 @@ export function WorkspaceDangerCard({
       <ConfirmDialog
         open={wipeOpen}
         onOpenChange={setOpen}
-        title="Delete workspace?"
-        description={`It goes offline straight away for everyone, including your portal, widget and custom domain. You can restore it from your Quackback dashboard for ${RESTORE_WINDOW_DAYS} days. After that it's permanently deleted. A paid plan won't renew.`}
+        title={intl.formatMessage({
+          id: 'admin.settings.workspace.workspaceDangerCard.deleteWorkspace3',
+          defaultMessage: 'Delete workspace?',
+        })}
+        description={intl.formatMessage(
+          {
+            id: 'admin.settings.workspace.workspaceDangerCard.confirmDescription',
+            defaultMessage:
+              "It goes offline straight away for everyone, including your portal, widget and custom domain. You can restore it from your Quackback dashboard for {days} days. After that it's permanently deleted. A paid plan won't renew.",
+          },
+          { days: RESTORE_WINDOW_DAYS }
+        )}
         variant="destructive"
-        confirmLabel={busy ? 'Deleting…' : 'Delete workspace'}
+        confirmLabel={
+          busy
+            ? intl.formatMessage({
+                id: 'admin.settings.workspace.workspaceDangerCard.deleting',
+                defaultMessage: 'Deleting…',
+              })
+            : intl.formatMessage({
+                id: 'admin.settings.workspace.workspaceDangerCard.deleteWorkspaceButton',
+                defaultMessage: 'Delete workspace',
+              })
+        }
         isPending={busy}
         confirmDisabled={!confirmed}
         onConfirm={wipe}
       >
         <div className="space-y-3">
           <p className="text-sm text-muted-foreground">
-            Need a copy first?{' '}
-            <Link
-              to="/admin/settings/imports"
-              className="font-medium text-foreground underline decoration-foreground/30 underline-offset-2"
-            >
-              Export your data
-            </Link>{' '}
-            before you delete.
+            <FormattedMessage
+              id="admin.settings.workspace.workspaceDangerCard.needACopy"
+              defaultMessage="Need a copy first? <link>Export your data</link> before you delete."
+              values={{
+                link: (chunks: ReactNode[]) => (
+                  <Link
+                    to="/admin/settings/imports"
+                    className="font-medium text-foreground underline decoration-foreground/30 underline-offset-2"
+                  >
+                    {chunks}
+                  </Link>
+                ),
+              }}
+            />
           </p>
           <label className="block space-y-1.5 text-sm">
             <span>
-              Type <span className="font-semibold">{expected}</span> to confirm
+              <FormattedMessage
+                id="admin.settings.workspace.workspaceDangerCard.typeWordToConfirm"
+                defaultMessage="Type <b>{word}</b> to confirm"
+                values={{
+                  word: expected,
+                  b: (chunks: ReactNode[]) => <span className="font-semibold">{chunks}</span>,
+                }}
+              />
             </span>
             <Input
               value={typed}
               onChange={(event) => setTyped(event.target.value)}
               autoComplete="off"
-              aria-label={`Type ${expected} to confirm`}
+              aria-label={intl.formatMessage(
+                {
+                  id: 'admin.settings.workspace.workspaceDangerCard.typeToConfirm',
+                  defaultMessage: 'Type {word} to confirm',
+                },
+                { word: expected }
+              )}
             />
           </label>
         </div>

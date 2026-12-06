@@ -34,12 +34,21 @@ const vector = customType<{ data: number[] }>({
 // ============================================
 
 /**
- * Locale -> Postgres regconfig for per-locale keyword FTS. Stock Postgres
- * ships no CJK tokenizer, so zh-cn/zh-tw fall back to 'simple' (whitespace/
- * punctuation tokenizing, no stemming) rather than a language-specific
- * config. This is the single source of truth: {@link localeRegconfigCaseSql}
+ * Locale -> Postgres regconfig for per-locale keyword FTS: each language with
+ * a stemmer every supported Postgres ships, by product code. Languages
+ * without one (Chinese, Japanese, Korean, Thai, Polish, Ukrainian and the
+ * rest) fall back to 'simple' (whitespace/punctuation tokens, no stemming,
+ * no stopwords), never to English, whose stemming and stopwords mangle
+ * another language's words. Codes the product has no catalogue for yet are
+ * listed so a new language needs no migration. Every config here ships with
+ * PostgreSQL 14, the oldest the product supports (search-regconfig.db.test
+ * holds its list); estonian, added in Postgres 18, is left out until the
+ * oldest supported Postgres has it.
+ *
+ * This is the single source of truth: {@link localeRegconfigCaseSql}
  * generates the migration's GENERATED column expression from it, and the
  * help-center search service imports it to build matching tsquery calls.
+ * Changing it means a migration that rebuilds the generated search columns.
  */
 export const LOCALE_TO_REGCONFIG: Record<string, string> = {
   en: 'english',
@@ -50,12 +59,30 @@ export const LOCALE_TO_REGCONFIG: Record<string, string> = {
   ru: 'russian',
   nl: 'dutch',
   'pt-br': 'portuguese',
-  'zh-cn': 'simple',
-  'zh-tw': 'simple',
+  'pt-pt': 'portuguese',
+  da: 'danish',
+  el: 'greek',
+  fi: 'finnish',
+  hu: 'hungarian',
+  id: 'indonesian',
+  it: 'italian',
+  lt: 'lithuanian',
+  nb: 'norwegian',
+  ro: 'romanian',
+  sv: 'swedish',
+  tr: 'turkish',
+  ca: 'catalan',
+  hi: 'hindi',
+  sr: 'serbian',
 }
 
+/** The regconfig for a language with no stemmer: words as written. */
+export const FALLBACK_REGCONFIG = 'simple'
+
 export function regconfigForLocale(locale: string): string {
-  return LOCALE_TO_REGCONFIG[locale] ?? 'english'
+  return Object.prototype.hasOwnProperty.call(LOCALE_TO_REGCONFIG, locale)
+    ? LOCALE_TO_REGCONFIG[locale]
+    : FALLBACK_REGCONFIG
 }
 
 /**
@@ -71,10 +98,10 @@ export function regconfigForLocale(locale: string): string {
  */
 export function localeRegconfigCaseSql(localeExpr: string): string {
   const whens = Object.entries(LOCALE_TO_REGCONFIG)
-    .filter(([, cfg]) => cfg !== 'english')
+    .filter(([, cfg]) => cfg !== FALLBACK_REGCONFIG)
     .map(([locale, cfg]) => `WHEN '${locale}' THEN '${cfg}'::regconfig`)
     .join(' ')
-  return `CASE ${localeExpr} ${whens} ELSE 'english'::regconfig END`
+  return `CASE ${localeExpr} ${whens} ELSE '${FALLBACK_REGCONFIG}'::regconfig END`
 }
 
 // ============================================
@@ -160,7 +187,7 @@ export const helpCenterArticles = pgTable(
      * current when the article moves or its audience changes.
      */
     textRevision: integer('text_revision').notNull().default(1),
-    searchVector: tsvector('search_vector').generatedAlwaysAs(
+    searchVector: tsvector('search_vector_v2').generatedAlwaysAs(
       sql`setweight(to_tsvector(${sql.raw(localeRegconfigCaseSql('locale'))}, coalesce(title, '')), 'A') || setweight(to_tsvector(${sql.raw(localeRegconfigCaseSql('locale'))}, coalesce(content, '')), 'B')`
     ),
     embedding: vector('embedding'),
@@ -178,7 +205,7 @@ export const helpCenterArticles = pgTable(
     index('kb_articles_deleted_at_idx').on(table.deletedAt),
     index('kb_articles_category_published_idx').on(table.categoryId, table.publishedAt),
     index('kb_articles_category_position_idx').on(table.categoryId, table.position),
-    index('kb_articles_search_vector_idx').using('gin', table.searchVector),
+    index('kb_articles_search_vector_v2_idx').using('gin', table.searchVector),
     // Workspace search: a title containing the query anywhere inside (0309).
     index('kb_articles_title_trgm_idx').using('gin', table.title.op('gin_trgm_ops')),
     index('kb_articles_embedding_hnsw_idx')
@@ -345,7 +372,7 @@ export const helpCenterArticleTranslations = pgTable(
     pendingAt: timestamp('pending_at', { withTimezone: true }),
     /** Checks on the latest AI text of this row: the pending update, else the AI draft. */
     checkResult: jsonb('check_result').$type<TranslationCheckResult>(),
-    searchVector: tsvector('search_vector').generatedAlwaysAs(
+    searchVector: tsvector('search_vector_v2').generatedAlwaysAs(
       sql`setweight(to_tsvector(${sql.raw(localeRegconfigCaseSql('locale'))}, coalesce(title, '')), 'A') || setweight(to_tsvector(${sql.raw(localeRegconfigCaseSql('locale'))}, coalesce(content, '')), 'B')`
     ),
     createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
@@ -354,7 +381,7 @@ export const helpCenterArticleTranslations = pgTable(
   (table) => [
     uniqueIndex('kb_article_translations_unique_idx').on(table.articleId, table.locale),
     index('kb_article_translations_locale_idx').on(table.locale),
-    index('kb_article_translations_search_vector_idx').using('gin', table.searchVector),
+    index('kb_article_translations_search_vector_v2_idx').using('gin', table.searchVector),
   ]
 )
 

@@ -25,7 +25,7 @@ Hard rule (test-enforced, not just snapshotted): no package imports app code.
 Top-level directories of src, with lib split one level deeper; root-level files form `(root)`. The components -> lib/server edge is the TanStack Start server-function pattern, recorded as reality.
 
 Nodes (12): (root), components, integrations, lib/build, lib/client, lib/server, lib/shared, locales, routes, styles, test, types
-Edges (30):
+Edges (31):
 
 - (root) -> components
 - (root) -> lib/client
@@ -49,6 +49,7 @@ Edges (30):
 - lib/shared -> lib/server
 - lib/shared -> locales
 - lib/shared -> styles
+- locales -> lib/shared
 - routes -> (root)
 - routes -> components
 - routes -> integrations
@@ -61,7 +62,7 @@ Edges (30):
 ## 3. Server domains (lib/server/domains)
 
 Nodes (57): activity, admin-overview, ai, analytics, api, api-keys, assistant, attribute-definitions, billing, boards, brand-import, changelog, channel-accounts, channels, comments, companies, company-attributes, conversation, conversation-attributes, conversation-views, domain-proof, embeddings, export, files, help-center, import, inbox, macros, merge-suggestions, moderation, notifications, office-hours, onboarding, plan-limits, platform-credentials, post-tags, post-views, posts, principals, push-devices, roadmaps, roles, segments, sentiment, settings, settings-registry, sla, status, statuses, subscriptions, summary, teams, tickets, user-attributes, users, webhooks, workflows
-Edges (197):
+Edges (208):
 
 - activity -> principals
 - admin-overview -> changelog
@@ -109,6 +110,7 @@ Edges (197):
 - brand-import -> settings
 - changelog -> ai
 - changelog -> embeddings
+- changelog -> plan-limits
 - changelog -> settings
 - channel-accounts -> conversation
 - channel-accounts -> domain-proof
@@ -134,6 +136,7 @@ Edges (197):
 - conversation -> conversation-attributes
 - conversation -> files
 - conversation -> notifications
+- conversation -> onboarding
 - conversation -> posts
 - conversation -> principals
 - conversation -> settings
@@ -177,9 +180,14 @@ Edges (197):
 - onboarding -> api
 - onboarding -> api-keys
 - onboarding -> assistant
+- onboarding -> channel-accounts
+- onboarding -> conversation
 - onboarding -> help-center
+- onboarding -> posts
 - onboarding -> principals
 - onboarding -> settings
+- onboarding -> status
+- onboarding -> statuses
 - onboarding -> users
 - plan-limits -> ai
 - plan-limits -> billing
@@ -188,10 +196,12 @@ Edges (197):
 - plan-limits -> settings
 - posts -> activity
 - posts -> ai
+- posts -> assistant
 - posts -> changelog
 - posts -> comments
 - posts -> embeddings
 - posts -> merge-suggestions
+- posts -> onboarding
 - posts -> plan-limits
 - posts -> principals
 - posts -> settings
@@ -201,6 +211,7 @@ Edges (197):
 - principals -> roles
 - principals -> settings
 - principals -> teams
+- principals -> users
 - roadmaps -> posts
 - roles -> plan-limits
 - roles -> settings
@@ -245,6 +256,7 @@ Edges (197):
 - users -> principals
 - webhooks -> plan-limits
 - webhooks -> settings
+- workflows -> ai
 - workflows -> assistant
 - workflows -> conversation
 - workflows -> conversation-attributes
@@ -265,4 +277,4 @@ Edges (197):
 
 Strongly connected components with more than one domain. A new entry here is a new cycle and needs an explicit decision.
 
-- activity <-> ai <-> api <-> api-keys <-> assistant <-> billing <-> boards <-> changelog <-> channel-accounts <-> channels <-> comments <-> conversation <-> conversation-attributes <-> domain-proof <-> embeddings <-> files <-> help-center <-> inbox <-> merge-suggestions <-> plan-limits <-> posts <-> principals <-> roles <-> settings <-> sla <-> status <-> subscriptions <-> tickets <-> users <-> webhooks <-> workflows
+- activity <-> ai <-> api <-> api-keys <-> assistant <-> billing <-> boards <-> changelog <-> channel-accounts <-> channels <-> comments <-> conversation <-> conversation-attributes <-> domain-proof <-> embeddings <-> files <-> help-center <-> inbox <-> merge-suggestions <-> onboarding <-> plan-limits <-> posts <-> principals <-> roles <-> settings <-> sla <-> status <-> subscriptions <-> tickets <-> users <-> webhooks <-> workflows

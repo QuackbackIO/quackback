@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useCallback, useMemo, useState, startTransition } from 'react'
 import { useInfiniteQuery } from '@tanstack/react-query'
 import { useNavigate } from '@tanstack/react-router'
@@ -25,7 +26,7 @@ import { useDeleteStatusIncident } from '@/lib/client/mutations/status'
 import { LifecycleBadge } from './status-incident-fields'
 import { ReportIncidentDialog } from './status-report-incident-dialog'
 import { ScheduleMaintenanceButton } from './maintenance/schedule-maintenance-button'
-import { IMPACT_COLORS, IMPACT_LABELS, LIFECYCLE_LABELS } from './status-admin-colors'
+import { IMPACT_COLORS, impactLabel, LIFECYCLE_LABELS } from './status-admin-colors'
 
 type SortMode = 'newest' | 'impact'
 
@@ -60,6 +61,7 @@ export function StatusIncidentList({
   quietEmpty,
   footer,
 }: StatusIncidentListProps) {
+  const intl = useIntl()
   const navigate = useNavigate({ from: Route.fullPath })
   const search = Route.useSearch()
   const [sort, setSort] = useState<SortMode>('newest')
@@ -114,17 +116,32 @@ export function StatusIncidentList({
         <AdminListHeader
           searchValue={searchValue}
           onSearchChange={setSearchValue}
-          searchPlaceholder="Search incidents…"
+          searchPlaceholder={intl.formatMessage({
+            id: 'admin.status.incidentList.searchPlaceholder',
+            defaultMessage: 'Search incidents…',
+          })}
           sortOptions={[
-            { value: 'newest', label: 'Newest' },
-            { value: 'impact', label: 'Impact' },
+            {
+              value: 'newest',
+              label: intl.formatMessage({
+                id: 'admin.status.incidentList.newest',
+                defaultMessage: 'Newest',
+              }),
+            },
+            {
+              value: 'impact',
+              label: intl.formatMessage({
+                id: 'admin.status.incidentList.impact',
+                defaultMessage: 'Impact',
+              }),
+            },
           ]}
           activeSort={sort}
           onSortChange={(v) => setSort(v as SortMode)}
           action={
             // One primary action per tab: on the maintenance tab the
             // schedule button takes the primary slot.
-            <div className="flex items-center gap-2 ml-auto">
+            <div className="flex items-center gap-2 ms-auto">
               {kind === 'maintenance' ? (
                 <ScheduleMaintenanceButton variant="default" />
               ) : (
@@ -154,7 +171,14 @@ export function StatusIncidentList({
         ) : items.length === 0 && quietEmpty && !searchValue ? null : items.length === 0 ? (
           <EmptyState
             icon={ExclamationTriangleIcon}
-            title={searchValue ? 'No incidents match your search' : emptyMessage}
+            title={
+              searchValue
+                ? intl.formatMessage({
+                    id: 'admin.status.incidentList.noIncidentsMatchYour',
+                    defaultMessage: 'No incidents match your search',
+                  })
+                : emptyMessage
+            }
             className="h-48"
           />
         ) : (
@@ -183,9 +207,19 @@ export function StatusIncidentList({
       <ConfirmDialog
         open={!!deleteTarget}
         onOpenChange={(o) => !o && setDeleteTarget(null)}
-        title="Delete incident?"
-        description="It will be removed from your status page and incident history. Any services it affects go back to the status set by your other open incidents."
-        confirmLabel="Delete"
+        title={intl.formatMessage({
+          id: 'admin.status.incidentList.deleteIncident',
+          defaultMessage: 'Delete incident?',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.status.incidentList.itWillBeRemoved',
+          defaultMessage:
+            'It will be removed from your status page and incident history. Any services it affects go back to the status set by your other open incidents.',
+        })}
+        confirmLabel={intl.formatMessage({
+          id: 'admin.status.incidentList.delete',
+          defaultMessage: 'Delete',
+        })}
         variant="destructive"
         isPending={deleteMutation.isPending}
         onConfirm={confirmDelete}
@@ -203,6 +237,7 @@ function StatusIncidentRow({
   onOpen: (id: string) => void
   onDelete: (incident: StatusIncidentAdmin) => void
 }) {
+  const intl = useIntl()
   const lastUpdate = incident.updates[incident.updates.length - 1]
   const preview = lastUpdate?.body ?? ''
   const lifecycle = incident.status as keyof typeof LIFECYCLE_LABELS
@@ -221,14 +256,20 @@ function StatusIncidentRow({
       />
 
       <div className="flex-1 min-w-0">
-        <h3 className="font-semibold text-base text-foreground line-clamp-1">{incident.title}</h3>
-        {preview && <p className="text-sm text-muted-foreground/60 line-clamp-1 mt-1">{preview}</p>}
+        <h3 className="font-semibold text-base text-foreground line-clamp-1">
+          <span dir="auto">{incident.title}</span>
+        </h3>
+        {preview && (
+          <p className="text-sm text-muted-foreground/60 line-clamp-1 mt-1">
+            <span dir="auto">{preview}</span>
+          </p>
+        )}
 
         <div className="flex items-center flex-wrap gap-2 text-xs text-muted-foreground mt-2.5">
           <LifecycleBadge status={lifecycle} />
           <span>·</span>
           <Badge variant="outline" size="sm">
-            {IMPACT_LABELS[incident.impact]}
+            {impactLabel(intl, incident.impact)}
           </Badge>
           {visibleComponents.map((c) => (
             <span
@@ -239,13 +280,17 @@ function StatusIncidentRow({
                 className="h-1.5 w-1.5 rounded-full"
                 style={{ backgroundColor: IMPACT_COLORS[incident.impact] }}
               />
-              {c.name}
+              <span dir="auto">{c.name}</span>
             </span>
           ))}
           {overflow > 0 && <span>+{overflow}</span>}
           <span>·</span>
           <span>
-            {incident.updates.length} update{incident.updates.length === 1 ? '' : 's'}
+            <FormattedMessage
+              id="admin.status.incidentList.updateCount"
+              defaultMessage={'{count, plural, one {# update} other {# updates}}'}
+              values={{ count: incident.updates.length }}
+            />
           </span>
           <span>·</span>
           <TimeAgo date={lastUpdate?.createdAt ?? incident.startedAt} />
@@ -253,7 +298,7 @@ function StatusIncidentRow({
       </div>
 
       <div
-        className="absolute right-2 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition-opacity"
+        className="absolute end-2 top-1/2 -translate-y-1/2 opacity-0 group-hover:opacity-100 transition-opacity"
         onClick={(e) => e.stopPropagation()}
       >
         <DropdownMenu>
@@ -267,8 +312,8 @@ function StatusIncidentRow({
               onClick={() => onDelete(incident)}
               className="text-destructive focus:text-destructive"
             >
-              <TrashIcon className="mr-2 h-4 w-4" />
-              Delete
+              <TrashIcon className="me-2 h-4 w-4" />
+              <FormattedMessage id="admin.status.incidentList.delete2" defaultMessage="Delete" />
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
