@@ -127,7 +127,7 @@ test.describe('the language a sign-in records', () => {
         const { context } = await openSignInLink(browser, signInLinkOf(mail), tag, 'BR')
         await context.close()
       }
-      await signIn('ja-JP')
+      await signIn('eo')
       expect((await storedLanguage(customer.userUuid)).detected).toBe('uk')
 
       await signIn('pt-BR')

@@ -121,15 +121,18 @@ export async function bodyLayout(
 
 /**
  * Every visible line that reads in its own direction (unicode-bidi:
- * plaintext) and holds Arabic, but whose first letter outside its isolated
- * parts (a name passed into the sentence as its own element) is Latin: such a
- * line is laid out left to right, so an Arabic sentence that opens with an
+ * plaintext) and holds right-to-left letters (Arabic script or Hebrew), but
+ * whose first letter outside its isolated parts (a name passed into the
+ * sentence as its own element) is Latin: such a line is laid out left to
+ * right, so a right-to-left sentence that opens with an
  * English name reads in the wrong order. Each is named by its tag and text.
  */
-export async function latinLedArabic(scope: Page | FrameLocator): Promise<string[]> {
+export async function latinLedRtl(scope: Page | FrameLocator): Promise<string[]> {
   return scope.locator('body').evaluate((body) => {
-    const arabic = /[؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/
-    const strong = /[A-Za-zÀ-ɏ؀-ۿݐ-ݿﭐ-﷿ﹰ-﻿]/
+    // Arabic script (Arabic, Persian, Urdu) and Hebrew.
+    const arabic = /[\u0590-\u05ff\u0600-\u06ff\u0750-\u077f\ufb1d-\ufdff\ufe70-\ufeff]/
+    const strong =
+      /[A-Za-z\u00c0-\u024f\u0590-\u05ff\u0600-\u06ff\u0750-\u077f\ufb1d-\ufdff\ufe70-\ufeff]/
     const isolated = (el: Element) => {
       const bidi = getComputedStyle(el).unicodeBidi
       return el.hasAttribute('dir') || bidi.includes('isolate') || bidi === 'plaintext'

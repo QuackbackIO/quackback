@@ -134,7 +134,42 @@ Quackback.init({
     'nl' |
     'pl' |
     'th' |
-    'uk', // each user's own language in your app; leave out for a fixed one (see Language)
+    'uk' |
+    'it' |
+    'pt-PT' |
+    'sv' |
+    'da' |
+    'nb' |
+    'fi' |
+    'tr' |
+    'id' |
+    'ro' |
+    'hu' |
+    'ja' |
+    'ko' |
+    'vi' |
+    'he' |
+    'fa' |
+    'ur' |
+    'hi' |
+    'bn' |
+    'ms' |
+    'fil' |
+    'cs' |
+    'sk' |
+    'el' |
+    'bg' |
+    'hr' |
+    'sr' |
+    'bs' |
+    'sl' |
+    'lt' |
+    'lv' |
+    'et' |
+    'ca' |
+    'sw' |
+    'mn' |
+    'uz', // each user's own language in your app; leave out for a fixed one (see Language)
   identity: { ssoToken }, // bundle identify into init
   tracking: true, // false = no pageview beacons or new device id until tracking(true)
   whatsNew: true, // false = no "What's new" card on this page; the badge is unchanged

@@ -134,7 +134,7 @@
       "serverRequests": 1,
       "requests": 133,
       "jsRequests": 126,
-      "jsKB": 434.6,
+      "jsKB": 443.5,
       "htmlTransferKB": 38.1,
       "componentRenders": 487
     },
@@ -373,7 +373,7 @@
       "serverRequests": 1,
       "requests": 133,
       "jsRequests": 126,
-      "jsKB": 434.6,
+      "jsKB": 443.5,
       "htmlTransferKB": 38.1,
       "componentRenders": 516
     },
@@ -386,7 +386,7 @@
       "serverRequests": 1,
       "requests": 132,
       "jsRequests": 127,
-      "jsKB": 443.2,
+      "jsKB": 452.9,
       "htmlTransferKB": 30.6,
       "componentRenders": 340
     },
@@ -522,7 +522,7 @@
     },
     "sweep:doc:admin:/admin/settings/channels/messenger": {
       "dbQueries": 6,
-      "htmlKB": 80.5
+      "htmlKB": 89.1
     },
     "sweep:ui:admin:/admin/settings/channels/messenger": {
       "dbQueries": 6,

@@ -9,6 +9,12 @@
  * lib/shared/keyword-terms) are matched as substrings of the article's title
  * and body instead, with or without a query embedding.
  *
+ * Korean separates words with spaces but writes particles and endings onto
+ * the word before them (비밀번호를, "the password" as an object), so the
+ * written word is one token and a question's bare word (비밀번호) is not a
+ * full-text match. A question's Korean words are matched as substrings too,
+ * alongside the full-text test, which still ranks an exact word.
+ *
  * COST. No index serves a substring test: each search reads the title and
  * body of every candidate article and tests each word against them, once
  * per article for the match (the joined text and the word count are each
@@ -35,6 +41,9 @@ import type { SQL } from 'drizzle-orm'
 import { helpCenterArticles, sql, type helpCenterArticleTranslations } from '@/lib/server/db'
 import { keywordSearchTerms, likeText } from '@/lib/shared/keyword-terms'
 
+/** Korean script: its words carry particles, so they also match as substrings. */
+const HANGUL = /\p{Script=Hangul}/u
+
 /**
  * The share of a question's unspaced-script words an article must contain to
  * count as a substring hit: one of one or two words, two of three or four.
@@ -60,7 +69,7 @@ export function unspacedWordScore(
   floor: number
 ): SQL<number> | null {
   const patterns = keywordSearchTerms(query)
-    .filter((term) => term.kind === 'substring')
+    .filter((term) => term.kind === 'substring' || HANGUL.test(term.text))
     .map((term) => `%${likeText(term.text)}%`)
   if (patterns.length === 0) return null
   const tests = patterns.map(

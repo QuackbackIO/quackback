@@ -1,9 +1,11 @@
 # Translating Quackback
 
-Quackback ships in 13 languages: English (`en`), German (`de`), French (`fr`),
-Spanish (`es`), Arabic (`ar`), Russian (`ru`), Brazilian Portuguese (`pt-br`),
-Simplified Chinese (`zh-cn`), Traditional Chinese (`zh-tw`), Dutch (`nl`),
-Polish (`pl`), Thai (`th`) and Ukrainian (`uk`).
+Quackback ships in every language listed in the language table,
+`apps/web/src/lib/shared/languages.ts`: English (`en`), German (`de`), French
+(`fr`), Spanish (`es`), Arabic (`ar`), Russian (`ru`), Brazilian Portuguese
+(`pt-br`), Simplified Chinese (`zh-cn`), Traditional Chinese (`zh-tw`), Dutch
+(`nl`), Polish (`pl`), Thai (`th`), Ukrainian (`uk`) and the languages added
+after them, each with a row at the end of the table.
 
 This guide is for contributors who add or change text in the app. It covers
 where strings live, how a page loads them, dates and numbers, and the tests
@@ -63,6 +65,18 @@ wording keeps the key.
   - Traditional Chinese uses "你".
   - Polish uses the "Ty" form and calls feedback "Zgłoszenia".
   - Dutch uses "je".
+  - Italian uses "tu".
+  - European Portuguese addresses the reader with third-person verb forms
+    and no pronoun, and quotes with « ».
+  - Swedish, Danish and Norwegian Bokmål use "du".
+  - Finnish uses "sinä".
+  - Turkish uses "siz".
+  - Indonesian uses "Anda", always with a capital A.
+  - Romanian uses the polite plural, "dumneavoastră".
+  - Hungarian addresses the reader through the informal verb form with no
+    pronoun, and buttons use the action noun ("Mentés").
+  - Each language's full conventions are in
+    `apps/web/src/locales/glossary/<code>.md`.
 - Names that a workspace wrote (boards, statuses, teams, custom roles) are
   shown as written and never go in the catalogue.
 - The server returns error codes and values, not English sentences, for a
@@ -241,7 +255,8 @@ MCP descriptions and the model prompts all read the table.
    `SAME_AS_ENGLISH`.
 
 5. Add the words the language keeps in English to `SAME_AS_ENGLISH` in
-   `locales/__tests__/same-as-english.ts`.
+   `locales/__tests__/same-as-english.ts`. A long list goes in its own file,
+   `locales/__tests__/same-as-english/<code>.ts`, imported there.
 6. Add the language to the widget SDK, which cannot import the app:
    `WIDGET_LOCALES` in `packages/widget/src/types.ts`, its labels in
    `packages/widget/src/core/labels.ts`, and the list in
