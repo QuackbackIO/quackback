@@ -84,11 +84,11 @@ With `docker-compose.prod.yml`, pin the release with `QUACKBACK_TAG` in `.env`.
 
 ### Required
 
-| Variable       | Description                     | Example                                           |
-| -------------- | ------------------------------- | ------------------------------------------------- |
-| `DATABASE_URL` | PostgreSQL connection string    | `postgresql://user:pass@localhost:5432/quackback` |
-| `SECRET_KEY`   | Auth encryption key (32+ chars) | `your-very-long-random-secret-key`                |
-| `BASE_URL`     | Public URL of your instance     | `https://feedback.yourcompany.com`                |
+| Variable       | Description                                                                              | Example                                           |
+| -------------- | ---------------------------------------------------------------------------------------- | ------------------------------------------------- |
+| `DATABASE_URL` | PostgreSQL connection string                                                             | `postgresql://user:pass@localhost:5432/quackback` |
+| `SECRET_KEY`   | Encryption key (32+ chars). Permanent: never change it, and back it up with the database | `your-very-long-random-secret-key`                |
+| `BASE_URL`     | Public URL of your instance                                                              | `https://feedback.yourcompany.com`                |
 
 ### Optional
 
@@ -168,6 +168,8 @@ pg_dump -Fc quackback > quackback_backup.dump
 # Restore
 pg_restore -d quackback quackback_backup.dump
 ```
+
+Keep a copy of `SECRET_KEY` with every backup. Stored secrets are sealed under it, so a restore needs the same key the backup was made with. See [SECRET_KEY is permanent](../../docs/configuration.md#secret_key-is-permanent).
 
 ---
 

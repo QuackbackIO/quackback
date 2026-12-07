@@ -306,6 +306,15 @@ export function logStartupBanner(): void {
       .catch((err) => log.error({ err }, 'failed to prepare the first-run setup token'))
   }
 
+  // Try SECRET_KEY against data this database already holds. A key that has
+  // changed breaks every stored secret separately and quietly, so one line here
+  // names the cause. It only logs: the process starts either way.
+  if (!config.isPooledTenancy) {
+    import('@/lib/server/secret-key-check')
+      .then(({ checkSecretKeyAgainstStoredData }) => checkSecretKeyAgainstStoredData())
+      .catch((err) => log.debug({ err }, 'SECRET_KEY start-up check skipped'))
+  }
+
   // Quackback config file watcher — reconciles managed fields from
   // /etc/quackback/config.yaml on every change. No-op when the file
   // is absent (self-host default).
