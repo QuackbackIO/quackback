@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Seguidor del tiquet afegit",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Seguidor del tiquet tret",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Quan algú comença a seguir un tiquet o un membre de l’equip l’afegeix com a seguidor",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Quan algú deixa de seguir un tiquet o un membre de l’equip el treu com a seguidor"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Quan algú deixa de seguir un tiquet o un membre de l’equip el treu com a seguidor",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Afegit com a seguidor d’un tiquet",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Un membre de l’equip t’afegeix com a seguidor d’un tiquet"
 }

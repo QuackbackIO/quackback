@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Pöördumise jälgija lisatud",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Pöördumise jälgija eemaldatud",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Kui keegi hakkab pöördumist jälgima või meeskonnaliige lisab ta jälgijaks",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Kui keegi lõpetab pöördumise jälgimise või meeskonnaliige eemaldab ta jälgijate seast"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Kui keegi lõpetab pöördumise jälgimise või meeskonnaliige eemaldab ta jälgijate seast",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Lisatud pöördumise jälgijaks",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Meeskonnaliige lisab sind pöördumise jälgijaks"
 }

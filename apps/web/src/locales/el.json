@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Προσθήκη παρατηρητή αιτήματος",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Κατάργηση παρατηρητή αιτήματος",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Όταν κάποιος αρχίζει να παρακολουθεί ένα αίτημα ή ένας συνάδελφος τον προσθέτει ως παρατηρητή",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Όταν κάποιος σταματά να παρακολουθεί ένα αίτημα ή ένας συνάδελφος τον καταργεί από τους παρατηρητές"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Όταν κάποιος σταματά να παρακολουθεί ένα αίτημα ή ένας συνάδελφος τον καταργεί από τους παρατηρητές",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Προσθήκη ως παρατηρητή αιτήματος",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Ένα μέλος της ομάδας σάς προσθέτει ως παρατηρητή σε ένα αίτημα"
 }

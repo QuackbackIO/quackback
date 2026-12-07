@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Užklausos stebėtojas pridėtas",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Užklausos stebėtojas pašalintas",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Kai kas nors pradeda stebėti užklausą arba komandos narys jį prideda prie stebėtojų",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Kai kas nors nustoja stebėti užklausą arba komandos narys jį pašalina iš stebėtojų"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Kai kas nors nustoja stebėti užklausą arba komandos narys jį pašalina iš stebėtojų",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Pridėjimas prie užklausos stebėtojų",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Komandos narys prideda jus prie užklausos stebėtojų"
 }

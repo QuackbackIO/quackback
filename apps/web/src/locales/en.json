@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Ticket Watcher Added",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Ticket Watcher Removed",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "When someone starts watching a ticket, or a teammate adds them as a watcher",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "When someone stops watching a ticket, or a teammate removes them as a watcher"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "When someone stops watching a ticket, or a teammate removes them as a watcher",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Added as a ticket watcher",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "A teammate adds you as a watcher on a ticket"
 }

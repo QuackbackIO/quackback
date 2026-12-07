@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Tiketin seuraaja lisätty",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Tiketin seuraaja poistettu",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Kun joku alkaa seurata tikettiä tai tiimiläinen lisää hänet seuraajaksi",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Kun joku lopettaa tiketin seuraamisen tai tiimiläinen poistaa hänet seuraajista"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Kun joku lopettaa tiketin seuraamisen tai tiimiläinen poistaa hänet seuraajista",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Lisätty tiketin seuraajaksi",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Tiimiläinen lisää sinut tiketin seuraajaksi"
 }

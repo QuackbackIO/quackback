@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Talep izleyeni eklendi",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Talep izleyeni kaldırıldı",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Biri bir talebi izlemeye başladığında veya bir ekip arkadaşı onu izleyen olarak eklediğinde",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Biri bir talebi izlemeyi bıraktığında veya bir ekip arkadaşı onu izleyenlerden kaldırdığında"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Biri bir talebi izlemeyi bıraktığında veya bir ekip arkadaşı onu izleyenlerden kaldırdığında",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Talep izleyeni olarak eklendiniz",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Bir ekip arkadaşı sizi bir talebe izleyen olarak eklediğinde"
 }

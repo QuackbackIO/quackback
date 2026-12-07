@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Ticketvolger toegevoegd",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Ticketvolger verwijderd",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Wanneer iemand een ticket gaat volgen, of een teamlid iemand als volger toevoegt",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Wanneer iemand een ticket niet meer volgt, of een teamlid iemand als volger verwijdert"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Wanneer iemand een ticket niet meer volgt, of een teamlid iemand als volger verwijdert",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Toegevoegd als volger van een ticket",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Een teamlid voegt je toe als volger van een ticket"
 }

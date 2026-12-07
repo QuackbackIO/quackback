@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Osservatore del ticket aggiunto",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Osservatore del ticket rimosso",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Quando qualcuno inizia a seguire un ticket o un collega lo aggiunge come osservatore",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Quando qualcuno smette di seguire un ticket o un collega lo rimuove come osservatore"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Quando qualcuno smette di seguire un ticket o un collega lo rimuove come osservatore",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Aggiunto come osservatore di un ticket",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Un collega ti aggiunge come osservatore di un ticket"
 }

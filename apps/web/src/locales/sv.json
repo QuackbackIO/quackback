@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Ärendebevakare tillagd",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Ärendebevakare borttagen",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "När någon börjar bevaka ett ärende eller en teammedlem lägger till hen som bevakare",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "När någon slutar bevaka ett ärende eller en teammedlem tar bort hen som bevakare"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "När någon slutar bevaka ett ärende eller en teammedlem tar bort hen som bevakare",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Tillagd som bevakare av ett ärende",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "En teammedlem lägger till dig som bevakare av ett ärende"
 }

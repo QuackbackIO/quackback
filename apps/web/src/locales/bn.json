@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "টিকিটে ওয়াচার যোগ হয়েছে",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "টিকিট থেকে ওয়াচার সরানো হয়েছে",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "যখন কেউ কোনো টিকিটে নজর রাখা শুরু করেন, বা কোনো সহকর্মী তাঁকে ওয়াচার হিসেবে যোগ করেন",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "যখন কেউ কোনো টিকিটে নজর রাখা বন্ধ করেন, বা কোনো সহকর্মী তাঁকে ওয়াচার থেকে সরান"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "যখন কেউ কোনো টিকিটে নজর রাখা বন্ধ করেন, বা কোনো সহকর্মী তাঁকে ওয়াচার থেকে সরান",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "টিকিটে ওয়াচার হিসেবে যোগ করা হয়েছে",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "একজন সহকর্মী আপনাকে কোনো টিকিটে ওয়াচার হিসেবে যোগ করেন"
 }

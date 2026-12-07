@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Opazovalec zahtevka dodan",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Opazovalec zahtevka odstranjen",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Ko nekdo začne spremljati zahtevek ali ga član ekipe doda kot opazovalca",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Ko nekdo preneha spremljati zahtevek ali ga član ekipe odstrani iz opazovalcev"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Ko nekdo preneha spremljati zahtevek ali ga član ekipe odstrani iz opazovalcev",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Dodani kot opazovalec zahtevka",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Član ekipe vas doda kot opazovalca zahtevka"
 }

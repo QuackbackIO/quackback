@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "티켓 관찰자 추가됨",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "티켓 관찰자 제거됨",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "누군가 티켓 관찰을 시작하거나 팀원이 그 사람을 관찰자로 추가했을 때",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "누군가 티켓 관찰을 중지하거나 팀원이 그 사람을 관찰자에서 제거했을 때"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "누군가 티켓 관찰을 중지하거나 팀원이 그 사람을 관찰자에서 제거했을 때",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "티켓 관찰자로 추가됨",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "팀원이 나를 티켓 관찰자로 추가할 때"
 }

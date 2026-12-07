@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "ٹکٹ نگران شامل ہوا",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "ٹکٹ نگران ہٹایا گیا",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "جب کوئی کسی ٹکٹ کی نگرانی شروع کرے، یا کوئی ساتھی انہیں نگران کے طور پر شامل کرے",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "جب کوئی کسی ٹکٹ کی نگرانی بند کرے، یا کوئی ساتھی انہیں نگرانوں سے ہٹائے"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "جب کوئی کسی ٹکٹ کی نگرانی بند کرے، یا کوئی ساتھی انہیں نگرانوں سے ہٹائے",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "ٹکٹ نگران کے طور پر شامل کیا گیا",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "کوئی ساتھی آپ کو کسی ٹکٹ پر نگران کے طور پر شامل کرتا ہے"
 }

@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Добавлен наблюдатель тикета",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Удалён наблюдатель тикета",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Когда кто-то начинает отслеживать тикет или коллега добавляет его в наблюдатели",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Когда кто-то перестаёт отслеживать тикет или коллега удаляет его из наблюдателей"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Когда кто-то перестаёт отслеживать тикет или коллега удаляет его из наблюдателей",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Вас добавили в наблюдатели тикета",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Коллега добавляет вас в наблюдатели тикета"
 }

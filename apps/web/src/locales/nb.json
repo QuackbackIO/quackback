@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Saksfølger lagt til",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Saksfølger fjernet",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Når noen begynner å følge en sak, eller et teammedlem legger dem til som følger",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Når noen slutter å følge en sak, eller et teammedlem fjerner dem som følger"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Når noen slutter å følge en sak, eller et teammedlem fjerner dem som følger",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Lagt til som følger av en sak",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Et teammedlem legger deg til som følger av en sak"
 }

@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "टिकट पर नज़र रखने वाला जुड़ा",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "टिकट पर नज़र रखने वाला हटा",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "जब कोई किसी टिकट पर नज़र रखना शुरू करता है, या कोई टीम सदस्य उन्हें नज़र रखने वाले के रूप में जोड़ता है",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "जब कोई किसी टिकट पर नज़र रखना बंद करता है, या कोई टीम सदस्य उन्हें नज़र रखने वालों से हटाता है"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "जब कोई किसी टिकट पर नज़र रखना बंद करता है, या कोई टीम सदस्य उन्हें नज़र रखने वालों से हटाता है",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "टिकट पर नज़र रखने वाले के रूप में जोड़ा गया",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "कोई टीम सदस्य आपको किसी टिकट पर नज़र रखने वाले के रूप में जोड़ता है"
 }

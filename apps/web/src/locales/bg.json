@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Добавен последовател на тикет",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Премахнат последовател на тикет",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Когато някой започне да следи тикет или колега го добави като последовател",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Когато някой спре да следи тикет или колега го премахне от последователите"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Когато някой спре да следи тикет или колега го премахне от последователите",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Добавени сте като последовател на тикет",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Колега ви добавя като последовател на тикет"
 }

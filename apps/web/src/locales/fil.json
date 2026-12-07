@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "May idinagdag na nagbabantay sa ticket",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "May inalis na nagbabantay sa ticket",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Kapag sinimulang bantayan ng isang tao ang isang ticket, o idinagdag siya ng isang kasamahan bilang nagbabantay",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Kapag tumigil ang isang tao sa pagbabantay sa isang ticket, o inalis siya ng isang kasamahan bilang nagbabantay"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Kapag tumigil ang isang tao sa pagbabantay sa isang ticket, o inalis siya ng isang kasamahan bilang nagbabantay",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Idinagdag bilang nagbabantay sa ticket",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Idinagdag ka ng isang kasamahan bilang nagbabantay sa isang ticket"
 }

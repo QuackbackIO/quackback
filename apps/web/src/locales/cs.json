@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Sledující tiketu přidán",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Sledující tiketu odebrán",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Když někdo začne sledovat tiket nebo ho člen týmu přidá jako sledujícího",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Když někdo přestane sledovat tiket nebo ho člen týmu odebere ze sledujících"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Když někdo přestane sledovat tiket nebo ho člen týmu odebere ze sledujících",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Přidání mezi sledující tiketu",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Člen týmu vás přidá mezi sledující tiketu"
 }

@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Mfuatiliaji wa tiketi ameongezwa",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Mfuatiliaji wa tiketi ameondolewa",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Mtu anapoanza kufuatilia tiketi, au mwanatimu anapomwongeza kama mfuatiliaji",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Mtu anapoacha kufuatilia tiketi, au mwanatimu anapomwondoa kwenye wafuatiliaji"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Mtu anapoacha kufuatilia tiketi, au mwanatimu anapomwondoa kwenye wafuatiliaji",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Umeongezwa kama mfuatiliaji wa tiketi",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Mwanatimu anakuongeza kama mfuatiliaji wa tiketi"
 }

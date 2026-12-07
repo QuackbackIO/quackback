@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Đã thêm người theo dõi phiếu",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Đã gỡ người theo dõi phiếu",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Khi ai đó bắt đầu theo dõi một phiếu hỗ trợ, hoặc một thành viên nhóm thêm họ làm người theo dõi",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Khi ai đó ngừng theo dõi một phiếu hỗ trợ, hoặc một thành viên nhóm gỡ họ khỏi danh sách người theo dõi"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Khi ai đó ngừng theo dõi một phiếu hỗ trợ, hoặc một thành viên nhóm gỡ họ khỏi danh sách người theo dõi",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Được thêm làm người theo dõi phiếu",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Một thành viên nhóm thêm bạn làm người theo dõi phiếu hỗ trợ"
 }

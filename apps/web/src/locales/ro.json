@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Urmăritor de tichet adăugat",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Urmăritor de tichet eliminat",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Când cineva începe să urmărească un tichet sau un coleg îl adaugă ca urmăritor",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Când cineva nu mai urmărește un tichet sau un coleg îl elimină ca urmăritor"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Când cineva nu mai urmărește un tichet sau un coleg îl elimină ca urmăritor",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Adăugat ca urmăritor al unui tichet",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Un coleg vă adaugă ca urmăritor al unui tichet"
 }

@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "チケットのウォッチャーを追加",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "チケットのウォッチャーを削除",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "誰かがチケットのウォッチを開始したとき、またはチームメンバーがその人をウォッチャーに追加したとき",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "誰かがチケットのウォッチを停止したとき、またはチームメンバーがその人をウォッチャーから削除したとき"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "誰かがチケットのウォッチを停止したとき、またはチームメンバーがその人をウォッチャーから削除したとき",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "チケットのウォッチャーに追加",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "チームメンバーが自分をチケットのウォッチャーに追加したとき"
 }

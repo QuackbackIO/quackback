@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Promatrač zahtjeva dodan",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Promatrač zahtjeva uklonjen",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Kada netko počne pratiti zahtjev ili ga član tima doda kao promatrača",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Kada netko prestane pratiti zahtjev ili ga član tima ukloni iz promatrača"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Kada netko prestane pratiti zahtjev ili ga član tima ukloni iz promatrača",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Dodani ste kao promatrač zahtjeva",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Član tima vas dodaje kao promatrača zahtjeva"
 }

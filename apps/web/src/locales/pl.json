@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Dodano obserwującego sprawę",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Usunięto obserwującego sprawę",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Gdy ktoś zaczyna obserwować sprawę lub członek zespołu dodaje go do obserwujących",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Gdy ktoś przestaje obserwować sprawę lub członek zespołu usuwa go z obserwujących"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Gdy ktoś przestaje obserwować sprawę lub członek zespołu usuwa go z obserwujących",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Dodanie do obserwujących sprawę",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Członek zespołu dodaje Cię do obserwujących sprawę"
 }

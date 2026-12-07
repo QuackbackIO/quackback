@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Murojaat kuzatuvchisi qoʻshildi",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Murojaat kuzatuvchisi olib tashlandi",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Kimdir murojaatni kuzata boshlaganda yoki hamkasb uni kuzatuvchi sifatida qoʻshganda",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Kimdir murojaatni kuzatishni toʻxtatganda yoki hamkasb uni kuzatuvchilardan olib tashlaganda"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Kimdir murojaatni kuzatishni toʻxtatganda yoki hamkasb uni kuzatuvchilardan olib tashlaganda",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Murojaat kuzatuvchisi sifatida qoʻshildingiz",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Hamkasb sizni murojaat kuzatuvchisi sifatida qoʻshadi"
 }

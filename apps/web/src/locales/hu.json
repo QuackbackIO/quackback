@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Jegykövető hozzáadva",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Jegykövető eltávolítva",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Amikor valaki elkezd követni egy jegyet, vagy egy csapattag követőként hozzáadja",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Amikor valaki már nem követ egy jegyet, vagy egy csapattag eltávolítja a követők közül"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Amikor valaki már nem követ egy jegyet, vagy egy csapattag eltávolítja a követők közül",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Hozzáadtak egy jegy követőjeként",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Egy csapattag hozzáad téged egy jegy követőjeként"
 }

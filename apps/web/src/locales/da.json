@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Følger af sag tilføjet",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Følger af sag fjernet",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Når nogen begynder at følge en sag, eller et teammedlem tilføjer dem som følger",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Når nogen stopper med at følge en sag, eller et teammedlem fjerner dem som følger"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Når nogen stopper med at følge en sag, eller et teammedlem fjerner dem som følger",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Tilføjet som følger af en sag",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Et teammedlem tilføjer dig som følger af en sag"
 }

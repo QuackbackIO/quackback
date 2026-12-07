@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "ناظر تیکت اضافه شد",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "ناظر تیکت حذف شد",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "وقتی کسی نظارت بر تیکتی را شروع می‌کند یا هم‌تیمی‌ای او را به ناظران اضافه می‌کند",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "وقتی کسی نظارت بر تیکتی را متوقف می‌کند یا هم‌تیمی‌ای او را از ناظران حذف می‌کند"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "وقتی کسی نظارت بر تیکتی را متوقف می‌کند یا هم‌تیمی‌ای او را از ناظران حذف می‌کند",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "افزوده شدن به‌عنوان ناظر تیکت",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "یک هم‌تیمی شما را به‌عنوان ناظر به تیکتی اضافه می‌کند"
 }

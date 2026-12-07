@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Пратилац тикета додат",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Пратилац тикета уклоњен",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Када неко почне да прати тикет или га колега дода као пратиоца",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Када неко престане да прати тикет или га колега уклони из пратилаца"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Када неко престане да прати тикет или га колега уклони из пратилаца",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Додати сте као пратилац тикета",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Колега вас додаје као пратиоца тикета"
 }

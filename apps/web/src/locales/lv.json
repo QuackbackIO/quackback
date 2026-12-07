@@ -11441,5 +11441,7 @@
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.label": "Pieteikuma vērotājs pievienots",
   "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.label": "Pieteikuma vērotājs noņemts",
   "admin.settings.developers.webhookEvents.ticketSubscriberAdded.description": "Kad kāds sāk vērot pieteikumu vai komandas biedrs pievieno viņu kā vērotāju",
-  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Kad kāds pārtrauc vērot pieteikumu vai komandas biedrs noņem viņu no vērotājiem"
+  "admin.settings.developers.webhookEvents.ticketSubscriberRemoved.description": "Kad kāds pārtrauc vērot pieteikumu vai komandas biedrs noņem viņu no vērotājiem",
+  "portal.settings.notifications.type.ticketSubscriberAdded.label": "Pievienots kā pieteikuma vērotājs",
+  "portal.settings.notifications.type.ticketSubscriberAdded.description": "Komandas biedrs pievieno jūs kā pieteikuma vērotāju"
 }
