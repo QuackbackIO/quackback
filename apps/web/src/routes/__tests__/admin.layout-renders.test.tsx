@@ -29,6 +29,7 @@ vi.stubGlobal('__APP_VERSION__', '0.0.0-test')
 const shell = vi.hoisted(() => ({
   sidebarRenders: 0,
   widgetRenders: 0,
+  launcherHidden: null as boolean | null,
   avatarUrl: 'https://cdn.example.com/a.png',
   sidebarAvatar: null as string | null,
   guardCalls: [] as unknown[],
@@ -47,8 +48,9 @@ vi.mock('@/components/admin/admin-sidebar', () => ({
   },
 }))
 vi.mock('@/components/shared/cloud-quackback-widget', () => ({
-  CloudQuackbackWidget: () => {
+  CloudQuackbackWidget: ({ launcherHidden }: { launcherHidden?: boolean }) => {
     shell.widgetRenders++
+    shell.launcherHidden = launcherHidden ?? false
     return null
   },
 }))
@@ -180,10 +182,27 @@ describe('admin layout renders', () => {
 
     await act(() => router.navigate({ to: '/admin/inbox', search: { i: 'one' } } as never))
     await act(() => router.navigate({ to: '/admin/inbox', search: { i: 'two' } } as never))
+    expect({ sidebar: shell.sidebarRenders, widget: shell.widgetRenders }).toEqual(settled)
+
     await act(() => router.navigate({ to: '/admin/roadmap' } as never))
     await screen.findByText('roadmap page')
 
-    expect({ sidebar: shell.sidebarRenders, widget: shell.widgetRenders }).toEqual(settled)
+    // Leaving the inbox brings the help launcher back: only the launcher renders again.
+    expect({ sidebar: shell.sidebarRenders, widget: shell.widgetRenders }).toEqual({
+      ...settled,
+      widget: settled.widget + 1,
+    })
+  })
+
+  it('hides the help launcher on the inbox, where it would cover the send button', async () => {
+    grant([])
+    const router = await mount()
+    expect(shell.launcherHidden).toBe(true)
+
+    await act(() => router.navigate({ to: '/admin/feedback' } as never))
+    await screen.findByText('feedback page')
+
+    expect(shell.launcherHidden).toBe(false)
   })
 
   it('opens a post in one dialog, its content arriving inside it', async () => {

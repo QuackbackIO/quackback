@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, type ComponentProps } from 'react'
 import { createFileRoute, Outlet, useRouterState } from '@tanstack/react-router'
 import { IntlProvider } from 'react-intl'
 import { SearchPaletteProvider } from '@/components/admin/ask/search-palette'
-import { isFullPageAdminPath } from '@/components/admin/admin-full-page'
+import { isFullPageAdminPath, isLauncherHiddenAdminPath } from '@/components/admin/admin-full-page'
 import { AdminWorkspaceFrame } from '@/components/admin/admin-workspace-frame'
 import { AdminAreaMessages } from '@/components/admin/admin-area-messages'
 import { useAdminPresence } from '@/lib/client/hooks/use-admin-presence'
@@ -362,6 +362,19 @@ function PlanStrip({
   )
 }
 
+/**
+ * The Cloud help launcher. The corner launcher stays hidden in the launch
+ * window (it reads like the workspace's own Messenger) and on the inbox (it
+ * covers the reply composer's send button); Help, Contact us still opens it.
+ * It reads the path itself so only it renders again when that changes.
+ */
+function AdminHelpLauncher({ inLaunchWindow }: { inLaunchWindow: boolean }) {
+  const onHiddenPath = useRouterState({
+    select: (s) => isLauncherHiddenAdminPath(s.location.pathname),
+  })
+  return <CloudQuackbackWidget launcherHidden={inLaunchWindow || onHiddenPath} />
+}
+
 function AdminContent({
   initialUserData,
   latestVersion,
@@ -385,9 +398,7 @@ function AdminContent({
   const fullPage = useRouterState({ select: (s) => isFullPageAdminPath(s.location.pathname) })
   return (
     <>
-      {/* In the launch window the corner launcher stays hidden (it reads like the
-          workspace's own Messenger); Help, Contact us opens it. */}
-      <CloudQuackbackWidget launcherHidden={inLaunchWindow} />
+      <AdminHelpLauncher inLaunchWindow={inLaunchWindow} />
       <AdminWorkspaceFrame
         collapsed={fullPage}
         sidebar={
