@@ -8,17 +8,38 @@
  *
  *  1. `prepareAttachments`, before the owner's write transaction: read the
  *     rows, check who may attach them, and copy each file's objects to the
- *     owned prefix (`attachments/`).
+ *     owned prefix (`attachments/`). It reads through the shared `db`, so it
+ *     must not run inside a transaction (the pool may hold one connection).
  *  2. `attachFilesToPost` / `attachFilesToComment`, inside that transaction:
  *     lock the rows, point them at the copies, and write the owner's
  *     attachment list.
+ *
+ * A caller wraps the transaction so the copies do not outlive a write that
+ * failed:
+ *
+ *     const prepared = await prepareAttachments(requested, sender, owner)
+ *     try {
+ *       await db.transaction(async (tx) => {
+ *         ...write the post...
+ *         await attachFilesToPost(tx, prepared, postId)
+ *       })
+ *     } catch (err) {
+ *       await prepared.discard()
+ *       throw err
+ *     }
+ *
+ * `discard()` deletes the copies step 1 made. It does nothing once step 2's
+ * transaction has committed, so it is safe in a catch that also sees failures
+ * from after the commit.
  *
  * What step 2 does to a row depends on what the row was:
  *
  *  - STAGED (never attached): the SAME row is re-keyed. Its `storage_key` and
  *    preview keys move to the copies and it gains its owner, so the file id
  *    the uploader was given stays the file's id. The staged objects are
- *    deleted once the transaction commits.
+ *    deleted once the transaction commits, unless a message already names
+ *    the file: a message stores the URL of the object it was sent with, and a
+ *    build that does not re-point it would be left with a dead link.
  *  - OWNED BY SOMETHING ELSE (a message, another post or comment): a NEW row
  *    is inserted for the copies. The original is untouched; a message re-signs
  *    the URL it stored, so its object must stay where it is.
@@ -33,7 +54,7 @@
  * prefix, so after a rollback it never sees a row kept here.
  *
  * Crash safety: objects are copied before any row names them, and deleted only
- * after no row does. A crash, a rolled-back transaction or a failed delete
+ * after no row does. A crash between the two steps, or a failed delete,
  * leaves objects nothing references (storage cost), never a row whose object
  * is gone.
  */
@@ -57,11 +78,12 @@ import {
   generateStorageKey,
   StorageObjectMissingError,
 } from '@/lib/server/storage/s3'
-import { OWNED_FILES_PREFIX } from '@/lib/shared/files/file-types'
+import { isPipelineStorageKey, OWNED_FILES_PREFIX } from '@/lib/shared/files/file-types'
 import { afterCommit } from '@/lib/server/workspaces/after-commit'
 import { ValidationError } from '@/lib/shared/errors'
 import { logger } from '@/lib/server/logger'
 import { fileExpiredError, withFilePreview, type AttachmentSender } from './files.service'
+import { fileIdsNamedByMessages } from './files.retention'
 
 const log = logger.child({ component: 'files' })
 
@@ -72,8 +94,6 @@ export const MAX_OWNER_ATTACHMENTS = 10
 export type AttachmentOwner = { postId: PostId } | { commentId: PostCommentId }
 
 const META_KEY_FIELDS = ['thumbKey', 'renditionKey'] as const
-
-type Executor = Transaction | typeof db
 
 interface Taken {
   fileId: FileId
@@ -95,6 +115,34 @@ export interface PreparedAttachments {
   readonly order: readonly FileId[]
   /** @internal */
   readonly taken: ReadonlyMap<string, Taken>
+  /**
+   * Delete the copies made for this set. Call it when the owner's write
+   * transaction did not commit. Does nothing after a commit, or a second time.
+   */
+  discard(): Promise<void>
+  /** @internal The owner's transaction committed: rows name the copies now. */
+  committed(): void
+}
+
+function preparedSet(
+  order: FileId[],
+  taken: Map<string, Taken>,
+  made: readonly string[]
+): PreparedAttachments {
+  // Whether the copies are spoken for: named by committed rows, or already deleted.
+  let settled = false
+  return {
+    order,
+    taken,
+    async discard() {
+      if (settled) return
+      settled = true
+      await deleteObjectsBestEffort([...made], 'copies for an attach that did not commit')
+    },
+    committed() {
+      settled = true
+    },
+  }
 }
 
 function invalidAttachment(): ValidationError {
@@ -190,7 +238,7 @@ export async function prepareAttachments(
     if (typeof id !== 'string' || !isValidTypeId(id, 'file')) throw invalidAttachment()
     if (!order.includes(id as FileId)) order.push(id as FileId)
   }
-  if (order.length === 0) return { order, taken: new Map() }
+  if (order.length === 0) return preparedSet(order, new Map(), [])
 
   const rows = await db.select().from(files).where(inArray(files.id, order))
   const byId = new Map(rows.map((r) => [r.id as string, r]))
@@ -200,7 +248,12 @@ export async function prepareAttachments(
     const row = byId.get(id)
     if (!row) throw invalidAttachment()
     if (owner && ownerOf(row, owner) && !row.deletedAt) continue
-    if (!sender.canAttachAnyFile && row.uploadedById !== (sender.principalId ?? null)) {
+    // A sender with no identity owns no upload, including one whose uploader
+    // was never recorded.
+    if (
+      !sender.canAttachAnyFile &&
+      (!sender.principalId || row.uploadedById !== sender.principalId)
+    ) {
       throw invalidAttachment()
     }
     // Only the sender who may attach it learns that it is gone.
@@ -226,7 +279,21 @@ export async function prepareAttachments(
     if (err instanceof StorageObjectMissingError) throw fileExpiredError()
     throw err
   }
-  return { order, taken }
+  return preparedSet(order, taken, made)
+}
+
+/**
+ * Delete the staged objects of files that were re-keyed, once nothing names
+ * them. A file some message names keeps its staged objects.
+ */
+async function deleteStagedObjects(staleKeys: Map<FileId, string[]>): Promise<void> {
+  try {
+    const named = await fileIdsNamedByMessages([...staleKeys.keys()])
+    const keys = [...staleKeys].filter(([id]) => !named.has(id)).flatMap(([, fileKeys]) => fileKeys)
+    await deleteObjectsBestEffort(keys, 'staged objects after a re-key')
+  } catch (err) {
+    log.warn({ err }, 'staged objects left behind after a re-key')
+  }
 }
 
 /** What a post or comment stores for a file it owns. */
@@ -243,10 +310,24 @@ function ownedAttachment(row: FileRecord): ConversationAttachment {
 
 /**
  * Step 2, inside the owner's write transaction: make `prepared` the owner's
- * whole set of files. The owner row must already exist.
+ * whole set of files. The owner row must already exist. A refusal here
+ * deletes the copies step 1 made.
  */
 async function attachFilesToOwner(
-  executor: Executor,
+  executor: Transaction,
+  prepared: PreparedAttachments,
+  owner: AttachmentOwner
+): Promise<ConversationAttachment[]> {
+  try {
+    return await writeOwnerFiles(executor, prepared, owner)
+  } catch (err) {
+    await prepared.discard()
+    throw err
+  }
+}
+
+async function writeOwnerFiles(
+  executor: Transaction,
   prepared: PreparedAttachments,
   owner: AttachmentOwner
 ): Promise<ConversationAttachment[]> {
@@ -303,7 +384,7 @@ async function attachFilesToOwner(
     .where(and(ownedByOwner, keep.length ? notInArray(files.id, keep) : undefined))
 
   const now = new Date()
-  const staleKeys: string[] = []
+  const staleKeys = new Map<FileId, string[]>()
   const result = new Map<string, FileRecord>()
   for (const id of prepared.order) {
     const take = prepared.taken.get(id)
@@ -324,7 +405,8 @@ async function attachFilesToOwner(
         .where(and(eq(files.id, id), isNull(files.deletedAt)))
         .returning()
       result.set(id, row!)
-      staleKeys.push(...take.moved.keys())
+      // Only objects the pipeline stored are this code's to delete.
+      staleKeys.set(id, [...take.moved.keys()].filter(isPipelineStorageKey))
       continue
     }
     const source = current.get(id)!
@@ -374,10 +456,12 @@ async function attachFilesToOwner(
       .where(eq(postComments.id, owner.commentId))
   }
 
-  if (staleKeys.length > 0) {
-    // The staged objects go once no row names them. A rollback keeps them.
-    await afterCommit(() => deleteObjectsBestEffort(staleKeys, 'staged objects after a re-key'))
-  }
+  // Once the transaction commits, rows name the copies: `discard()` must not
+  // touch them. Then the staged objects go. A rollback runs neither.
+  await afterCommit(async () => {
+    prepared.committed()
+    if (staleKeys.size > 0) await deleteStagedObjects(staleKeys)
+  })
   return snapshots
 }
 
@@ -386,7 +470,7 @@ async function attachFilesToOwner(
  * transaction, and write `posts.attachments`. Returns what was written.
  */
 export function attachFilesToPost(
-  executor: Executor,
+  executor: Transaction,
   prepared: PreparedAttachments,
   postId: PostId
 ): Promise<ConversationAttachment[]> {
@@ -398,7 +482,7 @@ export function attachFilesToPost(
  * transaction, and write `post_comments.attachments`. Returns what was written.
  */
 export function attachFilesToComment(
-  executor: Executor,
+  executor: Transaction,
   prepared: PreparedAttachments,
   commentId: PostCommentId
 ): Promise<ConversationAttachment[]> {

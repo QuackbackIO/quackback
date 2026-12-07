@@ -33,6 +33,8 @@ vi.mock('@/lib/server/db', async (importOriginal) => ({
 const objects = new Set<string>()
 const copied: Array<{ from: string; to: string }> = []
 const deleted: string[] = []
+/** Storage whose credentials do not resolve: no link can be minted. */
+let noLinks = false
 /** Runs once, during the next object delete: what happens while the sweep is mid-batch. */
 let duringNextDelete: (() => Promise<void>) | null = null
 vi.mock('@/lib/server/storage/s3', async (importOriginal) => {
@@ -52,7 +54,7 @@ vi.mock('@/lib/server/storage/s3', async (importOriginal) => {
       deleted.push(key)
     }),
     getPublicUrlOrNull: (key: string | null | undefined) =>
-      key ? `/api/storage/${key}?read=fresh` : null,
+      key && !noLinks ? `/api/storage/${key}?read=fresh` : null,
   }
 })
 
@@ -179,7 +181,16 @@ async function setPostFiles(postId: PostId, ids: string[], sender: AttachmentSen
     sender,
     { postId }
   )
-  return attachFilesToPost(testDb, prepared, postId)
+  return guardedTestDb.transaction((tx) => attachFilesToPost(tx, prepared, postId))
+}
+
+async function setCommentFiles(commentId: PostCommentId, ids: string[]) {
+  const prepared = await prepareAttachments(
+    ids.map((fileId) => ({ fileId })),
+    TEAM,
+    { commentId }
+  )
+  return guardedTestDb.transaction((tx) => attachFilesToComment(tx, prepared, commentId))
 }
 
 async function messageWith(attachments: ConversationAttachment[] | null) {
@@ -229,6 +240,7 @@ describe.skipIf(!fixture.available)('files owned by posts and comments (real DB)
     deleted.length = 0
     enqueued.length = 0
     duringNextDelete = null
+    noLinks = false
   })
   afterEach(fixture.rollback)
   afterAll(fixture.close)
@@ -322,20 +334,96 @@ describe.skipIf(!fixture.available)('files owned by posts and comments (real DB)
       const postId = await newPost()
       const prepared = await prepareAttachments([{ fileId: staged.id }], TEAM, { postId })
 
-      await expect(
-        guardedTestDb.transaction(async (tx) => {
-          await attachFilesToPost(tx, prepared, postId)
-          throw new Error('the post write failed')
-        })
-      ).rejects.toThrow('the post write failed')
+      expect(copied).toHaveLength(1)
+
+      // What a caller does around the owner's transaction.
+      const write = async () => {
+        try {
+          await guardedTestDb.transaction(async (tx) => {
+            await attachFilesToPost(tx, prepared, postId)
+            throw new Error('the post write failed')
+          })
+        } catch (err) {
+          await prepared.discard()
+          throw err
+        }
+      }
+      await expect(write()).rejects.toThrow('the post write failed')
 
       const row = await fileRow(staged.id)
       expect(row.storageKey).toBe(staged.storageKey)
       expect(row.postId).toBeNull()
       expect(row.attachedAt).toBeNull()
-      expect(objects.has(staged.storageKey)).toBe(true)
-      expect(deleted).toEqual([])
       expect(await postAttachments(postId)).toBeNull()
+      // The staged object stays; the copy made for the post is deleted.
+      expect(objects.has(staged.storageKey)).toBe(true)
+      expect(deleted).toEqual([copied[0]!.to])
+      expect([...objects]).toEqual([staged.storageKey])
+    })
+
+    it('never deletes the copies once the owner has them, whatever discards later', async () => {
+      const staged = await upload()
+      const sent = await upload({ attachedAt: NOW })
+      const postId = await newPost()
+      const prepared = await prepareAttachments(
+        [{ fileId: staged.id }, { fileId: sent.id }],
+        TEAM,
+        { postId }
+      )
+      const snapshots = await guardedTestDb.transaction((tx) =>
+        attachFilesToPost(tx, prepared, postId)
+      )
+      deleted.length = 0
+
+      // A caller whose catch runs for a failure after the commit.
+      await prepared.discard()
+
+      expect(deleted).toEqual([])
+      for (const snapshot of snapshots) {
+        expect(objects.has((await fileRow(snapshot.fileId!)).storageKey)).toBe(true)
+      }
+    })
+
+    it('deletes the copies when the owner is not there to take them', async () => {
+      const staged = await upload()
+      const prepared = await prepareAttachments([{ fileId: staged.id }], TEAM, null)
+      const missing = 'post_01h455vb4pex5vsknk084sn02q' as PostId
+
+      await expect(
+        guardedTestDb.transaction((tx) => attachFilesToPost(tx, prepared, missing))
+      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+
+      expect([...objects]).toEqual([staged.storageKey])
+    })
+
+    it("leaves alone a stored key that is not the file pipeline's", async () => {
+      const staged = await upload({ meta: { thumbKey: 'post-images/2026/12/shared-thumb.webp' } })
+      const postId = await newPost()
+
+      await setPostFiles(postId, [staged.id])
+
+      // Copied for the post, but the original is someone else's to delete.
+      expect(objects.has('post-images/2026/12/shared-thumb.webp')).toBe(true)
+      expect(deleted).toEqual([staged.storageKey])
+      const row = await fileRow(staged.id)
+      expect(row.meta.thumbKey!.startsWith('attachments/')).toBe(true)
+      expect(objects.has(row.meta.thumbKey!)).toBe(true)
+    })
+
+    it('refuses a sender with no identity, even for a file nobody is recorded as uploading', async () => {
+      const anonymousUpload = await upload({ uploadedById: null })
+
+      await expect(
+        prepareAttachments([{ fileId: anonymousUpload.id }], { canAttachAnyFile: false }, null)
+      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+      await expect(
+        prepareAttachments(
+          [{ fileId: anonymousUpload.id }],
+          { principalId: null, canAttachAnyFile: false },
+          null
+        )
+      ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+      expect(copied).toEqual([])
     })
 
     it('takes a file for a comment the same way', async () => {
@@ -343,8 +431,7 @@ describe.skipIf(!fixture.available)('files owned by posts and comments (real DB)
       const postId = await newPost()
       const commentId = await newComment(postId)
 
-      const prepared = await prepareAttachments([{ fileId: staged.id }], TEAM, { commentId })
-      const snapshots = await attachFilesToComment(testDb, prepared, commentId)
+      const snapshots = await setCommentFiles(commentId, [staged.id])
 
       const row = await fileRow(staged.id)
       expect(row.commentId).toBe(commentId)
@@ -374,7 +461,9 @@ describe.skipIf(!fixture.available)('files owned by posts and comments (real DB)
         null
       )
       const postId = await newPost()
-      expect(await attachFilesToPost(testDb, prepared, postId)).toHaveLength(1)
+      expect(
+        await guardedTestDb.transaction((tx) => attachFilesToPost(tx, prepared, postId))
+      ).toHaveLength(1)
     })
 
     it('refuses an unknown id, a malformed id and more than the cap', async () => {
@@ -591,11 +680,7 @@ describe.skipIf(!fixture.available)('files owned by posts and comments (real DB)
       const postId = await newPost()
       const commentId = await newComment(postId)
       await setPostFiles(postId, [onPost.id])
-      await attachFilesToComment(
-        testDb,
-        await prepareAttachments([{ fileId: onComment.id }], TEAM, { commentId }),
-        commentId
-      )
+      await setCommentFiles(commentId, [onComment.id])
       deleted.length = 0
       await testDb.update(posts).set({ deletedAt: NOW }).where(eq(posts.id, postId))
       await testDb
@@ -617,11 +702,7 @@ describe.skipIf(!fixture.available)('files owned by posts and comments (real DB)
       const postId = await newPost()
       const commentId = await newComment(postId)
       await setPostFiles(postId, [onPost.id])
-      await attachFilesToComment(
-        testDb,
-        await prepareAttachments([{ fileId: onComment.id }], TEAM, { commentId }),
-        commentId
-      )
+      await setCommentFiles(commentId, [onComment.id])
       const keys = [(await fileRow(onPost.id)).storageKey, (await fileRow(onComment.id)).storageKey]
       deleted.length = 0
 
@@ -642,11 +723,7 @@ describe.skipIf(!fixture.available)('files owned by posts and comments (real DB)
       const staged = await upload()
       const postId = await newPost()
       const commentId = await newComment(postId)
-      await attachFilesToComment(
-        testDb,
-        await prepareAttachments([{ fileId: staged.id }], TEAM, { commentId }),
-        commentId
-      )
+      await setCommentFiles(commentId, [staged.id])
       const key = (await fileRow(staged.id)).storageKey
       deleted.length = 0
 
@@ -665,9 +742,13 @@ describe.skipIf(!fixture.available)('files owned by posts and comments (real DB)
       // The sweep claims it between the read and the post's write.
       await testDb.update(files).set({ deletedAt: NOW }).where(eq(files.id, staged.id))
 
-      await expect(attachFilesToPost(testDb, prepared, postId)).rejects.toMatchObject({
-        code: 'FILE_EXPIRED',
-      })
+      await expect(
+        guardedTestDb.transaction((tx) => attachFilesToPost(tx, prepared, postId))
+      ).rejects.toMatchObject({ code: 'FILE_EXPIRED' })
+
+      // The copies made for it are deleted; the staged object is the sweep's.
+      expect([...objects].some((k) => k.startsWith('attachments/'))).toBe(false)
+      expect(objects.has(staged.storageKey)).toBe(true)
 
       const row = await fileRow(staged.id)
       expect(row.storageKey).toBe(staged.storageKey)
@@ -731,6 +812,42 @@ describe.skipIf(!fixture.available)('files owned by posts and comments (real DB)
       expect((await fileRow(second.id)).deletedAt).toBeNull()
       expect(deleted).toHaveLength(1)
       expect(result).toMatchObject({ removed: 1, kept: 1 })
+    })
+  })
+
+  describe('a message that already names the staged file', () => {
+    it('keeps the staged objects, so the link the message stored still works', async () => {
+      const staged = await upload()
+      const other = await upload()
+      // A message carries the file by its staged URL, and no build re-points it:
+      // an older replica mid-deploy, or a storage that cannot mint a link.
+      const atts = await resolveAttachments(
+        [{ fileId: staged.id, url: '', name: '', contentType: '', size: 0 }],
+        TEAM
+      )
+      const message = await messageWith(atts)
+      const postId = await newPost()
+
+      await setPostFiles(postId, [staged.id, other.id])
+
+      // The post has its copy; the message's object is left where it was.
+      const row = await fileRow(staged.id)
+      expect(row.postId).toBe(postId)
+      expect(objects.has(row.storageKey)).toBe(true)
+      expect(objects.has(staged.storageKey)).toBe(true)
+      // A file no message names is cleaned up as usual.
+      expect(deleted).toEqual([other.storageKey])
+
+      // The link runs with no way to mint a URL: the message keeps the one it has.
+      noLinks = true
+      await linkFilesToMessage(testDb, atts, message.id)
+      const [after] = await testDb
+        .select()
+        .from(conversationMessages)
+        .where(eq(conversationMessages.id, message.id))
+      expect(after!.attachments![0]!.url).toBe(atts[0]!.url)
+      expect(after!.attachments![0]!.url).toContain(staged.storageKey)
+      expect(objects.has(staged.storageKey)).toBe(true)
     })
   })
 

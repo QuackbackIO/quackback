@@ -99,18 +99,13 @@ function storedWhere(phase: Phase): SQL | undefined {
       )
 }
 
-/**
- * The file ids, among `ids`, that some message's, post's or comment's
- * attachments still name. One pass over the rows that carry attachments in
- * each table, whatever the batch size.
- */
-async function referencedFileIds(ids: FileId[]): Promise<Set<string>> {
-  if (ids.length === 0) return new Set()
+/** The file ids, among `ids`, that the attachments of some row of `table` name. */
+function carriedBy(table: SQL, ids: readonly FileId[]): SQL {
   const wanted = sql`ARRAY[${sql.join(
     ids.map((id) => sql`${id}`),
     sql`, `
   )}]::text[]`
-  const carriedBy = (table: SQL) => sql`
+  return sql`
     SELECT elem->>'fileId' AS file_id
     FROM ${table}
     CROSS JOIN LATERAL jsonb_array_elements(
@@ -119,13 +114,33 @@ async function referencedFileIds(ids: FileId[]): Promise<Set<string>> {
     WHERE attachments IS NOT NULL
       AND elem->>'fileId' = ANY(${wanted})
   `
+}
+
+/**
+ * The file ids, among `ids`, that some message's, post's or comment's
+ * attachments still name. One pass over the rows that carry attachments in
+ * each table, whatever the batch size.
+ */
+async function referencedFileIds(ids: FileId[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set()
   const result = await db.execute(sql`
-    ${carriedBy(sql`conversation_messages`)}
+    ${carriedBy(sql`conversation_messages`, ids)}
     UNION
-    ${carriedBy(sql`posts`)}
+    ${carriedBy(sql`posts`, ids)}
     UNION
-    ${carriedBy(sql`post_comments`)}
+    ${carriedBy(sql`post_comments`, ids)}
   `)
+  return new Set(getExecuteRows<{ file_id: string }>(result).map((r) => r.file_id))
+}
+
+/**
+ * The file ids, among `ids`, that some conversation or ticket message's
+ * attachments name. A message stores the URL of the object it was sent with,
+ * so that object must outlive the message.
+ */
+export async function fileIdsNamedByMessages(ids: readonly FileId[]): Promise<Set<string>> {
+  if (ids.length === 0) return new Set()
+  const result = await db.execute(carriedBy(sql`conversation_messages`, ids))
   return new Set(getExecuteRows<{ file_id: string }>(result).map((r) => r.file_id))
 }
 
