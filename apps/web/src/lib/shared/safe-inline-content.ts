@@ -16,3 +16,12 @@ export function serializeJsonForHtml(value: unknown): string {
     .replaceAll('\u2028', '\\u2028')
     .replaceAll('\u2029', '\\u2029')
 }
+
+/**
+ * Script text that sends the browser to `to`, replacing the current history
+ * entry. The target is written with {@link serializeJsonForHtml}, so it stays
+ * one string literal for the HTML parser and for the script.
+ */
+export function locationReplaceScript(to: string): string {
+  return `window.location.replace(${serializeJsonForHtml(to)})`
+}
