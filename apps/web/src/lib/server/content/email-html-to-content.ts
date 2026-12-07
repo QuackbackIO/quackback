@@ -40,6 +40,7 @@
  */
 
 import TurndownService from 'turndown'
+import { findQuotedHistoryStart } from './email-quoted-history'
 import { sanitizeEmailHtml } from './sanitize-email-html'
 import { markdownToTiptapJson, tiptapJsonToText } from '@/lib/server/markdown-tiptap'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
@@ -52,37 +53,6 @@ export interface EmailHtmlToContentResult {
   contentJson: TiptapContent | null
 }
 
-// ---------------------------------------------------------------------------
-// Quote-history markers (HTML level). Each matches the START of a run of
-// trailing quoted history; we cut at the earliest match and keep everything
-// before it. Deliberately well-anchored — a bare `<blockquote>` is NOT here (a
-// sender's own mid-reply quote must survive), only quotes in attribution or
-// client-marked position.
-// ---------------------------------------------------------------------------
-const HISTORY_MARKERS: readonly RegExp[] = [
-  // Gmail / Apple Mail attribution line: "On <date> <name> wrote:" that forms
-  // the whole text of its element (ends at a tag boundary). Tolerates an inline
-  // <a> mailto for the sender address (Apple/Gmail render the address linked).
-  // Mirrors extractReplyText's `^On .+ wrote:$` line rule, HTML-adapted.
-  /(?<=>)\s*On\b(?:[^<]|<[^>]*>){2,400}?\bwrote:\s*(?=<|$)/i,
-  // Gmail quoted container / attribution wrapper (class on div or blockquote).
-  /<(?:div|blockquote)[^>]*\bclass="[^"]*\bgmail_(?:quote|attr)\b[^"]*"[^>]*>/i,
-  // Yahoo Mail quoted container.
-  /<(?:div|blockquote)[^>]*\bclass="[^"]*\byahoo_quoted\b[^"]*"[^>]*>/i,
-  // Outlook.com / OWA reply-forward header block.
-  /<div[^>]*\bid="?divRplyFwdMsg"?[^>]*>/i,
-  // Outlook message header (older OWA / some connectors), id or class.
-  /<[^>]*\b(?:id|class)="?[^">]*OutlookMessageHeader[^">]*"?[^>]*>/i,
-  // Outlook desktop divider div, but ONLY when the quoted From:/Sent: header
-  // block follows it within a bounded window. A bare `border-top: solid` div is
-  // far too common (signatures, content dividers, pasted formatting) to treat as
-  // a history boundary on its own — requiring the adjacent Outlook header avoids
-  // silently deleting real reply content that merely contains a styled divider.
-  /<div[^>]*\bstyle="[^"]*border-top:[^"]*solid[^"]*"[^>]*>(?:[^<]|<[^>]*>){0,400}?\bFrom:(?:[^<]|<[^>]*>){0,200}?\bSent:/i,
-  // Classic Outlook plaintext-in-HTML separator.
-  /-{3,}\s*Original Message\s*-{3,}/i,
-]
-
 /**
  * Drop trailing quoted history at the earliest recognized marker. Conservative:
  * no marker -> the HTML is returned unchanged. Cutting can leave an enclosing
@@ -90,12 +60,8 @@ const HISTORY_MARKERS: readonly RegExp[] = [
  * content is unaffected.
  */
 function trimQuotedHistory(html: string): string {
-  let cut = html.length
-  for (const marker of HISTORY_MARKERS) {
-    const m = marker.exec(html)
-    if (m && m.index < cut) cut = m.index
-  }
-  return cut >= html.length ? html : html.slice(0, cut)
+  const cut = findQuotedHistoryStart(html)
+  return cut < 0 ? html : html.slice(0, cut)
 }
 
 /**
