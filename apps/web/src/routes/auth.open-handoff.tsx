@@ -1,4 +1,4 @@
-import { createFileRoute, Link } from '@tanstack/react-router'
+import { createFileRoute, Link, useRouter } from '@tanstack/react-router'
 import { createServerOnlyFn } from '@tanstack/react-start'
 import { getRequestHeaders, setResponseHeader } from '@tanstack/react-start/server'
 import { z } from 'zod'
@@ -46,11 +46,13 @@ function OpenHandoffPage() {
 }
 
 function HandoffContinue({ to }: { to: string }) {
+  const nonce = useRouter().options.ssr?.nonce
   return (
     <main className="flex min-h-screen items-center justify-center bg-background px-4">
       <meta httpEquiv="refresh" content={`0;url=${encodeURI(to)}`} />
       <p className="text-sm text-muted-foreground">Opening your workspace…</p>
       <script
+        nonce={nonce}
         dangerouslySetInnerHTML={{ __html: `window.location.replace(${JSON.stringify(to)})` }}
       />
     </main>

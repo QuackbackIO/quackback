@@ -625,6 +625,16 @@ export const MODULE_STATE_LEDGER: readonly LedgerEntry[] = [
       'when taken, so nothing outlives the response.',
   },
   {
+    file: 'apps/web/src/lib/server/document-nonce.ts',
+    name: 'documentNonces',
+    category: 'workspace-scoped-key',
+    keyedBy: 'response.body',
+    reason:
+      "Keyed by one response's body stream, an object that exists only for the request that produced " +
+      'it, so a lookup can only ever find the nonce of its own document. It is a WeakMap and the ' +
+      'entry is removed when taken, so nothing outlives the response.',
+  },
+  {
     file: 'apps/web/src/lib/server/middleware/stale-build.ts',
     name: 'loggedStaleIds',
     category: 'fleet-wide',

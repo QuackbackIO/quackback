@@ -1,7 +1,8 @@
 /**
  * The default security headers on the production build: every kind of
- * response carries them, a route's own headers win, and the pages made to be
- * framed by other sites still are.
+ * response carries them, a route's own headers win, the pages made to be
+ * framed by other sites still are, and a rendered document's report-only
+ * content policy matches what the page loads.
  */
 import { createServer } from 'node:http'
 import type { AddressInfo } from 'node:net'
@@ -133,6 +134,44 @@ test(
 )
 
 test(
+  'a rendered document carries a report-only content policy naming its script nonce',
+  { tag: '@smoke' },
+  async ({ playwright, baseURL }) => {
+    const anonymous = await apiFor(playwright, baseURL, null)
+    const nonces: string[] = []
+    for (const path of ['/', '/admin/login', '/widget']) {
+      const res = await anonymous.get(path)
+      expect(res.status(), path).toBe(200)
+      const [policy, ...more] = values(res, 'content-security-policy-report-only')
+      expect(more, path).toEqual([])
+      const nonce = /script-src [^;]*'nonce-([^']+)'/.exec(policy ?? '')?.[1]
+      expect(nonce, path).toBeTruthy()
+      nonces.push(nonce!)
+      // The policy reports only: it sets no framing rule and is never enforced.
+      expect(policy).not.toContain('frame-ancestors')
+      expect(values(res, 'content-security-policy').join(' '), path).not.toContain('script-src')
+
+      // Every inline script of the document carries the nonce the policy names.
+      const html = await res.text()
+      const inline = [...html.matchAll(/<script\b([^>]*)>/gi)]
+        .map((match) => match[1])
+        .filter((attrs) => !/\bsrc=/.test(attrs) && !/type="application\/(ld\+)?json"/.test(attrs))
+      expect(inline.length, path).toBeGreaterThan(0)
+      for (const attrs of inline) expect(attrs, path).toContain(`nonce="${nonce}"`)
+    }
+    // A nonce is never reused.
+    expect(new Set(nonces).size).toBe(nonces.length)
+
+    // Pages that write their own HTML, and responses that are not pages, get none.
+    for (const path of ['/api/v1/docs', '/api/v1/posts', '/api/widget/sdk.js']) {
+      const res = await anonymous.get(path)
+      expect(values(res, 'content-security-policy-report-only'), path).toEqual([])
+    }
+    await anonymous.dispose()
+  }
+)
+
+test(
   'the embeddable pages keep their own framing rule, sent once',
   { tag: '@smoke' },
   async ({ playwright, baseURL }) => {
@@ -215,7 +254,9 @@ test(
     const refusals: string[] = []
     admin.on('console', (message) => {
       const text = message.text()
-      if (/refused to|frame-ancestors|x-frame-options/i.test(text)) refusals.push(text)
+      if (/content security policy|refused to|frame-ancestors|x-frame-options/i.test(text)) {
+        refusals.push(text)
+      }
     })
 
     await admin.goto('/admin/settings/widget')
