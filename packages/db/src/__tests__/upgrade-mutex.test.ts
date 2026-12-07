@@ -19,6 +19,7 @@ import {
   MigrationMutexLost,
   assertSessionMutexHeld,
   mutexKeepalive,
+  sessionLockHeldSql,
   upgradeDatabase,
   withTransactionMutex,
 } from '../upgrade'
@@ -243,6 +244,29 @@ describe('withTransactionMutex', () => {
   }, 60_000)
 })
 
+describe('sessionLockHeldSql', () => {
+  it('finds the lock for a negative second key as well as a positive one', async () => {
+    // pg_locks shows the second key as an unsigned oid, and hashtext() is
+    // negative for about half of all database names. A wrong cast would refuse
+    // every upgrade of those databases.
+    const work = postgres(dsn, { max: 1, max_lifetime: null, onnotice: () => {} })
+    const held = async (key: string) =>
+      (await work.unsafe<{ held: boolean }[]>(sessionLockHeldSql(key)))[0]?.held
+    try {
+      expect(await held('-5')).toBe(false)
+      await work.unsafe(`SELECT pg_advisory_lock(${MIGRATION_LOCK_NS}, -5)`)
+      expect(await held('-5')).toBe(true)
+      expect(await held('5')).toBe(false)
+      await work.unsafe(`SELECT pg_advisory_lock(${MIGRATION_LOCK_NS}, 2147483647)`)
+      expect(await held('2147483647')).toBe(true)
+      await work.unsafe(`SELECT pg_advisory_lock(${MIGRATION_LOCK_NS}, -2147483648)`)
+      expect(await held('-2147483648')).toBe(true)
+    } finally {
+      await work.end({ timeout: 5 }).catch(() => {})
+    }
+  }, 60_000)
+})
+
 describe('assertSessionMutexHeld', () => {
   it('passes on the backend that took the lock, and fails once that backend is gone', async () => {
     // postgres.js reopens a dropped connection without a word. The new backend
@@ -306,11 +330,16 @@ describe('upgradeDatabase when the mutex holder goes away mid-step', () => {
       },
     })
     await expect(run).rejects.toBeInstanceOf(MigrationMutexLost)
-    // The lineage committed; the build in flight finished; none followed it.
+    // The lineage committed. The build in flight was left to finish (killing
+    // it would leave an invalid index to rebuild from nothing), and none
+    // followed it.
     const [ledger] = await sql<{ n: number }[]>`
       SELECT count(*)::int AS n FROM drizzle.__drizzle_migrations`
     expect(ledger?.n).toBe(BUNDLED_MIGRATIONS.length)
-    expect(built.length).toBeLessThanOrEqual(1)
+    expect(built).toHaveLength(1)
+    const [first] = await sql<{ valid: boolean | null }[]>`
+      SELECT (SELECT indisvalid FROM pg_index WHERE indexrelid = to_regclass(${built[0]!})) AS valid`
+    expect(first?.valid).toBe(true)
     const last = CONCURRENT_INDEX_SPECS.filter((spec) => spec.concurrent).at(-1)!
     const [row] = await sql<{ idx: string | null }[]>`SELECT to_regclass(${last.name})::text AS idx`
     expect(row?.idx).toBeNull()

@@ -113,6 +113,53 @@ describe('withTransactionMutex outcomes', () => {
     finishBody('too late')
   })
 
+  it('lets quiet work finish its statement in flight, then reports the mutex lost', async () => {
+    // The index builds: killing one leaves an invalid index that the next run
+    // rebuilds from nothing, so the build in flight is left to finish.
+    let close!: (error: Error) => void
+    fake.holder.connectionClosed = new Promise<never>((_, reject) => (close = reject))
+    const h = hooks()
+    const order: string[] = []
+    let finishBuild!: () => void
+    const run = withTransactionMutex(
+      'postgres://x',
+      ({ quietly, assertHeld }) =>
+        quietly(async () => {
+          await assertHeld()
+          await new Promise<void>((resolve) => (finishBuild = resolve))
+          order.push('build finished')
+          await assertHeld()
+          order.push('next build started')
+        }),
+      h
+    )
+    void run.catch(() => order.push('run rejected'))
+    await new Promise((resolve) => setTimeout(resolve, 5))
+    fake.holder.gone = new Error('CONNECTION_CLOSED')
+    close(new Error('CONNECTION_CLOSED'))
+    await new Promise((resolve) => setTimeout(resolve, 20))
+    // Still waiting for the build: not rejected, not aborted.
+    expect(order).toEqual([])
+    finishBuild()
+    await expect(run).rejects.toBeInstanceOf(MigrationMutexLost)
+    expect(order).toEqual(['build finished', 'run rejected'])
+    expect(h.abort).not.toHaveBeenCalled()
+  })
+
+  it('interrupts a working body when the keepalive finds the holder gone', async () => {
+    const h = hooks()
+    const run = withTransactionMutex(
+      'postgres://x',
+      async () => {
+        fake.holder.gone = new Error('CONNECTION_CLOSED')
+        await new Promise(() => {})
+      },
+      { ...h, keepaliveMs: 5 }
+    )
+    await expect(run).rejects.toBeInstanceOf(MigrationMutexLost)
+    expect(h.abort).toHaveBeenCalledTimes(1)
+  })
+
   it('reports the mutex lost when a step asked and the holder did not answer', async () => {
     const h = hooks()
     const gone = new Error('CONNECTION_CLOSED')
@@ -129,6 +176,7 @@ describe('withTransactionMutex outcomes', () => {
     )
     await expect(run).rejects.toMatchObject({ name: 'MigrationMutexLost', cause: gone })
     expect(afterAsking).not.toHaveBeenCalled()
-    expect(h.abort).toHaveBeenCalledTimes(1)
+    // The step stopped where it stood: nothing is in flight to interrupt.
+    expect(h.abort).not.toHaveBeenCalled()
   })
 })

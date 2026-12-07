@@ -68,7 +68,9 @@
  * unguarded (the heal, the lineage, every index build, the seed). A holder
  * that has gone stops the run: at the next step that asks, or, when the
  * keepalive notices in the middle of a step, at once, by closing the work
- * connection so that a lineage transaction still in flight cannot commit.
+ * connection so that a lineage transaction still in flight cannot commit. An
+ * index build in flight is left to finish instead, and the next one is
+ * refused: a killed build leaves an invalid index to rebuild from nothing.
  *
  * Between statements the holder has no snapshot and no table lock, so a
  * concurrent index build does not wait on it. During a statement it does have a
@@ -169,16 +171,23 @@ const LOCK_ARGS = `${MIGRATION_LOCK_NS}, hashtext(current_database())`
  * True when this backend holds the session advisory lock. Asked of `pg_locks`
  * rather than assumed: postgres.js reconnects without a word when a connection
  * drops between statements, and the new backend has no lock.
+ *
+ * `pg_locks` shows the second key as an `oid`, which is unsigned, and
+ * `hashtext` is negative for about half of all database names: hence the mask.
+ * `secondKey` is a SQL expression of type `int4`; a test passes literals to
+ * pin both signs.
  */
-const SESSION_LOCK_HELD_SQL = `
+export function sessionLockHeldSql(secondKey = 'hashtext(current_database())'): string {
+  return `
   SELECT EXISTS (
     SELECT 1 FROM pg_locks l
     WHERE l.locktype = 'advisory' AND l.granted AND l.pid = pg_backend_pid()
       AND l.database = (SELECT oid FROM pg_database WHERE datname = current_database())
       AND l.classid = ${MIGRATION_LOCK_NS}
-      AND l.objid = (hashtext(current_database())::bigint & 4294967295)::oid
+      AND l.objid = ((${secondKey})::bigint & 4294967295)::oid
       AND l.objsubid = 2
   ) AS held`
+}
 
 /**
  * Throws {@link MigrationMutexLost} unless the backend behind `sql` holds the
@@ -187,7 +196,7 @@ const SESSION_LOCK_HELD_SQL = `
 export async function assertSessionMutexHeld(sql: postgres.Sql): Promise<void> {
   let held = false
   try {
-    const [row] = await sql.unsafe<{ held: boolean }[]>(SESSION_LOCK_HELD_SQL)
+    const [row] = await sql.unsafe<{ held: boolean }[]>(sessionLockHeldSql())
     held = row?.held === true
   } catch (cause) {
     throw new MigrationMutexLost(cause)
@@ -278,9 +287,9 @@ export function mutexKeepalive(
 
 interface TransactionMutexHooks {
   /**
-   * The keepalive found the holder gone while the body was still working. Must
-   * stop that work for good (close its connection), so that nothing it has in
-   * flight can commit unguarded.
+   * The holder went away while the body was still working, outside `quietly`.
+   * Must stop that work for good (close its connection), so that nothing it
+   * has in flight can commit unguarded.
    */
   abort: () => Promise<void>
   /** The body finished, and only giving the mutex up failed. */
@@ -298,6 +307,12 @@ interface TransactionMutexHooks {
  * - the holder went away while the body worked: `hooks.abort()` is called and
  *   {@link MigrationMutexLost} is thrown, whether a step noticed (`assertHeld`)
  *   or, in the middle of one, the keepalive or the client did;
+ * - the holder went away during `quietly` work: the statement in flight is
+ *   left to finish and the work fails at its next `assertHeld`. That work is
+ *   the index builds, and a build that is killed leaves an invalid index that
+ *   the next run rebuilds from nothing. Where something closes the holder
+ *   after a fixed idle time, killing would mean the same build never finishes
+ *   on any run; left alone, each run gets at least one build further.
  * - the body finished and only the holder's commit failed: the body's result,
  *   after `hooks.onReleaseError`. The lock ends with the holder's connection
  *   either way, so there is nothing left to undo and nothing to fail for.
@@ -314,6 +329,9 @@ export async function withTransactionMutex<T>(
   // How the body ended, so its outcome can be told apart from the holder's.
   let bodyError: { error: unknown } | null = null
   let bodyDone: { value: T } | null = null
+  // The body itself, and whether it is inside `quietly` right now.
+  let working: Promise<T> | null = null
+  let quiet = false
   try {
     // Each attempt is its own short transaction, and a failed attempt ends it.
     // Two reasons, both measured rather than assumed:
@@ -342,30 +360,35 @@ export async function withTransactionMutex<T>(
         const whenLost = new Promise<never>((_, reject) => (signalLost = reject))
         // Observed through the race below; never an unhandled rejection.
         whenLost.catch(() => {})
-        const markLost = (cause: unknown): MigrationMutexLost => {
-          lost ??= { cause }
-          const error = new MigrationMutexLost(lost.cause)
-          signalLost(error)
-          return error
-        }
+        // The keepalive found the holder gone: the body is in the middle of
+        // something and has to be interrupted. A step that asks and gets no
+        // answer needs no interrupting; it throws where it stands.
+        let interrupted: MigrationMutexLost | null = null
         const keepalive = mutexKeepalive(
           () => tx.unsafe('SELECT 1'),
           hooks.keepaliveMs ?? MUTEX_KEEPALIVE_MS,
-          markLost
+          (cause) => {
+            lost ??= { cause }
+            interrupted ??= new MigrationMutexLost(lost.cause)
+            signalLost(interrupted)
+          }
         )
         const assertHeld = async () => {
           if (lost) throw new MigrationMutexLost(lost.cause)
           await tx.unsafe('SELECT 1').catch((cause: unknown) => {
-            throw markLost(cause)
+            lost ??= { cause }
+            throw new MigrationMutexLost(lost.cause)
           })
         }
         const guard: MutexGuard = {
           assertHeld,
           async quietly(work) {
             await keepalive.stop()
+            quiet = true
             try {
               return await work()
             } finally {
+              quiet = false
               keepalive.start()
             }
           },
@@ -373,6 +396,7 @@ export async function withTransactionMutex<T>(
 
         keepalive.start()
         const work = body(guard)
+        working = work
         // If the keepalive wins the race the body is abandoned mid-step; its
         // own rejection, when the abort reaches it, has nowhere else to go.
         work.catch(() => {})
@@ -380,9 +404,9 @@ export async function withTransactionMutex<T>(
           bodyDone = { value: await Promise.race([work, whenLost]) }
         } catch (error) {
           bodyError = { error }
-          // The holder is gone and the body may still have a statement, or a
-          // whole lineage transaction, in flight. Stop it before reporting.
-          if (lost) await hooks.abort().catch(() => {})
+          // Interrupted: the holder is gone and the body still has a statement,
+          // or a whole lineage transaction, in flight. Stop it before reporting.
+          if (interrupted && error === interrupted) await hooks.abort().catch(() => {})
           throw error
         } finally {
           await keepalive.stop()
@@ -407,9 +431,21 @@ export async function withTransactionMutex<T>(
     }
     // The holder's connection closed under a body that is still working (the
     // client ends the transaction the moment its connection goes, without
-    // waiting for the body). Stop that work before reporting.
+    // waiting for the body).
+    const lostError = error instanceof MigrationMutexLost ? error : new MigrationMutexLost(error)
+    const stillWorking = working as Promise<T> | null
+    if (quiet && stillWorking) {
+      // Quiet work finishes its statement in flight and stops itself at its
+      // next `assertHeld`. Its own failure, if it has one, is the one to report.
+      const own = await stillWorking.then(
+        () => null,
+        (failure: unknown) => ({ failure })
+      )
+      throw own && !(own.failure instanceof MigrationMutexLost) ? own.failure : lostError
+    }
+    // Anything else is stopped before reporting.
     await hooks.abort().catch(() => {})
-    throw error instanceof MigrationMutexLost ? error : new MigrationMutexLost(error)
+    throw lostError
   } finally {
     await holder.end({ timeout: 5 }).catch(() => {})
   }

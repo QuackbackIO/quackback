@@ -887,7 +887,8 @@ index build, the seed and the contract step. If it has gone the run stops with
 `MigrationMutexLost`: at the next step that asks, or at once when the holder's
 connection closes in the middle of a step. In that case the run closes its work
 connection too, so a lineage transaction still in flight cannot commit with
-nothing guarding it.
+nothing guarding it. An index build in flight is the one exception, described
+below.
 
 Between statements the holder has no snapshot and no table lock, so a concurrent
 index build does not wait on it. During a statement it has a snapshot, and
@@ -900,8 +901,10 @@ would never end. The keepalive is therefore stopped, and any ping in flight
 waited for, before the heal and before the index builds. During the builds the
 holder is asked to answer only between one build and the next, which is also
 what keeps its connection from idling out. One build that runs longer than a
-pooler's idle limit for an open transaction can still lose the holder; the next
-build is then refused and the next start carries on from there.
+pooler's idle limit for an open transaction can still lose the holder. That
+build is left to finish, because a killed build leaves an invalid index to
+rebuild from nothing and the same limit would kill it again on every start. The
+next build is refused, and the next start carries on from there.
 
 The session lock that the fleet takes has its own version of the same hazard.
 The lock lives on one backend, and the database client reopens a dropped
