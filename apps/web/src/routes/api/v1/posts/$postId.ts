@@ -183,9 +183,10 @@ export const Route = createFileRoute('/api/v1/posts/$postId')({
           }
 
           // A status change with a comment posts the comment as the caller and
-          // moves the status with it (one email to followers, carrying both);
-          // the other fields then update as usual. Every field is checked
-          // first, so a refused request writes and sends nothing.
+          // moves the status with it (one email to followers, carrying both).
+          // Every field is checked first, and the other fields are written
+          // first, files among them: a file can still fail to attach after
+          // the check, and nothing must have been posted or emailed by then.
           const comment = parsed.data.comment
           const attachments = parsed.data.attachments
           // Files count as a field to check: a file that cannot be attached
@@ -197,35 +198,31 @@ export const Route = createFileRoute('/api/v1/posts/$postId')({
                 canAttachAnyFile: true,
               })
             : undefined
-          // Copies made for this request belong to nothing if it fails from here.
-          const result = await (async () => {
-            const statusChange =
-              statusId && comment
-                ? await (
-                    await import('@/lib/server/domains/posts/post.status')
-                  ).changeStatus(postId, statusId, actor, {
-                    notifySubscribers: parsed.data.notifySubscribers,
-                    comment: { content: comment, ...(await apiCommentAuthor(auth)) },
-                  })
-                : null
-            const otherFields =
-              parsed.data.title !== undefined ||
-              parsed.data.content !== undefined ||
-              tagIds !== undefined ||
-              parsed.data.ownerPrincipalId !== undefined ||
-              preparedAttachments !== undefined
-            return statusChange && !otherFields
-              ? statusChange
-              : await updatePost(
-                  postId,
-                  { ...update, statusId: statusChange ? undefined : statusId },
-                  actor,
-                  { notifySubscribers: parsed.data.notifySubscribers, preparedAttachments }
-                )
-          })().catch(async (err) => {
-            await preparedAttachments?.discard()
-            throw err
-          })
+          const commented = statusId && comment ? { statusId, comment } : null
+          const otherFields =
+            parsed.data.title !== undefined ||
+            parsed.data.content !== undefined ||
+            tagIds !== undefined ||
+            parsed.data.ownerPrincipalId !== undefined ||
+            preparedAttachments !== undefined
+          const writeFields = () =>
+            updatePost(postId, { ...update, statusId: commented ? undefined : statusId }, actor, {
+              notifySubscribers: parsed.data.notifySubscribers,
+              preparedAttachments,
+            }).catch(async (err) => {
+              // The copies made above belong to nothing if this write failed.
+              await preparedAttachments?.discard()
+              throw err
+            })
+          if (commented && otherFields) await writeFields()
+          const result = commented
+            ? await (
+                await import('@/lib/server/domains/posts/post.status')
+              ).changeStatus(postId, commented.statusId, actor, {
+                notifySubscribers: parsed.data.notifySubscribers,
+                comment: { content: commented.comment, ...(await apiCommentAuthor(auth)) },
+              })
+            : await writeFields()
 
           return successResponse({
             id: result.id,

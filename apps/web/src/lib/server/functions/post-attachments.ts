@@ -14,11 +14,7 @@ import type { AttachmentLinksResult } from '@/lib/shared/files/attachment-links'
 export const getPostAttachmentLinksFn = createServerFn({ method: 'GET' })
   .validator(z.object({ postId: z.string() }))
   .handler(async ({ data }): Promise<AttachmentLinksResult> => {
-    const { resolvePortalAccessForRequest } = await import('./portal-access')
-    if (!(await resolvePortalAccessForRequest()).granted) return { ok: false, code: 'NOT_FOUND' }
-    const { hasAuthCredentials, getOptionalAuth, policyActorFromAuth } =
-      await import('./auth-helpers')
-    const actor = await policyActorFromAuth(hasAuthCredentials() ? await getOptionalAuth() : null)
-    const { ownerAttachmentLinks } = await import('@/lib/server/domains/files/files.owner-route')
-    return ownerAttachmentLinks({ postId: data.postId as never }, actor)
+    const { ownerAttachmentLinksForRequest } =
+      await import('@/lib/server/domains/files/files.owner-route')
+    return ownerAttachmentLinksForRequest({ postId: data.postId as never }, 'session')
   })

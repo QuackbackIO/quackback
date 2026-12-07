@@ -37,6 +37,26 @@ function notFoundResponse(): Response {
 }
 
 /**
+ * Which session a request without an API key carries: the browser's cookie
+ * session, or the widget's own, which it sends as a Bearer token.
+ */
+export type ReaderSession = 'session' | 'widget'
+
+/**
+ * Who is reading on a session, or on none. Null when the portal is closed to
+ * them. The stable link and both viewer server functions read through here.
+ */
+export async function resolveSessionReader(kind: ReaderSession): Promise<Actor | null> {
+  if (!(await portalOpenToRequest())) return null
+  const { hasAuthCredentials, getOptionalAuth, policyActorFromAuth } =
+    await import('@/lib/server/functions/auth-helpers')
+  if (!hasAuthCredentials()) return ANONYMOUS_ACTOR
+  const { getOptionalWidgetAuth } = await import('@/lib/server/functions/widget-auth')
+  const auth = kind === 'widget' ? await getOptionalWidgetAuth() : await getOptionalAuth()
+  return policyActorFromAuth(auth)
+}
+
+/**
  * Who is reading, for a file on a post or comment. Null when the portal is
  * closed to them.
  *
@@ -57,13 +77,7 @@ export async function resolveFileReader(request: Request): Promise<Actor | null>
     return (await portalOpenToRequest()) ? ANONYMOUS_ACTOR : null
   }
 
-  if (!(await portalOpenToRequest())) return null
-  const { hasAuthCredentials, getOptionalAuth, policyActorFromAuth } =
-    await import('@/lib/server/functions/auth-helpers')
-  if (!hasAuthCredentials()) return ANONYMOUS_ACTOR
-  const { getOptionalWidgetAuth } = await import('@/lib/server/functions/widget-auth')
-  const auth = authorization ? await getOptionalWidgetAuth() : await getOptionalAuth()
-  return policyActorFromAuth(auth)
+  return resolveSessionReader(authorization ? 'widget' : 'session')
 }
 
 async function portalOpenToRequest(): Promise<boolean> {
@@ -125,11 +139,13 @@ export async function serveOwnerFile(
  * links to read from, for a reader who may see the owner. The same check as
  * the stable link, with the refusal as a value.
  */
-export async function ownerAttachmentLinks(
+export async function ownerAttachmentLinksForRequest(
   owner: AttachmentOwner,
-  actor: Actor
+  kind: ReaderSession
 ): Promise<AttachmentLinksResult> {
   try {
+    const actor = await resolveSessionReader(kind)
+    if (!actor) return { ok: false, code: 'NOT_FOUND' }
     return { ok: true, attachments: await freshOwnerAttachments(owner, actor) }
   } catch (error) {
     if (error instanceof NotFoundError) return { ok: false, code: 'NOT_FOUND' }

@@ -86,6 +86,7 @@ describe('POST /api/v1/files', () => {
     'conversation.reply',
     'ticket.create',
     'post.create',
+    'post.edit',
     'comment.moderate',
     'comment.edit',
   ])('takes an upload from a key that holds only %s', async (permission) => {
@@ -95,7 +96,7 @@ describe('POST /api/v1/files', () => {
   })
 
   it('refuses a key that holds none of them', async () => {
-    mockAuth.mockResolvedValue(key(['post.view_private', 'post.edit', 'conversation.view']))
+    mockAuth.mockResolvedValue(key(['post.view_private', 'post.set_status', 'conversation.view']))
     const res = await handler()({ request: req() })
     expect(res.status).toBe(403)
     expect(mockHandleFileUploadRequest).not.toHaveBeenCalled()

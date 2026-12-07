@@ -80,7 +80,8 @@ registerPath('/files', {
       'Upload a file so it can be attached to a conversation reply or note, a ticket, a post ' +
       'or a comment. Send the raw file bytes as the request body (not multipart/form-data) ' +
       'and the file name as the `name` query parameter. The key needs any one of ' +
-      'conversation.reply, ticket.create, post.create, comment.moderate or comment.edit.\n\n' +
+      'conversation.reply, ticket.create, post.create, post.edit, comment.moderate or ' +
+      'comment.edit.\n\n' +
       '**Attachments.** Attaching a file takes two steps. First upload it here: the response ' +
       'carries a `fileId`. Then set `attachments: [{ fileId }]` on the request that creates ' +
       'or updates the reply, note, ticket, post or comment. An uploaded file waits 24 hours ' +

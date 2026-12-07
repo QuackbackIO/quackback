@@ -22,7 +22,7 @@ import { familyFor, type FileFamily } from '@/lib/shared/files/file-types'
 import { getPublicUrlOrNull } from '@/lib/server/storage/s3'
 import { toUserContentUrl } from '@/lib/server/storage/asset-url'
 import { NotFoundError } from '@/lib/shared/errors'
-import type { Actor } from '@/lib/server/policy/types'
+import { isTeamActor, type Actor } from '@/lib/server/policy/types'
 import type { AttachmentOwner } from './files.attach'
 
 export type { AttachmentOwner }
@@ -155,11 +155,25 @@ async function storedAttachmentsFor(
   if (!isValidTypeId(owner.commentId, 'post_comment')) throw notFound()
   await assertCommentViewable(owner.commentId, actor)
   const [row] = await db
-    .select({ attachments: postComments.attachments })
+    .select({
+      attachments: postComments.attachments,
+      moderationState: postComments.moderationState,
+      principalId: postComments.principalId,
+    })
     .from(postComments)
     .where(eq(postComments.id, owner.commentId))
     .limit(1)
-  return (row?.attachments ?? []).filter(isOwned)
+  // The comment list's rule (post.public.detail.ts): the team reads every
+  // comment, everyone else the published ones and their own held ones.
+  const readable =
+    !!row &&
+    (isTeamActor(actor) ||
+      row.moderationState === 'published' ||
+      (row.moderationState === 'pending' &&
+        !!actor.principalId &&
+        row.principalId === actor.principalId))
+  if (!readable) throw notFound()
+  return (row.attachments ?? []).filter(isOwned)
 }
 
 /** The file rows an owner holds, by id. The row says where each object is now. */

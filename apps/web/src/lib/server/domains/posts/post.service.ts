@@ -520,21 +520,15 @@ async function checkPostUpdate(id: PostId, input: UpdatePostInput) {
 
 /**
  * Check and copy the files an update names, before anything is written. The
- * post's own files pass through; a sender who may not attach any file may add
- * only their own uploads.
+ * post's own files pass through. Whoever calls this discards the set if the
+ * update it hands it to (`updatePost`'s `preparedAttachments`) fails.
  */
 export function preparePostAttachments(
   id: PostId,
   attachments: ReadonlyArray<{ fileId: string }>,
-  sender: AttachmentSender | { principalId: PrincipalId }
+  sender: AttachmentSender
 ): Promise<PreparedAttachments> {
-  return prepareAttachments(
-    attachments,
-    'canAttachAnyFile' in sender
-      ? sender
-      : { principalId: sender.principalId, canAttachAnyFile: false },
-    { postId: id }
-  )
+  return prepareAttachments(attachments, sender, { postId: id })
 }
 
 /**
@@ -566,7 +560,8 @@ export async function updatePost(
     attachmentSender?: AttachmentSender
     /**
      * `input.attachments` already checked and copied (`preparePostAttachments`),
-     * by a caller that had to know they were good before writing something else.
+     * by a caller that had to know they were good before writing something
+     * else. That caller discards the set if this update fails.
      */
     preparedAttachments?: PreparedAttachments
   } = {}
@@ -608,11 +603,16 @@ export async function updatePost(
     updateData.pinnedAt = input.pinned ? new Date() : null
   }
 
-  const preparedAttachments =
-    options.preparedAttachments ??
-    (input.attachments !== undefined
-      ? await preparePostAttachments(id, input.attachments, options.attachmentSender ?? actor)
-      : null)
+  // Prepared here, so discarded here if the write fails.
+  const ownPrepared =
+    !options.preparedAttachments && input.attachments !== undefined
+      ? await preparePostAttachments(
+          id,
+          input.attachments,
+          options.attachmentSender ?? { principalId: actor.principalId, canAttachAnyFile: false }
+        )
+      : null
+  const preparedAttachments = options.preparedAttachments ?? ownPrepared
 
   // Update the post row and replace its tags together: a failed tag insert
   // must never leave the post with its old tags deleted.
@@ -657,7 +657,7 @@ export async function updatePost(
       return { row, tookOver }
     })
     .catch(async (err) => {
-      await preparedAttachments?.discard()
+      await ownPrepared?.discard()
       throw err
     })
   const updatedPost = updated.row

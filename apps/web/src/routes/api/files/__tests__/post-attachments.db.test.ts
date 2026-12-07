@@ -32,6 +32,8 @@ import {
   principal,
   rolePermissions,
   roles,
+  MODERATION_STATES,
+  session as sessionTable,
   user,
 } from '@/lib/server/db'
 import { ALL_PERMISSIONS, PERMISSIONS, type PermissionKey } from '@/lib/shared/permissions'
@@ -92,6 +94,8 @@ vi.mock('@/lib/server/domains/embeddings/embedding.service', () => ({
 /** The bucket: key -> bytes and stored type. */
 const bucket = new Map<string, { bytes: Uint8Array; contentType: string }>()
 const copies: Array<{ from: string; to: string }> = []
+/** Runs once, after the next copy: what happens between the check and the write. */
+let afterNextCopy: (() => Promise<void>) | null = null
 vi.mock('@/lib/server/storage/s3', async (importOriginal) => {
   const actual = await importOriginal<typeof import('@/lib/server/storage/s3')>()
   return {
@@ -105,6 +109,9 @@ vi.mock('@/lib/server/storage/s3', async (importOriginal) => {
       if (!object) throw new actual.StorageObjectMissingError(from)
       bucket.set(to, object)
       copies.push({ from, to })
+      const hook = afterNextCopy
+      afterNextCopy = null
+      await hook?.()
     }),
     deleteObject: vi.fn(async (key: string) => {
       bucket.delete(key)
@@ -128,21 +135,33 @@ vi.mock('@/lib/server/storage/s3', async (importOriginal) => {
   }
 })
 
-/** Who the stable link's session resolves to; null is a signed-out reader. */
+/**
+ * Who the stable link's cookie session resolves to (null is no cookie), whether
+ * the portal lets the request in, and the headers of the request being served.
+ * The widget's Bearer session is not faked: it is a row in the session table.
+ */
 const reader = vi.hoisted(() => ({
   actor: null as unknown,
   portal: { granted: true } as { granted: boolean },
+  headers: new Headers(),
 }))
-vi.mock('@/lib/server/functions/auth-helpers', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/lib/server/functions/auth-helpers')>()),
-  hasAuthCredentials: () => reader.actor !== null,
-  getOptionalAuth: async () => (reader.actor ? { marker: 'session' } : null),
-  policyActorFromAuth: async (auth: unknown) =>
-    auth ? reader.actor : (await import('@/lib/server/policy')).ANONYMOUS_ACTOR,
+vi.mock('@tanstack/react-start/server', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@tanstack/react-start/server')>()),
+  getRequestHeaders: () => reader.headers,
 }))
-vi.mock('@/lib/server/functions/widget-auth', () => ({
-  getOptionalWidgetAuth: async () => null,
+vi.mock('@/lib/server/functions/workspace', () => ({
+  getSettings: async () => ({ id: 'workspace_01', slug: 'acme', name: 'Acme' }),
 }))
+vi.mock('@/lib/server/functions/auth-helpers', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('@/lib/server/functions/auth-helpers')>()
+  return {
+    ...actual,
+    hasAuthCredentials: () => reader.actor !== null || reader.headers.has('authorization'),
+    getOptionalAuth: async () => (reader.actor ? { marker: 'session' } : null),
+    policyActorFromAuth: async (auth: { marker?: string } | null) =>
+      auth?.marker === 'session' ? reader.actor : actual.policyActorFromAuth(auth as never),
+  }
+})
 vi.mock('@/lib/server/functions/portal-access', () => ({
   resolvePortalAccessForRequest: async () => reader.portal,
 }))
@@ -154,6 +173,10 @@ const { softDeletePost } = await import('@/lib/server/domains/posts/post.user-ac
 const { getPublicUrlOrNull } = await import('@/lib/server/storage/s3')
 const { getPublicPostDetail } = await import('@/lib/server/domains/posts/post.public.detail')
 const { freshOwnerAttachments } = await import('@/lib/server/domains/files/files.links')
+const { ownerAttachmentLinksForRequest } =
+  await import('@/lib/server/domains/files/files.owner-route')
+const { prepareAttachments, attachFilesToComment, attachFilesToPost } =
+  await import('@/lib/server/domains/files/files.attach')
 const { handleStorageGet } = await import('../../storage/$')
 const { Route: FilesRoute } = await import('../../v1/files/index')
 const { Route: PostsRoute } = await import('../../v1/posts/index')
@@ -283,6 +306,7 @@ function openStable(url: string, token: string | null = null) {
   const { pathname } = new URL(url, ORIGIN)
   const [, , , kind, ownerId, fileId] = pathname.split('/')
   const request = new Request(new URL(url, ORIGIN), { headers: bearer(token) })
+  reader.headers = request.headers
   return kind === 'post'
     ? handlers(PostFileRoute).GET!({ request, params: { postId: ownerId!, fileId: fileId! } })
     : handlers(CommentFileRoute).GET!({
@@ -293,6 +317,26 @@ function openStable(url: string, token: string | null = null) {
 
 const storageGet = (location: string) =>
   handleStorageGet({ request: new Request(new URL(location, ORIGIN)) })
+
+/** A comment on `postId` carrying one uploaded file; returns the file's stable link. */
+async function seedCommentFile(
+  postId: PostId,
+  principalId: PrincipalId,
+  values: { isPrivate?: boolean; moderationState?: (typeof MODERATION_STATES)[number] } = {}
+) {
+  const file = await uploadFile('reply.txt', 'words')
+  const commentId = createId('post_comment') as PostCommentId
+  await testDb
+    .insert(postComments)
+    .values({ id: commentId, postId, principalId, content: 'See file', ...values })
+  const prepared = await prepareAttachments(
+    [{ fileId: file.fileId }],
+    { canAttachAnyFile: true },
+    null
+  )
+  await testDb.transaction((tx) => attachFilesToComment(tx, prepared, commentId))
+  return `/api/files/comment/${commentId}/${file.fileId}`
+}
 
 async function fileRow(id: string) {
   const [row] = await testDb
@@ -308,6 +352,8 @@ beforeEach(async () => {
   copies.length = 0
   reader.actor = null
   reader.portal = { granted: true }
+  reader.headers = new Headers()
+  afterNextCopy = null
   publicBoard = createId('board') as BoardId
   teamBoard = createId('board') as BoardId
   await testDb.insert(boards).values([
@@ -539,10 +585,21 @@ describe.skipIf(!fixture.available)('files on posts through the API', () => {
       .where(eq(posts.id, postId as PostId))
     expect(row!.title).toBe('Plain')
 
-    const tooMany = await patchPost(postId, {
-      attachments: Array.from({ length: 11 }, () => ({ fileId: createId('file') })),
-    })
+    // Eleven files that could each be attached: only the count is wrong.
+    const eleven = []
+    for (let i = 0; i < 11; i++)
+      eleven.push({ fileId: (await uploadFile(`f${i}.txt`, 'f')).fileId })
+    const tooMany = await patchPost(postId, { attachments: eleven })
     expect(tooMany.status).toBe(400)
+    expect(JSON.stringify(tooMany.json)).toContain('Too many attachments (max 10)')
+    expect((await patchPost(postId, { attachments: eleven.slice(0, 10) })).status).toBe(200)
+    const created = await createPostVia({
+      boardId: publicBoard,
+      title: 'Many',
+      attachments: eleven,
+    })
+    expect(created.status).toBe(400)
+    expect(JSON.stringify(created.json)).toContain('Too many attachments (max 10)')
 
     const ok = await patchPost(postId, { attachments: [{ fileId: x.fileId }] })
     expect(ok.status).toBe(200)
@@ -735,28 +792,8 @@ describe.skipIf(!fixture.available)('files on posts through the API', () => {
     const author = await seedUser('admin')
     const post = await createPostVia({ boardId: publicBoard, title: 'Thread' })
     const postId = post.json.data.id as PostId
-    const { prepareAttachments, attachFilesToComment } =
-      await import('@/lib/server/domains/files/files.attach')
-    const seedComment = async (isPrivate: boolean) => {
-      const file = await uploadFile(isPrivate ? 'note.txt' : 'reply.txt', 'words')
-      const commentId = createId('post_comment') as PostCommentId
-      await testDb.insert(postComments).values({
-        id: commentId,
-        postId,
-        principalId: author.principalId,
-        content: 'See file',
-        isPrivate,
-      })
-      const prepared = await prepareAttachments(
-        [{ fileId: file.fileId }],
-        { canAttachAnyFile: true },
-        null
-      )
-      await testDb.transaction((tx) => attachFilesToComment(tx, prepared, commentId))
-      return `/api/files/comment/${commentId}/${file.fileId}`
-    }
-    const reply = await seedComment(false)
-    const note = await seedComment(true)
+    const reply = await seedCommentFile(postId, author.principalId)
+    const note = await seedCommentFile(postId, author.principalId, { isPrivate: true })
 
     expect((await openStable(reply)).status).toBe(302)
     // A private comment is the team's.
@@ -764,9 +801,187 @@ describe.skipIf(!fixture.available)('files on posts through the API', () => {
     expect((await openStable(note, adminToken)).status).toBe(302)
   })
 
+  it('serves a held, spam or otherwise unpublished comment file to the team, and a held one to its author', async () => {
+    const author = await seedUser('user')
+    const post = await createPostVia({ boardId: publicBoard, title: 'Thread' })
+    const postId = post.json.data.id as PostId
+    const asAuthor = {
+      principalId: author.principalId,
+      role: 'user',
+      principalType: 'user',
+      segmentIds: new Set(),
+      permissions: new Set(),
+    } satisfies Actor
+    const asStranger = { ...asAuthor, principalId: (await seedUser('user')).principalId }
+
+    for (const moderationState of MODERATION_STATES.filter((s) => s !== 'published')) {
+      const url = await seedCommentFile(postId, author.principalId, { moderationState })
+      reader.actor = null
+      expect((await openStable(url)).status, `${moderationState}, signed out`).toBe(404)
+      reader.actor = asStranger
+      expect((await openStable(url)).status, `${moderationState}, someone else`).toBe(404)
+      reader.actor = asAuthor
+      expect((await openStable(url)).status, `${moderationState}, its author`).toBe(
+        moderationState === 'pending' ? 302 : 404
+      )
+      reader.actor = null
+      expect((await openStable(url, adminToken)).status, `${moderationState}, team`).toBe(302)
+    }
+  })
+
+  it('refuses a file something else owns unless the sender uploaded it, and says no more than for an unknown file', async () => {
+    // A customer's file on a conversation message: attached, not the key's upload.
+    const customer = await seedUser('user')
+    const onMessage = await uploadFile('contract.txt', 'confidential')
+    await testDb
+      .update(files)
+      .set({ uploadedById: customer.principalId, attachedAt: new Date(), source: 'widget' })
+      .where(eq(files.id, onMessage.fileId as FileId))
+    // Another key's file on a team-board post.
+    const otherKey = await keyWith([PERMISSIONS.POST_CREATE, PERMISSIONS.POST_VIEW_PRIVATE])
+    const internal = await uploadFile('plan.txt', 'internal', otherKey)
+    const internalPost = await createPostVia(
+      { boardId: teamBoard, title: 'Internal', attachments: [{ fileId: internal.fileId }] },
+      otherKey
+    )
+    expect(internalPost.status).toBe(201)
+
+    const unknown = await createPostVia({
+      boardId: publicBoard,
+      title: 'Unknown',
+      attachments: [{ fileId: createId('file') }],
+    })
+    expect(unknown.status).toBe(400)
+    const copiesBefore = copies.length
+    for (const fileId of [onMessage.fileId, internal.fileId]) {
+      const res = await createPostVia({
+        boardId: publicBoard,
+        title: 'Leak',
+        attachments: [{ fileId }],
+      })
+      expect(res.status).toBe(400)
+      expect(res.json.error).toEqual(unknown.json.error)
+      const existing = await createPostVia({ boardId: publicBoard, title: 'Plain' })
+      const patched = await patchPost(existing.json.data.id, { attachments: [{ fileId }] })
+      expect(patched.status).toBe(400)
+      expect(patched.json.error).toEqual(unknown.json.error)
+    }
+    expect(copies.length).toBe(copiesBefore)
+    expect(await testDb.select().from(posts).where(eq(posts.title, 'Leak'))).toEqual([])
+
+    // The uploader may put their own file on a second post: a copy, under a new id.
+    const again = await createPostVia(
+      { boardId: publicBoard, title: 'Shared on', attachments: [{ fileId: internal.fileId }] },
+      otherKey
+    )
+    expect(again.status).toBe(201)
+    expect(again.json.data.attachments).toHaveLength(1)
+    expect(again.json.data.attachments[0]!.fileId).not.toBe(internal.fileId)
+    expect(again.json.data.attachments[0]!.name).toBe('plan.txt')
+    // The first post keeps its own.
+    expect((await getPost(internalPost.json.data.id)).attachments[0]!.fileId).toBe(internal.fileId)
+
+    // The conversion path, which checks access to the source itself, may still copy.
+    const converted = await prepareAttachments(
+      [{ fileId: onMessage.fileId }],
+      { canAttachAnyFile: true },
+      null,
+      { copyFilesOwnedElsewhere: true }
+    )
+    expect(converted.order).toEqual([onMessage.fileId])
+    await converted.discard()
+  })
+
+  it('PATCH with a status, a comment and files posts no comment when the files fail to attach', async () => {
+    const x = await uploadFile('x.txt', 'x')
+    const post = await createPostVia({ boardId: publicBoard, title: 'Shipping' })
+    const postId = post.json.data.id as PostId
+    // The sweep takes the file after it was checked and copied, before it is written.
+    afterNextCopy = async () => {
+      await testDb
+        .update(files)
+        .set({ deletedAt: new Date() })
+        .where(eq(files.id, x.fileId as FileId))
+    }
+    const res = await patchPost(postId, {
+      statusId: done,
+      comment: 'Shipped',
+      attachments: [{ fileId: x.fileId }],
+    })
+    expect(res.status).toBe(400)
+    expect(res.json.error?.code).toBe('FILE_EXPIRED')
+    expect(await testDb.select().from(postComments).where(eq(postComments.postId, postId))).toEqual(
+      []
+    )
+    const [row] = await testDb.select().from(posts).where(eq(posts.id, postId))
+    expect(row!.statusId).not.toBe(done)
+    expect(row!.attachments).toBeNull()
+  })
+
+  it("reads an author's own held post through the widget's Bearer session, and nobody else's", async () => {
+    const visitor = await seedUser('user')
+    const other = await seedUser('user')
+    for (const [token, userId] of [
+      ['widget-token-author', visitor.userId],
+      ['widget-token-other', other.userId],
+    ] as const) {
+      await testDb.insert(sessionTable).values({
+        id: `sess-${token}`,
+        token,
+        userId,
+        scope: 'widget',
+        expiresAt: new Date(Date.now() + DAY),
+        updatedAt: new Date(),
+      })
+    }
+    const postId = createId('post') as PostId
+    await testDb.insert(posts).values({
+      id: postId,
+      boardId: publicBoard,
+      title: 'Held',
+      content: '',
+      principalId: visitor.principalId,
+      moderationState: 'pending',
+    })
+    const file = await uploadFile('held.txt', 'held')
+    const prepared = await prepareAttachments(
+      [{ fileId: file.fileId }],
+      { canAttachAnyFile: true },
+      null
+    )
+    await testDb.transaction((tx) => attachFilesToPost(tx, prepared, postId))
+    const url = `/api/files/post/${postId}/${file.fileId}`
+
+    expect((await openStable(url)).status).toBe(404)
+    expect((await openStable(url, 'widget-token-other')).status).toBe(404)
+    expect((await openStable(url, 'not-a-session')).status).toBe(404)
+    expect((await openStable(url, 'widget-token-author')).status).toBe(302)
+
+    // The viewer's links follow the same reader, and the same portal gate.
+    reader.headers = new Headers(bearer('widget-token-author'))
+    const mine = await ownerAttachmentLinksForRequest({ postId }, 'widget')
+    expect(mine.ok && mine.attachments.map((a) => a.fileId)).toEqual([file.fileId])
+    reader.headers = new Headers(bearer('widget-token-other'))
+    expect(await ownerAttachmentLinksForRequest({ postId }, 'widget')).toEqual({
+      ok: false,
+      code: 'NOT_FOUND',
+    })
+    reader.portal = { granted: false }
+    for (const kind of ['widget', 'session'] as const) {
+      reader.headers = new Headers(bearer('widget-token-author'))
+      expect(await ownerAttachmentLinksForRequest({ postId }, kind)).toEqual({
+        ok: false,
+        code: 'NOT_FOUND',
+      })
+    }
+  })
+
   it('takes an upload from a key that can only create posts, and refuses one that can do neither', async () => {
     const poster = await keyWith([PERMISSIONS.POST_CREATE])
     expect((await uploadFile('a.txt', 'a', poster)).status).toBe(201)
+    // Editing a post's files needs post.edit, so that uploads too.
+    const editor = await keyWith([PERMISSIONS.POST_EDIT])
+    expect((await uploadFile('a.txt', 'a', editor)).status).toBe(201)
     const reader = await keyWith([PERMISSIONS.POST_VIEW_PRIVATE])
     expect((await uploadFile('a.txt', 'a', reader)).status).toBe(403)
     // The permission without its write scope uploads nothing.

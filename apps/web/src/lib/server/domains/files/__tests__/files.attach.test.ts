@@ -87,6 +87,8 @@ const NOW = new Date()
 const later = (ms: number) => new Date(NOW.getTime() + ms)
 
 const TEAM: AttachmentSender = { canAttachAnyFile: true }
+/** A caller that checked for itself that the sender may read the files where they are. */
+const ELSEWHERE = { copyFilesOwnedElsewhere: true }
 
 let seq = 0
 /** A staged upload: a `files/` row whose objects are in the bucket. */
@@ -175,11 +177,17 @@ async function commentAttachments(commentId: PostCommentId) {
 }
 
 /** Put `ids` on a post as a team member would: the whole set the post should carry. */
-async function setPostFiles(postId: PostId, ids: string[], sender: AttachmentSender = TEAM) {
+async function setPostFiles(
+  postId: PostId,
+  ids: string[],
+  sender: AttachmentSender = TEAM,
+  options: { copyFilesOwnedElsewhere?: boolean } = {}
+) {
   const prepared = await prepareAttachments(
     ids.map((fileId) => ({ fileId })),
     sender,
-    { postId }
+    { postId },
+    options
   )
   return guardedTestDb.transaction((tx) => attachFilesToPost(tx, prepared, postId))
 }
@@ -368,7 +376,8 @@ describe.skipIf(!fixture.available)('files owned by posts and comments (real DB)
       const prepared = await prepareAttachments(
         [{ fileId: staged.id }, { fileId: sent.id }],
         TEAM,
-        { postId }
+        { postId },
+        ELSEWHERE
       )
       const snapshots = await guardedTestDb.transaction((tx) =>
         attachFilesToPost(tx, prepared, postId)
@@ -484,6 +493,59 @@ describe.skipIf(!fixture.available)('files owned by posts and comments (real DB)
   })
 
   describe('taking a file something else owns', () => {
+    it('refuses it to everyone but its uploader, team included, the way it refuses an unknown id', async () => {
+      const uploader = await newPrincipal()
+      const teammate = await newPrincipal()
+      const team: AttachmentSender = { principalId: teammate, canAttachAnyFile: true }
+      const onMessage = await upload({ uploadedById: uploader, attachedAt: NOW })
+      const onPost = await upload({ uploadedById: uploader })
+      const firstPost = await newPost()
+      await setPostFiles(firstPost, [onPost.id])
+      const onComment = await upload({ uploadedById: uploader })
+      await setCommentFiles(await newComment(firstPost), [onComment.id])
+      // Gone as well: the sender is told nothing about a file that is not theirs to copy.
+      const swept = await upload({ uploadedById: uploader, attachedAt: NOW, deletedAt: NOW })
+      const nobodys = await upload({ uploadedById: null, attachedAt: NOW })
+      copied.length = 0
+
+      const unknown = await prepareAttachments(
+        [{ fileId: 'file_01h455vb4pex5vsknk084sn02q' }],
+        team,
+        null
+      ).catch((err: Error) => err)
+      expect(unknown).toMatchObject({ code: 'VALIDATION_ERROR', message: 'Invalid attachment' })
+      for (const file of [onMessage, onPost, onComment, swept, nobodys]) {
+        for (const sender of [team, TEAM]) {
+          const refusal = await prepareAttachments([{ fileId: file.id }], sender, null).catch(
+            (err: Error) => err
+          )
+          expect(refusal).toMatchObject({
+            code: 'VALIDATION_ERROR',
+            message: (unknown as Error).message,
+          })
+        }
+      }
+      expect(copied).toEqual([])
+
+      // Its uploader may put their own file somewhere else too, with no special leave.
+      const secondPost = await newPost()
+      const snapshots = await setPostFiles(secondPost, [onPost.id, onMessage.id], {
+        principalId: uploader,
+        canAttachAnyFile: false,
+      })
+      expect(snapshots).toHaveLength(2)
+      expect(snapshots.map((a) => a.fileId)).not.toContain(onPost.id)
+      expect((await fileRow(onPost.id)).postId).toBe(firstPost)
+      // And learns that their own file is gone.
+      await expect(
+        prepareAttachments(
+          [{ fileId: swept.id }],
+          { principalId: uploader, canAttachAnyFile: false },
+          null
+        )
+      ).rejects.toMatchObject({ code: 'FILE_EXPIRED' })
+    })
+
     it('copies a file a message carries into a new row, leaving the message its own', async () => {
       const sent = await upload({ meta: { lines: 2 } })
       const message = await messageWith([
@@ -501,7 +563,7 @@ describe.skipIf(!fixture.available)('files owned by posts and comments (real DB)
         .where(eq(files.id, sent.id))
       const postId = await newPost()
 
-      const snapshots = await setPostFiles(postId, [sent.id])
+      const snapshots = await setPostFiles(postId, [sent.id], TEAM, ELSEWHERE)
 
       const original = await fileRow(sent.id)
       expect(original.storageKey).toBe(sent.storageKey)
@@ -536,7 +598,7 @@ describe.skipIf(!fixture.available)('files owned by posts and comments (real DB)
       await setPostFiles(firstPost, [staged.id])
       const secondPost = await newPost()
 
-      const snapshots = await setPostFiles(secondPost, [staged.id])
+      const snapshots = await setPostFiles(secondPost, [staged.id], TEAM, ELSEWHERE)
 
       expect((await fileRow(staged.id)).postId).toBe(firstPost)
       const copy = await fileRow(snapshots[0]!.fileId!)
@@ -549,7 +611,7 @@ describe.skipIf(!fixture.available)('files owned by posts and comments (real DB)
       const sent = await upload({ previewStatus: 'pending', attachedAt: NOW })
       const postId = await newPost()
 
-      const snapshots = await setPostFiles(postId, [sent.id])
+      const snapshots = await setPostFiles(postId, [sent.id], TEAM, ELSEWHERE)
 
       const copyId = snapshots[0]!.fileId!
       expect((await fileRow(copyId)).previewStatus).toBe('pending')
@@ -592,7 +654,12 @@ describe.skipIf(!fixture.available)('files owned by posts and comments (real DB)
       const dropped = await upload()
       const fromMessage = await upload({ attachedAt: NOW })
       const postId = await newPost()
-      const snapshots = await setPostFiles(postId, [kept.id, dropped.id, fromMessage.id])
+      const snapshots = await setPostFiles(
+        postId,
+        [kept.id, dropped.id, fromMessage.id],
+        TEAM,
+        ELSEWHERE
+      )
       await setPostFiles(postId, [kept.id])
       // A staged upload nobody took is what that build may remove.
       const abandoned = await upload({ createdAt: new Date(NOW.getTime() - 3 * DAY) })

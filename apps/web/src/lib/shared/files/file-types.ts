@@ -379,3 +379,6 @@ export function canDrawImageInline(contentType: string, name: string): boolean {
   const type = contentType.split(';')[0]!.trim().toLowerCase()
   return !UNDRAWABLE_IMAGE_TYPES.has(type) && !UNDRAWABLE_IMAGE_EXTENSIONS.has(fileExtension(name))
 }
+
+/** The most files one post or comment carries. */
+export const MAX_OWNER_ATTACHMENTS = 10

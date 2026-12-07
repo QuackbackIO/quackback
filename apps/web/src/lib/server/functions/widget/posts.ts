@@ -56,11 +56,9 @@ export const widgetFetchPublicPostDetailFn = createServerFn({ method: 'GET' })
 export const widgetGetPostAttachmentLinksFn = createServerFn({ method: 'GET' })
   .validator(z.object({ postId: z.string() }))
   .handler(async ({ data }): Promise<AttachmentLinksResult> => {
-    const { getOptionalWidgetAuth } = await import('../widget-auth')
-    const { policyActorFromAuth } = await import('../auth-helpers')
-    const actor = await policyActorFromAuth(await getOptionalWidgetAuth())
-    const { ownerAttachmentLinks } = await import('@/lib/server/domains/files/files.owner-route')
-    return ownerAttachmentLinks({ postId: data.postId as never }, actor)
+    const { ownerAttachmentLinksForRequest } =
+      await import('@/lib/server/domains/files/files.owner-route')
+    return ownerAttachmentLinksForRequest({ postId: data.postId as never }, 'widget')
   })
 
 export const widgetFetchBoardCapabilitiesFn = createServerFn({ method: 'GET' }).handler(
