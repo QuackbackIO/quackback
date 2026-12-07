@@ -5,7 +5,7 @@
  * updatePortalUser (update existing user by principal ID).
  */
 
-import { db, eq, and, principal, user } from '@/lib/server/db'
+import { db, eq, and, principal, user, type Database, type Transaction } from '@/lib/server/db'
 import type { PrincipalId, UserId } from '@quackback/ids'
 import { generateId } from '@quackback/ids'
 import {
@@ -64,6 +64,8 @@ function changedPersonFields(
  * vouching for the address, and the first proof of it. Whatever signed in to
  * the account before that (password, provider links, sessions) is removed in
  * the same transaction, so nothing that predates the proof still signs in.
+ * The flag is read again under a row lock: when another proof verified the
+ * address first, that proof's own sign-in is standing and nothing is removed.
  * Any other update is a plain write.
  */
 async function writeUserUpdates(
@@ -71,23 +73,22 @@ async function writeUserUpdates(
   updates: Record<string, unknown>,
   wasVerified: boolean
 ): Promise<void> {
+  const write = (executor: Database | Transaction) =>
+    executor.update(user).set(updates).where(eq(user.id, userId))
   if (updates.emailVerified !== true || wasVerified) {
-    await db.update(user).set(updates).where(eq(user.id, userId))
+    await write(db)
     return
   }
   await db.transaction(async (tx) => {
-    // The flip is claimed on the row itself: when another proof verified the
-    // address first, that proof's own sign-in is standing and nothing is removed.
-    const flipped = await tx
-      .update(user)
-      .set(updates)
-      .where(and(eq(user.id, userId), eq(user.emailVerified, false)))
-      .returning({ id: user.id })
-    if (flipped.length > 0) {
+    const [current] = await tx
+      .select({ emailVerified: user.emailVerified })
+      .from(user)
+      .where(eq(user.id, userId))
+      .for('update')
+    if (current && !current.emailVerified) {
       await clearUnprovenAccess(tx, userId, { keepCredential: false })
-    } else {
-      await tx.update(user).set(updates).where(eq(user.id, userId))
     }
+    await write(tx)
   })
 }
 
