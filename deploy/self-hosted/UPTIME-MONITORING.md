@@ -97,7 +97,7 @@ Checks run from one location by default (the `builtin` source). To check from mo
    | `BASE_URL`                 | the same URL                                                                  |
    | `SECRET_KEY`               | any 32 or more random characters; never the app's own, which it does not need |
 
-   Leave `DATABASE_URL` unset. Give it a health check on `/api/health/live` or `/api/health/ready` (which needs no database there): the process starts checking on its first request. The prober logs `prober started against the app over HTTP` once the app accepts its key, and an error every minute while it does not.
+   Leave `DATABASE_URL` unset: with `QUACKBACK_PROBER_API_URL` set, the image skips its startup migration, so `SKIP_MIGRATIONS` is not needed. Give it a health check on `/api/health/live` or `/api/health/ready` (which needs no database there): the process starts checking on its first request. The prober logs `prober started against the app over HTTP` once the app accepts its key, and an error every minute while it does not.
 
 4. Add the new location's outbound address to `QUACKBACK_MONITOR_EGRESS_IPS` and to the firewalls of the sites you monitor.
 
