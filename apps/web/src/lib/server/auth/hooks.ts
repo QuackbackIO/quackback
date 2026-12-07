@@ -496,20 +496,28 @@ export async function handleMagicLinkVerifyGate(ctx: {
   }
 }
 
+/** The parts of the auth context the magic-link gates read and write through. */
+type MagicLinkGateContext = {
+  internalAdapter?: {
+    findVerificationValue?: (
+      identifier: string
+    ) => Promise<{ value?: unknown; expiresAt?: unknown } | null>
+    createUser?: (
+      user: { email: string; emailVerified: boolean; name: string },
+      source: { method: 'magic-link' }
+    ) => Promise<unknown>
+  }
+}
+
 /**
- * The address a magic-link token signs in, read without consuming the link.
- * Null when the row is gone or unreadable: the endpoint reports those itself.
+ * The address a magic-link token signs in and whether the link is still live,
+ * read without consuming the link. Null when the row is gone or unreadable:
+ * the endpoint reports those itself.
  */
 async function magicLinkTokenEmail(
-  ctx: {
-    context?: {
-      internalAdapter?: {
-        findVerificationValue?: (identifier: string) => Promise<{ value?: unknown } | null>
-      }
-    }
-  },
+  ctx: { context?: MagicLinkGateContext },
   token: string
-): Promise<string | null> {
+): Promise<{ email: string; live: boolean } | null> {
   const { magicLinkIdentifier } = await import('./magic-link-mint')
   const row = await ctx.context?.internalAdapter?.findVerificationValue?.(
     magicLinkIdentifier(token)
@@ -517,7 +525,9 @@ async function magicLinkTokenEmail(
   if (typeof row?.value !== 'string') return null
   try {
     const email = (JSON.parse(row.value) as { email?: unknown } | null)?.email
-    return typeof email === 'string' && email ? email.trim().toLowerCase() : null
+    if (typeof email !== 'string' || !email) return null
+    const expiresAt = row.expiresAt instanceof Date ? row.expiresAt.getTime() : Number.NaN
+    return { email: email.trim().toLowerCase(), live: expiresAt > Date.now() }
   } catch {
     return null
   }
@@ -539,11 +549,14 @@ async function magicLinkTokenEmail(
  *
  * Recovery-code links pass (`isRecoveryToken`): they are the way in when the
  * provider is unavailable.
+ *
+ * A refused link still opens the account of an invited teammate who has none
+ * ({@link openInvitedAccount}), so the provider has an account to sign in to.
  */
 export async function handleMagicLinkVerifySsoGate(ctx: {
   path?: string
   query?: Record<string, unknown>
-  context?: Parameters<typeof magicLinkTokenEmail>[0]['context']
+  context?: MagicLinkGateContext
   redirect: (url: string) => Error
 }): Promise<void> {
   if (ctx.path !== '/magic-link/verify') return
@@ -557,16 +570,68 @@ export async function handleMagicLinkVerifySsoGate(ctx: {
   // No domain requires SSO: nothing to hold the address to, so skip the read.
   if (!providers.some((p) => p.domains.some((d) => d.enforced === true))) return
 
-  const email = await magicLinkTokenEmail(ctx, token)
-  if (!email) return
+  const link = await magicLinkTokenEmail(ctx, token)
+  if (!link) return
   const { isHardBound } = await import('./auth-restrictions')
-  if (!isHardBound('magic-link', email, providers, registered)) return
+  if (!isHardBound('magic-link', link.email, providers, registered)) return
+
+  if (link.live) await openInvitedAccount(ctx, link.email)
 
   const params = new URLSearchParams({ auth: 'signin' })
   const destination = sameSitePath(ctx.query?.callbackURL)
   if (destination) params.set('callbackUrl', destination)
   params.set('error', 'verified_domain_requires_sso')
   throw ctx.redirect(`/?${params.toString()}`)
+}
+
+/**
+ * The account of an invited teammate who has none, at a domain that requires
+ * SSO.
+ *
+ * An invitation link opens the invitee's account when it signs them in. Here
+ * the link is refused, and the domain's provider may be set not to create
+ * accounts, which would leave the invitee with no way in. So the refused link
+ * opens the account itself, with no session and nothing to sign in with: its
+ * address is unverified and every email and password path is refused for it.
+ * The domain's provider is the only way in. Its first sign-in vouches for the
+ * account (`vouchForEnforcedAddress`) and the provider is linked to it.
+ *
+ * Only for a link that is still live, and an address that a pending team
+ * invitation names. The account goes through the same creation path, with the
+ * same checks, as one the link would have opened by signing in. A refusal or
+ * failure there leaves the link refused as it would have been.
+ */
+async function openInvitedAccount(
+  ctx: { context?: MagicLinkGateContext },
+  email: string
+): Promise<void> {
+  const createUser = ctx.context?.internalAdapter?.createUser
+  if (!createUser) return
+  const { db, user, invitation, and, eq, gt, sql } = await import('@/lib/server/db')
+  const existing = await db.query.user.findFirst({
+    where: sql`lower(${user.email}) = ${email}`,
+    columns: { id: true },
+  })
+  if (existing) return
+  const invited = await db.query.invitation.findFirst({
+    where: and(
+      sql`lower(${invitation.email}) = ${email}`,
+      eq(invitation.kind, 'team'),
+      eq(invitation.status, 'pending'),
+      gt(invitation.expiresAt, new Date())
+    ),
+    columns: { id: true, name: true },
+  })
+  if (!invited) return
+  try {
+    await createUser(
+      { email, emailVerified: false, name: invited.name?.trim() ?? '' },
+      { method: 'magic-link' }
+    )
+    log.info({ invitation_id: invited.id }, 'opened account for invited teammate ahead of sso')
+  } catch (error) {
+    log.warn({ err: error, invitation_id: invited.id }, 'could not open invited account')
+  }
 }
 
 /**
