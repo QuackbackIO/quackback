@@ -3,7 +3,8 @@
  * Font and shape: the text font, the headings font beside it ("Same as text"
  * until one is chosen), and how cards stand off the page, as three tiles.
  */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
@@ -30,7 +31,7 @@ function renderSection(props: Partial<Parameters<typeof FontShapeSection>[0]> = 
     setUploadedHeadingFont: vi.fn(),
     setCardStyle: vi.fn(),
   }
-  render(
+  renderInEnglish(
     <FontShapeSection
       font={INTER}
       headingFont={null}

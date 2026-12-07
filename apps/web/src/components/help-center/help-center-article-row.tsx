@@ -1,10 +1,8 @@
 import { Link } from '@tanstack/react-router'
 import { DocumentTextIcon, ChevronRightIcon } from '@heroicons/react/24/outline'
 import { FormattedMessage } from 'react-intl'
-import {
-  HelpCenterLanguageLabel,
-  contentLangProps,
-} from '@/components/help-center/help-center-category-grid'
+import { HelpCenterLanguageLabel } from '@/components/help-center/help-center-category-grid'
+import { contentLangProps } from '@/lib/shared/i18n'
 
 /** One article in a collection page's list, named in its language when that is not the page's. */
 export function HelpCenterArticleRow({
@@ -23,7 +21,7 @@ export function HelpCenterArticleRow({
   textLocale: string
   pageLocale: string
 }) {
-  const textLang = contentLangProps(textLocale, pageLocale)
+  const textLang = contentLangProps(textLocale)
   return (
     <Link
       to={href as '/hc'}
@@ -58,7 +56,7 @@ export function HelpCenterArticleRow({
           />
         </span>
       )}
-      <ChevronRightIcon className="h-4 w-4 shrink-0 text-muted-foreground/40 group-hover:text-primary-ink transition-colors mt-0.5" />
+      <ChevronRightIcon className="rtl:-scale-x-100 h-4 w-4 shrink-0 text-muted-foreground/40 group-hover:text-primary-ink transition-colors mt-0.5" />
     </Link>
   )
 }

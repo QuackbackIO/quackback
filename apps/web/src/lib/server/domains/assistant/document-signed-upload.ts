@@ -152,7 +152,7 @@ export async function confirmAssistantDocumentUpload(input: {
   authorize?: DocumentAuthorizer
 }): Promise<StagedDocument> {
   if (!isKnowledgeDocumentMimeType(input.mimeType)) {
-    throw new DocumentIngestError('Upload a PDF or Word document.')
+    throw new DocumentIngestError('Upload a PDF or Word document.', 400, 'unsupported_type')
   }
   const signed = verifyUploadTicket(input.ticket, {
     key: input.key,
@@ -162,19 +162,33 @@ export async function confirmAssistantDocumentUpload(input: {
   })
   // Nothing is removed for a ticket that does not verify: the key is not
   // proven to be this session's.
-  if (!signed) throw new DocumentIngestError('This upload has expired. Upload the file again.', 403)
+  if (!signed) {
+    throw new DocumentIngestError(
+      'This upload has expired. Upload the file again.',
+      403,
+      'upload_incomplete'
+    )
+  }
 
   const [pending] = await db
     .select({ key: assistantDocumentPendingUploads.storageKey })
     .from(assistantDocumentPendingUploads)
     .where(eq(assistantDocumentPendingUploads.storageKey, input.key))
-  if (!pending) throw new DocumentIngestError('This upload was already added, or has expired.', 409)
+  if (!pending) {
+    throw new DocumentIngestError(
+      'This upload was already added, or has expired.',
+      409,
+      'upload_incomplete'
+    )
+  }
 
   const byteSize = await storedObjectSize(input.key)
-  if (byteSize === null) throw new DocumentIngestError("The file didn't finish uploading.")
+  if (byteSize === null) {
+    throw new DocumentIngestError("The file didn't finish uploading.", 400, 'upload_incomplete')
+  }
   if (byteSize > KNOWLEDGE_DOCUMENT_MAX_BYTES) {
     await abandonUpload(input.key)
-    throw new DocumentIngestError('The file is too large. The limit is 50 MB.', 413)
+    throw new DocumentIngestError('The file is too large. The limit is 50 MB.', 413, 'too_large')
   }
 
   try {

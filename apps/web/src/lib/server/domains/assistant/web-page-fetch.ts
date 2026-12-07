@@ -6,7 +6,8 @@
  * both read pages through here.
  */
 import { createHash } from 'node:crypto'
-import type { WebPageFailureReason } from '@/lib/server/db'
+import type { AssistantWebsiteMode, WebPageFailureReason } from '@/lib/server/db'
+import type { AssistantWebsiteId } from '@quackback/ids'
 import { ValidationError } from '@/lib/shared/errors'
 import { safeFetch, SsrfError } from '@/lib/server/content/ssrf-guard'
 
@@ -97,20 +98,89 @@ export function extractPageBlocks(html: string): string {
 }
 
 /**
- * A page's identity: the address without its query or fragment, and without a
- * trailing slash except on the root, so `/docs`, `/docs/` and `/docs?ref=nav`
- * are one page. The seed and every discovered link go through this.
+ * Query parameters that never change which page a site serves: campaign
+ * tracking, click ids and navigation breadcrumbs. Everything else (`?id=`,
+ * `?article=`, `?title=`, `?p=`) can select the page and stays in its identity.
  */
-export function canonicalPageUrl(input: string | URL): string {
+const NOISE_PARAMS = new Set([
+  'gclid',
+  'fbclid',
+  'msclkid',
+  'dclid',
+  'yclid',
+  'mc_cid',
+  'mc_eid',
+  'ref',
+  'ref_src',
+  '_ga',
+  '_gl',
+])
+
+function isNoiseParam(name: string): boolean {
+  const lower = name.toLowerCase()
+  return lower.startsWith('utm_') || NOISE_PARAMS.has(lower)
+}
+
+/** The decoded name of a raw `name=value` query segment; an undecodable name is returned as written. */
+function segmentName(segment: string): string {
+  const eq = segment.indexOf('=')
+  const rawName = eq === -1 ? segment : segment.slice(0, eq)
+  try {
+    return decodeURIComponent(rawName.replace(/\+/g, ' '))
+  } catch {
+    return rawName
+  }
+}
+
+/**
+ * The query parameters a website's seed address uses to select a page. A
+ * seed `/kb?article=123` says `article` picks the page; a seed without a
+ * query says no parameter does. Tracking parameters never count.
+ */
+export function seedQueryParams(seedUrl: string | URL): string[] {
+  const names = new URL(seedUrl.toString()).search
+    .slice(1)
+    .split('&')
+    .filter((segment) => segment !== '')
+    .map(segmentName)
+    .filter((name) => !isNoiseParam(name))
+  return [...new Set(names)]
+}
+
+/**
+ * A page's identity: the address without its fragment, with only the query
+ * parameters in `keepParams` (the ones the website's seed uses to select a
+ * page, never tracking parameters) sorted, and without a trailing slash
+ * except on the root. With no `keepParams`, `/docs`, `/docs/` and
+ * `/docs?lang=en` are one page; with `['article']`, `/kb?article=1` and
+ * `/kb?article=2` are two while `/kb?article=1&action=edit` is the first.
+ * The seed and every discovered link go through this.
+ */
+export function canonicalPageUrl(input: string | URL, keepParams: readonly string[] = []): string {
   const url = new URL(input.toString())
   url.hash = ''
-  url.search = ''
+  const keep = new Set(keepParams.filter((name) => !isNoiseParam(name)))
+  // The raw segments are sorted and rejoined untouched: re-encoding could
+  // address a different page on a server that reads the bytes literally.
+  const kept =
+    keep.size === 0
+      ? []
+      : url.search
+          .slice(1)
+          .split('&')
+          .filter((segment) => segment !== '' && keep.has(segmentName(segment)))
+          .sort()
+  url.search = kept.join('&')
   if (url.pathname.length > 1) url.pathname = url.pathname.replace(/\/+$/, '') || '/'
   return url.toString()
 }
 
 /** http(s)-only link targets found in a page, as canonical page addresses. */
-export function extractLinks(html: string, baseUrl: string): string[] {
+export function extractLinks(
+  html: string,
+  baseUrl: string,
+  keepParams: readonly string[] = []
+): string[] {
   const links = new Set<string>()
   const hrefRe = /<a\b[^>]*?\bhref\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/gi
   let match: RegExpExecArray | null
@@ -119,7 +189,7 @@ export function extractLinks(html: string, baseUrl: string): string[] {
     try {
       const resolved = new URL(href, baseUrl)
       if (resolved.protocol !== 'http:' && resolved.protocol !== 'https:') continue
-      links.add(canonicalPageUrl(resolved))
+      links.add(canonicalPageUrl(resolved, keepParams))
     } catch {
       // A malformed href is not a crawl target.
     }
@@ -190,6 +260,31 @@ export class WebsiteReadError extends Error {
   }
 }
 
+/** The website that holds a page, as an add that is refused names it. */
+export interface WebPageHolder {
+  id: AssistantWebsiteId
+  seedUrl: string
+  mode: AssistantWebsiteMode
+  /** The website as the admin list names it. */
+  label: string
+}
+
+/**
+ * Adding a single page another website (or an earlier single-page add)
+ * already holds: the page stays with its holder, availability included.
+ * `url` is the address the read landed on; `website` is null for a page no
+ * website holds.
+ */
+export class WebPageAlreadyAddedError extends Error {
+  constructor(
+    readonly url: string,
+    readonly website: WebPageHolder | null
+  ) {
+    super(`${url} is already added`)
+    this.name = 'WebPageAlreadyAddedError'
+  }
+}
+
 /** The most redirects one read follows. */
 export const MAX_REDIRECTS = 5
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
@@ -198,7 +293,8 @@ const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308])
  * Which redirects a read follows. The fetch itself follows none, so each hop
  * is a fresh `safeFetch` and passes the SSRF guard on its own.
  * - `same-page` (the default): only one that lands on the same page, by
- *   `canonicalPageUrl` (a trailing slash added or dropped, a query). A
+ *   `canonicalPageUrl` under the website's `keepParams` (a trailing slash
+ *   added or dropped, or a query parameter that does not select a page). A
  *   redirect anywhere else is the page having moved.
  * - `any`: any http(s) redirect. Adding a website reads the address an admin
  *   pasted this way, so http to https, apex to www and a moved docs path all
@@ -232,11 +328,12 @@ export const GONE_FAILURES: ReadonlySet<WebPageFailureReason> = new Set([
  */
 async function fetchFollowing(
   url: string,
-  policy: RedirectPolicy
+  policy: RedirectPolicy,
+  keepParams: readonly string[]
 ): Promise<{ ok: true; res: Response; url: string } | Extract<PageFetchResult, { ok: false }>> {
   const samePage = (next: URL) => {
     try {
-      return canonicalPageUrl(next) === canonicalPageUrl(url)
+      return canonicalPageUrl(next, keepParams) === canonicalPageUrl(url, keepParams)
     } catch {
       return false
     }
@@ -288,9 +385,12 @@ async function fetchFollowing(
  */
 export async function readPage(
   url: string,
-  { redirects = 'same-page' }: { redirects?: RedirectPolicy } = {}
+  {
+    redirects = 'same-page',
+    keepParams = [],
+  }: { redirects?: RedirectPolicy; keepParams?: readonly string[] } = {}
 ): Promise<PageFetchResult> {
-  const fetched = await fetchFollowing(url, redirects)
+  const fetched = await fetchFollowing(url, redirects, keepParams)
   if (!fetched.ok) return fetched
   const { res, url: fetchedUrl } = fetched
   if (res.status < 200 || res.status >= 300) {

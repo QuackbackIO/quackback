@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useCallback } from 'react'
 import { Link } from '@tanstack/react-router'
 import { ChevronRightIcon, XMarkIcon } from '@heroicons/react/20/solid'
@@ -23,7 +24,10 @@ export function WelcomeSection({
   return (
     <div className="space-y-2">
       <p className="text-xs text-muted-foreground">
-        Shown above the post list on your portal home. Leave empty to show nothing.
+        <FormattedMessage
+          id="admin.settings.portal.pageSections.shownAboveThePost"
+          defaultMessage="Shown above the post list on your portal home. Leave empty to show nothing."
+        />
       </p>
       <WelcomeBodyEditor value={value} onChange={onChange} />
     </div>
@@ -38,6 +42,7 @@ export function WelcomeBodyEditor({
   value: TiptapContent
   onChange: (v: TiptapContent) => void
 }) {
+  const intl = useIntl()
   const { upload: uploadImage } = useImageUpload({ prefix: 'portal-welcome' })
   // The editor reports its document once it mounts. The same document again
   // is not an edit, and adopting that copy would re-render the whole page.
@@ -54,7 +59,10 @@ export function WelcomeBodyEditor({
     <RichTextEditor
       value={value}
       onDocumentChange={handleChange}
-      placeholder="Tell visitors what kind of feedback you'd love to hear…"
+      placeholder={intl.formatMessage({
+        id: 'admin.settings.portal.pageSections.tellVisitorsWhatKind',
+        defaultMessage: "Tell visitors what kind of feedback you'd love to hear…",
+      })}
       minHeight="140px"
       className="[&_button]:size-6 [&_button_svg]:size-3.5"
       features={{
@@ -85,6 +93,7 @@ export function HelpCenterHomeSection({
   value: HelpCenterHomeDraft
   onChange: (next: HelpCenterHomeDraft, burst?: string) => void
 }) {
+  const intl = useIntl()
   const setLink = (index: number, link: HelpCenterHeaderLink) =>
     onChange(
       { ...value, headerLinks: value.headerLinks.map((l, i) => (i === index ? link : l)) },
@@ -94,13 +103,16 @@ export function HelpCenterHomeSection({
     <div className="space-y-4">
       <div className="space-y-1.5">
         <Label htmlFor="hc-home-title" className="text-[13px] font-medium">
-          Title
+          <FormattedMessage id="admin.settings.portal.pageSections.title" defaultMessage="Title" />
         </Label>
         <Input
           id="hc-home-title"
           value={value.homepageTitle}
           maxLength={200}
-          placeholder="How can we help?"
+          placeholder={intl.formatMessage({
+            id: 'admin.settings.portal.pageSections.howCanWeHelp',
+            defaultMessage: 'How can we help?',
+          })}
           onChange={(event) =>
             onChange({ ...value, homepageTitle: event.target.value }, 'hc-title')
           }
@@ -108,7 +120,10 @@ export function HelpCenterHomeSection({
       </div>
       <div className="space-y-1.5">
         <Label htmlFor="hc-home-description" className="text-[13px] font-medium">
-          Description
+          <FormattedMessage
+            id="admin.settings.portal.pageSections.description"
+            defaultMessage="Description"
+          />
         </Label>
         <Textarea
           id="hc-home-description"
@@ -121,19 +136,39 @@ export function HelpCenterHomeSection({
         />
       </div>
       <div className="space-y-1.5">
-        <p className="text-[13px] font-medium">Header links</p>
+        <p className="text-[13px] font-medium">
+          <FormattedMessage
+            id="admin.settings.portal.pageSections.headerLinks"
+            defaultMessage="Header links"
+          />
+        </p>
         {value.headerLinks.map((link, index) => (
           <div key={index} className="flex items-center gap-1.5">
             <Input
-              aria-label={`Link ${index + 1} label`}
+              aria-label={intl.formatMessage(
+                {
+                  id: 'admin.settings.portal.pageSections.linkLabel',
+                  defaultMessage: 'Link {number, number} label',
+                },
+                { number: index + 1 }
+              )}
               value={link.label}
               maxLength={60}
-              placeholder="Label"
+              placeholder={intl.formatMessage({
+                id: 'admin.settings.portal.pageSections.label',
+                defaultMessage: 'Label',
+              })}
               className="w-28 shrink-0"
               onChange={(event) => setLink(index, { ...link, label: event.target.value })}
             />
             <Input
-              aria-label={`Link ${index + 1} address`}
+              aria-label={intl.formatMessage(
+                {
+                  id: 'admin.settings.portal.pageSections.linkAddress',
+                  defaultMessage: 'Link {number, number} address',
+                },
+                { number: index + 1 }
+              )}
               value={link.url}
               maxLength={500}
               placeholder="https://… or /path"
@@ -143,7 +178,13 @@ export function HelpCenterHomeSection({
             <Button
               variant="ghost"
               size="icon-sm"
-              aria-label={`Remove link ${index + 1}`}
+              aria-label={intl.formatMessage(
+                {
+                  id: 'admin.settings.portal.pageSections.removeLink',
+                  defaultMessage: 'Remove link {number, number}',
+                },
+                { number: index + 1 }
+              )}
               onClick={() =>
                 onChange({
                   ...value,
@@ -163,7 +204,10 @@ export function HelpCenterHomeSection({
               onChange({ ...value, headerLinks: [...value.headerLinks, { label: '', url: '' }] })
             }
           >
-            Add link
+            <FormattedMessage
+              id="admin.settings.portal.pageSections.addLink"
+              defaultMessage="Add link"
+            />
           </Button>
         ) : null}
       </div>
@@ -171,10 +215,18 @@ export function HelpCenterHomeSection({
         to="/admin/settings/help-center"
         className="flex items-center justify-between gap-3 rounded-lg border border-border px-3 py-2.5 text-[13px] transition-colors hover:bg-muted/40"
       >
-        <span>Domain and languages</span>
+        <span>
+          <FormattedMessage
+            id="admin.settings.portal.pageSections.domainAndLanguages"
+            defaultMessage="Domain and languages"
+          />
+        </span>
         <span className="flex items-center gap-1 text-muted-foreground">
-          Help Center settings
-          <ChevronRightIcon className="size-4" aria-hidden="true" />
+          <FormattedMessage
+            id="admin.settings.portal.pageSections.helpCenterSettings"
+            defaultMessage="Help Center settings"
+          />
+          <ChevronRightIcon className="rtl:-scale-x-100 size-4" aria-hidden="true" />
         </span>
       </Link>
     </div>
@@ -186,20 +238,30 @@ export function PageNote({ page }: { page: 'roadmap' | 'changelog' }) {
   if (page === 'roadmap') {
     return (
       <p className="text-xs leading-relaxed text-muted-foreground">
-        Roadmap has no look settings of its own. Everything under Whole portal applies here. Roadmap
-        names, columns and descriptions are set in Roadmap settings.{' '}
+        <FormattedMessage
+          id="admin.settings.portal.pageSections.roadmapNote"
+          defaultMessage="Roadmap has no look settings of its own. Everything under Whole portal applies here. Roadmap names, columns and descriptions are set in Roadmap settings."
+        />{' '}
         <Link to="/admin/roadmap" className={INLINE_LINK}>
-          Roadmap settings ›
+          <FormattedMessage
+            id="admin.settings.portal.pageSections.roadmapSettings"
+            defaultMessage="Roadmap settings ›"
+          />
         </Link>
       </p>
     )
   }
   return (
     <p className="text-xs leading-relaxed text-muted-foreground">
-      Changelog has no look settings of its own. Everything under Whole portal applies here. Entries
-      and categories are managed in Changelog.{' '}
+      <FormattedMessage
+        id="admin.settings.portal.pageSections.changelogNote"
+        defaultMessage="Changelog has no look settings of its own. Everything under Whole portal applies here. Entries and categories are managed in Changelog."
+      />{' '}
       <Link to="/admin/changelog" className={INLINE_LINK}>
-        Changelog ›
+        <FormattedMessage
+          id="admin.settings.portal.pageSections.changelog"
+          defaultMessage="Changelog ›"
+        />
       </Link>
     </p>
   )

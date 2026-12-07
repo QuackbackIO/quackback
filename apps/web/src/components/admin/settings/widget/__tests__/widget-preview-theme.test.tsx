@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 /**
- * The preview's Light/Dark switch shows only what visitors can get: a theme
- * with one mode pins the switch to it, disables the other side, and says why.
+ * The preview's theme button shows only what visitors can get: a theme with
+ * one mode pins the preview to it and offers no button at all.
  */
 import type { ReactNode } from 'react'
 import { cleanup, fireEvent, render, screen } from '@testing-library/react'
@@ -54,10 +54,8 @@ function renderColumn(themeMode?: string) {
         refreshKey="k"
         open
         onOpenChange={() => {}}
-        moments={['greeting']}
         moment="greeting"
         replay={0}
-        onMomentChange={() => {}}
         replyAlerts="preview"
         updates="dot"
       />
@@ -66,37 +64,52 @@ function renderColumn(themeMode?: string) {
 }
 
 const previewTheme = () => screen.getByTestId('widget-preview').getAttribute('data-theme')
-const button = (name: string) => screen.getByRole('button', { name }) as HTMLButtonElement
+const themeButton = () => screen.queryByRole('button', { name: 'Dark preview' })
 
 afterEach(cleanup)
 
-describe('widget preview theme switch', () => {
-  it('offers both themes when visitors choose their own', () => {
+describe('widget preview theme button', () => {
+  it('switches between both themes when visitors choose their own', () => {
     renderColumn('user')
-    expect(button('Light').disabled).toBe(false)
-    expect(button('Dark').disabled).toBe(false)
     expect(previewTheme()).toBe('dark')
-    fireEvent.click(button('Light'))
+    const toggle = themeButton()!
+    expect(toggle.getAttribute('aria-pressed')).toBe('true')
+    fireEvent.click(toggle)
     expect(previewTheme()).toBe('light')
+    expect(toggle.getAttribute('aria-pressed')).toBe('false')
+    fireEvent.click(toggle)
+    expect(previewTheme()).toBe('dark')
+  })
+
+  it('looks different on and off: filled with a solid moon while dark is on', () => {
+    renderColumn('user')
+    const toggle = themeButton()!
+    const icon = () => toggle.querySelector('svg')?.getAttribute('data-icon')
+    expect(toggle.className).toContain('bg-foreground')
+    expect(icon()).toBe('moon-solid')
+    fireEvent.click(toggle)
+    expect(toggle.className).not.toContain('bg-foreground')
+    expect(icon()).toBe('moon-outline')
+  })
+
+  it('pins a light only theme to light with no button, even for an admin in dark mode', () => {
+    renderColumn('light')
+    expect(previewTheme()).toBe('light')
+    expect(themeButton()).toBeNull()
     expect(screen.queryByText(/only/)).toBeNull()
   })
 
-  it('pins a light only theme to light, even for an admin in dark mode', () => {
-    renderColumn('light')
-    expect(previewTheme()).toBe('light')
-    const dark = button('Dark')
-    expect(dark.disabled).toBe(true)
-    expect(button('Light').disabled).toBe(false)
-    const note = document.getElementById(dark.getAttribute('aria-describedby') ?? '')
-    expect(note?.textContent).toBe('Your theme is light only')
-  })
-
-  it('pins a dark only theme to dark', () => {
+  it('pins a dark only theme to dark with no button', () => {
     renderColumn('dark')
     expect(previewTheme()).toBe('dark')
-    const light = button('Light')
-    expect(light.disabled).toBe(true)
-    const note = document.getElementById(light.getAttribute('aria-describedby') ?? '')
-    expect(note?.textContent).toBe('Your theme is dark only')
+    expect(themeButton()).toBeNull()
+  })
+
+  it('has no state controls or caption above or below the preview', () => {
+    renderColumn('user')
+    for (const name of ['Open', 'Closed', 'Greeting', 'Reply', 'Update', 'Light', 'Dark']) {
+      expect(screen.queryByRole('button', { name })).toBeNull()
+    }
+    expect(screen.queryByText(/One shows at a time/)).toBeNull()
   })
 })

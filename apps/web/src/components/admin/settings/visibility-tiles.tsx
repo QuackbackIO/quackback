@@ -2,13 +2,6 @@ import { Fragment, type ReactNode } from 'react'
 import { RADIO_TILE_DOT, RadioGroup, RadioGroupItem } from '@/components/ui/radio-group'
 import { cn } from '@/lib/shared/utils'
 
-/** The visibility vocabulary shared by Portal access, Changelog and Status. */
-export const VISIBILITY_LABELS = {
-  everyone: 'Everyone',
-  signedIn: 'Signed-in users',
-  segments: 'Specific segments',
-} as const
-
 interface VisibilityTileOption<T extends string> {
   value: T
   title: string

@@ -172,7 +172,7 @@ export const CONCURRENT_INDEX_SPECS: readonly ConcurrentIndexSpec[] = [
     concurrent: true,
     ddl: 'CREATE INDEX CONCURRENTLY IF NOT EXISTS conversations_subject_trgm_idx ON conversations USING gin (subject gin_trgm_ops)',
   },
-  // Ticket due dates (0355). The inbox Due date sort reads
+  // Ticket due dates (0361). The inbox Due date sort reads
   // tickets_due_at_id_idx (due_at ASC NULLS LAST, id ASC is the btree default
   // order), and the ticket-due sweep, which runs every minute, and its deadline
   // provider read the partial tickets_due_alert_pending_idx: open, live tickets
@@ -240,6 +240,15 @@ export const DEFERRED_INDEX_SPECS: readonly ConcurrentIndexSpec[] = [
     name: 'conversation_summaries_summary_fts_idx',
     concurrent: true,
     ddl: "CREATE INDEX CONCURRENTLY IF NOT EXISTS conversation_summaries_summary_fts_idx ON conversation_summaries USING gin (to_tsvector('simple', summary))",
+  },
+  // Counts of sent mail per purpose over a recent window, on email_log, which
+  // grows large. Partial, so rows with no purpose and sends that were skipped
+  // or failed add nothing to it. Until it exists those counts read the table:
+  // correct, slower.
+  {
+    name: 'email_log_purpose_sent_idx',
+    concurrent: true,
+    ddl: "CREATE INDEX CONCURRENTLY IF NOT EXISTS email_log_purpose_sent_idx ON email_log (purpose, created_at) WHERE purpose IS NOT NULL AND status = 'sent'",
   },
 ]
 

@@ -46,7 +46,6 @@ import { toIsoString, toIsoStringOrNull } from '@/lib/shared/utils'
 import {
   buildOverviewMetrics,
   conversationTitle,
-  formatCompactAge,
   ownerInitials,
   mixAttention,
   supportAttentionRank,
@@ -98,13 +97,13 @@ export async function getAdminOverview(input: {
 
   const [support, feedback, changelog, help, momentum, status] = await Promise.all([
     supportOn
-      ? loadSupport(actor, viewerId, now).catch((err) => {
+      ? loadSupport(actor, viewerId).catch((err) => {
           log.error({ err }, 'overview support failed')
           return failedSupport()
         })
       : Promise.resolve(disabledSupport()),
     feedbackOn
-      ? loadFeedback(viewerId, now, changelogOn).catch((err) => {
+      ? loadFeedback(viewerId, changelogOn).catch((err) => {
           log.error({ err }, 'overview feedback failed')
           return failedFeedback()
         })
@@ -256,7 +255,7 @@ function disabledSection(): OverviewSectionState {
   return { enabled: false, error: null }
 }
 function errorSection(): OverviewSectionState {
-  return { enabled: true, error: 'Couldn’t load this section.' }
+  return { enabled: true, error: 'load_failed' }
 }
 
 function disabledSupport() {
@@ -356,7 +355,7 @@ async function loadStatus(withSubscribers: boolean) {
   }
 }
 
-async function loadSupport(actor: Actor, viewerId: PrincipalId | null, now: Date) {
+async function loadSupport(actor: Actor, viewerId: PrincipalId | null) {
   const visibility = conversationFilter(actor)
   const waitingLink: OverviewLink = { to: '/admin/inbox', search: { sort: 'waiting' } }
 
@@ -435,8 +434,6 @@ async function loadSupport(actor: Actor, viewerId: PrincipalId | null, now: Date
       const ownerName = row.assignedAgentPrincipalId
         ? (agentName.get(row.assignedAgentPrincipalId) ?? null)
         : null
-      const visitor = row.visitorName?.trim() || 'Customer'
-      const wait = waitingIso ? formatCompactAge(waitingIso, now.getTime()) : ''
       const reasonColor =
         priority === 'high' || priority === 'urgent' ? priorityMeta(priority).color : null
       return {
@@ -451,7 +448,11 @@ async function loadSupport(actor: Actor, viewerId: PrincipalId | null, now: Date
           reason,
           reasonTone: tone,
           reasonColor,
-          meta: [visitor, wait ? `waiting ${wait}` : null].filter(Boolean).join(' · '),
+          meta: {
+            kind: 'support',
+            visitorName: row.visitorName?.trim() || null,
+            waitingSince: waitingIso,
+          },
           ownerName,
           ownerInitials: ownerInitials(ownerName),
           mine,
@@ -520,7 +521,7 @@ async function selectFeedbackRows(
  * Ideas to review, and with a changelog to announce them in, shipped ideas
  * not announced yet.
  */
-async function loadFeedback(viewerId: PrincipalId | null, now: Date, changelogOn: boolean) {
+async function loadFeedback(viewerId: PrincipalId | null, changelogOn: boolean) {
   const defaultStatus = await db.query.postStatuses.findFirst({
     where: and(eq(postStatuses.isDefault, true), isNull(postStatuses.deletedAt)),
     columns: { id: true, name: true, slug: true },
@@ -582,10 +583,10 @@ async function loadFeedback(viewerId: PrincipalId | null, now: Date, changelogOn
       entity: 'post',
       title: row.title,
       link: { to: '/admin', search: { post: row.id } },
-      reason: row.statusName,
+      reason: { kind: 'status', name: row.statusName },
       reasonTone: tone,
       reasonColor: row.statusColor,
-      meta: `${row.boardName} · ${formatCompactAge(toIsoString(row.at), now.getTime())}`,
+      meta: { kind: 'feedback', boardName: row.boardName, at: toIsoString(row.at) },
       ownerName: row.ownerName,
       ownerInitials: ownerInitials(row.ownerName),
       mine: viewerId != null && row.ownerPrincipalId === viewerId,
@@ -664,9 +665,8 @@ async function loadChangelog(now: Date) {
       title: row.title,
       link: { to: '/admin', search: { entry: row.id } },
       status: scheduled ? 'scheduled' : 'draft',
-      meta: scheduled
-        ? formatCompactAge(toIsoString(row.publishedAt!), now.getTime())
-        : (row.authorName?.trim() ?? ''),
+      authorName: row.authorName?.trim() || null,
+      scheduledAt: scheduled ? toIsoString(row.publishedAt!) : null,
     }
   })
 
@@ -702,7 +702,8 @@ async function loadHelpCenter() {
     title: row.title,
     link: { to: '/admin', search: { article: row.id } },
     status: 'draft',
-    meta: row.authorName?.trim() ?? '',
+    authorName: row.authorName?.trim() || null,
+    scheduledAt: null,
   }))
 
   return { section: enabledSection(), items, draftCount, draftLink }

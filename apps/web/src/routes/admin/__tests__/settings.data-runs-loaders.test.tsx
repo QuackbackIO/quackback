@@ -10,7 +10,8 @@
  * process, as a server-side caller would), behind a stand-in for the auth gate
  * that admits only the permission and role it is given.
  */
-import { render, screen } from '@testing-library/react'
+import { screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { PERMISSIONS } from '@/lib/shared/permissions'
@@ -137,7 +138,7 @@ async function load(path: string) {
 }
 
 function mount(ui: React.ReactElement) {
-  return render(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
+  return renderInEnglish(<QueryClientProvider client={client}>{ui}</QueryClientProvider>)
 }
 
 describe('data history warmed by the settings loaders', () => {

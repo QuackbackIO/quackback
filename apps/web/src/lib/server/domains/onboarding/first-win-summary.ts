@@ -17,6 +17,7 @@ import {
   principal,
   statusSubscriptions,
   user,
+  type OnboardingOutcome,
   type SetupState,
 } from '@/lib/server/db'
 import {
@@ -92,9 +93,14 @@ function snippet(text: string | null): string | null {
   return flat.length > 80 ? `${flat.slice(0, 79)}…` : flat
 }
 
-/** The record that made the workspace's first win, or null when there is none to name. */
-export async function firstWinSummary(state: SetupState | null): Promise<FirstWinSummary | null> {
-  const outcome = winOutcome(state)
+/**
+ * The record that made a first win, or null when there is none to name: the
+ * primary goal's by default, or one module's (its rule as an outcome).
+ */
+export async function firstWinSummary(
+  state: SetupState | null,
+  outcome: OnboardingOutcome = winOutcome(state)
+): Promise<FirstWinSummary | null> {
   const who = {
     principalType: principal.type,
     displayName: principal.displayName,

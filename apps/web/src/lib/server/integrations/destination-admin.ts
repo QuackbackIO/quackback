@@ -79,7 +79,7 @@ async function loadDestination(destinationId: string) {
       })
     : undefined
   if (!destination || !integration)
-    throw new NotFoundError('DESTINATION_NOT_FOUND', 'Destination not found')
+    throw new NotFoundError('DESTINATION_NOT_FOUND', 'Repository not found')
   return { destination, integration }
 }
 

@@ -1,19 +1,17 @@
 /**
- * The emails that answer a request (password reset, address check) pass the
- * browser language of that request to the reader's language order, after the
- * person's own choice. The order itself is tested in email-locale.db.test.ts.
+ * The emails that answer a request (password reset, address check) go by the
+ * reader alone: the browser language of the request plays no part. The order
+ * itself is tested in email-locale.db.test.ts.
  */
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const hoisted = vi.hoisted(() => ({
   acceptLanguage: 'fr-FR,fr;q=0.9' as string | null,
-  recipientEmailLocale: vi.fn(
-    async (_reader: unknown, opts: { acceptLanguage?: string | null }) => ({
-      lang: opts.acceptLanguage ?? 'en',
-      dir: 'ltr' as const,
-      t: () => '',
-    })
-  ),
+  recipientEmailLocale: vi.fn(async (..._args: unknown[]) => ({
+    lang: 'nl',
+    dir: 'ltr' as const,
+    t: () => '',
+  })),
   sendPasswordResetEmail: vi.fn(async (_params: Record<string, unknown>) => ({ sent: true })),
   sendVerifyAddressEmail: vi.fn(async (_params: Record<string, unknown>) => ({ sent: true })),
 }))
@@ -49,31 +47,16 @@ describe("request emails and the request's browser language", () => {
     hoisted.acceptLanguage = 'fr-FR,fr;q=0.9'
   })
 
-  it("passes the reset request's browser language", async () => {
+  it("writes the reset in the reader's language, not the request's browser language", async () => {
     await sendPasswordResetLink({ id: 'user_1' }, 'https://acme.test/reset?t=1')
-    expect(hoisted.recipientEmailLocale).toHaveBeenCalledWith(
-      { userId: 'user_1' },
-      { acceptLanguage: 'fr-FR,fr;q=0.9' }
-    )
+    expect(hoisted.recipientEmailLocale.mock.calls).toEqual([[{ userId: 'user_1' }]])
     expect(hoisted.sendPasswordResetEmail).toHaveBeenCalledWith(
-      expect.objectContaining({ i18n: expect.objectContaining({ lang: 'fr-FR,fr;q=0.9' }) })
+      expect.objectContaining({ i18n: expect.objectContaining({ lang: 'nl' }) })
     )
   })
 
-  it("passes the address check request's browser language", async () => {
+  it("writes the address check in the reader's language, not the request's browser language", async () => {
     await sendVerifyAddressCode('sam@example.com', '123456')
-    expect(hoisted.recipientEmailLocale).toHaveBeenCalledWith(
-      { email: 'sam@example.com' },
-      { acceptLanguage: 'fr-FR,fr;q=0.9' }
-    )
-  })
-
-  it('passes no browser language when the request sent none', async () => {
-    hoisted.acceptLanguage = null
-    await sendPasswordResetLink({ id: 'user_1' }, 'https://acme.test/reset?t=1')
-    expect(hoisted.recipientEmailLocale).toHaveBeenCalledWith(
-      { userId: 'user_1' },
-      { acceptLanguage: null }
-    )
+    expect(hoisted.recipientEmailLocale.mock.calls).toEqual([[{ email: 'sam@example.com' }]])
   })
 })

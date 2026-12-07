@@ -1,6 +1,7 @@
+import { renderInEnglish } from '@/test/english-intl'
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, render, screen } from '@testing-library/react'
+import { cleanup, screen } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { HelpCenterFiltersPanel } from '../help-center-filters'
@@ -18,7 +19,7 @@ describe('Help Center pane', () => {
   it('adds categories from a labelled button on the Categories header', async () => {
     const onNew = vi.fn()
     const client = new QueryClient()
-    render(
+    renderInEnglish(
       <QueryClientProvider client={client}>
         <HelpCenterFiltersPanel
           status="all"
@@ -37,7 +38,7 @@ describe('Help Center pane', () => {
 
 describe('HelpCenterFilterButton', () => {
   it('reads Filter and offers status and category', async () => {
-    render(
+    renderInEnglish(
       <HelpCenterFilterButton
         canAddStatus
         canAddCategory
@@ -53,7 +54,7 @@ describe('HelpCenterFilterButton', () => {
   })
 
   it('is hidden when both filters are already set', () => {
-    render(
+    renderInEnglish(
       <HelpCenterFilterButton
         canAddStatus={false}
         canAddCategory={false}
@@ -66,7 +67,7 @@ describe('HelpCenterFilterButton', () => {
   })
 
   it('stays when one filter can still be added', () => {
-    render(
+    renderInEnglish(
       <HelpCenterFilterButton
         canAddStatus
         canAddCategory={false}

@@ -46,6 +46,15 @@ const TOKEN_NAME = '[a-zA-Z_][a-zA-Z0-9_]*'
  */
 const TOKEN_PATTERN = new RegExp(`\\{\\{|\\}\\}|\\{(${TOKEN_NAME})(?:\\|([^{}]*))?\\}`, 'g')
 
+/**
+ * A fresh copy of the token pattern, for code that rewrites templates (a
+ * translation keeps each token whole): group 1 is the token name, group 2 its
+ * fallback, and a bare `{{` or `}}` match is an escape, not a token.
+ */
+export function templateTokenPattern(): RegExp {
+  return new RegExp(TOKEN_PATTERN.source, 'g')
+}
+
 /** Values a workflow message template can interpolate. */
 export type InterpolationValues = Record<string, string | null | undefined>
 

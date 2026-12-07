@@ -1,3 +1,6 @@
+import { errorText } from '@/lib/client/error-text'
+import { CHANGELOG_SAVE_LABELS } from './changelog-status-labels'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState, useCallback, useRef } from 'react'
 import { useKeyboardSubmit } from '@/lib/client/hooks/use-keyboard-submit'
 import { ModalFooter } from '@/components/shared/modal-footer'
@@ -35,6 +38,7 @@ export function CreateChangelogDialog({
   open: openProp,
   onOpenChange,
 }: CreateChangelogDialogProps) {
+  const intl = useIntl()
   const [internalOpen, setInternalOpen] = useState(false)
   const isControlled = openProp !== undefined
   const open = isControlled ? openProp : internalOpen
@@ -149,15 +153,19 @@ export function CreateChangelogDialog({
 
   const getSubmitButtonText = () => {
     if (createChangelogMutation.isPending) {
-      return publishState.type === 'published' ? 'Publishing…' : 'Saving…'
+      return intl.formatMessage(
+        publishState.type === 'published'
+          ? CHANGELOG_SAVE_LABELS.publishing
+          : CHANGELOG_SAVE_LABELS.saving
+      )
     }
     switch (publishState.type) {
       case 'draft':
-        return 'Save draft'
+        return intl.formatMessage(CHANGELOG_SAVE_LABELS.saveDraft)
       case 'scheduled':
-        return 'Schedule'
+        return intl.formatMessage(CHANGELOG_SAVE_LABELS.schedule)
       case 'published':
-        return 'Publish now'
+        return intl.formatMessage(CHANGELOG_SAVE_LABELS.publishNow)
     }
   }
 
@@ -165,7 +173,9 @@ export function CreateChangelogDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       {!isControlled && (
         <DialogTrigger asChild>
-          <NewButton noun="entry" />
+          <NewButton noun="entry">
+            <FormattedMessage id="admin.changelog.list.newEntry" defaultMessage="New entry" />
+          </NewButton>
         </DialogTrigger>
       )}
       <DialogContent
@@ -173,7 +183,12 @@ export function CreateChangelogDialog({
         onKeyDown={handleKeyDown}
         showCloseButton={false}
       >
-        <DialogTitle className="sr-only">Create changelog entry</DialogTitle>
+        <DialogTitle className="sr-only">
+          <FormattedMessage
+            id="admin.changelog.createDialog.createChangelogEntry"
+            defaultMessage="Create changelog entry"
+          />
+        </DialogTitle>
 
         <Form {...form}>
           <form onSubmit={handleSubmit} className="flex flex-col h-full">
@@ -187,7 +202,13 @@ export function CreateChangelogDialog({
                   onContentChange={handleContentChange}
                   error={
                     createChangelogMutation.isError
-                      ? createChangelogMutation.error.message
+                      ? errorText(
+                          createChangelogMutation.error,
+                          intl.formatMessage({
+                            id: 'admin.changelog.createDialog.saveFailed',
+                            defaultMessage: "Couldn't save the entry",
+                          })
+                        )
                       : undefined
                   }
                 />
@@ -226,13 +247,21 @@ export function CreateChangelogDialog({
               <Sheet open={mobileSettingsOpen} onOpenChange={setMobileSettingsOpen}>
                 <SheetTrigger asChild>
                   <Button type="button" variant="outline" size="sm" className="lg:hidden">
-                    <Cog6ToothIcon className="h-4 w-4 mr-1.5" />
-                    Settings
+                    <Cog6ToothIcon className="h-4 w-4 me-1.5" />
+                    <FormattedMessage
+                      id="admin.changelog.createDialog.settings"
+                      defaultMessage="Settings"
+                    />
                   </Button>
                 </SheetTrigger>
                 <SheetContent side="bottom" className="h-[70vh]">
                   <SheetHeader>
-                    <SheetTitle>Entry settings</SheetTitle>
+                    <SheetTitle>
+                      <FormattedMessage
+                        id="admin.changelog.createDialog.entrySettings"
+                        defaultMessage="Entry settings"
+                      />
+                    </SheetTitle>
                   </SheetHeader>
                   <div className="py-4 overflow-y-auto">
                     <ChangelogMetadataSidebarContent

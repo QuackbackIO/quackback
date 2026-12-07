@@ -2,11 +2,9 @@ import { describe, expect, it } from 'vitest'
 import {
   buildOverviewMetrics,
   conversationTitle,
-  formatCompactAge,
   mixAttention,
   overviewMetricGridClass,
   ownerInitials,
-  publishStatusLabel,
   supportAttentionRank,
   supportAttentionReason,
   viewerFirst,
@@ -15,27 +13,27 @@ import {
 } from '../admin-overview'
 
 describe('supportAttentionReason', () => {
-  it('uses the conversation priority label for high and urgent', () => {
+  it('names the conversation priority for high and urgent', () => {
     expect(supportAttentionReason({ priority: 'urgent', assigned: true })).toEqual({
-      reason: 'Urgent',
+      reason: { kind: 'priority', priority: 'urgent' },
       tone: 'urgent',
     })
     expect(supportAttentionReason({ priority: 'high', assigned: false })).toEqual({
-      reason: 'High',
+      reason: { kind: 'priority', priority: 'high' },
       tone: 'urgent',
     })
   })
 
-  it('uses Unassigned when nobody is assigned', () => {
+  it('is unassigned when nobody is assigned', () => {
     expect(supportAttentionReason({ priority: 'none', assigned: false })).toEqual({
-      reason: 'Unassigned',
+      reason: { kind: 'unassigned' },
       tone: 'neutral',
     })
   })
 
-  it('uses Waiting on reply for assigned waiting conversations', () => {
+  it('is waiting on a reply for assigned waiting conversations', () => {
     expect(supportAttentionReason({ priority: 'medium', assigned: true })).toEqual({
-      reason: 'Waiting on reply',
+      reason: { kind: 'waiting' },
       tone: 'neutral',
     })
   })
@@ -65,10 +63,10 @@ describe('viewerFirst', () => {
 })
 
 describe('conversationTitle', () => {
-  it('prefers subject, then preview, then Conversation', () => {
+  it('prefers subject, then preview, then none for the page to word', () => {
     expect(conversationTitle('Sign-in issue', 'hello')).toBe('Sign-in issue')
     expect(conversationTitle('  ', 'Can you help?')).toBe('Can you help?')
-    expect(conversationTitle(null, null)).toBe('Conversation')
+    expect(conversationTitle(null, null)).toBeNull()
   })
 })
 
@@ -90,14 +88,6 @@ describe('mixAttention', () => {
   })
 })
 
-describe('formatCompactAge', () => {
-  it('formats minutes and hours', () => {
-    const now = Date.parse('2026-09-14T12:00:00Z')
-    expect(formatCompactAge('2026-09-14T11:46:00Z', now)).toBe('14m')
-    expect(formatCompactAge('2026-09-14T09:30:00Z', now)).toBe('2h 30m')
-  })
-})
-
 describe('ownerInitials', () => {
   it('returns null when there is no owner name', () => {
     expect(ownerInitials(null)).toBeNull()
@@ -106,13 +96,6 @@ describe('ownerInitials', () => {
 
   it('uses getInitials for a real name', () => {
     expect(ownerInitials('James Doe')).toBe('JD')
-  })
-})
-
-describe('publishStatusLabel', () => {
-  it('matches changelog/article publishedAt states', () => {
-    expect(publishStatusLabel('draft')).toBe('Draft')
-    expect(publishStatusLabel('scheduled')).toBe('Scheduled')
   })
 })
 

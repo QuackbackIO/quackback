@@ -15,6 +15,8 @@ export const PLG_EVENT_NAMES = [
   'widget_install_observed',
   'trial_started',
   'first_win_reached',
+  'launch_step_done',
+  'launch_step_skipped',
 ] as const
 
 export type PlgEventName = (typeof PLG_EVENT_NAMES)[number]

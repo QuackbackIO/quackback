@@ -9,14 +9,19 @@ import {
   getWorkspaceSecretKey,
 } from '@/lib/server/workspaces/workspace-context'
 
+const CLOUD_UNAVAILABLE_MESSAGE = 'Quackback Cloud is temporarily unavailable. Please try again.'
+
 export class ControlPlaneUnavailableError extends Error {
   readonly safeToShow = true
+  /** CLOUD_UNAVAILABLE when the sentence is ours, so the admin can word it; none for the control plane's own. */
+  readonly code?: 'CLOUD_UNAVAILABLE'
   constructor(
-    message = 'Quackback Cloud is temporarily unavailable. Please try again.',
+    message = CLOUD_UNAVAILABLE_MESSAGE,
     public readonly status?: number
   ) {
     super(message)
     this.name = 'ControlPlaneUnavailableError'
+    if (message === CLOUD_UNAVAILABLE_MESSAGE) this.code = 'CLOUD_UNAVAILABLE'
   }
 }
 

@@ -73,7 +73,7 @@ export const SimilarPostsCard = memo(function SimilarPostsCard({
                   href={`/b/${post.boardSlug}/posts/${post.id}`}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="flex items-center gap-2.5 w-full rounded-lg hover:bg-muted/30 transition-colors px-2 py-1.5 cursor-pointer text-left"
+                  className="flex items-center gap-2.5 w-full rounded-lg hover:bg-muted/30 transition-colors px-2 py-1.5 cursor-pointer text-start"
                 >
                   <div
                     onClick={(e) => {
@@ -91,10 +91,10 @@ export const SimilarPostsCard = memo(function SimilarPostsCard({
                           className="size-1.5 rounded-full shrink-0"
                           style={{ backgroundColor: post.status.color }}
                         />
-                        {post.status.name}
+                        <span className="written">{post.status.name}</span>
                       </span>
                     )}
-                    <p className="text-sm font-semibold text-foreground line-clamp-1">
+                    <p className="written text-sm font-semibold text-foreground line-clamp-1">
                       {post.title}
                     </p>
                   </div>

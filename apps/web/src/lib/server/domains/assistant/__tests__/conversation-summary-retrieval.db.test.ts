@@ -270,6 +270,29 @@ describe.skipIf(!fixture.available)(
       expect(rows[0].score).toBeGreaterThan(0)
     })
 
+    it.each([
+      ['Chinese', '如何申请退款？', '客户需要退款并提交了退款申请，我们已经处理。'],
+      [
+        'Japanese',
+        'パスワードをリセットする方法',
+        'お客様はアカウントのパスワードをリセットしました。',
+      ],
+      ['Thai', 'รีเซ็ตรหัสผ่านบัญชี', 'ลูกค้าต้องการรีเซ็ตรหัสผ่านของบัญชีและได้รับความช่วยเหลือแล้ว'],
+    ])(
+      'finds a %s summary by its words, with no embedding model',
+      async (_language, question, summary) => {
+        const customerA = await seedCustomer('Customer A')
+        const conversationA1 = await seedConversation(customerA)
+        const conversationA2 = await seedConversation(customerA)
+        await seedSummary(conversationA1, customerA, summary)
+        const opts = { customerPrincipalId: customerA, conversationId: conversationA2, viewer }
+
+        const rows = await retrieveConversationSummaries(question, 'team', opts)
+        expect(rows.map((i) => i.conversationId)).toEqual([conversationA1])
+        expect(rows[0].score).toBeGreaterThan(0)
+      }
+    )
+
     describe('teammate scoping', () => {
       // One customer with a closed conversation on team X and another on team Y,
       // grounding from a third conversation on team X (the one the copilot is open on).

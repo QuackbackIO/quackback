@@ -15,6 +15,8 @@ import { coerceAttributeValue } from '@/lib/shared/coerce-attribute-value'
 import type { UserAttributeType } from '@/lib/server/db'
 import type { UserIdentifyPayload } from './user-sync-types'
 import { logger } from '@/lib/server/logger'
+import { reevaluateSegmentsForPerson } from '@/lib/server/domains/segments/segment-person-change'
+import { changedMetadataFields } from '@/lib/server/domains/segments/segment-person-fields'
 
 const log = logger.child({ component: 'user-sync' })
 const MAX_IDENTIFY_BODY_BYTES = 1024 * 1024
@@ -200,7 +202,7 @@ export async function mergeUserAttributes(
 
   const userRecord = await executor.query.user.findFirst({
     where: eq(user.email, email),
-    columns: { id: true },
+    columns: { id: true, metadata: true },
   })
   if (!userRecord) {
     log.debug('no user found for identify, skipping attribute merge')
@@ -213,4 +215,10 @@ export async function mergeUserAttributes(
       metadata: sql`(coalesce(nullif(${user.metadata}, ''), '{}')::jsonb || ${JSON.stringify(update)}::jsonb)::text`,
     })
     .where(eq(user.id, userRecord.id))
+  // Runs once the caller's transaction commits, when there is one.
+  await reevaluateSegmentsForPerson(
+    { userId: userRecord.id },
+    changedMetadataFields(userRecord.metadata, update, []),
+    'user_sync'
+  )
 }
