@@ -22,8 +22,10 @@ describe('StatusBadgesCard', () => {
     const { container } = renderInEnglish(<StatusBadgesCard />)
     const snippet = () => container.querySelector('[data-badge-snippet]')!.textContent
     expect(snippet()).toContain('[![Status](https://acme.test/api/v1/status/badge.svg)]')
-    fireEvent.click(screen.getByRole('tab', { name: 'HTML' }))
+    fireEvent.click(screen.getByRole('button', { name: 'HTML' }))
     expect(snippet()).toContain('<a href="https://acme.test/status">')
+    expect(screen.getByRole('button', { name: 'HTML' }).getAttribute('aria-pressed')).toBe('true')
+    expect(screen.queryByRole('tab')).toBeNull()
     expect(container.querySelectorAll('[data-badge-snippet]')).toHaveLength(1)
   })
 

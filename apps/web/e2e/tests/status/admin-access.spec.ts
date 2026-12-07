@@ -230,7 +230,7 @@ test(
 
     const ui = await asPerson('admin')
     await openAdmin(ui, '/admin/settings/status')
-    for (const title of ['Page', 'Visibility', 'Notifications', 'Danger zone']) {
+    for (const title of ['Page', 'Visibility', 'Emails', 'Clear incident history']) {
       await expect(ui.getByText(title, { exact: true }).first(), title).toBeVisible()
     }
     await expect(ui.getByText(/Sent from/).first()).toBeVisible()

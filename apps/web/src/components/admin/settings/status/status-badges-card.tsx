@@ -3,7 +3,7 @@ import { useIntl } from 'react-intl'
 import { useQuery } from '@tanstack/react-query'
 import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { CopyButton } from '@/components/shared/copy-button'
-import { Tabs, TabsList, TabsTrigger } from '@/components/ui/tabs'
+import { Button } from '@/components/ui/button'
 import {
   Select,
   SelectContent,
@@ -102,15 +102,28 @@ export function StatusBadgesCard() {
           <img src={imageUrl} alt={alt} height={20} data-badge-preview="" />
         </div>
         <div className="space-y-2">
-          <Tabs value={format} onValueChange={(next) => setFormat(String(next))}>
-            <TabsList>
-              {snippets.map((snippet) => (
-                <TabsTrigger key={snippet.id} value={snippet.id}>
-                  {snippet.label}
-                </TabsTrigger>
-              ))}
-            </TabsList>
-          </Tabs>
+          <div
+            role="group"
+            aria-label={intl.formatMessage({
+              id: 'admin.settings.status.badges.title',
+              defaultMessage: 'Badges',
+            })}
+            className="inline-flex h-9 w-fit items-center rounded-item border border-border/50 p-[3px]"
+          >
+            {snippets.map((snippet) => (
+              <Button
+                key={snippet.id}
+                type="button"
+                size="sm"
+                variant={snippet.id === active.id ? 'default' : 'ghost'}
+                aria-pressed={snippet.id === active.id}
+                onClick={() => setFormat(snippet.id)}
+                className="h-7"
+              >
+                {snippet.label}
+              </Button>
+            ))}
+          </div>
           <div className="flex items-start gap-2">
             <code
               data-badge-snippet=""
