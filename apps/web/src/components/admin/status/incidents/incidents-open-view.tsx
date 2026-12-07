@@ -24,7 +24,6 @@ import {
   type StatusIncidentAdmin,
   type StatusNotPostedIncident,
 } from '@/lib/client/queries/status'
-import { Route } from '@/routes/admin/status'
 import { LifecycleText } from '../status-incident-fields'
 import {
   IMPACT_COLORS,
@@ -74,8 +73,7 @@ export function IncidentsOpenView({
   onSettled?: () => void
 }) {
   const intl = useIntl()
-  const navigate = useNavigate({ from: Route.fullPath })
-  const routeSearch = Route.useSearch()
+  const navigate = useNavigate()
   const [deleteTarget, setDeleteTarget] = useState<StatusIncidentAdmin | null>(null)
   const [sort, setSort] = useState<SortMode>('newest')
   const deleteMutation = useDeleteStatusIncident()
@@ -127,7 +125,7 @@ export function IncidentsOpenView({
 
   const openIncident = (id: string) =>
     startTransition(() => {
-      void navigate({ to: '/admin/status', search: { ...routeSearch, incident: id } })
+      void navigate({ to: '/admin/status/incidents/$incidentId', params: { incidentId: id } })
     })
 
   return (
@@ -182,7 +180,6 @@ export function IncidentsOpenView({
                   <OpenRow
                     key={incident.id}
                     incident={incident}
-                    routeSearch={routeSearch}
                     onOpen={openIncident}
                     onDelete={setDeleteTarget}
                   />
@@ -291,12 +288,10 @@ function NotPostedRow({ item }: { item: StatusNotPostedIncident }) {
 
 function OpenRow({
   incident,
-  routeSearch,
   onOpen,
   onDelete,
 }: {
   incident: StatusIncidentAdmin
-  routeSearch: ReturnType<typeof Route.useSearch>
   onOpen: (id: string) => void
   onDelete: (incident: StatusIncidentAdmin) => void
 }) {
@@ -356,8 +351,8 @@ function OpenRow({
       <div className="flex min-w-0 items-baseline gap-2">
         <h3 dir="auto" className="max-w-full shrink-0 truncate text-sm font-medium">
           <Link
-            to="/admin/status"
-            search={{ ...routeSearch, incident: incident.id }}
+            to="/admin/status/incidents/$incidentId"
+            params={{ incidentId: incident.id }}
             onClick={(e) => e.stopPropagation()}
             className="hover:underline"
           >

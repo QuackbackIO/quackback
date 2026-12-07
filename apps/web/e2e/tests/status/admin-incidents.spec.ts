@@ -82,9 +82,8 @@ test.describe('report and lifecycle', () => {
       await dialog.getByRole('button', { name: 'Publish incident' }).click()
 
       await expect(dialog).toBeHidden()
-      await expect(ui).toHaveURL(/view=open/)
-      await expect(ui).toHaveURL(/incident=status_incident_/)
-      const id = new URL(ui.url()).searchParams.get('incident')!
+      await expect(ui).toHaveURL(/\/admin\/status\/incidents\/status_incident_/)
+      const id = new URL(ui.url()).pathname.split('/').pop()!
 
       const row = await incidentRow(id)
       expect(row).toMatchObject({
@@ -134,7 +133,7 @@ test.describe('report and lifecycle', () => {
         services: [[svc.id, 'major_outage']],
       })
       const ui = await asPerson('admin')
-      await openAdmin(ui, `/admin/status?view=open&incident=${inc.id}`)
+      await openAdmin(ui, `/admin/status/incidents/${inc.id}`)
       await ui.getByRole('radio', { name: /Resolved/ }).click()
       await expect(ui.getByRole('button', { name: 'Post update & resolve' })).toBeVisible()
       const restore = ui.getByRole('checkbox', { name: 'Restore affected services to operational' })
@@ -188,7 +187,7 @@ test.describe('report and lifecycle', () => {
         services: [[svc.id, 'partial_outage']],
       })
       const ui = await asPerson('admin')
-      await openAdmin(ui, `/admin/status?view=open&incident=${inc.id}`)
+      await openAdmin(ui, `/admin/status/incidents/${inc.id}`)
       const composer = ui.getByPlaceholder(
         "What's the latest? This appears on the public status page."
       )
@@ -511,10 +510,10 @@ test.describe('editing', () => {
       expect((await incidentRow(inc.id)).details_edited_at).toBeNull()
 
       const ui = await asPerson('admin')
-      await openAdmin(ui, `/admin/status?view=open&incident=${inc.id}`)
+      await openAdmin(ui, `/admin/status/incidents/${inc.id}`)
       await expect(ui.getByText('Details save automatically.')).toBeVisible()
       const titleBox = ui
-        .locator('div', { has: ui.locator('p', { hasText: /^Title$/ }) })
+        .locator('section', { has: ui.getByRole('heading', { name: 'Title', exact: true }) })
         .last()
         .locator('input')
       await titleBox.fill(`${marker} after`)
@@ -527,7 +526,9 @@ test.describe('editing', () => {
 
       // Add B (live on an open incident) and remove A (recomputed).
       const sidebar = ui
-        .locator('div', { has: ui.locator('p', { hasText: /^Affected services$/ }) })
+        .locator('section', {
+          has: ui.getByRole('heading', { name: 'Affected services', exact: true }),
+        })
         .last()
       await toggleService(sidebar, b.name)
       await pollFor('B to be held', async () =>
@@ -626,7 +627,7 @@ test.describe('backfill and already-resolved', () => {
     expect(await serviceEvents(svc.id)).toEqual([])
     expect(await domainEventTypes(inc.id)).toEqual([])
 
-    await openAdmin(ui, `/admin/status?view=all&incident=${inc.id}`)
+    await openAdmin(ui, `/admin/status/incidents/${inc.id}`)
     await expect(ui.getByText('Backfilled incident: subscribers were never emailed.')).toBeVisible()
     expect(recentIds(await publicSnapshot(admin))).toContain(inc.id)
   })
@@ -795,7 +796,7 @@ test.describe('delete and lists', () => {
   )
 
   test(
-    'STA-A-33 editor deep link to a deleted incident says not found',
+    'STA-A-33 an old editor link to a deleted incident says not found',
     { tag: '@nightly' },
     async ({ asPerson, marker }) => {
       const svc = await createService(admin, `${marker} Missing`)
@@ -806,14 +807,15 @@ test.describe('delete and lists', () => {
       await must(admin, 'deleteStatusIncidentFn', { id: inc.id })
       expect(await getIncidentAdmin(admin, inc.id)).toBeNull()
       const ui = await asPerson('admin')
+      // The old editor link opens the incident's page.
       await openAdmin(ui, `/admin/status?incident=${inc.id}`)
-      await expect(ui.getByRole('heading', { name: 'Incident not found' })).toBeVisible()
-      await expect(ui.getByText('It may have been deleted, or the link is wrong.')).toBeVisible()
+      await expect(ui).toHaveURL(new RegExp(`/admin/status/incidents/${inc.id}$`))
+      await expect(ui.getByText('This incident does not exist')).toBeVisible()
     }
   )
 
   test(
-    'STA-A-33 editor deep link to a malformed id says not found',
+    'STA-A-33 an old editor link to a malformed id says not found',
     {
       tag: '@nightly',
     },
@@ -828,7 +830,7 @@ test.describe('delete and lists', () => {
       expect(res.data).toBeNull()
       const ui = await asPerson('admin')
       await openAdmin(ui, '/admin/status?incident=not-an-id')
-      await expect(ui.getByRole('heading', { name: 'Incident not found' })).toBeVisible()
+      await expect(ui.getByText('This incident does not exist')).toBeVisible()
     }
   )
 })

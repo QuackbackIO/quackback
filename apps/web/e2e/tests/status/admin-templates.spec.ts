@@ -148,8 +148,8 @@ test(
     await expect(dialog.getByText(/pinned by the applied template/)).toBeVisible()
     await dialog.getByRole('checkbox', { name: /Email subscribers/ }).click()
     await dialog.getByRole('button', { name: 'Publish incident' }).click()
-    await expect(ui).toHaveURL(/incident=status_incident_/)
-    const id = new URL(ui.url()).searchParams.get('incident')!
+    await expect(ui).toHaveURL(/\/admin\/status\/incidents\/status_incident_/)
+    const id = new URL(ui.url()).pathname.split('/').pop()!
     const row = await incidentRow(id)
     expect(row).toMatchObject({ impact: 'major', impact_override: true })
     expect(

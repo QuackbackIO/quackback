@@ -1,5 +1,4 @@
 export { StatusAdmin, StatusAdminViews } from './status-admin'
-export { StatusIncidentModal } from './status-incident-editor'
 export { ReportIncidentDialog } from './status-report-incident-dialog'
 export { ScheduleMaintenanceButton } from './maintenance/schedule-maintenance-button'
 export { MaintenanceWindowPage } from './maintenance/maintenance-window-editor'
