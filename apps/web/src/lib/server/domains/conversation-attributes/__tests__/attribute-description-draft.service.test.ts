@@ -119,7 +119,7 @@ describe('draftAttributeDescriptions: happy path', () => {
     mockChat.mockResolvedValue({ options: undefined })
     await expect(
       draftAttributeDescriptions({ label: 'Issue type', optionLabels: ['Billing'] })
-    ).rejects.toMatchObject({ code: 'VALIDATION_ERROR' })
+    ).rejects.toMatchObject({ code: 'AI_UNEXPECTED_RESPONSE' })
   })
 
   it('propagates a hard call failure (network/provider error) rather than swallowing it', async () => {

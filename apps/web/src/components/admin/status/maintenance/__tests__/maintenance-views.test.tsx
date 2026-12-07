@@ -153,7 +153,11 @@ describe('<MaintenanceWindowPage>', () => {
     expect(screen.getByText('Next: Sun, Dec 6, 02:00 to 02:30 UTC')).toBeTruthy()
     expect(screen.getByText(', then every Sunday')).toBeTruthy()
     expect(screen.getByText('Affects: Checkout API, Public API, Payments')).toBeTruthy()
-    expect(screen.getByText('Shown as Checkout API')).toBeTruthy()
+    // The name the workspace wrote reads in its own direction inside the sentence.
+    const shownAs = screen.getByText(
+      (_, el) => el?.tagName === 'P' && el.textContent === 'Shown as Checkout API'
+    )
+    expect(shownAs.querySelector('.written')?.textContent).toBe('Checkout API')
     expect(screen.getByRole('button', { name: 'Pause' })).toBeTruthy()
     expect(screen.getByRole('button', { name: 'Delete' })).toBeTruthy()
   })

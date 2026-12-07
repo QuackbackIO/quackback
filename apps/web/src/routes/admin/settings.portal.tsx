@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { lazy, memo, Suspense, useMemo } from 'react'
 import { z } from 'zod'
 import { assertSettingsPageAccess } from '@/lib/shared/settings-page-access'
@@ -19,16 +20,16 @@ import { SettingsCard } from '@/components/admin/settings/settings-card'
 import { SettingsList, SettingsListRow } from '@/components/admin/settings/settings-list'
 import type { PlanNoticeFeature } from '@/components/admin/settings/plan-feature-notice-body'
 import { PortalSummaryCard } from '@/components/admin/settings/portal-customise/summary-card'
-import { SETTINGS_PAGES } from '@/lib/shared/settings-pages'
+import { SETTINGS_PAGES, settingsPageTitle } from '@/lib/shared/settings-pages'
 import { portalGatedTypes } from '@/lib/shared/portal-customise/gated-types'
 import {
   PORTAL_SETTINGS_PATH,
-  PORTAL_TAB_LABELS,
   PORTAL_TABS,
   portalTabsFor,
   resolvePortalTab,
   type PortalTab,
 } from '@/lib/shared/portal-settings-tabs'
+import { seedAdminAreas } from '@/lib/shared/i18n'
 
 /**
  * Two tabs, in the `?tab=` pattern of the other settings pages:
@@ -95,7 +96,10 @@ export const Route = createFileRoute('/admin/settings/portal')({
         : null,
       ensureBillingCatalogue(context.queryClient, context.billingEnabled),
     ])
-    return { tabs }
+    return {
+      tabs,
+      ...(await seedAdminAreas(context.personLocale, 'adminPortalSettings', 'adminDomainSettings')),
+    }
   },
   component: PortalSettingsRoute,
 })
@@ -126,6 +130,7 @@ const PortalTabBar = memo(function PortalTabBar({
   tab: PortalTab
   tabs: readonly PortalTab[]
 }) {
+  const intl = useIntl()
   const queryClient = useQueryClient()
   const cloud = useSectionDomainsCloud()
   if (tabs.length < 2) return null
@@ -133,7 +138,11 @@ const PortalTabBar = memo(function PortalTabBar({
   // Links drawn with the tab slots, like a module's tabs, not <Tabs> as other settings pages use: on this page <Tabs> added 1.5 KB of HTML (over the ceiling), 3 KB of JS and a chunk.
   return (
     <nav
-      aria-label={SETTINGS_PAGES[PORTAL_SETTINGS_PATH].label}
+      aria-label={settingsPageTitle(
+        intl,
+        PORTAL_SETTINGS_PATH,
+        SETTINGS_PAGES[PORTAL_SETTINGS_PATH].label
+      )}
       data-slot="tabs-list"
       data-variant="line"
       className="scrollbar-none relative flex items-center overflow-x-auto"
@@ -154,7 +163,11 @@ const PortalTabBar = memo(function PortalTabBar({
             ? { onMouseEnter: readAhead, onFocus: readAhead, onTouchStart: readAhead }
             : {})}
         >
-          {PORTAL_TAB_LABELS[value]}
+          <FormattedMessage
+            id="admin.settings.portal.page.tab"
+            defaultMessage="{tab, select, design {Design} other {Custom domains}}"
+            values={{ tab: value }}
+          />
         </Link>
       ))}
     </nav>
@@ -183,6 +196,7 @@ function PortalPage({ tab, tabs }: { tab: PortalTab; tabs: readonly PortalTab[] 
 
 /** What is live, with the one way into Customise. No drafts are kept here. */
 function DesignSummary() {
+  const intl = useIntl()
   const settings = useWorkspaceSettings()
   const session = useSessionContext()
   const canManageHelpCenter = useHasPermission(PERMISSIONS.HELP_CENTER_MANAGE)
@@ -197,16 +211,36 @@ function DesignSummary() {
       <SettingsCard flush>
         <SettingsList>
           <SettingsListRow
-            title="Workspace name"
+            title={intl.formatMessage({
+              id: 'admin.settings.portal.page.workspaceName',
+              defaultMessage: 'Workspace name',
+            })}
             meta={settings?.name}
             to="/admin/settings/general"
-            trailing={<span className="text-[13px] text-muted-foreground">General</span>}
+            trailing={
+              <span className="text-[13px] text-muted-foreground">
+                <FormattedMessage
+                  id="admin.settings.portal.page.general"
+                  defaultMessage="General"
+                />
+              </span>
+            }
           />
           {canManageHelpCenter ? (
             <SettingsListRow
-              title="Help Center domain and languages"
+              title={intl.formatMessage({
+                id: 'admin.settings.portal.page.helpCenterDomainAnd',
+                defaultMessage: 'Help Center domain and languages',
+              })}
               to="/admin/settings/help-center"
-              trailing={<span className="text-[13px] text-muted-foreground">Help Center</span>}
+              trailing={
+                <span className="text-[13px] text-muted-foreground">
+                  <FormattedMessage
+                    id="admin.settings.portal.page.helpCenter"
+                    defaultMessage="Help Center"
+                  />
+                </span>
+              }
             />
           ) : null}
         </SettingsList>

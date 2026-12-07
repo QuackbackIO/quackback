@@ -268,7 +268,15 @@ const blockBodySchema: z.ZodType<{
  *  MAX_WAIT_SECONDS/MAX_FREQUENCY_CAP_COUNT above. */
 export const MAX_ASSISTANT_STEP_INSTRUCTIONS = 2000
 
-const buttonOptionSchema = z.object({ key: z.string().min(1), label: z.string().min(1).max(80) })
+/** The longest reply button label, authored or translated. */
+export const MAX_BUTTON_LABEL = 80
+/** The longest rating comment prompt, authored or translated. */
+export const MAX_CSAT_COMMENT_PROMPT = 200
+
+const buttonOptionSchema = z.object({
+  key: z.string().min(1),
+  label: z.string().min(1).max(MAX_BUTTON_LABEL),
+})
 const attributeOptionSchema = z.object({ id: z.string().min(1), label: z.string().min(1) })
 
 // Builder-authored graphs are trees. Forks exist only at branch,
@@ -343,7 +351,7 @@ const nodeSchema = z.discriminatedUnion('type', [
     type: z.literal('request_csat'),
     body: blockBodySchema,
     allowTypingInterrupt: z.boolean(),
-    commentPrompt: z.string().max(200).optional(),
+    commentPrompt: z.string().max(MAX_CSAT_COMMENT_PROMPT).optional(),
   }),
 ])
 
@@ -624,8 +632,22 @@ export const triggerSettingsSchema = z
      *  absent list never restricts; every non-empty one must match. Enforced
      *  by status-dispatcher.ts's statusFilterAllows. */
     status: statusTriggerFilterSchema.optional(),
+    /** `triggerSettings.autoTranslate`: send this workflow's messages in each
+     *  customer's language (workflow-translation.ts). A run copies it when it
+     *  starts. Absent = off. */
+    autoTranslate: z.boolean().optional(),
   })
   .catchall(z.unknown())
+
+/** Whether a workflow sends its messages in each customer's language. */
+export function workflowTranslatesMessages(workflow: { triggerSettings: unknown }): boolean {
+  const settings = workflow.triggerSettings
+  return (
+    typeof settings === 'object' &&
+    settings !== null &&
+    (settings as Record<string, unknown>).autoTranslate === true
+  )
+}
 
 /**
  * Validate a raw `inactivityMinutes`/`breachLeadMinutes` value against its

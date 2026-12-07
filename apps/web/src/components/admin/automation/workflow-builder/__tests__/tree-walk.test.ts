@@ -29,9 +29,13 @@ import {
   walkStepList,
   type StepListInput,
 } from '../tree-walk'
+import { createIntl } from 'react-intl'
+
+const intl = createIntl({ locale: 'en', defaultLocale: 'en' })
 
 function baseInput(tree: WorkflowTree, overrides: Partial<StepListInput> = {}): StepListInput {
   return {
+    intl,
     tree,
     triggerLabel: 'New conversation',
     triggerChannels: [],
@@ -228,7 +232,7 @@ describe('walkStepList — no fork', () => {
 
   it('renders Let the AI agent answer as a Step with the engine-default 10-min escalate chip', () => {
     let tree = newTree()
-    const step = createStep(tree, 'let_assistant_answer')
+    const step = createStep(tree, 'let_assistant_answer', intl)
     tree = insertStepAt(tree, ROOT_LOCATION, 0, step)
     const item = walkStepList(baseInput(tree)).items[0]
     expect(item).toMatchObject({
@@ -249,7 +253,7 @@ describe('walkStepList — no fork', () => {
 
   it('phrases the escalate chip from assistantEscalateMinutes when provided', () => {
     let tree = newTree()
-    const step = createStep(tree, 'let_assistant_answer')
+    const step = createStep(tree, 'let_assistant_answer', intl)
     tree = insertStepAt(tree, ROOT_LOCATION, 0, step)
     const item = walkStepList(baseInput(tree, { assistantEscalateMinutes: 5 })).items[0]
     expect(item).toMatchObject({
@@ -262,7 +266,7 @@ describe('walkStepList — no fork', () => {
 describe('walkStepList — fork', () => {
   function branchFixture() {
     let tree = newTree()
-    const branch = createStep(tree, 'branch') as Extract<TreeStep, { kind: 'branch' }>
+    const branch = createStep(tree, 'branch', intl) as Extract<TreeStep, { kind: 'branch' }>
     tree = insertStepAt(tree, ROOT_LOCATION, 0, branch)
     const [pathA, pathB] = branch.paths as [
       { key: string; condition: object; steps: TreeStep[] },
@@ -305,7 +309,7 @@ describe('walkStepList — fork', () => {
 
   it('treats an empty request_csat as a linear step, not a fork', () => {
     let tree = newTree()
-    const csat = createStep(tree, 'request_csat')
+    const csat = createStep(tree, 'request_csat', intl)
     tree = insertStepAt(tree, ROOT_LOCATION, 0, csat)
     const doc = walkStepList(baseInput(tree))
     expect(doc.items.map((item) => item.type)).toEqual(['step', 'add'])
@@ -318,7 +322,7 @@ describe('walkStepList — fork', () => {
     const close: TreeStep = { id: 'close-1', kind: 'action', action: { type: 'close' } }
     tree = insertStepAt(tree, ROOT_LOCATION, 0, wait)
     tree = insertStepAt(tree, ROOT_LOCATION, 1, close)
-    const csat = createStep(tree, 'request_csat')
+    const csat = createStep(tree, 'request_csat', intl)
     tree = insertStepAt(tree, ROOT_LOCATION, 1, csat)
 
     const doc = walkStepList(baseInput(tree))
@@ -333,7 +337,7 @@ describe('walkStepList — fork', () => {
 
   it('enumerates let_assistant_answer lanes from the graph keys', () => {
     let tree = newTree()
-    const step = createStep(tree, 'let_assistant_answer')
+    const step = createStep(tree, 'let_assistant_answer', intl)
     tree = insertStepAt(tree, ROOT_LOCATION, 0, step)
     const doc = walkStepList(baseInput(tree))
     const fork = doc.items[0]
@@ -346,7 +350,10 @@ describe('walkStepList — fork', () => {
 
   it('enumerates reply_buttons lanes from the option keys', () => {
     let tree = newTree()
-    const step = createStep(tree, 'reply_buttons') as Extract<TreeStep, { kind: 'reply_buttons' }>
+    const step = createStep(tree, 'reply_buttons', intl) as Extract<
+      TreeStep,
+      { kind: 'reply_buttons' }
+    >
     tree = insertStepAt(tree, ROOT_LOCATION, 0, step)
     const doc = walkStepList(baseInput(tree))
     const fork = doc.items[0]
@@ -359,7 +366,7 @@ describe('walkStepList — fork', () => {
 describe('lanesRevealingNode', () => {
   it('reveals the lane that contains the selected node', () => {
     let tree = newTree()
-    const branch = createStep(tree, 'branch') as Extract<TreeStep, { kind: 'branch' }>
+    const branch = createStep(tree, 'branch', intl) as Extract<TreeStep, { kind: 'branch' }>
     tree = insertStepAt(tree, ROOT_LOCATION, 0, branch)
     const pathA = branch.paths[0]!
     const locA = { path: [{ branchId: branch.id, pathKey: pathA.key }] }
@@ -437,11 +444,11 @@ describe('gallery templates', () => {
 
 describe('describeBranchPath', () => {
   it('describes an empty condition as matching everything', () => {
-    expect(describeBranchPath({})).toEqual([{ text: 'No conditions · matches everything' }])
+    expect(describeBranchPath(intl, {})).toEqual([{ text: 'No conditions · matches everything' }])
   })
 
   it('bolds the field and value for a single simple rule', () => {
-    const parts = describeBranchPath({ field: 'office_hours', op: 'eq', value: true })
+    const parts = describeBranchPath(intl, { field: 'office_hours', op: 'eq', value: true })
     expect(parts).toEqual([
       { text: 'If ' },
       { text: 'Within office hours', bold: true },
@@ -451,7 +458,7 @@ describe('describeBranchPath', () => {
   })
 
   it('falls back to the plain summary for a multi-rule condition', () => {
-    const parts = describeBranchPath({
+    const parts = describeBranchPath(intl, {
       all: [
         { field: 'message.body', op: 'contains', value: 'billing' },
         { field: 'conversation.priority', op: 'eq', value: 'high' },
@@ -461,7 +468,7 @@ describe('describeBranchPath', () => {
   })
 
   it('describes an OR-of-groups condition via conditionSummary, not "Custom condition"', () => {
-    const parts = describeBranchPath({
+    const parts = describeBranchPath(intl, {
       any: [
         { all: [{ field: 'conversation.priority', op: 'eq', value: 'high' }] },
         { all: [{ field: 'conversation.status', op: 'eq', value: 'open' }] },
@@ -471,7 +478,7 @@ describe('describeBranchPath', () => {
   })
 
   it('still falls back to "Custom condition" for a shape RuleGroupBuilder cannot represent either', () => {
-    const parts = describeBranchPath({
+    const parts = describeBranchPath(intl, {
       all: [{ any: [{ field: 'conversation.status', op: 'eq', value: 'open' }] }],
     })
     expect(parts).toEqual([{ text: 'Custom condition' }])

@@ -1,6 +1,11 @@
 // @vitest-environment happy-dom
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
+import { render } from '@testing-library/react'
+import { IntlProvider } from 'react-intl'
+import de from '@/locales/de.json'
+import ar from '@/locales/ar.json'
 import userEvent from '@testing-library/user-event'
 import type { DragEndEvent } from '@dnd-kit/core'
 import type { ChangelogCategory } from '@/lib/server/domains/changelog/changelog-category.types'
@@ -10,7 +15,7 @@ import { LabelsCard } from '../labels-card'
 
 function renderCard(initialCategories: ChangelogCategory[]) {
   const client = new QueryClient({ mutationCache: createAutosaveMutationCache() })
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={client}>
       <LabelsCard initialCategories={initialCategories} />
     </QueryClientProvider>
@@ -148,5 +153,35 @@ describe('LabelsCard', () => {
     expect(fns.remove).not.toHaveBeenCalled()
     await user.click(await screen.findByRole('button', { name: 'Delete label' }))
     await waitFor(() => expect(fns.remove).toHaveBeenCalledWith({ data: { id: 'cat_improved' } }))
+  })
+
+  it('reads in the teammate language, label names as written', async () => {
+    const client = new QueryClient({ mutationCache: createAutosaveMutationCache() })
+    const gated = {
+      ...category('cat_vip', 'Early access.', '#ef4444'),
+      segmentIds: ['seg_a', 'seg_b'],
+    }
+    const { unmount } = render(
+      <IntlProvider locale="de" messages={de}>
+        <QueryClientProvider client={client}>
+          <LabelsCard initialCategories={[gated]} />
+        </QueryClientProvider>
+      </IntlProvider>
+    )
+    expect(screen.getByText('Labels')).toBeInTheDocument()
+    expect(screen.getByText('Gruppiere Einträge nach Label.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Neues Label' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: '2 Segmente' })).toBeInTheDocument()
+    // The workspace's own label name keeps its own direction.
+    expect(screen.getByText('Early access.')).toHaveAttribute('dir', 'auto')
+    unmount()
+    render(
+      <IntlProvider locale="ar" messages={ar}>
+        <QueryClientProvider client={client}>
+          <LabelsCard initialCategories={[]} />
+        </QueryClientProvider>
+      </IntlProvider>
+    )
+    expect(screen.getByText('لا توجد تصنيفات بعد')).toBeInTheDocument()
   })
 })

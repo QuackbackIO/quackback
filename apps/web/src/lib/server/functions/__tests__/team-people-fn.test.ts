@@ -90,8 +90,11 @@ describe('addTeamMembersFn', () => {
       { email: 'x@example.com' },
     ],
     [
-      Object.assign(new ConflictError('INVITE_PENDING', 'pending'), { email: 'x@example.com' }),
-      { email: 'x@example.com' },
+      Object.assign(new ConflictError('INVITE_PENDING', 'pending'), {
+        email: 'x@example.com',
+        reason: 'invite_pending',
+      }),
+      { email: 'x@example.com', reason: 'invite_pending' },
     ],
     [
       Object.assign(new ValidationError('NOT_ELIGIBLE', 'A has not signed in'), {

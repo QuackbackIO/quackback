@@ -17,7 +17,7 @@ import {
   type PortalDraftPatch,
 } from './draft-patch'
 
-import type { AskDraftContext, PortalAskResponse } from './ask-request'
+import type { AskDraftContext, AskReplyCode, PortalAskResponse } from './ask-request'
 
 export {
   askDraftContextSchema,
@@ -25,6 +25,7 @@ export {
   ASK_PAGES,
   type AskDraftContext,
   type AskPage,
+  type AskReplyCode,
   type PortalAskResponse,
 } from './ask-request'
 
@@ -161,10 +162,22 @@ const patch = (p: PortalDraftPatch, reply = replyForPatch(p)): PortalAskResponse
   patch: p,
   reply,
 })
-const refuse = (reply: string): PortalAskResponse => ({
+/** The English of the local refusals that are not plain replies. */
+const LOCAL_REFUSALS = {
+  buttonsSquare: 'Buttons are already square.',
+  buttonsRound: 'Buttons are already fully rounded.',
+  cornersSquare: 'Corners are already square.',
+  cornersRound: 'Corners are already as round as they go.',
+} as const
+
+const refuse = (code: Exclude<AskReplyCode, 'tryInMinute' | 'tryTomorrow'>): PortalAskResponse => ({
   outcome: 'refused',
   handled: 'local',
-  reply,
+  code,
+  reply:
+    code in LOCAL_REFUSALS
+      ? LOCAL_REFUSALS[code as keyof typeof LOCAL_REFUSALS]
+      : ASK_REPLIES[code as keyof typeof ASK_REPLIES],
 })
 
 const COLOUR_WORDS = new Set(
@@ -214,10 +227,10 @@ function answerShape(text: string, ctx: AskDraftContext): PortalAskResponse | nu
     if (LESS_ROUND.test(text)) {
       if (ctx.buttonShape === 'pill') return patch({ buttonShape: 'corners' })
       const stop = nextStop(ctx.corners, 'down')
-      return stop === null ? refuse('Buttons are already square.') : patch({ corners: stop })
+      return stop === null ? refuse('buttonsSquare') : patch({ corners: stop })
     }
     if (MORE_ROUND.test(text)) {
-      if (ctx.buttonShape === 'pill') return refuse('Buttons are already fully rounded.')
+      if (ctx.buttonShape === 'pill') return refuse('buttonsRound')
       const stop = nextStop(ctx.corners, 'up')
       return stop === null ? patch({ buttonShape: 'pill' }) : patch({ corners: stop })
     }
@@ -231,11 +244,7 @@ function answerShape(text: string, ctx: AskDraftContext): PortalAskResponse | nu
     if (!direction) return null
     const stop = nextStop(ctx.corners, direction)
     if (stop === null) {
-      return refuse(
-        direction === 'down'
-          ? 'Corners are already square.'
-          : 'Corners are already as round as they go.'
-      )
+      return refuse(direction === 'down' ? 'cornersSquare' : 'cornersRound')
     }
     return patch({ corners: stop })
   }
@@ -275,7 +284,7 @@ function answerTabs(raw: string, text: string, ctx: AskDraftContext): PortalAskR
     const tab = findTab(toggle[2]!, ctx.tabs)
     if (!tab) return null
     const enabled = /^(show|unhide|turn on|enable|bring back)$/.test(toggle[1]!)
-    if (!enabled && tab.type === 'feedback') return refuse(ASK_REPLIES.feedbackAlwaysOn)
+    if (!enabled && tab.type === 'feedback') return refuse('feedbackAlwaysOn')
     const name = tabDisplayName(tab)
     return patch(
       { tabs: { changes: [{ id: tab.id, enabled }] } },
@@ -355,7 +364,7 @@ function answerHeaderShows(text: string, ctx: AskDraftContext): PortalAskRespons
       text
     )
   ) {
-    return ctx.hasLogo ? patch({ headerShows: 'logo' }) : refuse(ASK_REPLIES.noLogo)
+    return ctx.hasLogo ? patch({ headerShows: 'logo' }) : refuse('noLogo')
   }
   return null
 }
@@ -410,7 +419,7 @@ export function answerLocally(request: string, ctx: AskDraftContext): PortalAskR
       text
     )
   ) {
-    return { outcome: 'undo', handled: 'local', reply: ASK_REPLIES.undone }
+    return { outcome: 'undo', handled: 'local', code: 'undone', reply: ASK_REPLIES.undone }
   }
 
   const site =

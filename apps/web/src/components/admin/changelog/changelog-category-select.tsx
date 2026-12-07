@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
 import { PlusIcon } from '@heroicons/react/24/outline'
@@ -18,6 +19,7 @@ interface ChangelogCategorySelectProps {
  * ones as removable colored chips, with an "Add" popover for the rest.
  */
 export function ChangelogCategorySelect({ value, onChange }: ChangelogCategorySelectProps) {
+  const intl = useIntl()
   const [open, setOpen] = useState(false)
   const { data: categories = [] } = useQuery(changelogCategoryQueries.list())
 
@@ -44,7 +46,10 @@ export function ChangelogCategorySelect({ value, onChange }: ChangelogCategorySe
           <button
             type="button"
             onClick={() => toggle(category.id)}
-            aria-label={`Remove ${category.name}`}
+            aria-label={intl.formatMessage(
+              { id: 'admin.changelog.categorySelect.remove', defaultMessage: 'Remove {name}' },
+              { name: category.name }
+            )}
             className="opacity-60 hover:opacity-100"
           >
             <XMarkIcon className="h-3 w-3" />
@@ -54,7 +59,10 @@ export function ChangelogCategorySelect({ value, onChange }: ChangelogCategorySe
 
       {categories.length === 0 ? (
         <p className="text-xs text-muted-foreground/60 italic">
-          No labels yet. Create some in Settings &gt; Changelog.
+          <FormattedMessage
+            id="admin.changelog.categorySelect.noLabels"
+            defaultMessage="No labels yet. Create some in Settings > Changelog."
+          />
         </p>
       ) : (
         <Popover open={open} onOpenChange={setOpen}>
@@ -71,12 +79,17 @@ export function ChangelogCategorySelect({ value, onChange }: ChangelogCategorySe
               )}
             >
               <PlusIcon className="h-2.5 w-2.5" />
-              Add
+              <FormattedMessage id="admin.changelog.categorySelect.add" defaultMessage="Add" />
             </button>
           </PopoverTrigger>
           <PopoverContent className="w-56 p-1" align="start">
             {unselected.length === 0 ? (
-              <p className="py-4 text-center text-xs text-muted-foreground">All labels applied</p>
+              <p className="py-4 text-center text-xs text-muted-foreground">
+                <FormattedMessage
+                  id="admin.changelog.categorySelect.allLabelsApplied"
+                  defaultMessage="All labels applied"
+                />
+              </p>
             ) : (
               unselected.map((category) => (
                 <button
@@ -89,7 +102,7 @@ export function ChangelogCategorySelect({ value, onChange }: ChangelogCategorySe
                     className="h-2.5 w-2.5 rounded-full shrink-0"
                     style={{ backgroundColor: category.color }}
                   />
-                  <span className="flex-1 text-left truncate">{category.name}</span>
+                  <span className="flex-1 text-start truncate">{category.name}</span>
                 </button>
               ))
             )}

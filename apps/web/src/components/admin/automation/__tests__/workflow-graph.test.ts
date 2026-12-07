@@ -50,7 +50,7 @@ import {
   STATIC_CONDITION_FIELD_GROUPS,
   toAttributeFieldDefs,
   treeToGraph,
-  TRIGGER_DESCRIPTIONS,
+  TRIGGER_DESCRIPTION_MESSAGES,
   TRIGGER_LABELS,
   TRIGGER_TYPES,
   validateGraph,
@@ -61,6 +61,9 @@ import {
   type WorkflowGraphJson,
   type WorkflowTree,
 } from '../workflow-graph'
+import { createIntl } from 'react-intl'
+
+const intl = createIntl({ locale: 'en', defaultLocale: 'en' })
 
 /** A canvas-shaped graph in canonical DFS order: trigger -> condition ->
  *  action -> branch with two labeled paths (one nested wait + action). */
@@ -653,14 +656,14 @@ describe('condition GROUP drafts (RuleGroupBuilder — 2-level OR-of-groups)', (
         { all: [{ field: 'conversation.status', op: 'eq', value: 'open' }] },
       ],
     }
-    expect(conditionSummary(nested)).toBe('Any of 2 groups matched')
+    expect(conditionSummary(intl, nested)).toBe('Any of 2 groups matched')
   })
 
   it('conditionSummary still bails to "Custom condition" for a group nesting a group', () => {
     const tripleNested: GraphCondition = {
       any: [{ all: [{ any: [{ field: 'conversation.status', op: 'eq', value: 'open' }] }] }],
     }
-    expect(conditionSummary(tripleNested)).toBe('Custom condition')
+    expect(conditionSummary(intl, tripleNested)).toBe('Custom condition')
   })
 
   it('draft <-> graph losslessness regression: a condition step carrying a 2-group nested shape — previously JSON-only, now visually rendered — still round-trips byte-identically through graphToTree <-> treeToGraph', () => {
@@ -729,7 +732,7 @@ describe('tree editing helpers', () => {
         { id: 'wait-1', kind: 'wait', seconds: 60 },
       ],
     }
-    const branch = createStep(tree, 'branch')
+    const branch = createStep(tree, 'branch', intl)
     const steps = insertStep(tree.steps, 1, branch)
     expect(steps.map((s) => s.kind)).toEqual(['action', 'branch'])
     const inserted = steps[1]
@@ -867,12 +870,12 @@ describe('attribute condition fields', () => {
       ['text', 'summary', ['contains', 'not_contains', 'eq', 'neq', 'is_set', 'is_empty']],
       ['date', 'renewal', ['is_set', 'is_empty']],
     ] as const)('%s attributes offer exactly %j', (_type, key, expected) => {
-      const resolved = resolveConditionField(attributeFieldForKey(key), attributeDefs)
+      const resolved = resolveConditionField(intl, attributeFieldForKey(key), attributeDefs)
       expect([...resolved.operators]).toEqual([...expected])
     })
 
     it('falls back to every operator for an unresolved attribute key', () => {
-      const resolved = resolveConditionField(attributeFieldForKey('nope'), attributeDefs)
+      const resolved = resolveConditionField(intl, attributeFieldForKey('nope'), attributeDefs)
       expect(resolved.unresolved).toBe(true)
       expect(resolved.operators.length).toBeGreaterThan(6)
     })
@@ -943,7 +946,7 @@ describe('attribute condition fields', () => {
         op: 'eq',
         value: 'opt_pro',
       }
-      expect(conditionSummary(condition, attributeDefs)).toBe('Plan is Pro')
+      expect(conditionSummary(intl, condition, attributeDefs)).toBe('Plan is Pro')
     })
 
     it('renders option labels for a multi_select value', () => {
@@ -952,7 +955,9 @@ describe('attribute condition fields', () => {
         op: 'includes_any',
         value: ['opt_billing', 'opt_bug'],
       }
-      expect(conditionSummary(condition, attributeDefs)).toBe('Topics includes any of Billing, Bug')
+      expect(conditionSummary(intl, condition, attributeDefs)).toBe(
+        'Topics includes any of Billing, Bug'
+      )
     })
 
     it('renders yes/no for a checkbox value', () => {
@@ -961,7 +966,7 @@ describe('attribute condition fields', () => {
         op: 'eq',
         value: true,
       }
-      expect(conditionSummary(condition, attributeDefs)).toBe('Escalated is yes')
+      expect(conditionSummary(intl, condition, attributeDefs)).toBe('Escalated is yes')
     })
 
     it('falls back to the raw key when the definition is missing', () => {
@@ -969,14 +974,14 @@ describe('attribute condition fields', () => {
         field: 'conversation.attr.retired_key',
         op: 'is_set',
       }
-      expect(conditionSummary(condition, attributeDefs)).toBe(
+      expect(conditionSummary(intl, condition, attributeDefs)).toBe(
         'Unknown attribute retired_key is set'
       )
     })
 
     it('falls back to the raw key with no attributes map supplied at all', () => {
       const condition: GraphCondition = { field: 'conversation.attr.plan', op: 'is_set' }
-      expect(conditionSummary(condition)).toBe('Unknown attribute plan is set')
+      expect(conditionSummary(intl, condition)).toBe('Unknown attribute plan is set')
     })
   })
 
@@ -987,7 +992,7 @@ describe('attribute condition fields', () => {
     ])
 
     it('resolveConditionField fills options in from the live team map', () => {
-      const resolved = resolveConditionField('conversation.team', undefined, teamLabels)
+      const resolved = resolveConditionField(intl, 'conversation.team', undefined, teamLabels)
       expect(resolved.kind).toBe('choice')
       expect(resolved.operators).toEqual(['eq', 'neq', 'is_set', 'is_empty'])
       expect(resolved.options).toEqual([
@@ -997,7 +1002,7 @@ describe('attribute condition fields', () => {
     })
 
     it('has no static options when no team map is supplied', () => {
-      const resolved = resolveConditionField('conversation.team')
+      const resolved = resolveConditionField(intl, 'conversation.team')
       expect(resolved.options).toEqual([])
     })
 
@@ -1007,17 +1012,17 @@ describe('attribute condition fields', () => {
         op: 'eq',
         value: 'team_support',
       }
-      expect(conditionSummary(condition, undefined, teamLabels)).toBe('Team is Support')
+      expect(conditionSummary(intl, condition, undefined, teamLabels)).toBe('Team is Support')
     })
 
     it('conditionSummary falls back to the raw id for an unknown team', () => {
       const condition: GraphCondition = { field: 'conversation.team', op: 'eq', value: 'team_gone' }
-      expect(conditionSummary(condition, undefined, teamLabels)).toBe('Team is team_gone')
+      expect(conditionSummary(intl, condition, undefined, teamLabels)).toBe('Team is team_gone')
     })
 
     it('conditionSummary renders is_empty with no value ("no team assigned")', () => {
       const condition: GraphCondition = { field: 'conversation.team', op: 'is_empty' }
-      expect(conditionSummary(condition, undefined, teamLabels)).toBe('Team is empty')
+      expect(conditionSummary(intl, condition, undefined, teamLabels)).toBe('Team is empty')
     })
 
     it('round-trips through the draft encoding as a plain string id', () => {
@@ -1039,7 +1044,15 @@ describe('attribute condition fields', () => {
       ['ticket_type_billing', 'Billing question'],
     ])
     const resolve = (field: 'ticket.type') =>
-      resolveConditionField(field, undefined, undefined, undefined, undefined, ticketTypeLabels)
+      resolveConditionField(
+        intl,
+        field,
+        undefined,
+        undefined,
+        undefined,
+        undefined,
+        ticketTypeLabels
+      )
 
     it('resolveConditionField fills options in from the live ticket-type map', () => {
       const resolved = resolve('ticket.type')
@@ -1053,7 +1066,7 @@ describe('attribute condition fields', () => {
     })
 
     it('has no static options when no ticket-type map is supplied', () => {
-      expect(resolveConditionField('ticket.type').options).toEqual([])
+      expect(resolveConditionField(intl, 'ticket.type').options).toEqual([])
     })
 
     it('is offered in the field picker under its own Ticket group', () => {
@@ -1064,11 +1077,11 @@ describe('attribute condition fields', () => {
     it('conditionSummary renders the type name, and falls back to the raw id for an archived one', () => {
       const named: GraphCondition = { field: 'ticket.type', op: 'eq', value: 'ticket_type_bug' }
       expect(
-        conditionSummary(named, undefined, undefined, undefined, undefined, ticketTypeLabels)
+        conditionSummary(intl, named, undefined, undefined, undefined, undefined, ticketTypeLabels)
       ).toBe('Ticket type is 🐞 Bug')
       const gone: GraphCondition = { field: 'ticket.type', op: 'eq', value: 'ticket_type_gone' }
       expect(
-        conditionSummary(gone, undefined, undefined, undefined, undefined, ticketTypeLabels)
+        conditionSummary(intl, gone, undefined, undefined, undefined, undefined, ticketTypeLabels)
       ).toBe('Ticket type is ticket_type_gone')
     })
   })
@@ -1122,6 +1135,7 @@ describe('person/company attribute condition fields', () => {
       ['date', 'renewal', ['is_set', 'is_empty']],
     ] as const)('person.attr %s offers exactly %j', (_type, key, expected) => {
       const resolved = resolveConditionField(
+        intl,
         personAttributeFieldForKey(key),
         undefined,
         undefined,
@@ -1132,6 +1146,7 @@ describe('person/company attribute condition fields', () => {
 
     it('company.attr currency compares numerically, like number', () => {
       const resolved = resolveConditionField(
+        intl,
         companyAttributeFieldForKey('arr'),
         undefined,
         undefined,
@@ -1153,6 +1168,7 @@ describe('person/company attribute condition fields', () => {
 
     it('falls back to every operator for an unresolved person/company attribute key', () => {
       const resolved = resolveConditionField(
+        intl,
         personAttributeFieldForKey('nope'),
         undefined,
         undefined,
@@ -1163,7 +1179,7 @@ describe('person/company attribute condition fields', () => {
     })
 
     it('person.email resolves as a static text field', () => {
-      const resolved = resolveConditionField('person.email')
+      const resolved = resolveConditionField(intl, 'person.email')
       expect(resolved.kind).toBe('text')
       expect(resolved.operators).toEqual([
         'contains',
@@ -1230,7 +1246,7 @@ describe('person/company attribute condition fields', () => {
   describe('conditionSummary label resolution', () => {
     it('renders the definition label, not the raw key, for a person.attr condition', () => {
       const condition: GraphCondition = { field: 'person.attr.plan', op: 'eq', value: 'enterprise' }
-      expect(conditionSummary(condition, undefined, undefined, personAttributeDefs)).toBe(
+      expect(conditionSummary(intl, condition, undefined, undefined, personAttributeDefs)).toBe(
         'Plan is enterprise'
       )
     })
@@ -1238,13 +1254,13 @@ describe('person/company attribute condition fields', () => {
     it('renders the definition label for a company.attr condition', () => {
       const condition: GraphCondition = { field: 'company.attr.tier', op: 'eq', value: 'gold' }
       expect(
-        conditionSummary(condition, undefined, undefined, undefined, companyAttributeDefs)
+        conditionSummary(intl, condition, undefined, undefined, undefined, companyAttributeDefs)
       ).toBe('Tier is gold')
     })
 
     it('falls back to the raw key when the definition is missing', () => {
       const condition: GraphCondition = { field: 'person.attr.retired_key', op: 'is_set' }
-      expect(conditionSummary(condition)).toBe('Unknown attribute retired_key is set')
+      expect(conditionSummary(intl, condition)).toBe('Unknown attribute retired_key is set')
     })
 
     it('renders person.email using its static label', () => {
@@ -1253,7 +1269,7 @@ describe('person/company attribute condition fields', () => {
         op: 'contains',
         value: '@acme.com',
       }
-      expect(conditionSummary(condition)).toBe('User email contains @acme.com')
+      expect(conditionSummary(intl, condition)).toBe('User email contains @acme.com')
     })
   })
 
@@ -1333,10 +1349,10 @@ describe('snooze action: relative duration', () => {
   })
 
   it('summarizes a relative snooze, and still summarizes a legacy absolute one', () => {
-    expect(actionSummary({ type: 'snooze', seconds: 3600 })).toBe('Snooze for 1 hour')
-    expect(actionSummary({ type: 'snooze', seconds: 7200 })).toBe('Snooze for 2 hours')
-    expect(actionSummary({ type: 'snooze', untilIso: null })).toBe('Snooze until they reply')
-    expect(actionSummary({ type: 'snooze', untilIso: '2026-08-01T09:00:00.000Z' })).toMatch(
+    expect(actionSummary(intl, { type: 'snooze', seconds: 3600 })).toBe('Snooze for 1 hour')
+    expect(actionSummary(intl, { type: 'snooze', seconds: 7200 })).toBe('Snooze for 2 hours')
+    expect(actionSummary(intl, { type: 'snooze', untilIso: null })).toBe('Snooze until they reply')
+    expect(actionSummary(intl, { type: 'snooze', untilIso: '2026-08-01T09:00:00.000Z' })).toMatch(
       /^Snooze until /
     )
   })
@@ -1345,15 +1361,19 @@ describe('snooze action: relative duration', () => {
     const untilIso = '2026-08-01T09:00:00.000Z'
     const formatDate = (date: unknown, options?: Intl.DateTimeFormatOptions) =>
       `${String(date)} as ${JSON.stringify(options)}`
-    expect(actionSummary({ type: 'snooze', untilIso }, { formatDate })).toBe(
+    expect(actionSummary(intl, { type: 'snooze', untilIso }, { formatDate })).toBe(
       `Snooze until ${untilIso} as {"dateStyle":"medium","timeStyle":"short"}`
     )
     // Without one, the format the server and the hydrating browser share.
-    expect(actionSummary({ type: 'snooze', untilIso })).toBe('Snooze until Aug 1, 2026, 9:00 AM')
+    expect(actionSummary(intl, { type: 'snooze', untilIso })).toBe(
+      'Snooze until Aug 1, 2026, 9:00 AM'
+    )
   })
 
   it('flags a zero-duration relative snooze as an issue; a legacy value never is', () => {
-    expect(actionIssue({ type: 'snooze', seconds: 0 })).toBe('Choose how long to snooze for')
+    expect(actionIssue({ type: 'snooze', seconds: 0 })?.defaultMessage).toBe(
+      'Choose how long to snooze for'
+    )
     expect(actionIssue({ type: 'snooze', seconds: 60 })).toBeNull()
     expect(actionIssue({ type: 'snooze', untilIso: null })).toBeNull()
     expect(actionIssue({ type: 'snooze', untilIso: '2026-08-01T09:00:00.000Z' })).toBeNull()
@@ -1361,15 +1381,15 @@ describe('snooze action: relative duration', () => {
 
   it('add_note: defaults to an empty body, summarizes/truncates it, and flags a blank one as an issue', () => {
     expect(defaultAction('add_note')).toEqual({ type: 'add_note', body: '' })
-    expect(actionSummary({ type: 'add_note', body: '' })).toBe('Add a note…')
-    expect(actionSummary({ type: 'add_note', body: 'Escalated to VIP' })).toBe(
+    expect(actionSummary(intl, { type: 'add_note', body: '' })).toBe('Add a note…')
+    expect(actionSummary(intl, { type: 'add_note', body: 'Escalated to VIP' })).toBe(
       'Note: Escalated to VIP'
     )
-    expect(actionSummary({ type: 'add_note', body: 'x'.repeat(80) })).toBe(
+    expect(actionSummary(intl, { type: 'add_note', body: 'x'.repeat(80) })).toBe(
       `Note: ${'x'.repeat(57)}...`
     )
-    expect(actionIssue({ type: 'add_note', body: '' })).toBe('Write the note')
-    expect(actionIssue({ type: 'add_note', body: '   ' })).toBe('Write the note')
+    expect(actionIssue({ type: 'add_note', body: '' })?.defaultMessage).toBe('Write the note')
+    expect(actionIssue({ type: 'add_note', body: '   ' })?.defaultMessage).toBe('Write the note')
     expect(actionIssue({ type: 'add_note', body: 'Escalated to VIP' })).toBeNull()
   })
 
@@ -1391,16 +1411,19 @@ describe('snooze action: relative duration', () => {
 
   it('set_ticket_status: defaults to an unset statusId, summarizes with the labels map, and flags an unset one as an issue', () => {
     expect(defaultAction('set_ticket_status')).toEqual({ type: 'set_ticket_status', statusId: '' })
-    expect(actionSummary({ type: 'set_ticket_status', statusId: '' })).toBe(
+    expect(actionSummary(intl, { type: 'set_ticket_status', statusId: '' })).toBe(
       'Set ticket status to a status…'
     )
     expect(
       actionSummary(
+        intl,
         { type: 'set_ticket_status', statusId: 'ticket_status_1' },
         { ticketStatuses: new Map([['ticket_status_1', 'Resolved']]) }
       )
     ).toBe('Set ticket status to Resolved')
-    expect(actionIssue({ type: 'set_ticket_status', statusId: '' })).toBe('Choose a ticket status')
+    expect(actionIssue({ type: 'set_ticket_status', statusId: '' })?.defaultMessage).toBe(
+      'Choose a ticket status'
+    )
     expect(actionIssue({ type: 'set_ticket_status', statusId: 'ticket_status_1' })).toBeNull()
   })
 
@@ -1424,7 +1447,7 @@ describe('snooze action: relative duration', () => {
 
   it('convert_to_ticket: has no settings, summarizes as a plain phrase, and never has an issue', () => {
     expect(defaultAction('convert_to_ticket')).toEqual({ type: 'convert_to_ticket' })
-    expect(actionSummary({ type: 'convert_to_ticket' })).toBe('Convert to a ticket')
+    expect(actionSummary(intl, { type: 'convert_to_ticket' })).toBe('Convert to a ticket')
     expect(actionIssue({ type: 'convert_to_ticket' })).toBeNull()
   })
 
@@ -1447,7 +1470,9 @@ describe('snooze action: relative duration', () => {
     const types = ['ticket.due_changed', 'ticket.due_soon', 'ticket.overdue'] as const
     for (const type of types) {
       expect(TRIGGER_TYPES).toContain(type)
-      expect(TRIGGER_DESCRIPTIONS[type]).toMatch(/linked to a customer conversation/)
+      expect(TRIGGER_DESCRIPTION_MESSAGES[type]?.defaultMessage).toMatch(
+        /linked to a customer conversation/
+      )
     }
     expect(TRIGGER_LABELS['ticket.due_changed']).toBe('Ticket due date changed')
     expect(TRIGGER_LABELS['ticket.due_soon']).toBe('Ticket due soon')
@@ -1459,22 +1484,22 @@ describe('snooze action: relative duration', () => {
       type: 'set_ticket_due_date',
       seconds: 86400,
     })
-    expect(actionSummary({ type: 'set_ticket_due_date', seconds: 2 * 86400 })).toBe(
+    expect(actionSummary(intl, { type: 'set_ticket_due_date', seconds: 2 * 86400 })).toBe(
       'Set ticket due date: in 2 days'
     )
-    expect(actionSummary({ type: 'set_ticket_due_date', dueAtIso: null })).toBe(
+    expect(actionSummary(intl, { type: 'set_ticket_due_date', dueAtIso: null })).toBe(
       'Clear ticket due date'
     )
     const dueAtIso = '2026-08-01T17:00:00.000Z'
     const formatDate = (date: unknown) => `<${String(date)}>`
-    expect(actionSummary({ type: 'set_ticket_due_date', dueAtIso }, { formatDate })).toBe(
+    expect(actionSummary(intl, { type: 'set_ticket_due_date', dueAtIso }, { formatDate })).toBe(
       `Set ticket due date: <${dueAtIso}>`
     )
   })
 
   it('set_ticket_due_date: only a relative offset under a minute is an issue', () => {
     expect(actionIssue({ type: 'set_ticket_due_date', seconds: 86400 })).toBeNull()
-    expect(actionIssue({ type: 'set_ticket_due_date', seconds: 0 })).toBe(
+    expect(actionIssue({ type: 'set_ticket_due_date', seconds: 0 })?.defaultMessage).toBe(
       'Choose how far ahead it is due'
     )
     expect(actionIssue({ type: 'set_ticket_due_date', dueAtIso: null })).toBeNull()
@@ -1530,7 +1555,7 @@ describe('snooze action: relative duration', () => {
       steps: [{ id: 'a1', kind: 'action', action: { type: 'snooze', seconds: 0 } }],
     }
     const issues = collectStepIssues(tree)
-    expect(issues.get('a1')).toBe('Choose how long to snooze for')
+    expect(issues.get('a1')?.defaultMessage).toBe('Choose how long to snooze for')
   })
 
   it('accepts a relative snooze exactly at MAX_WAIT_SECONDS in the server schema', () => {
@@ -1557,7 +1582,7 @@ describe('send_ticket_form: askDueDate toggle', () => {
   })
 
   it('a fresh form step leaves the toggle off (no key)', () => {
-    const step = createStep(newTree(), 'send_ticket_form')
+    const step = createStep(newTree(), 'send_ticket_form', intl)
     expect(step).not.toHaveProperty('askDueDate')
   })
 
@@ -1609,12 +1634,14 @@ describe('send_ticket_form: askDueDate toggle', () => {
 
   it('notes the toggle in the outline label only when it is on', () => {
     const on = deriveOutline(
+      intl,
       formTree({ id: 'f1', kind: 'send_ticket_form', body: EMPTY_BLOCK_BODY, askDueDate: true }),
       'New conversation',
       new Map()
     )
     expect(on[1]).toMatchObject({ label: 'Send ticket form · asks for a due date' })
     const off = deriveOutline(
+      intl,
       formTree({ id: 'f1', kind: 'send_ticket_form', body: EMPTY_BLOCK_BODY }),
       'New conversation',
       new Map()
@@ -1828,7 +1855,7 @@ describe('conversational block kinds', () => {
       'reply_buttons',
       'request_csat',
     ] as const) {
-      const step = createStep(tree, kind)
+      const step = createStep(tree, kind, intl)
       const oneStepTree: WorkflowTree = { triggerId: 'trigger', steps: [step] }
       const roundTripped = graphToTree(treeToGraph(oneStepTree))
       expect(roundTripped, kind).toEqual({ ok: true, value: oneStepTree })
@@ -1966,7 +1993,7 @@ describe('conversational block kinds', () => {
         triggerId: 'trigger',
         steps: [{ id: 'm1', kind: 'message', body: EMPTY_BLOCK_BODY }],
       }
-      expect(collectStepIssues(tree).get('m1')).toMatch(/Write the message/)
+      expect(collectStepIssues(tree).get('m1')?.defaultMessage).toMatch(/Write the message/)
     })
 
     it('flags zero buttons on a reply_buttons step', () => {
@@ -1982,7 +2009,7 @@ describe('conversational block kinds', () => {
           },
         ],
       }
-      expect(collectStepIssues(tree).get('b1')).toMatch(/at least one button/)
+      expect(collectStepIssues(tree).get('b1')?.defaultMessage).toMatch(/at least one button/)
     })
 
     it('flags collect_data / collect_reply with no attribute chosen', () => {
@@ -2006,8 +2033,8 @@ describe('conversational block kinds', () => {
         ],
       }
       const issues = collectStepIssues(tree)
-      expect(issues.get('c1')).toMatch(/Choose an attribute/)
-      expect(issues.get('c2')).toMatch(/Choose an attribute/)
+      expect(issues.get('c1')?.defaultMessage).toMatch(/Choose an attribute/)
+      expect(issues.get('c2')?.defaultMessage).toMatch(/Choose an attribute/)
     })
 
     it('warns on a standalone disable_composer with no adjacent interactive block (amendment 3)', () => {
@@ -2015,7 +2042,9 @@ describe('conversational block kinds', () => {
         triggerId: 'trigger',
         steps: [{ id: 'dc1', kind: 'disable_composer' }],
       }
-      expect(collectStepIssues(tree).get('dc1')).toMatch(/reply-buttons or rating step/)
+      expect(collectStepIssues(tree).get('dc1')?.defaultMessage).toMatch(
+        /reply-buttons or rating step/
+      )
     })
 
     it('does not warn on a disable_composer adjacent to reply_buttons', () => {
@@ -2068,7 +2097,9 @@ describe('conversational block kinds', () => {
             },
           ],
         }
-        expect(collectStepIssues(tree, 'background').get('csat')).toMatch(/customer-facing/)
+        expect(collectStepIssues(tree, 'background').get('csat')?.defaultMessage).toMatch(
+          /customer-facing/
+        )
       })
 
       it('does not flag message/show_reply_time in a background workflow', () => {
@@ -2099,7 +2130,9 @@ describe('conversational block kinds', () => {
         }
         // b1 has both an empty body AND zero buttons — but in a background
         // workflow the "wrong workflow entirely" issue should surface first.
-        expect(collectStepIssues(tree, 'background').get('b1')).toMatch(/customer-facing/)
+        expect(collectStepIssues(tree, 'background').get('b1')?.defaultMessage).toMatch(
+          /customer-facing/
+        )
       })
     })
   })
@@ -2184,21 +2217,23 @@ describe('audienceUnreachableFieldWarning', () => {
   const messageRule: GraphCondition = { field: 'message.body', op: 'contains', value: 'refund' }
 
   it('warns when a message.* rule is on a trigger whose event never carries a message', () => {
-    expect(audienceUnreachableFieldWarning('conversation.created', messageRule)).toMatch(
+    expect(audienceUnreachableFieldWarning(intl, 'conversation.created', messageRule)).toMatch(
       /never carries one, so it will never match/
     )
   })
 
   it('warns for message.sender the same way as message.body', () => {
     const rule: GraphCondition = { field: 'message.sender', op: 'eq', value: 'visitor' }
-    expect(audienceUnreachableFieldWarning('conversation.attribute_changed', rule)).not.toBeNull()
+    expect(
+      audienceUnreachableFieldWarning(intl, 'conversation.attribute_changed', rule)
+    ).not.toBeNull()
   })
 
   it('finds a message.* rule nested inside an all/any group, not just a bare leaf', () => {
     const nested: GraphCondition = {
       any: [{ all: [{ field: 'conversation.priority', op: 'eq', value: 'high' }, messageRule] }],
     }
-    expect(audienceUnreachableFieldWarning('sla.breached', nested)).not.toBeNull()
+    expect(audienceUnreachableFieldWarning(intl, 'sla.breached', nested)).not.toBeNull()
   })
 
   it('every timer trigger (all 4) and attribute_changed/created/status_changed/assigned/priority_changed/csat_submitted/handed_off warn — none of them carry a message', () => {
@@ -2217,22 +2252,22 @@ describe('audienceUnreachableFieldWarning', () => {
       'sla.breached',
     ]
     for (const triggerType of nonMessageTriggers) {
-      expect(audienceUnreachableFieldWarning(triggerType, messageRule)).not.toBeNull()
+      expect(audienceUnreachableFieldWarning(intl, triggerType, messageRule)).not.toBeNull()
     }
   })
 
   it('stays silent for the two triggers that actually carry a message', () => {
-    expect(audienceUnreachableFieldWarning('message.created', messageRule)).toBeNull()
-    expect(audienceUnreachableFieldWarning('message.note_created', messageRule)).toBeNull()
+    expect(audienceUnreachableFieldWarning(intl, 'message.created', messageRule)).toBeNull()
+    expect(audienceUnreachableFieldWarning(intl, 'message.note_created', messageRule)).toBeNull()
   })
 
   it('stays silent when the audience never references a message.* field', () => {
     const rule: GraphCondition = { field: 'conversation.priority', op: 'eq', value: 'high' }
-    expect(audienceUnreachableFieldWarning('conversation.created', rule)).toBeNull()
+    expect(audienceUnreachableFieldWarning(intl, 'conversation.created', rule)).toBeNull()
   })
 
   it('stays silent with no audience configured at all', () => {
-    expect(audienceUnreachableFieldWarning('conversation.created', undefined)).toBeNull()
-    expect(audienceUnreachableFieldWarning('conversation.created', {})).toBeNull()
+    expect(audienceUnreachableFieldWarning(intl, 'conversation.created', undefined)).toBeNull()
+    expect(audienceUnreachableFieldWarning(intl, 'conversation.created', {})).toBeNull()
   })
 })

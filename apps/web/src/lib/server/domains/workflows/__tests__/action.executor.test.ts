@@ -181,6 +181,11 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
 const { logRunEvent } = vi.hoisted(() => ({ logRunEvent: vi.fn() }))
 vi.mock('../workflow-run-events', () => ({ logRunEvent }))
 
+// The model call and its cache are covered by workflow-translation's own
+// suites; here only what sendBlock does with a translation, or with none.
+const { translateBlockForSend } = vi.hoisted(() => ({ translateBlockForSend: vi.fn() }))
+vi.mock('../workflow-translation', () => ({ translateBlockForSend }))
+
 import { applyAction, type WorkflowContext } from '../action.executor'
 
 const conversationId = 'conversation_1' as ConversationId
@@ -1327,5 +1332,90 @@ describe('applyAction', () => {
         expect.anything()
       )
     })
+  })
+})
+
+describe("send_block in the customer's language", () => {
+  const body = { type: 'doc', content: [{ type: 'text', text: 'Hi {first_name}! Pick one' }] }
+  const block = {
+    kind: 'buttons' as const,
+    body,
+    options: [
+      { key: 'billing', label: 'Billing' },
+      { key: 'bug', label: 'Bug' },
+    ],
+    allowTyping: false,
+  }
+  const translating: WorkflowContext = {
+    ...ctx,
+    resolvedBlockDeps: {
+      variables: { first_name: 'Jane', name: 'Jane Doe', email: '', workspace_name: 'Acme' },
+      assistant: { id: 'principal_quinn' } as never,
+      translation: { workflowId: 'workflow_abc' as never, sourceLocale: 'en', targetLocale: 'fr' },
+    },
+  }
+
+  it('sends the translated words with the same option keys, and keeps the original for teammates', async () => {
+    translateBlockForSend.mockResolvedValueOnce({
+      ...block,
+      body: { type: 'doc', content: [{ type: 'text', text: 'Bonjour {first_name} ! Choisissez' }] },
+      options: [
+        { key: 'billing', label: 'Facturation' },
+        { key: 'bug', label: 'Panne' },
+      ],
+    })
+    await applyAction({ type: 'send_block', nodeId: 'n1', block }, translating)
+
+    expect(translateBlockForSend).toHaveBeenCalledWith({
+      workflowId: 'workflow_abc',
+      nodeId: 'n1',
+      block,
+      sourceLocale: 'en',
+      targetLocale: 'fr',
+    })
+    expect(appendAssistantReply).toHaveBeenCalledWith(
+      conversationId,
+      'Bonjour Jane ! Choisissez\n[Facturation] [Panne]',
+      expect.anything(),
+      expect.objectContaining({
+        contentJson: {
+          type: 'doc',
+          content: [{ type: 'text', text: 'Bonjour Jane ! Choisissez' }],
+        },
+        metadata: {
+          block: expect.objectContaining({
+            kind: 'buttons',
+            options: [
+              { key: 'billing', label: 'Facturation' },
+              { key: 'bug', label: 'Panne' },
+            ],
+          }),
+          translatedFrom: {
+            originalContent: 'Hi Jane! Pick one\n[Billing] [Bug]',
+            sourceLocale: 'en',
+            targetLocale: 'fr',
+          },
+        },
+      })
+    )
+  })
+
+  it('sends the original, unmarked, when no translation comes back', async () => {
+    translateBlockForSend.mockResolvedValueOnce(null)
+    await applyAction({ type: 'send_block', nodeId: 'n1', block }, translating)
+    const opts = appendAssistantReply.mock.calls[0][3] as { metadata: Record<string, unknown> }
+    expect(appendAssistantReply.mock.calls[0][1]).toBe('Hi Jane! Pick one\n[Billing] [Bug]')
+    expect(opts.metadata).not.toHaveProperty('translatedFrom')
+  })
+
+  it('does not translate a run with no translation target', async () => {
+    await applyAction(
+      { type: 'send_block', nodeId: 'n1', block },
+      {
+        ...translating,
+        resolvedBlockDeps: { ...translating.resolvedBlockDeps!, translation: null },
+      }
+    )
+    expect(translateBlockForSend).not.toHaveBeenCalled()
   })
 })

@@ -27,8 +27,10 @@ import {
   statusIncidentComponents,
   statusIncidents,
   statusMaintenanceWindows,
+  statusMonitorSourceState,
   type Transaction,
 } from '@/lib/server/db'
+import { HEARTBEAT_SOURCE_ID } from './status.monitor-sources'
 
 export async function isHeldByMaintenance(
   executor: typeof db | Transaction,
@@ -65,4 +67,40 @@ export async function isHeldByMaintenance(
     )
     .limit(1)
   return !!incident
+}
+
+/**
+ * Whether a heartbeat's miss held by maintenance has recovered: a ping was
+ * stored after the hold, whether or not its Up verdict is recorded yet.
+ */
+export function pingedSinceHold(
+  pushSourceId: string,
+  lastPingAt: Date | null,
+  heldAt: Date
+): boolean {
+  return (
+    pushSourceId === HEARTBEAT_SOURCE_ID && !!lastPingAt && lastPingAt.getTime() > heldAt.getTime()
+  )
+}
+
+/**
+ * Store the heartbeat source's Up in place of the Down maintenance held, on
+ * the transaction holding the monitor's state row lock (lock order: state
+ * row, then source rows).
+ */
+export async function storeHeartbeatUp(
+  tx: Transaction,
+  componentId: StatusComponentId,
+  now: Date
+): Promise<void> {
+  await tx
+    .update(statusMonitorSourceState)
+    .set({ verdict: 'up', verdictChangedAt: now, firstFailedAt: null })
+    .where(
+      and(
+        eq(statusMonitorSourceState.componentId, componentId),
+        eq(statusMonitorSourceState.sourceId, HEARTBEAT_SOURCE_ID),
+        eq(statusMonitorSourceState.verdict, 'down')
+      )
+    )
 }

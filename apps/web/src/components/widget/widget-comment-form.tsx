@@ -6,6 +6,7 @@ import { COMMENT_EDITOR_FEATURES } from '@/components/public/comment-editor-feat
 import type { TiptapContent } from '@/lib/shared/db-types'
 import { shownName } from '@/lib/shared/greeting-name'
 import { errorText } from '@/lib/client/error-text'
+import { Written } from '@/components/shared/written'
 
 interface WidgetUser {
   id: string
@@ -96,6 +97,7 @@ export function WidgetCommentForm({
         <RichTextEditor
           key={editorResetKey}
           value={commentText}
+          className="typed-field"
           borderless
           minHeight="52px"
           features={COMMENT_EDITOR_FEATURES}
@@ -119,7 +121,7 @@ export function WidgetCommentForm({
             <FormattedMessage
               id="widget.commentForm.postingAs"
               defaultMessage="Posting as {name}"
-              values={{ name: shownName(user?.name, user?.email) }}
+              values={{ name: <Written>{shownName(user?.name, user?.email)}</Written> }}
             />
           ) : (
             <FormattedMessage

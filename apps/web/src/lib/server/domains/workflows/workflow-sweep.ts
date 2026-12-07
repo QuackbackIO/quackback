@@ -203,6 +203,8 @@ export async function sweepOrphanedWaitingRuns(now: Date): Promise<number> {
       waitSeconds: remainingSeconds,
       waitSeq,
       waitStartedAt: now.toISOString(),
+      // A translating run keeps translating after its wait is rescheduled.
+      ...(cursor.autoTranslate ? { autoTranslate: true } : {}),
     }
     await db
       .update(workflowRuns)

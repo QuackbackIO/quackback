@@ -314,7 +314,7 @@ describe.skipIf(!fixture.available)('changing the main language', () => {
       expect(translations.en.updatedAt.getTime()).toBe(ARTICLE_WRITTEN.getTime())
       // Search now stems the article as German.
       const [{ hit }] = await testDb.execute<{ hit: boolean }>(sql`
-        SELECT search_vector @@ websearch_to_tsquery('german', 'Einstellung') AS hit
+        SELECT search_vector_v2 @@ websearch_to_tsquery('german', 'Einstellung') AS hit
         FROM kb_articles WHERE id = ${toUuid(id)}`)
       expect(hit).toBe(true)
       await vi.waitFor(() => expect(embedded.ids).toEqual([id]))

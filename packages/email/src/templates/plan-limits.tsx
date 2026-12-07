@@ -122,7 +122,7 @@ export const PLAN_LIMITS_MESSAGES = defineEmailMessages({
   aiAssistant: { id: 'email.planLimits.aiAssistant', defaultMessage: 'AI assistant' },
   aiArticleTranslation: {
     id: 'email.planLimits.aiArticleTranslation',
-    defaultMessage: 'AI article translation',
+    defaultMessage: 'AI translation',
   },
   featuresPause: {
     id: 'email.planLimits.featuresPause',

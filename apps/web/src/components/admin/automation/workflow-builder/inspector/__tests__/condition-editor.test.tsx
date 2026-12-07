@@ -13,7 +13,8 @@
  */
 import { useState } from 'react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, screen, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { WorkflowEntitiesProvider } from '../../entities'
 import { ConditionEditor } from '../condition-editor'
@@ -58,7 +59,7 @@ const ATTRIBUTES = [
 vi.mock('@/lib/client/hooks/use-team-members', () => ({
   useAdminTeamMembers: () => ({ data: [] }),
 }))
-vi.mock('@/components/admin/conversation/inbox-nav-sidebar', () => ({
+vi.mock('@/lib/client/queries/inbox-teams', () => ({
   useInboxTeams: () => ({
     data: [
       { id: 'team_support', name: 'Support' },
@@ -132,7 +133,7 @@ function StatefulEditor({ initial }: { initial: GraphCondition }) {
 
 function renderEditor(condition: GraphCondition = {}) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={queryClient}>
       <WorkflowEntitiesProvider>
         <StatefulEditor initial={condition} />

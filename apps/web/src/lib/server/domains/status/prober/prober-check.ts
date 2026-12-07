@@ -15,6 +15,7 @@ import type { ProberVerdict } from './prober-backend'
 import type { CheckRecord } from './prober-rollups'
 import type { LagGuard, ProberClock } from './prober-lag'
 import { probeWithRetries } from './prober-thresholds'
+import { ROOT_CAUSE_TEXT, fillRootCause } from '@/lib/shared/status-root-cause'
 
 const log = logger.child({ component: 'status-prober' })
 
@@ -98,44 +99,45 @@ export function checkRecord(
  * ping, in the words Test now uses for the same cause.
  */
 export function probeRootCause(result: ProbeResult): string | null {
+  const words = ROOT_CAUSE_TEXT
   switch (result.cause) {
     case null:
       return null
     case 'status_code':
       return `HTTP ${result.statusCode ?? result.detail ?? ''}`.trimEnd()
     case 'timeout':
-      return 'Timed out'
+      return words.timeout
     case 'dns':
-      return 'Host not found'
+      return words.dns
     case 'connection_refused':
-      return 'Connection refused'
+      return words.connectionRefused
     case 'connection':
-      return 'Connection failed'
+      return words.connection
     case 'tls':
-      return result.detail ? `Certificate problem (${result.detail})` : 'Certificate problem'
+      return result.detail ? fillRootCause(words.tlsDetail, 'detail', result.detail) : words.tls
     case 'tls_handshake':
-      return 'TLS handshake failed'
+      return words.tlsHandshake
     case 'dns_no_records':
-      return 'No records found'
+      return words.dnsNoRecords
     case 'dns_server':
-      return 'DNS server failed'
+      return words.dnsServer
     case 'dns_mismatch':
-      return 'Answer did not match'
+      return words.dnsMismatch
     case 'keyword_missing':
-      return 'Keyword not found'
+      return words.keywordMissing
     case 'keyword_present':
-      return 'Keyword found'
+      return words.keywordPresent
     case 'blocked_address':
     case 'blocked_port':
-      return 'This address cannot be checked'
+      return words.blocked
     case 'bad_redirect':
     case 'redirect_loop':
     case 'too_many_redirects':
-      return 'Redirect problem'
+      return words.redirect
     case 'busy':
-      return 'Not checked, try again'
+      return words.busy
     case 'invalid_url':
     case 'invalid_request':
-      return 'The check settings are not valid'
+      return words.invalid
   }
 }

@@ -22,6 +22,7 @@ import { sql } from 'drizzle-orm'
 import { typeIdWithDefault, typeIdColumn, typeIdColumnNullable } from '@quackback/ids/drizzle'
 import { principal } from './auth'
 import { conversations } from './conversation'
+import type { TiptapContent } from '../types'
 
 /** customer_facing = exclusive per conversation; background = parallel. */
 export type WorkflowClass = 'customer_facing' | 'background'
@@ -211,7 +212,55 @@ export const workflowVersions = pgTable(
   ]
 )
 
+/**
+ * A workflow message (one block of the graph) translated into one language,
+ * so a block is translated once per wording and language rather than once
+ * per send. `sourceHash` covers the block's own words and the language they
+ * are written in, so an edit or a new main language misses the cache. A row
+ * with `checkOk` false failed its checks: the original is sent instead, and
+ * the same words are not sent to the model again.
+ */
+export const workflowBlockTranslations = pgTable(
+  'workflow_block_translations',
+  {
+    id: typeIdWithDefault('workflow_block_translation')('id').primaryKey(),
+    workflowId: typeIdColumn('workflow')('workflow_id').notNull(),
+    nodeId: text('node_id').notNull(),
+    locale: text('locale').notNull(),
+    sourceHash: text('source_hash').notNull(),
+    /** The translated body template, `{token}`s kept; null when the check failed. */
+    bodyJson: jsonb('body_json').$type<TiptapContent>(),
+    /** Translated option labels by option key, and the rating comment prompt. */
+    labels: jsonb('labels')
+      .$type<WorkflowBlockTranslatedLabels>()
+      .notNull()
+      .default(sql`'{}'::jsonb`),
+    checkOk: boolean('check_ok').notNull(),
+    createdAt: timestamp('created_at', { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [
+    foreignKey({
+      name: 'workflow_block_translations_workflow_id_fkey',
+      columns: [table.workflowId],
+      foreignColumns: [workflows.id],
+    }).onDelete('cascade'),
+    uniqueIndex('workflow_block_translations_unique_idx').on(
+      table.workflowId,
+      table.nodeId,
+      table.locale,
+      table.sourceHash
+    ),
+  ]
+)
+
+/** See `workflowBlockTranslations.labels`. */
+export interface WorkflowBlockTranslatedLabels {
+  options?: Record<string, string>
+  commentPrompt?: string
+}
+
 export type Workflow = typeof workflows.$inferSelect
 export type WorkflowRun = typeof workflowRuns.$inferSelect
 export type WorkflowRunEvent = typeof workflowRunEvents.$inferSelect
 export type WorkflowVersion = typeof workflowVersions.$inferSelect
+export type WorkflowBlockTranslation = typeof workflowBlockTranslations.$inferSelect

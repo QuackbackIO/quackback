@@ -1,0 +1,204 @@
+/**
+ * The help center settings in the teammate's language (area
+ * LANG-ADMIN-HC-SETTINGS), Languages plan phase 4, area A8: the General tab
+ * (homepage and header links, with a new link row and its URL check) and the
+ * Domains & languages tab (indexing, languages with their
+ * texts, and automatic translation) read in German and Arabic (right to left), with the checks of the workspace settings specs.
+ *
+ * What the workspace wrote (the homepage texts, link labels,
+ * article and collection names) and each language's own name stay as
+ * written.
+ *
+ * The help center is a module a workspace turns on and the suite's workspace
+ * starts with it off and with one language, so the test turns it on, adds two
+ * languages, and puts the settings back after (support-isolated job).
+ *
+ * Set E2E_GALLERY_DIR to save a screenshot of each page and state.
+ */
+import { test, expect } from '../../support/fixtures'
+import { catalogue, snap, sampleLocales } from '../../support/languages'
+import { workspaceName } from '../../support/languages-people'
+import { adminPage, openAdminIn } from '../../support/languages-admin'
+import { MADE_NAMES, expectReads } from '../../support/languages-admin-workspace'
+import { supportDb } from '../../support/db'
+import { ISOLATED, ISOLATED_SKIP } from '../../support/automation'
+import {
+  isolatedSettingsBaseline,
+  patchSettings,
+  withTierLimits,
+} from '../../support/isolated-settings'
+
+const LOCALES = sampleLocales('de', 'ar')
+
+/** Every language's own name, as the language rows show them. */
+const LANGUAGE_NAMES =
+  /\b(English|Deutsch|Français|Español|Português|Nederlands|Polski)\b|العربية|Русский|中文|简体中文|繁體中文|ไทย|Українська|\((Brasil|Simplified|Traditional)\)/g
+
+/** Web terms the sentences keep as written: the scheme, the /hc path and the crawler files. */
+const WEB_TERMS = /http\(s\)|https?:\/\/\S+|\/hc\b|noindex|sitemap|robots\.txt|SDK|Quackback/g
+
+/** What the workspace wrote that the help center settings show. */
+async function writtenTexts(): Promise<string[]> {
+  const sql = supportDb()
+  const rows = await sql<{ text: string | null }[]>`
+    SELECT name AS text FROM kb_categories
+    UNION SELECT title FROM kb_articles`
+  const [settings] = await sql<{ config: string | null }[]>`
+    SELECT help_center_config AS config FROM settings LIMIT 1`
+  const config = JSON.parse(settings?.config ?? '{}') as {
+    homepageTitle?: string
+    homepageDescription?: string
+    headerLinks?: { label: string; url: string }[]
+    locales?: { chrome?: Record<string, Record<string, string>> }
+  }
+  const chrome = Object.values(config.locales?.chrome ?? {}).flatMap((c) => Object.values(c))
+  return [
+    ...rows.map((row) => row.text ?? ''),
+    config.homepageTitle ?? '',
+    config.homepageDescription ?? '',
+    ...(config.headerLinks ?? []).flatMap((link) => [link.label, link.url]),
+    ...chrome,
+  ].filter(Boolean)
+}
+
+test.describe('help center settings in the teammate language', () => {
+  const baseline = isolatedSettingsBaseline()
+  test.beforeEach(async () => {
+    test.skip(!ISOLATED, ISOLATED_SKIP)
+    await baseline.apply()
+    // Two extra languages, so the languages list has rows and a language's
+    // texts editor to read.
+    await patchSettings({
+      feature_flags: { helpCenter: true },
+      help_center_config: { 'locales.additional': ['fr', 'ar'] },
+    })
+  })
+  test.afterEach(() => baseline.restore())
+
+  for (const locale of LOCALES) {
+    test(
+      `LANG-ADMIN-HC-SETTINGS-1-${locale} the help center settings read in ${locale}`,
+      { tag: ['@core', '@isolated'] },
+      async ({ browser, newTeammate }) => {
+        test.setTimeout(120_000)
+        const words = catalogue(locale)
+        const workspace = await workspaceName()
+        const { context, page, mate } = await adminPage(browser, newTeammate, { chosen: locale })
+        const allow = [
+          workspace,
+          mate.name,
+          mate.email,
+          MADE_NAMES,
+          LANGUAGE_NAMES,
+          WEB_TERMS,
+          ...(await writtenTexts()),
+        ]
+        try {
+          await openAdminIn(page, '/admin/settings/help-center', locale)
+          await expect(
+            page.getByRole('heading', {
+              name: words['admin.settings.channels.helpCenterPage.homepage'],
+            })
+          ).toBeVisible({ timeout: 20_000 })
+          await expectReads(page, locale, allow, 'help center general')
+          await snap(page, `hc-settings-${locale}-general`)
+
+          // A new header link row, and the check on a URL the server would refuse.
+          const addLink = page.getByRole('button', {
+            name: words['admin.settings.channels.helpCenterLinks.addLink'],
+          })
+          if (await addLink.isEnabled()) {
+            await addLink.click()
+            const url = page
+              .getByRole('textbox', {
+                name: new RegExp(
+                  words['admin.settings.channels.helpCenterLinks.linkUrl']!.replace(
+                    /\{number, number\}/,
+                    '\\d+'
+                  )
+                ),
+              })
+              .last()
+            await url.fill('not a url')
+            await url.blur()
+            await expect(
+              page.getByText(words['admin.settings.channels.helpCenterLinks.urlInvalid'])
+            ).toBeVisible()
+            await expectReads(page, locale, [...allow, 'not a url'], 'header link check')
+            await snap(page, `hc-settings-${locale}-header-link-check`)
+          }
+
+          await openAdminIn(page, '/admin/settings/help-center?tab=domains-languages', locale)
+          await expect(
+            page.getByRole('heading', {
+              name: words['admin.settings.channels.helpCenterDomains.indexingTitle'],
+            })
+          ).toBeVisible({ timeout: 20_000 })
+          await expectReads(page, locale, allow, 'help center domains and languages')
+          await snap(page, `hc-settings-${locale}-domains-languages`)
+
+          const editTexts = page
+            .getByRole('button', {
+              name: words['admin.settings.channels.helpCenterDomains.editTexts'],
+            })
+            .first()
+          await editTexts.click()
+          await expect(
+            page
+              .getByRole('textbox', {
+                name: words['admin.settings.channels.helpCenterDomains.homepageTitle'],
+              })
+              .first()
+          ).toBeVisible()
+          await expectReads(page, locale, allow, 'language texts')
+          await snap(page, `hc-settings-${locale}-language-texts`)
+        } finally {
+          await context.close()
+        }
+      }
+    )
+  }
+
+  test(
+    'LANG-ADMIN-HC-SETTINGS-2-de a language past the plan cap is refused in German, with the cap',
+    { tag: ['@core', '@isolated'] },
+    async ({ browser, newTeammate }) => {
+      test.setTimeout(90_000)
+      const words = catalogue('de')
+      const [settings] = await supportDb()<{ config: string | null }[]>`
+        SELECT help_center_config AS config FROM settings LIMIT 1`
+      const config = JSON.parse(settings?.config ?? '{}') as {
+        locales?: { additional?: string[] }
+      }
+      // The main language counts toward the cap, so the plan is full as it stands.
+      const cap = 1 + (config.locales?.additional?.length ?? 0)
+      await withTierLimits({ maxHelpCenterLocales: cap }, async () => {
+        const { context, page } = await adminPage(browser, newTeammate, { chosen: 'de' })
+        try {
+          await openAdminIn(page, '/admin/settings/help-center?tab=domains-languages', 'de')
+          await page
+            .getByRole('combobox')
+            .filter({ hasText: words['admin.settings.channels.helpCenterDomains.addLanguage']! })
+            .click()
+          await page.getByRole('option').first().click()
+          await page
+            .getByRole('button', {
+              name: words['admin.settings.channels.helpCenterDomains.add'],
+              exact: true,
+            })
+            .click()
+          const refusal = words['admin.shell.errorNotice.code.helpCenterLanguageLimit']!.replace(
+            '{max}',
+            String(cap)
+          )
+          await expect(page.getByText(refusal)).toBeVisible({ timeout: 15_000 })
+          await page.getByText(refusal).scrollIntoViewIfNeeded()
+          await expect(page.getByText(/help center languages limit/i)).toHaveCount(0)
+          await snap(page, 'hc-settings-de-language-cap')
+        } finally {
+          await context.close()
+        }
+      })
+    }
+  )
+})

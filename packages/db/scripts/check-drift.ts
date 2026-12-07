@@ -113,6 +113,15 @@ const EXEMPTIONS: { reason: string; pattern: RegExp; optional?: boolean }[] = [
     optional: true,
   },
   {
+    // 0360 adds search_vector_v2 beside the help center's first search
+    // columns, which stay one release so a server on the previous release
+    // keeps reading them during a rollout; 0361 drops them. The TS schema
+    // declares only search_vector_v2.
+    reason: 'kb search_vector stays one release beside search_vector_v2 (0360); 0361 drops it',
+    pattern:
+      /^(?:DROP INDEX "kb_(?:articles|article_translations)_search_vector_idx"|ALTER TABLE "kb_(?:articles|article_translations)" DROP COLUMN "search_vector")/,
+  },
+  {
     // page_views is declaratively day-partitioned (0137); drizzle-kit's
     // introspection does not see partitioned parents (relkind 'p'), so the
     // diff wants to create the table and its indexes from scratch. The
@@ -248,6 +257,14 @@ const EXEMPTIONS: { reason: string; pattern: RegExp; optional?: boolean }[] = [
     reason: 'built by the deferred-index-build job (DEFERRED_INDEX_SPECS), not by a migration',
     pattern:
       /^CREATE INDEX "(assistant_knowledge_chunks_content|conversation_summaries_summary)_fts_idx" ON "\w+" USING gin \(to_tsvector\('simple'/,
+  },
+  {
+    // Sent mail per purpose on email_log, which grows large. Declared in TS but
+    // built by the deferred-index-build job from DEFERRED_INDEX_SPECS after the
+    // server listens, never by a migration (0330 adds only the column).
+    reason: 'built by the deferred-index-build job (DEFERRED_INDEX_SPECS), not by a migration',
+    pattern:
+      /^CREATE INDEX "email_log_purpose_sent_idx" ON "email_log" USING btree \("purpose","created_at"\) WHERE "purpose" IS NOT NULL AND "status" = 'sent';?$/,
   },
   {
     // Same empty text[] default false positive as invitation.magic_link_tokens
