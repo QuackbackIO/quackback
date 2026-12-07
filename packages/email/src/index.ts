@@ -2055,11 +2055,11 @@ const TICKET_MESSAGES = defineEmailMessages({
   breachFact: { id: 'email.ticket.breachFact', defaultMessage: '{Clock} was due {due}' },
   watcherReason: {
     id: 'email.ticket.watcherReason',
-    defaultMessage: "You're receiving this because you watch ticket {ticket}.",
+    defaultMessage: "You're receiving this because you're watching ticket {ticket}.",
   },
   watchedReplyHeading: {
     id: 'email.ticket.watchedReplyHeading',
-    defaultMessage: 'New reply on a ticket you watch',
+    defaultMessage: "New reply on a ticket you're watching",
   },
   watchedResolvedSubject: {
     id: 'email.ticket.watchedResolvedSubject',
@@ -2067,7 +2067,7 @@ const TICKET_MESSAGES = defineEmailMessages({
   },
   watchedResolvedHeading: {
     id: 'email.ticket.watchedResolvedHeading',
-    defaultMessage: 'A ticket you watch was resolved',
+    defaultMessage: "A ticket you're watching was resolved",
   },
   watchedResolvedIntro: {
     id: 'email.ticket.watchedResolvedIntro',
@@ -2079,7 +2079,7 @@ const TICKET_MESSAGES = defineEmailMessages({
   },
   watchedClosedHeading: {
     id: 'email.ticket.watchedClosedHeading',
-    defaultMessage: 'A ticket you watch was closed',
+    defaultMessage: "A ticket you're watching was closed",
   },
   watchedClosedIntro: {
     id: 'email.ticket.watchedClosedIntro',

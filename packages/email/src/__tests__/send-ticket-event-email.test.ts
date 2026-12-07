@@ -126,9 +126,9 @@ describe('sendTicketEventEmail', () => {
         statusChange: { previousLabel: 'In progress', newLabel: 'Resolved' },
       })
       expect(subject).toBe('Ticket #142 was resolved')
-      expect(body).toContain('A ticket you watch was resolved')
+      expect(body).toContain("A ticket you're watching was resolved")
       expect(body).toContain('Open inbox')
-      expect(body).toContain("You're receiving this because you watch ticket #142.")
+      expect(body).toContain("You're receiving this because you're watching ticket #142.")
       for (const words of customerWords) expect(subject + body).not.toContain(words)
     })
 
@@ -139,7 +139,7 @@ describe('sendTicketEventEmail', () => {
         closedGeneric: true,
       })
       expect(subject).toBe('Ticket #142 was closed')
-      expect(body).toContain('A ticket you watch was closed')
+      expect(body).toContain("A ticket you're watching was closed")
       for (const words of customerWords) expect(subject + body).not.toContain(words)
     })
 
@@ -151,9 +151,9 @@ describe('sendTicketEventEmail', () => {
         messageBody: 'Fixed in the next build.',
       })
       expect(subject).toBe('New reply on #142: Export fails on large CSV')
-      expect(body).toContain('New reply on a ticket you watch')
+      expect(body).toContain("New reply on a ticket you're watching")
       expect(body).toContain('Open inbox')
-      expect(body).toContain("You're receiving this because you watch ticket #142.")
+      expect(body).toContain("You're receiving this because you're watching ticket #142.")
       for (const words of customerWords) expect(subject + body).not.toContain(words)
     })
   })
