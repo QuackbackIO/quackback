@@ -144,7 +144,7 @@ describe.skipIf(!fixture.available)('an email reader language (real DB, rolled b
       })
     )
     expect(html).toContain('lang="de"')
-    expect(html).toContain('Dein Feedback ist jetzt In Arbeit!')
+    expect(html).toContain('Dein Feedback hat jetzt den Status In Arbeit')
     expect(html).toContain('Feedback ansehen')
     expect(html).toContain('Dark mode please')
     expect(html).not.toContain('View feedback')

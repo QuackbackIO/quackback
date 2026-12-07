@@ -115,7 +115,7 @@ test(
     expect(body).toContain('Affected services')
     expect(body).toContain(`${marker} Web: Degraded performance`)
     expect(body).toContain(`${marker} Db: Major outage`)
-    expect(body).toContain("You received this email because you're subscribed to status updates.")
+    expect(body).toContain("You're receiving this because you're subscribed to status updates.")
     const links = linksIn(mail)
     expect(links.some((l) => l.endsWith(`/status/${inc.id}`))).toBe(true)
     expect(links.some((l) => /\/unsubscribe\?token=[0-9a-f-]{36}/.test(l))).toBe(true)

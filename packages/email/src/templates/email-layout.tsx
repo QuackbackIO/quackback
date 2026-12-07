@@ -37,11 +37,11 @@ const M = defineEmailMessages({
   poweredBy: { id: 'email.layout.poweredBy', defaultMessage: 'Powered by Quackback' },
   reasonAuthor: {
     id: 'email.layout.reasonAuthor',
-    defaultMessage: 'You received this email because you submitted this feedback.',
+    defaultMessage: "You're receiving this because you submitted this feedback.",
   },
   reasonFollower: {
     id: 'email.layout.reasonFollower',
-    defaultMessage: 'You received this email because you follow this post.',
+    defaultMessage: "You're receiving this because you follow this post.",
   },
   unsubscribePost: {
     id: 'email.layout.unsubscribePost',

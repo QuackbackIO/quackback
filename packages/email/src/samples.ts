@@ -197,7 +197,7 @@ const ONBOARDING = (ctx: EmailSampleContext, nudge: boolean) => ({
     : ['Your feedback board, roadmap and changelog are ready for customers.'],
   cta: { label: nudge ? 'Copy the link' : 'Open your workspace', url: links(ctx).settings },
   footer: {
-    reason: 'You are receiving this because you created this workspace.',
+    reason: "You're receiving this because you created this workspace.",
     unsubscribeLabel: 'Unsubscribe',
   },
 })

@@ -141,7 +141,7 @@ test.describe('agent replies by email', () => {
       const text = mailText(mail)
       expect(text).toContain(`${ADMIN_NAME} replied to your conversation with ${WORKSPACE}.`)
       expect(text).toContain(
-        'You received this email because you have an open conversation with this team.'
+        "You're receiving this because you have an open conversation with this team."
       )
       const cta = linksIn(mail).find((href) => href.includes(conversationTypeId(row.id)))
       expect(cta).toBe(`${supportEnv().baseUrl}/support/${conversationTypeId(row.id)}`)
@@ -578,7 +578,7 @@ test.describe('agent replies by email', () => {
       expect(mail.Subject).toBe(`Re: Checking in about your order ${marker}`)
       const text = mailText(mail)
       expect(text).toContain(`${ADMIN_NAME} from ${WORKSPACE} sent you a message.`)
-      expect(text).toContain(`You received this email because ${WORKSPACE} sent you a message.`)
+      expect(text).toContain(`You're receiving this because ${WORKSPACE} sent you a message.`)
       const row = await latestConversationOf(customer.principalUuid)
       expect(row.channel).toBe('messenger')
     }

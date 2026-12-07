@@ -94,13 +94,13 @@ test(
           fp.author,
           'Your feedback is now In Progress!',
           STATUS_SUBJECT,
-          'You received this email because you submitted this feedback.',
+          "You're receiving this because you submitted this feedback.",
         ],
         [
           fp.voter,
           'A post you follow is now In Progress',
           FOLLOWER_STATUS_SUBJECT,
-          'You received this email because you follow this post.',
+          "You're receiving this because you follow this post.",
         ],
       ] as const) {
         const mails = await waitForMails(follower.email, prefix)
