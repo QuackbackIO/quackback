@@ -23,9 +23,10 @@ let _shutdownWired = false
  * leases up before anything else so a successor can claim them at once
  * (`stopJobWorker` waits for running jobs, and releasing after it could miss
  * the force-exit window); its in-flight checks settle and its final flush is
- * best effort. Ingest liveness stops stamping next, so a process on its way
- * out stops vouching for heartbeat pings. The job-wake publisher stops after it, so a transition the
- * prober commits while settling still wakes the worker. Then the job worker
+ * best effort. The prober coverage watch (a worker on `auto`) stops with it.
+ * Ingest liveness stops stamping next, so a process on its way out stops
+ * vouching for heartbeat pings. The job-wake publisher stops after it, so a
+ * transition the prober commits while settling still wakes the worker. Then the job worker
  * drains: a job left mid-flight is not lost (its lease lapses and the reaper
  * adjudicates it, which for a no-retry job means terminal rather than a
  * second run), but draining avoids abandoning work seconds from finishing.
@@ -37,6 +38,13 @@ export function shutdownSteps(): Array<{ name: string; run: () => Promise<void> 
     {
       name: 'prober',
       run: () => import('./domains/status/prober').then(({ stopProber }) => stopProber()),
+    },
+    {
+      name: 'prober-coverage-watch',
+      run: () =>
+        import('./domains/status/prober/prober-coverage').then(({ stopProberCoverageWatch }) =>
+          stopProberCoverageWatch()
+        ),
     },
     {
       name: 'ingest-liveness',
@@ -342,10 +350,6 @@ export function logStartupBanner(): void {
   } else if (shouldWatchProberCoverage(config.isPooledTenancy)) {
     // A web + worker split checks nothing unless a prober replica runs or one
     // worker opts in, so this worker says so when monitors go unchecked.
-    log.info(
-      'QUACKBACK_PROBER=auto: this worker runs no uptime checks; run a QUACKBACK_ROLE=prober ' +
-        'replica or set QUACKBACK_PROBER=on on one worker'
-    )
     import('./domains/status/prober/prober-coverage')
       .then(({ startProberCoverageWatch }) => startProberCoverageWatch())
       .catch((err) => log.error({ err }, 'failed to start the prober coverage watch'))
