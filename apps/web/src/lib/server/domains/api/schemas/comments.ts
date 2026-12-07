@@ -50,6 +50,13 @@ const CommentListItemSchema: z.ZodType = z.lazy(() =>
       .boolean()
       .meta({ description: 'Whether the comment is only visible to team members', example: false }),
     createdAt: TimestampSchema,
+    deletedAt: NullableTimestampSchema.meta({
+      description: 'When the comment was deleted, null if it is live',
+    }),
+    isRemovedByTeam: z.boolean().meta({
+      description: 'Whether a team member, not the author, deleted the comment',
+      example: false,
+    }),
     reactions: z.array(ReactionCountSchema).meta({ description: 'Aggregated reaction counts' }),
     replies: z.array(CommentListItemSchema).meta({ description: 'Nested reply comments' }),
   })
