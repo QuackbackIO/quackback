@@ -8,7 +8,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const state = vi.hoisted(() => ({
   order: [] as string[],
-  pooled: false,
   job: (async () => true) as () => Promise<boolean>,
 }))
 
@@ -16,13 +15,7 @@ vi.mock('@/lib/server/logger', () => {
   const log = { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn(), fatal: vi.fn() }
   return { logger: { ...log, child: () => log } }
 })
-vi.mock('../config', () => ({
-  config: {
-    get isPooledTenancy() {
-      return state.pooled
-    },
-  },
-}))
+vi.mock('../config', () => ({ config: { isPooledTenancy: false } }))
 vi.mock('@/lib/server/cron/fleet-jobs', () => ({
   FLEET_CRON_JOBS: { hourly: {} },
   isFleetCronJobName: (name: string) => name === 'hourly',
@@ -38,6 +31,7 @@ vi.mock('../upgrade/instance-lease', () => ({
 }))
 
 import { runCronJobAndExit } from '../startup'
+import { __resetStartupGateForTests, armFirstFloorCheck } from '../upgrade/startup-gate'
 
 class Exited extends Error {
   constructor(readonly code: number) {
@@ -51,8 +45,10 @@ const exit = (code: number): never => {
 
 beforeEach(() => {
   state.order.length = 0
-  state.pooled = false
   state.job = async () => true
+  // What startup does on a single-database install before the job runs.
+  __resetStartupGateForTests()
+  armFirstFloorCheck(Promise.resolve())
 })
 
 describe('a one-shot cron job and its instance lease', () => {
@@ -81,7 +77,7 @@ describe('a one-shot cron job and its instance lease', () => {
   })
 
   it('touches no lease under pooled tenancy, where none is taken', async () => {
-    state.pooled = true
+    __resetStartupGateForTests()
     await expect(runCronJobAndExit('hourly', exit)).rejects.toMatchObject({ code: 0 })
     expect(state.order).toEqual(['job', 'exit 0'])
   })

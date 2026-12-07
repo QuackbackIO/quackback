@@ -8,7 +8,8 @@
  * lease is given up last: the process is visible to an upgrade for as long as
  * it can still run a query.
  */
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { __resetStartupGateForTests, armFirstFloorCheck } from '../upgrade/startup-gate'
 
 const order = vi.hoisted(() => [] as string[])
 
@@ -48,8 +49,23 @@ vi.mock('../upgrade/instance-lease', () => ({
   },
 }))
 
+afterEach(() => {
+  order.length = 0
+  __resetStartupGateForTests()
+})
+
 describe('shutdown order', () => {
+  it('gives no lease up, and loads no lease module, in a process that never took one', async () => {
+    // A pooled replica, and a remote prober, which has no database at all.
+    const { shutdownSteps } = await import('../startup')
+    for (const step of shutdownSteps()) await step.run()
+    expect(order).not.toContain('instance-lease')
+    expect(order).toContain('pubsub')
+  })
+
   it('stops the prober and its coverage watch first, then ingest stamps, the wake publisher, the job worker, pub/sub and the lease', async () => {
+    // A single-database process: startup armed the floor check and took a lease.
+    armFirstFloorCheck(Promise.resolve())
     const { shutdownSteps } = await import('../startup')
     const steps = shutdownSteps()
     expect(steps.map((s) => s.name)).toEqual([

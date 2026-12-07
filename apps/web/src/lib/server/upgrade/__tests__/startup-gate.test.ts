@@ -8,6 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   __resetStartupGateForTests,
   armFirstFloorCheck,
+  floorCheckArmed,
   instanceLeaseSettled,
   isShuttingDown,
   markShuttingDown,
@@ -49,7 +50,16 @@ describe('startAfterFloorCheck', () => {
 
 describe('instanceLeaseSettled', () => {
   it('resolves at once when no check was armed', async () => {
+    expect(floorCheckArmed()).toBe(false)
     await expect(instanceLeaseSettled()).resolves.toBeUndefined()
+  })
+
+  it('is closed from the moment the check is armed, before anything has loaded', () => {
+    armFirstFloorCheck(new Promise<void>(() => {}))
+    expect(floorCheckArmed()).toBe(true)
+    let settled = false
+    void instanceLeaseSettled().then(() => (settled = true))
+    return Promise.resolve().then(() => expect(settled).toBe(false))
   })
 
   it('waits for the first check, then for nothing', async () => {
@@ -95,5 +105,14 @@ describe('the module', () => {
     expect(startup).not.toMatch(/floorChecked\s*\.then\(/)
     expect(startup.match(/startAfterFloorCheck\(floorChecked/g)?.length).toBe(3)
     expect(startup).toMatch(/inProgress = true\s+markShuttingDown\(\)/)
+  })
+
+  it('is armed by startup in the same turn, not by the lease module once it has loaded', () => {
+    // A request that arrives while the lease module is still loading (it
+    // brings the database client and the schema) must already wait.
+    const startup = readFileSync(path.resolve(__dirname, '../../startup.ts'), 'utf8')
+    expect(startup).toMatch(/if \(!config\.isPooledTenancy\) armFirstFloorCheck\(floorChecked\)/)
+    const lease = readFileSync(path.resolve(__dirname, '../instance-lease.ts'), 'utf8')
+    expect(lease).not.toContain('armFirstFloorCheck(')
   })
 })

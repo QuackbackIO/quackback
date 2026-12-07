@@ -27,8 +27,10 @@ interface GateState {
 const gate: GateState = { firstCheck: null, shuttingDown: false }
 
 /**
- * Register the first floor check. Called once, by the lease, before its first
- * statement is sent. `done` must never reject.
+ * Register the first floor check. Startup calls it once, synchronously, in the
+ * same turn that it begins loading the lease module: a request that arrives
+ * while that module (the database client and the schema with it) is still
+ * loading must already find the gate closed. `done` must never reject.
  */
 export function armFirstFloorCheck(done: Promise<void>): void {
   const state: FirstCheck = { settled: done, isSettled: false }
@@ -58,6 +60,16 @@ export function instanceLeaseSettled(): Promise<void> {
   const check = gate.firstCheck
   if (!check || check.isSettled) return Promise.resolve()
   return check.settled
+}
+
+/**
+ * True when this process armed a floor check, which is to say it takes an
+ * instance lease. Lets shutdown skip the lease module entirely where there is
+ * none to give up: under pooled tenancy and in a remote prober, which has no
+ * database and should not load a database client on its way out.
+ */
+export function floorCheckArmed(): boolean {
+  return gate.firstCheck !== null
 }
 
 /** Shutdown has begun: nothing new may start. The signal handler calls this first. */

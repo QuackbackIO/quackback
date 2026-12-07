@@ -118,10 +118,13 @@ writes a floor.
   `started_at`, `lease_expires_at`) and renews it every 30 seconds, one renewal
   at a time. The lease lasts 90 seconds by the database clock and is deleted at
   a clean shutdown and when a one-shot cron job (`QUACKBACK_CRON_JOB`) finishes.
-  The delete waits for a renewal in flight, so it is the last statement the
-  process sends for its lease. A row whose lease has not expired names a build
-  that may still be running queries. Every statement is a single plain row write: no advisory lock and no
-  session state, so it is safe through a transaction-mode pooler.
+  The delete waits up to five seconds for a renewal in flight, so that it is
+  the last statement the process sends for its lease. Past that it is best
+  effort: a renewal answered later can bring the row back, and it then expires
+  like any other. A row whose lease has not expired names a build that may
+  still be running queries. Every statement is a single plain row write: no
+  advisory lock and no session state, so it is safe through a transaction-mode
+  pooler.
 - **`app_version_boots`: first boots.** The first time each app version served
   this database. Written once per version and never moved.
 - **`upgrade_state`: durable upgrade facts,** one row per key.

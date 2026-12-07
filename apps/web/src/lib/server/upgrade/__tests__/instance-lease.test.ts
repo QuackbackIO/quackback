@@ -35,7 +35,7 @@ import {
   stopInstanceLease,
   type InstanceLeaseDeps,
 } from '../instance-lease'
-import { instanceLeaseSettled, markShuttingDown } from '../startup-gate'
+import { armFirstFloorCheck, instanceLeaseSettled, markShuttingDown } from '../startup-gate'
 
 function makeDeps(over: Partial<InstanceLeaseDeps['ops']> = {}, appVersion = '0.17.0') {
   const calls: string[] = []
@@ -297,6 +297,23 @@ describe('startInstanceLease', () => {
     expect(ops.releaseInstanceLease).toHaveBeenCalledTimes(1)
   })
 
+  it('stopInstanceLease does not wait for ever on its own delete either', async () => {
+    // A finished cron job has no force-exit behind it: an unanswered delete
+    // must not keep the process alive.
+    vi.useFakeTimers()
+    const { deps, ops } = makeDeps({
+      releaseInstanceLease: vi.fn(() => new Promise<void>(() => {})),
+    })
+    await startInstanceLease(deps)
+    let stopped = false
+    void stopInstanceLease().then(() => (stopped = true))
+    await vi.advanceTimersByTimeAsync(4_000)
+    expect(stopped).toBe(false)
+    await vi.advanceTimersByTimeAsync(2_000)
+    expect(stopped).toBe(true)
+    expect(ops.releaseInstanceLease).toHaveBeenCalledTimes(1)
+  })
+
   it('takes no lease once shutdown has begun: nobody would be left to release it', async () => {
     markShuttingDown()
     const { deps, ops } = makeDeps()
@@ -305,7 +322,7 @@ describe('startInstanceLease', () => {
   })
 })
 
-describe('instanceLeaseSettled', () => {
+describe('instanceLeaseSettled, armed with the lease the way startup arms it', () => {
   it('resolves at once when no lease was started', async () => {
     await expect(instanceLeaseSettled()).resolves.toBeUndefined()
   })
@@ -315,7 +332,7 @@ describe('instanceLeaseSettled', () => {
     const { deps } = makeDeps({
       readMinAppVersion: vi.fn(() => new Promise<string | null>((resolve) => (answer = resolve))),
     })
-    void startInstanceLease(deps)
+    armFirstFloorCheck(startInstanceLease(deps))
     let settled = false
     void instanceLeaseSettled().then(() => (settled = true))
     await new Promise((r) => setTimeout(r, 20))
@@ -328,7 +345,9 @@ describe('instanceLeaseSettled', () => {
   it('arms one wait limit for the process, not one timer per request', async () => {
     vi.useFakeTimers()
     const { deps } = makeDeps()
-    await startInstanceLease(deps)
+    const started = startInstanceLease(deps)
+    armFirstFloorCheck(started)
+    await started
     await instanceLeaseSettled()
     const before = vi.getTimerCount()
     for (let i = 0; i < 50; i++) await instanceLeaseSettled()
@@ -357,7 +376,7 @@ describe('instanceLeaseSettled', () => {
     const { deps } = makeDeps({
       readMinAppVersion: vi.fn(() => new Promise<string | null>(() => {})),
     })
-    void startInstanceLease(deps)
+    armFirstFloorCheck(startInstanceLease(deps))
     let settled = false
     void instanceLeaseSettled().then(() => (settled = true))
     await vi.advanceTimersByTimeAsync(4_000)

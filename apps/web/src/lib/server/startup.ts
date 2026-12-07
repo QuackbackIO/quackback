@@ -12,7 +12,12 @@ import {
 } from './process-role'
 import { config } from './config'
 import { logUnusedRedisUrl } from './unused-env'
-import { markShuttingDown, startAfterFloorCheck } from './upgrade/startup-gate'
+import {
+  armFirstFloorCheck,
+  floorCheckArmed,
+  markShuttingDown,
+  startAfterFloorCheck,
+} from './upgrade/startup-gate'
 
 const log = logger.child({ component: 'startup' })
 
@@ -70,8 +75,12 @@ export function shutdownSteps(): Array<{ name: string; run: () => Promise<void> 
     },
     {
       name: 'instance-lease',
+      // Only a process that took a lease has one to give up. A pooled replica
+      // and a remote prober (no database at all) never load the module.
       run: () =>
-        import('./upgrade/instance-lease').then(({ stopInstanceLease }) => stopInstanceLease()),
+        floorCheckArmed()
+          ? import('./upgrade/instance-lease').then(({ stopInstanceLease }) => stopInstanceLease())
+          : Promise.resolve(),
     },
   ]
 }
@@ -158,7 +167,7 @@ export async function runCronJobAndExit(
 
 /** Never throws: a lease that could not be released expires on its own. */
 async function releaseInstanceLeaseBeforeExit(): Promise<void> {
-  if (config.isPooledTenancy) return
+  if (!floorCheckArmed()) return
   try {
     const { stopInstanceLease } = await import('./upgrade/instance-lease')
     await stopInstanceLease()
@@ -256,6 +265,10 @@ export function logStartupBanner(): void {
     : import('./upgrade/instance-lease')
         .then(({ startInstanceLease }) => startInstanceLease())
         .catch((err) => log.error({ err }, 'failed to start the instance lease'))
+  // Armed here, in the same turn, and not by the lease module once it has
+  // loaded: that load takes a moment (the database client and the schema come
+  // with it), and a request arriving meanwhile must already wait.
+  if (!config.isPooledTenancy) armFirstFloorCheck(floorChecked)
 
   // One-shot override: run a named fleet job and exit. The live fleet does
   // not use this — hourly and daily sweeps run on the always-on worker — but

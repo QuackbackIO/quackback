@@ -38,9 +38,10 @@
  * The next tick is armed only when the last one has finished, so a slow
  * database never has two ticks in flight. Giving the lease up (at shutdown,
  * after a one-shot cron job, or on a refusal) first stops the loop and waits
- * for the tick in flight, so the DELETE is the last statement this process
- * sends for its lease: a renewal that landed after it would bring the row back
- * for a full lease period, vouching for a process that is gone.
+ * for the tick in flight (for up to five seconds), so the DELETE is the last
+ * statement this process sends for its lease: a renewal that landed after it
+ * would bring the row back for a full lease period, vouching for a process
+ * that is gone.
  */
 import { randomUUID } from 'node:crypto'
 import { config } from '@/lib/server/config'
@@ -58,17 +59,34 @@ import {
 } from '@/lib/server/db'
 import { logger } from '@/lib/server/logger'
 import { getProcessRole } from '@/lib/server/process-role'
-import { __resetStartupGateForTests, armFirstFloorCheck, isShuttingDown } from './startup-gate'
+import { __resetStartupGateForTests, isShuttingDown } from './startup-gate'
 
 const log = logger.child({ component: 'instance-lease' })
 
 /**
- * How long giving the lease up waits for a tick that is still in flight. A
- * database that has stopped answering must not hold shutdown to its hard
- * limit; past this the release is sent anyway, and the lease expiring says the
- * same thing a little later.
+ * How long giving the lease up waits: first for a tick that is still in
+ * flight, then for its own delete. A database that has stopped answering must
+ * not hold shutdown to its hard limit, or keep a finished cron job from
+ * exiting. Past the first wait the release is sent anyway; past the second the
+ * process moves on, and the lease expiring says the same thing a little later.
  */
 const STOP_WAIT_MS = 5_000
+
+/** Resolves with `work`, or after `ms`, whichever comes first. Never rejects. */
+async function settledWithin(work: Promise<unknown>, ms: number): Promise<void> {
+  let limit: ReturnType<typeof setTimeout> | undefined
+  await Promise.race([
+    work.then(
+      () => {},
+      () => {}
+    ),
+    new Promise<void>((resolve) => {
+      limit = setTimeout(resolve, ms)
+      limit.unref?.()
+    }),
+  ])
+  if (limit) clearTimeout(limit)
+}
 
 export interface InstanceLeaseDeps {
   reader: UpgradeStateReader
@@ -203,11 +221,12 @@ async function runTick(state: Running, deps: InstanceLeaseDeps): Promise<void> {
  * verdict stops a server. A no-op under pooled tenancy, when already started,
  * and once shutdown has begun (the shutdown that would release the lease has
  * already looked for one and found none).
+ *
+ * Startup registers the returned promise with the startup gate, which is what
+ * the request handler waits on (`armFirstFloorCheck` in `startup-gate.ts`).
  */
 export async function startInstanceLease(overrides?: InstanceLeaseDeps): Promise<void> {
   if (config.isPooledTenancy || running || isShuttingDown()) return
-  let resolveFirst!: () => void
-  armFirstFloorCheck(new Promise<void>((resolve) => (resolveFirst = resolve)))
   // Claimed before the first await, so a second caller cannot start a second lease.
   const state: Running = {
     deps: null,
@@ -223,15 +242,15 @@ export async function startInstanceLease(overrides?: InstanceLeaseDeps): Promise
     await runTick(state, deps)
   } catch (err) {
     log.warn({ err }, 'could not start the instance lease')
-  } finally {
-    resolveFirst()
   }
 }
 
 /**
- * Stop renewing and give the lease up. Waits (briefly) for a tick in flight
- * first, so its renewal cannot land after the delete and bring the row back.
- * Best effort: an expired lease says the same thing later.
+ * Stop renewing and give the lease up. Waits for a tick in flight first, so
+ * that its renewal does not land after the delete and bring the row back. Both
+ * waits are bounded, so this is best effort: a renewal that is still
+ * unanswered after the limit can land late, and an expired lease then says the
+ * same thing 90 seconds later.
  */
 export async function stopInstanceLease(): Promise<void> {
   const state = running
@@ -240,21 +259,15 @@ export async function stopInstanceLease(): Promise<void> {
   state.stopped = true
   if (state.timer) clearTimeout(state.timer)
   state.timer = null
-  if (state.inFlight) {
-    let limit: ReturnType<typeof setTimeout> | undefined
-    await Promise.race([
-      state.inFlight,
-      new Promise<void>((resolve) => {
-        limit = setTimeout(resolve, STOP_WAIT_MS)
-        limit.unref?.()
-      }),
-    ])
-    if (limit) clearTimeout(limit)
-  }
+  if (state.inFlight) await settledWithin(state.inFlight, STOP_WAIT_MS)
   if (!state.deps) return
-  await state.deps.ops
-    .releaseInstanceLease(state.deps.reader, state.deps.instanceId)
-    .catch((err) => log.debug({ err }, 'could not release the instance lease'))
+  const { ops, reader, instanceId } = state.deps
+  await settledWithin(
+    ops
+      .releaseInstanceLease(reader, instanceId)
+      .catch((err) => log.debug({ err }, 'could not release the instance lease')),
+    STOP_WAIT_MS
+  )
 }
 
 /** Test seam: stop the loop without touching a database. */
