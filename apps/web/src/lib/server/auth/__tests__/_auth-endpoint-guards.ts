@@ -20,14 +20,18 @@ export type AuthEndpointGuard =
   | 'open'
 
 export const AUTH_ENDPOINT_GUARDS: Record<string, AuthEndpointGuard> = {
-  // Closed to HTTP (`HTTP_DISABLED_AUTH_PATHS`). Reached in process only,
-  // through server functions that apply this app's own checks first.
+  // Closed to HTTP (`HTTP_DISABLED_AUTH_PATHS`). Either not used at all, or
+  // reached in process only, through server functions that apply this app's
+  // own checks first.
   'GET /device': 'closed',
   'POST /device/approve': 'closed',
   'POST /device/deny': 'closed',
   'POST /device/token': 'closed',
   'POST /email-otp/change-email': 'closed',
   'POST /email-otp/request-email-change': 'closed',
+  'POST /email-otp/request-password-reset': 'closed',
+  'POST /email-otp/reset-password': 'closed',
+  'POST /forget-password/email-otp': 'closed',
   'GET /token': 'closed',
 
   // The library's session middleware runs before the handler.
@@ -87,7 +91,6 @@ export const AUTH_ENDPOINT_GUARDS: Record<string, AuthEndpointGuard> = {
   // one-time token, or the challenge a password sign-in left in progress.
   'GET /delete-user/callback': 'proof',
   'POST /email-otp/check-verification-otp': 'proof',
-  'POST /email-otp/reset-password': 'proof',
   'POST /email-otp/verify-email': 'proof',
   'POST /one-time-token/verify': 'proof',
   'POST /reset-password': 'proof',
@@ -100,8 +103,6 @@ export const AUTH_ENDPOINT_GUARDS: Record<string, AuthEndpointGuard> = {
 
   // Asks for a message to an account's own address and grants nothing by
   // itself. The library meters these paths.
-  'POST /email-otp/request-password-reset': 'mail-request',
-  'POST /forget-password/email-otp': 'mail-request',
   'POST /request-password-reset': 'mail-request',
   'POST /send-verification-email': 'mail-request',
 
