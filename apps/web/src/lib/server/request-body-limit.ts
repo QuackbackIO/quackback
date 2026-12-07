@@ -51,8 +51,9 @@ export const REQUEST_BODY_LIMITS: readonly BodyLimitRule[] = [
   { path: '/api/widget/files', maxBytes: FILE_UPLOAD_LIMIT },
   { path: '/api/v1/files', maxBytes: FILE_UPLOAD_LIMIT },
   { path: '/api/storage/', maxBytes: KNOWLEDGE_DOCUMENT_LIMIT },
-  { path: '/api/admin/assistant/', maxBytes: KNOWLEDGE_DOCUMENT_LIMIT },
-  { path: '/api/v1/ai/', maxBytes: KNOWLEDGE_DOCUMENT_LIMIT },
+  { path: '/api/admin/assistant/documents/upload', maxBytes: KNOWLEDGE_DOCUMENT_LIMIT },
+  { path: '/api/v1/ai/documents', maxBytes: KNOWLEDGE_DOCUMENT_LIMIT },
+  { path: '/api/v1/ai/documents/', maxBytes: KNOWLEDGE_DOCUMENT_LIMIT },
   { path: '/api/import', maxBytes: 11 * MB },
   // Inbound email carries attachments as base64 inside the event.
   { path: '/api/chat/email/inbound', maxBytes: 40 * MB },

@@ -98,7 +98,7 @@ describe('markdown links and images in post content', () => {
   })
 })
 
-describe('post content built to be slow to scan', () => {
+describe('post content scan time on long input', () => {
   const BUDGET_MS = 5_000
   const repeatTo = (unit: string, length: number) => unit.repeat(Math.floor(length / unit.length))
 

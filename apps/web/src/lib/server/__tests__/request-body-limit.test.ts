@@ -66,7 +66,14 @@ describe('requestBodyLimit', () => {
   })
 
   it('gives every other path the default limit', () => {
-    for (const path of ['/_serverFn/abc', '/api/v1/posts', '/', '/api/internal/job-wake']) {
+    for (const path of [
+      '/_serverFn/abc',
+      '/api/v1/posts',
+      '/',
+      '/api/internal/job-wake',
+      '/api/admin/assistant/copilot',
+      '/api/v1/ai/snippets',
+    ]) {
       expect(requestBodyLimit(path), path).toBe(DEFAULT_REQUEST_BODY_LIMIT)
     }
   })
@@ -91,6 +98,7 @@ describe('requestBodyLimit', () => {
       ['/api/storage/knowledge/doc.pdf', KNOWLEDGE_DOCUMENT_MAX_BYTES],
       ['/api/admin/assistant/documents/upload', KNOWLEDGE_DOCUMENT_MAX_BYTES],
       ['/api/v1/ai/documents', KNOWLEDGE_DOCUMENT_MAX_BYTES],
+      ['/api/v1/ai/documents/doc_1/file', KNOWLEDGE_DOCUMENT_MAX_BYTES],
       ['/api/import', MAX_REQUEST_SIZE],
       ['/api/chat/email/inbound', MAX_EMAIL_WEBHOOK_BODY_BYTES],
       ['/api/mcp', MCP_MAX_REQUEST_BYTES],

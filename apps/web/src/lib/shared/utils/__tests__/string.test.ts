@@ -444,7 +444,7 @@ describe('stripMarkdownPreview on ordinary markdown', () => {
   })
 })
 
-describe('stripMarkdownPreview on text built to be slow to scan', () => {
+describe('stripMarkdownPreview scan time on long input', () => {
   // A preview is rendered for every card on a board, so the time to scan a
   // text has to stay proportional to its length whatever it is made of.
   const BUDGET_MS = 5_000
