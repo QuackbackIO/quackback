@@ -89,16 +89,21 @@ describe('navSectionsFor', () => {
     const only = (permission: PermissionKey) =>
       navSectionsFor(buildNavSections({ supportInbox: true }, true), new Set([permission]))
 
-    expect(labels(only(PERMISSIONS.AI_CUSTOMER_MANAGE), 'AI & Automation')).toEqual([
-      'Agent',
-      'Skills',
-      'Connectors',
-    ])
-    expect(labels(only(PERMISSIONS.AI_TEAMMATE_MANAGE), 'AI & Automation')).toEqual([
-      'Copilot',
-      'Skills',
-      'Connectors',
-    ])
+    // One Quackback AI row for either AI permission, with every tab: inside a
+    // tab, each control shows only to the holder of its own permission.
+    const tabs = (sections: Sections) =>
+      sections
+        .find((s) => s.label === 'AI & Automation')
+        ?.items.flatMap((item) => ('pages' in item ? item.pages.map((page) => page.to) : []))
+    for (const permission of [PERMISSIONS.AI_CUSTOMER_MANAGE, PERMISSIONS.AI_TEAMMATE_MANAGE]) {
+      expect(labels(only(permission), 'AI & Automation')).toEqual(['Quackback AI'])
+      expect(tabs(only(permission))).toEqual([
+        '/admin/settings/ai/setup',
+        '/admin/settings/ai/training',
+        '/admin/settings/ai/skills',
+        '/admin/settings/ai/actions',
+      ])
+    }
     // Workflows are read under routing.manage and changed under workflow.manage.
     expect(labels(only(PERMISSIONS.WORKFLOW_MANAGE), 'AI & Automation')).toBeNull()
     expect(
@@ -203,8 +208,9 @@ describe('firstSettingsPath', () => {
     expect(first(contributor)).toBe('/admin/settings/members')
   })
 
-  it('opens Agent for a role with only ai.customer.manage', () => {
-    expect(first(new Set([PERMISSIONS.AI_CUSTOMER_MANAGE]))).toBe('/admin/settings/agent')
+  it('opens Quackback AI Setup for a role with only one AI permission', () => {
+    expect(first(new Set([PERMISSIONS.AI_CUSTOMER_MANAGE]))).toBe('/admin/settings/ai/setup')
+    expect(first(new Set([PERMISSIONS.AI_TEAMMATE_MANAGE]))).toBe('/admin/settings/ai/setup')
   })
 
   it('opens Workflows for a workflow manager while the inbox is on', () => {
@@ -217,10 +223,9 @@ describe('firstSettingsPath', () => {
     expect(first(new Set([PERMISSIONS.AUTH_MANAGE]))).toBe(
       '/admin/settings/security/authentication'
     )
-    // With the inbox on, the email page is under Channels, which needs more.
-    expect(first(new Set([PERMISSIONS.CHANNEL_ACCOUNT_MANAGE]))).toBe(
-      '/admin/settings/notifications'
-    )
+    // With the inbox on, the inbox email page is under Channels, which needs
+    // more; the support emails' switches are on Settings > Email.
+    expect(first(new Set([PERMISSIONS.CHANNEL_ACCOUNT_MANAGE]))).toBe('/admin/settings/email')
     const email = buildNavSections({ supportTickets: true }, false)
     expect(first(new Set([PERMISSIONS.CHANNEL_ACCOUNT_MANAGE]), email)).toBe(
       '/admin/settings/channels/email'

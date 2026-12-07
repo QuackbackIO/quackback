@@ -1175,7 +1175,7 @@ test.describe('tickets: status settings', () => {
       await admin.getByRole('menuitem', { name: 'Delete' }).click()
       await admin.getByRole('alertdialog').getByRole('button', { name: 'Delete status' }).click()
       await expect(
-        admin.getByText('Cannot delete status. 1 ticket(s) use it. Reassign them first.')
+        admin.getByText('Cannot delete status. 1 ticket uses it. Reassign it first.')
       ).toBeVisible()
       await expect(admin.getByRole('alertdialog')).toBeHidden()
       expect((await rows()).map((r) => r.name)).toEqual([second, renamed])

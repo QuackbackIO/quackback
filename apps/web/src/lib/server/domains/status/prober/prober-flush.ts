@@ -1,0 +1,221 @@
+/**
+ * When the prober writes its buffered check counts (`prober-rollups.ts`).
+ *
+ * - **Each workspace flushes every `intervalMs`** (15 minutes by default,
+ *   `QUACKBACK_MONITOR_FLUSH_MINUTES`, 10 to 60), at its own point in the
+ *   interval: the job scheduler's offset for the workspace
+ *   (`scheduleOffsetMs`), so a fleet's flushes spread out like its sweeps
+ *   and a single-workspace install flushes on the quarter hour.
+ * - **At most `FLUSH_CONCURRENCY` workspaces at a time** per process; the
+ *   rest wait their turn.
+ * - **On demand**: before a workspace is let go (`flushNow`) and at shutdown
+ *   (`flushAll`), best effort.
+ *
+ * A flush seals what is buffered into a batch with a fixed `through`. A batch
+ * that fails to write is kept and sent again, unchanged, before the next one,
+ * so a retry never counts twice (the write skips a batch `flushed_through`
+ * already covers). A batch refused for a stale epoch is dropped: the
+ * workspace has a new owner. A process that dies loses what it buffered, at
+ * most one interval of counts; verdicts never wait on a flush.
+ */
+import { logger } from '@/lib/server/logger'
+import { scheduleOffsetMs } from '@/lib/server/jobs/runner'
+import { SINGLE_WORKSPACE_KEY } from '@/lib/server/workspaces/after-commit'
+import type { FlushResult } from '../status.monitor-rollups'
+import { e2eMonitorClock } from '@/lib/server/e2e-harness/monitors'
+import type { ProberClock } from './prober-lag'
+import { FlushBuffer, type CheckRecord, type FlushBatch } from './prober-rollups'
+import { nextRunAt } from './prober-schedule'
+
+const log = logger.child({ component: 'status-prober' })
+
+export const DEFAULT_FLUSH_MINUTES = 15
+export const MIN_FLUSH_MINUTES = 10
+export const MAX_FLUSH_MINUTES = 60
+export const FLUSH_CONCURRENCY = 3
+/** Unwritten batches kept per workspace while writes fail; the oldest go first. */
+const MAX_PENDING = 4
+
+/**
+ * `QUACKBACK_MONITOR_FLUSH_MINUTES`, kept between 10 and 60. The e2e harness
+ * alone may flush in seconds (`e2e-harness/monitors.ts`).
+ */
+export function flushIntervalMs(env: NodeJS.ProcessEnv = process.env): number {
+  const e2eSeconds = e2eMonitorClock('flushSeconds', env)
+  if (e2eSeconds !== null) return e2eSeconds * 1000
+  const minutes = Number(env.QUACKBACK_MONITOR_FLUSH_MINUTES?.trim() || DEFAULT_FLUSH_MINUTES)
+  const usable = Number.isFinite(minutes) ? Math.round(minutes) : DEFAULT_FLUSH_MINUTES
+  return Math.min(MAX_FLUSH_MINUTES, Math.max(MIN_FLUSH_MINUTES, usable)) * 60_000
+}
+
+/**
+ * The workspace's point inside each flush interval: its hourly schedule
+ * offset, folded into the interval.
+ */
+export function flushOffsetMs(workspaceKey: string, intervalMs: number): number {
+  const spreadKey = workspaceKey === SINGLE_WORKSPACE_KEY ? null : workspaceKey
+  return scheduleOffsetMs(spreadKey, '0 * * * *') % intervalMs
+}
+
+interface PendingBatch {
+  batch: FlushBatch
+  /** Whether it has been sent before (and so may have been written). */
+  sent: boolean
+}
+
+interface WorkspaceFlush {
+  buffer: FlushBuffer
+  pending: PendingBatch[]
+  timer: ReturnType<typeof setTimeout> | null
+  flushing: Promise<void> | null
+  /** The last batch's `through`; the next one is always later. */
+  lastThrough: number
+}
+
+export interface FlushSchedulerOptions {
+  write: (workspaceKey: string, batch: FlushBatch, retry: boolean) => Promise<FlushResult>
+  clock: ProberClock
+  /** The workspace's epoch while this prober may write to it, else null. */
+  epochOf: (workspaceKey: string) => number | null
+  intervalMs?: number
+  concurrency?: number
+}
+
+export class FlushScheduler {
+  private readonly states = new Map<string, WorkspaceFlush>()
+  private readonly queue: string[] = []
+  private running = 0
+  private readonly intervalMs: number
+  private readonly concurrency: number
+
+  constructor(private readonly o: FlushSchedulerOptions) {
+    this.intervalMs = o.intervalMs ?? flushIntervalMs()
+    this.concurrency = o.concurrency ?? FLUSH_CONCURRENCY
+  }
+
+  /** Start flushing a workspace on its schedule. Idempotent. */
+  track(workspaceKey: string): void {
+    if (this.states.has(workspaceKey)) return
+    const state: WorkspaceFlush = {
+      buffer: new FlushBuffer(),
+      pending: [],
+      timer: null,
+      flushing: null,
+      lastThrough: 0,
+    }
+    this.states.set(workspaceKey, state)
+    this.arm(workspaceKey, state)
+  }
+
+  record(workspaceKey: string, check: CheckRecord): void {
+    this.states.get(workspaceKey)?.buffer.record(check)
+  }
+
+  /** Drop a workspace and what it buffered, for one this prober may no longer write to. */
+  forget(workspaceKey: string): void {
+    const state = this.states.get(workspaceKey)
+    if (state?.timer) clearTimeout(state.timer)
+    this.states.delete(workspaceKey)
+  }
+
+  /**
+   * Let the workspace go, then flush what it buffered with `epoch`. It is
+   * untracked at once, so a workspace tracked again meanwhile starts afresh.
+   */
+  async release(workspaceKey: string, epoch: number): Promise<void> {
+    const state = this.states.get(workspaceKey)
+    if (!state) return
+    if (state.timer) clearTimeout(state.timer)
+    state.timer = null
+    this.states.delete(workspaceKey)
+    await this.flushState(workspaceKey, state, epoch)
+  }
+
+  /** Every workspace's final flush, with the epoch each held, then stop. */
+  async flushAll(epochs: ReadonlyArray<{ key: string; epoch: number }>): Promise<void> {
+    for (const state of this.states.values()) if (state.timer) clearTimeout(state.timer)
+    await Promise.all(epochs.map(({ key, epoch }) => this.release(key, epoch)))
+    this.states.clear()
+  }
+
+  /** Seal what is buffered and write it, after any batch still unwritten. */
+  flushNow(workspaceKey: string, epoch: number): Promise<void> {
+    const state = this.states.get(workspaceKey)
+    return state ? this.flushState(workspaceKey, state, epoch) : Promise.resolve()
+  }
+
+  private flushState(workspaceKey: string, state: WorkspaceFlush, epoch: number): Promise<void> {
+    // One flush per workspace at a time: a second waits for the first.
+    const next = (state.flushing ?? Promise.resolve()).then(() =>
+      this.drain(workspaceKey, state, epoch)
+    )
+    state.flushing = next
+    void next.finally(() => {
+      if (state.flushing === next) state.flushing = null
+    })
+    return next
+  }
+
+  private async drain(workspaceKey: string, state: WorkspaceFlush, epoch: number): Promise<void> {
+    // Never at or before the last batch, whatever the clock did.
+    const through = Math.max(this.o.clock.now(), state.lastThrough + 1)
+    const sealed = state.buffer.seal(epoch, new Date(through))
+    if (sealed) {
+      state.lastThrough = through
+      state.pending.push({ batch: sealed, sent: false })
+    }
+    if (state.pending.length > MAX_PENDING) {
+      const dropped = state.pending.splice(0, state.pending.length - MAX_PENDING)
+      log.warn({ workspaceKey, dropped: dropped.length }, 'dropped unwritten monitor counts')
+    }
+    while (state.pending.length > 0) {
+      const next = state.pending[0]
+      let result: FlushResult
+      try {
+        const retry = next.sent
+        next.sent = true
+        result = await this.o.write(workspaceKey, next.batch, retry)
+      } catch (err) {
+        // Kept as sealed: the next flush sends the same batch again.
+        log.warn({ err, workspaceKey }, 'monitor counts flush failed; retrying next time')
+        return
+      }
+      state.pending.shift()
+      if (result === 'stale_epoch') {
+        state.pending = []
+        log.info({ workspaceKey }, 'monitor counts not written: another prober owns the workspace')
+        return
+      }
+    }
+  }
+
+  private arm(workspaceKey: string, state: WorkspaceFlush): void {
+    const now = this.o.clock.now()
+    const at = nextRunAt(now, this.intervalMs, flushOffsetMs(workspaceKey, this.intervalMs))
+    state.timer = setTimeout(() => {
+      state.timer = null
+      if (this.states.get(workspaceKey) !== state) return
+      this.arm(workspaceKey, state)
+      this.enqueue(workspaceKey)
+    }, at - now)
+    state.timer.unref?.()
+  }
+
+  private enqueue(workspaceKey: string): void {
+    if (!this.queue.includes(workspaceKey)) this.queue.push(workspaceKey)
+    this.pump()
+  }
+
+  private pump(): void {
+    while (this.running < this.concurrency && this.queue.length > 0) {
+      const key = this.queue.shift()!
+      const epoch = this.o.epochOf(key)
+      if (epoch === null || !this.states.has(key)) continue
+      this.running++
+      void this.flushNow(key, epoch).finally(() => {
+        this.running--
+        this.pump()
+      })
+    }
+  }
+}

@@ -1,5 +1,7 @@
 'use client'
 
+import { getIntegrationDisplayName } from './integration-ui'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState } from 'react'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { ArrowPathIcon } from '@heroicons/react/24/solid'
@@ -20,6 +22,7 @@ import {
   useDisableStatusSync,
   useUpdateStatusMappings,
 } from '@/lib/client/mutations'
+import { errorText } from '@/lib/client/error-text'
 
 /** External statuses that can be mapped (provided by the integration config component) */
 export interface ExternalStatus {
@@ -48,6 +51,7 @@ export function StatusSyncConfig({
   externalStatuses,
   isManual = false,
 }: StatusSyncConfigProps) {
+  const intl = useIntl()
   const statusSyncEnabled = (config.statusSyncEnabled as boolean) ?? false
   const existingMappings = (config.statusMappings ?? {}) as Record<string, string | null>
   const webhookSecret = config.webhookSecret as string | undefined
@@ -85,11 +89,18 @@ export function StatusSyncConfig({
   return (
     <div className="space-y-6 border-t border-border/50 pt-6">
       <SettingRow
-        label="Status sync"
+        label={intl.formatMessage({
+          id: 'admin.settings.integrations.statusSyncConfig.statusSync',
+          defaultMessage: 'Status sync',
+        })}
         htmlFor="status-sync-toggle"
-        description={`Apply verified status changes from ${
-          integrationType.charAt(0).toUpperCase() + integrationType.slice(1).replace('_', ' ')
-        } to linked posts.`}
+        description={intl.formatMessage(
+          {
+            id: 'admin.settings.integrations.statusSyncConfig.description',
+            defaultMessage: 'Apply verified status changes from {name} to linked posts.',
+          },
+          { name: getIntegrationDisplayName(integrationType) }
+        )}
         control={
           <Switch
             id="status-sync-toggle"
@@ -103,17 +114,34 @@ export function StatusSyncConfig({
       {statusSyncEnabled && isManual && webhookUrl && (
         <div className="rounded-lg border border-border/50 bg-muted/30 p-4 space-y-4">
           <div className="space-y-2">
-            <p className="text-sm font-medium">Webhook URL</p>
+            <p className="text-sm font-medium">
+              <FormattedMessage
+                id="admin.settings.integrations.statusSyncConfig.webhookUrl"
+                defaultMessage="Webhook URL"
+              />
+            </p>
             <p className="text-xs text-muted-foreground">
-              Copy this URL into your {integrationType.replace('_', ' ')} webhook settings.
+              <FormattedMessage
+                id="admin.settings.integrations.statusSyncConfig.copyUrl"
+                defaultMessage="Copy this URL into your {name} webhook settings."
+                values={{ name: getIntegrationDisplayName(integrationType) }}
+              />
             </p>
             <CopyableValue value={webhookUrl} />
           </div>
           {webhookSecret && (
             <div className="space-y-2">
-              <p className="text-sm font-medium">Signing secret</p>
+              <p className="text-sm font-medium">
+                <FormattedMessage
+                  id="admin.settings.integrations.statusSyncConfig.signingSecret"
+                  defaultMessage="Signing secret"
+                />
+              </p>
               <p className="text-xs text-muted-foreground">
-                Paste this as the webhook payload secret so status updates can be verified.
+                <FormattedMessage
+                  id="admin.settings.integrations.statusSyncConfig.pasteThisAsThe"
+                  defaultMessage="Paste this as the webhook payload secret so status updates can be verified."
+                />
               </p>
               <CopyableValue value={webhookSecret} />
             </div>
@@ -124,9 +152,17 @@ export function StatusSyncConfig({
       {statusSyncEnabled && externalStatuses.length > 0 && (
         <div className="space-y-3">
           <div>
-            <Label className="text-base font-medium">Status mapping</Label>
+            <Label className="text-base font-medium">
+              <FormattedMessage
+                id="admin.settings.integrations.statusSyncConfig.statusMapping"
+                defaultMessage="Status mapping"
+              />
+            </Label>
             <p className="text-xs text-muted-foreground">
-              Map external statuses to Quackback statuses. Unmapped statuses are ignored.
+              <FormattedMessage
+                id="admin.settings.integrations.statusSyncConfig.mapExternalStatusesTo"
+                defaultMessage="Map external statuses to Quackback statuses. Unmapped statuses are ignored."
+              />
             </p>
           </div>
 
@@ -147,7 +183,12 @@ export function StatusSyncConfig({
                   </SelectTrigger>
                   <SelectContent>
                     <SelectItem value={IGNORE_VALUE}>
-                      <span className="text-muted-foreground">Ignore</span>
+                      <span className="text-muted-foreground">
+                        <FormattedMessage
+                          id="admin.settings.integrations.statusSyncConfig.ignore"
+                          defaultMessage="Ignore"
+                        />
+                      </span>
                     </SelectItem>
                     {quackbackStatuses.map((status) => (
                       <SelectItem key={status.id} value={status.id}>
@@ -165,16 +206,24 @@ export function StatusSyncConfig({
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
-          <span>Saving…</span>
+          <span>
+            <FormattedMessage
+              id="admin.settings.integrations.statusSyncConfig.saving"
+              defaultMessage="Saving…"
+            />
+          </span>
         </div>
       )}
 
       {(enableSync.isError || disableSync.isError || updateMappings.isError) && (
         <div className="text-sm text-destructive">
-          {enableSync.error?.message ||
-            disableSync.error?.message ||
-            updateMappings.error?.message ||
-            'Failed to save changes'}
+          {errorText(
+            enableSync.error ?? disableSync.error ?? updateMappings.error,
+            intl.formatMessage({
+              id: 'admin.settings.integrations.statusSyncConfig.saveFailed',
+              defaultMessage: 'Failed to save changes',
+            })
+          )}
         </div>
       )}
     </div>

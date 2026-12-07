@@ -25,7 +25,13 @@ import {
   CONDITION_FIELDS,
   type WorkflowCondition,
 } from './condition.evaluator'
-import { AUTHORABLE_TRIGGER_TYPES } from '@/lib/shared/workflow-trigger-types'
+import {
+  AUTHORABLE_TRIGGER_TYPES,
+  MAX_NOTIFY_TEAM_PRINCIPALS,
+  MAX_STATUS_SNOOZE_MINUTES,
+  MAX_STATUS_UPDATE_BODY_LENGTH,
+  STATUS_TRIGGER_IMPACTS,
+} from '@/lib/shared/workflow-trigger-types'
 import { httpsUrl } from '@/lib/shared/schemas/auth'
 import { MAX_CONVERSATION_MESSAGE_LENGTH } from '@/lib/shared/conversation/types'
 import { TICKET_STATUS_CATEGORIES } from '@/lib/shared/db-types'
@@ -164,6 +170,36 @@ export const actionSchema = z.union([
   // default type. A no-op when the conversation already has a linked customer
   // ticket, else creates one and links it.
   z.object({ type: z.literal('convert_to_ticket'), ticketTypeId: z.string().optional() }),
+  // The status subject's actions (see action.executor.ts's
+  // StatusWorkflowAction); workflow-subject.ts keeps each subject to its own.
+  z
+    .object({
+      type: z.literal('notify_team'),
+      principalIds: z.array(z.string().min(1)).min(1).max(MAX_NOTIFY_TEAM_PRINCIPALS),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('post_to_chat'),
+      integrationId: z.string().min(1),
+      channelId: z.string().min(1).max(200),
+    })
+    .strict(),
+  z.object({ type: z.literal('post_status_incident') }).strict(),
+  z
+    .object({
+      type: z.literal('snooze_status_incident'),
+      minutes: z.number().int().min(5).max(MAX_STATUS_SNOOZE_MINUTES),
+    })
+    .strict(),
+  z
+    .object({
+      type: z.literal('add_status_incident_update'),
+      body: z.string().trim().min(1).max(MAX_STATUS_UPDATE_BODY_LENGTH),
+      status: z.enum(['investigating', 'identified', 'monitoring', 'resolved']),
+      notifySubscribers: z.boolean(),
+    })
+    .strict(),
 ])
 
 // Conversational block kinds (Phase C, slice C-1). `blockBodySchema` is a
@@ -207,7 +243,15 @@ const blockBodySchema: z.ZodType<{
  *  MAX_WAIT_SECONDS/MAX_FREQUENCY_CAP_COUNT above. */
 export const MAX_ASSISTANT_STEP_INSTRUCTIONS = 2000
 
-const buttonOptionSchema = z.object({ key: z.string().min(1), label: z.string().min(1).max(80) })
+/** The longest reply button label, authored or translated. */
+export const MAX_BUTTON_LABEL = 80
+/** The longest rating comment prompt, authored or translated. */
+export const MAX_CSAT_COMMENT_PROMPT = 200
+
+const buttonOptionSchema = z.object({
+  key: z.string().min(1),
+  label: z.string().min(1).max(MAX_BUTTON_LABEL),
+})
 const attributeOptionSchema = z.object({ id: z.string().min(1), label: z.string().min(1) })
 
 // Builder-authored graphs are trees. Forks exist only at branch,
@@ -275,7 +319,7 @@ const nodeSchema = z.discriminatedUnion('type', [
     type: z.literal('request_csat'),
     body: blockBodySchema,
     allowTypingInterrupt: z.boolean(),
-    commentPrompt: z.string().max(200).optional(),
+    commentPrompt: z.string().max(MAX_CSAT_COMMENT_PROMPT).optional(),
   }),
 ])
 
@@ -526,6 +570,15 @@ export const DEFAULT_BREACH_LEAD_MINUTES = 15
  *  bag rather than a new condition field. */
 export const ticketStatusCategorySchema = z.enum(TICKET_STATUS_CATEGORIES)
 
+export const statusTriggerFilterSchema = z
+  .object({
+    monitorIds: z.array(z.string().min(1)).max(200).optional(),
+    groupIds: z.array(z.string().min(1)).max(200).optional(),
+    impacts: z.array(z.enum(STATUS_TRIGGER_IMPACTS)).optional(),
+  })
+  .strict()
+export type StatusTriggerFilter = z.infer<typeof statusTriggerFilterSchema>
+
 export const triggerSettingsSchema = z
   .object({
     frequencyCap: frequencyCapSchema.optional(),
@@ -542,8 +595,27 @@ export const triggerSettingsSchema = z
      *  no conversation-condition-evaluable field, so it rides the same
      *  triggerSettings bag. */
     pagePath: z.string().min(1).max(500).optional(),
+    /** `triggerSettings.status` (the status subject's conditions): which
+     *  monitors, groups and impacts the trigger fires for. An empty or
+     *  absent list never restricts; every non-empty one must match. Enforced
+     *  by status-dispatcher.ts's statusFilterAllows. */
+    status: statusTriggerFilterSchema.optional(),
+    /** `triggerSettings.autoTranslate`: send this workflow's messages in each
+     *  customer's language (workflow-translation.ts). A run copies it when it
+     *  starts. Absent = off. */
+    autoTranslate: z.boolean().optional(),
   })
   .catchall(z.unknown())
+
+/** Whether a workflow sends its messages in each customer's language. */
+export function workflowTranslatesMessages(workflow: { triggerSettings: unknown }): boolean {
+  const settings = workflow.triggerSettings
+  return (
+    typeof settings === 'object' &&
+    settings !== null &&
+    (settings as Record<string, unknown>).autoTranslate === true
+  )
+}
 
 /**
  * Validate a raw `inactivityMinutes`/`breachLeadMinutes` value against its

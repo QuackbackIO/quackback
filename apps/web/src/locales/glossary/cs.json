@@ -1,0 +1,918 @@
+[
+  {
+    "en": "post",
+    "cs": "příspěvek",
+    "note": "feedback item; pl. příspěvky; \"# příspěvek / # příspěvky / # příspěvků\""
+  },
+  {
+    "en": "board",
+    "cs": "nástěnka",
+    "note": "feedback board; pl. nástěnky; \"na nástěnce\""
+  },
+  {
+    "en": "feedback",
+    "cs": "zpětná vazba",
+    "note": "nav \"Zpětná vazba\"; many items = \"příspěvky\" or \"zpětná vazba\" (uncountable)"
+  },
+  {
+    "en": "roadmap",
+    "cs": "plán vývoje",
+    "note": "nav \"Plán vývoje\"; \"na plánu vývoje\""
+  },
+  {
+    "en": "changelog",
+    "cs": "Novinky",
+    "note": "nav/section name; in text \"novinky\", \"e-maily s novinkami\"; never \"changelog\""
+  },
+  {
+    "en": "changelog entry",
+    "cs": "novinka",
+    "note": "pl. novinky; \"Nová novinka\" is awkward: use \"Nový záznam novinek\" or \"Přidat novinku\""
+  },
+  {
+    "en": "portal",
+    "cs": "portál",
+    "note": "the public feedback site"
+  },
+  {
+    "en": "comment (noun)",
+    "cs": "komentář",
+    "note": "pl. komentáře"
+  },
+  {
+    "en": "comment (verb/button)",
+    "cs": "Komentovat",
+    "note": "verb: komentovat"
+  },
+  {
+    "en": "vote (noun)",
+    "cs": "hlas",
+    "note": "pl. hlasy; \"# hlas / # hlasy / # hlasů\"; most votes = \"Nejvíce hlasů\""
+  },
+  {
+    "en": "vote / upvote (verb)",
+    "cs": "hlasovat",
+    "note": "button \"Hlasovat\"; done state \"Hlasováno\" (never \"Hlasoval jste\")"
+  },
+  {
+    "en": "upvoted",
+    "cs": "Hlasováno",
+    "note": "status label; remove vote = \"Zrušit hlas\""
+  },
+  {
+    "en": "follow (a post)",
+    "cs": "sledovat",
+    "note": "\"Sledovat\" / \"Přestat sledovat\""
+  },
+  {
+    "en": "follower",
+    "cs": "sledující",
+    "note": "pl. sledující"
+  },
+  {
+    "en": "subscribe (status page, changelog, email)",
+    "cs": "odebírat",
+    "note": "button \"Odebírat\" or \"Přihlásit k odběru\"; state \"Odebíráte\""
+  },
+  {
+    "en": "unsubscribe",
+    "cs": "zrušit odběr",
+    "note": "button \"Zrušit odběr\"; email footer \"Odhlásit odběr\""
+  },
+  {
+    "en": "subscriber",
+    "cs": "odběratel",
+    "note": "pl. odběratelé"
+  },
+  {
+    "en": "merge",
+    "cs": "sloučit",
+    "note": "button \"Sloučit\"; noun sloučení; \"Sloučit s…\""
+  },
+  {
+    "en": "merged",
+    "cs": "Sloučeno"
+  },
+  {
+    "en": "duplicate",
+    "cs": "duplicitní",
+    "note": "noun: duplikát"
+  },
+  {
+    "en": "pin / pinned",
+    "cs": "připnout / Připnuto",
+    "note": "unpin = \"Odepnout\""
+  },
+  {
+    "en": "moderation",
+    "cs": "moderování"
+  },
+  {
+    "en": "spam",
+    "cs": "spam"
+  },
+  {
+    "en": "planned",
+    "cs": "Plánováno",
+    "note": "default status name"
+  },
+  {
+    "en": "in progress",
+    "cs": "Probíhá",
+    "note": "conversation/incident in progress; label \"Probíhá\""
+  },
+  {
+    "en": "under review",
+    "cs": "V posouzení",
+    "note": "default status name"
+  },
+  {
+    "en": "complete / done",
+    "cs": "Dokončeno"
+  },
+  {
+    "en": "shipped",
+    "cs": "Vydáno",
+    "note": "shipped posts = \"vydané příspěvky\""
+  },
+  {
+    "en": "suggestion",
+    "cs": "návrh",
+    "note": "pl. návrhy"
+  },
+  {
+    "en": "category",
+    "cs": "kategorie",
+    "note": "pl. kategorie"
+  },
+  {
+    "en": "help center",
+    "cs": "centrum nápovědy",
+    "note": "label \"Centrum nápovědy\"; lowercase in text"
+  },
+  {
+    "en": "knowledge base",
+    "cs": "znalostní báze"
+  },
+  {
+    "en": "article",
+    "cs": "článek",
+    "note": "pl. články"
+  },
+  {
+    "en": "collection",
+    "cs": "kolekce",
+    "note": "help center grouping; pl. kolekce; \"# kolekce / # kolekce / # kolekcí\""
+  },
+  {
+    "en": "knowledge",
+    "cs": "znalosti",
+    "note": "nav \"Znalosti\"; knowledge sources = \"zdroje znalostí\""
+  },
+  {
+    "en": "source",
+    "cs": "zdroj",
+    "note": "pl. zdroje"
+  },
+  {
+    "en": "inbox",
+    "cs": "schránka",
+    "note": "nav \"Schránka\"; \"ve schránce\"; support inbox = \"schránka podpory\"; never \"doručená pošta\""
+  },
+  {
+    "en": "conversation",
+    "cs": "konverzace",
+    "note": "pl. konverzace; gen. pl. konverzací"
+  },
+  {
+    "en": "message",
+    "cs": "zpráva",
+    "note": "pl. zprávy"
+  },
+  {
+    "en": "messenger",
+    "cs": "Messenger",
+    "note": "the chat widget surface; keep English, capitalised; \"v Messengeru\""
+  },
+  {
+    "en": "widget",
+    "cs": "widget",
+    "note": "pl. widgety; feedback widget = \"widget pro zpětnou vazbu\""
+  },
+  {
+    "en": "launcher",
+    "cs": "spouštěcí tlačítko",
+    "note": "the button that opens the Messenger; never \"spouštěč\" (that is trigger)"
+  },
+  {
+    "en": "home (widget/portal tab)",
+    "cs": "Domů"
+  },
+  {
+    "en": "ticket",
+    "cs": "tiket",
+    "note": "pl. tikety; \"Nový tiket\"; ticket type = \"typ tiketu\""
+  },
+  {
+    "en": "reply",
+    "cs": "odpověď",
+    "note": "button \"Odpovědět\"; verb odpovědět"
+  },
+  {
+    "en": "internal note",
+    "cs": "interní poznámka",
+    "note": "note = poznámka"
+  },
+  {
+    "en": "mention",
+    "cs": "zmínka",
+    "note": "verb: zmínit"
+  },
+  {
+    "en": "assign",
+    "cs": "přiřadit",
+    "note": "noun přiřazení; \"Přiřadit sobě\""
+  },
+  {
+    "en": "assignee",
+    "cs": "řešitel",
+    "note": "column/label \"Řešitel\""
+  },
+  {
+    "en": "unassigned",
+    "cs": "Nepřiřazeno"
+  },
+  {
+    "en": "snooze",
+    "cs": "odložit",
+    "note": "state \"Odloženo\"; \"Odloženo do {date}\""
+  },
+  {
+    "en": "open (state)",
+    "cs": "Otevřeno",
+    "note": "button to open something: \"Otevřít\""
+  },
+  {
+    "en": "closed",
+    "cs": "Uzavřeno",
+    "note": "verb: uzavřít"
+  },
+  {
+    "en": "resolved",
+    "cs": "Vyřešeno",
+    "note": "conversation and incident state"
+  },
+  {
+    "en": "reopen",
+    "cs": "znovu otevřít",
+    "note": "button \"Znovu otevřít\""
+  },
+  {
+    "en": "priority",
+    "cs": "priorita"
+  },
+  {
+    "en": "unread",
+    "cs": "Nepřečteno"
+  },
+  {
+    "en": "escalate / escalated",
+    "cs": "eskalovat / Eskalováno",
+    "note": "to a person: \"předáno člověku\""
+  },
+  {
+    "en": "handoff",
+    "cs": "předání",
+    "note": "AI to human handoff; verb předat"
+  },
+  {
+    "en": "triage",
+    "cs": "třídění",
+    "note": "verb třídit"
+  },
+  {
+    "en": "macro",
+    "cs": "makro",
+    "note": "pl. makra"
+  },
+  {
+    "en": "snippet (saved text)",
+    "cs": "úryvek",
+    "note": "nav \"Úryvky\"; pl. úryvky"
+  },
+  {
+    "en": "snippet (install code)",
+    "cs": "fragment kódu",
+    "note": "\"Vložte tento fragment kódu\""
+  },
+  {
+    "en": "SLA",
+    "cs": "SLA",
+    "note": "indeclinable, neuter: \"SLA vypršelo\""
+  },
+  {
+    "en": "office hours",
+    "cs": "provozní doba",
+    "note": "label \"Provozní doba\"; \"mimo provozní dobu\""
+  },
+  {
+    "en": "availability",
+    "cs": "dostupnost"
+  },
+  {
+    "en": "online now",
+    "cs": "Právě online"
+  },
+  {
+    "en": "away",
+    "cs": "Pryč",
+    "note": "presence state"
+  },
+  {
+    "en": "offline message",
+    "cs": "zpráva mimo provozní dobu"
+  },
+  {
+    "en": "rating",
+    "cs": "hodnocení"
+  },
+  {
+    "en": "CSAT",
+    "cs": "CSAT"
+  },
+  {
+    "en": "survey",
+    "cs": "průzkum"
+  },
+  {
+    "en": "channel",
+    "cs": "kanál",
+    "note": "pl. kanály"
+  },
+  {
+    "en": "attachment",
+    "cs": "příloha",
+    "note": "pl. přílohy"
+  },
+  {
+    "en": "queue",
+    "cs": "fronta"
+  },
+  {
+    "en": "AI",
+    "cs": "AI",
+    "note": "stays \"AI\" (Czech norm), neuter/feminine-agnostic as a prefix: \"AI agent\", \"AI odpověď\"; brand \"Quackback AI\" never changes"
+  },
+  {
+    "en": "Quackback AI",
+    "cs": "Quackback AI",
+    "note": "product name, never translated or declined"
+  },
+  {
+    "en": "AI agent / Agent",
+    "cs": "AI agent / Agent",
+    "note": "the AI that answers customers; pl. agenti; \"agentovi\""
+  },
+  {
+    "en": "human (to talk to)",
+    "cs": "člověk",
+    "note": "customer's words: \"Chci mluvit s člověkem\""
+  },
+  {
+    "en": "agent (human support person)",
+    "cs": "člen týmu",
+    "note": "never \"agent\" for a human; \"operátor\" only if the English says operator"
+  },
+  {
+    "en": "assistant",
+    "cs": "asistent",
+    "note": "AI assistant = \"AI asistent\""
+  },
+  {
+    "en": "copilot",
+    "cs": "Copilot",
+    "note": "feature name, keep English, capitalised"
+  },
+  {
+    "en": "bot",
+    "cs": "bot",
+    "note": "pl. boti"
+  },
+  {
+    "en": "procedure",
+    "cs": "postup",
+    "note": "pl. postupy"
+  },
+  {
+    "en": "guidance",
+    "cs": "pokyny",
+    "note": "plural noun: \"Pokyny\", \"použité pokyny\""
+  },
+  {
+    "en": "model",
+    "cs": "model"
+  },
+  {
+    "en": "test agent",
+    "cs": "Otestovat agenta"
+  },
+  {
+    "en": "teammate",
+    "cs": "člen týmu",
+    "note": "pl. členové týmu; gen. pl. členů týmu"
+  },
+  {
+    "en": "team",
+    "cs": "tým",
+    "note": "pl. týmy"
+  },
+  {
+    "en": "member",
+    "cs": "člen",
+    "note": "pl. členové"
+  },
+  {
+    "en": "role",
+    "cs": "role",
+    "note": "custom role = \"vlastní role\""
+  },
+  {
+    "en": "owner",
+    "cs": "vlastník"
+  },
+  {
+    "en": "admin",
+    "cs": "administrátor",
+    "note": "short label \"Admin\""
+  },
+  {
+    "en": "permission",
+    "cs": "oprávnění",
+    "note": "pl. oprávnění"
+  },
+  {
+    "en": "people",
+    "cs": "lidé",
+    "note": "nav \"Lidé\"; count \"# osoba / # osoby / # osob\""
+  },
+  {
+    "en": "person",
+    "cs": "osoba"
+  },
+  {
+    "en": "user",
+    "cs": "uživatel",
+    "note": "pl. uživatelé"
+  },
+  {
+    "en": "lead",
+    "cs": "lead",
+    "note": "unidentified contact; pl. leady; \"Lead sloučen s uživatelem\""
+  },
+  {
+    "en": "visitor",
+    "cs": "návštěvník",
+    "note": "pl. návštěvníci; anonymous visitor = \"anonymní návštěvník\""
+  },
+  {
+    "en": "customer",
+    "cs": "zákazník",
+    "note": "pl. zákazníci"
+  },
+  {
+    "en": "contact (record)",
+    "cs": "kontakt",
+    "note": "contact us = \"Kontaktujte nás\"; contact support = \"Kontaktovat podporu\""
+  },
+  {
+    "en": "company",
+    "cs": "firma",
+    "note": "pl. firmy"
+  },
+  {
+    "en": "account",
+    "cs": "účet"
+  },
+  {
+    "en": "workspace",
+    "cs": "pracovní prostor",
+    "note": "pl. pracovní prostory"
+  },
+  {
+    "en": "segment",
+    "cs": "segment",
+    "note": "pl. segmenty"
+  },
+  {
+    "en": "tag",
+    "cs": "štítek",
+    "note": "pl. štítky"
+  },
+  {
+    "en": "label (field label)",
+    "cs": "popisek",
+    "note": "never \"štítek\", which is tag"
+  },
+  {
+    "en": "attribute",
+    "cs": "atribut"
+  },
+  {
+    "en": "custom field / field",
+    "cs": "vlastní pole / pole"
+  },
+  {
+    "en": "profile",
+    "cs": "profil"
+  },
+  {
+    "en": "avatar",
+    "cs": "profilový obrázek"
+  },
+  {
+    "en": "seat",
+    "cs": "licence",
+    "note": "paid seat; \"# licence / # licence / # licencí\"; \"Spravovat licence\""
+  },
+  {
+    "en": "invite",
+    "cs": "pozvánka",
+    "note": "verb: pozvat; pending invite = \"čekající pozvánka\""
+  },
+  {
+    "en": "block / unblock",
+    "cs": "zablokovat / odblokovat"
+  },
+  {
+    "en": "status (state)",
+    "cs": "stav",
+    "note": "pl. stavy"
+  },
+  {
+    "en": "status page",
+    "cs": "stavová stránka"
+  },
+  {
+    "en": "incident",
+    "cs": "incident",
+    "note": "pl. incidenty"
+  },
+  {
+    "en": "maintenance",
+    "cs": "údržba",
+    "note": "scheduled maintenance = \"plánovaná údržba\""
+  },
+  {
+    "en": "monitor",
+    "cs": "monitor",
+    "note": "uptime check; pl. monitory; \"Nový monitor\""
+  },
+  {
+    "en": "investigating",
+    "cs": "Prošetřujeme",
+    "note": "incident phase"
+  },
+  {
+    "en": "identified",
+    "cs": "Příčina zjištěna",
+    "note": "incident phase"
+  },
+  {
+    "en": "monitoring (incident phase)",
+    "cs": "Sledujeme"
+  },
+  {
+    "en": "component",
+    "cs": "komponenta",
+    "note": "pl. komponenty"
+  },
+  {
+    "en": "service",
+    "cs": "služba"
+  },
+  {
+    "en": "uptime",
+    "cs": "dostupnost",
+    "note": "\"{pct} % dostupnost\"; \"dostupnost za {days} dní\""
+  },
+  {
+    "en": "operational",
+    "cs": "V provozu"
+  },
+  {
+    "en": "degraded performance",
+    "cs": "Snížený výkon"
+  },
+  {
+    "en": "partial outage",
+    "cs": "Částečný výpadek"
+  },
+  {
+    "en": "major outage",
+    "cs": "Závažný výpadek"
+  },
+  {
+    "en": "workflow",
+    "cs": "workflow",
+    "note": "keep English, neuter, indeclinable in singular: \"nové workflow\", \"v tomto workflow\"; pl. \"workflow\""
+  },
+  {
+    "en": "automation",
+    "cs": "automatizace"
+  },
+  {
+    "en": "rule",
+    "cs": "pravidlo"
+  },
+  {
+    "en": "trigger",
+    "cs": "spouštěč"
+  },
+  {
+    "en": "action",
+    "cs": "akce"
+  },
+  {
+    "en": "condition",
+    "cs": "podmínka"
+  },
+  {
+    "en": "event",
+    "cs": "událost"
+  },
+  {
+    "en": "step",
+    "cs": "krok"
+  },
+  {
+    "en": "delay / wait",
+    "cs": "čekání"
+  },
+  {
+    "en": "settings",
+    "cs": "Nastavení"
+  },
+  {
+    "en": "preferences",
+    "cs": "Předvolby"
+  },
+  {
+    "en": "appearance",
+    "cs": "Vzhled"
+  },
+  {
+    "en": "notification",
+    "cs": "oznámení",
+    "note": "pl. oznámení"
+  },
+  {
+    "en": "sign in / log in",
+    "cs": "přihlásit se",
+    "note": "button \"Přihlásit se\"; noun \"přihlášení\""
+  },
+  {
+    "en": "sign out",
+    "cs": "odhlásit se",
+    "note": "button \"Odhlásit se\""
+  },
+  {
+    "en": "sign up",
+    "cs": "zaregistrovat se",
+    "note": "button \"Zaregistrovat se\"; noun \"registrace\""
+  },
+  {
+    "en": "password",
+    "cs": "heslo"
+  },
+  {
+    "en": "magic link",
+    "cs": "přihlašovací odkaz"
+  },
+  {
+    "en": "verification code",
+    "cs": "ověřovací kód"
+  },
+  {
+    "en": "SSO",
+    "cs": "SSO",
+    "note": "explain once if needed: jednotné přihlašování"
+  },
+  {
+    "en": "email",
+    "cs": "e-mail",
+    "note": "pl. e-maily; email address = \"e-mailová adresa\""
+  },
+  {
+    "en": "integration",
+    "cs": "integrace"
+  },
+  {
+    "en": "API key",
+    "cs": "klíč API",
+    "note": "pl. klíče API"
+  },
+  {
+    "en": "webhook",
+    "cs": "webhook",
+    "note": "pl. webhooky"
+  },
+  {
+    "en": "domain",
+    "cs": "doména",
+    "note": "custom domain = \"vlastní doména\""
+  },
+  {
+    "en": "template",
+    "cs": "šablona"
+  },
+  {
+    "en": "branding",
+    "cs": "značka",
+    "note": "nav \"Značka\"; brand colours = \"barvy značky\""
+  },
+  {
+    "en": "theme",
+    "cs": "motiv",
+    "note": "light/dark = \"světlý / tmavý motiv\""
+  },
+  {
+    "en": "language",
+    "cs": "jazyk",
+    "note": "language names lowercase: \"čeština\""
+  },
+  {
+    "en": "translation",
+    "cs": "překlad"
+  },
+  {
+    "en": "plan (pricing)",
+    "cs": "tarif"
+  },
+  {
+    "en": "billing",
+    "cs": "fakturace"
+  },
+  {
+    "en": "analytics",
+    "cs": "Analytika"
+  },
+  {
+    "en": "overview",
+    "cs": "Přehled"
+  },
+  {
+    "en": "audit log",
+    "cs": "Protokol auditu"
+  },
+  {
+    "en": "session",
+    "cs": "relace"
+  },
+  {
+    "en": "audience",
+    "cs": "publikum"
+  },
+  {
+    "en": "content",
+    "cs": "obsah"
+  },
+  {
+    "en": "draft",
+    "cs": "koncept",
+    "note": "state \"Koncept\""
+  },
+  {
+    "en": "publish / published",
+    "cs": "publikovat / Publikováno"
+  },
+  {
+    "en": "archive / archived",
+    "cs": "archivovat / Archivováno"
+  },
+  {
+    "en": "pending",
+    "cs": "Čeká",
+    "note": "in text \"čekající\""
+  },
+  {
+    "en": "approved",
+    "cs": "Schváleno"
+  },
+  {
+    "en": "import / export",
+    "cs": "Importovat / Exportovat",
+    "note": "noun import / export"
+  },
+  {
+    "en": "upload",
+    "cs": "nahrát",
+    "note": "noun nahrávání"
+  },
+  {
+    "en": "tour (onboarding)",
+    "cs": "prohlídka",
+    "note": "\"Přeskočit prohlídku\""
+  },
+  {
+    "en": "checklist",
+    "cs": "kontrolní seznam"
+  },
+  {
+    "en": "guide",
+    "cs": "průvodce",
+    "note": "setup guide = \"průvodce nastavením\""
+  },
+  {
+    "en": "save",
+    "cs": "Uložit"
+  },
+  {
+    "en": "cancel",
+    "cs": "Zrušit"
+  },
+  {
+    "en": "delete",
+    "cs": "Smazat"
+  },
+  {
+    "en": "remove",
+    "cs": "Odebrat"
+  },
+  {
+    "en": "edit",
+    "cs": "Upravit"
+  },
+  {
+    "en": "create",
+    "cs": "Vytvořit",
+    "note": "\"Vytvořit příspěvek\""
+  },
+  {
+    "en": "add",
+    "cs": "Přidat"
+  },
+  {
+    "en": "search",
+    "cs": "Hledat",
+    "note": "placeholder \"Hledat příspěvky…\"; noun vyhledávání"
+  },
+  {
+    "en": "filter",
+    "cs": "Filtrovat",
+    "note": "noun filtr"
+  },
+  {
+    "en": "sort",
+    "cs": "Seřadit"
+  },
+  {
+    "en": "view (noun)",
+    "cs": "zobrazení",
+    "note": "saved view = \"uložené zobrazení\""
+  },
+  {
+    "en": "view (action)",
+    "cs": "Zobrazit"
+  },
+  {
+    "en": "copy / copied",
+    "cs": "Kopírovat / Zkopírováno"
+  },
+  {
+    "en": "undo",
+    "cs": "Vrátit zpět"
+  },
+  {
+    "en": "continue",
+    "cs": "Pokračovat"
+  },
+  {
+    "en": "next",
+    "cs": "Další"
+  },
+  {
+    "en": "back",
+    "cs": "Zpět"
+  },
+  {
+    "en": "close",
+    "cs": "Zavřít"
+  },
+  {
+    "en": "done (button)",
+    "cs": "Hotovo"
+  },
+  {
+    "en": "retry / try again",
+    "cs": "Zkusit znovu",
+    "note": "in a sentence: \"Zkuste to znovu.\""
+  },
+  {
+    "en": "learn more",
+    "cs": "Další informace"
+  },
+  {
+    "en": "loading…",
+    "cs": "Načítání…"
+  }
+]

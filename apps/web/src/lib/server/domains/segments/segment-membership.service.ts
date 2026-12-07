@@ -1,14 +1,14 @@
 /**
  * Single write path for segment membership.
  *
- * All four ingestion sources (manual / sso / widget / api) plus the
- * dynamic-segment evaluator flow through here so audit events fire
- * consistently and reconcile logic can stay simple.
+ * The ingestion sources (manual / widget / api) flow through here so audit
+ * events fire consistently and reconcile logic can stay simple. 'sso' stays
+ * a valid source so rows earlier versions wrote keep their priority.
  *
  * Source-priority guard inside addMember prevents demotion: a manual
- * admin assignment will never be overwritten by a subsequent SSO claim,
- * and reconcileSsoMemberships can therefore safely delete only the
- * rows whose addedBy is still 'sso'.
+ * admin assignment will never be overwritten by a later widget claim, so
+ * reconcileWidgetMemberships can safely delete only the rows whose addedBy
+ * is still 'widget'.
  */
 import { db, userSegments, eq, and, inArray, sql } from '@/lib/server/db'
 import { recordAuditEvent, type AuditActor } from '@/lib/server/audit/log'
@@ -47,7 +47,7 @@ export interface AddMemberInput {
  * then INSERTed or UPDATEd. A concurrent lower-priority writer could
  * commit after a higher-priority writer read the old state and
  * silently demote the row — losing manual/admin access on a later
- * SSO reconcile. The fix is a single INSERT … ON CONFLICT DO UPDATE
+ * reconcile. The fix is a single INSERT … ON CONFLICT DO UPDATE
  * with a SQL-evaluated priority predicate, so the priority check and
  * the write are one statement and cannot interleave.
  *
@@ -94,7 +94,7 @@ export async function addMember(input: AddMemberInput): Promise<boolean> {
   // the actor field captures CALLER INTENT, and an admin clicking
   // "Add user to segment X" or an API key POSTing to a segment-members
   // route IS expressing intent even when the row was already there.
-  // System reconciles (SSO / widget) pass null and don't audit.
+  // System reconciles (widget) pass null and don't audit.
   if (input.actor) {
     await recordAuditEvent({
       event: 'segment.member.added',
@@ -139,62 +139,14 @@ export async function removeMember(input: RemoveMemberInput): Promise<boolean> {
 }
 
 /**
- * Reconcile SSO-sourced memberships for a principal against the IdP
- * claim.
- *
- * - Removes rows where addedBy='sso' AND the segment is no longer in
- *   the claim. The addedBy='sso' guard keeps manual/widget/api
- *   memberships safe even if the claim drops them.
- * - For each segment in the claim, calls addMember(..., 'sso'). The
- *   source-priority guard makes that a no-op when a stickier
- *   (manual/api/widget) membership already exists.
- */
-export async function reconcileSsoMemberships(input: {
-  principalId: PrincipalId
-  desiredSegmentIds: SegmentId[]
-}): Promise<void> {
-  const existing = await db
-    .select()
-    .from(userSegments)
-    .where(and(eq(userSegments.principalId, input.principalId), eq(userSegments.addedBy, 'sso')))
-
-  const existingIds = new Set(existing.map((r) => r.segmentId))
-  const desiredIds = new Set(input.desiredSegmentIds)
-
-  const toRemove = [...existingIds].filter((id) => !desiredIds.has(id as SegmentId))
-  const toAdd = [...desiredIds].filter((id) => !existingIds.has(id))
-
-  if (toRemove.length > 0) {
-    await db
-      .delete(userSegments)
-      .where(
-        and(
-          eq(userSegments.principalId, input.principalId),
-          eq(userSegments.addedBy, 'sso'),
-          inArray(userSegments.segmentId, toRemove as never[])
-        )
-      )
-    forgetRequestSegmentIds()
-  }
-  for (const segmentId of toAdd) {
-    await addMember({
-      principalId: input.principalId,
-      segmentId: segmentId as SegmentId,
-      source: 'sso',
-      actor: null,
-    })
-  }
-}
-
-/**
  * Reconcile widget-sourced memberships for a principal against the
  * latest signed JWT.
  *
  * The widget identify route used to be additive-only — a customer's
  * auth server could mint `segments: ['enterprise']` once and never
  * revoke it; a canceled customer kept their portal-access grant via
- * `allowedSegmentIds` indefinitely. This helper mirrors the SSO
- * reconcile contract:
+ * `allowedSegmentIds` indefinitely. This helper makes the JWT
+ * authoritative for the rows it wrote:
  *
  * - Removes rows where addedBy='widget' AND the segment is no longer in
  *   the JWT. The addedBy='widget' guard keeps manual / sso / api

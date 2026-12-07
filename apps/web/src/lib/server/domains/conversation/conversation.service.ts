@@ -78,6 +78,7 @@ import {
   type AgentConversationMessageDTO,
   type ConversationMessageDTO,
   type ConversationAuthorDTO,
+  asAgentMessage,
 } from '@/lib/shared/conversation/types'
 import {
   applyVisitorReopenStatus,
@@ -133,6 +134,7 @@ import {
   emitConversationPriorityChanged,
   emitConversationCsatSubmitted,
   emitConversationCsatCommentAdded,
+  emitConversationCsatChanged,
 } from './conversation.webhooks'
 import { dispatchAssistantHandedOff, buildEventActor } from '@/lib/server/events/dispatch'
 import { classifyConversationAttributes } from '@/lib/server/domains/conversation-attributes/ai-classification.service'
@@ -140,6 +142,8 @@ import { extractMentions } from '@/lib/server/domains/posts/extract-mentions'
 import { syncConversationMessageMentions } from './sync-conversation-mentions'
 import { sanitizeTiptapContent } from '@/lib/server/sanitize-tiptap'
 import type { TiptapContent } from '@/lib/shared/db-types'
+import { CSAT_WORDS } from '@/lib/shared/csat-words'
+import { normalizeLocale } from '@/lib/shared/i18n'
 import type {
   ConversationAuthorInput,
   SendVisitorMessageInput,
@@ -459,6 +463,8 @@ export async function sendVisitorMessage(
           channel: 'messenger',
           status: fixedSpamSignal ? 'closed' : 'open',
           subject: preview(singleLineSubject(content) || fallbackLabel, attachments),
+          // In the insert, so a workflow the creation fires already sees it.
+          visitorLocale: input.visitorLocale ? normalizeLocale(input.visitorLocale) : null,
           ...(testOwner ? { assignedAgentPrincipalId: testOwner } : {}),
           // The Spam-view shape autoFileConversationAsSpam writes, in the
           // insert so the thread is never open.
@@ -1111,6 +1117,17 @@ export async function sendAgentMessage(
       // is just the still-current value, so the team side of the event
       // reports no change.
       txResult.conversation.assignedTeamId ?? null
+    )
+  }
+
+  // A teammate's own reply to their test customer finishes the launch plan's
+  // support try-out. Never the AI agent, an API key or a shared card.
+  if (actor.principalType === 'user' && !opts?.card) {
+    void import('@/lib/server/domains/onboarding/try-it').then((m) =>
+      m.markTriedForTestConversation(
+        txResult.conversation.visitorPrincipalId as PrincipalId | null,
+        'supportReplied'
+      )
     )
   }
 
@@ -2208,6 +2225,25 @@ export async function deleteConversationMessage(
   }
 }
 
+/**
+ * The rating a call leaves on file: the first stands unless `replace`, and a
+ * call without a rating keeps what is there (null when nothing is).
+ */
+function nextCsatRating(
+  previous: number | null,
+  given: number | undefined,
+  { replace }: { replace: boolean }
+): number | null {
+  if (given === undefined) return previous
+  if (previous === null || replace) return given
+  return previous
+}
+
+/** The word for a 1 to 5 rating, as the team reads it. */
+function csatWord(rating: number): string {
+  return CSAT_WORDS[rating - 1] ?? `${rating}`
+}
+
 /** The code recordCsat refuses a rating with while the conversation is open. */
 export const CSAT_CONVERSATION_OPEN = 'CSAT_CONVERSATION_OPEN'
 
@@ -2217,15 +2253,30 @@ export const CSAT_CONVERSATION_OPEN = 'CSAT_CONVERSATION_OPEN'
  * closed: while it is open (or snoozed) the call refuses with a ConflictError
  * coded CSAT_CONVERSATION_OPEN and writes nothing. The status is read under
  * the same row lock as the rating, so a reopen that lands first wins.
+ *
+ * The first score stands by default: the widget sends the rating and its
+ * comment as two unordered calls, and a workflow may record a reply. The
+ * emailed rating link passes `allowChange`, so a customer who tapped the wrong
+ * face can correct it. A change keeps the first submission time and the
+ * once-per-survey public event, and leaves an internal note for the team.
+ *
+ * A call that carries a comment never changes the rating, even with
+ * `allowChange`: a comment is sent from a page that may hold a rating changed
+ * since in another tab. `rating` may be left out of a comment, which needs a
+ * rating already on file.
  */
 export async function recordCsat(
   conversationId: ConversationId,
-  rating: number,
+  rating: number | undefined,
   comment: string | undefined,
-  actor: Actor
+  actor: Actor,
+  opts: { allowChange?: boolean } = {}
 ): Promise<void> {
-  if (!Number.isInteger(rating) || rating < 1 || rating > 5) {
+  if (rating !== undefined && (!Number.isInteger(rating) || rating < 1 || rating > 5)) {
     throw new ValidationError('VALIDATION_ERROR', 'Rating must be between 1 and 5')
+  }
+  if (rating === undefined && !comment?.trim()) {
+    throw new ValidationError('VALIDATION_ERROR', 'A rating or a comment is required')
   }
   const conversation = await assertConversationVisible(conversationId, actor)
   // Only the visitor who owns the conversation can rate it.
@@ -2243,62 +2294,104 @@ export async function recordCsat(
   // without awaiting it, so a racing comment POST must serialize behind this
   // SELECT ... FOR UPDATE instead of both seeing a null rating and each emitting
   // conversation.csat_submitted.
-  const { updated, isFirstSubmission, commentJustAdded } = await db.transaction(async (tx) => {
-    const [prev] = await tx
-      .select({
-        status: conversations.status,
-        csatRating: conversations.csatRating,
-        csatComment: conversations.csatComment,
-        csatSubmittedAt: conversations.csatSubmittedAt,
+  const { updated, isFirstSubmission, commentJustAdded, previousRating, commentChanged } =
+    await db.transaction(async (tx) => {
+      const [prev] = await tx
+        .select({
+          status: conversations.status,
+          csatRating: conversations.csatRating,
+          csatComment: conversations.csatComment,
+          csatSubmittedAt: conversations.csatSubmittedAt,
+        })
+        .from(conversations)
+        .where(eq(conversations.id, conversationId))
+        .for('update')
+      if (prev && prev.status !== 'closed') {
+        throw new ConflictError(
+          CSAT_CONVERSATION_OPEN,
+          'This conversation is still open. It can be rated once it is resolved.'
+        )
+      }
+      const next = nextCsatRating(prev?.csatRating ?? null, rating, {
+        replace: !!opts.allowChange && trimmedComment === undefined,
       })
-      .from(conversations)
-      .where(eq(conversations.id, conversationId))
-      .for('update')
-    if (prev && prev.status !== 'closed') {
-      throw new ConflictError(
-        CSAT_CONVERSATION_OPEN,
-        'This conversation is still open. It can be rated once it is resolved.'
-      )
-    }
-    const [row] = await tx
-      .update(conversations)
-      .set({
-        // A survey's score and submission time are established by the first
-        // successful call. Follow-up/retried calls may add the optional comment
-        // but cannot make reporting diverge from the once-only submitted event.
-        csatRating: prev?.csatRating ?? rating,
-        ...(trimmedComment !== undefined ? { csatComment: trimmedComment } : {}),
-        csatSubmittedAt: prev?.csatSubmittedAt ?? new Date(),
-        updatedAt: new Date(),
-      })
-      .where(eq(conversations.id, conversationId))
-      .returning()
-    // Each public webhook fires on the single call that completes its meaning:
-    // csat_submitted on the first submission (the rating is banked instantly),
-    // csat_comment_added when a comment first lands. Deciding from the locked
-    // prev state keeps each event to once per survey under concurrent POSTs.
-    return {
-      updated: row,
-      isFirstSubmission: prev?.csatRating == null,
-      commentJustAdded: trimmedComment !== undefined && prev?.csatComment == null,
-    }
-  })
+      if (next === null) {
+        throw new ValidationError('VALIDATION_ERROR', 'Rate the conversation before commenting')
+      }
+      const [row] = await tx
+        .update(conversations)
+        .set({
+          // A survey's score and submission time are established by the first
+          // successful call. Follow-up/retried calls may add the optional comment
+          // but cannot make reporting diverge from the once-only submitted event.
+          csatRating: next,
+          ...(trimmedComment !== undefined ? { csatComment: trimmedComment } : {}),
+          csatSubmittedAt: prev?.csatSubmittedAt ?? new Date(),
+          updatedAt: new Date(),
+        })
+        .where(eq(conversations.id, conversationId))
+        .returning()
+      // Each public webhook fires on the single call that completes its meaning:
+      // csat_submitted on the first submission (the rating is banked instantly),
+      // csat_comment_added when a comment first lands. Deciding from the locked
+      // prev state keeps each event to once per survey under concurrent POSTs.
+      return {
+        updated: row,
+        isFirstSubmission: prev?.csatRating == null,
+        commentJustAdded: trimmedComment !== undefined && prev?.csatComment == null,
+        previousRating: prev?.csatRating ?? null,
+        commentChanged: trimmedComment !== undefined && trimmedComment !== prev?.csatComment,
+      }
+    })
 
   // Surface the rating to the agent inbox live (agent-only fields stripped for
   // the visitor). This fires on every call so a follow-up comment still lands.
   const dto = await conversationToDTO(updated, 'agent')
   await publishConversationUpdate(conversationId, dto)
   // Emit after the transaction commits so a rolled-back write never webhooks.
+  // A change to a rating on file raises csat_changed below.
   if (isFirstSubmission) void emitConversationCsatSubmitted(actor, updated)
   if (commentJustAdded) void emitConversationCsatCommentAdded(actor, updated)
 
   // The rating is team-visible signal the visitor already knows they gave, so
   // the thread marker is internal-only and only posts once per survey.
+  const stored = updated.csatRating ?? 0
   if (isFirstSubmission) {
     await emitSystemMessage(
       conversationId,
-      `The customer rated this conversation ${updated.csatRating ?? rating} out of 5`,
-      { kind: 'csat_submitted', rating: updated.csatRating ?? rating },
+      `The customer rated this conversation ${csatWord(stored)} (${stored} out of 5)`,
+      { kind: 'csat_submitted', rating: stored },
+      { internal: true }
+    )
+  } else if (previousRating !== null && previousRating !== stored) {
+    void emitConversationCsatChanged(actor, updated, previousRating)
+    await emitSystemMessage(
+      conversationId,
+      `The customer changed their rating from ${csatWord(previousRating)} to ${csatWord(stored)} (${stored} out of 5)`,
+      { kind: 'csat_submitted', rating: stored },
+      { internal: true }
+    )
+    // A changed score follows the same outcome rule as a first one, so the AI
+    // agent's resolution never stays confirmed by a rating since taken back.
+    try {
+      const { reconcileResolutionAfterCsatChange } =
+        await import('@/lib/server/domains/assistant/assistant.involvement')
+      await reconcileResolutionAfterCsatChange(
+        conversationId,
+        stored,
+        updated.csatSubmittedAt ?? new Date()
+      )
+    } catch (err) {
+      log.warn({ err }, 'reconcile assistant resolution after csat change failed')
+    }
+  }
+  // The comment is the useful part of a low score, so the team reads it in
+  // the thread rather than only in a webhook.
+  if (commentChanged && updated.csatComment) {
+    await emitSystemMessage(
+      conversationId,
+      `The customer commented: "${updated.csatComment}"`,
+      undefined,
       { internal: true }
     )
   }
@@ -2309,7 +2402,7 @@ export async function recordCsat(
   // assistant reaction in events/event-reactions.ts confirms the involvement off the
   // first submission, keeping cross-domain outcome logic on the bus.
   void import('@/lib/server/domains/assistant/assistant.orchestrator')
-    .then((m) => m.attributeCsatIfLastHandler(conversationId, updated.csatRating ?? rating))
+    .then((m) => m.attributeCsatIfLastHandler(conversationId, stored))
     .catch((err) => log.warn({ err }, 'attribute csat to assistant involvement failed'))
 }
 
@@ -2513,6 +2606,9 @@ interface AppendAssistantReplyOpts {
   /** The assistant closed this conversation earlier in the same turn
    *  (end_conversation): its closing words leave it closed. */
   closedThisTurn?: boolean
+  /** The AI agent's own answer in a turn, not a workflow's message: one to a
+   *  test customer finishes the launch plan's AI step. */
+  answer?: boolean
 }
 
 /**
@@ -2602,6 +2698,14 @@ export async function appendAssistantReply(
     return { conversation: updated, message }
   })
   if (!txResult) return null
+  if (opts.answer) {
+    void import('@/lib/server/domains/onboarding/try-it').then((m) =>
+      m.markTriedForTestConversation(
+        txResult.conversation.visitorPrincipalId as PrincipalId | null,
+        'agentAnswered'
+      )
+    )
+  }
 
   const authored = await resolveAuthorAudiences(author)
   const messageDTO = toMessageDTO(txResult.message, authored.supportAuthor, author.principalId)
@@ -2616,6 +2720,21 @@ export async function appendAssistantReply(
     { conversationUpdated: true },
     conversationScopeOf(txResult.conversation)
   )
+  // A translated workflow message carries the original it was translated
+  // from. Like a teammate's translated reply, an open inbox thread gets it on
+  // an inbox-only message_updated event, so "Show original" appears live and
+  // the visitor's channel never sees it.
+  const translatedFrom = txResult.message.metadata?.translatedFrom
+  if (translatedFrom) {
+    publishAgentConversationEvent(
+      {
+        kind: 'message_updated',
+        conversationId: txResult.conversation.id,
+        message: { ...asAgentMessage(messageDTO), translatedFrom },
+      },
+      conversationScopeOf(txResult.conversation)
+    )
+  }
   // isFirstMessage only matters for a VISITOR message — this is Quinn's own
   // reply, so false.
   void emitMessageCreated(

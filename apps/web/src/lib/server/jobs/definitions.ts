@@ -13,6 +13,10 @@
  * the job worker actually runs.
  */
 import { HOOK_RETRY_ATTEMPTS, hookRetryDelayMs } from '@/lib/server/events/retry-schedule'
+import {
+  MONITOR_REGISTRY_SYNC_ATTEMPTS,
+  monitorRegistrySyncRetryDelayMs,
+} from '@/lib/server/domains/status/status-monitor-registry-sync-retry'
 import { logger } from '@/lib/server/logger'
 import type { ClaimedJob } from './job-queue'
 
@@ -65,9 +69,10 @@ export interface JobDefinition {
    * `events` is the reason this exists: its BullMQ `backoffStrategy` runs two
    * fast retries in seconds and then three jittered hourly ones, so an endpoint
    * in a real outage still receives the delivery ~7 hours later. A geometric
-   * curve from 5s reaches 40s and calls it dead.
+   * curve from 5s reaches 40s and calls it dead. `random` is the jitter draw,
+   * passed through so tests can pin it.
    */
-  backoffMs?: (attemptsMade: number) => number
+  backoffMs?: (attemptsMade: number, random: () => number) => number
   /**
    * How many jobs from this queue may run at once, in this process.
    *
@@ -272,6 +277,99 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     cronEnabled: () =>
       import('@/lib/server/domains/conversation/snooze-sweep-queue').then((m) =>
         m.isSnoozeSweepDue()
+      ),
+  },
+  {
+    // Posts monitor incidents nobody acted on, through the unattended post
+    // guard. Per-minute, gated on the earliest due `post_at`, the same shape
+    // as snooze-sweep. At most once per tick: each row posts under its own
+    // compare-and-set, and a row a tick missed is still due on the next.
+    name: 'status-escalation-sweep',
+    cron: '* * * * *',
+    maxAttempts: 1,
+    handler: () =>
+      import('@/lib/server/domains/status/status-escalation-sweep-queue').then(
+        (m) => m.runEscalationSweepJob
+      ),
+    cronEnabled: () =>
+      import('@/lib/server/domains/status/status-escalation-sweep-queue').then((m) =>
+        m.isEscalationSweepDue()
+      ),
+  },
+  {
+    // Moves maintenance windows on to their next occurrence and opens the
+    // Downs maintenance held back once the hold lifts. Per-minute, gated on
+    // the earliest occurrence end (or now while a held Down waits).
+    name: 'status-maintenance-window-sweep',
+    cron: '* * * * *',
+    maxAttempts: 1,
+    handler: () =>
+      import('@/lib/server/domains/status/status-maintenance-window-sweep-queue').then(
+        (m) => m.runMaintenanceWindowSweepJob
+      ),
+    cronEnabled: () =>
+      import('@/lib/server/domains/status/status-maintenance-window-sweep-queue').then((m) =>
+        m.isMaintenanceWindowSweepDue()
+      ),
+  },
+  {
+    // Hourly, but gated on the workspace's oldest rollup ageing out, so it
+    // runs about once a day and never for a workspace without monitors.
+    name: 'status-monitor-retention',
+    cron: '25 * * * *',
+    maxAttempts: 3,
+    handler: () =>
+      import('@/lib/server/domains/status/status-monitor-retention-queue').then(
+        (m) => m.runMonitorRetentionJob
+      ),
+    cronEnabled: () =>
+      import('@/lib/server/domains/status/status-monitor-retention-queue').then((m) =>
+        m.isMonitorRetentionDue()
+      ),
+  },
+  {
+    // Every minute, but gated on the earliest moment a heartbeat could be
+    // missed, so it ticks only for a workspace with heartbeats due.
+    name: 'status-heartbeat-sweep',
+    cron: '* * * * *',
+    maxAttempts: 3,
+    handler: () =>
+      import('@/lib/server/domains/status/status-heartbeat-sweep-queue').then(
+        (m) => m.runHeartbeatSweepJob
+      ),
+    cronEnabled: () =>
+      import('@/lib/server/domains/status/status-heartbeat-sweep-queue').then((m) =>
+        m.isHeartbeatSweepDue()
+      ),
+  },
+  {
+    // Enqueued on the transaction of every monitor change in a pooled
+    // deployment; writes the workspace's line in the registry database's
+    // monitoring index. The handler counts after each write and writes again
+    // until the two agree, so runs on several replicas settle on the latest
+    // counts. Retries ramp from seconds to minutes, then back off hourly, so
+    // a blip costs minutes and a long registry outage cannot lose the update.
+    name: 'monitor-registry-sync',
+    maxAttempts: MONITOR_REGISTRY_SYNC_ATTEMPTS,
+    backoffMs: (attemptsMade, random) => monitorRegistrySyncRetryDelayMs(attemptsMade, random),
+    concurrency: 1,
+    handler: () =>
+      import('@/lib/server/domains/status/status-monitor-registry-sync-queue').then(
+        (m) => m.runMonitorRegistrySync
+      ),
+  },
+  {
+    // Enqueued on the transaction that resolves an incident with linked
+    // support conversations. Each link is claimed and stamped on its own, so a
+    // retry sends only the replies the failed attempt did not. The lease is
+    // long because one run sends to every linked conversation.
+    name: 'status-linked-replies',
+    maxAttempts: 3,
+    concurrency: 1,
+    leaseMs: 5 * 60_000,
+    handler: () =>
+      import('@/lib/server/domains/status/status-linked-replies-queue').then(
+        (m) => m.runLinkedRepliesJob
       ),
   },
   {
@@ -493,7 +591,7 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     name: 'events',
     concurrency: 5,
     maxAttempts: HOOK_RETRY_ATTEMPTS,
-    backoffMs: (attemptsMade) => hookRetryDelayMs(attemptsMade),
+    backoffMs: (attemptsMade, random) => hookRetryDelayMs(attemptsMade, random),
     retentionMs: DAY_MS,
     failedRetentionMs: 30 * DAY_MS,
     handler: () => import('@/lib/server/events/hook-job').then((m) => m.runHookJob),
@@ -505,7 +603,7 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     concurrency: 5,
     leaseMs: 90_000,
     maxAttempts: 6,
-    backoffMs: (attemptsMade) => hookRetryDelayMs(attemptsMade),
+    backoffMs: (attemptsMade, random) => hookRetryDelayMs(attemptsMade, random),
     handler: () => import('@/lib/server/integrations/sync/queue').then((m) => m.runIntegrationSync),
     onFailure: (job, error, permanent) =>
       import('@/lib/server/integrations/sync/worker').then((m) =>
@@ -609,6 +707,24 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
       import('@/lib/server/events/segment-scheduler').then((m) => m.runSegmentEvaluation),
   },
   {
+    // One person's dynamic segments that were busy when their details changed
+    // (a full evaluation held the segment). A run that finds a segment still
+    // busy throws, so the retry delay is how soon after the full evaluation the
+    // person is settled: short, and flat once it reaches 5 s. 60 attempts
+    // outlast a full evaluation of about 4 minutes.
+    name: 'segment-person-evaluation',
+    concurrency: 2,
+    maxAttempts: 60,
+    backoffMs: (attemptsMade, random) =>
+      Math.floor(Math.min(5_000, 500 * 2 ** Math.max(0, attemptsMade - 1)) * (1 + random() / 2)),
+    retentionMs: DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/segments/segment-person-evaluation-queue').then(
+        (m) => m.runSegmentPersonEvaluation
+      ),
+  },
+  {
     // Thumbnails, counts and text excerpts for uploaded files. Bounded so a burst
     // of uploads cannot starve the other queues of CPU.
     name: 'file-preview',
@@ -677,6 +793,118 @@ export const JOB_DEFINITIONS: readonly JobDefinition[] = [
     handler: () =>
       import('@/lib/server/domains/help-center/help-center-translate-resume').then(
         (m) => m.runHelpCenterTranslateResume
+      ),
+  },
+  {
+    // Daily: queues again the help center translations still behind their
+    // article (a failed AI call, a paused allowance), spacing out the retries
+    // of failed ones. Inert unless automatic translation is on and an AI model
+    // is set up.
+    name: 'help-center-translate-catch-up',
+    cron: '40 3 * * *',
+    maxAttempts: 1,
+    cronEnabled: () =>
+      import('@/lib/server/domains/help-center/help-center-translation-upkeep').then((m) =>
+        m.automaticTranslationOn()
+      ),
+    handler: () =>
+      import('@/lib/server/domains/help-center/help-center-translation-upkeep').then(
+        (m) => async () => {
+          await m.runTranslationCatchUp()
+        }
+      ),
+  },
+  {
+    // Reads one uploaded knowledge document into text and passages
+    // (assistant/document-ingest.ts). Enqueued by the upload or Replace file
+    // that wrote the row as `processing`. One at a time per process, across
+    // every workspace it serves: reading a 50 MB PDF peaks at about 250 MB.
+    // A file that cannot be read is a `failed` row, not a thrown error, so
+    // retries only cover storage or database faults.
+    name: 'assistant-document-ingest',
+    concurrency: 1,
+    fleetConcurrency: 1,
+    maxAttempts: 3,
+    retryBackoffMs: 30_000,
+    leaseMs: 300_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/assistant/document-ingest').then((m) => m.runDocumentIngestJob),
+  },
+  {
+    // Hourly: removes the stored object of a signed knowledge-document upload
+    // never confirmed, and upload parts no document waits for
+    // (assistant/document-upload-sweep.ts). Inert while there is none.
+    name: 'assistant-document-upload-sweep',
+    cron: '35 * * * *',
+    maxAttempts: 1,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    cronEnabled: () =>
+      import('@/lib/server/domains/assistant/document-upload-sweep').then((m) =>
+        m.hasStaleUploads()
+      ),
+    handler: () =>
+      import('@/lib/server/domains/assistant/document-upload-sweep').then(
+        (m) => m.runDocumentUploadSweep
+      ),
+  },
+  {
+    // Embeds the passages of one uploaded document or crawled web page
+    // (assistant/knowledge-chunks.service.ts). Enqueued by the transaction that
+    // writes the passages, at ingest and by the startup backfill that chunks
+    // rows from before passages existed, so every workspace runs a few after
+    // an upgrade. Best-effort: a passage left unembedded is still found by
+    // keyword.
+    name: 'assistant-knowledge-embed',
+    concurrency: 1,
+    fleetConcurrency: 2,
+    maxAttempts: 3,
+    retryBackoffMs: 30_000,
+    leaseMs: 120_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/assistant/knowledge-chunks.service').then(
+        (m) => m.runKnowledgeEmbedJob
+      ),
+  },
+  {
+    // Reads one Quackback AI website again (assistant/website-sync.ts):
+    // queued by Sync now and by the weekly sweep below, under a key unique to
+    // each run. Up to a few hundred page reads, so one at a time per
+    // workspace loop and at most two at once across all the workspace loops
+    // this process runs (fleetConcurrency is per process, not global). A final
+    // failure leaves the website idle.
+    name: 'assistant-website-sync',
+    concurrency: 1,
+    fleetConcurrency: 2,
+    maxAttempts: 2,
+    retryBackoffMs: 60_000,
+    leaseMs: 120_000,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    handler: () =>
+      import('@/lib/server/domains/assistant/website-sync-jobs').then((m) => m.runWebsiteSyncJob),
+    onFailure: (job, error, permanent) =>
+      import('@/lib/server/domains/assistant/website-sync-jobs').then((m) =>
+        m.onWebsiteSyncFailure(job, error, permanent)
+      ),
+  },
+  {
+    // Hourly: queues the sync of the websites last read a week ago or more, a
+    // few per pass (assistant/website-sync-sweep.ts). Inert while none is due.
+    name: 'assistant-website-sync-sweep',
+    cron: '5 * * * *',
+    maxAttempts: 1,
+    retentionMs: DAY_MS,
+    failedRetentionMs: 7 * DAY_MS,
+    cronEnabled: () =>
+      import('@/lib/server/domains/assistant/website-sync-sweep').then((m) => m.hasWebsitesDue()),
+    handler: () =>
+      import('@/lib/server/domains/assistant/website-sync-sweep').then(
+        (m) => m.runWebsiteSyncSweep
       ),
   },
   {
@@ -922,7 +1150,7 @@ export function retryBackoffMs(
   attemptsMade: number,
   random: () => number = Math.random
 ): number {
-  if (def.backoffMs) return def.backoffMs(attemptsMade)
+  if (def.backoffMs) return def.backoffMs(attemptsMade, random)
   const base = def.retryBackoffMs ?? DEFAULT_RETRY_BACKOFF_MS
   const delay = base * Math.pow(2, Math.max(0, attemptsMade - 1))
   // Jobs that fail together (a database restart fails every running job at

@@ -10,63 +10,26 @@ import { readdirSync, readFileSync, statSync } from 'node:fs'
 import { dirname, join, relative, resolve } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { AREA_MESSAGE_PREFIXES, messageArea, type MessageArea } from '@/lib/shared/i18n'
+import en from '@/locales/en.json'
+import { AREAS } from './area-message-areas'
 
 const SRC = resolve(__dirname, '../../..')
 
 /**
- * Per area: the modules that may use its strings and, for an area its route
- * loaders read, the modules that may import those (null for an area that loads
- * its own strings, or the private portal's gate, which loads the whole catalog).
+ * Imports that never show the area's strings, each with the reason. A shared
+ * part can import a module of an area for a case it never meets.
  */
-const AREAS: Record<MessageArea, { users: RegExp; importers: RegExp | null }> = {
-  notificationPreferences: {
-    users: /^components\/settings\/notification-matrix-form\.tsx$/,
-    importers: /^routes\/(_portal\/settings\.preferences|admin\/settings\.notifications)\.tsx$/,
-  },
-  personalApiKeys: {
-    users: /^components\/settings\/api-keys\//,
-    importers: /^(components\/settings\/api-keys\/|routes\/_portal\/settings\.api-keys\.tsx$)/,
-  },
-  settings: {
-    users:
-      /^(components\/settings\/(email-field|password-form|profile-form|settings-nav|two-factor-section)\.tsx|routes\/_portal\/settings\.[a-z-]+\.tsx)$/,
-    importers: /^(components\/settings\/|routes\/_portal\/settings(\.[a-z-]+)?\.tsx$)/,
-  },
-  helpCenter: {
-    users: /^(components\/help-center\/|routes\/_portal\/hc\/)/,
-    importers: /^(components\/help-center\/|routes\/_portal\/hc(\.tsx$|\/))/,
-  },
-  twoFactor: {
-    users: /^components\/auth\/two-factor-(challenge-step|enroll-steps)\.tsx$/,
-    importers: null,
-  },
-  notificationText: {
-    users: /^lib\/shared\/notifications\/notification-text\.ts$/,
-    importers: null,
-  },
-  accessGate: {
-    users: /^components\/portal\/portal-access-gate\.tsx$/,
-    importers: null,
-  },
-  errorPage: {
-    users: /^components\/shared\/error-page\.tsx$/,
-    importers: null,
-  },
-  deviceSignIn: {
-    users: /^(components\/device\/device-approval\.tsx|routes\/device\.tsx)$/,
-    importers: /^routes\/device\.tsx$/,
-  },
-  statusPage: {
-    users: /^(components\/portal\/status\/|routes\/_portal\/status\.(index|\$incidentId)\.tsx$)/,
-    importers:
-      /^(components\/portal\/status\/|routes\/_portal\/status\.(index|\$incidentId)\.tsx$)/,
-  },
-}
+const NEVER_SHOWN = new Set<string>([
+  // The "via API" mark: the server sets `viaApi` on team views only, so a
+  // visitor's thread never shows it.
+  'components/shared/conversation/visitor-conversation-thread.tsx -> components/conversation/message-bubble.tsx',
+])
 
 /** Where an area that loads as it opens is shown, and so must be mounted. */
 const SHOWN_BY: { area: MessageArea; marker: RegExp }[] = [
   { area: 'twoFactor', marker: /<(ChallengeStep|EnrollSteps)\b/ },
   { area: 'notificationText', marker: /<NotificationItem\b/ },
+  { area: 'languageSettings', marker: /<(LanguageCard|MainLanguageRow)\b/ },
 ]
 
 /**
@@ -103,6 +66,9 @@ function sourceFiles(dir: string, out: string[] = []): string[] {
 }
 
 const STATIC_IMPORT = /^\s*(?:import|export)\s+(?!type\b)(?:[^'";]*?\sfrom\s+)?['"]([^'"]+)['"]/gm
+// A lazy chunk (`import('...')`) renders where its importer shows it, so it
+// counts as an import too.
+const DYNAMIC_IMPORT = /\bimport\(\s*['"]([^'"]+)['"]\s*\)/g
 
 function resolveImport(from: string, specifier: string): string | null {
   let base: string
@@ -132,7 +98,7 @@ const sources = new Map(files.map((path) => [path, readFileSync(join(SRC, path),
 /** Each module's static importers. */
 const importersOf = new Map<string, string[]>()
 for (const [importer, source] of sources) {
-  for (const match of source.matchAll(STATIC_IMPORT)) {
+  for (const match of [...source.matchAll(STATIC_IMPORT), ...source.matchAll(DYNAMIC_IMPORT)]) {
     const target = resolveImport(join(SRC, importer), match[1]!)
     if (!target) continue
     const list = importersOf.get(rel(target)) ?? []
@@ -143,6 +109,8 @@ for (const [importer, source] of sources) {
 
 const usersOf = new Map<MessageArea, string[]>()
 for (const [path, source] of sources) {
+  // The prefix list names whole ids where an area takes single strings.
+  if (path === 'lib/shared/i18n.ts') continue
   for (const area of areasUsed(source)) {
     usersOf.set(area, [...(usersOf.get(area) ?? []), path])
   }
@@ -153,7 +121,11 @@ const areas = Object.keys(AREAS) as MessageArea[]
 describe('area strings stay with their area', () => {
   it.each(areas)('%s strings are used only by its modules', (area) => {
     const users = usersOf.get(area) ?? []
-    expect(users.length).toBeGreaterThan(0)
+    // An area with no strings yet (an admin area before its strings move to
+    // the catalog) has nothing to use; once it has one, something must.
+    if (Object.keys(en).some((key) => messageArea(key) === area)) {
+      expect(users.length).toBeGreaterThan(0)
+    }
     expect(users.filter((path) => !AREAS[area].users.test(path))).toEqual([])
   })
 
@@ -169,8 +141,12 @@ describe('area strings stay with their area', () => {
         if (seen.has(target)) continue
         seen.add(target)
         for (const importer of importersOf.get(target) ?? []) {
+          // A module that mounts the area itself loads its strings as it
+          // opens, wherever it is shown (an admin modal, say).
+          if (sources.get(importer)!.includes(`area="${area}"`)) continue
           if (allowed.test(importer)) queue.push(importer)
-          else leaks.push(`${importer} -> ${target}`)
+          else if (!NEVER_SHOWN.has(`${importer} -> ${target}`))
+            leaks.push(`${importer} -> ${target}`)
         }
       }
       expect(leaks).toEqual([])

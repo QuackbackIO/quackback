@@ -48,7 +48,9 @@ export function WorkspaceKeyRolePicker({
             )}
           >
             <RadioGroupItem value={role.id} disabled={!role.grantable} aria-label={role.name} />
-            <span className="flex-1 truncate">{role.name}</span>
+            <span className="flex-1 truncate" dir="auto">
+              {role.name}
+            </span>
             {role.highImpact && (
               <Badge variant="warning" size="sm">
                 {intl.formatMessage(m.highImpact)}

@@ -33,6 +33,7 @@ import { isUniqueViolation } from '@/lib/server/utils'
 import { realEmail } from '@/lib/shared/anonymous-email'
 import { resolveUserAvatarUrl } from '@/lib/server/domains/principals/principal-display'
 import { logger } from '@/lib/server/logger'
+import { reevaluateSegmentsForPerson } from '@/lib/server/domains/segments/segment-person-change'
 import { notTestConversation, notTestTicket, notTestPrincipal } from '@/lib/server/test-data'
 import type {
   Company,
@@ -510,10 +511,12 @@ export async function attachPrincipal(
   await getCompany(companyId)
   log.info({ company_id: companyId, principal_id: principalId }, 'attach principal to company')
   await db.update(principal).set({ companyId }).where(eq(principal.id, principalId))
+  await reevaluateSegmentsForPerson({ principalId }, ['company'], 'company_link')
 }
 
 /** Unlink a person from their company. */
 export async function detachPrincipal(principalId: PrincipalId): Promise<void> {
   log.info({ principal_id: principalId }, 'detach principal from company')
   await db.update(principal).set({ companyId: null }).where(eq(principal.id, principalId))
+  await reevaluateSegmentsForPerson({ principalId }, ['company'], 'company_link')
 }

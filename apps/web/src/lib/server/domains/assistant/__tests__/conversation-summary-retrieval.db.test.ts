@@ -235,24 +235,63 @@ describe.skipIf(!fixture.available)(
       expect(items).toEqual([])
     })
 
-    it('matches LIKE wildcards in the keyword query literally', async () => {
+    it('never reads % or _ in the question as a wildcard', async () => {
       const customerA = await seedCustomer('Customer A')
       const conversationA1 = await seedConversation(customerA)
       const conversationA2 = await seedConversation(customerA)
       await seedSummary(conversationA1, customerA, BILLING_SUMMARY)
       const opts = { customerPrincipalId: customerA, conversationId: conversationA2, viewer }
 
-      // Unescaped, `_` matches any one character and `%` any run, so this
-      // term would match the seeded summary.
-      expect(await retrieveConversationSummaries('billing_dispute%charge', 'team', opts)).toEqual(
-        []
-      )
+      // As LIKE patterns, `_` matches any one character and `%` any run, so
+      // each of these would match the seeded summary. Here they only split
+      // words, and no word left is in it.
+      expect(await retrieveConversationSummaries('%ispute', 'team', opts)).toEqual([])
+      expect(await retrieveConversationSummaries('b_lling', 'team', opts)).toEqual([])
       expect(
         (await retrieveConversationSummaries('billing dispute', 'team', opts)).map(
           (i) => i.conversationId
         )
       ).toEqual([conversationA1])
     })
+
+    it('finds a summary by words scattered through it, with no embedding model', async () => {
+      const customerA = await seedCustomer('Customer A')
+      const conversationA1 = await seedConversation(customerA)
+      const conversationA2 = await seedConversation(customerA)
+      await seedSummary(conversationA1, customerA, BILLING_SUMMARY)
+      const opts = { customerPrincipalId: customerA, conversationId: conversationA2, viewer }
+
+      const rows = await retrieveConversationSummaries(
+        'Was the duplicate charge ever refunded?',
+        'team',
+        opts
+      )
+      expect(rows.map((i) => i.conversationId)).toEqual([conversationA1])
+      expect(rows[0].score).toBeGreaterThan(0)
+    })
+
+    it.each([
+      ['Chinese', '如何申请退款？', '客户需要退款并提交了退款申请，我们已经处理。'],
+      [
+        'Japanese',
+        'パスワードをリセットする方法',
+        'お客様はアカウントのパスワードをリセットしました。',
+      ],
+      ['Thai', 'รีเซ็ตรหัสผ่านบัญชี', 'ลูกค้าต้องการรีเซ็ตรหัสผ่านของบัญชีและได้รับความช่วยเหลือแล้ว'],
+    ])(
+      'finds a %s summary by its words, with no embedding model',
+      async (_language, question, summary) => {
+        const customerA = await seedCustomer('Customer A')
+        const conversationA1 = await seedConversation(customerA)
+        const conversationA2 = await seedConversation(customerA)
+        await seedSummary(conversationA1, customerA, summary)
+        const opts = { customerPrincipalId: customerA, conversationId: conversationA2, viewer }
+
+        const rows = await retrieveConversationSummaries(question, 'team', opts)
+        expect(rows.map((i) => i.conversationId)).toEqual([conversationA1])
+        expect(rows[0].score).toBeGreaterThan(0)
+      }
+    )
 
     describe('teammate scoping', () => {
       // One customer with a closed conversation on team X and another on team Y,

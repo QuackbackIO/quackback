@@ -32,7 +32,15 @@ import {
   validateAndCoerceAttributes,
 } from '@/lib/server/domains/users/user.attributes'
 import { reconcileWidgetMemberships } from '@/lib/server/domains/segments/segment-membership.service'
+import { reevaluateSegmentsForPerson } from '@/lib/server/domains/segments/segment-person-change'
+import {
+  EVERY_PERSON_FIELD,
+  changedMetadataFields,
+  type PersonField,
+} from '@/lib/server/domains/segments/segment-person-fields'
 import { captureCountryFromHeaders } from '@/lib/server/auth/country-capture'
+import { detectLocale } from '@/lib/server/auth/locale-capture'
+import { normalizeLocale } from '@/lib/shared/i18n'
 import { logger } from '@/lib/server/logger'
 
 const log = logger.child({ component: 'widget-identify' })
@@ -46,6 +54,9 @@ const identifySchema = z.object({
   ssoToken: z.string().min(1),
   // Anonymous→identified merge: previous widget session token
   previousToken: z.string().optional(),
+  // The host page's widget `locale`, recorded as the person's detected
+  // language when the product has it (else the browser's language is).
+  locale: z.string().max(64).optional(),
 })
 
 /** JWT claims that are identity fields or standard JWT metadata — not custom attributes */
@@ -310,7 +321,10 @@ export const Route = createFileRoute('/api/widget/identify')({
         }
 
         const country = captureCountryFromHeaders(request.headers)
+        const detectedLocale = detectLocale(request.headers.get('accept-language'), body.locale)
 
+        // The segment-readable details this identify changes.
+        const segmentFields: PersonField[] = []
         if (userRecord) {
           // Do not write host-app profile fields onto a teammate row.
           const existingPrincipal = await db.query.principal.findFirst({
@@ -364,6 +378,10 @@ export const Route = createFileRoute('/api/widget/identify')({
             if (country && country !== userRecord.country) {
               updates.country = country
             }
+            if (detectedLocale && detectedLocale !== userRecord.detectedLocale) {
+              updates.detectedLocale = detectedLocale
+              updates.detectedLocaleAt = new Date()
+            }
             if (externalId && userRecord.externalId !== externalId) {
               // Stamp the durable subject: first sight of an unbound account, or
               // a rebind the host app vouched for with `email_verified: true`.
@@ -377,6 +395,13 @@ export const Route = createFileRoute('/api/widget/identify')({
 
           if (Object.keys(updates).length > 0) {
             await db.update(user).set(updates).where(eq(user.id, userRecord.id))
+            if ('name' in updates) segmentFields.push('name')
+            if ('email' in updates) segmentFields.push('email')
+            if ('emailVerified' in updates) segmentFields.push('email_verified')
+            if ('country' in updates) segmentFields.push('country')
+            if ('metadata' in updates) {
+              segmentFields.push(...changedMetadataFields(userRecord.metadata, validAttrs, []))
+            }
             if (typeof updates.name === 'string') userRecord.name = updates.name
             if (typeof updates.email === 'string') userRecord.email = updates.email
             if ('image' in updates) userRecord.image = (updates.image as string | null) ?? null
@@ -396,6 +421,8 @@ export const Route = createFileRoute('/api/widget/identify')({
               image: identified.avatarURL ?? null,
               metadata: hasAttrs ? JSON.stringify(validAttrs) : null,
               country: country ?? null,
+              detectedLocale,
+              detectedLocaleAt: detectedLocale ? new Date() : null,
               // Only the verified path supplies a trusted subject; null otherwise.
               externalId,
               createdAt: new Date(),
@@ -403,19 +430,25 @@ export const Route = createFileRoute('/api/widget/identify')({
             })
             .returning()
           userRecord = created
+          segmentFields.push(EVERY_PERSON_FIELD)
         }
 
         const userId = userRecord.id as UserId
 
         // Ensure principal record exists (read-first, race-safe).
-        const { principal: principalRecord } = await ensurePrincipalForUser({
-          userId,
-          role: 'user',
-          displayName: userRecord.name,
-          avatarUrl: userRecord.image ?? null,
-        })
+        const { principal: principalRecord, created: principalCreated } =
+          await ensurePrincipalForUser({
+            userId,
+            role: 'user',
+            displayName: userRecord.name,
+            avatarUrl: userRecord.image ?? null,
+          })
 
         const principalId = principalRecord.id as PrincipalId
+        if (principalCreated) segmentFields.push(EVERY_PERSON_FIELD)
+        // Before the response, so the session it returns already sees the
+        // segments the new details grant (a plan upgrade, say).
+        await reevaluateSegmentsForPerson({ principalId }, segmentFields, 'widget_identify')
 
         // Segments claim — the customer can tag the identified user with one
         // or more segment slugs in the signed JWT. Unknown slugs are silently
@@ -520,6 +553,11 @@ export const Route = createFileRoute('/api/widget/identify')({
             email: userRecord.email,
             avatarUrl,
           },
+          // The language the person chose in Preferences, which the widget
+          // shows before the host page's locale; null for "Automatic".
+          language: userRecord.preferredLanguage
+            ? normalizeLocale(userRecord.preferredLanguage)
+            : null,
           votedPostIds,
           // Teammates may use the widget as customers but must not mint a
           // portal OTT — that cookie would replace a dashboard login.

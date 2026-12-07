@@ -6,7 +6,8 @@
  * applies (posts and comments).
  */
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { render, screen, cleanup, fireEvent, within } from '@testing-library/react'
+import { screen, cleanup, fireEvent, within } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 
 const addFn = vi.fn(async (_input: unknown): Promise<unknown> => ({ success: true }))
@@ -69,7 +70,7 @@ function renderRouter(notificationChannels: NotificationChannel[] = []) {
   const client = new QueryClient({
     defaultOptions: { queries: { retry: false }, mutations: { retry: false } },
   })
-  return render(
+  return renderInEnglish(
     <QueryClientProvider client={client}>
       <NotificationChannelRouter<Channel>
         integrationId="integration_1"

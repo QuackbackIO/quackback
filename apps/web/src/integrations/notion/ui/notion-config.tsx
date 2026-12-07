@@ -13,6 +13,12 @@ import { Button } from '@/components/ui/button'
 import { useUpdateIntegration } from '@/lib/client/mutations'
 import { OnDeleteConfig } from '@/components/admin/settings/integrations/on-delete-config'
 import { fetchNotionDatabasesFn, type NotionDatabase } from '@/integrations/notion/server/functions'
+import { useIntl, type MessageDescriptor } from 'react-intl'
+import {
+  FEEDBACK_CREATED_LABEL,
+  PROVIDER_WORDS,
+} from '@/components/admin/settings/integrations/provider-words'
+import { errorText } from '@/lib/client/error-text'
 
 interface EventMapping {
   id: string
@@ -27,11 +33,44 @@ interface NotionConfigProps {
   enabled: boolean
 }
 
+const WORDS = {
+  eventDescription: {
+    id: 'admin.integrationProviders.notion.eventDescription',
+    defaultMessage: 'Create a database item when a user submits new feedback',
+  },
+  databasesFailed: {
+    id: 'admin.integrationProviders.notion.databasesFailed',
+    defaultMessage: 'Failed to load databases. Please try again.',
+  },
+  pause: {
+    id: 'admin.integrationProviders.notion.pause',
+    defaultMessage: 'Turn off to pause creating Notion items from feedback',
+  },
+  database: { id: 'admin.integrationProviders.notion.database', defaultMessage: 'Target database' },
+  loadingDatabases: {
+    id: 'admin.integrationProviders.notion.loadingDatabases',
+    defaultMessage: 'Loading databases…',
+  },
+  selectDatabase: {
+    id: 'admin.integrationProviders.notion.selectDatabase',
+    defaultMessage: 'Select a database',
+  },
+  destination: {
+    id: 'admin.integrationProviders.notion.destination',
+    defaultMessage:
+      'New feedback will be added as items in this database. The database must have a Title property.',
+  },
+  chooseEvents: {
+    id: 'admin.integrationProviders.notion.chooseEvents',
+    defaultMessage: 'Choose which events create database items',
+  },
+} satisfies Record<string, MessageDescriptor>
+
 const EVENT_CONFIG = [
   {
     id: 'post.created' as const,
-    label: 'New feedback submitted',
-    description: 'Create a database item when a user submits new feedback',
+    label: FEEDBACK_CREATED_LABEL,
+    description: WORDS.eventDescription,
   },
 ]
 
@@ -41,6 +80,7 @@ export function NotionConfig({
   initialEventMappings,
   enabled,
 }: NotionConfigProps) {
+  const intl = useIntl()
   const updateMutation = useUpdateIntegration()
   const [databases, setDatabases] = useState<NotionDatabase[]>([])
   const [loadingDatabases, setLoadingDatabases] = useState(false)
@@ -63,11 +103,11 @@ export function NotionConfig({
       const result = await fetchNotionDatabasesFn()
       setDatabases(result)
     } catch {
-      setDatabaseError('Failed to load databases. Please try again.')
+      setDatabaseError(intl.formatMessage(WORDS.databasesFailed))
     } finally {
       setLoadingDatabases(false)
     }
-  }, [])
+  }, [intl])
 
   useEffect(() => {
     fetchDatabases()
@@ -102,11 +142,9 @@ export function NotionConfig({
       <div className="flex items-center justify-between">
         <div>
           <Label htmlFor="enabled-toggle" className="text-base font-medium">
-            Integration enabled
+            {intl.formatMessage(PROVIDER_WORDS.integrationEnabled)}
           </Label>
-          <p className="text-xs text-muted-foreground">
-            Turn off to pause creating Notion items from feedback
-          </p>
+          <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.pause)}</p>
         </div>
         <Switch
           id="enabled-toggle"
@@ -118,7 +156,7 @@ export function NotionConfig({
 
       <div className="space-y-2">
         <div className="flex items-center justify-between">
-          <Label htmlFor="database-select">Target database</Label>
+          <Label htmlFor="database-select">{intl.formatMessage(WORDS.database)}</Label>
           <Button
             variant="ghost"
             size="sm"
@@ -127,7 +165,7 @@ export function NotionConfig({
             className="h-8 gap-1.5 text-xs"
           >
             <ArrowPathIcon className={`h-3.5 w-3.5 ${loadingDatabases ? 'animate-spin' : ''}`} />
-            Refresh
+            {intl.formatMessage(PROVIDER_WORDS.refresh)}
           </Button>
         </div>
         {databaseError ? (
@@ -142,10 +180,10 @@ export function NotionConfig({
               {loadingDatabases ? (
                 <div className="flex items-center gap-2">
                   <ArrowPathIcon className="h-4 w-4 animate-spin" />
-                  <span>Loading databases...</span>
+                  <span>{intl.formatMessage(WORDS.loadingDatabases)}</span>
                 </div>
               ) : (
-                <SelectValue placeholder="Select a database" />
+                <SelectValue placeholder={intl.formatMessage(WORDS.selectDatabase)} />
               )}
             </SelectTrigger>
             <SelectContent>
@@ -157,15 +195,12 @@ export function NotionConfig({
             </SelectContent>
           </Select>
         )}
-        <p className="text-xs text-muted-foreground">
-          New feedback will be added as items in this database. The database must have a Title
-          property.
-        </p>
+        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.destination)}</p>
       </div>
 
       <div className="space-y-3">
-        <Label className="text-base font-medium">Events</Label>
-        <p className="text-xs text-muted-foreground">Choose which events create database items</p>
+        <Label className="text-base font-medium">{intl.formatMessage(PROVIDER_WORDS.events)}</Label>
+        <p className="text-xs text-muted-foreground">{intl.formatMessage(WORDS.chooseEvents)}</p>
         <div className="space-y-3 pt-2">
           {EVENT_CONFIG.map((event) => (
             <div
@@ -173,8 +208,10 @@ export function NotionConfig({
               className="flex items-center justify-between rounded-lg border border-border/50 p-3"
             >
               <div>
-                <div className="font-medium text-sm">{event.label}</div>
-                <div className="text-xs text-muted-foreground">{event.description}</div>
+                <div className="font-medium text-sm">{intl.formatMessage(event.label)}</div>
+                <div className="text-xs text-muted-foreground">
+                  {intl.formatMessage(event.description)}
+                </div>
               </div>
               <Switch
                 checked={eventSettings[event.id] ?? false}
@@ -189,13 +226,13 @@ export function NotionConfig({
       {saving && (
         <div className="flex items-center gap-2 text-sm text-muted-foreground">
           <ArrowPathIcon className="h-4 w-4 animate-spin" />
-          <span>Saving...</span>
+          <span>{intl.formatMessage(PROVIDER_WORDS.saving)}</span>
         </div>
       )}
 
       {updateMutation.isError && (
         <div className="text-sm text-destructive">
-          {updateMutation.error?.message || 'Failed to save changes'}
+          {errorText(updateMutation.error, intl.formatMessage(PROVIDER_WORDS.saveFailed))}
         </div>
       )}
 

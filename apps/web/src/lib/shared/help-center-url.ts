@@ -1,4 +1,4 @@
-import { DEFAULT_LOCALE, resolveLocale } from './i18n'
+import { DEFAULT_LOCALE, matchAcceptLanguage, normalizeLocale, type SupportedLocale } from './i18n'
 
 /** Sticky manual override so browser-detect doesn't fight an explicit choice. */
 export const HC_LOCALE_COOKIE = 'hc_locale'
@@ -24,6 +24,17 @@ export function parseHcIdSlug(param: string): { urlId: number; slug: string } | 
   return { urlId, slug: hyphen === -1 ? '' : param.slice(hyphen + 1) }
 }
 
+/**
+ * The language a `/hc/{locale}/...` address names, or null for any other path.
+ * A help center page in a language reads in that language, whatever the
+ * browser asks for. The route itself rejects a language the help center does
+ * not offer.
+ */
+export function hcPathLocale(pathname: string): SupportedLocale | null {
+  const match = /^\/hc\/([A-Za-z]{2,3}(?:-[A-Za-z]{2,4})?)(?:\/|$)/.exec(pathname)
+  return match ? normalizeLocale(match[1]) : null
+}
+
 /** Public article URL: `/hc/{locale}/articles/{urlId}-{slug}`. */
 export function hcArticlePath(opts: { locale: string; urlId: number; slug: string }): string {
   return `/hc/${opts.locale}/articles/${formatHcIdSlug(opts.urlId, opts.slug)}`
@@ -40,9 +51,13 @@ export function hcCollectionPath(opts: { locale: string; urlId: number; slug: st
  * path — including default-locale articles and collections — carries the
  * locale (`/hc/en/articles/...`).
  */
-export function localizedHcPath(locale: string, path: string): string {
+export function localizedHcPath(
+  locale: string,
+  path: string,
+  mainLanguage: string = DEFAULT_LOCALE
+): string {
   const isHome = path === '/hc' || path === '/hc/'
-  if (isHome) return locale === DEFAULT_LOCALE ? '/hc' : `/hc/${locale}`
+  if (isHome) return locale === mainLanguage ? '/hc' : `/hc/${locale}`
   const rest = path.replace(/^\/hc/, '')
   return `/hc/${locale}${rest}`
 }
@@ -51,45 +66,78 @@ export function localizedHcPath(locale: string, path: string): string {
  * Inverse of {@link localizedHcPath}: given an actual /hc/* pathname and the
  * set of enabled additional locales, recover which locale it's in and the
  * canonical (unprefixed) path. A first segment that isn't an enabled locale
- * is treated as default-locale content (so `/hc/categories/x` is never
+ * is treated as main-language content (so `/hc/categories/x` is never
  * mistaken for locale "categories").
  */
 export function parseHcLocalePath(
   pathname: string,
-  enabledLocales: string[]
+  enabledLocales: string[],
+  mainLanguage: string = DEFAULT_LOCALE
 ): { locale: string; canonicalPath: string } {
   const match = /^\/hc\/([^/]+)(\/.*)?$/.exec(pathname)
   if (match && enabledLocales.includes(match[1])) {
     return { locale: match[1], canonicalPath: `/hc${match[2] ?? ''}` }
   }
-  return { locale: DEFAULT_LOCALE, canonicalPath: pathname }
+  return { locale: mainLanguage, canonicalPath: pathname }
+}
+
+/** The language and script a locale is written in, e.g. `pt-Latn` for `pt-pt`. */
+function writtenForm(locale: string): string | null {
+  try {
+    const { language, script } = new Intl.Locale(locale).maximize()
+    return `${language}-${script ?? ''}`
+  } catch {
+    return null
+  }
+}
+
+/**
+ * The help center language a reader of `locale` gets from `offered`: that
+ * language itself, else another regional form of the same written language
+ * (a European Portuguese reader gets Brazilian Portuguese articles rather
+ * than the main language's). Simplified and Traditional Chinese are written
+ * in different scripts, so neither stands in for the other. Null when no
+ * offered language fits.
+ */
+export function closestOfferedLocale(locale: string, offered: readonly string[]): string | null {
+  if (offered.includes(locale)) return locale
+  const form = writtenForm(locale)
+  if (!form) return null
+  return offered.find((candidate) => writtenForm(candidate) === form) ?? null
 }
 
 /**
  * Browser-detect + manual-override resolution for the bare `/hc` entry
  * point (domains/languages §2). A manual choice (the `hc_locale` cookie,
- * set by the switcher) always wins over Accept-Language, including an
- * explicit choice to stay on the default locale. First-time visitors with
- * no cookie fall back to Accept-Language detection. Returns null when the
- * visitor should stay on the default-locale homepage.
+ * set by the switcher) always wins, including an explicit choice to stay on
+ * the default locale. Next comes the language a signed-in person chose in
+ * Preferences (`chosenLocale`): it opens its own home when the help center
+ * offers it, and otherwise keeps the person on the default-locale homepage,
+ * never sending them on by the browser. Visitors with neither fall back to
+ * Accept-Language detection. A chosen or detected language the help center
+ * lacks opens another regional form of it when one is offered. Returns null
+ * when the visitor should stay on the default-locale homepage.
  */
 export function resolveHcLandingLocale(params: {
   cookieLocale: string | null
+  chosenLocale?: string | null
   acceptLanguage: string | null
   enabledAdditionalLocales: string[]
   defaultLocale: string
 }): string | null {
-  const { cookieLocale, acceptLanguage, enabledAdditionalLocales, defaultLocale } = params
+  const { cookieLocale, chosenLocale, acceptLanguage, enabledAdditionalLocales, defaultLocale } =
+    params
   if (enabledAdditionalLocales.length === 0) return null
 
   if (cookieLocale) {
-    if (cookieLocale === defaultLocale) return null
     return enabledAdditionalLocales.includes(cookieLocale) ? cookieLocale : null
   }
-
-  const detected = resolveLocale(acceptLanguage)
-  if (detected !== defaultLocale && enabledAdditionalLocales.includes(detected)) {
-    return detected
+  if (chosenLocale) {
+    if (chosenLocale === defaultLocale) return null
+    return closestOfferedLocale(chosenLocale, enabledAdditionalLocales)
   }
-  return null
+
+  const detected = matchAcceptLanguage(acceptLanguage)
+  if (!detected || detected === defaultLocale) return null
+  return closestOfferedLocale(detected, enabledAdditionalLocales)
 }

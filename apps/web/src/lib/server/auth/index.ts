@@ -522,6 +522,10 @@ async function createAuth() {
       additionalFields: {
         locale: { type: 'string', required: false, input: false },
         imageKey: { type: 'string', required: false, input: false },
+        // The language the person chose in Preferences. Carried on the
+        // session's user so every page reads it with the session, no read
+        // of its own; written only by the Preferences server function.
+        preferredLanguage: { type: 'string', required: false, input: false },
       },
     },
 
@@ -545,6 +549,13 @@ async function createAuth() {
             .update(userTable)
             .set({ emailVerified: true, updatedAt: new Date() })
             .where(eq(userTable.id, user.id as UserId))
+          const { reevaluateSegmentsForPerson } =
+            await import('@/lib/server/domains/segments/segment-person-change')
+          await reevaluateSegmentsForPerson(
+            { userId: user.id as UserId },
+            ['email_verified'],
+            'password_reset'
+          )
         }
       },
     },
@@ -663,8 +674,35 @@ async function createAuth() {
                 ensureAutoSubscribed(createdPrincipal.id as PrincipalId).catch((err) =>
                   logSettingsReadError(log, err, 'failed to auto-subscribe to changelog on signup')
                 )
+                // A new person may already match a dynamic segment (an email
+                // domain, a sign-up source); waiting for the schedule would
+                // shut them out of a portal that segment opens.
+                const { reevaluateSegmentsForNewcomer } =
+                  await import('@/lib/server/domains/segments/segment-person-change')
+                await reevaluateSegmentsForNewcomer(
+                  { principalId: createdPrincipal.id as PrincipalId },
+                  'signup'
+                )
               }
             }
+          },
+        },
+        update: {
+          /**
+           * Better Auth's own user writes: email verification, a changed
+           * email, a renamed account, two-factor. The hook gets the updated
+           * row but not what changed, so it re-evaluates the segments that
+           * read any field Better Auth can change. It runs after the commit,
+           * and none of these writes happen on an ordinary sign-in.
+           */
+          after: async (updated) => {
+            const { reevaluateSegmentsForPerson } =
+              await import('@/lib/server/domains/segments/segment-person-change')
+            await reevaluateSegmentsForPerson(
+              { userId: updated.id as UserId },
+              ['email', 'email_verified', 'name'],
+              'auth_update'
+            )
           },
         },
       },

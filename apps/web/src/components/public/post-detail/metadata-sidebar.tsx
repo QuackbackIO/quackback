@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useIntl, FormattedMessage } from 'react-intl'
+import { AreaMessages } from '@/components/shared/area-messages'
 import { useQuery } from '@tanstack/react-query'
 import {
   ArrowPathIcon,
@@ -197,7 +198,7 @@ export function ManagePostActions({
                     >
                       <IconGitMerge className="h-5 w-5" strokeWidth={1.5} />
                       {actions.hasDuplicateSignals && (
-                        <span className="absolute top-0.5 right-0.5 h-1.5 w-1.5 rounded-full bg-amber-500" />
+                        <span className="absolute top-0.5 end-0.5 h-1.5 w-1.5 rounded-full bg-amber-500" />
                       )}
                     </button>
                   </DropdownMenuTrigger>
@@ -303,6 +304,8 @@ interface MetadataSidebarProps {
   allTags?: Array<{ id: string; name: string; color: string }>
   /** Callback when status changes */
   onStatusChange?: (statusId: PostStatusId) => Promise<void>
+  /** The status picker opened (start loading whatever a pick opens). */
+  onStatusPickerOpen?: () => void
   /** Callback when the ETA is set (ISO string) or cleared (null) */
   onEtaChange?: (eta: string | null) => Promise<void>
   /** Callback when tags change */
@@ -366,6 +369,7 @@ export function MetadataSidebar({
   allStatuses = [],
   allTags = [],
   onStatusChange,
+  onStatusPickerOpen,
   onEtaChange,
   onTagsChange,
   allBoards,
@@ -505,16 +509,18 @@ export function MetadataSidebar({
                 </span>
               </div>
               {showVoters && (
-                <VotersAvatarStack
-                  postId={postId}
-                  voteCount={voteCount}
-                  votersAdditionalPostIds={votersAdditionalPostIds}
-                  votersReadonly={votersReadonly}
-                  votersQuery={votersQuery}
-                  canAddVoter={votersCanAddVoter}
-                  canCreateUser={votersCanCreateUser}
-                  onVotersInvalidate={onVotersInvalidate}
-                />
+                <AreaMessages area="adminProduct">
+                  <VotersAvatarStack
+                    postId={postId}
+                    voteCount={voteCount}
+                    votersAdditionalPostIds={votersAdditionalPostIds}
+                    votersReadonly={votersReadonly}
+                    votersQuery={votersQuery}
+                    canAddVoter={votersCanAddVoter}
+                    canCreateUser={votersCanCreateUser}
+                    onVotersInvalidate={onVotersInvalidate}
+                  />
+                </AreaMessages>
               )}
             </div>
           ) : (
@@ -541,16 +547,18 @@ export function MetadataSidebar({
                 />
               </div>
               {showVoters && (
-                <VotersAvatarStack
-                  postId={postId}
-                  voteCount={voteCount}
-                  votersAdditionalPostIds={votersAdditionalPostIds}
-                  votersReadonly={votersReadonly}
-                  votersQuery={votersQuery}
-                  canAddVoter={votersCanAddVoter}
-                  canCreateUser={votersCanCreateUser}
-                  onVotersInvalidate={onVotersInvalidate}
-                />
+                <AreaMessages area="adminProduct">
+                  <VotersAvatarStack
+                    postId={postId}
+                    voteCount={voteCount}
+                    votersAdditionalPostIds={votersAdditionalPostIds}
+                    votersReadonly={votersReadonly}
+                    votersQuery={votersQuery}
+                    canAddVoter={votersCanAddVoter}
+                    canCreateUser={votersCanCreateUser}
+                    onVotersInvalidate={onVotersInvalidate}
+                  />
+                </AreaMessages>
               )}
             </div>
           ))}
@@ -565,6 +573,7 @@ export function MetadataSidebar({
               currentStatus={currentStatus}
               statuses={allStatuses}
               onStatusChange={onStatusChange}
+              onOpen={onStatusPickerOpen}
               disabled={isUpdating}
               variant="badge"
             />
@@ -656,7 +665,7 @@ export function MetadataSidebar({
                     'disabled:opacity-50 disabled:cursor-not-allowed'
                   )}
                 >
-                  {board.name}
+                  <span dir="auto">{board.name}</span>
                 </button>
               </PopoverTrigger>
               <PopoverContent className="w-48 p-1" align="end" sideOffset={4}>
@@ -673,7 +682,7 @@ export function MetadataSidebar({
                       )}
                     >
                       <FolderIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
-                      <span className="truncate flex-1">{b.name}</span>
+                      <span className="written truncate flex-1">{b.name}</span>
                       {b.id === board.id && (
                         <CheckIcon className="h-3.5 w-3.5 text-primary-ink shrink-0" />
                       )}
@@ -683,7 +692,7 @@ export function MetadataSidebar({
               </PopoverContent>
             </Popover>
           ) : (
-            <span className="text-sm font-medium text-foreground text-end max-w-[60%]">
+            <span dir="auto" className="text-sm font-medium text-foreground text-end max-w-[60%]">
               {board.name}
             </span>
           )}
@@ -717,7 +726,7 @@ export function MetadataSidebar({
                         name={owner.name}
                         fallbackClassName="text-xs"
                       />
-                      <span className="truncate text-foreground">{owner.name}</span>
+                      <span className="written truncate text-foreground">{owner.name}</span>
                     </>
                   ) : (
                     <span className="text-muted-foreground">
@@ -770,7 +779,7 @@ export function MetadataSidebar({
                           name={m.name}
                           fallbackClassName="text-xs"
                         />
-                        <span className="flex-1 truncate">{m.name}</span>
+                        <span className="written flex-1 truncate">{m.name}</span>
                         {owner?.principalId === m.principalId && (
                           <CheckIcon className="h-3.5 w-3.5 text-primary-ink shrink-0" />
                         )}
@@ -812,7 +821,7 @@ export function MetadataSidebar({
                     ['--ink' as string]: tag.color,
                   }}
                 >
-                  {tag.name}
+                  <span className="written">{tag.name}</span>
                   <XMarkIcon className="h-2.5 w-2.5 opacity-50 group-hover:opacity-100 transition-opacity" />
                 </button>
               ))}
@@ -860,7 +869,7 @@ export function MetadataSidebar({
                               className="h-2.5 w-2.5 rounded-full shrink-0"
                               style={{ backgroundColor: tag.color }}
                             />
-                            {tag.name}
+                            <span className="written">{tag.name}</span>
                           </button>
                         ))}
                       </div>
@@ -883,7 +892,7 @@ export function MetadataSidebar({
                     ['--ink' as string]: tag.color,
                   }}
                 >
-                  {tag.name}
+                  <span className="written">{tag.name}</span>
                 </span>
               ))}
             </div>
@@ -920,7 +929,10 @@ export function MetadataSidebar({
                   name={authorName}
                   fallbackClassName="text-xs"
                 />
-                <span className="text-sm font-medium text-foreground underline decoration-muted-foreground/30 underline-offset-2">
+                <span
+                  dir="auto"
+                  className="text-sm font-medium text-foreground underline decoration-muted-foreground/30 underline-offset-2"
+                >
                   {authorName ||
                     intl.formatMessage({
                       id: 'portal.postDetail.metadata.authorFallback',
@@ -939,7 +951,7 @@ export function MetadataSidebar({
                     name={authorName}
                     fallbackClassName="text-xs"
                   />
-                  <span className="text-sm font-medium text-foreground">
+                  <span className="written text-sm font-medium text-foreground">
                     {authorName ||
                       intl.formatMessage({
                         id: 'portal.postDetail.metadata.authorFallback',

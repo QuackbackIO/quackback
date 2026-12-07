@@ -96,6 +96,7 @@ function walkLane(
 /** Walk a tree into the vertical document the step list renders. */
 export function walkStepList(input: StepListInput): StepListDocument {
   const ctx: StepContentContext = {
+    intl: input.intl,
     labels: input.labels,
     stepIssues: input.stepIssues,
     selectedId: input.selectedId,

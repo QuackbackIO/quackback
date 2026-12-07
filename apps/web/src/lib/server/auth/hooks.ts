@@ -35,6 +35,7 @@ import { AUTH_BLOCK_MESSAGES } from './redirect-errors'
 import { handleRefreshGraceHeal } from './refresh-grace'
 import { isTwoFactorPendingSession, TWO_FACTOR_PENDING_ALLOWLIST } from './two-factor-pending'
 import { captureCountryFromHeaders } from './country-capture'
+import { handleDetectedLocaleCapture } from './locale-capture'
 import { getRequestHeaders } from '@tanstack/react-start/server'
 import { getClientIp } from '@/lib/server/domains/api/rate-limit'
 import {
@@ -1267,6 +1268,11 @@ async function refreshSsoProfile(
       return
     }
     log.info({ user_id: userId, provider_id: providerId, fields }, 'refreshed sso profile')
+    if (changes.name !== undefined) {
+      const { reevaluateSegmentsForPerson } =
+        await import('@/lib/server/domains/segments/segment-person-change')
+      await reevaluateSegmentsForPerson({ userId }, ['name'], 'sso_profile')
+    }
   }
 
   // Unknown state is left alone rather than overwritten.
@@ -1863,6 +1869,9 @@ export async function handleNewDeviceNotification(
       to
         ? sendNewSignInEmail({
             to,
+            i18n: await (
+              await import('@/lib/server/email/email-locale')
+            ).recipientEmailLocale({ userId }, { skipDetected: true }),
             workspaceName: workspace?.name,
             occurredAt,
             ipAddress: ip,
@@ -1870,7 +1879,6 @@ export async function handleNewDeviceNotification(
             location,
             settingsUrl: ssoEnforced ? undefined : settingsUrl,
             ssoEnforced,
-            logoUrl: workspace?.brandingData?.logoUrl ?? undefined,
           })
         : Promise.resolve(),
       recordAuditEvent({
@@ -1951,6 +1959,9 @@ export async function handleCountryCapture(ctx: {
       .update(userTable)
       .set({ country })
       .where(eq(userTable.id, userId as UserId))
+    const { reevaluateSegmentsForPerson } =
+      await import('@/lib/server/domains/segments/segment-person-change')
+    await reevaluateSegmentsForPerson({ userId: userId as UserId }, ['country'], 'country_capture')
   } catch (error) {
     log.error({ err: error }, 'country capture failed')
   }
@@ -2143,6 +2154,12 @@ export const hooksAfter = createAuthMiddleware(async (ctx) => {
   await handleSignInSuccessAudit(ctx as Parameters<typeof handleSignInSuccessAudit>[0])
   // Geo-IP country from CDN headers; written best-effort, never blocks.
   await handleCountryCapture(ctx as Parameters<typeof handleCountryCapture>[0])
+  // The browser's language, for emails; separate from the country so a
+  // request without a geo header still records it.
+  await handleDetectedLocaleCapture(
+    ctx as Parameters<typeof handleDetectedLocaleCapture>[0],
+    getRequestHeaders
+  )
   // Fires only on a real sign-in path when an additional device is unseen.
   await handleNewDeviceNotification(
     ctx as Parameters<typeof handleNewDeviceNotification>[0],

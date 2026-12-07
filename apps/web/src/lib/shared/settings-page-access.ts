@@ -17,7 +17,7 @@ import { PERMISSIONS, type PermissionKey } from './permissions'
 import { AI_ANY_PERMISSIONS } from './ai-permissions'
 import { DOMAINS_PAGE_PERMISSIONS } from './domains-permissions'
 import { PORTAL_PAGE_GATE } from './portal-settings-tabs'
-import { EMAIL_SENDING_PERMISSION } from './email-sending-permissions'
+import { EMAIL_PAGE_PERMISSIONS } from './email-sending-permissions'
 
 /**
  * The ways into a page: a viewer who holds every permission of any one of
@@ -55,11 +55,14 @@ export const SETTINGS_PAGE_ACCESS = {
   '/admin/settings/changelog': one(PERMISSIONS.CHANGELOG_MANAGE),
   '/admin/settings/status': one(PERMISSIONS.STATUS_PAGE_MANAGE),
   // AI & Automation
-  '/admin/settings/agent': one(PERMISSIONS.AI_CUSTOMER_MANAGE),
-  '/admin/settings/copilot': one(PERMISSIONS.AI_TEAMMATE_MANAGE),
-  '/admin/settings/skills': any(AI_ANY_PERMISSIONS),
-  '/admin/settings/connectors': any(AI_ANY_PERMISSIONS),
-  '/admin/settings/connectors/$connectorId': any(AI_ANY_PERMISSIONS),
+  // Quackback AI: every tab opens to either AI permission. Inside a tab, the
+  // Agent's controls need ai.customer.manage and Copilot's ai.teammate.manage;
+  // each shows only to a holder.
+  '/admin/settings/ai/setup': any(AI_ANY_PERMISSIONS),
+  '/admin/settings/ai/training': any(AI_ANY_PERMISSIONS),
+  '/admin/settings/ai/skills': any(AI_ANY_PERMISSIONS),
+  '/admin/settings/ai/actions': any(AI_ANY_PERMISSIONS),
+  '/admin/settings/ai/actions/$connectorId': any(AI_ANY_PERMISSIONS),
   // Workflows are read under routing.manage and changed under workflow.manage.
   '/admin/settings/workflows': all(PERMISSIONS.ROUTING_MANAGE, PERMISSIONS.WORKFLOW_MANAGE),
   '/admin/settings/workflows/$workflowId': all(
@@ -70,7 +73,9 @@ export const SETTINGS_PAGE_ACCESS = {
   '/admin/settings/general': one(PERMISSIONS.SETTINGS_MANAGE),
   '/admin/settings/domains': any(DOMAINS_PAGE_PERMISSIONS),
   '/admin/settings/domains/$domain': any(DOMAINS_PAGE_PERMISSIONS),
-  '/admin/settings/email': one(EMAIL_SENDING_PERMISSION),
+  // The Emails tab opens to anyone who can change one email switch; its
+  // Sender tab needs settings.manage too (email-settings-tabs.ts).
+  '/admin/settings/email': any(EMAIL_PAGE_PERMISSIONS),
   // Design needs settings.branding; Custom domains settings.custom_domain.
   '/admin/settings/portal': PORTAL_PAGE_GATE,
   // Reads and publishes the portal's look, tabs and welcome message.
@@ -124,9 +129,6 @@ export const SETTINGS_PAGE_ACTIONS: Partial<Record<GatedSettingsPage, readonly P
   '/admin/settings/channels/github': [PERMISSIONS.CHANNEL_ACCOUNT_MANAGE],
   '/admin/settings/workflows': [PERMISSIONS.WORKFLOW_MANAGE],
   '/admin/settings/workflows/$workflowId': [PERMISSIONS.WORKFLOW_MANAGE],
-  // The assistant settings read is shared by both AI pages.
-  '/admin/settings/agent': [PERMISSIONS.AI_CUSTOMER_MANAGE],
-  '/admin/settings/copilot': [PERMISSIONS.AI_TEAMMATE_MANAGE],
   '/admin/settings/members/roles/new': [PERMISSIONS.ROLE_MANAGE],
   // No gated read of their own.
   '/admin/settings/channels/email': [PERMISSIONS.CHANNEL_ACCOUNT_MANAGE],

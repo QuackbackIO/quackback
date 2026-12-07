@@ -22,7 +22,7 @@ export function WhoRepliesFirstCard() {
   const canOfficeHours = usePermission(PERMISSIONS.OFFICE_HOURS_MANAGE)
   const settings = useWorkspaceSettings()
   const flags = settings?.featureFlags as FeatureFlags | undefined
-  const onAgentPage = pathname === '/admin/settings/agent'
+  const onAgentPage = pathname === '/admin/settings/ai/setup'
   const onWorkflowsPage =
     pathname === '/admin/settings/workflows' || pathname.startsWith('/admin/settings/workflows/')
   const showManageQuinn = canAgent && !onAgentPage
@@ -50,7 +50,7 @@ export function WhoRepliesFirstCard() {
         defaultMessage: WHO_REPLIES_FIRST.title,
       })}
     >
-      <ol className="list-decimal space-y-0.5 pl-[18px] text-xs leading-[1.7] text-muted-foreground">
+      <ol className="list-decimal space-y-0.5 ps-[18px] text-xs leading-[1.7] text-muted-foreground">
         {WHO_REPLIES_FIRST.steps.map((step) => (
           <li key={step.id}>
             {intl.formatMessage({ id: step.id, defaultMessage: step.defaultMessage }, rich)}
@@ -61,7 +61,7 @@ export function WhoRepliesFirstCard() {
         <div className="mt-2 flex flex-wrap gap-3.5 text-xs">
           {showManageQuinn && (
             <Link
-              to="/admin/settings/agent"
+              to="/admin/settings/ai/setup"
               className={`${INLINE_LINK} focus-visible:rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/50`}
             >
               {intl.formatMessage({

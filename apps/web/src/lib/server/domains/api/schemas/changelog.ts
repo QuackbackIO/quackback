@@ -36,14 +36,43 @@ const LinkedPostIdsSchema = z
   })
 
 const ANNOUNCE_ON_LAUNCHER_DESCRIPTION =
-  "Whether the widget's \"What's new\" card above the launcher may announce this entry, when the workspace announces new entries there. Off still counts the entry as unread and lists it in the widget's changelog."
+  "Per-update launcher choice. True (Card): the widget may show the What's new card above the closed launcher for this entry. False (Dot): no card; the entry still counts as unread, which marks the launcher with a dot, and it is listed in the widget's Changelog tab. Only matters when the workspace shows cards for new updates; otherwise every entry just marks the launcher."
 const AnnounceOnLauncherSchema = z.boolean()
+
+/** One language of an entry, as the API lists it. */
+export const ChangelogTranslationSummarySchema = z.object({
+  locale: z.string().meta({ example: 'de' }),
+  status: z.enum(['draft', 'published']),
+  title: z.string().meta({ example: 'Dunkelmodus' }),
+  updatedAt: TimestampSchema,
+  needsUpdate: z.boolean().meta({
+    description: "The entry's title or body changed after this version was made",
+  }),
+})
+
+/** `?locale=`: the entry in one language. */
+export const CHANGELOG_LOCALE_QUERY = {
+  name: 'locale',
+  in: 'query',
+  schema: { type: 'string' },
+  description:
+    "Read the entry in this language (en, de, fr, es, ar, ru, pt-br, zh-cn, zh-tw, nl, pl, th, uk): its published version there, else its own text. The answer's language says which language the text is in, and fellBack is true when the entry has no published version in the asked language.",
+} as const
 
 // Changelog entry schema (API response)
 const ChangelogEntrySchema = z.object({
   id: TypeIdSchema.meta({ example: 'changelog_01h455vb4pex5vsknk084sn02q' }),
   title: z.string().meta({ example: 'New Dark Mode Feature' }),
   content: z.string().meta({ example: "We've added a dark mode option..." }),
+  language: z.string().meta({
+    description:
+      "The language the title and content are written in: the entry's own language, or the asked one (?locale=) when it has a published version there",
+    example: 'en',
+  }),
+  fellBack: z.boolean().meta({
+    description:
+      'True when a language was asked for (?locale=) and the entry has no published version in it, so its own text is returned',
+  }),
   publishedAt: NullableTimestampSchema.meta({
     description: 'When the entry was published (null if draft)',
   }),
@@ -58,6 +87,9 @@ const ChangelogEntrySchema = z.object({
   }),
   linkedPosts: z.array(LinkedPostSchema).meta({
     description: 'Posts linked to this changelog entry',
+  }),
+  translations: z.array(ChangelogTranslationSummarySchema).meta({
+    description: "The entry's versions in other languages, drafts included",
   }),
 })
 
@@ -136,6 +168,7 @@ registerPath('/changelog', {
         schema: { type: 'integer', default: 20, maximum: 100 },
         description: 'Items per page',
       },
+      CHANGELOG_LOCALE_QUERY,
     ],
     responses: {
       200: {
@@ -203,6 +236,7 @@ registerPath('/changelog/{entryId}', {
         schema: { type: 'string' },
         description: 'Changelog entry ID',
       },
+      CHANGELOG_LOCALE_QUERY,
     ],
     responses: {
       200: {

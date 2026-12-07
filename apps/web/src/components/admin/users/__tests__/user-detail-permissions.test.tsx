@@ -14,7 +14,8 @@
  */
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import type { ReactNode } from 'react'
-import { render, screen, cleanup, fireEvent } from '@testing-library/react'
+import { screen, cleanup, fireEvent } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import type { PortalUserDetail } from '@/lib/shared/types'
 import type { PrincipalId } from '@quackback/ids'
@@ -109,6 +110,7 @@ const PORTAL_USER: PortalUserDetail = {
   contactEmail: null,
   lastSeenAt: null,
   country: null,
+  language: { language: null, source: null, chosen: null, detected: null },
   teamRole: null,
   hasSignedIn: true,
   engagedPosts: [],
@@ -127,7 +129,7 @@ function renderAs(
 ) {
   route.role = viewer.role
   route.permissions = viewer.permissions
-  render(
+  renderInEnglish(
     <QueryClientProvider client={new QueryClient()}>
       <UserDetail
         user={user}

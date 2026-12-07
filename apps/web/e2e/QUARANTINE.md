@@ -68,15 +68,6 @@ job leaves it out, so it cannot hide new failures.
 
 ### Product suite: people (users and companies)
 
-- PPL-U-64 · fix: #1240
-  `people/users-api.spec.ts` › REST /api/v1/users › PPL-U-64 an unknown or
-  teammate id is refused as a missing user, not a "Member". Product bug:
-  `removePortalUser` throws `MEMBER_NOT_FOUND`, which `handleDomainError` maps
-  to "Member not found" (`apps/web/src/lib/server/domains/api/responses.ts:182`),
-  so DELETE /api/v1/users/:id on an unknown portal user talks about a member.
-  Fix: throw a `USER_NOT_FOUND` (or a portal-user code) from
-  `removePortalUser` (`user.service.ts:476`), or map the error in the route.
-  review by: 2026-12-03.
 - PPL-U-60 PPL-U-61 PPL-U-66 · fix: #1193 (issue #886)
   `people/users-api.spec.ts` › REST /api/v1/users › PPL-U-60 PATCH merges
   coerced attributes, unsets null keys and sets the external id; PPL-U-61
@@ -106,18 +97,6 @@ proved by a separate test that is not quarantined. Every entry has review by:
   or `externalId`, identify with `attributes`) interpolates the removals array
   into SQL as a parameter list instead of an array: 500 "malformed array
   literal" (`domains/users/user.identify.ts:81`, `:257`).
-
-### Product suite: API MCP
-
-Each test asserts the right behaviour; the working part of each journey is
-proved by a separate test that is not quarantined where one exists.
-
-- API-M-73 · fix: #812
-  `platform/mcp-content.spec.ts` › API-M-73 publishing an already published
-  entry keeps its date. Product bug: `update_changelog({ publish: true })`
-  resets `publishedAt` to now (`apps/web/src/lib/server/mcp/tools/changelog.ts`
-  update_changelog maps `publish: true` to `{ type: 'published' }`). Fixed by
-  open PR #812. review by: 2026-12-03.
 
 ### Product suite: FBP feed, submit and voting
 

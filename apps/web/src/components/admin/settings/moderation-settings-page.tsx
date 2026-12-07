@@ -1,4 +1,5 @@
 import { useState, useTransition } from 'react'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useRouter } from '@tanstack/react-router'
 import { useSuspenseQuery } from '@tanstack/react-query'
 import { settingsQueries } from '@/lib/client/queries/settings'
@@ -6,7 +7,7 @@ import { useUpdateModerationDefault } from '@/lib/client/mutations/settings'
 import { ArrowTopRightOnSquareIcon } from '@heroicons/react/16/solid'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
-import { SettingsCard } from '@/components/admin/settings/settings-card'
+import { SettingsCard, AllEmailsLink } from '@/components/admin/settings/settings-card'
 import { SettingsPage } from '@/components/admin/settings/settings-page'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
 import { Switch } from '@/components/ui/switch'
@@ -19,6 +20,7 @@ import {
 type ModerationInput = Parameters<ReturnType<typeof useUpdateModerationDefault>['mutateAsync']>[0]
 
 export function ModerationPage() {
+  const intl = useIntl()
   const router = useRouter()
   const updateModerationDefault = useUpdateModerationDefault()
   const portalConfigQuery = useSuspenseQuery(settingsQueries.portalPageConfig())
@@ -88,18 +90,30 @@ export function ModerationPage() {
         <Button asChild variant="outline" size="sm">
           <Link to="/admin/feedback/moderation">
             <ArrowTopRightOnSquareIcon className="size-4" />
-            Open queue
+            <FormattedMessage
+              id="admin.settings.moderation.page.openQueue"
+              defaultMessage="Open queue"
+            />
           </Link>
         </Button>
       }
     >
       <SettingsCard
-        title="Approval"
-        description="Posts from these groups wait for review before they publish."
+        title={intl.formatMessage({
+          id: 'admin.settings.moderation.page.approvalTitle',
+          defaultMessage: 'Approval',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.moderation.page.approvalDescription',
+          defaultMessage: 'Posts from these groups wait for review before they publish.',
+        })}
       >
         <SettingRows>
           <SettingRow
-            label="Anonymous posts"
+            label={intl.formatMessage({
+              id: 'admin.settings.moderation.page.anonymous',
+              defaultMessage: 'Anonymous posts',
+            })}
             htmlFor="moderate-anonymous"
             disabled={disabled}
             control={
@@ -112,7 +126,10 @@ export function ModerationPage() {
             }
           />
           <SettingRow
-            label="Signed-in posts"
+            label={intl.formatMessage({
+              id: 'admin.settings.moderation.page.signedIn',
+              defaultMessage: 'Signed-in posts',
+            })}
             htmlFor="moderate-authenticated"
             disabled={disabled}
             control={
@@ -125,28 +142,43 @@ export function ModerationPage() {
             }
           />
           <SettingRow
-            label="Email authors the decision"
+            label={intl.formatMessage({
+              id: 'admin.settings.moderation.page.emailDecision',
+              defaultMessage: 'Email authors the decision',
+            })}
             htmlFor="moderation-email-decisions"
             disabled={disabled}
             control={
-              <Switch
-                id="moderation-email-decisions"
-                checked={emailDecisions}
-                onCheckedChange={updateEmailDecisions}
-                disabled={disabled}
-              />
+              <>
+                <AllEmailsLink group="feedback" />
+                <Switch
+                  id="moderation-email-decisions"
+                  checked={emailDecisions}
+                  onCheckedChange={updateEmailDecisions}
+                  disabled={disabled}
+                />
+              </>
             }
           />
         </SettingRows>
       </SettingsCard>
 
       <SettingsCard
-        title="Content review"
-        description="Hold posts and comments for review when they contain:"
+        title={intl.formatMessage({
+          id: 'admin.settings.moderation.page.contentTitle',
+          defaultMessage: 'Content review',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.moderation.page.contentDescription',
+          defaultMessage: 'Hold posts and comments for review when they contain:',
+        })}
       >
         <SettingRows>
           <SettingRow
-            label="Images"
+            label={intl.formatMessage({
+              id: 'admin.settings.moderation.page.images',
+              defaultMessage: 'Images',
+            })}
             htmlFor="moderate-images"
             disabled={disabled}
             control={
@@ -159,7 +191,10 @@ export function ModerationPage() {
             }
           />
           <SettingRow
-            label="Links"
+            label={intl.formatMessage({
+              id: 'admin.settings.moderation.page.links',
+              defaultMessage: 'Links',
+            })}
             htmlFor="moderate-links"
             disabled={disabled}
             control={

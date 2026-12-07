@@ -57,6 +57,7 @@ import {
   addressModeFor,
 } from '@/lib/server/domains/channel-accounts/sending-address'
 import {
+  domainActionFailure,
   domainActionMessage,
   isDomainActionRefusal,
   type DomainAction,
@@ -81,10 +82,14 @@ async function withDomainActionMessage<T>(action: DomainAction, run: () => Promi
   } catch (error) {
     if (!isDomainActionRefusal(error)) {
       log.error({ err: error, action }, 'sending domain action failed')
-      throw new ServiceUnavailableError(
-        'SENDING_DOMAIN_ACTION_FAILED',
-        domainActionMessage(error, action),
-        error
+      // The values cross with the code, so the page words the failure itself.
+      throw Object.assign(
+        new ServiceUnavailableError(
+          'SENDING_DOMAIN_ACTION_FAILED',
+          domainActionMessage(error, action),
+          error
+        ),
+        { values: domainActionFailure(error, action) }
       )
     }
     throw new ValidationError(

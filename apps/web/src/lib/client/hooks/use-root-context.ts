@@ -20,6 +20,11 @@ export function useSessionContext() {
   return useRouteContext({ from: '__root__', select: (context) => context.session })
 }
 
+/** The language this viewer reads the portal in (chosen, then browser, then main). */
+export function useVisitorLocale() {
+  return useRouteContext({ from: '__root__', select: (context) => context.visitorLocale })
+}
+
 export function useUserRole() {
   return useRouteContext({ from: '__root__', select: (context) => context.userRole })
 }
@@ -47,6 +52,11 @@ export function useBillingEnabled(): boolean {
 /** Self-hosted, not the Cloud fleet, not switched off: the GitHub star prompt may show. */
 export function useGithubStarPrompt(): boolean {
   return useRouteContext({ from: '__root__', select: (context) => !!context.githubStarPrompt })
+}
+
+/** Feedback posts are translated for readers on the portal (`BootstrapData.postTranslation`). */
+export function usePostTranslationOn(): boolean {
+  return useRouteContext({ from: '__root__', select: (context) => !!context.postTranslation })
 }
 
 export function useCloudEnabled(): boolean {

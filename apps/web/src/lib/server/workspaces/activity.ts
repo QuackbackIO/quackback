@@ -100,15 +100,45 @@ const SESSION_COOKIE_MARKER = 'better-auth.session_token'
 const READ_METHODS = new Set(['GET', 'HEAD', 'OPTIONS'])
 
 /**
+ * POSTs that are not someone using the workspace.
+ *
+ * - `/api/track`: the anonymous page-view beacon, which every portal and
+ *   widget page view sends. It is an anonymous read in all but method, which
+ *   this rule otherwise ignores, and it only inserts a page-view row.
+ * - `/api/internal/billing-projection`: the control plane pushing the plan,
+ *   which it does for every workspace at once. The plan limits work it can
+ *   start runs on the clock, and a parked workspace is woken for that
+ *   (`plan-limits.deadline.ts`); the write asks the worker to look again when
+ *   it moves that clock (`billing-projection.write.ts`).
+ *
+ * The identity push still counts: a custom domain it reports can change what
+ * the plan limits count, and nothing but the wake it causes runs detection.
+ */
+const NOT_ACTIVITY_PATHS = new Set(['/api/track', '/api/internal/billing-projection'])
+
+function pathOf(url: string | undefined): string | null {
+  if (!url) return null
+  try {
+    return new URL(url, 'http://x').pathname.replace(/\/$/, '') || '/'
+  } catch {
+    return null
+  }
+}
+
+/**
  * Does this request count as someone using the workspace?
  *
- * Mutations always do. Reads do only when a session cookie or bearer token
- * identifies a caller — an anonymous read is what crawlers and scanners send.
+ * Mutations do, except the page-view beacon and the billing push. Reads do only when a session
+ * cookie or bearer token identifies a caller — an anonymous read is what
+ * crawlers and scanners send.
  */
 export function isActivitySignal(request: {
   method: string
+  url?: string
   headers: { get(name: string): string | null }
 }): boolean {
+  const path = pathOf(request.url)
+  if (path !== null && NOT_ACTIVITY_PATHS.has(path)) return false
   if (!READ_METHODS.has(request.method.toUpperCase())) return true
   if ((request.headers.get('cookie') ?? '').includes(SESSION_COOKIE_MARKER)) return true
   return (request.headers.get('authorization') ?? '').startsWith('Bearer ')

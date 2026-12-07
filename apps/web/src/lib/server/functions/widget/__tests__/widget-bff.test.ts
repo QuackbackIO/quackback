@@ -76,20 +76,12 @@ const hoisted = vi.hoisted(() => {
     serializeCategory: vi.fn((c: unknown) => c),
     serializeArticle: vi.fn((a: unknown) => a),
   }
-  // Real behaviour: the requested locale, else the help center's default.
-  const withDefaultLocaleFallback = vi.fn(
-    async (locale: string, _fallback: string, load: (loc: string) => Promise<unknown>) => ({
-      value: await load(locale),
-      locale,
-    })
-  )
   return {
     requireWidgetAuth,
     getOptionalWidgetAuth,
     requireAuth,
     getOptionalAuth,
     run,
-    withDefaultLocaleFallback,
   }
 })
 
@@ -179,9 +171,6 @@ vi.mock('@/lib/server/domains/api/rate-limit', () => ({
   getClientIp: (headers: Headers) => headers.get('x-forwarded-for') ?? 'unknown',
 }))
 vi.mock('@/lib/shared/widget/article-ref', () => ({ canonicalArticleTypeId: () => null }))
-vi.mock('@/lib/shared/widget/article-locale', () => ({
-  withDefaultLocaleFallback: hoisted.withDefaultLocaleFallback,
-}))
 vi.mock('@/lib/server/domains/settings/settings.service', () => ({
   getHelpCenterConfig: hoisted.run.getHelpCenterConfig,
 }))
@@ -539,6 +528,40 @@ describe('widget help reads pick a language the help center has', () => {
     expect(hoisted.run.listPublicCategoriesWithFallback).toHaveBeenCalledWith('fr', READER)
   })
 
+  it('lists collections in another regional form of the visitor language when only that one is enabled', async () => {
+    hoisted.run.getHelpCenterConfig.mockResolvedValue({
+      locales: { default: 'en', additional: ['pt-br'], chrome: {} },
+    })
+    await widgetListPublicCategoriesFn({ data: { locale: 'pt-pt' } })
+    expect(hoisted.run.listPublicCategoriesWithFallback).toHaveBeenCalledWith('pt-br', READER)
+  })
+
+  it('opens a sibling-language article without calling it untranslated', async () => {
+    hoisted.run.getHelpCenterConfig.mockResolvedValue({
+      locales: { default: 'en', additional: ['pt-br'], chrome: {} },
+    })
+    const article = await widgetResolvePublicArticleRefFn({
+      data: { ref: 'getting-started', locale: 'pt-pt' },
+    })
+    expect(article?.resolvedLocale).toBe('pt-br')
+  })
+
+  it('keeps a main-language reader on the main language when a sibling is an extra language', async () => {
+    hoisted.run.getHelpCenterConfig.mockResolvedValue({
+      locales: { default: 'pt-br', additional: ['pt-pt'], chrome: {} },
+    })
+    await widgetListPublicCategoriesFn({ data: { locale: 'pt-br' } })
+    expect(hoisted.run.listPublicCategoriesWithFallback).toHaveBeenCalledWith('pt-br', READER)
+  })
+
+  it('never lists Simplified Chinese for a Traditional Chinese reader', async () => {
+    hoisted.run.getHelpCenterConfig.mockResolvedValue({
+      locales: { default: 'en', additional: ['zh-cn'], chrome: {} },
+    })
+    await widgetListPublicCategoriesFn({ data: { locale: 'zh-tw' } })
+    expect(hoisted.run.listPublicCategoriesWithFallback).toHaveBeenCalledWith('en', READER)
+  })
+
   it('uses the help center default when no locale is sent', async () => {
     hoisted.run.getHelpCenterConfig.mockResolvedValue({
       locales: { default: 'nl', additional: [], chrome: {} },
@@ -557,12 +580,14 @@ describe('widget help reads pick a language the help center has', () => {
   })
 
   it('opens an article in the default language when the visitor language is not enabled', async () => {
-    await widgetResolvePublicArticleRefFn({ data: { ref: 'getting-started', locale: 'de' } })
-    expect(hoisted.withDefaultLocaleFallback).toHaveBeenCalledWith(
+    const article = await widgetResolvePublicArticleRefFn({
+      data: { ref: 'getting-started', locale: 'de' },
+    })
+    expect(hoisted.run.getPublicArticleBySlugForLocale).toHaveBeenCalledWith(
+      'getting-started',
       'en',
-      'en',
-      expect.any(Function),
-      expect.any(Function)
+      READER
     )
+    expect(article?.resolvedLocale).toBe('en')
   })
 })

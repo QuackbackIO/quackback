@@ -16,16 +16,19 @@
  * into ReactFlow's `nodes`/`edges` props, but every function below is a plain
  * data transform, exercised directly by flow-layout.test.ts.
  */
+import type { IntlShape, MessageDescriptor } from 'react-intl'
 import {
-  ACTION_LABELS,
-  BLOCK_STEP_LABELS,
+  ACTION_MESSAGES,
+  BLOCK_STEP_MESSAGES,
+  pathLabel,
   durationPhrase,
   frequencyCapSummary,
   PATH_LETTERS,
-  PRIORITY_LABELS,
+  PRIORITY_MESSAGES,
   RATING_EMOJI,
   RATING_KEYS,
   TRIGGER_CHANNELS,
+  CONDITION_OPTION_MESSAGES,
   blockBodyPreview,
   collectDataSummary,
   collectReplySummary,
@@ -51,6 +54,7 @@ import {
 import { truncate } from '@/lib/shared/utils/string'
 import { ASSISTANT_WAIT_MINUTES_WHEN_AUTO_CLOSE_OFF } from '@/lib/shared/workflows/abandoned-auto-close'
 import {
+  CARD_MESSAGES,
   ACTION_TONE,
   assistantEscalatePhrase,
   describeBranchPath,
@@ -178,8 +182,9 @@ export interface FlowLayoutInput {
    *  — 'any'/unset shows no chip, same presence-only treatment as
    *  triggerAudience. */
   triggerSendWindow?: SendWindow
+  intl: IntlShape
   labels: EntityLabels
-  stepIssues: ReadonlyMap<string, string>
+  stepIssues: ReadonlyMap<string, unknown>
   selectedId: string | null
   /** Minutes until a silent Quinn park escalates (engine: 10, or auto-close waitMinutes). */
   assistantEscalateMinutes?: number
@@ -238,54 +243,91 @@ export function endNodeId(location: StepLocation): string {
 // Per-step card content (eyebrow/title/tone/chips/meta)
 // ---------------------------------------------------------------------------
 
-function actionChips(action: GraphAction, labels: EntityLabels): ChipData[] {
+function actionChips(intl: IntlShape, action: GraphAction, labels: EntityLabels): ChipData[] {
+  const t = (message: MessageDescriptor, values?: Record<string, string | number>) =>
+    intl.formatMessage(message, values)
   switch (action.type) {
     case 'assign_agent':
-      return [{ label: named(action.principalId, labels.members, 'Choose a teammate…') }]
+      return [{ label: named(action.principalId, labels.members, t(CARD_MESSAGES.chooseTeammate)) }]
     case 'assign_team':
-      return [{ label: named(action.teamId, labels.teams, 'Choose a team…') }]
+      return [{ label: named(action.teamId, labels.teams, t(CARD_MESSAGES.chooseTeam)) }]
     case 'add_tag':
     case 'remove_tag':
-      return [{ label: named(action.tagId, labels.tags, 'Choose a tag…') }]
+      return [{ label: named(action.tagId, labels.tags, t(CARD_MESSAGES.chooseTag)) }]
     case 'set_priority':
       return [
         {
-          label: PRIORITY_LABELS[action.priority],
+          label: t(PRIORITY_MESSAGES[action.priority]),
           tone: action.priority === 'high' || action.priority === 'urgent' ? 'amber' : undefined,
         },
       ]
     case 'apply_sla':
-      return [{ label: named(action.policyId, labels.slaPolicies, 'Choose an SLA policy…') }]
+      return [{ label: named(action.policyId, labels.slaPolicies, t(CARD_MESSAGES.chooseSla)) }]
     case 'set_attribute':
-      return [{ label: action.key || 'Choose an attribute…' }]
+      return [{ label: action.key || t(CARD_MESSAGES.chooseAttribute) }]
     case 'snooze':
       return [
         {
           label:
             'seconds' in action
-              ? `For ${durationPhrase(action.seconds)}`
+              ? t(CARD_MESSAGES.forDuration, { duration: durationPhrase(intl, action.seconds) })
               : action.untilIso
                 ? snoozeUntilLabel(action.untilIso, labels)
-                : 'Until they reply',
+                : t(CARD_MESSAGES.untilReply),
         },
       ]
     case 'add_note':
-      return [{ label: action.body.trim() ? truncate(action.body.trim(), 40) : 'Write a note…' }]
+      return [
+        {
+          label: action.body.trim() ? truncate(action.body.trim(), 40) : t(CARD_MESSAGES.writeNote),
+        },
+      ]
     case 'set_ticket_status':
-      return [{ label: named(action.statusId, labels.ticketStatuses, 'Choose a status…') }]
+      return [
+        { label: named(action.statusId, labels.ticketStatuses, t(CARD_MESSAGES.chooseStatus)) },
+      ]
     case 'send_webhook':
-      return [{ label: action.url ? truncate(action.url, 40) : 'Set a URL…' }]
+      return [{ label: action.url ? truncate(action.url, 40) : t(CARD_MESSAGES.setUrl) }]
+    case 'notify_team':
+      return action.principalIds.length > 0
+        ? action.principalIds.map((id) => ({ label: named(id, labels.members, '…') }))
+        : [{ label: t(CARD_MESSAGES.chooseTeammates) }]
+    case 'post_to_chat':
+      return [{ label: action.channelId || t(CARD_MESSAGES.chooseChannel) }]
+    case 'snooze_status_incident':
+      return [
+        {
+          label: t(CARD_MESSAGES.forDuration, {
+            duration: durationPhrase(intl, action.minutes * 60),
+          }),
+        },
+      ]
+    case 'add_status_incident_update':
+      return [
+        {
+          label: action.body.trim()
+            ? truncate(action.body.trim(), 40)
+            : t(CARD_MESSAGES.writeUpdate),
+        },
+      ]
     case 'close':
     case 'reopen':
     case 'convert_to_ticket':
+    case 'post_status_incident':
       return []
   }
 }
 
 function buildStepNodeData(
   step: TreeStep,
-  ctx: Pick<FlowLayoutInput, 'labels' | 'stepIssues' | 'selectedId' | 'assistantEscalateMinutes'>
+  ctx: Pick<
+    FlowLayoutInput,
+    'intl' | 'labels' | 'stepIssues' | 'selectedId' | 'assistantEscalateMinutes'
+  >
 ): StepNodeData {
+  const intl = ctx.intl
+  const t = (message: MessageDescriptor, values?: Record<string, string | number>) =>
+    intl.formatMessage(message, values)
   const base = {
     stepId: step.id,
     warn: ctx.stepIssues.has(step.id),
@@ -296,11 +338,12 @@ function buildStepNodeData(
     case 'condition':
       return {
         ...base,
-        eyebrow: 'Condition',
-        title: 'Continue if…',
+        eyebrow: t(CARD_MESSAGES.condition),
+        title: t(CARD_MESSAGES.continueIf),
         icon: 'condition',
         tone: 'violet',
         meta: conditionSummary(
+          intl,
           step.condition,
           ctx.labels.attributes,
           ctx.labels.teams,
@@ -313,35 +356,35 @@ function buildStepNodeData(
       const n = step.paths.length
       return {
         ...base,
-        eyebrow: 'Branch · first match',
-        title: `${n} path${n === 1 ? '' : 's'}`,
+        eyebrow: t(CARD_MESSAGES.branchFirstMatch),
+        title: t(CARD_MESSAGES.paths, { count: n }),
         icon: 'branch',
         tone: 'violet',
-        meta: `${n} path${n === 1 ? '' : 's'} · evaluated top to bottom`,
+        meta: t(CARD_MESSAGES.pathsEvaluated, { count: n }),
         nestedCount: step.paths.reduce((sum, p) => sum + countSteps(p.steps), 0),
       }
     }
     case 'wait':
       return {
         ...base,
-        eyebrow: 'Wait',
-        title: waitSummary(step.seconds),
+        eyebrow: t(CARD_MESSAGES.wait),
+        title: waitSummary(intl, step.seconds),
         icon: 'wait',
         tone: 'amber',
       }
     case 'action':
       return {
         ...base,
-        eyebrow: 'Action',
-        title: ACTION_LABELS[step.action.type],
+        eyebrow: t(CARD_MESSAGES.action),
+        title: t(ACTION_MESSAGES[step.action.type]),
         icon: step.action.type,
         tone: ACTION_TONE[step.action.type],
-        chips: actionChips(step.action, ctx.labels),
+        chips: actionChips(intl, step.action, ctx.labels),
         meta:
           step.action.type === 'close'
-            ? 'Ends the workflow'
+            ? t(CARD_MESSAGES.endsWorkflow)
             : step.action.type === 'reopen'
-              ? 'Reactivates the conversation'
+              ? t(CARD_MESSAGES.reactivates)
               : undefined,
       }
     // ── Conversational block kinds (Phase C, slice C-5) ───────────────────
@@ -351,49 +394,56 @@ function buildStepNodeData(
     case 'message':
       return {
         ...base,
-        eyebrow: 'Message',
-        title: BLOCK_STEP_LABELS.message,
+        eyebrow: t(CARD_MESSAGES.message),
+        title: t(BLOCK_STEP_MESSAGES.message),
         icon: 'message',
         tone: 'pink',
-        meta: blockBodyPreview(step.body),
+        meta: blockBodyPreview(ctx.intl, step.body),
       }
     case 'send_ticket_form':
       return {
         ...base,
-        eyebrow: 'Message',
-        title: BLOCK_STEP_LABELS.send_ticket_form,
+        eyebrow: t(CARD_MESSAGES.message),
+        title: t(BLOCK_STEP_MESSAGES.send_ticket_form),
         icon: 'send_ticket_form',
         tone: 'pink',
-        meta: isBlockBodyEmpty(step.body) ? 'Ticket intake form' : blockBodyPreview(step.body),
+        meta: isBlockBodyEmpty(step.body)
+          ? t(CARD_MESSAGES.ticketIntakeForm)
+          : blockBodyPreview(ctx.intl, step.body),
       }
     case 'show_reply_time':
       return {
         ...base,
-        eyebrow: 'Message',
-        title: BLOCK_STEP_LABELS.show_reply_time,
+        eyebrow: t(CARD_MESSAGES.message),
+        title: t(BLOCK_STEP_MESSAGES.show_reply_time),
         icon: 'show_reply_time',
         tone: 'pink',
-        meta: "We're online, typically replies in under an hour.",
+        meta: t(CARD_MESSAGES.replyTimeSample),
       }
     case 'disable_composer':
       return {
         ...base,
-        eyebrow: 'Message',
-        title: BLOCK_STEP_LABELS.disable_composer,
+        eyebrow: t(CARD_MESSAGES.message),
+        title: t(BLOCK_STEP_MESSAGES.disable_composer),
         icon: 'disable_composer',
         tone: 'pink',
-        meta: 'Composer hint: “Choose an option above”',
+        meta: t(CARD_MESSAGES.composerHint),
       }
     case 'let_assistant_answer':
       return {
         ...base,
-        eyebrow: 'Step',
-        title: BLOCK_STEP_LABELS.let_assistant_answer,
+        eyebrow: t(CARD_MESSAGES.step),
+        title: t(BLOCK_STEP_MESSAGES.let_assistant_answer),
         icon: 'let_assistant_answer',
         tone: 'pink',
         chips: [
           {
-            label: `Escalates after ${assistantEscalatePhrase(ctx.assistantEscalateMinutes ?? ASSISTANT_WAIT_MINUTES_WHEN_AUTO_CLOSE_OFF)} if the AI agent can't reply`,
+            label: t(CARD_MESSAGES.escalates, {
+              duration: assistantEscalatePhrase(
+                intl,
+                ctx.assistantEscalateMinutes ?? ASSISTANT_WAIT_MINUTES_WHEN_AUTO_CLOSE_OFF
+              ),
+            }),
             tone: 'amber',
             wrap: true,
           },
@@ -403,37 +453,37 @@ function buildStepNodeData(
     case 'reply_buttons':
       return {
         ...base,
-        eyebrow: 'Message',
-        title: BLOCK_STEP_LABELS.reply_buttons,
+        eyebrow: t(CARD_MESSAGES.message),
+        title: t(BLOCK_STEP_MESSAGES.reply_buttons),
         icon: 'reply_buttons',
         tone: 'pink',
-        meta: blockBodyPreview(step.body),
+        meta: blockBodyPreview(ctx.intl, step.body),
         chips: step.paths.map((p) => ({ label: p.label })),
         nestedCount: step.paths.reduce((sum, p) => sum + countSteps(p.steps), 0),
       }
     case 'collect_data':
       return {
         ...base,
-        eyebrow: 'Message',
-        title: BLOCK_STEP_LABELS.collect_data,
+        eyebrow: t(CARD_MESSAGES.message),
+        title: t(BLOCK_STEP_MESSAGES.collect_data),
         icon: 'collect_data',
         tone: 'pink',
-        meta: collectDataSummary(step, ctx.labels.attributes),
+        meta: collectDataSummary(intl, step, ctx.labels.attributes),
       }
     case 'collect_reply':
       return {
         ...base,
-        eyebrow: 'Message',
-        title: BLOCK_STEP_LABELS.collect_reply,
+        eyebrow: t(CARD_MESSAGES.message),
+        title: t(BLOCK_STEP_MESSAGES.collect_reply),
         icon: 'collect_reply',
         tone: 'pink',
-        meta: collectReplySummary(step, ctx.labels.attributes),
+        meta: collectReplySummary(intl, step, ctx.labels.attributes),
       }
     case 'request_csat':
       return {
         ...base,
-        eyebrow: 'Message',
-        title: BLOCK_STEP_LABELS.request_csat,
+        eyebrow: t(CARD_MESSAGES.message),
+        title: t(BLOCK_STEP_MESSAGES.request_csat),
         icon: 'request_csat',
         tone: 'pink',
         meta: RATING_KEYS.map((k) => RATING_EMOJI[k]).join(' '),
@@ -457,25 +507,34 @@ function isAudienceConfigured(condition: GraphCondition | undefined): condition 
 }
 
 function triggerSections(
+  intl: IntlShape,
   channels: string[],
   frequencyCap: FrequencyCap | undefined,
   audience: GraphCondition | undefined,
   sendWindow: SendWindow | undefined,
   labels: EntityLabels = {}
 ): StepSectionData[] {
+  const t = (message: MessageDescriptor) => intl.formatMessage(message)
   const channelChips: ChipData[] = channels.length
-    ? channels.map((c) => ({ label: TRIGGER_CHANNEL_LABELS.get(c) ?? c }))
-    : [{ label: 'All channels' }]
+    ? channels.map((c) => {
+        const message = CONDITION_OPTION_MESSAGES[`conversation.channel:${c}`]
+        return { label: message ? t(message) : (TRIGGER_CHANNEL_LABELS.get(c) ?? c) }
+      })
+    : [{ label: t(CARD_MESSAGES.allChannels) }]
   const sections: StepSectionData[] = [
-    { label: 'Channels', chips: channelChips },
-    { label: 'Frequency cap', chips: [{ label: frequencyCapSummary(frequencyCap) }] },
+    { label: t(CARD_MESSAGES.channels), chips: channelChips },
+    {
+      label: t(CARD_MESSAGES.frequencyCap),
+      chips: [{ label: frequencyCapSummary(intl, frequencyCap) }],
+    },
   ]
   if (isAudienceConfigured(audience)) {
     sections.push({
-      label: 'Audience',
+      label: t(CARD_MESSAGES.audience),
       chips: [
         {
           label: conditionSummary(
+            intl,
             audience,
             labels.attributes,
             labels.teams,
@@ -488,7 +547,10 @@ function triggerSections(
     })
   }
   if (sendWindow && sendWindow !== 'any') {
-    sections.push({ label: 'Send window', chips: [{ label: sendWindowSummary(sendWindow) }] })
+    sections.push({
+      label: t(CARD_MESSAGES.sendWindow),
+      chips: [{ label: sendWindowSummary(intl, sendWindow) }],
+    })
   }
   return sections
 }
@@ -499,6 +561,7 @@ function triggerSections(
  *  names the button/rating/outcome, matching the design brief's "button
  *  paths labeled by button text; escalation edge labeled". */
 function fanPathParts(
+  intl: IntlShape,
   step: TreeStep,
   path: KeyedPath,
   attributes: ReadonlyMap<string, AttributeFieldDef> = new Map(),
@@ -511,6 +574,7 @@ function fanPathParts(
     const branchPath = step.paths.find((p) => p.key === path.key)
     return branchPath
       ? describeBranchPath(
+          intl,
           branchPath.condition,
           attributes,
           teams,
@@ -521,7 +585,7 @@ function fanPathParts(
       : []
   }
   if (step.kind === 'reply_buttons') return [{ text: `“${path.label}”`, bold: true }]
-  return [{ text: path.label, bold: true }]
+  return [{ text: pathLabel(intl, step, path), bold: true }]
 }
 
 // ---------------------------------------------------------------------------
@@ -595,8 +659,9 @@ function emitLane(
           draggable: true,
           data: {
             badge: PATH_LETTERS[pi] ?? String(pi + 1),
-            name: path.label,
+            name: pathLabel(input.intl, step, path),
             parts: fanPathParts(
+              input.intl,
               step,
               path,
               input.labels.attributes,
@@ -661,6 +726,7 @@ function computeLayout(input: FlowLayoutInput): LayoutAccumulator {
   const rootSpan = laneWidth(input.tree.steps)
   const triggerId = input.tree.triggerId
   const sections = triggerSections(
+    input.intl,
     input.triggerChannels,
     input.triggerFrequencyCap,
     input.triggerAudience,
@@ -674,7 +740,7 @@ function computeLayout(input: FlowLayoutInput): LayoutAccumulator {
     draggable: true,
     data: {
       stepId: triggerId,
-      eyebrow: 'Trigger',
+      eyebrow: input.intl.formatMessage(CARD_MESSAGES.trigger),
       title: input.triggerLabel,
       icon: 'trigger',
       tone: 'amber',

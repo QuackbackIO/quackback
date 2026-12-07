@@ -1,8 +1,10 @@
 import {
   normalizeOnboardingOutcome,
   type LaunchTaskResolution,
+  type LaunchWinModule,
   type OnboardingOutcome,
   type OutcomeTaskResolutions,
+  type TryItMark,
   type UseCaseType,
 } from '@/lib/shared/db-types'
 import type { ProductId } from '@/lib/shared/types/settings'
@@ -16,6 +18,10 @@ export interface LaunchPermissions {
   integrationManage: boolean
   helpCenterManage: boolean
   assistantManage: boolean
+  /** May post a test idea as their test customer and give it a status. */
+  tryFeedback?: boolean
+  /** May send a test message as their test customer and reply to it. */
+  trySupport?: boolean
 }
 
 export interface LaunchStatus {
@@ -29,6 +35,10 @@ export interface LaunchStatus {
   publicBoardLinkCopiedAt?: string | null
   /** When an admin first copied the status page link. */
   statusLinkCopiedAt?: string | null
+  /** When an admin first copied the help center link. */
+  helpCenterLinkCopiedAt?: string | null
+  /** What the team did trying each module as its test customer. */
+  tried?: Partial<Record<TryItMark, string>>
   hasInternalBoard?: boolean
   boardCount?: number
   maxBoards?: number | null
@@ -57,6 +67,11 @@ export interface LaunchStatus {
   hasIntegration?: boolean
   hasFirstWin?: boolean
   firstWinAt?: string | null
+  /**
+   * When each module got its first customer. Absent on a workspace that only
+   * records one win: then {@link hasFirstWin} counts for the primary goal's module.
+   */
+  firstWins?: Partial<Record<LaunchWinModule, string>>
   /** The first weeks after setup; null for an established workspace. */
   launchWindow?: LaunchWindow | null
   /** Whether the launch window is open now, by the server's clock. */
@@ -72,6 +87,8 @@ export interface LaunchStatus {
     statusPage: boolean
     integrations: boolean
     changelog?: boolean
+    /** Feedback & roadmaps is on; on unless a workspace turned it off. */
+    feedback?: boolean
     /** Quinn can answer: the plan includes the AI assistant and an AI model is configured. */
     assistant?: boolean
   }
@@ -85,7 +102,7 @@ export type LaunchTaskHref =
   | '/admin/settings/general'
   | '/admin/settings/widget/install'
   | '/admin/settings/integrations'
-  | '/admin/settings/agent'
+  | '/admin/settings/ai/setup'
   | '/admin/help-center'
   | '/admin/feedback'
   | '/admin/inbox'
@@ -258,8 +275,8 @@ export function withLaunchTaskResolution(
   return Object.keys(all).length > 0 ? all : undefined
 }
 
-/** Steps setup completes on its own: the seeded board and service, and Quinn, on by default. */
-const READY_TASK_IDS = new Set(['create-board', 'set-up-quinn', 'add-status-service'])
+/** Steps setup completes on its own: the seeded board and service. */
+const READY_TASK_IDS = new Set(['create-board', 'add-status-service'])
 
 function materializeTask(task: LaunchTaskInput, resolutions: TaskResolutionMap): LaunchTask {
   const stored = resolutions[task.id]
@@ -368,17 +385,83 @@ function buildOutcomeTasks(
     actionLabel: 'Connect Messenger',
     completedLabel: 'View installation',
   }
+  const tried = status.tried ?? {}
+  // On by default, so the AI agent is set up once a test customer sees it answer.
+  const agentAnswering = status.hasAgentAnswering === true
   const setUpQuinn: LaunchTaskInput = {
     id: 'set-up-quinn',
-    title: 'Set up the AI agent',
-    description:
-      'The AI agent answers customers in Messenger. Check its name, voice and knowledge.',
-    completed: status.hasAgentAnswering === true,
-    canAct: permissions.assistantManage,
+    ...(agentAnswering ? { variant: 'answer' } : {}),
+    title: agentAnswering ? 'See the AI agent answer' : 'Set up the AI agent',
+    description: agentAnswering
+      ? 'Send a test message: the AI agent answers it from your help center and instructions.'
+      : 'The AI agent answers customers in Messenger. Check its name, voice and knowledge.',
+    completed: agentAnswering && (Boolean(tried.agentAnswered) || status.hasFirstWin === true),
+    canAct: agentAnswering ? permissions.trySupport !== false : permissions.assistantManage,
     classification: 'prerequisite',
-    href: '/admin/settings/agent',
+    href: '/admin/settings/ai/setup',
     actionLabel: 'Set up the AI agent',
     completedLabel: 'Open Agent',
+  }
+  // The follow-up wording shows while the follow-up is still to do.
+  const feedbackTried = Boolean(tried.feedbackStatused) || status.hasFirstWin === true
+  const ideaPosted = Boolean(tried.feedbackPosted) && !feedbackTried
+  const tryFeedback: LaunchTaskInput = {
+    id: 'try-feedback',
+    ...(ideaPosted ? { variant: 'posted' } : {}),
+    title: ideaPosted ? 'Give your test idea a status' : 'Try it as a customer',
+    description: ideaPosted
+      ? 'Statuses are how customers hear back: everyone who posted or voted is emailed when an idea moves.'
+      : 'Post a test idea as your test customer and see it arrive.',
+    // A real customer makes the rehearsal moot, as it does sharing.
+    completed: feedbackTried,
+    canAct: permissions.tryFeedback !== false,
+    classification: 'prerequisite',
+    href: '/admin/feedback',
+    actionLabel: ideaPosted ? 'Open test idea' : 'Post a test idea',
+    completedLabel: 'Tried',
+  }
+  const supportTried = Boolean(tried.supportReplied) || status.hasFirstWin === true
+  const messageSent = Boolean(tried.supportStarted) && !supportTried
+  const tryMessenger: LaunchTaskInput = {
+    id: 'try-messenger',
+    ...(messageSent ? { variant: 'sent' } : {}),
+    title: messageSent ? 'Reply to your test message' : 'Try it as a customer',
+    description: messageSent
+      ? 'It is in your inbox, from your test customer. Reply the way you would to a customer.'
+      : 'Send a test message as your test customer, then reply to it from your inbox.',
+    completed: supportTried,
+    canAct: permissions.trySupport !== false,
+    classification: 'prerequisite',
+    href: '/admin/inbox',
+    search: { view: 'test' },
+    actionLabel: messageSent ? 'Open test message' : 'Send a test message',
+    completedLabel: 'Tried',
+  }
+  const shareHelpCenter: LaunchTaskInput = {
+    id: 'share-help-center',
+    title: 'Share your help center',
+    description: 'Link it from your site, app and emails so customers find answers first.',
+    completed: Boolean(status.helpCenterLinkCopiedAt) || status.hasFirstWin === true,
+    canAct: permissions.helpCenterManage,
+    classification: 'prerequisite',
+    actionLabel: 'Copy help center link',
+    completedLabel: 'Help center shared',
+  }
+  // The email shows a service; without one it would show nothing of theirs.
+  const hasService = Boolean(status.hasStatusComponent)
+  const tryStatusEmail: LaunchTaskInput = {
+    id: 'try-status-email',
+    ...(hasService ? {} : { variant: 'noService' }),
+    title: 'See what subscribers get',
+    description: hasService
+      ? 'Send yourself the email subscribers get when you post an incident.'
+      : 'Add a service first, so the email shows what subscribers would see.',
+    ...(hasService ? {} : { href: '/admin/status' as const, search: { view: 'components' } }),
+    completed: Boolean(tried.statusEmailSent) || status.hasFirstWin === true,
+    canAct: permissions.settingsManage,
+    classification: 'prerequisite',
+    actionLabel: 'Send me a test email',
+    completedLabel: 'Test email sent',
   }
   const helpDraft: LaunchTaskInput = {
     id: 'help-article',
@@ -465,12 +548,14 @@ function buildOutcomeTasks(
   }
 
   const inputs: LaunchTaskInput[] = [board]
+  // A test idea needs a board to land on; a team-only board has no customer to try it as.
+  if (status.hasBoards && outcome !== 'internal') inputs.push(tryFeedback)
   if (status.hasPublicBoard) inputs.push(distributeFeedback)
   if (features.changelog) inputs.push(publishChangelog)
-  if (features.supportInbox) inputs.push(connectMessenger)
+  if (features.supportInbox) inputs.push(tryMessenger, connectMessenger)
   if (features.supportInbox && features.assistant) inputs.push(setUpQuinn)
-  if (features.helpCenter) inputs.push(helpDraft)
-  if (features.statusPage) inputs.push(addStatusService)
+  if (features.helpCenter) inputs.push(helpDraft, shareHelpCenter)
+  if (features.statusPage) inputs.push(addStatusService, tryStatusEmail)
   if (features.statusPage && outcome === 'status_page') inputs.push(shareStatusPage)
   // Branding before invites: the portal should look like theirs before teammates see it.
   inputs.push(branding, invite)
@@ -500,11 +585,11 @@ export function buildLaunchTasks(
   // Every skip is read from one key, whichever goal's set a task came from.
   const resolutions = taskResolutionsFor(status, launchResolutionKey({ ...status, goals }))
   const taskIds: Record<OnboardingOutcome, readonly string[]> = {
-    product_feedback: ['create-board', 'distribute-feedback'],
+    product_feedback: ['create-board', 'try-feedback', 'distribute-feedback'],
     internal: ['create-board', 'invite-team'],
-    customer_support: ['connect-messenger', 'set-up-quinn'],
-    help_center: ['help-article'],
-    status_page: ['share-status-page', 'add-status-service'],
+    customer_support: ['try-messenger', 'connect-messenger', 'set-up-quinn'],
+    help_center: ['help-article', 'share-help-center'],
+    status_page: ['share-status-page', 'add-status-service', 'try-status-email'],
   }
   const tasks: LaunchTask[] = []
   const seen = new Set<string>()
@@ -534,6 +619,15 @@ export function buildLaunchTasks(
   ]
 }
 
+/**
+ * Every step one goal's plan has, with the skips the workspace stored (always
+ * under the primary goal, whichever goal's steps these are). The launch tabs
+ * build each module's tab from this.
+ */
+export function buildGoalTasks(status: LaunchStatus, goal: OnboardingOutcome): LaunchTask[] {
+  return buildOutcomeTasks(status, goal, taskResolutionsFor(status, launchResolutionKey(status)))
+}
+
 /** The outcome the plan is built around: the primary goal, private feedback as its own. */
 export function launchOutcome(status: LaunchStatus): OnboardingOutcome {
   const selected = status.goals?.[0] ?? normalizeOutcome(status.useCase)
@@ -542,23 +636,6 @@ export function launchOutcome(status: LaunchStatus): OnboardingOutcome {
 
 /** Which path a workspace walks: one per goal. */
 export type LaunchPathGoal = 'feedback' | 'private' | 'support' | 'helpCenter' | 'status'
-
-const PATH_GOAL: Record<OnboardingOutcome, LaunchPathGoal> = {
-  product_feedback: 'feedback',
-  internal: 'private',
-  customer_support: 'support',
-  help_center: 'helpCenter',
-  status_page: 'status',
-}
-
-/** The goal's one step between the live page and the first win. */
-const GOAL_STEP: Record<LaunchPathGoal, readonly string[]> = {
-  feedback: ['distribute-feedback', 'create-board'],
-  private: ['invite-team'],
-  support: ['connect-messenger'],
-  helpCenter: ['help-article'],
-  status: ['share-status-page'],
-}
 
 /** The path's first step: the page setup made live, already done. */
 export const LAUNCH_LIVE_STEP: Record<LaunchPathGoal, { id: string; defaultMessage: string }> = {
@@ -589,119 +666,7 @@ export function launchVisibilityHref(goal: LaunchPathGoal, status: LaunchStatus)
 /** The brand step: on the path of every goal whose page customers see. */
 export const BRAND_STEP_ID = 'customize-branding'
 
-export interface LaunchPath {
-  goal: LaunchPathGoal
-  /**
-   * The steps after the live page (step 1, always done): the brand step for a
-   * goal whose page customers see, the goal step, then the first win, last.
-   */
-  steps: LaunchTask[]
-  /** The step the workspace is on, 1-based, out of {@link total}. */
-  step: number
-  total: number
-  /** A customer (or, for a private board, a teammate) has acted: the plan is done. */
-  complete: boolean
-  /** The one step to lead with, or null once the plan is done. */
-  next: LaunchTask | null
-  /** Every other step, in plan order. Steps setup did itself are left out. */
-  later: LaunchTask[]
-}
-
-const isDone = (task: LaunchTask) => task.isCompleted || task.isReady
-/** Done or skipped: a skipped step is behind the plan, as it is for the Next pointer and under Later. */
-const isSettled = (task: LaunchTask) => isDone(task) || task.isSkipped
-
-/**
- * The launch plan as everything shows it: Home, the sidebar dock, the Launch
- * plan page and the setup emails all read this one path and its one count.
- * The plan stays open until the first real win, however many chores are done.
- */
-export function launchPath(status: LaunchStatus): LaunchPath {
-  const outcome = launchOutcome(status)
-  const preferred = PATH_GOAL[outcome]
-  const stepIn = (tasks: LaunchTask[], goal: LaunchPathGoal) =>
-    GOAL_STEP[goal].map((id) => tasks.find((task) => task.id === id)).find(Boolean)
-  let tasks = buildLaunchTasks(status)
-  // A goal whose module is off has no step to show: the plan falls back to
-  // feedback, built as a real goal so its board steps are in the plan.
-  if (!stepIn(tasks, preferred)) {
-    const withFeedback = buildLaunchTasks(status, [
-      ...(status.goals ?? [launchResolutionKey(status)]),
-      'product_feedback',
-    ])
-    const feedback = withFeedback.filter(
-      (task) => GOAL_STEP.feedback.includes(task.id) && !tasks.some((t) => t.id === task.id)
-    )
-    tasks = [...feedback, ...tasks]
-  }
-  const win = tasks.find((task) => task.classification === 'first_win')!
-  const goal = stepIn(tasks, preferred) ? preferred : 'feedback'
-  // A feedback goal always builds create-board, so a step is always found.
-  const goalStep = stepIn(tasks, goal)!
-  // A team-only board is never seen by customers: its brand step waits under Later.
-  const brand = goal === 'private' ? undefined : tasks.find((task) => task.id === BRAND_STEP_ID)
-  const chores = brand ? [brand, goalStep] : [goalStep]
-  const steps = [...chores, win]
-  const total = steps.length + 1
-  const complete = win.isCompleted
-  return {
-    goal,
-    steps,
-    step: complete ? total : 2 + chores.filter(isSettled).length,
-    total,
-    complete,
-    next: complete ? null : (chores.find((task) => !task.isReady && isOpenLaunchStep(task)) ?? win),
-    later: tasks.filter((task) => !steps.includes(task) && !task.isReady),
-  }
-}
-
 /** A step still to do: not done, not skipped, and in reach of whoever looks. */
 export function isOpenLaunchStep(task: LaunchTask): boolean {
   return !task.isCompleted && !task.isSkipped && task.availability !== 'blocked'
-}
-
-/** Whether the brand step is on this plan's path (rather than under Later). */
-export function brandStepOnPath(path: LaunchPath): boolean {
-  return path.steps.some((task) => task.id === BRAND_STEP_ID)
-}
-
-/**
- * The plan's other steps still to do, in plan order: every picked goal's
- * step, then the polish. Home names these; the Launch plan page lists them
- * under Later.
- */
-export function openLaterSteps(path: LaunchPath): LaunchTask[] {
-  // Once the plan is done its path is closed, so an unfinished brand step
-  // counts with the optional steps rather than vanishing.
-  const brand = path.complete ? path.steps.filter((task) => task.id === BRAND_STEP_ID) : []
-  return [...brand, ...path.later].filter(isOpenLaunchStep)
-}
-
-/** Whether any step of the plan is still open: the path to the first win, or a later step. */
-export function launchPlanHasOpenSteps(status: LaunchStatus): boolean {
-  const path = launchPath(status)
-  return !path.complete || openLaterSteps(path).length > 0
-}
-
-/** The one count: the sidebar dock and the Launch plan page show this. */
-export function launchPlanProgress(status: LaunchStatus): {
-  step: number
-  total: number
-  resolved: boolean
-} {
-  const path = launchPath(status)
-  return { step: path.step, total: path.total, resolved: path.complete }
-}
-
-/** The plan is open until the first real win. */
-export function isLaunchPlanActive(status: LaunchStatus): boolean {
-  return !launchPath(status).complete
-}
-
-/**
- * Whether the launch plan leads the owner's Home: in the launch window,
- * until the first win. Then Home has room for the workspace's counts.
- */
-export function launchPlanLeadsHome(status: LaunchStatus | undefined): boolean {
-  return status?.inLaunchWindow === true && isLaunchPlanActive(status)
 }

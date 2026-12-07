@@ -1,3 +1,5 @@
+import { errorText } from '@/lib/client/error-text'
+import { FormattedMessage, useIntl } from 'react-intl'
 import { useState, useEffect, useTransition, type ReactNode } from 'react'
 import { useRouter } from '@tanstack/react-router'
 import { useMutation } from '@tanstack/react-query'
@@ -64,6 +66,7 @@ interface TagDialogProps {
 }
 
 function TagDialog({ open, onOpenChange, tag, onSaved }: TagDialogProps) {
+  const intl = useIntl()
   const [name, setName] = useState('')
   const [description, setDescription] = useState('')
   const [color, setColor] = useState('#6b7280')
@@ -93,15 +96,30 @@ function TagDialog({ open, onOpenChange, tag, onSaved }: TagDialogProps) {
   async function handleSave() {
     const trimmedName = name.trim()
     if (!trimmedName) {
-      setError('Name is required')
+      setError(
+        intl.formatMessage({
+          id: 'admin.settings.channels.tagList.nameRequired',
+          defaultMessage: 'Name is required',
+        })
+      )
       return
     }
     if (trimmedName.length > 50) {
-      setError('Name must be 50 characters or less')
+      setError(
+        intl.formatMessage({
+          id: 'admin.settings.channels.tagList.nameTooLong',
+          defaultMessage: 'Name must be 50 characters or less',
+        })
+      )
       return
     }
     if (!/^#[0-9A-Fa-f]{6}$/.test(color)) {
-      setError('Invalid color format')
+      setError(
+        intl.formatMessage({
+          id: 'admin.settings.channels.tagList.invalidColor',
+          defaultMessage: 'Invalid color format',
+        })
+      )
       return
     }
 
@@ -133,8 +151,15 @@ function TagDialog({ open, onOpenChange, tag, onSaved }: TagDialogProps) {
       onSaved(saved)
       onOpenChange(false)
     } catch (err) {
-      const message = err instanceof Error ? err.message : 'Failed to save tag'
-      setError(message)
+      setError(
+        errorText(
+          err,
+          intl.formatMessage({
+            id: 'admin.settings.channels.tagList.saveFailed',
+            defaultMessage: 'Failed to save tag',
+          })
+        )
+      )
     } finally {
       setIsSaving(false)
     }
@@ -150,15 +175,30 @@ function TagDialog({ open, onOpenChange, tag, onSaved }: TagDialogProps) {
           }}
         >
           <DialogHeader>
-            <DialogTitle>{isEdit ? 'Edit tag' : 'New tag'}</DialogTitle>
+            <DialogTitle>
+              {isEdit
+                ? intl.formatMessage({
+                    id: 'admin.settings.channels.tagList.editTitle',
+                    defaultMessage: 'Edit tag',
+                  })
+                : intl.formatMessage({
+                    id: 'admin.settings.channels.tagList.newTitle',
+                    defaultMessage: 'New tag',
+                  })}
+            </DialogTitle>
             <DialogDescription id="tag-dialog-desc">
-              Label posts for filtering. Visible on the portal unless marked internal.
+              <FormattedMessage
+                id="admin.settings.channels.tagList.dialogDescription"
+                defaultMessage="Label posts for filtering. Visible on the portal unless marked internal."
+              />
             </DialogDescription>
           </DialogHeader>
 
           <div className="space-y-4 py-4">
             <div className="space-y-2">
-              <Label htmlFor="tag-name">Name</Label>
+              <Label htmlFor="tag-name">
+                <FormattedMessage id="admin.settings.channels.tagList.name" defaultMessage="Name" />
+              </Label>
               <div className="flex items-center gap-2">
                 <ColorPickerPopover
                   color={color}
@@ -168,8 +208,14 @@ function TagDialog({ open, onOpenChange, tag, onSaved }: TagDialogProps) {
                       type="button"
                       className="h-9 w-9 rounded-full border border-border shrink-0 hover:ring-2 hover:ring-offset-1 hover:ring-muted-foreground/50 focus-visible:ring-2 focus-visible:ring-ring"
                       style={{ backgroundColor: color }}
-                      aria-label="Color"
-                      title="Change color"
+                      aria-label={intl.formatMessage({
+                        id: 'admin.settings.channels.tagList.color',
+                        defaultMessage: 'Color',
+                      })}
+                      title={intl.formatMessage({
+                        id: 'admin.settings.channels.tagList.changeColor',
+                        defaultMessage: 'Change color',
+                      })}
                     />
                   }
                 />
@@ -177,7 +223,10 @@ function TagDialog({ open, onOpenChange, tag, onSaved }: TagDialogProps) {
                   id="tag-name"
                   value={name}
                   onChange={(e) => setName(e.target.value)}
-                  placeholder="e.g. bug, enhancement, design"
+                  placeholder={intl.formatMessage({
+                    id: 'admin.settings.channels.tagList.namePlaceholder',
+                    defaultMessage: 'e.g. bug, enhancement, design',
+                  })}
                   maxLength={50}
                   autoFocus
                   className="flex-1 min-w-0"
@@ -186,7 +235,12 @@ function TagDialog({ open, onOpenChange, tag, onSaved }: TagDialogProps) {
             </div>
 
             <div className="space-y-2">
-              <Label id="tag-visibility-label">Visibility</Label>
+              <Label id="tag-visibility-label">
+                <FormattedMessage
+                  id="admin.settings.channels.tagList.visibility"
+                  defaultMessage="Visibility"
+                />
+              </Label>
               <RadioGroup
                 value={isPublic ? 'portal' : 'internal'}
                 onValueChange={(value) => setIsPublic(value === 'portal')}
@@ -195,14 +249,26 @@ function TagDialog({ open, onOpenChange, tag, onSaved }: TagDialogProps) {
               >
                 <VisibilityCard
                   value="portal"
-                  label="Portal"
-                  description="Shown on the public portal"
+                  label={intl.formatMessage({
+                    id: 'admin.settings.channels.tagList.portal',
+                    defaultMessage: 'Portal',
+                  })}
+                  description={intl.formatMessage({
+                    id: 'admin.settings.channels.tagList.portalDescription',
+                    defaultMessage: 'Shown on the public portal',
+                  })}
                   icon={<GlobeAltIcon className="h-3.5 w-3.5" />}
                 />
                 <VisibilityCard
                   value="internal"
-                  label="Internal"
-                  description="Hidden from the portal"
+                  label={intl.formatMessage({
+                    id: 'admin.settings.channels.tagList.internal',
+                    defaultMessage: 'Internal',
+                  })}
+                  description={intl.formatMessage({
+                    id: 'admin.settings.channels.tagList.internalDescription',
+                    defaultMessage: 'Hidden from the portal',
+                  })}
                   icon={<EyeSlashIcon className="h-3.5 w-3.5" />}
                 />
               </RadioGroup>
@@ -210,13 +276,24 @@ function TagDialog({ open, onOpenChange, tag, onSaved }: TagDialogProps) {
 
             <div className="space-y-2">
               <Label htmlFor="tag-desc">
-                Description <span className="text-muted-foreground font-normal">(optional)</span>
+                <FormattedMessage
+                  id="admin.settings.channels.tagList.descriptionOptional"
+                  defaultMessage="Description <muted>(optional)</muted>"
+                  values={{
+                    muted: (chunks) => (
+                      <span className="text-muted-foreground font-normal">{chunks}</span>
+                    ),
+                  }}
+                />
               </Label>
               <Textarea
                 id="tag-desc"
                 value={description}
                 onChange={(e) => setDescription(e.target.value)}
-                placeholder="When to use this tag"
+                placeholder={intl.formatMessage({
+                  id: 'admin.settings.channels.tagList.descriptionPlaceholder',
+                  defaultMessage: 'When to use this tag',
+                })}
                 rows={2}
                 maxLength={200}
               />
@@ -232,10 +309,26 @@ function TagDialog({ open, onOpenChange, tag, onSaved }: TagDialogProps) {
               onClick={() => onOpenChange(false)}
               disabled={isSaving}
             >
-              Cancel
+              <FormattedMessage
+                id="admin.settings.channels.tagList.cancel"
+                defaultMessage="Cancel"
+              />
             </Button>
             <Button type="submit" disabled={isSaving || !name.trim()}>
-              {isSaving ? 'Saving…' : isEdit ? 'Save changes' : 'Create tag'}
+              {isSaving
+                ? intl.formatMessage({
+                    id: 'admin.settings.channels.tagList.saving',
+                    defaultMessage: 'Saving…',
+                  })
+                : isEdit
+                  ? intl.formatMessage({
+                      id: 'admin.settings.channels.tagList.save',
+                      defaultMessage: 'Save changes',
+                    })
+                  : intl.formatMessage({
+                      id: 'admin.settings.channels.tagList.create',
+                      defaultMessage: 'Create tag',
+                    })}
             </Button>
           </DialogFooter>
         </form>
@@ -260,7 +353,7 @@ function VisibilityCard({
       value={value}
       aria-label={label}
       className={cn(
-        'group flex flex-col items-stretch gap-1 rounded-lg border px-3 py-2.5 text-left transition-colors outline-none',
+        'group flex flex-col items-stretch gap-1 rounded-lg border px-3 py-2.5 text-start transition-colors outline-none',
         'border-border bg-muted/30 hover:bg-muted/60 cursor-pointer',
         'focus-visible:ring-2 focus-visible:ring-ring/50',
         'data-checked:border-primary data-checked:bg-primary/10'
@@ -285,6 +378,7 @@ interface TagsSettingsPageProps {
 }
 
 export function TagsSettingsPage({ initialTags, boards }: TagsSettingsPageProps) {
+  const intl = useIntl()
   const router = useRouter()
   const [, startTransition] = useTransition()
   const [tags, setTags] = useState(initialTags)
@@ -336,25 +430,40 @@ export function TagsSettingsPage({ initialTags, boards }: TagsSettingsPageProps)
       setTags((prev) => prev.filter((t) => t.id !== deletingTag.id))
       startTransition(() => router.invalidate())
     } catch (error) {
-      toastError(error, 'Failed to delete tag')
+      toastError(
+        error,
+        intl.formatMessage({
+          id: 'admin.settings.channels.tagList.deleteFailed',
+          defaultMessage: 'Failed to delete tag',
+        })
+      )
     } finally {
       setDeletingTag(null)
     }
   }
 
+  const newTag = (
+    <NewButton noun="tag" onClick={openCreate}>
+      <FormattedMessage id="admin.settings.channels.tagList.newTag" defaultMessage="New tag" />
+    </NewButton>
+  )
+
   return (
-    <SettingsPage
-      page="/admin/settings/tags"
-      actions={tags.length > 0 ? <NewButton noun="tag" onClick={openCreate} /> : undefined}
-    >
+    <SettingsPage page="/admin/settings/tags" actions={tags.length > 0 ? newTag : undefined}>
       <SettingsCard flush>
         {tags.length === 0 ? (
           <EmptyState
             size="compact"
             icon={TagIcon}
-            title="No tags yet"
-            description="Tags label posts for filtering."
-            action={<NewButton noun="tag" onClick={openCreate} />}
+            title={intl.formatMessage({
+              id: 'admin.settings.channels.tagList.emptyTitle',
+              defaultMessage: 'No tags yet',
+            })}
+            description={intl.formatMessage({
+              id: 'admin.settings.channels.tagList.emptyDescription',
+              defaultMessage: 'Tags label posts for filtering.',
+            })}
+            action={newTag}
           />
         ) : (
           <SettingsList>
@@ -368,7 +477,13 @@ export function TagsSettingsPage({ initialTags, boards }: TagsSettingsPageProps)
                     trigger={
                       <button
                         type="button"
-                        aria-label={`Change colour of ${tag.name}`}
+                        aria-label={intl.formatMessage(
+                          {
+                            id: 'admin.settings.channels.tagList.changeColour',
+                            defaultMessage: 'Change colour of {name}',
+                          },
+                          { name: tag.name }
+                        )}
                         className="flex cursor-pointer rounded-full hover:ring-2 hover:ring-muted-foreground/40 hover:ring-offset-1"
                       >
                         <RowDot color={tag.color} />
@@ -380,14 +495,30 @@ export function TagsSettingsPage({ initialTags, boards }: TagsSettingsPageProps)
                 badges={
                   !tag.isPublic ? (
                     <Badge size="sm" variant="secondary">
-                      Internal
+                      <FormattedMessage
+                        id="admin.settings.channels.tagList.internal"
+                        defaultMessage="Internal"
+                      />
                     </Badge>
                   ) : undefined
                 }
                 meta={tag.description || undefined}
                 actions={[
-                  { label: 'Edit', onSelect: () => openEdit(tag) },
-                  { label: 'Delete', onSelect: () => setDeletingTag(tag), destructive: true },
+                  {
+                    label: intl.formatMessage({
+                      id: 'admin.settings.channels.tagList.edit',
+                      defaultMessage: 'Edit',
+                    }),
+                    onSelect: () => openEdit(tag),
+                  },
+                  {
+                    label: intl.formatMessage({
+                      id: 'admin.settings.channels.tagList.delete',
+                      defaultMessage: 'Delete',
+                    }),
+                    onSelect: () => setDeletingTag(tag),
+                    destructive: true,
+                  },
                 ]}
               />
             ))}
@@ -409,9 +540,21 @@ export function TagsSettingsPage({ initialTags, boards }: TagsSettingsPageProps)
       <ConfirmDialog
         open={!!deletingTag}
         onOpenChange={() => setDeletingTag(null)}
-        title="Delete tag?"
-        description={`"${deletingTag?.name}" will be removed from all posts. This cannot be undone.`}
-        confirmLabel="Delete tag"
+        title={intl.formatMessage({
+          id: 'admin.settings.channels.tagList.deleteTitle',
+          defaultMessage: 'Delete tag?',
+        })}
+        description={intl.formatMessage(
+          {
+            id: 'admin.settings.channels.tagList.deleteDescription',
+            defaultMessage: '"{name}" will be removed from all posts. This cannot be undone.',
+          },
+          { name: deletingTag?.name ?? '' }
+        )}
+        confirmLabel={intl.formatMessage({
+          id: 'admin.settings.channels.tagList.deleteConfirm',
+          defaultMessage: 'Delete tag',
+        })}
         variant="destructive"
         onConfirm={handleDelete}
       />

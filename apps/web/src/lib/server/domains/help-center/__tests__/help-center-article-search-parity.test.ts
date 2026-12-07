@@ -4,6 +4,7 @@ const mockSearchArticleIdsRanked = vi.fn()
 vi.mock('../help-center-search.service', () => ({
   searchArticleIdsRanked: (...args: unknown[]) => mockSearchArticleIdsRanked(...args),
   RANKED_SEARCH_POOL: 50,
+  articleTextFilter: () => ({ op: 'articleTextFilter' }),
 }))
 
 const mockArticleFindFirst = vi.fn()

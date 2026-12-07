@@ -475,6 +475,31 @@
    reads as one link, and every other control in it sits above that layer.
    One rule here instead of positioning classes repeated on every card. */
 @layer components {
+  /* The feedback inbox row's select box: always in the row (first in tab
+     order, named for screen readers), shown on hover, on focus within the
+     row, when ticked, or while a selection is active ([data-selecting] on
+     the list). One short class per row keeps the list's markup small. */
+  .qb-row-select {
+    position: absolute;
+    inset-inline-start: 0.75rem;
+    top: 50%;
+    translate: 0 -50%;
+    width: 1rem;
+    height: 1rem;
+    cursor: pointer;
+    opacity: 0;
+    accent-color: var(--primary);
+  }
+  :hover > .qb-row-select,
+  :focus-within > .qb-row-select,
+  .qb-row-select:checked,
+  [data-selecting] .qb-row-select {
+    opacity: 1;
+  }
+  .qb-row-select:focus-visible {
+    outline: 2px solid color-mix(in oklab, var(--muted-foreground) 50%, transparent);
+    outline-offset: 2px;
+  }
   /* What sits on the header bar reads on its colour: the page's own colours
      when the header is the page (the defaults), worked out for the bar when
      the theme gives it a colour. Menus open in a portal, on the page. */
@@ -575,6 +600,20 @@
   [role="button"]:not(:disabled) {
     cursor: pointer;
   }
+  /* Code reads left to right in every language: in a right-to-left page a
+     block keeps its lines on the left and its punctuation at their ends, and
+     a span inside a sentence keeps its own order. An element that names its
+     own direction (a pre holding translated prose) keeps it. */
+  pre:not([dir]),
+  code:not([dir]),
+  kbd:not([dir]),
+  samp:not([dir]) {
+    direction: ltr;
+    unicode-bidi: isolate;
+  }
+  pre:not([dir]) {
+    text-align: left;
+  }
   /* Anchor jumps and scrollIntoView land below the portal's sticky header. */
   html {
     scroll-padding-top: calc(var(--portal-header-height, 0px) + 1rem);
@@ -622,6 +661,111 @@ a svg,
    hue kept and its lightness clamped so it reads on the page in light and dark. */
 @utility text-readable {
   color: oklch(from var(--ink, currentColor) clamp(var(--ink-l-min), l, var(--ink-l-max)) c h);
+}
+
+/* A row of the Emails tab (Settings > Email): its columns come from the list. */
+@utility email-row {
+  @apply relative grid scroll-mt-12 grid-cols-(--email-cols) items-center gap-3 px-4 py-2.5 text-[13px];
+
+  &:not(:first-child) {
+    @apply border-t border-border/50;
+  }
+}
+
+/* A row that opens or expands on click. */
+@utility email-item {
+  @apply hover:bg-muted/40;
+}
+
+/* A row's grey line under its name, and its chevron. */
+@utility email-sub {
+  @apply text-muted-foreground;
+}
+
+@utility email-chevron {
+  @apply text-muted-foreground/60;
+}
+
+/* Its name, a button that covers the row and opens the email. */
+@utility email-row-name {
+  @apply text-left text-sm font-medium after:absolute after:inset-0 focus-visible:outline-none focus-visible:after:ring-2 focus-visible:after:ring-ring;
+}
+
+/* Its control, above the name's cover so it takes its own clicks. */
+@utility email-row-control {
+  @apply relative z-10 flex items-center justify-end gap-2.5;
+}
+
+/* Text people wrote (titles, posts, comments, changelog entries): each
+   paragraph reads in its own direction, so an English sentence keeps its full
+   stop at its end on a right-to-left page, while its lines keep the page's
+   alignment. Chromium and Safari read the prefixed value, Firefox the other. */
+@utility written {
+  unicode-bidi: plaintext;
+  text-align: -webkit-match-parent;
+  text-align: match-parent;
+
+  & :where(p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, td, th) {
+    unicode-bidi: plaintext;
+  }
+}
+
+/* Visitor pages (the portal, help center, status page, sign-in pages and the
+   widget, each root marked data-visitor): every block of text and every
+   inline text element whose language is not known reads in its own
+   direction by default, as with `written`, so text people wrote keeps its end
+   mark at its end on a right-to-left page wherever it is shown, and a new
+   page inherits it. Interface words in the page's language resolve to the
+   page's direction as before.
+   Where the language is known, its direction wins: a help center article's
+   title and body, a collection's name and the like carry their language's
+   lang and dir (contentLangProps), so an Arabic title that opens with a
+   Latin word ("API") still reads right to left. The rule therefore skips an
+   element that sets its own dir, and everything inside an element that sets
+   both lang and dir. An element that sets only dir, such as the help
+   center's page root, does not count: what it holds is still of unknown
+   language.
+   Each line stays flush with its parent's side (match-parent): the page's,
+   or inside a block that sets its own dir, such as an article body in
+   another language, that block's, so its lines and lists follow it. A button
+   keeps its own centring, so it takes only the direction. Dialogs and
+   popovers mount outside the page root, so the rule starts from the
+   document. It never applies to admin pages; it weighs nothing, so any
+   utility still wins. */
+@layer base {
+  :where(body:has([data-visitor]))
+    :where(p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, td, th, dt, dd, label, a, span) {
+    text-align: -webkit-match-parent;
+    text-align: match-parent;
+  }
+  :where(body:has([data-visitor]))
+    :where(p, li, h1, h2, h3, h4, h5, h6, blockquote, figcaption, td, th, dt, dd, label, a, span):not(
+      :where([dir]:not([dir='auto']), body [lang][dir] *)
+    ) {
+    unicode-bidi: plaintext;
+  }
+  :where(body:has([data-visitor])) :where(button):not(:where(body [lang][dir], body [lang][dir] *)) {
+    unicode-bidi: plaintext;
+  }
+}
+
+/*
+ * A field a person types into. On an input (with dir="auto") what is typed
+ * reads in its own direction, and while it is empty its placeholder, in the
+ * page's language, keeps the page's direction (dir="auto" alone draws an
+ * empty field left to right). Around a rich text editor, each paragraph reads
+ * in its own direction and starts on its own side, as dir="auto" would per
+ * paragraph; an empty one holds the placeholder, so it keeps the page's.
+ */
+@utility typed-field {
+  &:placeholder-shown {
+    direction: inherit;
+  }
+
+  & :where(p, li, h1, h2, h3, h4, h5, h6, blockquote) {
+    unicode-bidi: plaintext;
+    text-align: start;
+  }
 }
 
 @utility scrollbar-none {

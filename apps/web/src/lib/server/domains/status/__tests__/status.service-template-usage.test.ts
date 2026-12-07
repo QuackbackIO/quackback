@@ -13,7 +13,7 @@ const mockIncidentComponentsFindMany = vi.fn()
 const mockUpdatesFindMany = vi.fn()
 const mockUpdateSet = vi.fn()
 const mockInsertValues = vi.fn()
-const mockReconcileComponentStatus = vi.fn()
+const mockRecompute = vi.fn()
 const mockDispatchStatusEvent = vi.fn().mockResolvedValue(undefined)
 const mockEnqueueMaintenanceJobs = vi.fn()
 const mockCancelMaintenanceJobs = vi.fn()
@@ -38,7 +38,10 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
     insert: () => ({
       values: (arg: unknown) => {
         mockInsertValues(arg)
-        return Promise.resolve()
+        // The posted update's id is read back for its event.
+        return Object.assign(Promise.resolve(), {
+          returning: () => Promise.resolve([{ id: 'status_update_1' }]),
+        })
       },
     }),
     select: () => {
@@ -63,9 +66,13 @@ vi.mock('@/lib/server/db', async (importOriginal) => {
   return { ...(await importOriginal<typeof import('@/lib/server/db')>()), db }
 })
 
+vi.mock('../status.recompute', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../status.recompute')>()),
+  recompute: (...args: unknown[]) => mockRecompute(...args),
+}))
+
 vi.mock('../status.components', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../status.components')>()),
-  reconcileComponentStatus: (...args: unknown[]) => mockReconcileComponentStatus(...args),
   writeStatusEvent: (...args: unknown[]) => {
     // Status events are written on the change's own transaction.
     expect((args[3] as { isTransaction?: boolean }).isTransaction).toBe(true)
@@ -114,7 +121,7 @@ beforeEach(() => {
   mockIncidentComponentsFindMany.mockResolvedValue([
     { incidentId: INCIDENT_ID, componentId: COMPONENT_ID, componentStatus: 'degraded_performance' },
   ])
-  mockReconcileComponentStatus.mockResolvedValue(undefined)
+  mockRecompute.mockResolvedValue(undefined)
 })
 
 describe('postIncidentUpdate: template provenance', () => {

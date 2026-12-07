@@ -1,3 +1,4 @@
+import { FormattedMessage, useIntl } from 'react-intl'
 import { Link } from '@tanstack/react-router'
 import { Button } from '@/components/ui/button'
 import { SettingRow, SettingRows } from '@/components/admin/settings/setting-row'
@@ -11,14 +12,26 @@ interface BoardImportSectionProps {
 
 /** Deep link into the Imports & exports hub, where imports run. */
 export function BoardImportSection(_props: BoardImportSectionProps) {
+  const intl = useIntl()
   return (
     <SettingRows>
       <SettingRow
-        label="Import posts"
-        description="Bring posts into this board from a CSV file."
+        label={intl.formatMessage({
+          id: 'admin.settings.channels.boardImport.label',
+          defaultMessage: 'Import posts',
+        })}
+        description={intl.formatMessage({
+          id: 'admin.settings.channels.boardImport.description',
+          defaultMessage: 'Bring posts into this board from a CSV file.',
+        })}
         control={
           <Button asChild variant="outline" size="sm">
-            <Link to="/admin/settings/imports">Go to Imports &amp; exports</Link>
+            <Link to="/admin/settings/imports">
+              <FormattedMessage
+                id="admin.settings.channels.boardImport.goToImports"
+                defaultMessage="Go to Imports & exports"
+              />
+            </Link>
           </Button>
         }
       />

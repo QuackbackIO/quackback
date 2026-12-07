@@ -3,7 +3,8 @@
  * Header and tabs: the name the portal's header shows is its own field. The
  * workspace's name stays where it is set (General) and is only named here.
  */
-import { cleanup, fireEvent, render, screen } from '@testing-library/react'
+import { cleanup, fireEvent, screen } from '@testing-library/react'
+import { renderInEnglish } from '@/test/english-intl'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@tanstack/react-router', () => ({
@@ -29,7 +30,7 @@ afterEach(cleanup)
 
 function renderSection(headerName = '') {
   const setHeaderName = vi.fn()
-  render(
+  renderInEnglish(
     <HeaderTabsSection
       workspaceName="Acme Corp"
       headerName={headerName}
@@ -77,7 +78,7 @@ describe('the name in the header', () => {
 
 describe('the tabs', () => {
   it('show the web address a tab is served at, linked when the viewer has Custom domains', () => {
-    render(
+    renderInEnglish(
       <HeaderTabsSection
         workspaceName="Acme Corp"
         headerName=""

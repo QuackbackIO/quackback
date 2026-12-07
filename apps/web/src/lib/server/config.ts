@@ -15,6 +15,7 @@ import { logger } from '@/lib/server/logger'
 import { getCurrentWorkspace } from '@/lib/server/workspaces/workspace-context'
 import { baseUrlOverride } from '@/lib/server/base-url-override'
 import { MAIL_DOMAIN_RE } from '@/lib/server/utils/mail-domain'
+import { isRemoteProber } from '@/lib/server/process-role'
 
 const log = logger.child({ component: 'config' })
 
@@ -127,6 +128,12 @@ const configSchema = z
     // throws rather than returning undefined so the ~5 single-workspace callers keep
     // their `string` type and a pooled misuse is loud.
     databaseUrl: z.string().min(1).optional(),
+    /**
+     * A prober in another place (`QUACKBACK_ROLE=prober` with
+     * `QUACKBACK_PROBER_API_URL`): it reaches the app over HTTP and needs no
+     * database, so `DATABASE_URL` may be unset.
+     */
+    remoteProber: z.boolean().default(false),
     dbPoolMax: envInt.pipe(z.number().int().min(1).max(100)).optional(),
     dbIdleTimeout: envInt.pipe(z.number().int().min(1).max(3600)).default(20),
 
@@ -308,11 +315,20 @@ const configSchema = z
     aiAssistantVision: z.string().optional(),
     aiInboxTranslationModel: z.string().optional(),
     aiClassificationModel: z.string().optional(),
+    aiPostTranslationModel: z.string().optional(),
+    aiWorkflowTranslationModel: z.string().optional(),
     aiRequireParameters: envBoolean,
     aiReasoningExclude: envBoolean,
     aiReasoningEffort: z.string().optional(),
     aiMaxTokensParam: z.string().optional(),
     aiCombinedToolsAndSchema: envBoolean,
+
+    // Feedback post translation
+    /** New feedback post translations per workspace per day (UTC). Default 2,000. */
+    postTranslationDailyLimit: z.preprocess(
+      (v) => (typeof v === 'string' && v.trim() === '' ? undefined : v),
+      z.coerce.number().int().positive().optional()
+    ),
 
     // Telemetry (optional)
     disableTelemetry: envBoolean,
@@ -387,7 +403,7 @@ const configSchema = z
     // Exactly one database story per mode. A pooled fleet with a stray
     // DATABASE_URL is the dangerous shape — a missing workspace scope would
     // silently connect somewhere real — so pooled mode refuses to boot with one.
-    if (cfg.tenancyMode === 'single' && !cfg.databaseUrl) {
+    if (cfg.tenancyMode === 'single' && !cfg.databaseUrl && !cfg.remoteProber) {
       ctx.addIssue({ code: 'custom', path: ['databaseUrl'], message: 'DATABASE_URL is required' })
     }
     if (cfg.tenancyMode === 'pooled') {
@@ -427,6 +443,7 @@ function buildConfigFromEnv(): unknown {
 
     // Database
     databaseUrl: env('DATABASE_URL'),
+    remoteProber: isRemoteProber(process.env),
     dbPoolMax: env('DB_POOL_MAX'),
     dbIdleTimeout: env('DB_IDLE_TIMEOUT'),
 
@@ -497,11 +514,16 @@ function buildConfigFromEnv(): unknown {
     aiAssistantVision: env('AI_ASSISTANT_VISION'),
     aiInboxTranslationModel: env('AI_INBOX_TRANSLATION_MODEL'),
     aiClassificationModel: env('AI_CLASSIFICATION_MODEL'),
+    aiPostTranslationModel: env('AI_POST_TRANSLATION_MODEL'),
+    aiWorkflowTranslationModel: env('AI_WORKFLOW_TRANSLATION_MODEL'),
     aiRequireParameters: env('AI_REQUIRE_PARAMETERS'),
     aiReasoningExclude: env('AI_REASONING_EXCLUDE'),
     aiReasoningEffort: env('AI_REASONING_EFFORT'),
     aiMaxTokensParam: env('AI_MAX_TOKENS_PARAM'),
     aiCombinedToolsAndSchema: env('AI_COMBINED_TOOLS_AND_SCHEMA'),
+
+    // Feedback post translation
+    postTranslationDailyLimit: env('POST_TRANSLATION_DAILY_LIMIT'),
 
     // Telemetry
     disableTelemetry: env('DISABLE_TELEMETRY'),
@@ -807,6 +829,15 @@ export const config = {
   },
   get aiClassificationModel() {
     return loadConfig().aiClassificationModel
+  },
+  get aiPostTranslationModel() {
+    return loadConfig().aiPostTranslationModel
+  },
+  get aiWorkflowTranslationModel() {
+    return loadConfig().aiWorkflowTranslationModel
+  },
+  get postTranslationDailyLimit() {
+    return loadConfig().postTranslationDailyLimit
   },
   get aiRequireParameters() {
     return loadConfig().aiRequireParameters

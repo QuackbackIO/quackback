@@ -483,6 +483,14 @@ describe('<InboxDetailPanel> paired ticket the viewer cannot open', () => {
     expect(screen.queryByText('Create ticket')).toBeNull()
   })
 
+  it('the rating shows the face and word picked, the score, and the comment', () => {
+    renderPanel(makeConversation({ status: 'closed', csatRating: 2, csatComment: 'Took too long' }))
+    expect(screen.getByText('Bad')).toBeTruthy()
+    expect(screen.getByText('🙁')).toBeTruthy()
+    expect(screen.getByText('2/5')).toBeTruthy()
+    expect(screen.getByText('Took too long')).toBeTruthy()
+  })
+
   it('offers Create ticket for a conversation with no ticket', () => {
     routeContextState.settings = { featureFlags: { supportTickets: true } as FeatureFlags }
     renderPanel(makeConversation())
